@@ -24,10 +24,11 @@ import { isActiveSlug, printerPath } from '@/services/printer-pages'
 import { cloudPrinterConnection } from '@/services/muon-cloud/state'
 import { savedMaterialName } from '@/services/control/model'
 import type { ItemSetup, LibraryItem } from './api'
-import { gunzip, isGzip } from './bytes'
+import { gunzip, isGzip, sha256Hex } from './bytes'
 import { fitText, setupFit, type PrinterFacts } from './fit'
 import { cleanName } from './save'
 import { libraryClient, recordPrinted } from './store'
+import { rememberLibraryFile } from './runs'
 
 /** One of the account's printers, as Print on… lists it. */
 export interface PrintTarget {
@@ -53,9 +54,22 @@ export const START_ANSWER_MS = 150_000
 export const QUEUE_WATCH_MS = 12 * 60 * 60_000
 
 /** The G-code's bytes, uncompressed: the Library keeps it gzip-compressed. */
-export async function downloadGcode (item: LibraryItem, setup: ItemSetup): Promise<Uint8Array> {
+export async function downloadGcode (item: Pick<LibraryItem, 'id'>, setup: ItemSetup): Promise<Uint8Array> {
   const client = libraryClient()
   const bytes = await client.get(await client.fileUrl(item.id, setup.file_id))
+  return isGzip(bytes) ? gunzip(bytes) : bytes
+}
+
+/**
+ * A live Community publication's G-code, read through its viewer-authorised
+ * share route: the service answers the stored bytes (gzip), which are checked
+ * against the size and SHA-256 the publication lists before anything uses them.
+ */
+export async function downloadSharedGcode (shareId: string, fileId: string, expected?: { sha256: string, size_bytes: number }): Promise<Uint8Array> {
+  const bytes = await libraryClient().shareFile(shareId, fileId)
+  if (expected && (bytes.byteLength !== expected.size_bytes || await sha256Hex(bytes) !== expected.sha256)) {
+    throw new Error('The shared G-code did not match its listing. Nothing was sent to the printer.')
+  }
   return isGzip(bytes) ? gunzip(bytes) : bytes
 }
 
@@ -184,7 +198,7 @@ export type SendMode = 'print' | 'queue' | 'save'
 export async function sendToPrinter (options: {
   router: VueRouter;
   store: AnyStore;
-  item: LibraryItem;
+  item: Pick<LibraryItem, 'id' | 'name' | 'version'>;
   setup: ItemSetup;
   target: PrintTarget;
   mode: SendMode;
@@ -224,6 +238,11 @@ export async function sendToPrinter (options: {
       setup: { printer_model: setup.printer_model, nozzle_mm: setup.nozzle_mm, material: setup.material },
       ...(typeof item.version === 'number' ? { version: item.version } : {})
     }).catch(() => {})
+    rememberLibraryFile(path, {
+      bytes,
+      item_id: item.id,
+      ...(typeof item.version === 'number' ? { version: item.version } : {})
+    })
   }
   if (mode === 'queue') {
     watchForStart(store, path, printed, QUEUE_WATCH_MS)
@@ -239,6 +258,7 @@ export async function sendToPrinter (options: {
     return
   }
   try {
+    rememberLibraryFile(path, { bytes, item_id: item.id, ...(typeof item.version === 'number' ? { version: item.version } : {}) })
     await httpClientActions.post('/printer/print/start', { filename: path }, { timeout: START_ANSWER_MS })
   } catch (error) {
     EventBus.$emit(`${target.name} didn't start ${item.name}. It's in its Jobs.`, { type: 'error', timeout: 0 })
