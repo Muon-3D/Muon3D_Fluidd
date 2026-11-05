@@ -195,6 +195,16 @@ const printerRoutes: Array<RouteConfig> = [
     }
   },
   {
+    // MOCKUP ONLY (design/library-v2-mockups): Library v2 for Jack's pick.
+    path: `${P}/library-v2`,
+    name: 'Library v2 mock',
+    component: () => import('@/views/LibraryV2Mock.vue'),
+    meta: {
+      printerIndependent: true,
+      frame: 'printer'
+    }
+  },
+  {
     // One print: its picture, your printers, its versions.
     path: `${P}/library/:item`,
     name: 'Library print',
