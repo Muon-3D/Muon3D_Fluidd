@@ -171,6 +171,7 @@
 
   &:active { transform: scale(0.97); }
   &--primary { background: var(--m3d-accent); color: #04211f; }
+  .theme--light &--primary { color: #fff; }
   &--tint { background: var(--m3d-accent-soft); color: var(--m3d-accent); }
   &--sm { height: 32px; padding: 0 12px; font-size: var(--m3d-text-xs); }
   &--icon { width: 40px; padding: 0; }
@@ -471,7 +472,12 @@
 /* ----------------------------------------------------------- quick look -- */
 
 .mlook {
+  --mlib-r: var(--m3d-radius-md, 22px);
+  --mlib-r-in: calc(var(--mlib-r) - 8px);
+
   position: fixed;
+  color: var(--m3d-text);
+  font-family: var(--m3d-font-sans);
   inset: 0;
   z-index: 300;
   display: grid;
@@ -587,7 +593,7 @@
   &__note { margin: -6px 0 0; font-size: var(--m3d-text-xs); }
   &__tags { margin-top: auto; }
 
-  .mlib--phone & {
+  @media (max-width: 599px) {
     padding: 0;
     place-items: end stretch;
 

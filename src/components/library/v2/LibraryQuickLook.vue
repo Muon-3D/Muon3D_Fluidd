@@ -198,6 +198,15 @@ export default class LibraryQuickLook extends Vue {
     this.target = this.printerId || 'walnut'
   }
 
+  // Above the rail and the app bar: out of the page's stacking context.
+  mounted () {
+    (document.querySelector('[data-app]') ?? document.body).appendChild(this.$el)
+  }
+
+  beforeDestroy () {
+    this.$el.remove()
+  }
+
   get pics () {
     const others = MODELS.filter(m => m.id !== this.model.id && m.author === this.model.author).slice(0, 3)
     return [this.model.img, ...others.map(m => m.img)]
