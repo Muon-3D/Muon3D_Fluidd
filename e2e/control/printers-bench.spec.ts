@@ -103,7 +103,8 @@ test('Bench is a third view: this browser\'s printer stands on its bench, drawn 
 })
 
 test('a printer still heating shows Heating and its temperature in amber, not the percent', async ({ page }) => {
-  await usePrinter(page, { extruder: { temperature: 180, target: 220, can_extrude: false } })
+  // Heating shows only before the print is on its first layer (KAN-2499).
+  await usePrinter(page, { extruder: { temperature: 180, target: 220, can_extrude: false }, print_stats: { info: { current_layer: 0, total_layer: 40 } } })
   await openPrinters(page)
   await toBench(page)
   const boxwood = page.getByTestId('group-saved').locator('[data-tid^="printer-tile-"]').first()
@@ -111,7 +112,7 @@ test('a printer still heating shows Heating and its temperature in amber, not th
   await expect(state).toHaveText('Heating · 180°')
   const amber = await page.evaluate(() => {
     const probe = document.createElement('i')
-    probe.style.color = 'var(--m3d-warning)'
+    probe.style.color = 'var(--m3d-state-heating)'
     document.body.appendChild(probe)
     const colour = getComputedStyle(probe).color
     probe.remove()
