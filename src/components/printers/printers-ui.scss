@@ -17,7 +17,7 @@
   .tone--ok { color: var(--m3d-state-ready); }
   .tone--warn { color: var(--m3d-state-paused); }
   .tone--err { color: var(--m3d-state-fault); }
-  .tone--off { color: var(--m3d-state-asleep); }
+  .tone--off { color: var(--m3d-text-muted); }
 
   .btn {
     display: inline-flex;

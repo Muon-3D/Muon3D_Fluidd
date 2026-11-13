@@ -87,6 +87,9 @@
   // A printer's state, one colour per state, shared by every place that shows
   // one. Redeclared on .v-application below, because var() resolves where it
   // is declared and the success, warning and text colours differ per theme.
+  // --m3d-state-asleep (text-subtle) is for dots, rings and drawings only: an
+  // asleep or offline state WORD or small text uses --m3d-text-muted, which
+  // reads on light grounds where text-subtle (#aeaeb2) does not.
   --m3d-state-printing: var(--m3d-accent);
   --m3d-state-ready: var(--m3d-success);
   --m3d-state-heating: var(--m3d-warning);

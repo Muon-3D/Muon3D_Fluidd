@@ -571,10 +571,12 @@ async function removePrinter (page: Page, name: string, view: 'grid' | 'list' | 
   await expect(page.getByTestId(`view-${view}`)).toHaveAttribute('aria-pressed', 'true')
   if (view === 'bench') {
     const tile = page.locator('[data-tid^="printer-tile-"]').filter({ hasText: name }).first()
-    // The actions appear on hover or focus; the keyboard reaches them either way.
+    // The actions appear on hover: move the pointer onto the printer, then click the button as a person would.
     const remove = tile.getByTestId('bench-action-remove')
-    await remove.focus()
-    await remove.press('Enter')
+    // Remove is offered once the printer is known to be unreachable, a moment after the page loads.
+    await expect(remove).toBeAttached({ timeout: 60_000 })
+    await tile.hover()
+    await remove.click()
   } else {
     await page.locator(`button[aria-label="Options for ${name}"]`).click()
     await page.getByRole('menuitem', { name: 'Remove' }).click()
@@ -615,4 +617,51 @@ test('without Undo a removed printer stays removed after the toast goes', async 
   await expect(toast).toBeHidden({ timeout: 10_000 })
   await expect(page.getByText('Mulberry')).toHaveCount(0)
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('appInstances')!).map((i: { name: string }) => i.name))).not.toContain('Mulberry')
+})
+
+/** Boxwood's own page, with Larkspur and Mulberry saved; the header switcher opened, Remove used on one of them there. */
+async function removeFromSwitcher (page: Page, name: string) {
+  await usePrinter(page, {})
+  await withSavedPrinters(page)
+  await page.goto('/boxwood-367a/')
+  await ready(page)
+  await expect(page).not.toHaveURL(/printers/)
+  await page.getByTestId('printer-switch').first().click()
+  const switcher = page.locator('.muon-switcher')
+  await expect(switcher.getByText(name).first()).toBeVisible()
+  await switcher.locator(`button[aria-label="Options for ${name}"]`).click()
+  await page.getByRole('menuitem', { name: 'Remove' }).click()
+}
+
+const savedNames = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('appInstances')!).map((i: { name: string }) => i.name))
+
+test('Remove from the header switcher, away from the Printers page, shows the toast and Undo puts the printer back in place', async ({ page }) => {
+  await removeFromSwitcher(page, 'Larkspur')
+  const toast = page.getByTestId('removed-toast')
+  await expect(toast).toContainText('Removed Larkspur')
+  expect(await savedNames(page)).not.toContain('Larkspur')
+  await toast.getByTestId('removed-undo').click()
+  await expect(toast).toBeHidden()
+  expect((await savedNames(page)).slice(0, 2)).toEqual(['Larkspur', 'Mulberry'])
+})
+
+test('Remove from the header switcher without Undo stays removed after the toast goes', async ({ page }) => {
+  await removeFromSwitcher(page, 'Mulberry')
+  const toast = page.getByTestId('removed-toast')
+  await expect(toast).toContainText('Removed Mulberry')
+  await expect(toast).toBeHidden({ timeout: 10_000 })
+  expect(await savedNames(page)).not.toContain('Mulberry')
+})
+
+test('the Bench Remove button also works from the keyboard', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'The Bench actions are on hover')
+  await withSavedPrinters(page)
+  await openPrinters(page)
+  await page.getByTestId('view-bench').click()
+  const tile = page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Larkspur' }).first()
+  const remove = tile.getByTestId('bench-action-remove')
+  await expect(remove).toBeAttached({ timeout: 60_000 })
+  await remove.focus()
+  await remove.press('Enter')
+  await expect(page.getByTestId('removed-toast')).toContainText('Removed Larkspur')
 })

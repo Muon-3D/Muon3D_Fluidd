@@ -196,6 +196,8 @@ export default class BenchPrinter extends Vue {
   .bprint--warn { --bp-state: var(--m3d-state-paused); }
   .bprint--err { --bp-state: var(--m3d-state-fault); }
   .bprint--info { --bp-state: var(--m3d-state-new); }
+  // The state word is text: an asleep or offline one stays text-muted (--m3d-state-asleep is for the dot and the drawing).
+  .bprint--off { --bp-text: var(--m3d-text-muted); }
 
   // Still heating up: the amber of a printer that is waiting, not the teal of one printing.
   .bprint--heating { --bp-state: var(--m3d-state-heating); }
@@ -320,7 +322,7 @@ export default class BenchPrinter extends Vue {
     display: flex;
     align-items: flex-start;
     gap: 5px;
-    color: var(--bp-state);
+    color: var(--bp-text, var(--bp-state));
     font-size: 11.5px;
     line-height: 1.2;
 

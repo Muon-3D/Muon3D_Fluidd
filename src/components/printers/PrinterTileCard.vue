@@ -329,7 +329,7 @@ export default class PrinterTileCard extends Vue {
   }
 
   .tile__detail--muted { color: var(--m3d-text-muted); }
-  .tile__detail--off { color: var(--m3d-state-asleep); }
+  .tile__detail--off { color: var(--m3d-text-muted); }
   .tile__detail--ok { color: var(--m3d-state-ready); }
   .tile__detail--run { color: var(--m3d-state-printing); }
   .tile__detail--warn { color: var(--m3d-state-paused); }

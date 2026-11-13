@@ -53,6 +53,6 @@ export default class TonePill extends Vue {
   .tone-pill--run { background: var(--m3d-accent-soft); color: var(--m3d-state-printing); }
   .tone-pill--warn { background: color-mix(in srgb, var(--m3d-state-paused) 16%, transparent); color: var(--m3d-state-paused); }
   .tone-pill--err { background: color-mix(in srgb, var(--m3d-state-fault) 16%, transparent); color: var(--m3d-state-fault); }
-  .tone-pill--off { background: var(--m3d-surface-2); color: var(--m3d-state-asleep); }
+  .tone-pill--off { background: var(--m3d-surface-2); color: var(--m3d-text-muted); }
   .tone-pill--info { background: color-mix(in srgb, var(--m3d-state-new) 16%, transparent); color: var(--m3d-state-new); }
 </style>

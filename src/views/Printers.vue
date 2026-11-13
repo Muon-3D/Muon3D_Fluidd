@@ -500,26 +500,6 @@
       </button>
     </template>
 
-    <m3-toast
-      v-model="removedToast"
-      position="bottom"
-      :timeout="6000"
-      :stamp="removed && removed.name"
-      data-tid="removed-toast"
-    >
-      Removed {{ removed ? removed.name : '' }} ·
-      <template #action>
-        <button
-          type="button"
-          class="cbtn cbtn--primary"
-          data-tid="removed-undo"
-          @click="undoRemove"
-        >
-          Undo
-        </button>
-      </template>
-    </m3-toast>
-
     <p
       v-if="notice"
       class="note"
@@ -631,7 +611,6 @@ import FoundList from '@/components/printers/FoundList.vue'
 import OfflineList from '@/components/printers/OfflineList.vue'
 import OtherPrinters from '@/components/printers/OtherPrinters.vue'
 import PrinterTileCard from '@/components/printers/PrinterTileCard.vue'
-import M3Toast from '@/components/ui/M3Toast.vue'
 import PrintingNowCard from '@/components/printers/PrintingNowCard.vue'
 import type { FoundChoice } from '@/components/common/AddInstanceDialog.vue'
 import { liveForeign, loadForeign, connectAll, forget as forgetForeign } from '@/services/foreign-printers/live'
@@ -672,7 +651,6 @@ function readView (): View {
     LinkPrinterDialog,
     BluetoothSetupDialog,
     AccessRequestDialog,
-    M3Toast,
     PrintersHeader,
     PrintersSection,
     PrinterBench,

@@ -22,6 +22,8 @@
       :timeout="flashMessageState.timeout"
     />
 
+    <removed-toast v-if="!managedConsoleRoute" />
+
     <app-tab-bar v-if="showTabBar" />
 
     <v-main
@@ -139,6 +141,7 @@ import {
   stepPrinter
 } from '@/services/printer-pages'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import RemovedToast from '@/components/common/RemovedToast.vue'
 import PrinterOpening from './components/muon-cloud/PrinterOpening.vue'
 import ConnectionBanner from './components/layout/ConnectionBanner.vue'
 import ConnectingScreen from './components/layout/ConnectingScreen.vue'
@@ -184,6 +187,7 @@ import { Globals } from '@/globals'
     UpdatingScreen,
     UpdateBanner,
     PrinterOpening,
+    RemovedToast,
     BluetoothPairDialog: () => import('@/components/muon-ble/BluetoothPairDialog.vue'),
     JobReadyDialog,
     SpoolSelectionDialog,
