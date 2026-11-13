@@ -98,10 +98,10 @@
 .lib-chip--on {
   border-color: var(--m3d-accent-line);
   background: var(--m3d-accent-soft);
-  color: var(--m3d-accent);
+  color: var(--m3d-accent-text);
 
   .lib-chip__n {
-    color: var(--m3d-accent);
+    color: var(--m3d-accent-text);
     opacity: 0.75;
   }
 }
@@ -123,7 +123,7 @@
 }
 
 .lib-pill--ok { background: color-mix(in srgb, var(--m3d-success) 14%, transparent); color: var(--m3d-success); }
-.lib-pill--run { background: var(--m3d-accent-soft); color: var(--m3d-accent); }
+.lib-pill--run { background: var(--m3d-accent-soft); color: var(--m3d-accent-text); }
 .lib-pill--warn { background: color-mix(in srgb, var(--m3d-warning) 14%, transparent); color: var(--m3d-warning); }
 .lib-pill--err { background: color-mix(in srgb, var(--m3d-danger) 14%, transparent); color: var(--m3d-danger); }
 

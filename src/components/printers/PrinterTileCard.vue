@@ -1,7 +1,7 @@
 <template>
   <div
     class="tile"
-    :class="[`tile--${variant}`, { 'tile--needs': needs, 'tile--printing': tile.state === 'printing', 'tile--busy': busy, 'tile--offline': tile.state === 'offline' }]"
+    :class="[`tile--${variant}`, { 'tile--needs': needs, 'tile--printing': tile.state === 'printing' && heating === null, 'tile--busy': busy, 'tile--offline': tile.state === 'offline' }]"
     role="button"
     tabindex="0"
     :draggable="draggable ? 'true' : 'false'"
@@ -28,9 +28,9 @@
         <span class="tile__name">{{ tile.name }}</span>
         <tone-pill
           v-if="variant === 'card'"
-          :tone="tile.tone"
+          :tone="heating !== null ? 'heating' : tile.tone"
         >
-          {{ tile.label }}
+          {{ heating !== null ? `Heating · ${heating}°` : tile.label }}
         </tone-pill>
       </div>
       <span
@@ -114,7 +114,7 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
-import { needsYou, type PrinterTile, type TileTone } from '@/services/printers-page/model'
+import { heatingTemp, needsYou, type PrinterTile, type TileTone } from '@/services/printers-page/model'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
 import PrinterStage from './PrinterStage.vue'
 import TonePill from './TonePill.vue'
@@ -153,16 +153,23 @@ export default class PrinterTileCard extends Vue {
     return 'idle'
   }
 
+  /** The temperature it is getting up to, before the print is under way or while idle with a target set. */
+  get heating (): number | null {
+    return heatingTemp(this.tile)
+  }
+
   get detailText (): string {
     if (this.busy) return 'Connecting…'
     if (this.variant !== 'card') {
+      if (this.heating !== null) return `Heating · ${this.heating}°`
       if (this.tile.state === 'printing') return this.tile.label === 'Printing' ? 'Printing' : `Printing · ${this.tile.label}`
       return this.tile.state === 'ready' ? `Ready · ${this.tile.detail}` : this.tile.detail
     }
     return this.tile.detail
   }
 
-  get detailTone (): TileTone | 'muted' {
+  get detailTone (): TileTone | 'muted' | 'heating' {
+    if (this.heating !== null) return 'heating'
     if (this.tile.state === 'ready' && this.variant === 'card') return 'muted'
     return this.tile.tone
   }
@@ -321,13 +328,14 @@ export default class PrinterTileCard extends Vue {
     font-size: 12px;
   }
 
-  .tile__detail--muted,
-  .tile__detail--off { color: var(--m3d-text-muted); }
-  .tile__detail--ok { color: var(--m3d-success); }
-  .tile__detail--run { color: var(--m3d-accent); }
-  .tile__detail--warn { color: var(--m3d-warning); }
-  .tile__detail--err { color: var(--m3d-danger); }
-  .tile__detail--info { color: #6aa8ff; }
+  .tile__detail--muted { color: var(--m3d-text-muted); }
+  .tile__detail--off { color: var(--m3d-state-asleep); }
+  .tile__detail--ok { color: var(--m3d-state-ready); }
+  .tile__detail--run { color: var(--m3d-state-printing); }
+  .tile__detail--warn { color: var(--m3d-state-paused); }
+  .tile__detail--heating { color: var(--m3d-state-heating); }
+  .tile__detail--err { color: var(--m3d-state-fault); }
+  .tile__detail--info { color: var(--m3d-state-new); }
 
   .tile__menu {
     display: inline-flex;

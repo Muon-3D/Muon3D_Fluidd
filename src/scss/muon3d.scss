@@ -81,6 +81,8 @@
   // darkens them. Defined here only: no component uses them yet.
   --m3d-accent-hover: color-mix(in srgb, var(--m3d-accent) 74%, white);
   --m3d-focus: var(--m3d-accent);
+  // Small accent text on the page ground or a card. The fill accent is for fills, borders, rings and large text.
+  --m3d-accent-text: var(--m3d-accent);
 
   // A printer's state, one colour per state, shared by every place that shows
   // one. Redeclared on .v-application below, because var() resolves where it
@@ -141,6 +143,8 @@
   // The light accent is #1e7f79 (D-112); hover and focus are a step darker.
   --m3d-accent-hover: color-mix(in srgb, var(--m3d-accent) 88%, black);
   --m3d-focus: color-mix(in srgb, var(--m3d-accent) 88%, black);
+  // 4.5:1 on #f2f2f7 as well as on white (the fill accent is 4.31 on the glass page ground). Another light colour sets --m3d-accent-text-light.
+  --m3d-accent-text: var(--m3d-accent-text-light, #19706b);
 }
 
 // State colours, resolved against this theme's own success, warning and text.
@@ -240,7 +244,7 @@ body {
   }
 
   a {
-    color: var(--m3d-accent);
+    color: var(--m3d-accent-text);
   }
 
   :focus-visible {
@@ -596,7 +600,7 @@ body {
 
   > .v-btn.v-btn--active {
     background-color: var(--m3d-accent-soft) !important;
-    color: var(--m3d-accent) !important;
+    color: var(--m3d-accent-text) !important;
   }
 }
 
@@ -688,7 +692,7 @@ body {
 }
 
 .v-input--is-focused .v-label {
-  color: var(--m3d-accent) !important;
+  color: var(--m3d-accent-text) !important;
 }
 
 .v-input--has-state.error--text fieldset,

@@ -227,12 +227,12 @@ export default class PrinterDrawing extends Vue {
 
   // One colour per state, as everywhere: printing teal, ready green, waiting
   // amber, fault red, asleep grey.
-  .pdraw--run { --pd-state: var(--m3d-accent); }
-  .pdraw--ok { --pd-state: var(--m3d-success); }
-  .pdraw--warn { --pd-state: var(--m3d-warning); }
-  .pdraw--err { --pd-state: var(--m3d-danger); }
-  .pdraw--off { --pd-state: var(--m3d-text-subtle); }
-  .pdraw--info { --pd-state: var(--m3d-text-muted); }
+  .pdraw--run { --pd-state: var(--m3d-state-printing); }
+  .pdraw--ok { --pd-state: var(--m3d-state-ready); }
+  .pdraw--warn { --pd-state: var(--m3d-state-paused); }
+  .pdraw--err { --pd-state: var(--m3d-state-fault); }
+  .pdraw--off { --pd-state: var(--m3d-state-asleep); }
+  .pdraw--info { --pd-state: var(--m3d-state-new); }
 
   .pdraw__ln {
     fill: none;

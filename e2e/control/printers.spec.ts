@@ -508,3 +508,109 @@ test('signed out, a quiet line offers Sign in, and it opens the sign-in dialog',
   await page.getByTestId('sign-in').first().click()
   await expect(page.getByRole('dialog')).toBeVisible()
 })
+
+// -- state colours, heating, and Remove with Undo (KAN-2257, KAN-2498, KAN-2499) --
+
+/** A colour as the browser computes it, from any CSS (a probe element resolves a var()). */
+async function computed (page: Page, css: string) {
+  return page.evaluate(value => {
+    const probe = document.createElement('i')
+    probe.style.color = value
+    document.querySelector('.v-application')!.appendChild(probe)
+    const colour = getComputedStyle(probe).color
+    probe.remove()
+    return colour
+  }, css)
+}
+
+test('a printing tile\'s state dot is the printing state colour, which is the accent', async ({ page }) => {
+  await usePrinter(page, { print_stats: { info: { current_layer: 5, total_layer: 40 } } })
+  await openPrinters(page)
+  const dot = page.locator('[data-tid^="printer-tile-"] .tone-pill__dot').first()
+  await expect(dot).toBeVisible()
+  const state = await computed(page, 'var(--m3d-state-printing)')
+  await expect.poll(() => dot.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(state)
+  // The token is an alias of the accent: pointed anywhere else, the Bench, Grid and List stop agreeing.
+  expect(state).toBe(await computed(page, 'var(--m3d-accent)'))
+})
+
+test('before its first layer a printer heating up says Heating and the temperature, in Grid and List', async ({ page }) => {
+  await usePrinter(page, { extruder: { temperature: 180, target: 220, can_extrude: false }, print_stats: { info: { current_layer: 0, total_layer: 40 } } })
+  await openPrinters(page)
+  const now = page.getByTestId('printing-now')
+  await expect(now).toContainText('Heating · 180°')
+  const amber = await computed(page, 'var(--m3d-state-heating)')
+  const dot = page.locator('[data-tid^="printer-tile-"] .tone-pill__dot').first()
+  await expect.poll(() => dot.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(amber)
+  await page.getByTestId('view-list').click()
+  await expect(page.getByTestId('view-list')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('[data-tid^="printer-tile-"]').first()).toContainText('Heating · 180°')
+})
+
+test('from layer 1 on it is printing, whatever the nozzle does', async ({ page }) => {
+  await usePrinter(page, { extruder: { temperature: 180, target: 220, can_extrude: false }, print_stats: { info: { current_layer: 5, total_layer: 40 } } })
+  await openPrinters(page)
+  await expect(page.getByTestId('printing-now')).toContainText('Boxwood')
+  await expect(page.getByTestId('printing-now')).not.toContainText('Heating')
+})
+
+/** Two other printers saved in this browser, switched off: Larkspur then Mulberry (and Boxwood, which Control adds). */
+async function withSavedPrinters (page: Page) {
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('seeded-saved')) return
+    sessionStorage.setItem('seeded-saved', '1')
+    const saved = (name: string, host: string) => ({ name, apiUrl: `http://${host}:7125`, socketUrl: `ws://${host}:7125/websocket`, active: false })
+    localStorage.setItem('appInstances', JSON.stringify([saved('Larkspur', '192.168.77.21'), saved('Mulberry', '192.168.77.22')]))
+  })
+  for (const host of ['192.168.77.21', '192.168.77.22']) await page.route(`http://${host}:7125/**`, route => route.abort())
+}
+
+/** The names of the printers listed as switched off, in order. */
+async function removePrinter (page: Page, name: string, view: 'grid' | 'list' | 'bench') {
+  await page.getByTestId(`view-${view}`).click()
+  await expect(page.getByTestId(`view-${view}`)).toHaveAttribute('aria-pressed', 'true')
+  if (view === 'bench') {
+    const tile = page.locator('[data-tid^="printer-tile-"]').filter({ hasText: name }).first()
+    await tile.hover()
+    await tile.getByTestId('bench-action-remove').click()
+  } else {
+    await page.getByRole('button', { name: `Options for ${name}` }).click()
+    await page.getByRole('menuitem', { name: 'Remove' }).click()
+  }
+}
+
+for (const view of ['grid', 'list', 'bench'] as const) {
+  test(`Remove in ${view} is at once, with Undo for a few seconds that puts the printer back in place`, async ({ page, isMobile }) => {
+    test.skip(isMobile && view === 'bench', 'The Bench actions are on hover')
+    await withSavedPrinters(page)
+    await openPrinters(page)
+    await page.getByTestId(`view-${view}`).click()
+    await expect(page.getByText('Larkspur').first()).toBeVisible()
+    await expect(page.getByText('Mulberry').first()).toBeVisible()
+    const before = await page.evaluate(() => JSON.parse(localStorage.getItem('appInstances')!).map((i: { name: string }) => i.name))
+    expect(before.slice(0, 2)).toEqual(['Larkspur', 'Mulberry'])
+
+    await removePrinter(page, 'Larkspur', view)
+    // No dialog: gone, with a toast.
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    const toast = page.getByTestId('removed-toast')
+    await expect(toast).toContainText('Removed Larkspur')
+    await expect(page.getByText('Larkspur')).toHaveCount(1) // only in the toast
+    await toast.getByTestId('removed-undo').click()
+    await expect(toast).toBeHidden()
+    const after = await page.evaluate(() => JSON.parse(localStorage.getItem('appInstances')!).map((i: { name: string }) => i.name))
+    expect(after).toEqual(before)
+    await expect(page.getByText('Larkspur').first()).toBeVisible()
+  })
+}
+
+test('without Undo a removed printer stays removed after the toast goes', async ({ page }) => {
+  await withSavedPrinters(page)
+  await openPrinters(page)
+  await removePrinter(page, 'Mulberry', 'grid')
+  const toast = page.getByTestId('removed-toast')
+  await expect(toast).toContainText('Removed Mulberry')
+  await expect(toast).toBeHidden({ timeout: 10_000 })
+  await expect(page.getByText('Mulberry')).toHaveCount(0)
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('appInstances')!).map((i: { name: string }) => i.name))).not.toContain('Mulberry')
+})

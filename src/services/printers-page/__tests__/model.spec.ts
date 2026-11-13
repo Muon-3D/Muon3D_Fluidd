@@ -401,51 +401,86 @@ describe('a printer found on this network, printing', () => {
 })
 
 describe('heatingTemp', () => {
-  const job = (fields: Partial<TileJob>): TileJob => ({
-    file: 'a.gcode',
-    progress: 1,
-    secondsLeft: null,
-    layer: null,
-    layers: null,
-    nozzle: 220,
-    bed: 60,
-    nozzleTarget: 220,
-    bedTarget: 60,
-    ...fields
+  type Heat = NonNullable<PrinterTile['heat']>
+  /** A printer getting up to a print: before its first layer, unless a layer is given. */
+  const tile = (heat: Partial<Heat> | null, extra: { state?: PrinterTile['state'], layer?: number | null, job?: boolean } = {}) => ({
+    state: extra.state ?? 'printing',
+    job: extra.job === false
+      ? null
+      : { file: 'a.gcode', progress: 1, secondsLeft: null, layer: extra.layer ?? null, layers: 40 } as TileJob,
+    heat: heat && { nozzle: 220, nozzleTarget: 220, bed: 60, bedTarget: 60, ...heat }
   })
 
   it('is heating when a heater is more than 3 degrees below its target, and not at 3', () => {
-    expect(heatingTemp(job({ nozzle: 216 }))).toBe(216)
-    expect(heatingTemp(job({ nozzle: 217 }))).toBeNull()
-    expect(heatingTemp(job({ nozzle: 218 }))).toBeNull()
+    expect(heatingTemp(tile({ nozzle: 216 }))).toBe(216)
+    expect(heatingTemp(tile({ nozzle: 217 }))).toBeNull()
+    expect(heatingTemp(tile({ nozzle: 218 }))).toBeNull()
+  })
+
+  it('compares the temperature as reported and rounds only to show it', () => {
+    // 3.4 below its target: heating, shown as 217. Rounding first (217) would have called it printing.
+    expect(heatingTemp(tile({ nozzle: 216.6 }))).toBe(217)
+    expect(heatingTemp(tile({ nozzle: 217.0 }))).toBeNull()
   })
 
   it('goes back to printing within 3 degrees, and when over the target', () => {
-    expect(heatingTemp(job({ nozzle: 217 }))).toBeNull()
-    expect(heatingTemp(job({ nozzle: 230 }))).toBeNull()
+    expect(heatingTemp(tile({ nozzle: 217 }))).toBeNull()
+    expect(heatingTemp(tile({ nozzle: 230 }))).toBeNull()
   })
 
   it('is not heating when the target is 0, null or unknown', () => {
-    expect(heatingTemp(job({ nozzle: 24, nozzleTarget: 0, bed: 23, bedTarget: 0 }))).toBeNull()
-    expect(heatingTemp(job({ nozzle: 24, nozzleTarget: null, bed: 23, bedTarget: null }))).toBeNull()
-    expect(heatingTemp(job({ nozzle: 24, nozzleTarget: undefined, bed: 23, bedTarget: undefined }))).toBeNull()
-    expect(heatingTemp(job({ nozzle: null, bed: null }))).toBeNull()
+    expect(heatingTemp(tile({ nozzle: 24, nozzleTarget: 0, bed: 23, bedTarget: 0 }))).toBeNull()
+    expect(heatingTemp(tile({ nozzle: 24, nozzleTarget: null, bed: 23, bedTarget: null }))).toBeNull()
+    expect(heatingTemp(tile({ nozzle: 24, nozzleTarget: undefined, bed: 23, bedTarget: undefined }))).toBeNull()
+    expect(heatingTemp(tile({ nozzle: null, bed: null }))).toBeNull()
+    expect(heatingTemp(tile(null))).toBeNull()
     expect(heatingTemp(null)).toBeNull()
   })
 
   it('takes the nozzle before the plate, and the plate only when the nozzle is there', () => {
-    expect(heatingTemp(job({ nozzle: 180, bed: 40 }))).toBe(180)
-    expect(heatingTemp(job({ nozzle: 218, bed: 40 }))).toBe(40)
-    expect(heatingTemp(job({ nozzle: 218, bed: 56 }))).toBe(56)
-    expect(heatingTemp(job({ nozzle: 218, bed: 57 }))).toBeNull()
+    expect(heatingTemp(tile({ nozzle: 180, bed: 40 }))).toBe(180)
+    expect(heatingTemp(tile({ nozzle: 218, bed: 40 }))).toBe(40)
+    expect(heatingTemp(tile({ nozzle: 218, bed: 56 }))).toBe(56)
+    expect(heatingTemp(tile({ nozzle: 218, bed: 57 }))).toBeNull()
   })
 
-  it('reads the targets from a printer status', () => {
+  it('is heating only before the print is on its first layer (KAN-2499)', () => {
+    expect(heatingTemp(tile({ nozzle: 180 }, { layer: 0 }))).toBe(180)
+    expect(heatingTemp(tile({ nozzle: 180 }, { layer: null }))).toBe(180)
+    expect(heatingTemp(tile({ nozzle: 180 }, { layer: 1 }))).toBeNull()
+    // A mid-print dip at layer 5 is still printing.
+    expect(heatingTemp(tile({ nozzle: 205 }, { layer: 5 }))).toBeNull()
+  })
+
+  it('is heating when idle with a target set, and ready when idle with none', () => {
+    expect(heatingTemp(tile({ nozzle: 24 }, { state: 'ready', job: false }))).toBe(24)
+    expect(heatingTemp(tile({ nozzle: 24, nozzleTarget: 0, bed: 23, bedTarget: 0 }, { state: 'ready', job: false }))).toBeNull()
+    expect(heatingTemp(tile({ nozzle: 218 }, { state: 'ready', job: false }))).toBeNull()
+  })
+
+  it('is not heating when paused, faulted or offline, whatever the heaters say', () => {
+    for (const state of ['paused', 'error', 'offline', 'locked'] as const) {
+      expect(heatingTemp(tile({ nozzle: 100 }, { state }))).toBeNull()
+    }
+  })
+
+  it('reads the unrounded heaters from a printer status, with a print or without', () => {
     const page = printersPage(sources({
       directory: { cloud: [cloudEntry('c', 'Cedar', { health: 'printing' })], local: [], found: [] },
-      status: { c: { reachable: true, state: 'printing', filename: 'a.gcode', progress: 0.04, extruder: { temperature: 180, target: 220 }, bed: { temperature: 60, target: 60 }, updatedAt: 1 } as never }
+      status: { c: { reachable: true, state: 'printing', filename: 'a.gcode', progress: 0.04, extruder: { temperature: 216.6, target: 220 }, bed: { temperature: 60, target: 60 }, updatedAt: 1 } as never }
     }))
-    expect(page.printingNow[0].job).toMatchObject({ nozzle: 180, nozzleTarget: 220, bed: 60, bedTarget: 60 })
-    expect(heatingTemp(page.printingNow[0].job)).toBe(180)
+    const printing = page.printingNow[0]
+    expect(printing.job).toMatchObject({ nozzle: 217, nozzleTarget: 220, bed: 60, bedTarget: 60 })
+    expect(printing.heat).toEqual({ nozzle: 216.6, nozzleTarget: 220, bed: 60, bedTarget: 60 })
+    expect(heatingTemp(printing)).toBe(217)
+
+    const idle = printersPage(sources({
+      directory: { cloud: [cloudEntry('d', 'Dune', { health: 'online' })], local: [], found: [] },
+      status: { d: { reachable: true, state: 'ready', extruder: { temperature: 40, target: 220 }, bed: { temperature: 23, target: 0 }, updatedAt: 1 } as never }
+    }))
+    const tiles = idle.groups.flatMap(g => g.tiles).concat(idle.other)
+    const dune = tiles.find(t => t.name === 'Dune')!
+    expect(dune.job).toBeNull()
+    expect(heatingTemp(dune)).toBe(40)
   })
 })

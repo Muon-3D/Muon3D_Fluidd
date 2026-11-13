@@ -175,7 +175,7 @@
     .file-crumbs__crumb {
       padding: 2px 4px;
       border-radius: var(--m3d-radius-sm);
-      color: var(--m3d-accent);
+      color: var(--m3d-accent-text);
 
       &:hover:not(:disabled) { background: var(--m3d-accent-soft); }
       &:disabled { color: var(--m3d-text); cursor: default; font-weight: 600; }

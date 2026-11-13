@@ -330,16 +330,16 @@ export default class PrinterSwitchButton extends Mixins(PrinterStatusMixin) {
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: var(--m3d-text-subtle);
+    background: var(--m3d-state-asleep);
   }
 
-  .printer-switch__status--ok .printer-switch__dot { background: var(--m3d-success); }
-  .printer-switch__status--active { color: var(--m3d-accent); }
-  .printer-switch__status--active .printer-switch__dot { background: var(--m3d-accent); }
-  .printer-switch__status--warn { color: var(--m3d-warning); }
-  .printer-switch__status--warn .printer-switch__dot { background: var(--m3d-warning); }
-  .printer-switch__status--fault { color: var(--m3d-danger); }
-  .printer-switch__status--fault .printer-switch__dot { background: var(--m3d-danger); }
+  .printer-switch__status--ok .printer-switch__dot { background: var(--m3d-state-ready); }
+  .printer-switch__status--active { color: var(--m3d-state-printing); }
+  .printer-switch__status--active .printer-switch__dot { background: var(--m3d-state-printing); }
+  .printer-switch__status--warn { color: var(--m3d-state-paused); }
+  .printer-switch__status--warn .printer-switch__dot { background: var(--m3d-state-paused); }
+  .printer-switch__status--fault { color: var(--m3d-state-fault); }
+  .printer-switch__status--fault .printer-switch__dot { background: var(--m3d-state-fault); }
 
   .printer-switch__chevron {
     color: var(--m3d-text-muted);

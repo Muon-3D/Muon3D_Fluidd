@@ -140,6 +140,19 @@ export const actions: ActionTree<ConfigState, RootState> = {
       lightDefault || readability(primary, '#ffffff') >= 3 ? '#ffffff' : '#000000'
     )
 
+    // Small accent text on the page ground needs 4.5:1 on #f2f2f7, which the
+    // fill accent only reaches on white. The stylesheet has #19706b for the
+    // default; any other light colour is darkened further, here.
+    if (!payload.isDark && !lightDefault) {
+      let text = primary.clone()
+      while (readability(text, '#f2f2f7') < 4.5 && text.getLuminance() > 0) {
+        text = text.darken(2)
+      }
+      document.documentElement.style.setProperty('--m3d-accent-text-light', text.toHexString())
+    } else {
+      document.documentElement.style.removeProperty('--m3d-accent-text-light')
+    }
+
     applyUiStyle(payload.style)
     applyGlassIcons(vuetify.framework.icons.values as unknown as Record<string, unknown>, payload.style === 'glass')
   },
@@ -201,6 +214,11 @@ export const actions: ActionTree<ConfigState, RootState> = {
    */
   async removeInstance ({ commit }, payload: InstanceConfig) {
     commit('setRemoveInstance', payload)
+  },
+
+  /** Undo on Remove: the printer goes back at its old place in the list. */
+  async restoreInstance ({ commit }, payload: { instance: InstanceConfig, index: number }) {
+    commit('setRestoreInstance', payload)
   },
 
   /** Records a saved printer's new address or its EndpointId. */

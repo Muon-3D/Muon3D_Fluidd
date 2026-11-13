@@ -500,6 +500,26 @@
       </button>
     </template>
 
+    <m3-toast
+      v-model="removedToast"
+      position="bottom"
+      :timeout="6000"
+      :stamp="removed && removed.name"
+      data-tid="removed-toast"
+    >
+      Removed {{ removed ? removed.name : '' }} ·
+      <template #action>
+        <button
+          type="button"
+          class="cbtn cbtn--primary"
+          data-tid="removed-undo"
+          @click="undoRemove"
+        >
+          Undo
+        </button>
+      </template>
+    </m3-toast>
+
     <p
       v-if="notice"
       class="note"
@@ -591,6 +611,7 @@ import {
   type PrintersPage,
   type PrinterTile,
   type TileGroup,
+  type TileHeat,
   type TileJob
 } from '@/services/printers-page/model'
 import type { TimeEstimates } from '@/store/printer/types'
@@ -610,6 +631,7 @@ import FoundList from '@/components/printers/FoundList.vue'
 import OfflineList from '@/components/printers/OfflineList.vue'
 import OtherPrinters from '@/components/printers/OtherPrinters.vue'
 import PrinterTileCard from '@/components/printers/PrinterTileCard.vue'
+import M3Toast from '@/components/ui/M3Toast.vue'
 import PrintingNowCard from '@/components/printers/PrintingNowCard.vue'
 import type { FoundChoice } from '@/components/common/AddInstanceDialog.vue'
 import { liveForeign, loadForeign, connectAll, forget as forgetForeign } from '@/services/foreign-printers/live'
@@ -650,6 +672,7 @@ function readView (): View {
     LinkPrinterDialog,
     BluetoothSetupDialog,
     AccessRequestDialog,
+    M3Toast,
     PrintersHeader,
     PrintersSection,
     PrinterBench,
@@ -770,6 +793,18 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     }
   }
 
+  /** The heaters on the printer Fluidd is on now, as reported (not rounded), with or without a print. */
+  get activeHeat (): TileHeat | null {
+    const printer = this.$store.state.printer.printer
+    const num = (v: unknown) => typeof v === 'number' ? v : null
+    return {
+      nozzle: num(printer.extruder?.temperature),
+      nozzleTarget: num(printer.extruder?.target),
+      bed: num(printer.heater_bed?.temperature),
+      bedTarget: num(printer.heater_bed?.target)
+    }
+  }
+
   get page (): PrintersPage {
     const directory: Directory = {
       ...this.directory,
@@ -780,6 +815,7 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
       groups: this.account && !this.deletionPending ? cloudState.layout.groups : [],
       status: cloudState.status,
       activeJob: this.activeJob,
+      activeHeat: this.activeHeat,
       signedIn: !!this.account
     })
   }

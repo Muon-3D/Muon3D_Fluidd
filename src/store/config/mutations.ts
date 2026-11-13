@@ -179,6 +179,13 @@ export const mutations: MutationTree<ConfigState> = {
     localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(state.instances))
   },
 
+  /** Puts a removed printer back where it was in the list (Undo on Remove). */
+  setRestoreInstance (state, payload: { instance: InstanceConfig, index: number }) {
+    if (state.instances.some((i: InstanceConfig) => i.apiUrl === payload.instance.apiUrl)) return
+    state.instances.splice(Math.max(0, Math.min(payload.index, state.instances.length)), 0, payload.instance)
+    localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(state.instances))
+  },
+
   setRemoveInstance (state, payload) {
     const instances = state.instances
     const i = instances.findIndex((instance: InstanceConfig) => instance.apiUrl === payload.apiUrl)

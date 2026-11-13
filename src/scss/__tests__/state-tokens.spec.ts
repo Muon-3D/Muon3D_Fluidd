@@ -34,6 +34,10 @@ describe('state colour tokens', () => {
     expect(declarations('ring-track')).toEqual(['color-mix(in srgb, var(--m3d-accent) 20%, transparent)'])
   })
 
+  it('has --m3d-accent-text: the accent in dark, #19706b in light unless a custom colour sets its own', () => {
+    expect(declarations('accent-text')).toEqual(['var(--m3d-accent)', 'var(--m3d-accent-text-light, #19706b)'])
+  })
+
   it('has light glass accent-soft at 13 % and dark at 16 %', () => {
     const soft = [...glass.matchAll(/--m3d-accent-soft:\s*color-mix\(in srgb, var\(--m3d-accent\) (\d+)%/g)].map(m => m[1])
     expect(soft).toEqual(['16', '13'])

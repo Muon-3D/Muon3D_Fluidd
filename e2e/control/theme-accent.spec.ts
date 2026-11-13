@@ -70,6 +70,35 @@ test('in Light with the default colour, the accent is #1e7f79 and the text on it
   expect(button.text).toBe('rgb(255, 255, 255)')
 })
 
+test('in Light, small accent text is the darker #19706b, which holds 4.5:1 on the page ground too', async ({ page, open }) => {
+  await setUp(page)
+  await open('/settings#general')
+  await mode(page).getByRole('radio', { name: 'Light' }).click()
+  await expect(appTheme(page)).toHaveClass(/theme--light/)
+  const text = () => page.evaluate(() => {
+    const probe = document.createElement('span')
+    probe.style.color = 'var(--m3d-accent-text)'
+    document.querySelector('.v-application')!.appendChild(probe)
+    const rgb = getComputedStyle(probe).color
+    probe.remove()
+    return rgb
+  })
+  await expect.poll(text).toBe('rgb(25, 112, 107)')
+  // A real rule, not only the token: the glass style's switcher heading icon takes it.
+  const link = await page.evaluate(() => {
+    const heading = document.createElement('div')
+    heading.className = 'muon-switcher__heading'
+    const icon = document.createElement('i')
+    icon.className = 'v-icon'
+    heading.appendChild(icon)
+    document.querySelector('.v-application')!.appendChild(heading)
+    const rgb = getComputedStyle(icon).color
+    heading.remove()
+    return rgb
+  })
+  expect(link).toBe('rgb(25, 112, 107)')
+})
+
 test('after picking a pale swatch in Light, the accent still has 4.5:1 on white', async ({ page, open }) => {
   await setUp(page)
   await open('/settings#general')

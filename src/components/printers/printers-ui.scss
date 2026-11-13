@@ -13,11 +13,11 @@
   .caps--accent { color: var(--m3d-accent); }
   .mono { font-family: var(--m3d-font-mono); }
   .dim { color: var(--m3d-text-subtle); }
-  .tone--run { color: var(--m3d-accent); }
-  .tone--ok { color: var(--m3d-success); }
-  .tone--warn { color: var(--m3d-warning); }
-  .tone--err { color: var(--m3d-danger); }
-  .tone--off { color: var(--m3d-text-muted); }
+  .tone--run { color: var(--m3d-state-printing); }
+  .tone--ok { color: var(--m3d-state-ready); }
+  .tone--warn { color: var(--m3d-state-paused); }
+  .tone--err { color: var(--m3d-state-fault); }
+  .tone--off { color: var(--m3d-state-asleep); }
 
   .btn {
     display: inline-flex;

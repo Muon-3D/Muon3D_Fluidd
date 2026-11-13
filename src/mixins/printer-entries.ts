@@ -73,6 +73,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   pendingOpen: DirectoryEntry | null = null
   busyKey: string | null = null
   notice: string | null = null
+  /** The printer Remove just took away, kept in memory for Undo (nothing is stored). */
+  removed: { name: string, entries: Array<{ instance: InstanceConfig, index: number }> } | null = null
+  removedToast = false
   setupDialog = false
   setupPrinter: NearbyPrinter | null = null
   /** "Ask for access" to a printer on this network (ACC-17). */
@@ -487,8 +490,27 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (open) this.openFoundEntry(open)
   }
 
+  /** Takes effect at once; the page's toast offers Undo for a few seconds. */
   remove (e: DirectoryEntry) {
+    const all = this.$store.state.config.instances as InstanceConfig[]
+    const entries = e.saved
+      .map(instance => ({ instance, index: all.findIndex(i => i.apiUrl === instance.apiUrl) }))
+      .filter(x => x.index >= 0)
     for (const s of e.saved) this.$store.dispatch('config/removeInstance', s)
+    if (!entries.length) return
+    this.removed = { name: e.name, entries }
+    this.removedToast = true
+  }
+
+  /** Puts the printer back in the same place: lowest position first, so each lands where it was. */
+  undoRemove () {
+    const removed = this.removed
+    this.removedToast = false
+    this.removed = null
+    if (!removed) return
+    for (const x of [...removed.entries].sort((a, b) => a.index - b.index)) {
+      this.$store.dispatch('config/restoreInstance', x)
+    }
   }
 
   askForAccess (e: DirectoryEntry) {

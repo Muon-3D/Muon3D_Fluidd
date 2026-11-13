@@ -1,7 +1,7 @@
 <template>
   <div
     class="now"
-    :class="[`now--${variant}`, { 'now--paused': paused, 'now--no-part': !thumbnail }]"
+    :class="[`now--${variant}`, { 'now--paused': paused, 'now--heating': heating !== null, 'now--no-part': !thumbnail }]"
     :data-tid="`printing-now-${tile.key}`"
   >
     <printer-stage
@@ -12,7 +12,7 @@
       <template v-if="variant === 'card'">
         <tone-pill
           class="now__pill now__pill--state"
-          :tone="tile.tone"
+          :tone="heating !== null ? 'heating' : tile.tone"
         >
           {{ stateText }}
         </tone-pill>
@@ -163,7 +163,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
-import type { PrinterTile, TileJob } from '@/services/printers-page/model'
+import { heatingTemp, type PrinterTile, type TileJob } from '@/services/printers-page/model'
 import { shortDuration } from '@/util/short-duration'
 import { colourName } from '@/services/control/model'
 import PrinterStage from './PrinterStage.vue'
@@ -210,8 +210,14 @@ export default class PrintingNowCard extends Vue {
     return this.tile.groupName ? `${this.tile.groupName} · ${route}` : route
   }
 
+  /** The temperature it is getting up to, until the print reaches its first layer. */
+  get heating (): number | null {
+    return heatingTemp(this.tile)
+  }
+
   get percentText (): string {
     if (this.paused) return 'Paused'
+    if (this.heating !== null) return `Heating · ${this.heating}°`
     return this.job?.progress != null ? `${this.job.progress}%` : 'Printing'
   }
 
@@ -229,6 +235,7 @@ export default class PrintingNowCard extends Vue {
 
   /** The pill says the state from the label; a percent there is the big number below, so it reads Printing. */
   get stateText (): string {
+    if (this.heating !== null) return `Heating · ${this.heating}°`
     return /%$/.test(this.tile.label) ? 'Printing' : this.tile.label
   }
 
@@ -432,12 +439,16 @@ export default class PrintingNowCard extends Vue {
   }
 
   .now__percent {
-    color: var(--m3d-accent);
+    color: var(--m3d-state-printing);
     font-weight: 700;
   }
 
+  .now--heating .now__percent {
+    color: var(--m3d-state-heating);
+  }
+
   .now--paused .now__percent {
-    color: var(--m3d-warning);
+    color: var(--m3d-state-paused);
   }
 
   .now__figure {
@@ -465,13 +476,17 @@ export default class PrintingNowCard extends Vue {
       display: block;
       height: 100%;
       border-radius: 3px;
-      background: var(--m3d-accent);
+      background: var(--m3d-state-printing);
       transition: width var(--m3d-duration-base) var(--m3d-ease);
     }
   }
 
+  .now--heating .now__bar i {
+    background: var(--m3d-state-heating);
+  }
+
   .now--paused .now__bar i {
-    background: var(--m3d-warning);
+    background: var(--m3d-state-paused);
   }
 
   .now__chips {

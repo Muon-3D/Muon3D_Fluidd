@@ -26,6 +26,14 @@ export interface TileJob {
   material?: { name: string | null, colour: string | null } | null;
 }
 
+/** What the heaters read and are asked to reach, as reported: not rounded, so a comparison is exact. */
+export interface TileHeat {
+  nozzle: number | null;
+  nozzleTarget: number | null;
+  bed: number | null;
+  bedTarget: number | null;
+}
+
 export interface PrinterTile {
   key: string;
   entry: DirectoryEntry;
@@ -40,6 +48,8 @@ export interface PrinterTile {
   /** Through Muon3D, rather than on this network. */
   remote: boolean;
   job: TileJob | null;
+  /** The heaters, with or without a print: a printer warming up to print has no job yet. */
+  heat?: TileHeat | null;
   /** The group it is in, for the printing cards. */
   groupName: string | null;
   /** Who shared it with you, on a printer shared with you (never an address). */
@@ -76,6 +86,8 @@ export interface PageSources {
   status: Record<string, PrinterStatus>;
   /** The print on the printer Fluidd is on now, from its own socket. */
   activeJob: TileJob | null;
+  /** The heaters on the printer Fluidd is on now, unrounded. */
+  activeHeat?: TileHeat | null;
   signedIn: boolean;
   foreign?: DirectoryEntry[];
 }
@@ -122,16 +134,25 @@ const TONES: Record<TileState, TileTone> = {
 const HEATING_GAP = 3
 
 /**
- * The temperature to show while a print is still heating up, or null when it is not:
- * a heater with a target above 0 whose reported temperature is more than 3 degrees
- * below it. The nozzle speaks first; the plate only when the nozzle is there.
+ * The temperature to show while a printer is getting up to temperature, or null when it is not.
+ * That is a printer before its print has reached the first layer (no layer yet, or 0), or an
+ * idle one with a heater target set, and a heater with a target above 0 whose reported
+ * temperature is more than 3 degrees below it. From layer 1 on it is printing, whatever the
+ * nozzle does. The nozzle speaks first; the plate only when the nozzle is there. The
+ * comparison uses the temperature as reported; the number returned is rounded to show.
  */
-export function heatingTemp (job: TileJob | null | undefined): number | null {
-  if (!job) return null
+export function heatingTemp (tile: Pick<PrinterTile, 'state' | 'job' | 'heat'> | null | undefined): number | null {
+  if (!tile || !tile.heat) return null
+  if (tile.state === 'printing') {
+    if ((tile.job?.layer ?? 0) >= 1) return null
+  } else if (tile.state !== 'ready') {
+    return null
+  }
   const behind = (temp: number | null | undefined, target: number | null | undefined) =>
     typeof temp === 'number' && typeof target === 'number' && target > 0 && target - temp > HEATING_GAP
-  if (behind(job.nozzle, job.nozzleTarget)) return job.nozzle
-  if (behind(job.bed, job.bedTarget)) return job.bed
+  const { nozzle, nozzleTarget, bed, bedTarget } = tile.heat
+  if (behind(nozzle, nozzleTarget)) return Math.round(nozzle as number)
+  if (behind(bed, bedTarget)) return Math.round(bed as number)
   return null
 }
 
@@ -159,6 +180,18 @@ function statusJob (s: PrinterStatus | undefined): TileJob | null {
     nozzleTarget: s.extruder ? s.extruder.target : null,
     bedTarget: s.bed ? s.bed.target : null,
     material: s.material ?? null
+  }
+}
+
+/** The heaters from a printer's status read, whether or not it is printing. */
+function statusHeat (s: PrinterStatus | undefined): TileHeat | null {
+  if (!s || (!s.reachable && s.error !== 'reconnecting')) return null
+  if (!s.extruder && !s.bed) return null
+  return {
+    nozzle: s.extruder ? s.extruder.temperature : null,
+    nozzleTarget: s.extruder ? s.extruder.target : null,
+    bed: s.bed ? s.bed.temperature : null,
+    bedTarget: s.bed ? s.bed.target : null
   }
 }
 
@@ -193,6 +226,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
         bed: foreign.temps.find(t => t.id === 'bed')?.actual ?? null
       }
     : e.active ? src.activeJob : statusJob(statusFor(e, src.status))
+  const heat = foreign ? null : e.active ? src.activeHeat ?? null : statusHeat(statusFor(e, src.status))
   const parts = printerNameParts(e.name)
   const viaBluetooth = e.route === 'bluetooth'
   const remote = !viaBluetooth && (e.active === 'cloud' || (!e.host && !!e.cloud))
@@ -232,6 +266,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     detail,
     remote,
     job,
+    heat,
     groupName
   }
 }

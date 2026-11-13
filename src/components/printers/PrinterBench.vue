@@ -298,14 +298,14 @@ export default class PrinterBench extends Vue {
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background: var(--m3d-text-subtle);
+      background: var(--m3d-state-asleep);
     }
   }
 
-  .bench__dot--run i { background: var(--m3d-accent); }
-  .bench__dot--ok i { background: var(--m3d-success); }
-  .bench__dot--warn i { background: var(--m3d-warning); }
-  .bench__dot--info i { background: var(--m3d-text-muted); }
+  .bench__dot--run i { background: var(--m3d-state-printing); }
+  .bench__dot--ok i { background: var(--m3d-state-ready); }
+  .bench__dot--warn i { background: var(--m3d-state-paused); }
+  .bench__dot--info i { background: var(--m3d-state-new); }
 
   .bench__caption {
     color: var(--m3d-text-muted);

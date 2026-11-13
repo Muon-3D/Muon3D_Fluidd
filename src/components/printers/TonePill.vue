@@ -19,7 +19,7 @@ import type { TileTone } from '@/services/printers-page/model'
 @Component({})
 export default class TonePill extends Vue {
   @Prop({ type: String, default: 'off' })
-  readonly tone!: TileTone
+  readonly tone!: TileTone | 'heating'
 
   @Prop({ type: Boolean, default: true })
   readonly dot!: boolean
@@ -48,10 +48,11 @@ export default class TonePill extends Vue {
     background: currentColor;
   }
 
-  .tone-pill--ok { background: color-mix(in srgb, var(--m3d-success) 16%, transparent); color: var(--m3d-success); }
-  .tone-pill--run { background: var(--m3d-accent-soft); color: var(--m3d-accent); }
-  .tone-pill--warn { background: color-mix(in srgb, var(--m3d-warning) 16%, transparent); color: var(--m3d-warning); }
-  .tone-pill--err { background: color-mix(in srgb, var(--m3d-danger) 16%, transparent); color: var(--m3d-danger); }
-  .tone-pill--off { background: var(--m3d-surface-2); color: var(--m3d-text-muted); }
-  .tone-pill--info { background: color-mix(in srgb, #6aa8ff 16%, transparent); color: #6aa8ff; }
+  .tone-pill--heating { background: color-mix(in srgb, var(--m3d-state-heating) 16%, transparent); color: var(--m3d-state-heating); }
+  .tone-pill--ok { background: color-mix(in srgb, var(--m3d-state-ready) 16%, transparent); color: var(--m3d-state-ready); }
+  .tone-pill--run { background: var(--m3d-accent-soft); color: var(--m3d-state-printing); }
+  .tone-pill--warn { background: color-mix(in srgb, var(--m3d-state-paused) 16%, transparent); color: var(--m3d-state-paused); }
+  .tone-pill--err { background: color-mix(in srgb, var(--m3d-state-fault) 16%, transparent); color: var(--m3d-state-fault); }
+  .tone-pill--off { background: var(--m3d-surface-2); color: var(--m3d-state-asleep); }
+  .tone-pill--info { background: color-mix(in srgb, var(--m3d-state-new) 16%, transparent); color: var(--m3d-state-new); }
 </style>

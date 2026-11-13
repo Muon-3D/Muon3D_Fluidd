@@ -164,7 +164,7 @@ export default class BenchPrinter extends Vue {
 
   /** The temperature the print is heating towards, while it is still heating. */
   get heating (): number | null {
-    return !this.found && this.tile.state === 'printing' ? heatingTemp(this.tile.job) : null
+    return this.found ? null : heatingTemp(this.tile)
   }
 
   /** The file being printed, on the line under the state. */
@@ -181,7 +181,7 @@ export default class BenchPrinter extends Vue {
 
 <style lang="scss" scoped>
   .bprint {
-    --bp-state: var(--m3d-text-subtle);
+    --bp-state: var(--m3d-state-asleep);
 
     position: relative;
     width: 150px;
@@ -191,14 +191,14 @@ export default class BenchPrinter extends Vue {
     user-select: none;
   }
 
-  .bprint--run { --bp-state: var(--m3d-accent); }
-  .bprint--ok { --bp-state: var(--m3d-success); }
-  .bprint--warn { --bp-state: var(--m3d-warning); }
-  .bprint--err { --bp-state: var(--m3d-danger); }
-  .bprint--info { --bp-state: var(--m3d-text-muted); }
+  .bprint--run { --bp-state: var(--m3d-state-printing); }
+  .bprint--ok { --bp-state: var(--m3d-state-ready); }
+  .bprint--warn { --bp-state: var(--m3d-state-paused); }
+  .bprint--err { --bp-state: var(--m3d-state-fault); }
+  .bprint--info { --bp-state: var(--m3d-state-new); }
 
   // Still heating up: the amber of a printer that is waiting, not the teal of one printing.
-  .bprint--heating { --bp-state: var(--m3d-warning); }
+  .bprint--heating { --bp-state: var(--m3d-state-heating); }
 
   .bprint--grab { cursor: grab; }
 
