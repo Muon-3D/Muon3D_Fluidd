@@ -571,10 +571,12 @@ async function removePrinter (page: Page, name: string, view: 'grid' | 'list' | 
   await expect(page.getByTestId(`view-${view}`)).toHaveAttribute('aria-pressed', 'true')
   if (view === 'bench') {
     const tile = page.locator('[data-tid^="printer-tile-"]').filter({ hasText: name }).first()
-    await tile.hover()
-    await tile.getByTestId('bench-action-remove').click()
+    // The actions appear on hover or focus; the keyboard reaches them either way.
+    const remove = tile.getByTestId('bench-action-remove')
+    await remove.focus()
+    await remove.press('Enter')
   } else {
-    await page.getByRole('button', { name: `Options for ${name}` }).click()
+    await page.locator(`button[aria-label="Options for ${name}"]`).click()
     await page.getByRole('menuitem', { name: 'Remove' }).click()
   }
 }
