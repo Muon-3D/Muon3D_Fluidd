@@ -11,7 +11,7 @@ import { TinyColor, readability } from '@ctrl/tinycolor'
 import { consola } from 'consola'
 import { applyUiStyle } from '@/util/ui-style'
 import { applyGlassIcons } from '@/util/glass-icons'
-import { mergePersonal, pickPersonal, systemPrefersDark, themeModeOf } from '@/services/settings/general'
+import { ACCENTS, mergePersonal, pickPersonal, systemPrefersDark, themeModeOf } from '@/services/settings/general'
 import { set } from 'lodash-es'
 
 const parseLanInstances = (value: unknown): InstanceConfig[] => {
@@ -61,6 +61,9 @@ const parseLanInstances = (value: unknown): InstanceConfig[] => {
   return instances
 }
 
+/** The light-theme accent for the default teal: 4.5:1 or better on white and on #f2f2f7. */
+export const LIGHT_ACCENT = '#1e7f79'
+
 export const actions: ActionTree<ConfigState, RootState> = {
   /**
    * Reset our store
@@ -107,11 +110,16 @@ export const actions: ActionTree<ConfigState, RootState> = {
   async onThemeChange (_, payload: ThemeConfig) {
     const vuetifyTheme = vuetify.framework.theme
 
-    // A pale accent that reads well on a dark surface is illegible as text on
-    // a white one, so the light theme uses a darkened copy of the same hue.
+    // The one light accent (D-112). A pale accent that reads well on a dark
+    // surface is illegible as text on a white one, so in light the default
+    // teal is a fixed value, and any other colour is darkened until it holds
+    // 4.5:1 against white.
     let primary = new TinyColor(payload.color)
-    if (!payload.isDark) {
-      while (primary.getLuminance() > 0.2) {
+    const lightDefault = !payload.isDark && primary.toHex() === new TinyColor(ACCENTS[0].color).toHex()
+    if (lightDefault) {
+      primary = new TinyColor(LIGHT_ACCENT)
+    } else if (!payload.isDark) {
+      while (readability(primary, '#ffffff') < 4.5 && primary.getLuminance() > 0) {
         primary = primary.darken(4)
       }
     }
@@ -129,7 +137,7 @@ export const actions: ActionTree<ConfigState, RootState> = {
     // buttons): white where it reads, otherwise black.
     document.documentElement.style.setProperty(
       '--m3d-on-accent',
-      readability(primary, '#ffffff') >= 3 ? '#ffffff' : '#000000'
+      lightDefault || readability(primary, '#ffffff') >= 3 ? '#ffffff' : '#000000'
     )
 
     applyUiStyle(payload.style)

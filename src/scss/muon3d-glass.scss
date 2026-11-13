@@ -129,6 +129,8 @@ $glass: "html[data-m3d-style='glass']";
   --m3d-overlay: #000;
   --m3d-segment: #fff;
   --m3d-switch-off: rgb(120 120 128 / 16%);
+  // Light: 13 % (dark keeps 16 %), as the design system has it.
+  --m3d-accent-soft: color-mix(in srgb, var(--m3d-accent) 13%, transparent);
 
   --m3d-glass: rgb(255 255 255 / 62%);
   --m3d-glass-thick: rgb(252 252 253 / 86%);

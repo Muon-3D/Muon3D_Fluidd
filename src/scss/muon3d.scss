@@ -75,6 +75,23 @@
   --m3d-accent: var(--v-primary-base, #80d6d1);
   --m3d-accent-soft: color-mix(in srgb, var(--m3d-accent) 14%, transparent);
   --m3d-accent-line: color-mix(in srgb, var(--m3d-accent) 45%, transparent);
+  --m3d-focus-ring: color-mix(in srgb, var(--m3d-accent) 55%, transparent);
+  --m3d-ring-track: color-mix(in srgb, var(--m3d-accent) 20%, transparent);
+  // Hover and keyboard focus, for the dark default; the light block below
+  // darkens them. Defined here only: no component uses them yet.
+  --m3d-accent-hover: color-mix(in srgb, var(--m3d-accent) 74%, white);
+  --m3d-focus: var(--m3d-accent);
+
+  // A printer's state, one colour per state, shared by every place that shows
+  // one. Redeclared on .v-application below, because var() resolves where it
+  // is declared and the success, warning and text colours differ per theme.
+  --m3d-state-printing: var(--m3d-accent);
+  --m3d-state-ready: var(--m3d-success);
+  --m3d-state-heating: var(--m3d-warning);
+  --m3d-state-paused: var(--m3d-warning);
+  --m3d-state-fault: var(--m3d-danger);
+  --m3d-state-asleep: var(--m3d-text-subtle);
+  --m3d-state-new: var(--m3d-text-muted);
 }
 
 :root,
@@ -121,6 +138,20 @@
   --m3d-stage-hi: #eceef0;
   --m3d-stage-mid: #d8dbdf;
   --m3d-stage-lo: #c4c8cd;
+  // The light accent is #1e7f79 (D-112); hover and focus are a step darker.
+  --m3d-accent-hover: color-mix(in srgb, var(--m3d-accent) 88%, black);
+  --m3d-focus: color-mix(in srgb, var(--m3d-accent) 88%, black);
+}
+
+// State colours, resolved against this theme's own success, warning and text.
+.v-application {
+  --m3d-state-printing: var(--m3d-accent);
+  --m3d-state-ready: var(--m3d-success);
+  --m3d-state-heating: var(--m3d-warning);
+  --m3d-state-paused: var(--m3d-warning);
+  --m3d-state-fault: var(--m3d-danger);
+  --m3d-state-asleep: var(--m3d-text-subtle);
+  --m3d-state-new: var(--m3d-text-muted);
 }
 
 /*
