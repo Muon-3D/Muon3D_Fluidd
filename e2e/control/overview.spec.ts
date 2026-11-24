@@ -197,6 +197,8 @@ test('at size L, Position has one Home all, no per-axis Home, and Jog has no Hom
   await page.getByTestId('edit-done').click()
   await expect(page.locator('[data-tile="jog"]').getByRole('button', { name: /Home all/i })).toHaveCount(0)
   await expect(page.locator('[data-tile="position"]').getByRole('button', { name: 'Home all', exact: true })).toHaveCount(1)
+  await expect(page.locator('[data-tile="position"]').getByRole('button', { name: 'Home XY', exact: true })).toHaveCount(1)
+  await expect(page.locator('[data-tile="jog"]').getByRole('button', { name: 'Home XY', exact: true })).toHaveCount(0)
   // No per-axis Home on Position.
   await expect(page.locator('[data-tile="position"] [data-tid="home-x"], [data-tile="position"] [data-tid="home-y"], [data-tile="position"] [data-tid="home-z"]')).toHaveCount(0)
 })

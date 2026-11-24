@@ -83,6 +83,13 @@
         The printer is busy (homing, or running a command). Moving comes back when it finishes.
       </p>
       <div
+        v-if="xyMoveReason"
+        class="move__callout"
+        data-tid="move-xy-blocked"
+      >
+        <span>{{ xyMoveReason }}</span>
+      </div>
+      <div
         v-if="!isHomed('XYZ') && !trackpadOnly"
         class="move__callout"
         data-tid="move-not-homed"
@@ -502,6 +509,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   }
 
   get tileHint (): string {
+    if (this.xyMoveReason) return this.xyMoveReason
     if (!this.xyHomedHere) return 'Home first, then tap or drag the bed.'
     if (this.noGo === 'invalid') return 'The notch could not be read, so only raising the head is allowed.'
     return this.releaseOnly ? 'Tap or drag, then let go: the head moves there once.' : 'Drag, and the head follows.'
@@ -624,7 +632,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   }
 
   get canMoveXY (): boolean {
-    return this.ready && !this.busy && this.xyHomedHere
+    return this.ready && !this.busy && this.xyHomedHere && !this.xyMoveReason
   }
 
   get canMoveZ (): boolean {
@@ -653,6 +661,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   // -- trackpad --------------------------------------------------------------
 
   get pickHint (): string {
+    if (this.xyMoveReason) return this.xyMoveReason
     if (!this.xyHomedHere) return 'Home all, then tap the bed to pick a spot.'
     if (this.noGo === 'invalid') return 'The notch could not be read, so only raising the head is allowed.'
     return 'Tap the bed to pick a spot, then press Move here. Or drag, and the head follows.'

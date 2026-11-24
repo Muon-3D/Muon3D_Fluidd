@@ -25,6 +25,28 @@
       />
     </button>
     <button
+      type="button"
+      class="homes__button"
+      :disabled="busy || !!homeXYReason"
+      aria-label="Home XY"
+      :title="homeXYReason || 'Home X and Y (G28 X Y)'"
+      data-tid="home-xy"
+      @click="home('XY')"
+    >
+      <v-progress-circular
+        v-if="homing('XY')"
+        indeterminate
+        size="14"
+        width="2"
+      />
+      <frame-icon
+        v-else
+        name="home"
+        small
+      />
+      XY
+    </button>
+    <button
       v-if="showZ"
       type="button"
       class="homes__button"
@@ -42,6 +64,11 @@
       />
       <template v-else>Z</template>
     </button>
+    <span
+      v-if="homeXYReason"
+      class="homes__reason"
+      data-tid="home-xy-reason"
+    >{{ homeXYReason }}</span>
   </span>
 </template>
 
@@ -81,5 +108,12 @@ export default class ControlHomes extends Mixins(ControlMixin) {
 
   &:hover:not(:disabled) { filter: brightness(1.15); }
   &:disabled { opacity: 0.45; cursor: default; }
+}
+
+.homes__reason {
+  flex: 1 0 100%;
+  color: var(--m3d-text-muted);
+  font-size: 12px;
+  text-align: right;
 }
 </style>

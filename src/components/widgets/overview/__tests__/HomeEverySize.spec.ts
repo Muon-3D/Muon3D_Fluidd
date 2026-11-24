@@ -25,13 +25,18 @@ describe.each(SIZES)('Home on the Overview tiles, size %s', size => {
     w.destroy()
   })
 
-  it('Position has one icon-only Home all that sends G28', async () => {
+  it('Position has one icon-only Home all and one Home XY that send their G28 commands', async () => {
     const w = await open(PositionTile, size)
     const buttons = w.findAll('button[aria-label="Home all"]')
     expect(buttons).toHaveLength(1)
     expect(buttons.at(0).text()).toBe('')
     await buttons.at(0).trigger('click')
     expect(sent()).toEqual(['G28'])
+    const xy = w.findAll('button[aria-label="Home XY"]')
+    expect(xy).toHaveLength(1)
+    expect(xy.at(0).text()).toBe('XY')
+    await xy.at(0).trigger('click')
+    expect(sent()).toEqual(['G28', 'G28 X Y'])
     w.destroy()
   })
 })

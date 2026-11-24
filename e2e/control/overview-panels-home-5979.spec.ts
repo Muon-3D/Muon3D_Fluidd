@@ -64,24 +64,39 @@ for (const width of [1440, 360, 320]) {
   test.describe(`Home at ${width} px`, () => {
     test.beforeEach(async ({ page }) => { await page.setViewportSize({ width, height: 900 }) })
 
-    test('Position and Trackpad each have one icon-only Home all that sends G28', async ({ page, open }) => {
+    test('Position and Trackpad each have one Home all and one Home XY, and send their G28 commands', async ({ page, open }) => {
       const printer = await start(page)
       await open('/')
       await expect(trackpad(page).getByTestId('move-homes')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Home all', exact: true })).toHaveCount(2)
+      await expect(page.getByRole('button', { name: 'Home XY', exact: true })).toHaveCount(2)
       await expect(page.locator('[data-tile="macros"] [data-macro="home"]')).toHaveCount(0)
       // Home all sits above the pad.
       const homes = (await trackpad(page).getByTestId('move-homes').boundingBox())!
       const pad = (await trackpad(page).getByTestId('move-trackpad').boundingBox())!
       expect(homes.y + homes.height).toBeLessThan(pad.y)
-      for (const [i, tile] of [page.locator('[data-tile="position"]'), trackpad(page)].entries()) {
-        const home = tile.getByRole('button', { name: 'Home all', exact: true })
-        await expect(home).toHaveCount(1)
-        await expect(home).toHaveText('')
-        await expect(home.locator('svg')).toHaveCount(1)
-        await home.click()
-        await expect.poll(() => printer.gcode).toEqual(Array(i + 1).fill('G28'))
+      const commands = []
+      for (const tile of [page.locator('[data-tile="position"]'), trackpad(page)]) {
+        for (const [name, label, command] of [['Home all', '', 'G28'], ['Home XY', 'XY', 'G28 X Y']]) {
+          const home = tile.getByRole('button', { name, exact: true })
+          await expect(home).toHaveCount(1)
+          await expect(home).toHaveText(label)
+          await expect(home.locator('svg')).toHaveCount(1)
+          await home.click()
+          commands.push(command)
+          await expect.poll(() => printer.gcode).toEqual(commands)
+        }
       }
+    })
+
+    test('both Home XY controls show why they are disabled when Klipper reports home_xy not ready', async ({ page, open }) => {
+      const printer = await usePrinter(page, overlay(PRESETS.idleHomed(), { m1_machine: { ready: { home_xy: false }, missing: { home_xy: ['toolhead_disconnected'] } } }))
+      await open('/')
+      for (const tile of [page.locator('[data-tile="position"]'), trackpad(page)]) {
+        await expect(tile.getByRole('button', { name: 'Home XY', exact: true })).toBeDisabled()
+        await expect(tile.getByTestId('home-xy-reason')).toHaveText('Connect the toolhead first')
+      }
+      expect(printer.gcode).toEqual([])
     })
   })
 }
