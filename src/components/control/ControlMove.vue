@@ -1226,6 +1226,10 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   /* CT-03: the one Home control sits in the header, beside the title, on the Overview and on Control. */
   .move__hhomes {
     display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    min-width: 0;
+    max-width: 100%;
     gap: 6px;
   }
 
