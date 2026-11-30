@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import { ACTIVE_PHASES, DEFAULT_BUDGET_MS, expired, lost, outcome, remember, type AuxUpdateStatus, type Remembered } from './model'
+import { ACTIVE_PHASES, DEFAULT_BUDGET_MS, backgroundInstallState, expired, lost, outcome, remember, type AuxUpdateStatus, type Remembered } from './model'
 import { recordOutcome, type HistoryOutcome } from './history'
 
 /**
@@ -78,6 +78,11 @@ const active = () => !!updateWatch.remembered && ACTIVE_PHASES.includes(updateWa
 
 const hasActiveEntry = () => !!updateWatch.remembered && ACTIVE_PHASES.includes(updateWatch.remembered.phase)
 
+export function currentBackgroundInstall () {
+  if (!updateWatch.answered || hasActiveEntry()) return null
+  return backgroundInstallState(updateWatch.status)
+}
+
 function stopTicker () {
   if (ticker) clearInterval(ticker)
   ticker = null
@@ -142,7 +147,9 @@ export async function poll (): Promise<void> {
       updateWatch.answered = true
       updateWatch.status = status
       const before = updateWatch.remembered
-      updateWatch.remembered = remember(before, status, Date.now())
+      const background = backgroundInstallState(status)
+      const installRequested = !!before?.startedAt && active()
+      updateWatch.remembered = background && !installRequested ? null : remember(before, status, Date.now())
       const ended = updateWatch.remembered?.phase
       if (before && ACTIVE_PHASES.includes(before.phase) && (ended === 'updated' || ended === 'rolled_back' || ended === 'failed')) {
         recordOutcome(updateWatch.printer, { version: updateWatch.remembered?.to ?? null, outcome: ended as HistoryOutcome, at: Date.now() })

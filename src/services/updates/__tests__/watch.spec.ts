@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { installStarted, printerLost, stopWatching, updateWatch, watchUpdates } from '../watch'
-import { bannerVisible, offlineScreen } from '../model'
+import { currentBackgroundInstall, installStarted, printerLost, stopWatching, updateWatch, watchUpdates } from '../watch'
+import { PREPARING_GRACE_MS, bannerVisible, offlineScreen } from '../model'
 import { BOXWOOD_STAGED } from './fixtures/boxwood-staged'
 
 const refused = () => Promise.resolve({ status: 403, data: { error: { message: 'Forbidden by policy' } } })
@@ -177,12 +177,27 @@ describe('updateWatch polling', () => {
     expect(bannerVisible(updateWatch.remembered, Date.now(), updateWatch.answered)).toBe(false)
   })
 
-  it('with the real staged status (Boxwood), remembers nothing and shows nothing', async () => {
+  it('with the real staged status (Boxwood), shows only that the background install is waiting', async () => {
     const real = () => Promise.resolve({ status: 200, data: { result: BOXWOOD_STAGED } })
     watchUpdates('boxwood', vi.fn(real))
     await settle()
     expect(updateWatch.remembered).toBeNull()
     expect(bannerVisible(updateWatch.remembered, Date.now(), updateWatch.answered)).toBe(false)
+    expect(currentBackgroundInstall()).toBe('waiting')
+  })
+
+  it('keeps an explicit install visible during the usual preparing grace even if the status is still staged', async () => {
+    const real = () => Promise.resolve({ status: 200, data: { result: BOXWOOD_STAGED } })
+    watchUpdates('boxwood', vi.fn(real))
+    await settle()
+    installStarted(BOXWOOD_STAGED.current_version ?? null, BOXWOOD_STAGED.target_version ?? null)
+    await settle()
+    expect(updateWatch.remembered?.phase).toBe('preparing')
+    expect(currentBackgroundInstall()).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(PREPARING_GRACE_MS + 5000)
+    expect(updateWatch.remembered).toBeNull()
+    expect(currentBackgroundInstall()).toBe('waiting')
   })
 
   it('with the real status and the top-level state left at commit_pending, still shows no bar', async () => {

@@ -1,5 +1,6 @@
 <template>
   <updating-screen
+    v-if="!backgroundInstall"
     :printer-name="printerName"
     can-leave
     data-tid="updating-page"
@@ -12,7 +13,7 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import UpdatingScreen from '@/components/updates/UpdatingScreen.vue'
-import { poll } from '@/services/updates/watch'
+import { currentBackgroundInstall, poll } from '@/services/updates/watch'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import { printerNameParts } from '@/util/printer-name'
@@ -26,6 +27,10 @@ import { printerNameParts } from '@/util/printer-name'
  */
 @Component({ components: { UpdatingScreen } })
 export default class Updating extends Mixins(StateMixin) {
+  get backgroundInstall (): boolean {
+    return !!currentBackgroundInstall()
+  }
+
   get printerName (): string {
     return printerNameParts(this.$store.getters['config/getDisplayName'] as string).name
   }

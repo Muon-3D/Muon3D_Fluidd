@@ -880,6 +880,7 @@ app:
         features of Control.<br>Update %{name} to at least %{version}.
     status:
       finished: Updates finished
+      installed_in_background: Installed in the background, applies on restart
       updating: Updating...
     title: Software Updates
     tooltip:

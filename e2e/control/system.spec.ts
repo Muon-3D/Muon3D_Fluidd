@@ -356,7 +356,7 @@ test.describe('Wi-Fi and network', () => {
 })
 
 test.describe('Updating', () => {
-  const INSTALLING = { state: 'installing', current_version: '0.9.3', target_version: '0.9.4', update_available: true, progress: 58, install: { phase: 'installing', job_id: 'job-1', progress: 58 } }
+  const INSTALLING = { state: 'installing', current_version: '0.9.3', target_version: '0.9.4', update_available: true, progress: 58, install: { phase: 'installing', job_id: 'job-1', progress: 58, initiated_by: 'owner' } }
 
   /** What the page tried to install or activate: nothing here should ever do that. */
   function watchInstalls (page: import('@playwright/test').Page) {
@@ -378,11 +378,27 @@ test.describe('Updating', () => {
     await expect(screen.getByTestId('updating-percent')).toContainText('58')
     await expect(screen).toContainText('Step 1 of 4')
     await expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '58')
+    await expect(page.getByTestId('update-background')).toHaveCount(0)
     for (const step of ['Installing', 'Restarting', 'Verifying', 'Complete']) await expect(screen).toContainText(step)
     await expect(screen.getByTestId('updating-warning')).toContainText('Do not power off.')
     // The frame is still there: the top bar and its E-STOP are not hidden by the update.
     await expect(page.getByTestId('page-title')).toBeVisible()
     expect(installs).toEqual([])
+  })
+
+  test('an idle commit shows no banner, but a required commit shows verification', async ({ page, open }) => {
+    await usePrinter(page)
+    let required = false
+    await page.route('**/server/aux/update/status', route => route.fulfill({ json: { state: 'idle', current_version: '0.9.3', requires_commit: required, commit: { state: 'idle' } } }))
+    const status = page.waitForResponse('**/server/aux/update/status')
+    await open('/')
+    await status
+    await expect(page.getByTestId('overview-page')).toBeVisible()
+    await expect(page.getByTestId('update-banner')).toHaveCount(0)
+
+    required = true
+    await page.reload()
+    await expect(page.getByTestId('update-banner')).toContainText('Verifying update')
   })
 
   test('has a way back to Overview, and leaving does not stop or forget the update', async ({ page, open }) => {
@@ -719,15 +735,29 @@ test.describe('Updating: following an install, and a refused route', () => {
 })
 
 test.describe('An update staged on the spare slot (real Boxwood status)', () => {
-  test('shows no bar and no restart screen on load', async ({ page, open }) => {
+  test('shows only the background notice, no progress bar or restart screen', async ({ page, open }) => {
     await usePrinter(page, {}, { components: ['update_manager', 'authorization'] })
     await page.route('**/server/aux/update/status', route => route.fulfill({ json: BOXWOOD_STAGED }))
     await open('/')
     // The page's own content, which is there at both sizes (the phone header has no page-title).
     await expect(page.getByTestId('overview-page')).toBeVisible()
+    const notice = page.getByTestId('update-background')
+    await expect(notice).toHaveText('Installed in the background, applies on restart')
+    await expect(notice.getByRole('link')).toHaveCount(0)
     await expect(page.getByTestId('update-banner')).toHaveCount(0)
     await expect(page.getByText('Verifying update')).toHaveCount(0)
     await expect(page.getByRole('status').filter({ hasText: /Restarting|Restart delayed|Verifying/ })).toHaveCount(0)
+  })
+
+  test('shows no progress screen while a background update is being written', async ({ page, open }) => {
+    await usePrinter(page)
+    await page.route('**/server/aux/update/status', route => route.fulfill({ json: { ...BOXWOOD_STAGED, stage: { state: 'staging', progress: 58 } } }))
+    const status = page.waitForResponse('**/server/aux/update/status')
+    await open('/updating')
+    await status
+    await expect(page.getByTestId('updating-page')).toHaveCount(0)
+    await expect(page.getByTestId('update-banner')).toHaveCount(0)
+    await expect(page.getByTestId('update-background')).toHaveCount(0)
   })
 
   test('the bar DOES show for a real install under way, so its absence elsewhere means something', async ({ page, open }) => {

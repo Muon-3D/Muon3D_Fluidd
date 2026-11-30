@@ -44,7 +44,7 @@ export interface AuxUpdateStatus {
   last_checked?: string | null;
   error?: string | null;
   release_notes?: string | null;
-  install?: { phase?: string, job_id?: string | null, started_at?: string | null, finished_at?: string | null, progress?: number | null } | null;
+  install?: { phase?: string, job_id?: string | null, started_at?: string | null, finished_at?: string | null, progress?: number | null, claimed_version?: string | null, initiated_by?: 'owner' | 'muon' | null, auto_trial_version?: string | null } | null;
   /** The image written to the spare slot ahead of an install; "staged" waits for a person. */
   stage?: { state?: string, version?: string | null, progress?: number | null, finished_at?: string | null, slot_fingerprint?: Record<string, unknown> | null } | null;
   /** The commit after a restart into the new slot. An error here with state "committed" is an old one (see commitPending). */
@@ -108,14 +108,34 @@ export function sessionOf (status: AuxUpdateStatus | null): UpdateSession | null
 
 /**
  * The printer is checking a new version it restarted into: it asks for a commit
- * (requires_commit) or the commit is not "committed". The top-level state
+ * (requires_commit) or the commit is pending, verifying or committing. The top-level state
  * (commit_pending, committing) is not read: MuonOS leaves commit_pending there for hours. An error left in commit
  * while its state is "committed" is an old failure and says nothing about now.
  */
 export function commitPending (status: AuxUpdateStatus | null): boolean {
   if (!status) return false
   if (status.requires_commit) return true
-  return !!status.commit?.state && status.commit.state !== 'committed'
+  const state = status.commit?.state
+  return state === 'pending' || state === 'verifying' || state === 'committing'
+}
+
+/** Public Aux status can redact the install origin and automatic trial version. */
+export function backgroundInstallState (status: AuxUpdateStatus | null): 'quiet' | 'waiting' | null {
+  if (!status) return null
+  const phase = status.install?.phase
+  const installing = status.state === 'installing' || status.state === 'rebooting' ||
+    phase === 'resolving' || phase === 'downloading' || phase === 'installing' || phase === 'rebooting' ||
+    (!!status.session?.phase && ACTIVE_PHASES.includes(status.session.phase))
+  const origin = status.install?.initiated_by
+  if (installing && origin === 'owner') return null
+  const stage = status.stage?.state
+  const version = status.stage?.version
+  const committing = commitPending(status)
+  const bootedStage = committing && stage === 'staged' && !!version && version === status.current_version &&
+    phase === 'idle' && status.install?.claimed_version === null
+  const automatic = !!status.install?.auto_trial_version || (installing && origin === 'muon') || bootedStage
+  if (!automatic && (installing || committing || (stage !== 'staging' && stage !== 'staged'))) return null
+  return stage === 'staged' && !installing && !committing && (!version || version !== status.current_version) ? 'waiting' : 'quiet'
 }
 
 /**

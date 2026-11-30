@@ -1,5 +1,14 @@
 <template>
+  <div
+    v-if="background"
+    class="upbar upbar--background"
+    data-tid="update-background"
+    role="status"
+  >
+    {{ $t('app.version.status.installed_in_background') }}
+  </div>
   <router-link
+    v-else
     :to="to"
     class="upbar"
     data-tid="update-banner"
@@ -15,7 +24,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
+import { Component, Prop, Vue } from 'vue-property-decorator'
 import { updateWatch } from '@/services/updates/watch'
 import { verifyStale, versionLabel } from '@/services/updates/model'
 import { scopedPath } from '@/router/printerPagePaths'
@@ -24,6 +33,9 @@ import { activeSlug } from '@/services/printer-pages'
 /** On every page while the printer installs an update: how far it is, and the way to the Updating page. */
 @Component({})
 export default class UpdateBanner extends Vue {
+  @Prop({ type: Boolean, default: false })
+  readonly background!: boolean
+
   get percent (): number | null {
     const p = updateWatch.remembered?.phase === 'installing' ? updateWatch.remembered.progress : null
     return typeof p === 'number' ? Math.round(Math.max(0, Math.min(100, p))) : null
@@ -69,6 +81,11 @@ export default class UpdateBanner extends Vue {
     border-radius: 50%;
     background: var(--m3d-accent);
     animation: upbar-pulse 1.2s ease-in-out infinite;
+  }
+
+  .upbar--background {
+    padding: 6px 12px;
+    font-size: 13px;
   }
 
   @keyframes upbar-pulse {
