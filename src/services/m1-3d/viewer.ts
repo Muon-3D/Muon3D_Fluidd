@@ -37,6 +37,8 @@ function disposeTree (root: THREE.Object3D) {
   })
 }
 
+export interface ScreenCircle { x: number, y: number, r: number }
+
 /**
  * The live M1 on a stage: the photoreal model, lit as its product shots
  * are, in front of the stage's own backdrop. It follows its printer through
@@ -88,8 +90,8 @@ export interface M1Viewer {
   setOrbit: (on: boolean) => void;
   /** Holds the camera where it is while a part is dragged, so the target stays under the pointer; false lets it follow the nozzle again. */
   holdPan: (on: boolean) => void;
-  /** Where the screen's disc is drawn once the camera has flown in to it (centre and radius, CSS pixels from the canvas's top left), or null. Only after setView('screen'). */
-  screenCircle: () => { x: number, y: number, r: number } | null;
+  /** Follow the screen flight's destination in canvas CSS pixels, or null when there is no aligned disc. */
+  watchScreenCircle: (listener: (circle: ScreenCircle | null) => void) => () => void;
   /** Whether the knob on the model's base is under this point of the page (clientX, clientY). */
   knobAt: (x: number, y: number) => boolean;
   /** Turns the model's knob by this many detents (negative the other way); only the picture, nothing is sent. False if this model has no knob. */
@@ -420,7 +422,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
 
   const key = new THREE.DirectionalLight(0xffffff, 1.85)
   key.position.set(-520, 780, 640)
-  // Settings › G-code preview and 3D › Detail: Low draws without the shadow.
+  // Settings â€º G-code preview and 3D â€º Detail: Low draws without the shadow.
   const detail = liveRenderOptions(canvas.clientWidth)
   key.castShadow = detail.shadows
   key.shadow.mapSize.set(detail.shadowMapSize, detail.shadowMapSize)
@@ -625,6 +627,8 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
   let zoomGoal = 0
   const zoomPoint = new THREE.Vector3()
   let zoomDistance = 0
+  let screenRadius = 0
+  const screenCircleListeners = new Set<(circle: ScreenCircle | null) => void>()
   /** The flight under way into or out of the screen view: from where, and since when. */
   let flight: { at: number, theta: number, phi: number, zoom: number } | null = null
   /** The person's own view, kept while the camera looks straight down. */
@@ -656,13 +660,14 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
   const frame = () => {
     camera.position.copy(target).addScaledVector(direction(), distance)
     camera.lookAt(target)
-    if (pan.right || pan.up) {
+    const panShare = 1 - zoom
+    if (panShare && (pan.right || pan.up)) {
       // Slid sideways, not turned: the camera looks the same way, from further along its own right and up.
       camera.updateMatrixWorld()
       const e = camera.matrixWorld.elements
-      camera.position.x += e[0] * pan.right + e[4] * pan.up
-      camera.position.y += e[1] * pan.right + e[5] * pan.up
-      camera.position.z += e[2] * pan.right + e[6] * pan.up
+      camera.position.x += (e[0] * pan.right + e[4] * pan.up) * panShare
+      camera.position.y += (e[1] * pan.right + e[5] * pan.up) * panShare
+      camera.position.z += (e[2] * pan.right + e[6] * pan.up) * panShare
     }
     // Centre the machine itself, not its box's middle, then move it left by `shift`.
     const dx = (centre[0] + shift * 2) * width / 2
@@ -848,14 +853,33 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
   function aimAtScreenFromAbove (): boolean {
     const measured = measureScreen()
     if (!measured) return false
-    const halfFov = THREE.MathUtils.degToRad(camera.fov) / 2
-    const share = SCREEN_FILL * Math.min(1, (width || 1) / (height || 1))
-    zoomDistance = measured.radius / share / Math.tan(halfFov)
+    screenRadius = measured.radius
+    fitScreenDistance()
     // Turned the short way round to the top view's own heading, and straight down.
-    const turn = Math.atan2(Math.sin(0 - view.goalTheta), Math.cos(0 - view.goalTheta))
-    view.goalTheta += turn
+    const turn = Math.atan2(Math.sin(-view.theta), Math.cos(-view.theta))
+    view.goalTheta = view.theta + turn
     view.goalPhi = TOP_PHI
     return true
+  }
+
+  function fitScreenDistance () {
+    const halfFov = THREE.MathUtils.degToRad(camera.fov) / 2
+    const share = SCREEN_FILL * Math.min(1, (width || 1) / (height || 1))
+    zoomDistance = screenRadius / share / Math.tan(halfFov)
+  }
+
+  function screenCircle (): ScreenCircle | null {
+    if (viewMode !== 'screen' || !width || !height || !screenRadius) return null
+    return {
+      x: width / 2 - shift * width,
+      y: height / 2,
+      r: SCREEN_FILL * Math.min(width, height) / 2
+    }
+  }
+
+  function publishScreenCircle () {
+    const circle = screenCircle()
+    for (const listener of screenCircleListeners) listener(circle)
   }
 
   /** The lean the focus asks for now, from where the person has the camera. */
@@ -1262,6 +1286,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     },
     setShift (share) {
       shift = share
+      publishScreenCircle()
       invalidate()
     },
     pick (x, y) {
@@ -1293,7 +1318,6 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     setView (mode) {
       if (mode === viewMode) return
       const from = { at: performance.now(), theta: view.theta, phi: view.phi, zoom }
-      if (mode === 'screen' && !aimAtScreen()) return
       if (viewMode === 'free') freeView = { theta: view.goalTheta, phi: view.goalPhi }
       if (mode === 'top') {
         view.goalTheta = 0
@@ -1302,9 +1326,11 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
         view.goalTheta = freeView.theta
         view.goalPhi = freeView.phi
       }
-      zoomGoal = mode === 'screen' ? 1 : 0
+      screenRadius = 0
+      zoomGoal = mode === 'screen' && aimAtScreen() ? 1 : 0
       if (mode === 'screen' || viewMode === 'screen') flight = from
       viewMode = mode
+      publishScreenCircle()
       showPanelView()
       showPlate(mode === 'free')
       aimLean()
@@ -1318,19 +1344,10 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
       panHeld = on
       invalidate()
     },
-    screenCircle () {
-      // Only the flight from above lays the live screen on the model's disc; side-on, the screen opens as an overlay.
-      if (SCREEN_FLY_SIDE_ON) return null
-      const measured = width && height && zoomDistance > 0 ? measureScreen() : null
-      if (!measured) return null
-      const { radius } = measured
-      const halfFov = THREE.MathUtils.degToRad(camera.fov) / 2
-      // Where the disc ends up once the camera has flown in: the stage's middle (less the shift), as wide as the camera's distance makes it.
-      return {
-        x: width / 2 - shift * width,
-        y: height / 2,
-        r: radius / (zoomDistance * Math.tan(halfFov)) * (height / 2)
-      }
+    watchScreenCircle (listener) {
+      screenCircleListeners.add(listener)
+      listener(screenCircle())
+      return () => { screenCircleListeners.delete(listener) }
     },
     knobAt (x, y) {
       const node = named('M1_Knob')
@@ -1382,6 +1399,7 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     },
     dispose () {
       disposed = true
+      screenCircleListeners.clear()
       loop.stop()
       light.dispose()
       gate.dispose()
@@ -1405,6 +1423,8 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     if (!w || !h || (w === width && h === height)) return
     width = w
     height = h
+    if (screenRadius) fitScreenDistance()
+    publishScreenCircle()
     renderer.setPixelRatio(liveRenderOptions(w).pixelRatio)
     renderer.setSize(w, h, false)
     restyle()
@@ -1468,6 +1488,12 @@ export function createViewer (canvas: HTMLCanvasElement): M1Viewer {
     if (ledsShown) next.setLeds(...ledsShown)
     // Posed once so the box is the machine's; the follower puts it where the printer is on the first frame.
     next.show(next.place({ x: null, y: null, z: null, led: false, progress: 0 }), false)
+    if (viewMode === 'screen') {
+      screenRadius = 0
+      zoomGoal = aimAtScreen() ? 1 : 0
+      flight = { at: performance.now(), theta: view.theta, phi: view.phi, zoom }
+      publishScreenCircle()
+    }
     onBox.copy(shownBox(next.root))
     // The shadow falls on the floor the machine stands on. The accurate model's origin is the plate's
     // top, about 155 mm above its feet: a floor at 0 sliced through the box and printed the shadow on it.
