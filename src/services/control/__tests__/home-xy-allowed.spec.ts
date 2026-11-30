@@ -14,7 +14,7 @@ const walk = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }
 // KAN-6008 replaces KAN-1963: XY-only homing is allowed; it is disabled only per Klipper's readiness.
 describe('XY-only home is allowed (KAN-6008)', () => {
   it('Control sends G28 X Y through home(\'XY\') from the Home XY button', () => {
-    const src = readFileSync(join(SRC, 'components/control/ControlMove.vue'), 'utf8')
+    const src = readFileSync(join(SRC, 'components/control/ControlHomes.vue'), 'utf8')
     expect(src).toMatch(/home\(\s*'XY'\s*\)/)
   })
   it('no source file hard-bans XY homing', () => {
