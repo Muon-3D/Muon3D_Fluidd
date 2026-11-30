@@ -493,9 +493,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (e.row?.canLink) actions.push({ id: 'link', label: 'Link to my account', icon: '$linkPrinter' })
     const ask = this.askAction(e)
     if (ask) actions.push(ask)
-    // Bluetooth is the out-of-box way in to a printer nobody owns, or one that is someone else's (KAN-2487, I-285).
-    const bluetooth = routeActionsOf(e).find(a => a.id === 'connect-bluetooth')
-    if (bluetooth && (e.nearby || e.endpointId)) actions.push(bluetooth)
+    for (const action of routeActionsOf(e)) {
+      if (action.id === 'connect-local' && !action.disabled) actions.push(action)
+      if (action.id === 'connect-bluetooth' && (e.nearby || e.endpointId)) actions.push(action)
+    }
     return actions
   }
 
@@ -514,8 +515,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       case 'connect-local': return this.connectLocal(e)
       case 'connect-cloud': return this.connectCloud(e, 'relay')
       case 'retry-bluetooth':
-      case 'connect-bluetooth':
         if (!idOf(e)) return
+        return this.connectOverBluetooth(e)
+      case 'connect-bluetooth':
         return this.connectOverBluetooth(e)
       case 'connect': return this.openFoundEntry(e)
       case 'pair-bluetooth': return this.pairNearby(e, true)
@@ -598,9 +600,19 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    * link and the connect. A printer that refuses this browser as a stranger
    * goes straight into pairing, and the connect continues once paired.
    */
-  async connectOverBluetooth (e: DirectoryEntry, chosen?: NearbyPrinter, auto = false) {
+  async connectOverBluetooth (e: DirectoryEntry, chosen?: NearbyPrinter, auto = false): Promise<boolean | undefined> {
     const id = idOf(e)
-    if (!id) return
+    if (!id) {
+      if (auto || !e.nearby) return
+      const expected = { ...e.nearby }
+      const picked = chosen ?? await lookNearby()
+      if (!picked?.endpointId) return
+      if (!isPrinter(expected, picked.endpointId)) {
+        this.notice = `That device isn't ${e.name}. Choose ${e.name} in the Bluetooth list.`
+        return
+      }
+      return this.connectOverBluetooth({ ...e, endpointId: picked.endpointId }, picked)
+    }
     let heard = chosen ?? e.nearby ?? await permittedPrinterFor(id).catch(() => null)
     if (!heard) {
       // KAN-3589: the same chooser as the top-right Bluetooth button (every Muon printer). The filter built

@@ -8,10 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   discoverPrinters,
   discoveryState,
+  refreshCloudNearby,
   refreshKnownPrinters,
   refreshLanStatus,
   refreshLinkStates
 } from '../discovery'
+import { announceAccount, identityOf } from '../account-events'
+import { cloudApi } from '../api'
 
 const instances = vi.hoisted(() => ({ list: [] as unknown[] }))
 vi.mock('@/store', () => ({ default: { getters: { get 'config/getInstances' () { return instances.list } } } }))
@@ -44,6 +47,27 @@ afterEach(() => {
 })
 
 const insecure = () => calls.filter(c => c.startsWith('http:') || c.startsWith('ws:'))
+
+it('clears service sightings on sign-in, switch and sign-out without reviving a late response', async () => {
+  const reply = (id: string) => ({ printers: [{ printer_id: id, name: id, model: 'M1', linked: true, local_addrs: ['192.168.1.20'] }] })
+  const nearby = vi.mocked(cloudApi.nearby)
+  for (const id of ['owner', 'guest', null]) {
+    nearby.mockResolvedValueOnce(reply('previous'))
+    await refreshCloudNearby()
+    let finish!: (result: ReturnType<typeof reply>) => void
+    nearby.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const stale = refreshCloudNearby()
+    nearby.mockResolvedValueOnce(reply(id ?? 'public'))
+    announceAccount(identityOf(id ? { id } : null))
+    expect(discoveryState.cloud).toEqual([])
+    expect(discoveryState.cloudChecked).toBe(false)
+    await vi.waitFor(() => expect(discoveryState.cloud.map(p => p.printerId)).toEqual([id ?? 'public']))
+    finish(reply('late'))
+    await stale
+    expect(discoveryState.cloud.map(p => p.printerId)).toEqual([id ?? 'public'])
+    expect(discoveryState.cloudChecked).toBe(true)
+  }
+})
 
 describe('on the https site', () => {
   it('opening the printers page issues no http request: no sweep, no probes', async () => {
