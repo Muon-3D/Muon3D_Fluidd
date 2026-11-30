@@ -9,7 +9,6 @@ vi.mock('@/api/socketActions', async () => ({ SocketActions: (await import('./fi
 afterEach(() => resetSocket())
 
 const SIZES = ['S', 'M', 'L'] as const
-const isHomeAll = (b: any) => b.attributes('data-jog') === 'home' || /^Home all$/.test(b.text().trim())
 
 const open = async (C: any, size: string) => {
   const w = mount(C, tileMount(tileStore(), { propsData: { size } }))
@@ -18,13 +17,21 @@ const open = async (C: any, size: string) => {
   return w
 }
 
-// KAN-1955 / KAN-2023: Home all is the Trackpad's alone (ControlMove, G28 in the e2e); Jog and Position carry none, at any size.
 describe.each(SIZES)('Home on the Overview tiles, size %s', size => {
-  it.each([['JogTile', JogTile], ['PositionTile', PositionTile]] as const)('%s: has no Home all, and no X-Y-only home', async (_name, C) => {
-    const w = await open(C, size)
-    expect(w.findAll('button').wrappers.filter(isHomeAll)).toHaveLength(0)
-    expect(w.findAll('button').wrappers.some(b => /Home X ?Y/i.test(b.text()))).toBe(false)
+  it('Jog has no home buttons', async () => {
+    const w = await open(JogTile, size)
+    expect(w.findAll('button[aria-label^="Home"], button[data-jog="home"]')).toHaveLength(0)
     expect(sent()).toEqual([])
+    w.destroy()
+  })
+
+  it('Position has one icon-only Home all that sends G28', async () => {
+    const w = await open(PositionTile, size)
+    const buttons = w.findAll('button[aria-label="Home all"]')
+    expect(buttons).toHaveLength(1)
+    expect(buttons.at(0).text()).toBe('')
+    await buttons.at(0).trigger('click')
+    expect(sent()).toEqual(['G28'])
     w.destroy()
   })
 })

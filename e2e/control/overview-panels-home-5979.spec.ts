@@ -1,6 +1,6 @@
 /**
  * KAN-5979 / KAN-5980 (Jack, 24 Nov): the four Overview panels (Hotend, Bed, Position,
- * Print mode) are the same width; the Trackpad has the one Home all; the
+ * Print mode) are the same width; Position and Trackpad each have one Home all; the
  * trackpad's head follows the printer's live position.
  */
 import type { Page } from '@playwright/test'
@@ -34,20 +34,23 @@ test.describe('the four Overview panels are equal', () => {
       await page.setViewportSize({ width, height: 800 })
       await open('/')
       for (const id of PANELS) await expect(page.locator(`[data-cell="${id}"]`)).toBeVisible()
-      for (const id of PANELS) {
-        const b = await box(page, id)
+      const boxes = await Promise.all(PANELS.map(id => box(page, id)))
+      for (const b of boxes) {
+        expect(Math.abs(b.width - boxes[0].width)).toBeLessThanOrEqual(1)
         expect(b.x).toBeGreaterThanOrEqual(0)
         expect(b.x + b.width).toBeLessThanOrEqual(width + 1)
       }
       // Once the page has settled (the 3D view and the tiles load in after the first paint).
       await expect(page.locator('[data-cell="trackpad"]')).toBeAttached({ timeout: 45_000 })
+      await expect(page.getByTestId('graph-range')).toBeVisible()
       // On failure the value names the widest culprits (right edge past the screen), so the report says what overflows.
       await expect.poll(() => page.evaluate(() => {
-        const over = document.documentElement.scrollWidth - document.documentElement.clientWidth
+        const { scrollWidth, clientWidth } = document.documentElement
+        const over = scrollWidth - clientWidth
         if (over <= 0) return 'none'
         const wide = [...document.querySelectorAll('body *')]
           .map(el => ({ el, r: el.getBoundingClientRect() }))
-          .filter(x => x.r.width > 0 && x.r.right > window.innerWidth + 0.5)
+          .filter(x => x.r.width > 0 && x.r.right > clientWidth + 0.5)
           .sort((a, b) => b.r.right - a.r.right)
           .slice(0, 6)
           .map(x => `${x.el.tagName.toLowerCase()}.${String(x.el.className).slice(0, 40)}[${x.el.getAttribute('data-tid') ?? x.el.getAttribute('data-cell') ?? ''}] right=${Math.round(x.r.right)} w=${Math.round(x.r.width)}`)
@@ -61,20 +64,24 @@ for (const width of [1440, 360, 320]) {
   test.describe(`Home at ${width} px`, () => {
     test.beforeEach(async ({ page }) => { await page.setViewportSize({ width, height: 900 }) })
 
-    test('one Home all on the whole Overview, it sends G28, and there is no Home XY', async ({ page, open }) => {
+    test('Position and Trackpad each have one icon-only Home all that sends G28', async ({ page, open }) => {
       const printer = await start(page)
       await open('/')
       await expect(trackpad(page).getByTestId('move-homes')).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Home all' })).toHaveCount(1)
-      // Nothing else on the page is a second Home all, an X-Y-only home (KAN-1963), or a Quick command that homes.
-      await expect(page.getByRole('button', { name: /Home X ?Y/i })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Home all', exact: true })).toHaveCount(2)
       await expect(page.locator('[data-tile="macros"] [data-macro="home"]')).toHaveCount(0)
       // Home all sits above the pad.
       const homes = (await trackpad(page).getByTestId('move-homes').boundingBox())!
       const pad = (await trackpad(page).getByTestId('move-trackpad').boundingBox())!
       expect(homes.y + homes.height).toBeLessThan(pad.y)
-      await page.getByRole('button', { name: 'Home all' }).click()
-      await expect.poll(() => printer.gcode).toEqual(['G28'])
+      for (const [i, tile] of [page.locator('[data-tile="position"]'), trackpad(page)].entries()) {
+        const home = tile.getByRole('button', { name: 'Home all', exact: true })
+        await expect(home).toHaveCount(1)
+        await expect(home).toHaveText('')
+        await expect(home.locator('svg')).toHaveCount(1)
+        await home.click()
+        await expect.poll(() => printer.gcode).toEqual(Array(i + 1).fill('G28'))
+      }
     })
   })
 }

@@ -37,7 +37,7 @@ for (const width of [390, 1440, 1920]) {
       expect(ids.filter(i => i === 'macros-all')).toHaveLength(1)
       // Negative controls: the test and dev macros are not tiles, and every width keeps its first tile.
       await expect(page.locator('[data-tile="macros"] [data-macro="BUZZ_EXTRUDER"], [data-tile="macros"] [data-macro="TEST_SPEED"]')).toHaveCount(0)
-      // KAN-5980: Home all is the Trackpad's alone, not a Quick command.
+      // KAN-5980: Home all is not a Quick command.
       await expect(page.locator('[data-tile="macros"] [data-macro="home"]')).toHaveCount(0)
       await expect(page.locator('[data-tile="macros"] [data-macro="load"]')).toHaveCount(1)
     })
@@ -125,7 +125,9 @@ test.describe('Position tile', () => {
     const printer = await start(page, {}, undefined, 'xy')
     await open('/')
     await expect(page.getByTestId('axis-not-homed')).toHaveCount(1)
-    await expect(page.locator('[data-tile="position"]').getByRole('button', { name: /^Home/ })).toHaveCount(0)
+    for (const id of ['home-x', 'home-y', 'home-z']) {
+      await expect(page.locator('[data-tile="position"]').getByTestId(id)).toHaveCount(0)
+    }
     expect(printer.gcode).toEqual([])
   })
 })

@@ -20,7 +20,7 @@ describe('PositionTile', () => {
     expect(w.text()).toContain('Position')
     // Nothing is homed, so every axis says so (no per-axis Home, KAN-5980) instead of a number.
     expect(w.findAll('[data-tid="axis-not-homed"]')).toHaveLength(3)
-    expect(w.findAll('[data-tid^="home-"]')).toHaveLength(0)
+    expect(w.findAll('[data-tid="home-x"], [data-tid="home-y"], [data-tid="home-z"]')).toHaveLength(0)
     expect(w.find('[data-tid="tile-state"]').text()).toBe('Not homed')
     w.destroy()
   })
@@ -32,11 +32,11 @@ describe('PositionTile', () => {
     w.destroy()
   })
 
-  it('has no Home button of its own: an axis that is not homed only says so (KAN-5980)', () => {
+  it('does not offer per-axis homing when an axis is not homed', () => {
     const store = tileStore()
     store.state.printer.printer.toolhead.homed_axes = 'xy'
     const w = m(PositionTile, store)
-    expect(w.findAll('button').wrappers.filter(b => /home/i.test(`${b.attributes('aria-label') ?? ''} ${b.text()}`))).toHaveLength(0)
+    expect(w.findAll('button[aria-label="Home X"], button[aria-label="Home Y"], button[aria-label="Home Z"]')).toHaveLength(0)
     expect(w.findAll('[data-tid="axis-not-homed"]')).toHaveLength(1)
     expect(sent()).toEqual([])
     w.destroy()

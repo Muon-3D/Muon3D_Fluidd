@@ -484,11 +484,10 @@ test.describe('the Trackpad panel', () => {
     await expect(pad).not.toHaveAttribute('aria-disabled', 'true')
   })
 
-  test('there is one Home all on the Overview, and it sends a full G28', async ({ page, open }) => {
+  test('the Trackpad has one Home all, and it sends a full G28', async ({ page, open }) => {
     const printer = await usePrinter(page, PRESETS.idleHomed())
     await open('/')
     await expect(page.locator('[data-cell="jog"]')).toBeVisible()
-    // Quick commands also lead with a Home all (I-542), so the Trackpad's own is found in the Trackpad.
     const home = page.locator('[data-tile="trackpad"]').getByRole('button', { name: 'Home all' })
     await expect(home).toHaveCount(1)
     await home.click()

@@ -23,6 +23,7 @@
         />
       </button>
     </template>
+    <control-homes v-if="controlReady" />
     <span class="po__xyz">
       <span
         v-for="(a, i) in axes"
@@ -77,16 +78,17 @@
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import ControlHomes from '@/components/control/ControlHomes.vue'
 import OverviewMixin from '@/mixins/overview'
 import TileShell from './TileShell.vue'
 
 /**
  * Where the head is, live, and whether it is homed. Press an axis to type a
  * number (it goes through moveTo: the same checks as the Trackpad); an axis that is
- * not homed says so (Home all is in the Trackpad header; KAN-5980). Motors off is the small icon in the
+ * not homed says so. Motors off is the small icon in the
  * header. The endstops are not in a menu here any more.
  */
-@Component({ components: { TileShell } })
+@Component({ components: { ControlHomes, TileShell } })
 export default class PositionTile extends Mixins(OverviewMixin) {
   readonly axes = ['X', 'Y', 'Z']
   editing = ''
