@@ -236,7 +236,7 @@ test.describe('signed in', () => {
     await expect(page.getByRole('textbox', { name: 'Bench name' })).toBeFocused()
   })
 
-  test('a printer found nearby waits on its own ground with exactly one thing to do', async ({ page }) => {
+  test('a printer found nearby waits on its own ground and offers its available routes', async ({ page }) => {
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm')])
     await withFoundPrinter(page)
     await openPrinters(page)
@@ -245,9 +245,9 @@ test.describe('signed in', () => {
     await expect(found.getByRole('heading', { name: 'Other printers on your network' })).toBeVisible({ timeout: 30_000 })
     const larch = found.locator('[data-tid^="printer-tile-"]').first()
     await expect(larch).toContainText('Larch')
-    // One button, shown without hovering, and drawn faintly.
-    await expect(larch.locator('[data-tid^="bench-action-"]')).toHaveCount(1)
-    await expect(larch.locator('[data-tid^="bench-action-"]')).toBeVisible()
+    // Its routes are shown without hovering, and it is drawn faintly.
+    await expect(larch.getByTestId('bench-action-connect-local')).toBeVisible()
+    await expect(larch.getByTestId('bench-action-connect-local')).toBeEnabled()
     await expect(larch.locator('svg.pdraw')).toHaveClass(/pdraw--dim/)
     // Not linked to anyone: Add, and it opens the link dialog for that printer.
     await expect(larch.getByTestId('bench-action-link')).toHaveText('Add')
@@ -262,7 +262,7 @@ test.describe('signed in', () => {
     await toBench(page)
     const larch = page.getByTestId('found').locator('[data-tid^="printer-tile-"]').first()
     await expect(larch).toContainText('Larch', { timeout: 30_000 })
-    await expect(larch.locator('[data-tid^="bench-action-"]')).toHaveCount(1)
+    await expect(larch.getByTestId('bench-action-connect-local')).toBeEnabled()
     await expect(larch.getByTestId('bench-action-ask')).toHaveText('Ask its owner')
     await larch.getByTestId('bench-action-ask').click()
     await expect(page.getByRole('dialog')).toBeVisible()

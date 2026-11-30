@@ -361,7 +361,11 @@ export function printerDirectory (src: DirectorySources): Directory {
     const heardAs = !s.endpointId && !lan?.endpointId && named
       ? src.cloudNearby.find(c => sameExactName(c.name, named))
       : undefined
-    const endpointId = s.endpointId ?? lan?.endpointId ?? heardAs?.printerId ?? null
+    const knownId = s.endpointId ?? lan?.endpointId ?? heardAs?.printerId ?? null
+    const namedSightings = !knownId && named
+      ? src.nearby.filter(n => !!n.endpointId && heard(n) && sameExactName(n.display, named))
+      : []
+    const endpointId = knownId ?? (namedSightings.length === 1 ? namedSightings[0].endpointId : null)
     // Saved twice (an address and a name, or two addresses): one entry.
     const same = local.find(e =>
       (!!endpointId && e.endpointId?.toLowerCase() === endpointId.toLowerCase()) || (!!lan && e.lan === lan) ||
@@ -442,7 +446,7 @@ export function printerDirectory (src: DirectorySources): Directory {
       section: 'found',
       name: row.name,
       endpointId: row.lan?.endpointId ?? row.cloudId ?? row.nearby?.endpointId ?? null,
-      health: row.lan ? fromLanHealth(row.lan.health) : 'available',
+      health: row.lan ? fromLanHealth(row.lan.health) : !row.host && heard(row.nearby) ? 'nearby' : 'available',
       detail: row.meta,
       host: row.host,
       active: null,
