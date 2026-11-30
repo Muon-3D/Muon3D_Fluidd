@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BOXWOOD_STAGED } from './fixtures/boxwood-staged'
-import { DEFAULT_BUDGET_MS, PREPARING_GRACE_MS, UNSEEN_GRACE_MS, backgroundInstallState, bannerVisible, expired, lost, offlineScreen, outcome, commitPending, isStaged, stagedUnverified, remember, sessionOf, updateHeadline, updateSteps, versionLabel, type AuxUpdateStatus } from '../model'
+import { DEFAULT_BUDGET_MS, PREPARING_GRACE_MS, UNSEEN_GRACE_MS, backgroundInstallState, bannerVisible, expired, lost, offlineScreen, outcome, commitPending, commitStateUnknown, isStaged, stagedUnverified, remember, sessionOf, updateHeadline, updateSteps, versionLabel, type AuxUpdateStatus } from '../model'
 
 const FROM = '20261006141553-d0044d8'
 const TO = '20261012093000-abc1234'
@@ -25,6 +25,19 @@ describe('following an install across the restart', () => {
   it('remembers an install under way, with its progress and the printer\'s restart budget', () => {
     const r = remember(null, status('installing'), 1000)
     expect(r).toMatchObject({ jobId: 'j1', phase: 'installing', from: FROM, to: TO, progress: 43, budgetMs: 1_200_000, lostAt: null })
+  })
+
+  it('recognizes unfamiliar commit values without guessing whether the update is verifying', () => {
+    for (const state of ['unknown', 'not_in_this_version']) {
+      expect(commitStateUnknown({ ...BOXWOOD_STAGED, commit: { state } })).toBe(true)
+      const status: AuxUpdateStatus = { ...BOXWOOD_STAGED, commit: { state }, requires_commit: true, session: { phase: 'verifying' } }
+      expect(commitPending(status)).toBe(true)
+      expect(sessionOf(status)).toBeNull()
+      expect(backgroundInstallState(status)).toBeNull()
+    }
+    for (const state of [undefined, 'idle', 'pending', 'verifying', 'committing', 'committed', 'failed']) {
+      expect(commitStateUnknown({ commit: { state } })).toBe(false)
+    }
   })
 
   it('says "updating" while the printer is quiet within its budget, then that it is late', () => {

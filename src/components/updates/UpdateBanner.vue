@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="background === 'quiet'"
+    v-if="!unknown && background === 'quiet'"
     class="upbar upbar--background"
     data-tid="update-background"
     role="status"
@@ -8,12 +8,12 @@
     {{ $t('app.version.status.background_in_progress') }}
   </div>
   <router-link
-    v-else-if="background === 'waiting'"
+    v-else-if="unknown || background === 'waiting'"
     :to="settings"
     class="upbar upbar--background"
-    data-tid="update-background"
+    :data-tid="unknown ? 'update-state-unknown' : 'update-background'"
   >
-    {{ $t('app.version.status.ready') }}
+    {{ $t(unknown ? 'app.version.status.unknown' : 'app.version.status.ready') }}
   </router-link>
   <router-link
     v-else
@@ -36,7 +36,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
-import { currentOutcome, updateWatch } from '@/services/updates/watch'
+import { currentCommitStateUnknown, currentOutcome, updateWatch } from '@/services/updates/watch'
 import { verifyStale, versionLabel } from '@/services/updates/model'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
@@ -46,6 +46,10 @@ import { activeSlug } from '@/services/printer-pages'
 export default class UpdateBanner extends Vue {
   @Prop({ type: String, default: null })
   readonly background!: 'quiet' | 'waiting' | null
+
+  get unknown (): boolean {
+    return currentCommitStateUnknown()
+  }
 
   get failure (): string | null {
     const outcome = currentOutcome()

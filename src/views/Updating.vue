@@ -1,5 +1,5 @@
 <template>
-  <div v-if="backgroundInstall">
+  <div v-if="backgroundInstall || unknown">
     <update-banner :background="backgroundInstall" />
     <button
       type="button"
@@ -24,7 +24,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import UpdateBanner from '@/components/updates/UpdateBanner.vue'
 import UpdatingScreen from '@/components/updates/UpdatingScreen.vue'
-import { currentBackgroundInstall, poll } from '@/services/updates/watch'
+import { currentBackgroundInstall, currentCommitStateUnknown, poll } from '@/services/updates/watch'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import { printerNameParts } from '@/util/printer-name'
@@ -40,6 +40,10 @@ import { printerNameParts } from '@/util/printer-name'
 export default class Updating extends Mixins(StateMixin) {
   get backgroundInstall () {
     return currentBackgroundInstall()
+  }
+
+  get unknown (): boolean {
+    return currentCommitStateUnknown()
   }
 
   get printerName (): string {

@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import { ACTIVE_PHASES, DEFAULT_BUDGET_MS, backgroundInstallState, expired, failureSession, lost, outcome, remember, type AuxUpdateStatus, type Remembered } from './model'
+import { ACTIVE_PHASES, DEFAULT_BUDGET_MS, backgroundInstallState, commitStateUnknown, expired, failureSession, lost, outcome, remember, type AuxUpdateStatus, type Remembered } from './model'
 import { recordOutcome } from './history'
 
 /**
@@ -89,6 +89,14 @@ const hasActiveEntry = () => !!updateWatch.remembered && ACTIVE_PHASES.includes(
 export function currentBackgroundInstall () {
   if (!updateWatch.answered || hasActiveEntry()) return null
   return backgroundInstallState(updateWatch.status)
+}
+
+export function currentCommitStateUnknown (): boolean {
+  if (!updateWatch.answered || !commitStateUnknown(updateWatch.status)) return false
+  const phase = updateWatch.remembered?.phase
+  if (phase === 'preparing' || phase === 'installing' || phase === 'rebooting') return false
+  const result = currentOutcome()
+  return result !== 'failed' && result !== 'rolled_back'
 }
 
 function stopTicker () {

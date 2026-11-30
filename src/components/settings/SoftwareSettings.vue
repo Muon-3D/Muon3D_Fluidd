@@ -405,7 +405,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { SocketActions } from '@/api/socketActions'
-import { ACTIVE_PHASES, bannerVisible, commitPending, failureSession, isStaged, stagedUnverified, versionLabel } from '@/services/updates/model'
+import { ACTIVE_PHASES, bannerVisible, commitPending, commitStateUnknown, failureSession, isStaged, stagedUnverified, versionLabel } from '@/services/updates/model'
 import { currentOutcome, installStarted, poll, updateWatch } from '@/services/updates/watch'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
@@ -763,6 +763,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     const failure = failureSession(this.status)
     if (failure?.phase === 'failed') return { text: 'Update failed', tone: 'warn' }
     if (failure?.phase === 'rolled_back') return { text: 'Previous version restored', tone: 'warn' }
+    if (commitStateUnknown(this.status)) return { text: String(this.$t('app.version.status.unknown')), tone: 'warn' }
     if (phase === 'verifying' || commitPending(this.status as never)) return { text: 'Checking the update', tone: 'busy' }
     // Staged on the spare slot and waiting for a person: a quiet badge, never "checking".
     if (this.restartReady) return { text: STAGED_TEXT, tone: 'warn' }

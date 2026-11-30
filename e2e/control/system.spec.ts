@@ -401,6 +401,23 @@ test.describe('Updating', () => {
     await expect(page.getByTestId('update-banner')).toContainText('Verifying update')
   })
 
+  test('an unrecognized commit reports an unknown state and links to Updates', async ({ page, open }) => {
+    await usePrinter(page)
+    await page.route('**/server/aux/update/status', route => route.fulfill({
+      json: { ...BOXWOOD_STAGED, requires_commit: true, commit: { state: 'unknown' } }
+    }))
+    await open('/')
+    const notice = page.getByTestId('update-state-unknown')
+    await expect(notice).toHaveText('Update state unknown')
+    await expect(notice).toHaveAttribute('href', /\/settings#versions$/)
+    await expect(page.getByTestId('update-banner')).toHaveCount(0)
+    await open('/updating')
+    await expect(notice).toHaveText('Update state unknown')
+    await expect(page.getByRole('progressbar')).toHaveCount(0)
+    await notice.click()
+    await expect(page.getByTestId('software-state')).toHaveText('Update state unknown')
+  })
+
   test('has a way back to Overview, and leaving does not stop or forget the update', async ({ page, open }) => {
     await usePrinter(page)
     await page.route('**/server/aux/update/status', route => route.fulfill({ json: INSTALLING }))

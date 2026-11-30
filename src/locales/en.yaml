@@ -882,6 +882,7 @@ app:
       background_in_progress: Update in progress in the background
       finished: Updates finished
       ready: Update ready
+      unknown: Update state unknown
       updating: Updating...
     title: Software Updates
     tooltip:

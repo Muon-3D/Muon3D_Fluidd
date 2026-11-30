@@ -92,7 +92,7 @@ export function sessionOf (status: AuxUpdateStatus | null): UpdateSession | null
   if (!status) return null
   const reported = status.session
   if (reported?.phase && reported.phase !== 'idle' &&
-    !(reported.phase === 'verifying' && status.commit?.state === 'failed')) return reported
+    !(reported.phase === 'verifying' && (status.commit?.state === 'failed' || commitStateUnknown(status)))) return reported
   const state = status.state ?? ''
   if (state === 'installing') return { phase: 'installing', from_version: status.current_version, to_version: status.target_version, job_id: status.install?.job_id }
   if (state === 'rebooting') return { phase: 'rebooting', from_version: status.current_version, to_version: status.target_version, job_id: status.install?.job_id }
@@ -105,7 +105,7 @@ export function sessionOf (status: AuxUpdateStatus | null): UpdateSession | null
   }
   // Verifying only when the commit says so. A top-level state of commit_pending can last for
   // hours with the commit committed (MuonOS records it so), and was a perpetual bar.
-  if (commitPending(status)) return { phase: 'verifying', to_version: status.current_version }
+  if (commitPending(status) && !commitStateUnknown(status)) return { phase: 'verifying', to_version: status.current_version }
   // A fast failure or rollback of an install shows only in install: a terminal session, which
   // remember() adopts only if it began after the person pressed Install.
   const ip = status.install?.phase
@@ -140,9 +140,14 @@ export function commitPending (status: AuxUpdateStatus | null): boolean {
   return state === 'pending' || state === 'verifying' || state === 'committing'
 }
 
+export function commitStateUnknown (status: AuxUpdateStatus | null): boolean {
+  const state = status?.commit?.state
+  return typeof state === 'string' && !['idle', 'pending', 'verifying', 'committing', 'committed', 'failed'].includes(state)
+}
+
 /** Public Aux status can redact the install origin and automatic trial version. */
 export function backgroundInstallState (status: AuxUpdateStatus | null): 'quiet' | 'waiting' | null {
-  if (!status || failureSession(status)) return null
+  if (!status || commitStateUnknown(status) || failureSession(status)) return null
   const phase = status.install?.phase
   const installing = status.state === 'installing' || status.state === 'rebooting' ||
     phase === 'resolving' || phase === 'downloading' || phase === 'installing' || phase === 'rebooting' ||

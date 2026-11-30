@@ -153,7 +153,7 @@ import UploadProgress from './components/jobs/UploadProgress.vue'
 import ConnectingScreen from './components/layout/ConnectingScreen.vue'
 import UpdatingScreen from './components/updates/UpdatingScreen.vue'
 import UpdateBanner from './components/updates/UpdateBanner.vue'
-import { currentBackgroundInstall, currentOutcome, installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
+import { currentBackgroundInstall, currentCommitStateUnknown, currentOutcome, installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent } from '@/services/updates/after-print'
 import { SocketActions } from '@/api/socketActions'
 import { bannerVisible, offlineScreen } from '@/services/updates/model'
@@ -432,7 +432,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     if (this.foreignPrinterRoute || !this.printerFrame || !this.socketConnected || this.$route.name === 'Updating' ||
       updateWatch.printer !== (activeSlug() ?? '')) return false
     const outcome = updateWatch.answered && currentOutcome()
-    return this.backgroundUpdateWaiting || outcome === 'failed' || outcome === 'rolled_back' ||
+    return currentCommitStateUnknown() || this.backgroundUpdateWaiting || outcome === 'failed' || outcome === 'rolled_back' ||
       bannerVisible(updateWatch.remembered, updateWatch.now, updateWatch.answered)
   }
 
