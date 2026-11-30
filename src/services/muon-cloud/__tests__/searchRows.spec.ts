@@ -3,6 +3,8 @@ import { searchRows, type SearchSources } from '../searchRows'
 import type { CloudPrinter } from '../api'
 import type { LanPrinter } from '../discovery'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
+import { bluetoothRouteFor, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
+import { EID, fakeEndpoint, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 
 const WALNUT = '3fa9c0de'.repeat(8)
 const BOXWOOD = '9b1e44a0'.repeat(8)
@@ -154,5 +156,24 @@ describe('joins by EndpointId (KAN-403)', () => {
       cloud: [{ printerId: WALNUT, name: 'Boxwood · 367A', model: 'M1', linked: true, localAddrs: [] }]
     })
     expect(list).toHaveLength(2)
+  })
+})
+
+describe('a printer held over Bluetooth (KAN-5974)', () => {
+  it('says Connected only while the route reports the link up, and Nearby once it is not', async () => {
+    const printer = fakePrinter()
+    const { endpoint } = fakeEndpoint()
+    useBluetoothFor(EID, printer.device)
+    const link = await bluetoothRouteFor(endpoint, EID)
+    const sighting = heard({ deviceId: printer.device.id, endpointId: EID, held: true })
+    expect(rows({ nearby: [sighting] })[0]).toMatchObject({ meta: 'Connected · Bluetooth', action: 'open-bluetooth' })
+
+    await link?.disconnect()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(rows({ nearby: [sighting] })[0]).toMatchObject({ meta: 'Nearby · Bluetooth', action: 'open-bluetooth', status: 'nearby over Bluetooth' })
+
+    stopUsingBluetoothFor(EID)
+    sighting.held = false
+    expect(rows({ nearby: [sighting] })[0].meta).toBe('nearby')
   })
 })
