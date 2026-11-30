@@ -12,6 +12,8 @@ const wifiSaved = vi.fn()
 const wifiDetails = vi.fn()
 const wifiConnect = vi.fn()
 const wifiCurrent = vi.fn()
+const openapi = vi.fn()
+const basePath = vi.fn(() => 'http://printer-a/server/aux')
 
 vi.mock('@/aux_api/useAuxApi', () => ({
   useAuxApi: () => ({
@@ -22,7 +24,9 @@ vi.mock('@/aux_api/useAuxApi', () => ({
       wifiConnectWifiConnectPost: wifiConnect,
       wifiCurrentWifiCurrentGet: wifiCurrent
     },
-    ap: { wifiStatusWifiApDeviceStatusGet: vi.fn() }
+    ap: { wifiStatusWifiApDeviceStatusGet: vi.fn() },
+    openapi,
+    basePath
   })
 }))
 
@@ -58,6 +62,8 @@ beforeEach(() => {
   wifiScan.mockResolvedValue({ data: NETWORKS })
   wifiSaved.mockResolvedValue({ data: [{ name: 'Workshop', uuid: 'u1', device: 'wlan0' }] })
   wifiDetails.mockRejectedValue(status(404, { detail: "Connection profile 'x' not found" }))
+  openapi.mockResolvedValue({ data: { paths: { '/wifi/scan': {} } } })
+  basePath.mockReturnValue('http://printer-a/server/aux')
 })
 
 afterEach(() => {
@@ -108,9 +114,13 @@ describe('a scan the printer answers 409 (busy)', () => {
 })
 
 describe('an older image whose /wifi/show answers 404', () => {
-  it('lists the networks, none saved, and stops asking when the route itself is missing', async () => {
+  const routeMissing = () => {
     wifiSaved.mockRejectedValue(status(404, { detail: 'Not Found' }))
     wifiDetails.mockRejectedValue(status(404, { detail: 'Not Found' }))
+  }
+
+  it('lists the networks, none saved, and stops asking once the printer\'s openapi.json has no /wifi/show', async () => {
+    routeMissing()
     const wrapper = shallowMount(WifiManagerCard, { mocks: mocks() })
     await vi.advanceTimersByTimeAsync(10000) // 3 polls
 
@@ -118,9 +128,28 @@ describe('an older image whose /wifi/show answers 404', () => {
     expect(card.sortedNetworks.map((n: any) => n.ssid)).toEqual(['Workshop', 'Guest'])
     expect(card.knownSsids.size).toBe(0)
     expect(wifiDetails).toHaveBeenCalledTimes(1)
+    expect(openapi).toHaveBeenCalledTimes(1)
     expect(wifiProbe.showUnsupported).toBe(true)
     expect(emit).not.toHaveBeenCalled()
     expect(wrapper.find('[data-tid=wifi-networks]').exists()).toBe(true)
+  })
+
+  it('a bare 404 from a gateway is not the printer lacking the route: each SSID is still asked', async () => {
+    routeMissing()
+    openapi.mockResolvedValue({ data: { paths: { '/wifi/show': {}, '/wifi/scan': {} } } })
+    shallowMount(WifiManagerCard, { mocks: mocks() })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wifiDetails).toHaveBeenCalledTimes(2)
+    expect(wifiProbe.showUnsupported).toBe(false)
+  })
+
+  it('nor is a bare 404 when openapi.json can\'t be read', async () => {
+    routeMissing()
+    openapi.mockRejectedValue(status(502))
+    shallowMount(WifiManagerCard, { mocks: mocks() })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wifiDetails).toHaveBeenCalledTimes(2)
+    expect(wifiProbe.showUnsupported).toBe(false)
   })
 
   it('a 404 naming the profile only means that network is not saved', async () => {
@@ -134,7 +163,24 @@ describe('an older image whose /wifi/show answers 404', () => {
 
     expect([...(wrapper.vm as any).knownSsids]).toEqual(['Workshop'])
     expect(wifiDetails).toHaveBeenCalledTimes(2)
+    expect(openapi).not.toHaveBeenCalled()
     expect(wifiProbe.showUnsupported).toBe(false)
+  })
+
+  it('is forgotten for another printer', async () => {
+    routeMissing()
+    const first = shallowMount(WifiManagerCard, { mocks: mocks() })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wifiProbe.showUnsupported).toBe(true)
+    first.destroy()
+
+    basePath.mockReturnValue('http://printer-b/server/aux')
+    wifiSaved.mockResolvedValue({ data: [{ name: 'Guest', uuid: 'u2', device: 'wlan0' }] })
+    const second = shallowMount(WifiManagerCard, { mocks: mocks() })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wifiProbe.showUnsupported).toBe(false)
+    expect(wifiProbe.savedUnsupported).toBe(false)
+    expect([...(second.vm as any).knownSsids]).toEqual(['Guest'])
   })
 })
 
@@ -165,6 +211,15 @@ describe('the join dialog', () => {
     expect(card.passwordError).toBeNull()
   })
 
+  it('forgets the password once the request is built', async () => {
+    wifiConnect.mockReturnValue(new Promise(() => {}))
+    const { card } = await open()
+    card.password = 'correct horse'
+    card.connectWithPassword()
+    expect(wifiConnect).toHaveBeenCalledWith({ ssid: 'Guest', password: 'correct horse' })
+    expect(card.password).toBe('')
+  })
+
   it('refuses a key no WPA network takes, before sending it', async () => {
     const { card } = await open()
     card.password = 'short'
@@ -182,38 +237,107 @@ describe('join success detection when the link drops', () => {
     card.selectedNetwork = { ssid: 'Guest', security: 'WPA2', in_use: false }
     card.password = 'correct horse'
     const done = card.connectToSelected()
-    return { card, done }
+    return { wrapper, card, done }
   }
+  const connectError = () => expect(emit).not.toHaveBeenCalledWith(expect.stringContaining('app.wifi.msg.connect.error'), expect.anything())
 
   it('reports success when the printer answers on the new network', async () => {
     wifiConnect.mockRejectedValue(dropped())
     wifiCurrent.mockRejectedValueOnce(dropped()).mockResolvedValue({ data: { ssid: 'Guest', in_use: true } })
-    const { done } = await join()
-    await vi.advanceTimersByTimeAsync(20000)
+    const { card, done } = await join()
+    await vi.advanceTimersByTimeAsync(6000)
     await done
 
     expect(emit).toHaveBeenCalledWith('app.wifi.msg.connect.success Guest', { type: 'success', timeout: 2000 })
-    expect(emit).not.toHaveBeenCalledWith(expect.stringContaining('app.wifi.msg.connect.error'), expect.anything())
+    expect(card.joinCheck).toBeNull()
+    connectError()
   })
 
-  it('says it is switching, not failed, when the printer is out of reach', async () => {
-    wifiConnect.mockRejectedValue(status(504))
+  it('the old network, or none, before the deadline is still joining: nothing is said to have failed', async () => {
+    wifiConnect.mockRejectedValue(dropped())
+    wifiCurrent.mockResolvedValueOnce({ data: null }).mockResolvedValue({ data: { ssid: 'Workshop', in_use: true } })
+    const { wrapper, card } = await join()
+    await vi.advanceTimersByTimeAsync(45000)
+
+    expect(card.joinCheck).toEqual({ ssid: 'Guest', previous: 'Workshop', phase: 'checking' })
+    expect(wrapper.find('[data-tid=wifi-join-check]').attributes('data-phase')).toBe('checking')
+    expect(wrapper.find('[data-tid=wifi-join-check-text]').text()).toBe('app.wifi.join.checking')
+    expect(emit).not.toHaveBeenCalled()
+  })
+
+  it('pauses the 5 s rescan while it checks', async () => {
+    wifiConnect.mockRejectedValue(dropped())
     wifiCurrent.mockRejectedValue(dropped())
-    const { done } = await join()
-    await vi.advanceTimersByTimeAsync(20000)
-    await done
-
-    expect(emit).toHaveBeenCalledWith('app.wifi.msg.connect.switching', { type: 'primary', timeout: 10000 })
-    expect(emit).not.toHaveBeenCalledWith(expect.stringContaining('app.wifi.msg.connect.error'), expect.anything())
+    const { wrapper } = await join()
+    const scans = wifiScan.mock.calls.length
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(wifiScan.mock.calls.length).toBe(scans)
+    ;(wrapper.vm as any).fetchDevices() // the Scan button too
+    expect(wifiScan.mock.calls.length).toBe(scans)
   })
 
-  it('says it did not join when the printer answers on another network', async () => {
+  it('says it did not join only when the printer answers on another network after the deadline', async () => {
     wifiConnect.mockRejectedValue(dropped())
     wifiCurrent.mockResolvedValue({ data: { ssid: 'Workshop', in_use: true } })
-    const { done } = await join()
-    await vi.advanceTimersByTimeAsync(20000)
+    const { card, done } = await join()
+    await vi.advanceTimersByTimeAsync(80000)
     await done
 
+    expect(emit).toHaveBeenCalledWith('app.wifi.msg.connect.not_joined', { type: 'error', timeout: 8000 })
+    expect(card.joinCheck).toBeNull()
+  })
+
+  it('on no network after the deadline: did not join, and on none', async () => {
+    wifiConnect.mockRejectedValue(dropped())
+    wifiCurrent.mockResolvedValue({ data: null })
+    const { done } = await join()
+    await vi.advanceTimersByTimeAsync(80000)
+    await done
+    expect(emit).toHaveBeenCalledWith('app.wifi.msg.connect.not_joined_offline', { type: 'error', timeout: 8000 })
+  })
+
+  it('out of reach after the deadline: a warning that contact was lost, with steps to reconnect', async () => {
+    wifiConnect.mockRejectedValue(status(504))
+    wifiCurrent.mockRejectedValue(dropped())
+    const { wrapper, card, done } = await join()
+    wifiScan.mockRejectedValue(dropped()) // out of reach for the scan too
+    await vi.advanceTimersByTimeAsync(80000)
+    await done
+
+    expect(card.joinCheck).toEqual({ ssid: 'Guest', previous: 'Workshop', phase: 'lost' })
+    expect(wrapper.find('[data-tid=wifi-join-check-text]').text()).toBe('app.wifi.join.lost')
+    expect(wrapper.findAll('[data-tid=wifi-join-steps] li').wrappers.map(w => w.text())).toEqual([
+      'app.wifi.join.step_join', 'app.wifi.join.step_previous', 'app.wifi.join.step_other'
+    ])
+    expect(emit).not.toHaveBeenCalled()
+  })
+
+  it('a later scan that reaches the printer on the new network settles it', async () => {
+    wifiConnect.mockRejectedValue(dropped())
+    wifiCurrent.mockRejectedValue(dropped())
+    const { card, done } = await join()
+    wifiScan.mockRejectedValue(dropped())
+    await vi.advanceTimersByTimeAsync(80000)
+    await done
+    expect(card.joinCheck?.phase).toBe('lost')
+
+    wifiScan.mockResolvedValue({ data: [{ ...NETWORKS[0], in_use: false }, { ...NETWORKS[1], in_use: true }] })
+    await card.fetchDevices()
+    expect(card.joinCheck).toBeNull()
+    expect(emit).toHaveBeenCalledWith('app.wifi.msg.connect.success Guest', { type: 'success', timeout: 2000 })
+  })
+
+  it('a later scan that finds it on the old network says it did not join', async () => {
+    wifiConnect.mockRejectedValue(dropped())
+    wifiCurrent.mockRejectedValue(dropped())
+    const { card, done } = await join()
+    wifiScan.mockRejectedValue(dropped())
+    await vi.advanceTimersByTimeAsync(80000)
+    await done
+
+    wifiScan.mockResolvedValue({ data: NETWORKS })
+    await card.fetchDevices()
+    expect(card.joinCheck).toBeNull()
     expect(emit).toHaveBeenCalledWith('app.wifi.msg.connect.not_joined', { type: 'error', timeout: 8000 })
   })
 

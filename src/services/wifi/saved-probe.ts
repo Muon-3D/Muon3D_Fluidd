@@ -12,12 +12,22 @@ export const wifiProbe = {
   savedUnsupported: false,
   /** SSIDs `/wifi/show` has already been asked about on such a printer. */
   asked: new Set<string>(),
-  /** `/wifi/show` answered a bare 404 too: an image with neither route, so no network is known saved. */
-  showUnsupported: false
+  /** `/wifi/show` is missing too, by the printer's own openapi.json: no network is known saved. */
+  showUnsupported: false,
+  /** The printer and route the above is about. */
+  printer: ''
 }
 
 export function resetWifiProbe (): void {
   wifiProbe.savedUnsupported = false
   wifiProbe.showUnsupported = false
+  wifiProbe.printer = ''
   wifiProbe.asked = new Set<string>()
+}
+
+/** What is known holds for one printer over one route: forget it when either changes. */
+export function useWifiProbeFor (printer: string): void {
+  if (wifiProbe.printer === printer) return
+  resetWifiProbe()
+  wifiProbe.printer = printer
 }

@@ -1,0 +1,181 @@
+/**
+ * KAN-6404 / KAN-6776: joining a network from Control's Wi-Fi page.
+ *
+ * - The password dialog shows words, not locale keys. An empty password is sent as none, and a key
+ *   no WPA network takes is refused before it is sent.
+ * - A scan the printer refuses with 409 (busy) is asked again, with no error shown.
+ * - An older image without /wifi/show (by its own openapi.json) still lists its networks.
+ * - A join whose answer never comes is checked with GET /wifi/current: joined, not joined (only after the
+ *   printer's join deadline), or contact lost with steps. MuonOS's "restored" answer is a failed join.
+ *
+ * Each test changes the Aux API with page.route only; the shared mock stays as it is.
+ */
+import { test, expect } from '../fixtures'
+import { usePrinter } from './printer'
+
+type Page = import('@playwright/test').Page
+type Json = Record<string, unknown>
+
+const AUX = '**/server/aux'
+const OFFICE = { in_use: true, ssid: 'Office', bssid: 'AA:BB:CC:00:00:03', mode: 'Infra', chan: 11, freq: 2462, rate: 130, signal: 41, security: 'WPA2 WPA3' }
+const WORKSHOP = { ...OFFICE, ssid: 'Workshop', bssid: 'AA:BB:CC:00:00:01' }
+
+/** Nothing saved, so Office asks for a password. */
+async function nothingSaved (page: Page) {
+  await page.route(`${AUX}/wifi/saved**`, route => route.fulfill({ json: [] }))
+}
+
+async function openJoinDialog (page: Page) {
+  await page.getByTestId('wifi-networks').locator('[data-ssid="Office"]').getByRole('button', { name: 'Connect' }).click()
+  await page.getByTestId('wifi-proceed').click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('heading', { name: 'Password for Office' })).toBeVisible()
+  return dialog
+}
+
+/** GET /wifi/current answers from `answer`, which returns a network, null, or 'drop'. */
+async function routeCurrent (page: Page, answer: (n: number) => Json | null | 'drop') {
+  const hits = { n: 0 }
+  await page.route(`${AUX}/wifi/current**`, route => {
+    const a = answer(hits.n++)
+    return a === 'drop' ? route.abort('failed') : route.fulfill({ json: a })
+  })
+  return hits
+}
+
+/** Each check waits 3 s on the fake clock, then asks the printer. */
+async function checks (page: Page, hits: { n: number }, count: number) {
+  for (let i = 0; i < count; i++) {
+    const before = hits.n
+    await page.clock.runFor(3000)
+    await expect.poll(() => hits.n).toBeGreaterThan(before)
+  }
+}
+
+/** Joins Office with a password, the join's own answer dropping. */
+async function joinDropped (page: Page) {
+  await page.route(`${AUX}/wifi/connect`, route => route.abort('failed'))
+  const dialog = await openJoinDialog(page)
+  await dialog.locator('input[type=password]').fill('correct horse')
+  await dialog.getByTestId('wifi-connect').click()
+  await expect(page.getByTestId('wifi-join-check')).toHaveAttribute('data-phase', 'checking')
+  await expect(page.getByTestId('wifi-join-check-text')).toHaveText('No answer from the printer while it joins Office. Asking it again for up to a minute.')
+}
+
+test.describe('joining a network (KAN-6404, KAN-6776)', () => {
+  test('the dialog has real words, refuses a bad key before sending, and sends an empty one as none', async ({ page, open }) => {
+    await usePrinter(page)
+    await nothingSaved(page)
+    const posts: Json[] = []
+    await page.route(`${AUX}/wifi/connect`, route => {
+      posts.push(route.request().postDataJSON())
+      return route.fulfill({ json: { status: 'connecting', ssid: 'Office', replaced: false } })
+    })
+    await open('/wifi')
+    const dialog = await openJoinDialog(page)
+    await expect(dialog.getByTestId('wifi-connect')).toHaveText('Connect')
+    await expect(dialog.getByTestId('wifi-password-hint')).toHaveText('Leave it empty if the printer has already saved this network.')
+    await expect(page.getByText('app.general', { exact: false })).toHaveCount(0)
+    await expect(page.getByText('app.wifi', { exact: false })).toHaveCount(0)
+
+    await dialog.locator('input[type=password]').fill('short')
+    await dialog.getByTestId('wifi-connect').click()
+    await expect(dialog.getByText('A Wi-Fi password is 8 to 63 characters, or 64 hexadecimal digits.')).toBeVisible()
+    expect(posts).toEqual([])
+
+    await dialog.locator('input[type=password]').fill('')
+    await dialog.getByTestId('wifi-connect').click()
+    await expect(page.getByText('Sucessfully Connected to Office')).toBeVisible()
+    expect(posts).toEqual([{ ssid: 'Office' }])
+  })
+
+  test('a scan answered 409 (busy) is asked again, and the list shows with no error', async ({ page, open }) => {
+    await usePrinter(page)
+    const scans = { n: 0 }
+    await page.route(`${AUX}/wifi/scan**`, route => {
+      if (scans.n++ < 2) return route.fulfill({ status: 409, json: { detail: 'at most 4 Wi-Fi operations may be in flight at once' } })
+      return route.fallback()
+    })
+    await open('/wifi')
+    await expect(page.getByTestId('wifi-networks').locator('[data-ssid="Office"]')).toBeVisible({ timeout: 15_000 })
+    expect(scans.n).toBeGreaterThanOrEqual(3)
+    await expect(page.getByTestId('wifi-route-problem')).toHaveCount(0)
+    await expect(page.getByTestId('flash-message')).toHaveCount(0)
+  })
+
+  test('an older image with neither /wifi/saved nor /wifi/show lists its networks and asks for passwords', async ({ page, open }) => {
+    await usePrinter(page)
+    const shows = { n: 0 }
+    await page.route(`${AUX}/wifi/saved**`, route => route.fulfill({ status: 404, json: { detail: 'Not Found' } }))
+    await page.route(`${AUX}/wifi/show**`, route => { shows.n++; return route.fulfill({ status: 404, json: { detail: 'Not Found' } }) })
+    // The mock's openapi.json lists no paths: the printer itself has no /wifi/show.
+    await open('/wifi')
+    await expect(page.getByTestId('wifi-networks').locator('[data-ssid="Office"]')).toBeVisible()
+    await expect(page.getByTestId('wifi-connected')).toContainText('Workshop')
+    await openJoinDialog(page)
+    expect(shows.n).toBe(1)
+    await expect(page.getByTestId('flash-message')).toHaveCount(0)
+  })
+
+  test.describe('a join whose answer never comes', () => {
+    test.beforeEach(async ({ page }) => {
+      await page.clock.install()
+      await usePrinter(page)
+      await nothingSaved(page)
+    })
+
+    test('joined: the printer answers on the new network', async ({ page, open }) => {
+      const hits = await routeCurrent(page, n => n === 0 ? 'drop' : OFFICE)
+      await open('/wifi')
+      await joinDropped(page)
+      await checks(page, hits, 2)
+      await expect(page.getByText('Sucessfully Connected to Office')).toBeVisible()
+      await expect(page.getByTestId('wifi-join-check')).toHaveCount(0)
+      await expect(page.getByText('Error when connecting', { exact: false })).toHaveCount(0)
+    })
+
+    test('not joined: only once the printer answers on the old network after its join deadline', async ({ page, open }) => {
+      const hits = await routeCurrent(page, () => WORKSHOP)
+      await open('/wifi')
+      await joinDropped(page)
+      await checks(page, hits, 10) // 30 s: WPA and DHCP can take this long
+      await expect(page.getByTestId('wifi-join-check')).toHaveAttribute('data-phase', 'checking')
+      await expect(page.getByText('did not join', { exact: false })).toHaveCount(0)
+      await checks(page, hits, 15) // past 75 s
+      await expect(page.getByText('The printer did not join Office. It is on Workshop.')).toBeVisible()
+      await expect(page.getByTestId('wifi-join-check')).toHaveCount(0)
+    })
+
+    test('out of reach: says contact was lost, where it goes back to, and how to reconnect', async ({ page, open }) => {
+      const hits = await routeCurrent(page, () => 'drop')
+      await open('/wifi')
+      await page.route(`${AUX}/wifi/scan**`, route => route.abort('failed'))
+      await joinDropped(page)
+      await checks(page, hits, 25)
+      const check = page.getByTestId('wifi-join-check')
+      await expect(check).toHaveAttribute('data-phase', 'lost')
+      await expect(page.getByTestId('wifi-join-check-text')).toHaveText("Lost contact with the printer while it joins Office. If it can't join, it goes back to Workshop.")
+      await expect(page.getByTestId('wifi-join-steps').locator('li')).toHaveText([
+        'Put this device on Office, then reload this page.',
+        'If the join failed, put this device back on Workshop, then reload this page.',
+        "Or connect over Bluetooth, or on the printer's hotspot if it is on."
+      ])
+      await expect(page.getByText('Error when connecting', { exact: false })).toHaveCount(0)
+      await expect(page.getByText('did not join', { exact: false })).toHaveCount(0)
+    })
+  })
+
+  test('restored: the printer said it went back, so the join failed', async ({ page, open }) => {
+    await usePrinter(page)
+    await nothingSaved(page)
+    await page.route(`${AUX}/wifi/connect`, route => route.fulfill({
+      json: { status: 'restored', ssid: 'Workshop', replaced: false, code: 'wrong_password', restored: true, warning: "Could not connect to 'Office' (Secrets were required), re-connected to 'Workshop'." }
+    }))
+    await open('/wifi')
+    const dialog = await openJoinDialog(page)
+    await dialog.locator('input[type=password]').fill('wrong horse')
+    await dialog.getByTestId('wifi-connect').click()
+    await expect(page.getByText('Could not join Office. The printer went back to Workshop.')).toBeVisible()
+    await expect(page.getByText('Sucessfully Connected', { exact: false })).toHaveCount(0)
+  })
+})

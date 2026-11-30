@@ -25,32 +25,50 @@ export function restoredFrom (data: unknown): { previous: string, warning: strin
 
 export type JoinOutcome = 'joined' | 'failed' | 'unknown'
 
-/** After a dropped join: about 20 s for the link to come back. */
-export const JOIN_CHECK_DELAYS_MS = [2000, 3000, 5000, 5000, 5000]
+export interface JoinCheck {
+  outcome: JoinOutcome
+  /** For `failed`: the network the printer answered on after the deadline, '' for none. */
+  current: string
+}
+
+/**
+ * MuonOS finishes a join, and any restore of the previous network, inside its
+ * 60 s request deadline (PROXY_REQUEST_TIMEOUT_S). Until then the printer
+ * answering on the old network, or on none, only means it is still switching.
+ * 15 s more lets the link come back.
+ */
+export const JOIN_DEADLINE_MS = 75_000
+export const JOIN_CHECK_EVERY_MS = 3000
 
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
 /**
- * Asks `current` (GET /wifi/current) until the printer answers. `joined` when
- * it is on `ssid`, `failed` when it answers on another network, `unknown`
- * when it never answers (this device is no longer on the printer's network).
+ * Asks `current` (GET /wifi/current) every few seconds from `since` (when the
+ * join was sent). `joined` as soon as the printer is on `ssid`. `failed` only
+ * when it answers after the deadline on another network, or on none. `unknown`
+ * when it gave no answer after the deadline: this device can't reach it now.
  */
 export async function confirmJoin (
   ssid: string,
-  current: () => Promise<{ ssid?: string | null, in_use?: boolean } | null | undefined>,
-  { delays = JOIN_CHECK_DELAYS_MS, wanted = () => true }: { delays?: number[], wanted?: () => boolean } = {}
-): Promise<JoinOutcome> {
-  let answered = false
-  for (const delay of delays) {
-    await sleep(delay)
-    if (!wanted()) break
+  current: () => Promise<{ ssid?: string | null } | null | undefined>,
+  {
+    since = Date.now(),
+    deadlineMs = JOIN_DEADLINE_MS,
+    everyMs = JOIN_CHECK_EVERY_MS,
+    wanted = () => true
+  }: { since?: number, deadlineMs?: number, everyMs?: number, wanted?: () => boolean } = {}
+): Promise<JoinCheck> {
+  const target = ssid.trim()
+  for (;;) {
+    await sleep(everyMs)
+    if (!wanted()) return { outcome: 'unknown', current: '' }
+    const late = Date.now() - since >= deadlineMs
     try {
-      const network = await current()
-      answered = true
-      if ((network?.ssid ?? '').trim() === ssid.trim()) return 'joined'
+      const now = ((await current())?.ssid ?? '').trim()
+      if (now === target) return { outcome: 'joined', current: now }
+      if (late) return { outcome: 'failed', current: now }
     } catch {
-      // Still switching, or out of reach: ask again.
+      if (late) return { outcome: 'unknown', current: '' }
     }
   }
-  return answered ? 'failed' : 'unknown'
 }

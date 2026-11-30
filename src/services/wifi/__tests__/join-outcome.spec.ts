@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { confirmJoin, linkDropped, restoredFrom } from '../join-outcome'
+import { JOIN_DEADLINE_MS, confirmJoin, linkDropped, restoredFrom } from '../join-outcome'
 import { isBusy, retryWhileBusy } from '../scan-retry'
 
 const answered = (status: number) => ({ response: { status } })
@@ -30,20 +30,32 @@ describe('restoredFrom', () => {
 })
 
 describe('confirmJoin', () => {
-  it('is joined as soon as the printer answers on the network', async () => {
-    let calls = 0
+  const run = (answers: Array<string | null | Error>, deadlineMs = 10) => {
+    let i = 0
     const current = async () => {
-      calls++
-      if (calls < 3) throw new Error('Network Error')
-      return { ssid: 'Guest', in_use: true }
+      const a = answers[Math.min(i++, answers.length - 1)]
+      if (a instanceof Error) throw a
+      return { ssid: a }
     }
-    expect(await confirmJoin('Guest', current, { delays: [0, 0, 0, 0] })).toBe('joined')
-    expect(calls).toBe(3)
+    return confirmJoin('Guest', current, { since: Date.now(), deadlineMs, everyMs: 1 })
+  }
+
+  it('is joined as soon as the printer answers on the network', async () => {
+    expect(await run([new Error('Network Error'), null, 'Guest'], 10_000)).toEqual({ outcome: 'joined', current: 'Guest' })
   })
 
-  it('is unknown when the printer never answers, failed when it answers elsewhere', async () => {
-    expect(await confirmJoin('Guest', async () => { throw new Error('x') }, { delays: [0, 0] })).toBe('unknown')
-    expect(await confirmJoin('Guest', async () => ({ ssid: 'Workshop' }), { delays: [0, 0] })).toBe('failed')
+  it('keeps asking past another network, or none, until the deadline', async () => {
+    expect(await run(['Workshop', null, 'Workshop', 'Guest'], 10_000)).toEqual({ outcome: 'joined', current: 'Guest' })
+  })
+
+  it('after the deadline: failed on another network or none, unknown with no answer', async () => {
+    expect(await run(['Workshop'])).toEqual({ outcome: 'failed', current: 'Workshop' })
+    expect(await run([null])).toEqual({ outcome: 'failed', current: '' })
+    expect(await run([new Error('x')])).toEqual({ outcome: 'unknown', current: '' })
+  })
+
+  it('waits the printer\'s own 60 s join deadline and more by default', () => {
+    expect(JOIN_DEADLINE_MS).toBeGreaterThanOrEqual(60_000)
   })
 })
 
