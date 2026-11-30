@@ -515,6 +515,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       case 'connect-local': return this.connectLocal(e)
       case 'connect-cloud': return this.connectCloud(e, 'relay')
       case 'retry-bluetooth':
+        if (!idOf(e)) return
+        return this.connectOverBluetooth(e)
       case 'connect-bluetooth':
         return this.connectOverBluetooth(e)
       case 'connect': return this.openFoundEntry(e)
@@ -602,9 +604,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const id = idOf(e)
     if (!id) {
       if (auto || !e.nearby) return
+      const expected = { ...e.nearby }
       const picked = chosen ?? await lookNearby()
       if (!picked?.endpointId) return
-      if (picked.deviceId !== e.nearby.deviceId && !isPrinter(e.nearby, picked.endpointId)) {
+      if (!isPrinter(expected, picked.endpointId)) {
         this.notice = `That device isn't ${e.name}. Choose ${e.name} in the Bluetooth list.`
         return
       }

@@ -1143,7 +1143,7 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     if (e.row?.action === 'set-up') return [{ id: 'set-up', label: 'Set up' }]
     const actions = this.foundActions(e)
     const primary = actions.find(a => a.id === 'ask') ?? actions.find(a => a.id === 'link') ?? actions.find(a => a.id === 'connect')
-    const routes = actions.filter(a => !a.disabled && (a.id === 'connect-local' || a.id === 'connect-bluetooth'))
+    const routes = actions.filter(a => a.id === 'connect-local' || a.id === 'connect-bluetooth')
     return primary ? [{ ...primary, label: primary.id === 'ask' ? 'Ask its owner' : 'Add' }, ...routes] : routes
   }
 

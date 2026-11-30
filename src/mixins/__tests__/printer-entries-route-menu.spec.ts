@@ -137,13 +137,12 @@ describe('routes for a printer you do not own', () => {
   })
 
   it.each(['picked', 'cancelled', 'wrong device'])('handles a %s chooser for a Bluetooth sighting with no full ID', async outcome => {
-    const sighting = { deviceId: 'boxwood', device: {} as nearby.NearbyPrinter['device'] } as nearby.NearbyPrinter
-    const picked = {
-      ...sighting,
-      deviceId: outcome === 'picked' ? sighting.deviceId : 'different',
-      endpointId: 'p1'
-    }
-    vi.spyOn(nearby, 'lookNearby').mockResolvedValue(outcome === 'cancelled' ? null : picked)
+    const sighting = { deviceId: 'boxwood', device: {} as nearby.NearbyPrinter['device'], advert: { endpointPrefix: 'p1' } } as nearby.NearbyPrinter
+    vi.spyOn(nearby, 'lookNearby').mockImplementation(async () => {
+      if (outcome === 'cancelled') return null
+      sighting.endpointId = outcome === 'wrong device' ? 'p2' : 'p1'
+      return sighting
+    })
     const found = entry({ section: 'found', cloud: undefined, endpointId: null, linkedTo: 'other', nearby: sighting })
     const vm = { connectCloud: vi.fn(), connectOverBluetooth: methods.connectOverBluetooth, notice: null }
     await methods.onAction.call(vm, found, 'connect-bluetooth')
@@ -153,6 +152,12 @@ describe('routes for a printer you do not own', () => {
       expect(vm.connectCloud).not.toHaveBeenCalled()
       if (outcome === 'wrong device') expect(vm.notice).toContain("That device isn't Boxwood")
     }
+  })
+
+  it('does not retry Bluetooth for a printer without an endpoint ID', async () => {
+    const connectOverBluetooth = vi.fn()
+    await methods.onAction.call({ connectOverBluetooth }, entry({ cloud: undefined, endpointId: null }), 'retry-bluetooth')
+    expect(connectOverBluetooth).not.toHaveBeenCalled()
   })
 
   it('choosing Bluetooth for it holds Bluetooth, with no account', async () => {

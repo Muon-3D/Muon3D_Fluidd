@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
-import { answerConsole, CONSOLE, consoleState, useConsole } from '../fakes/console'
+import { answerConsole, CONSOLE, consoleState, signIn as seedOwnerSession, useConsole } from '../fakes/console'
 import { NOT_PAIRED_HERE, PAIRED_BEFORE, useNearbyPrinters } from '../fakes/blePair'
 
 test.use({ serviceWorkers: 'block' })
@@ -14,25 +14,35 @@ const headers = {
 }
 
 async function consoleAndLan (page: Page) {
+  const owner = consoleState({
+    account: { id: 'owner', email: 'owner@example.test', name: 'Owner' },
+    printers: [{ id: PAIRED_BEFORE.id, name: 'Boxwood', model: 'M1', version: '1.0', linked_at: 0, last_seen: 0, online: true, online_since: 0 }]
+  })
   const guest = consoleState({ account: { id: 'guest', email: 'guest@example.test', name: 'Guest' } })
   const other = consoleState({ account: { id: 'other', email: 'other@example.test', name: 'Other' } })
   await useConsole(page)
+  await seedOwnerSession(page)
   await page.route(`${CONSOLE}/**`, async route => {
     const request = route.request()
     const { pathname } = new URL(request.url())
+    const auth = request.headers().authorization
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     if (pathname === '/v1/links/nearby') {
       const printers = [
         { printer_id: PAIRED_BEFORE.id, name: 'Boxwood', model: 'M1', linked: true, local_addrs: [BOXWOOD_HOST] },
         { printer_id: NOT_PAIRED_HERE.id, name: 'Sloe', model: 'M1', linked: true, local_addrs: [SLOE_HOST] }
       ]
+      if (auth) {
+        const name = auth === 'Bearer e2e-session' ? 'Owner sighting' : auth === 'Bearer access-guest' ? 'Guest sighting' : 'Other sighting'
+        printers.push({ printer_id: name, name, model: 'M1', linked: true, local_addrs: ['192.168.137.26'] })
+      }
       return route.fulfill({ headers, json: { printers } })
     }
     if (pathname === '/v1/auth/sign-in') {
       const state = request.postDataJSON().email === other.account.email ? other : guest
       return route.fulfill({ headers, json: { token: `access-${state.account.id}`, account: state.account } })
     }
-    return answerConsole(route, request.headers().authorization === 'Bearer access-other' ? other : guest)
+    return answerConsole(route, auth === 'Bearer e2e-session' ? owner : auth === 'Bearer access-other' ? other : guest)
   })
   await page.route(`http://${BOXWOOD_HOST}/**`, route => {
     const { pathname } = new URL(route.request().url())
@@ -45,27 +55,27 @@ async function consoleAndLan (page: Page) {
   })
   // Sloe is heard over the radio; the service knows its LAN address, but the scanner doesn't identify it.
   await page.route(`http://${SLOE_HOST}/**`, route => route.abort('connectionrefused'))
+  await page.route('http://192.168.137.26/**', route => route.abort('connectionrefused'))
 }
 
-async function nearbyRoutes (page: Page, email: string | null) {
-  await expect.poll(() => page.evaluate(async () => {
-    const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
-    return cloudState.account?.email ?? null
-  })).toBe(email)
-  await page.evaluate(async () => {
-    const { refreshCloudNearby } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'discovery.ts'].join('/'))
-    await refreshCloudNearby()
-  })
-  await expect.poll(() => page.evaluate(async () => {
-    const { discoveryState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'discovery.ts'].join('/'))
-    return discoveryState.found.find(p => p.name === 'Boxwood')?.health?.state
-  })).toBe('ready')
-  await expect.poll(() => page.evaluate(async () => {
-    const { nearbyState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-ble', 'nearby.ts'].join('/'))
-    return nearbyState.printers.find(p => p.localName.includes('sloe'))?.advert?.unclaimed
-  })).toBe(false)
+async function nearbyRoutes (page: Page, sighting: string | null) {
+  for (const name of ['Owner sighting', 'Guest sighting', 'Other sighting']) {
+    await expect(page.getByText(name, { exact: true })).toHaveCount(name === sighting ? 1 : 0)
+  }
   for (const name of ['Boxwood', 'Sloe']) {
     const row = page.getByTestId('found-list').locator('.row').filter({ has: page.getByText(name, { exact: true }) })
+    if (name === 'Boxwood' && sighting === 'Owner sighting') {
+      await expect(row).toHaveCount(0)
+      await page.getByRole('button', { name: 'Options for Boxwood', exact: true }).click()
+      const menu = page.locator('.v-menu__content.menuable__content__active')
+      for (const label of ['Connect locally', 'Connect over Bluetooth', 'Connect through Muon3D']) {
+        await expect(menu.getByText(label, { exact: true })).toBeVisible()
+      }
+      await page.keyboard.press('Escape')
+      continue
+    }
+    await expect(row).toHaveCount(1)
+    await expect(page.getByRole('button', { name: `Options for ${name}`, exact: true })).toHaveCount(0)
     for (const label of ['Connect locally', 'Connect over Bluetooth']) {
       const route = row.getByRole('button', { name: label, exact: true })
       await expect(route).toBeVisible()
@@ -77,7 +87,25 @@ async function nearbyRoutes (page: Page, email: string | null) {
   await expect(page.getByTestId('offline')).toHaveCount(0)
 }
 
-test('LAN and Bluetooth stay available when signing in and switching between non-owner accounts', async ({ page }) => {
+async function signOut (page: Page) {
+  if (await page.getByTestId('tab-more').isVisible()) await page.getByTestId('tab-more').click()
+  await page.getByRole('button', { name: 'Account', exact: true }).click()
+  await page.getByRole('menuitem', { name: /^Sign out/ }).click()
+  await expect(page.getByTestId('signed-out-page')).toBeVisible()
+  await page.getByRole('link', { name: 'Muon3D home' }).click()
+  await expect(page.getByTestId('sign-in')).toBeVisible()
+}
+
+async function signIn (page: Page, email: string) {
+  await page.getByTestId('sign-in').click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Email', { exact: true }).fill(email)
+  await dialog.getByLabel('Password', { exact: true }).fill('a valid password')
+  await dialog.getByRole('button', { name: 'Sign in', exact: true }).click()
+  await expect(dialog).toBeHidden()
+}
+
+test('LAN and Bluetooth stay available through owner sign-out and a non-owner account switch', async ({ page }) => {
   await consoleAndLan(page)
   await useNearbyPrinters(page, NOT_PAIRED_HERE, { advertise: true, granted: true })
   await page.addInitScript(printer => {
@@ -87,20 +115,13 @@ test('LAN and Bluetooth stay available when signing in and switching between non
   }, NOT_PAIRED_HERE)
   await page.goto('/')
   await ready(page)
+  await nearbyRoutes(page, 'Owner sighting')
+  await signOut(page)
   await nearbyRoutes(page, null)
-
-  await page.getByTestId('sign-in').click()
-  const dialog = page.getByRole('dialog')
-  await dialog.getByLabel('Email', { exact: true }).fill('guest@example.test')
-  await dialog.getByLabel('Password', { exact: true }).fill('a valid password')
-  await dialog.getByRole('button', { name: 'Sign in', exact: true }).click()
-  await expect(dialog).toBeHidden()
-  await nearbyRoutes(page, 'guest@example.test')
-
-  // Adopt a different account in the same document, so a reload cannot hide discovery being lost.
-  await page.evaluate(async () => {
-    const { signIn } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
-    await signIn('other@example.test', 'a valid password')
-  })
-  await nearbyRoutes(page, 'other@example.test')
+  await signIn(page, 'guest@example.test')
+  await nearbyRoutes(page, 'Guest sighting')
+  await signOut(page)
+  await nearbyRoutes(page, null)
+  await signIn(page, 'other@example.test')
+  await nearbyRoutes(page, 'Other sighting')
 })

@@ -6,13 +6,14 @@
  * What a person sees: a third view beside Grid and List. Each of their groups
  * is a bench with its printers drawn standing on it, coloured by state;
  * printers shared with them sit on a shelf tagged with who shared them;
- * printers found nearby wait on hatched ground with one thing to do each. A
+ * printers found nearby wait on hatched ground with the routes they offer. A
  * printer dragged onto "New bench" starts one. A bench folds away and stays
  * folded. The choice of view is kept.
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
+import { NOT_PAIRED_HERE, useNearbyPrinters } from '../fakes/blePair'
 import { usePrinter } from './printer'
 
 const FOUND_HOST = '192.168.77.6'
@@ -48,7 +49,7 @@ async function withAccountPrinters (page: Page, printers: Array<ReturnType<typeo
   return saved
 }
 
-/** `linked`: the found printer is already linked to another account, so its one action is to ask its owner. */
+/** `linked`: the found printer is already linked to another account, so it offers Ask its owner rather than Add. */
 async function withFoundPrinter (page: Page, { linked = false } = {}) {
   await page.route(`${CONSOLE}/v1/links/nearby`, route => route.fulfill({
     status: 200,
@@ -237,6 +238,7 @@ test.describe('signed in', () => {
   })
 
   test('a printer found nearby waits on its own ground and offers its available routes', async ({ page }) => {
+    await useNearbyPrinters(page, NOT_PAIRED_HERE)
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm')])
     await withFoundPrinter(page)
     await openPrinters(page)
@@ -248,6 +250,7 @@ test.describe('signed in', () => {
     // Its routes are shown without hovering, and it is drawn faintly.
     await expect(larch.getByTestId('bench-action-connect-local')).toBeVisible()
     await expect(larch.getByTestId('bench-action-connect-local')).toBeEnabled()
+    await expect(larch.getByTestId('bench-action-connect-bluetooth')).toBeEnabled()
     await expect(larch.locator('svg.pdraw')).toHaveClass(/pdraw--dim/)
     // Not linked to anyone: Add, and it opens the link dialog for that printer.
     await expect(larch.getByTestId('bench-action-link')).toHaveText('Add')
@@ -256,6 +259,7 @@ test.describe('signed in', () => {
   })
 
   test('a found printer linked to another account offers Ask its owner, and it opens the request dialog', async ({ page }) => {
+    await useNearbyPrinters(page, NOT_PAIRED_HERE)
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm')])
     await withFoundPrinter(page, { linked: true })
     await openPrinters(page)
@@ -263,10 +267,27 @@ test.describe('signed in', () => {
     const larch = page.getByTestId('found').locator('[data-tid^="printer-tile-"]').first()
     await expect(larch).toContainText('Larch', { timeout: 30_000 })
     await expect(larch.getByTestId('bench-action-connect-local')).toBeEnabled()
+    await expect(larch.getByTestId('bench-action-connect-bluetooth')).toBeEnabled()
     await expect(larch.getByTestId('bench-action-ask')).toHaveText('Ask its owner')
     await larch.getByTestId('bench-action-ask').click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await expect(page.getByTestId('access-code').or(page.getByTestId('access-outcome'))).toBeVisible()
+  })
+
+  test('a printer heard only over Bluetooth is Nearby and offers Bluetooth but not Local', async ({ page }) => {
+    await useNearbyPrinters(page, NOT_PAIRED_HERE, { advertise: true, granted: true })
+    await page.addInitScript(printer => {
+      localStorage.setItem('muon.ble.printers', JSON.stringify({
+        [`e2e-${printer.advertised}`]: { endpointId: printer.id, localName: printer.advertised }
+      }))
+    }, NOT_PAIRED_HERE)
+    await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm')])
+    await openPrinters(page)
+    await toBench(page)
+    const sloe = page.getByTestId('found').locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Sloe' })
+    await expect(sloe.getByRole('img', { name: /Sloe.*Nearby/ })).toBeVisible()
+    await expect(sloe.getByTestId('bench-action-connect-bluetooth')).toBeEnabled()
+    await expect(sloe.getByTestId('bench-action-connect-local')).toHaveCount(0)
   })
 
   test('nothing matching the search says so in Bench as in Grid and List, and Clear search brings the benches back', async ({ page }, info) => {
