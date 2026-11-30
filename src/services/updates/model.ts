@@ -44,9 +44,9 @@ export interface AuxUpdateStatus {
   last_checked?: string | null;
   error?: string | null;
   release_notes?: string | null;
-  install?: { phase?: string, job_id?: string | null, started_at?: string | null, finished_at?: string | null, progress?: number | null, claimed_version?: string | null, initiated_by?: 'owner' | 'muon' | null, auto_trial_version?: string | null } | null;
+  install?: { phase?: string, job_id?: string | null, started_at?: string | null, finished_at?: string | null, progress?: number | null, claimed_version?: string | null, initiated_by?: 'owner' | 'muon' | null, auto_trial_version?: string | null, error?: UpdateSession['error'] } | null;
   /** The image written to the spare slot ahead of an install; "staged" waits for a person. */
-  stage?: { state?: string, version?: string | null, progress?: number | null, finished_at?: string | null, slot_fingerprint?: Record<string, unknown> | null } | null;
+  stage?: { state?: string, version?: string | null, progress?: number | null, finished_at?: string | null, last_attempt_at?: string | null, last_skip_reason?: string | null, slot_fingerprint?: Record<string, unknown> | null } | null;
   /** The commit after a restart into the new slot. An error here with state "committed" is an old one (see commitPending). */
   commit?: { state?: string, required?: boolean, last_failure?: string | null, error?: { kind?: string, message?: string, occurred_at?: string | null } | null } | null;
   session?: UpdateSession | null;
@@ -90,10 +90,19 @@ export function versionLabel (version: string | null | undefined): { text: strin
 /** The session, or one made from the older fields when the printer predates it. */
 export function sessionOf (status: AuxUpdateStatus | null): UpdateSession | null {
   if (!status) return null
-  if (status.session && status.session.phase) return status.session
+  const reported = status.session
+  if (reported?.phase && reported.phase !== 'idle' &&
+    !(reported.phase === 'verifying' && status.commit?.state === 'failed')) return reported
   const state = status.state ?? ''
   if (state === 'installing') return { phase: 'installing', from_version: status.current_version, to_version: status.target_version, job_id: status.install?.job_id }
   if (state === 'rebooting') return { phase: 'rebooting', from_version: status.current_version, to_version: status.target_version, job_id: status.install?.job_id }
+  const stageReason = status.stage?.last_skip_reason
+  if (status.stage?.state === 'idle' && (stageReason === 'the automatic trial rolled back' || stageReason === 'this build already failed an automatic trial')) {
+    return { phase: 'rolled_back', from_version: status.current_version, to_version: status.install?.auto_trial_version }
+  }
+  if (status.commit?.state === 'failed') {
+    return { phase: 'failed', to_version: status.current_version, finished_at: status.commit.last_failure ?? status.commit.error?.occurred_at, error: status.commit.error }
+  }
   // Verifying only when the commit says so. A top-level state of commit_pending can last for
   // hours with the commit committed (MuonOS records it so), and was a perpetual bar.
   if (commitPending(status)) return { phase: 'verifying', to_version: status.current_version }
@@ -101,9 +110,21 @@ export function sessionOf (status: AuxUpdateStatus | null): UpdateSession | null
   // remember() adopts only if it began after the person pressed Install.
   const ip = status.install?.phase
   if (ip === 'failed' || ip === 'rolled_back') {
-    return { phase: ip, job_id: status.install?.job_id, from_version: status.current_version, to_version: status.target_version, started_at: status.install?.started_at, finished_at: status.install?.finished_at }
+    return { phase: ip, job_id: status.install?.job_id, from_version: status.current_version, to_version: status.install?.claimed_version ?? status.install?.auto_trial_version ?? status.target_version, started_at: status.install?.started_at, finished_at: status.install?.finished_at, error: status.install?.error }
   }
-  return null
+  if (status.stage?.state === 'idle' && (stageReason?.startsWith('the staging write did not finish:') ||
+    stageReason?.startsWith('the slot was written but could not be fingerprinted:') ||
+    stageReason === 'rugix reported no usable slot timestamps, so the write cannot be accounted for later')) {
+    return { phase: 'failed', to_version: status.install?.auto_trial_version ?? status.target_version, finished_at: status.stage.last_attempt_at }
+  }
+  return reported?.phase === 'idle' ? reported : null
+}
+
+type FailureSession = UpdateSession & { phase: 'failed' | 'rolled_back' }
+
+export function failureSession (status: AuxUpdateStatus | null): FailureSession | null {
+  const session = sessionOf(status)
+  return session?.phase === 'failed' || session?.phase === 'rolled_back' ? session as FailureSession : null
 }
 
 /**
@@ -121,7 +142,7 @@ export function commitPending (status: AuxUpdateStatus | null): boolean {
 
 /** Public Aux status can redact the install origin and automatic trial version. */
 export function backgroundInstallState (status: AuxUpdateStatus | null): 'quiet' | 'waiting' | null {
-  if (!status) return null
+  if (!status || failureSession(status)) return null
   const phase = status.install?.phase
   const installing = status.state === 'installing' || status.state === 'rebooting' ||
     phase === 'resolving' || phase === 'downloading' || phase === 'installing' || phase === 'rebooting' ||
@@ -367,7 +388,7 @@ export function updateHeadline (phase: SessionPhase | 'offline' | 'late', progre
     case 'rolled_back':
       return { title: 'Previous version restored', text: 'The previous version has been restored. You can retry the update.' }
     case 'failed':
-      return { title: 'Update failed', text: 'The update was not installed. You can retry.' }
+      return { title: 'Update failed', text: 'The printer could not finish the update. You can retry.' }
     default:
       return { title: 'Up to date', text: '' }
   }

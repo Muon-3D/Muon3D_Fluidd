@@ -18,9 +18,9 @@ export default defineConfig({
   testIgnore: ['offline/**', 'year/**', 'first-paint/**', 'accounts/**'], // e2e/year, e2e/first-paint and e2e/accounts run with their flags on: playwright.year.config.ts, playwright.first-paint.config.ts, playwright.accounts.config.ts
   globalSetup: './global-setup.ts',
   // The whole run, warm-up included: a cold vite in CI can take minutes.
-  // 37 min, under the 40-min job limit in .github/workflows/e2e.yml (D-117), leaving
-  // time to write the blob report. At 35 it cut shard 2 (442 tests) before the job limit did.
-  globalTimeout: 37 * 60_000,
+  // 45 min, under the 50-min job limit, leaving time to write the blob report.
+  // At 37 it cut shard 3 on develop and shard 2 twice in KAN-7476, while tests were still completing.
+  globalTimeout: 45 * 60_000,
   outputDir: '../test-results',
   timeout: 90_000,
   expect: { timeout: 15_000 },
@@ -38,7 +38,7 @@ export default defineConfig({
   // them so no shard gets more than its share. Estimated on 20 Nov 2026 (KAN-5192) from the CI run on cb78e856, wall minutes a shard:
   // before 28.7, 30.3, 24.8, 18.0, 29.9, 30.2 (with the unconditional launchOptions: 28.7, 26.9, 28.2, 18.0, 26.4, 33.7, and
   // 38 on shard 3 in the failing runs); after 28.1, 28.1, 27.8, 21.7, 28.1, 28.1. Re-balance by moving a file between those
-  // folders (keep imports relative), or add a shard (the .github matrix and the 6 in the CI command), when a shard drifts toward its 37 min limit.
+  // folders (keep imports relative), or add a shard (the .github matrix and the 6 in the CI command), when a shard drifts toward its 45 min limit.
   fullyParallel: true,
   workers: process.env.CI ? 2 : 3,
   // Two retries in CI (14 Nov): on the 2-core runner one or two heavy tests a run time out on both of two tries

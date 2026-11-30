@@ -742,23 +742,78 @@ test.describe('An update staged on the spare slot (real Boxwood status)', () => 
     // The page's own content, which is there at both sizes (the phone header has no page-title).
     await expect(page.getByTestId('overview-page')).toBeVisible()
     const notice = page.getByTestId('update-background')
-    await expect(notice).toHaveText('Installed in the background, applies on restart')
-    await expect(notice.getByRole('link')).toHaveCount(0)
+    await expect(notice).toHaveText('Update ready')
+    await expect(notice).toHaveAttribute('href', /\/settings#versions$/)
     await expect(page.getByTestId('update-banner')).toHaveCount(0)
     await expect(page.getByText('Verifying update')).toHaveCount(0)
     await expect(page.getByRole('status').filter({ hasText: /Restarting|Restart delayed|Verifying/ })).toHaveCount(0)
   })
 
-  test('shows no progress screen while a background update is being written', async ({ page, open }) => {
+  test('shows a compact state instead of a blank Updating page while a background update is being written', async ({ page, open }) => {
     await usePrinter(page)
     await page.route('**/server/aux/update/status', route => route.fulfill({ json: { ...BOXWOOD_STAGED, stage: { state: 'staging', progress: 58 } } }))
     const status = page.waitForResponse('**/server/aux/update/status')
     await open('/updating')
     await status
+    await expect(page.getByTestId('update-background')).toHaveText('Update in progress in the background')
     await expect(page.getByTestId('updating-page')).toHaveCount(0)
     await expect(page.getByTestId('update-banner')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Back to Overview' }).click()
+    await expect(page.getByTestId('overview-page')).toBeVisible()
     await expect(page.getByTestId('update-background')).toHaveCount(0)
   })
+
+  test('a background notice replaces steps on Updating once an unclaimed install is only staged', async ({ page, open }) => {
+    await usePrinter(page)
+    let status: unknown = { ...BOXWOOD_STAGED, state: 'installing' }
+    await page.route('**/server/aux/update/status', route => route.fulfill({ json: status }))
+    await open('/updating')
+    await expect(page.getByTestId('updating-installing')).toContainText('Step 1 of 4')
+    status = BOXWOOD_STAGED
+    await page.reload()
+    await expect(page.getByTestId('update-background')).toHaveText('Update ready')
+    await expect(page.getByTestId('updating-page')).toHaveCount(0)
+    await expect(page.getByTestId('update-banner')).toHaveCount(0)
+  })
+
+  test('verification on a booted staged image stays quiet rather than showing install steps', async ({ page, open }) => {
+    await usePrinter(page)
+    await page.route('**/server/aux/update/status', route => route.fulfill({
+      json: {
+        ...BOXWOOD_STAGED,
+        current_version: BOXWOOD_STAGED.stage?.version,
+        state: 'commit_pending',
+        requires_commit: true,
+        commit: { state: 'verifying' },
+        install: { phase: 'idle', claimed_version: null }
+      }
+    }))
+    await open('/updating')
+    await expect(page.getByTestId('update-background')).toHaveText('Update in progress in the background')
+    await expect(page.getByTestId('updating-page')).toHaveCount(0)
+    await expect(page.getByTestId('update-banner')).toHaveCount(0)
+  })
+
+  for (const [name, report, title] of [
+    ['automatic rollback', { stage: { state: 'idle', last_skip_reason: 'the automatic trial rolled back' } }, 'Previous version restored'],
+    ['failed automatic install', { install: { phase: 'failed' } }, 'Update failed'],
+    ['failed commit', { requires_commit: true, commit: { state: 'failed', error: { message: 'Health check failed' } } }, 'Update failed']
+  ] as const) {
+    test(`shows ${name} without claiming an update is still under way`, async ({ page, open }) => {
+      await usePrinter(page)
+      await page.route('**/server/aux/update/status', route => route.fulfill({ json: { ...BOXWOOD_STAGED, ...report } }))
+      await open('/')
+      const banner = page.getByTestId('update-banner')
+      await expect(banner).toContainText(title)
+      await expect(banner).not.toContainText('Verifying update')
+      await expect(page.getByTestId('update-background')).toHaveCount(0)
+      await banner.click()
+      const screen = page.getByRole('status').filter({ has: page.getByRole('heading', { name: title, exact: true }) })
+      await expect(screen).toContainText(title)
+      await expect(screen.getByRole('progressbar')).toHaveCount(0)
+      if (name === 'failed commit') await expect(screen).toContainText('Health check failed')
+    })
+  }
 
   test('the bar DOES show for a real install under way, so its absence elsewhere means something', async ({ page, open }) => {
     await usePrinter(page)

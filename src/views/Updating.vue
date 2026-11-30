@@ -1,6 +1,16 @@
 <template>
+  <div v-if="backgroundInstall">
+    <update-banner :background="backgroundInstall" />
+    <button
+      type="button"
+      class="cbtn cbtn--ghost"
+      @click="leave"
+    >
+      Back to Overview
+    </button>
+  </div>
   <updating-screen
-    v-if="!backgroundInstall"
+    v-else
     :printer-name="printerName"
     can-leave
     data-tid="updating-page"
@@ -12,6 +22,7 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
+import UpdateBanner from '@/components/updates/UpdateBanner.vue'
 import UpdatingScreen from '@/components/updates/UpdatingScreen.vue'
 import { currentBackgroundInstall, poll } from '@/services/updates/watch'
 import { scopedPath } from '@/router/printerPagePaths'
@@ -25,10 +36,10 @@ import { printerNameParts } from '@/util/printer-name'
  * running. While the printer restarts, the connection screens show the
  * same thing.
  */
-@Component({ components: { UpdatingScreen } })
+@Component({ components: { UpdateBanner, UpdatingScreen } })
 export default class Updating extends Mixins(StateMixin) {
-  get backgroundInstall (): boolean {
-    return !!currentBackgroundInstall()
+  get backgroundInstall () {
+    return currentBackgroundInstall()
   }
 
   get printerName (): string {

@@ -879,8 +879,9 @@ app:
         You are using an old version of %{name} that does not support all
         features of Control.<br>Update %{name} to at least %{version}.
     status:
+      background_in_progress: Update in progress in the background
       finished: Updates finished
-      installed_in_background: Installed in the background, applies on restart
+      ready: Update ready
       updating: Updating...
     title: Software Updates
     tooltip:

@@ -60,7 +60,7 @@
 
         <update-banner
           v-if="showUpdateBanner"
-          :background="backgroundUpdateWaiting"
+          :background="backgroundUpdateWaiting ? 'waiting' : null"
         />
 
         <deletion-notice v-if="deletionCloudView" />
@@ -153,7 +153,7 @@ import UploadProgress from './components/jobs/UploadProgress.vue'
 import ConnectingScreen from './components/layout/ConnectingScreen.vue'
 import UpdatingScreen from './components/updates/UpdatingScreen.vue'
 import UpdateBanner from './components/updates/UpdateBanner.vue'
-import { currentBackgroundInstall, installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
+import { currentBackgroundInstall, currentOutcome, installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent } from '@/services/updates/after-print'
 import { SocketActions } from '@/api/socketActions'
 import { bannerVisible, offlineScreen } from '@/services/updates/model'
@@ -429,9 +429,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   get showUpdateBanner (): boolean {
-    if (this.foreignPrinterRoute || !this.printerFrame || !this.socketConnected || updateWatch.printer !== (activeSlug() ?? '')) return false
-    return this.backgroundUpdateWaiting || (this.$route.name !== 'Updating' &&
-      bannerVisible(updateWatch.remembered, updateWatch.now, updateWatch.answered))
+    if (this.foreignPrinterRoute || !this.printerFrame || !this.socketConnected || this.$route.name === 'Updating' ||
+      updateWatch.printer !== (activeSlug() ?? '')) return false
+    const outcome = updateWatch.answered && currentOutcome()
+    return this.backgroundUpdateWaiting || outcome === 'failed' || outcome === 'rolled_back' ||
+      bannerVisible(updateWatch.remembered, updateWatch.now, updateWatch.answered)
   }
 
   @Watch('$store.state.config.apiUrl')

@@ -214,7 +214,8 @@ describe('an update staged on the spare slot, waiting for a person (Boxwood\'s r
     expect(sessionOf(clone({ state: 'committing' }))).toBeNull()
     expect(bannerVisible(remember(null, clone({ state: 'commit_pending' }), 0), 0, true)).toBe(false)
     expect(sessionOf(clone({ commit: { state: 'verifying' } }))?.phase).toBe('verifying')
-    for (const state of ['idle', 'failed', 'unknown']) {
+    expect(commitPending(clone({ commit: { state: 'failed' } }))).toBe(false)
+    for (const state of ['idle', 'unknown']) {
       const status = clone({ commit: { state } })
       expect(commitPending(status)).toBe(false)
       expect(bannerVisible(remember(null, status, 0), 0, true)).toBe(false)
@@ -233,6 +234,18 @@ describe('an update staged on the spare slot, waiting for a person (Boxwood\'s r
     const adopted = status('installing', { stage: { state: 'staging' } })
     expect(backgroundInstallState(adopted)).toBeNull()
     expect(backgroundInstallState({ ...adopted, install: { initiated_by: 'owner', auto_trial_version: TO } })).toBeNull()
+  })
+
+  it.each([
+    ['failed', { install: { phase: 'failed', initiated_by: 'muon', auto_trial_version: TO } }],
+    ['failed', { stage: { state: 'idle', last_skip_reason: 'the staging write did not finish: network went away' } }],
+    ['rolled_back', { stage: { state: 'idle', last_skip_reason: 'the automatic trial rolled back' } }],
+    ['rolled_back', { stage: { state: 'idle', last_skip_reason: 'this build already failed an automatic trial' } }],
+    ['failed', { session: { phase: 'verifying' }, requires_commit: true, commit: { state: 'failed', error: { message: 'Health check failed' } } }]
+  ] as const)('reads a reported %s separately from background progress', (phase, report) => {
+    const status: AuxUpdateStatus = { state: 'idle', target_version: TO, ...report }
+    expect(sessionOf(status)?.phase).toBe(phase)
+    expect(backgroundInstallState(status)).toBeNull()
   })
 
   it('does not adopt a stage into an install the person pressed, and drops it after the grace', () => {
