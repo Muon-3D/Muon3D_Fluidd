@@ -35,7 +35,7 @@ for (const printerHosted of [false, true]) {
         expect(requests.every(url => url.startsWith(`${base}/`))).toBe(true)
       })
 
-      test(`${prefix || 'root'} recovers from 502 and a network failure`, async ({ page, models, baseURL }) => {
+      test(`${prefix || 'root'} recovers from 502 and a network failure`, async ({ page, models, baseURL, isMobile }) => {
         const base = printerHosted ? `${baseURL}/models` : MODELS
         models.failWith = 502
         await page.goto(`${prefix}/library?view=discover`)
@@ -46,8 +46,20 @@ for (const printerHosted of [false, true]) {
         models.failWith = null
         await state.getByRole('button', { name: 'Try again' }).click()
         await expect(page.getByTestId('library-shelf-popular')).toContainText('Print 11')
+
+        if (isMobile && prefix) {
+          await page.getByTestId('tab-more').click()
+          await page.getByTestId('more-all-printers').click()
+        } else {
+          await page.getByRole('link', { name: 'All printers', exact: true }).first().click()
+        }
+        await expect(page.getByTestId('library-page')).toHaveCount(0)
         await page.route(`${base}/**`, route => route.abort('failed'))
-        await page.reload()
+        const [failed] = await Promise.all([
+          page.waitForEvent('requestfailed', request => request.url() === `${base}/v1/public/discover`),
+          page.goBack({ waitUntil: 'commit' })
+        ])
+        expect(failed.failure()?.errorText).toBe('net::ERR_FAILED')
         await expect(state).toContainText("The Library can't be reached from here")
         await expect(state).not.toContainText("You're offline")
         await page.unroute(`${base}/**`)
