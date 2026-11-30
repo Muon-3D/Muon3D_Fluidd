@@ -35,12 +35,18 @@ export default defineConfig({
   // Within a bucket the order is the path, so a folder name is a position: control/a-first/ sorts into the first slice of a
   // project, control/heavy/ and control/stage/ into the middle and later ones, control/p-mid/ just before the p files, and
   // control/zz-last/ into the last slice. The folder says where the specs run, not that they are heavy: the slow specs are spread over
-  // them so no shard gets more than its share. Wall minutes a shard (job start to end, about 2.5 of it setup):
+  // them so no shard gets more than its share. Wall minutes a shard (job start to end, about 1 to 2.5 of it setup):
   // 20 Nov (KAN-5192, run on cb78e856) after: 28.1, 28.1, 27.8, 21.7, 28.1, 28.1. 30 Nov (KAN-7507), N/6, mean of develop runs
-  // 46394951032, 46032182927, 46023831670 and PR 538 run 46409161036: 29.9, 31.6, 27.3, 26.1, 25.1, 27.5 (shard 2 cut at 37.0 min on PR 538;
-  // single runs ranged 21.6 to 36.1 on runner noise). After, N/7, the same timings re-cut into seven equal-count slices (estimate):
-  // 26.0, 27.2, 25.0, 23.2, 22.4, 22.2, 23.9. Re-balance by moving a file between those
+  // 46394951032, 46032182927, 46023831670 and PR 538 run 46409161036: 29.9, 31.6, 27.3, 26.1, 25.1, 27.5 (shard 2 cut at 37.0 min on PR 538).
+  // N/7 on equal counts (run 46440586129) measured 30.5, 37.6, 26.9, 29.8, 23.8, 27.0, 19.6 job minutes, 28.8, 36.2, 25.7, 28.2, 22.3, 25.5, 18.5
+  // of Playwright time: equal count is not equal time, and shard 2 held the desktop specs that are long for their test count
+  // (settings-materials, m1-3d-bench 5.0 min over both projects, overview-3d-scene, overview-parts, panel-live-state-4812, screen-view-ble-6069).
+  // Then six files moved (m1-3d-bench-1124 and overview-parts to zz-last/, files, printers and settings-developer-mode to a-first/,
+  // route-flap to heavy/), which moves their desktop and phone copies alike. Estimate from that run's per-file times (no GPU, as on CI;
+  // the model reproduced the measured run to within 1.4 min a shard): 28.8, 28.5, 28.8, 28.8, 24.5, 23.6, 22.2 of Playwright time.
+  // Re-balance by moving a file between those
   // folders (keep imports relative), or add a shard (the .github matrix and the 7 in the CI command, twice), when a shard drifts toward 30 min.
+  // To list a shard as CI does on Windows, run with E2E_NO_GPU=1 and process.platform spoofed; a plain --list buckets the GPU specs at the end.
   fullyParallel: true,
   workers: process.env.CI ? 2 : 3,
   // Two retries in CI (14 Nov): on the 2-core runner one or two heavy tests a run time out on both of two tries

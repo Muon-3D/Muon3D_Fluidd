@@ -13,8 +13,8 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
-import { usePrinter, PRESETS } from './printer'
+import { test, expect } from '../../fixtures'
+import { usePrinter, PRESETS } from '../printer'
 
 test.use({ webgl: true })
 
