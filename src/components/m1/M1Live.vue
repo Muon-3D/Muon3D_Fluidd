@@ -3,6 +3,7 @@
     class="m1-live"
     :class="{ 'm1-live--on': shown, 'm1-live--still': !viewerSettings.animate }"
     :state="state"
+    live
     data-tid="m1-live"
     :data-live="shown ? 'on' : 'off'"
     :data-state-source="accessories ? accessories.source : undefined"

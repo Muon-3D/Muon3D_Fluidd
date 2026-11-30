@@ -14,6 +14,7 @@
       v-else
       class="ov-stage__m1"
       :state="stageState"
+      live
       data-tid="m1-placeholder"
     />
     <span

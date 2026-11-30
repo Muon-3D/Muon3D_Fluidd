@@ -28,6 +28,7 @@
     "test": "npm run test:unit",
     "test:unit": "vitest --environment jsdom",
     "test:e2e": "playwright test -c e2e/playwright.config.ts",
+    "m1:placeholder": "playwright test -c e2e/playwright.placeholder.config.ts",
     "type-check": "vue-tsc --noEmit -p tsconfig.vitest.json --composite false",
     "circular-check": "skott --displayMode=file-tree --showCircularDependencies --tsconfig=./tsconfig.app.json",
     "check:setup-budget": "node tools/check-setup-budget.cjs",
