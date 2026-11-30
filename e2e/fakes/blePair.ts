@@ -348,6 +348,8 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     bt.requestDevice = async (options: unknown) => { asked.push(options); chosen = true; try { sessionStorage.setItem(keptKey, '1') } catch {} return device }
     bt.getDevices = async () => chosen ? [device] : []
     bt.getAvailability = async () => true
+    // The link alone drops (the printer walks off, or the page's GATT link is cut); the radio stays on.
+    state.dropLink = () => device.gatt.disconnect()
     // The radio goes away: the link drops and nothing connects until it is back.
     state.radio = (on: boolean) => {
       state.radioOff = !on
