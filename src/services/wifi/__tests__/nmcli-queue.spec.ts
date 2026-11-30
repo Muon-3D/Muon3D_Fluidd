@@ -1,0 +1,70 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NMCLI_MAX_HOLD_MS, nmcli, resetNmcliQueue } from '../nmcli-queue'
+
+// KAN-7498: Control sends one nmcli-backed Aux call at a time, and waits out a 409.
+
+const busy = () => ({ response: { status: 409, data: { detail: 'at most 4 Wi-Fi operations may be in flight at once' } } })
+
+function deferred<T> () {
+  let resolve!: (v: T) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<T>((_resolve, _reject) => { resolve = _resolve; reject = _reject })
+  return { promise, resolve, reject }
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  resetNmcliQueue()
+})
+afterEach(() => { vi.useRealTimers() })
+
+describe('nmcli', () => {
+  it('starts a call only once the one before it has settled', async () => {
+    const scan = deferred<string>()
+    const order: string[] = []
+    const first = nmcli(() => { order.push('scan'); return scan.promise })
+    const second = nmcli(async () => { order.push('join'); return 'joined' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(order).toEqual(['scan'])
+
+    scan.resolve('listed')
+    expect(await first).toBe('listed')
+    expect(await second).toBe('joined')
+    expect(order).toEqual(['scan', 'join'])
+  })
+
+  it('a failed call does not stop the queue', async () => {
+    const first = nmcli(async () => { throw new Error('boom') })
+    const second = nmcli(async () => 'ok')
+    await expect(first).rejects.toThrow('boom')
+    expect(await second).toBe('ok')
+  })
+
+  it('waits out a 409 and asks again, holding its place', async () => {
+    let calls = 0
+    const order: string[] = []
+    const join = nmcli(async () => { order.push(`join ${++calls}`); if (calls < 3) throw busy(); return 'joined' })
+    const scan = nmcli(async () => { order.push('scan'); return 'listed' })
+    await vi.advanceTimersByTimeAsync(1000 + 2000)
+    expect(await join).toBe('joined')
+    expect(await scan).toBe('listed')
+    expect(order).toEqual(['join 1', 'join 2', 'join 3', 'scan'])
+  })
+
+  it('gives up with the 409 once the waits run out', async () => {
+    const join = nmcli(async () => { throw busy() }, { delays: [1000] })
+    const settled = join.catch(e => e)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect((await settled).response.status).toBe(409)
+  })
+
+  it('a call that never settles holds the queue no longer than its limit', async () => {
+    nmcli(() => new Promise(() => {}))
+    const next = vi.fn(async () => 'ok')
+    const done = nmcli(next)
+    await vi.advanceTimersByTimeAsync(NMCLI_MAX_HOLD_MS - 1)
+    expect(next).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await done).toBe('ok')
+  })
+})

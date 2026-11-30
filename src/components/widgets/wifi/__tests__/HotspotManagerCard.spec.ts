@@ -347,6 +347,22 @@ describe('HotspotManagerCard', () => {
       expect(dispatch).toHaveBeenCalledWith('protection/onRefused')
     })
 
+    it('a toggle the printer keeps refusing as busy (409) says so in words, never the raw text (KAN-7498)', async () => {
+      vi.useFakeTimers()
+      apDown.mockRejectedValue({ response: { status: 409, data: { detail: 'at most 4 Wi-Fi operations may be in flight at once' } } })
+      const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
+      await vi.advanceTimersByTimeAsync(10)
+
+      const done = (wrapper.vm as any).confirmToggle()
+      await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000 + 8000)
+      await done
+
+      expect(apDown).toHaveBeenCalledTimes(5)
+      expect(emit).toHaveBeenCalledWith('app.wifi.msg.hotspot.toggle_error app.wifi.msg.busy', { type: 'error', timeout: 5000 })
+      expect(JSON.stringify(emit.mock.calls)).not.toContain('in flight')
+      wrapper.destroy()
+    })
+
     it("shows Moonraker's reason when a toggle is refused, and asks for the level again", async () => {
       const reason = "'/server/aux/wifi/ap/down' is protected on this printer."
       apDown.mockRejectedValueOnce(refused(reason))

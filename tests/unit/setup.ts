@@ -1,4 +1,5 @@
-import { vi } from 'vitest'
+import { beforeEach, vi } from 'vitest'
+import { resetNmcliQueue } from '@/services/wifi/nmcli-queue'
 
 vi.mock('vue', async () => {
   const Vue = await vi.importActual('vue') as any
@@ -8,3 +9,6 @@ vi.mock('vue', async () => {
 
   return Vue
 })
+
+// The Wi-Fi call queue is module state: a test that leaves a call hanging must not hold the next test's.
+beforeEach(() => resetNmcliQueue())

@@ -43,6 +43,19 @@ async function routeCurrent (page: Page, answer: (n: number) => Json | null | 'd
   return hits
 }
 
+/**
+ * Steps the fake clock 3 s at a time until `done` shows, each step waiting for the check it starts.
+ * The page clock also runs on its own, so the step count that reaches the deadline varies.
+ */
+async function checksUntil (page: Page, hits: { n: number }, done: import('@playwright/test').Locator, maxSteps = 35) {
+  for (let i = 0; i < maxSteps && !(await done.isVisible()); i++) {
+    const before = hits.n
+    await page.clock.runFor(3000)
+    await expect.poll(async () => hits.n > before || await done.isVisible()).toBe(true)
+  }
+  await expect(done).toBeVisible()
+}
+
 /** Each check waits 3 s on the fake clock, then asks the printer. */
 async function checks (page: Page, hits: { n: number }, count: number) {
   for (let i = 0; i < count; i++) {
@@ -117,6 +130,38 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     await expect(page.getByTestId('flash-message')).toHaveCount(0)
   })
 
+  test('Connect during a scan: the join waits for it, a 409 is waited out, and it joins with no raw text (KAN-7498)', async ({ page, open }) => {
+    await usePrinter(page)
+    await nothingSaved(page)
+    const hold = { on: false, held: [] as Array<() => void> }
+    await page.route(`${AUX}/wifi/scan**`, async route => {
+      if (hold.on) await new Promise<void>(resolve => hold.held.push(resolve))
+      return route.fallback()
+    })
+    const connects: Json[] = []
+    await page.route(`${AUX}/wifi/connect`, route => {
+      connects.push(route.request().postDataJSON())
+      if (connects.length === 1) return route.fulfill({ status: 409, json: { detail: 'at most 4 Wi-Fi operations may be in flight at once' } })
+      return route.fulfill({ json: { status: 'connecting', ssid: 'Office', replaced: false } })
+    })
+    await open('/wifi')
+    const dialog = await openJoinDialog(page)
+    await dialog.locator('input[type=password]').fill('correct horse')
+
+    hold.on = true
+    await expect.poll(() => hold.held.length, { timeout: 15_000 }).toBeGreaterThan(0) // a poll's scan is in flight
+    await dialog.getByTestId('wifi-connect').click()
+    await page.waitForTimeout(1500)
+    expect(connects).toEqual([]) // queued behind the scan
+
+    hold.on = false
+    hold.held.splice(0).forEach(release => release())
+    await expect(page.getByText('Sucessfully Connected to Office')).toBeVisible({ timeout: 10_000 })
+    expect(connects).toEqual([{ ssid: 'Office', password: 'correct horse' }, { ssid: 'Office', password: 'correct horse' }])
+    await expect(page.getByText('in flight', { exact: false })).toHaveCount(0)
+    await expect(page.getByText('Error when connecting', { exact: false })).toHaveCount(0)
+  })
+
   test.describe('a join whose answer never comes', () => {
     test.beforeEach(async ({ page }) => {
       await page.clock.install()
@@ -141,8 +186,7 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
       await checks(page, hits, 10) // 30 s: WPA and DHCP can take this long
       await expect(page.getByTestId('wifi-join-check')).toHaveAttribute('data-phase', 'checking')
       await expect(page.getByText('did not join', { exact: false })).toHaveCount(0)
-      await checks(page, hits, 15) // past 75 s
-      await expect(page.getByText('The printer did not join Office. It is on Workshop.')).toBeVisible()
+      await checksUntil(page, hits, page.getByText('The printer did not join Office. It is on Workshop.')) // past 75 s
       await expect(page.getByTestId('wifi-join-check')).toHaveCount(0)
     })
 
@@ -151,9 +195,7 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
       await open('/wifi')
       await page.route(`${AUX}/wifi/scan**`, route => route.abort('failed'))
       await joinDropped(page)
-      await checks(page, hits, 25)
-      const check = page.getByTestId('wifi-join-check')
-      await expect(check).toHaveAttribute('data-phase', 'lost')
+      await checksUntil(page, hits, page.locator('[data-tid=wifi-join-check][data-phase=lost]'))
       await expect(page.getByTestId('wifi-join-check-text')).toHaveText("Lost contact with the printer while it joins Office. If it can't join, it goes back to Workshop.")
       await expect(page.getByTestId('wifi-join-steps').locator('li')).toHaveText([
         'Put this device on Office, then reload this page.',

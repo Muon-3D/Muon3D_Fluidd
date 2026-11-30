@@ -371,6 +371,8 @@ import { useHotspotCheck } from '@/aux_api/useHotspotCheck'
 import type { VForm } from '@/types'
 import { EventBus } from '@/eventBus'
 import { moonrakerErrorMessage } from '@/store/protection/helpers'
+import { nmcli } from '@/services/wifi/nmcli-queue'
+import { isBusy } from '@/services/wifi/scan-retry'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { autoOffIn, connectedFor, dbmLevel, hotspotState } from '@/services/hotspot/model'
 import type { HotspotStations } from '@/services/hotspot/model'
@@ -435,6 +437,11 @@ export default class HotspotManagerCard extends Vue {
 
   // Protection came off while this card was open. The config it skipped
   // while locked is loaded now; the status poll only ever reads the state.
+  /** The printer's words for a failure; never its raw "busy" text. */
+  errorText (err: unknown): string {
+    return isBusy(err) ? this.$t('app.wifi.msg.busy').toString() : moonrakerErrorMessage(err)
+  }
+
   @Watch('locked')
   onLockedChanged (locked: boolean) {
     if (!locked) this.fetchConfig()
@@ -615,7 +622,7 @@ export default class HotspotManagerCard extends Vue {
   /** Over Bluetooth or Muon3D: muon-link's hotspot read gives the name and whether it needs a password; no device status. */
   private async fetchRemoteConfig () {
     try {
-      const response = await this.auxApi.ap.apShowCredentialsWifiApShowGet()
+      const response = await nmcli(() => this.auxApi.ap.apShowCredentialsWifiApShowGet())
       this.apCredentials = response.data
       this.hotspotProblem = null
       this.resetForm()
@@ -623,7 +630,7 @@ export default class HotspotManagerCard extends Vue {
       console.error('Failed to load hotspot config', e)
       this.hotspotProblem = managedNetworkProblem(e, 'the hotspot')
       if (this.hotspotProblem || this.takePermissionRefusal(e)) return
-      EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.load_error')} ${moonrakerErrorMessage(e)}`, { type: 'error', timeout: 5000 })
+      EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.load_error')} ${this.errorText(e)}`, { type: 'error', timeout: 5000 })
     }
   }
 
@@ -632,8 +639,8 @@ export default class HotspotManagerCard extends Vue {
     if (this.remote) return this.fetchRemoteConfig()
     try {
       const [statusResponse, credentialsResponse] = await Promise.all([
-        this.auxApi.ap.wifiStatusWifiApDeviceStatusGet(),
-        this.auxApi.ap.apShowCredentialsWifiApShowGet()
+        nmcli(() => this.auxApi.ap.wifiStatusWifiApDeviceStatusGet()),
+        nmcli(() => this.auxApi.ap.apShowCredentialsWifiApShowGet())
       ])
       this.applyDeviceStatus(statusResponse.data)
       this.apCredentials = credentialsResponse.data
@@ -645,7 +652,7 @@ export default class HotspotManagerCard extends Vue {
         // says so once the level arrives; a toast would only repeat it.
         this.$store.dispatch('protection/onRefused')
       } else {
-        EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.load_error')} ${moonrakerErrorMessage(e)}`, { type: 'error', timeout: 5000 })
+        EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.load_error')} ${this.errorText(e)}`, { type: 'error', timeout: 5000 })
       }
     }
   }
@@ -653,7 +660,7 @@ export default class HotspotManagerCard extends Vue {
   private async refreshStatus () {
     if (this.locked || this.remote) return
     try {
-      const response = await this.auxApi.ap.wifiStatusWifiApDeviceStatusGet()
+      const response = await nmcli(() => this.auxApi.ap.wifiStatusWifiApDeviceStatusGet())
       this.applyDeviceStatus(response.data)
     } catch (_) {
       // Dropping the hotspot can briefly drop Fluidd's request transport too.
@@ -714,7 +721,7 @@ export default class HotspotManagerCard extends Vue {
         return
       }
       try {
-        await this.auxApi.ap.apModifyWifiApModifyPost(payload)
+        await nmcli(() => this.auxApi.ap.apModifyWifiApModifyPost(payload))
       } catch (e) {
         // A printer with MuonOS #492 lets only its own screen use /wifi/ap/modify.
         // An older one answers it; this runs only on a 403 or 404.
@@ -739,7 +746,7 @@ export default class HotspotManagerCard extends Vue {
         return
       }
       if ((e as any)?.response?.status === 403) this.$store.dispatch('protection/onRefused')
-      EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.apply_error')} ${moonrakerErrorMessage(e)}`, { type: 'error', timeout: 5000 })
+      EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.apply_error')} ${this.errorText(e)}`, { type: 'error', timeout: 5000 })
     }
     this.applying = false
     this.toggleEditing() // close the form
@@ -757,7 +764,7 @@ export default class HotspotManagerCard extends Vue {
       return
     }
     try {
-      await this.auxApi.apChange(body)
+      await nmcli(() => this.auxApi.apChange(body))
       EventBus.$emit(
         this.remote ? this.$t('app.wifi.hotspot_sent').toString() : 'Press the knob on the printer to confirm. The hotspot changes when you do.',
         { type: 'primary', timeout: 10000 }
@@ -771,7 +778,7 @@ export default class HotspotManagerCard extends Vue {
       } else if (isPanelOnlyRefusal(e)) {
         EventBus.$emit(panelOnlyMessage('change the hotspot'), { type: 'error', timeout: 8000 })
       } else {
-        EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.apply_error')} ${moonrakerErrorMessage(e)}`, { type: 'error', timeout: 5000 })
+        EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.apply_error')} ${this.errorText(e)}`, { type: 'error', timeout: 5000 })
       }
     }
   }
@@ -884,9 +891,9 @@ export default class HotspotManagerCard extends Vue {
     this.apState = turnOn
     try {
       if (turnOn) {
-        await this.auxApi.ap.apUpWifiApUpPost()
+        await nmcli(() => this.auxApi.ap.apUpWifiApUpPost())
       } else {
-        await this.auxApi.ap.apDownWifiApDownPost()
+        await nmcli(() => this.auxApi.ap.apDownWifiApDownPost())
       }
     } catch (e) {
       this.requestedApState = null
@@ -910,7 +917,7 @@ export default class HotspotManagerCard extends Vue {
         return
       }
       if ((e as any)?.response?.status === 403) this.$store.dispatch('protection/onRefused')
-      EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.toggle_error')} ${moonrakerErrorMessage(e)}`, { type: 'error', timeout: 5000 })
+      EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.toggle_error')} ${this.errorText(e)}`, { type: 'error', timeout: 5000 })
     } finally {
       this.toggling = false
     }
