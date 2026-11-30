@@ -11,8 +11,8 @@
  * test, as Moonraker does: `dev-mode:<code>: <why>`.
  */
 import type { Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
-import { usePrinter } from './printer'
+import { test, expect } from '../../fixtures'
+import { usePrinter } from '../printer'
 
 const OWNER = 'jack@example.com'
 const REQUEST = '**/server/muon/dev_mode/request*'
