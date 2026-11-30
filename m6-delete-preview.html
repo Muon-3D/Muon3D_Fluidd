@@ -1,0 +1,27 @@
+<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}.preview{max-width:900px;margin:auto;padding:24px}.v-application{min-height:100vh}#ask{padding:12px;border:1px solid var(--m3d-border);margin:16px}</style></head><body><div id="app"></div><script type="module">
+import Vue from 'vue'
+import Vuetify from 'vuetify'
+import Delete from './src/components/account/AccountDelete.vue'
+import {setLibraryClient} from './src/services/library/store'
+setLibraryClient({info:async()=>({enabled:false}),preferences:async()=>({})})
+import Plan from './src/components/account/AccountPlan.vue'
+import Privacy from './src/components/account/AccountPrivacy.vue'
+import ReauthDialog from './src/components/account/ReauthDialog.vue'
+import Reauth from './src/mixins/account-reauth'
+import {accountRequest} from './src/services/account/client'
+import {accountState} from './src/services/account/state'
+import {cloudState} from './src/services/muon-cloud/state'
+import './src/scss/muon3d.scss'
+import './src/scss/muon3d-frame.scss'
+import './src/scss/muon3d-library.scss'
+import './src/scss/muon3d-account.scss'
+import 'vuetify/dist/vuetify.min.css'
+Vue.use(Vuetify)
+Vue.component('router-link',{props:['to'],render(h){return h('a',{attrs:{href:this.to}},this.$slots.default)}})
+cloudState.account={id:'fixture-account',email:'private@example.test',name:'Fixture Maker'}
+accountState.me={account:{id:'fixture-account',email:'private@example.test',name:'Fixture Maker',deletion:null,has_password:true},sign_in:{password:true,passkeys:1,two_step:true,identities:[]},endpoint_id:null}
+const Confirm=Vue.extend({mixins:[Reauth],components:{ReauthDialog},data(){return{status:''}},methods:{async act(){const result=await this.withReauth(()=>accountRequest('POST','/v1/fixture/action'),{action:'Download'});this.status=result?'Confirmed fixture action':'Cancelled'}},render(h){return h('section',[h('button',{attrs:{id:'ask'},on:{click:this.act}},'Test account confirmation'),h('p',{attrs:{id:'confirm-status',role:'status'}},this.status),h(ReauthDialog,{props:this.reauthProps,on:this.reauthOn})])}})
+const vuetify=new Vuetify({theme:{dark:true}})
+window.fixtureTheme=(dark)=>{vuetify.framework.theme.dark=dark}
+new Vue({vuetify,render:h=>h('v-app',[h('main',{class:'preview'},[h(Delete,{props:{linkTo:id=>'/account/'+id}})])])}).$mount('#app')
+</script></body></html>
