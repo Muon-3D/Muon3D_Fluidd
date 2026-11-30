@@ -11,7 +11,7 @@ permissions:
 jobs:
   repeat:
     name: Transport repeat-each (${{ matrix.project }})
-    runs-on: ${{ fromJSON(vars.LINUX_RUNS_ON) }}
+    runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
