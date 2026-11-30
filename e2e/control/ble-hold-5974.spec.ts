@@ -65,20 +65,35 @@ test('a printer connected over Bluetooth is still recognised on Printers, held, 
 test('after a reload the printer is still recognised from getDevices and reconnects with no chooser', async ({ page }) => {
   await connectAlder(page)
   const asked = await chooserAsks(page)
+  expect(asked).toBeGreaterThan(0)
 
   await allPrinters(page)
   await expect(page).toHaveURL(/\/$/)
+  // The printer no longer advertises: only Chrome's getDevices list can make the tile reachable after the reload.
+  await page.evaluate(() => { (window as any).__e2ePair.advertising = false })
   await page.reload()
   await ready(page)
-  // The reload cut the link; Chrome still lists the chosen device, so it is recognised again with no prompt.
   const tile = await benchTile(page)
-  expect(await chooserAsks(page)).toBe(0)
-  expect(asked).toBeGreaterThan(0)
+  // The count lives in sessionStorage, so it survives the reload: no chooser was opened to recognise it.
+  expect(await chooserAsks(page)).toBe(asked)
 
-  await tile.getByRole('button').first().click()
+  await tile.getByRole('button', { name: 'Connect over Bluetooth' }).click()
   await expect(page).toHaveURL(/\/alder-6601(\/|$)/, { timeout: 30_000 })
   await expect(page.getByTestId('printer-opening')).toHaveCount(0, { timeout: 30_000 })
-  expect(await chooserAsks(page)).toBe(0)
+  expect(await chooserAsks(page)).toBe(asked)
+})
+
+test('once the printer goes away (link drops, no advertising) the row no longer says connected, and no longer claims it is nearby once stale', async ({ page }) => {
+  await connectAlder(page)
+  await allPrinters(page)
+  await expect(page).toHaveURL(/\/$/)
+  const tile = await benchTile(page)
+
+  await page.evaluate(() => (window as any).__e2ePair.goAway())
+  await expect(tile).not.toContainText(/Connected\W+Bluetooth/, { timeout: 15_000 })
+  // Nobody hears it any more: it is never claimed as connected or reachable over Bluetooth again.
+  await page.waitForTimeout(35_000)
+  await expect(alder(page)).not.toContainText(/Connected\W+Bluetooth|Nearby\W+Bluetooth/)
 })
 
 test('once the link drops the printer is no longer held as connected', async ({ page }) => {
