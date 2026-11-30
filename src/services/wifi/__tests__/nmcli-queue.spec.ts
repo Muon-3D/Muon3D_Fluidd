@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NMCLI_MAX_HOLD_MS, nmcli, resetNmcliQueue } from '../nmcli-queue'
+import { NMCLI_MAX_HOLD_MS, NmcliOwner, isDropped, nmcli, nmcliPrinterKey, resetNmcliQueue } from '../nmcli-queue'
 
 // KAN-7498: Control sends one nmcli-backed Aux call at a time, and waits out a 409.
 
@@ -66,5 +66,63 @@ describe('nmcli', () => {
     expect(next).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(1)
     expect(await done).toBe('ok')
+  })
+
+  it("one printer's held call never holds another printer's", async () => {
+    const a = deferred<string>()
+    nmcli(() => a.promise, { printer: 'aux:http://a/server/aux' })
+    const aNext = vi.fn(async () => 'a2')
+    const aDone = nmcli(aNext, { printer: 'aux:http://a/server/aux' })
+    const b = vi.fn(async () => 'b')
+    expect(await nmcli(b, { printer: 'aux:http://b/server/aux' })).toBe('b')
+    expect(aNext).not.toHaveBeenCalled()
+
+    a.resolve('a1')
+    expect(await aDone).toBe('a2')
+  })
+
+  it('keys a printer by its Aux base URL, or the cloud printer over a remote route', () => {
+    expect(nmcliPrinterKey(false, 'http://a/server/aux', 'p1')).toBe('aux:http://a/server/aux')
+    expect(nmcliPrinterKey(false, 'http://a/server/aux', 'p1')).not.toBe(nmcliPrinterKey(false, 'http://b/server/aux', 'p1'))
+    expect(nmcliPrinterKey(true, 'http://a/server/aux', 'p1')).toBe('remote:p1')
+  })
+})
+
+describe('NmcliOwner', () => {
+  it("a dropped owner's queued calls leave the line at once, never run, and keep the order behind them", async () => {
+    const scan = deferred<string>()
+    const card = new NmcliOwner()
+    const other = new NmcliOwner()
+    const order: string[] = []
+    const first = nmcli(() => { order.push('scan'); return scan.promise }, { owner: other })
+    const join = vi.fn(async () => 'joined')
+    const queued = nmcli(join, { owner: card }).catch(e => e)
+    const after = nmcli(async () => { order.push('after'); return 'ok' }, { owner: other })
+
+    card.drop()
+    expect(isDropped(await queued)).toBe(true)
+    expect(join).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(order).toEqual(['scan']) // "after" still waits for the scan ahead of it
+
+    scan.resolve('listed')
+    await first
+    expect(await after).toBe('ok')
+    expect(order).toEqual(['scan', 'after'])
+  })
+
+  it('stops the retries of its call in flight, and refuses its later calls', async () => {
+    const card = new NmcliOwner()
+    let calls = 0
+    const join = nmcli(async () => { calls++; throw busy() }, { owner: card }).catch(e => e)
+    await vi.advanceTimersByTimeAsync(0)
+    card.drop()
+    await vi.advanceTimersByTimeAsync(20000)
+    expect((await join).response.status).toBe(409)
+    expect(calls).toBe(1)
+
+    const later = vi.fn(async () => 'x')
+    expect(isDropped(await nmcli(later, { owner: card }).catch(e => e))).toBe(true)
+    expect(later).not.toHaveBeenCalled()
   })
 })

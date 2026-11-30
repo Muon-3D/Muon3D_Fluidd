@@ -405,7 +405,7 @@ import { useHotspotCheck } from '@/aux_api/useHotspotCheck'
 import { useWifiProbeFor, wifiProbe } from '@/services/wifi/saved-probe'
 import { cloudState } from '@/services/muon-cloud/state'
 import { SCAN_BUSY_DELAYS_MS, isBusy } from '@/services/wifi/scan-retry'
-import { nmcli } from '@/services/wifi/nmcli-queue'
+import { NmcliDropped, NmcliOwner, isDropped, nmcli, nmcliPrinterKey } from '@/services/wifi/nmcli-queue'
 import { confirmJoin, linkDropped, restoredFrom } from '@/services/wifi/join-outcome'
 import { validPsk } from '@/services/muon-setup/wifiCopy'
 import { managedNetworkProblem } from '@/services/wifi/network-route'
@@ -526,6 +526,38 @@ export default class WifiManagerCard extends Vue {
 
   auxApi = useAuxApi()
 
+  /** This card's calls to this printer's nmcli queue; dropped when the card goes or the printer changes. */
+  private nmcliOwner = new NmcliOwner()
+
+  get nmcliPrinter (): string {
+    return nmcliPrinterKey(this.remote, this.auxApi.basePath?.(), cloudState.activePrinterId)
+  }
+
+  private nmcliOwnerPrinter = ''
+
+  /** This card's owner for the printer it talks to now: a new printer or route drops the last one's queued calls. */
+  private ownerForPrinter (): NmcliOwner {
+    const printer = this.nmcliPrinter
+    if (printer !== this.nmcliOwnerPrinter) {
+      this.nmcliOwner.drop()
+      this.nmcliOwner = new NmcliOwner()
+      this.nmcliOwnerPrinter = printer
+    }
+    return this.nmcliOwner
+  }
+
+  @Watch('nmcliPrinter')
+  onNmcliPrinterChanged () {
+    if (!this.destroyed) this.ownerForPrinter()
+  }
+
+  /** An nmcli-backed Aux call, in this printer's queue. */
+  private aux<T> (call: () => Promise<T>, options: { delays?: number[] } = {}): Promise<T> {
+    if (this.destroyed) return Promise.reject(new NmcliDropped())
+    const owner = this.ownerForPrinter()
+    return nmcli(call, { ...options, printer: this.nmcliOwnerPrinter, owner })
+  }
+
   // Lifecycle
   mounted () {
     this.visibilityHandler = () => this.onVisibilityChange()
@@ -536,6 +568,7 @@ export default class WifiManagerCard extends Vue {
 
   beforeDestroy () {
     this.destroyed = true
+    this.nmcliOwner.drop()
     if (this.visibilityHandler) document.removeEventListener('visibilitychange', this.visibilityHandler)
     this.stopPolling()
   }
@@ -572,7 +605,7 @@ export default class WifiManagerCard extends Vue {
     if (this.fetching || this.locked || this.joining || this.joinCheck?.phase === 'checking') return
     this.fetching = true
     try {
-      const res = await nmcli(() => this.auxApi.wifi.wifiScanWifiScanGet(true), { delays: SCAN_BUSY_DELAYS_MS, wanted: () => !this.destroyed })
+      const res = await this.aux(() => this.auxApi.wifi.wifiScanWifiScanGet(true), { delays: SCAN_BUSY_DELAYS_MS })
       this.wifi_available_networks = res.data
       this.routeProblem = null
       const lost = this.joinCheck
@@ -596,7 +629,7 @@ export default class WifiManagerCard extends Vue {
       this.wifiOrder = this.wifiOrder.filter(ssid => current.has(ssid))
       // ————————————————————————————————————————————————————————————————
     } catch (e: any) {
-      if (isBusy(e)) {
+      if (isBusy(e) || isDropped(e)) {
         // Still busy after the retries: keep the list, the next scan asks again.
         this.fetching = false
         return
@@ -618,7 +651,7 @@ export default class WifiManagerCard extends Vue {
     useWifiProbeFor(`${this.remote ? 'remote' : 'local'} ${this.auxApi.basePath?.() ?? ''} ${cloudState.activePrinterId ?? ''}`)
     if (!wifiProbe.savedUnsupported) {
       try {
-        const res = await nmcli(() => this.auxApi.wifi.wifiSavedWifiSavedGet())
+        const res = await this.aux(() => this.auxApi.wifi.wifiSavedWifiSavedGet())
         this.knownSsids = new Set((res.data || []).map(p => (p.name || '').trim()))
         return
       } catch (e: any) {
@@ -632,9 +665,13 @@ export default class WifiManagerCard extends Vue {
       if (!ssid || this.knownSsids.has(ssid) || wifiProbe.asked.has(ssid)) continue
       wifiProbe.asked.add(ssid)
       try {
-        await nmcli(() => this.auxApi.wifi.getDetailsWifiShowGet(ssid))
+        await this.aux(() => this.auxApi.wifi.getDetailsWifiShowGet(ssid))
         this.knownSsids = new Set(this.knownSsids).add(ssid)
       } catch (e: any) {
+        if (isDropped(e)) {
+          wifiProbe.asked.delete(ssid) // never asked: the next card asks
+          return
+        }
         // A 404 naming the profile: not saved. A bare "Not Found" may be a gateway's:
         // only the printer's own openapi.json lacking /wifi/show means it has no such route.
         if (routeMissing(e) && await this.showRouteAbsent()) {
@@ -813,7 +850,7 @@ export default class WifiManagerCard extends Vue {
     this.joining = true
     this.stopPolling()
     try {
-      const res = await nmcli(() => this.auxApi.wifi.wifiConnectWifiConnectPost(body))
+      const res = await this.aux(() => this.auxApi.wifi.wifiConnectWifiConnectPost(body))
       this.joining = false
       this.startPolling()
       const restored = restoredFrom(res?.data)
@@ -826,6 +863,7 @@ export default class WifiManagerCard extends Vue {
       await this.fetchDevices()
     } catch (err: any) {
       this.joining = false
+      if (isDropped(err)) return
       if (linkDropped(err)) {
         await this.settleDroppedJoin(ssid, previous, sentAt)
         return
@@ -863,7 +901,7 @@ export default class WifiManagerCard extends Vue {
   async settleDroppedJoin (ssid: string, previous: string | null, sentAt: number) {
     this.joinCheck = { ssid, previous, phase: 'checking' }
     this.stopPolling()
-    const check = await confirmJoin(ssid, async () => (await nmcli(() => this.auxApi.wifi.wifiCurrentWifiCurrentGet())).data, { since: sentAt, wanted: () => !this.destroyed })
+    const check = await confirmJoin(ssid, async () => (await this.aux(() => this.auxApi.wifi.wifiCurrentWifiCurrentGet())).data, { since: sentAt, wanted: () => !this.destroyed })
     if (this.destroyed) return
     if (check.outcome === 'unknown') {
       this.joinCheck = { ssid, previous, phase: 'lost' }
@@ -900,11 +938,12 @@ export default class WifiManagerCard extends Vue {
 
   async disconnect () {
     try {
-      const resp = await nmcli(() => this.auxApi.wifi.wifiDisconnectWifiDisconnectPost())
+      const resp = await this.aux(() => this.auxApi.wifi.wifiDisconnectWifiDisconnectPost())
       if (resp.status === 200) {
         await this.fetchDevices()
       }
     } catch (err: any) {
+      if (isDropped(err)) return
       const problem = this.remote ? managedNetworkProblem(err) : null
       if (problem) {
         this.routeProblem = problem
@@ -1004,11 +1043,12 @@ export default class WifiManagerCard extends Vue {
 
   async forget (network: DeviceWifi) {
     try {
-      await nmcli(() => this.auxApi.wifi.wifiForgetWifiForgetDelete(network.ssid))
+      await this.aux(() => this.auxApi.wifi.wifiForgetWifiForgetDelete(network.ssid))
       this.knownSsids.delete(network.ssid)
       this.testedSsids.delete(network.ssid)
       await this.fetchDevices()
     } catch (e) {
+      if (isDropped(e)) return
       console.error('Forget failed', e)
       const problem = this.remote ? managedNetworkProblem(e) : null
       if (problem) this.routeProblem = problem

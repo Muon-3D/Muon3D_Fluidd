@@ -371,7 +371,8 @@ import { useHotspotCheck } from '@/aux_api/useHotspotCheck'
 import type { VForm } from '@/types'
 import { EventBus } from '@/eventBus'
 import { moonrakerErrorMessage } from '@/store/protection/helpers'
-import { nmcli } from '@/services/wifi/nmcli-queue'
+import { NmcliDropped, NmcliOwner, isDropped, nmcli, nmcliPrinterKey } from '@/services/wifi/nmcli-queue'
+import { cloudState } from '@/services/muon-cloud/state'
 import { isBusy } from '@/services/wifi/scan-retry'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { autoOffIn, connectedFor, dbmLevel, hotspotState } from '@/services/hotspot/model'
@@ -532,6 +533,38 @@ export default class HotspotManagerCard extends Vue {
 
   private auxApi = useAuxApi()
 
+  /** This card's calls to this printer's nmcli queue; dropped when the card goes or the printer changes. */
+  private nmcliOwner = new NmcliOwner()
+
+  get nmcliPrinter (): string {
+    return nmcliPrinterKey(this.remote, this.auxApi.basePath?.(), cloudState.activePrinterId)
+  }
+
+  private nmcliOwnerPrinter = ''
+
+  /** This card's owner for the printer it talks to now: a new printer or route drops the last one's queued calls. */
+  private ownerForPrinter (): NmcliOwner {
+    const printer = this.nmcliPrinter
+    if (printer !== this.nmcliOwnerPrinter) {
+      this.nmcliOwner.drop()
+      this.nmcliOwner = new NmcliOwner()
+      this.nmcliOwnerPrinter = printer
+    }
+    return this.nmcliOwner
+  }
+
+  @Watch('nmcliPrinter')
+  onNmcliPrinterChanged () {
+    if (!this.destroyed) this.ownerForPrinter()
+  }
+
+  /** An nmcli-backed Aux call, in this printer's queue. */
+  private aux<T> (call: () => Promise<T>, options: { delays?: number[] } = {}): Promise<T> {
+    if (this.destroyed) return Promise.reject(new NmcliDropped())
+    const owner = this.ownerForPrinter()
+    return nmcli(call, { ...options, printer: this.nmcliOwnerPrinter, owner })
+  }
+
   deviceStatus: Device | null = null
   apCredentials: APCredentials | null = null
 
@@ -611,6 +644,7 @@ export default class HotspotManagerCard extends Vue {
 
   beforeDestroy () {
     this.destroyed = true
+    this.nmcliOwner.drop()
     this.stopHotspotPoll?.()
     this.stopHotspotPoll = null
     if (this.statusPollId !== null) {
@@ -622,11 +656,12 @@ export default class HotspotManagerCard extends Vue {
   /** Over Bluetooth or Muon3D: muon-link's hotspot read gives the name and whether it needs a password; no device status. */
   private async fetchRemoteConfig () {
     try {
-      const response = await nmcli(() => this.auxApi.ap.apShowCredentialsWifiApShowGet())
+      const response = await this.aux(() => this.auxApi.ap.apShowCredentialsWifiApShowGet())
       this.apCredentials = response.data
       this.hotspotProblem = null
       this.resetForm()
     } catch (e) {
+      if (isDropped(e)) return
       console.error('Failed to load hotspot config', e)
       this.hotspotProblem = managedNetworkProblem(e, 'the hotspot')
       if (this.hotspotProblem || this.takePermissionRefusal(e)) return
@@ -639,13 +674,14 @@ export default class HotspotManagerCard extends Vue {
     if (this.remote) return this.fetchRemoteConfig()
     try {
       const [statusResponse, credentialsResponse] = await Promise.all([
-        nmcli(() => this.auxApi.ap.wifiStatusWifiApDeviceStatusGet()),
-        nmcli(() => this.auxApi.ap.apShowCredentialsWifiApShowGet())
+        this.aux(() => this.auxApi.ap.wifiStatusWifiApDeviceStatusGet()),
+        this.aux(() => this.auxApi.ap.apShowCredentialsWifiApShowGet())
       ])
       this.applyDeviceStatus(statusResponse.data)
       this.apCredentials = credentialsResponse.data
       this.resetForm()
     } catch (e) {
+      if (isDropped(e)) return
       console.error('Failed to load hotspot config', e)
       if ((e as any)?.response?.status === 403) {
         // A load nobody asked for, refused by network protection. The card
@@ -660,7 +696,7 @@ export default class HotspotManagerCard extends Vue {
   private async refreshStatus () {
     if (this.locked || this.remote) return
     try {
-      const response = await nmcli(() => this.auxApi.ap.wifiStatusWifiApDeviceStatusGet())
+      const response = await this.aux(() => this.auxApi.ap.wifiStatusWifiApDeviceStatusGet())
       this.applyDeviceStatus(response.data)
     } catch (_) {
       // Dropping the hotspot can briefly drop Fluidd's request transport too.
@@ -721,8 +757,9 @@ export default class HotspotManagerCard extends Vue {
         return
       }
       try {
-        await nmcli(() => this.auxApi.ap.apModifyWifiApModifyPost(payload))
+        await this.aux(() => this.auxApi.ap.apModifyWifiApModifyPost(payload))
       } catch (e) {
+        if (isDropped(e)) return
         // A printer with MuonOS #492 lets only its own screen use /wifi/ap/modify.
         // An older one answers it; this runs only on a 403 or 404.
         if (!fallsBack(e)) throw e
@@ -739,6 +776,7 @@ export default class HotspotManagerCard extends Vue {
       // also the only activation request when the hotspot was previously off.
       await this.changeHotspotState(true)
     } catch (e) {
+      if (isDropped(e)) return
       console.error('Failed to apply hotspot config', e)
       if (this.takePermissionRefusal(e)) {
         this.applying = false
@@ -764,12 +802,13 @@ export default class HotspotManagerCard extends Vue {
       return
     }
     try {
-      await nmcli(() => this.auxApi.apChange(body))
+      await this.aux(() => this.auxApi.apChange(body))
       EventBus.$emit(
         this.remote ? this.$t('app.wifi.hotspot_sent').toString() : 'Press the knob on the printer to confirm. The hotspot changes when you do.',
         { type: 'primary', timeout: 10000 }
       )
     } catch (e) {
+      if (isDropped(e)) return
       const problem = this.remote ? managedNetworkProblem(e, 'the hotspot') : null
       if (problem) {
         EventBus.$emit(problem.message, { type: 'error', timeout: 8000 })
@@ -891,11 +930,12 @@ export default class HotspotManagerCard extends Vue {
     this.apState = turnOn
     try {
       if (turnOn) {
-        await nmcli(() => this.auxApi.ap.apUpWifiApUpPost())
+        await this.aux(() => this.auxApi.ap.apUpWifiApUpPost())
       } else {
-        await nmcli(() => this.auxApi.ap.apDownWifiApDownPost())
+        await this.aux(() => this.auxApi.ap.apDownWifiApDownPost())
       }
     } catch (e) {
+      if (isDropped(e)) return
       this.requestedApState = null
       this.apState = this.deviceStatus?.state === 'connected'
       console.error('Hotspot toggle failed', e)

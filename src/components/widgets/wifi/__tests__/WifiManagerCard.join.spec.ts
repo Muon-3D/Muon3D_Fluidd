@@ -313,6 +313,57 @@ describe('one Wi-Fi call at a time (KAN-7498)', () => {
   })
 })
 
+describe('a queue per printer, dropped with the card (KAN-7498)', () => {
+  it("a destroyed card's queued join is dropped: never sent, nothing said", async () => {
+    const wrapper = shallowMount(WifiManagerCard, { mocks: mocks() })
+    await vi.advanceTimersByTimeAsync(0)
+    const card = wrapper.vm as any
+    wifiScan.mockReturnValueOnce(new Promise(() => {})) // a scan that hangs
+    card.fetchDevices()
+    card.selectedNetwork = { ssid: 'Guest', security: 'WPA2', in_use: false }
+    card.password = 'correct horse'
+    const done = card.connectToSelected()
+    await vi.advanceTimersByTimeAsync(0)
+
+    wrapper.destroy()
+    await done
+    await vi.advanceTimersByTimeAsync(100000)
+    expect(wifiConnect).not.toHaveBeenCalled()
+    expect(emit).not.toHaveBeenCalled()
+  })
+
+  it("another printer's card is not held behind this printer's hung call", async () => {
+    wifiScan.mockReturnValueOnce(new Promise(() => {}))
+    shallowMount(WifiManagerCard, { mocks: mocks() }) // printer A: its scan hangs
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wifiScan).toHaveBeenCalledTimes(1)
+
+    basePath.mockReturnValue('http://printer-b/server/aux')
+    const b = shallowMount(WifiManagerCard, { mocks: mocks() })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wifiScan).toHaveBeenCalledTimes(2)
+    expect((b.vm as any).sortedNetworks.map((n: any) => n.ssid)).toEqual(['Workshop', 'Guest'])
+  })
+
+  it('moving to another route drops the calls queued for the last one', async () => {
+    const wrapper = shallowMount(WifiManagerCard, { mocks: mocks() })
+    await vi.advanceTimersByTimeAsync(0)
+    const card = wrapper.vm as any
+    wifiScan.mockReturnValueOnce(new Promise(() => {}))
+    card.fetchDevices()
+    const forget = vi.fn().mockResolvedValue({})
+    card.auxApi = { ...card.auxApi, wifi: { ...card.auxApi.wifi, wifiForgetWifiForgetDelete: forget } }
+    const done = card.forget(NETWORKS[0])
+    await vi.advanceTimersByTimeAsync(0)
+
+    printerTransportBinding.remote = true
+    await wrapper.vm.$nextTick()
+    await done
+    expect(forget).not.toHaveBeenCalled()
+    expect(emit).not.toHaveBeenCalled()
+  })
+})
+
 describe('join success detection when the link drops', () => {
   const join = async () => {
     const wrapper = shallowMount(WifiManagerCard, { mocks: mocks() })
