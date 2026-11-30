@@ -80,6 +80,7 @@ declare module 'vue' {
     SystemCommands: typeof import('./src/components/common/SystemCommands.vue')['default']
     SystemControl: typeof import('./src/components/common/SystemControl.vue')['default']
     SystemPrinters: typeof import('./src/components/common/SystemPrinters.vue')['default']
+    ThemeToggle: typeof import('./src/components/layout/ThemeToggle.vue')['default']
     UpdatingDialog: typeof import('./src/components/common/UpdatingDialog.vue')['default']
     VAlert: typeof import('vuetify/lib')['VAlert']
     VApp: typeof import('vuetify/lib')['VApp']
