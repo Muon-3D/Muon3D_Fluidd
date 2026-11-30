@@ -202,4 +202,17 @@ describe('a printer this page is connected to over Bluetooth (KAN-5974)', () => 
     await startNearby()
     expect(nearbyState.printers.find(p => p.deviceId === 'dev-walnut')?.held).toBe(true)
   })
+
+  it('a getDevices printer that was already linked stops being held when its radio link drops', async () => {
+    const printer = fakePrinter()
+    await printer.device.gatt.connect()
+    localStorage.setItem('muon.ble.printers', JSON.stringify({ 'dev-walnut': { endpointId: EID, localName: 'walnut-8987' } }))
+    fakeBluetooth({ remembered: [printer.device] })
+    await startNearby()
+    const sighting = () => nearbyState.printers.find(p => p.deviceId === 'dev-walnut')!
+    expect(sighting().held).toBe(true)
+    printer.drop()
+    expect(sighting().held).toBe(false)
+    expect(heardRecently(sighting())).toBe(false)
+  })
 })
