@@ -1,0 +1,113 @@
+
+Running 3 tests using 1 worker
+
+  x  1 [desktop] › e2e\control\ble-header-button.spec.ts:29:3 › on the account › the header Bluetooth button opens the chooser and connects, online (1.7m)
+  x  2 [desktop] › e2e\control\ble-header-button.spec.ts:39:3 › on the account › the header Bluetooth button connects with the network offline (1.4s)
+  x  3 [desktop] › e2e\control\ble-header-button.spec.ts:53:1 › signed out and offline, once a printer is listed the header button connects it (2.2s)
+
+
+  1) [desktop] › e2e\control\ble-header-button.spec.ts:29:3 › on the account › the header Bluetooth button opens the chooser and connects, online 
+
+    Error: expect(page).toHaveURL(expected) failed
+
+    Expected pattern: /\/alder-6601(\/|$)/
+    Received string:  "http://localhost:8090/alder-vvfp"
+    Timeout: 15000ms
+
+    Call log:
+      - Expect "toHaveURL" with timeout 15000ms
+        3 × locator resolved to <html lang="en" class="muon-font" data-m3d-style="glass" data-muon-theme="dark">…</html>
+          - unexpected value "http://localhost:8090/"
+        23 × locator resolved to <html lang="en" class="muon-font" data-m3d-style="glass" data-muon-theme="dark">…</html>
+           - unexpected value "http://localhost:8090/alder-vvfp"
+
+
+      15 |   await page.getByTestId('connect-bluetooth').click()
+      16 |   await expect.poll(() => pairEvents(page), { timeout: 30_000 }).toContain(`connect ${OPEN_PRINTER.advertised}`)
+    > 17 |   await expect(page).toHaveURL(/\/alder-6601(\/|$)/)
+         |                      ^
+      18 |   await expect(page.getByTestId('pair-failed')).toHaveCount(0)
+      19 | }
+      20 |
+        at press (C:\Users\jack\w-bt-3413\e2e\control\ble-header-button.spec.ts:17:22)
+        at C:\Users\jack\w-bt-3413\e2e\control\ble-header-button.spec.ts:36:5
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\control-ble-header-button--eb697-chooser-and-connects-online-desktop\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\control-ble-header-button--eb697-chooser-and-connects-online-desktop\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\control-ble-header-button--eb697-chooser-and-connects-online-desktop\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\control-ble-header-button--eb697-chooser-and-connects-online-desktop\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2) [desktop] › e2e\control\ble-header-button.spec.ts:39:3 › on the account › the header Bluetooth button connects with the network offline 
+
+    Error: page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8090/
+    Call log:
+      - navigating to "http://localhost:8090/", waiting until "load"
+
+
+      41 |     await page.route(`${CONSOLE}/v1/printers`, route =>
+      42 |       route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ printers: [cloudPrinter(OPEN_PRINTER.id, 'Alder')] }) }))
+    > 43 |     await page.goto('/')
+         |                ^
+      44 |     await ready(page)
+      45 |     await page.route(`${CONSOLE}/**`, route => route.abort('internetdisconnected'))
+      46 |     await page.route('https://relay.*/**', route => route.abort('internetdisconnected'))
+        at C:\Users\jack\w-bt-3413\e2e\control\ble-header-button.spec.ts:43:16
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\control-ble-header-button--98715-ts-with-the-network-offline-desktop\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\control-ble-header-button--98715-ts-with-the-network-offline-desktop\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\control-ble-header-button--98715-ts-with-the-network-offline-desktop\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\control-ble-header-button--98715-ts-with-the-network-offline-desktop\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  3) [desktop] › e2e\control\ble-header-button.spec.ts:53:1 › signed out and offline, once a printer is listed the header button connects it 
+
+    Error: page.goto: net::ERR_CONNECTION_REFUSED at http://localhost:8090/
+    Call log:
+      - navigating to "http://localhost:8090/", waiting until "load"
+
+
+      55 |   await page.route(`${CONSOLE}/**`, route => route.abort('internetdisconnected'))
+      56 |   await page.route('https://relay.*/**', route => route.abort('internetdisconnected'))
+    > 57 |   await page.goto('/')
+         |              ^
+      58 |   await ready(page)
+      59 |   await page.getByRole('button', { name: 'Look nearby' }).click()
+      60 |   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
+        at C:\Users\jack\w-bt-3413\e2e\control\ble-header-button.spec.ts:57:14
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\control-ble-header-button--0f0e3-e-header-button-connects-it-desktop\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\control-ble-header-button--0f0e3-e-header-button-connects-it-desktop\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\control-ble-header-button--0f0e3-e-header-button-connects-it-desktop\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\control-ble-header-button--0f0e3-e-header-button-connects-it-desktop\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  3 failed
+    [desktop] › e2e\control\ble-header-button.spec.ts:29:3 › on the account › the header Bluetooth button opens the chooser and connects, online 
+    [desktop] › e2e\control\ble-header-button.spec.ts:39:3 › on the account › the header Bluetooth button connects with the network offline 
+    [desktop] › e2e\control\ble-header-button.spec.ts:53:1 › signed out and offline, once a printer is listed the header button connects it 
+done

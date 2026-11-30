@@ -1,0 +1,292 @@
+
+[7m[1m[36m RUN [39m[22m[27m [36mv1.6.0[39m [90mC:/Users/jack/w-bt-3413[39m
+
+ [32m✓[39m src/services/printers-page/__tests__/model.spec.ts [2m ([22m[2m36 tests[22m[2m)[22m[90m 45[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/session-events.spec.ts [2m ([22m[2m22 tests[22m[2m)[22m[33m 1619[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/pairing.spec.ts [2m ([22m[2m38 tests[22m[2m)[22m[33m 723[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/route-truth.spec.ts [2m ([22m[2m23 tests[22m[2m)[22m[33m 480[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/central-login.spec.ts [2m ([22m[2m29 tests[22m[2m)[22m[33m 366[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/directory.spec.ts [2m ([22m[2m36 tests[22m[2m)[22m[90m 52[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/session-ended-push.spec.ts [2m ([22m[2m18 tests[22m[2m)[22m[33m 640[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/session-retry.spec.ts [2m ([22m[2m13 tests[22m[2m)[22m[33m 528[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/switching.spec.ts [2m ([22m[2m12 tests[22m[2m)[22m[33m 1996[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/bluetooth-without-cloud.spec.ts [2m ([22m[2m19 tests[22m[2m)[22m[33m 424[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/fresh-endpoint.spec.ts [2m ([22m[2m15 tests[22m[2m)[22m[33m 1236[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/reconnect.spec.ts [2m ([22m[2m8 tests[22m[2m)[22m[90m 270[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/cloud-tokens-insecure-origin.spec.ts [2m ([22m[2m14 tests[22m[2m)[22m[33m 959[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/session-restore.spec.ts [2m ([22m[2m10 tests[22m[2m)[22m[33m 330[2mms[22m[39m
+ [32m✓[39m src/mixins/__tests__/printer-entries-bluetooth-visible.spec.ts [2m ([22m[2m17 tests[22m[2m)[22m[90m 40[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/webBluetooth.spec.ts [2m ([22m[2m23 tests[22m[2m)[22m[90m 91[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/link.spec.ts [2m ([22m[2m15 tests[22m[2m)[22m[90m 289[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/session-changes.spec.ts [2m ([22m[2m10 tests[22m[2m)[22m[33m 428[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/local-connect.spec.ts [2m ([22m[2m16 tests[22m[2m)[22m[90m 75[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/printer-entries-bluetooth.spec.ts [2m ([22m[2m14 tests[22m[2m)[22m[90m 90[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/offline-detection.spec.ts [2m ([22m[2m9 tests[22m[2m)[22m[90m 217[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/nearby.spec.ts [2m ([22m[2m17 tests[22m[2m)[22m[90m 87[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/silent-session.spec.ts [2m ([22m[2m21 tests[22m[2m)[22m[33m 422[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/setup.spec.ts [2m ([22m[2m14 tests[22m[2m)[22m[90m 250[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/refresh-hardening.spec.ts [2m ([22m[2m8 tests[22m[2m)[22m[33m 456[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/searchRows.spec.ts [2m ([22m[2m16 tests[22m[2m)[22m[90m 27[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/pairing-offer.spec.ts [2m ([22m[2m16 tests[22m[2m)[22m[90m 70[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/session-ended.spec.ts [2m ([22m[2m12 tests[22m[2m)[22m[33m 397[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/printer-origin-signin.spec.ts [2m ([22m[2m12 tests[22m[2m)[22m[33m 555[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/route-choice.spec.ts [2m ([22m[2m19 tests[22m[2m)[22m[90m 71[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/unavailable.spec.ts [2m ([22m[2m13 tests[22m[2m)[22m[90m 83[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/owner-only-refusal.spec.ts [2m ([22m[2m13 tests[22m[2m)[22m[90m 43[2mms[22m[39m
+ [32m✓[39m src/mixins/__tests__/printer-entries-pair-browser.spec.ts [2m ([22m[2m6 tests[22m[2m)[22m[90m 40[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/printer-entries-connect-locally.spec.ts [2m ([22m[2m9 tests[22m[2m)[22m[90m 43[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/local-route.spec.ts [2m ([22m[2m32 tests[22m[2m)[22m[90m 37[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/printer-entries-route-menu.spec.ts [2m ([22m[2m12 tests[22m[2m)[22m[90m 57[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/page-blocks-lan.spec.ts [2m ([22m[2m11 tests[22m[2m)[22m[90m 32[2mms[22m[39m
+ [32m✓[39m src/mixins/__tests__/account-reauth.spec.ts [2m ([22m[2m9 tests[22m[2m)[22m[90m 212[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/sweep-bound.spec.ts [2m ([22m[2m6 tests[22m[2m)[22m[33m 1045[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/refresh-rate-limit.spec.ts [2m ([22m[2m9 tests[22m[2m)[22m[90m 157[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/refresh-lock.spec.ts [2m ([22m[2m7 tests[22m[2m)[22m[90m 66[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/printer-entries-secure-route.spec.ts [2m ([22m[2m10 tests[22m[2m)[22m[33m 884[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/account-announce.spec.ts [2m ([22m[2m5 tests[22m[2m)[22m[90m 44[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/approval.spec.ts [2m ([22m[2m14 tests[22m[2m)[22m[90m 81[2mms[22m[39m
+ [32m✓[39m src/services/printers-page/__tests__/reachable-not-offline.spec.ts [2m ([22m[2m14 tests[22m[2m)[22m[90m 57[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/account-switch.spec.ts [2m ([22m[2m8 tests[22m[2m)[22m[90m 125[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/rekey-confirmation.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[90m 98[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/typed-commands-open-bluetooth.spec.ts [2m ([22m[2m10 tests[22m[2m)[22m[90m 65[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/reachable.spec.ts [2m ([22m[2m13 tests[22m[2m)[22m[90m 74[2mms[22m[39m
+[error] [FileUpload] file sending stopped by peer: error 0
+  at src\mixins\__tests__\files-upload-toast.spec.ts:45:74
+  at /C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:135:14
+  at /C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:60:26
+  at runTest (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:781:17)
+  at processTicksAndRejections (node:internal/process/task_queues:103:5)
+  at runSuite (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:909:15)
+  at runSuite (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:909:15)
+  at runFiles (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:958:5)
+  at startTests (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:967:3)
+  at /C:/Users/jack/fluidd-3d/node_modules/vitest/dist/chunks/runtime-runBaseTests.oAvMKtQC.js:116:7
+[error] [FileUpload] file canceled
+  at src\mixins\__tests__\files-upload-toast.spec.ts:52:88
+  at /C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:135:14
+  at /C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:60:26
+  at runTest (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:781:17)
+  at processTicksAndRejections (node:internal/process/task_queues:103:5)
+  at runSuite (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:909:15)
+  at runSuite (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:909:15)
+  at runFiles (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:958:5)
+  at startTests (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:967:3)
+  at /C:/Users/jack/fluidd-3d/node_modules/vitest/dist/chunks/runtime-runBaseTests.oAvMKtQC.js:116:7
+[error] [FileUpload] file closed
+  at src\mixins\__tests__\files-upload-toast.spec.ts:59:78
+  at /C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:135:14
+  at /C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:60:26
+  at runTest (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:781:17)
+  at processTicksAndRejections (node:internal/process/task_queues:103:5)
+  at runSuite (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:909:15)
+  at runSuite (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:909:15)
+  at runFiles (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:958:5)
+  at startTests (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:967:3)
+  at /C:/Users/jack/fluidd-3d/node_modules/vitest/dist/chunks/runtime-runBaseTests.oAvMKtQC.js:116:7
+ [32m✓[39m src/mixins/__tests__/files-upload-toast.spec.ts [2m ([22m[2m6 tests[22m[2m)[22m[33m 396[2mms[22m[39m
+[error] [FileUpload] file aborted
+  at src\mixins\__tests__\files-upload-once.spec.ts:97:30
+  at /C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:135:14
+  at /C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:60:26
+  at runTest (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:781:17)
+  at processTicksAndRejections (node:internal/process/task_queues:103:5)
+  at runSuite (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:909:15)
+  at runSuite (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:909:15)
+  at runFiles (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:958:5)
+  at startTests (/C:/Users/jack/fluidd-3d/node_modules/@vitest/runner/dist/index.js:967:3)
+  at /C:/Users/jack/fluidd-3d/node_modules/vitest/dist/chunks/runtime-runBaseTests.oAvMKtQC.js:116:7
+ [32m✓[39m src/mixins/__tests__/files-upload-once.spec.ts [2m ([22m[2m6 tests[22m[2m)[22m[33m 322[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/printer-entries-route-race.spec.ts [2m ([22m[2m10 tests[22m[2m)[22m[90m 55[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/refresh-two-tabs.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[33m 652[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/iroh-bluetooth.spec.ts [2m ([22m[2m6 tests[22m[2m)[22m[90m 112[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/lan-link-start.spec.ts [2m ([22m[2m11 tests[22m[2m)[22m[90m 34[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/route-menu.spec.ts [2m ([22m[2m16 tests[22m[2m)[22m[90m 25[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/printer-entries-route-hold-hosted.spec.ts [2m ([22m[2m4 tests[22m[2m)[22m[90m 37[2mms[22m[39m
+[warn] Ignored a click on boxwood: still opening boxwood
+[warn] Opening boxwood took longer than 60 seconds; gave up
+ [32m✓[39m src/mixins/__tests__/printer-entries-busy.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[33m 1194[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/console-names.spec.ts [2m ([22m[2m6 tests[22m[2m)[22m[90m 250[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/directory-nearby.spec.ts [2m ([22m[2m7 tests[22m[2m)[22m[90m 23[2mms[22m[39m
+ [32m✓[39m src/mixins/__tests__/printer-entries-primary-bluetooth.spec.ts [2m ([22m[2m6 tests[22m[2m)[22m[90m 23[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/lan-link-status.spec.ts [2m ([22m[2m8 tests[22m[2m)[22m[90m 24[2mms[22m[39m
+ [32m✓[39m src/mixins/__tests__/muon-gates.spec.ts [2m ([22m[2m6 tests[22m[2m)[22m[90m 195[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/granted-role-retry.spec.ts [2m ([22m[2m6 tests[22m[2m)[22m[90m 127[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/lan-status.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[90m 24[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+[warn] Ignored a click on cloud:walnut: still opening cloud:walnut
+ [32m✓[39m src/mixins/__tests__/printer-entries-supersede.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[90m 73[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/join.spec.ts [2m ([22m[2m5 tests[22m[2m)[22m[90m 16[2mms[22m[39m
+ [32m✓[39m src/services/printers-page/__tests__/pictures.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[90m 251[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/printer-status-reconnecting.spec.ts [2m ([22m[2m5 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/no-lan-sweep-https.spec.ts [2m ([22m[2m2 tests[22m[2m)[22m[90m 64[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/frontchannel-logout.spec.ts [2m ([22m[2m11 tests[22m[2m)[22m[90m 50[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/route-label.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[90m 21[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/switcher-groups.spec.ts [2m ([22m[2m6 tests[22m[2m)[22m[90m 16[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/iroh-key-insecure-origin.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[33m 482[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/relay.spec.ts [2m ([22m[2m4 tests[22m[2m)[22m[90m 89[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/printer-entries-open.spec.ts [2m ([22m[2m4 tests[22m[2m)[22m[90m 15[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/printer-entries-remember.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[90m 19[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/retry.spec.ts [2m ([22m[2m5 tests[22m[2m)[22m[90m 18[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/sign-in-code.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[90m 167[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/vendor.spec.ts [2m ([22m[2m2 tests[22m[2m)[22m[33m 314[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/carried.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[90m 18[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/printer-origin-signout.spec.ts [2m ([22m[2m1 test[22m[2m)[22m[33m 2310[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/look-for-printers.spec.ts [2m ([22m[2m2 tests[22m[2m)[22m[33m 1110[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/printer-opening.spec.ts [2m ([22m[2m1 test[22m[2m)[22m[90m 193[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/entry.spec.ts [2m ([22m[2m9 tests[22m[2m)[22m[90m 21[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/lan-open-links-secure.spec.ts [2m ([22m[2m1 test[22m[2m)[22m[90m 19[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/printer-status-reachable.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/iroh-key-printer-origin.spec.ts [2m ([22m[2m2 tests[22m[2m)[22m[33m 1570[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/printer-entries-secure-route-http.spec.ts [2m ([22m[2m1 test[22m[2m)[22m[90m 15[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/found-open.spec.ts [2m ([22m[2m5 tests[22m[2m)[22m[90m 22[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/bluetooth-only-names.spec.ts [2m ([22m[2m2 tests[22m[2m)[22m[33m 3663[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/bundled-client.spec.ts [2m ([22m[2m1 test[22m[2m)[22m[33m 711[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/upload-benchmark.spec.ts [2m ([22m[2m1 test[22m[2m)[22m[90m 172[2mms[22m[39m
+[90mstdout[2m | src/services/muon-ble/__tests__/upload-benchmark.spec.ts[2m > [22m[2mmeasures the driver pump with immediate fake GATT writes, not radio throughput[22m[39m
+BLE_DRIVER_BENCH: 4096 x 244 = 999424 bytes in 106.972 ms = 9.343 MB/s (immediate fake GATT promises; no radio or QUIC timing)
+
+ [32m✓[39m src/services/muon-cloud/__tests__/account-events.spec.ts [2m ([22m[2m2 tests[22m[2m)[22m[90m 11[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/setupOffer.spec.ts [2m ([22m[2m5 tests[22m[2m)[22m[90m 17[2mms[22m[39m
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8720:55)[22m[39m
+Download the Vue Devtools extension for a better development experience:
+https://github.com/vuejs/vue-devtools
+
+[90mstdout[2m | Timeout._onTimeout (C:\Users\jack\fluidd-3d\node_modules\vue\dist\vue.runtime.common.dev.js:8727:51)[22m[39m
+You are running Vue in development mode.
+Make sure to turn on production mode when deploying for production.
+See more tips at https://vuejs.org/guide/deployment.html
+
+ [32m✓[39m src/mixins/__tests__/control-inverted.spec.ts [2m ([22m[2m3 tests[22m[2m)[22m[90m 8[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/console-origin-signout.spec.ts [2m ([22m[2m1 test[22m[2m)[22m[33m 1120[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/cloud-tokens-secure-origin.spec.ts [2m ([22m[2m2 tests[22m[2m)[22m[33m 454[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/refusal.spec.ts [2m ([22m[2m9 tests[22m[2m)[22m[90m 12[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/no-lan-sweep-http.spec.ts [2m ([22m[2m1 test[22m[2m)[22m[33m 349[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/console-names-printer.spec.ts [2m ([22m[2m2 tests[22m[2m)[22m[90m 9[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/iroh-upload.spec.ts [2m ([22m[2m18 tests[22m[2m)[22m[90m 136[2mms[22m[39m
+ [32m✓[39m src/services/muon-ble/__tests__/upload.spec.ts [2m ([22m[2m15 tests[22m[2m)[22m[90m 42[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/deletion-pending.spec.ts [2m ([22m[2m8 tests[22m[2m)[22m[90m 29[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/iroh-ble-upload.spec.ts [2m ([22m[2m8 tests[22m[2m)[22m[90m 138[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/me-timeout.spec.ts [2m ([22m[2m4 tests[22m[2m)[22m[90m 35[2mms[22m[39m
+ [32m✓[39m src/services/muon-cloud/__tests__/deletion-access.spec.ts [2m ([22m[2m11 tests[22m[2m)[22m[90m 13[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m107 passed[39m[22m[90m (107)[39m
+[2m      Tests [22m [1m[32m1026 passed[39m[22m[90m (1026)[39m
+[2m   Start at [22m 15:05:08
+[2m   Duration [22m 2306.34s[2m (transform 112.78s, setup 13.00s, collect 509.57s, tests 33.78s, environment 1432.67s, prepare 164.87s)[22m
+

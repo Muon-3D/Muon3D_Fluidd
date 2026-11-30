@@ -1,0 +1,232 @@
+[WebServer] [vite] DNS lookup failed for muon-m1-serialnumberhere.local, falling back to 192.168.55.112
+[WebServer] 
+[WebServer]   VITE v6.4.4  ready in 19442 ms
+[WebServer] 
+[WebServer]   ➜  Local:   http://localhost:8090/
+[WebServer]   ➜  Network: http://192.168.216.1:8090/
+[WebServer]   ➜  Network: http://192.168.202.1:8090/
+[WebServer]   ➜  Network: http://192.168.1.93:8090/
+[WebServer]   ➜  Network: http://192.168.80.1:8090/
+
+Running 26 tests using 2 workers
+
+[WebServer] 15:46:15 [vite] (client) ✨ new dependencies optimized: workbox-precaching, workbox-core, workbox-routing, workbox-strategies, workbox-expiration, workbox-recipes
+[WebServer] 15:46:15 [vite] (client) ✨ optimized dependencies changed. reloading
+[WebServer] 15:47:49 [vite] (client) ✨ new dependencies optimized: workbox-window
+[WebServer] 15:47:49 [vite] (client) ✨ optimized dependencies changed. reloading
+  x   1 [desktop] › e2e\control\ble-chooser.spec.ts:95:3 › Connect over Bluetooth on one printer › the menu's Connect over Bluetooth asks the chooser exactly what the top-right button does (KAN-3589) (2.2m)
+  x   2 [desktop] › e2e\control\ble-chooser.spec.ts:116:3 › Connect over Bluetooth on one printer › a device this browser was already allowed is reused: no chooser (KAN-3591) (2.2m)
+  ok  3 [desktop] › e2e\control\ble-chooser.spec.ts:137:3 › Connect over Bluetooth on one printer › a chosen device that names no printer is refused, not connected as the printer that was clicked (53.1s)
+  ok  4 [desktop] › e2e\control\ble-chooser.spec.ts:128:3 › Connect over Bluetooth on one printer › a different printer picked anyway is refused with its name (1.2m)
+  ok  5 [desktop] › e2e\control\ble-chooser.spec.ts:149:1 › the big Connect over Bluetooth button lists only Muon printers (27.1s)
+  ok  6 [desktop] › e2e\control\ble-chooser.spec.ts:162:1 › a dismissed chooser from the big button does nothing and shows no error (27.3s)
+  ok  7 [desktop] › e2e\control\ble-chooser.spec.ts:174:1 › a printer picked with the big button that is new to this browser is listed over Bluetooth (21.1s)
+  ok  8 [desktop] › e2e\control\ble-chooser.spec.ts:181:1 › without Web Bluetooth there is no button, only one quiet line (11.4s)
+  ok  9 [desktop] › e2e\control\ble-header-button.spec.ts:29:3 › on the account › the header Bluetooth button opens the chooser and connects, online (12.1s)
+  ok 11 [desktop] › e2e\control\ble-header-button.spec.ts:53:1 › signed out and offline, once a printer is listed the header button connects it (12.2s)
+  ok 12 [desktop] › e2e\control\ble-works-offline.spec.ts:48:1 › offline after a reload, an Open printer opens over Bluetooth on the cached relay (16.2s)
+  x  10 [desktop] › e2e\control\ble-header-button.spec.ts:39:3 › on the account › the header Bluetooth button connects with the network offline (35.2s)
+  ok 13 [desktop] › e2e\control\ble-works-offline.spec.ts:54:1 › offline on a first load with nothing cached, Bluetooth uses the built-in relay (26.9s)
+  ok 15 [desktop] › e2e\control\ble-works-offline.spec.ts:92:5 › signed in, browser Offline: Search nearby then Connect over Bluetooth › a set-up Open printer offers Connect, never Set it up, and opens (advertisement heard) (11.5s)
+  ok 16 [desktop] › e2e\control\never-false-offline.spec.ts:57:3 › KAN-3154: signed-out discovered LAN printer is Ready (9.5s)
+  ok 14 [desktop] › e2e\control\ble-works-offline.spec.ts:61:1 › offline, a guest on an Open printer can upload and print over Bluetooth (40.6s)
+  ok 18 [desktop] › e2e\control\never-false-offline.spec.ts:70:1 › KAN-3154: a signed-out saved Bluetooth printer stays reachable without advertisements while connected (18.4s)
+  ok 19 [desktop] › e2e\control\never-false-offline.spec.ts:96:1 › a LAN-discovered printer header does not say Offline when its websocket drops (7.9s)
+  x  17 [desktop] › e2e\control\never-false-offline.spec.ts:57:3 › KAN-3154: signed-out saved LAN printer is Ready (26.1s)
+  x  20 [desktop] › e2e\control\never-false-offline.spec.ts:114:3 › account printers › KAN-3052: cloud-owned and LAN-reachable stays Ready through sign-out and another account (25.3s)
+  ok 21 [desktop] › e2e\control\never-false-offline.spec.ts:143:5 › account printers › KAN-3411: console-offline printer present over LAN is not Offline (27.0s)
+  ok 23 [desktop] › e2e\control\never-false-offline.spec.ts:158:5 › account printers › KAN-1175: Bluetooth is offered while online over LAN (14.1s)
+  ok 22 [desktop] › e2e\control\never-false-offline.spec.ts:143:5 › account printers › KAN-3411: console-offline printer present over Bluetooth is not Offline (20.1s)
+  ok 25 [desktop] › e2e\control\never-false-offline.spec.ts:193:3 › off-account nearby printers › KAN-3410: an off-account nearby printer offers Bluetooth and shows its refusal (7.7s)
+  ok 24 [desktop] › e2e\control\never-false-offline.spec.ts:158:5 › account printers › KAN-1175: Bluetooth is offered while online over cloud (12.8s)
+  ok 26 [desktop] › e2e\control\never-false-offline.spec.ts:208:1 › Pair this browser remembers the admitted printer name and navigates to it (13.1s)
+
+
+  1) [desktop] › e2e\control\ble-chooser.spec.ts:95:3 › Connect over Bluetooth on one printer › the menu's Connect over Bluetooth asks the chooser exactly what the top-right button does (KAN-3589) 
+
+    Test timeout of 90000ms exceeded.
+
+    Error: locator.click: Test timeout of 90000ms exceeded.
+    Call log:
+      - waiting for locator('button[aria-label="Options for Elm"]')
+
+
+       97 |     await withAccountPrinters(page, [cloudPrinter(ELM_ID, 'Elm')])
+       98 |     await openPrinters(page)
+    >  99 |     await page.locator('button[aria-label="Options for Elm"]').click()
+          |                                                                ^
+      100 |     // One Bluetooth item: Pair this browser is gone, its pairing happens inside Connect over Bluetooth (KAN-3588).
+      101 |     await expect(page.getByRole('menuitem', { name: 'Connect over Bluetooth' })).toHaveCount(1)
+      102 |     await expect(page.getByRole('menuitem', { name: 'Pair this browser' })).toHaveCount(0)
+        at C:\Users\jack\w-bt-3413\e2e\control\ble-chooser.spec.ts:99:64
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\control-ble-chooser-Connec-fbf9c-right-button-does-KAN-3589--desktop\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\control-ble-chooser-Connec-fbf9c-right-button-does-KAN-3589--desktop\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\control-ble-chooser-Connec-fbf9c-right-button-does-KAN-3589--desktop\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\control-ble-chooser-Connec-fbf9c-right-button-does-KAN-3589--desktop\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  2) [desktop] › e2e\control\ble-chooser.spec.ts:116:3 › Connect over Bluetooth on one printer › a device this browser was already allowed is reused: no chooser (KAN-3591) 
+
+    Test timeout of 90000ms exceeded.
+
+    Error: locator.click: Test timeout of 90000ms exceeded.
+    Call log:
+      - waiting for locator('button[aria-label="Options for Elm"]')
+
+
+      118 |     await withAccountPrinters(page, [cloudPrinter(ELM_ID, 'Elm')])
+      119 |     await openPrinters(page)
+    > 120 |     await page.locator('button[aria-label="Options for Elm"]').click()
+          |                                                                ^
+      121 |     await page.getByRole('menuitem', { name: 'Connect over Bluetooth' }).click()
+      122 |     // The granted devices were consulted, one matched this printer, and the chooser never opened.
+      123 |     await expect.poll(async () => page.evaluate(() => (window as any).__bluetoothGetDevices)).toBeGreaterThan(0)
+        at C:\Users\jack\w-bt-3413\e2e\control\ble-chooser.spec.ts:120:64
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\control-ble-chooser-Connec-53cc2-reused-no-chooser-KAN-3591--desktop\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\control-ble-chooser-Connec-53cc2-reused-no-chooser-KAN-3591--desktop\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\control-ble-chooser-Connec-53cc2-reused-no-chooser-KAN-3591--desktop\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\control-ble-chooser-Connec-53cc2-reused-no-chooser-KAN-3591--desktop\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  3) [desktop] › e2e\control\ble-header-button.spec.ts:39:3 › on the account › the header Bluetooth button connects with the network offline 
+
+    Error: expect(page).toHaveURL(expected) failed
+
+    Expected pattern: /\/alder-/
+    Received string:  "http://localhost:8090/"
+    Timeout: 15000ms
+
+    Call log:
+      - Expect "toHaveURL" with timeout 15000ms
+        31 × locator resolved to <html lang="en" class="muon-font" data-m3d-style="glass" data-muon-theme="dark">…</html>
+           - unexpected value "http://localhost:8090/"
+
+
+      15 |   await page.getByTestId('connect-bluetooth').click()
+      16 |   await expect.poll(() => pairEvents(page), { timeout: 30_000 }).toContain(`connect ${OPEN_PRINTER.advertised}`)
+    > 17 |   await expect(page).toHaveURL(/\/alder-/)
+         |                      ^
+      18 |   await expect(page.getByTestId('pair-failed')).toHaveCount(0)
+      19 | }
+      20 |
+        at press (C:\Users\jack\w-bt-3413\e2e\control\ble-header-button.spec.ts:17:22)
+        at C:\Users\jack\w-bt-3413\e2e\control\ble-header-button.spec.ts:49:5
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\control-ble-header-button--98715-ts-with-the-network-offline-desktop\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\control-ble-header-button--98715-ts-with-the-network-offline-desktop\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\control-ble-header-button--98715-ts-with-the-network-offline-desktop\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\control-ble-header-button--98715-ts-with-the-network-offline-desktop\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  4) [desktop] › e2e\control\never-false-offline.spec.ts:57:3 › KAN-3154: signed-out saved LAN printer is Ready 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
+    Expected substring: "Ready"
+    Received string:    "Boxwood 99%  M1_bracket_PLA_0.2mm "
+    Timeout: 15000ms
+
+    Call log:
+      - Expect "toContainText" locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' }) with timeout 15000ms
+      - waiting for locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
+        32 × locator resolved to <div tabindex="0" role="button" draggable="false" data-v-22c56a6f="" data-v-0cfe0303="" data-v-d29dead5="" class="tile tile--card tile--printing" data-tid="printer-tile-local:http://localhost:7125">…</div>
+           - unexpected value "Boxwood 99%  M1_bracket_PLA_0.2mm "
+
+
+      62 |     const printer = saved ? tile(page) : page.getByTestId('found')
+      63 |     await expect(printer).toBeVisible()
+    > 64 |     if (saved) await expect(printer).toContainText('Ready')
+         |                                      ^
+      65 |     else await expect(printer.getByRole('button', { name: 'Open', exact: true })).toBeVisible()
+      66 |     await expect(printer).not.toContainText('Offline')
+      67 |   })
+        at C:\Users\jack\w-bt-3413\e2e\control\never-false-offline.spec.ts:64:38
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\control-never-false-offlin-df7a9--saved-LAN-printer-is-Ready-desktop\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\control-never-false-offlin-df7a9--saved-LAN-printer-is-Ready-desktop\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\control-never-false-offlin-df7a9--saved-LAN-printer-is-Ready-desktop\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\control-never-false-offlin-df7a9--saved-LAN-printer-is-Ready-desktop\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  5) [desktop] › e2e\control\never-false-offline.spec.ts:114:3 › account printers › KAN-3052: cloud-owned and LAN-reachable stays Ready through sign-out and another account 
+
+    Error: expect(locator).toContainText(expected) failed
+
+    Locator: locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
+    Expected substring: "Ready"
+    Received string:    "Boxwood 99%  M1_bracket_PLA_0.2mm "
+    Timeout: 15000ms
+
+    Call log:
+      - Expect "toContainText" locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' }) with timeout 15000ms
+      - waiting for locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
+        33 × locator resolved to <div tabindex="0" role="button" draggable="false" data-v-22c56a6f="" data-v-0cfe0303="" data-v-d29dead5="" class="tile tile--card tile--printing" data-tid="printer-tile-local:http://localhost:7125">…</div>
+           - unexpected value "Boxwood 99%  M1_bracket_PLA_0.2mm "
+
+
+      134 |     await dialog.getByLabel('Password', { exact: true }).fill('a valid password')
+      135 |     await dialog.getByRole('button', { name: 'Sign in', exact: true }).click()
+    > 136 |     await expect(tile(page)).toContainText('Ready')
+          |                              ^
+      137 |     await expect(tile(page)).not.toContainText('Offline')
+      138 |     await page.getByRole('button', { name: 'Account', exact: true }).click()
+      139 |     await expect(page.getByRole('menu', { name: 'Account', exact: true })).toContainText('bob@example.test')
+        at C:\Users\jack\w-bt-3413\e2e\control\never-false-offline.spec.ts:136:30
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results\control-never-false-offlin-c9202-ign-out-and-another-account-desktop\test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    Error Context: test-results\control-never-false-offlin-c9202-ign-out-and-another-account-desktop\error-context.md
+
+    attachment #3: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\control-never-false-offlin-c9202-ign-out-and-another-account-desktop\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\control-never-false-offlin-c9202-ign-out-and-another-account-desktop\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  5 failed
+    [desktop] › e2e\control\ble-chooser.spec.ts:95:3 › Connect over Bluetooth on one printer › the menu's Connect over Bluetooth asks the chooser exactly what the top-right button does (KAN-3589) 
+    [desktop] › e2e\control\ble-chooser.spec.ts:116:3 › Connect over Bluetooth on one printer › a device this browser was already allowed is reused: no chooser (KAN-3591) 
+    [desktop] › e2e\control\ble-header-button.spec.ts:39:3 › on the account › the header Bluetooth button connects with the network offline 
+    [desktop] › e2e\control\never-false-offline.spec.ts:57:3 › KAN-3154: signed-out saved LAN printer is Ready 
+    [desktop] › e2e\control\never-false-offline.spec.ts:114:3 › account printers › KAN-3052: cloud-owned and LAN-reachable stays Ready through sign-out and another account 
+  21 passed (9.8m)
+done 1
