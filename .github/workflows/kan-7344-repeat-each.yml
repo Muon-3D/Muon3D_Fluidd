@@ -1,0 +1,86 @@
+name: KAN-7344 transport repeat-each
+
+on:
+  push:
+    branches:
+      - devin/kan-7344-repeat-each-ci
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    name: Transport repeat-each (${{ matrix.project }})
+    runs-on: ${{ fromJSON(vars.LINUX_RUNS_ON) }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop, phone]
+    env:
+      NODE_OPTIONS: --experimental-websocket
+      PYTHON: python3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 9ace38541ec46eafea74fb76baf06552ba25dbdd
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          python3 -m pip install -r e2e/mock/requirements.txt
+
+      - name: Read Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ms-playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Chromium
+        run: |
+          npx playwright install chromium
+          if ! node -e "require('@playwright/test').chromium.launch().then(b => b.close()).catch(e => { console.error(e); process.exit(1) })"; then
+            timeout 300 npx playwright install --with-deps chromium
+          fi
+
+      - name: Repeat the Library transport spec
+        run: npx playwright test -c e2e/playwright.config.ts e2e/library/transport.spec.ts --project=${{ matrix.project }} --repeat-each=50 --retries=0 --reporter=line,blob,github
+
+      - name: Upload blob report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: transport-blob-${{ matrix.project }}
+          path: blob-report/
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Upload traces
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: transport-traces-${{ matrix.project }}
+          path: test-results/
+          retention-days: 1
+          if-no-files-found: ignore
