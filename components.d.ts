@@ -57,6 +57,7 @@ declare module 'vue' {
     M3Confirm: typeof import('./src/components/ui/M3Confirm.vue')['default']
     M3Dialog: typeof import('./src/components/ui/M3Dialog.vue')['default']
     M3Toast: typeof import('./src/components/ui/M3Toast.vue')['default']
+    MachineFaultBar: typeof import('./src/components/ui/MachineFaultBar.vue')['default']
     ManualProbeDialog: typeof import('./src/components/common/ManualProbeDialog.vue')['default']
     ManualProbeRecovery: typeof import('./src/components/common/ManualProbeRecovery.vue')['default']
     NetworkQuickMenu: typeof import('./src/components/layout/NetworkQuickMenu.vue')['default']
