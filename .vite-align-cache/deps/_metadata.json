@@ -1,0 +1,526 @@
+{
+  "hash": "90fe3959",
+  "configHash": "b0b14230",
+  "lockfileHash": "fca34d43",
+  "browserHash": "c17e6f3f",
+  "optimized": {
+    "@ctrl/tinycolor": {
+      "src": "../../../fluidd-e2e/node_modules/@ctrl/tinycolor/dist/module/public_api.js",
+      "file": "@ctrl_tinycolor.js",
+      "fileHash": "6b0800d2",
+      "needsInterop": false
+    },
+    "@mdi/js": {
+      "src": "../../../fluidd-e2e/node_modules/@mdi/js/mdi.js",
+      "file": "@mdi_js.js",
+      "fileHash": "0b78e27b",
+      "needsInterop": false
+    },
+    "axios": {
+      "src": "../../../fluidd-e2e/node_modules/axios/index.js",
+      "file": "axios.js",
+      "fileHash": "d6243a27",
+      "needsInterop": false
+    },
+    "consola": {
+      "src": "../../../fluidd-e2e/node_modules/consola/dist/browser.mjs",
+      "file": "consola.js",
+      "fileHash": "59ad7c40",
+      "needsInterop": false
+    },
+    "dompurify": {
+      "src": "../../../fluidd-e2e/node_modules/dompurify/dist/purify.es.mjs",
+      "file": "dompurify.js",
+      "fileHash": "7e753233",
+      "needsInterop": false
+    },
+    "echarts-gl/charts": {
+      "src": "../../../fluidd-e2e/node_modules/echarts-gl/charts.js",
+      "file": "echarts-gl_charts.js",
+      "fileHash": "96770696",
+      "needsInterop": false
+    },
+    "echarts-gl/components": {
+      "src": "../../../fluidd-e2e/node_modules/echarts-gl/components.js",
+      "file": "echarts-gl_components.js",
+      "fileHash": "424c6c4f",
+      "needsInterop": false
+    },
+    "echarts/charts": {
+      "src": "../../../fluidd-e2e/node_modules/echarts/charts.js",
+      "file": "echarts_charts.js",
+      "fileHash": "3418c84f",
+      "needsInterop": false
+    },
+    "echarts/components": {
+      "src": "../../../fluidd-e2e/node_modules/echarts/components.js",
+      "file": "echarts_components.js",
+      "fileHash": "fc65e329",
+      "needsInterop": false
+    },
+    "echarts/core": {
+      "src": "../../../fluidd-e2e/node_modules/echarts/core.js",
+      "file": "echarts_core.js",
+      "fileHash": "20a9ea20",
+      "needsInterop": false
+    },
+    "echarts/renderers": {
+      "src": "../../../fluidd-e2e/node_modules/echarts/renderers.js",
+      "file": "echarts_renderers.js",
+      "fileHash": "98171123",
+      "needsInterop": false
+    },
+    "hls.js": {
+      "src": "../../../fluidd-e2e/node_modules/hls.js/dist/hls.mjs",
+      "file": "hls__js.js",
+      "fileHash": "cdc82261",
+      "needsInterop": false
+    },
+    "jwt-decode": {
+      "src": "../../../fluidd-e2e/node_modules/jwt-decode/build/esm/index.js",
+      "file": "jwt-decode.js",
+      "fileHash": "dc652e6e",
+      "needsInterop": false
+    },
+    "lodash-es": {
+      "src": "../../../fluidd-e2e/node_modules/lodash-es/lodash.js",
+      "file": "lodash-es.js",
+      "fileHash": "cd512511",
+      "needsInterop": false
+    },
+    "marked": {
+      "src": "../../../fluidd-e2e/node_modules/marked/lib/marked.esm.js",
+      "file": "marked.js",
+      "fileHash": "71827007",
+      "needsInterop": false
+    },
+    "marked-base-url": {
+      "src": "../../../fluidd-e2e/node_modules/marked-base-url/src/index.js",
+      "file": "marked-base-url.js",
+      "fileHash": "1fa9be88",
+      "needsInterop": false
+    },
+    "md5": {
+      "src": "../../../fluidd-e2e/node_modules/md5/md5.js",
+      "file": "md5.js",
+      "fileHash": "3324258a",
+      "needsInterop": true
+    },
+    "monaco-editor-textmate": {
+      "src": "../../../fluidd-e2e/node_modules/monaco-editor-textmate/dist/index.js",
+      "file": "monaco-editor-textmate.js",
+      "fileHash": "0edc2346",
+      "needsInterop": true
+    },
+    "monaco-editor/esm/vs/basic-languages/css/css.contribution": {
+      "src": "../../../fluidd-e2e/node_modules/monaco-editor/esm/vs/basic-languages/css/css.contribution.js",
+      "file": "monaco-editor_esm_vs_basic-languages_css_css__contribution.js",
+      "fileHash": "d0af91b6",
+      "needsInterop": false
+    },
+    "monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution": {
+      "src": "../../../fluidd-e2e/node_modules/monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js",
+      "file": "monaco-editor_esm_vs_basic-languages_markdown_markdown__contribution.js",
+      "fileHash": "02350c84",
+      "needsInterop": false
+    },
+    "monaco-editor/esm/vs/editor/editor.all.js": {
+      "src": "../../../fluidd-e2e/node_modules/monaco-editor/esm/vs/editor/editor.all.js",
+      "file": "monaco-editor_esm_vs_editor_editor__all__js.js",
+      "fileHash": "7dbfcde7",
+      "needsInterop": false
+    },
+    "monaco-editor/esm/vs/editor/editor.api": {
+      "src": "../../../fluidd-e2e/node_modules/monaco-editor/esm/vs/editor/editor.api.js",
+      "file": "monaco-editor_esm_vs_editor_editor__api.js",
+      "fileHash": "64e0ec94",
+      "needsInterop": false
+    },
+    "monaco-editor/esm/vs/editor/standalone/browser/iPadShowKeyboard/iPadShowKeyboard.js": {
+      "src": "../../../fluidd-e2e/node_modules/monaco-editor/esm/vs/editor/standalone/browser/iPadShowKeyboard/iPadShowKeyboard.js",
+      "file": "monaco-editor_esm_vs_editor_standalone_browser_iPadShowKeyboard_iPadShowKeyboard__js.js",
+      "fileHash": "ce8b51e0",
+      "needsInterop": false
+    },
+    "monaco-editor/esm/vs/editor/standalone/browser/quickAccess/standaloneCommandsQuickAccess.js": {
+      "src": "../../../fluidd-e2e/node_modules/monaco-editor/esm/vs/editor/standalone/browser/quickAccess/standaloneCommandsQuickAccess.js",
+      "file": "monaco-editor_esm_vs_editor_standalone_browser_quickAccess_standaloneCommandsQuickAccess__js.js",
+      "fileHash": "c2e9c8ed",
+      "needsInterop": false
+    },
+    "monaco-editor/esm/vs/editor/standalone/browser/quickAccess/standaloneGotoLineQuickAccess.js": {
+      "src": "../../../fluidd-e2e/node_modules/monaco-editor/esm/vs/editor/standalone/browser/quickAccess/standaloneGotoLineQuickAccess.js",
+      "file": "monaco-editor_esm_vs_editor_standalone_browser_quickAccess_standaloneGotoLineQuickAccess__js.js",
+      "fileHash": "f1f5a4e6",
+      "needsInterop": false
+    },
+    "monaco-editor/esm/vs/language/css/monaco.contribution": {
+      "src": "../../../fluidd-e2e/node_modules/monaco-editor/esm/vs/language/css/monaco.contribution.js",
+      "file": "monaco-editor_esm_vs_language_css_monaco__contribution.js",
+      "fileHash": "4487c83f",
+      "needsInterop": false
+    },
+    "monaco-editor/esm/vs/language/json/monaco.contribution": {
+      "src": "../../../fluidd-e2e/node_modules/monaco-editor/esm/vs/language/json/monaco.contribution.js",
+      "file": "monaco-editor_esm_vs_language_json_monaco__contribution.js",
+      "fileHash": "8f465830",
+      "needsInterop": false
+    },
+    "monaco-textmate": {
+      "src": "../../../fluidd-e2e/node_modules/monaco-textmate/dist/main.js",
+      "file": "monaco-textmate.js",
+      "fileHash": "ee6955cb",
+      "needsInterop": true
+    },
+    "onigasm": {
+      "src": "../../../fluidd-e2e/node_modules/onigasm/lib/index.js",
+      "file": "onigasm.js",
+      "fileHash": "a59150d4",
+      "needsInterop": true
+    },
+    "panzoom": {
+      "src": "../../../fluidd-e2e/node_modules/panzoom/index.js",
+      "file": "panzoom.js",
+      "fileHash": "6c2d5c92",
+      "needsInterop": true
+    },
+    "qr-scanner": {
+      "src": "../../../fluidd-e2e/node_modules/qr-scanner/qr-scanner.min.js",
+      "file": "qr-scanner.js",
+      "fileHash": "0c2843e0",
+      "needsInterop": false
+    },
+    "qrcode.vue": {
+      "src": "../../../fluidd-e2e/node_modules/qrcode.vue/dist/qrcode.vue.esm.js",
+      "file": "qrcode__vue.js",
+      "fileHash": "9762b3cf",
+      "needsInterop": false
+    },
+    "semver": {
+      "src": "../../../fluidd-e2e/node_modules/semver/index.js",
+      "file": "semver.js",
+      "fileHash": "83d1cb26",
+      "needsInterop": true
+    },
+    "sortablejs": {
+      "src": "../../../fluidd-e2e/node_modules/sortablejs/modular/sortable.esm.js",
+      "file": "sortablejs.js",
+      "fileHash": "f107089f",
+      "needsInterop": false
+    },
+    "three": {
+      "src": "../../../fluidd-e2e/node_modules/three/build/three.module.js",
+      "file": "three.js",
+      "fileHash": "4e8194ca",
+      "needsInterop": false
+    },
+    "three/examples/jsm/geometries/RoundedBoxGeometry.js": {
+      "src": "../../../fluidd-e2e/node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js",
+      "file": "three_examples_jsm_geometries_RoundedBoxGeometry__js.js",
+      "fileHash": "8986e8d7",
+      "needsInterop": false
+    },
+    "three/examples/jsm/libs/meshopt_decoder.module.js": {
+      "src": "../../../fluidd-e2e/node_modules/three/examples/jsm/libs/meshopt_decoder.module.js",
+      "file": "three_examples_jsm_libs_meshopt_decoder__module__js.js",
+      "fileHash": "ef13fa4d",
+      "needsInterop": false
+    },
+    "three/examples/jsm/loaders/DRACOLoader.js": {
+      "src": "../../../fluidd-e2e/node_modules/three/examples/jsm/loaders/DRACOLoader.js",
+      "file": "three_examples_jsm_loaders_DRACOLoader__js.js",
+      "fileHash": "d6cdf109",
+      "needsInterop": false
+    },
+    "three/examples/jsm/loaders/GLTFLoader.js": {
+      "src": "../../../fluidd-e2e/node_modules/three/examples/jsm/loaders/GLTFLoader.js",
+      "file": "three_examples_jsm_loaders_GLTFLoader__js.js",
+      "fileHash": "4d697a03",
+      "needsInterop": false
+    },
+    "uuid": {
+      "src": "../../../fluidd-e2e/node_modules/uuid/dist/esm-browser/index.js",
+      "file": "uuid.js",
+      "fileHash": "998f3122",
+      "needsInterop": false
+    },
+    "vue": {
+      "src": "../../../fluidd-e2e/node_modules/vue/dist/vue.runtime.esm.js",
+      "file": "vue.js",
+      "fileHash": "29026ff0",
+      "needsInterop": false
+    },
+    "vue-class-component": {
+      "src": "../../../fluidd-e2e/node_modules/vue-class-component/dist/vue-class-component.esm.js",
+      "file": "vue-class-component.js",
+      "fileHash": "44782d65",
+      "needsInterop": false
+    },
+    "vue-echarts": {
+      "src": "../../../fluidd-e2e/node_modules/vue-echarts/dist/index.js",
+      "file": "vue-echarts.js",
+      "fileHash": "220a4c35",
+      "needsInterop": false
+    },
+    "vue-i18n": {
+      "src": "../../../fluidd-e2e/node_modules/vue-i18n/dist/vue-i18n.esm.js",
+      "file": "vue-i18n.js",
+      "fileHash": "fa5ee9a6",
+      "needsInterop": false
+    },
+    "vue-inline-svg": {
+      "src": "../../../fluidd-e2e/node_modules/vue-inline-svg/src/index.js",
+      "file": "vue-inline-svg.js",
+      "fileHash": "107249a9",
+      "needsInterop": false
+    },
+    "vue-json-viewer": {
+      "src": "../../../fluidd-e2e/node_modules/vue-json-viewer/vue-json-viewer.js",
+      "file": "vue-json-viewer.js",
+      "fileHash": "1860cdcb",
+      "needsInterop": true
+    },
+    "vue-meta": {
+      "src": "../../../fluidd-e2e/node_modules/vue-meta/dist/vue-meta.esm.js",
+      "file": "vue-meta.js",
+      "fileHash": "8dde3bb2",
+      "needsInterop": false
+    },
+    "vue-property-decorator": {
+      "src": "../../../fluidd-e2e/node_modules/vue-property-decorator/lib/index.js",
+      "file": "vue-property-decorator.js",
+      "fileHash": "44a9de76",
+      "needsInterop": false
+    },
+    "vue-router": {
+      "src": "../../../fluidd-e2e/node_modules/vue-router/dist/vue-router.esm.js",
+      "file": "vue-router.js",
+      "fileHash": "2bf47964",
+      "needsInterop": false
+    },
+    "vue-virtual-scroller": {
+      "src": "../../../fluidd-e2e/node_modules/vue-virtual-scroller/dist/vue-virtual-scroller.esm.js",
+      "file": "vue-virtual-scroller.js",
+      "fileHash": "ee618084",
+      "needsInterop": false
+    },
+    "vue2-touch-events": {
+      "src": "../../../fluidd-e2e/node_modules/vue2-touch-events/index.js",
+      "file": "vue2-touch-events.js",
+      "fileHash": "53985996",
+      "needsInterop": true
+    },
+    "vuetify/lib": {
+      "src": "../../../fluidd-e2e/node_modules/vuetify/lib/index.js",
+      "file": "vuetify_lib.js",
+      "fileHash": "e789bd4b",
+      "needsInterop": false
+    },
+    "vuetify/lib/directives": {
+      "src": "../../../fluidd-e2e/node_modules/vuetify/lib/directives/index.js",
+      "file": "vuetify_lib_directives.js",
+      "fileHash": "01f4f596",
+      "needsInterop": false
+    },
+    "vuex": {
+      "src": "../../../fluidd-e2e/node_modules/vuex/dist/vuex.esm.js",
+      "file": "vuex.js",
+      "fileHash": "a07804d3",
+      "needsInterop": false
+    },
+    "vue-debounce-decorator": {
+      "src": "../../../fluidd-e2e/node_modules/vue-debounce-decorator/lib/vue-debounce-decorator.js",
+      "file": "vue-debounce-decorator.js",
+      "fileHash": "a731d91d",
+      "needsInterop": false
+    },
+    "workbox-precaching": {
+      "src": "../../../fluidd-e2e/node_modules/workbox-precaching/index.mjs",
+      "file": "workbox-precaching.js",
+      "fileHash": "08f690e1",
+      "needsInterop": false
+    },
+    "workbox-core": {
+      "src": "../../../fluidd-e2e/node_modules/workbox-core/index.mjs",
+      "file": "workbox-core.js",
+      "fileHash": "56329f41",
+      "needsInterop": false
+    },
+    "workbox-routing": {
+      "src": "../../../fluidd-e2e/node_modules/workbox-routing/index.mjs",
+      "file": "workbox-routing.js",
+      "fileHash": "70855bcb",
+      "needsInterop": false
+    },
+    "workbox-strategies": {
+      "src": "../../../fluidd-e2e/node_modules/workbox-strategies/index.mjs",
+      "file": "workbox-strategies.js",
+      "fileHash": "56823723",
+      "needsInterop": false
+    },
+    "workbox-expiration": {
+      "src": "../../../fluidd-e2e/node_modules/workbox-expiration/index.mjs",
+      "file": "workbox-expiration.js",
+      "fileHash": "efe0410a",
+      "needsInterop": false
+    },
+    "workbox-recipes": {
+      "src": "../../../fluidd-e2e/node_modules/workbox-recipes/index.mjs",
+      "file": "workbox-recipes.js",
+      "fileHash": "5858045f",
+      "needsInterop": false
+    },
+    "workbox-window": {
+      "src": "../../../fluidd-e2e/node_modules/workbox-window/build/workbox-window.prod.es5.mjs",
+      "file": "workbox-window.js",
+      "fileHash": "e6623ecc",
+      "needsInterop": false
+    },
+    "@jaames/iro": {
+      "src": "../../../fluidd-e2e/node_modules/@jaames/iro/dist/iro.es.js",
+      "file": "@jaames_iro.js",
+      "fileHash": "32198944",
+      "needsInterop": false
+    },
+    "@irojs/iro-core": {
+      "src": "../../../fluidd-e2e/node_modules/@irojs/iro-core/dist/iro-core.es.js",
+      "file": "@irojs_iro-core.js",
+      "fileHash": "1807290b",
+      "needsInterop": false
+    }
+  },
+  "chunks": {
+    "css-VO25PU3R": {
+      "file": "css-VO25PU3R.js"
+    },
+    "markdown-KRPASIN7": {
+      "file": "markdown-KRPASIN7.js"
+    },
+    "cssMode-KPRI6MAW": {
+      "file": "cssMode-KPRI6MAW.js"
+    },
+    "jsonMode-VJJKEPJB": {
+      "file": "jsonMode-VJJKEPJB.js"
+    },
+    "qr-scanner-worker.min-GM3HOJHR": {
+      "file": "qr-scanner-worker__min-GM3HOJHR.js"
+    },
+    "chunk-UFNSYG7P": {
+      "file": "chunk-UFNSYG7P.js"
+    },
+    "chunk-AVWSCJAM": {
+      "file": "chunk-AVWSCJAM.js"
+    },
+    "chunk-FQCQT4U5": {
+      "file": "chunk-FQCQT4U5.js"
+    },
+    "chunk-XXEXG5XI": {
+      "file": "chunk-XXEXG5XI.js"
+    },
+    "chunk-VKHUVAP4": {
+      "file": "chunk-VKHUVAP4.js"
+    },
+    "chunk-7TUYW4GB": {
+      "file": "chunk-7TUYW4GB.js"
+    },
+    "chunk-EBWE6LCE": {
+      "file": "chunk-EBWE6LCE.js"
+    },
+    "chunk-WGKGFZ7H": {
+      "file": "chunk-WGKGFZ7H.js"
+    },
+    "chunk-JDFTFEIO": {
+      "file": "chunk-JDFTFEIO.js"
+    },
+    "chunk-SQPPGFLV": {
+      "file": "chunk-SQPPGFLV.js"
+    },
+    "chunk-XYIXQIB3": {
+      "file": "chunk-XYIXQIB3.js"
+    },
+    "chunk-COBASYKE": {
+      "file": "chunk-COBASYKE.js"
+    },
+    "chunk-6XJXHYLN": {
+      "file": "chunk-6XJXHYLN.js"
+    },
+    "chunk-X6VGALYT": {
+      "file": "chunk-X6VGALYT.js"
+    },
+    "chunk-HIVZNEBF": {
+      "file": "chunk-HIVZNEBF.js"
+    },
+    "chunk-KQBN6Y6J": {
+      "file": "chunk-KQBN6Y6J.js"
+    },
+    "chunk-WZ2WE7T7": {
+      "file": "chunk-WZ2WE7T7.js"
+    },
+    "chunk-TDYNJHOZ": {
+      "file": "chunk-TDYNJHOZ.js"
+    },
+    "chunk-LO57T6E7": {
+      "file": "chunk-LO57T6E7.js"
+    },
+    "chunk-3IBPZ7ZU": {
+      "file": "chunk-3IBPZ7ZU.js"
+    },
+    "chunk-A2JVZZZ2": {
+      "file": "chunk-A2JVZZZ2.js"
+    },
+    "chunk-5QL3UNMA": {
+      "file": "chunk-5QL3UNMA.js"
+    },
+    "chunk-LCHRWJCC": {
+      "file": "chunk-LCHRWJCC.js"
+    },
+    "chunk-V3ATLDA6": {
+      "file": "chunk-V3ATLDA6.js"
+    },
+    "chunk-KTWTZ4JD": {
+      "file": "chunk-KTWTZ4JD.js"
+    },
+    "chunk-GTZMV42J": {
+      "file": "chunk-GTZMV42J.js"
+    },
+    "chunk-SISKMIV2": {
+      "file": "chunk-SISKMIV2.js"
+    },
+    "chunk-O5P2VCG3": {
+      "file": "chunk-O5P2VCG3.js"
+    },
+    "chunk-FTGX3QZE": {
+      "file": "chunk-FTGX3QZE.js"
+    },
+    "chunk-SW43JTK4": {
+      "file": "chunk-SW43JTK4.js"
+    },
+    "chunk-YEJ244V5": {
+      "file": "chunk-YEJ244V5.js"
+    },
+    "chunk-EFNEFRUM": {
+      "file": "chunk-EFNEFRUM.js"
+    },
+    "chunk-AIHFH3SM": {
+      "file": "chunk-AIHFH3SM.js"
+    },
+    "chunk-CNETVC33": {
+      "file": "chunk-CNETVC33.js"
+    },
+    "chunk-Y7ER47C6": {
+      "file": "chunk-Y7ER47C6.js"
+    },
+    "chunk-JC6VGLCX": {
+      "file": "chunk-JC6VGLCX.js"
+    },
+    "chunk-BG4JH7UG": {
+      "file": "chunk-BG4JH7UG.js"
+    },
+    "chunk-5EQ32IZM": {
+      "file": "chunk-5EQ32IZM.js"
+    },
+    "chunk-LK32TJAX": {
+      "file": "chunk-LK32TJAX.js"
+    }
+  }
+}
