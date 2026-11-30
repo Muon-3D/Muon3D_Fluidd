@@ -270,7 +270,9 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     for (const p of printers as any[]) if (p.kind === 'paired') state.paired.push(p.id)
     ;(window as any).__e2ePair = state
     try { for (const k of JSON.parse(sessionStorage.getItem('e2ePaired') ?? '[]')) if (!state.paired.includes(k)) state.paired.push(k) } catch {}
+    // Chooser calls survive a reload (sessionStorage), so a count taken before one is comparable after.
     const asked: unknown[] = []
+    try { for (let i = 0; i < Number(sessionStorage.getItem('e2eChooserAsks') ?? 0); i++) asked.push(null) } catch {}
     ;(window as any).__bluetoothAsks = asked
     const pickedPrinter = (printers as any[]).find(p => p.id === id)
     const device: any = new EventTarget()
@@ -285,6 +287,7 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
       bytes[1] = pickedPrinter.kind === 'new' ? 1 : 0
       for (let i = 0; i < 8; i++) bytes[2 + i] = parseInt((id as string).slice(i * 2, i * 2 + 2), 16)
       const send = () => {
+        if (state.advertising === false) return
         const event: any = new Event('advertisementreceived')
         event.device = device
         event.name = pickedPrinter.advertised
@@ -345,9 +348,13 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     let chosen = !!granted
     try { if (sessionStorage.getItem(keptKey)) chosen = true } catch {}
     const bt: any = new EventTarget()
-    bt.requestDevice = async (options: unknown) => { asked.push(options); chosen = true; try { sessionStorage.setItem(keptKey, '1') } catch {} return device }
+    bt.requestDevice = async (options: unknown) => { asked.push(options); try { sessionStorage.setItem('e2eChooserAsks', String(asked.length)) } catch {}; chosen = true; try { sessionStorage.setItem(keptKey, '1') } catch {} return device }
     bt.getDevices = async () => chosen ? [device] : []
     bt.getAvailability = async () => true
+    // The link alone drops (the printer walks off, or the page's GATT link is cut); the radio stays on.
+    state.dropLink = () => device.gatt.disconnect()
+    // The printer walks off: the link drops and it stops advertising.
+    state.goAway = () => { state.advertising = false; device.gatt.disconnect() }
     // The radio goes away: the link drops and nothing connects until it is back.
     state.radio = (on: boolean) => {
       state.radioOff = !on
