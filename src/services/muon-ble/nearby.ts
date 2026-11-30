@@ -165,6 +165,18 @@ export function dropBluetoothHold (device: BleDevice) {
   p.heardAt = 0
 }
 
+/**
+ * The person hung up on purpose (left the printer): it is not connected any more, but it was here a moment ago and is
+ * reconnectable with no chooser, so it counts as nearby for {@link NEARBY_FRESH_MS}, or until heard again.
+ */
+export function releaseBluetoothHold (device: BleDevice) {
+  const p = nearbyState.printers.find(x => x.deviceId === device.id)
+  if (!p || !p.held) return
+  p.held = false
+  p.heardAt = Date.now()
+  ensureClock()
+}
+
 let listening: AbortController | null = null
 
 function onAdvertisement (event: Event) {
@@ -217,7 +229,11 @@ export async function startNearby (): Promise<void> {
     if (listening !== controller) return
     if (known[device.id]) watch(device, controller.signal)
     // Chrome lists it as allowed and its radio link is up now: held, with no advertisement needed.
-    if (known[device.id] && device.gatt?.connected) holdBluetooth(device, { endpointId: known[device.id].endpointId, localName: known[device.id].localName })
+    if (known[device.id] && device.gatt?.connected) {
+      holdBluetooth(device, { endpointId: known[device.id].endpointId, localName: known[device.id].localName })
+      // Nothing else watches a link this page did not open: its drop ends the hold.
+      device.addEventListener('gattserverdisconnected', () => dropBluetoothHold(device), { once: true })
+    }
   }
 }
 

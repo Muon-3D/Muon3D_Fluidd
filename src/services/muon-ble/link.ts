@@ -17,7 +17,7 @@
  */
 import Vue from 'vue'
 import { onEndpointReplacing } from '@/services/muon-cloud/endpoint-hooks'
-import { dropBluetoothHold, holdBluetooth } from './nearby'
+import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold } from './nearby'
 import {
   decodeInfo,
   gattDroppedMessage,
@@ -591,6 +591,8 @@ export function releaseBluetoothLink (printerId: string): Promise<void> {
   if (!route?.link) return Promise.resolve()
   const hangingUp = route.link.disconnect().catch(() => {})
   route.link = null
+  // Not connected any more, but reconnectable for a while: nearby, not "connected" (KAN-5974).
+  releaseBluetoothHold(route.device)
   Vue.set(routeState.up, printerId.toLowerCase(), false)
   Vue.set(routeState.carrying, printerId.toLowerCase(), false)
   return hangingUp
@@ -601,6 +603,7 @@ export function stopUsingBluetoothFor (printerId: string) {
   const route = routes.get(id)
   pinOn(route?.pinnedOn, id, false)
   route?.link?.disconnect()
+  if (route) dropBluetoothHold(route.device)
   routes.delete(id)
   forgetRouteState(id)
 }
