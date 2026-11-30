@@ -2,6 +2,7 @@ import { shallowMount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import GeneralSettings from '../GeneralSettings.vue'
 import { httpClientActions } from '@/api/httpClientActions'
+import { LAYOUT_VERSION } from '@/services/overview/layout-store'
 
 vi.mock('@/api/httpClientActions', () => ({
   httpClientActions: {
@@ -98,7 +99,7 @@ describe('GeneralSettings', () => {
     await vi.waitFor(() => expect(dispatch).toHaveBeenCalledWith('config/saveByPath', expect.objectContaining({
       path: `uiSettings.overview.layouts.${key}`,
       server: true,
-      value: expect.objectContaining({ version: 2, tiles: [{ id: 'a', span: 6, rows: 2 }, { id: 'b', span: 6, rows: 2 }], hidden: [] })
+      value: expect.objectContaining({ version: LAYOUT_VERSION, tiles: [{ id: 'a', span: 6, rows: 2 }, { id: 'b', span: 6, rows: 2 }], hidden: [] })
     })))
   })
 
