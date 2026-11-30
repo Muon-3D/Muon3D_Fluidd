@@ -335,16 +335,22 @@
       max-width="420"
     >
       <div class="wf__dialog">
-        <h3>Password for {{ selectedNetwork?.ssid }}</h3>
+        <h3>{{ $t('app.wifi.join.title', { ssid: selectedNetwork?.ssid }) }}</h3>
         <v-text-field
           v-model="password"
           :label="$t('app.general.label.password')"
+          :error-messages="passwordError ? [passwordError] : []"
           type="password"
           outlined
           dense
-          hide-details
-          @keyup.enter="connectToSelected"
+          hide-details="auto"
+          data-tid="wifi-password"
+          @input="passwordError = null"
+          @keyup.enter="connectWithPassword"
         />
+        <p data-tid="wifi-password-hint">
+          {{ $t('app.wifi.join.empty_hint') }}
+        </p>
         <div class="wf__buttons">
           <button
             type="button"
@@ -357,9 +363,9 @@
             type="button"
             class="cbtn cbtn--primary"
             data-tid="wifi-connect"
-            @click="connectToSelected"
+            @click="connectWithPassword"
           >
-            Connect
+            {{ $t('app.general.btn.connect') }}
           </button>
         </div>
       </div>
@@ -376,6 +382,9 @@ import PermissionRefusalNotice from './PermissionRefusalNotice.vue'
 import type { DeviceWifi } from '@/aux_api/models/device-wifi'
 import { useHotspotCheck } from '@/aux_api/useHotspotCheck'
 import { wifiProbe } from '@/services/wifi/saved-probe'
+import { isBusy, retryWhileBusy } from '@/services/wifi/scan-retry'
+import { confirmJoin, linkDropped, restoredFrom } from '@/services/wifi/join-outcome'
+import { validPsk } from '@/services/muon-setup/wifiCopy'
 import { managedNetworkProblem } from '@/services/wifi/network-route'
 import { remoteWarningKind } from '@/services/wifi/route-warning'
 import type { ManagedNetworkProblem } from '@/services/wifi/network-route'
@@ -391,6 +400,12 @@ const { onHotspot } = useHotspotCheck()
 const HIDDEN_NAME = 'Hidden network'
 
 type AggWifi = DeviceWifi & { chanList?: string; freqList?: string }
+
+/** MuonOS's not-saved 404 names the profile; a route the image lacks is FastAPI's bare "Not Found". */
+function routeMissing (error: unknown): boolean {
+  const response = (error as { response?: { status?: number, data?: { detail?: unknown } } })?.response
+  return response?.status === 404 && response.data?.detail === 'Not Found'
+}
 
 @Component({ components: { TonePill, PermissionRefusalNotice } })
 export default class WifiManagerCard extends Vue {
@@ -416,6 +431,9 @@ export default class WifiManagerCard extends Vue {
   showPasswordDialog = false
   selectedNetwork: DeviceWifi | null = null
   password = ''
+  /** Why the typed password can't be sent; null when it can. */
+  passwordError: string | null = null
+  private destroyed = false
 
   // Menu state
   menuOpen: Record<string, boolean> = {}
@@ -473,6 +491,7 @@ export default class WifiManagerCard extends Vue {
     this.routeProblem = null
     // The per-SSID fallback is an Aux API route: what a remote route said about /wifi/saved says nothing about this one.
     wifiProbe.savedUnsupported = false
+    wifiProbe.showUnsupported = false
     this.stopPolling()
     this.fetchDevices()
     this.startPolling()
@@ -489,6 +508,7 @@ export default class WifiManagerCard extends Vue {
   }
 
   beforeDestroy () {
+    this.destroyed = true
     if (this.visibilityHandler) document.removeEventListener('visibilitychange', this.visibilityHandler)
     this.stopPolling()
   }
@@ -525,7 +545,7 @@ export default class WifiManagerCard extends Vue {
     if (this.fetching || this.locked) return
     this.fetching = true
     try {
-      const res = await this.auxApi.wifi.wifiScanWifiScanGet(true)
+      const res = await retryWhileBusy(() => this.auxApi.wifi.wifiScanWifiScanGet(true), { wanted: () => !this.destroyed })
       this.wifi_available_networks = res.data
       this.routeProblem = null
 
@@ -543,6 +563,11 @@ export default class WifiManagerCard extends Vue {
       this.wifiOrder = this.wifiOrder.filter(ssid => current.has(ssid))
       // ————————————————————————————————————————————————————————————————
     } catch (e: any) {
+      if (isBusy(e)) {
+        // Still busy after the retries: keep the list, the next scan asks again.
+        this.fetching = false
+        return
+      }
       console.error('Wi-Fi scan failed', e)
       if (this.remote) this.routeProblem = managedNetworkProblem(e)
       if (this.routeProblem) this.stopPolling()
@@ -567,6 +592,7 @@ export default class WifiManagerCard extends Vue {
         wifiProbe.savedUnsupported = true
       }
     }
+    if (wifiProbe.showUnsupported) return
     for (const net of this.wifi_available_networks) {
       const ssid = (net.ssid || '').trim()
       if (!ssid || this.knownSsids.has(ssid) || wifiProbe.asked.has(ssid)) continue
@@ -574,8 +600,13 @@ export default class WifiManagerCard extends Vue {
       try {
         await this.auxApi.wifi.getDetailsWifiShowGet(ssid)
         this.knownSsids = new Set(this.knownSsids).add(ssid)
-      } catch {
-        // 404: not saved.
+      } catch (e: any) {
+        // A 404 naming the profile: not saved. FastAPI's "Not Found":
+        // this image has no /wifi/show either, so nothing is known saved and nothing more is asked.
+        if (routeMissing(e)) {
+          wifiProbe.showUnsupported = true
+          return
+        }
       }
     }
   }
@@ -712,18 +743,42 @@ export default class WifiManagerCard extends Vue {
     }
   }
 
+  /**
+   * The dialog's Connect. An empty password is sent as none: the printer then
+   * uses the key it saved for the network, if it has one (a profile saved
+   * under another name is not in knownSsids). A typed one must be a WPA key.
+   */
+  connectWithPassword () {
+    if (this.password && !validPsk(this.password)) {
+      this.passwordError = this.$t('app.wifi.join.invalid_password').toString()
+      return
+    }
+    this.passwordError = null
+    return this.connectToSelected()
+  }
+
   async connectToSelected () {
     if (!this.selectedNetwork) return
+    const ssid = this.selectedNetwork.ssid
     this.showPasswordDialog = false
     try {
-      await this.auxApi.wifi.wifiConnectWifiConnectPost({
-        ssid: this.selectedNetwork.ssid,
+      const res = await this.auxApi.wifi.wifiConnectWifiConnectPost({
+        ssid,
         password: this.password || undefined
       })
-      this.testedSsids.delete(this.selectedNetwork.ssid) // now saved: the fallback may ask once more
-      EventBus.$emit(this.$t('app.wifi.msg.connect.success') + ' ' + this.selectedNetwork.ssid, { type: 'success', timeout: 2000 })
+      const restored = restoredFrom(res?.data)
+      if (restored) {
+        EventBus.$emit(this.$t('app.wifi.msg.connect.restored', { ssid, previous: restored.previous }).toString(), { type: 'error', timeout: 8000 })
+        await this.fetchDevices()
+        return
+      }
+      this.joined(ssid)
       await this.fetchDevices()
     } catch (err: any) {
+      if (linkDropped(err)) {
+        await this.settleDroppedJoin(ssid)
+        return
+      }
       const problem = this.remote ? managedNetworkProblem(err) : null
       if (problem) {
         this.routeProblem = problem
@@ -735,6 +790,25 @@ export default class WifiManagerCard extends Vue {
       } else {
         EventBus.$emit(`${this.$t('app.wifi.msg.connect.error')} ${moonrakerErrorMessage(err)}`, { type: 'error', timeout: 5000 })
       }
+    }
+  }
+
+  private joined (ssid: string) {
+    this.testedSsids.delete(ssid) // now saved: the fallback may ask once more
+    EventBus.$emit(this.$t('app.wifi.msg.connect.success') + ' ' + ssid, { type: 'success', timeout: 2000 })
+  }
+
+  /** The join's answer never came: the switch drops the link. Ask the printer where it is now. */
+  async settleDroppedJoin (ssid: string) {
+    const outcome = await confirmJoin(ssid, async () => (await this.auxApi.wifi.wifiCurrentWifiCurrentGet()).data, { wanted: () => !this.destroyed })
+    if (outcome === 'joined') {
+      this.joined(ssid)
+      await this.fetchDevices()
+    } else if (outcome === 'failed') {
+      EventBus.$emit(this.$t('app.wifi.msg.connect.not_joined', { ssid }).toString(), { type: 'error', timeout: 8000 })
+      await this.fetchDevices()
+    } else {
+      EventBus.$emit(this.$t('app.wifi.msg.connect.switching', { ssid }).toString(), { type: 'primary', timeout: 10000 })
     }
   }
 

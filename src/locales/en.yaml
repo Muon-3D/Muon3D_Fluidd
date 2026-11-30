@@ -237,6 +237,7 @@ app:
       upload_print: Upload & Print
       view: View
       reset_stats: Reset Stats
+      connect: Connect
       disconnect: Disconnect
       forget: Forget
       back: Back
@@ -1039,6 +1040,10 @@ app:
       too-long: Too long
       invalid-character: Invalid character
     data_rate: Data Rate
+    join:
+      title: Password for {ssid}
+      empty_hint: Leave it empty if the printer has already saved this network.
+      invalid_password: A Wi-Fi password is 8 to 63 characters, or 64 hexadecimal digits.
     modal:
       disconnect:
         title: Confirm Disconnect
@@ -1065,6 +1070,11 @@ app:
       connect:
         success: Sucessfully Connected to
         error: 'Error when connecting:'
+        restored: Could not join {ssid}. The printer went back to {previous}.
+        not_joined: The printer did not join {ssid}. It is still on another network.
+        switching: >-
+          The printer is switching to {ssid}. This page loses it until this
+          device can reach the printer on its new network.
       disconnect:
         error: 'Error when disconnecting:'
       hotspot:

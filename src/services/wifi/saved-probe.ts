@@ -11,10 +11,13 @@ export const wifiProbe = {
   /** `GET /wifi/saved` answered 404: an older printer, so use `/wifi/show` per SSID. */
   savedUnsupported: false,
   /** SSIDs `/wifi/show` has already been asked about on such a printer. */
-  asked: new Set<string>()
+  asked: new Set<string>(),
+  /** `/wifi/show` answered a bare 404 too: an image with neither route, so no network is known saved. */
+  showUnsupported: false
 }
 
 export function resetWifiProbe (): void {
   wifiProbe.savedUnsupported = false
+  wifiProbe.showUnsupported = false
   wifiProbe.asked = new Set<string>()
 }
