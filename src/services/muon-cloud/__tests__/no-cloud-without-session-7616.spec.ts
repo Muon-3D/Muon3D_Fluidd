@@ -43,6 +43,7 @@ describe('no Muon3D attempt without a session and a link (KAN-7616)', () => {
     cloudState.account = null
     cloudState.printers = []
     cloudState.ready = true
+    cloudState.printersAsOf = 0
     cloudState.config = null
     cloudState.endpointId = null
   })
@@ -63,6 +64,7 @@ describe('no Muon3D attempt without a session and a link (KAN-7616)', () => {
     storeToken('mock-session')
     cloudState.account = { id: 'sample', name: 'Sample', email: 'sample@example.test', created_at: 0 }
     cloudState.printers = []
+    cloudState.printersAsOf = Date.now()
     await expect(borrowCloudPrinter(EID).then(t => t.fetch('/server/info'))).rejects.toThrow(NO_CLOUD_ROUTE)
     expect(calls).toEqual([])
     expect(dials).not.toHaveBeenCalled()
@@ -74,5 +76,17 @@ describe('no Muon3D attempt without a session and a link (KAN-7616)', () => {
     cloudState.printers = [printer()]
     await borrowCloudPrinter(EID).then(t => t.fetch('/server/info')).catch(() => {})
     expect(calls.length).toBeGreaterThan(0)
+  })
+
+  it('signed in with a token but the printer list never loaded: the dial is not refused', async () => {
+    // initCloud sets ready even when /me or the list failed: an empty list is not "not on the account".
+    storeToken('mock-session')
+    cloudState.account = { id: 'sample', name: 'Sample', email: 'sample@example.test', created_at: 0 }
+    cloudState.printers = []
+    cloudState.ready = true
+    cloudState.printersAsOf = 0
+    await borrowCloudPrinter(EID).then(t => t.fetch('/server/info')).catch(() => {})
+    expect(calls.length).toBeGreaterThan(0)
+    await expect(borrowCloudPrinter(EID).then(t => t.fetch('/server/info'))).rejects.not.toThrow(NO_CLOUD_ROUTE)
   })
 })

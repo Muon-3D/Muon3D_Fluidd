@@ -288,7 +288,8 @@ function sessionFrom (grant: AccessHandoff): AuthorizedManagedRelaySession {
 /** The console is a route only for a signed-in account's own printer (KAN-7616). */
 registerCloudRouteGate(printerId => {
   if (!cloudState.account && !storedToken()) return false
-  return !(cloudState.ready && !cloudState.printers.some(p => p.id === printerId))
+  // Off the account only once the list really loaded (printersAsOf): `ready` is also set when it failed.
+  return !(cloudState.printersAsOf > 0 && !cloudState.printers.some(p => p.id === printerId))
 })
 
 async function handoff (printerId: string, signal: AbortSignal): Promise<AuthorizedManagedRelaySession> {
