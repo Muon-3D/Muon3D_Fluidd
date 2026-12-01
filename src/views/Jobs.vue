@@ -1297,7 +1297,8 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
     if (!files.length) return
     const target = this.commandTarget
     const path = this.path
-    const stillCurrent = () => target === this.commandTarget && this.controlReady
+    // The same printer and account; not "ready" again yet: a cut upload is sent again across a reconnect (KAN-7617).
+    const stillCurrent = () => target === this.commandTarget
     const uploaded = await this.uploadFiles(files, path, this.root, false, stillCurrent)
     if (uploaded === false || !stillCurrent()) {
       EventBus.$emit('Stopped: the printer changed', { type: 'warning', timeout: 5000 })

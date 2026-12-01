@@ -293,12 +293,13 @@ export default class FilesMixin extends Vue {
   }
 
   /** Sends one file; a connection cut is retried from the start once the printer is back (UPLOAD_RETRIES). */
-  private async uploadWithRetries (file: File, path: string, root: string, andPrint: boolean, filepath: string, canContinue: () => boolean) {
+  private async uploadWithRetries (file: File, path: string, root: string, andPrint: boolean, filepath: string) {
     // Loaded here, not at the top: this mixin is in every page, and the cloud and Bluetooth services must keep the load order they had.
     const [{ cloudState }, ble] = await Promise.all([import('@/services/muon-cloud/state'), import('@/services/muon-ble/link')])
     // The printer and session the file was meant for: a retry never goes anywhere else.
-    const target = { apiUrl: this.$store.state.config?.apiUrl, printerId: cloudState.activePrinterId }
-    const sameTarget = () => canContinue() && this.$store.state.config?.apiUrl === target.apiUrl && cloudState.activePrinterId === target.printerId
+    // Stable ids only: a reconnect of the same printer rewrites the address and passes through "not ready", and is not a switch.
+    const target = { printerId: cloudState.activePrinterId, accountId: cloudState.account?.id ?? null }
+    const sameTarget = () => cloudState.activePrinterId === target.printerId && (cloudState.account?.id ?? null) === target.accountId
     // Watched from before the upload starts: the socket can go down, and be replaced, before the failure reaches here.
     const socket = () => this.$store.state.socket ?? {}
     const link = { down: false, from: socket().connectionId }
@@ -422,7 +423,7 @@ export default class FilesMixin extends Vue {
 
       if (fileState && !fileState?.cancelled) {
         try {
-          await this.uploadWithRetries(fileObject, fullPath, root, andPrint, filepath, canContinue)
+          await this.uploadWithRetries(fileObject, fullPath, root, andPrint, filepath)
           uploaded.push(filepath)
           EventBus.$emit(`Uploaded ${fileObject.name}`, { type: 'success', timeout: 4000 })
         } catch (error: unknown) {

@@ -124,9 +124,23 @@ describe('a connection cut mid-upload is met by sending the file again', () => {
     await done
   }
 
+  it('retries across a reconnect of the same printer, though its address changed and the page is not ready yet', async () => {
+    const owner = uploader()
+    const bounce = cut(owner)
+    vi.mocked(httpClientActions.serverFilesUploadPost).mockReset().mockImplementationOnce(async () => {
+      setTimeout(() => { owner.$store.state.config.apiUrl = 'http://rewritten' }, 100)
+      return bounce()
+    }).mockResolvedValue({} as any)
+    const done = owner.uploadFiles([new File(['G28\n'], 'a.gcode')], '', 'gcodes', false, () => owner.$store.state.config.apiUrl === 'http://a')
+    await vi.runAllTimersAsync()
+    await expect(done).resolves.toEqual(['a.gcode'])
+    expect(httpClientActions.serverFilesUploadPost).toHaveBeenCalledTimes(2)
+  })
+
   it('does not retry after the printer was switched during the wait', async () => {
     const owner = uploader()
-    await cutUpload(owner, () => { owner.$store.state.config.apiUrl = 'http://b' })
+    await cutUpload(owner, () => { cloudState.activePrinterId = 'b'.repeat(64) })
+    cloudState.activePrinterId = null
     expect(httpClientActions.serverFilesUploadPost).toHaveBeenCalledTimes(1)
     expect(owner.$store.state.files.uploads).toEqual([])
   })
