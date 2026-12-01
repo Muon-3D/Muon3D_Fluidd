@@ -17,7 +17,8 @@ function uploader () {
   const uploads: Array<Record<string, unknown>> = []
   const owner: any = {
     $store: {
-      state: { files: { uploads }, socket: { open: true, connectionId: 'c0' }, config: { apiUrl: 'http://a' } }, getters: {} as Record<string, any>,
+      state: { files: { uploads }, socket: { open: true, connectionId: 'c0' }, config: { apiUrl: 'http://a' } },
+      getters: {} as Record<string, any>,
       dispatch: vi.fn((action: string, payload: any) => {
         if (action === 'files/updateFileUpload') {
           const found = uploads.find(u => u.filepath === payload.filepath)
