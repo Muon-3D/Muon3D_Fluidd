@@ -17,7 +17,7 @@ function uploader () {
   const uploads: Array<Record<string, unknown>> = []
   const owner: any = {
     $store: {
-      state: { files: { uploads }, socket: { open: true, connectionId: 'c0' }, config: { apiUrl: 'http://a' } },
+      state: { files: { uploads }, socket: { open: true, connectionId: 'c0' }, config: { apiUrl: 'http://a' } }, getters: {} as Record<string, any>,
       dispatch: vi.fn((action: string, payload: any) => {
         if (action === 'files/updateFileUpload') {
           const found = uploads.find(u => u.filepath === payload.filepath)
@@ -126,15 +126,35 @@ describe('a connection cut mid-upload is met by sending the file again', () => {
 
   it('retries across a reconnect of the same printer, though its address changed and the page is not ready yet', async () => {
     const owner = uploader()
+    owner.$store.getters['config/getCurrentInstance'] = { endpointId: 'ee'.repeat(32) }
     const bounce = cut(owner)
     vi.mocked(httpClientActions.serverFilesUploadPost).mockReset().mockImplementationOnce(async () => {
       setTimeout(() => { owner.$store.state.config.apiUrl = 'http://rewritten' }, 100)
       return bounce()
     }).mockResolvedValue({} as any)
-    const done = owner.uploadFiles([new File(['G28\n'], 'a.gcode')], '', 'gcodes', false, () => owner.$store.state.config.apiUrl === 'http://a')
+    const done = owner.uploadFiles([new File(['G28\n'], 'a.gcode')], '', 'gcodes', false, () => true)
     await vi.runAllTimersAsync()
     await expect(done).resolves.toEqual(['a.gcode'])
     expect(httpClientActions.serverFilesUploadPost).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not retry on another LAN printer: two printers with no cloud id and no endpoint id differ by address', async () => {
+    const owner = uploader()
+    await cutUpload(owner, () => { owner.$store.state.config.apiUrl = 'http://other-printer' })
+    expect(httpClientActions.serverFilesUploadPost).toHaveBeenCalledTimes(1)
+    expect(owner.$store.state.files.uploads).toEqual([])
+  })
+
+  it('does not retry when the caller says the session ended', async () => {
+    const owner = uploader()
+    vi.mocked(httpClientActions.serverFilesUploadPost).mockReset().mockImplementation(cut(owner))
+    let current = true
+    const done = owner.uploadFiles([new File(['G28\n'], 'a.gcode')], '', 'gcodes', false, () => current)
+    await vi.advanceTimersByTimeAsync(300)
+    current = false
+    await vi.runAllTimersAsync()
+    await done
+    expect(httpClientActions.serverFilesUploadPost).toHaveBeenCalledTimes(1)
   })
 
   it('does not retry after the printer was switched during the wait', async () => {

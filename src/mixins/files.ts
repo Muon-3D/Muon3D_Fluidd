@@ -6,6 +6,7 @@ import { httpClientActions } from '@/api/httpClientActions'
 import type { FileWithPath } from '@/types'
 import consola from 'consola'
 import { EventBus } from '@/eventBus'
+import { printerIdentity } from '@/services/printer-identity'
 
 /**
  * The words a failed upload is reported with: Moonraker's or muon-link's own
@@ -293,13 +294,21 @@ export default class FilesMixin extends Vue {
   }
 
   /** Sends one file; a connection cut is retried from the start once the printer is back (UPLOAD_RETRIES). */
-  private async uploadWithRetries (file: File, path: string, root: string, andPrint: boolean, filepath: string) {
+  private async uploadWithRetries (file: File, path: string, root: string, andPrint: boolean, filepath: string, canContinue: () => boolean) {
     // Loaded here, not at the top: this mixin is in every page, and the cloud and Bluetooth services must keep the load order they had.
-    const [{ cloudState }, ble] = await Promise.all([import('@/services/muon-cloud/state'), import('@/services/muon-ble/link')])
+    let services: [typeof import('@/services/muon-cloud/state'), typeof import('@/services/muon-ble/link')]
+    try {
+      services = await Promise.all([import('@/services/muon-cloud/state'), import('@/services/muon-ble/link')])
+    } catch {
+      // No way to tell which printer this is: send it once, and report whatever happens as it is.
+      return this.uploadFile(file, path, root, andPrint)
+    }
+    const [{ cloudState }, ble] = services
     // The printer and session the file was meant for: a retry never goes anywhere else.
     // Stable ids only: a reconnect of the same printer rewrites the address and passes through "not ready", and is not a switch.
-    const target = { printerId: cloudState.activePrinterId, accountId: cloudState.account?.id ?? null }
-    const sameTarget = () => cloudState.activePrinterId === target.printerId && (cloudState.account?.id ?? null) === target.accountId
+    const identity = () => printerIdentity(this.$store, cloudState.activePrinterId)
+    const target = { printerId: cloudState.activePrinterId, identity: identity(), accountId: cloudState.account?.id ?? null }
+    const sameTarget = () => canContinue() && identity() === target.identity && (cloudState.account?.id ?? null) === target.accountId
     // Watched from before the upload starts: the socket can go down, and be replaced, before the failure reaches here.
     const socket = () => this.$store.state.socket ?? {}
     const link = { down: false, from: socket().connectionId }
@@ -423,7 +432,7 @@ export default class FilesMixin extends Vue {
 
       if (fileState && !fileState?.cancelled) {
         try {
-          await this.uploadWithRetries(fileObject, fullPath, root, andPrint, filepath)
+          await this.uploadWithRetries(fileObject, fullPath, root, andPrint, filepath, canContinue)
           uploaded.push(filepath)
           EventBus.$emit(`Uploaded ${fileObject.name}`, { type: 'success', timeout: 4000 })
         } catch (error: unknown) {
