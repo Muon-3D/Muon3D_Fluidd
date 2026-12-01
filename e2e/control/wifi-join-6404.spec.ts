@@ -245,4 +245,60 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     const again = await openJoinDialog(page)
     await expect(again.locator('input[type=password]')).toHaveValue('')
   })
+
+  test('a join POST still in flight when the card is closed answers later: no toast, no more polling', async ({ page, open }) => {
+    await page.clock.install()
+    await usePrinter(page)
+    await nothingSaved(page)
+    const hits = await routeCurrent(page, () => OFFICE)
+    const held: Array<() => void> = []
+    let posted = 0
+    await page.route(`${AUX}/wifi/connect`, async route => {
+      posted++
+      await new Promise<void>(resolve => held.push(resolve))
+      return route.fulfill({ json: { status: 'connecting', ssid: 'Office', replaced: false } }).catch(() => {})
+    })
+    await open('/wifi')
+    const dialog = await openJoinDialog(page)
+    await dialog.locator('input[type=password]').fill('correct horse')
+    await dialog.getByTestId('wifi-connect').click()
+    await expect.poll(() => posted).toBe(1)
+
+    // Close the card: move to another page inside the app, without a reload.
+    await page.evaluate(() => {
+      window.history.pushState({}, '', '/')
+      window.dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await expect(page.getByTestId('wifi-networks')).toHaveCount(0)
+    const before = hits.n
+    held.splice(0).forEach(release => release())
+    await page.clock.runFor(30_000)
+    await page.waitForTimeout(500)
+    await expect(page.getByText('Sucessfully Connected', { exact: false })).toHaveCount(0)
+    expect(hits.n).toBe(before)
+  })
+
+  test('a join behind a 409 whose answer drops, with a probe nobody answers, leaves "checking" within its deadline', async ({ page, open }) => {
+    await page.clock.install()
+    await usePrinter(page)
+    await nothingSaved(page)
+    await page.route(`${AUX}/wifi/current**`, () => new Promise<void>(() => {})) // never answers
+    let posts = 0
+    await page.route(`${AUX}/wifi/connect`, route => {
+      posts++
+      if (posts === 1) return route.fulfill({ status: 409, json: { detail: 'at most 4 Wi-Fi operations may be in flight at once' } })
+      return route.abort('failed')
+    })
+    await open('/wifi')
+    const dialog = await openJoinDialog(page)
+    await dialog.locator('input[type=password]').fill('correct horse')
+    await dialog.getByTestId('wifi-connect').click()
+    await expect(page.getByTestId('wifi-join-check')).toHaveAttribute('data-phase', 'checking')
+    for (let i = 0; i < 40 && (await page.getByTestId('wifi-join-check').getAttribute('data-phase')) === 'checking'; i++) {
+      await page.clock.runFor(5000)
+      await page.waitForTimeout(150)
+    }
+    await expect(page.getByTestId('wifi-join-check')).not.toHaveAttribute('data-phase', 'checking')
+    expect(posts).toBe(2)
+  })
 })
