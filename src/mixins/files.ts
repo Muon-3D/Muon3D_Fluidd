@@ -6,6 +6,8 @@ import { httpClientActions } from '@/api/httpClientActions'
 import type { FileWithPath } from '@/types'
 import consola from 'consola'
 import { EventBus } from '@/eventBus'
+import { cloudState } from '@/services/muon-cloud/state'
+import { bluetoothDropped, wantsBluetoothFor } from '@/services/muon-ble/link'
 
 /**
  * The words a failed upload is reported with: Moonraker's or muon-link's own
@@ -31,6 +33,25 @@ export function uploadErrorText (error: unknown): string {
   }
   if (typeof error === 'string' && error) return error
   return 'unknown error'
+}
+
+/**
+ * KAN-7617: a G-code upload over Bluetooth is one request, and the printer writes nothing until the whole body has
+ * arrived (muon-link-device refuses chunked bodies, and has no offset to resume from), so a cut leaves no half file.
+ * A short drop is therefore met by sending the file again from the start, up to this many times.
+ */
+export const UPLOAD_RETRIES = 3
+/** How long a retry waits for the printer's socket to come back before it tries anyway. */
+export const UPLOAD_RECONNECT_WAIT_MS = 60_000
+const UPLOAD_RECONNECT_POLL_MS = 500
+/** Off Bluetooth, the pause before a retry. */
+const UPLOAD_PAUSE_MS = 1000
+
+/** True for a transport cut, not for a refusal, a checksum mismatch, a stall or the person's cancel. */
+export function isConnectionCut (error: unknown): boolean {
+  if ((error as { response?: unknown } | null)?.response) return false
+  return uploadErrorText(error).startsWith('Connection cut during upload') ||
+    /^Bluetooth dropped/i.test((error as Error | null)?.message ?? '')
 }
 
 type UploadResponse = ReturnType<typeof httpClientActions.serverFilesUploadPost>
@@ -273,6 +294,68 @@ export default class FilesMixin extends Vue {
     }
   }
 
+  /** Sends one file; a connection cut is retried from the start once the printer is back (UPLOAD_RETRIES). */
+  private async uploadWithRetries (file: File, path: string, root: string, andPrint: boolean, filepath: string, canContinue: () => boolean) {
+    // The printer and session the file was meant for: a retry never goes anywhere else.
+    const target = { apiUrl: this.$store.state.config?.apiUrl, printerId: cloudState.activePrinterId }
+    const sameTarget = () => canContinue() && this.$store.state.config?.apiUrl === target.apiUrl && cloudState.activePrinterId === target.printerId
+    // Watched from before the upload starts: the socket can go down, and be replaced, before the failure reaches here.
+    const socket = () => this.$store.state.socket ?? {}
+    const link = { down: false, from: socket().connectionId }
+    const stop = this.$store.subscribe?.((mutation: { type: string, payload: unknown }) => {
+      if (mutation.type === 'socket/setSocketOpen' && mutation.payload === false) link.down = true
+    })
+    let print = andPrint
+    try {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await this.uploadFile(file, path, root, print)
+        } catch (error: unknown) {
+          if (attempt >= UPLOAD_RETRIES || !isConnectionCut(error) || !sameTarget()) throw error
+          consola.warn('[FileUpload] connection cut, sending again', file.name, error)
+          EventBus.$emit(`The connection was cut while sending ${file.name}. Sending it again from the start (${attempt + 1} of ${UPLOAD_RETRIES}).`, { type: 'warning', timeout: 6000 })
+          // The row stays through the wait, so the person can still cancel; its controller ends the wait.
+          const waiting = new AbortController()
+          this.$store.dispatch('files/updateFileUpload', { filepath, size: file.size, loaded: 0, percent: 0, speed: 0, cancelled: false, abortController: waiting })
+          const back = await this.waitForPrinter(waiting.signal, link, target.printerId)
+          const cancelled = waiting.signal.aborted || this.$store.state.files.uploads.find((u: FilesUpload) => u.filepath === filepath)?.cancelled
+          if (cancelled || !back || !sameTarget()) {
+            this.$store.dispatch('files/removeFileUpload', filepath)
+            if (cancelled) throw Object.assign(new Error('canceled'), { name: 'CanceledError', code: 'ERR_CANCELED' })
+            throw error
+          }
+          link.down = false
+          link.from = socket().connectionId
+          // Never ask for a print twice: not when the cut upload had already started one.
+          if (this.$store.state.printer?.printer?.print_stats?.state === 'printing') print = false
+        }
+      }
+    } finally {
+      if (typeof stop === 'function') stop()
+    }
+  }
+
+  /**
+   * Waits (bounded) after a cut. Over Bluetooth that is a real reconnect: the socket was seen down, or replaced, and is
+   * open again with the Bluetooth route no longer dropped; a socket still reading open right after the cut (the slow
+   * clock) is not a printer that is back. On another route there is no radio to wait for: a short pause, socket open.
+   */
+  private async waitForPrinter (signal: AbortSignal, link: { down: boolean, from: string | null }, printerId: string | null): Promise<boolean> {
+    const socket = () => this.$store.state.socket ?? {}
+    const overBluetooth = !!printerId && wantsBluetoothFor(printerId)
+    for (let waited = 0; waited < (overBluetooth ? UPLOAD_RECONNECT_WAIT_MS : UPLOAD_PAUSE_MS * 15); waited += UPLOAD_RECONNECT_POLL_MS) {
+      await new Promise(resolve => setTimeout(resolve, UPLOAD_RECONNECT_POLL_MS))
+      if (signal.aborted) return false
+      if (!overBluetooth) {
+        if (waited + UPLOAD_RECONNECT_POLL_MS >= UPLOAD_PAUSE_MS && socket().open) return true
+        continue
+      }
+      if (!socket().open || socket().connectionId !== link.from) link.down = true
+      if (link.down && socket().open && !(printerId && bluetoothDropped(printerId))) return true
+    }
+    return !overBluetooth && !!socket().open
+  }
+
   getFullPathAndFile (rootPath: string, file: File | FileWithPath): [string, File] {
     if ('path' in file) {
       return [
@@ -338,7 +421,7 @@ export default class FilesMixin extends Vue {
 
       if (fileState && !fileState?.cancelled) {
         try {
-          await this.uploadFile(fileObject, fullPath, root, andPrint)
+          await this.uploadWithRetries(fileObject, fullPath, root, andPrint, filepath, canContinue)
           uploaded.push(filepath)
           EventBus.$emit(`Uploaded ${fileObject.name}`, { type: 'success', timeout: 4000 })
         } catch (error: unknown) {

@@ -616,7 +616,9 @@ export default class AddInstanceDialog extends Mixins(StateMixin) {
    */
   validUrl (url: string) {
     try {
-      this.$filters.getApiUrls(url)
+      const { apiUrl } = this.$filters.getApiUrls(url)
+      // KAN-7615: the hosted page itself is never a printer.
+      if (this.hosted && new URL(apiUrl).origin === location.origin) return false
     } catch {
       return false
     }
