@@ -156,6 +156,10 @@ export function useAuxApi () {
     apChange: (body: { ssid?: string, password?: string }) => auxAxios.post(`${basePathRef.value}/wifi/ap/change`, body),
     /** GET /wifi/ap/stations: whether the hotspot is up and who is on it (KAN-4297). */
     apStations: () => auxAxios.get(`${basePathRef.value}/wifi/ap/stations`, { timeout: 5000 }),
+    /** GET /openapi.json: which routes this printer's Aux API has. */
+    openapi: () => auxAxios.get(`${basePathRef.value}/openapi.json`, { timeout: 5000 }),
+    /** The printer this client talks to. */
+    basePath: () => basePathRef.value,
     devMode: _cachedDevModeClient,
     isReachable
   }
