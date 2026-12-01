@@ -6,8 +6,6 @@ import { httpClientActions } from '@/api/httpClientActions'
 import type { FileWithPath } from '@/types'
 import consola from 'consola'
 import { EventBus } from '@/eventBus'
-import { cloudState } from '@/services/muon-cloud/state'
-import { bluetoothDropped, wantsBluetoothFor } from '@/services/muon-ble/link'
 
 /**
  * The words a failed upload is reported with: Moonraker's or muon-link's own
@@ -296,6 +294,8 @@ export default class FilesMixin extends Vue {
 
   /** Sends one file; a connection cut is retried from the start once the printer is back (UPLOAD_RETRIES). */
   private async uploadWithRetries (file: File, path: string, root: string, andPrint: boolean, filepath: string, canContinue: () => boolean) {
+    // Loaded here, not at the top: this mixin is in every page, and the cloud and Bluetooth services must keep the load order they had.
+    const [{ cloudState }, ble] = await Promise.all([import('@/services/muon-cloud/state'), import('@/services/muon-ble/link')])
     // The printer and session the file was meant for: a retry never goes anywhere else.
     const target = { apiUrl: this.$store.state.config?.apiUrl, printerId: cloudState.activePrinterId }
     const sameTarget = () => canContinue() && this.$store.state.config?.apiUrl === target.apiUrl && cloudState.activePrinterId === target.printerId
@@ -317,7 +317,7 @@ export default class FilesMixin extends Vue {
           // The row stays through the wait, so the person can still cancel; its controller ends the wait.
           const waiting = new AbortController()
           this.$store.dispatch('files/updateFileUpload', { filepath, size: file.size, loaded: 0, percent: 0, speed: 0, cancelled: false, abortController: waiting })
-          const back = await this.waitForPrinter(waiting.signal, link, target.printerId)
+          const back = await this.waitForPrinter(waiting.signal, link, target.printerId, ble)
           const cancelled = waiting.signal.aborted || this.$store.state.files.uploads.find((u: FilesUpload) => u.filepath === filepath)?.cancelled
           if (cancelled || !back || !sameTarget()) {
             this.$store.dispatch('files/removeFileUpload', filepath)
@@ -340,9 +340,9 @@ export default class FilesMixin extends Vue {
    * open again with the Bluetooth route no longer dropped; a socket still reading open right after the cut (the slow
    * clock) is not a printer that is back. On another route there is no radio to wait for: a short pause, socket open.
    */
-  private async waitForPrinter (signal: AbortSignal, link: { down: boolean, from: string | null }, printerId: string | null): Promise<boolean> {
+  private async waitForPrinter (signal: AbortSignal, link: { down: boolean, from: string | null }, printerId: string | null, ble: Pick<typeof import('@/services/muon-ble/link'), 'bluetoothDropped' | 'wantsBluetoothFor'>): Promise<boolean> {
     const socket = () => this.$store.state.socket ?? {}
-    const overBluetooth = !!printerId && wantsBluetoothFor(printerId)
+    const overBluetooth = !!printerId && ble.wantsBluetoothFor(printerId)
     for (let waited = 0; waited < (overBluetooth ? UPLOAD_RECONNECT_WAIT_MS : UPLOAD_PAUSE_MS * 15); waited += UPLOAD_RECONNECT_POLL_MS) {
       await new Promise(resolve => setTimeout(resolve, UPLOAD_RECONNECT_POLL_MS))
       if (signal.aborted) return false
@@ -351,7 +351,7 @@ export default class FilesMixin extends Vue {
         continue
       }
       if (!socket().open || socket().connectionId !== link.from) link.down = true
-      if (link.down && socket().open && !(printerId && bluetoothDropped(printerId))) return true
+      if (link.down && socket().open && !(printerId && ble.bluetoothDropped(printerId))) return true
     }
     return !overBluetooth && !!socket().open
   }
