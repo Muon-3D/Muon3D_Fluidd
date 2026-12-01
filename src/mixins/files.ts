@@ -303,7 +303,8 @@ export default class FilesMixin extends Vue {
     const socket = () => this.$store.state.socket ?? {}
     const link = { down: false, from: socket().connectionId }
     const stop = this.$store.subscribe?.((mutation: { type: string, payload: unknown }) => {
-      if (mutation.type === 'socket/setSocketOpen' && mutation.payload === false) link.down = true
+      // An unclean close (the cut) resets the socket and goes to connecting; only a clean one sets open to false.
+      if ((mutation.type === 'socket/setSocketOpen' && mutation.payload === false) || mutation.type === 'socket/setReset' || (mutation.type === 'socket/setSocketConnecting' && mutation.payload === true)) link.down = true
     })
     let print = andPrint
     try {
@@ -350,7 +351,7 @@ export default class FilesMixin extends Vue {
         if (waited + UPLOAD_RECONNECT_POLL_MS >= UPLOAD_PAUSE_MS && socket().open) return true
         continue
       }
-      if (!socket().open || socket().connectionId !== link.from) link.down = true
+      if (!socket().open || socket().connecting || socket().connectionId !== link.from) link.down = true
       if (link.down && socket().open && !(printerId && ble.bluetoothDropped(printerId))) return true
     }
     return !overBluetooth && !!socket().open
