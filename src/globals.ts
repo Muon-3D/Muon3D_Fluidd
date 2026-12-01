@@ -228,6 +228,13 @@ export const Globals = Object.freeze({
   SOCKET_PING_INTERVAL: 10000,
   /** No message for this long and the socket is replaced: Moonraker sends one every second. */
   SOCKET_DEAD_AFTER: 30000,
+  /**
+   * The same two clocks over Bluetooth (KAN-7616). The radio carries about 5 KiB/s, and the first load (file lists,
+   * thumbnails, history) queues ahead of the socket's own messages for longer than a LAN stall ever lasts. Replacing
+   * the socket at 30 s only asked for the whole load again, on the same busy radio.
+   */
+  SOCKET_PING_INTERVAL_BLUETOOTH: 20000,
+  SOCKET_DEAD_AFTER_BLUETOOTH: 90000,
   CONSOLE_HISTORY_RETENTION: 1000, // total count
   CONSOLE_RECEIVE_PREFIX: '',
   CONSOLE_SEND_PREFIX: '$ ',

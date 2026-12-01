@@ -96,9 +96,10 @@ test('a cut transfer gives a reason and Try again uploads the same file and fold
   await page.getByTestId('flash-action').click()
   await expect(toast).toContainText('Uploaded retry.gcode')
   const attempts = await page.evaluate(() => (window as any).__e2eRoute.upload.attempts)
-  expect(attempts).toHaveLength(2)
-  expect(attempts[0].completed).toBe(false)
-  expect(attempts[1]).toEqual({ ...attempts[0], completed: true })
+  // A cut is sent again by itself (KAN-7617) before the person is asked: the first try and three automatic ones fail, then the manual one lands.
+  expect(attempts).toHaveLength(5)
+  expect(attempts.slice(0, -1).every((attempt: { completed: boolean }) => !attempt.completed)).toBe(true)
+  expect(attempts.at(-1)).toEqual({ ...attempts[0], completed: true })
 })
 
 test('checksum is SHA256 without WebCrypto and a 422 names the integrity failure', async ({ page }) => {

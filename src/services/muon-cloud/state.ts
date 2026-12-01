@@ -38,7 +38,7 @@ import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
 import { mayDialBluetooth, noteBluetoothFailure, noteBluetoothSuccess } from '@/services/muon-ble/retry'
 import { requestRefused } from '@/services/managed-transport/refusal'
-import { onEndpointRebound } from './endpoint-hooks'
+import { cloudRouteOpen, NO_CLOUD_ROUTE, onEndpointRebound, registerCloudRouteGate } from './endpoint-hooks'
 import { ENDED_KEY, reconnectIfTokenChanged, sessionStreamAvailable, startSessionStream, stopSessionStream } from './session-events'
 import { forgetSignedOut, noteSignedOut, scopeOfReason } from '@/services/account/signed-out-note'
 
@@ -285,9 +285,18 @@ function sessionFrom (grant: AccessHandoff): AuthorizedManagedRelaySession {
   }
 }
 
+/** The console is a route only for a signed-in account's own printer (KAN-7616). */
+registerCloudRouteGate(printerId => {
+  if (!cloudState.account && !storedToken()) return false
+  return !(cloudState.ready && !cloudState.printers.some(p => p.id === printerId))
+})
+
 async function handoff (printerId: string, signal: AbortSignal): Promise<AuthorizedManagedRelaySession> {
   signal.throwIfAborted()
   if (wantsBluetoothFor(printerId)) return bluetoothHandoff(printerId, signal)
+  // KAN-7616: Muon3D is a route only for a signed-in account's own printer. Signed out, or for a printer that is not
+  // linked to the account, there is no session to ask the console with: say so, and make no call at all.
+  if (!cloudRouteOpen(printerId)) throw new Error(NO_CLOUD_ROUTE)
   const grant = await requestAccess(printerId)
   signal.throwIfAborted()
   return sessionFrom(grant)

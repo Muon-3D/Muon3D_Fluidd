@@ -33,6 +33,23 @@ export function uploadErrorText (error: unknown): string {
   return 'unknown error'
 }
 
+/**
+ * KAN-7617: a G-code upload over Bluetooth is one request, and the printer writes nothing until the whole body has
+ * arrived (muon-link-device refuses chunked bodies, and has no offset to resume from), so a cut leaves no half file.
+ * A short drop is therefore met by sending the file again from the start, up to this many times.
+ */
+export const UPLOAD_RETRIES = 3
+/** How long a retry waits for the printer's socket to come back before it tries anyway. */
+export const UPLOAD_RECONNECT_WAIT_MS = 60_000
+const UPLOAD_RECONNECT_POLL_MS = 500
+
+/** True for a transport cut, not for a refusal, a checksum mismatch, a stall or the person's cancel. */
+export function isConnectionCut (error: unknown): boolean {
+  if ((error as { response?: unknown } | null)?.response) return false
+  return uploadErrorText(error).startsWith('Connection cut during upload') ||
+    /^Bluetooth dropped/i.test((error as Error | null)?.message ?? '')
+}
+
 type UploadResponse = ReturnType<typeof httpClientActions.serverFilesUploadPost>
 
 // A picker/drop action can be observed by more than one mounted upload surface.
@@ -273,6 +290,30 @@ export default class FilesMixin extends Vue {
     }
   }
 
+  /** Sends one file; a connection cut is retried from the start once the printer is back (UPLOAD_RETRIES). */
+  private async uploadWithRetries (file: File, path: string, root: string, andPrint: boolean, filepath: string, canContinue: () => boolean) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.uploadFile(file, path, root, andPrint)
+      } catch (error: unknown) {
+        const cancelled = this.$store.state.files.uploads.find((u: FilesUpload) => u.filepath === filepath)?.cancelled
+        if (attempt >= UPLOAD_RETRIES || cancelled || !isConnectionCut(error) || !canContinue()) throw error
+        consola.warn('[FileUpload] connection cut, sending again', file.name, error)
+        EventBus.$emit(`The connection was cut while sending ${file.name}. Sending it again from the start (${attempt + 1} of ${UPLOAD_RETRIES}).`, { type: 'warning', timeout: 6000 })
+        await this.waitForPrinter()
+      }
+    }
+  }
+
+  /** Waits (bounded) for the printer's socket to be open again after a drop. */
+  private async waitForPrinter () {
+    await new Promise(resolve => setTimeout(resolve, UPLOAD_RECONNECT_POLL_MS * 2))
+    for (let waited = 0; waited < UPLOAD_RECONNECT_WAIT_MS; waited += UPLOAD_RECONNECT_POLL_MS) {
+      if (this.$store.state.socket.open) return
+      await new Promise(resolve => setTimeout(resolve, UPLOAD_RECONNECT_POLL_MS))
+    }
+  }
+
   getFullPathAndFile (rootPath: string, file: File | FileWithPath): [string, File] {
     if ('path' in file) {
       return [
@@ -338,7 +379,7 @@ export default class FilesMixin extends Vue {
 
       if (fileState && !fileState?.cancelled) {
         try {
-          await this.uploadFile(fileObject, fullPath, root, andPrint)
+          await this.uploadWithRetries(fileObject, fullPath, root, andPrint, filepath, canContinue)
           uploaded.push(filepath)
           EventBus.$emit(`Uploaded ${fileObject.name}`, { type: 'success', timeout: 4000 })
         } catch (error: unknown) {
