@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { JOIN_DEADLINE_MS, confirmJoin, linkDropped, restoredFrom } from '../join-outcome'
+import { JOIN_DEADLINE_MS, confirmJoin, linkDropped, restoredFrom, withDeadline } from '../join-outcome'
 import { isBusy, retryWhileBusy } from '../scan-retry'
 
 const answered = (status: number) => ({ response: { status } })
@@ -72,5 +72,26 @@ describe('retryWhileBusy', () => {
     let calls = 0
     await expect(retryWhileBusy(async () => { calls++; throw answered(500) }, { delays: [0, 0] })).rejects.toEqual(answered(500))
     expect(calls).toBe(1)
+  })
+})
+
+describe('confirmJoin with a probe nobody answers (review of 579)', () => {
+  it('counts a hung probe as no answer: unknown once past the deadline, not pending for ever', async () => {
+    const check = await confirmJoin('Guest', () => new Promise(() => {}), { since: Date.now(), deadlineMs: 20, everyMs: 1, probeMs: 5 })
+    expect(check).toEqual({ outcome: 'unknown', current: '' })
+  })
+
+  it('and still finds the join when a later probe answers', async () => {
+    let i = 0
+    const check = await confirmJoin('Guest', () => (i++ === 0 ? new Promise(() => {}) : Promise.resolve({ ssid: 'Guest' })), { since: Date.now(), deadlineMs: 1000, everyMs: 1, probeMs: 5 })
+    expect(check.outcome).toBe('joined')
+  })
+})
+
+describe('withDeadline', () => {
+  it('passes an answer through, and gives up on none as a dropped link', async () => {
+    await expect(withDeadline(Promise.resolve(1), 10)).resolves.toBe(1)
+    const err = await withDeadline(new Promise(() => {}), 5).catch(e => e)
+    expect(linkDropped(err)).toBe(true)
   })
 })

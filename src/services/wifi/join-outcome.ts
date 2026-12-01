@@ -40,7 +40,26 @@ export interface JoinCheck {
 export const JOIN_DEADLINE_MS = 75_000
 export const JOIN_CHECK_EVERY_MS = 3000
 
+/** The join POST gets MuonOS's 60 s request deadline plus 5 s; past that it counts as a dropped link. */
+export const JOIN_POST_TIMEOUT_MS = 65_000
+/** One /wifi/current probe: an unanswered one is a failed probe, not a wait without end. */
+export const JOIN_PROBE_TIMEOUT_MS = 8000
+
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+
+/**
+ * `work`, or a dropped-link error (ECONNABORTED) once `ms` passes with no
+ * answer. The request itself is not aborted: only the wait for it ends.
+ */
+export function withDeadline<T> (work: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(Object.assign(new Error(`No answer in ${ms} ms`), { code: 'ECONNABORTED', request: {} })), ms)
+    work.then(
+      value => { clearTimeout(timer); resolve(value) },
+      error => { clearTimeout(timer); reject(error) }
+    )
+  })
+}
 
 /**
  * Asks `current` (GET /wifi/current) every few seconds from `since` (when the
@@ -55,8 +74,9 @@ export async function confirmJoin (
     since = Date.now(),
     deadlineMs = JOIN_DEADLINE_MS,
     everyMs = JOIN_CHECK_EVERY_MS,
-    wanted = () => true
-  }: { since?: number, deadlineMs?: number, everyMs?: number, wanted?: () => boolean } = {}
+    wanted = () => true,
+    probeMs = JOIN_PROBE_TIMEOUT_MS
+  }: { since?: number, deadlineMs?: number, everyMs?: number, wanted?: () => boolean, probeMs?: number } = {}
 ): Promise<JoinCheck> {
   const target = ssid.trim()
   for (;;) {
@@ -64,7 +84,7 @@ export async function confirmJoin (
     if (!wanted()) return { outcome: 'unknown', current: '' }
     const late = Date.now() - since >= deadlineMs
     try {
-      const now = ((await current())?.ssid ?? '').trim()
+      const now = ((await withDeadline(current(), probeMs))?.ssid ?? '').trim()
       if (now === target) return { outcome: 'joined', current: now }
       if (late) return { outcome: 'failed', current: now }
     } catch {

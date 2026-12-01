@@ -220,4 +220,29 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     await expect(page.getByText('Could not join Office. The printer went back to Workshop.')).toBeVisible()
     await expect(page.getByText('Sucessfully Connected', { exact: false })).toHaveCount(0)
   })
+  test('a cancelled secured join leaves no password for the next open-network join', async ({ page, open }) => {
+    await usePrinter(page)
+    await nothingSaved(page)
+    const CAFE = { ...OFFICE, in_use: false, ssid: 'Cafe', bssid: 'AA:BB:CC:00:00:09', security: '' }
+    await page.route(`${AUX}/wifi/scan**`, route => route.fulfill({ json: [WORKSHOP, { ...OFFICE, in_use: false }, CAFE] }))
+    const posts: Json[] = []
+    await page.route(`${AUX}/wifi/connect`, route => {
+      posts.push(route.request().postDataJSON())
+      return route.fulfill({ json: { status: 'connecting', ssid: 'Cafe', replaced: false } })
+    })
+    await open('/wifi')
+    const dialog = await openJoinDialog(page)
+    await dialog.locator('input[type=password]').fill('correct horse')
+    await dialog.getByTestId('wifi-password-cancel').click()
+    await expect(page.getByRole('heading', { name: 'Password for Office' })).toBeHidden()
+
+    await page.getByTestId('wifi-networks').locator('[data-ssid="Cafe"]').getByRole('button', { name: 'Connect' }).click()
+    await page.getByTestId('wifi-proceed').click()
+    await expect(page.getByText('Sucessfully Connected to Cafe')).toBeVisible()
+    expect(posts).toEqual([{ ssid: 'Cafe' }])
+
+    // And the dialog reopened for the secured network starts empty.
+    const again = await openJoinDialog(page)
+    await expect(again.locator('input[type=password]')).toHaveValue('')
+  })
 })

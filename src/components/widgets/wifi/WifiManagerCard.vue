@@ -376,6 +376,7 @@
           <button
             type="button"
             class="cbtn cbtn--ghost"
+            data-tid="wifi-password-cancel"
             @click="showPasswordDialog = false"
           >
             {{ $t('app.general.btn.cancel') }}
@@ -406,7 +407,7 @@ import { useWifiProbeFor, wifiProbe } from '@/services/wifi/saved-probe'
 import { cloudState } from '@/services/muon-cloud/state'
 import { SCAN_BUSY_DELAYS_MS, isBusy } from '@/services/wifi/scan-retry'
 import { NmcliDropped, NmcliOwner, isDropped, nmcli, nmcliPrinterKey } from '@/services/wifi/nmcli-queue'
-import { confirmJoin, linkDropped, restoredFrom } from '@/services/wifi/join-outcome'
+import { JOIN_POST_TIMEOUT_MS, JOIN_PROBE_TIMEOUT_MS, confirmJoin, linkDropped, restoredFrom, withDeadline } from '@/services/wifi/join-outcome'
 import { validPsk } from '@/services/muon-setup/wifiCopy'
 import { managedNetworkProblem } from '@/services/wifi/network-route'
 import { remoteWarningKind } from '@/services/wifi/route-warning'
@@ -461,6 +462,14 @@ export default class WifiManagerCard extends Vue {
   /** A join whose answer never came: being checked, or contact lost. */
   joinCheck: { ssid: string, previous: string | null, phase: 'checking' | 'lost' } | null = null
   private destroyed = false
+
+  /** Every dismissal (Cancel, Esc, a click outside) leaves nothing typed behind for the next join. */
+  @Watch('showPasswordDialog')
+  onPasswordDialogChanged (open: boolean) {
+    if (open) return
+    this.password = ''
+    this.passwordError = null
+  }
 
   // Menu state
   menuOpen: Record<string, boolean> = {}
@@ -578,7 +587,7 @@ export default class WifiManagerCard extends Vue {
   // takes printer compute. Over Bluetooth or Muon3D it scans on open and on the
   // Scan button only, and it stops once the route has said it can't help.
   private startPolling () {
-    if (this.intervalId || document.visibilityState === 'hidden' || this.remote || this.routeProblem) return
+    if (this.destroyed || this.intervalId || document.visibilityState === 'hidden' || this.remote || this.routeProblem) return
     this.intervalId = setInterval(() => this.fetchDevices(), 5000)
   }
 
@@ -842,15 +851,27 @@ export default class WifiManagerCard extends Vue {
     if (!this.selectedNetwork) return
     const ssid = this.selectedNetwork.ssid
     const previous = this.wifi_available_networks.find(n => n.in_use)?.ssid?.trim() || null
-    const body = { ssid, password: this.password || undefined }
+    const sec = this.selectedNetwork.security?.toLowerCase() || ''
+    // An open network takes no password, whatever was typed for another one.
+    const body = { ssid, password: (!sec || sec.includes('open')) ? undefined : (this.password || undefined) }
     this.password = ''
+    this.passwordError = null
     this.showPasswordDialog = false
-    const sentAt = Date.now()
+    // The 75 s window runs from the attempt that is actually sent: not from the
+    // wait in the queue, nor from a 409 that was asked again.
+    let sentAt = Date.now()
+    const owner = this.ownerForPrinter()
+    // The answer of a join sent for a card that has since gone, or a printer it has left, is nobody's.
+    const stale = () => this.destroyed || owner.dropped || owner !== this.nmcliOwner
     // The join waits for any scan in flight (the queue), and no scan starts until it is answered.
     this.joining = true
     this.stopPolling()
     try {
-      const res = await this.aux(() => this.auxApi.wifi.wifiConnectWifiConnectPost(body))
+      const res = await this.aux(() => {
+        sentAt = Date.now()
+        return withDeadline(this.auxApi.wifi.wifiConnectWifiConnectPost(body), JOIN_POST_TIMEOUT_MS)
+      })
+      if (stale()) return
       this.joining = false
       this.startPolling()
       const restored = restoredFrom(res?.data)
@@ -862,10 +883,11 @@ export default class WifiManagerCard extends Vue {
       this.joined(ssid)
       await this.fetchDevices()
     } catch (err: any) {
+      if (stale()) return
       this.joining = false
       if (isDropped(err)) return
       if (linkDropped(err)) {
-        await this.settleDroppedJoin(ssid, previous, sentAt)
+        await this.settleDroppedJoin(ssid, previous, sentAt, stale)
         return
       }
       const problem = this.remote ? managedNetworkProblem(err) : null
@@ -898,11 +920,15 @@ export default class WifiManagerCard extends Vue {
    * where it is until it has had time to join or go back, with the 5 s rescan
    * paused so no scan competes with the join for nmcli.
    */
-  async settleDroppedJoin (ssid: string, previous: string | null, sentAt: number) {
+  async settleDroppedJoin (ssid: string, previous: string | null, sentAt: number, stale: () => boolean = () => this.destroyed) {
     this.joinCheck = { ssid, previous, phase: 'checking' }
     this.stopPolling()
-    const check = await confirmJoin(ssid, async () => (await this.aux(() => this.auxApi.wifi.wifiCurrentWifiCurrentGet())).data, { since: sentAt, wanted: () => !this.destroyed })
-    if (this.destroyed) return
+    const check = await confirmJoin(
+      ssid,
+      async () => (await this.aux(() => withDeadline(this.auxApi.wifi.wifiCurrentWifiCurrentGet(), JOIN_PROBE_TIMEOUT_MS))).data,
+      { since: sentAt, wanted: () => !stale() }
+    )
+    if (stale()) return
     if (check.outcome === 'unknown') {
       this.joinCheck = { ssid, previous, phase: 'lost' }
     } else {
