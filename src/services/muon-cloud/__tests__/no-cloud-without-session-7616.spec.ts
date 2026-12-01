@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { borrowCloudPrinter, cloudState } from '../state'
+import { borrowCloudPrinter, cloudState, signOut } from '../state'
 import { NO_CLOUD_ROUTE } from '../endpoint-hooks'
 import { storeToken } from '../api'
 import { resetCloudOutage } from '../outage'
@@ -88,5 +88,17 @@ describe('no Muon3D attempt without a session and a link (KAN-7616)', () => {
     await borrowCloudPrinter(EID).then(t => t.fetch('/server/info')).catch(() => {})
     expect(calls.length).toBeGreaterThan(0)
     await expect(borrowCloudPrinter(EID).then(t => t.fetch('/server/info'))).rejects.not.toThrow(NO_CLOUD_ROUTE)
+  })
+
+  it('after sign-out the old account list does not count as loaded for the next account', async () => {
+    storeToken('mock-session')
+    cloudState.account = { id: 'sample', name: 'Sample', email: 'sample@example.test', created_at: 0 }
+    cloudState.printersAsOf = Date.now()
+    await signOut()
+    expect(cloudState.printersAsOf).toBe(0)
+    storeToken('mock-session-b')
+    cloudState.account = { id: 'other', name: 'Other', email: 'other@example.test', created_at: 0 }
+    await borrowCloudPrinter(EID).then(t => t.fetch('/server/info')).catch(() => {})
+    expect(calls.length).toBeGreaterThan(0)
   })
 })

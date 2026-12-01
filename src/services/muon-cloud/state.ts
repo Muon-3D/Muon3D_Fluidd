@@ -609,6 +609,7 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   statusConnections.clear()
   cloudState.account = null
   cloudState.printers = []
+  cloudState.printersAsOf = 0
   cloudState.status = {}
   cloudState.endpointId = null
   // The groups belong to the account that left: the next one starts from the default (KAN-2249). The bump also
