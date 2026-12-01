@@ -3,6 +3,7 @@ import StateMixin from './state'
 import { SocketActions } from '@/api/socketActions'
 import { inspectTypedGcode } from '@/services/console/typed-gcode'
 import { cloudState } from '@/services/muon-cloud/state'
+import { printerIdentity } from '@/services/printer-identity'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { grantedRoleFor } from '@/services/muon-ble/granted-role'
@@ -15,8 +16,8 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
 
   get commandTarget (): string {
     return JSON.stringify([
-      this.$store.state.config.apiUrl,
-      cloudState.activePrinterId,
+      // Not the address: a Bluetooth reconnect of the same printer rewrites it (KAN-7617).
+      printerIdentity(this.$store, cloudState.activePrinterId),
       this.$route?.params?.printer ?? null,
       cloudState.account?.id ?? null
     ])
