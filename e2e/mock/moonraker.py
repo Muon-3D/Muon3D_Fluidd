@@ -327,7 +327,7 @@ NETWORKS = [
     {'in_use': True, 'ssid': 'Workshop', 'bssid': 'AA:BB:CC:00:00:01', 'mode': 'Infra', 'chan': 36, 'freq': 5180, 'rate': 540, 'signal': 78, 'security': 'WPA2'},
     {'in_use': False, 'ssid': 'Workshop-2G', 'bssid': 'AA:BB:CC:00:00:02', 'mode': 'Infra', 'chan': 6, 'freq': 2437, 'rate': 130, 'signal': 64, 'security': 'WPA2'},
     {'in_use': False, 'ssid': 'Office', 'bssid': 'AA:BB:CC:00:00:03', 'mode': 'Infra', 'chan': 11, 'freq': 2462, 'rate': 130, 'signal': 41, 'security': 'WPA2 WPA3'},
-    {'in_use': False, 'ssid': 'Guest', 'bssid': 'AA:BB:CC:00:00:04', 'mode': 'Infra', 'chan': 1, 'freq': 2412, 'rate': 65, 'signal': 22, 'security': ''},
+    {'in_use': False, 'ssid': 'Guest', 'bssid': 'AA:BB:CC:00:00:04', 'mode': 'Infra', 'chan': 1, 'freq': 2412, 'rate': 65, 'signal': 22, 'security': 'Open'},
 ]
 
 

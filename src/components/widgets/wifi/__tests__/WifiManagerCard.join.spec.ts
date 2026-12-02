@@ -544,7 +544,7 @@ describe('a cancelled secured join never reaches the next open join (review of 5
     wifiConnect.mockResolvedValue({ data: { status: 'connecting', ssid: 'Cafe' } })
     const { card } = await open()
     card.showPasswordDialog = false
-    card.selectedNetwork = { ssid: 'Cafe', security: '', in_use: false }
+    card.selectedNetwork = { ssid: 'Cafe', security: 'Open', in_use: false }
     card.password = 'leaked from the last one'
     await card.connectToSelected()
     expect(wifiConnect).toHaveBeenCalledWith({ ssid: 'Cafe', password: undefined })

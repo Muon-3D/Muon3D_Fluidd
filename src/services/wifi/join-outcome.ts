@@ -92,3 +92,11 @@ export async function confirmJoin (
     }
   }
 }
+
+/**
+ * Only a network that says it is open skips the password dialog (nmcli prints "--" for none).
+ * A blank or unknown security is treated as secured: asking for a password is the safe mistake.
+ */
+export function isOpenNetwork (security?: string | null): boolean {
+  return /^\s*(open|none|--)\s*$/i.test(security ?? '')
+}
