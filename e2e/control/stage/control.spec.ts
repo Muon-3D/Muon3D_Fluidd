@@ -291,15 +291,15 @@ test.describe('Movement', () => {
     await expect(page.getByText('Home X and Y')).toHaveCount(0)
   })
 
-  test('printing: locked, the trackpad and jog stay but are greyed out and disabled', async ({ page, open }) => {
+  test('printing: locked, no trackpad, jog or home, only a plain line (KAN-2606)', async ({ page, open }) => {
     const printer = await usePrinter(page) // the mock as it is: mid-print
     await open('/control')
     const move = page.getByTestId('control-move')
     await expect(move.getByText('Locked while printing')).toBeVisible()
-    await expect(page.getByTestId('move-printing')).toBeVisible()
-    await expect(page.getByTestId('move-trackpad')).toHaveAttribute('aria-disabled', 'true')
-    await expect(page.getByRole('button', { name: 'Head right (X+)' })).toBeDisabled()
-    await expect(page.getByTestId('home-all')).toBeDisabled()
+    await expect(page.getByTestId('move-printing')).toHaveText('Moving the toolhead is off while printing.')
+    await expect(page.getByTestId('move-trackpad')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Head right (X+)' })).toHaveCount(0)
+    await expect(page.getByTestId('home-all')).toHaveCount(0)
     expect(printer.moves()).toEqual([])
   })
 
