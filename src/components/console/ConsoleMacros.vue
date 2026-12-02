@@ -9,7 +9,7 @@
         class="cmac__all"
         :href="allLink"
         @click.prevent="$router.push(allLink)"
-      >All {{ macros.length }}</a>
+      >All macros</a>
     </header>
     <ul
       v-if="top.length"
