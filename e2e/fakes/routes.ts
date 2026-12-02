@@ -353,7 +353,7 @@ export async function useAllRoutes (page: Page, account: ConsoleState) {
         scan: [
           { in_use: true, ssid: 'Workshop', chan: 36, freq: 5180, rate: 540, signal: 78, security: 'WPA2' },
           { in_use: false, ssid: 'Workshop-2G', chan: 6, freq: 2437, rate: 130, signal: 64, security: 'WPA2' },
-          { in_use: false, ssid: 'Cafe', chan: 1, freq: 2412, rate: 65, signal: 40, security: 'Open' }
+          { in_use: false, ssid: 'Cafe', chan: 1, freq: 2412, rate: 65, signal: 40, security: '' }
         ]
       }
     }

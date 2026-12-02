@@ -109,7 +109,7 @@
                 {{ connectedNetwork.ssid }}
               </div>
               <div class="stile__note">
-                {{ [band(connectedNetwork), isOpen(connectedNetwork.security) ? 'Open' : (connectedNetwork.security || 'Secured'), `${signalText(connectedNetwork.signal)} signal`].filter(Boolean).join(' · ') }}
+                {{ [band(connectedNetwork), connectedNetwork.security || 'Open', `${signalText(connectedNetwork.signal)} signal`].filter(Boolean).join(' · ') }}
               </div>
             </div>
           </div>
@@ -191,7 +191,7 @@
             class="srow wf__net"
             :data-ssid="network.ssid"
           >
-            <span class="srow__ico"><frame-icon :name="isOpen(network.security) ? 'wifi' : 'lock'" /></span>
+            <span class="srow__ico"><frame-icon :name="network.security ? 'lock' : 'wifi'" /></span>
             <div
               class="srow__text"
               :title="networkFacts(network)"
@@ -407,7 +407,7 @@ import { useWifiProbeFor, wifiProbe } from '@/services/wifi/saved-probe'
 import { cloudState } from '@/services/muon-cloud/state'
 import { SCAN_BUSY_DELAYS_MS, isBusy } from '@/services/wifi/scan-retry'
 import { NmcliDropped, NmcliOwner, isDropped, nmcli, nmcliPrinterKey } from '@/services/wifi/nmcli-queue'
-import { JOIN_POST_TIMEOUT_MS, JOIN_PROBE_TIMEOUT_MS, confirmJoin, isOpenNetwork, linkDropped, restoredFrom, withDeadline } from '@/services/wifi/join-outcome'
+import { JOIN_POST_TIMEOUT_MS, JOIN_PROBE_TIMEOUT_MS, confirmJoin, linkDropped, restoredFrom, withDeadline } from '@/services/wifi/join-outcome'
 import { validPsk } from '@/services/muon-setup/wifiCopy'
 import { managedNetworkProblem } from '@/services/wifi/network-route'
 import { remoteWarningKind } from '@/services/wifi/route-warning'
@@ -716,7 +716,7 @@ export default class WifiManagerCard extends Vue {
       const ssid = (n.ssid || '').trim() || (n.in_use ? HIDDEN_NAME : '')
       if (!ssid) continue
 
-      const isSecured = !isOpenNetwork(n.security)
+      const isSecured = !!(n.security && !/^\s*open\s*$/i.test(n.security))
       if (!bySsid.has(ssid)) {
         bySsid.set(ssid, {
           ...n,
@@ -724,7 +724,7 @@ export default class WifiManagerCard extends Vue {
           in_use: !!n.in_use,
           signal: n.signal,
           rate: n.rate,
-          security: isSecured ? n.security : 'Open', // only an explicit open network is open; blank stays blank, and is secured
+          security: isSecured ? n.security : '', // empty => “unsecured” label
           chanList: String(n.chan),
           freqList: String(n.freq),
           _chans: new Set([String(n.chan)]),
@@ -734,7 +734,7 @@ export default class WifiManagerCard extends Vue {
         const g = bySsid.get(ssid)!
         g.in_use = g.in_use || !!n.in_use
         // Prefer any secured label over “open”
-        if (isSecured && (!g.security || isOpenNetwork(g.security))) {
+        if (isSecured && (!g.security || /^\s*open\s*$/i.test(g.security))) {
           g.security = n.security
         }
         if (n.signal > g.signal) g.signal = n.signal
@@ -779,7 +779,8 @@ export default class WifiManagerCard extends Vue {
   getWifiIconName (net: DeviceWifi): string {
     const lvl = this.getSignalLevel(net.signal)
     if (net.in_use) return `$wifi-strength-${lvl}`
-    const lockSuffix = isOpenNetwork(net.security) ? '' : '-lock'
+    const sec = net.security?.toLowerCase() || ''
+    const lockSuffix = (!sec || sec.includes('open')) ? '' : '-lock'
     return `$wifi-strength-${lvl}${lockSuffix}`
   }
 
@@ -821,12 +822,9 @@ export default class WifiManagerCard extends Vue {
     this.acceptWarning_loading = false
   }
 
-  isOpen (security?: string | null): boolean {
-    return isOpenNetwork(security)
-  }
-
   async promptOrConnect () {
     if (!this.selectedNetwork) return
+    const sec = this.selectedNetwork.security?.toLowerCase() || ''
     if (this.knownSsids.has(this.selectedNetwork.ssid)) {
       // A saved network joins by POST /wifi/connect with no password. The old
       // /wifi/up is panel-only on a printer with MuonOS #492.
@@ -834,7 +832,7 @@ export default class WifiManagerCard extends Vue {
       await this.connectToSelected()
       this.refresh()
       await this.fetchDevices()
-    } else if (isOpenNetwork(this.selectedNetwork.security)) {
+    } else if (!sec || sec.includes('open')) {
       this.connectToSelected()
     } else {
       this.password = ''
@@ -860,8 +858,9 @@ export default class WifiManagerCard extends Vue {
     if (!this.selectedNetwork) return
     const ssid = this.selectedNetwork.ssid
     const previous = this.wifi_available_networks.find(n => n.in_use)?.ssid?.trim() || null
+    const sec = this.selectedNetwork.security?.toLowerCase() || ''
     // An open network takes no password, whatever was typed for another one.
-    const body = { ssid, password: isOpenNetwork(this.selectedNetwork.security) ? undefined : (this.password || undefined) }
+    const body = { ssid, password: (!sec || sec.includes('open')) ? undefined : (this.password || undefined) }
     this.password = ''
     this.passwordError = null
     this.showPasswordDialog = false
@@ -1043,7 +1042,7 @@ export default class WifiManagerCard extends Vue {
   rowState (network: AggWifi): string {
     if (network.in_use) return 'Connected'
     if (this.knownSsids.has(network.ssid)) return 'Saved · joins without a password'
-    return this.isOpen(network.security) ? 'Open' : (network.security || 'Secured')
+    return network.security ? network.security : 'Open'
   }
 
   /** 2.4 GHz, 5 GHz, or both, from the access points heard under this name. */
@@ -1055,7 +1054,7 @@ export default class WifiManagerCard extends Vue {
 
   networkFacts (network: AggWifi): string {
     return [
-      `Security: ${this.isOpen(network.security) ? 'open' : (network.security || 'secured')}`,
+      `Security: ${network.security || 'open'}`,
       `signal ${network.signal}%`,
       `${network.rate} Mbps`,
       `channel ${network.chanList || network.chan}`,

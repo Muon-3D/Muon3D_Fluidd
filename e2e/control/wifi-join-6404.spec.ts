@@ -223,7 +223,7 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
   test('a cancelled secured join leaves no password for the next open-network join', async ({ page, open }) => {
     await usePrinter(page)
     await nothingSaved(page)
-    const CAFE = { ...OFFICE, in_use: false, ssid: 'Cafe', bssid: 'AA:BB:CC:00:00:09', security: 'Open' }
+    const CAFE = { ...OFFICE, in_use: false, ssid: 'Cafe', bssid: 'AA:BB:CC:00:00:09', security: '' }
     await page.route(`${AUX}/wifi/scan**`, route => route.fulfill({ json: [WORKSHOP, { ...OFFICE, in_use: false }, CAFE] }))
     const posts: Json[] = []
     await page.route(`${AUX}/wifi/connect`, route => {
@@ -302,21 +302,23 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     expect(posts).toBe(2)
   })
 
-  test('a network that reports blank security is asked for a password, never joined bare (KAN-7725)', async ({ page, open }) => {
+  test('a scan entry with blank security is an open network: it joins with no password dialog (the real API shape)', async ({ page, open }) => {
+    // Terse nmcli prints an empty SECURITY for an open network, so blank means open. Do not "fix" this.
     await usePrinter(page)
     await nothingSaved(page)
-    const LODGE = { ...OFFICE, in_use: false, ssid: 'Lodge', bssid: 'AA:BB:CC:00:00:0A', security: '' }
-    await page.route(`${AUX}/wifi/scan**`, route => route.fulfill({ json: [WORKSHOP, LODGE] }))
+    const GUEST = { ...OFFICE, in_use: false, ssid: 'Guest', bssid: 'AA:BB:CC:00:00:0A', security: '' }
+    await page.route(`${AUX}/wifi/scan**`, route => route.fulfill({ json: [WORKSHOP, GUEST] }))
     const posts: Json[] = []
     await page.route(`${AUX}/wifi/connect`, route => {
       posts.push(route.request().postDataJSON())
-      return route.fulfill({ json: { status: 'connecting', ssid: 'Lodge', replaced: false } })
+      return route.fulfill({ json: { status: 'connecting', ssid: 'Guest', replaced: false } })
     })
     await open('/wifi')
-    await page.getByTestId('wifi-networks').locator('[data-ssid="Lodge"]').getByRole('button', { name: 'Connect' }).click()
+    await page.getByTestId('wifi-networks').locator('[data-ssid="Guest"]').getByRole('button', { name: 'Connect' }).click()
     await page.getByTestId('wifi-proceed').click()
-    await expect(page.getByRole('heading', { name: 'Password for Lodge' })).toBeVisible()
-    expect(posts).toEqual([])
+    await expect(page.getByText('Sucessfully Connected to Guest')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Password for Guest' })).toHaveCount(0)
+    expect(posts).toEqual([{ ssid: 'Guest' }])
   })
 
   test.describe('the printer changes while a join is in flight', () => {
