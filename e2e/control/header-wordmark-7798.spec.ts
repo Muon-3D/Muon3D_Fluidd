@@ -1,0 +1,130 @@
+/**
+ * KAN-7798 (Harry, Jack, 2 Dec): the header's MUON3D is the text colour at 18px with no tracking, even in the glass
+ * look (whose .muon-wordmark rule is muted, .75rem, .24em); MUON3D and Control read as one lock-up on one baseline;
+ * and All printers (`/`) has no "Printers" title in the bar.
+ *
+ * Run on the printer-served origin (Control at the printer's own address: the e2e vite on localhost, which no
+ * blacklist names) and on a hosted one (https page whose host is blacklisted, as hosted-no-origin-printer-7615.spec.ts
+ * does), in dark and light, glass on and off. Desktop and phone are the two projects.
+ */
+import type { Page } from '@playwright/test'
+import { test, expect, ready } from '../fixtures'
+import { MOCK_PORT, VITE_PORT } from '../ports'
+import { usePrinter, PRESETS } from './printer'
+
+test.use({ serviceWorkers: 'block' })
+
+const HOSTED_HOST = 'control.e2e.test'
+const HOSTED = `https://${HOSTED_HOST}`
+const MOCK = `http://localhost:${MOCK_PORT}`
+
+async function hostedPage (page: Page) {
+  await page.route(`${HOSTED}/**`, async route => {
+    const url = new URL(route.request().url())
+    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
+    if (url.pathname !== '/config.json') return route.fulfill({ response })
+    const config = await response.json()
+    config.blacklist = [...(config.blacklist ?? []), HOSTED_HOST, 'localhost', '127.0.0.1']
+    config.endpoints = [MOCK]
+    return route.fulfill({ response, json: config })
+  })
+}
+
+async function look (page: Page) {
+  return page.evaluate(() => {
+    const probe = document.createElement('i')
+    probe.style.color = 'var(--m3d-text)'
+    const header = document.querySelector('.app-header') as HTMLElement
+    header.appendChild(probe)
+    const text = getComputedStyle(probe).color
+    probe.remove()
+    const read = (tid: string) => {
+      const el = document.querySelector(`[data-tid="${tid}"]`) as HTMLElement
+      if (getComputedStyle(el).display === 'none') return { color: '', size: '', spacing: '', family: '', bottom: 0, height: 0, hidden: true }
+      const style = getComputedStyle(el)
+      const box = el.getBoundingClientRect()
+      return { color: style.color, size: style.fontSize, spacing: style.letterSpacing, family: style.fontFamily, bottom: box.bottom, height: box.height }
+    }
+    return { text, wordmark: read('header-wordmark'), product: read('header-product') }
+  })
+}
+
+for (const origin of ['printer-served', 'hosted'] as const) {
+  for (const theme of ['dark', 'light'] as const) {
+    test.describe(`${origin}, ${theme}`, () => {
+      test.beforeEach(async ({ page }) => {
+        await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+        if (origin === 'hosted') {
+          await hostedPage(page)
+          await page.goto(`${HOSTED}/`)
+        } else {
+          await page.goto('/')
+        }
+        await ready(page)
+        await expect(page.getByTestId('header-brand')).toBeVisible()
+        // Dark is the default; the header's switch makes it light.
+        if (theme === 'light') await page.getByTestId('theme-toggle').click()
+        await expect(page.locator('.v-application')).toHaveClass(new RegExp(`theme--${theme}`))
+      })
+
+      for (const glass of [true, false]) {
+        test(`the wordmark is the text colour, 18px, untracked (glass ${glass ? 'on' : 'off'})`, async ({ page }) => {
+          if (!glass) await page.evaluate(() => document.documentElement.removeAttribute('data-m3d-style'))
+          else await expect(page.locator('html')).toHaveAttribute('data-m3d-style', 'glass')
+          const { text, wordmark } = await look(page)
+          expect(wordmark.color).toBe(text)
+          expect(wordmark.size).toBe('18px')
+          expect(['normal', '0px']).toContain(wordmark.spacing)
+        })
+      }
+
+      test('no Printers title in the header on All printers', async ({ page }) => {
+        await expect(page.locator('.app-header').getByText('Printers')).toHaveCount(0)
+        await expect(page.getByTestId('header-place-printers')).toHaveCount(0)
+      })
+
+      test('the lock-up is centred in the bar, in line with the nav', async ({ page }) => {
+        const mid = await page.evaluate(() => {
+          const centre = (el: Element | null) => { if (!el) return null; const b = el.getBoundingClientRect(); return b.top + b.height / 2 }
+          const text = [...document.querySelectorAll('[data-tid="header-wordmark"], [data-tid="header-product"]')].filter(el => getComputedStyle(el).display !== 'none')
+          const tops = text.map(el => el.getBoundingClientRect().top)
+          const bottoms = text.map(el => el.getBoundingClientRect().bottom)
+          return {
+            lockup: (Math.min(...tops) + Math.max(...bottoms)) / 2,
+            bar: centre(document.querySelector('.app-header .v-toolbar__content')),
+            nav: centre(document.querySelector('[data-tid="header-place-library"]'))
+          }
+        })
+        expect(Math.abs(mid.lockup - mid.bar!)).toBeLessThanOrEqual(2)
+        if (mid.nav !== null) expect(Math.abs(mid.lockup - mid.nav)).toBeLessThanOrEqual(2)
+      })
+
+      test('MUON3D and Control share a size, a baseline and a cap height', async ({ page }, info) => {
+        const { wordmark, product } = await look(page)
+        if (info.project.name === 'phone') {
+          // No room beside the phone bar's icons: MUON3D stands alone there.
+          expect('hidden' in product).toBe(true)
+          return
+        }
+        await expect(page.getByTestId('header-product')).toHaveText('Control')
+        expect(product.size).toBe(wordmark.size)
+        expect(product.family).toBe(wordmark.family)
+        expect(Math.abs(product.bottom - wordmark.bottom)).toBeLessThanOrEqual(1)
+        expect(Math.abs(product.height - wordmark.height)).toBeLessThanOrEqual(1)
+      })
+    })
+  }
+}
+
+test('the brand lock-up does not overflow the bar', async ({ page }) => {
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await page.goto('/')
+  await ready(page)
+  const fits = await page.evaluate(() => {
+    const shown = ['header-product', 'header-wordmark'].map(tid => document.querySelector(`[data-tid="${tid}"]`) as HTMLElement).find(el => getComputedStyle(el).display !== 'none') as HTMLElement
+    const brand = shown.getBoundingClientRect()
+    const actions = (document.querySelector('.app-header__actions') as HTMLElement).getBoundingClientRect()
+    return brand.right <= actions.left + 1 && document.documentElement.scrollWidth <= window.innerWidth
+  })
+  expect(fits).toBe(true)
+})
