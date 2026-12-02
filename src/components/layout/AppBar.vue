@@ -20,8 +20,16 @@
         to="/"
         class="app-header__brand app-header__brand--grow"
         aria-label="All printers"
+        data-tid="header-brand"
       >
-        <span class="muon-wordmark">MUON3D</span>
+        <span
+          class="muon-wordmark"
+          data-tid="header-wordmark"
+        >MUON3D</span>
+        <span
+          class="app-header__product"
+          data-tid="header-product"
+        >Control</span>
       </router-link>
 
       <div class="app-header__actions">
@@ -76,7 +84,14 @@
         aria-label="All printers"
         data-tid="header-brand"
       >
-        <span class="muon-wordmark">MUON3D</span>
+        <span
+          class="muon-wordmark"
+          data-tid="header-wordmark"
+        >MUON3D</span>
+        <span
+          class="app-header__product"
+          data-tid="header-product"
+        >Control</span>
       </router-link>
 
       <printer-switch-button v-if="printerFrame" />
@@ -88,7 +103,7 @@
         data-tid="header-places"
       >
         <router-link
-          v-for="place in places"
+          v-for="place in shownPlaces"
           :key="place.to"
           :to="place.to"
           class="app-header__place"
@@ -309,6 +324,11 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       { id: 'printers', name: 'Printers', to: '/', on: this.$route.path === '/' },
       { id: 'library', name: 'Library', to: '/library', on: this.onLibrary }
     ]
+  }
+
+  /** On All printers the brand already goes there: the page does not title itself in the bar (KAN-7798). */
+  get shownPlaces () {
+    return this.places.filter(place => !(place.id === 'printers' && place.on))
   }
 
   openCommands () {
@@ -610,24 +630,40 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   .app-header__brand {
     display: flex;
     flex: none;
-    align-items: center;
+
+    // One lock-up: MUON3D and Control share a size, a baseline and so a cap height.
+    align-items: baseline;
     height: 40px;
     padding-right: 8px;
     color: var(--m3d-text) !important;
     text-decoration: none;
 
-    .muon-wordmark {
+    // Harry (KAN-7798): text colour, 18px, no tracking. The extra .app-header keeps the
+    // glass look's html[data-m3d-style=glass] .muon-wordmark (muted, .75rem, .24em) from ever winning.
+    .app-header & .muon-wordmark {
       color: var(--m3d-text);
-      font-size: 13px;
-      letter-spacing: 0.24em;
+      font-size: 18px;
+      letter-spacing: normal;
     }
+  }
+
+  .app-header__product {
+    color: var(--m3d-text-muted);
+    font-family: var(--m3d-font-display);
+    font-size: 18px;
+    letter-spacing: normal;
+    line-height: 1;
+    margin-left: 8px;
+    white-space: nowrap;
   }
 
   .app-header__brand--grow {
     flex: 1 1 0;
+    min-width: 0;
 
-    .muon-wordmark {
-      font-size: 12px;
+    // A phone's bar has no room for both beside five icons: MUON3D alone, at 18px.
+    .app-header__product {
+      display: none;
     }
   }
 
