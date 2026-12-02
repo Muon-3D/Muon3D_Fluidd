@@ -318,4 +318,53 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     await expect(page.getByRole('heading', { name: 'Password for Lodge' })).toBeVisible()
     expect(posts).toEqual([])
   })
+
+  test.describe('the printer changes while a join is in flight', () => {
+    const OTHER = 'http://printer-b.test:7125'
+
+    /** A client-side change of printer: the card stays open and talks to another address. */
+    async function switchPrinter (page: Page) {
+      await page.evaluate(async base => {
+        const m = await import(/* @vite-ignore */ ['', 'src', 'aux_api', 'useAuxApi.ts'].join('/'))
+        m.setAuxApiBasePath(base)
+      }, OTHER)
+    }
+
+    /** A join POST to the first printer that is not answered until `release()`. */
+    async function holdJoin (page: Page) {
+      const held: Array<() => void> = []
+      let posted = 0
+      await page.route(`${AUX}/wifi/connect`, async route => {
+        if (route.request().url().startsWith(OTHER)) return route.fulfill({ json: { status: 'connecting', ssid: 'Office', replaced: false } })
+        posted++
+        await new Promise<void>(resolve => held.push(resolve))
+        return route.fulfill({ json: { status: 'connecting', ssid: 'Office', replaced: false } }).catch(() => {})
+      })
+      return { posted: () => posted, release: () => held.splice(0).forEach(r => r()) }
+    }
+
+    test.beforeEach(async ({ page }) => {
+      await page.clock.install()
+      await usePrinter(page)
+      await nothingSaved(page)
+      await routeCurrent(page, () => OFFICE)
+    })
+
+    test('the card leaves "joining" and scans the new printer (KAN-7726)', async ({ page, open }) => {
+      const join = await holdJoin(page)
+      const otherScans: string[] = []
+      page.on('request', r => { if (r.url().startsWith(`${OTHER}/server/aux/wifi/scan`)) otherScans.push(r.url()) })
+      await open('/wifi')
+      const dialog = await openJoinDialog(page)
+      await dialog.locator('input[type=password]').fill('correct horse')
+      await dialog.getByTestId('wifi-connect').click()
+      await expect.poll(() => join.posted()).toBe(1)
+
+      await switchPrinter(page)
+      await expect.poll(() => otherScans.length).toBeGreaterThan(0) // the new printer is scanned at once
+      const first = otherScans.length
+      await page.clock.runFor(12_000)
+      await expect.poll(() => otherScans.length).toBeGreaterThan(first) // and polled again
+    })
+  })
 })
