@@ -181,6 +181,16 @@
                   class="move__glass move__readout"
                   data-tid="trackpad-readout"
                 >X {{ fmt(target.x) }} · Y {{ fmt(target.y) }}</span>
+                <button
+                  v-if="jogRunning"
+                  type="button"
+                  class="move__glass move__stop"
+                  data-tid="trackpad-stop"
+                  @pointerdown.stop
+                  @click="stopJog"
+                >
+                  Stop
+                </button>
                 <span
                   class="move__glass move__mode"
                   role="radiogroup"
@@ -424,6 +434,7 @@
 <script lang="ts">
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import ControlMixin from '@/mixins/control'
+import { SocketActions } from '@/api/socketActions'
 import { X_RIGHT, Y_BACK } from '@/services/machine/orientation'
 import { bedFrom, type Bed, type Point } from '@/services/control/trackpad'
 import { DragFollow, controlDragHost } from '@/services/control/drag-follow'
@@ -554,6 +565,17 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   /** A live stream is running: the pointer is down and MUON_JOG is being fed. Kept as data so the template follows it. */
   streaming = false
 
+  /** This tab started a jog the printer may still be running (it stays true until the printer's status says that jog ended). */
+  jogStarted = false
+
+  /** The printer's jog count when this tab's jog began. */
+  jogBase = 0
+
+  /** A jog this tab started is still moving the head: the pointer is down, or the printer says it is active. Blur, hidden tab and a lost connection stop it, and Stop is shown. */
+  get jogRunning (): boolean {
+    return this.streaming || (this.jogStarted && !!this.jogStatus?.active)
+  }
+
   /**
    * A release that came while this page's last move hadn't landed yet
    * (KAN-2120): the new target is kept and sent, through moveTo, the moment
@@ -627,16 +649,34 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     return ''
   }
 
-  /** One MUON_JOG line, to the printer the drag began on only. */
+  /**
+   * One MUON_JOG line, to the printer the drag began on only. A stream of
+   * them is not echoed to the console (up to 25 a second); a STOP is.
+   */
   sendJog (script: string): boolean {
     if (this.jogPrinter !== this.panelTarget) return false
-    this.sendGcode(script)
+    SocketActions.printerGcodeScript(script)
+    if (script.includes('STOP=1')) this.addConsoleEntry(script)
     return true
   }
 
-  /** The pointer is gone without lifting (tab hidden, window blurred): stop the stream at once. */
+  /** Stop the jog now: the pointer-up, the Stop control, blur, a hidden tab. Never a G-code that waits for the jog. */
+  stopJog () {
+    if (followers.get(this)?.jog.following) this.stopDrag()
+    else this.sendJog('MUON_JOG STOP=1')
+    this.jogStarted = false
+  }
+
+  /** The pointer is gone without lifting (tab hidden, window blurred): stop the jog at once, also after the pointer lifted while the printer still reports it. */
   onAway () {
     if (followers.get(this)?.jog.following) this.dragCancel()
+    else if (this.jogRunning) this.stopJog()
+  }
+
+  /** A lost connection or control ends the jog as far as a message can: the printer's own 0.5 s cutoff does the rest. */
+  @Watch('controlReady')
+  onControlLost (ready: boolean) {
+    if (!ready && this.jogRunning) this.stopJog()
   }
 
   onVisibility () {
@@ -652,7 +692,8 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   @Watch('jogStatus', { deep: true })
   onJogStatus (status: JogStatus | null) {
     const jog = followers.get(this)?.jog
-    if (jog?.following) jog.observe(status)
+    if (jog?.following) { jog.observe(status); if (!jog.following) this.streaming = false }
+    if (this.jogStarted && !this.streaming && status && !status.active && status.sessions > this.jogBase) this.jogStarted = false
   }
 
   @Watch('panelTarget')
@@ -673,6 +714,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     this.tick++
     if (this.queued) this.sendQueued()
     const following = !!this.follower?.following
+    if (this.streaming && !followers.get(this)?.jog.following) this.streaming = false
     if (this.following && !following && !this.dragRefusal) {
       // The drag has sent its last move: the head is on its way, the pick is done.
       if (this.dragTarget) this.target = null
@@ -870,8 +912,10 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     const follower = this.follower
     if (follower instanceof JogStream) {
       this.jogPrinter = this.panelTarget
+      this.jogBase = this.jogStatus?.sessions ?? 0
       follower.start(this.placeOf(p), this.jogStatus)
       this.streaming = follower.following
+      this.jogStarted = follower.sentAny
     } else follower.start(this.placeOf(p))
     this.following = follower.following
   }
@@ -1291,6 +1335,16 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     left: 8px;
     font-family: var(--m3d-font-mono);
     font-weight: 600;
+  }
+
+  .move__stop {
+    right: 8px;
+    top: 36px;
+    padding: 4px 14px;
+    background: var(--m3d-danger, #c0392b);
+    color: #fff;
+    font-weight: 700;
+    pointer-events: auto;
   }
 
   .move__mode {

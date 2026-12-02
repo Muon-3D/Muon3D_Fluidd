@@ -78,7 +78,7 @@ describe('Trackpad Live is a runtime check', () => {
 })
 
 describe('Live drag: one MUON_JOG stream per drag', () => {
-  it('streams MUON_JOG, never G1, and ends with FINAL=1 on release', () => {
+  it('streams MUON_JOG, never G1, and ends with STOP=1 on release (no FINAL, no run-on)', () => {
     const s = show()
     s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
     expect(jogLines()).toEqual(['MUON_JOG X=110 Y=100 SPEED=130'])
@@ -86,11 +86,12 @@ describe('Live drag: one MUON_JOG stream per drag', () => {
     vi.advanceTimersByTime(120)
     expect(jogLines().at(-1)).toBe('MUON_JOG X=130 Y=100 SPEED=130')
     s.pad.vm.$emit('drag-end')
-    expect(jogLines().at(-1)).toBe('MUON_JOG X=130 Y=100 SPEED=130 FINAL=1')
+    expect(jogLines().at(-1)).toBe('MUON_JOG STOP=1')
+    expect(jogLines().some(l => l.includes('FINAL'))).toBe(false)
     // Released: nothing more is sent, not even a keepalive.
-    const n = sent().length
+    const n = socket.printerGcodeScript.mock.calls.length
     vi.advanceTimersByTime(2000)
-    expect(sent()).toHaveLength(n)
+    expect(socket.printerGcodeScript.mock.calls).toHaveLength(n)
     expect(sent().some(g => /\bG1\b/.test(g))).toBe(false)
     expect(s.vm.streaming).toBe(false)
     s.wrapper.destroy()
@@ -185,6 +186,70 @@ describe('Live drag: one MUON_JOG stream per drag', () => {
     s.store.state.printer.printer.toolhead.homed_axes = ''
     s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
     expect(sent()).toEqual([])
+    s.wrapper.destroy()
+  })
+
+  it('keeps blur armed after release while the printer says the jog is active, and shows Stop', async () => {
+    const s = show()
+    s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
+    s.pad.vm.$emit('drag-end')
+    s.store.state.printer.printer.muon_jog = { active: true, reason: '', sessions: 4, position: null }
+    await s.wrapper.vm.$nextTick()
+    expect(s.vm.jogRunning).toBe(true)
+    expect(s.wrapper.find('[data-tid="trackpad-stop"]').exists()).toBe(true)
+    socket.printerGcodeScript.mockClear()
+    window.dispatchEvent(new Event('blur'))
+    expect(sent()).toContain('MUON_JOG STOP=1')
+    s.store.state.printer.printer.muon_jog = { active: false, reason: 'stopped', sessions: 4, position: null }
+    await s.wrapper.vm.$nextTick()
+    expect(s.vm.jogRunning).toBe(false)
+    expect(s.wrapper.find('[data-tid="trackpad-stop"]').exists()).toBe(false)
+    s.wrapper.destroy()
+  })
+
+  it('the Stop control sends STOP=1', async () => {
+    const s = show()
+    s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
+    s.pad.vm.$emit('drag-end')
+    s.store.state.printer.printer.muon_jog = { active: true, reason: '', sessions: 4, position: null }
+    await s.wrapper.vm.$nextTick()
+    socket.printerGcodeScript.mockClear()
+    await s.wrapper.find('[data-tid="trackpad-stop"]').trigger('click')
+    expect(sent()).toEqual(['MUON_JOG STOP=1'])
+    s.wrapper.destroy()
+  })
+
+  it('sends nothing more once the printer ended the jog mid-drag, until the next pointer-down', async () => {
+    const s = show()
+    s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
+    s.store.state.printer.printer.muon_jog = { active: true, reason: '', sessions: 4, position: null }
+    await s.wrapper.vm.$nextTick()
+    s.store.state.printer.printer.muon_jog = { active: false, reason: 'homing started', sessions: 4, position: null }
+    await s.wrapper.vm.$nextTick()
+    socket.printerGcodeScript.mockClear()
+    s.pad.vm.$emit('drag', { x: 130, y: 100 })
+    vi.advanceTimersByTime(1000)
+    s.pad.vm.$emit('drag-end')
+    expect(sent()).toEqual([])
+    s.wrapper.destroy()
+  })
+
+  it('refuses to start while another device is moving the printer', () => {
+    const s = show()
+    s.store.state.printer.printer.muon_jog = { active: true, reason: '', sessions: 8, position: null }
+    s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
+    expect(sent()).toEqual([])
+    expect(s.vm.dragRefusal).toBe('Another device is moving the printer.')
+    s.wrapper.destroy()
+  })
+
+  it('does not echo each jog line to the console', () => {
+    const s = show()
+    const echo = vi.spyOn(s.vm, 'addConsoleEntry')
+    s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
+    s.pad.vm.$emit('drag', { x: 130, y: 100 })
+    vi.advanceTimersByTime(300)
+    expect(echo).not.toHaveBeenCalled()
     s.wrapper.destroy()
   })
 

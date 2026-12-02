@@ -12,9 +12,18 @@
  *   (100 ms); a change of direction is sent at once. While the pointer is
  *   held still the target is sent again every `keepaliveMs` (200 ms): the
  *   printer stops the jog when it hears nothing for 0.5 s.
- * - **Release** sends the last target with FINAL=1: the part goes there and
- *   stops, no keepalive needed. **Cancel** sends STOP=1 once if anything was
- *   sent.
+ * - **Release and cancel** send STOP=1 once if anything was sent: the head
+ *   stops within the printer's bound, it does not run on to the last target
+ *   (FINAL=1 would switch off the printer's 0.5 s cutoff, so a lost tab could
+ *   not stop it).
+ * - **Rate.** No two sends are less than `minGapMs` (40 ms) apart, a reversal
+ *   included, whatever the pointer rate.
+ * - **One drag, one session.** Once the printer has ended this drag's jog
+ *   (seen in its status) nothing more is sent until the next pointer-down, so
+ *   a late update cannot open a new jog. The status can lag by up to a
+ *   second: Klipper's own side of that is the session-token follow-up.
+ * - **Another client's jog** is never joined: `start` refuses while the
+ *   printer reports an active jog this tab did not start.
  * - **Refused: stop.** The host's refusal (not homed, printing, another
  *   printer) stops the drag before anything is sent; the printer's own
  *   reason for ending a jog (the contact guard, the notch, a lost homing)
@@ -40,10 +49,13 @@ export interface JogStreamHost {
 export interface JogStreamOptions {
   onRefused?: (reason: string) => void
   intervalMs?: number
+  /** The least time between two sends, ms. */
+  minGapMs?: number
   keepaliveMs?: number
   now?: () => number
 }
 
+export const JOG_MIN_GAP_MS = 40
 export const JOG_INTERVAL_MS = 100
 export const JOG_KEEPALIVE_MS = 200
 /** How a jog the printer ended by itself, not by a fault, is reported. */
@@ -67,6 +79,7 @@ const sameTarget = (a: DragTarget | null, b: DragTarget | null) =>
 export class JogStream {
   onRefused: (reason: string) => void
   private readonly interval: number
+  private readonly minGap: number
   private readonly keepalive: number
   private readonly now: () => number
   private active = false
@@ -78,12 +91,15 @@ export class JogStream {
   private timer: ReturnType<typeof setTimeout> | null = null
   /** The printer's jog count when this drag began; its jog is the next. */
   private baseSessions: number | null = null
+  /** The printer's jog count for the jog this tab last started; a jog that is active under any other count is another client's. */
+  private ownSession: number | null = null
   /** Scripts sent in this drag (for tests and the caller's display). */
   sends = 0
 
   constructor (private readonly host: JogStreamHost, options: JogStreamOptions = {}) {
     this.onRefused = options.onRefused ?? (() => undefined)
     this.interval = options.intervalMs ?? JOG_INTERVAL_MS
+    this.minGap = options.minGapMs ?? JOG_MIN_GAP_MS
     this.keepalive = options.keepaliveMs ?? JOG_KEEPALIVE_MS
     this.now = options.now ?? (() => Date.now())
   }
@@ -96,9 +112,13 @@ export class JogStream {
     return this.sent
   }
 
-  /** A drag begins at `target`; `status` is the printer's muon_jog now. */
+  /** A drag begins at `target`; `status` is the printer's muon_jog now. Refused (onRefused) while a jog this tab did not start is active. */
   start (target: DragTarget, status?: JogStatus | null) {
     if (!this.active) {
+      if (status?.active) {
+        this.onRefused(status.sessions === this.ownSession ? 'The last move is still stopping. Try again in a moment.' : 'Another device is moving the printer.')
+        return
+      }
       this.active = true
       this.sent = null
       this.sentAt = -Infinity
@@ -115,24 +135,14 @@ export class JogStream {
     this.pump()
   }
 
-  /** The pointer is up: the last target, FINAL=1, then done. */
+  /** The pointer is up: STOP=1 at once (the head stops within the printer's bound), then done. */
   release () {
-    if (!this.active) return
-    const target = this.latest
-    if (target && this.sent) {
-      const reason = this.host.refusal(target)
-      if (reason) {
-        this.cancel()
-        this.onRefused(reason)
-        return
-      }
-      if (!this.emit(target, true)) {
-        this.stop()
-        this.onRefused('The move was not sent.')
-        return
-      }
-    }
-    this.stop()
+    this.cancel()
+  }
+
+  /** Whether this drag has sent a jog the printer may still be running. */
+  get sentAny (): boolean {
+    return !!this.sent
   }
 
   /** Stop now: STOP=1 if the printer was sent anything. */
@@ -149,7 +159,9 @@ export class JogStream {
   observe (status: JogStatus | null | undefined) {
     if (!this.active || !status || !this.sent) return
     if (this.baseSessions === null) this.baseSessions = status.active ? status.sessions - 1 : status.sessions
-    if (status.sessions <= this.baseSessions || status.active) return
+    if (status.sessions <= this.baseSessions) return
+    if (status.active) { this.ownSession = status.sessions; return }
+    this.ownSession = status.sessions
     const reason = status.reason ?? ''
     this.stop()
     if (!NOT_REFUSALS.includes(reason)) this.onRefused(`the printer stopped the drag: ${reason}`)
@@ -198,7 +210,7 @@ export class JogStream {
     }
     const since = this.now() - this.sentAt
     const changed = !sameTarget(target, this.sent)
-    const due = changed ? (this.reverses(target) ? 0 : this.interval) : this.keepalive
+    const due = changed ? (this.reverses(target) ? this.minGap : this.interval) : this.keepalive
     if (since < due) { this.later(due - since); return }
     if (!this.emit(target)) {
       this.stop()

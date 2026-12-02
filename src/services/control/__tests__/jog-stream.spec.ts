@@ -40,7 +40,7 @@ describe('JogStream', () => {
     expect(h.sent[h.sent.length - 1]).toBe('MUON_JOG Z=20 SPEED=10')
   })
 
-  it('a reversal is sent at once, not after the interval', () => {
+  it('a reversal is sent at the next 40 ms, not after the 100 ms interval', () => {
     const { h, api } = host()
     const s = new JogStream(api)
     s.start({ Z: 10 }, idle)
@@ -49,10 +49,26 @@ describe('JogStream', () => {
     expect(h.sent).toHaveLength(2)
     vi.advanceTimersByTime(10)
     s.update({ Z: 25 })
+    expect(h.sent).toHaveLength(2)
+    vi.advanceTimersByTime(30)
     expect(h.sent).toEqual(['MUON_JOG Z=10 SPEED=10', 'MUON_JOG Z=30 SPEED=10', 'MUON_JOG Z=25 SPEED=10'])
   })
 
-  it('a pointer held still keeps the jog alive every 200 ms; release sends FINAL=1 and stops', () => {
+  it('under 120 Hz pointer jitter, reversals included, sends are never closer than 40 ms', () => {
+    const times: number[] = []
+    const api = { refusal: () => '', send: () => { times.push(Date.now()); return true }, speed: () => 50 }
+    const s = new JogStream(api)
+    s.start({ X: 50, Y: 50 }, idle)
+    for (let i = 0; i < 240; i++) {
+      vi.advanceTimersByTime(8)
+      s.update({ X: 50 + (i % 2 ? 15 : -15) + i * 0.01, Y: 50 })
+    }
+    expect(times.length).toBeGreaterThan(10)
+    for (let i = 1; i < times.length; i++) expect(times[i] - times[i - 1]).toBeGreaterThanOrEqual(40)
+    expect(times.length).toBeLessThanOrEqual(Math.ceil(1920 / 40) + 1)
+  })
+
+  it('a pointer held still keeps the jog alive every 200 ms; release sends STOP=1, never FINAL, and stops', () => {
     const { h, api } = host()
     const s = new JogStream(api)
     s.start({ X: 50, Y: 60 }, idle)
@@ -60,7 +76,8 @@ describe('JogStream', () => {
     expect(h.sent).toHaveLength(4)
     expect(new Set(h.sent)).toEqual(new Set(['MUON_JOG X=50 Y=60 SPEED=50']))
     s.release()
-    expect(h.sent[h.sent.length - 1]).toBe('MUON_JOG X=50 Y=60 SPEED=50 FINAL=1')
+    expect(h.sent[h.sent.length - 1]).toBe('MUON_JOG STOP=1')
+    expect(h.sent.some(l => l.includes('FINAL'))).toBe(false)
     expect(s.following).toBe(false)
     vi.advanceTimersByTime(1000)
     expect(h.sent).toHaveLength(5)
@@ -122,28 +139,44 @@ describe('JogStream', () => {
     expect(s.following).toBe(false)
   })
 
-  it('rechecks refusal before FINAL, stopping instead when a gate was lost', () => {
+  it('after the printer ended this drag jog, nothing more is sent until the next pointer-down', () => {
     const { h, api } = host()
-    const reasons: string[] = []
-    const s = new JogStream(api, { onRefused: r => reasons.push(r) })
-    s.start({ Z: 20 }, idle)
-    h.refuse = () => 'Not while printing.'
+    const s = new JogStream(api, { onRefused: () => undefined })
+    s.start({ X: 10, Y: 10 }, idle)
+    s.observe({ active: true, reason: '', sessions: 4 })
+    s.observe({ active: false, reason: 'another move took over', sessions: 4 })
+    const n = h.sent.length
+    s.update({ X: 20, Y: 20 })
+    s.update({ X: 30, Y: 30 })
+    vi.advanceTimersByTime(1000)
     s.release()
-    expect(h.sent).toEqual(['MUON_JOG Z=20 SPEED=10', 'MUON_JOG STOP=1'])
-    expect(reasons).toEqual(['Not while printing.'])
-    expect(s.following).toBe(false)
+    expect(h.sent).toHaveLength(n)
+    // A new pointer-down starts again.
+    s.start({ X: 40, Y: 40 }, { active: false, reason: '', sessions: 4 })
+    expect(h.sent).toHaveLength(n + 1)
+    s.cancel()
   })
 
-  it('reports a failed FINAL send and stops', () => {
+  it('refuses to start while a jog this tab did not start is active', () => {
     const { h, api } = host()
     const reasons: string[] = []
     const s = new JogStream(api, { onRefused: r => reasons.push(r) })
-    s.start({ Z: 20 }, idle)
-    h.ok = false
-    s.release()
-    expect(reasons).toEqual(['The move was not sent.'])
+    s.start({ X: 10, Y: 10 }, { active: true, reason: '', sessions: 9 })
+    expect(h.sent).toEqual([])
     expect(s.following).toBe(false)
-    vi.advanceTimersByTime(1000)
-    expect(h.sent).toHaveLength(1)
+    expect(reasons).toEqual(['Another device is moving the printer.'])
+    s.update({ X: 20, Y: 20 })
+    expect(h.sent).toEqual([])
+  })
+
+  it('says the last move is still stopping when the active jog is this tab own', () => {
+    const { api } = host()
+    const reasons: string[] = []
+    const s = new JogStream(api, { onRefused: r => reasons.push(r) })
+    s.start({ X: 10, Y: 10 }, { active: false, reason: '', sessions: 3 })
+    s.observe({ active: true, reason: '', sessions: 4 })
+    s.release()
+    s.start({ X: 10, Y: 10 }, { active: true, reason: '', sessions: 4 })
+    expect(reasons).toEqual(['The last move is still stopping. Try again in a moment.'])
   })
 })
