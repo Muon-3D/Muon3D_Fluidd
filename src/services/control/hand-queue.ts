@@ -121,19 +121,3 @@ export function noteKlipperRefusal (message: unknown) {
   text = text.replace(/^[!\s]+/, '').trim()
   sayNotice(text || 'Klipper did not accept that move.', 'refused')
 }
-
-/** Scripts a control sent on its own send path, waiting for their answer: a refusal of one is shown beside the controls. */
-const sentByControls = new Map<string, number>()
-const MARK_MS = 120000
-
-/** A control's own move or home is about to be sent as `script`: if Klipper refuses it, the reason shows beside the controls, not as a toast. */
-export function markHandScript (script: string) {
-  const now = Date.now()
-  sentByControls.forEach((at, key) => { if (now - at > MARK_MS) sentByControls.delete(key) })
-  sentByControls.set(script, now)
-}
-
-/** Was this script sent by a control's own move or home (marked just before it went)? Taking the mark off: the answer is read once. Console, palette and macro scripts are never marked. */
-export function isHandMoveScript (script: unknown): boolean {
-  return typeof script === 'string' && sentByControls.delete(script)
-}

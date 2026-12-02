@@ -94,8 +94,8 @@ export default class StateMixin extends Vue {
   /**
    * Send a gcode script.
    */
-  sendGcode (gcode: string, wait?: string) {
-    SocketActions.printerGcodeScript(gcode, wait)
+  sendGcode (gcode: string, wait?: string, handMove = false) {
+    SocketActions.printerGcodeScript(gcode, wait, handMove)
     this.addConsoleEntry(gcode)
   }
 

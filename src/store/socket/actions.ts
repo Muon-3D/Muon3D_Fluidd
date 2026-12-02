@@ -11,7 +11,7 @@ import { isProtectedSurface } from '@/store/protection/helpers'
 import { applyState as applySetupState } from '@/services/muon-setup/state'
 import { onUsbJobNotification } from '@/services/usb/state'
 import { headStatus } from '@/services/control/safe-move'
-import { isHandMoveScript, noteKlipperRefusal } from '@/services/control/hand-queue'
+import { noteKlipperRefusal } from '@/services/control/hand-queue'
 import { resetGates } from '@/services/gates/state'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 
@@ -122,7 +122,7 @@ export const actions: ActionTree<SocketState, RootState> = {
 
     // Klipper refusing a hand move or a home ("Move out of range", "Must home axis first"): its reason is shown next to the
     // controls (KAN-2606), in its own words, so it is not also a toast.
-    if (method === 'printer.gcode.script' && payload.code >= 400 && payload.code < 500 && isHandMoveScript(payload.__request__?.params?.script)) {
+    if (method === 'printer.gcode.script' && payload.code >= 400 && payload.code < 500 && payload.__request__?.handMove === true) {
       noteKlipperRefusal(payload.message)
       return
     }

@@ -30,7 +30,7 @@ import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
 import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, readNoGo, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
 import Vue from 'vue'
-import { clearHeld, handState, holdPress, isHeld, markHandScript, noteSent, sentCount } from '@/services/control/hand-queue'
+import { clearHeld, handState, holdPress, isHeld, noteSent, sentCount } from '@/services/control/hand-queue'
 import { needParts } from '@/services/setup-anim/gate'
 import { EventBus } from '@/eventBus'
 import type { LoadedFilament } from '@/services/jobs/model'
@@ -564,10 +564,9 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return Number.isFinite(ms) ? ms : 0
   }
 
-  /** A hand move or home from a control: marked, so Klipper's refusal shows beside the controls (KAN-2606). Anything else keeps its toast. */
+  /** A hand move or home from a control: its request is flagged, so Klipper's refusal shows beside the controls (KAN-2606). Anything else keeps its toast. */
   sendHandGcode (gcode: string, wait?: string) {
-    markHandScript(gcode)
-    this.sendGcode(gcode, wait)
+    this.sendGcode(gcode, wait, true)
   }
 
   sendHandMove (movementGcode: string, rate: number, absolute = false) {
@@ -581,7 +580,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       const rate = p.Z !== undefined ? this.zSpeed : this.xySpeed
       return `G1 ${words.join(' ')} F${rate * 60}`
     }
-    this.sendGcode(['SAVE_GCODE_STATE NAME=_ui_movement', 'G90', ...steps.map(line), 'RESTORE_GCODE_STATE NAME=_ui_movement'].join('\n'))
+    this.sendHandGcode(['SAVE_GCODE_STATE NAME=_ui_movement', 'G90', ...steps.map(line), 'RESTORE_GCODE_STATE NAME=_ui_movement'].join('\n'))
   }
 
   /** A step along one axis, cut short at the machine's limits, kept out of the bed's no-go regions. */

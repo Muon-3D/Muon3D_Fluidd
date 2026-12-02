@@ -290,4 +290,32 @@ test.describe('(c) Klipper refuses a move, and says why', () => {
     await expect.poll(() => printer.gcode).toEqual(['G28'])
     await expect.poll(() => page.evaluate(() => ((window as any).__toasts as string[]).join(' | '))).toMatch(/Must home axis first/)
   })
+
+  test('a control Home that succeeded leaves nothing behind: a later console G28 that is refused still toasts', async ({ page, open }) => {
+    const printer = await usePrinter(page, PRESETS.idleHomed({ position: [100, 100, 10] }))
+    await page.addInitScript(() => {
+      const seen: string[] = []
+      ;(window as any).__toasts = seen
+      new MutationObserver(() => {
+        for (const el of document.querySelectorAll('[data-tid="flash-message"]')) {
+          const text = (el.textContent ?? '').trim()
+          if (text && seen[seen.length - 1] !== text) seen.push(text)
+        }
+      }).observe(document, { subtree: true, childList: true, characterData: true })
+    })
+    await open('/control')
+    await page.getByTestId('control-move').getByTestId('home-all').click()
+    await expect.poll(() => printer.gcode).toEqual(['G28'])
+    // Stay in the app (no reload), move to the console page, and refuse the next G28.
+    await page.evaluate(() => {
+      const app = document.querySelector('#app') as any
+      app.__vue__.$router.push({ path: location.pathname.replace(/control$/, 'console') })
+    })
+    await expect(page.getByTestId('console-input')).toBeVisible()
+    printer.state.refuse.push({ pattern: /^G28/, message: 'Must home axis first: 90.000 100.000 10.000 [0.000]' })
+    await page.getByTestId('console-input').fill('G28')
+    await page.getByTestId('console-output').getByRole('button', { name: 'Send', exact: true }).click()
+    await expect.poll(() => printer.gcode).toEqual(['G28', 'G28'])
+    await expect.poll(() => page.evaluate(() => ((window as any).__toasts as string[]).join(' | '))).toMatch(/Must home axis first/)
+  })
 })

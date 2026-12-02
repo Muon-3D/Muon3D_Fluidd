@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { HOLD_MS, clearHeld, clearNotice, handState, holdPress, isHandMoveScript, markHandScript, noteKlipperRefusal } from '../hand-queue'
+import { HOLD_MS, clearHeld, clearNotice, handState, holdPress, noteKlipperRefusal } from '../hand-queue'
 
 afterEach(() => { clearHeld(); clearNotice(); vi.useRealTimers() })
 
@@ -50,15 +50,5 @@ describe("Klipper's refusal", () => {
     expect(handState.notice).toBe('Must home axis first: 1.000 2.000 3.000 [0.000]')
     noteKlipperRefusal('!! Move out of range')
     expect(handState.notice).toBe('Move out of range')
-  })
-
-  it('is about the scripts a control marked as its own, once', () => {
-    expect(isHandMoveScript('G28')).toBe(false)
-    markHandScript('G28')
-    expect(isHandMoveScript('G28 Z')).toBe(false)
-    expect(isHandMoveScript('G28')).toBe(true)
-    expect(isHandMoveScript('G28')).toBe(false)
-    expect(isHandMoveScript('G1 X10')).toBe(false)
-    expect(isHandMoveScript(undefined)).toBe(false)
   })
 })
