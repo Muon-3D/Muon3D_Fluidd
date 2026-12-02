@@ -872,7 +872,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   confirmMove () {
     const place = this.targetPlace
     if (!this.canConfirm || !place) return
-    if (this.moveTo(place)) this.target = null
+    if (this.moveTo(place) === true) this.target = null
   }
 
   // -- keys --------------------------------------------------------------------
@@ -938,7 +938,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
 
   go () {
     if (!this.canGo) return
-    if (this.moveTo(this.goPlace)) this.goOpen = false
+    if (this.moveTo(this.goPlace) === true) this.goOpen = false
   }
 }
 </script>

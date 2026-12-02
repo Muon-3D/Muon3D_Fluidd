@@ -30,7 +30,7 @@ import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
 import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, readNoGo, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
 import Vue from 'vue'
-import { clearHeld, handState, holdPress, isHeld, noteSent, sentCount } from '@/services/control/hand-queue'
+import { clearHeld, handState, holdPress, isHeld, markHandScript, noteSent, sentCount } from '@/services/control/hand-queue'
 import { needParts } from '@/services/setup-anim/gate'
 import { EventBus } from '@/eventBus'
 import type { LoadedFilament } from '@/services/jobs/model'
@@ -564,6 +564,16 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return Number.isFinite(ms) ? ms : 0
   }
 
+  /** A hand move or home from a control: marked, so Klipper's refusal shows beside the controls (KAN-2606). Anything else keeps its toast. */
+  sendHandGcode (gcode: string, wait?: string) {
+    markHandScript(gcode)
+    this.sendGcode(gcode, wait)
+  }
+
+  sendHandMove (movementGcode: string, rate: number, absolute = false) {
+    this.sendHandGcode(this.moveScript(movementGcode, rate, absolute))
+  }
+
   /** Send a planned move: lift, across, down, as one absolute script. */
   sendPlannedMoves (steps: Place[]) {
     const line = (p: Place) => {
@@ -589,7 +599,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     const plan = this.planHandMove(realTo)
     if (!plan.ok) { this.refuseMove(plan.reason); return }
     if (plan.lifted) this.sendPlannedMoves(plan.steps)
-    else this.sendMoveGcode(`${axis}${by}`, axis === 'Z' ? this.zSpeed : this.xySpeed)
+    else this.sendHandMove(`${axis}${by}`, axis === 'Z' ? this.zSpeed : this.xySpeed)
     this.markHandMove(realTo)
   }
 
@@ -598,10 +608,10 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    * Sent through moveTo, so it gets the same checks as every hand move
    * (homed, not printing, the hand-move wait and the no-go planner).
    */
-  moveByXY (dx: number, dy: number): boolean {
+  moveByXY (dx: number, dy: number): boolean | 'held' {
     if (!this.controlReady || this.busy || !this.isHomed('XY') || !Number.isFinite(dx) || !Number.isFinite(dy)) return false
     if (![this.xySpeed, this.zSpeed].every(v => Number.isFinite(v) && v > 0)) return false
-    if (this.handMoveWait()) { this.holdMove(p => p.moveByXY(dx, dy)); return true }
+    if (this.handMoveWait()) { this.holdMove(p => p.moveByXY(dx, dy)); return 'held' }
     // Planned from the toolhead (commanded) position and sent as a relative
     // step, as moveBy does, so a position that lags can't swallow a step.
     const realTo = [0, 1, 2].map(j => Number(this.position[j])) as [number, number, number]
@@ -617,7 +627,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     const plan = this.planHandMove(realTo)
     if (!plan.ok) { this.refuseMove(plan.reason); return false }
     if (plan.lifted) this.sendPlannedMoves(plan.steps)
-    else this.sendMoveGcode(['X', 'Y'].filter((_, i) => by[i]).map(a => `${a}${by['XY'.indexOf(a)]}`).join(' '), this.xySpeed)
+    else this.sendHandMove(['X', 'Y'].filter((_, i) => by[i]).map(a => `${a}${by['XY'.indexOf(a)]}`).join(' '), this.xySpeed)
     this.markHandMove(realTo)
     return true
   }
@@ -647,7 +657,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   /** To a place given in G-code coordinates, inside the machine and out of the bed's no-go regions. True when it was sent. */
-  moveTo (place: { X?: number, Y?: number, Z?: number }): boolean {
+  moveTo (place: { X?: number, Y?: number, Z?: number }): boolean | 'held' {
     if (!this.controlReady || this.busy || ![this.xySpeed, this.zSpeed].every(v => Number.isFinite(v) && v > 0)) return false
     const parts: string[] = []
     let rate = this.xySpeed
@@ -660,13 +670,13 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       if (axis === 'Z') rate = Math.min(rate, this.zSpeed)
     }
     if (!parts.length) return false
-    if (this.handMoveWait()) { this.holdMove(p => p.moveTo(place)); return true }
+    if (this.handMoveWait()) { this.holdMove(p => p.moveTo(place)); return 'held' }
     const offset = this.gcodeOffset ?? [0, 0, 0]
     const realTo = (['X', 'Y', 'Z'] as Axis[]).map((a, i) => place[a] !== undefined ? (place[a] as number) + offset[i] : Number(this.position[i])) as [number, number, number]
     const plan = this.planHandMove(realTo)
     if (!plan.ok) { this.refuseMove(plan.reason); return false }
     if (plan.lifted) this.sendPlannedMoves(plan.steps)
-    else this.sendMoveGcode(parts.join(' '), rate, true)
+    else this.sendHandMove(parts.join(' '), rate, true)
     this.markHandMove(realTo)
     return true
   }
@@ -690,7 +700,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     // Home goes behind a move or script still in flight (Klipper would queue it anyway; the page says so), but needs no head position.
     if (this.homeMustWait()) { this.holdMove(p => p.home(axes), () => !this.homeMustWait()); return }
     noteSent()
-    this.sendGcode(axes ? `G28 ${axes.split('').join(' ')}` : 'G28', this.homeWait(axes))
+    this.sendHandGcode(axes ? `G28 ${axes.split('').join(' ')}` : 'G28', this.homeWait(axes))
   }
 
   homing (axes = ''): boolean {

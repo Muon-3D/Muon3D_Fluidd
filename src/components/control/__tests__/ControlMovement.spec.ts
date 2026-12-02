@@ -150,7 +150,7 @@ describe('KAN-1745', () => {
     const s = show({ head: [40, 20, 1] })
     vi.useFakeTimers()
     lockHandMove([60, 20, 1], s.vm.panelTarget)
-    expect(s.vm.moveTo({ X: 140, Y: 20 })).toBe(true) // taken, and held
+    expect(s.vm.moveTo({ X: 140, Y: 20 })).toBe('held') // taken, and held
     expect(sent()).toEqual([])
     expect(s.vm.moveHeld).toBe(true)
     s.store.state.printer.printer.toolhead.position = [60, 20, 1, 0]

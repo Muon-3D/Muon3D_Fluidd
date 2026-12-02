@@ -114,11 +114,32 @@ test.describe('(a) the Overview toolhead view stays put', () => {
     release()
     landed(printer, [110, 100, 10])
     expect(sentWhileHeld).toBe(1)
-    // The held press goes once the printer is ready; on a machine whose GPU is busy the stage draws so slowly that the few seconds are up first,
-    // and then it says so. Either way it is never lost quietly.
-    await expect.poll(async () => printer.gcode.length === 2 || /waited too long/.test((await page.getByTestId('m1-move-notice').allInnerTexts()).join(' ')), { timeout: 30_000 }).toBe(true)
+    // The held press itself is pinned on the Jog tile below (exactly two sends): the 3D stage draws too slowly on a loaded machine to time it here.
     await expect(page.getByTestId('m1-parts')).toHaveAttribute('data-view', 'top')
     await expect(page.getByTestId('m1-options-toolhead')).toBeVisible()
+  })
+})
+
+test.describe('(a) the Overview Jog tile holds a too-early press exactly once', () => {
+  test('a second press during a move is sent once when it lands: two sends in all, never three, and no notice', async ({ page, open }) => {
+    const printer = await usePrinter(page, PRESETS.idleHomed({ position: [100, 100, 10] }))
+    await open('/')
+    const jog = page.locator('[data-tile="jog"]')
+    await jog.scrollIntoViewIfNeeded()
+    const release = printer.hold(/G1/)
+    await jog.getByTestId('jog-e').click()
+    await expect.poll(() => printer.gcode.length).toBe(1)
+    await jog.getByTestId('jog-e').click()
+    await expect(jog.getByTestId('jog-held')).toBeVisible()
+    expect(printer.gcode).toHaveLength(1)
+    release()
+    // The head is reported where the first jog sent it, whatever the tile's step is.
+    landed(printer, [100 + Number(/G1 X(-?[\d.]+)/.exec(printer.gcode[0])?.[1]), 100, 10])
+    await expect.poll(() => printer.gcode.length).toBe(2)
+    await page.waitForTimeout(1000)
+    expect(printer.gcode).toHaveLength(2)
+    await expect(jog.getByTestId('jog-held')).toHaveCount(0)
+    await expect(jog.getByTestId('jog-notice')).toHaveCount(0)
   })
 })
 
@@ -207,6 +228,7 @@ test.describe('(b) mid-print there are no move controls', () => {
     await search('park')
     await expect(page.getByTestId('command-macro-park_head')).toBeVisible()
     await page.keyboard.press('Escape')
+    await expect(page.getByTestId('command-bar')).toBeHidden()
     printer.report(PRINTING)
     await search('home')
     await expect(page.getByTestId('command-bar')).toBeVisible()
@@ -246,5 +268,26 @@ test.describe('(c) Klipper refuses a move, and says why', () => {
     printer.state.refuse.push({ pattern: /G1/, message: 'Must home axis first: 90.000 100.000 10.000 [0.000]' })
     await jog.getByTestId('jog-w').click()
     await expect(jog.getByTestId('jog-notice')).toHaveText(/Must home axis first/)
+  })
+
+  test('a G28 typed in the console that Klipper refuses still shows its toast, and nothing beside the controls', async ({ page, open }) => {
+    const printer = await usePrinter(page, PRESETS.idleHomed({ position: [100, 100, 10] }))
+    printer.state.refuse.push({ pattern: /^G28/, message: 'Must home axis first: 90.000 100.000 10.000 [0.000]' })
+    // The toast slot is watched, so a short-lived toast is not missed.
+    await page.addInitScript(() => {
+      const seen: string[] = []
+      ;(window as any).__toasts = seen
+      new MutationObserver(() => {
+        for (const el of document.querySelectorAll('[data-tid="flash-message"]')) {
+          const text = (el.textContent ?? '').trim()
+          if (text && seen[seen.length - 1] !== text) seen.push(text)
+        }
+      }).observe(document, { subtree: true, childList: true, characterData: true })
+    })
+    await open('/console')
+    await page.getByTestId('console-input').fill('G28')
+    await page.getByTestId('console-output').getByRole('button', { name: 'Send', exact: true }).click()
+    await expect.poll(() => printer.gcode).toEqual(['G28'])
+    await expect.poll(() => page.evaluate(() => ((window as any).__toasts as string[]).join(' | '))).toMatch(/Must home axis first/)
   })
 })

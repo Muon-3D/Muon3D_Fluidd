@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { HOLD_MS, clearHeld, clearNotice, handState, holdPress, isHandMoveScript, noteKlipperRefusal } from '../hand-queue'
+import { HOLD_MS, clearHeld, clearNotice, handState, holdPress, isHandMoveScript, markHandScript, noteKlipperRefusal } from '../hand-queue'
 
 afterEach(() => { clearHeld(); clearNotice(); vi.useRealTimers() })
 
@@ -52,11 +52,13 @@ describe("Klipper's refusal", () => {
     expect(handState.notice).toBe('Move out of range')
   })
 
-  it('is about hand moves and homes only', () => {
+  it('is about the scripts a control marked as its own, once', () => {
+    expect(isHandMoveScript('G28')).toBe(false)
+    markHandScript('G28')
+    expect(isHandMoveScript('G28 Z')).toBe(false)
     expect(isHandMoveScript('G28')).toBe(true)
-    expect(isHandMoveScript('G28 Z')).toBe(true)
-    expect(isHandMoveScript('SAVE_GCODE_STATE NAME=_ui_movement\nG91\nG1 X10 F7800\nRESTORE_GCODE_STATE NAME=_ui_movement')).toBe(true)
-    expect(isHandMoveScript('SAVE_GCODE_STATE NAME=_ui_retract\nM83\nG1 E5 F300\nRESTORE_GCODE_STATE NAME=_ui_retract')).toBe(false)
-    expect(isHandMoveScript('LED_MODE MODE=off')).toBe(false)
+    expect(isHandMoveScript('G28')).toBe(false)
+    expect(isHandMoveScript('G1 X10')).toBe(false)
+    expect(isHandMoveScript(undefined)).toBe(false)
   })
 })
