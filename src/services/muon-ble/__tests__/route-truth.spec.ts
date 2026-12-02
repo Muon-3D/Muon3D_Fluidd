@@ -66,11 +66,11 @@ describe('the real route is the link that is up, not the click (KAN-1396)', () =
       await bluetoothRouteFor(endpoint, EID)
       // The handshake crossed the radio, and nothing the printer sends since: the relay answered.
       expect(bluetoothCarrying(EID)).toBe(false)
-      expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
+      expect(remoteRouteLabel(EID)).toBe('Bluetooth, waiting for the printer…')
       expect(bluetoothFellBack(EID)).toBeNull()
       await vi.advanceTimersByTimeAsync(NOT_ON_BLUETOOTH_MS + 2000)
       expect(bluetoothCarrying(EID)).toBe(false)
-      expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
+      expect(remoteRouteLabel(EID)).toBe('Bluetooth, waiting for the printer…')
       expect(bluetoothFellBack(EID)).toBe(NOT_ON_BLUETOOTH_REASON)
       // The printer then speaks over the radio: it is on Bluetooth after all, and the note goes.
       printer.notify(new Uint8Array([7]))
@@ -142,7 +142,7 @@ describe('one label for the route, from the link that is up (KAN-1566)', () => {
       expect(remoteRouteLabel(EID)).toBe('Bluetooth not connected')
       expect(remoteRouteIcon(EID)).toBe('bluetooth')
       await bluetoothRouteFor(endpoint, EID)
-      expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
+      expect(remoteRouteLabel(EID)).toBe('Bluetooth, waiting for the printer…')
       await printerSpeaks(printer)
       expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
       expect(remoteRouteLabel(EID.toUpperCase())).toBe('Via Bluetooth')
@@ -185,7 +185,7 @@ describe('one label for the route, from the link that is up (KAN-1566)', () => {
     }
   })
 
-  it('says Through Muon3D once the printer has been quiet on the radio past the window, until the silent drop is called (KAN-2531, KAN-1913)', async () => {
+  it('says Bluetooth is waiting for the printer once it has been quiet on the radio past the window, until the silent drop is called (KAN-2531, KAN-1913)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const printer = fakePrinter()
@@ -199,7 +199,7 @@ describe('one label for the route, from the link that is up (KAN-1566)', () => {
       expect(bluetoothLinkUp(EID)).toBe(true)
       expect(bluetoothCarrying(EID)).toBe(false)
       expect(bluetoothDropped(EID)).toBeNull()
-      expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
+      expect(remoteRouteLabel(EID)).toBe('Bluetooth, waiting for the printer…')
       // The relay went; iroh moved back, and bytes cross the radio again.
       printer.notify(new Uint8Array([7]))
       await vi.advanceTimersByTimeAsync(1500)
@@ -401,7 +401,7 @@ describe('the chosen route is the only route, and a drop is said, not hidden (KA
       expect(bluetoothDropped(EID)).toBeNull()
       expect(link!.isOpen()).toBe(true)
       expect(bluetoothFellBack(EID)).toBe(NOT_ON_BLUETOOTH_REASON)
-      expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
+      expect(remoteRouteLabel(EID)).toBe('Bluetooth, waiting for the printer…')
     } finally {
       vi.useRealTimers()
     }

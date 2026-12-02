@@ -36,6 +36,7 @@ describe('routeButtonsOf', () => {
 
   it('marks the route the session is on as active, and keeps the others', () => {
     vi.spyOn(link, 'bluetoothCarrying').mockReturnValue(true)
+    vi.spyOn(link, 'remoteRouteKind').mockReturnValue('ble')
     const buttons = routeButtonsOf(entry({ active: 'cloud' }))
     expect(buttons.filter(b => b.active).map(b => b.route)).toEqual(['ble'])
     expect(buttons.map(b => b.route)).toContain('cloud')

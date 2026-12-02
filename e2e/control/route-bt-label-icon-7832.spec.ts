@@ -56,3 +56,43 @@ test('Bluetooth held and the link dropped: the route says so and never Muon3D', 
     await expect(rail(page).getByTestId('route-icon')).toHaveAttribute('data-route-icon', 'bluetooth')
   }
 })
+
+const WAITING = 'Bluetooth, waiting for the printer…'
+
+/** The link is up and Bluetooth is held, but the printer has said nothing over the radio past the carrying window. */
+async function linkUpButSilent (page: Page) {
+  await page.evaluate(() => { (window as any).managedBle.silence.radio = true })
+  // Past the carrying window the link is up with nothing carried (until the silent drop is called, 7 s later).
+  await expect.poll(() => page.evaluate(() => (window as any).managedBle.label()), { timeout: 30_000 }).not.toBe('Via Bluetooth')
+}
+
+test('Bluetooth held, link up but silent: the route says it is waiting, with the Bluetooth icon, never Muon3D', async ({ page }) => {
+  await linkUpButSilent(page)
+  expect(await page.evaluate(() => (window as any).managedBle.label())).toBe(WAITING)
+  await expect(page.locator('body')).not.toContainText('Through Muon3D')
+  if (await rail(page).isVisible()) {
+    await expect(rail(page)).toContainText(WAITING)
+    await expect(rail(page).getByTestId('route-icon')).toHaveAttribute('data-route-icon', 'bluetooth')
+  }
+})
+
+test('Bluetooth held, link hung up: the printer tile on Printers never says Muon3D or Remote', async ({ page }) => {
+  await page.evaluate(() => (window as any).managedBle.releaseLink())
+  await page.evaluate(async () => {
+    const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
+    await router.push('/')
+  })
+  const tile = page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' }).first()
+  await expect(tile).toBeVisible({ timeout: 30_000 })
+  await expect(tile).not.toContainText(/Muon3D|Remote/)
+})
+
+test('Bluetooth held, link up but silent, then the session ends: no relay-lost banner offers or names Muon3D', async ({ page }) => {
+  await linkUpButSilent(page)
+  await page.evaluate(() => (window as any).managedBle.cutSession())
+  await page.waitForTimeout(8_000)
+  await expect(page.getByTestId('route-lost-title')).toHaveCount(0)
+  // The dropped sheet may still OFFER the cloud as a choice; nothing may claim the session is on it.
+  const banner = page.getByTestId('bluetooth-fallback')
+  if (await banner.count()) await expect(banner).not.toContainText(/using Muon3D|through Muon3D|relay/i)
+})

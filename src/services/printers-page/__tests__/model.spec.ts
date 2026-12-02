@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
+import { fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { CloudPrinter } from '@/services/muon-cloud/api'
 import type { ForeignPrinterRecord, ForeignStatus } from '@/services/foreign-printers/types'
@@ -513,6 +515,21 @@ describe('route line through a Bluetooth to LAN handoff (KAN-4994)', () => {
 
   it('without a hold, a printer that was never carried shows its own line', () => {
     expect(lineOf(between(), new RouteLabelHold(), 0)).toBe('Remote, through Muon3D')
+  })
+})
+
+describe('a held Bluetooth route with no carrying link is never Muon3D (KAN-7832)', () => {
+  const lineOf = (e: DirectoryEntry) => {
+    const page = printersPage(sources({ directory: { cloud: [e], local: [], found: [] }, signedIn: true }))
+    return page.groups.flatMap(g => g.tiles).find(t => t.key === e.key)?.detail
+  }
+  afterEach(() => { stopUsingBluetoothFor('p1') })
+
+  it('reads Bluetooth not connected, not "Remote, through Muon3D"', () => {
+    const e = cloudEntry('p1', 'Boxwood', { host: null, active: 'cloud' })
+    expect(lineOf(e)).toBe('Remote, through Muon3D')
+    useBluetoothFor('p1', fakePrinter().device)
+    expect(lineOf(e)).toBe('Bluetooth not connected')
   })
 })
 

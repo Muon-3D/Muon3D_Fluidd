@@ -143,7 +143,7 @@ import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, visiblePages, visibleSectio
 import { accountSections } from '@/services/account/model'
 import { activeSlug, foreignRecordForSlug, knownPrinters, printerHomePath, printerPath, samePageFor } from '@/services/printer-pages'
 import { cloudState } from '@/services/muon-cloud/state'
-import { bluetoothCarrying, remoteRouteLabel } from '@/services/muon-ble/link'
+import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { savedName } from '@/services/muon-cloud/directory'
 import { jobName } from '@/services/printers-page/model'
 import { plateCheckNeeded } from '@/services/jobs/plate'
@@ -552,7 +552,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
         id: `printer-${target.slug}`,
         group: 'Printers',
         label: parts.name,
-        hint: [parts.suffix, here ? 'open now' : target.kind === 'cloud' ? (bluetoothCarrying(target.printerId) ? 'via Bluetooth' : remoteRouteLabel(target.printerId) === 'Bluetooth not connected' ? 'Bluetooth not connected' : 'through Muon3D') : null].filter(Boolean).join(' · ') || undefined,
+        hint: [parts.suffix, here ? 'open now' : target.kind === 'cloud' ? (remoteRouteIcon(target.printerId) === 'bluetooth' ? remoteRouteLabel(target.printerId).replace(/^Via /, 'via ') : 'through Muon3D') : null].filter(Boolean).join(' · ') || undefined,
         words: `${target.slug} printer switch`,
         verb: 'Open',
         icon: 'printers',

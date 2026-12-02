@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PrinterEntriesMixin, { liveRouteOf } from '../printer-entries'
 import * as link from '@/services/muon-ble/link'
+import { fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 import { nearbyState } from '@/services/muon-ble/nearby'
 import { chooseRouteMode, routeMode } from '@/services/muon-cloud/route-choice'
 import { discoveryState } from '@/services/muon-cloud/discovery'
@@ -40,6 +41,7 @@ describe('menus follow the live route', () => {
   it('on Bluetooth: Connect locally and Muon3D, not Bluetooth', () => {
     chooseRouteMode('p1', 'ble')
     vi.spyOn(link, 'bluetoothCarrying').mockReturnValue(true)
+    vi.spyOn(link, 'remoteRouteKind').mockReturnValue('ble')
     const e = entry({ active: 'cloud', host: '192.168.1.20' })
     expect(liveRouteOf(e)).toBe('ble')
     expect(ids(methods.cloudActions(e))).toEqual(['connect-local', 'connect-cloud'])
@@ -48,6 +50,7 @@ describe('menus follow the live route', () => {
   it('on Muon3D: Connect locally and Bluetooth', () => {
     chooseRouteMode('p1', 'cloud')
     vi.spyOn(link, 'bluetoothCarrying').mockReturnValue(false)
+    vi.spyOn(link, 'remoteRouteKind').mockReturnValue('cloud')
     expect(ids(methods.cloudActions(entry({ active: 'cloud' })))).toEqual(['connect-local', 'connect-bluetooth'])
   })
 
@@ -66,6 +69,7 @@ describe('menus follow the live route', () => {
 
   it('Connect locally is open while connected over Bluetooth, when the printer answers on the network', () => {
     vi.spyOn(link, 'bluetoothCarrying').mockReturnValue(true)
+    vi.spyOn(link, 'remoteRouteKind').mockReturnValue('ble')
     const all = methods.cloudActions(entry({ active: 'cloud', host: '192.168.1.20' })) as CardAction[]
     expect(all.find(a => a.id === 'connect-local')).toMatchObject({ disabled: false })
   })
@@ -130,5 +134,16 @@ describe('a known printer is on the network before it is opened (KAN-2487)', () 
   it('without that, it is still Not found on this network (control)', () => {
     const [e] = printerDirectory(sources()).local
     expect(e.detail).toBe('Not found on this network')
+  })
+})
+
+describe('a held Bluetooth route is Bluetooth whether or not it carries (KAN-7832)', () => {
+  it('liveRouteOf is ble for a cloud session on a held route, and cloud once it is not held', () => {
+    const e = entry({ active: 'cloud' })
+    expect(liveRouteOf(e)).toBe('cloud')
+    link.useBluetoothFor('p1', fakePrinter().device)
+    expect(liveRouteOf(e)).toBe('ble')
+    link.stopUsingBluetoothFor('p1')
+    expect(liveRouteOf(e)).toBe('cloud')
   })
 })
