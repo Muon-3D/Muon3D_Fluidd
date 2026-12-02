@@ -16,6 +16,7 @@ import {
   bluetoothRouteFor,
   releaseBluetoothLink,
   remoteRouteLabel,
+  remoteRouteIcon,
   stopUsingBluetoothFor,
   useBluetoothFor,
   wantsBluetoothFor
@@ -131,20 +132,28 @@ describe('Bluetooth, when chosen, is pinned (D-080)', () => {
 })
 
 describe('one label for the route, from the link that is up (KAN-1566)', () => {
-  it('says Through Muon3D until the Bluetooth link is up, then Via Bluetooth, then Through Muon3D once it is gone', async () => {
+  it('says Bluetooth not connected until the Bluetooth link is up, then Through Muon3D while the printer is silent on it, then Via Bluetooth, then not connected again once hung up (KAN-1566, KAN-7832)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const printer = fakePrinter()
       const { endpoint } = fakeEndpoint()
       useBluetoothFor(EID, printer.device)
-      expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
+      // Bluetooth is the held route and nothing is connected yet: never Muon3D (KAN-7832).
+      expect(remoteRouteLabel(EID)).toBe('Bluetooth not connected')
+      expect(remoteRouteIcon(EID)).toBe('bluetooth')
       await bluetoothRouteFor(endpoint, EID)
       expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
       await printerSpeaks(printer)
       expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
       expect(remoteRouteLabel(EID.toUpperCase())).toBe('Via Bluetooth')
+      expect(remoteRouteIcon(EID)).toBe('bluetooth')
       await releaseBluetoothLink(EID)
+      // Hung up but still the chosen route (KAN-7832): not connected, never the cloud.
+      expect(remoteRouteLabel(EID)).toBe('Bluetooth not connected')
+      expect(remoteRouteIcon(EID)).toBe('bluetooth')
+      stopUsingBluetoothFor(EID)
       expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
+      expect(remoteRouteIcon(EID)).toBe('cloud')
     } finally {
       vi.useRealTimers()
     }

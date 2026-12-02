@@ -489,11 +489,21 @@ export function bluetoothLinkUp (printerId: string): boolean {
  * one label for every place that names the route (title, rail, reconnect
  * screen, menus), from the same truth as the Bluetooth badge (KAN-1566).
  */
-export function remoteRouteLabel (printerId: string | null | undefined): 'Via Bluetooth' | 'Through Muon3D' | 'Bluetooth dropped' {
+export function remoteRouteLabel (printerId: string | null | undefined): 'Via Bluetooth' | 'Through Muon3D' | 'Bluetooth dropped' | 'Bluetooth not connected' {
   if (!printerId) return 'Through Muon3D'
   // Radio truth (KAN-2531): "Via Bluetooth" only while the printer is heard over the radio.
   if (bluetoothCarrying(printerId)) return 'Via Bluetooth'
-  return bluetoothDropped(printerId) ? 'Bluetooth dropped' : 'Through Muon3D'
+  if (bluetoothDropped(printerId)) return 'Bluetooth dropped'
+  // An explicit route is held (KAN-7832): until the person chooses another, a link that is not up is a Bluetooth route
+  // that is not connected, never Muon3D's (the auto order, LAN > cloud > Bluetooth, only applies with nothing chosen).
+  // A link that is up yet silent means the relay really is answering (the fall-back note says so): that stays Muon3D.
+  return wantsBluetoothFor(printerId) && !bluetoothLinkUp(printerId) ? 'Bluetooth not connected' : 'Through Muon3D'
+}
+
+/** The route's icon name, from the same truth as its label: Bluetooth while it carries, or is the held route with no link up; else the cloud (KAN-7833). */
+export function remoteRouteIcon (printerId: string | null | undefined): 'bluetooth' | 'cloud' {
+  if (!printerId) return 'cloud'
+  return bluetoothCarrying(printerId) || (wantsBluetoothFor(printerId) && !bluetoothLinkUp(printerId)) ? 'bluetooth' : 'cloud'
 }
 
 /** Why the open went on through Muon3D though Bluetooth was chosen, or null. */

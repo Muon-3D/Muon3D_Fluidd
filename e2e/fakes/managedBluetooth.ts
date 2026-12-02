@@ -2,7 +2,7 @@ import Vue from 'vue'
 import store from '../../src/store'
 import { appInit } from '../../src/init'
 import { IrohPrinter, dialPrinter } from '../../src/services/muon-cloud/iroh'
-import { useBluetoothFor, remoteRouteLabel, bluetoothDropped, stopUsingBluetoothFor } from '../../src/services/muon-ble/link'
+import { useBluetoothFor, remoteRouteLabel, bluetoothDropped, stopUsingBluetoothFor, releaseBluetoothLink, noteBluetoothDropped } from '../../src/services/muon-ble/link'
 import { MUON_BLE_INFO, MUON_BLE_TX } from '../../src/services/muon-ble/webBluetooth'
 import { cloudState } from '../../src/services/muon-cloud/state'
 import { ManagedIrohPrinterTransport } from '../../src/services/managed-transport'
@@ -197,6 +197,9 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
     upload,
     silence,
     forgetBluetooth: () => stopUsingBluetoothFor(ID),
+    // The radio link is hung up but Bluetooth stays the person's chosen route (KAN-7832): not connected, nothing else chosen.
+    releaseLink: () => releaseBluetoothLink(ID),
+    dropRoute: () => noteBluetoothDropped(ID, 'The Bluetooth link dropped.'),
     cutSession: () => wires.forEach(w => w.close()),
     refuseIdentity: connectedEndpointId,
     refuseRpc: () => Vue.$socket.emit('machine.update.status'),
