@@ -13,6 +13,8 @@ export interface QuickActionContext {
   controlLock: string;
   /** Printing, paused or busy. */
   busy: boolean;
+  /** A real print is running or paused (print_stats): the actions that move the toolhead are left out altogether (KAN-2606). */
+  printing?: boolean;
   /** The restart refusal Control gives: '' when a restart can be sent. */
   restartRefusal: string;
   /** The material Preheat would heat for, or null when none is set up. */
@@ -49,7 +51,8 @@ export function restartReason (refusal: string): string {
 
 export function quickActions (c: QuickActionContext): QuickAction[] {
   const locked = c.controlLock
-  return [
+  const moves = new Set<QuickActionId>(c.printing ? ['home', 'motors'] : [])
+  const all: QuickAction[] = [
     { id: 'home', label: 'Home all axes', icon: 'home', hint: 'G28', reason: locked || (c.busy ? WHILE_BUSY : ''), confirms: false },
     {
       id: 'preheat',
@@ -78,6 +81,7 @@ export function quickActions (c: QuickActionContext): QuickAction[] {
     { id: 'motors', label: 'Turn motors off', icon: 'motorsOff', reason: locked || (c.busy ? WHILE_BUSY : ''), confirms: false },
     { id: 'restart', label: 'Restart Klipper', icon: 'refresh', reason: restartReason(c.restartRefusal), confirms: true, danger: true }
   ]
+  return all.filter(a => !moves.has(a.id))
 }
 export type { FilamentMacro }
 

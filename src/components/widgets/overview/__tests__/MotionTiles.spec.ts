@@ -47,7 +47,10 @@ describe('PositionTile', () => {
     const busyStore = tileStore({ printing: true })
     busyStore.state.printer.printer.toolhead.homed_axes = 'xy'
     const busy = m(PositionTile, busyStore)
-    expect(busy.find('[data-tid="home-z"]').attributes('disabled')).toBeDefined()
+    // KAN-2606: mid-print the Home and Motors off controls are not there at all, only a plain line.
+    expect(busy.find('[data-tid="home-z"]').exists()).toBe(false)
+    expect(busy.find('[data-tid="motors-off"]').exists()).toBe(false)
+    expect(busy.find('[data-tid="position-printing"]').text()).toBe('Moving the toolhead is off while printing.')
     busy.destroy()
   })
 
@@ -182,8 +185,9 @@ describe('JogTile', () => {
 
   it('refuses to move while printing, when unhomed, or when not ready', async () => {
     const busy = m(JogTile, tileStore({ printing: true }))
-    expect(busy.find('[data-jog="x+"]').attributes('disabled')).toBeDefined()
-    await busy.find('[data-jog="x+"]').trigger('click')
+    // KAN-2606: mid-print the keys are not there at all, only a plain line.
+    expect(busy.find('[data-jog="x+"]').exists()).toBe(false)
+    expect(busy.find('[data-tid="jog-printing"]').text()).toBe('Moving the toolhead is off while printing.')
     busy.destroy()
     const unhomed = tileStore()
     unhomed.state.printer.printer.toolhead.homed_axes = ''
@@ -241,7 +245,8 @@ describe('JogTile while the printer is busy', () => {
     noteOwnMotion(panelKey(w), Date.now(), 0)
     w.destroy()
     const again = m(JogTile, store)
-    expect(again.find('[data-jog="x+"]').attributes('disabled')).toBeDefined()
+    expect(again.find('[data-jog="x+"]').exists()).toBe(false)
+    expect(again.find('[data-tid="jog-printing"]').exists()).toBe(true)
     expect(again.find('[data-tid="tile-state"]').text()).toBe('Printing')
     again.destroy()
   })

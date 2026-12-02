@@ -28,6 +28,13 @@
       aria-label="Quick actions"
     >
       <span class="acct-menu__caps">Quick actions</span>
+      <p
+        v-if="printLocked"
+        class="quick-actions__off"
+        data-tid="quick-printing"
+      >
+        {{ offLine }}
+      </p>
       <template v-for="(a, i) in actions">
         <div
           v-if="a.id === 'restart'"
@@ -76,6 +83,7 @@ import { activeSlug } from '@/services/printer-pages'
 import { materialChoices, type MaterialChoice } from '@/services/control/model'
 import { EventBus } from '@/eventBus'
 import { quickActions, type QuickAction } from '@/services/quick-actions/model'
+import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
 
 interface MacroLike {
   name?: unknown;
@@ -91,6 +99,7 @@ interface MacroLike {
 @Component({})
 export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentActionsMixin) {
   open = false
+  readonly offLine = MOVE_OFF_WHILE_PRINTING
 
   /** The material to offer: the one loaded, else the one the heaters are set to, else PLA, else the first. */
   get preheatChoice (): MaterialChoice | null {
@@ -111,6 +120,7 @@ export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentA
     return quickActions({
       controlLock: this.controlLock,
       busy: this.busy,
+      printing: this.printLocked,
       restartRefusal: this.restartRefusal,
       preheatName: this.preheatChoice?.name ?? null,
       changeFilament: this.changePlan.kind !== 'none',
@@ -183,6 +193,12 @@ export default class QuickActionsMenu extends Mixins(MaintenanceMixin, FilamentA
   .quick-actions__btn--open {
     background: var(--m3d-surface-2);
     color: var(--m3d-text);
+  }
+
+  .quick-actions__off {
+    margin: 4px 12px 6px;
+    color: var(--m3d-text-muted);
+    font-size: 13px;
   }
 
   .quick-actions__item {

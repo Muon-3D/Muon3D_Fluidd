@@ -29,6 +29,7 @@ function show (computed: Record<string, unknown> = {}, confirm = vi.fn(async ():
       controlReady: () => true,
       panelTarget: () => 'printer-a',
       busy: () => false,
+      printLocked: () => false,
       restartRefusal: () => '',
       checksBlocked: () => '',
       checks: () => [bedMesh],
@@ -112,6 +113,16 @@ describe('QuickActionsMenu', () => {
     await item(w, 'cool').trigger('click')
     expect(calls.home).not.toHaveBeenCalled()
     expect(calls.coolDown).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('while a print runs (KAN-2606)', () => {
+  it('offers no Home and no Motors off, only a plain line, and still offers cool down', () => {
+    const w = show({ busy: () => true, printLocked: () => true })
+    expect(w.find('[data-tid="quick-printing"]').text()).toBe('Moving the toolhead is off while printing.')
+    expect(item(w, 'home').exists()).toBe(false)
+    expect(item(w, 'motors').exists()).toBe(false)
+    expect(item(w, 'cool').exists()).toBe(true)
   })
 })
 

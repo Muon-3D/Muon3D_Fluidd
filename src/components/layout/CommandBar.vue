@@ -137,6 +137,7 @@ import { EventBus } from '@/eventBus'
 import { SocketActions } from '@/api/socketActions'
 import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
+import { macroGroupOf } from '@/services/macros/arrange'
 import type { MoonrakerRootFile } from '@/store/files/types'
 import { highlight, rankCommands, type Command, type Segment } from '@/services/command-bar/rank'
 import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, visiblePages, visibleSections } from '@/router/printerSections'
@@ -453,7 +454,9 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   get macroCommands (): Command[] {
     if (!this.inPrinter || !this.commandControlAvailable || !this.klippyReady) return []
     const target = this.paletteTarget()
-    const macros = visibleMacros(this.$store.getters['macros/getVisibleMacros'] as MacroGroup[])
+    const printing = this.printerPrinting || this.printerPaused
+    // Moving the toolhead is off while printing (KAN-2606): the macros that are plain moves are not offered.
+    const macros = visibleMacros(this.$store.getters['macros/getVisibleMacros'] as MacroGroup[]).filter(m => !(printing && macroGroupOf(m.name) === 'moving'))
     return macros.map(m => ({
       id: `macro-${m.name}`,
       group: 'Quick commands' as const,

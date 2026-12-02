@@ -9,6 +9,7 @@
   >
     <template #head>
       <button
+        v-if="!printLocked"
         type="button"
         class="po__motors"
         :disabled="!controlReady || busy"
@@ -34,7 +35,7 @@
         <span class="po__top">
           <span class="po__k">{{ a }}</span>
           <button
-            v-if="!isHomed(a)"
+            v-if="!isHomed(a) && !printLocked"
             type="button"
             class="po__home"
             :disabled="!canHome"
@@ -75,6 +76,13 @@
           @keydown.esc.prevent="cancel"
           @blur="commit(i)"
         >
+        <span
+          v-else-if="printLocked"
+          class="po__val"
+          :data-tid="`axis-read-${a.toLowerCase()}`"
+        >
+          <b>{{ shown(i) }}</b><small>mm</small>
+        </span>
         <button
           v-else
           type="button"
@@ -90,6 +98,17 @@
       </span>
     </span>
     <span
+      v-if="printLocked"
+      class="po__off"
+      data-tid="position-printing"
+    >{{ offLine }}</span>
+    <span
+      v-else-if="moveNotice"
+      class="po__err"
+      role="status"
+      data-tid="position-notice"
+    >{{ moveNotice }}</span>
+    <span
       v-if="invalid"
       class="po__err"
       role="status"
@@ -100,6 +119,7 @@
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
+import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
 import TileShell from './TileShell.vue'
 
 /**
@@ -111,6 +131,7 @@ import TileShell from './TileShell.vue'
 @Component({ components: { TileShell } })
 export default class PositionTile extends Mixins(OverviewMixin) {
   readonly axes = ['X', 'Y', 'Z']
+  readonly offLine = MOVE_OFF_WHILE_PRINTING
   editing = ''
   editIndex = 0
   draft = ''
@@ -190,4 +211,5 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 .po__motors:disabled { opacity: 0.45; cursor: default; }
 .po__motors:focus-visible { outline: 2px solid var(--m3d-focus-ring, var(--m3d-accent)); outline-offset: 2px; }
 .po__err { color: var(--m3d-danger); font-size: 12px; font-weight: 600; }
+.po__off { color: var(--m3d-text-muted); font-size: 12px; }
 </style>

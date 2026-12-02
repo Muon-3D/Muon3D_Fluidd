@@ -121,7 +121,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import MacroRunMixin from '@/mixins/macro-run'
 import OverviewMixin from '@/mixins/overview'
 import { type ShownMacro } from '@/mixins/macros'
-import { QUICK_BUSY_BLOCKED, defaultQuick, quickSlots } from '@/services/overview/quick-defaults'
+import { QUICK_BUSY_BLOCKED, QUICK_MOVE_IDS, defaultQuick, quickSlots } from '@/services/overview/quick-defaults'
 import type { TileMenuItem } from '@/services/overview/tiles'
 import { macroIcon } from '@/services/macros/icon'
 import TileShell from './TileShell.vue'
@@ -187,7 +187,7 @@ export default class MacrosTile extends Mixins(MacroRunMixin, OverviewMixin) {
     const ofMacro = (m: ShownMacro) => ({ key: m.name, title: m.title, icon: this.iconOf(m), tip: this.tooltipOf(m), disabled: !ready || (m.disabledWhilePrinting && this.busy), go: () => this.run(m) })
     if (this.size !== 'L') return this.chips.map(ofMacro)
     if (this.quickCommandPicks !== null) return this.quickCommandList(this.slots.shown).map(ofMacro)
-    return defaultQuick(this.have).slice(0, this.slots.shown).map(d => {
+    return defaultQuick(this.have).filter(d => !(this.printLocked && QUICK_MOVE_IDS.has(d.id))).slice(0, this.slots.shown).map(d => {
       const macro = this.arrangedMacros.find(m => m.name === d.found)
       const send = d.gcode ?? d.found
       const go = d.id === 'home' ? () => this.home() : macro && !d.gcode ? () => this.run(macro) : () => { this.sendTypedGcode(send) }
