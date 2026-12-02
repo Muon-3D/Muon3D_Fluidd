@@ -557,7 +557,14 @@ export default class WifiManagerCard extends Vue {
 
   @Watch('nmcliPrinter')
   onNmcliPrinterChanged () {
-    if (!this.destroyed) this.ownerForPrinter()
+    if (this.destroyed) return
+    this.ownerForPrinter()
+    // A join sent to the last printer is nobody's now: this card is for the new one, which is scanned and polled again.
+    this.joining = false
+    this.joinCheck = null
+    this.stopPolling()
+    this.fetchDevices()
+    this.startPolling()
   }
 
   /** An nmcli-backed Aux call, in this printer's queue. */

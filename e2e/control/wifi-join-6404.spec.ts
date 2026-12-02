@@ -301,4 +301,91 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     await expect(page.getByTestId('wifi-join-check')).not.toHaveAttribute('data-phase', 'checking')
     expect(posts).toBe(2)
   })
+
+  test('a scan entry with blank security is an open network: it joins with no password dialog (the real API shape)', async ({ page, open }) => {
+    // Terse nmcli prints an empty SECURITY for an open network, so blank means open. Do not "fix" this.
+    await usePrinter(page)
+    await nothingSaved(page)
+    const GUEST = { ...OFFICE, in_use: false, ssid: 'Guest', bssid: 'AA:BB:CC:00:00:0A', security: '' }
+    await page.route(`${AUX}/wifi/scan**`, route => route.fulfill({ json: [WORKSHOP, GUEST] }))
+    const posts: Json[] = []
+    await page.route(`${AUX}/wifi/connect`, route => {
+      posts.push(route.request().postDataJSON())
+      return route.fulfill({ json: { status: 'connecting', ssid: 'Guest', replaced: false } })
+    })
+    await open('/wifi')
+    await page.getByTestId('wifi-networks').locator('[data-ssid="Guest"]').getByRole('button', { name: 'Connect' }).click()
+    await page.getByTestId('wifi-proceed').click()
+    await expect(page.getByText('Sucessfully Connected to Guest')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Password for Guest' })).toHaveCount(0)
+    expect(posts).toEqual([{ ssid: 'Guest' }])
+  })
+
+  test.describe('the printer changes while a join is in flight', () => {
+    const OTHER = 'http://printer-b.test:7125'
+
+    /** A client-side change of printer: the card stays open and talks to another address. */
+    async function switchPrinter (page: Page) {
+      await page.evaluate(async base => {
+        const m = await import(/* @vite-ignore */ ['', 'src', 'aux_api', 'useAuxApi.ts'].join('/'))
+        m.setAuxApiBasePath(base)
+      }, OTHER)
+    }
+
+    /** A join POST to the first printer that is not answered until `release()`. */
+    async function holdJoin (page: Page) {
+      const held: Array<() => void> = []
+      let posted = 0
+      await page.route(`${AUX}/wifi/connect`, async route => {
+        if (route.request().url().startsWith(OTHER)) return route.fulfill({ json: { status: 'connecting', ssid: 'Office', replaced: false } })
+        posted++
+        await new Promise<void>(resolve => held.push(resolve))
+        return route.fulfill({ json: { status: 'connecting', ssid: 'Office', replaced: false } }).catch(() => {})
+      })
+      return { posted: () => posted, release: () => held.splice(0).forEach(r => r()) }
+    }
+
+    test.beforeEach(async ({ page }) => {
+      await page.clock.install()
+      await usePrinter(page)
+      await nothingSaved(page)
+      await routeCurrent(page, () => OFFICE)
+    })
+
+    test('the card leaves "joining" and scans the new printer (KAN-7726)', async ({ page, open }) => {
+      const join = await holdJoin(page)
+      const otherScans: string[] = []
+      page.on('request', r => { if (r.url().startsWith(`${OTHER}/server/aux/wifi/scan`)) otherScans.push(r.url()) })
+      await open('/wifi')
+      const dialog = await openJoinDialog(page)
+      await dialog.locator('input[type=password]').fill('correct horse')
+      await dialog.getByTestId('wifi-connect').click()
+      await expect.poll(() => join.posted()).toBe(1)
+
+      await switchPrinter(page)
+      await expect.poll(() => otherScans.length).toBeGreaterThan(0) // the new printer is scanned at once
+      const first = otherScans.length
+      await page.clock.runFor(12_000)
+      await expect.poll(() => otherScans.length).toBeGreaterThan(first) // and polled again
+    })
+
+    test('an answer that arrives after the change is nobody\'s: no toast, no polling for the old printer (KAN-7728)', async ({ page, open }) => {
+      const join = await holdJoin(page)
+      const oldCalls: string[] = []
+      await open('/wifi')
+      const dialog = await openJoinDialog(page)
+      await dialog.locator('input[type=password]').fill('correct horse')
+      await dialog.getByTestId('wifi-connect').click()
+      await expect.poll(() => join.posted()).toBe(1)
+
+      await switchPrinter(page)
+      await page.clock.runFor(2000)
+      page.on('request', r => { if (r.url().includes('/server/aux/wifi/') && !r.url().startsWith(OTHER)) oldCalls.push(r.url()) })
+      join.release()
+      await page.waitForTimeout(1500) // the toast would show now; the fake clock has not yet taken it away
+      expect(await page.getByText('Sucessfully Connected', { exact: false }).count()).toBe(0) // now, not "eventually": a toast would vanish by itself
+      await page.clock.runFor(15_000)
+      expect(oldCalls).toEqual([])
+    })
+  })
 })
