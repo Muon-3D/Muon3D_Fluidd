@@ -165,7 +165,7 @@
               :target="target"
               :target-bad="!!targetProblem || !!dragRefusal"
               :no-go="noGo"
-              :disabled="!canMoveXY || moving"
+              :disabled="streaming ? !dragCan : (!canMoveXY || moving)"
               :on-release="releaseOnly"
               :step="step"
               @pick="pick"
@@ -427,7 +427,8 @@ import ControlMixin from '@/mixins/control'
 import { X_RIGHT, Y_BACK } from '@/services/machine/orientation'
 import { bedFrom, type Bed, type Point } from '@/services/control/trackpad'
 import { DragFollow, controlDragHost } from '@/services/control/drag-follow'
-import { TRACKPAD_LIVE_AVAILABLE, TRACKPAD_LIVE_REASON, liveTrackpadStream, readTrackpadMode, writeTrackpadMode, type TrackpadMode } from '@/services/control/trackpad-mode'
+import { JogStream, type JogStatus } from '@/services/control/jog-stream'
+import { readTrackpadMode, trackpadLiveGate, writeTrackpadMode, type TrackpadMode } from '@/services/control/trackpad-mode'
 import { zKeyWords } from '@/services/control/z-keys'
 import type { MovePlan } from '@/services/control/safe-move'
 import ControlCard from './ControlCard.vue'
@@ -478,8 +479,12 @@ export function jogLayout (yBack = Y_BACK, xRight = X_RIGHT) {
 /** The Z keys' words: services/control/z-keys (shared with the Overview's Jog). */
 export { zKeyWords }
 
-/** Each tile's drag follower, kept off the component so Vue doesn't make it reactive. */
-const followers = new WeakMap<object, DragFollow>()
+/**
+ * Each tile's drag movers, kept off the component so Vue doesn't make them
+ * reactive: `follow` sends planned moves, `jog` streams MUON_JOG for the
+ * Trackpad's Live mode. A drag uses one of them, never both: one stream per drag.
+ */
+const followers = new WeakMap<object, { follow: DragFollow, jog: JogStream }>()
 
 /**
  * Movement: everything that moves the head, in one tile (the v4 storyboard).
@@ -522,8 +527,32 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
 
   /** How a drag on the Trackpad moves the head (services/control/trackpad-mode): On release by default, remembered on this device. */
   mode: TrackpadMode = readTrackpadMode()
-  readonly liveAvailable = TRACKPAD_LIVE_AVAILABLE
-  readonly liveReason = TRACKPAD_LIVE_AVAILABLE ? '' : TRACKPAD_LIVE_REASON
+
+  /** Live needs the printer's MUON_JOG and no print running: a runtime check on the connected printer, never a constant. */
+  get liveGate (): { available: boolean, reason: string } {
+    const printer = this.$store.state.printer.printer
+    return trackpadLiveGate({
+      commands: this.$store.getters['printer/getAvailableCommands'],
+      settings: printer.configfile?.settings,
+      status: printer.muon_jog,
+      printing: this.printLocked
+    })
+  }
+
+  get liveAvailable (): boolean { return this.liveGate.available }
+  get liveReason (): string { return this.liveGate.reason }
+
+  /** The printer's muon_jog status (active, reason, sessions), or null when it has none. */
+  get jogStatus (): JogStatus | null {
+    const s = this.$store.state.printer.printer.muon_jog as Partial<JogStatus> | undefined
+    return s && typeof s === 'object' ? { active: !!s.active, reason: String(s.reason ?? ''), sessions: Number(s.sessions ?? 0) } : null
+  }
+
+  /** The printer the live stream began on: a STOP is never sent to another printer. */
+  jogPrinter = ''
+
+  /** A live stream is running: the pointer is down and MUON_JOG is being fed. Kept as data so the template follows it. */
+  streaming = false
 
   /**
    * A release that came while this page's last move hadn't landed yet
@@ -533,9 +562,20 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
    */
   queued = false
 
-  /** Live moving: only on the Overview's Trackpad, and only once the printer can stream it. Never a run of G1s. */
+  /** Live moving: only on the Overview's Trackpad, only when chosen, and only while the printer can stream it (MUON_JOG, not printing). Never a run of G1s. */
   get liveMoving (): boolean {
-    return !!this.trackpadOnly && this.liveAvailable && this.mode === 'live' && !!liveTrackpadStream(this.$store.getters['printer/getAvailableCommands'])
+    return !!this.trackpadOnly && this.liveAvailable && this.mode === 'live'
+  }
+
+  /**
+   * Whether a drag may go on. A running MUON_JOG makes Klipper's idle_timeout
+   * read busy, so the stream's own busy is not a reason to stop it: it stops
+   * for a lost connection, a print, an unhomed head or homing, and the
+   * printer ends it for anything else (the notch, the contact guard).
+   */
+  get dragCan (): boolean {
+    if (!this.streaming) return this.canMoveXY
+    return this.controlReady && !this.printLocked && this.xyHomedHere && !this.homing() && !this.homing('Z')
   }
 
   /** The Overview's Trackpad sends one move, when the pointer lifts; nothing while it is down. */
@@ -556,13 +596,63 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   private ticker: number | null = null
 
   created () {
-    followers.set(this, new DragFollow(controlDragHost(this), {
-      onRefused: reason => { this.dragRefusal = reason; this.following = false }
-    }))
+    const onRefused = (reason: string) => { this.dragRefusal = reason; this.following = false; this.streaming = false }
+    followers.set(this, {
+      follow: new DragFollow(controlDragHost(this), { onRefused }),
+      jog: new JogStream({
+        refusal: target => this.jogRefusal(target),
+        send: script => this.sendJog(script),
+        speed: () => this.xySpeed
+      }, { onRefused })
+    })
   }
 
-  get follower (): DragFollow | undefined {
-    return followers.get(this)
+  /** The mover for this drag: the jog stream on Live, else planned moves. A drag already streaming stays on its stream. */
+  get follower (): DragFollow | JogStream | undefined {
+    const movers = followers.get(this)
+    if (!movers) return undefined
+    return movers.jog.following || this.liveMoving ? movers.jog : movers.follow
+  }
+
+  /** Why the live stream may not start or go on, or ''. MUON_JOG itself clamps to the axes, the notch and the contact guard. */
+  jogRefusal (target: { X: number, Y: number } | { Z: number }): string {
+    if (!('X' in target)) return 'Live moves the head only.'
+    if (this.jogPrinter !== this.panelTarget) return 'The printer changed; that move was not sent.'
+    if (!this.controlReady) return this.controlLock || 'Not connected to the printer'
+    if (this.printLocked) return 'Not while printing: moving the head would ruin the print.'
+    if (!this.liveAvailable) return this.liveReason
+    if (!this.xyHomedHere) return 'Home X and Y first.'
+    if (this.homing() || this.homing('Z')) return 'Wait for homing to finish.'
+    if (!Number.isFinite(this.xySpeed) || this.xySpeed <= 0) return 'Set the jog speeds in Settings first.'
+    return ''
+  }
+
+  /** One MUON_JOG line, to the printer the drag began on only. */
+  sendJog (script: string): boolean {
+    if (this.jogPrinter !== this.panelTarget) return false
+    this.sendGcode(script)
+    return true
+  }
+
+  /** The pointer is gone without lifting (tab hidden, window blurred): stop the stream at once. */
+  onAway () {
+    if (followers.get(this)?.jog.following) this.dragCancel()
+  }
+
+  onVisibility () {
+    if (document.hidden) this.onAway()
+  }
+
+  mounted () {
+    window.addEventListener('blur', this.onAway)
+    document.addEventListener('visibilitychange', this.onVisibility)
+  }
+
+  /** The printer's own reason for ending a jog (the notch, the contact guard, a lost homing) stops the drag and is said. */
+  @Watch('jogStatus', { deep: true })
+  onJogStatus (status: JogStatus | null) {
+    const jog = followers.get(this)?.jog
+    if (jog?.following) jog.observe(status)
   }
 
   @Watch('panelTarget')
@@ -592,7 +682,9 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   }
 
   beforeDestroy () {
-    this.follower?.cancel()
+    this.stopDrag()
+    window.removeEventListener('blur', this.onAway)
+    document.removeEventListener('visibilitychange', this.onVisibility)
     followers.delete(this)
     if (this.ticker !== null) window.clearInterval(this.ticker)
     this.ticker = null
@@ -601,6 +693,8 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   /** A pick and any drag are dropped the moment moving is no longer allowed (a print starts, homing is lost). */
   @Watch('canMoveXY')
   onCanMove (can: boolean) {
+    // The stream's own busy is not a stop; dragCan says whether it may go on.
+    if (!can && this.streaming && this.dragCan) return
     if (!can) {
       this.stopDrag()
       this.target = null
@@ -610,6 +704,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
 
   @Watch('moving')
   onMoving (moving: boolean) {
+    if (moving && this.streaming && this.dragCan) return
     if (moving) {
       this.stopDrag()
       this.target = null
@@ -772,19 +867,25 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     this.dragTarget = true
     this.dragRefusal = ''
     this.following = true
-    this.follower.start(this.placeOf(p))
-    this.following = this.follower.following
+    const follower = this.follower
+    if (follower instanceof JogStream) {
+      this.jogPrinter = this.panelTarget
+      follower.start(this.placeOf(p), this.jogStatus)
+      this.streaming = follower.following
+    } else follower.start(this.placeOf(p))
+    this.following = follower.following
   }
 
   dragTo (p: Point) {
     if (this.releaseOnly) { this.pick(p); return }
-    if (!this.follower?.following || !this.canMoveXY) return
+    if (!this.follower?.following || !this.dragCan) return
     this.target = { x: p.x, y: p.y }
     this.follower.update(this.placeOf(p))
   }
 
   dragEnd () {
     this.follower?.release()
+    this.streaming = false
   }
 
   /** Pointer cancelled, focus or capture lost: stop at once, send nothing more. The pick stays, for Move here. */
@@ -795,7 +896,10 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   }
 
   stopDrag () {
-    this.follower?.cancel()
+    const movers = followers.get(this)
+    movers?.jog.cancel()
+    movers?.follow.cancel()
+    this.streaming = false
     this.following = false
     this.dragTarget = false
   }
