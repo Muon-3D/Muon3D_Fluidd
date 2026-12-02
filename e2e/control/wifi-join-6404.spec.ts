@@ -366,5 +366,24 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
       await page.clock.runFor(12_000)
       await expect.poll(() => otherScans.length).toBeGreaterThan(first) // and polled again
     })
+
+    test('an answer that arrives after the change is nobody\'s: no toast, no polling for the old printer (KAN-7728)', async ({ page, open }) => {
+      const join = await holdJoin(page)
+      const oldCalls: string[] = []
+      await open('/wifi')
+      const dialog = await openJoinDialog(page)
+      await dialog.locator('input[type=password]').fill('correct horse')
+      await dialog.getByTestId('wifi-connect').click()
+      await expect.poll(() => join.posted()).toBe(1)
+
+      await switchPrinter(page)
+      await page.clock.runFor(2000)
+      page.on('request', r => { if (r.url().includes('/server/aux/wifi/') && !r.url().startsWith(OTHER)) oldCalls.push(r.url()) })
+      join.release()
+      await page.waitForTimeout(1500) // the toast would show now; the fake clock has not yet taken it away
+      expect(await page.getByText('Sucessfully Connected', { exact: false }).count()).toBe(0) // now, not "eventually": a toast would vanish by itself
+      await page.clock.runFor(15_000)
+      expect(oldCalls).toEqual([])
+    })
   })
 })
