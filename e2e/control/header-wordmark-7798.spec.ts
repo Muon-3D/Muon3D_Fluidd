@@ -83,6 +83,22 @@ for (const origin of ['printer-served', 'hosted'] as const) {
         await expect(page.getByTestId('header-place-printers')).toHaveCount(0)
       })
 
+      test('the lock-up is centred in the bar, in line with the nav', async ({ page }) => {
+        const mid = await page.evaluate(() => {
+          const centre = (el: Element | null) => { if (!el) return null; const b = el.getBoundingClientRect(); return b.top + b.height / 2 }
+          const text = [...document.querySelectorAll('[data-tid="header-wordmark"], [data-tid="header-product"]')].filter(el => getComputedStyle(el).display !== 'none')
+          const tops = text.map(el => el.getBoundingClientRect().top)
+          const bottoms = text.map(el => el.getBoundingClientRect().bottom)
+          return {
+            lockup: (Math.min(...tops) + Math.max(...bottoms)) / 2,
+            bar: centre(document.querySelector('.app-header .v-toolbar__content')),
+            nav: centre(document.querySelector('[data-tid="header-place-library"]'))
+          }
+        })
+        expect(Math.abs(mid.lockup - mid.bar!)).toBeLessThanOrEqual(2)
+        if (mid.nav !== null) expect(Math.abs(mid.lockup - mid.nav)).toBeLessThanOrEqual(2)
+      })
+
       test('MUON3D and Control share a size, a baseline and a cap height', async ({ page }, info) => {
         const { wordmark, product } = await look(page)
         if (info.project.name === 'phone') {
