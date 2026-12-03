@@ -211,8 +211,8 @@ export const Globals = Object.freeze({
   // branding. PRODUCT_NAME is what people see.
   APP_NAME: 'fluidd',
   PRODUCT_NAME: 'Muon3D',
-  HEADER_HEIGHT: 64,
-  HEADER_HEIGHT_PHONE: 56,
+  HEADER_HEIGHT: 66,
+  HEADER_HEIGHT_PHONE: 58,
   RAIL_WIDTH: 232,
   RAIL_WIDTH_COMPACT: 76,
   CHART_FONT_FAMILY: "'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif",
