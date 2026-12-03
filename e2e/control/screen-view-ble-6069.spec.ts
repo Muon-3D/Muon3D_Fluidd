@@ -76,10 +76,10 @@ async function openOverBluetooth (page: Page, open: (path: string) => Promise<un
   return { printer, asked }
 }
 
-test('over Bluetooth with no kept copy the screen says it needs a network, and the radio is asked for nothing', async ({ page, open }) => {
+test('over Bluetooth with no kept copy the screen says plainly why it needs Wi-Fi or Muon3D, and the radio is asked for nothing', async ({ page, open }) => {
   test.slow()
   const { asked } = await openOverBluetooth(page, open, { kept: false })
-  await expect(page.getByTestId('m1-screen-needs-network')).toHaveText('Screen view needs a network connection')
+  await expect(page.getByTestId('m1-screen-needs-network')).toHaveText('Screen view needs Wi-Fi or Muon3D: Bluetooth is too slow to load the screen')
   await expect(page.getByTestId('m1-screen-loading')).toHaveCount(0)
   await expect(page.getByTestId('m1-screen-frame')).toHaveCount(0)
   expect(asked).toEqual([])
