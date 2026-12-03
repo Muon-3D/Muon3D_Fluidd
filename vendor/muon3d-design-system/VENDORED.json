@@ -1,11 +1,11 @@
 {
   "repo": "Muon-3D/muon3d-design-system",
-  "tag": "v0.6.3",
-  "sha": "20b9d40e6461c630197ddf7246e68e321ba8417a",
+  "tag": "v0.7.0",
+  "sha": "57caec216376f35b9a914aa6d1737339034b3300",
   "src": "web/tokens",
   "files": {
-    "glass.css": "c4d0b27413d7f0cebedb8ce25725da0c03748e8f9867cb89ae876f76cb30d5b3",
+    "glass.css": "d3d79f26ca5bf7e999ad9d55770a9c0dc6194e5f47ebec9a529cb47926c1ed5f",
     "language.css": "46fb4d6a41c698ab3a56c51bc8ea38825db80ca9d749df63f4aa314a727f038a",
-    "tokens.css": "06752479ddcf733f22b5deebef5fda4103c0998e18151798d44f5e93901dde80"
+    "tokens.css": "de2c4681fd5ffc9e1260f9cc275d10ed1817cc64ce4b86882ccbc89e62f758b3"
   }
 }

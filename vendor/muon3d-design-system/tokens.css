@@ -13,7 +13,7 @@
   --m3d-teal-200: #c2ebe9;
   --m3d-teal-300: #a1e0dd;
   --m3d-teal-400: #80d6d1; /* company accent */
-  --m3d-teal-500: #57bdb8; /* the light accent before D-112; the light accent is #1e7f79 since 13 Nov 2026 */
+  --m3d-teal-500: #57bdb8; /* the light accent before D-112; the light accent is #2e8580 since v0.7.0 (Control parity) */
   --m3d-teal-600: #3f9c97;
   --m3d-teal-700: #2e7773;
   --m3d-teal-800: #1f5250;
@@ -119,9 +119,9 @@
   --m3d-text-subtle: var(--m3d-ink-300);
   --m3d-text-inverse: var(--m3d-white);
 
-  --m3d-accent: #1e7f79;
-  --m3d-accent-hover: #19706b;
-  --m3d-accent-contrast: #ffffff;
+  --m3d-accent: #2e8580;
+  --m3d-accent-hover: #43918d;
+  --m3d-accent-contrast: #000000;
   --m3d-accent-soft: var(--m3d-teal-100);
   --m3d-accent-border: var(--m3d-teal-300);
   --m3d-accent-text: #19706b;

@@ -63,16 +63,26 @@
 
   /* --- glass: motion -------------------------------------------------- */
   --m3d-duration-fast: 160ms;
-  --m3d-duration-base: 340ms;
+  --m3d-duration-base: 240ms; /* equals --m3d-motion-base (Control aliases it; the glass scope cannot see language.json) */
   --m3d-duration-drawer: 420ms;
-  --m3d-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --m3d-ease: cubic-bezier(0.2, 0, 0, 1);          /* equals --m3d-ease-standard (Control aliases it; the glass scope cannot see language.json) */
   --m3d-spring: cubic-bezier(0.34, 1.36, 0.64, 1); /* overshoots a few percent, then settles */
-  --m3d-press-scale: 0.96;                         /* a pressed control */
+  --m3d-press-scale: 0.95;                         /* a pressed control */
   --m3d-tab-press-scale: 0.94;                     /* a pressed tab-bar item */
 
   /* --- glass: the backdrop of translucent chrome ---------------------- */
   --m3d-glass-blur: 28px;
   --m3d-glass-saturate: 1.9;
+  --m3d-glass-filter: blur(28px) saturate(190%); /* the backdrop-filter of translucent chrome, as Control writes it */
+
+  /* --- glass: staff density, for Admin, Fleet and Observe (plan D-10) --- */
+  --m3d-staff-bar-h: 56px;            /* top bar height */
+  --m3d-staff-row-h: 36px;            /* table and list row height */
+  --m3d-staff-btn-h: 36px;            /* button height */
+  --m3d-staff-rail-w: 240px;          /* side rail width */
+  --m3d-staff-rail-w-collapsed: 56px; /* side rail width, collapsed */
+  --m3d-staff-panel-w: 360px;         /* detail panel width */
+  --m3d-staff-kpi-size: 22px;         /* KPI figure size */
 
   /* --- glass: base names for Glass values ----------------------------- */
   --m3d-surface-1: var(--m3d-surface);
@@ -143,12 +153,12 @@
   --m3d-text-muted: #6e6e73;
   --m3d-text-subtle: #aeaeb2;
 
-  --m3d-accent: #1e7f79;      /* the teal, darkened until its luminance is at most 0.2 so white reads on it. Jack, D-112, 13 Nov 2026: one light accent for every product. */
+  --m3d-accent: #2e8580;      /* Control's live light accent (Fluidd develop 5e333dac). Plan Q-03 default; change here only after Jack answers Q-03. */
   --m3d-accent-text: #19706b; /* accent used as small text on a page ground; fills keep accent */
-  --m3d-accent-soft: rgba(30,127,121,0.13);
-  --m3d-on-accent: #ffffff;
-  --m3d-focus-ring: rgba(30,127,121,0.55);
-  --m3d-ring-track: rgba(30,127,121,0.20);
+  --m3d-accent-soft: rgba(46,133,128,0.16);
+  --m3d-on-accent: #000000; /* Black on #2e8580 = 4.78:1 (WCAG AA); white would be 4.39:1. Control: black on teal (style guide 1). */
+  --m3d-focus-ring: rgba(46,133,128,0.55);
+  --m3d-ring-track: rgba(46,133,128,0.20);
 
   --m3d-success: rgb(0,137,50);
   --m3d-warning: rgb(201,52,0);
@@ -174,11 +184,11 @@
   --m3d-state-asleep: var(--m3d-text-subtle); /* asleep: grey */
   --m3d-state-new: var(--m3d-text-muted);     /* new, not set up yet: muted */
 
-  --m3d-skin-bg: radial-gradient(120% 46% at 90% -8%, rgba(30,127,121,0.11), transparent 64%), linear-gradient(180deg, #f8f9fc 0%, #ededf2 100%); /* the screen background, as CSS */
+  --m3d-skin-bg: radial-gradient(120% 46% at 90% -8%, rgba(46,133,128,0.11), transparent 64%), linear-gradient(180deg, #f8f9fc 0%, #ededf2 100%); /* the screen background, as CSS */
   --m3d-skin-bg-top: #f8f9fc;
   --m3d-skin-bg-mid: #f2f2f6; /* the straight line from top to bottom at 58 %: light has two stops */
   --m3d-skin-bg-bottom: #ededf2;
-  --m3d-skin-light: rgba(30,127,121,0.11);                             /* the cool light: an ellipse 120 % by 46 % at 90 % -8 %, to transparent at 64 % */
+  --m3d-skin-light: rgba(46,133,128,0.11);                             /* the cool light: an ellipse 120 % by 46 % at 90 % -8 %, to transparent at 64 % */
   --m3d-skin-violet: rgba(143,124,255,0);                              /* the faint violet: none in light */
   --m3d-skin-sheet: linear-gradient(180deg, #fbfbfd 0%, #f0f0f5 100%); /* the sheet background, as CSS */
   --m3d-skin-sheet-top: #fbfbfd;
@@ -187,9 +197,9 @@
   --m3d-skin-card: rgba(255,255,255,0.84);          /* a glass card: white at 84 %, with skin-card-rim */
   --m3d-skin-card-2: #f2f2f7;                       /* a card inside a card (unchanged in light) */
   --m3d-skin-separator: rgba(60,60,67,0.13);        /* a separator (unchanged in light) */
-  --m3d-skin-glow-top: rgb(71,150,145);             /* a glow only, never under text: the accent mixed 82 % with white. A button's top stop is skin-button-top */
+  --m3d-skin-glow-top: rgb(84,155,151);             /* a glow only, never under text: the accent mixed 82 % with white. A button's top stop is skin-button-top */
   --m3d-skin-button-top: #26837e;                   /* the main button's gradient top, which carries the text (white on it reads at 4.54:1); the bottom is the accent. Not skin-glow-top */
-  --m3d-skin-progress-start: rgba(30,127,121,0.55); /* the progress fill's start: the accent at 55 %; the end is the accent */
+  --m3d-skin-progress-start: rgba(46,133,128,0.55); /* the progress fill's start: the accent at 55 %; the end is the accent */
   --m3d-skin-sheen: rgba(255,255,255,0.55);         /* the highlight that sweeps over the progress fill */
 
   /* --- glass: light edges and shadows --------------------------------- */
@@ -200,9 +210,9 @@
   --m3d-skin-card-rim: inset 0 0.5px 0 rgba(255,255,255,0.95), inset 0 0 0 0.5px rgba(255,255,255,0.55), 0 8px 22px rgba(0,0,0,0.05); /* the app skin: a glass card's lit rim (light adds a soft drop) */
   --m3d-skin-button-rim: inset 0 0.5px 0 rgba(255,255,255,0.14);                                                                      /* the app skin: the lit top edge of a button that is not the main one */
   --m3d-skin-sheet-shadow: 0 0 0 rgba(0,0,0,0);                                                                                       /* the app skin: the sheet's shadow (none in light) */
-  --m3d-skin-glow: inset 0 0.5px 0 rgba(255,255,255,0.6), 0 8px 20px -8px rgb(30,127,121);                                            /* the app skin: the main button's light, a lit top edge and a glow of the accent */
-  --m3d-skin-progress-glow: 0 0 10px -1px rgb(30,127,121);                                                                            /* the app skin: the glow of the progress fill */
-  --m3d-skin-switch-glow: 0 0 12px -3px rgb(30,127,121);                                                                              /* the app skin: the glow of a switch that is on */
+  --m3d-skin-glow: inset 0 0.5px 0 rgba(255,255,255,0.6), 0 8px 20px -8px rgb(46,133,128);                                            /* the app skin: the main button's light, a lit top edge and a glow of the accent */
+  --m3d-skin-progress-glow: 0 0 10px -1px rgb(46,133,128);                                                                            /* the app skin: the glow of the progress fill */
+  --m3d-skin-switch-glow: 0 0 12px -3px rgb(46,133,128);                                                                              /* the app skin: the glow of a switch that is on */
 }
 
 [data-m3d-style='glass'][data-theme='dark'],
