@@ -325,6 +325,8 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
       get connected () { return connected },
       connect: async () => {
         if (state.radioOff) throw new DOMException('Bluetooth adapter not available.', 'NetworkError')
+        // After dropLink the printer is still heard but does not take the link back, so a reconnect cannot race the check.
+        if (state.refuseLink) throw new DOMException('Connection attempt failed.', 'NetworkError')
         connected = true
         return device.gatt
       },
@@ -351,8 +353,9 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     bt.requestDevice = async (options: unknown) => { asked.push(options); try { sessionStorage.setItem('e2eChooserAsks', String(asked.length)) } catch {}; chosen = true; try { sessionStorage.setItem(keptKey, '1') } catch {} return device }
     bt.getDevices = async () => chosen ? [device] : []
     bt.getAvailability = async () => true
-    // The link alone drops (the printer walks off, or the page's GATT link is cut); the radio stays on.
-    state.dropLink = () => device.gatt.disconnect()
+    // The link alone drops (the page's GATT link is cut); the radio stays on and the printer is still heard, but it does
+    // not take a new link, so the page's own reconnect (BluetoothFallbackBanner) cannot win the race with the check.
+    state.dropLink = () => { state.refuseLink = true; device.gatt.disconnect() }
     // The printer walks off: the link drops and it stops advertising.
     state.goAway = () => { state.advertising = false; device.gatt.disconnect() }
     // The radio goes away: the link drops and nothing connects until it is back.
