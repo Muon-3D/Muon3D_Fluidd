@@ -9,7 +9,7 @@
  * - answers printer.gcode.script itself and records the script in `gcode`,
  *   so nothing reaches the shared mock and a test can assert exactly what
  *   Control asked the printer to do;
- * - can make any one method fail (`failOn`);
+ * - can make any one method fail (`failOn`), or refuse a script as Klipper does (`refuse`);
  * - with `{ ticks: false }`, empties the shared mock's status ticks, so the
  *   page holds still at the status it subscribed to (plus `report`s): for a
  *   test of something else that a busy page would only slow down;
@@ -40,10 +40,14 @@ export interface PrinterState {
   answer: Record<string, unknown>
   /** When set, server.info reports exactly these Moonraker components (what a page gates on). */
   components?: string[]
+  /** Printer objects this printer has beyond the mock's: added to objects.list, so the page subscribes to them (`gcode_macro park_head`). */
+  extra?: string[]
   /** Printer objects this printer doesn't have: left out of objects.list and every status (`gcode_macro PAUSE`). */
   without?: string[]
   /** While set, the printer can't be reached: every websocket the page opens is closed at once. */
   offline?: boolean
+  /** Scripts Klipper refuses: a script matching `pattern` is answered with a 400 and `message` (Klipper's own words, "Move out of range"). */
+  refuse: Array<{ pattern: RegExp, message: string }>
 }
 
 export interface PrinterHandle {
@@ -115,7 +119,7 @@ function getDotted (root: Json, key: string): unknown {
 export async function usePrinter (page: Page, status: Json = {}, options: { components?: string[], database?: boolean, ticks?: boolean, apiUrl?: string, onSocketEvent?: (event: 'open' | 'close' | 'send', method?: string) => void } = {}): Promise<PrinterHandle> {
   let held: { pattern: RegExp, until: Promise<void> } | null = null
   const handle: PrinterHandle = {
-    state: { status, failOn: {}, results: {}, answers: {}, answer: {}, components: options.components },
+    state: { status, failOn: {}, results: {}, answers: {}, answer: {}, components: options.components, refuse: [] },
     gcode: [],
     calls: [],
     called: (method: string) => handle.calls.filter(c => c.method === method).map(c => c.params),
@@ -241,6 +245,11 @@ export async function usePrinter (page: Page, status: Json = {}, options: { comp
       }
       if (msg.method === 'printer.gcode.script') {
         handle.gcode.push(String(msg.params?.script ?? ''))
+        const refusal = handle.state.refuse.find(r => r.pattern.test(String(msg.params?.script ?? '')))
+        if (refusal) {
+          ws.send(JSON.stringify({ jsonrpc: '2.0', id: msg.id, error: { code: 400, message: refusal.message } }))
+          return
+        }
         if (held && held.pattern.test(String(msg.params?.script ?? ''))) {
           const wait = held.until
           held = null
@@ -266,6 +275,10 @@ export async function usePrinter (page: Page, status: Json = {}, options: { comp
       const without = handle.state.without ?? []
       if (without.length && method === 'printer.objects.list' && isObject(msg.result) && Array.isArray(msg.result.objects)) {
         msg.result.objects = msg.result.objects.filter((o: string) => !without.includes(o))
+      }
+      const extra = handle.state.extra ?? []
+      if (extra.length && method === 'printer.objects.list' && isObject(msg.result) && Array.isArray(msg.result.objects)) {
+        msg.result.objects = [...msg.result.objects, ...extra.filter((o: string) => !msg.result.objects.includes(o))]
       }
       const leaveOut = (s: Json) => { for (const o of without) delete s[o]; return s }
       if (isObject(msg.result) && isObject(msg.result.status)) {

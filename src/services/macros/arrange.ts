@@ -59,6 +59,12 @@ const RULES: Array<[MacroGroupId, RegExp]> = [
   ['printing', /(^|_)(PRINT|START|END|PAUSE|RESUME|CANCEL|M0|M1)(_|$)/]
 ]
 
+/** The group a macro's name puts it in, by the same rules as arrangeMacros (without the "run by the printer itself" test). */
+export function macroGroupOf (name: string): MacroGroupId {
+  const upper = name.toUpperCase()
+  return RULES.find(([, re]) => re.test(upper))?.[0] ?? 'other'
+}
+
 /** Names that start with a plain verb are the ones people look for: LOAD_FILAMENT, PARK, CLEAN_NOZZLE; the everyday ones most. */
 const EVERYDAY_VERB = /^(LOAD|UNLOAD|PURGE|CLEAN|PARK|HOME|PREHEAT)(_|$)/
 const VERB = /^(PRIME|WIPE|CENTER|CENTRE|LEVEL|CALIBRATE|HEAT|COOL|CUT)(_|$)/

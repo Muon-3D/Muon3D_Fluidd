@@ -496,6 +496,7 @@ export class WebSocketClient {
         request.params = options.params
       }
       if (options && options.dispatch) request.dispatch = options.dispatch
+      if (options?.handMove) request.handMove = true
       if (options?.captureContext && this.store) {
         request.requestContext = {
           apiUrl: this.store.state.config.apiUrl,
@@ -552,6 +553,8 @@ export interface NotifyOptions {
   commit?: string;
   wait?: string;
   captureContext?: boolean;
+  /** Sent by a control's own move or home: a refusal is shown beside the controls, not as a toast (KAN-2606). */
+  handMove?: boolean;
 }
 
 interface Request {
@@ -561,6 +564,7 @@ interface Request {
   commit?: string;
   params?: any;
   wait?: string;
+  handMove?: boolean;
   resolve?: (result: unknown) => void;
   requestContext?: { apiUrl: string; connectionId: string | null, printerId: string | null, connectionAttempt: number };
 }

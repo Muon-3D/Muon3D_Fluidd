@@ -353,7 +353,7 @@ export const SocketActions = {
     )
   },
 
-  async printerGcodeScript (gcode: string, wait?: string) {
+  async printerGcodeScript (gcode: string, wait?: string, handMove = false) {
     // Every script counts until answered: hand moves wait behind it (safe-move.ts).
     return trackScript(baseEmit(
       'printer.gcode.script', {
@@ -361,7 +361,8 @@ export const SocketActions = {
         params: {
           script: gcode
         },
-        wait
+        wait,
+        ...(handMove ? { handMove: true } : {})
       }
     ) as Promise<unknown> | undefined)
   },

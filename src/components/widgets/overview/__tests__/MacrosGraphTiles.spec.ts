@@ -41,7 +41,8 @@ describe('MacrosTile', () => {
     const store = tileStore({ printing: true })
     withMacros(store, macroList)
     const w = mountMacros(store)
-    expect(w.find('[data-macro="PARK"]').attributes('disabled')).toBeDefined()
+    // KAN-2606: a macro that is a plain move (PARK) is not offered at all while a print runs.
+    expect(w.find('[data-macro="PARK"]').exists()).toBe(false)
     expect(w.find('[data-macro="PURGE"]').attributes('disabled')).toBeUndefined()
     Vue.set(store.getters, 'printer/getKlippyReady', false)
     await w.vm.$nextTick()
@@ -49,13 +50,13 @@ describe('MacrosTile', () => {
     w.destroy()
   })
 
-  it('the full-width default set: while printing, what moves or calibrates waits; filament and Lights off stay', async () => {
+  it('the full-width default set: while printing, what moves the head is gone and what calibrates waits; filament and Lights off stay', async () => {
     const store = tileStore({ printing: true })
     withMacros(store, [])
     Vue.set(store.getters, 'printer/getAvailableCommands', { BED_MESH_CALIBRATE: {}, LOAD_FILAMENT: {}, LED_MODE: {} })
     const w = mount(MacrosTile, tileMount(store, { propsData: { size: 'L' }, stubs: { ...tileMount(store).stubs, 'control-macros': true } }))
     await w.vm.$nextTick()
-    expect(w.find('[data-macro="home"]').attributes('disabled')).toBeDefined()
+    expect(w.find('[data-macro="home"]').exists()).toBe(false)
     expect(w.find('[data-macro="mesh"]').attributes('disabled')).toBeDefined()
     expect(w.find('[data-macro="load"]').attributes('disabled')).toBeUndefined()
     expect(w.find('[data-macro="lights-off"]').attributes('disabled')).toBeUndefined()

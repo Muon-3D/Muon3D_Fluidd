@@ -94,18 +94,21 @@ export default class StateMixin extends Vue {
   /**
    * Send a gcode script.
    */
-  sendGcode (gcode: string, wait?: string) {
-    SocketActions.printerGcodeScript(gcode, wait)
+  sendGcode (gcode: string, wait?: string, handMove = false) {
+    if (handMove) SocketActions.printerGcodeScript(gcode, wait, true)
+    else SocketActions.printerGcodeScript(gcode, wait)
     this.addConsoleEntry(gcode)
   }
 
-  sendMoveGcode (movementGcode: string, rate: number, absolute = false, wait?: string) {
-    const gcode = `SAVE_GCODE_STATE NAME=_ui_movement
+  moveScript (movementGcode: string, rate: number, absolute = false): string {
+    return `SAVE_GCODE_STATE NAME=_ui_movement
 G9${absolute ? 0 : 1}
 G1 ${movementGcode} F${rate * 60}
 RESTORE_GCODE_STATE NAME=_ui_movement`
+  }
 
-    this.sendGcode(gcode, wait)
+  sendMoveGcode (movementGcode: string, rate: number, absolute = false, wait?: string) {
+    this.sendGcode(this.moveScript(movementGcode, rate, absolute), wait)
   }
 
   sendExtrudeGcode (amount: number, rate: number, wait?: string) {

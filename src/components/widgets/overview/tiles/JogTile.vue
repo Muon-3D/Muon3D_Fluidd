@@ -8,7 +8,15 @@
     :menu="menu"
     :class="['jg', `jg--${size}`]"
   >
+    <p
+      v-if="printLocked"
+      class="jg__off"
+      data-tid="jog-printing"
+    >
+      {{ offLine }}
+    </p>
     <div
+      v-else
       class="jg__body"
       data-tid="jog-body"
     >
@@ -22,6 +30,8 @@
           class="jg__b jg__n"
           aria-label="Head back"
           data-jog="y+"
+          :data-tid="'jog-n'"
+          :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveXY"
           @click="moveBy('Y', Y_BACK * step)"
         >
@@ -32,6 +42,8 @@
           class="jg__b jg__w"
           aria-label="Head left"
           data-jog="x-"
+          :data-tid="'jog-w'"
+          :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveXY"
           @click="moveBy('X', -X_RIGHT * step)"
         >
@@ -47,6 +59,8 @@
           class="jg__b jg__e"
           aria-label="Head right"
           data-jog="x+"
+          :data-tid="'jog-e'"
+          :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveXY"
           @click="moveBy('X', X_RIGHT * step)"
         >
@@ -57,6 +71,8 @@
           class="jg__b jg__s"
           aria-label="Head forward"
           data-jog="y-"
+          :data-tid="'jog-s'"
+          :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveXY"
           @click="moveBy('Y', -Y_BACK * step)"
         >
@@ -75,6 +91,8 @@
           :aria-label="zKeys.up.label"
           :title="zKeys.up.title"
           data-jog="z+"
+          :data-tid="'jog-z-up'"
+          :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveZ"
           @click="moveBy('Z', step)"
         >
@@ -87,6 +105,8 @@
           :aria-label="zKeys.down.label"
           :title="zKeys.down.title"
           data-jog="z-"
+          :data-tid="'jog-z-down'"
+          :aria-busy="moveInFlight ? 'true' : undefined"
           :disabled="!canMoveZ"
           @click="moveBy('Z', -step)"
         >
@@ -96,6 +116,7 @@
       </div>
     </div>
     <seg-picker
+      v-if="!printLocked"
       class="jg__step"
       :options="steps"
       :value="step"
@@ -106,8 +127,24 @@
       data-tid="jog-step"
       @input="step = $event"
     />
+    <p
+      v-if="!printLocked && moveHeld"
+      class="jg__note"
+      role="status"
+      data-tid="jog-held"
+    >
+      Waiting for the last move to land. Your latest press goes next.
+    </p>
+    <p
+      v-else-if="!printLocked && moveNotice"
+      class="jg__note jg__note--klipper"
+      role="status"
+      data-tid="jog-notice"
+    >
+      {{ moveNotice }}
+    </p>
     <span
-      v-if="lock"
+      v-if="lock && !printLocked"
       class="jg__sr"
       data-tid="jog-lock"
     >{{ lock }}</span>
@@ -120,6 +157,7 @@ import OverviewMixin from '@/mixins/overview'
 import { X_RIGHT, Y_BACK } from '@/services/machine/orientation'
 import type { TileMenuItem } from '@/services/overview/tiles'
 import { zKeyWords } from '@/services/control/z-keys'
+import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
 import TileShell from './TileShell.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
 
@@ -141,6 +179,7 @@ export default class JogTile extends Mixins(OverviewMixin) {
   /** Right on the pad is the right of the machine, as the trackpad draws it (M1_VIEW). */
   readonly X_RIGHT = X_RIGHT
   step = 1
+  readonly offLine = MOVE_OFF_WHILE_PRINTING
 
   get steps (): SegOption[] {
     return JOG_STEPS.map(v => ({ value: v, label: this.size === 'S' ? String(v) : `${v} mm` }))
@@ -181,9 +220,9 @@ export default class JogTile extends Mixins(OverviewMixin) {
   get menu (): TileMenuItem[] {
     const items: TileMenuItem[] = [
       { id: 'extrude', label: 'Extrude and retract…', to: this.pagePath('/control') },
-      { id: 'motors', label: 'Turn motors off', disabled: !this.controlReady || this.busy, action: () => this.motorsOff() }
+      ...(this.printLocked ? [] : [{ id: 'motors', label: 'Turn motors off', disabled: !this.controlReady || this.busy, action: () => this.motorsOff() }])
     ]
-    if (this.screwsCommand) {
+    if (this.screwsCommand && !this.printLocked) {
       const command = this.screwsCommand
       items.push({ id: 'screws', label: 'Bed screws and tilt…', disabled: !this.controlReady || this.busy, action: () => { this.sendTypedGcode(command) } })
     }
@@ -196,6 +235,9 @@ export default class JogTile extends Mixins(OverviewMixin) {
 /* KAN-2119, Jack's pick B: the cross pad, labelled Plate up / Plate down beside it, one step row under both. The body grows to fill the tile. */
 .jg { gap: 10px; }
 .jg > .ot__door { flex: 1 1 auto; gap: 10px; }
+.jg__off, .jg__note { margin: 0; color: var(--m3d-text-muted); font-size: 13px; }
+.jg__note--klipper { color: var(--m3d-warning); }
+.jg__b[aria-busy='true'], .jg__zb[aria-busy='true'] { cursor: progress; opacity: 0.6; }
 .jg__body { display: flex; flex: 1 1 auto; gap: 12px; min-height: 0; }
 .jg__pad { display: grid; flex: 1 1 0; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(40px, 1fr)); gap: 8px; min-width: 0; }
 .jg__b { display: inline-flex; align-items: center; justify-content: center; min-width: 0; border-radius: 14px; background: var(--m3d-surface-2); cursor: pointer; }

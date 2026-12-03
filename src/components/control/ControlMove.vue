@@ -9,7 +9,7 @@
   >
     <template #aside>
       <span
-        v-if="ready"
+        v-if="ready && !printLocked"
         class="move__hhomes"
         data-tid="move-homes"
       >
@@ -18,6 +18,7 @@
           class="move__hbtn"
           :class="{ 'move__hbtn--icon': trackpadOnly }"
           :disabled="busy"
+          :aria-busy="moveInFlight ? 'true' : undefined"
           :aria-label="trackpadOnly ? 'Home all' : undefined"
           title="Home all (G28)"
           data-tid="home-all"
@@ -41,6 +42,7 @@
           type="button"
           class="move__hbtn move__hbtn--z"
           :disabled="busy"
+          :aria-busy="moveInFlight ? 'true' : undefined"
           aria-label="Home Z"
           title="Home Z (G28 Z)"
           data-tid="home-z"
@@ -58,6 +60,7 @@
         </button>
       </span>
       <v-menu
+        v-if="!printLocked || !devOnlyLocked"
         v-model="menu"
         bottom
         left
@@ -87,6 +90,7 @@
           aria-label="More for Movement"
         >
           <button
+            v-if="!printLocked"
             type="button"
             class="acct-menu__item"
             role="menuitem"
@@ -127,301 +131,323 @@
       >
         The printer is busy (homing, or running a command). Moving comes back when it finishes.
       </p>
-      <div
-        v-if="!isHomed('XYZ') && !trackpadOnly"
-        class="move__callout"
-        data-tid="move-not-homed"
-      >
-        <frame-icon
-          name="home"
-          small
-        />
-        <span>Home before moving. The trackpad needs to know where the head is.</span>
-      </div>
-
-      <div
-        class="move__body"
-        :class="{ 'move__body--phone': phone, 'move__body--solo': trackpadOnly, 'move__body--dim': !isHomed('XY') && !isHomed('Z') }"
-      >
+      <template v-if="!printLocked">
+        <p
+          v-if="moveHeld"
+          class="move__note"
+          role="status"
+          data-tid="move-held"
+        >
+          Waiting for the last move to land. Your latest press goes next.
+        </p>
+        <p
+          v-else-if="moveNotice"
+          class="move__note move__note--klipper"
+          role="status"
+          data-tid="move-notice"
+        >
+          {{ moveNotice }}
+        </p>
         <div
-          class="move__zone"
-          :class="{ 'move__zone--compact': trackpadOnly }"
+          v-if="!isHomed('XYZ') && !trackpadOnly"
+          class="move__callout"
+          data-tid="move-not-homed"
+        >
+          <frame-icon
+            name="home"
+            small
+          />
+          <span>Home before moving. The trackpad needs to know where the head is.</span>
+        </div>
+
+        <div
+          class="move__body"
+          :class="{ 'move__body--phone': phone, 'move__body--solo': trackpadOnly, 'move__body--dim': !isHomed('XY') && !isHomed('Z') }"
         >
           <div
-            v-if="!trackpadOnly"
-            class="move__sub"
+            class="move__zone"
+            :class="{ 'move__zone--compact': trackpadOnly }"
           >
-            Trackpad<span>Tap to pick a spot, or drag and the head follows</span>
-          </div>
-          <div
-            class="move__padwrap"
-            :class="{ 'move__padwrap--bare': !trackpadOnly }"
-          >
-            <control-trackpad
-              v-if="plate"
-              class="move__pad"
-              :bed="plate"
-              :show-head="xyHomedHere"
-              :target="target"
-              :target-bad="!!targetProblem || !!dragRefusal"
-              :no-go="noGo"
-              :disabled="streaming ? !dragCan : (!canMoveXY || moving)"
-              :on-release="releaseOnly"
-              :step="step"
-              @pick="pick"
-              @drag-start="dragStart"
-              @drag="dragTo"
-              @drag-end="dragEnd"
-              @drag-cancel="dragCancel"
-              @release="release"
+            <div
+              v-if="!trackpadOnly"
+              class="move__sub"
             >
-              <template v-if="trackpadOnly">
-                <span
-                  v-if="target"
-                  class="move__glass move__readout"
-                  data-tid="trackpad-readout"
-                >X {{ fmt(target.x) }} · Y {{ fmt(target.y) }}</span>
-                <button
-                  v-if="jogRunning"
-                  type="button"
-                  class="move__glass move__stop"
-                  data-tid="trackpad-stop"
-                  @pointerdown.stop
-                  @click="stopJog"
-                >
-                  Stop
-                </button>
-                <span
-                  class="move__glass move__mode"
-                  role="radiogroup"
-                  aria-label="How the trackpad moves"
-                  data-tid="trackpad-mode"
-                  @pointerdown.stop
-                  @keydown.stop
-                >
+              Trackpad<span>Tap to pick a spot, or drag and the head follows</span>
+            </div>
+            <div
+              class="move__padwrap"
+              :class="{ 'move__padwrap--bare': !trackpadOnly }"
+            >
+              <control-trackpad
+                v-if="plate"
+                class="move__pad"
+                :bed="plate"
+                :show-head="xyHomedHere"
+                :target="target"
+                :target-bad="!!targetProblem || !!dragRefusal"
+                :no-go="noGo"
+                :disabled="streaming ? !dragCan : (!canMoveXY || moving)"
+                :on-release="releaseOnly"
+                :step="step"
+                @pick="pick"
+                @drag-start="dragStart"
+                @drag="dragTo"
+                @drag-end="dragEnd"
+                @drag-cancel="dragCancel"
+                @release="release"
+              >
+                <template v-if="trackpadOnly">
                   <span
-                    class="move__modewrap"
-                    :title="liveReason"
-                    data-tid="trackpad-live-wrap"
+                    v-if="target"
+                    class="move__glass move__readout"
+                    data-tid="trackpad-readout"
+                  >X {{ fmt(target.x) }} · Y {{ fmt(target.y) }}</span>
+                  <button
+                    v-if="jogRunning"
+                    type="button"
+                    class="move__glass move__stop"
+                    data-tid="trackpad-stop"
+                    @pointerdown.stop
+                    @click="stopJog"
                   >
+                    Stop
+                  </button>
+                  <span
+                    class="move__glass move__mode"
+                    role="radiogroup"
+                    aria-label="How the trackpad moves"
+                    data-tid="trackpad-mode"
+                    @pointerdown.stop
+                    @keydown.stop
+                  >
+                    <span
+                      class="move__modewrap"
+                      :title="liveReason"
+                      data-tid="trackpad-live-wrap"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        :aria-checked="liveMoving ? 'true' : 'false'"
+                        :class="{ on: liveMoving }"
+                        :disabled="!liveAvailable"
+                        :aria-description="liveAvailable ? undefined : liveReason"
+                        data-tid="trackpad-live"
+                        @click="setMode('live')"
+                      >Live</button>
+                    </span>
                     <button
                       type="button"
                       role="radio"
-                      :aria-checked="liveMoving ? 'true' : 'false'"
-                      :class="{ on: liveMoving }"
-                      :disabled="!liveAvailable"
-                      :aria-description="liveAvailable ? undefined : liveReason"
-                      data-tid="trackpad-live"
-                      @click="setMode('live')"
-                    >Live</button>
+                      :aria-checked="liveMoving ? 'false' : 'true'"
+                      :class="{ on: !liveMoving }"
+                      data-tid="trackpad-release"
+                      @click="setMode('release')"
+                    >On release</button>
                   </span>
-                  <button
-                    type="button"
-                    role="radio"
-                    :aria-checked="liveMoving ? 'false' : 'true'"
-                    :class="{ on: !liveMoving }"
-                    data-tid="trackpad-release"
-                    @click="setMode('release')"
-                  >On release</button>
-                </span>
-              </template>
-            </control-trackpad>
-          </div>
-          <div
-            v-if="trackpadOnly"
-            class="move__pick move__pick--line"
-            data-tid="trackpad-pick"
-            aria-live="polite"
-          >
-            <span
-              class="move__pick-note"
-              :class="{ 'move__pick-note--bad': !!dragRefusal || !!targetProblem }"
-              data-tid="trackpad-note"
-            >{{ target ? pickNote : tileHint }}</span>
-          </div>
-          <div
-            v-else
-            class="move__pick"
-            data-tid="trackpad-pick"
-            aria-live="polite"
-          >
-            <template v-if="target">
-              <span class="move__pick-text">
-                <b>X {{ fmt(target.x) }} · Y {{ fmt(target.y) }}</b>
-                <span
-                  class="move__pick-note"
-                  :class="{ 'move__pick-note--bad': !!dragRefusal || !!targetProblem }"
-                  data-tid="trackpad-note"
-                >{{ pickNote }}</span>
-              </span>
-              <button
-                v-if="!following"
-                type="button"
-                class="cbtn"
-                data-tid="trackpad-clear"
-                @click="clearTarget"
-              >
-                Clear
-              </button>
-              <button
-                v-if="!following"
-                type="button"
-                class="cbtn cbtn--primary"
-                :disabled="!canConfirm"
-                data-tid="trackpad-move"
-                @click="confirmMove"
-              >
-                Move here
-              </button>
-            </template>
-            <span
+                </template>
+              </control-trackpad>
+            </div>
+            <div
+              v-if="trackpadOnly"
+              class="move__pick move__pick--line"
+              data-tid="trackpad-pick"
+              aria-live="polite"
+            >
+              <span
+                class="move__pick-note"
+                :class="{ 'move__pick-note--bad': !!dragRefusal || !!targetProblem }"
+                data-tid="trackpad-note"
+              >{{ target ? pickNote : tileHint }}</span>
+            </div>
+            <div
               v-else
-              class="move__pick-note"
-            >{{ pickHint }}</span>
+              class="move__pick"
+              data-tid="trackpad-pick"
+              aria-live="polite"
+            >
+              <template v-if="target">
+                <span class="move__pick-text">
+                  <b>X {{ fmt(target.x) }} · Y {{ fmt(target.y) }}</b>
+                  <span
+                    class="move__pick-note"
+                    :class="{ 'move__pick-note--bad': !!dragRefusal || !!targetProblem }"
+                    data-tid="trackpad-note"
+                  >{{ pickNote }}</span>
+                </span>
+                <button
+                  v-if="!following"
+                  type="button"
+                  class="cbtn"
+                  data-tid="trackpad-clear"
+                  @click="clearTarget"
+                >
+                  Clear
+                </button>
+                <button
+                  v-if="!following"
+                  type="button"
+                  class="cbtn cbtn--primary"
+                  :disabled="!canConfirm"
+                  data-tid="trackpad-move"
+                  @click="confirmMove"
+                >
+                  Move here
+                </button>
+              </template>
+              <span
+                v-else
+                class="move__pick-note"
+              >{{ pickHint }}</span>
+            </div>
+          </div>
+
+          <div
+            v-if="!trackpadOnly"
+            class="move__zone"
+          >
+            <div class="move__sub">
+              Fine jog
+            </div>
+            <seg-picker
+              :options="stepOptions"
+              :value="step"
+              label="Step"
+              fill
+              @input="step = $event"
+            />
+            <div
+              class="move__jog"
+              tabindex="0"
+              role="group"
+              aria-label="Jog pad. Arrow keys step the head, Page Up and Page Down the plate."
+              data-tid="move-pad"
+              @keydown="onPadKey"
+            >
+              <div class="move__xy">
+                <template v-for="b in jogButtons">
+                  <span
+                    v-if="b.id === 'centre'"
+                    :key="b.id"
+                    class="move__dot"
+                    aria-hidden="true"
+                    data-tid="jog-centre"
+                  ><i /></span>
+                  <button
+                    v-else
+                    :key="b.id"
+                    type="button"
+                    class="move__b"
+                    :class="[`move__b--${b.id}`, { 'move__b--diag': b.diagonal }]"
+                    :aria-label="b.label"
+                    :title="b.label"
+                    :disabled="!canMoveXY"
+                    :aria-busy="moveInFlight ? 'true' : undefined"
+                    :data-tid="`jog-${b.id}`"
+                    @click="b.run()"
+                  >
+                    {{ b.text }}
+                  </button>
+                </template>
+              </div>
+              <div class="move__zcol">
+                <button
+                  type="button"
+                  class="move__b move__b--z"
+                  :aria-label="zKeys.up.label"
+                  :title="zKeys.up.title"
+                  :disabled="!canMoveZ"
+                  :aria-busy="moveInFlight ? 'true' : undefined"
+                  data-tid="jog-z-up"
+                  @click="moveBy('Z', step)"
+                >
+                  {{ zKeys.up.text }}
+                </button>
+                <control-position-readout
+                  class="move__zv"
+                  axes="Z"
+                  stack
+                />
+                <button
+                  type="button"
+                  class="move__b move__b--z"
+                  :aria-label="zKeys.down.label"
+                  :title="zKeys.down.title"
+                  :disabled="!canMoveZ"
+                  :aria-busy="moveInFlight ? 'true' : undefined"
+                  data-tid="jog-z-down"
+                  @click="moveBy('Z', -step)"
+                >
+                  {{ zKeys.down.text }}
+                </button>
+              </div>
+            </div>
           </div>
         </div>
 
         <div
           v-if="!trackpadOnly"
-          class="move__zone"
+          class="move__bar"
+          data-tid="move-position"
         >
-          <div class="move__sub">
-            Fine jog
-          </div>
-          <seg-picker
-            :options="stepOptions"
-            :value="step"
-            label="Step"
-            fill
-            @input="step = $event"
-          />
-          <div
-            class="move__jog"
-            tabindex="0"
-            role="group"
-            aria-label="Jog pad. Arrow keys step the head, Page Up and Page Down the plate."
-            data-tid="move-pad"
-            @keydown="onPadKey"
+          <template v-if="!goOpen">
+            <control-position-readout />
+            <button
+              type="button"
+              class="cbtn move__goto"
+              :disabled="!isHomed('XYZ')"
+              data-tid="move-goto"
+              @click="openGoTo"
+            >
+              Go to…
+            </button>
+          </template>
+          <form
+            v-else
+            class="move__go"
+            aria-label="Go to a position"
+            data-tid="move-go-form"
+            @submit.prevent="go"
           >
-            <div class="move__xy">
-              <template v-for="b in jogButtons">
-                <span
-                  v-if="b.id === 'centre'"
-                  :key="b.id"
-                  class="move__dot"
-                  aria-hidden="true"
-                  data-tid="jog-centre"
-                ><i /></span>
-                <button
-                  v-else
-                  :key="b.id"
-                  type="button"
-                  class="move__b"
-                  :class="[`move__b--${b.id}`, { 'move__b--diag': b.diagonal }]"
-                  :aria-label="b.label"
-                  :title="b.label"
-                  :disabled="!canMoveXY"
-                  @click="b.run()"
-                >
-                  {{ b.text }}
-                </button>
-              </template>
-            </div>
-            <div class="move__zcol">
-              <button
-                type="button"
-                class="move__b move__b--z"
-                :aria-label="zKeys.up.label"
-                :title="zKeys.up.title"
-                :disabled="!canMoveZ"
-                data-tid="jog-z-up"
-                @click="moveBy('Z', step)"
-              >
-                {{ zKeys.up.text }}
-              </button>
-              <control-position-readout
-                class="move__zv"
-                axes="Z"
-                stack
+            <label
+              v-for="(axis, i) in ['X', 'Y', 'Z']"
+              :key="axis"
+              class="move__field"
+            >
+              <span>{{ axis }}</span>
+              <number-field
+                :value="goTo[i]"
+                :decimals="2"
+                :min="axisMin[i]"
+                :max="axisMax[i]"
+                :label="`${axis} to go to`"
+                @change="setGoTo(i, $event)"
               />
-              <button
-                type="button"
-                class="move__b move__b--z"
-                :aria-label="zKeys.down.label"
-                :title="zKeys.down.title"
-                :disabled="!canMoveZ"
-                data-tid="jog-z-down"
-                @click="moveBy('Z', -step)"
-              >
-                {{ zKeys.down.text }}
-              </button>
-            </div>
-          </div>
+            </label>
+            <span
+              class="move__pick-note move__go-note"
+              :class="{ 'move__pick-note--bad': !!goProblem }"
+              data-tid="move-go-note"
+            >{{ goProblem || goNote }}</span>
+            <button
+              type="button"
+              class="cbtn"
+              data-tid="move-go-cancel"
+              @click="goOpen = false"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              class="cbtn cbtn--primary"
+              :disabled="!canGo"
+              data-tid="move-go"
+            >
+              Go
+            </button>
+          </form>
         </div>
-      </div>
-
-      <div
-        v-if="!trackpadOnly"
-        class="move__bar"
-        data-tid="move-position"
-      >
-        <template v-if="!goOpen">
-          <control-position-readout />
-          <button
-            type="button"
-            class="cbtn move__goto"
-            :disabled="!isHomed('XYZ')"
-            data-tid="move-goto"
-            @click="openGoTo"
-          >
-            Go to…
-          </button>
-        </template>
-        <form
-          v-else
-          class="move__go"
-          aria-label="Go to a position"
-          data-tid="move-go-form"
-          @submit.prevent="go"
-        >
-          <label
-            v-for="(axis, i) in ['X', 'Y', 'Z']"
-            :key="axis"
-            class="move__field"
-          >
-            <span>{{ axis }}</span>
-            <number-field
-              :value="goTo[i]"
-              :decimals="2"
-              :min="axisMin[i]"
-              :max="axisMax[i]"
-              :label="`${axis} to go to`"
-              @change="setGoTo(i, $event)"
-            />
-          </label>
-          <span
-            class="move__pick-note move__go-note"
-            :class="{ 'move__pick-note--bad': !!goProblem }"
-            data-tid="move-go-note"
-          >{{ goProblem || goNote }}</span>
-          <button
-            type="button"
-            class="cbtn"
-            data-tid="move-go-cancel"
-            @click="goOpen = false"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            class="cbtn cbtn--primary"
-            :disabled="!canGo"
-            data-tid="move-go"
-          >
-            Go
-          </button>
-        </form>
-      </div>
+      </template>
     </template>
 
     <control-z-offset
@@ -441,6 +467,7 @@ import { DragFollow, controlDragHost } from '@/services/control/drag-follow'
 import { JogStream, type JogStatus } from '@/services/control/jog-stream'
 import { readTrackpadMode, trackpadLiveGate, writeTrackpadMode, type TrackpadMode } from '@/services/control/trackpad-mode'
 import { zKeyWords } from '@/services/control/z-keys'
+import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
 import type { MovePlan } from '@/services/control/safe-move'
 import ControlCard from './ControlCard.vue'
 import ControlTrackpad from './ControlTrackpad.vue'
@@ -776,11 +803,9 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     return this.pill === 'Homed' ? 'ok' : 'warn'
   }
 
+  /** Mid-print the toolhead has no controls here at all (KAN-2606): this plain line stands in for them. */
   get printingNote (): string {
-    const file = (this.$store.state.printer.printer.print_stats?.filename as string | undefined) ?? ''
-    const name = file.split('/').pop()?.replace(/\.gcode$/i, '') ?? ''
-    const what = name ? `${name} is printing.` : 'A print is running.'
-    return `${what} Moving comes back when it ends. Print mode and Advanced stay live, to change speed and flow mid-print.`
+    return MOVE_OFF_WHILE_PRINTING
   }
 
   /** Settings › Moving and extruding's step sizes for the head and the plate, one picker for both. */
@@ -995,7 +1020,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   confirmMove () {
     const place = this.targetPlace
     if (!this.canConfirm || !place) return
-    if (this.moveTo(place)) this.target = null
+    if (this.moveTo(place) === true) this.target = null
   }
 
   // -- keys --------------------------------------------------------------------
@@ -1061,7 +1086,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
 
   go () {
     if (!this.canGo) return
-    if (this.moveTo(this.goPlace)) this.goOpen = false
+    if (this.moveTo(this.goPlace) === true) this.goOpen = false
   }
 }
 </script>
@@ -1082,6 +1107,16 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     margin: 0 0 12px;
     color: var(--m3d-text-muted);
     font-size: 13px;
+  }
+
+  .move__note--klipper {
+    color: var(--m3d-warning);
+  }
+
+  .move__b[aria-busy='true'],
+  .move__hbtn[aria-busy='true'] {
+    cursor: progress;
+    opacity: 0.6;
   }
 
   .move__callout {

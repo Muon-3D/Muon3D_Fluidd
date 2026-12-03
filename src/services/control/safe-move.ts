@@ -24,6 +24,7 @@
  * so it counts as within notch height. (Upstream Fluidd's toolhead widgets,
  * which send moves directly, are no longer mounted by any page.)
  */
+import Vue from 'vue'
 
 export interface NoGoRegion {
   min: [number, number]
@@ -163,7 +164,7 @@ export function settleMs (travelMs = 0): number {
  * position it was planned from. Counted in SocketActions.printerGcodeScript;
  * an answer, an error or a dropped connection all end a script.
  */
-export const scriptsInFlight = { count: 0 }
+export const scriptsInFlight = Vue.observable({ count: 0 })
 
 export function trackScript (answer: Promise<unknown> | undefined) {
   if (!answer) return answer
@@ -268,6 +269,14 @@ export function handMoveSettling (gcodePosition: number[] | undefined, printer: 
   const arrived = Array.isArray(gcodePosition) && target.every((v, i) => Math.abs(Number(gcodePosition[i]) - v) < 0.02)
   if (arrived || now > handMoveLock.until) { handMoveLock.target = null; return false }
   return true
+}
+
+/** Is the last hand move still on its way? The same as handMoveSettling, but only looks: it never clears the lock, so a getter can read it. */
+export function handMovePending (gcodePosition: number[] | undefined, printer: string, now = Date.now()): boolean {
+  const target = handMoveLock.target
+  if (!target || printer !== handMoveLock.printer) return false
+  const arrived = Array.isArray(gcodePosition) && target.every((v, i) => Math.abs(Number(gcodePosition[i]) - v) < 0.02)
+  return !arrived && now <= handMoveLock.until
 }
 
 const round = (v: number) => Math.round(v * 1000) / 1000

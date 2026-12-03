@@ -5,6 +5,7 @@ import ControlTrackpad from '../ControlTrackpad.vue'
 import { panelStore, panelStubs, waits } from './panel-fixture'
 import { SETTLE_MARGIN_MS, SETTLE_MS, handMoveLock, handMoveSettling, headStatus, lockHandMove, scriptsInFlight } from '@/services/control/safe-move'
 import { bedToPixel, regionRect } from '@/services/control/trackpad'
+import { clearHeld, clearNotice } from '@/services/control/hand-queue'
 import { X_RIGHT, Y_BACK } from '@/services/machine/orientation'
 
 const socket = vi.hoisted(() => ({ printerGcodeScript: vi.fn() }))
@@ -27,7 +28,7 @@ function show ({ head = [150, 100, 10] as number[], bedMesh = M1_BED_MESH as unk
 }
 
 beforeEach(() => { headStatus.fresh = true; scriptsInFlight.count = 0 })
-afterEach(() => { socket.printerGcodeScript.mockClear(); bus.$emit.mockClear(); handMoveLock.target = null; vi.restoreAllMocks() })
+afterEach(() => { socket.printerGcodeScript.mockClear(); bus.$emit.mockClear(); handMoveLock.target = null; clearHeld(); clearNotice(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 describe('the jog pad and the trackpad agree on every direction', () => {
   const bed = { min: [0, -10] as [number, number], max: [200.1, 174.1] as [number, number] }
@@ -134,24 +135,27 @@ describe('the lock lasts as long as the move', () => {
 })
 
 describe('KAN-1745', () => {
-  it('a diagonal is refused while the last hand move is still on its way, with no no-go regions too', () => {
+  it('a diagonal is held, not sent, while the last hand move is still on its way, with no no-go regions too', () => {
     const s = show({ head: [140, 100, 10], bedMesh: null })
     lockHandMove([150, 100, 10], s.vm.panelTarget)
     s.vm.jogButtons.find((b: { id: string }) => b.id === 'ne').run()
     expect(sent()).toEqual([])
-    expect(bus.$emit).toHaveBeenCalledWith('Wait for the head to finish moving.', { type: 'warning' })
+    expect(s.vm.moveHeld).toBe(true)
+    expect(bus.$emit).not.toHaveBeenCalled()
     s.wrapper.destroy()
   })
 
   it('a lifted plan waits for a lagging position, then is planned from the commanded one', () => {
     // Sent to 60,20 low down; the printer still reports 40,20.
     const s = show({ head: [40, 20, 1] })
+    vi.useFakeTimers()
     lockHandMove([60, 20, 1], s.vm.panelTarget)
-    expect(s.vm.moveTo({ X: 140, Y: 20 })).toBe(false)
+    expect(s.vm.moveTo({ X: 140, Y: 20 })).toBe('held') // taken, and held
     expect(sent()).toEqual([])
+    expect(s.vm.moveHeld).toBe(true)
     s.store.state.printer.printer.toolhead.position = [60, 20, 1, 0]
     s.store.state.printer.printer.gcode_move.gcode_position = [60, 20, 1, 0]
-    expect(s.vm.moveTo({ X: 140, Y: 20 })).toBe(true)
+    vi.advanceTimersByTime(250)
     expect(sent()).toEqual(['SAVE_GCODE_STATE NAME=_ui_movement\nG90\nG1 Z6 F600\nG1 X140 Y20 F7800\nG1 Z1 F600\nRESTORE_GCODE_STATE NAME=_ui_movement'])
     s.wrapper.destroy()
   })

@@ -231,9 +231,11 @@ test.describe('OV-28 / KAN-2120: your own moves never lock the panel', () => {
     const pad = tile.getByTestId('move-trackpad')
     await pad.scrollIntoViewIfNeeded()
     printer.report({ print_stats: { state: 'printing', filename: 'benchy.gcode' }, virtual_sdcard: { is_active: true, progress: 0.2 }, idle_timeout: { state: 'Printing' } })
-    await expect(pad).toHaveAttribute('aria-disabled', 'true')
+    // KAN-2606: mid-print the controls are not there at all, only a plain line (they used to be greyed out).
+    await expect(pad).toHaveCount(0)
     await expect(tile.getByText('Locked while printing')).toBeVisible()
-    await expect(page.locator('[data-tile="jog"]').getByRole('button', { name: 'Head right' })).toBeDisabled()
+    await expect(tile.getByTestId('move-printing')).toHaveText('Moving the toolhead is off while printing.')
+    await expect(page.locator('[data-tile="jog"]').getByRole('button', { name: 'Head right' })).toHaveCount(0)
   })
 
   test('busy with something that is not your move (homing, a macro): greyed out, but not "printing"', async ({ page, open }) => {

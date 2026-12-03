@@ -89,12 +89,12 @@ test.describe('Motors off in the Position tile', () => {
     await expect(page.locator('[data-tile="motors"]')).toHaveCount(0)
   })
 
-  test('is off while a print runs (negative control: nothing is sent)', async ({ page, open }) => {
+  test('is not offered while a print runs (negative control: nothing is sent)', async ({ page, open }) => {
     const printer = await start(page, { print_stats: { state: 'printing', filename: 'cube.gcode' }, idle_timeout: { state: 'Printing' }, virtual_sdcard: { is_active: true, progress: 0.3 } })
     await open('/')
     const button = page.locator('[data-tile="position"]').getByTestId('motors-off')
-    await expect(button).toBeDisabled()
-    await button.click({ force: true }).catch(() => {})
+    // KAN-2606: mid-print the tile shows no toolhead controls at all, so there is nothing to press.
+    await expect(button).toHaveCount(0)
     expect(printer.gcode).toEqual([])
   })
 })

@@ -160,7 +160,7 @@ export class DragFollow {
 export interface ControlMoveContext {
   moveRefusal: (place: { X?: number, Y?: number, Z?: number }) => string
   handMoveWait: () => string
-  moveTo: (place: { X?: number, Y?: number, Z?: number }) => boolean
+  moveTo: (place: { X?: number, Y?: number, Z?: number }) => boolean | 'held'
 }
 
 /**
@@ -173,6 +173,6 @@ export function controlDragHost (vm: ControlMoveContext): DragFollowHost {
   return {
     refusal: target => vm.moveRefusal(target),
     waiting: () => !!vm.handMoveWait(),
-    send: target => vm.moveTo(target)
+    send: target => vm.moveTo(target) !== false
   }
 }
