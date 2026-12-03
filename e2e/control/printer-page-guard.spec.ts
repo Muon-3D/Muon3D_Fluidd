@@ -49,7 +49,7 @@ async function measure (page: Page): Promise<Snapshot> {
     }
     const boxes: Record<string, ReturnType<typeof round> | null> = {}
     const text: Record<string, string[]> = {}
-    const lines = (el: Element) => [...new Set(((el as HTMLElement).innerText || '').split('\n').map(l => l.trim()).filter(l => l && !/\d/.test(l)))].sort()
+    const lines = (el: Element) => [...new Set(((el as HTMLElement).innerText || '').split('\n').map(l => l.trim().toLowerCase()).filter(l => l && !/\d/.test(l)))].sort()
     for (const [key, selector] of regions) {
       const el = document.querySelector(selector)
       boxes[key] = el && visible(el) ? round(el.getBoundingClientRect()) : null
@@ -78,6 +78,16 @@ async function capture (page: Page, theme: Theme): Promise<Snapshot> {
   await expect(page.locator(PAGE_ROOT)).toBeVisible()
   await expect(page.locator('.v-application').first()).toHaveClass(new RegExp(`theme--${theme}`))
   await page.evaluate(() => document.fonts.ready)
+  // The Overview draws its widgets as they scroll into view, so its height and text differ between two loads that
+  // stopped at different places. Walk the whole page first, then measure from the top: every widget is drawn.
+  await page.evaluate(async () => {
+    const scroller = document.scrollingElement as HTMLElement
+    for (let y = 0; y < scroller.scrollHeight; y += 300) {
+      window.scrollTo(0, y)
+      await new Promise(resolve => setTimeout(resolve, 60))
+    }
+    window.scrollTo(0, 0)
+  })
   await page.waitForLoadState('networkidle')
   let previous = JSON.stringify(await measure(page))
   for (let i = 0; i < 8; i++) {
