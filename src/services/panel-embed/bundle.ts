@@ -22,7 +22,7 @@ import { classifyPanelResponse, type PanelOnPrinter } from './served'
  * Over Bluetooth the page is never fetched (KAN-6069): it is 1.9 MB (about 500 KB
  * gzipped) and the radio link that carries it also carries everything else, so one
  * pull of it starved the link until the printer dropped it. A kept copy is shown;
- * with none the screen says it needs a network connection.
+ * with none the screen says it needs Wi-Fi or Muon3D, because Bluetooth is too slow to load it.
  */
 export interface PanelCopy {
   etag: string

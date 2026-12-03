@@ -69,7 +69,7 @@ import { activationState } from '@/services/muon-cloud/activate'
 import { discoverPrinters } from '@/services/muon-cloud/discovery'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import {
-  bluetoothCarrying,
+  remoteRouteKind,
   bluetoothDeviceFor,
   bluetoothDropped,
   bluetoothDroppedAt,
@@ -432,7 +432,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     if (cloudState.activePrinterId?.toLowerCase() === id.toLowerCase()) {
       if (bluetoothDropped(id)) return null
       if (!live) return null
-      return bluetoothCarrying(id) ? 'ble' : 'cloud'
+      return remoteRouteKind(id)
     }
     return live ? 'lan' : null
   }

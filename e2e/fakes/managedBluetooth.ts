@@ -2,7 +2,7 @@ import Vue from 'vue'
 import store from '../../src/store'
 import { appInit } from '../../src/init'
 import { IrohPrinter, dialPrinter } from '../../src/services/muon-cloud/iroh'
-import { useBluetoothFor, remoteRouteLabel, bluetoothDropped, stopUsingBluetoothFor } from '../../src/services/muon-ble/link'
+import { useBluetoothFor, remoteRouteLabel, bluetoothDropped, stopUsingBluetoothFor, releaseBluetoothLink, noteBluetoothDropped } from '../../src/services/muon-ble/link'
 import { MUON_BLE_INFO, MUON_BLE_TX } from '../../src/services/muon-ble/webBluetooth'
 import { cloudState } from '../../src/services/muon-cloud/state'
 import { ManagedIrohPrinterTransport } from '../../src/services/managed-transport'
@@ -18,8 +18,8 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
   const counts = { dials: 0, routes: [] as Array<string | undefined>, closes: 0, identities: 0, aux: 0, sockets: 0, policyRefusals: 0, rpc: [] as string[], refusedMethods: [] as string[] }
   // `dropAfter`: bytes after which the next upload's session is cut once (a short drop mid-upload).
   const upload = { pause: false, stall: false, dropAfter: 0, calls: 0, attempts: [] as Array<{ name: string, size: number, root: string, path: string, checksum: string, completed: boolean }> }
-  // `ws`: Moonraker's own messages stop while the radio stays alive (the first load queued ahead of them).
-  const silence = { ws: false }
+  // `ws`: Moonraker's own messages stop while the radio stays alive (the first load queued ahead of them). `radio`: the printer says nothing over the radio (the link is up, nothing carried).
+  const silence = { ws: false, radio: false }
   const notices = new Set<(message: string) => void>()
   const policyMessage = 'muon-link policy refused this request: not on the remote allowlist; unlisted endpoints are Owner-only by default'
   const device: any = new EventTarget()
@@ -35,7 +35,7 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
       radio = true
       // The printer speaks over the radio (QUIC keep-alive): only that makes "Via Bluetooth" true (KAN-2531).
       speaker ??= setInterval(() => {
-        if (!radio) return
+        if (!radio || silence.radio) return
         tx.value = new DataView(new Uint8Array([0x4b]).buffer)
         tx.dispatchEvent(new Event('characteristicvaluechanged'))
       }, 1000)
@@ -197,6 +197,9 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
     upload,
     silence,
     forgetBluetooth: () => stopUsingBluetoothFor(ID),
+    // The radio link is hung up but Bluetooth stays the person's chosen route (KAN-7832): not connected, nothing else chosen.
+    releaseLink: () => releaseBluetoothLink(ID),
+    dropRoute: () => noteBluetoothDropped(ID, 'The Bluetooth link dropped.'),
     cutSession: () => wires.forEach(w => w.close()),
     refuseIdentity: connectedEndpointId,
     refuseRpc: () => Vue.$socket.emit('machine.update.status'),
