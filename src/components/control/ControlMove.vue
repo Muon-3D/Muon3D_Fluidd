@@ -201,6 +201,7 @@
                     v-if="target"
                     class="move__glass move__readout"
                     data-tid="trackpad-readout"
+                  >X {{ fmt(target.x) }} · Y {{ fmt(target.y) }}</span>
                   <button
                     v-if="jogRunning"
                     type="button"
@@ -211,7 +212,6 @@
                   >
                     Stop
                   </button>
-                  >X {{ fmt(target.x) }} · Y {{ fmt(target.y) }}</span>
                   <span
                     class="move__glass move__mode"
                     role="radiogroup"

@@ -362,7 +362,7 @@ export const SocketActions = {
           script: gcode
         },
         wait,
-        handMove
+        ...(handMove ? { handMove: true } : {})
       }
     ) as Promise<unknown> | undefined)
   },

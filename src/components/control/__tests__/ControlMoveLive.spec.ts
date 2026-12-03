@@ -69,7 +69,8 @@ describe('Trackpad Live is a runtime check', () => {
     expect(s.vm.liveAvailable).toBe(false)
     expect(s.vm.liveReason).toBe('Not while printing')
     expect(s.vm.liveMoving).toBe(false)
-    expect(s.wrapper.find('[data-tid="trackpad-live"]').attributes('disabled')).toBeDefined()
+    // The pad itself is not drawn mid-print (KAN-2606), so there is no button to press.
+    expect(s.wrapper.find('[data-tid="trackpad-live"]').exists()).toBe(false)
     s.pad.vm.$emit('drag-start', { x: 110, y: 100 })
     vi.advanceTimersByTime(1000)
     expect(sent()).toEqual([])

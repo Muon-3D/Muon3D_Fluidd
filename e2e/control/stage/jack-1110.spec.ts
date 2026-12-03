@@ -456,7 +456,7 @@ test.describe('the Trackpad panel', () => {
     await expect(tile.getByText('Fine jog')).toHaveCount(0)
   })
 
-  test('greys out and is disabled while the printer is moving, and is still there', async ({ page, open }) => {
+  test('is gone while a print runs (KAN-2606), and comes back when it is over', async ({ page, open }) => {
     const printer = await usePrinter(page, PRESETS.idleHomed())
     await open('/')
     const tile = page.locator('[data-tile="trackpad"]')
@@ -466,20 +466,13 @@ test.describe('the Trackpad panel', () => {
     await expect(pad).not.toHaveAttribute('aria-disabled', 'true')
     const sent = printer.gcode.length
     printer.report({ print_stats: { state: 'printing', filename: 'benchy.gcode' }, virtual_sdcard: { is_active: true, progress: 0.2 }, idle_timeout: { state: 'Printing' } })
-    await expect(pad).toBeVisible()
-    await expect(pad).toHaveAttribute('aria-disabled', 'true')
-    await expect.poll(() => pad.evaluate(e => Number(getComputedStyle(e).opacity))).toBeLessThan(0.8)
-    await expect(tile.getByTestId('home-all')).toBeDisabled()
-    const b = (await pad.boundingBox())!
-    await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2)
-    await page.mouse.move(b.x + 20, b.y + 20)
-    await page.mouse.down()
-    await page.mouse.move(b.x + b.width - 20, b.y + b.height - 20, { steps: 6 })
-    await page.mouse.up()
-    // Nothing was sent by touching it.
+    // Mid-print the toolhead controls are not shown at all: nothing to touch, nothing sent.
+    await expect(pad).toHaveCount(0)
+    await expect(tile.getByTestId('home-all')).toHaveCount(0)
     expect(printer.gcode.length).toBe(sent)
     // And it comes back when the print is over.
     printer.report({ print_stats: { state: 'standby', filename: '' }, virtual_sdcard: { is_active: false, progress: 0 }, idle_timeout: { state: 'Ready' } })
+    await expect(pad).toBeVisible()
     await expect(pad).not.toHaveAttribute('aria-disabled', 'true')
   })
 
