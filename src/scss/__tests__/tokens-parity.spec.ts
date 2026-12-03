@@ -52,7 +52,7 @@ function extractBlock (css: string, header: RegExp, label: string): Decls {
   const m = header.exec(css)
   if (!m) throw new Error(`Control block not found: ${label}`)
   let depth = 1
-  let i = m.index + m[0].length
+  const i = m.index + m[0].length
   const tokens = /#\{[^}]*\}|\{|\}/g
   tokens.lastIndex = i
   let end = -1
