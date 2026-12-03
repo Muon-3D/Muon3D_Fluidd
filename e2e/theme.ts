@@ -14,6 +14,6 @@ export type Theme = 'light' | 'dark'
 
 export async function useAppearance (page: Page, theme: Theme) {
   await page.addInitScript((value: string) => {
-    localStorage.setItem('muon3d.appearance', value)
+    try { localStorage.setItem('muon3d.appearance', value) } catch { /* about:blank */ }
   }, JSON.stringify({ mode: theme }))
 }

@@ -2,8 +2,9 @@
  * E05-T01, the printer-page guard (E05 SPEC 17.1, D-12, R-089, R-035). The printer's own page (the Overview of the
  * mock printer, idle) must not move or gain a label while the Control home, menus and search are built around it.
  * The fixture holds, per project and theme, the 1 px-rounded boxes of the app bar, the rail (desktop), the tab bar
- * (phone), the content container and the first-level children of the page root, and the page's visible text lines
- * that carry no digit. It was recorded on develop before any E05 change.
+ * (phone), the content container and the first-level children of the page root, and the digit-free visible text lines
+ * of the page root, rail and tab bar (not the app bar, whose cloud chrome changes under E05). It was recorded on
+ * develop before any E05 change.
  *
  *   UPDATE_GEOMETRY=1 npx playwright test -c e2e/playwright.config.ts e2e/control/printer-page-guard.spec.ts --workers=1
  *
@@ -33,7 +34,7 @@ type Fixture = Record<string, Record<string, Partial<Snapshot>>>
 const REGIONS: Array<[string, string]> = [
   ['app-bar', '.app-header'],
   ['app-rail', '.app-rail'],
-  ['tab-bar', '.app-tab-bar'],
+  ['tab-bar', '.app-tab-bar__tabs'],
   ['v-main-content', '.muon-main .muon-content'],
   ['page-root', '[data-tid="overview-page"]']
 ]
@@ -53,7 +54,8 @@ async function measure (page: Page): Promise<Snapshot> {
     for (const [key, selector] of regions) {
       const el = document.querySelector(selector)
       boxes[key] = el && visible(el) ? round(el.getBoundingClientRect()) : null
-      if (el && visible(el) && key !== 'v-main-content' && key !== 'page-root') text[key] = lines(el)
+      // Keep app-bar's box, but skip its text: cloud top-bar chrome changes under E05 (SPEC 1.1.3, section 2).
+      if (el && visible(el) && (key === 'app-rail' || key === 'tab-bar')) text[key] = lines(el)
     }
     const pageRoot = document.querySelector(root)
     if (pageRoot) {

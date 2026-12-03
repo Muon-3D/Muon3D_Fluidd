@@ -44,7 +44,7 @@ test('printer-served Control has none of the E05 UI', async ({ page }) => {
     await visit(page, path)
     // The phone's bar of an open printer shows the printer switch instead of the wordmark.
     const phoneOnPrinter = (page.viewportSize()?.width ?? 1440) < 600 && path !== '/'
-    if (!phoneOnPrinter) await expect(page.getByTestId('header-brand')).toBeVisible()
+    await expect(page.getByTestId(phoneOnPrinter ? 'printer-switch' : 'header-brand')).toBeVisible()
     for (const tid of ABSENT_IDS) {
       // The old header's Bluetooth control renders as before: it is a different element, not `nearby-button`.
       await expect(page.getByTestId(tid), `${path}: ${tid}`).toHaveCount(0)
