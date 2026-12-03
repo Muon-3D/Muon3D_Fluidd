@@ -28,7 +28,10 @@ async function visit (page: Page, path: string) {
   // Leave the last page first (its printer socket closes): loading Control over a loaded Control is slow to settle in CI.
   await page.goto('about:blank')
   // 'commit': Control may replace the address while it loads (a printer's own address opens that printer).
-  await page.goto(path, { waitUntil: 'commit' })
+  // A load that Control itself replaces mid-way (the address changes) ends ERR_ABORTED: the page that follows is the one wanted.
+  await page.goto(path, { waitUntil: 'commit' }).catch(error => {
+    if (!String(error).includes('ERR_ABORTED')) throw error
+  })
   await ready(page)
 }
 

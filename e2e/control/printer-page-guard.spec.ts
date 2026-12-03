@@ -136,7 +136,12 @@ test.beforeEach(async ({ page }) => {
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
 })
 
-/** Regions that grow with the page's content (the scrolling column): their height is not a layout, only x, y and width are. */
+/**
+ * The only dimension not compared: the height of the regions that grow with the page's content (the scrolling column).
+ * Measured on CI, two loads of the same idle page differ there by about 26 px (Overview widgets settle at different
+ * heights), so comparing it would flake. Their x, y and width are compared, and every other region (app bar, rail, tab
+ * bar, the page header) keeps all four numbers.
+ */
 const CONTENT_HEIGHT = new Set(['v-main-content', 'page-root', 'page-root > overview-grid'])
 
 // One page per theme and test: a second load on the same page of this app is slow to settle on a CI runner.
