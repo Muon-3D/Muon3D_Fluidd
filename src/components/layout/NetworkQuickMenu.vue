@@ -39,7 +39,7 @@
     >
       <header class="netq__head">
         <frame-icon
-          :name="remote ? 'cloud' : 'wifi'"
+          :name="icon || (remote ? 'cloud' : 'wifi')"
           small
         />
         <div>
@@ -99,6 +99,10 @@ export default class NetworkQuickMenu extends Vue {
 
   @Prop({ type: Boolean })
   readonly remote?: boolean
+
+  /** The route's icon name when it is not just cloud or Wi-Fi (Bluetooth). */
+  @Prop({ type: String, default: '' })
+  readonly icon!: string
 
   @Prop({ type: Boolean })
   readonly compact?: boolean

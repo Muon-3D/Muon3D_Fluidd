@@ -93,12 +93,15 @@
           :title="routeTitle"
           :detail="routeDetail"
           :remote="remote"
+          :icon="routeIcon"
           :compact="compact"
         >
           <span class="app-rail__route">
             <span class="app-rail__route-title">
               <frame-icon
-                :name="remote ? 'cloud' : 'wifi'"
+                :name="routeIcon"
+                data-tid="route-icon"
+                :data-route-icon="routeIcon"
                 small
                 :class="remote ? 'app-rail__route-icon--remote' : 'app-rail__route-icon'"
               />
@@ -127,7 +130,7 @@ import FrameMixin from '@/mixins/frame'
 import BrowserMixin from '@/mixins/browser'
 import { ALL_PRINTERS_KEY, LIBRARY_KEY, type Section } from '@/router/printerSections'
 import { cloudState } from '@/services/muon-cloud/state'
-import { remoteRouteLabel } from '@/services/muon-ble/link'
+import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { networkRouteLabel } from '@/services/hotspot/model'
 import { hostOf } from '@/services/muon-cloud/directory'
 import { probeSlicer } from '@/services/slicer-bridge/slicerUrl'
@@ -178,6 +181,11 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
   /** Through Muon3D's service, rather than straight to the printer. */
   get remote (): boolean {
     return !!cloudState.activePrinterId
+  }
+
+  /** The transport's own icon: Bluetooth while that is the route, the cloud through Muon3D, Wi-Fi on this network (KAN-7833). */
+  get routeIcon (): 'bluetooth' | 'cloud' | 'wifi' {
+    return this.remote ? remoteRouteIcon(cloudState.activePrinterId) : 'wifi'
   }
 
   get routeTitle (): string {

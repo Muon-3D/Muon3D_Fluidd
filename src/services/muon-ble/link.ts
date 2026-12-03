@@ -489,11 +489,28 @@ export function bluetoothLinkUp (printerId: string): boolean {
  * one label for every place that names the route (title, rail, reconnect
  * screen, menus), from the same truth as the Bluetooth badge (KAN-1566).
  */
-export function remoteRouteLabel (printerId: string | null | undefined): 'Via Bluetooth' | 'Through Muon3D' | 'Bluetooth dropped' {
+export function remoteRouteLabel (printerId: string | null | undefined): 'Via Bluetooth' | 'Through Muon3D' | 'Bluetooth dropped' | 'Bluetooth not connected' | 'Bluetooth, waiting for the printer…' | 'Through Muon3D, Bluetooth not answering' {
   if (!printerId) return 'Through Muon3D'
   // Radio truth (KAN-2531): "Via Bluetooth" only while the printer is heard over the radio.
   if (bluetoothCarrying(printerId)) return 'Via Bluetooth'
-  return bluetoothDropped(printerId) ? 'Bluetooth dropped' : 'Through Muon3D'
+  if (bluetoothDropped(printerId)) return 'Bluetooth dropped'
+  if (!wantsBluetoothFor(printerId)) return 'Through Muon3D'
+  // Bluetooth is the held route (KAN-7832, D-080), but the held choice is not the carrier: when the relay really answers
+  // (the fall-back note is set) the session is on Muon3D, and that is said. Otherwise nothing carries yet, and it is Bluetooth's.
+  if (bluetoothFellBack(printerId)) return 'Through Muon3D, Bluetooth not answering'
+  return bluetoothLinkUp(printerId) ? 'Bluetooth, waiting for the printer…' : 'Bluetooth not connected'
+}
+
+/** The route's icon name, from the same truth as its label: Bluetooth while it carries or is held with nothing else carrying, else the cloud (KAN-7833). */
+export function remoteRouteIcon (printerId: string | null | undefined): 'bluetooth' | 'cloud' {
+  if (!printerId) return 'cloud'
+  if (bluetoothCarrying(printerId)) return 'bluetooth'
+  return wantsBluetoothFor(printerId) && !bluetoothFellBack(printerId) ? 'bluetooth' : 'cloud'
+}
+
+/** Which transport a managed session is on: 'ble' while Bluetooth carries or is held with nothing else carrying, else 'cloud'. One truth for every surface. */
+export function remoteRouteKind (printerId: string | null | undefined): 'ble' | 'cloud' {
+  return remoteRouteIcon(printerId) === 'bluetooth' ? 'ble' : 'cloud'
 }
 
 /** Why the open went on through Muon3D though Bluetooth was chosen, or null. */
