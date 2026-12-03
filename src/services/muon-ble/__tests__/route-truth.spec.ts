@@ -17,6 +17,7 @@ import {
   releaseBluetoothLink,
   remoteRouteLabel,
   remoteRouteIcon,
+  remoteRouteKind,
   stopUsingBluetoothFor,
   useBluetoothFor,
   wantsBluetoothFor
@@ -68,14 +69,21 @@ describe('the real route is the link that is up, not the click (KAN-1396)', () =
       expect(bluetoothCarrying(EID)).toBe(false)
       expect(remoteRouteLabel(EID)).toBe('Bluetooth, waiting for the printer…')
       expect(bluetoothFellBack(EID)).toBeNull()
+      // Silent but not fallen back: Bluetooth's, still waiting.
+      expect(remoteRouteIcon(EID)).toBe('bluetooth')
+      expect(remoteRouteKind(EID)).toBe('ble')
       await vi.advanceTimersByTimeAsync(NOT_ON_BLUETOOTH_MS + 2000)
       expect(bluetoothCarrying(EID)).toBe(false)
-      expect(remoteRouteLabel(EID)).toBe('Bluetooth, waiting for the printer…')
       expect(bluetoothFellBack(EID)).toBe(NOT_ON_BLUETOOTH_REASON)
+      // The relay really is carrying (KAN-7832, D-080: the held choice is not the carrier): Muon3D, and the cloud icon.
+      expect(remoteRouteLabel(EID)).toBe('Through Muon3D, Bluetooth not answering')
+      expect(remoteRouteIcon(EID)).toBe('cloud')
+      expect(remoteRouteKind(EID)).toBe('cloud')
       // The printer then speaks over the radio: it is on Bluetooth after all, and the note goes.
       printer.notify(new Uint8Array([7]))
       await vi.advanceTimersByTimeAsync(1500)
       expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
+      expect(remoteRouteKind(EID)).toBe('ble')
       expect(bluetoothFellBack(EID)).toBeNull()
     } finally {
       vi.useRealTimers()
@@ -401,7 +409,7 @@ describe('the chosen route is the only route, and a drop is said, not hidden (KA
       expect(bluetoothDropped(EID)).toBeNull()
       expect(link!.isOpen()).toBe(true)
       expect(bluetoothFellBack(EID)).toBe(NOT_ON_BLUETOOTH_REASON)
-      expect(remoteRouteLabel(EID)).toBe('Bluetooth, waiting for the printer…')
+      expect(remoteRouteLabel(EID)).toBe('Through Muon3D, Bluetooth not answering')
     } finally {
       vi.useRealTimers()
     }

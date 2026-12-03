@@ -80,6 +80,7 @@ test('when the relay answers anyway, it says the session is not on Bluetooth and
   // NOT_ON_BLUETOOTH_MS is 10 s of silence from the printer on the radio, checked every second.
   await expect(banner(page)).toContainText('not over Bluetooth', { timeout: 30_000 })
   await expect(banner(page)).toContainText('Connect over Bluetooth again to retry')
-  expect(await label(page)).toBe('Bluetooth, waiting for the printer…')
+  // Fallen back: the relay really carries it, and the label says so.
+  expect(await label(page)).toBe('Through Muon3D, Bluetooth not answering')
   if (!isMobile) await expect(page.getByText('Via Bluetooth', { exact: true })).toHaveCount(0)
 })
