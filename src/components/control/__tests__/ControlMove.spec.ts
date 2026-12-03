@@ -251,10 +251,33 @@ it('Motors off sends M84 at once, and is only in the menu', async () => {
   const motors = s.wrapper.find('[data-tid="motors-off"]')
   expect(motors.attributes('role')).toBe('menuitem')
   expect(motors.element.closest('.move__bar')).toBeNull()
-  expect(s.wrapper.find('.move__hhomes [data-tid="home-z"]').exists()).toBe(true)
+  expect(s.wrapper.find('[data-tid="move-homes"] [data-tid="home-z"]').exists()).toBe(true)
   await motors.trigger('click')
   expect(sent()).toEqual(['M84'])
   expect(s.confirm).not.toHaveBeenCalled()
+  s.wrapper.destroy()
+})
+
+it('has one Home all (G28) and a Home XY (G28 X Y) in the header (KAN-6008)', async () => {
+  const s = show()
+  expect(s.wrapper.findAll('[data-tid="home-all"]')).toHaveLength(1)
+  await s.wrapper.find('[data-tid="home-all"]').trigger('click')
+  expect(sent()).toEqual(['G28'])
+  await s.wrapper.find('[data-tid="home-xy"]').trigger('click')
+  expect(sent()).toEqual(['G28', 'G28 X Y'])
+  expect(s.wrapper.find('[data-tid="home-xy-reason"]').exists()).toBe(false)
+  s.wrapper.destroy()
+})
+
+it('Home XY is disabled, not hidden, with its reason when Klipper says it is not ready (KAN-6008)', async () => {
+  const s = show()
+  s.vm.$set(s.store.state.printer.printer, 'm1_machine', { ready: { home_xy: false }, missing: { home_xy: ['toolhead_disconnected'] } })
+  await s.wrapper.vm.$nextTick()
+  const btn = s.wrapper.find('[data-tid="home-xy"]')
+  expect(btn.attributes('disabled')).toBeDefined()
+  expect(s.wrapper.find('[data-tid="home-xy-reason"]').text()).toBe('Connect the toolhead first')
+  await btn.trigger('click')
+  expect(sent()).toEqual([])
   s.wrapper.destroy()
 })
 
@@ -263,7 +286,7 @@ it('has no Home Z between Z+ and Z−: the live Z readout is there; Home Z is be
   expect(s.wrapper.findAll('.move__zcol button').length).toBe(2)
   expect(s.wrapper.find('.move__zcol [data-tid="pos-z"]').exists()).toBe(true)
   expect(s.wrapper.findAll('[data-tid="home-z"]').length).toBe(1)
-  expect(s.wrapper.find('[data-tid="home-z"]').element.closest('.move__hhomes')).not.toBeNull()
+  expect(s.wrapper.find('[data-tid="home-z"]').element.closest('[data-tid="move-homes"]')).not.toBeNull()
   s.wrapper.destroy()
 })
 

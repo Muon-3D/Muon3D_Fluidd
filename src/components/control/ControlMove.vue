@@ -8,55 +8,10 @@
     data-tid="control-move"
   >
     <template #aside>
-      <span
+      <control-homes
         v-if="ready"
-        class="move__hhomes"
-        data-tid="move-homes"
-      >
-        <button
-          type="button"
-          class="move__hbtn"
-          :class="{ 'move__hbtn--icon': trackpadOnly }"
-          :disabled="busy"
-          :aria-label="trackpadOnly ? 'Home all' : undefined"
-          title="Home all (G28)"
-          data-tid="home-all"
-          @click="home()"
-        >
-          <v-progress-circular
-            v-if="homing()"
-            indeterminate
-            size="14"
-            width="2"
-          />
-          <frame-icon
-            v-else
-            name="home"
-            small
-          />
-          <span v-if="!trackpadOnly">Home all</span>
-        </button>
-        <button
-          v-if="!trackpadOnly"
-          type="button"
-          class="move__hbtn move__hbtn--z"
-          :disabled="busy"
-          aria-label="Home Z"
-          title="Home Z (G28 Z)"
-          data-tid="home-z"
-          @click="home('Z')"
-        >
-          <v-progress-circular
-            v-if="homing('Z')"
-            indeterminate
-            size="14"
-            width="2"
-          />
-          <template v-else>
-            Z
-          </template>
-        </button>
-      </span>
+        :show-z="!trackpadOnly"
+      />
       <v-menu
         v-model="menu"
         bottom
@@ -127,6 +82,13 @@
       >
         The printer is busy (homing, or running a command). Moving comes back when it finishes.
       </p>
+      <div
+        v-if="xyMoveReason"
+        class="move__callout"
+        data-tid="move-xy-blocked"
+      >
+        <span>{{ xyMoveReason }}</span>
+      </div>
       <div
         v-if="!isHomed('XYZ') && !trackpadOnly"
         class="move__callout"
@@ -443,6 +405,7 @@ import { readTrackpadMode, trackpadLiveGate, writeTrackpadMode, type TrackpadMod
 import { zKeyWords } from '@/services/control/z-keys'
 import type { MovePlan } from '@/services/control/safe-move'
 import ControlCard from './ControlCard.vue'
+import ControlHomes from './ControlHomes.vue'
 import ControlTrackpad from './ControlTrackpad.vue'
 import ControlPositionReadout from './ControlPositionReadout.vue'
 import DevGuardMixin from '@/mixins/dev-guard'
@@ -510,7 +473,7 @@ const followers = new WeakMap<object, { follow: DragFollow, jog: JogStream }>()
  * hold each move until the last hand move has landed. A drag is streamed
  * through services/control/drag-follow, one planned move at a time.
  */
-@Component({ components: { ControlCard, ControlTrackpad, ControlPositionReadout, ControlZOffset, SegPicker, NumberField } })
+@Component({ components: { ControlCard, ControlHomes, ControlTrackpad, ControlPositionReadout, ControlZOffset, SegPicker, NumberField } })
 export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   @Prop({ type: Boolean })
   readonly phone?: boolean
@@ -608,6 +571,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   }
 
   get tileHint (): string {
+    if (this.xyMoveReason) return this.xyMoveReason
     if (!this.xyHomedHere) return 'Home first, then tap or drag the bed.'
     if (this.noGo === 'invalid') return 'The notch could not be read, so only raising the head is allowed.'
     return this.releaseOnly ? 'Tap or drag, then let go: the head moves there once.' : 'Drag, and the head follows.'
@@ -805,7 +769,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   }
 
   get canMoveXY (): boolean {
-    return this.ready && !this.busy && this.xyHomedHere
+    return this.ready && !this.busy && this.xyHomedHere && !this.xyMoveReason
   }
 
   get canMoveZ (): boolean {
@@ -834,6 +798,7 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   // -- trackpad --------------------------------------------------------------
 
   get pickHint (): string {
+    if (this.xyMoveReason) return this.xyMoveReason
     if (!this.xyHomedHere) return 'Home all, then tap the bed to pick a spot.'
     if (this.noGo === 'invalid') return 'The notch could not be read, so only raising the head is allowed.'
     return 'Tap the bed to pick a spot, then press Move here. Or drag, and the head follows.'
@@ -1380,37 +1345,6 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
 
   .move__pick--line {
     min-height: 20px;
-  }
-
-  /* CT-03: the one Home control sits in the header, beside the title, on the Overview and on Control. */
-  .move__hhomes {
-    display: inline-flex;
-    gap: 6px;
-  }
-
-  .move__hbtn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 34px;
-    padding: 0 12px;
-    border-radius: 12px;
-    background: var(--m3d-surface-2);
-    color: var(--m3d-text);
-    font-size: 13px;
-    font-weight: 600;
-    white-space: nowrap;
-
-    &:hover:not(:disabled) { filter: brightness(1.15); }
-    &:disabled { opacity: 0.45; cursor: default; }
-  }
-
-  .move__hbtn--icon,
-  .move__hbtn--z {
-    width: 34px;
-    padding: 0;
-    font-family: var(--m3d-font-mono);
   }
 
   .move__zoffset {

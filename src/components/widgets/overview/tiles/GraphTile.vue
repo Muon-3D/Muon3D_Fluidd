@@ -197,8 +197,13 @@ export default class GraphTile extends Mixins(OverviewMixin) {
 </script>
 
 <style lang="scss">
-.gt { container-type: inline-size; }
+.gt { container: overview-graph / inline-size; }
 .gt__range { max-width: 220px; }
+@container overview-graph (max-width: 340px) {
+  .gt .ot__head { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+  .gt .ot__grow { display: none; }
+  .gt__range { grid-column: 1 / -1; justify-self: start; }
+}
 .gt__table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .gt__table th { padding: 0 8px 8px 0; color: var(--m3d-text-muted); font-size: 12px; font-weight: 500; text-align: left; }
 .gt__table td { height: 36px; padding: 0 8px 0 0; border-top: 1px solid var(--m3d-border); white-space: nowrap; }
