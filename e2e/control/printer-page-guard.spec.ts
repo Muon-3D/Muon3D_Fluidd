@@ -136,41 +136,42 @@ test.beforeEach(async ({ page }) => {
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
 })
 
-test('printer page geometry is unchanged', async ({ page }, testInfo) => {
-  const project = testInfo.project.name
-  const missing: Theme[] = []
-  for (const theme of THEMES) {
-    const { boxes } = await capture(page, theme)
-    if (UPDATE) { record(project, theme, { boxes }); continue }
-    const recorded = await expected(testInfo, 'boxes', theme, { boxes })
-    if (!recorded) { missing.push(theme); continue }
-    const want = recorded.boxes ?? {}
-    // The same regions, present or absent alike.
-    expect(Object.keys(boxes).sort(), `${project}/${theme}: regions on the page`).toEqual(Object.keys(want).sort())
-    const moved: string[] = []
-    for (const [key, box] of Object.entries(boxes)) {
-      const was = want[key]
-      if (!box || !was) { if (box !== was) moved.push(`${key}: ${JSON.stringify(was)} -> ${JSON.stringify(box)}`); continue }
-      for (const side of ['x', 'y', 'width', 'height'] as const) {
-        if (Math.abs(box[side] - was[side]) > TOLERANCE) moved.push(`${key}.${side}: ${was[side]} -> ${box[side]}`)
-      }
-    }
-    if (moved.length) await keepObserved(testInfo, 'boxes', theme, { boxes })
-    expect(moved, `${project}/${theme}: printer page regions moved by more than ${TOLERANCE} px`).toEqual([])
-  }
-  expect(missing, `${project}: no recorded boxes in ${FIXTURE_NAME} (see the attached printer-page-observed-*.json)`).toEqual([])
-})
+/** Regions that grow with the page's content (the scrolling column): their height is not a layout, only x, y and width are. */
+const CONTENT_HEIGHT = new Set(['v-main-content', 'page-root', 'page-root > overview-grid'])
 
-test('printer page text is unchanged', async ({ page }, testInfo) => {
-  const project = testInfo.project.name
-  const missing: Theme[] = []
-  for (const theme of THEMES) {
-    const { text } = await capture(page, theme)
-    if (UPDATE) { record(project, theme, { text }); continue }
-    const recorded = await expected(testInfo, 'text', theme, { text })
-    if (!recorded) { missing.push(theme); continue }
-    if (JSON.stringify(text) !== JSON.stringify(recorded.text)) await keepObserved(testInfo, 'text', theme, { text })
-    expect(text, `${project}/${theme}: visible text lines without digits`).toEqual(recorded.text)
-  }
-  expect(missing, `${project}: no recorded text in ${FIXTURE_NAME} (see the attached printer-page-observed-*.json)`).toEqual([])
-})
+// One page per theme and test: a second load on the same page of this app is slow to settle on a CI runner.
+for (const theme of THEMES) {
+  test.describe(theme, () => {
+    test('printer page geometry is unchanged', async ({ page }, testInfo) => {
+      const project = testInfo.project.name
+      const { boxes } = await capture(page, theme)
+      if (UPDATE) { record(project, theme, { boxes }); return }
+      const recorded = await expected(testInfo, 'boxes', theme, { boxes })
+      expect(recorded, `${project}/${theme}: no recorded boxes in ${FIXTURE_NAME} (see the attached printer-page-observed-*.json)`).not.toBeNull()
+      const want = recorded?.boxes ?? {}
+      // The same regions, present or absent alike.
+      expect(Object.keys(boxes).sort(), `${project}/${theme}: regions on the page`).toEqual(Object.keys(want).sort())
+      const moved: string[] = []
+      for (const [key, box] of Object.entries(boxes)) {
+        const was = want[key]
+        if (!box || !was) { if (box !== was) moved.push(`${key}: ${JSON.stringify(was)} -> ${JSON.stringify(box)}`); continue }
+        for (const side of ['x', 'y', 'width', 'height'] as const) {
+          if (side === 'height' && CONTENT_HEIGHT.has(key)) continue
+          if (Math.abs(box[side] - was[side]) > TOLERANCE) moved.push(`${key}.${side}: ${was[side]} -> ${box[side]}`)
+        }
+      }
+      if (moved.length) await keepObserved(testInfo, 'boxes', theme, { boxes })
+      expect(moved, `${project}/${theme}: printer page regions moved by more than ${TOLERANCE} px`).toEqual([])
+    })
+
+    test('printer page text is unchanged', async ({ page }, testInfo) => {
+      const project = testInfo.project.name
+      const { text } = await capture(page, theme)
+      if (UPDATE) { record(project, theme, { text }); return }
+      const recorded = await expected(testInfo, 'text', theme, { text })
+      expect(recorded, `${project}/${theme}: no recorded text in ${FIXTURE_NAME} (see the attached printer-page-observed-*.json)`).not.toBeNull()
+      if (JSON.stringify(text) !== JSON.stringify(recorded?.text)) await keepObserved(testInfo, 'text', theme, { text })
+      expect(text, `${project}/${theme}: visible text lines without digits`).toEqual(recorded?.text)
+    })
+  })
+}

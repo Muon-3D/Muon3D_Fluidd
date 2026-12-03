@@ -25,6 +25,8 @@ const ABSENT_PREFIXES = ['route-icons-', 'found-save-']
 const PAGES = ['/', '/?view=list', `${PRINTER}/`]
 
 async function visit (page: Page, path: string) {
+  // Leave the last page first (its printer socket closes): loading Control over a loaded Control is slow to settle in CI.
+  await page.goto('about:blank')
   // 'commit': Control may replace the address while it loads (a printer's own address opens that printer).
   await page.goto(path, { waitUntil: 'commit' })
   await ready(page)
