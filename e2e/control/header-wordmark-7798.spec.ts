@@ -8,7 +8,7 @@
  * does), in dark and light, glass on and off. Desktop and phone are the two projects.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, PRINTER } from '../fixtures'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
 
@@ -127,4 +127,29 @@ test('the brand lock-up does not overflow the bar', async ({ page }) => {
     return brand.right <= actions.left + 1 && document.documentElement.scrollWidth <= window.innerWidth
   })
   expect(fits).toBe(true)
+})
+
+/** KAN-7821: the brand link's name holds its visible text (WCAG 2.5.3), and it is the current page only on `/`. */
+test('on All printers the brand link names MUON3D Control and is the current page', async ({ page }) => {
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await page.goto('/')
+  await ready(page)
+  const brand = page.getByTestId('header-brand')
+  await expect(brand).toHaveAttribute('aria-label', 'MUON3D Control, all printers')
+  await expect(brand).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('banner').getByRole('link', { name: 'MUON3D Control, all printers', exact: true })).toBeVisible()
+})
+
+test('on a printer the header keeps the lock-up, the brand goes to All printers and is not the current page', async ({ page }, info) => {
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await page.goto(PRINTER)
+  await ready(page)
+  const brand = page.getByTestId('header-brand')
+  await expect(brand).toBeVisible()
+  await expect(brand).toHaveAttribute('aria-label', 'MUON3D Control, all printers')
+  await expect(brand).toHaveAttribute('href', '/')
+  await expect(brand).not.toHaveAttribute('aria-current', /.*/)
+  await expect(page.getByTestId('header-wordmark')).toHaveText('MUON3D')
+  if (info.project.name !== 'phone') await expect(page.getByTestId('header-product')).toHaveText('Control')
+  await expect(page.locator('.app-header').getByText('Printers', { exact: true })).toHaveCount(0)
 })
