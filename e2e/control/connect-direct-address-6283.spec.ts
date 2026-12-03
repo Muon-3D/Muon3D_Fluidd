@@ -128,7 +128,7 @@ async function expectBadge (page: Page, seen: string[]) {
 }
 
 async function allPrinters (page: Page) {
-  const link = page.getByRole('banner').getByRole('link', { name: 'All printers', exact: true })
+  const link = page.getByRole('banner').getByRole('link', { name: 'MUON3D Control, all printers', exact: true })
   if (await link.count()) await link.click()
   else {
     const sheet = page.locator('.printer-switch__sheet.v-dialog--active')

@@ -43,7 +43,7 @@ async function twoLocalPrinters (page: Page) {
 
 /** From Boxwood's own page to All printers, inside the app (the printer stays connected, so its hotspot answer is read). */
 async function allPrinters (page: Page) {
-  const link = page.getByRole('banner').getByRole('link', { name: 'All printers', exact: true })
+  const link = page.getByRole('banner').getByRole('link', { name: 'MUON3D Control, all printers', exact: true })
   if (await link.count()) await link.click()
   else {
     await page.getByTestId('printer-switch').click()

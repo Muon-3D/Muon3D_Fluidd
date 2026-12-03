@@ -19,7 +19,8 @@
         v-else
         to="/"
         class="app-header__brand app-header__brand--grow"
-        aria-label="All printers"
+        aria-label="MUON3D Control, all printers"
+        :aria-current="onHome ? 'page' : undefined"
         data-tid="header-brand"
       >
         <span
@@ -81,7 +82,8 @@
       <router-link
         to="/"
         class="app-header__brand"
-        aria-label="All printers"
+        aria-label="MUON3D Control, all printers"
+        :aria-current="onHome ? 'page' : undefined"
         data-tid="header-brand"
       >
         <span
@@ -312,6 +314,11 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     if (this.$route.name?.startsWith('Library')) return 'Library'
     if (this.$route.name?.startsWith('Account')) return 'Account'
     return this.$route.name ?? ''
+  }
+
+  /** All printers (`/`): the brand link is the current page there, since no other place in the bar is (KAN-7821). */
+  get onHome (): boolean {
+    return this.$route?.path === '/'
   }
 
   get onLibrary (): boolean {

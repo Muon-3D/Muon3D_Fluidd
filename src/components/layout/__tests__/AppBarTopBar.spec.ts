@@ -30,6 +30,7 @@ function bar (computed: Record<string, unknown> = {}) {
       places: () => [],
       placeName: () => 'Printers',
       onLibrary: () => false,
+      onHome: () => false,
       ...computed
     },
     mocks: {
@@ -81,5 +82,16 @@ describe('the top bar', () => {
   it('on a phone with no printer, search stays', () => {
     const w = bar({ phone: () => true, printerFrame: () => false })
     expect(w.find('[data-tid="command-bar-open"]').exists()).toBe(true)
+  })
+
+  it('the brand link name holds its visible text, and it is the current page only on All printers', () => {
+    const onPrinter = bar().find('[data-tid="header-brand"]')
+    expect(onPrinter.attributes('aria-label')).toBe('MUON3D Control, all printers')
+    expect(onPrinter.attributes('aria-current')).toBeUndefined()
+    const home = bar({ onHome: () => true }).find('[data-tid="header-brand"]')
+    expect(home.attributes('aria-current')).toBe('page')
+    const phone = bar({ phone: () => true, printerFrame: () => false, onHome: () => true }).find('[data-tid="header-brand"]')
+    expect(phone.attributes('aria-label')).toBe('MUON3D Control, all printers')
+    expect(phone.attributes('aria-current')).toBe('page')
   })
 })

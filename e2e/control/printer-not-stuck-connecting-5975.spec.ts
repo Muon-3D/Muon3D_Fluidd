@@ -13,7 +13,7 @@ import { MOCK_PORT } from '../ports'
 
 /** To Printers from the page: the title bar's link on a wide screen, the printer switch's list on a phone. */
 async function allPrinters (page: Page) {
-  const link = page.getByRole('banner').getByRole('link', { name: 'All printers', exact: true })
+  const link = page.getByRole('banner').getByRole('link', { name: 'MUON3D Control, all printers', exact: true })
   if (await link.count()) await link.click()
   else {
     await page.getByTestId('printer-switch').click()

@@ -78,7 +78,7 @@ async function expectSpinnerThenReady (page: Page, release: () => void) {
   release()
   await expect(tile.getByTestId('tile-connecting')).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`^${HOSTED}/boxwood-367a`))
-  const link = page.getByRole('banner').getByRole('link', { name: 'All printers', exact: true })
+  const link = page.getByRole('banner').getByRole('link', { name: 'MUON3D Control, all printers', exact: true })
   if (await link.count()) await link.click()
   else {
     await page.getByTestId('printer-switch').click()
