@@ -145,11 +145,17 @@ test('on a printer the header keeps the lock-up, the brand goes to All printers 
   await page.goto(PRINTER)
   await ready(page)
   const brand = page.getByTestId('header-brand')
+  if (info.project.name === 'phone') {
+    // On a phone the printer's own page puts the printer switch where the brand sits; nothing claims to be the current page.
+    await expect(brand).toHaveCount(0)
+    await expect(page.locator('.app-header [aria-current="page"]')).toHaveCount(0)
+    return
+  }
   await expect(brand).toBeVisible()
   await expect(brand).toHaveAttribute('aria-label', 'MUON3D Control, all printers')
   await expect(brand).toHaveAttribute('href', '/')
   await expect(brand).not.toHaveAttribute('aria-current', /.*/)
   await expect(page.getByTestId('header-wordmark')).toHaveText('MUON3D')
-  if (info.project.name !== 'phone') await expect(page.getByTestId('header-product')).toHaveText('Control')
+  await expect(page.getByTestId('header-product')).toHaveText('Control')
   await expect(page.locator('.app-header').getByText('Printers', { exact: true })).toHaveCount(0)
 })
