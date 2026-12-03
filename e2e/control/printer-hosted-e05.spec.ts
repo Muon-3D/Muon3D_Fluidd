@@ -87,19 +87,22 @@ test('palette keeps its old groups on a printer origin', async ({ page }) => {
   await expect(page.getByTestId('command-bar')).not.toContainText('Files on printers')
 })
 
-test('R-043 no Library iframe anywhere', async ({ page }) => {
-  for (const path of PAGES) {
-    await visit(page, path)
-    await page.waitForLoadState('networkidle')
-    const srcs = await page.locator('iframe').evaluateAll(frames => frames.map(f => (f as HTMLIFrameElement).src))
-    const urls = [...srcs, ...page.frames().map(f => f.url())]
-    for (const url of urls) {
-      let host = ''
-      try { host = new URL(url).hostname } catch { /* about:blank and the like */ }
-      expect(host, `${path}: iframe ${url}`).not.toBe('library.muon3d.com')
-    }
-  }
-})
+// One page per address: a second load on the same page of this app is slow to settle on a CI runner.
+for (const path of PAGES) {
+  test.describe(path, () => {
+    test('R-043 no Library iframe anywhere', async ({ page }) => {
+      await visit(page, path)
+      await page.waitForLoadState('networkidle')
+      const srcs = await page.locator('iframe').evaluateAll(frames => frames.map(f => (f as HTMLIFrameElement).src))
+      const urls = [...srcs, ...page.frames().map(f => f.url())]
+      for (const url of urls) {
+        let host = ''
+        try { host = new URL(url).hostname } catch { /* about:blank and the like */ }
+        expect(host, `${path}: iframe ${url}`).not.toBe('library.muon3d.com')
+      }
+    })
+  })
+}
 
 test.describe('themes', () => {
   test('light and dark', async ({ page }) => {
