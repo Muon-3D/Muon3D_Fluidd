@@ -19,13 +19,17 @@ concurrency:
 jobs:
   deploy:
     name: Check, build, deploy accounts
-    if: vars.ACCOUNTS_CD_ENABLED == 'true'
+    if: vars.ACCOUNTS_CD_ENABLED == 'true' && github.ref == 'refs/heads/develop'
     runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:
       NODE_OPTIONS: --experimental-websocket
       SITE: accounts
     steps:
+      - name: Verify the deployment ref
+        # Actions compares strings case-insensitively. Bash enforces the exact ref.
+        run: test "$GITHUB_REF" = refs/heads/develop
+
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
@@ -52,7 +56,7 @@ jobs:
           symlink="$(find dist-accounts -type l -print -quit)"
           if [ -n "$symlink" ]; then echo "::error::the build contains symlinks"; exit 1; fi
           printf '%s' "${GITHUB_SHA}" > dist-accounts/muon-release.txt
-          tar -czf "${RUNNER_TEMP}/site.tgz" -C dist-accounts .
+          tar --exclude='./.vite' -czf "${RUNNER_TEMP}/site.tgz" -C dist-accounts .
           ls -l "${RUNNER_TEMP}/site.tgz"
 
       - name: Deploy over SSH

@@ -59,17 +59,21 @@ describe('GitHub workflows', () => {
       expect(paths, `missing path in e2e-flag-on.yml: ${entry}`).toContain(entry)
     }
     expect(paths).toContain('.github/workflows/e2e-flag-on.yml')
+    expect(paths).toContain('.github/workflows/deploy-accounts.yml')
+    expect(paths).toContain('scripts/__tests__/workflows.spec.ts')
     expect(doc.jobs?.['flag-on']?.name).toBe('Playwright flag-on (accounts, year, first paint)')
   })
 
-  it('deploy-accounts is gated by ACCOUNTS_CD_ENABLED', () => {
+  it('deploy-accounts is gated by ACCOUNTS_CD_ENABLED and the develop ref', () => {
     const workflow = readWorkflow('deploy-accounts.yml')
+    const deploy = workflow.jobs?.deploy
 
     expect(workflow.name).toBe('Deploy accounts')
     expect(Object.keys(workflow.on ?? {}).sort()).toEqual(['push', 'workflow_dispatch'])
     expect(workflow.on?.push?.branches).toEqual(['develop'])
     expect(Object.keys(workflow.jobs ?? {})).toEqual(['deploy'])
-    expect(workflow.jobs?.deploy?.if).toBe("vars.ACCOUNTS_CD_ENABLED == 'true'")
+    expect(deploy?.if).toBe("vars.ACCOUNTS_CD_ENABLED == 'true' && github.ref == 'refs/heads/develop'")
+    expect(deploy?.steps?.[0]?.run).toBe('test "$GITHUB_REF" = refs/heads/develop')
     expect(workflow.concurrency?.group).toBe('deploy-accounts')
   })
 
@@ -83,7 +87,7 @@ describe('GitHub workflows', () => {
     const pack = steps.find(step => step.name === 'Mark the release and pack it')?.run ?? ''
     expect(pack).toContain('"${GITHUB_SHA}" > dist-accounts/muon-release.txt')
     expect(pack).toMatch(/find dist-accounts -type l/)
-    expect(pack).toContain('tar -czf "${RUNNER_TEMP}/site.tgz" -C dist-accounts .')
+    expect(pack).toContain('tar --exclude=\'./.vite\' -czf "${RUNNER_TEMP}/site.tgz" -C dist-accounts .')
 
     const deploy = steps.find(step => step.name === 'Deploy over SSH')?.run ?? ''
     expect(deploy).toMatch(/\bssh -T\b/)
