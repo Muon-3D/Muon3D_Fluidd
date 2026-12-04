@@ -4,8 +4,7 @@
  * in the browser can turn one on. With a flag off the feature is not drawn and
  * asks the printer for nothing.
  */
-import store from '@/store'
-import { ownEndpoint } from '@/init'
+import { ownEndpoint, type HostConfigLike } from '@/util/own-endpoint'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 
 const CONTROL_ORIGIN = 'https://control.muon3d.com'
@@ -20,10 +19,11 @@ function e2eOrigin (): string {
  * HTTPS secure origin). No build flag.
  */
 export function controlHomeV3 (
+  hostConfig: HostConfigLike | null | undefined,
   location: Pick<Location, 'origin' | 'protocol' | 'host' | 'hostname'> = window.location
 ): boolean {
   if (isPrinterSecureOrigin(location)) return false
-  if (ownEndpoint(store.state.config.hostConfig, location) !== null) return false
+  if (ownEndpoint(hostConfig, location) !== null) return false
   return true
 }
 
