@@ -37,6 +37,9 @@ on:
       - 'vendor/muon3d-scenes/**'
       - 'e2e/accounts-host/**'
       - 'e2e/fakes/accounts.ts'
+      - 'e2e/fakes/__tests__/accounts-fake.spec.ts'
+      - 'scripts/check-accounts-budget.mjs'
+      - 'budgets.accounts.json'
       - 'e2e/a11y.ts'
       - 'package.json'
       - 'package-lock.json'
@@ -92,6 +95,9 @@ jobs:
           if ! node -e "require('@playwright/test').chromium.launch().then(b => b.close()).catch(e => { console.error(e); process.exit(1) })"; then
             timeout 300 npx playwright install --with-deps chromium
           fi
+
+      - name: Check fake accounts API errors
+        run: npm run test:unit -- --run --config vitest.fast.config.ts e2e/fakes/__tests__/accounts-fake.spec.ts
 
       # The three configs share the mock printer port, so they run one after another.
       # if: !cancelled() so one failing config does not hide the others.
@@ -219,6 +225,7 @@ jobs:
           let hasDarkOnAccent = false
           let hasLightOnAccent = false
           const onAccentRules = []
+          const lightAccentTextRules = []
           const ruleRe = /([^{}]+)\{([^{}]*)\}/g
           let m
           while ((m = ruleRe.exec(strippedCss)) !== null) {
@@ -226,11 +233,17 @@ jobs:
               .replace(/^(?:@(?:charset|import|namespace)\b[^;]*;\s*)+/i, '')
               .trim()
             const body = m[2].trim()
+            const selectors = selector.split(',').map(s => s.trim())
             if (/--m3d-on-accent\s*:\s*#000(?:\s|;|$)/i.test(body)) {
               onAccentRules.push(`${selector} { ${body} }`)
-              const selectors = selector.split(',').map(s => s.trim())
               if (selectors.some(s => /theme--dark\b/.test(s))) hasDarkOnAccent = true
               if (selectors.some(s => /theme--light\b/.test(s))) hasLightOnAccent = true
+            }
+            if (
+              selectors.includes('body.v-application.theme--light') &&
+              /(?:^|;)\s*--m3d-accent-text\s*:\s*#287570(?:\s|;|$)/i.test(body)
+            ) {
+              lightAccentTextRules.push(`${selector} { ${body} }`)
             }
           }
           console.log('--m3d-on-accent:#000 matching rules:')
@@ -239,6 +252,11 @@ jobs:
             throw new Error(
               `Expected --m3d-on-accent:#000 for both theme--dark (${hasDarkOnAccent}) and theme--light (${hasLightOnAccent})`
             )
+          }
+          console.log('--m3d-accent-text:#287570 matching light rules:')
+          for (const r of lightAccentTextRules) console.log(' ', r)
+          if (lightAccentTextRules.length === 0) {
+            throw new Error('Expected --m3d-accent-text:#287570 for body.v-application.theme--light')
           }
 
           const fontFaceRe = /@font-face\s*\{([^}]*)\}/gi
@@ -363,6 +381,38 @@ jobs:
           if ! node -e "require('@playwright/test').chromium.launch().then(b => b.close()).catch(e => { console.error(e); process.exit(1) })"; then
             timeout 300 npx playwright install --with-deps chromium
           fi
+
+      - name: Verify accounts bundle budget rejects a one-byte overage
+        run: |
+          set -euo pipefail
+          probe_dir=$(mktemp -d)
+          trap 'rm -f "$probe_dir"/{budgets,sizes}.json; rmdir "$probe_dir"' EXIT
+
+          node scripts/check-accounts-budget.mjs > "$probe_dir/sizes.json"
+          cat "$probe_dir/sizes.json"
+          cp budgets.accounts.json "$probe_dir/budgets.json"
+          node --input-type=module - "$probe_dir" <<'EOF'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          import { join } from 'node:path'
+
+          const dir = process.argv[2]
+          const budgetPath = join(dir, 'budgets.json')
+          const budgets = JSON.parse(readFileSync(budgetPath, 'utf8'))
+          const { measured } = JSON.parse(readFileSync(join(dir, 'sizes.json'), 'utf8'))
+          for (const key of Object.keys(budgets)) {
+            // A build without lazy route chunks has no lazy bytes to lower below.
+            budgets[key] = Math.max(0, measured[key] - 1)
+          }
+          writeFileSync(budgetPath, JSON.stringify(budgets))
+          EOF
+
+          status=0
+          node scripts/check-accounts-budget.mjs --budgets "$probe_dir/budgets.json" || status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "FAIL: expected a budget overage (exit 1), got exit $status"
+            exit 1
+          fi
+          echo "OK lower budgets rejected (exit $status)"
 
       - name: Capture NotFound screenshots
         run: |
