@@ -165,7 +165,9 @@ describe('the return from /authorize', () => {
       localStorage.setItem('muon.cloud.url', configuredConsole)
     })
 
-    afterEach(() => vi.unstubAllEnvs())
+    afterEach(() => {
+      vi.unstubAllEnvs()
+    })
 
     it('accepts the accounts issuer while the flag is on', async () => {
       for (const issuer of [accounts, configuredConsole]) {
