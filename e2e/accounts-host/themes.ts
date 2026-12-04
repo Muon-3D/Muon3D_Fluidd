@@ -1,0 +1,41 @@
+import { expect, test, type Page } from '@playwright/test'
+import { expectNoA11yViolations } from '../a11y'
+import type { ResolvedTheme, ThemeMode } from '../../src/accounts/theme'
+
+const THEMES = ['dark', 'light'] as const
+
+export async function setTheme (page: Page, mode: ThemeMode) {
+  await page.addInitScript(theme => localStorage.setItem('muon3d.theme', theme), mode)
+}
+
+export async function expectTheme (page: Page, theme: ResolvedTheme) {
+  const body = page.locator('body')
+  const html = page.locator('html')
+  await expect(body).toHaveClass(/\bv-application\b/)
+  await expect(body).toHaveClass(new RegExp(`\\btheme--${theme}\\b`))
+  await expect(body).not.toHaveClass(new RegExp(`\\btheme--${theme === 'dark' ? 'light' : 'dark'}\\b`))
+  await expect(html).toHaveAttribute('data-theme', theme)
+  await expect(html).toHaveAttribute('data-m3d-style', 'glass')
+  const backgrounds = theme === 'dark' ? ['#000000', '#000'] : ['#f2f2f7']
+  await expect.poll(() => page.evaluate(() =>
+    getComputedStyle(document.body).getPropertyValue('--m3d-bg').trim()
+  )).toMatch(new RegExp(`^(?:${backgrounds.join('|')})$`))
+}
+
+/** Register the same page cases in both themes and audit each rendered page. */
+export function forEachTheme (fn: (theme: ResolvedTheme) => void) {
+  for (const theme of THEMES) {
+    test.describe(theme, () => {
+      test.beforeEach(async ({ page }) => {
+        await setTheme(page, theme)
+      })
+      test.afterEach(async ({ page }, info) => {
+        if (info.status === 'passed') {
+          await expectTheme(page, theme)
+          await expectNoA11yViolations(page)
+        }
+      })
+      fn(theme)
+    })
+  }
+}

@@ -49,13 +49,36 @@ function accountsEntryPlugin (): Plugin {
   }
 }
 
+// Vite's manifest has the output graph. Rollup supplies the source IDs for the budget audit.
+function accountsChunkModules (): Plugin {
+  return {
+    name: 'muon3d-accounts-chunk-modules',
+    apply: 'build',
+    generateBundle (_options, bundle) {
+      const modules: Record<string, string[]> = {}
+      for (const output of Object.values(bundle)) {
+        if (output.type !== 'chunk') continue
+        modules[output.fileName] = output.moduleIds.map(id =>
+          (path.isAbsolute(id) ? path.relative(__dirname, id) : id).replace(/\\/g, '/')
+        )
+      }
+      this.emitFile({
+        type: 'asset',
+        fileName: '.vite/accounts-chunk-modules.json',
+        source: JSON.stringify(modules)
+      })
+    }
+  }
+}
+
 export default defineConfig(() => {
   const e2e = process.env.E2E === '1'
 
   return {
     plugins: [
       vue(),
-      accountsEntryPlugin()
+      accountsEntryPlugin(),
+      accountsChunkModules()
     ],
 
     define: {
