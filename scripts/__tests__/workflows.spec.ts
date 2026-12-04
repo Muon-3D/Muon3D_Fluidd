@@ -15,18 +15,38 @@ interface WorkflowDoc {
 interface WorkflowStep {
   name?: string
   run?: string
+  env?: WorkflowEnv
 }
+
+type WorkflowEnv = Record<string, string | number | boolean>
 
 type DeployWorkflowDoc = WorkflowDoc & {
   name?: string
   on?: { push?: { branches?: string[] } }
   concurrency?: { group?: string }
-  jobs?: Record<string, { if?: string, steps?: WorkflowStep[] }>
+  env?: WorkflowEnv
+  jobs?: Record<string, { if?: string, env?: WorkflowEnv, steps?: WorkflowStep[] }>
 }
 
 function readWorkflow (file: string) {
   const raw = readFileSync(join(process.cwd(), '.github/workflows', file), 'utf8')
   return load(raw) as DeployWorkflowDoc
+}
+
+function echoesSecret (script: string, env: WorkflowEnv = {}) {
+  const secretExpression = /\$\{\{\s*secrets\s*(?:\.|\[)/i
+  const echoArguments = /(?:^|[;&|])\s*echo\s+([^\r\n]*)/gm
+  const shellVariable = /\$(?:\{([_a-zA-Z]\w*)\}|([_a-zA-Z]\w*))/g
+
+  for (const [, args] of script.replace(/\\\r?\n/g, ' ').matchAll(echoArguments)) {
+    if (secretExpression.test(args)) return true
+
+    for (const [, bracedName, bareName] of args.matchAll(shellVariable)) {
+      if (secretExpression.test(String(env[bracedName ?? bareName] ?? ''))) return true
+    }
+  }
+
+  return false
 }
 
 const REQUIRED_ACCOUNTS_PATHS = [
@@ -102,16 +122,33 @@ describe('GitHub workflows', () => {
 
   it('no workflow echoes a secret', () => {
     const files = readdirSync(join(process.cwd(), '.github/workflows')).filter(file => /\.ya?ml$/.test(file))
-    const echoSecret = /(?:^|[;&|])\s*echo\s+[^\r\n]*\$\{\{\s*secrets\s*[.[]/m
+    let scriptsScanned = 0
 
     for (const file of files) {
-      for (const job of Object.values(readWorkflow(file).jobs ?? {})) {
+      const workflow = readWorkflow(file)
+      for (const job of Object.values(workflow.jobs ?? {})) {
         for (const step of job.steps ?? []) {
-          const script = (step.run ?? '').replace(/\\\r?\n/g, ' ')
-          expect(echoSecret.test(script), `secret echoed in ${file}`).toBe(false)
+          if (!step.run?.trim()) continue
+
+          scriptsScanned++
+          const env = { ...workflow.env, ...job.env, ...step.env }
+          expect(echoesSecret(step.run, env), `secret echoed in ${file}`).toBe(false)
         }
       }
     }
+
+    expect(scriptsScanned).toBeGreaterThan(0)
+  })
+
+  it('detects a direct secret expression in an echo command', () => {
+    expect(echoesSecret('echo "${{ secrets.X }}"')).toBe(true)
+  })
+
+  it('detects a secret-backed environment variable in an echo command', () => {
+    const env = { DEPLOY_SSH_KEY: '${{ secrets.X }}' }
+
+    expect(echoesSecret('echo "$DEPLOY_SSH_KEY"', env)).toBe(true)
+    expect(echoesSecret('echo "${DEPLOY_SSH_KEY}"', env)).toBe(true)
   })
 
   it('build.yml builds both entries', () => {
