@@ -8,7 +8,10 @@
       :key="screen"
       class="auth-screen"
     >
-      <slot :screen="screen" :show="show" />
+      <slot
+        :screen="screen"
+        :show="show"
+      />
     </div>
   </transition>
 </template>

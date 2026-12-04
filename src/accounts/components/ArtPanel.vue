@@ -70,7 +70,9 @@ export default defineComponent({
       await still.value?.decode().catch(() => {})
       if (!mounted) return
       const frame = requestAnimationFrame(() => {
-        const register = () => { void registerScene().catch(() => {}) }
+        const register = () => {
+          registerScene().catch(() => {})
+        }
         if (typeof window.requestIdleCallback === 'function') {
           const idle = window.requestIdleCallback(register, { timeout: 2000 })
           cancelScheduledRegistration = () => window.cancelIdleCallback(idle)
