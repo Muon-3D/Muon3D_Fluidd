@@ -1,0 +1,442 @@
+{
+  "desktop": {
+    "dark": {
+      "boxes": {
+        "app-bar": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 64
+        },
+        "app-rail": {
+          "x": 0,
+          "y": 64,
+          "width": 232,
+          "height": 836
+        },
+        "tab-bar": null,
+        "v-main-content": {
+          "x": 232,
+          "y": 64,
+          "width": 1208,
+          "height": 2181
+        },
+        "page-root": {
+          "x": 256,
+          "y": 166,
+          "width": 1160,
+          "height": 2047
+        },
+        "page-root > div.overview__head": {
+          "x": 256,
+          "y": 166,
+          "width": 1160,
+          "height": 44
+        },
+        "page-root > overview-grid": {
+          "x": 256,
+          "y": 226,
+          "width": 1160,
+          "height": 1987
+        },
+        "page-root > edit-status": {
+          "x": 255,
+          "y": 165,
+          "width": 1,
+          "height": 1
+        }
+      },
+      "text": {
+        "app-rail": [
+          "all printers",
+          "connected locally",
+          "console",
+          "control",
+          "files",
+          "g b",
+          "g c",
+          "g f",
+          "g j",
+          "g m",
+          "g o",
+          "g p",
+          "g s",
+          "g t",
+          "jobs",
+          "library",
+          "maintenance",
+          "overview",
+          "settings",
+          "tools"
+        ],
+        "page-root": [
+          "all commands",
+          "all jobs",
+          "bed",
+          "bed mesh",
+          "calibration_cube",
+          "chamber",
+          "chamber and system",
+          "change filament",
+          "clean nozzle",
+          "edit",
+          "filament",
+          "home all",
+          "homed",
+          "hotend",
+          "jog",
+          "lighting",
+          "live",
+          "load",
+          "load filament",
+          "no material loaded",
+          "no print modes set up.",
+          "not available on this printer",
+          "notch",
+          "nothing is printing. pick something to print again, or drop a file here.",
+          "nozzle",
+          "on release",
+          "overview",
+          "plate down",
+          "plate up",
+          "position",
+          "press to set the material and colour",
+          "print",
+          "print job",
+          "print mode",
+          "printed yesterday",
+          "quick commands",
+          "tap or drag, then let go: the head moves there once.",
+          "temperatures",
+          "toolhead",
+          "trackpad",
+          "unload",
+          "unload filament",
+          "x",
+          "y",
+          "z"
+        ]
+      }
+    },
+    "light": {
+      "boxes": {
+        "app-bar": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 64
+        },
+        "app-rail": {
+          "x": 0,
+          "y": 64,
+          "width": 232,
+          "height": 836
+        },
+        "tab-bar": null,
+        "v-main-content": {
+          "x": 232,
+          "y": 64,
+          "width": 1208,
+          "height": 2181
+        },
+        "page-root": {
+          "x": 256,
+          "y": 166,
+          "width": 1160,
+          "height": 2047
+        },
+        "page-root > div.overview__head": {
+          "x": 256,
+          "y": 166,
+          "width": 1160,
+          "height": 44
+        },
+        "page-root > overview-grid": {
+          "x": 256,
+          "y": 226,
+          "width": 1160,
+          "height": 1987
+        },
+        "page-root > edit-status": {
+          "x": 255,
+          "y": 165,
+          "width": 1,
+          "height": 1
+        }
+      },
+      "text": {
+        "app-rail": [
+          "all printers",
+          "connected locally",
+          "console",
+          "control",
+          "files",
+          "g b",
+          "g c",
+          "g f",
+          "g j",
+          "g m",
+          "g o",
+          "g p",
+          "g s",
+          "g t",
+          "jobs",
+          "library",
+          "maintenance",
+          "overview",
+          "settings",
+          "tools"
+        ],
+        "page-root": [
+          "all commands",
+          "all jobs",
+          "bed",
+          "bed mesh",
+          "calibration_cube",
+          "chamber",
+          "chamber and system",
+          "change filament",
+          "clean nozzle",
+          "edit",
+          "filament",
+          "home all",
+          "homed",
+          "hotend",
+          "jog",
+          "lighting",
+          "live",
+          "load",
+          "load filament",
+          "no material loaded",
+          "no print modes set up.",
+          "not available on this printer",
+          "notch",
+          "nothing is printing. pick something to print again, or drop a file here.",
+          "nozzle",
+          "on release",
+          "overview",
+          "plate down",
+          "plate up",
+          "position",
+          "press to set the material and colour",
+          "print",
+          "print job",
+          "print mode",
+          "printed yesterday",
+          "quick commands",
+          "tap or drag, then let go: the head moves there once.",
+          "temperatures",
+          "toolhead",
+          "trackpad",
+          "unload",
+          "unload filament",
+          "x",
+          "y",
+          "z"
+        ]
+      }
+    }
+  },
+  "phone": {
+    "dark": {
+      "boxes": {
+        "app-bar": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "height": 56
+        },
+        "app-rail": null,
+        "tab-bar": {
+          "x": 0,
+          "y": 779,
+          "width": 390,
+          "height": 65
+        },
+        "v-main-content": {
+          "x": 0,
+          "y": 56,
+          "width": 390,
+          "height": 2900
+        },
+        "page-root": {
+          "x": 8,
+          "y": 64,
+          "width": 374,
+          "height": 2868
+        },
+        "page-root > div.overview__head": {
+          "x": 8,
+          "y": 64,
+          "width": 374,
+          "height": 44
+        },
+        "page-root > overview-grid": {
+          "x": 8,
+          "y": 124,
+          "width": 374,
+          "height": 2808
+        },
+        "page-root > edit-status": {
+          "x": 7,
+          "y": 63,
+          "width": 1,
+          "height": 1
+        }
+      },
+      "text": {
+        "tab-bar": [
+          "control",
+          "jobs",
+          "more",
+          "overview"
+        ],
+        "page-root": [
+          "all commands",
+          "all jobs",
+          "bed",
+          "calibration_cube",
+          "chamber",
+          "chamber and system",
+          "change filament",
+          "edit",
+          "filament",
+          "home all",
+          "homed",
+          "hotend",
+          "jog",
+          "lighting",
+          "live",
+          "load",
+          "load filament",
+          "no material loaded",
+          "no print modes set up.",
+          "not available on this printer",
+          "notch",
+          "nothing is printing. pick something to print again, or drop a file here.",
+          "nozzle",
+          "on release",
+          "overview",
+          "plate down",
+          "plate up",
+          "position",
+          "press to set the material and colour",
+          "print",
+          "print job",
+          "print mode",
+          "printed yesterday",
+          "quick commands",
+          "tap or drag, then let go: the head moves there once.",
+          "temperatures",
+          "toolhead",
+          "trackpad",
+          "unload",
+          "unload filament",
+          "x",
+          "y",
+          "z"
+        ]
+      }
+    },
+    "light": {
+      "boxes": {
+        "app-bar": {
+          "x": 0,
+          "y": 0,
+          "width": 390,
+          "height": 56
+        },
+        "app-rail": null,
+        "tab-bar": {
+          "x": 0,
+          "y": 779,
+          "width": 390,
+          "height": 65
+        },
+        "v-main-content": {
+          "x": 0,
+          "y": 56,
+          "width": 390,
+          "height": 2926
+        },
+        "page-root": {
+          "x": 8,
+          "y": 64,
+          "width": 374,
+          "height": 2894
+        },
+        "page-root > div.overview__head": {
+          "x": 8,
+          "y": 64,
+          "width": 374,
+          "height": 44
+        },
+        "page-root > overview-grid": {
+          "x": 8,
+          "y": 124,
+          "width": 374,
+          "height": 2834
+        },
+        "page-root > edit-status": {
+          "x": 7,
+          "y": 63,
+          "width": 1,
+          "height": 1
+        }
+      },
+      "text": {
+        "tab-bar": [
+          "control",
+          "jobs",
+          "more",
+          "overview"
+        ],
+        "page-root": [
+          "all commands",
+          "all jobs",
+          "bed",
+          "calibration_cube",
+          "chamber",
+          "chamber and system",
+          "change filament",
+          "edit",
+          "filament",
+          "home all",
+          "homed",
+          "hotend",
+          "jog",
+          "lighting",
+          "live",
+          "load",
+          "load filament",
+          "no material loaded",
+          "no print modes set up.",
+          "not available on this printer",
+          "notch",
+          "nothing is printing. pick something to print again, or drop a file here.",
+          "nozzle",
+          "on release",
+          "overview",
+          "plate down",
+          "plate up",
+          "position",
+          "press to set the material and colour",
+          "print",
+          "print job",
+          "print mode",
+          "printed yesterday",
+          "quick commands",
+          "tap or drag, then let go: the head moves there once.",
+          "temperatures",
+          "toolhead",
+          "trackpad",
+          "unload",
+          "unload filament",
+          "x",
+          "y",
+          "z"
+        ]
+      }
+    }
+  }
+}
