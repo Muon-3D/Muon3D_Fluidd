@@ -8,6 +8,12 @@ const password = (page: Page) => page.getByRole('textbox', { name: 'Probe passwo
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name })
 const sceneRequests = '**/vendor/muon3d-scenes/**'
 
+async function openWithStill (page: Page) {
+  // Form and layout assertions use the still so continuous WebGL does not contend with the browser workers.
+  await page.route('**/vendor/muon3d-scenes/element.js', route => route.abort())
+  await page.goto('/__layout')
+}
+
 async function sampleMotion (page: Page, direction: 'fwd' | 'back') {
   await page.evaluate(direction => {
     document.addEventListener('transitionrun', event => {
@@ -48,7 +54,7 @@ async function motion (page: Page, phase: 'leave' | 'enter') {
 
 forEachTheme(theme => {
   test('2.3 art panel is the left 42% on desktop and a 160 px band on phone', async ({ page }, info) => {
-    await page.goto('/__layout')
+    await openWithStill(page)
     await expect(heading(page, 'Layout probe')).toBeVisible()
     const panel = (await art(page).boundingBox())!
     const column = (await page.locator('.auth-col').boundingBox())!
@@ -82,7 +88,7 @@ forEachTheme(theme => {
   })
 
   test('2.4 forward transition runs 240 ms enter and 120 ms leave', async ({ page }) => {
-    await page.goto('/__layout')
+    await openWithStill(page)
     await expect(next(page)).toBeVisible()
     await sampleMotion(page, 'fwd')
     await next(page).click()
@@ -95,7 +101,7 @@ forEachTheme(theme => {
     expect(enter.x).toBeGreaterThan(0)
     await expect(password(page)).toBeFocused()
 
-    await page.goto('/__layout')
+    await page.reload()
     await expect(next(page)).toBeVisible()
     await sampleMotion(page, 'back')
     await next(page).click()
@@ -107,7 +113,7 @@ forEachTheme(theme => {
   })
 
   test('2.4 Change runs the mirrored transition', async ({ page }) => {
-    await page.goto('/__layout')
+    await openWithStill(page)
     await page.getByRole('textbox', { name: 'Probe email' }).fill('probe@example.com')
     await next(page).click()
     await expect(password(page)).toBeFocused()
@@ -126,7 +132,7 @@ forEachTheme(theme => {
 
   test('R-125 reduced motion uses opacity only', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await page.goto('/__layout')
+    await openWithStill(page)
     await expect(next(page)).toBeVisible()
     await sampleMotion(page, 'fwd')
     await next(page).click()
@@ -161,7 +167,7 @@ forEachTheme(theme => {
   })
 
   test('R-004 art panel background equals --m3d-bg', async ({ page }) => {
-    await page.goto('/__layout')
+    await openWithStill(page)
     await expect(art(page)).toHaveCSS('background-color', await page.evaluate(() => {
       const swatch = document.createElement('span')
       swatch.style.backgroundColor = 'var(--m3d-bg)'
@@ -173,7 +179,7 @@ forEachTheme(theme => {
   })
 
   test('5.2 wordmark is Krona One 18 px with no letter spacing and the font is loaded', async ({ page }) => {
-    await page.goto('/__layout')
+    await openWithStill(page)
     const wordmark = page.locator('.auth-wordmark')
     await expect(wordmark).toHaveText('MUON3D')
     await expect(wordmark).toHaveCSS('font-family', /^["']?Krona One["']?(?:,|$)/)
@@ -188,7 +194,7 @@ forEachTheme(theme => {
   })
 
   test('5.2 footer links open in a new tab and say so', async ({ page }) => {
-    await page.goto('/__layout')
+    await openWithStill(page)
     for (const [label, href] of [
       ['Privacy', '/legal/privacy'],
       ['Terms', '/legal/terms'],
@@ -203,7 +209,7 @@ forEachTheme(theme => {
   })
 
   test('5.3 H1 is 26 px over 32 px at weight 700', async ({ page }) => {
-    await page.goto('/__layout')
+    await openWithStill(page)
     const h1 = heading(page, 'Layout probe')
     await expect(h1).toHaveCSS('font-size', '26px')
     await expect(h1).toHaveCSS('line-height', '32px')
@@ -211,6 +217,7 @@ forEachTheme(theme => {
   })
 
   test('2.3 the still loads before the scene core is requested', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     const core = page.waitForResponse('**/vendor/muon3d-scenes/core.js')
     await page.goto('/__layout')
     await (await core).finished()
