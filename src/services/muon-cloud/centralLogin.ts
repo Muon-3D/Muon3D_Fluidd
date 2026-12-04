@@ -12,8 +12,8 @@
  *    current document stays visible. Explicit sign-in still navigates.
  * 2. Back at the redirect URI, the `code` is exchanged at `POST /token` with
  *    the verifier. `state` must be the one this tab sent, and `iss` (RFC 9207)
- *    the console's own URL (either of its names, KAN-414), or nothing is
- *    exchanged.
+ *    an accepted issuer: either console name for legacy sign-in (KAN-414),
+ *    or the accounts issuer and configured console during the cut-over.
  * 3. Signing out is a form post to `/logout`, which ends the browser session
  *    and every session issued from it, and loads each surface's front-channel
  *    logout page. Fluidd's is `auth/logout.html`.
@@ -25,7 +25,7 @@ import { CONSOLE_ORIGINS, authServerUrl, clientId, cloudApi, cloudBaseUrl, cloud
 import { challengeFor, newState, newVerifier } from './pkce'
 import { refreshServiceWorker } from '@/util/service-worker-update'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
-import { accountsSignInEnabled } from './accounts'
+import { ACCOUNTS_ORIGIN, accountsOrigin, accountsSignInEnabled } from './accounts'
 import { readSignedOut } from '@/services/account/signed-out-note'
 
 const PENDING_KEY = 'muon.cloud.authorize'
@@ -298,10 +298,11 @@ setSessionRecovery((failedRefresh) => recoverCentralSession(failedRefresh))
  * puts the address back to where the trip started. Pure but for the tab's
  * own storage and the history entry it rewrites.
  */
-export function takeCallback (location: Pick<Location, 'search'> = window.location, consoleUrl: string = authServerUrl()): CallbackResult {
+export function takeCallback (location: Pick<Location, 'search'> = window.location, consoleUrl: string = cloudBaseUrl()): CallbackResult {
   const query = new URLSearchParams(location.search)
+  const throughAccounts = accountsSignInEnabled()
   // Through accounts a return with an `iss` and no `state` is still a return: it is scrubbed and refused.
-  const returned = isAuthCallback(location.search) || (accountsSignInEnabled() && query.has('iss') && (query.has('code') || query.has('error')))
+  const returned = isAuthCallback(location.search) || (throughAccounts && query.has('iss') && (query.has('code') || query.has('error')))
   if (!returned) return { outcome: 'none' }
 
   const store = session()
@@ -319,10 +320,11 @@ export function takeCallback (location: Pick<Location, 'search'> = window.locati
   if (!pending || query.get('state') !== pending.state) {
     return { outcome: 'error', message: 'That sign-in did not start here. Sign in again.', returnTo }
   }
-  // The console names itself by one URL (MUON_CONSOLE_URL) whichever of its
-  // two names it was reached by (KAN-414), so either name is this console.
   const iss = query.get('iss')
-  const issuerOk = accountsSignInEnabled() ? iss !== null && iss.replace(/\/$/, '') === consoleUrl.replace(/\/$/, '') : iss !== null && sameConsole(iss, consoleUrl)
+  // accountsOrigin() only differs from ACCOUNTS_ORIGIN in the flag-on e2e harness.
+  const issuerOk = iss !== null && (throughAccounts
+    ? iss === ACCOUNTS_ORIGIN || iss === consoleUrl || iss === accountsOrigin()
+    : sameConsole(iss, consoleUrl))
   if (!issuerOk) {
     return { outcome: 'error', message: 'That sign-in came from the wrong place. Sign in again.', returnTo }
   }
