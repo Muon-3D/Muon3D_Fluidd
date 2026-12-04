@@ -1,0 +1,16 @@
+@import '@/scss/muon3d.scss';
+@import '@/scss/muon3d-glass.scss';
+
+// L-20: --m3d-on-accent is not defined by muon3d.scss or muon3d-glass.scss.
+body.v-application.theme--dark,
+body.v-application.theme--light {
+  --m3d-on-accent: #000;
+}
+
+body {
+  background: var(--m3d-bg);
+  color: var(--m3d-text);
+  font-family: var(--m3d-font-sans);
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
