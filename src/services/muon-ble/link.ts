@@ -16,8 +16,7 @@
  * object supports.
  */
 import Vue from 'vue'
-import { onEndpointReplacing } from '@/services/muon-cloud/endpoint-hooks'
-import { cloudState } from '@/services/muon-cloud/state'
+import { onEndpointReplacing, relaySessionUp } from '@/services/muon-cloud/endpoint-hooks'
 import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold } from './nearby'
 import {
   decodeInfo,
@@ -431,7 +430,7 @@ const droppedAt = new Map<string, number>()
 /** True while the session to `printerId` really travels over Bluetooth: the one truth for every label. */
 export function bluetoothCarrying (printerId: string): boolean {
   const id = printerId.toLowerCase()
-  return routeState.carrying[id] === true && radioState.heard[id] === true
+  return routeState.carrying[id] === true && radioState.heard[id] === true && !routeState.dropped[id]
 }
 
 /**
@@ -495,12 +494,6 @@ export type RemoteRouteLabel =
   | 'Bluetooth, waiting for the printer…'
   | 'Through Muon3D, Bluetooth not answering'
 
-/** True while the relay session to `printerId` is up (SPEC 21.12). */
-function relaySessionUp (printerId: string): boolean {
-  const status = cloudState.status
-  return status?.[printerId]?.reachable === true || status?.[printerId.toLowerCase()]?.reachable === true
-}
-
 /**
  * How the open printer is reached when it came through Muon3D's session: the
  * one label for every place that names the route (title, rail, reconnect
@@ -563,6 +556,7 @@ export function noteBluetoothDropped (printerId: string, reason: string) {
   if (!routes.has(id)) return
   if (!routeState.dropped[id]) droppedAt.set(id, Date.now())
   Vue.set(routeState.dropped, id, reason)
+  Vue.set(routeState.carrying, id, false)
   // The link is gone: Control stops claiming the printer is reachable over Bluetooth (KAN-5974).
   const device = routes.get(id)?.device
   if (device) dropBluetoothHold(device)

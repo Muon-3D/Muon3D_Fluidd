@@ -38,7 +38,7 @@ import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
 import { mayDialBluetooth, noteBluetoothFailure, noteBluetoothSuccess } from '@/services/muon-ble/retry'
 import { requestRefused } from '@/services/managed-transport/refusal'
-import { cloudRouteOpen, NO_CLOUD_ROUTE, onEndpointRebound, registerCloudRouteGate } from './endpoint-hooks'
+import { cloudRouteOpen, NO_CLOUD_ROUTE, onEndpointRebound, registerCloudRouteGate, registerRelaySessionCheck } from './endpoint-hooks'
 import { ENDED_KEY, reconnectIfTokenChanged, sessionStreamAvailable, startSessionStream, stopSessionStream } from './session-events'
 import { forgetSignedOut, noteSignedOut, scopeOfReason } from '@/services/account/signed-out-note'
 
@@ -290,6 +290,12 @@ registerCloudRouteGate(printerId => {
   if (!cloudState.account && !storedToken()) return false
   // Off the account only once the list really loaded (printersAsOf): `ready` is also set when it failed.
   return !(cloudState.printersAsOf > 0 && !cloudState.printers.some(p => p.id === printerId))
+})
+
+/** True while the relay session to `printerId` is up (SPEC 21.12). */
+registerRelaySessionCheck(printerId => {
+  const status = cloudState.status
+  return status?.[printerId]?.reachable === true || status?.[printerId.toLowerCase()]?.reachable === true
 })
 
 async function handoff (printerId: string, signal: AbortSignal): Promise<AuthorizedManagedRelaySession> {

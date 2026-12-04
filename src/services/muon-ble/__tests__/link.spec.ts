@@ -1,6 +1,6 @@
 import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bluetoothLinkUp, bluetoothRouteFor, cappedSegment, MAX_WRITE_SEGMENT, openBleLink, releaseBluetoothLink, remoteRouteIcon, remoteRouteLabel, stopUsingBluetoothFor, takesBleLinks, useBluetoothFor, wantsBluetoothFor } from '../link'
+import { bluetoothCarrying, bluetoothLinkUp, bluetoothRouteFor, cappedSegment, MAX_WRITE_SEGMENT, noteBluetoothDropped, openBleLink, releaseBluetoothLink, remoteRouteIcon, remoteRouteLabel, stopUsingBluetoothFor, takesBleLinks, useBluetoothFor, wantsBluetoothFor } from '../link'
 import { cloudState } from '@/services/muon-cloud/state'
 import { heardRecently, NEARBY_FRESH_MS } from '../heard'
 import { nearbyState } from '../nearby'
@@ -258,6 +258,11 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
       // Rule 1 wins even when the relay session is also up.
       Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
       expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
+      expect(remoteRouteIcon(EID)).toBe('bluetooth')
+      // Noting a drop while carrying ends the carrying claim and flips the label to 'Bluetooth dropped'.
+      noteBluetoothDropped(EID, 'The Bluetooth link dropped.')
+      expect(bluetoothCarrying(EID)).toBe(false)
+      expect(remoteRouteLabel(EID)).toBe('Bluetooth dropped')
       expect(remoteRouteIcon(EID)).toBe('bluetooth')
     } finally {
       vi.useRealTimers()

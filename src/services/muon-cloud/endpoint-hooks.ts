@@ -88,3 +88,21 @@ export function cloudRouteOpen (printerId: string): boolean {
   }
   return true
 }
+
+const relaySessionChecks = new Set<(printerId: string) => boolean>()
+
+/** state.ts says here when the relay session to `printerId` is up (SPEC 21.12). */
+export function registerRelaySessionCheck (check: (printerId: string) => boolean): () => void {
+  relaySessionChecks.add(check)
+  return () => { relaySessionChecks.delete(check) }
+}
+
+/** True while a registered check says the relay session to `printerId` is up (SPEC 21.12). */
+export function relaySessionUp (printerId: string): boolean {
+  for (const check of relaySessionChecks) {
+    try {
+      if (check(printerId)) return true
+    } catch { /* a broken check never breaks the label */ }
+  }
+  return false
+}
