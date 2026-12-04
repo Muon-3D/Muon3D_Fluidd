@@ -70,7 +70,7 @@ export default defineComponent({
 }
 
 .auth-link {
-  color: var(--m3d-accent);
+  color: var(--m3d-accent-text);
   font-weight: 500;
   text-decoration: none;
   align-self: flex-start;

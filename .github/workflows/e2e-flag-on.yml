@@ -225,6 +225,7 @@ jobs:
           let hasDarkOnAccent = false
           let hasLightOnAccent = false
           const onAccentRules = []
+          const lightAccentTextRules = []
           const ruleRe = /([^{}]+)\{([^{}]*)\}/g
           let m
           while ((m = ruleRe.exec(strippedCss)) !== null) {
@@ -232,11 +233,17 @@ jobs:
               .replace(/^(?:@(?:charset|import|namespace)\b[^;]*;\s*)+/i, '')
               .trim()
             const body = m[2].trim()
+            const selectors = selector.split(',').map(s => s.trim())
             if (/--m3d-on-accent\s*:\s*#000(?:\s|;|$)/i.test(body)) {
               onAccentRules.push(`${selector} { ${body} }`)
-              const selectors = selector.split(',').map(s => s.trim())
               if (selectors.some(s => /theme--dark\b/.test(s))) hasDarkOnAccent = true
               if (selectors.some(s => /theme--light\b/.test(s))) hasLightOnAccent = true
+            }
+            if (
+              selectors.includes('body.v-application.theme--light') &&
+              /(?:^|;)\s*--m3d-accent-text\s*:\s*#287570(?:\s|;|$)/i.test(body)
+            ) {
+              lightAccentTextRules.push(`${selector} { ${body} }`)
             }
           }
           console.log('--m3d-on-accent:#000 matching rules:')
@@ -245,6 +252,11 @@ jobs:
             throw new Error(
               `Expected --m3d-on-accent:#000 for both theme--dark (${hasDarkOnAccent}) and theme--light (${hasLightOnAccent})`
             )
+          }
+          console.log('--m3d-accent-text:#287570 matching light rules:')
+          for (const r of lightAccentTextRules) console.log(' ', r)
+          if (lightAccentTextRules.length === 0) {
+            throw new Error('Expected --m3d-accent-text:#287570 for body.v-application.theme--light')
           }
 
           const fontFaceRe = /@font-face\s*\{([^}]*)\}/gi

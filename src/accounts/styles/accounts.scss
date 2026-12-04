@@ -7,6 +7,14 @@ body.v-application.theme--light {
   --m3d-on-accent: #000;
 }
 
+body.v-application.theme--dark {
+  --m3d-accent-text: var(--m3d-accent);
+}
+
+body.v-application.theme--light {
+  --m3d-accent-text: #287570;
+}
+
 body {
   background: var(--m3d-bg);
   color: var(--m3d-text);
