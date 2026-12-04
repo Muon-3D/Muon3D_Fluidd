@@ -17,13 +17,19 @@ async function sampleMotion (page: Page, direction: 'fwd' | 'back') {
       const phase = ['leave', 'enter'].find(phase => screen.classList.contains(`auth-${direction}-${phase}-active`))
       if (!phase) return
       const style = getComputedStyle(screen)
-      const transform = style.transform
-      const x = transform === 'none' ? 0 : new DOMMatrixReadOnly(transform).m41
+      const transitions = screen.getAnimations().filter(
+        (animation): animation is CSSTransition => animation instanceof CSSTransition
+      )
+      const frames = (property: string) => {
+        const effect = transitions.find(transition => transition.transitionProperty === property)?.effect
+        return effect instanceof KeyframeEffect ? effect.getKeyframes() : []
+      }
+      const transform = frames('transform')[phase === 'leave' ? 1 : 0]?.transform
       document.body.dataset[`motion${phase}`] = JSON.stringify({
         duration: style.transitionDuration,
-        transform,
-        x,
-        opacity: Number(style.opacity)
+        transform: style.transform,
+        x: new DOMMatrixReadOnly(typeof transform === 'string' ? transform : undefined).m41,
+        opacity: frames('opacity').map(frame => Number(frame.opacity))
       })
     })
   }, direction)
@@ -36,7 +42,7 @@ async function motion (page: Page, phase: 'leave' | 'enter') {
     duration: string
     transform: string
     x: number
-    opacity: number
+    opacity: number[]
   }
 }
 
@@ -70,7 +76,7 @@ forEachTheme(theme => {
       )).toBe(true)
       const name = `${info.project.name}-${theme}-${step}.png`
       const path = info.outputPath(name)
-      await page.screenshot({ path })
+      await page.screenshot({ path, scale: 'css' })
       await info.attach(name, { path, contentType: 'image/png' })
     }
   })
@@ -129,9 +135,10 @@ forEachTheme(theme => {
     const enter = await motion(page, 'enter')
     expect(leave.transform).toBe('none')
     expect(enter.transform).toBe('none')
-    expect(leave.opacity).toBeGreaterThan(enter.opacity)
-    expect(enter.opacity).toBeLessThan(1)
-    await expect(heading(page, 'Second screen')).toHaveCSS('opacity', '1')
+    expect(leave.opacity).toEqual([1, 0])
+    expect(enter.opacity).toEqual([0, 1])
+    await expect(heading(page, 'Second screen')).toBeVisible()
+    await expect(page.locator('.auth-screen')).toHaveCSS('opacity', '1')
   })
 
   test('2.3 form works with every scene request blocked', async ({ page }) => {
@@ -167,8 +174,8 @@ forEachTheme(theme => {
 
   test('5.2 wordmark is Krona One 18 px with no letter spacing and the font is loaded', async ({ page }) => {
     await page.goto('/__layout')
-    const wordmark = page.getByText('MUON3D', { exact: true })
-    await expect(wordmark).toBeVisible()
+    const wordmark = page.locator('.auth-wordmark')
+    await expect(wordmark).toHaveText('MUON3D')
     await expect(wordmark).toHaveCSS('font-family', /^["']?Krona One["']?(?:,|$)/)
     await expect(wordmark).toHaveCSS('font-size', '18px')
     await expect(wordmark).toHaveCSS('line-height', '20px')
@@ -204,9 +211,9 @@ forEachTheme(theme => {
   })
 
   test('2.3 the still loads before the scene core is requested', async ({ page }) => {
-    const core = page.waitForRequest('**/vendor/muon3d-scenes/core.js')
+    const core = page.waitForResponse('**/vendor/muon3d-scenes/core.js')
     await page.goto('/__layout')
-    await core
+    await (await core).finished()
     const entries = await page.evaluate(() => performance.getEntriesByType('resource')
       .map(entry => entry as PerformanceResourceTiming)
       .map(({ name, startTime, responseEnd }) => ({ name, startTime, responseEnd })))
