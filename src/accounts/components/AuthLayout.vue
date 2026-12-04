@@ -21,7 +21,14 @@
               :href="link.href"
               target="_blank"
               rel="noopener"
-            >{{ link.label }} ↗ <span class="auth-visually-hidden">(opens in a new tab)</span></a>
+            >
+              {{ link.label }}
+              <span
+                aria-hidden="true"
+                class="auth-foot-arrow"
+              />
+              <span class="auth-visually-hidden">↗ (opens in a new tab)</span>
+            </a>
           </footer>
         </div>
       </div>
@@ -121,6 +128,14 @@ export default defineComponent({
       text-decoration: underline;
     }
   }
+}
+
+.auth-foot-arrow {
+  width: 8px;
+  height: 8px;
+  margin-inline-start: 3px;
+  background: currentColor;
+  clip-path: polygon(35% 0, 100% 0, 100% 65%, 85% 65%, 85% 24%, 10% 100%, 0 90%, 76% 15%, 35% 15%);
 }
 
 @media (768px <= width < 1024px) {
