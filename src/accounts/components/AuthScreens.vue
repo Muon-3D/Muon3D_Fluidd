@@ -1,0 +1,135 @@
+<template>
+  <transition
+    :name="direction === 'back' ? 'auth-back' : 'auth-fwd'"
+    mode="out-in"
+    @after-enter="focusScreen"
+  >
+    <div
+      :key="screen"
+      class="auth-screen"
+    >
+      <slot :screen="screen" :show="show" />
+    </div>
+  </transition>
+</template>
+
+<script lang="ts">
+import { defineComponent } from 'vue'
+
+type Direction = 'forward' | 'back'
+let nextFlow = 0
+
+/** Call with the handoff URL already validated by the accounts flow. */
+export async function fadeOutAndGo (url: string): Promise<void> {
+  const page = document.querySelector<HTMLElement>('.auth-page')
+  if (page) {
+    page.classList.add('auth-page--leaving')
+    window.addEventListener('pageshow', () => page.classList.remove('auth-page--leaving'), { once: true })
+    await new Promise(resolve => window.setTimeout(resolve, 240))
+  }
+  window.location.assign(url)
+}
+
+export default defineComponent({
+  name: 'AuthScreens',
+  props: {
+    initialScreen: {
+      type: String,
+      required: true
+    }
+  },
+  data () {
+    return {
+      screen: this.initialScreen,
+      direction: 'forward' as Direction,
+      flow: `${performance.timeOrigin}:${++nextFlow}`,
+      entryUrl: window.location.href
+    }
+  },
+  mounted () {
+    window.history.replaceState(this.screenState(this.screen), '')
+    window.addEventListener('popstate', this.onPopState)
+  },
+  beforeDestroy () {
+    window.removeEventListener('popstate', this.onPopState)
+  },
+  methods: {
+    screenState (screen: string) {
+      return { ...window.history.state, accountsScreen: { flow: this.flow, screen } }
+    },
+    show (screen: string, direction: Direction = 'forward') {
+      if (screen === this.screen) return
+      window.history.pushState(this.screenState(screen), '')
+      this.changeScreen(screen, direction)
+    },
+    onPopState (event: PopStateEvent) {
+      const state = event.state?.accountsScreen
+      if (window.location.href === this.entryUrl && state?.flow === this.flow && typeof state.screen === 'string') {
+        this.changeScreen(state.screen, 'back')
+      }
+    },
+    changeScreen (screen: string, direction: Direction) {
+      this.direction = direction
+      this.screen = screen
+      this.$emit('screen-change', screen)
+    },
+    focusScreen (el: Element) {
+      const inputs = el.querySelectorAll<HTMLInputElement>('input:not([type="hidden"]):not(:disabled):not([readonly])')
+      const empty = Array.from(inputs).find(input =>
+        !input.value && input.getClientRects().length > 0 && getComputedStyle(input).visibility === 'visible'
+      )
+      const target = empty ?? el.querySelector<HTMLElement>('h1')
+      if (target?.tagName === 'H1' && !target.hasAttribute('tabindex')) target.tabIndex = -1
+      target?.focus()
+    }
+  }
+})
+</script>
+
+<style lang="scss" scoped>
+.auth-screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--auth-gap, 16px);
+  transform-origin: left top;
+}
+
+.auth-fwd-leave-active,
+.auth-back-leave-active {
+  transition: opacity 120ms var(--m3d-ease-exit), transform 120ms var(--m3d-ease-exit);
+}
+
+.auth-fwd-leave-to {
+  opacity: 0;
+  transform: translateX(-12px);
+}
+
+.auth-back-leave-to {
+  opacity: 0;
+  transform: translateX(12px);
+}
+
+.auth-fwd-enter-active,
+.auth-back-enter-active {
+  transition: opacity 240ms var(--m3d-ease-enter), transform 240ms var(--m3d-ease-enter);
+}
+
+.auth-fwd-enter {
+  opacity: 0;
+  transform: translateX(16px) scale(0.985);
+}
+
+.auth-back-enter {
+  opacity: 0;
+  transform: translateX(-16px) scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-fwd-enter,
+  .auth-back-enter,
+  .auth-fwd-leave-to,
+  .auth-back-leave-to {
+    transform: none;
+  }
+}
+</style>

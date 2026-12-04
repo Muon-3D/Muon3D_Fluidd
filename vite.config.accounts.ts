@@ -1,7 +1,7 @@
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue2'
 import path from 'path'
-import { existsSync, readFileSync, realpathSync, renameSync } from 'fs'
+import { cpSync, existsSync, readFileSync, realpathSync, renameSync } from 'fs'
 
 const pkg = JSON.parse(
   readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
@@ -29,6 +29,7 @@ function accountsEntryPlugin (): Plugin {
           pathname.startsWith('/node_modules/') ||
           pathname.startsWith('/accounts/') ||
           pathname.startsWith('/fonts/') ||
+          pathname.startsWith('/vendor/muon3d-scenes/') ||
           pathname.startsWith('/v1/') ||
           pathname.startsWith('/oauth/') ||
           pathname.startsWith('/.well-known/') ||
@@ -44,6 +45,12 @@ function accountsEntryPlugin (): Plugin {
       const to = path.join(outDir, 'index.html')
       if (existsSync(from)) {
         renameSync(from, to)
+        // Preserve the scene release's runtime import URLs and keep it outside the accounts chunk graph.
+        cpSync(
+          path.resolve(__dirname, 'vendor/muon3d-scenes'),
+          path.join(outDir, 'vendor/muon3d-scenes'),
+          { recursive: true }
+        )
       }
     }
   }
@@ -82,7 +89,8 @@ export default defineConfig(() => {
     ],
 
     define: {
-      'import.meta.env.VITE_RELEASE': JSON.stringify(release)
+      'import.meta.env.VITE_RELEASE': JSON.stringify(release),
+      'import.meta.env.VITE_ACCOUNTS_E2E': JSON.stringify(e2e)
     },
 
     css: {
