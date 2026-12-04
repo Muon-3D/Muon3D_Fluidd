@@ -1,11 +1,13 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { applyTheme, readTheme } from '@/accounts/theme'
+
+type MediaQueryListenerMock = Mock<[type: string, listener: (event: MediaQueryListEvent) => void], void>
 
 interface MockMediaQueryList {
   matches: boolean
   media: string
-  addEventListener: ReturnType<typeof vi.fn>
-  removeEventListener: ReturnType<typeof vi.fn>
+  addEventListener: MediaQueryListenerMock
+  removeEventListener: MediaQueryListenerMock
   dispatch: (matches: boolean) => void
 }
 
