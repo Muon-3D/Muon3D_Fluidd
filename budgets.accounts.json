@@ -1,5 +1,5 @@
 {
-  "initialJs": 122880,
-  "initialCss": 30720,
+  "initialJs": 36864,
+  "initialCss": 10240,
   "lazyChunk": 40960
 }
