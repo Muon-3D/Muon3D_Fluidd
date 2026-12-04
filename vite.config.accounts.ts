@@ -1,0 +1,112 @@
+import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite'
+import vue from '@vitejs/plugin-vue2'
+import path from 'path'
+import { existsSync, readFileSync, realpathSync, renameSync } from 'fs'
+
+const pkg = JSON.parse(
+  readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
+) as { version: string }
+
+const release = `${pkg.version}-${(process.env.GITHUB_SHA ?? 'dev').slice(0, 7)}`
+
+function accountsEntryPlugin (): Plugin {
+  let outDir = path.resolve(__dirname, 'dist-accounts')
+
+  return {
+    name: 'muon3d-accounts-entry',
+    configResolved (config) {
+      outDir = path.resolve(config.root, config.build.outDir)
+    },
+    configureServer (server) {
+      server.middlewares.use((req, _res, next) => {
+        const url = req.url ?? '/'
+        const queryIdx = url.indexOf('?')
+        const pathname = queryIdx === -1 ? url : url.slice(0, queryIdx)
+        const query = queryIdx === -1 ? '' : url.slice(queryIdx)
+        const isAsset =
+          pathname.startsWith('/@') ||
+          pathname.startsWith('/src/') ||
+          pathname.startsWith('/node_modules/') ||
+          pathname.startsWith('/accounts/') ||
+          pathname.startsWith('/fonts/') ||
+          pathname.startsWith('/v1/') ||
+          pathname.startsWith('/oauth/') ||
+          pathname.startsWith('/.well-known/') ||
+          /\.[a-z0-9]+$/i.test(pathname)
+        if (!isAsset) {
+          req.url = `/accounts.html${query}`
+        }
+        next()
+      })
+    },
+    closeBundle () {
+      const from = path.join(outDir, 'accounts.html')
+      const to = path.join(outDir, 'index.html')
+      if (existsSync(from)) {
+        renameSync(from, to)
+      }
+    }
+  }
+}
+
+export default defineConfig(() => {
+  const e2e = process.env.E2E === '1'
+
+  return {
+    plugins: [
+      vue(),
+      accountsEntryPlugin()
+    ],
+
+    define: {
+      'import.meta.env.VITE_RELEASE': JSON.stringify(release)
+    },
+
+    css: {
+      preprocessorOptions: {
+        css: { charset: false },
+        scss: {
+          // sass is pinned at 1.32, which has no modern API (Vite 6 default)
+          api: 'legacy'
+        }
+      }
+    },
+
+    envPrefix: ['VUE_', 'VITE_'],
+
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, './src')
+      }
+    },
+
+    base: '/',
+
+    ...(e2e
+      ? {
+          cacheDir: `.vite-e2e/${process.env.E2E_ACCOUNTS_HOST_PORT || '8093'}`
+        }
+      : {}),
+
+    build: {
+      outDir: 'dist-accounts',
+      manifest: true,
+      rollupOptions: {
+        input: path.resolve(__dirname, 'accounts.html')
+      }
+    },
+
+    server: {
+      hmr: !e2e,
+      ...(e2e
+        ? {
+            fs: {
+              allow: [searchForWorkspaceRoot(process.cwd()), realpathSync('node_modules')]
+            }
+          }
+        : {}),
+      host: '0.0.0.0',
+      port: 8093
+    }
+  }
+})

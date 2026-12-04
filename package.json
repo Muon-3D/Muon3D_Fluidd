@@ -9,7 +9,9 @@
   },
   "scripts": {
     "dev": "vite",
+    "dev:accounts": "vite --config vite.config.accounts.ts --port 8093",
     "build": "vite build",
+    "build:accounts": "vite build --config vite.config.accounts.ts",
     "preview": "vite preview",
     "start": "vite",
     "serve": "vite",

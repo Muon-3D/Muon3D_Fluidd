@@ -28,6 +28,42 @@ module.exports = {
         semi: 'off',
         '@typescript-eslint/semi': 'off'
       }
+    },
+    {
+      files: ['src/accounts/**'],
+      rules: {
+        'no-restricted-imports': ['error', {
+          paths: [
+            {
+              name: 'vuetify',
+              message: 'The accounts bundle must not import Vuetify.'
+            },
+            {
+              name: '@/store',
+              message: 'The accounts bundle must not import the Control Vuex store.'
+            }
+          ],
+          patterns: [
+            {
+              group: ['vuetify/*'],
+              message: 'The accounts bundle must not import Vuetify.'
+            },
+            {
+              group: ['@/store/*'],
+              message: 'The accounts bundle must not import the Control Vuex store.'
+            },
+            {
+              group: ['@/services/muon-cloud/*'],
+              message: 'The accounts bundle must not import Control muon-cloud services.'
+            },
+            {
+              group: ['*moonraker*', '**/*moonraker*'],
+              message: 'The accounts bundle must not import Moonraker services.'
+            }
+          ]
+        }],
+        'vue/no-v-html': 'error'
+      }
     }
   ]
 }
