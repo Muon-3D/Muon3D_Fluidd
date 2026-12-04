@@ -91,6 +91,8 @@ export default defineConfig(() => {
     build: {
       outDir: 'dist-accounts',
       manifest: true,
+      // ARCH 11 sets font-src 'self': never inline small font subsets as data: URIs.
+      assetsInlineLimit: 0,
       rollupOptions: {
         input: path.resolve(__dirname, 'accounts.html')
       }
