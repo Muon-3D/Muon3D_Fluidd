@@ -81,7 +81,8 @@
             small
           />You: {{ roleWord(viewer).toLowerCase() }}</span>
           <span class="lib-pill"><frame-icon
-            :name="remote ? 'cloud' : 'home'"
+            :name="routeIcon"
+            :class="{ 'pa-route-icon--dim': routeIconDim }"
             small
           />{{ routeText }}</span>
         </div>
@@ -1258,6 +1259,20 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
     return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : networkRouteLabel()
   }
 
+  get routeIcon (): 'bluetooth' | 'cloud' | 'home' {
+    if (!this.remote) return 'home'
+    return this.routeText === 'Via Bluetooth' ||
+      this.routeText === 'Bluetooth dropped' ||
+      this.routeText === 'Bluetooth not connected' ||
+      this.routeText === 'Bluetooth, waiting for the printer…'
+      ? 'bluetooth'
+      : 'cloud'
+  }
+
+  get routeIconDim (): boolean {
+    return this.remote && this.routeText === 'Not connected'
+  }
+
   get canDoLine (): string {
     return roleSummary(this.viewer ?? 'viewer')
   }
@@ -1982,5 +1997,9 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
     margin: 12px 2px 0;
     color: var(--m3d-text-muted);
     font-size: 12px;
+  }
+
+  .pa-route-icon--dim {
+    opacity: 0.5;
   }
 </style>

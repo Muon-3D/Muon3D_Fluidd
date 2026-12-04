@@ -160,7 +160,7 @@ describe('one label for the route, from the link that is up (KAN-1566)', () => {
       expect(remoteRouteLabel(EID)).toBe('Bluetooth not connected')
       expect(remoteRouteIcon(EID)).toBe('bluetooth')
       stopUsingBluetoothFor(EID)
-      expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
+      expect(remoteRouteLabel(EID)).toBe('Not connected')
       expect(remoteRouteIcon(EID)).toBe('cloud')
     } finally {
       vi.useRealTimers()
@@ -240,7 +240,7 @@ describe('one label for the route, from the link that is up (KAN-1566)', () => {
   })
 
   it('says Through Muon3D with no printer', () => {
-    expect(remoteRouteLabel(null)).toBe('Through Muon3D')
+    expect(remoteRouteLabel(null)).toBe('Not connected')
   })
 })
 
