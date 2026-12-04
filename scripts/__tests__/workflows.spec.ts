@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { load } from 'js-yaml'
 import { describe, expect, it } from 'vitest'
@@ -10,6 +10,23 @@ interface WorkflowDoc {
     }
   }
   jobs?: Record<string, { name?: string }>
+}
+
+interface WorkflowStep {
+  name?: string
+  run?: string
+}
+
+type DeployWorkflowDoc = WorkflowDoc & {
+  name?: string
+  on?: { push?: { branches?: string[] } }
+  concurrency?: { group?: string }
+  jobs?: Record<string, { if?: string, steps?: WorkflowStep[] }>
+}
+
+function readWorkflow (file: string) {
+  const raw = readFileSync(join(process.cwd(), '.github/workflows', file), 'utf8')
+  return load(raw) as DeployWorkflowDoc
 }
 
 const REQUIRED_ACCOUNTS_PATHS = [
@@ -43,5 +60,62 @@ describe('GitHub workflows', () => {
     }
     expect(paths).toContain('.github/workflows/e2e-flag-on.yml')
     expect(doc.jobs?.['flag-on']?.name).toBe('Playwright flag-on (accounts, year, first paint)')
+  })
+
+  it('deploy-accounts is gated by ACCOUNTS_CD_ENABLED', () => {
+    const workflow = readWorkflow('deploy-accounts.yml')
+
+    expect(workflow.name).toBe('Deploy accounts')
+    expect(Object.keys(workflow.on ?? {}).sort()).toEqual(['push', 'workflow_dispatch'])
+    expect(workflow.on?.push?.branches).toEqual(['develop'])
+    expect(Object.keys(workflow.jobs ?? {})).toEqual(['deploy'])
+    expect(workflow.jobs?.deploy?.if).toBe("vars.ACCOUNTS_CD_ENABLED == 'true'")
+    expect(workflow.concurrency?.group).toBe('deploy-accounts')
+  })
+
+  it('deploy-accounts builds accounts and deploys accounts <sha>', () => {
+    const steps = readWorkflow('deploy-accounts.yml').jobs?.deploy?.steps ?? []
+    const commands = steps.flatMap(step => (step.run ?? '').split('\n').map(line => line.trim()))
+
+    expect(commands).toContain('npm run build:accounts')
+    expect(commands).not.toContain('npm run build')
+
+    const pack = steps.find(step => step.name === 'Mark the release and pack it')?.run ?? ''
+    expect(pack).toContain('"${GITHUB_SHA}" > dist-accounts/muon-release.txt')
+    expect(pack).toMatch(/find dist-accounts -type l/)
+    expect(pack).toContain('tar -czf "${RUNNER_TEMP}/site.tgz" -C dist-accounts .')
+
+    const deploy = steps.find(step => step.name === 'Deploy over SSH')?.run ?? ''
+    expect(deploy).toMatch(/\bssh -T\b/)
+    expect(deploy).toContain('"deploy accounts ${GITHUB_SHA}" < "${RUNNER_TEMP}/site.tgz"')
+
+    const verify = steps.find(step => step.name === 'Verify the live release')?.run ?? ''
+    expect(verify).toContain('for i in 1 2 3 4 5 6; do')
+    expect(verify).toContain('curl -fsS https://accounts.muon3d.com/muon-release.txt')
+    expect(verify).toContain('[ "$live" = "${GITHUB_SHA}" ]')
+    expect(steps.find(step => step.name === 'Summary')?.run).toContain('rollback accounts')
+  })
+
+  it('no workflow echoes a secret', () => {
+    const files = readdirSync(join(process.cwd(), '.github/workflows')).filter(file => /\.ya?ml$/.test(file))
+    const echoSecret = /(?:^|[;&|])\s*echo\s+[^\r\n]*\$\{\{\s*secrets\s*[.[]/m
+
+    for (const file of files) {
+      for (const job of Object.values(readWorkflow(file).jobs ?? {})) {
+        for (const step of job.steps ?? []) {
+          const script = (step.run ?? '').replace(/\\\r?\n/g, ' ')
+          expect(echoSecret.test(script), `secret echoed in ${file}`).toBe(false)
+        }
+      }
+    }
+  })
+
+  it('build.yml builds both entries', () => {
+    const steps = readWorkflow('build.yml').jobs?.build?.steps ?? []
+    const control = steps.findIndex(step => step.run?.trim() === 'npm run build')
+    const accounts = steps.findIndex(step => step.name === 'Build accounts' && step.run?.trim() === 'npm run build:accounts')
+
+    expect(control).toBeGreaterThanOrEqual(0)
+    expect(accounts).toBeGreaterThan(control)
   })
 })
