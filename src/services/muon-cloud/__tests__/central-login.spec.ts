@@ -156,6 +156,37 @@ describe('the return from /authorize', () => {
       .toEqual({ outcome: 'code', code: 'c0de', verifier: pending.verifier, returnTo: '/boxwood-367a/jobs' })
   })
 
+  describe('with accounts sign-in enabled', () => {
+    const accounts = 'https://accounts.muon3d.com'
+    const configuredConsole = 'https://app.muon3d.com'
+
+    beforeEach(() => {
+      vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'true')
+      localStorage.setItem('muon.cloud.url', configuredConsole)
+    })
+
+    afterEach(() => vi.unstubAllEnvs())
+
+    it('accepts the accounts issuer while the flag is on', async () => {
+      for (const issuer of [accounts, configuredConsole]) {
+        const pending = await begin(false)
+        const search = new URLSearchParams({ code: 'c0de', state: pending.state, iss: issuer })
+        const callback = takeCallback({ search: `?${search}` })
+        expect(callback.outcome, issuer).toBe('code')
+        expect(callback).toEqual({ outcome: 'code', code: 'c0de', verifier: pending.verifier, returnTo: '/boxwood-367a/jobs' })
+      }
+    })
+
+    it('refuses an unknown issuer', async () => {
+      for (const issuer of ['https://evil.example', CONSOLE, `${accounts}/`]) {
+        const pending = await begin(false)
+        const search = new URLSearchParams({ code: 'c0de', state: pending.state, iss: issuer })
+        expect(takeCallback({ search: `?${search}` }), issuer)
+          .toMatchObject({ outcome: 'error', message: 'That sign-in came from the wrong place. Sign in again.' })
+      }
+    })
+  })
+
   it('refuses a state it did not send, and a code from another issuer', async () => {
     let pending = await begin(false)
     expect(takeCallback({ search: '?code=c0de&state=forged' }, CONSOLE).outcome).toBe('error')
