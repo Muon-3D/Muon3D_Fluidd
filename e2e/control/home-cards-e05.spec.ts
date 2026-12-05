@@ -2,8 +2,8 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { expectNoA11yViolations } from '../a11y'
 import { useAppearance, type Theme } from '../theme'
+import { PAIRED_BEFORE, useNearbyPrinters } from '../fakes/blePair'
 import { CONSOLE } from '../fakes/console'
-import { ROUTE_PRINTER } from '../fakes/routes'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
 
@@ -82,24 +82,30 @@ test('2.1 route icons say how Control reaches it', async ({ page }) => {
 })
 
 test.describe('Bluetooth-carried printer', () => {
-  test('R-142 a Bluetooth session shows the Bluetooth icon, never cloud', async ({ page, open, account }) => {
-    account.printers.push({
-      ...ROUTE_PRINTER, model: 'M1', state: 'idle', shared: false, online: true,
-      last_seen: Math.floor(Date.now() / 1000)
-    })
+  test.use({ signedIn: false })
+
+  test('R-142 a Bluetooth session shows the Bluetooth icon, never cloud', async ({ page }) => {
+    await useNearbyPrinters(page, PAIRED_BEFORE)
+    await page.addInitScript(({ port, endpointId }) => {
+      localStorage.setItem('appInstances', JSON.stringify([{
+        name: 'Boxwood', mdnsHost: 'muon-boxwood-367a.local', apiUrl: `http://localhost:${port}`,
+        socketUrl: `ws://localhost:${port}/websocket`, endpointId, active: false
+      }]))
+    }, { port: MOCK_PORT, endpointId: PAIRED_BEFORE.id })
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-    await open('/system')
-    await page.evaluate(async ({ port, prefix }) => {
-      const fixture = await import(/* @vite-ignore */ '../../../../../../../../e2e/fakes/managedBluetooth.ts')
-      ;(window as any).homeBluetooth = await fixture.managedBluetooth(`http://localhost:${port}`, { operator: true })
-      const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
-      await router.push(prefix)
-    }, { port: MOCK_PORT, prefix: PRINTER })
-    await expect.poll(() => page.evaluate(() => (window as any).homeBluetooth.label())).toBe('Via Bluetooth')
+    await home(page)
+    await page.getByTestId('view-list').click()
+    await page.getByRole('button', { name: 'Options for Boxwood', exact: true }).click()
+    await page.locator('.v-menu__content.menuable__content__active').getByText('Connect over Bluetooth', { exact: true }).click()
+    await expect.poll(() => page.evaluate(async id => {
+      const { remoteRouteLabel } = await import(/* @vite-ignore */ '/src/services/muon-ble/link.ts' as string)
+      return remoteRouteLabel(id)
+    }, PAIRED_BEFORE.id)).toBe('Via Bluetooth')
     await page.evaluate(async () => {
-      const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
-      await router.push('/')
+      const { default: router } = await import(/* @vite-ignore */ '/src/router/index.ts' as string)
+      if (router.currentRoute.path !== '/') await router.push('/')
     })
+    await page.getByTestId('view-grid').click()
     const icon = page.getByRole('button', { name: 'Bluetooth, connected' })
     await expect(icon).toHaveClass(/route-ic--in-use/)
     await expect(cards(page).filter({ has: icon })).not.toContainText(/\bCloud\b|through Muon3D/)
