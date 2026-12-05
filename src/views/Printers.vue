@@ -707,7 +707,6 @@ import { shortDuration } from '@/util/short-duration'
 import { eventTargetIsContentEditable } from '@/util/event-helpers'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
-import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
 import AccessRequestDialog from '@/components/muon-access/AccessRequestDialog.vue'
 import PrintersHeader from '@/components/printers/PrintersHeader.vue'
 import PrintersSection from '@/components/printers/PrintersSection.vue'
@@ -767,7 +766,7 @@ const routeHold = new RouteLabelHold()
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
     CloudAccountDialog,
     LinkPrinterDialog,
-    BluetoothSetupDialog,
+    BluetoothSetupDialog: () => import('@/components/muon-ble/BluetoothSetupDialog.vue'),
     AccessRequestDialog,
     PrintersHeader,
     PrintersSection,
