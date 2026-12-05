@@ -9,6 +9,7 @@
 import { confirmedAccountId, currentAccount, rotateConfirmed } from './account-events'
 import { clearDeletion, deletionRevision, observeDeletion } from './deletion'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
+import type { MeOrgMembership, PrinterAccessNetwork, PrinterOrgFields } from '@/services/org/types'
 import { accountsOrigin, accountsSignInEnabled } from './accounts'
 import { rememberRelayUrl } from './relay'
 import { noteCloudReached, noteCloudUnreachable } from './outage'
@@ -43,7 +44,7 @@ export interface CloudAccount {
   staff_role?: string | null;
 }
 
-export interface CloudPrinter {
+export interface CloudPrinter extends Partial<PrinterOrgFields> {
   id: string;
   name: string;
   model: string;
@@ -97,7 +98,7 @@ export interface CloudConfig {
   authority_key: string;
 }
 
-export interface AccessHandoff {
+export interface AccessHandoff extends PrinterAccessNetwork {
   printer_id: string;
   relay_url: string;
   role: string;
@@ -268,11 +269,21 @@ const INSECURE_ORIGIN_CALLS: readonly string[] = ['GET /v1/config', 'GET /v1/lin
 // Tokens of a page that may hold a session but not persist it (a printer's
 // secure address, KAN-2198): they last as long as the page.
 const memoryTokens = new Map<string, string>()
+const tokenFallback = new Map<string, { value: string | null, beforeFailedWrite?: string | null }>()
 
 function readTokenStorage (key: string): string | null {
   if (!cloudSessionAllowed()) return null
   if (!cloudTokensPersist()) return memoryTokens.get(key) ?? null
-  return readStorage(key)
+  const cached = tokenFallback.get(key)
+  try {
+    const value = localStorage.getItem(key)
+    // A failed local write still applies in this tab until persisted storage changes.
+    if (cached && cached.beforeFailedWrite === value) return cached.value
+    tokenFallback.set(key, { value })
+    return value
+  } catch {
+    return cached?.value ?? null
+  }
 }
 
 function writeTokenStorage (key: string, value: string | null) {
@@ -284,7 +295,13 @@ function writeTokenStorage (key: string, value: string | null) {
     else memoryTokens.set(key, value)
     return
   }
-  writeStorage(key, value)
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+    tokenFallback.set(key, { value })
+  } catch {
+    tokenFallback.set(key, { value, beforeFailedWrite: readStorage(key) })
+  }
 }
 
 // Migration: an older build stored the pair in localStorage on this origin.
@@ -621,9 +638,21 @@ export async function refreshSession (): Promise<boolean> {
 /** A console that never answers (no internet behind a hotspot) must not hang the caller; callers may ask for less. */
 const CLOUD_REQUEST_TIMEOUT_MS = 12_000
 
-async function request<T> (method: string, path: string, body?: unknown, token: string | null = storedToken(), retry = true, stillMine?: () => boolean, timeoutMs: number = CLOUD_REQUEST_TIMEOUT_MS): Promise<T> {
+interface PinnedConsoleRequest {
+  origin: string;
+  signal?: AbortSignal;
+  raw?: boolean;
+}
+
+async function request<T> (
+  method: string, path: string, body?: unknown, token: string | null = storedToken(),
+  retry = true, stillMine?: () => boolean, timeoutMs: number = CLOUD_REQUEST_TIMEOUT_MS,
+  consoleRequest?: PinnedConsoleRequest
+): Promise<T> {
   // KAN-2192: no bearer and no password leaves a plain-HTTP page, whoever asks.
   if (!cloudSessionAllowed() && (token || !INSECURE_ORIGIN_CALLS.includes(`${method} ${path}`))) refuseOnInsecureOrigin()
+  const signal = consoleRequest?.signal
+  signal?.throwIfAborted()
   const startedAt = deletionRevision()
   const headers: Record<string, string> = {}
   if (token) headers.authorization = `Bearer ${token}`
@@ -631,19 +660,27 @@ async function request<T> (method: string, path: string, body?: unknown, token: 
   let response: Response
   // A request that hangs (offline hotspot, a captive network) is the same as one that cannot connect: status 0.
   const controller = timeoutMs ? new AbortController() : null
+  const combined = controller && signal ? AbortSignal.any?.([signal, controller.signal]) : undefined
+  const forwardAbort = controller && signal && !combined
+    ? () => controller.abort(signal.reason)
+    : undefined
+  if (forwardAbort) signal?.addEventListener('abort', forwardAbort, { once: true })
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null
   try {
-    response = await fetch(`${cloudBaseUrl()}${path}`, {
+    response = await fetch(`${consoleRequest?.origin ?? cloudBaseUrl()}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: controller?.signal
+      signal: combined ?? controller?.signal ?? signal,
+      ...(consoleRequest && { credentials: 'omit', redirect: 'error' })
     })
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error
     noteCloudUnreachable()
     throw new CloudError('The Muon3D service could not be reached.', 0)
   } finally {
     if (timer !== null) clearTimeout(timer)
+    if (forwardAbort) signal?.removeEventListener('abort', forwardAbort)
   }
   noteCloudReached()
   // A central-login access token lasts 15 minutes. Refresh once and retry;
@@ -654,20 +691,23 @@ async function request<T> (method: string, path: string, body?: unknown, token: 
     // response or spending the new refresh token again.
     const currentToken = storedToken()
     if (currentToken && token !== currentToken) {
-      return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs)
+      return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs, consoleRequest)
     }
     if (currentToken) {
       const outcome = await refreshOutcome()
+      signal?.throwIfAborted()
       // Asked again: the account can change while the refresh is on its way.
-      if (outcome === 'ok' && (!stillMine || stillMine())) return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs)
+      if (outcome === 'ok' && (!stillMine || stillMine())) return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs, consoleRequest)
       // The console did not answer: that is not a sign-out, so do not look like one.
       if (outcome === 'unreachable') throw new CloudError('The Muon3D service could not be reached.', 0)
     }
   }
+  if (response.ok && consoleRequest?.raw) return response as T
   const text = await response.text()
   let data: any = {}
   try {
     data = text ? JSON.parse(text) : {}
+    if (consoleRequest && (!data || typeof data !== 'object')) data = {}
   } catch {
     throw new CloudError('The Muon3D service sent an unreadable answer.', response.status)
   }
@@ -682,7 +722,13 @@ async function request<T> (method: string, path: string, body?: unknown, token: 
   return data as T
 }
 
-type MeAnswer = { account: CloudAccount, endpoint_id: string | null, session_id?: string | null, staff_role?: string | null }
+type MeAnswer = {
+  account: CloudAccount;
+  endpoint_id: string | null;
+  session_id?: string | null;
+  staff_role?: string | null;
+  orgs?: MeOrgMembership[];
+}
 
 /**
  * KAN-2509: the id of the session this tab is signed in with, as `/v1/me` names it. It is stable across refresh
@@ -711,6 +757,7 @@ export function forgetSessionId () {
 export const ME_TIMEOUT_MS = 8000
 
 export const cloudApi = {
+  request,
   config: async () => {
     const config = await request<CloudConfig>('GET', '/v1/config')
     rememberRelayUrl(config.relay_url)
