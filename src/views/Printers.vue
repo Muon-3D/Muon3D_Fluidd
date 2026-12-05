@@ -754,7 +754,7 @@ import { blocksForeignHttp } from '@/util/browser-family'
 import { pageBlocksPrinter } from '@/util/page-blocks-printer'
 
 import { controlHomeV3 } from '@/services/flags'
-import type { HomeCardMenuActionId, HomeCardMenuContext } from '@/components/printers/home-card-menu'
+import type { HomeCardMenuActionId } from '@/components/printers/home-card-menu'
 
 type View = 'cards' | 'list' | 'bench'
 
