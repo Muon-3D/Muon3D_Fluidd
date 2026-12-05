@@ -100,6 +100,31 @@
       @input="setMenu"
       v-on="menuListeners"
     />
+    <rename-printer-dialog
+      v-if="renameOpen"
+      :value="true"
+      :name="tile.entry.name"
+      :printer-id="tile.entry.cloud?.id"
+      :local-api-url="tile.entry.saved[0]?.apiUrl"
+      @input="renameOpen = false"
+      @saved="refreshCards"
+    />
+    <m3-dialog
+      v-if="moveOpen"
+      :value="true"
+      title="Move to bench"
+      @close="moveOpen = false"
+    >
+      <v-list dense>
+        <v-list-item
+          v-for="group in moveGroups"
+          :key="group.id"
+          @click="moveTo(group.id)"
+        >
+          {{ group.name }}
+        </v-list-item>
+      </v-list>
+    </m3-dialog>
   </article>
 </template>
 
@@ -119,6 +144,8 @@ import { instanceFor, instanceForHost, lanFetch } from '@/services/muon-cloud/di
 import { cloudPrinterConnection, cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { cloudApi, CloudError } from '@/services/muon-cloud/api'
 import { accountApi } from '@/services/account/api'
+import { releaseBluetoothLink } from '@/services/muon-ble/link'
+import type Printers from '@/views/Printers.vue'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileState } from '@/services/printers-page/model'
 
@@ -222,25 +249,76 @@ async function leaveHomePrinter (tile: PrinterTile, confirm: Vue['$confirm']) {
   }
 }
 
+export interface HomeCardAction {
+  id: HomeCardMenuActionId
+  group?: string
+}
+
+type CardActionHandlers = Pick<Printers,
+  '$router' | '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openEntry' | 'openFoundEntry' |
+  'openAccess' | 'connectLocal' | 'control' | 'pausePrint' | 'resumePrint' | 'moveToGroup' | 'remove'>
+
+async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
+  const entry = tile.entry
+  switch (action.id) {
+    case 'open': return view.openEntry(entry)
+    case 'start': return view.$router.push(homeCardPath(entry, 'jobs')).catch(() => {})
+    case 'pause':
+    case 'resume': {
+      const command = action.id
+      return view.control(async () => {
+        if (entry.active) return command === 'pause' ? view.pausePrint() : view.resumePrint()
+        view.notice = await homePrint(tile, command)
+      })
+    }
+    case 'move':
+      if (entry.cloud && action.group) view.moveToGroup(entry.cloud.id, action.group)
+      else if (!view.account) view.accountDialog = true
+      return
+    case 'share':
+      if (!view.account) { view.accountDialog = true; return }
+      return view.openAccess(entry)
+    case 'connection': return view.openAccess(entry)
+    case 'details': return entry.host ? view.connectLocal(entry) : view.openAccess(entry)
+    case 'remove':
+      if (await confirmHomeRemoval(tile, view.$confirm.bind(view))) view.remove(entry)
+      return
+    case 'leave':
+      view.notice = await leaveHomePrinter(tile, view.$confirm.bind(view))
+      return
+    case 'save': return view.openFoundEntry(entry)
+    case 'ble-disconnect':
+      if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
+  }
+}
+
 export const homeCardActions = {
-  homeCardPath,
   homeCardModel,
   homeConnectionKinds,
   probeCloudPrinterList,
-  homePrint,
-  confirmHomeRemoval,
-  leaveHomePrinter
+  activate
 }
 
 let nextDescriptionId = 0
 
-@Component({ components: { HomeCardMenu, PrinterStill, RouteIcons, TimerPill, TonePill } })
+@Component({
+  components: {
+    HomeCardMenu,
+    PrinterStill,
+    RouteIcons,
+    TimerPill,
+    TonePill,
+    RenamePrinterDialog: () => import('./RenamePrinterDialog.vue'),
+    M3Dialog: () => import('@/components/ui/M3Dialog.vue')
+  }
+})
 export default class HomeCard extends Vue {
   @Prop({ type: Object, required: true }) readonly tile!: PrinterTile
   @Prop({ type: Object, required: true }) readonly facts!: ConnectionFacts
   @Prop({ type: Object, required: true }) readonly menuContext!: HomeCardMenuContext
   @Prop({ type: String, required: true }) readonly href!: string
   @Prop({ type: Boolean }) readonly eager!: boolean
+  @Prop({ type: Boolean }) readonly canGroup!: boolean
   @Prop({ type: Boolean }) readonly newlyFound!: boolean
   @Prop({ type: Boolean }) readonly offline!: boolean
   @Prop({ type: Boolean }) readonly noAccess!: boolean
@@ -250,6 +328,8 @@ export default class HomeCard extends Vue {
   description = ''
   opener: HTMLButtonElement | null = null
   menuOpen = false
+  moveOpen = false
+  renameOpen = false
 
   mounted () {
     this.opener = this.$refs.more as HTMLButtonElement
@@ -258,8 +338,23 @@ export default class HomeCard extends Vue {
   get menuListeners () {
     return Object.fromEntries(ACTIONS.map(action => [action, () => {
       if (action === 'connection') this.setMenu(false)
-      this.$emit('action', action)
+      if (action === 'rename') this.renameOpen = true
+      else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
+      else this.$emit('action', { id: action } satisfies HomeCardAction)
     }]))
+  }
+
+  get moveGroups () {
+    return [{ id: 'ungrouped', name: 'Not in a group' }, ...cloudState.layout.groups]
+  }
+
+  moveTo (group: string) {
+    this.$emit('action', { id: 'move', group } satisfies HomeCardAction)
+    this.moveOpen = false
+  }
+
+  refreshCards () {
+    refreshPrinters().catch(() => {})
   }
 
   get printing () {
@@ -300,7 +395,7 @@ export default class HomeCard extends Vue {
   open (event: MouseEvent) {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
     event.preventDefault()
-    this.$emit('action', 'open')
+    this.$emit('action', { id: 'open' } satisfies HomeCardAction)
   }
 
   onLinkKey (event: KeyboardEvent) {
