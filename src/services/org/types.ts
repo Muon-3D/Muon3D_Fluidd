@@ -13,6 +13,15 @@ export interface Org {
   capabilities: { printer_sink: boolean, google_workspace: boolean, microsoft_tenant: boolean, sso: false, self_hosted_link: false, billing: false }
 }
 export interface OrgBrief { id: string, name: string, type: OrgType, my_role: RoleRef, console_access: boolean }
+// Organisation membership on GET /v1/me (section 5.3).
+export interface MeOrgMembership {
+  id: string;
+  name: string;
+  role: string;
+  status: 'active' | 'waiting_approval' | 'suspended';
+  policy_due: Member['policy_due'];
+}
+
 export interface Member {
   account_id: string, name: string, email: string, avatar_url: string|null,
   role: RoleRef, groups: GroupRef[], status: 'active'|'suspended',
@@ -260,6 +269,16 @@ interface TimeWindow {
   days: Day[];
 }
 
+// Additions to GET /v1/printers rows and POST /v1/printers/:id/access (section 5.8).
+export interface PrinterOrgFields {
+  org: { id: string, name: string, group_id: string | null, group_name: string | null } | null;
+  via: 'linked' | 'share' | 'org';
+}
+
+export interface PrinterAccessNetwork {
+  network_allowed?: false;
+}
+
 export interface PrintRules {
   printer_id: string;
   time_zone: string;
@@ -271,7 +290,7 @@ export interface PrintRules {
 
 export type SettingsTarget = { scope: 'org', id?: never } | { scope: 'group' | 'printer', id: string }
 
-interface SettingValues {
+export interface SettingValues {
   update_window: TimeWindow;
   update_policy: 'auto_idle' | 'ask';
   telemetry: 'minimal' | 'off';

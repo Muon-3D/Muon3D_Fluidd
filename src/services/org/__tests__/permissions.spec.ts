@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { can, pageAllowed, type OrgPage } from '../permissions'
+import { can, pageAllowed, passesPrintRights, type OrgPage } from '../permissions'
 import type { Org, Perm, PermScope } from '../types'
 
 const perms: Perm[] = ['print', 'upload', 'control', 'settings', 'share', 'manage_members', 'billing']
@@ -45,10 +45,26 @@ describe('organisation permissions', () => {
     for (const page of pages) {
       expect(pageAllowed(org, page), page).toBe(expected.includes(page))
     }
-    expect(can(org, 'manage_members')).toBe(true)
-    expect(can(org, 'manage_members', 'own_groups')).toBe(true)
-    expect(can(org, 'manage_members', 'all')).toBe(false)
+    expect(can(org, 'manage_members')).toBe(false)
     expect(can(org, 'settings')).toBe(false)
+  })
+
+  it('limits own_groups printer settings to shared groups', () => {
+    const org = role('rol_teacher', [all, all, own, own, all, own, none], true)
+    const memberGroupIds = ['workshop']
+    expect(can(org, 'settings', { groupId: 'workshop', memberGroupIds })).toBe(true)
+    expect(can(org, 'settings', { groupId: 'studio', memberGroupIds })).toBe(false)
+    expect(can(org, 'settings', { groupId: null, memberGroupIds })).toBe(false)
+    expect(can(org, 'settings')).toBe(false)
+  })
+
+  it('Owners and Admins pass print_rights under the School preset', () => {
+    const schoolPrintRights = { roles: ['rol_teacher', 'rol_member'] }
+    expect(passesPrintRights('rol_owner', schoolPrintRights)).toBe(true)
+    expect(passesPrintRights('rol_admin', schoolPrintRights)).toBe(true)
+    expect(passesPrintRights('rol_teacher', schoolPrintRights)).toBe(true)
+    expect(passesPrintRights('rol_member', schoolPrintRights)).toBe(true)
+    expect(passesPrintRights('rol_viewer', schoolPrintRights)).toBe(false)
   })
 
   it('console_access', () => {
