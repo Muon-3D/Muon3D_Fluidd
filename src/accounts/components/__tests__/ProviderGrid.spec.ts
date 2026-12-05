@@ -3,7 +3,6 @@ import type { ComponentOptions } from 'vue'
 import type Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ProviderGrid from '../ProviderGrid.vue'
-import gridSource from '../ProviderGrid.vue?raw'
 import type { Provider } from '../../services/providers'
 
 const providers: Provider[] = [
@@ -51,9 +50,40 @@ describe('ProviderGrid', () => {
     grid.destroy()
   })
 
-  it('label rule by width at 232 px', () => {
-    // jsdom cannot evaluate container queries. The host specs exercise the rendered breakpoints.
-    expect(gridSource).toMatch(/@container[^\n]*\b232px\b/)
+  it('renders the provider name and full label on enabled buttons', () => {
+    const grid = mountGrid(providers)
+    const google = grid.get('button[aria-label="Continue with Google"]')
+    expect(google.get('.pg-label').text()).toBe('Continue with Google')
+    expect(google.get('.provider-control__prefix').text()).toBe('Continue with')
+    grid.destroy()
+  })
+
+  it('restores provider activation only after a persisted pageshow', async () => {
+    const assign = vi.fn()
+    vi.stubGlobal('location', { assign })
+    const grid = mountGrid(providers)
+    const github = grid.get('button[aria-label="Continue with GitHub"]')
+    const google = grid.get('button[aria-label="Continue with Google"]')
+
+    try {
+      await github.trigger('click')
+      expect(github.attributes('aria-busy')).toBe('true')
+      expect(assign).toHaveBeenCalledWith('/oauth/github/start?intent=signin')
+
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }))
+      await google.trigger('click')
+      expect(github.attributes('aria-busy')).toBe('true')
+      expect(assign).toHaveBeenCalledTimes(1)
+
+      window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
+      await grid.vm.$nextTick()
+      expect(github.attributes('aria-busy')).toBeUndefined()
+      await google.trigger('click')
+      expect(assign).toHaveBeenCalledTimes(2)
+      expect(assign).toHaveBeenLastCalledWith('/oauth/google/start?intent=signin')
+    } finally {
+      grid.destroy()
+    }
   })
 
   it('names-only guard when a label overflows', async () => {

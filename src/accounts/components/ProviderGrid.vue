@@ -103,7 +103,12 @@ export default defineComponent({
       element.classList.toggle('names-only', overflows)
     }
 
+    function restoreFromCache (event: PageTransitionEvent) {
+      if (event.persisted) pending.value = undefined
+    }
+
     onMounted(async () => {
+      window.addEventListener('pageshow', restoreFromCache)
       await document.fonts?.ready
       if (!grid.value) return
       fontsReady = true
@@ -116,6 +121,7 @@ export default defineComponent({
 
     watch(ordered, () => { nextTick(checkLabels) })
     onBeforeUnmount(() => {
+      window.removeEventListener('pageshow', restoreFromCache)
       fontsReady = false
       observer?.disconnect()
     })
