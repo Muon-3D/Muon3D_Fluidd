@@ -1,10 +1,4 @@
-import { fleetOwnerEnabled, orgConsoleEnabled } from '@/services/flags'
-import { confirmedAccountId } from '@/services/muon-cloud/account-events'
-import {
-  CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, refreshOutcome, sessionRefused, storedToken
-} from '@/services/muon-cloud/api'
-import { deletionRevision, observeDeletion } from '@/services/muon-cloud/deletion'
-import { noteCloudReached, noteCloudUnreachable } from '@/services/muon-cloud/outage'
+import { CloudError, cloudApi } from '@/services/muon-cloud/api'
 import type {
   AccountInvite, ApproveWaiting, AuditEntry, Audited, AuditQuery, BulkMembers, BulkResult, CreateOrg,
   CreateRole, CreateRule, Domain, EmailInvite, EmailInviteResult, Group, GroupQuery, Invite, InvitePreview,
@@ -39,99 +33,27 @@ export class OrgApiError extends CloudError {
   readonly title: string
   readonly request_id: string | undefined
 
-  constructor (status: number, fallback: string, body: Record<string, unknown> = {}) {
-    const title = typeof body.title === 'string' ? body.title : fallback
-    const code = typeof body.code === 'string' ? body.code : undefined
-    super(title, status, code, body)
+  constructor (error: CloudError) {
+    const { body } = error
+    const title = typeof body.title === 'string' ? body.title : error.message
+    const code = typeof body.code === 'string' ? body.code : error.code
+    super(title, error.status, code, body)
     this.title = title
     this.request_id = typeof body.request_id === 'string' ? body.request_id : undefined
   }
 }
 
-const UNREACHABLE = 'The Muon3D service could not be reached.'
-const UNREADABLE = 'The Muon3D service sent an unreadable answer.'
-
-function answerOf (text: string): Record<string, unknown> {
-  const data: unknown = text ? JSON.parse(text) : {}
-  return data && typeof data === 'object' ? data as Record<string, unknown> : {}
-}
-
-// Pin the destination to the Control page, including the configured e2e origin.
-// A saved console URL can point to another deployment for printer/account calls.
-async function send (
-  origin: string, method: string, path: string, body: unknown, token: string | null, signal?: AbortSignal
-): Promise<Response> {
-  const headers: Record<string, string> = {}
-  if (token) headers.authorization = `Bearer ${token}`
-  if (body !== undefined) headers['content-type'] = 'application/json'
+async function request<T> (method: string, path: string, body?: unknown, signal?: AbortSignal, raw = false): Promise<T> {
   try {
-    const response = await fetch(origin + path, {
-      method,
-      headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
-      credentials: 'omit',
-      redirect: 'error',
-      signal: signal ?? AbortSignal.timeout(12_000)
-    })
-    noteCloudReached()
-    return response
+    return await cloudApi.orgRequest<T>(method, path, body, { signal, raw })
   } catch (error) {
-    if (signal?.aborted) throw error
-    noteCloudUnreachable()
-    throw new OrgApiError(0, UNREACHABLE)
+    if (error instanceof CloudError) throw new OrgApiError(error)
+    throw error
   }
-}
-
-async function request<T> (method: string, path: string, body?: unknown, signal?: AbortSignal, raw?: false): Promise<T>
-async function request (method: string, path: string, body: unknown, signal: AbortSignal | undefined, raw: true): Promise<Response>
-async function request<T> (
-  method: string, path: string, body?: unknown, signal?: AbortSignal, raw = false
-): Promise<T | Response> {
-  if (!(orgConsoleEnabled() || fleetOwnerEnabled())) throw new OrgApiError(0, INSECURE_ORIGIN_MESSAGE)
-  const origin = window.location.origin
-  let token = storedToken()
-  const account = confirmedAccountId(token)
-  let revision = deletionRevision()
-  let response = await send(origin, method, path, body, token, signal)
-  // Only refresh while the stored session is confirmed for this same account
-  // and the shared cloud session targets this Control deployment.
-  if (response.status === 401 && token && account && cloudBaseUrl() === origin && confirmedAccountId(storedToken()) === account) {
-    const current = storedToken()
-    const outcome = current !== token ? 'ok' : await refreshOutcome()
-    signal?.throwIfAborted()
-    const next = storedToken()
-    if (outcome === 'ok' && next && confirmedAccountId(next) === account) {
-      token = next
-      revision = deletionRevision()
-      response = await send(origin, method, path, body, token, signal)
-    } else if (outcome === 'unreachable') {
-      throw new OrgApiError(0, UNREACHABLE)
-    }
-  }
-  if (response.ok && raw) return response
-
-  let data: Record<string, unknown>
-  try {
-    data = answerOf(await response.text())
-  } catch (error) {
-    if (signal?.aborted) throw error
-    throw new OrgApiError(response.status, UNREADABLE)
-  }
-  if (token && token === storedToken()) {
-    observeDeletion(method, path, response.status, data, revision)
-    if (response.status === 401 && account && confirmedAccountId(token) === account) {
-      sessionRefused(token, typeof data.reason === 'string' ? data.reason : undefined)
-    }
-  }
-  if (!response.ok) {
-    const fallback = typeof data.error === 'string' ? data.error : `The Muon3D service answered ${response.status}.`
-    throw new OrgApiError(response.status, fallback, data)
-  }
-  return data as T
 }
 
 function download (path: string, signal?: AbortSignal): Promise<Response> {
-  return request('GET', path, undefined, signal, true)
+  return request<Response>('GET', path, undefined, signal, true)
 }
 
 function createInvite (org: string, body: EmailInvite): Promise<Write<EmailInviteResult>>

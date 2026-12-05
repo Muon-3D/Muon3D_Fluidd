@@ -9,6 +9,7 @@
 import { confirmedAccountId, currentAccount, rotateConfirmed } from './account-events'
 import { clearDeletion, deletionRevision, observeDeletion } from './deletion'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
+import { fleetOwnerEnabled, orgConsoleEnabled } from '@/services/flags'
 import { accountsOrigin, accountsSignInEnabled } from './accounts'
 import { rememberRelayUrl } from './relay'
 import { noteCloudReached, noteCloudUnreachable } from './outage'
@@ -621,25 +622,42 @@ export async function refreshSession (): Promise<boolean> {
 /** A console that never answers (no internet behind a hotspot) must not hang the caller; callers may ask for less. */
 const CLOUD_REQUEST_TIMEOUT_MS = 12_000
 
-async function request<T> (method: string, path: string, body?: unknown, token: string | null = storedToken(), retry = true, stillMine?: () => boolean, timeoutMs: number = CLOUD_REQUEST_TIMEOUT_MS): Promise<T> {
+interface ConsoleRequestOptions {
+  signal?: AbortSignal;
+  raw?: boolean;
+}
+
+interface PinnedConsoleRequest extends ConsoleRequestOptions {
+  origin: string;
+}
+
+async function request<T> (
+  method: string, path: string, body?: unknown, token: string | null = storedToken(),
+  retry = true, stillMine?: () => boolean, timeoutMs: number = CLOUD_REQUEST_TIMEOUT_MS,
+  consoleRequest?: PinnedConsoleRequest
+): Promise<T> {
   // KAN-2192: no bearer and no password leaves a plain-HTTP page, whoever asks.
   if (!cloudSessionAllowed() && (token || !INSECURE_ORIGIN_CALLS.includes(`${method} ${path}`))) refuseOnInsecureOrigin()
+  const signal = consoleRequest?.signal
+  signal?.throwIfAborted()
   const startedAt = deletionRevision()
   const headers: Record<string, string> = {}
   if (token) headers.authorization = `Bearer ${token}`
   if (body !== undefined) headers['content-type'] = 'application/json'
   let response: Response
   // A request that hangs (offline hotspot, a captive network) is the same as one that cannot connect: status 0.
-  const controller = timeoutMs ? new AbortController() : null
+  const controller = !signal && timeoutMs ? new AbortController() : null
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null
   try {
-    response = await fetch(`${cloudBaseUrl()}${path}`, {
+    response = await fetch(`${consoleRequest?.origin ?? cloudBaseUrl()}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: controller?.signal
+      signal: signal ?? controller?.signal,
+      ...(consoleRequest && { credentials: 'omit', redirect: 'error' })
     })
-  } catch {
+  } catch (error) {
+    if (signal?.aborted) throw error
     noteCloudUnreachable()
     throw new CloudError('The Muon3D service could not be reached.', 0)
   } finally {
@@ -654,20 +672,23 @@ async function request<T> (method: string, path: string, body?: unknown, token: 
     // response or spending the new refresh token again.
     const currentToken = storedToken()
     if (currentToken && token !== currentToken) {
-      return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs)
+      return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs, consoleRequest)
     }
     if (currentToken) {
       const outcome = await refreshOutcome()
+      signal?.throwIfAborted()
       // Asked again: the account can change while the refresh is on its way.
-      if (outcome === 'ok' && (!stillMine || stillMine())) return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs)
+      if (outcome === 'ok' && (!stillMine || stillMine())) return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs, consoleRequest)
       // The console did not answer: that is not a sign-out, so do not look like one.
       if (outcome === 'unreachable') throw new CloudError('The Muon3D service could not be reached.', 0)
     }
   }
+  if (response.ok && consoleRequest?.raw) return response as T
   const text = await response.text()
   let data: any = {}
   try {
     data = text ? JSON.parse(text) : {}
+    if (consoleRequest && (!data || typeof data !== 'object')) data = {}
   } catch {
     throw new CloudError('The Muon3D service sent an unreadable answer.', response.status)
   }
@@ -680,6 +701,24 @@ async function request<T> (method: string, path: string, body?: unknown, token: 
   }
   if (token !== null && token === storedToken()) observeDeletion(method, path, response.status, data, startedAt)
   return data as T
+}
+
+async function orgRequest<T> (method: string, path: string, body?: unknown, options: ConsoleRequestOptions = {}): Promise<T> {
+  if (!(orgConsoleEnabled() || fleetOwnerEnabled())) refuseOnInsecureOrigin()
+  // Use the serving Control origin even if storage names a different console.
+  const origin = window.location.origin
+  const token = storedToken()
+  const account = confirmedAccountId(token)
+  const stillMine = () => account !== null && confirmedAccountId(storedToken()) === account
+  const mayRefresh = () => stillMine() && cloudBaseUrl() === origin
+  try {
+    return await request<T>(method, path, body, token, true, mayRefresh, CLOUD_REQUEST_TIMEOUT_MS, { ...options, origin })
+  } catch (error) {
+    if (error instanceof CloudError && error.status === 401 && token && token === storedToken() && stillMine()) {
+      sessionRefused(token, typeof error.body.reason === 'string' ? error.body.reason : undefined)
+    }
+    throw error
+  }
 }
 
 type MeAnswer = { account: CloudAccount, endpoint_id: string | null, session_id?: string | null, staff_role?: string | null }
@@ -711,6 +750,7 @@ export function forgetSessionId () {
 export const ME_TIMEOUT_MS = 8000
 
 export const cloudApi = {
+  orgRequest,
   config: async () => {
     const config = await request<CloudConfig>('GET', '/v1/config')
     rememberRelayUrl(config.relay_url)
