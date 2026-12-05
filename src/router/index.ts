@@ -291,6 +291,7 @@ const LEGACY_PRINTER_PAGES = [
 
 const HELP_AREA = '/help/:area(account|printer|prints|control|app|library|warranty)'
 const helpMeta = { printerIndependent: true }
+const HelpTriage = () => import('@/views/help/HelpTriage.vue')
 
 const helpRoutes: RouteConfig[] = [
   {
@@ -318,10 +319,16 @@ const helpRoutes: RouteConfig[] = [
     meta: helpMeta
   },
   {
-    // Both triage URLs share a name so named links can supply a topic or omit it.
-    path: `${HELP_AREA}/:topic?`,
+    path: HELP_AREA,
     name: 'HelpTriage',
-    component: () => import('@/views/help/HelpTriage.vue'),
+    component: HelpTriage,
+    meta: helpMeta
+  },
+  {
+    // Vue Router uses a unique name for each named route record.
+    path: `${HELP_AREA}/:topic`,
+    name: 'HelpTriageTopic',
+    component: HelpTriage,
     meta: helpMeta
   },
   {

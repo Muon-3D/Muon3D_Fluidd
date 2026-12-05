@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import type { Page, TestInfo } from '@playwright/test'
+import type Vue from 'vue'
 import { expectNoA11yViolations } from '../a11y'
 import { HelpState, serveHelp } from '../fakes/help'
 import { expect, ready, test as controlTest } from '../fixtures'
@@ -46,6 +47,32 @@ test('the help suite runs in en-GB and Europe/London', async ({ page }) => {
   expect(timeZone).toBe('Europe/London')
 })
 
+test('15.1 registers eight printer-independent help routes before the global fallback', async ({ page }) => {
+  await page.goto('/help')
+  await ready(page)
+  const routes = await page.locator('#app').evaluate(element => {
+    const { $router } = (element as HTMLElement & { __vue__: Vue }).__vue__
+    return $router.getRoutes()
+      .filter(route => route.path.startsWith('/help') || route.path === '*')
+      .map(route => ({ path: route.path, printerIndependent: route.meta?.printerIndependent }))
+  })
+
+  const area = '/help/:area(account|printer|prints|control|app|library|warranty)'
+  expect(routes).toEqual([
+    ...[
+      '/help',
+      '/help/assistant',
+      '/help/warranty/new',
+      '/help/warranty/:claimId(W-[0-9A-HJKMNP-TV-Z]{5})',
+      area,
+      `${area}/:topic`,
+      `${area}/:topic/:fix`,
+      '/help/:rest(.*)*'
+    ].map(path => ({ path, printerIndependent: true })),
+    expect.objectContaining({ path: '*' })
+  ])
+})
+
 test.describe('themes', () => {
   for (const theme of ['dark', 'light'] as const) {
     test.describe(theme, () => {
@@ -62,7 +89,7 @@ test.describe('themes', () => {
 
       for (const path of ['/help/nowhere', '/help/printer/a/b/c']) {
         test.describe(path, () => {
-          test('15.1 unknown area and too-deep paths show the not-found card', async ({ page }, testInfo) => {
+          test('15.1 unknown area and too-deep paths show the not-found card (themes: dark, light; desktop, phone; axe)', async ({ page }, testInfo) => {
             await page.goto(path)
             await ready(page)
             await expect(page.locator('.v-application').first()).toHaveClass(new RegExp(`theme--${theme}`))
