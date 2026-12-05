@@ -130,7 +130,9 @@ describe('cloudFeatureEnabled', () => {
 describe('helpEnabled', () => {
   it('helpEnabled needs exact true, cloud origin and not printer origin', () => {
     vi.stubGlobal('location', at(CONTROL))
-    for (const value of [undefined, '', 'false', '1', 'TRUE', ' true']) {
+    expect(helpEnabled()).toBe(false)
+
+    for (const value of ['', 'false', '1', 'TRUE', ' true']) {
       vi.stubEnv('VITE_CONTROL_HELP', value)
       expect(helpEnabled()).toBe(false)
     }
