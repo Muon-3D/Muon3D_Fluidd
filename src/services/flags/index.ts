@@ -4,6 +4,46 @@
  * in the browser can turn one on. With a flag off the feature is not drawn and
  * asks the printer for nothing.
  */
+import { ownEndpoint, type HostConfigLike } from '@/util/own-endpoint'
+import { isPrinterSecureOrigin } from '@/services/secure-origin'
+
+const CONTROL_ORIGIN = 'https://control.muon3d.com'
+
+function e2eOrigin (): string {
+  return (import.meta.env.VITE_CONTROL_ACCOUNTS_E2E_ORIGIN as string | undefined) || ''
+}
+
+/**
+ * Control home v3 (E05, D-13): true whenever Control is not served by a
+ * printer (neither a printer's own origin via `ownEndpoint` nor a printer's
+ * HTTPS secure origin). No build flag.
+ */
+export function controlHomeV3 (
+  hostConfig: HostConfigLike | null | undefined,
+  location: Pick<Location, 'origin' | 'protocol' | 'host' | 'hostname'> = window.location
+): boolean {
+  if (isPrinterSecureOrigin(location)) return false
+  if (ownEndpoint(hostConfig, location) !== null) return false
+  return true
+}
+
+/**
+ * Cloud-only build-time feature flag (SPEC 1.1): true only when
+ * `import.meta.env[flag]` is exactly `"true"`, the origin is
+ * `https://control.muon3d.com` (or `VITE_CONTROL_ACCOUNTS_E2E_ORIGIN`), and
+ * not a printer secure origin.
+ */
+export function cloudFeatureEnabled (
+  flag: string,
+  location: Pick<Location, 'origin' | 'protocol' | 'hostname'> = window.location
+): boolean {
+  const env = import.meta.env as Record<string, unknown>
+  if (env[flag] !== 'true') return false
+  if (isPrinterSecureOrigin(location)) return false
+  if (location.origin === CONTROL_ORIGIN) return true
+  const e2e = e2eOrigin()
+  return e2e !== '' && location.origin === e2e
+}
 
 /**
  * History > "the year at a glance" (a contribution grid of days) and "the

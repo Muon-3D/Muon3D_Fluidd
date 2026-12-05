@@ -18,6 +18,9 @@ import { resetGates } from './services/gates/state'
 import { isManagedApiUrl } from './services/muon-cloud/origin'
 import { activeSlug, correctAddress, isActiveSlug, learnActiveIdentity } from './services/printer-pages'
 import { configureModelsTransport } from './services/library/transport'
+import { ownEndpoint } from './util/own-endpoint'
+
+export { ownEndpoint }
 
 // Load API configuration
 /**
@@ -76,23 +79,6 @@ export const answersWithin = async (apiUrl: string, timeout: number): Promise<bo
   } finally {
     window.clearTimeout(timer)
   }
-}
-
-/**
- * The page's own address as a printer, when the page may be one: not a
- * hosted console, and not a blacklisted host such as app.muon3d.com. A
- * console's own origin answers `/server/info` with something, and any answer
- * counts in `answersWithin`, so a hosted page must never be offered.
- */
-export const ownEndpoint = (
-  hostConfig: HostConfig,
-  loc: { protocol: string, host: string, hostname: string } = document.location
-): string | null => {
-  if (hostConfig?.hosted) return null
-  const hostname = loc.hostname.toLowerCase()
-  const blacklist = hostConfig && 'blacklist' in hostConfig ? hostConfig.blacklist : []
-  if (blacklist.some(s => s.toLowerCase() === hostname)) return null
-  return `${loc.protocol}//${loc.host}`
 }
 
 /**
