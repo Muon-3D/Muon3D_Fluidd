@@ -9,7 +9,7 @@
     extension-height="46"
     :height="phone ? $globals.HEADER_HEIGHT_PHONE : $globals.HEADER_HEIGHT"
   >
-    <suite-selector v-if="v3" />
+    <cloud-suite-selector v-if="v3" />
 
     <!-- A phone: the printer you're on, its alerts, and STOP. -->
     <template v-if="phone">
@@ -275,7 +275,8 @@ import type { Device } from '@/store/power/types'
     PrinterSwitchButton,
     QuickActionsMenu,
     ThemeToggle,
-    SuiteSelector: () => import('./SuiteSelector.vue')
+    // Keep the explicit async import separate from the auto-registered component.
+    CloudSuiteSelector: () => import('./SuiteSelector.vue')
   }
 })
 export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin, BrowserMixin) {

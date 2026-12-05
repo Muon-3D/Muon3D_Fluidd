@@ -45,7 +45,7 @@ function bar (computed: Record<string, unknown> = {}, hosted = false) {
       $vuetify: { breakpoint: { mdAndUp: true } }
     },
     stubs: {
-      SuiteSelector: { template: '<button data-tid="suite-selector" />' },
+      CloudSuiteSelector: { template: '<button data-tid="suite-selector" />' },
       'v-app-bar': { template: '<header><slot /></header>' },
       'v-tooltip': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /></div>' }
     }
