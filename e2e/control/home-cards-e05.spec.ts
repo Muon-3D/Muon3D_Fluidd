@@ -80,22 +80,23 @@ test('2.1 route icons say how Control reaches it', async ({ page }) => {
   await expect(page.getByRole('tooltip').filter({ hasText: 'Direct on this network. Everything works: camera, uploads and every control.' })).toBeVisible()
 })
 
-test.describe('Bluetooth-carried printer', () => {
-  test.use({ signedIn: false })
-
-  test('R-142 a Bluetooth session shows the Bluetooth icon, never cloud', async ({ page }) => {
-    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-    await home(page)
-    // Establish the fake session with the home mounted. Parking it when leaving a printer is E05-T21.
-    await page.evaluate(async port => {
-      const fixture = await import(/* @vite-ignore */ '../../../../../../../../e2e/fakes/managedBluetooth.ts')
-      ;(window as any).homeBluetooth = await fixture.managedBluetooth(`http://localhost:${port}`, { operator: true })
-    }, MOCK_PORT)
-    await expect.poll(() => page.evaluate(() => (window as any).homeBluetooth.label())).toBe('Via Bluetooth')
-    const icon = page.getByRole('button', { name: 'Bluetooth, connected' })
-    await expect(icon).toHaveClass(/route-ic--in-use/)
-    await expect(cards(page).filter({ has: icon })).not.toContainText(/\bCloud\b|through Muon3D/)
+test('R-142 a Bluetooth session shows the Bluetooth icon, never cloud', async ({ page, account }) => {
+  const id = '3fa9c0de'.repeat(8) // The endpoint ID used by managedBluetooth.
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await home(page)
+  account.printers.push({
+    id, name: 'Bluetooth M1', model: 'M1', state: 'idle', shared: false, online: true,
+    last_seen: Math.floor(Date.now() / 1000)
   })
+  // Establish the fake session with the home mounted. Parking it when leaving a printer is E05-T21.
+  await page.evaluate(async port => {
+    const fixture = await import(/* @vite-ignore */ '../../../../../../../../e2e/fakes/managedBluetooth.ts')
+    ;(window as any).homeBluetooth = await fixture.managedBluetooth(`http://localhost:${port}`, { operator: true })
+  }, MOCK_PORT)
+  await expect.poll(() => page.evaluate(() => (window as any).homeBluetooth.label())).toBe('Via Bluetooth')
+  const icon = page.getByRole('button', { name: 'Bluetooth, connected' })
+  await expect(icon).toHaveClass(/route-ic--in-use/)
+  await expect(cards(page).filter({ has: icon })).not.toContainText(/\bCloud\b|through Muon3D/)
 })
 
 test('2.1 keyboard', async ({ page }) => {
