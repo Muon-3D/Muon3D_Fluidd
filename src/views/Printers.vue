@@ -627,6 +627,7 @@
     </p>
 
     <add-printer-sheet
+      v-if="addSheetOpen || addSheetMounted"
       v-model="addSheetOpen"
       :bluetooth-search="bluetoothSearch"
       :bluetooth-off="bluetoothOff"
@@ -637,6 +638,7 @@
       @look-nearby="addSheetOpen = false; onLookNearby()"
       @rescan="rescan"
       @address="addSheetOpen = false; instanceDialogOpen = true"
+      @hook:mounted="addSheetMounted = true"
     />
     <add-instance-dialog
       v-if="instanceDialogOpen"
@@ -715,7 +717,6 @@ import BenchPrinter, { type BenchAction } from '@/components/printers/BenchPrint
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import ScanResults from '@/components/printers/ScanResults.vue'
-import AddPrinterSheet from '@/components/printers/AddPrinterSheet.vue'
 import FoundList from '@/components/printers/FoundList.vue'
 import OfflineList from '@/components/printers/OfflineList.vue'
 import OtherPrinters from '@/components/printers/OtherPrinters.vue'
@@ -775,7 +776,7 @@ const routeHold = new RouteLabelHold()
     PrintersWelcome,
     ScanResults,
     PrinterRouteProblem,
-    AddPrinterSheet,
+    AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
     FoundList,
     OfflineList,
     OtherPrinters,
@@ -806,6 +807,7 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   readonly otherActions = OTHER_ACTIONS
   readonly mixedContentNote = "Firefox and Safari block this page (https) from talking to a printer on plain http — that's mixed content. Chrome can reach printers on your network: open Control in Chrome."
   addSheetOpen = false
+  addSheetMounted = false
   dragging: string | null = null
   dropTarget: string | null = null
   renaming: string | null = null
