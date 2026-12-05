@@ -39,6 +39,7 @@ async function cloudThenChooseBluetooth (page: Page) {
   await expect.poll(() => lastConnect(page)).toBe('connect#1 cloud')
   await page.getByRole('link', { name: 'All printers' }).first().click()
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
+  await page.getByTestId('view-list').click()
   await page.locator(`button[aria-label="Options for ${REBIND_PRINTER.name}"]`).click()
   await page.getByRole('menuitem', { name: 'Connect over Bluetooth' }).click()
 }

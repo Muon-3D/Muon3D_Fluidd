@@ -96,6 +96,7 @@ test.describe('Connect over Bluetooth on one printer', () => {
     await withBluetooth(page, null)
     await withAccountPrinters(page, [cloudPrinter(ELM_ID, 'Elm')])
     await openPrinters(page)
+    await page.getByTestId('view-list').click()
     await page.locator('button[aria-label="Options for Elm"]').click()
     // One Bluetooth item: Pair this browser is gone, its pairing happens inside Connect over Bluetooth (KAN-3588).
     await expect(page.getByRole('menuitem', { name: 'Connect over Bluetooth' })).toHaveCount(1)
@@ -117,6 +118,7 @@ test.describe('Connect over Bluetooth on one printer', () => {
     await withBluetooth(page, ELM_ID, 'walnut-8987', true)
     await withAccountPrinters(page, [cloudPrinter(ELM_ID, 'Elm')])
     await openPrinters(page)
+    await page.getByTestId('view-list').click()
     await page.locator('button[aria-label="Options for Elm"]').click()
     await page.getByRole('menuitem', { name: 'Connect over Bluetooth' }).click()
     // The granted devices were consulted, one matched this printer, and the chooser never opened.
@@ -129,6 +131,7 @@ test.describe('Connect over Bluetooth on one printer', () => {
     await withBluetooth(page, NEW_ID)
     await withAccountPrinters(page, [cloudPrinter(ELM_ID, 'Elm')])
     await openPrinters(page)
+    await page.getByTestId('view-list').click()
     await page.locator('button[aria-label="Options for Elm"]').click()
     await page.getByRole('menuitem', { name: 'Connect over Bluetooth' }).click()
     await expect(page.getByText("That device isn't Elm", { exact: false })).toBeVisible()
@@ -139,6 +142,7 @@ test.describe('Connect over Bluetooth on one printer', () => {
     await withBluetooth(page, ELM_ID, 'walnut-8987', false, NEW_ID)
     await withAccountPrinters(page, [cloudPrinter(ELM_ID, 'Elm')])
     await openPrinters(page)
+    await page.getByTestId('view-list').click()
     await page.locator('button[aria-label="Options for Elm"]').click()
     await page.getByRole('menuitem', { name: 'Connect over Bluetooth' }).click()
     await expect(page.getByText("That device isn't Elm", { exact: false })).toBeVisible()

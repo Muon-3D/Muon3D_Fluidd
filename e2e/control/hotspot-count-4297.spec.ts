@@ -149,6 +149,7 @@ test.describe('over Bluetooth and Muon3D', () => {
     await setStations(page, stations)
     await page.getByRole('link', { name: 'All printers' }).first().click()
     await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
+    await page.getByTestId('view-list').click()
     await page.locator(`button[aria-label="Options for ${ROUTE_PRINTER.name}"]`).click()
     await page.locator('.v-list-item').getByText(action, { exact: true }).click()
     await expect.poll(() => lastRoute(page)).toBe(route)

@@ -45,7 +45,7 @@ for (const kind of ['refresh', 'printers'] as const) {
     await page.goto('/')
     await ready(page)
     await expect(page.getByText('Alice only', { exact: true })).toBeVisible()
-    const local = page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
+    const local = page.locator('article[data-tid^="home-card-"]').filter({ hasText: 'Boxwood' })
     await expect(local).toContainText('Ready')
     console.hold(kind)
     // Run the real periodic refresh now, and await its continuation after releasing the network response.
@@ -79,6 +79,7 @@ test('signing out closes account 1\'s open cloud printer and account 2 never reo
   console.alice.printers[0].name = 'Alice only'
   await page.goto('/')
   await ready(page)
+  await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: 'Options for Alice only', exact: true }).click()
   await page.locator('.v-list-item').getByText('Connect through Muon3D', { exact: true }).click()
   await expect.poll(async () => (await routeCounts(page)).routes.at(-1)).toBe('cloud')

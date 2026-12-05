@@ -82,7 +82,7 @@ test('Bluetooth held, link hung up: the printer tile on Printers never says Muon
     const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
     await router.push('/')
   })
-  const tile = page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' }).first()
+  const tile = page.locator('article[data-tid^="home-card-"]').filter({ hasText: 'Boxwood' }).first()
   await expect(tile).toBeVisible({ timeout: 30_000 })
   await expect(tile).not.toContainText(/Muon3D|Remote/)
 })

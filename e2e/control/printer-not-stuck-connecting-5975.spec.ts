@@ -25,7 +25,7 @@ test.use({ serviceWorkers: 'block' })
 
 const ID = PAIRED_BEFORE.id
 const API = `http://localhost:${MOCK_PORT}`
-const tile = (page: Page) => page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
+const tile = (page: Page) => page.locator('article[data-tid^="home-card-"]').filter({ hasText: 'Boxwood' })
 
 test('a printer found ready on this network is not left on Connecting when its socket never opens', async ({ page }) => {
   await page.route(`${API}/server/muon/identity`, route => {

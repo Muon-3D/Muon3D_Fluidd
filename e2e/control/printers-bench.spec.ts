@@ -129,6 +129,7 @@ test('the view is kept, and Grid and List are as they were', async ({ page }) =>
   await expect(page.locator('.bench').first()).toBeVisible()
   await page.getByTestId('view-grid').click()
   await expect(page.locator('.bench')).toHaveCount(0)
+  await page.getByTestId('view-list').click()
   await expect(page.getByTestId('printing-now')).toBeVisible()
 })
 
@@ -168,7 +169,7 @@ test.describe('signed in', () => {
     for (const view of ['grid', 'list']) {
       await page.getByTestId(`view-${view}`).click()
       await expect(page.getByTestId(`view-${view}`)).toHaveAttribute('aria-pressed', 'true')
-      const elder = page.getByTestId('group-shared').getByTestId('printer-tile-cloud:p-elder')
+      const elder = page.getByTestId('group-shared').getByTestId(`${view === 'grid' ? 'home-card' : 'printer-tile'}-cloud:p-elder`)
       await expect(elder.getByTestId('shared-by')).toHaveText('from Mara')
       await expect(page.getByTestId('shared-by')).toHaveCount(1)
     }

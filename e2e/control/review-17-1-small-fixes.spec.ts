@@ -94,6 +94,7 @@ test.describe('"Through hotspot" is for the printer reached through its own hots
     await ready(page)
     await expect(page.locator('[data-tid="hotspot-count"]')).toBeVisible()
     await allPrinters(page)
+    await page.getByTestId('view-list').click()
     await expect(tiles(page).first()).toBeVisible()
     await expect(tileOf(page, /Boxwood/i)).toContainText('Through hotspot')
     await expect(tileOf(page, /Sloe/i)).toBeVisible()

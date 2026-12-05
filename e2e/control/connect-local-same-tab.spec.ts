@@ -98,6 +98,7 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], n
 }
 
 async function optionsOf (page: Page, name: string) {
+  await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: `Options for ${name}`, exact: true }).first().click()
 }
 

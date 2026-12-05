@@ -9,7 +9,7 @@ test.use({ serviceWorkers: 'block' })
 
 const ID = PAIRED_BEFORE.id
 const API = `http://localhost:${MOCK_PORT}`
-const tile = (page: Page) => page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
+const tile = (page: Page) => page.locator('article[data-tid^="home-card-"]').filter({ hasText: 'Boxwood' })
 
 test.beforeEach(async ({ page }) => {
   await page.route(`${API}/server/muon/identity`, route => {
@@ -40,6 +40,7 @@ async function open (page: Page) {
 }
 
 async function menu (page: Page) {
+  await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: 'Options for Boxwood', exact: true }).click()
   return page.locator('.v-menu__content.menuable__content__active')
 }
@@ -62,7 +63,7 @@ for (const saved of [false, true]) {
     const printer = saved ? tile(page) : page.getByTestId('found')
     await expect(printer).toBeVisible()
     if (saved) await expect(printer).toContainText('Ready')
-    else await expect(printer.getByRole('button', { name: 'Open', exact: true })).toBeVisible()
+    else await expect(printer.getByRole('link', { name: 'Open Boxwood', exact: true })).toBeVisible()
     await expect(printer).not.toContainText('Offline')
   })
 }
@@ -88,6 +89,7 @@ test('KAN-3154: a signed-out saved Bluetooth printer stays reachable without adv
     const router = (await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))).default
     if (router.currentRoute.path !== '/') await router.push('/')
   })
+  await page.getByTestId('view-grid').click()
   await expect(tile(page)).toBeVisible()
   await expect(tile(page)).toContainText('Bluetooth')
   await expect(tile(page)).not.toContainText('Offline')
@@ -177,6 +179,7 @@ test.describe('account printers', () => {
         const router = (await import(/* @vite-ignore */ ['', 'src', 'router', 'index.ts'].join('/'))).default
         await router.push('/')
       })
+      await page.getByTestId('view-grid').click()
       await expect(tile(page)).toContainText(/Ready|Printing|\d+%/)
       await expect(tile(page)).not.toContainText('Offline')
       const options = await menu(page)
