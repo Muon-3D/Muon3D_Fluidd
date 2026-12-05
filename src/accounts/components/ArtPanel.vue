@@ -3,25 +3,24 @@
     class="auth-art"
     aria-hidden="true"
   >
+    <img
+      :key="stillUrl"
+      ref="still"
+      class="art-still"
+      :src="stillUrl"
+      alt=""
+      width="540"
+      height="800"
+      decoding="async"
+      @error="hideBrokenStill"
+    >
     <muon-scene
       class="art-scene"
       family="signin"
       :step="step"
       aria-hidden="true"
       role="presentation"
-    >
-      <img
-        :key="stillUrl"
-        ref="still"
-        class="art-still"
-        :src="stillUrl"
-        alt=""
-        width="540"
-        height="800"
-        decoding="async"
-        @error="hideBrokenStill"
-      >
-    </muon-scene>
+    />
   </div>
 </template>
 
@@ -124,5 +123,22 @@ export default defineComponent({
 .art-still {
   object-fit: cover;
   object-position: 50% 0%;
+}
+
+// The scene's shadow host has a background even before its first frame.
+.art-scene {
+  opacity: 0;
+}
+
+.art-scene[data-state='live'],
+.art-scene[data-state='reduced'] {
+  opacity: 1;
+  transition: opacity var(--scene-fade, 200ms) var(--m3d-ease-standard);
+}
+
+@media (forced-colors: active) {
+  .art-still {
+    display: none;
+  }
 }
 </style>

@@ -7,10 +7,12 @@ const next = (page: Page) => page.getByRole('button', { name: 'Continue' })
 const password = (page: Page) => page.getByRole('textbox', { name: 'Probe password' })
 const heading = (page: Page, name: string) => page.getByRole('heading', { level: 1, name })
 const sceneRequests = '**/vendor/muon3d-scenes/**'
+const elementScript = '**/vendor/muon3d-scenes/element.js'
+const coreScript = '**/vendor/muon3d-scenes/core.js'
 
 async function openWithStill (page: Page) {
   // Form and layout assertions use the still so continuous WebGL does not contend with the browser workers.
-  await page.route('**/vendor/muon3d-scenes/element.js', route => route.abort())
+  await page.route(elementScript, route => route.abort())
   await page.goto('/__layout')
 }
 
@@ -31,10 +33,12 @@ async function sampleMotion (page: Page, direction: 'fwd' | 'back') {
         return effect instanceof KeyframeEffect ? effect.getKeyframes() : []
       }
       const transform = frames('transform')[phase === 'leave' ? 1 : 0]?.transform
+      const matrix = new DOMMatrixReadOnly(typeof transform === 'string' ? transform : undefined)
       document.body.dataset[`motion${phase}`] = JSON.stringify({
         duration: style.transitionDuration,
         transform: style.transform,
-        x: new DOMMatrixReadOnly(typeof transform === 'string' ? transform : undefined).m41,
+        x: matrix.m41,
+        scale: [matrix.m11, matrix.m22],
         opacity: frames('opacity').map(frame => Number(frame.opacity))
       })
     })
@@ -48,6 +52,7 @@ async function motion (page: Page, phase: 'leave' | 'enter') {
     duration: string
     transform: string
     x: number
+    scale: number[]
     opacity: number[]
   }
 }
@@ -97,8 +102,9 @@ forEachTheme(theme => {
     const enter = await motion(page, 'enter')
     expect(leave.duration).toBe('0.12s, 0.12s')
     expect(enter.duration).toBe('0.24s, 0.24s')
-    expect(leave.x).toBeLessThan(0)
-    expect(enter.x).toBeGreaterThan(0)
+    expect(leave.x).toBe(-12)
+    expect(enter.x).toBe(16)
+    for (const axis of enter.scale) expect(axis).toBeCloseTo(0.985, 5)
     await expect(password(page)).toBeFocused()
 
     await page.reload()
@@ -107,8 +113,10 @@ forEachTheme(theme => {
     await next(page).click()
     await expect(password(page)).toBeFocused()
     await page.goBack()
-    expect((await motion(page, 'leave')).x).toBeGreaterThan(0)
-    expect((await motion(page, 'enter')).x).toBeLessThan(0)
+    expect((await motion(page, 'leave')).x).toBe(12)
+    const backEnter = await motion(page, 'enter')
+    expect(backEnter.x).toBe(-16)
+    for (const axis of backEnter.scale) expect(axis).toBeCloseTo(0.985, 5)
     await expect(page.getByRole('textbox', { name: 'Probe email' })).toBeFocused()
   })
 
@@ -124,8 +132,9 @@ forEachTheme(theme => {
     const enter = await motion(page, 'enter')
     expect(leave.duration).toBe('0.12s, 0.12s')
     expect(enter.duration).toBe('0.24s, 0.24s')
-    expect(leave.x).toBeGreaterThan(0)
-    expect(enter.x).toBeLessThan(0)
+    expect(leave.x).toBe(12)
+    expect(enter.x).toBe(-16)
+    for (const axis of enter.scale) expect(axis).toBeCloseTo(0.985, 5)
     await expect(heading(page, 'Layout probe')).toBeFocused()
     await expect(page.getByRole('textbox', { name: 'Probe email' })).toHaveValue('probe@example.com')
   })
@@ -145,6 +154,39 @@ forEachTheme(theme => {
     expect(enter.opacity).toEqual([0, 1])
     await expect(heading(page, 'Second screen')).toBeVisible()
     await expect(page.locator('.auth-screen')).toHaveCSS('opacity', '1')
+  })
+
+  test('6.1 handoff navigates after the page opacity transition ends', async ({ page }) => {
+    await openWithStill(page)
+    await next(page).click()
+    await expect(password(page)).toBeFocused()
+    await page.locator('.auth-page').evaluate(page => {
+      // Start the fade late enough to catch a timer measured from the click.
+      page.style.transitionDelay = '180ms'
+      page.addEventListener('transitionend', event => {
+        if (event instanceof TransitionEvent && event.target === page && event.propertyName === 'opacity') {
+          page.dataset.fadeEndHash = window.location.hash
+          page.dataset.fadeElapsed = String(event.elapsedTime)
+        }
+      })
+    })
+    await page.getByRole('button', { name: 'Finish probe' }).click()
+    await expect(page).toHaveURL(/#handoff$/)
+    await expect(page.locator('.auth-page')).toHaveAttribute('data-fade-end-hash', '')
+    await expect(page.locator('.auth-page')).toHaveAttribute('data-fade-elapsed', '0.24')
+    await page.goto('/__layout')
+  })
+
+  test('6.1 handoff navigates when the opacity transition is disabled', async ({ page }) => {
+    await openWithStill(page)
+    await next(page).click()
+    await expect(password(page)).toBeFocused()
+    await page.locator('.auth-page').evaluate(page => {
+      page.style.transition = 'none'
+    })
+    await page.getByRole('button', { name: 'Finish probe' }).click()
+    await expect(page).toHaveURL(/#handoff$/)
+    await page.goto('/__layout')
   })
 
   test('2.3 form works with every scene request blocked', async ({ page }) => {
@@ -216,17 +258,51 @@ forEachTheme(theme => {
     await expect(h1).toHaveCSS('font-weight', '700')
   })
 
-  test('2.3 the still loads before the scene core is requested', async ({ page }) => {
+  test('2.3 the still decodes before any scene script and shows until the scene is drawable', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    const core = page.waitForResponse('**/vendor/muon3d-scenes/core.js')
-    await page.goto('/__layout')
-    await (await core).finished()
-    const entries = await page.evaluate(() => performance.getEntriesByType('resource')
-      .map(entry => entry as PerformanceResourceTiming)
-      .map(({ name, startTime, responseEnd }) => ({ name, startTime, responseEnd })))
-    const stillEntry = entries.find(entry => entry.name.includes('/stills/iso-converge/signin-choose-'))
-    const coreEntry = entries.find(entry => entry.name.endsWith('/core.js'))
-    expect(stillEntry?.responseEnd).toBeGreaterThan(0)
-    expect(coreEntry?.startTime).toBeGreaterThanOrEqual(stillEntry!.responseEnd)
+    await page.addInitScript(() => {
+      const decode = HTMLImageElement.prototype.decode
+      HTMLImageElement.prototype.decode = async function (this: HTMLImageElement) {
+        await decode.call(this)
+        if (this.matches('img.art-still')) this.dataset.decodedAt ??= String(performance.now())
+      }
+    })
+
+    let releaseCore!: () => void
+    const coreGate = new Promise<void>(resolve => { releaseCore = resolve })
+    await page.route(coreScript, async route => {
+      await coreGate
+      await route.continue()
+    })
+
+    const scene = art(page).locator('muon-scene')
+    const still = art(page).locator('img.art-still')
+    const [elementResponse, coreResponse] = await Promise.all([
+      page.waitForResponse(elementScript),
+      page.waitForResponse(coreScript),
+      (async () => {
+        try {
+          await page.goto('/__layout')
+          await expect(scene).toHaveAttribute('data-state', 'loading')
+          await expect(scene).toHaveCSS('opacity', '0')
+          await expect(still).toBeVisible()
+          await expect(still).toHaveCSS('opacity', '1')
+        } finally {
+          releaseCore()
+        }
+      })()
+    ])
+    expect(elementResponse.ok(), 'element.js response').toBe(true)
+    expect(coreResponse.ok(), 'core.js response').toBe(true)
+
+    await expect(scene).toHaveAttribute('data-state', 'reduced')
+    await expect(scene).toHaveCSS('opacity', '1')
+    const decodedAt = Number(await still.getAttribute('data-decoded-at'))
+    const scriptStarts = await page.evaluate(() => performance.getEntriesByType('resource')
+      .filter(entry => /\/vendor\/muon3d-scenes\/(?:element|core)\.js$/.test(entry.name))
+      .map(entry => entry.startTime))
+    expect(decodedAt).toBeGreaterThan(0)
+    expect(scriptStarts).toHaveLength(2)
+    expect(decodedAt).toBeLessThanOrEqual(Math.min(...scriptStarts))
   })
 })

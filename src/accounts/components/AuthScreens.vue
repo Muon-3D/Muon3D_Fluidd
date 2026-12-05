@@ -26,9 +26,23 @@ let nextFlow = 0
 export async function fadeOutAndGo (url: string): Promise<void> {
   const page = document.querySelector<HTMLElement>('.auth-page')
   if (page) {
-    page.classList.add('auth-page--leaving')
     window.addEventListener('pageshow', () => page.classList.remove('auth-page--leaving'), { once: true })
-    await new Promise(resolve => window.setTimeout(resolve, 240))
+    await new Promise<void>(resolve => {
+      function finish () {
+        window.clearTimeout(timeout)
+        page.removeEventListener('transitionend', onTransitionEnd)
+        resolve()
+      }
+
+      function onTransitionEnd (event: TransitionEvent) {
+        if (event.target === page && event.propertyName === 'opacity' && !event.pseudoElement) finish()
+      }
+
+      // Allow the 240 ms fade to finish even if its start is delayed by a frame.
+      const timeout = window.setTimeout(finish, 750)
+      page.addEventListener('transitionend', onTransitionEnd)
+      page.classList.add('auth-page--leaving')
+    })
   }
   window.location.assign(url)
 }
