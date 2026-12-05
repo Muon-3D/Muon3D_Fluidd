@@ -113,6 +113,7 @@ test.describe('cloud', () => {
   })
 
   test('2.1b click opens four products', async ({ page, isMobile }, info) => {
+    if (!isMobile) await page.waitForLoadState('networkidle')
     await selector(page).click()
     await expect(menu(page)).toBeVisible()
     const rows = menu(page).getByRole('menuitem')

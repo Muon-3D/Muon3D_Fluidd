@@ -356,6 +356,11 @@ export default class SuiteSelector extends Vue {
 
   &[aria-current='page'] { background: var(--m3d-fill-2); }
   &:hover, &:focus-visible { background: var(--m3d-fill); }
+
+  // The row fills lower the contrast of muted text on light glass.
+  &:is([aria-current='page'], :hover, :focus-visible) .suite-menu__description {
+    color: color-mix(in srgb, var(--m3d-text-muted) 85%, var(--m3d-text));
+  }
 }
 
 .suite-menu__tile {
