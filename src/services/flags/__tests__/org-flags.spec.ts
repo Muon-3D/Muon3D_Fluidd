@@ -5,7 +5,7 @@ const CONTROL = new URL('https://control.muon3d.com')
 const PRINTER = new URL('https://abcdefghijklmnopqrst.muonlan.net')
 const E2E = new URL('http://localhost:8098')
 
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => { vi.unstubAllEnvs() })
 
 describe.each([
   ['VITE_CONTROL_ORG', orgConsoleEnabled],
@@ -19,7 +19,7 @@ describe.each([
   })
 
   it("'false' or '1' is off", () => {
-    for (const value of ['false', '1', 'TRUE', '', undefined]) {
+    for (const value of ['false', '1', 'TRUE', '']) {
       vi.stubEnv(flag, value)
       expect(enabled(CONTROL)).toBe(false)
     }

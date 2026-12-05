@@ -3,7 +3,7 @@ import { setCloudBaseUrl, storeToken } from '@/services/muon-cloud/api'
 import { orgApi } from '../api'
 
 const origin = 'https://control.muon3d.com'
-const fetchMock = vi.fn<typeof fetch>()
+const fetchMock = vi.fn<[input: RequestInfo | URL, init?: RequestInit], Promise<Response>>()
 const bearer = 'unit-test-credential'
 const org = 'org/selected'
 const root = '/v1/orgs/org%2Fselected'
