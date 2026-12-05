@@ -67,7 +67,8 @@ export function useAuthHandoff (pageRef: Ref<HTMLElement | undefined>) {
       if (event.target === page && event.propertyName === 'opacity' && !event.pseudoElement) finish()
     }
     // Allow for the full computed delay and duration before using the safety timeout.
-    const timeout = window.setTimeout(finish, Math.max(2000, timing.endTime + 1000))
+    const endTime = typeof timing.endTime === 'number' ? timing.endTime : 0
+    const timeout = window.setTimeout(finish, Math.max(2000, endTime + 1000))
     page.addEventListener('transitionend', onTransition)
     page.addEventListener('transitioncancel', onTransition)
     cancelFade = () => {

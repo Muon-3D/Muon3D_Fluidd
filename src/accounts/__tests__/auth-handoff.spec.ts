@@ -9,22 +9,27 @@ const Harness = defineComponent({
     return { page, handoff: useAuthHandoff(page) }
   },
   render (h) {
-    return h('main', { ref: 'page' })
+    return h('main', { ref: 'page' }, [
+      h('button', { on: { click: () => this.handoff('#handoff') } }),
+      h('button', { on: { click: () => this.handoff('#second') } })
+    ])
   }
 })
+
+const mountLayout = () => mount(Harness)
 
 function opacityEvent (type: 'transitionend' | 'transitioncancel') {
   return Object.assign(new Event(type), { propertyName: 'opacity', pseudoElement: '' })
 }
 
 describe('Accounts handoff', () => {
-  let layout: ReturnType<typeof mount<typeof Harness>>
+  let layout: ReturnType<typeof mountLayout>
   const assign = vi.fn()
 
   beforeEach(() => {
     vi.useFakeTimers()
     assign.mockClear()
-    layout = mount(Harness)
+    layout = mountLayout()
 
     const browser = window
     vi.stubGlobal('window', {
@@ -36,6 +41,11 @@ describe('Accounts handoff', () => {
       clearTimeout: globalThis.clearTimeout
     })
   })
+
+  function activate (index: number) {
+    const button = layout.findAll('button').at(index).element as HTMLButtonElement
+    button.click()
+  }
 
   afterEach(() => {
     layout.destroy()
@@ -52,18 +62,18 @@ describe('Accounts handoff', () => {
     Object.defineProperty(layout.element, 'getAnimations', {
       value: () => [new OpacityTransition()]
     })
-    layout.vm.handoff('#handoff')
+    activate(0)
   }
 
   it('keeps the first destination when activated twice during the fade', () => {
     startFade()
-    layout.vm.handoff('#second')
+    activate(1)
 
     vi.advanceTimersByTime(1000)
     expect(assign).not.toHaveBeenCalled()
     layout.element.dispatchEvent(opacityEvent('transitionend'))
     vi.runAllTimers()
-    layout.vm.handoff('#second')
+    activate(1)
 
     expect(assign.mock.calls).toEqual([['#handoff']])
   })
