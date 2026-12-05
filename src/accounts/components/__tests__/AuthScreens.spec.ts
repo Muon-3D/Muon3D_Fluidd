@@ -22,3 +22,21 @@ it('popstate restores the previous screen with the back transition', async () =>
     window.history.replaceState(choose, '')
   }
 })
+
+it('keeps focus when the user has already entered the new screen', () => {
+  const wrapper = mount(AuthScreens as unknown as ComponentOptions<Vue>, { propsData: { initialScreen: 'code' } })
+  const vm = wrapper.vm as unknown as InstanceType<typeof AuthScreens>
+  const screen = document.createElement('div')
+  const heading = document.createElement('h1')
+  const input = document.createElement('input')
+  screen.append(heading, input)
+  document.body.append(screen)
+  try {
+    input.focus()
+    vm.focusScreen(screen)
+    expect(document.activeElement).toBe(input)
+  } finally {
+    screen.remove()
+    wrapper.destroy()
+  }
+})

@@ -142,6 +142,7 @@ export default defineComponent({
       this.$emit('screen-change', screen)
     },
     focusScreen (el: Element) {
+      if (el.contains(document.activeElement)) return
       const inputs = el.querySelectorAll<HTMLInputElement>('input:not([type="hidden"]):not(:disabled):not([readonly])')
       const empty = Array.from(inputs).find(input =>
         !input.value && input.getClientRects().length > 0 && getComputedStyle(input).visibility === 'visible'
