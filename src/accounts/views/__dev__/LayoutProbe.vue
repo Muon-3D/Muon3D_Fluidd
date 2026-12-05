@@ -1,5 +1,8 @@
 <template>
-  <AuthLayout :step="step">
+  <AuthLayout
+    v-slot="{ fadeOutAndGo }"
+    :step="step"
+  >
     <AuthScreens
       initial-screen="choose"
       @screen-change="step = $event"
@@ -56,7 +59,7 @@
           </button>
           <button
             type="button"
-            @click="finish"
+            @click="fadeOutAndGo('#handoff')"
           >
             Finish probe
           </button>
@@ -69,7 +72,7 @@
 <script lang="ts">
 import { defineComponent } from 'vue'
 import AuthLayout from '../../components/AuthLayout.vue'
-import AuthScreens, { fadeOutAndGo } from '../../components/AuthScreens.vue'
+import AuthScreens from '../../components/AuthScreens.vue'
 import type { ArtStep } from '../../components/ArtPanel.vue'
 
 export default defineComponent({
@@ -83,11 +86,6 @@ export default defineComponent({
   },
   mounted () {
     document.title = 'Layout probe · MUON3D'
-  },
-  methods: {
-    finish () {
-      return fadeOutAndGo('#handoff')
-    }
   }
 })
 </script>

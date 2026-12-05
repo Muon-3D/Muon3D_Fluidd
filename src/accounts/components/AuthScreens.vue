@@ -17,35 +17,68 @@
 </template>
 
 <script lang="ts">
-import { defineComponent } from 'vue'
+import { defineComponent, onBeforeUnmount, onMounted, type Ref } from 'vue'
 
 type Direction = 'forward' | 'back'
 let nextFlow = 0
 
-/** Call with the handoff URL already validated by the accounts flow. */
-export async function fadeOutAndGo (url: string): Promise<void> {
-  const found = document.querySelector<HTMLElement>('.auth-page')
-  if (found) {
-    const page: HTMLElement = found
-    window.addEventListener('pageshow', () => page.classList.remove('auth-page--leaving'), { once: true })
-    await new Promise<void>(resolve => {
-      function finish () {
-        window.clearTimeout(timeout)
-        page.removeEventListener('transitionend', onTransitionEnd)
-        resolve()
-      }
+export function useAuthHandoff (pageRef: Ref<HTMLElement | undefined>) {
+  let leaving = false
+  let cancelFade: (() => void) | undefined
 
-      function onTransitionEnd (event: TransitionEvent) {
-        if (event.target === page && event.propertyName === 'opacity' && !event.pseudoElement) finish()
-      }
-
-      // Allow the 240 ms fade to finish even if its start is delayed by a frame.
-      const timeout = window.setTimeout(finish, 750)
-      page.addEventListener('transitionend', onTransitionEnd)
-      page.classList.add('auth-page--leaving')
-    })
+  function onPageShow (event: PageTransitionEvent) {
+    if (event.persisted) {
+      cancelFade?.()
+      leaving = false
+      pageRef.value?.classList.remove('auth-page--leaving')
+    }
   }
-  window.location.assign(url)
+
+  onMounted(() => window.addEventListener('pageshow', onPageShow))
+  onBeforeUnmount(() => {
+    cancelFade?.()
+    window.removeEventListener('pageshow', onPageShow)
+  })
+
+  /** Call with the handoff URL already validated by the accounts flow. */
+  function fadeOutAndGo (url: string) {
+    const page = pageRef.value
+    if (!page || leaving) return
+    leaving = true
+
+    // Establish the starting style even when a handoff begins before the first paint.
+    window.getComputedStyle(page).getPropertyValue('opacity')
+    page.classList.add('auth-page--leaving')
+    const fade = page.getAnimations().find(
+      animation => animation instanceof CSSTransition && animation.transitionProperty === 'opacity'
+    )
+    const timing = fade?.effect?.getComputedTiming()
+    // A disabled or zero-duration fade needs no wait, including reduced-motion overrides.
+    if (!timing?.duration) {
+      window.location.assign(url)
+      return
+    }
+
+    const finish = () => {
+      cancelFade?.()
+      window.location.assign(url)
+    }
+    const onTransition = (event: TransitionEvent) => {
+      if (event.target === page && event.propertyName === 'opacity' && !event.pseudoElement) finish()
+    }
+    // Allow for the full computed delay and duration before using the safety timeout.
+    const timeout = window.setTimeout(finish, Math.max(2000, timing.endTime + 1000))
+    page.addEventListener('transitionend', onTransition)
+    page.addEventListener('transitioncancel', onTransition)
+    cancelFade = () => {
+      window.clearTimeout(timeout)
+      page.removeEventListener('transitionend', onTransition)
+      page.removeEventListener('transitioncancel', onTransition)
+      cancelFade = undefined
+    }
+  }
+
+  return fadeOutAndGo
 }
 
 export default defineComponent({

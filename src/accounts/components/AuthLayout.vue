@@ -1,5 +1,8 @@
 <template>
-  <main class="auth-page">
+  <main
+    ref="page"
+    class="auth-page"
+  >
     <ArtPanel :step="step" />
     <div class="auth-form-scroll">
       <div
@@ -13,7 +16,7 @@
           >
             MUON3D
           </div>
-          <slot />
+          <slot :fade-out-and-go="fadeOutAndGo" />
           <footer class="auth-foot">
             <a
               v-for="link in links"
@@ -37,8 +40,9 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, type PropType } from 'vue'
+import { defineComponent, ref, type PropType } from 'vue'
 import ArtPanel, { type ArtStep } from './ArtPanel.vue'
+import { useAuthHandoff } from './AuthScreens.vue'
 import { HELP_URL, PRIVACY_URL, TERMS_URL } from '../services/links'
 
 const links = [
@@ -57,8 +61,9 @@ export default defineComponent({
     },
     dense: Boolean
   },
-  data () {
-    return { links }
+  setup () {
+    const page = ref<HTMLElement>()
+    return { page, links, fadeOutAndGo: useAuthHandoff(page) }
   }
 })
 </script>
