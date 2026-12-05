@@ -209,9 +209,8 @@ test.describe('cloud', () => {
       await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
       await page.setViewportSize({ width: 360, height: 844 })
       await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
-      const search = page.getByTestId('command-bar-open')
-      await search.scrollIntoViewIfNeeded()
-      await expect(search).toBeInViewport({ ratio: 1 })
+      await page.getByTestId('command-bar-open').click()
+      await expect(page.getByTestId('command-bar')).toBeVisible()
     }
     await expect(page.getByTestId('header-places')).toHaveCount(0)
   })
