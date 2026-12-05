@@ -52,6 +52,20 @@ test('Bluetooth session shows the Bluetooth icon and “Via Bluetooth”', async
 test('a dropped Bluetooth link reads "Bluetooth dropped", never "Through Muon3D"', async ({ page }, testInfo) => {
   const phone = testInfo.project.name.includes('phone')
   await openBluetoothSession(page, phone)
+  await page.evaluate(async () => {
+    const { ID } = await import(/* @vite-ignore */ '../../../../../../../../e2e/fakes/managedBluetooth.ts')
+    const { cloudState } = await import(/* @vite-ignore */ '../../../../../../../../src/services/muon-cloud/state.ts')
+    // The fixture opens its own Bluetooth transport without starting the cloud poller.
+    const response = await (window as any).managedBle.query()
+    if (response.ok) {
+      cloudState.status = { ...cloudState.status, [ID]: { reachable: true, via: 'bluetooth', updatedAt: Date.now() } }
+    }
+  })
+  await expect.poll(() => page.evaluate(async () => {
+    const { ID } = await import(/* @vite-ignore */ '../../../../../../../../e2e/fakes/managedBluetooth.ts')
+    const { cloudState } = await import(/* @vite-ignore */ '../../../../../../../../src/services/muon-cloud/state.ts')
+    return cloudState.status[ID]?.reachable
+  })).toBe(true)
   await page.evaluate(() => (window as any).managedBle.dropRoute())
   await expect.poll(() => page.evaluate(() => (window as any).managedBle.label())).toBe('Bluetooth dropped')
   await expect(page.locator('body')).not.toContainText('Through Muon3D')

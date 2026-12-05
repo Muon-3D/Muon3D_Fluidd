@@ -293,10 +293,9 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
       await vi.advanceTimersByTimeAsync(100)
       printer.notify(new Uint8Array([7]))
       await vi.advanceTimersByTimeAsync(1500)
-      Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
+      Vue.set(cloudState.status, EID, { reachable: true, via: 'relay', updatedAt: Date.now() })
       expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
       await vi.advanceTimersByTimeAsync(100)
-      // A status recorded before the drop was polled over Bluetooth, not the relay.
       noteBluetoothDropped(EID, 'The Bluetooth link dropped.')
       expect(bluetoothCarrying(EID)).toBe(false)
       expect(remoteRouteLabel(EID)).toBe('Bluetooth dropped')
@@ -306,7 +305,10 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
     }
   })
 
-  it('dropped then the relay answers reads Through Muon3D', async () => {
+  it.each([
+    { description: 'dropped then the relay answers reads Through Muon3D', via: 'relay', label: 'Through Muon3D', icon: 'cloud' },
+    { description: 'fresh status over Bluetooth after the drop reads Bluetooth dropped', via: 'bluetooth', label: 'Bluetooth dropped', icon: 'bluetooth' }
+  ] as const)('$description', async ({ via, label, icon }) => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const printer = fakePrinter()
@@ -323,10 +325,9 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
       expect(bluetoothCarrying(EID)).toBe(false)
       expect(remoteRouteLabel(EID)).toBe('Bluetooth dropped')
       await vi.advanceTimersByTimeAsync(100)
-      // Rule 2 yields to rule 3 once the relay answers after the drop.
-      Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
-      expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
-      expect(remoteRouteIcon(EID)).toBe('cloud')
+      Vue.set(cloudState.status, EID, { reachable: true, via, updatedAt: Date.now() })
+      expect(remoteRouteLabel(EID)).toBe(label)
+      expect(remoteRouteIcon(EID)).toBe(icon)
     } finally {
       vi.useRealTimers()
     }
