@@ -81,7 +81,15 @@ test('a return with the wrong state redeems nothing and leaves no code in the ad
 
 test('a return from the wrong issuer redeems nothing', async ({ page, open }) => {
   const seen = await fakeAccounts(page, q => ({ code: 'code-1', state: q.get('state')!, iss: 'https://control.muon3d.com' }))
-  await open('/')
+  await Promise.all([
+    page.waitForURL(url => url.searchParams.get('code') === 'code-1', { waitUntil: 'commit' }),
+    open('/')
+  ])
+  expect(seen.authorize).toHaveLength(1)
+  await expect.poll(() => page.evaluate(async (stateModule) => {
+    const { cloudState } = await import(stateModule)
+    return cloudState.error
+  }, '/src/services/muon-cloud/state.ts')).toBe('That sign-in came from the wrong place. Sign in again.')
   await expect.poll(() => page.url()).not.toContain('code=')
   expect(seen.token).toHaveLength(0)
   expect((await tokens(page)).access).toBeNull()
