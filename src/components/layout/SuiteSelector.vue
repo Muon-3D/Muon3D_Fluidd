@@ -252,8 +252,9 @@ export default class SuiteSelector extends Vue {
     transform var(--m3d-motion-press-out) var(--m3d-spring-snappy);
 
   &:active {
-    transform: scale(0.95);
-    transition-duration: var(--m3d-motion-fast), var(--m3d-motion-instant);
+    transform: scale(var(--m3d-motion-press-scale));
+    transition-duration: var(--m3d-motion-fast), var(--m3d-motion-press-in);
+    transition-timing-function: var(--m3d-ease-standard);
   }
 }
 
@@ -433,7 +434,7 @@ export default class SuiteSelector extends Vue {
 }
 
 @mixin suite-reduced-motion {
-  .suite { transform: none; }
+  .suite:active { transform: none; }
   .suite__chevron { transition-property: opacity; }
   .v-menu-transition-enter, .v-menu-transition-leave-to { transform: none !important; }
 }
