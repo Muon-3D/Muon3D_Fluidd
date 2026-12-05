@@ -1,4 +1,8 @@
-import { CloudError, cloudApi } from '@/services/muon-cloud/api'
+import { fleetOwnerEnabled, orgConsoleEnabled } from '@/services/flags'
+import { confirmedAccountId } from '@/services/muon-cloud/account-events'
+import {
+  CloudError, INSECURE_ORIGIN_MESSAGE, cloudApi, cloudBaseUrl, sessionRefused, storedToken
+} from '@/services/muon-cloud/api'
 import type {
   AccountInvite, ApproveWaiting, AuditEntry, Audited, AuditQuery, BulkMembers, BulkResult, CreateOrg,
   CreateRole, CreateRule, Domain, EmailInvite, EmailInviteResult, Group, GroupQuery, Invite, InvitePreview,
@@ -44,11 +48,28 @@ export class OrgApiError extends CloudError {
 }
 
 async function request<T> (method: string, path: string, body?: unknown, signal?: AbortSignal, raw = false): Promise<T> {
+  if (!(orgConsoleEnabled() || fleetOwnerEnabled())) {
+    throw new OrgApiError(new CloudError(INSECURE_ORIGIN_MESSAGE, 0, 'insecure_origin'))
+  }
+  const token = storedToken()
+  const account = confirmedAccountId(token)
+  if (!token || account === null) {
+    const message = token ? 'Your account is still being confirmed.' : 'Sign in to use your organisation.'
+    throw new OrgApiError(new CloudError(message, 401))
+  }
+
+  // Pin requests to the serving Control origin even if storage names a different console.
+  const origin = window.location.origin
+  const stillMine = () => confirmedAccountId(storedToken()) === account
+  const mayRefresh = () => stillMine() && cloudBaseUrl() === origin
   try {
-    return await cloudApi.orgRequest<T>(method, path, body, { signal, raw })
+    return await cloudApi.request<T>(method, path, body, token, true, mayRefresh, undefined, { origin, signal, raw })
   } catch (error) {
-    if (error instanceof CloudError) throw new OrgApiError(error)
-    throw error
+    if (!(error instanceof CloudError)) throw error
+    if (error.status === 401 && token === storedToken() && stillMine()) {
+      sessionRefused(token, typeof error.body.reason === 'string' ? error.body.reason : undefined)
+    }
+    throw new OrgApiError(error)
   }
 }
 

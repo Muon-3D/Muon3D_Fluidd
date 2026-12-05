@@ -9,7 +9,7 @@
 import { confirmedAccountId, currentAccount, rotateConfirmed } from './account-events'
 import { clearDeletion, deletionRevision, observeDeletion } from './deletion'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
-import { fleetOwnerEnabled, orgConsoleEnabled } from '@/services/flags'
+import type { MeOrgMembership, PrinterAccessNetwork, PrinterOrgFields } from '@/services/org/types'
 import { accountsOrigin, accountsSignInEnabled } from './accounts'
 import { rememberRelayUrl } from './relay'
 import { noteCloudReached, noteCloudUnreachable } from './outage'
@@ -44,7 +44,7 @@ export interface CloudAccount {
   staff_role?: string | null;
 }
 
-export interface CloudPrinter {
+export interface CloudPrinter extends Partial<PrinterOrgFields> {
   id: string;
   name: string;
   model: string;
@@ -98,7 +98,7 @@ export interface CloudConfig {
   authority_key: string;
 }
 
-export interface AccessHandoff {
+export interface AccessHandoff extends PrinterAccessNetwork {
   printer_id: string;
   relay_url: string;
   role: string;
@@ -269,11 +269,21 @@ const INSECURE_ORIGIN_CALLS: readonly string[] = ['GET /v1/config', 'GET /v1/lin
 // Tokens of a page that may hold a session but not persist it (a printer's
 // secure address, KAN-2198): they last as long as the page.
 const memoryTokens = new Map<string, string>()
+const tokenFallback = new Map<string, { value: string | null, beforeFailedWrite?: string | null }>()
 
 function readTokenStorage (key: string): string | null {
   if (!cloudSessionAllowed()) return null
   if (!cloudTokensPersist()) return memoryTokens.get(key) ?? null
-  return readStorage(key)
+  const cached = tokenFallback.get(key)
+  try {
+    const value = localStorage.getItem(key)
+    // A failed local write still applies in this tab until persisted storage changes.
+    if (cached && cached.beforeFailedWrite === value) return cached.value
+    tokenFallback.set(key, { value })
+    return value
+  } catch {
+    return cached?.value ?? null
+  }
 }
 
 function writeTokenStorage (key: string, value: string | null) {
@@ -285,7 +295,13 @@ function writeTokenStorage (key: string, value: string | null) {
     else memoryTokens.set(key, value)
     return
   }
-  writeStorage(key, value)
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+    tokenFallback.set(key, { value })
+  } catch {
+    tokenFallback.set(key, { value, beforeFailedWrite: readStorage(key) })
+  }
 }
 
 // Migration: an older build stored the pair in localStorage on this origin.
@@ -622,13 +638,10 @@ export async function refreshSession (): Promise<boolean> {
 /** A console that never answers (no internet behind a hotspot) must not hang the caller; callers may ask for less. */
 const CLOUD_REQUEST_TIMEOUT_MS = 12_000
 
-interface ConsoleRequestOptions {
+interface PinnedConsoleRequest {
+  origin: string;
   signal?: AbortSignal;
   raw?: boolean;
-}
-
-interface PinnedConsoleRequest extends ConsoleRequestOptions {
-  origin: string;
 }
 
 async function request<T> (
@@ -646,14 +659,19 @@ async function request<T> (
   if (body !== undefined) headers['content-type'] = 'application/json'
   let response: Response
   // A request that hangs (offline hotspot, a captive network) is the same as one that cannot connect: status 0.
-  const controller = !signal && timeoutMs ? new AbortController() : null
+  const controller = timeoutMs ? new AbortController() : null
+  const combined = controller && signal ? AbortSignal.any?.([signal, controller.signal]) : undefined
+  const forwardAbort = controller && signal && !combined
+    ? () => controller.abort(signal.reason)
+    : undefined
+  if (forwardAbort) signal?.addEventListener('abort', forwardAbort, { once: true })
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null
   try {
     response = await fetch(`${consoleRequest?.origin ?? cloudBaseUrl()}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: signal ?? controller?.signal,
+      signal: combined ?? controller?.signal ?? signal,
       ...(consoleRequest && { credentials: 'omit', redirect: 'error' })
     })
   } catch (error) {
@@ -662,6 +680,7 @@ async function request<T> (
     throw new CloudError('The Muon3D service could not be reached.', 0)
   } finally {
     if (timer !== null) clearTimeout(timer)
+    if (forwardAbort) signal?.removeEventListener('abort', forwardAbort)
   }
   noteCloudReached()
   // A central-login access token lasts 15 minutes. Refresh once and retry;
@@ -703,25 +722,13 @@ async function request<T> (
   return data as T
 }
 
-async function orgRequest<T> (method: string, path: string, body?: unknown, options: ConsoleRequestOptions = {}): Promise<T> {
-  if (!(orgConsoleEnabled() || fleetOwnerEnabled())) refuseOnInsecureOrigin()
-  // Use the serving Control origin even if storage names a different console.
-  const origin = window.location.origin
-  const token = storedToken()
-  const account = confirmedAccountId(token)
-  const stillMine = () => account !== null && confirmedAccountId(storedToken()) === account
-  const mayRefresh = () => stillMine() && cloudBaseUrl() === origin
-  try {
-    return await request<T>(method, path, body, token, true, mayRefresh, CLOUD_REQUEST_TIMEOUT_MS, { ...options, origin })
-  } catch (error) {
-    if (error instanceof CloudError && error.status === 401 && token && token === storedToken() && stillMine()) {
-      sessionRefused(token, typeof error.body.reason === 'string' ? error.body.reason : undefined)
-    }
-    throw error
-  }
+type MeAnswer = {
+  account: CloudAccount;
+  endpoint_id: string | null;
+  session_id?: string | null;
+  staff_role?: string | null;
+  orgs?: MeOrgMembership[];
 }
-
-type MeAnswer = { account: CloudAccount, endpoint_id: string | null, session_id?: string | null, staff_role?: string | null }
 
 /**
  * KAN-2509: the id of the session this tab is signed in with, as `/v1/me` names it. It is stable across refresh
@@ -750,7 +757,7 @@ export function forgetSessionId () {
 export const ME_TIMEOUT_MS = 8000
 
 export const cloudApi = {
-  orgRequest,
+  request,
   config: async () => {
     const config = await request<CloudConfig>('GET', '/v1/config')
     rememberRelayUrl(config.relay_url)

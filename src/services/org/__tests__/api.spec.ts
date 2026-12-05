@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { announceAccount, confirmToken, identityOf, SIGNED_OUT } from '@/services/muon-cloud/account-events'
 import { setCloudBaseUrl, storeToken } from '@/services/muon-cloud/api'
 import { orgApi } from '../api'
 
@@ -15,9 +16,16 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockReset().mockImplementation(async () => new Response('{}'))
   storeToken(bearer)
+  confirmToken(bearer)
+  announceAccount(identityOf({ id: 'account-a' }))
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+  storeToken(null)
+  confirmToken(null)
+  announceAccount(SIGNED_OUT)
   localStorage.clear()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
@@ -44,14 +52,84 @@ describe('organisation API', () => {
     })
   })
 
+  it('blocks org requests until the account switch is confirmed', async () => {
+    const next = 'other-unit-test-credential'
+    // localStorage is shared and may already contain the next token before /me confirms it.
+    storeToken(next)
+    await expect(orgApi.listOrgs()).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    confirmToken(next)
+    announceAccount(identityOf({ id: 'account-b' }))
+    await orgApi.listOrgs()
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization') === `Bearer ${next}`).toBe(true)
+  })
+
+  it('does not retry an in-flight request under a different account', async () => {
+    fetchMock.mockImplementationOnce(async () => {
+      const next = 'other-unit-test-credential'
+      storeToken(next)
+      confirmToken(next)
+      announceAccount(identityOf({ id: 'account-b' }))
+      return new Response('{}', { status: 401 })
+    })
+
+    await expect(orgApi.listOrgs()).rejects.toMatchObject({ status: 401 })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('authenticates org requests when localStorage throws', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new DOMException('Storage blocked', 'SecurityError') })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('Storage blocked', 'SecurityError') })
+    const inMemory = 'in-memory-unit-test-credential'
+    storeToken(inMemory)
+    confirmToken(inMemory)
+
+    await orgApi.listOrgs()
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization') === `Bearer ${inMemory}`).toBe(true)
+  })
+
+  it('authenticates org requests when localStorage rejects writes', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('Storage full', 'QuotaExceededError') })
+    const inMemory = 'in-memory-unit-test-credential'
+    storeToken(inMemory)
+    confirmToken(inMemory)
+
+    await orgApi.listOrgs()
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization') === `Bearer ${inMemory}`).toBe(true)
+  })
+
+  function hangUntilAborted () {
+    fetchMock.mockImplementationOnce((_input, options) => new Promise((_resolve, reject) => {
+      const signal = options?.signal
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+    }))
+  }
+
   it('abort signal passed', async () => {
-    const { signal } = new AbortController()
-    await orgApi.listMembers(org, {}, signal)
-    await orgApi.search(org, 'Sam', signal)
-    for (const [, options] of fetchMock.mock.calls) {
-      expect(options?.signal).toBe(signal)
+    for (const call of [
+      (signal: AbortSignal) => orgApi.listMembers(org, {}, signal),
+      (signal: AbortSignal) => orgApi.search(org, 'Sam', signal)
+    ]) {
+      const controller = new AbortController()
+      hangUntilAborted()
+      const request = call(controller.signal)
+      controller.abort()
+      await expect(request).rejects.toMatchObject({ name: 'AbortError' })
     }
     expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('times out even when the caller passes an AbortSignal', async () => {
+    vi.useFakeTimers()
+    const controller = new AbortController()
+    hangUntilAborted()
+    const request = orgApi.listMembers(org, {}, controller.signal)
+    const rejected = expect(request).rejects.toMatchObject({ status: 0 })
+    await vi.advanceTimersByTimeAsync(12_000)
+    // End the mock request if the timeout was lost so this assertion can report why it failed.
+    controller.abort()
+    await rejected
   })
 
   it('org id in path', async () => {
