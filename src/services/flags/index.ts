@@ -45,6 +45,10 @@ export function cloudFeatureEnabled (
   return e2e !== '' && location.origin === e2e
 }
 
+export function helpEnabled (): boolean {
+  return cloudFeatureEnabled('VITE_CONTROL_HELP')
+}
+
 /**
  * History > "the year at a glance" (a contribution grid of days) and "the
  * spool" (a ring of the year), design-lab concepts A and C. Off by default.

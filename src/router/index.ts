@@ -6,6 +6,7 @@ import { activeSlugNow, foreignSlugNow } from './printerSlugSource'
 import { noteAccountEntry } from '@/services/account/came-from'
 import { PRINTER_PAGE_PATHS } from './printerPagePaths'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
+import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import Updating from '@/views/Updating.vue'
 import { isStaleChunkError, reloadForNewBuild } from '@/util/stale-build'
@@ -288,6 +289,55 @@ const LEGACY_PRINTER_PAGES = [
   '/camera/:cameraId'
 ]
 
+const HELP_AREA = '/help/:area(account|printer|prints|control|app|library|warranty)'
+const helpMeta = { printerIndependent: true }
+
+const helpRoutes: RouteConfig[] = [
+  {
+    path: '/help',
+    name: 'HelpHome',
+    component: () => import('@/views/help/HelpHome.vue'),
+    meta: helpMeta
+  },
+  {
+    path: '/help/assistant',
+    name: 'HelpAssistant',
+    component: () => import('@/views/help/HelpAssistant.vue'),
+    meta: helpMeta
+  },
+  {
+    path: '/help/warranty/new',
+    name: 'WarrantyNew',
+    component: () => import('@/views/help/WarrantyNew.vue'),
+    meta: helpMeta
+  },
+  {
+    path: '/help/warranty/:claimId(W-[0-9A-HJKMNP-TV-Z]{5})',
+    name: 'WarrantyClaim',
+    component: () => import('@/views/help/WarrantyClaim.vue'),
+    meta: helpMeta
+  },
+  {
+    // Both triage URLs share a name so named links can supply a topic or omit it.
+    path: `${HELP_AREA}/:topic?`,
+    name: 'HelpTriage',
+    component: () => import('@/views/help/HelpTriage.vue'),
+    meta: helpMeta
+  },
+  {
+    path: `${HELP_AREA}/:topic/:fix`,
+    name: 'HelpFix',
+    component: () => import('@/views/help/HelpFix.vue'),
+    meta: helpMeta
+  },
+  {
+    path: '/help/:rest(.*)*',
+    name: 'HelpNotFound',
+    component: () => import('@/views/help/HelpNotFound.vue'),
+    meta: helpMeta
+  }
+]
+
 const routes: Array<RouteConfig> = [
   {
     path: '/admin',
@@ -486,6 +536,7 @@ const routes: Array<RouteConfig> = [
   },
   ...LEGACY_PRINTER_PAGES.map(path => ({ path, redirect: toPrinterPage })),
   ...printerRoutes,
+  ...(helpEnabled() ? helpRoutes : []),
   {
     path: '*',
     name: '404',
