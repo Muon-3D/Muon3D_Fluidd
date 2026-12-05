@@ -77,7 +77,8 @@ export default defineComponent({
   border: 0;
   border-left: 1px solid var(--m3d-border);
   background: transparent;
-  color: var(--m3d-accent-text);
+  /* The chip fill is darker than the page in the light theme. */
+  color: color-mix(in srgb, var(--m3d-accent-text) 85%, var(--m3d-text));
   font: 500 13px var(--m3d-font-sans);
   cursor: pointer;
 }
