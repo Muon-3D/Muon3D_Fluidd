@@ -24,8 +24,9 @@ let nextFlow = 0
 
 /** Call with the handoff URL already validated by the accounts flow. */
 export async function fadeOutAndGo (url: string): Promise<void> {
-  const page = document.querySelector<HTMLElement>('.auth-page')
-  if (page) {
+  const found = document.querySelector<HTMLElement>('.auth-page')
+  if (found) {
+    const page: HTMLElement = found
     window.addEventListener('pageshow', () => page.classList.remove('auth-page--leaving'), { once: true })
     await new Promise<void>(resolve => {
       function finish () {
