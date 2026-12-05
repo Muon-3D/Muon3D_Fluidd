@@ -237,6 +237,11 @@ test.describe('printerHosted', () => {
 
 test.describe('themes', () => {
   test('light and dark', async ({ page, isMobile }, info) => {
+    async function capture (theme: Theme, frame: string) {
+      if (!process.env.E2E_SUITE_SCREENSHOTS) return
+      await page.screenshot({ path: info.outputPath(`${theme}-${frame}.png`), animations: 'disabled' })
+    }
+
     const backgrounds: string[] = []
     for (const theme of ['light', 'dark'] as const satisfies readonly Theme[]) {
       await page.goto('about:blank')
@@ -248,21 +253,17 @@ test.describe('themes', () => {
       const background = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--m3d-bg').trim())
       expect(background).not.toBe('')
       backgrounds.push(background)
-      async function capture (frame: string) {
-        if (!process.env.E2E_SUITE_SCREENSHOTS) return
-        await page.screenshot({ path: info.outputPath(`${theme}-${frame}.png`), animations: 'disabled' })
-      }
       await expect(selector(page)).toBeVisible()
-      await capture('2.1')
+      await capture(theme, '2.1')
       if (!isMobile) {
         await selector(page).hover()
         await expect(chevron(page)).toHaveCSS('opacity', '0.8')
-        await capture('2.1a')
+        await capture(theme, '2.1a')
       }
       await selector(page).click()
       await expect(menu(page)).toBeVisible()
       await expectNoA11yViolations(page, { include: '.suite-switcher' })
-      await capture('2.1b')
+      await capture(theme, '2.1b')
     }
     expect(backgrounds[0]).not.toBe(backgrounds[1])
   })
