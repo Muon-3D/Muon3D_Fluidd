@@ -14,8 +14,8 @@ const PORT = VITE_PORT
 
 export default defineConfig({
   testDir: '.',
-  // e2e/offline needs a production build and its own config (playwright.offline.config.ts).
-  testIgnore: ['offline/**', 'year/**', 'first-paint/**', 'accounts/**'], // e2e/year, e2e/first-paint and e2e/accounts run with their flags on: playwright.year.config.ts, playwright.first-paint.config.ts, playwright.accounts.config.ts
+  // Dedicated configs run offline, flag-on and accounts-host specs. Vitest runs the fake's unit tests.
+  testIgnore: ['offline/**', 'year/**', 'first-paint/**', 'accounts/**', 'accounts-host/**', 'fakes/**/__tests__/**'],
   globalSetup: './global-setup.ts',
   // The whole run, warm-up included: a cold vite in CI can take minutes.
   // 37 min, under the 40-min job limit in .github/workflows/e2e.yml (D-117), leaving
@@ -83,7 +83,7 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 240_000,
       stdout: 'pipe',
-      env: { E2E: '1', E2E_PORT: String(PORT) }
+      env: { E2E: '1', E2E_PORT: String(PORT), VITE_CONTROL_ACCOUNTS_E2E_ORIGIN: `http://localhost:${PORT}`, VITE_CONTROL_OBSERVE_URL: `http://localhost:${PORT}/e2e-observe` }
     }
   ]
 })
