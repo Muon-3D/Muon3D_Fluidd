@@ -214,6 +214,9 @@ forEachTheme(() => {
     await submitPassword(page)
     await expect(page.getByText('1:30', { exact: true })).toBeVisible()
     await expect(button(page, 'Sign in')).toBeDisabled()
+    await page.getByRole('button', { name: /Change email/ }).click()
+    await chooseEmail(page)
+    await expect(button(page, 'Sign in')).toBeDisabled()
   })
 
   test('2.4 a 429 with no retry information starts the countdown at 60 s', async ({ page }) => {

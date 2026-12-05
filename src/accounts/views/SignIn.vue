@@ -214,7 +214,7 @@
               Too many tries. Try again in <Countdown
                 :key="limits"
                 :retry-after-s="issue.seconds"
-                @done="issue = null"
+                @done="clearCountdown"
               />, or use another way.
             </template>
             <template v-else-if="issue?.kind === 'offline'">
@@ -379,9 +379,6 @@ export default defineComponent({
     const hooks = inject(signInHooks, {})
     const returnTo = parseReturn(query)
     const clientId = clientIdOf(query)
-    const forwardQuery: Dictionary<string> = {}
-    if (typeof query.client === 'string') forwardQuery.client = query.client
-    if (returnTo) forwardQuery.return = returnTo
     const initialScreen = query.reset === '1' ? 'forgot' : 'choose'
     const resetAddressEntry = ref(initialScreen === 'forgot')
     const screenName = ref(initialScreen)
@@ -395,6 +392,12 @@ export default defineComponent({
     const clientName = computed(() => client.value?.name ?? 'your MUON3D account')
     const nextPath = computed(() => safeReturn(returnTo, client.value?.id ?? null))
     const validReturn = computed(() => nextPath.value === '/account' ? undefined : nextPath.value)
+    const forwardQuery = computed(() => {
+      const result: Dictionary<string> = {}
+      if (typeof query.client === 'string') result.client = query.client
+      if (validReturn.value) result.return = validReturn.value
+      return result
+    })
     const hasWebAuthn = typeof window.PublicKeyCredential !== 'undefined'
     const email = ref('')
     const password = ref('')
@@ -404,6 +407,7 @@ export default defineComponent({
     const challenge = ref<Challenge | null>(null)
     const limits = ref(0)
     const limited = computed(() => issue.value?.kind === 'limited')
+    const retryUntil = new Map<string, number>()
     const busy = ref(false)
     const needsHandoff = ref(false)
     let version = 0
@@ -424,7 +428,13 @@ export default defineComponent({
     }
 
     function online () {
-      if (issue.value?.kind === 'offline') issue.value = null
+      if (issue.value?.kind === 'offline') {
+        issue.value = needsHandoff.value ? { kind: 'server' } : null
+      }
+    }
+
+    function clearCountdown () {
+      if (limited.value && (retryUntil.get(screenName.value) ?? 0) <= Date.now()) issue.value = null
     }
 
     function restoreFromCache (event: PageTransitionEvent) {
@@ -479,7 +489,8 @@ export default defineComponent({
       version++
       if (needsHandoff.value) clearPendingSession()
       needsHandoff.value = false
-      issue.value = null
+      const remaining = (retryUntil.get(next) ?? 0) - Date.now()
+      issue.value = remaining > 0 ? { kind: 'limited', seconds: remaining / 1000 } : null
       notice.value = null
       fieldError.value = ''
       busy.value = false
@@ -577,7 +588,10 @@ export default defineComponent({
 
     function fail (error: unknown) {
       const feedback = signInIssue(error, !needsHandoff.value)
-      if (feedback.kind === 'limited') limits.value++
+      if (feedback.kind === 'limited') {
+        retryUntil.set(screenName.value, Date.now() + feedback.seconds * 1000)
+        limits.value++
+      }
       if (feedback.kind === 'suspended') needsHandoff.value = false
       issue.value = feedback
     }
@@ -596,7 +610,7 @@ export default defineComponent({
         // The opaque same-origin flow is resolved by the console. Skip the optional
         // prompt while it is present; the console owns step-up and remembering.
         stepUp: typeof query.flow === 'string' && !!query.flow,
-        verify: () => vm.$router.push({ path: '/signup/verify', query: forwardQuery }),
+        verify: () => vm.$router.push({ path: '/signup/verify', query: forwardQuery.value }),
         offer: hooks.offer
       })
     }
@@ -678,6 +692,7 @@ export default defineComponent({
     return {
       challenge,
       changeEmail,
+      clearCountdown,
       clientName,
       continueWithEmail,
       desktop,
