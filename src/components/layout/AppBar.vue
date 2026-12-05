@@ -650,11 +650,25 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       padding: 0 8px 0 12px;
     }
 
+    // Keep a hit target for the printer even when its name cannot fit.
+    :deep(.printer-switch--phone) {
+      min-width: 36px;
+    }
+
+    :deep(.printer-switch--phone .printer-switch__button) {
+      overflow: hidden;
+    }
+
     .app-header__actions {
       gap: 2px;
+      flex-shrink: 1;
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
     }
 
     .app-header__icon,
+    .app-header__actions :deep(.quick-actions__btn),
     .app-header__actions :deep(.muon-notices__bell),
     .app-header__actions :deep(.theme-toggle) {
       width: 36px;
@@ -663,21 +677,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   @media (max-width: 360px) {
-    .app-header--suite.app-header--phone {
-      .app-header__icon[data-tid='command-bar-open'] {
-        order: 1;
-      }
-
-      :deep(.printer-switch--phone) {
-        min-width: 36px;
-      }
-
-      .app-header__actions {
-        flex-shrink: 1;
-        min-width: 0;
-        overflow-x: auto;
-        scrollbar-width: none;
-      }
+    .app-header--suite.app-header--phone .app-header__icon[data-tid='command-bar-open'] {
+      order: 1;
     }
   }
 
