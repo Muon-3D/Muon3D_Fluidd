@@ -63,11 +63,25 @@ function assertNoSecrets (page: Page) {
   }, [account.email, account.name, account.password, 'fixture-session', 'fixture-mfa'])
 }
 
-forEachTheme(() => {
+function signInCases () {
   test.use({ actionTimeout: 12_000 })
   test.beforeEach(async ({ page }) => {
     // Keep the shipped stills and let the layout suite cover the animated scene.
     await page.route('**/vendor/muon3d-scenes/element.js', route => route.abort())
+  })
+
+  // The outer theme hook audits the rendered screen. Wait for both phases
+  // of out-in before it measures colours so opacity does not skew contrast.
+  test.afterEach(async ({ page }, info) => {
+    if (info.status !== 'passed') return
+    await page.getByRole('main').evaluate(async element => {
+      for (let phase = 0; phase < 2; phase++) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+        const animations = element.getAnimations({ subtree: true })
+          .filter(animation => animation.effect?.getComputedTiming().endTime !== Infinity)
+        await Promise.allSettled(animations.map(animation => animation.finished))
+      }
+    })
   })
 
   test('2.3 shows passkey, a 2 × 2 provider grid spanning the column, email and Continue', async ({ page }, info) => {
@@ -399,4 +413,6 @@ forEachTheme(() => {
     expect(await assertNoSecrets(page)).toBe(true)
     expect(state.handoffs[0]).not.toMatch(/fixture-(session|mfa)|tester|Test.Person/)
   })
-})
+}
+
+forEachTheme(() => test.describe(signInCases))
