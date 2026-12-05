@@ -1,15 +1,45 @@
 <template>
   <div
     class="printers"
-    :class="{ 'printers--phone': isMobileViewport }"
+    :class="{ 'printers--phone': isMobileViewport, 'printers--home-cards': homeGrid }"
   >
     <deletion-notice
       v-if="deletionPending"
       tid="printers-deletion"
     />
+    <div
+      v-if="homeGrid && cloudListProblem"
+      class="home-note home-note--error"
+      role="alert"
+    >
+      Couldn't load your cloud printers.
+      <a
+        href="/"
+        @click.prevent="retryCloudPrinters"
+      >Try again</a>
+      <code v-if="cloudListProblem.code">{{ cloudListProblem.code }}</code>
+    </div>
+    <p
+      v-if="homeGrid && !online"
+      class="home-note home-note--offline"
+      role="status"
+    >
+      You're offline. Cloud printers will come back when you're online.
+    </p>
+    <div
+      v-if="homeGrid && waitingForDirectory"
+      class="printers__grid"
+      aria-busy="true"
+    >
+      <div
+        v-for="n in 3"
+        :key="n"
+        class="home-skeleton"
+      />
+    </div>
     <!-- Nothing saved, linked or found yet: the empty state helps find the first printer. -->
     <printers-welcome
-      v-if="showWelcome"
+      v-if="showWelcome && !(homeGrid && !directoryReady)"
       :signed-in="!!account"
       :searching="searching"
       :network="scanNetwork || ''"
@@ -25,7 +55,7 @@
       @sign-in="accountDialog = true"
     />
 
-    <template v-else>
+    <template v-else-if="!showWelcome">
       <printers-header
         :summary="summary"
         :search.sync="query"
@@ -64,9 +94,14 @@
         name. Add a printer by its name instead, as shown on its screen, such as muon-walnut-8987.
       </p>
 
+      <connection-legend
+        v-if="homeGrid"
+        :kinds="connectionKinds"
+      />
+
       <!-- Printing now leads: a printer shows in one place, so groups say which of theirs print above. -->
       <printers-section
-        v-if="printingNow.length && view !== 'bench'"
+        v-if="!homeGrid && printingNow.length && view !== 'bench'"
         title="Printing now"
         :count="printingNow.length"
         :note="nextToFinish || ''"
@@ -346,8 +381,19 @@
           </template>
 
           <div :class="gridClass">
+            <template v-if="homeGrid && homeCards">
+              <home-card
+                v-for="tile in groupTiles[g.id]"
+                :key="tile.key"
+                v-bind="cardProps(tile)"
+                :draggable="canGroup && !!tile.entry.cloud"
+                @action="onCardAction(tile, $event)"
+                @dragstart.native="onDragStart(tile)"
+                @dragend.native="onDragEnd"
+              />
+            </template>
             <printer-tile-card
-              v-for="tile in groupTiles[g.id]"
+              v-for="tile in homeGrid ? [] : groupTiles[g.id]"
               :key="tile.key"
               :tile="tile"
               :variant="tileVariant"
@@ -390,7 +436,19 @@
               Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }}…
             </span>
           </template>
+          <div
+            v-if="homeGrid"
+            :class="gridClass"
+          >
+            <home-card
+              v-for="tile in (homeCards ? foundShown : [])"
+              :key="tile.key"
+              v-bind="cardProps(tile)"
+              @action="onCardAction(tile, $event)"
+            />
+          </div>
           <found-list
+            v-else
             :tiles="foundShown"
             :actions-for="foundActionsFor"
             :busy-key="openingKey"
@@ -428,7 +486,19 @@
           muted
           data-tid="offline"
         >
+          <div
+            v-if="homeGrid"
+            :class="gridClass"
+          >
+            <home-card
+              v-for="tile in (homeCards ? offlineShown : [])"
+              :key="tile.key"
+              v-bind="cardProps(tile)"
+              @action="onCardAction(tile, $event)"
+            />
+          </div>
           <offline-list
+            v-else
             :tiles="offlineShown"
             :actions-for="offlineActionsFor"
             @action="onOfflineRow"
@@ -442,20 +512,29 @@
         class="printers__none"
         data-tid="printers-none"
       >
-        <span class="printers__none-icon"><frame-icon name="search" /></span>
-        <b>No printer matches "{{ query }}"</b>
-        <span>Search looks at a printer's name, state and group.</span>
-        <button
-          type="button"
-          class="btn btn--sm"
-          @click="query = ''"
-        >
-          Clear search
-        </button>
+        <template v-if="homeGrid">
+          <b>No printers match this filter.</b>
+          <a
+            href="/"
+            @click.prevent="query = ''"
+          >Show all</a>
+        </template>
+        <template v-else>
+          <span class="printers__none-icon"><frame-icon name="search" /></span>
+          <b>No printer matches "{{ query }}"</b>
+          <span>Search looks at a printer's name, state and group.</span>
+          <button
+            type="button"
+            class="btn btn--sm"
+            @click="query = ''"
+          >
+            Clear search
+          </button>
+        </template>
       </div>
 
       <div
-        v-if="!account"
+        v-if="!homeGrid && !account"
         class="inset"
       >
         <frame-icon name="cloud" />
@@ -488,6 +567,38 @@
         New group
       </button>
     </template>
+
+    <div
+      v-if="homeGrid && directoryReady && !account"
+      :class="gridClass"
+    >
+      <ghost-card @sign-in="accountDialog = true" />
+    </div>
+    <rename-printer-dialog
+      v-if="cardRename"
+      :value="true"
+      :name="cardRename.name"
+      :printer-id="cardRename.cloud?.id"
+      :local-api-url="cardRename.saved[0]?.apiUrl"
+      @input="cardRename = null"
+      @saved="refreshCloudCards"
+    />
+    <m3-dialog
+      v-if="cardMove"
+      :value="true"
+      title="Move to bench"
+      @close="cardMove = null"
+    >
+      <v-list dense>
+        <v-list-item
+          v-for="group in moveGroups"
+          :key="group.id"
+          @click="moveHomeCard(group.id)"
+        >
+          {{ group.name }}
+        </v-list-item>
+      </v-list>
+    </m3-dialog>
 
     <p
       v-if="notice"
@@ -597,9 +708,9 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
-import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
+import { cloudPrinterConnection, cloudState, refreshPrinters, saveLayout } from '@/services/muon-cloud/state'
 import { activationState } from '@/services/muon-cloud/activate'
-import { bluetoothCarrying, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothCarrying, releaseBluetoothLink, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { discoverPrinters, discoveryState, lanAddresses, lanFetch, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
 import { loadedRecord } from '@/services/muon-cloud/status'
@@ -642,6 +753,9 @@ import { liveForeign, loadForeign, connectAll, forget as forgetForeign } from '@
 import { blocksForeignHttp } from '@/util/browser-family'
 import { pageBlocksPrinter } from '@/util/page-blocks-printer'
 
+import { controlHomeV3 } from '@/services/flags'
+import type { HomeCardMenuActionId, HomeCardMenuContext } from '@/components/printers/home-card-menu'
+
 type View = 'cards' | 'list' | 'bench'
 
 /** An Other brands printer on the Bench: open it, or have this browser forget it. */
@@ -651,6 +765,8 @@ const OTHER_ACTIONS: BenchAction[] = [{ id: 'open', label: 'Open' }, { id: 'forg
 const HEALTH_EVERY_MS = 15_000
 /** How often what the printers found on this network are doing is read again: a print moves. */
 const STATUS_EVERY_MS = 3_000
+const SKELETON_DELAY_MS = 300 // SPEC 4.11
+const FOUND_OUTLINE_MS = 6000 // SPEC 4.4
 const VIEW_KEY = 'muon3d.printers.view'
 
 function readView (): View {
@@ -691,7 +807,12 @@ const routeHold = new RouteLabelHold()
     OfflineList,
     OtherPrinters,
     PrinterTileCard,
-    PrintingNowCard
+    PrintingNowCard,
+    HomeCard: () => import('@/components/printers/HomeCard.vue'),
+    ConnectionLegend: () => import('@/components/printers/ConnectionLegend.vue'),
+    GhostCard: () => import('@/components/printers/GhostCard.vue'),
+    RenamePrinterDialog: () => import('@/components/printers/RenamePrinterDialog.vue'),
+    M3Dialog: () => import('@/components/ui/M3Dialog.vue')
   }
 })
 export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, FilesMixin) {
@@ -699,6 +820,17 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   /** A print control was just used: the next one waits a moment (a double click is one). */
   controlBusy = false
   view: View = readView()
+  online = navigator.onLine
+  skeletonDelayPassed = false
+  skeletonDelay: number | undefined = undefined
+  cloudListProblem: { code: string } | null = null
+  homeCards: typeof import('@/components/printers/HomeCard.vue') | null = null
+  cardRename: DirectoryEntry | null = null
+  cardMove: string | null = null
+  foundKeys: string[] = []
+  foundHighlight: string | null = null
+  foundTimeout: number | undefined = undefined
+
   /** The Bench's drawings draw themselves on the first arrival only, not on every refresh. */
   drawOn = true
   readonly newBench = 'new-bench'
@@ -721,6 +853,11 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   created () {
     // The drawings draw themselves as the page arrives, then stay drawn.
     window.setTimeout(() => { this.drawOn = false }, 1500)
+    if (this.v3) {
+      window.addEventListener('online', this.onNetworkChange)
+      window.addEventListener('offline', this.onNetworkChange)
+      this.skeletonDelay = window.setTimeout(() => { this.skeletonDelayPassed = true }, SKELETON_DELAY_MS)
+    }
     loadForeign().then(() => connectAll()).catch(() => {})
     if (new URLSearchParams(location.search).get('addPrinter') === '1') this.instanceDialogOpen = true
     // The console's list of printers on this network is one request, and its
@@ -739,6 +876,10 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
 
   beforeDestroy () {
     this.gone = true
+    window.clearTimeout(this.skeletonDelay)
+    window.clearTimeout(this.foundTimeout)
+    window.removeEventListener('online', this.onNetworkChange)
+    window.removeEventListener('offline', this.onNetworkChange)
     this.timer?.()
     this.statusTimer?.()
     window.removeEventListener('keydown', this.onDigit)
@@ -814,6 +955,166 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
       signedIn: !!this.account,
       routeHold
     })
+  }
+
+  get v3 () {
+    return controlHomeV3(this.$store.state.config.hostConfig)
+  }
+
+  get homeGrid () {
+    return this.v3 && this.view === 'cards'
+  }
+
+  @Watch('homeGrid', { immediate: true })
+  async loadHomeCards (enabled: boolean) {
+    if (enabled && !this.homeCards) this.homeCards = await import('@/components/printers/HomeCard.vue')
+  }
+
+  get directoryReady () {
+    return cloudState.ready || this.page.counts.printers > 0 || this.page.found.length > 0
+  }
+
+  get waitingForDirectory () {
+    return this.skeletonDelayPassed && !this.directoryReady
+  }
+
+  onNetworkChange () {
+    this.online = navigator.onLine
+  }
+
+  get initialCloudListMissing () {
+    return this.homeGrid && cloudState.ready && !!this.account && !cloudState.printersAsOf && this.online
+  }
+
+  @Watch('initialCloudListMissing', { immediate: true })
+  checkCloudList (missing: boolean) {
+    if (missing) this.retryCloudPrinters()
+    else this.cloudListProblem = null
+  }
+
+  async retryCloudPrinters () {
+    const account = this.account?.id
+    if (!account) return
+    const { probeCloudPrinterList } = await import('@/components/printers/HomeCard.vue')
+    const problem = await probeCloudPrinterList()
+    if (this.gone || this.account?.id !== account) return
+    this.cloudListProblem = cloudState.printersAsOf ? null : problem
+    if (!problem) await refreshPrinters()
+  }
+
+  refreshCloudCards () {
+    refreshPrinters().catch(() => {})
+  }
+
+  /** Card order also determines which stills load eagerly. */
+  get cardTiles () {
+    return [...this.shownGroups.flatMap(group => this.groupTiles[group.id]), ...this.foundShown, ...this.offlineShown]
+  }
+
+  get cardModels () {
+    const module = this.homeCards
+    return module
+      ? this.cardTiles.map((tile, index) => module.homeCardModel(
+        tile, !!this.account, this.online, index < 6, tile.key === this.foundHighlight
+      ))
+      : []
+  }
+
+  get cardModelsByKey () {
+    return Object.fromEntries(this.cardModels.map(model => [model.tile.key, model]))
+  }
+
+  get connectionKinds () {
+    return this.homeCards?.homeConnectionKinds(this.cardModels) ?? []
+  }
+
+  cardProps (tile: PrinterTile) {
+    const card = this.cardModelsByKey[tile.key]
+    return { ...card, href: this.$router.resolve(card.path).href }
+  }
+
+  @Watch('page.found', { immediate: true })
+  onDiscoveredCards (tiles: PrinterTile[]) {
+    if (!this.v3) return
+    const newest = tiles.filter(tile => !this.foundKeys.includes(tile.key)).pop()
+    if (!newest) return
+    this.foundKeys.push(...tiles.map(tile => tile.key).filter(key => !this.foundKeys.includes(key)))
+    this.foundHighlight = newest.key
+    window.clearTimeout(this.foundTimeout)
+    this.foundTimeout = window.setTimeout(() => { this.foundHighlight = null }, FOUND_OUTLINE_MS)
+  }
+
+  get moveGroups () {
+    return [{ id: 'ungrouped', name: 'Not in a group' }, ...cloudState.layout.groups]
+  }
+
+  moveHomeCard (group: string) {
+    if (!this.cardMove) return
+    this.moveToGroup(this.cardMove, group)
+    this.cardMove = null
+  }
+
+  async controlHomePrint (tile: PrinterTile, action: 'pause' | 'resume') {
+    const entry = tile.entry
+    if (entry.active) return action === 'pause' ? this.pausePrint() : this.resumePrint()
+    const path = `/printer/print/${action}`
+    const options = { method: 'POST' }
+    try {
+      const response = entry.lan && !tile.remote
+        ? await lanFetch(`${entry.lan.apiUrl}${path}`, options)
+        : entry.cloud ? await (await cloudPrinterConnection(entry.cloud.id)).fetch(path, options) : null
+      if (!response?.ok) this.notice = `Could not ${action} ${tile.name}.`
+    } catch {
+      this.notice = `Could not ${action} ${tile.name}.`
+    }
+  }
+
+  async onCardAction (tile: PrinterTile, action: HomeCardMenuActionId) {
+    const entry = tile.entry
+    switch (action) {
+      case 'open': return this.openEntry(entry)
+      case 'start': return this.$router.push(this.homeCards!.homeCardPath(entry, 'jobs')).catch(() => {})
+      case 'pause':
+      case 'resume': return this.control(() => this.controlHomePrint(tile, action))
+      case 'rename': this.cardRename = entry; return
+      case 'move':
+        if (this.canGroup && entry.cloud) this.cardMove = entry.cloud.id
+        else if (!this.account) this.accountDialog = true
+        return
+      case 'share':
+        if (!this.account) { this.accountDialog = true; return }
+        return this.openAccess(entry)
+      case 'connection': return this.openAccess(entry)
+      case 'details':
+        if (entry.host) return this.connectLocal(entry)
+        return this.openAccess(entry)
+      case 'remove':
+        if (await this.$confirm(`Control forgets ${tile.name} in this browser.`, { title: `Remove ${tile.name}?`, buttonTrueText: 'Remove', danger: true })) {
+          this.remove(entry)
+        }
+        return
+      case 'leave': {
+        const printer = entry.cloud
+        const shareId = printer && 'share_id' in printer ? printer.share_id : null
+        if (!printer || typeof shareId !== 'string') return
+        const owner = tile.sharedBy || 'the owner'
+        const confirmed = await this.$confirm(`You won't see it or be able to print on it until ${owner} shares it again.`, {
+          title: `Leave ${tile.name}?`, buttonTrueText: 'Leave', danger: true
+        })
+        if (!confirmed) return
+        try {
+          await this.homeCards!.leaveHomePrinter(printer.id, shareId)
+          await refreshPrinters()
+          this.notice = `You left ${tile.name}`
+        } catch (error) {
+          this.notice = error instanceof Error ? error.message : 'Could not leave this printer.'
+        }
+        return
+      }
+      case 'save': return this.openFoundEntry(entry)
+      case 'ble-disconnect':
+        if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
+    }
   }
 
   get mixedContentBlocked (): boolean {
@@ -1176,8 +1477,12 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     const id = this.dragging
     this.onDragEnd()
     if (!id || !(g.editable || g.id === 'ungrouped')) return
+    this.moveToGroup(id, g.id)
+  }
+
+  moveToGroup (id: string, group: string) {
     const groups = cloudState.layout.groups.map(x => ({ ...x, printers: x.printers.filter(p => p !== id) }))
-    const target = groups.find(x => x.id === g.id)
+    const target = groups.find(x => x.id === group)
     if (target) target.printers.push(id)
     this.persistGroups(groups)
   }
