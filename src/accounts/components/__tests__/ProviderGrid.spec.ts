@@ -19,6 +19,7 @@ function mountGrid (list?: Provider[]) {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllGlobals()
   Reflect.deleteProperty(document, 'fonts')
 })
@@ -84,6 +85,21 @@ describe('ProviderGrid', () => {
     } finally {
       grid.destroy()
     }
+  })
+
+  it('removes the registered pageshow listener on unmount', () => {
+    const addListener = vi.spyOn(window, 'addEventListener')
+    const removeListener = vi.spyOn(window, 'removeEventListener')
+    const grid = mountGrid(providers)
+    const registrations = addListener.mock.calls.filter(([type]) => type === 'pageshow')
+    const removalsBeforeUnmount = removeListener.mock.calls.length
+
+    grid.destroy()
+
+    expect(registrations).toHaveLength(1)
+    const removals = removeListener.mock.calls.slice(removalsBeforeUnmount)
+      .filter(([type]) => type === 'pageshow')
+    expect(removals).toEqual(registrations)
   })
 
   it('names-only guard when a label overflows', async () => {
