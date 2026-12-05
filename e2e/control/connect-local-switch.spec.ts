@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { mdiBluetooth } from '@mdi/js'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { CONSOLE } from '../fakes/console'
 import { PAIRED_BEFORE, pairEvents, useNearbyPrinters } from '../fakes/blePair'
@@ -21,22 +21,6 @@ const links = (page: Page) => page.evaluate(() => {
   const s = (window as any).__e2eRoute
   return { up: s.links.size as number, events: s.linkEvents as Array<{ event: string, at: number }> }
 })
-
-async function allPrinters (page: Page) {
-  const link = page.getByRole('banner').getByRole('link', { name: 'MUON3D Control, all printers', exact: true })
-  if (await link.count()) await link.click()
-  else {
-    const sheet = page.locator('.printer-switch__sheet.v-dialog--active')
-    if (await sheet.isVisible()) {
-      await page.keyboard.press('Escape')
-      await expect(sheet).toBeHidden()
-    }
-    await page.getByTestId('printer-switch').click()
-    await page.getByTestId('all-printers').click()
-    await expect(sheet).toBeHidden()
-  }
-  await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
-}
 
 async function menu (page: Page, mobile: boolean) {
   if (mobile) {
@@ -59,7 +43,8 @@ async function routes (page: Page, account: Parameters<typeof useAllRoutes>[1]) 
 async function onCloud (page: Page) {
   await page.goto('/')
   await ready(page)
-  await allPrinters(page)
+  await goToAllPrinters(page)
+  await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).click()
   await item(page, 'Connect through Muon3D').click()
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'cloud' })
@@ -89,14 +74,16 @@ test.describe('Connect locally', () => {
         await reachOnLan(page)
         if (surface === 'page') await menu(page, isMobile)
         else {
-          await allPrinters(page)
+          await goToAllPrinters(page)
+          await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
           await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).click()
         }
         await expect(item(page, 'Connect locally')).toBeVisible()
         await item(page, 'Connect locally').click()
         await expect.poll(() => where(page)).toMatchObject({ apiUrl: A, socketOpen: true, activeCloud: null, mode: 'lan' })
         await expect(page).toHaveURL(/\/boxwood-367a$/)
-        await allPrinters(page)
+        await goToAllPrinters(page)
+        await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
         await expect(page.locator('.tile').filter({ hasText: /Boxwood/i })).toContainText('Connected locally')
       })
     }
@@ -117,7 +104,8 @@ test.describe('Connect locally', () => {
       await reachOnLan(page)
       if (surface === 'page') await menu(page, isMobile)
       else {
-        await allPrinters(page)
+        await goToAllPrinters(page)
+        await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
         await page.locator('button.tile__menu').click()
       }
       await expect(item(page, 'Connect locally')).toBeVisible()
@@ -192,7 +180,8 @@ test.describe('switching printers', () => {
         await discoverSecond(page)
         events.length = 0
         if (surface === 'printers') {
-          await allPrinters(page)
+          await goToAllPrinters(page)
+          await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
           await page.locator('.tile').filter({ hasText: SECOND.name }).click()
         } else {
           await page.getByTestId('printer-switch').first().click()
