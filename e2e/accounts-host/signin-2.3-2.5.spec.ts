@@ -1,0 +1,386 @@
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { expectNoA11yViolations } from '../a11y'
+import { AccountsFake, serveAccounts } from '../fakes/accounts'
+import { forEachTheme } from './themes'
+
+const account = { email: 'tester@example.test', name: 'Test Person', password: 'fixture-password', twoStep: false, passkeys: [], verified: true }
+const target = '/authorize?client_id=fluidd&state=fixture-state'
+const title = (page: Page, name: string) => page.getByRole('heading', { level: 1, name, exact: true })
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
+const field = (page: Page, name: string) => page.getByLabel(name, { exact: true })
+const digit = (page: Page, index: number) => field(page, `Digit ${index} of 6`)
+const miss = "That email and password don't match."
+const wrongCode = "That code didn't work. Check it and try again."
+
+async function open (page: Page, query = '?client=fluidd', setup?: (state: AccountsFake) => void) {
+  const state = new AccountsFake()
+  state.accounts.push({ ...account })
+  setup?.(state)
+  await serveAccounts(page, state)
+  await page.goto('/signin' + query)
+  return state
+}
+
+async function chooseEmail (page: Page, email = account.email) {
+  await field(page, 'Email').fill(email)
+  await button(page, 'Continue').click()
+  await expect(title(page, 'Enter your password')).toBeVisible()
+}
+
+async function submitPassword (page: Page, password = account.password) {
+  await field(page, 'Password').fill(password)
+  await button(page, 'Sign in').click()
+}
+
+async function twoStep (page: Page) {
+  const state = await open(page, '', state => { state.accounts[0].twoStep = true })
+  await chooseEmail(page)
+  await submitPassword(page)
+  await expect(title(page, 'Enter your code')).toBeVisible()
+  return state
+}
+
+async function paste (page: Page, code: string) {
+  await digit(page, 1).focus()
+  await digit(page, 1).dispatchEvent('paste', {
+    clipboardData: await page.evaluateHandle(code => {
+      const data = new DataTransfer()
+      data.setData('text/plain', code)
+      return data
+    }, code)
+  })
+}
+
+async function screenshot (page: Page, info: TestInfo, name: string) {
+  await page.evaluate(() => document.fonts.ready)
+  await info.attach(name, { body: await page.screenshot({ animations: 'disabled', fullPage: true }), contentType: 'image/png' })
+}
+
+function assertNoSecrets (page: Page) {
+  return page.evaluate(secrets => {
+    const surface = [location.href, JSON.stringify(history.state), JSON.stringify(localStorage), JSON.stringify(sessionStorage)]
+    return surface.every(value => secrets.every(secret => !value.includes(secret) && !value.includes(encodeURIComponent(secret))))
+  }, [account.email, account.name, account.password, 'fixture-session', 'fixture-mfa'])
+}
+
+forEachTheme(() => {
+  // Keep intentionally-failing runs short while the placeholder is still in place.
+  test.use({ actionTimeout: 3_000 })
+
+  test('2.3 shows passkey, a 2 × 2 provider grid spanning the column, email and Continue', async ({ page }, info) => {
+    await open(page)
+    await expect(page.getByText('MUON3D', { exact: true })).toBeVisible({ timeout: 3_000 })
+    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 3_000 })
+    await expect(page.getByText('to continue to', { exact: false })).toContainText('Muon3D Control')
+    await expect(button(page, 'Sign in with a passkey')).toBeVisible()
+    const providers = page.getByRole('group', { name: 'Sign-in providers' })
+    const boxes = await Promise.all(['Google', 'GitHub', 'Microsoft', 'Apple'].map(async provider => {
+      const item = providers.getByRole('button', { name: `Continue with ${provider}`, exact: true })
+      const label = item.getByText(provider, { exact: false }).last()
+      await expect(label).toBeVisible()
+      expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+      return (await item.boundingBox())!
+    }))
+    const column = (await page.locator('.auth-col').boundingBox())!
+    expect(boxes[0].y).toBe(boxes[1].y)
+    expect(boxes[2].y).toBe(boxes[3].y)
+    expect(boxes[2].y).toBeGreaterThan(boxes[0].y)
+    expect(Math.abs(boxes[0].x - column.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(boxes[1].x + boxes[1].width - column.x - column.width)).toBeLessThanOrEqual(1)
+    await expect(page.getByText('or', { exact: true })).toBeVisible()
+    await expect(field(page, 'Email')).toHaveAttribute('autocomplete', 'username webauthn')
+    await expect(button(page, 'Continue')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/signup?client=fluidd')
+    await screenshot(page, info, 'choose')
+  })
+
+  test('2.3 GitHub and Microsoft are greyed Soon and not focusable', async ({ page }) => {
+    await open(page)
+    for (const provider of ['GitHub', 'Microsoft']) {
+      const box = button(page, `Continue with ${provider}`)
+      await expect(box).toBeDisabled({ timeout: 3_000 })
+      await expect(box.getByText('Soon', { exact: true })).toBeVisible()
+      expect(await box.evaluate(el => (el as HTMLElement).tabIndex)).toBe(-1)
+    }
+  })
+
+  test('2.3 passkey button is hidden without WebAuthn', async ({ page }) => {
+    await page.addInitScript(() => { Object.defineProperty(window, 'PublicKeyCredential', { value: undefined }) })
+    await open(page)
+    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 3_000 })
+    await expect(button(page, 'Sign in with a passkey')).toHaveCount(0)
+  })
+
+  test('2.3 Continue sends no request', async ({ page }) => {
+    const state = await open(page)
+    await expect(button(page, 'Continue')).toBeVisible({ timeout: 3_000 })
+    await expect(page.getByText('Muon3D Control', { exact: true })).toBeVisible()
+    const before = state.seen.filter(call => call !== 'POST /v1/client-events')
+    await chooseEmail(page, ' ' + account.email + ' ')
+    expect(state.seen.filter(call => call !== 'POST /v1/client-events')).toEqual(before)
+  })
+
+  test('2.3 invalid email shows the field error', async ({ page }) => {
+    await open(page)
+    await field(page, 'Email').fill('jack@')
+    await button(page, 'Continue').click()
+    await expect(field(page, 'Email')).toHaveAccessibleDescription('Enter an email address like you@example.com.')
+  })
+
+  test('2.3 a known answer after 800 ms is ignored', async ({ page }) => {
+    await open(page, '?client=fluidd', state => {
+      state.knownDelay = 1_300
+      state.known = [{ handle: 'fixture-handle', name: account.name, email: account.email, avatar_url: null, initial: 'T', last_method: 'password', has_passkey: false, has_password: true, last_used: true }]
+    })
+    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 3_000 })
+    const known = page.waitForResponse(response => response.url().endsWith('/v1/auth/known'))
+    await field(page, 'Email').fill('typed@example.test')
+    await known
+    await expect(field(page, 'Email')).toHaveValue('typed@example.test')
+    await expect(page.getByText(account.email)).toHaveCount(0)
+  })
+
+  test('2.3 email autofocus only on a fine pointer at 1024 px or wider', async ({ page }) => {
+    await open(page)
+    const desktop = await page.evaluate(() => matchMedia('(pointer: fine) and (min-width: 1024px)').matches)
+    await expect(field(page, 'Email')).toBeVisible({ timeout: 3_000 })
+    if (desktop) await expect(field(page, 'Email')).toBeFocused()
+    else await expect(field(page, 'Email')).not.toBeFocused()
+  })
+
+  test('2.3 handoff_expired error shows the took-too-long alert', async ({ page }) => {
+    await open(page, '?error=handoff_expired')
+    const alert = page.getByText('That sign-in took too long. Sign in again.', { exact: true })
+    await expect(alert).toBeVisible({ timeout: 3_000 })
+    expect((await alert.boundingBox())!.y).toBeLessThan((await button(page, 'Sign in with a passkey').boundingBox())!.y)
+  })
+
+  test('2.3 offline shows the offline alert', async ({ page, context }) => {
+    await open(page)
+    await chooseEmail(page)
+    await context.setOffline(true)
+    await submitPassword(page)
+    await expect(page.getByRole('alert')).toContainText("You're offline. Check your connection and try again.")
+    await expect(button(page, 'Sign in')).toBeEnabled()
+    await context.setOffline(false)
+    await expect(page.getByRole('alert')).toHaveCount(0)
+  })
+
+  test('2.4 chip shows the full email', async ({ page }) => {
+    await open(page)
+    await chooseEmail(page)
+    await expect(page.getByText(account.email, { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Change email/ })).toBeVisible()
+  })
+
+  test("2.4 wrong password says the email and password don't match", async ({ page }, info) => {
+    await open(page)
+    await chooseEmail(page)
+    await submitPassword(page, 'incorrect')
+    await expect(field(page, 'Password')).toHaveAccessibleDescription(miss)
+    await screenshot(page, info, 'password-error')
+    await expectNoA11yViolations(page)
+    await page.getByRole('button', { name: /Change email/ }).click()
+    await chooseEmail(page, 'unknown@example.test')
+    await submitPassword(page, 'incorrect')
+    await expect(field(page, 'Password')).toHaveAccessibleDescription(miss)
+  })
+
+  test('2.4 too many tries disables Sign in with a countdown', async ({ page }) => {
+    await open(page)
+    await page.route('/v1/auth/sign-in', route => route.fulfill({
+      status: 429, contentType: 'application/problem+json',
+      json: { title: 'Too many requests', status: 429, code: 'rate_limited', retry_after_s: 3 }
+    }))
+    await chooseEmail(page)
+    await submitPassword(page)
+    await expect(page.getByText(/Too many tries. Try again in/)).toBeVisible()
+    await expect(button(page, 'Sign in')).toBeDisabled()
+    await expect(button(page, 'Sign in')).toBeEnabled()
+    await submitPassword(page)
+    await expect(button(page, 'Sign in')).toBeDisabled()
+  })
+
+  test('2.4 a 429 with only a Retry-After header starts the countdown from it', async ({ page }) => {
+    await open(page, '', state => { state.limits['POST /v1/auth/sign-in'] = { remaining: 0, retry_after_s: 90 } })
+    await chooseEmail(page)
+    await submitPassword(page)
+    await expect(page.getByText('1:30', { exact: true })).toBeVisible()
+    await expect(button(page, 'Sign in')).toBeDisabled()
+  })
+
+  test('2.4 a 429 with no retry information starts the countdown at 60 s', async ({ page }) => {
+    await open(page, '', state => { state.limits['POST /v1/auth/sign-in'] = { remaining: 0 } })
+    await chooseEmail(page)
+    await submitPassword(page)
+    await expect(page.getByText('1:00', { exact: true })).toBeVisible()
+    await expect(button(page, 'Sign in')).toBeDisabled()
+  })
+
+  test('2.4 forgot password sends a reset request', async ({ page }, info) => {
+    const state = await open(page)
+    await chooseEmail(page)
+    await button(page, 'Forgot password?').click()
+    await expect(title(page, 'Reset your password')).toBeVisible()
+    await expectNoA11yViolations(page)
+    await screenshot(page, info, 'forgot')
+    await button(page, 'Send reset link').click()
+    await expect(title(page, 'Check your email')).toBeVisible()
+    await expect(page.getByText('If there\'s a MUON3D account for this email, we\'ve sent a link to reset its password. The link works for 1 hour.')).toBeVisible()
+    expect(state.seen).toContain('POST /v1/auth/password/forgot')
+    await screenshot(page, info, 'forgot-sent')
+  })
+
+  test('2.4 reset=1 opens the reset screen', async ({ page }) => {
+    await open(page, '?reset=1')
+    await expect(title(page, 'Reset your password')).toBeVisible({ timeout: 3_000 })
+    await expect(field(page, 'Email')).toBeVisible()
+  })
+
+  test('2.4 a suspended account shows the suspended alert and does not hand off', async ({ page }) => {
+    const state = await open(page, '', state => { state.suspended = true })
+    await chooseEmail(page)
+    await submitPassword(page)
+    const alert = page.getByRole('alert')
+    await expect(alert).toContainText('This account is suspended. Contact us through Help.')
+    await expect(alert.getByRole('link', { name: 'Help' })).toBeVisible()
+    expect(state.seen).not.toContain('POST /v1/handoff')
+  })
+
+  test('2.5 six code boxes fill the column width', async ({ page }) => {
+    await twoStep(page)
+    const [first, last, col] = await Promise.all([digit(page, 1).boundingBox(), digit(page, 6).boundingBox(), page.locator('.auth-col').boundingBox()])
+    expect(Math.abs(first!.x - col!.x)).toBeLessThanOrEqual(1)
+    expect(Math.abs(last!.x + last!.width - (col!.x + col!.width))).toBeLessThanOrEqual(1)
+  })
+
+  test('2.5 paste fills all boxes and submits', async ({ page }) => {
+    const state = await twoStep(page)
+    await paste(page, '123 456')
+    await expect.poll(() => state.handoffs.length).toBe(1)
+    expect(state.seen).toContain('POST /v1/auth/mfa')
+    expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe('/account')
+  })
+
+  test('2.5 backspace moves to the previous box', async ({ page }) => {
+    await twoStep(page)
+    await digit(page, 1).press('1')
+    await expect(digit(page, 2)).toBeFocused()
+    await digit(page, 2).press('Backspace')
+    await expect(digit(page, 1)).toBeFocused()
+    await expect(digit(page, 1)).toHaveValue('')
+  })
+
+  test('2.5 recovery code signs in', async ({ page }, info) => {
+    const state = await twoStep(page)
+    await button(page, 'Use a recovery code').click()
+    await expect(title(page, 'Enter a recovery code')).toBeVisible()
+    await field(page, 'Recovery code').fill('wrong')
+    await button(page, 'Verify').click()
+    await expect(field(page, 'Recovery code')).toHaveAccessibleDescription("That recovery code didn't work. Each code works once.")
+    await expectNoA11yViolations(page)
+    await screenshot(page, info, 'recovery')
+    await field(page, 'Recovery code').fill('ABCD-1234')
+    await button(page, 'Verify').click()
+    await expect.poll(() => state.handoffs.length).toBe(1)
+  })
+
+  test('2.5 a wrong code before either limit shows the wrong-code error', async ({ page }, info) => {
+    await twoStep(page)
+    await paste(page, '000000')
+    await expect(digit(page, 1)).toHaveAccessibleDescription(wrongCode)
+    await screenshot(page, info, 'code-error')
+  })
+
+  test('2.5 an mfa token older than 300 s goes back to the password step', async ({ page }) => {
+    await page.clock.install()
+    const state = await twoStep(page)
+    await page.clock.fastForward(301_000)
+    await paste(page, '123456')
+    await expect(title(page, 'Enter your password')).toBeVisible()
+    await expect(page.getByText('That took too long. Enter your password again.')).toBeVisible()
+    await expect(page.getByText(account.email, { exact: true })).toBeVisible()
+    expect(state.seen).not.toContain('POST /v1/auth/mfa')
+  })
+
+  test('2.5 five wrong codes go back to the password step', async ({ page }) => {
+    const state = await twoStep(page)
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      await paste(page, '000000')
+      await expect.poll(() => state.seen.filter(call => call === 'POST /v1/auth/mfa').length).toBe(attempt)
+      if (attempt < 5) await expect(digit(page, 1)).toHaveValue('')
+    }
+    await expect(title(page, 'Enter your password')).toBeVisible()
+    await expect(page.getByText('Too many wrong codes. Enter your password again.')).toBeVisible()
+    await expect(page.getByText(account.email, { exact: true })).toBeVisible()
+    expect(state.seen.filter(call => call === 'POST /v1/auth/mfa')).toHaveLength(5)
+  })
+
+  test('2.3 to 2.7 handoff fades out and goes to /handoff with next = return', async ({ page }) => {
+    const state = await open(page, '?client=fluidd&return=' + encodeURIComponent(target))
+    await chooseEmail(page)
+    await page.evaluate(() => {
+      document.querySelector('main')?.addEventListener('transitionrun', event => {
+        if ((event as TransitionEvent).propertyName === 'opacity' && event.target === event.currentTarget) {
+          document.documentElement.dataset.handoffFade = getComputedStyle(event.currentTarget as Element).transitionDuration
+        }
+      })
+    })
+    await submitPassword(page)
+    await expect.poll(() => state.handoffs.length).toBe(1)
+    expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe(target)
+    expect(state.seen).toContain('POST /v1/handoff')
+    expect(await page.evaluate(() => document.documentElement.dataset.handoffFade)).toBe('0.24s')
+  })
+
+  test('L-14 H1 is 26 px over 32 px and buttons and fields are 48 px', async ({ page }) => {
+    await open(page)
+    const heading = title(page, 'Sign in')
+    await expect(heading).toHaveCSS('font-size', '26px', { timeout: 3_000 })
+    await expect(heading).toHaveCSS('line-height', '32px')
+    await expect(heading).toHaveCSS('font-weight', '700')
+    await expect(button(page, 'Sign in with a passkey')).toHaveCSS('height', '48px')
+    await expect(button(page, 'Continue')).toHaveCSS('height', '48px')
+    await expect(field(page, 'Email')).toHaveCSS('height', '48px')
+  })
+
+  test('15 sign-in screens set document.title', async ({ page }) => {
+    await open(page, '', state => { state.accounts[0].twoStep = true })
+    await expect(page).toHaveTitle('Sign in · MUON3D', { timeout: 3_000 })
+    await chooseEmail(page)
+    await expect(page).toHaveTitle('Enter your password · MUON3D')
+    await button(page, 'Forgot password?').click()
+    await expect(page).toHaveTitle('Reset your password · MUON3D')
+    await button(page, 'Send reset link').click()
+    await expect(page).toHaveTitle('Check your email · MUON3D')
+    await button(page, 'Back to sign-in').click()
+    await chooseEmail(page)
+    await submitPassword(page)
+    await expect(page).toHaveTitle('Enter your code · MUON3D')
+    await button(page, 'Use a recovery code').click()
+    await expect(page).toHaveTitle('Enter a recovery code · MUON3D')
+  })
+
+  test('A-14 foreign return is ignored', async ({ page }) => {
+    const state = await open(page, '?return=' + encodeURIComponent('https://evil.example'))
+    await chooseEmail(page)
+    await submitPassword(page)
+    await expect.poll(() => state.handoffs.length).toBe(1)
+    expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe('/account')
+  })
+
+  test('no secrets in storage or URL', async ({ page }) => {
+    const state = await open(page, '', state => { state.accounts[0].twoStep = true })
+    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 3_000 })
+    expect(await assertNoSecrets(page)).toBe(true)
+    await chooseEmail(page)
+    expect(await assertNoSecrets(page)).toBe(true)
+    await submitPassword(page)
+    await expect(title(page, 'Enter your code')).toBeVisible()
+    expect(await assertNoSecrets(page)).toBe(true)
+    await paste(page, '123456')
+    await expect.poll(() => state.handoffs.length).toBe(1)
+    expect(await assertNoSecrets(page)).toBe(true)
+    expect(state.handoffs[0]).not.toMatch(/fixture-(session|mfa)|tester|Test.Person/)
+  })
+})
