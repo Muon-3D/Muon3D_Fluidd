@@ -8,7 +8,7 @@ describe('TimerPill', () => {
     vi.setSystemTime(new Date(2026, 11, 5, 15, 34))
   })
 
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => { vi.useRealTimers() })
 
   it('formats H:MM:SS', async () => {
     const pill = mount(TimerPill, { propsData: { secondsLeft: 3723 } })
