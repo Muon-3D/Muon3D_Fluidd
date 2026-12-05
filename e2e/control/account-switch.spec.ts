@@ -66,7 +66,7 @@ for (const kind of ['refresh', 'printers'] as const) {
     expect(console.seen.slice(after).some(call => call.path === '/v1/printers' && call.token === 'access-bob')).toBe(true)
     expect(console.seen.slice(after).some(call => call.token.includes('alice'))).toBe(false)
     await onlyBob(page)
-    await local.click()
+    await local.getByRole('link', { name: 'Open Boxwood', exact: true }).click()
     await expect(page).toHaveURL(/\/boxwood-367a$/)
     await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
     await expect(page.getByText('Offline', { exact: true })).toHaveCount(0)

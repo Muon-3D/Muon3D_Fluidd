@@ -476,6 +476,9 @@ export default class HomeCard extends Vue {
     left: 14px;
     margin-top: -38px;
     vertical-align: top;
+    pointer-events: none;
+
+    :deep(.route-tooltip-anchor) { pointer-events: auto; }
   }
 
   .hcard__meta { padding: 0 8px; }
