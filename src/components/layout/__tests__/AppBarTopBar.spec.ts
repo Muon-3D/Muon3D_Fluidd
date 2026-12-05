@@ -2,6 +2,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import AppBar from '../AppBar.vue'
 
+vi.mock('@/services/flags', () => ({
+  controlHomeV3: (config?: { hosted?: boolean }) => config?.hosted === true
+}))
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, activePrinterId: null, printers: [] } }))
 vi.mock('@/services/printer-pages', () => ({
@@ -10,7 +13,7 @@ vi.mock('@/services/printer-pages', () => ({
   knownPrinters: () => []
 }))
 
-function bar (computed: Record<string, unknown> = {}) {
+function bar (computed: Record<string, unknown> = {}, hosted = false) {
   return shallowMount(AppBar, {
     computed: {
       phone: () => false,
@@ -34,14 +37,16 @@ function bar (computed: Record<string, unknown> = {}) {
       ...computed
     },
     mocks: {
-      $store: { state: { config: { uiSettings: { general: {} } } }, getters: {} },
+      $store: { state: { config: { uiSettings: { general: {} } } }, getters: { 'config/getHostConfig': { hosted } } },
       $route: { name: 'Overview', path: '/hazel-1234', params: { printer: 'hazel-1234' } },
       $globals: { HEADER_HEIGHT: 64, HEADER_HEIGHT_PHONE: 56 },
       $tc: (key: string) => key,
       $t: (key: string) => key,
       $vuetify: { breakpoint: { mdAndUp: true } }
     },
-    stubs: { 'v-app-bar': { template: '<header><slot /></header>' }, 'v-tooltip': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /></div>' } }
+    stubs: {
+      SuiteSelector: { template: '<button data-tid="suite-selector" />' },
+      'v-app-bar': { template: '<header><slot /></header>' }, 'v-tooltip': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /></div>' } }
   })
 }
 
@@ -82,6 +87,15 @@ describe('the top bar', () => {
   it('on a phone with no printer, search stays', () => {
     const w = bar({ phone: () => true, printerFrame: () => false })
     expect(w.find('[data-tid="command-bar-open"]').exists()).toBe(true)
+  })
+
+  it.each([false, true])('uses the suite selector at cloud origins (phone: %s)', phone => {
+    const w = bar({ phone: () => phone, printerFrame: () => false }, true)
+    expect(w.find('[data-tid="suite-selector"]').exists()).toBe(true)
+    expect(w.find('[data-tid="command-bar-open"]').exists()).toBe(true)
+    for (const id of ['header-brand', 'header-places', 'header-library', 'header-place-library']) {
+      expect(w.find(`[data-tid="${id}"]`).exists()).toBe(false)
+    }
   })
 
   it('the brand link name holds its visible text, and it is the current page only on All printers', () => {
