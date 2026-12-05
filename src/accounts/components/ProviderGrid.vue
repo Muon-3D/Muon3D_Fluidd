@@ -230,7 +230,7 @@ button.provider-control:active {
 }
 
 button.provider-control:focus-visible {
-  outline: 3px solid var(--m3d-focus-ring);
+  outline: 3px solid var(--m3d-accent-text);
   outline-offset: 2px;
 }
 
