@@ -1,16 +1,13 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildConnectionFacts } from '../connection-facts'
 import type { DirectoryEntry } from '../directory'
 import { routeMode } from '../route-choice'
 import { relaySessionUp } from '../endpoint-hooks'
-import { bluetoothCarrying, bluetoothDropped, bluetoothLinkUp, bluetoothOpening } from '@/services/muon-ble/link'
+import { cloudState } from '../state'
+import { bluetoothCarrying, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening } from '@/services/muon-ble/link'
 import { nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { routeIcons } from '@/services/printers-page/route-icons'
 
-vi.mock('../endpoint-hooks', async importOriginal => ({
-  ...await importOriginal<typeof import('../endpoint-hooks')>(),
-  relaySessionUp: vi.fn(() => false)
-}))
 vi.mock('../route-choice', async importOriginal => ({
   ...await importOriginal<typeof import('../route-choice')>(),
   routeMode: vi.fn(() => 'auto')
@@ -21,6 +18,7 @@ vi.mock('@/services/muon-ble/link', async importOriginal => ({
   bluetoothLinkUp: vi.fn(() => false),
   bluetoothOpening: vi.fn(() => false),
   bluetoothDropped: vi.fn(() => null),
+  bluetoothDroppedAt: vi.fn(() => 0),
   bluetoothDeviceFor: vi.fn(() => null)
 }))
 
@@ -62,12 +60,16 @@ const sources = { signedIn: true, cloudReachable: true, bluetoothSupported: true
 
 describe('buildConnectionFacts', () => {
   beforeEach(() => {
-    vi.mocked(relaySessionUp).mockReturnValue(false)
     vi.mocked(bluetoothCarrying).mockReturnValue(false)
     vi.mocked(bluetoothDropped).mockReturnValue(null)
+    vi.mocked(bluetoothDroppedAt).mockReturnValue(sources.now)
     vi.mocked(bluetoothLinkUp).mockReturnValue(false)
     vi.mocked(bluetoothOpening).mockReturnValue(false)
     vi.mocked(routeMode).mockReturnValue('auto')
+  })
+
+  afterEach(() => {
+    delete cloudState.status[cloud.id]
   })
 
   it('facts from a local entry', () => {
@@ -88,7 +90,7 @@ describe('buildConnectionFacts', () => {
   })
 
   it('facts from a cloud entry', () => {
-    vi.mocked(relaySessionUp).mockReturnValue(true)
+    cloudState.status[cloud.id] = { reachable: true, via: 'relay', updatedAt: sources.now }
     expect(buildConnectionFacts(entry({ active: 'cloud', section: 'cloud', cloud }), sources)).toMatchObject({
       active: 'cloud', signedIn: true, shared: true, relayReachable: true, relaySessionUp: true, onThisNetwork: false
     })
@@ -96,16 +98,39 @@ describe('buildConnectionFacts', () => {
   })
 
   it('keeps a live relay available during a Bluetooth-carried session with stale presence', () => {
-    vi.mocked(relaySessionUp).mockReturnValue(true)
+    cloudState.status[cloud.id] = { reachable: true, via: 'relay', updatedAt: sources.now }
     vi.mocked(bluetoothCarrying).mockReturnValue(true)
     const facts = buildConnectionFacts(entry({
       active: 'cloud', section: 'cloud', cloud: { ...cloud, online: false }
     }), sources)
 
+    expect(relaySessionUp(cloud.id)).toBe(true)
     expect(facts.relayReachable).toBe(true)
     expect(routeIcons(facts)).toEqual({
       icons: [{ key: 'cloud', state: 'available' }, { key: 'ble', state: 'in-use' }],
       label: 'Bluetooth',
+      offline: false
+    })
+  })
+
+  it('does not list the cloud when Bluetooth is carrying and is the only reachable status', () => {
+    cloudState.status[cloud.id] = { reachable: true, via: 'bluetooth', updatedAt: sources.now }
+    vi.mocked(bluetoothCarrying).mockReturnValue(true)
+    const facts = buildConnectionFacts(entry({ active: 'cloud', cloud: { ...cloud, online: false } }), sources)
+
+    expect(relaySessionUp(cloud.id)).toBe(false)
+    expect(routeIcons(facts).icons).toEqual([{ key: 'ble', state: 'in-use' }])
+  })
+
+  it.each(['bluetooth', 'relay'] as const)('lists the cloud as available after a Bluetooth drop with a %s status from the time of the drop', via => {
+    cloudState.status[cloud.id] = { reachable: true, via, updatedAt: sources.now }
+    vi.mocked(bluetoothDropped).mockReturnValue('Link dropped')
+    const facts = buildConnectionFacts(entry({ active: 'cloud', cloud }), sources)
+
+    expect(relaySessionUp(cloud.id)).toBe(via === 'relay')
+    expect(routeIcons(facts)).toEqual({
+      icons: [{ key: 'cloud', state: 'available' }],
+      label: null,
       offline: false
     })
   })
@@ -119,13 +144,35 @@ describe('buildConnectionFacts', () => {
     expect(routeIcons(facts).icons).toEqual([{ key: 'lan', state: 'in-use' }])
   })
 
-  it.each([[false, 'idle'], [true, 'scan']] as const)('reads the chooser state when choosing=%s', (choosing, state) => {
-    const previous = nearbyState.choosing
-    nearbyState.choosing = choosing
+  it('uses the chooser as a search signal only for printers that have not been heard', () => {
+    const { choosing, printers } = nearbyState
+    nearbyState.choosing = true
+    nearbyState.printers = [nearby]
     try {
-      expect(buildConnectionFacts(entry({ nearby }), sources)).toMatchObject({ bleScan: { state }, nearbyRssi: null })
+      expect(buildConnectionFacts(entry(), sources)).toMatchObject({
+        bluetoothHeard: true, bleScan: { state: 'idle' }, nearbyRssi: null
+      })
+      expect(buildConnectionFacts(entry({ endpointId: 'other' }), sources)).toMatchObject({
+        bluetoothHeard: false, bleScan: { state: 'scan' }, nearbyRssi: null
+      })
     } finally {
-      nearbyState.choosing = previous
+      nearbyState.choosing = choosing
+      nearbyState.printers = printers
+    }
+  })
+
+  it('reports a fresh Bluetooth advertisement matching the printer prefix as found before pairing', () => {
+    const { printers } = nearbyState
+    const endpointPrefix = '0123456789abcdef'
+    nearbyState.printers = [{
+      ...nearby, endpointId: null, advert: { endpointPrefix, busy: false, unclaimed: false }
+    }]
+    try {
+      expect(buildConnectionFacts(entry({ endpointId: endpointPrefix + endpointPrefix }), sources)).toMatchObject({
+        bluetoothPaired: false, bluetoothHeard: true, bleScan: { state: 'found', localName: nearby.localName }, nearbyRssi: null
+      })
+    } finally {
+      nearbyState.printers = printers
     }
   })
 

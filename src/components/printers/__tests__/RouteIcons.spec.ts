@@ -91,15 +91,20 @@ describe('RouteIcons', () => {
     expect(wrapper.get('[role="tooltip"] strong').text()).toBe(tooltipText)
   })
 
-  it('waits 400 ms on hover and toggles on touch', async () => {
+  it.each([
+    ['lan', 'Local network · available'],
+    ['cloud', 'Muon3D cloud · available']
+  ] as const)('waits 400 ms on hover and toggles on touch for %s', async (route, tooltipText) => {
     vi.useFakeTimers()
-    const wrapper = routes({ onThisNetwork: true })
+    const wrapper = route === 'lan'
+      ? routes({ onThisNetwork: true })
+      : routes({ signedIn: true, linkedMine: true, relayReachable: true })
     const button = wrapper.get('button')
     await button.trigger('pointerenter', { pointerType: 'mouse' })
     await vi.advanceTimersByTimeAsync(400 - 1)
     expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
-    expect(wrapper.get('[role="tooltip"] strong').text()).toBe('Local network · available')
+    expect(wrapper.get('[role="tooltip"] strong').text()).toBe(tooltipText)
     await wrapper.get('.route-tooltip-anchor').trigger('pointerleave', { pointerType: 'mouse' })
     await button.trigger('pointerdown', { pointerType: 'touch' })
     await button.trigger('focus')

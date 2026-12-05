@@ -256,7 +256,7 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
       expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
       expect(remoteRouteIcon(EID)).toBe('bluetooth')
       // Rule 1 wins even when the relay session is also up.
-      Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
+      Vue.set(cloudState.status, EID, { reachable: true, via: 'relay', updatedAt: Date.now() })
       expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
       expect(remoteRouteIcon(EID)).toBe('bluetooth')
     } finally {
@@ -265,7 +265,7 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
   })
 
   it('relay up', () => {
-    Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
+    Vue.set(cloudState.status, EID, { reachable: true, via: 'relay', updatedAt: Date.now() })
     expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
     expect(remoteRouteLabel(EID.toUpperCase())).toBe('Through Muon3D')
     expect(remoteRouteIcon(EID)).toBe('cloud')
@@ -318,7 +318,7 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
       await vi.advanceTimersByTimeAsync(100)
       printer.notify(new Uint8Array([7]))
       await vi.advanceTimersByTimeAsync(1500)
-      Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
+      Vue.set(cloudState.status, EID, { reachable: true, via: 'relay', updatedAt: Date.now() })
       expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
       await vi.advanceTimersByTimeAsync(100)
       noteBluetoothDropped(EID, 'The Bluetooth link dropped.')
