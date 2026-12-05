@@ -665,7 +665,11 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   @media (max-width: 360px) {
     .app-header--suite.app-header--phone {
       .app-header__icon[data-tid='command-bar-open'] {
-        display: none;
+        order: 1;
+      }
+
+      :deep(.printer-switch--phone) {
+        min-width: 36px;
       }
 
       .app-header__actions {
