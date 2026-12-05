@@ -158,6 +158,11 @@ test('the sheet searches the network again: the console is asked again, and it s
   await page.getByTestId('add-printer').click()
   const sheet = page.getByTestId('add-printer-sheet')
   await expect(sheet).toContainText('1 found')
+  // The console furnished the first result. Stop any startup probes to local addresses before asking again.
+  await page.evaluate(async () => {
+    const { abortSweep } = await import(/* @vite-ignore */ '/src/services/muon-cloud/discovery.ts' as string)
+    abortSweep()
+  })
   const before = found.nearbyAsks()
   await sheet.getByTestId('search-again').click()
   await expect.poll(() => found.nearbyAsks()).toBeGreaterThan(before)
