@@ -23,6 +23,8 @@ function routes (overrides: Partial<ConnectionFacts> = {}) {
         bluetoothSupported: true,
         bluetoothPaired: false,
         bluetoothHeard: false,
+        bleScan: { state: 'idle' },
+        nearbyRssi: null,
         bluetoothCarrying: false,
         bluetoothParked: false,
         bluetoothLinkUp: false,
@@ -74,12 +76,27 @@ describe('RouteIcons', () => {
     expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
   })
 
+  it.each([
+    [false, 'Muon3D cloud · available'],
+    [true, 'Muon3D cloud · in use']
+  ] as const)('21.5 cloud tooltip with relay in use=%s reads "%s"', async (relaySessionUp, tooltipText) => {
+    const wrapper = routes({
+      active: relaySessionUp ? 'cloud' : 'local',
+      signedIn: true,
+      linkedMine: true,
+      relayReachable: true,
+      relaySessionUp
+    })
+    await wrapper.get('[data-tid="route-icon-cloud"]').trigger('focus')
+    expect(wrapper.get('[role="tooltip"] strong').text()).toBe(tooltipText)
+  })
+
   it('waits 400 ms on hover and toggles on touch', async () => {
     vi.useFakeTimers()
     const wrapper = routes({ onThisNetwork: true })
     const button = wrapper.get('button')
     await button.trigger('pointerenter', { pointerType: 'mouse' })
-    await vi.advanceTimersByTimeAsync(399)
+    await vi.advanceTimersByTimeAsync(400 - 1)
     expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
     expect(wrapper.get('[role="tooltip"] strong').text()).toBe('Local network · available')

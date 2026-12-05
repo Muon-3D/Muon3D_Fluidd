@@ -13,6 +13,8 @@ const facts = (overrides: Partial<ConnectionFacts> = {}): ConnectionFacts => ({
   bluetoothSupported: true,
   bluetoothPaired: false,
   bluetoothHeard: false,
+  bleScan: { state: 'idle' },
+  nearbyRssi: null,
   bluetoothCarrying: false,
   bluetoothParked: false,
   bluetoothLinkUp: false,
@@ -60,6 +62,26 @@ describe('routeIcons', () => {
   it('omits cloud and Bluetooth while Waiting for the LAN attempt', () => {
     expect(routeIcons(facts({ ...relay, ...nearby, attempt: 'lan' })).icons)
       .toEqual([{ key: 'lan', state: 'available' }])
+  })
+
+  it('omits Bluetooth while Searching… takes precedence over Connecting', () => {
+    expect(routeIcons(facts({ ...nearby, attempt: 'ble', bleScan: { state: 'scan' } })))
+      .toEqual({ icons: [], label: null, offline: true })
+  })
+
+  it.each(['found', 'pairing', 'wrong'] as const)('omits Bluetooth while Found (%s) takes precedence over Held', state => {
+    expect(routeIcons(facts({
+      ...nearby, bluetoothLinkUp: true, sessionMode: 'ble', bleScan: { state }
+    }))).toEqual({ icons: [], label: null, offline: true })
+  })
+
+  it.each(['timeout', 'error'] as const)('omits Bluetooth after a search ends with %s', state => {
+    expect(routeIcons(facts({ ...nearby, bleScan: { state } })))
+      .toEqual({ icons: [], label: null, offline: true })
+  })
+
+  it('lists an available Bluetooth route when RSSI is unknown', () => {
+    expect(routeIcons(facts({ ...nearby, nearbyRssi: null })).icons).toEqual([{ key: 'ble', state: 'available' }])
   })
 
   it.each([

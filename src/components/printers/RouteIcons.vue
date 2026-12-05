@@ -54,6 +54,7 @@ import type { ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import { CONNECTION_COPY, connectionKind, ROUTE_NAMES, routeIcons } from '@/services/printers-page/route-icons'
 
 const TOOLTIP_HOVER_DELAY_MS = 400 // SPEC 21.5
+
 let nextTooltipId = 0
 
 @Component
