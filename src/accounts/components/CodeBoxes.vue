@@ -29,7 +29,9 @@
       v-if="error"
       class="code-boxes__error"
       role="alert"
-    >{{ error }}</p>
+    >
+      {{ error }}
+    </p>
   </div>
 </template>
 

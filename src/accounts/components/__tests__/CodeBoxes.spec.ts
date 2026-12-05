@@ -1,14 +1,16 @@
 import { mount, type Wrapper } from '@vue/test-utils'
 import type Vue from 'vue'
+import type { ComponentOptions } from 'vue'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import CodeBoxes from '../CodeBoxes.vue'
 
 let wrapper: Wrapper<Vue>
-let boxes: Wrapper<HTMLInputElement>[]
+type InputWrapper = Wrapper<Vue> & { element: HTMLInputElement }
+let boxes: InputWrapper[]
 
 beforeEach(() => {
-  wrapper = mount(CodeBoxes, { attachTo: document.body })
-  boxes = wrapper.findAll<HTMLInputElement>('input').wrappers
+  wrapper = mount(CodeBoxes as unknown as ComponentOptions<Vue>, { attachTo: document.body })
+  boxes = wrapper.findAll('input').wrappers as InputWrapper[]
 })
 
 afterEach(() => wrapper.destroy())

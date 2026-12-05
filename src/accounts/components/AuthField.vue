@@ -27,18 +27,24 @@
         :aria-pressed="revealed ? 'true' : 'false'"
         :disabled="disabled"
         @click="revealed = !revealed"
-      >{{ revealed ? 'Hide' : 'Show' }}</button>
+      >
+        {{ revealed ? 'Hide' : 'Show' }}
+      </button>
     </div>
     <p
       v-if="error"
       :id="id + '-error'"
       class="auth-field__error"
-    >{{ error }}</p>
+    >
+      {{ error }}
+    </p>
     <p
       v-if="hint"
       :id="id + '-hint'"
       class="auth-field__hint"
-    >{{ hint }}</p>
+    >
+      {{ hint }}
+    </p>
   </div>
 </template>
 

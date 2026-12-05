@@ -28,52 +28,13 @@
           />
           <AuthButton type="submit">
             <template #icon>
-              <svg viewBox="0 0 24 24" fill="currentColor"><path :d="mdiArrowRight" /></svg>
+              <svg
+                viewBox="0 0 24 24"
+                fill="currentColor"
+              ><path :d="mdiArrowRight" /></svg>
             </template>
             Continue
           </AuthButton>
-          <AuthField
-            id="probe-sample-password"
-            v-model="samplePassword"
-            label="Sample password"
-            type="password"
-            autocomplete="off"
-            error="Enter your password."
-            hint="Use the password for this account."
-          />
-          <CodeBoxes />
-          <div class="auth-row probe-button-row">
-            <AuthButton variant="secondary">
-              <template #icon>
-                <svg viewBox="0 0 24 24" fill="currentColor"><path :d="mdiRefresh" /></svg>
-              </template>
-              Try again
-            </AuthButton>
-            <AuthButton loading @click="unexpectedClick = true">
-              Checking
-            </AuthButton>
-          </div>
-          <Countdown
-            id="probe-countdown"
-            class="auth-text"
-            :retry-after-s="125"
-          />
-          <AuthButton
-            variant="secondary"
-            disabled
-            aria-describedby="probe-countdown"
-          >
-            Resend code
-          </AuthButton>
-          <p v-if="unexpectedClick">Unexpected click</p>
-          <InlineAlert
-            variant="danger"
-            code="sign_in_failed"
-            request-id="sample-request"
-          >
-            We could not sign you in.
-          </InlineAlert>
-          <InlineAlert>Check your email for the code.</InlineAlert>
         </form>
         <div
           v-else
@@ -110,6 +71,61 @@
         </div>
       </template>
     </AuthScreens>
+    <div
+      v-if="step === 'choose'"
+      class="layout-probe-controls"
+    >
+      <AuthField
+        id="probe-sample-password"
+        v-model="samplePassword"
+        label="Sample password"
+        type="password"
+        autocomplete="off"
+        error="Enter your password."
+        hint="Use the password for this account."
+      />
+      <CodeBoxes />
+      <div class="auth-row probe-button-row">
+        <AuthButton variant="secondary">
+          <template #icon>
+            <svg
+              viewBox="0 0 24 24"
+              fill="currentColor"
+            ><path :d="mdiRefresh" /></svg>
+          </template>
+          Try again
+        </AuthButton>
+        <AuthButton
+          loading
+          @click="unexpectedClick = true"
+        >
+          Checking
+        </AuthButton>
+      </div>
+      <Countdown
+        id="probe-countdown"
+        class="auth-text"
+        :retry-after-s="125"
+      />
+      <AuthButton
+        variant="secondary"
+        disabled
+        aria-describedby="probe-countdown"
+      >
+        Resend code
+      </AuthButton>
+      <p v-if="unexpectedClick">
+        Unexpected click
+      </p>
+      <InlineAlert
+        variant="danger"
+        code="sign_in_failed"
+        request-id="sample-request"
+      >
+        We could not sign you in.
+      </InlineAlert>
+      <InlineAlert>Check your email for the code.</InlineAlert>
+    </div>
   </AuthLayout>
 </template>
 
@@ -145,7 +161,8 @@ export default defineComponent({
 </script>
 
 <style lang="scss" scoped>
-.layout-probe {
+.layout-probe,
+.layout-probe-controls {
   display: flex;
   flex-direction: column;
   gap: var(--auth-gap, 16px);

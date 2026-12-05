@@ -23,7 +23,9 @@
             type="button"
             class="inline-alert__copy auth-link"
             @click="copy"
-          >Copy</button>
+          >
+            Copy
+          </button>
         </div>
       </div>
     </div>

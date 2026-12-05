@@ -31,7 +31,7 @@ function announce (seconds: number): string {
 }
 
 export default defineComponent({
-  name: 'Countdown',
+  name: 'AuthCountdown',
   props: {
     retryAfterS: { type: Number, required: true }
   },

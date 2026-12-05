@@ -1,13 +1,19 @@
 import { mount } from '@vue/test-utils'
+import type Vue from 'vue'
+import type { ComponentOptions } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Countdown from '../Countdown.vue'
 
-afterEach(() => vi.useRealTimers())
+const component = Countdown as unknown as ComponentOptions<Vue>
+
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('Countdown', () => {
   it('renders m:ss and emits done', async () => {
     vi.useFakeTimers()
-    const wrapper = mount(Countdown, { propsData: { retryAfterS: 61 } })
+    const wrapper = mount(component, { propsData: { retryAfterS: 61 } })
     const clock = wrapper.get('[aria-hidden="true"]')
     expect(clock.text()).toBe('1:01')
     await vi.advanceTimersByTimeAsync(1000)
@@ -21,7 +27,7 @@ describe('Countdown', () => {
 
   it('announces per minute then every 15 s', async () => {
     vi.useFakeTimers()
-    const wrapper = mount(Countdown, { propsData: { retryAfterS: 125 } })
+    const wrapper = mount(component, { propsData: { retryAfterS: 125 } })
     const live = wrapper.get('[aria-live="polite"]')
     await vi.advanceTimersByTimeAsync(5000)
     expect(live.text()).toBe('2 minutes left')
