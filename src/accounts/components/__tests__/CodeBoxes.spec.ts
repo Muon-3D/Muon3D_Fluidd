@@ -74,4 +74,44 @@ describe('CodeBoxes', () => {
     expect(document.activeElement).toBe(boxes[0].element)
     expect(wrapper.get('[role="alert"]').text()).toBe('Enter a valid code.')
   })
+
+  it('clears all digits and refocuses after each rejection with the same message', async () => {
+    await wrapper.setProps({ rejectionCount: 0 })
+    for (const rejectionCount of [1, 2]) {
+      for (const [index, box] of boxes.entries()) {
+        await box.setValue(String(index + 1))
+      }
+      expect(document.activeElement).toBe(boxes[5].element)
+      await wrapper.setProps({ error: 'Enter a valid code.', rejectionCount })
+      expect(boxes.map(box => box.element.value)).toEqual(['', '', '', '', '', ''])
+      expect(document.activeElement).toBe(boxes[0].element)
+    }
+    expect(wrapper.emitted('complete')).toEqual([['123456'], ['123456']])
+  })
+
+  it('describes all invalid inputs with the error from their own instance', async () => {
+    const error = 'Enter a valid code.'
+    const other = mount(CodeBoxes as unknown as ComponentOptions<Vue>, { propsData: { error } })
+    try {
+      await wrapper.setProps({ error })
+      const id = wrapper.get('[role="alert"]').attributes('id')
+      const otherId = other.get('[role="alert"]').attributes('id')
+      expect(id).toBeTruthy()
+      expect(otherId).toBeTruthy()
+      expect(otherId).not.toBe(id)
+      for (const box of boxes) {
+        expect(box.attributes('aria-invalid')).toBe('true')
+        expect(box.attributes('aria-describedby')).toBe(id)
+      }
+
+      await wrapper.setProps({ error: '' })
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      for (const box of boxes) {
+        expect(box.attributes('aria-invalid')).toBeUndefined()
+        expect(box.attributes('aria-describedby')).toBeUndefined()
+      }
+    } finally {
+      other.destroy()
+    }
+  })
 })

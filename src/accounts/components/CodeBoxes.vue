@@ -18,6 +18,7 @@
         :autocomplete="index === 0 ? 'one-time-code' : 'off'"
         :aria-label="'Digit ' + (index + 1) + ' of 6'"
         :aria-invalid="error ? 'true' : undefined"
+        :aria-describedby="error ? errorId : undefined"
         :value="digit"
         :readonly="loading"
         @input="onInput(index, $event)"
@@ -27,6 +28,7 @@
     </div>
     <p
       v-if="error"
+      :id="errorId"
       class="code-boxes__error"
       role="alert"
     >
@@ -39,6 +41,7 @@
 import { defineComponent } from 'vue'
 
 const LENGTH = 6
+let nextErrorId = 0
 
 function emptyDigits (): string[] {
   return Array(LENGTH).fill('')
@@ -48,15 +51,20 @@ export default defineComponent({
   name: 'CodeBoxes',
   props: {
     error: { type: String, default: '' },
+    // Increment for every rejected submission, including when the message is unchanged.
+    rejectionCount: { type: Number, default: undefined },
     loading: Boolean
   },
   emits: ['complete'],
   data () {
-    return { digits: emptyDigits(), lastComplete: '' }
+    return { digits: emptyDigits(), lastComplete: '', errorId: `code-boxes-error-${++nextErrorId}` }
   },
   watch: {
     error (message: string) {
-      if (message) this.reset()
+      if (message && this.rejectionCount === undefined) this.reset()
+    },
+    rejectionCount () {
+      this.reset()
     }
   },
   methods: {
