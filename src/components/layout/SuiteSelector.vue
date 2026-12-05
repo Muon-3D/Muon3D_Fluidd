@@ -102,6 +102,7 @@
 
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
+import { isNavigationFailure } from 'vue-router'
 import { appLinkFor, MUON_APP_URL, SUITE_PRODUCTS, type SuiteProduct } from '@/services/suite/products'
 
 @Component({
@@ -168,13 +169,18 @@ export default class SuiteSelector extends Vue {
     this.qrReady = true
   }
 
-  select (product: SuiteProduct) {
+  async select (product: SuiteProduct) {
     this.close(true)
     if (product.kind === 'external' || product.kind === 'app') {
       const href = product.kind === 'app' ? appLinkFor(navigator.userAgent) : product.href
       window.open(href, '_blank', 'noopener')
     } else if (this.$route.path !== product.href) {
-      void this.$router.push(product.href)
+      try {
+        await this.$router.push(product.href)
+      } catch (error) {
+        // /slice can redirect to the selected printer, and route guards may cancel a switch.
+        if (!isNavigationFailure(error)) throw error
+      }
     }
   }
 
