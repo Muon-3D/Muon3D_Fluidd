@@ -6,3 +6,6 @@
  */
 export const VITE_PORT = Number(process.env.E2E_PORT || 8090)
 export const MOCK_PORT = Number(process.env.E2E_MOCK_PORT || 7125)
+
+export const E2E_HELP_PORT = Number(process.env.E2E_HELP_PORT || 8097)
+export const E2E_HELP_MOCK_PORT = Number(process.env.E2E_HELP_MOCK_PORT || 7197)
