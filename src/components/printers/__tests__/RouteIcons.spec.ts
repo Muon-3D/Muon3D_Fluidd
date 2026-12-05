@@ -63,7 +63,7 @@ describe('RouteIcons', () => {
       .toEqual(['Local network, in use', 'Muon3D cloud, available', 'Bluetooth, available'])
   })
 
-  it('shows tooltip text on focus and dismisses it on Escape', async () => {
+  it('tooltip text on focus', async () => {
     const wrapper = routes({ active: 'local', onThisNetwork: true })
     const button = wrapper.get('button')
     expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
@@ -129,7 +129,7 @@ describe('RouteIcons', () => {
     expect(wrapper.get('[role="tooltip"] strong').text()).toBe('Bluetooth · available')
   })
 
-  it('renders offline text only', () => {
+  it('offline text', () => {
     const wrapper = routes()
     expect(wrapper.text()).toBe('Offline')
     expect(wrapper.element.children).toHaveLength(0)
@@ -152,14 +152,14 @@ describe('RouteIcons', () => {
 })
 
 describe('ConnectionLegend', () => {
-  it('lists only present kinds in order, without duplicates', () => {
+  it('legend lists only present kinds', () => {
     const wrapper = mount(ConnectionLegend, { propsData: { kinds: ['shared', 'wifi', 'shared'] } })
     expect(wrapper.findAll('li').wrappers.map(item => item.get('span').text()))
       .toEqual(['Wi-Fi · this network', 'Shared with you'])
     expect(mount(ConnectionLegend, { propsData: { kinds: ['wifi'] } }).find('ul').exists()).toBe(false)
   })
 
-  it('renders each item as icon plus label plus sentence', () => {
+  it('legend item is icon plus label plus sentence, not a badge', () => {
     const wrapper = mount(ConnectionLegend, { propsData: { kinds: ['shared', 'bt', 'cloud', 'wifi'] } })
     expect(wrapper.findAll('li').wrappers.map(item => item.findAll('span').wrappers.map(span => span.text())))
       .toEqual(legendCopy)
