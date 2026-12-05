@@ -167,6 +167,19 @@ test.describe('cloud', () => {
     await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
   })
 
+  test('the phone printer switch and Quick actions keep separate touch targets', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'Phone header controls')
+    await visit(page, `${PRINTER}/jobs`)
+    const switcher = page.getByTestId('printer-switch')
+    const quickActions = page.getByTestId('quick-actions')
+
+    for (const width of [412, 390, 360, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      await switcher.tap({ trial: true })
+      await quickActions.tap({ trial: true })
+    }
+  })
+
   test('2.1b Slicer stays in this tab', async ({ page, context }) => {
     await selector(page).click()
     await page.getByTestId('suite-item-slicer').click()
