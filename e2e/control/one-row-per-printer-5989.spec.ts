@@ -28,7 +28,7 @@ function savedWithoutId (page: Page, entries: Array<{ name: string, host: string
   }, entries)
 }
 
-const tiles = (page: Page, name: string) => page.locator('[data-tid^="printer-tile-"]').filter({ hasText: name })
+const tiles = (page: Page, name: string) => page.locator('article[data-tid^="home-card-"]').filter({ hasText: name })
 
 test('a saved printer with no id and the same printer in the same-network list are one row', async ({ page }) => {
   await savedWithoutId(page, [{ name: 'Otter 4b2c', host: 'muon-otter-4b2c.local' }])
