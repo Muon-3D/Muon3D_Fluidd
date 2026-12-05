@@ -116,11 +116,13 @@
         </form>
         <p class="auth-text auth-small">
           New to MUON3D? <router-link
+            v-if="clientChecked"
             class="auth-link"
             :to="{ path: '/signup', query: forwardQuery }"
           >
             Create an account
           </router-link>
+          <span v-else>Create an account</span>
         </p>
       </template>
       <template v-else-if="screen !== 'code'">
@@ -390,6 +392,7 @@ export default defineComponent({
     const providers = ref<Provider[]>()
     const client = ref<Awaited<ReturnType<typeof getClient>>>(null)
     const clientName = computed(() => client.value?.name ?? 'your MUON3D account')
+    const clientChecked = ref(!returnTo)
     const nextPath = computed(() => safeReturn(returnTo, client.value?.id ?? null))
     const validReturn = computed(() => nextPath.value === '/account' ? undefined : nextPath.value)
     const forwardQuery = computed(() => {
@@ -457,7 +460,18 @@ export default defineComponent({
       window.addEventListener('online', online)
       window.addEventListener('pagehide', clearOnPageHide)
       window.addEventListener('pageshow', restoreFromCache)
-      if (clientId) pendingClient = getClient(clientId).then(value => { client.value = value }).catch(() => {})
+      if (clientId) {
+        const lookup = getClient(clientId).then(value => { client.value = value }).catch(() => {})
+        if (returnTo) {
+          // Keep onward links and handoff from using a return while its client is being checked.
+          let timer: number | undefined
+          const deadline = new Promise<void>(resolve => { timer = window.setTimeout(resolve, 800) })
+          pendingClient = Promise.race([lookup, deadline]).finally(() => {
+            window.clearTimeout(timer)
+            clientChecked.value = true
+          })
+        }
+      }
       getProviders().then(value => { providers.value = value }).catch(() => {})
 
       const expiresAt = performance.now() + 800
@@ -598,12 +612,7 @@ export default defineComponent({
 
     async function finish (session: SignInSession, method: Challenge['method'], go: Go, started: number) {
       needsHandoff.value = true
-      if (returnTo && pendingClient && !client.value) {
-        // Give the parallel registry request a bounded chance to verify the return.
-        let timer: number | undefined
-        await Promise.race([pendingClient, new Promise(resolve => { timer = window.setTimeout(resolve, 800) })])
-        window.clearTimeout(timer)
-      }
+      if (pendingClient) await pendingClient
       if (version !== started) return
       await finishSignIn(session, method, {
         ...handoffOptions(go, started),
@@ -693,6 +702,7 @@ export default defineComponent({
       challenge,
       changeEmail,
       clearCountdown,
+      clientChecked,
       clientName,
       continueWithEmail,
       desktop,

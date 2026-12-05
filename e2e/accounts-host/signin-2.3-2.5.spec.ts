@@ -329,6 +329,9 @@ forEachTheme(() => {
 
   test('2.3 to 2.7 handoff fades out and goes to /handoff with next = return', async ({ page }) => {
     const state = await open(page, '?client=fluidd&return=' + encodeURIComponent(target))
+    const signup = page.getByRole('link', { name: 'Create an account' })
+    const signupUrl = new URL((await signup.getAttribute('href'))!, page.url())
+    expect(signupUrl.searchParams.get('return')).toBe(target)
     await chooseEmail(page)
     await page.getByRole('main').evaluate(element => {
       element.addEventListener('transitionrun', event => {
