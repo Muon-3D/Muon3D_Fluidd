@@ -85,8 +85,9 @@ jobs:
         run: |
           npm run build
 
-      - name: Build accounts and check its bundle budget
-        run: npm run build:accounts
+      - name: Build accounts
+        run: |
+          npm run build:accounts
 
       - name: Check the /setup page budget
         run: |

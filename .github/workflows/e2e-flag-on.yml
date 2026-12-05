@@ -43,6 +43,8 @@ on:
       - 'e2e/a11y.ts'
       - 'package.json'
       - 'package-lock.json'
+      - 'scripts/__tests__/workflows.spec.ts'
+      - '.github/workflows/deploy-accounts.yml'
       - '.github/workflows/e2e-flag-on.yml'
 
 permissions:
