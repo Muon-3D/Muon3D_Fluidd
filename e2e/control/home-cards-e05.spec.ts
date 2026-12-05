@@ -64,6 +64,7 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
 })
 
 test('2.1 timer pill has digits and the finish time', async ({ page }) => {
+  await page.clock.setFixedTime(new Date(2026, 11, 5, 15, 34))
   await home(page)
   const pill = boxwood(page).getByTestId('timer-pill')
   await expect(pill.getByTestId('timer-remaining')).toHaveText(/^\d+:\d{2}:\d{2}$/)
