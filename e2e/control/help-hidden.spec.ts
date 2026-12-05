@@ -18,7 +18,9 @@ for (const theme of ['dark', 'light'] as const) {
       await expect(page.getByText('404 Not Found')).toBeVisible()
       await expect(page.getByTestId('help-placeholder')).toHaveCount(0)
       expect(requests).toEqual([])
-      await testInfo.attach('help-flag-off', { body: await page.screenshot(), contentType: 'image/png' })
+      const path = testInfo.outputPath('help-flag-off.png')
+      await page.screenshot({ path, scale: 'css' })
+      await testInfo.attach('help-flag-off', { path, contentType: 'image/png' })
     })
   })
 }

@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import type { Page, TestInfo } from '@playwright/test'
 import { expectNoA11yViolations } from '../a11y'
 import { HelpState, serveHelp } from '../fakes/help'
 import { expect, ready, test as controlTest } from '../fixtures'
@@ -17,18 +18,23 @@ const test = controlTest.extend({
   }
 })
 
+async function captureHelpScreenshot (page: Page, testInfo: TestInfo, name: string) {
+  await page.screenshot({ path: testInfo.outputPath(`${name}.png`), scale: 'css' })
+}
+
 test.describe('printer-hosted Control', () => {
   // The same flag-on build is served on an address outside the cloud allow-list.
   test.use({ printerHosted: true, baseURL: `http://127.0.0.1:${E2E_HELP_PORT}` })
 
   for (const theme of ['dark', 'light'] as const) {
     test.describe(theme, () => {
-      test('help absent on printer origin', async ({ page }) => {
+      test('help absent on printer origin', async ({ page }, testInfo) => {
         await useAppearance(page, theme)
         await page.goto('/help')
         await ready(page)
         await expect(page.getByText('404 Not Found')).toBeVisible()
         await expect(page.getByTestId('help-placeholder')).toHaveCount(0)
+        await captureHelpScreenshot(page, testInfo, 'printer-origin')
       })
     })
   }
@@ -47,15 +53,16 @@ test.describe('themes', () => {
         await useAppearance(page, theme)
       })
 
-      test('15.1 printer area renders its placeholder', async ({ page }) => {
+      test('15.1 printer area renders its placeholder', async ({ page }, testInfo) => {
         await page.goto('/help/printer')
         await ready(page)
         await expect(page.getByTestId('help-placeholder')).toHaveText('HelpTriage')
+        await captureHelpScreenshot(page, testInfo, 'printer-area')
       })
 
       for (const path of ['/help/nowhere', '/help/printer/a/b/c']) {
         test.describe(path, () => {
-          test('15.1 unknown area and too-deep paths show the not-found card', async ({ page }) => {
+          test('15.1 unknown area and too-deep paths show the not-found card', async ({ page }, testInfo) => {
             await page.goto(path)
             await ready(page)
             await expect(page.locator('.v-application').first()).toHaveClass(new RegExp(`theme--${theme}`))
@@ -66,6 +73,7 @@ test.describe('themes', () => {
             await expect(page.getByRole('link', { name: 'Go to Help' })).toHaveAttribute('href', '/help')
             await expect(page.getByText('404 Not Found')).toHaveCount(0)
             await expectNoA11yViolations(page, { include: '.muon-main' })
+            await captureHelpScreenshot(page, testInfo, 'not-found')
           })
         })
       }
