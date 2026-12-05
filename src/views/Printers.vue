@@ -437,19 +437,19 @@
             </span>
           </template>
           <div
-            v-if="homeGrid"
+            v-if="homeGrid && foundCards.length"
             :class="gridClass"
           >
             <home-card
-              v-for="tile in (homeCards ? foundShown : [])"
+              v-for="tile in (homeCards ? foundCards : [])"
               :key="tile.key"
               v-bind="cardProps(tile)"
               @action="onCardAction(tile, $event)"
             />
           </div>
           <found-list
-            v-else
-            :tiles="foundShown"
+            v-if="foundRows.length"
+            :tiles="foundRows"
             :actions-for="foundActionsFor"
             :busy-key="openingKey"
             :steps-for="connectSteps"
@@ -973,7 +973,7 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
 
   /** Card order also determines which stills load eagerly. */
   get cardTiles () {
-    return [...this.shownGroups.flatMap(group => this.groupTiles[group.id]), ...this.foundShown, ...this.offlineShown]
+    return [...this.shownGroups.flatMap(group => this.groupTiles[group.id]), ...this.foundCards, ...this.offlineShown]
   }
 
   get cardModels () {
@@ -995,7 +995,7 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
 
   cardProps (tile: PrinterTile) {
     const card = this.cardModelsByKey[tile.key]
-    return { ...card, canGroup: this.canGroup, href: this.$router.resolve(card.path).href }
+    return { ...card, busy: this.openingKey === tile.key, canGroup: this.canGroup, href: this.$router.resolve(card.path).href }
   }
 
   @Watch('page.found', { immediate: true })
@@ -1127,6 +1127,17 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
 
   get foundShown (): PrinterTile[] {
     return this.page.found.filter(t => this.matches(t))
+  }
+
+  get foundCards (): PrinterTile[] {
+    return this.foundShown.filter(tile => tile.entry.row?.action === 'open')
+  }
+
+  get foundRows (): PrinterTile[] {
+    // Bluetooth setup and pairing still use the found list's actions and progress.
+    return this.homeGrid
+      ? this.foundShown.filter(tile => tile.entry.row?.action !== 'open')
+      : this.foundShown
   }
 
   get otherShown (): PrinterTile[] {

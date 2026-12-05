@@ -317,6 +317,7 @@ export default class HomeCard extends Vue {
   @Prop({ type: Object, required: true }) readonly facts!: ConnectionFacts
   @Prop({ type: Object, required: true }) readonly menuContext!: HomeCardMenuContext
   @Prop({ type: String, required: true }) readonly href!: string
+  @Prop({ type: Boolean }) readonly busy!: boolean
   @Prop({ type: Boolean }) readonly eager!: boolean
   @Prop({ type: Boolean }) readonly canGroup!: boolean
   @Prop({ type: Boolean }) readonly newlyFound!: boolean
@@ -370,7 +371,7 @@ export default class HomeCard extends Vue {
   }
 
   get connecting () {
-    return !this.offline && !this.noAccess && ['connecting', 'reconnecting'].includes(this.tile.state)
+    return this.busy || (!this.offline && !this.noAccess && ['connecting', 'reconnecting'].includes(this.tile.state))
   }
 
   get stateLabel () {
