@@ -5,7 +5,11 @@ import { useAppearance, type Theme } from '../theme'
 import { CONSOLE } from '../fakes/console'
 import { MOCK_PORT } from '../ports'
 
-test.use({ serviceWorkers: 'block' })
+test.use({ serviceWorkers: 'block', signedIn: true })
+
+test.beforeEach(async ({ page }) => {
+  await page.route(/^http:\/\/(?:192\.168\.|10\.)/, route => route.abort())
+})
 
 const cards = (page: Page) => page.locator('article[data-tid^="home-card-"]')
 const boxwood = (page: Page) => cards(page).filter({ hasText: 'Boxwood' })
@@ -44,7 +48,16 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
   await expect(menu.getByRole('menuitem')).toHaveText([
     /Open/, /Pause/, /Share…/, /Rename/, /Move to bench…/, /Show on network/, /Connection/, /Remove from Control/
   ])
-  await menu.press('Escape')
+  if (!phone(page)) {
+    const elapsed = await page.evaluate(() => {
+      const opened = performance.getEntriesByName('e05:card-menu-open').at(-1)!
+      const visible = performance.getEntriesByName('e05:card-menu-visible').at(-1)!
+      return visible.startTime - opened.startTime
+    })
+    expect(elapsed).toBeLessThan(100)
+    test.info().annotations.push({ type: 'menu open', description: `${elapsed.toFixed(1)} ms` })
+  }
+  await page.keyboard.press('Escape')
   await expect(more(page)).toBeFocused()
 })
 
@@ -74,7 +87,7 @@ test('R-142 a Bluetooth session shows the Bluetooth icon, never cloud', async ({
     const session = await fixture.managedBluetooth(`http://localhost:${port}`, { operator: true })
     const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
     await router.push(prefix)
-    await session.rpc('printer.objects.query', { objects: { print_stats: null } })
+    await session.query()
     await router.push('/')
   }, { port: MOCK_PORT, prefix: PRINTER })
   await expect(boxwood(page).getByRole('button', { name: 'Bluetooth, connected' })).toHaveClass(/route-ic--in-use/)
@@ -112,7 +125,7 @@ test('R-123/R-109 one still per theme, never stretched', async ({ page }) => {
 
 test('2.18 legend lists the kinds on the page', async ({ page, account }) => {
   account.printers.push({
-    id: 'relay-m1', name: 'Relay M1', model: 'M1', online: true,
+    id: 'relay-m1', name: 'Relay M1', model: 'M1', state: 'idle', shared: false, online: true,
     last_seen: Math.floor(Date.now() / 1000)
   })
   await home(page)
@@ -159,7 +172,7 @@ test('2.1 console error keeps local printers', async ({ page }) => {
 })
 
 test.describe('printer-served home', () => {
-  test.use({ printerHosted: true })
+  test.use({ printerHosted: true, signedIn: false })
 
   test('2.1 keeps the old tiles', async ({ page }) => {
     await page.goto('/')
