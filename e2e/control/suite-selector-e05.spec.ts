@@ -205,8 +205,10 @@ test.describe('cloud', () => {
       await expect(chevron(page)).toHaveCSS('opacity', '0.6')
       await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
       await page.setViewportSize({ width: 360, height: 844 })
-      await expect(page.getByTestId('command-bar-open')).toBeHidden()
       await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
+      const search = page.getByTestId('command-bar-open')
+      await search.scrollIntoViewIfNeeded()
+      await expect(search).toBeInViewport({ ratio: 1 })
     }
     await expect(page.getByTestId('header-places')).toHaveCount(0)
   })
@@ -271,8 +273,8 @@ test.describe('themes', () => {
       }
       await selector(page).click()
       await expect(menu(page)).toBeVisible()
-      await expectNoA11yViolations(page, { include: '.suite-switcher' })
       await capture(theme, '2.1b')
+      await expectNoA11yViolations(page, { include: '.suite-switcher' })
     }
     expect(backgrounds[0]).not.toBe(backgrounds[1])
   })
