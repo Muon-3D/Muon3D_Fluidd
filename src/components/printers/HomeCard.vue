@@ -66,6 +66,25 @@
         <span>{{ detail }}</span>
       </div>
       <div
+        v-if="tile.sharedBy"
+        class="hcard__shared"
+      >
+        <span
+          aria-hidden="true"
+          class="hcard__sharer-avatar"
+        >
+          {{ tile.sharedBy.charAt(0).toUpperCase() }}
+          <img
+            v-if="sharerPhoto"
+            :key="sharerPhoto"
+            :src="sharerPhoto"
+            alt=""
+            @error="failedSharerPhoto = sharerPhoto"
+          >
+        </span>
+        <span data-tid="shared-by">Shared by <strong>{{ tile.sharedBy }}</strong>{{ sharedAccess }}</span>
+      </div>
+      <div
         v-if="temperatures.length"
         class="hcard__heat"
       >
@@ -144,6 +163,7 @@ import { instanceFor, instanceForHost, lanFetch } from '@/services/muon-cloud/di
 import { cloudPrinterConnection, cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { cloudApi, CloudError } from '@/services/muon-cloud/api'
 import { accountApi } from '@/services/account/api'
+import { publicAvatarUrl } from '@/services/account/avatar'
 import { releaseBluetoothLink } from '@/services/muon-ble/link'
 import type Printers from '@/views/Printers.vue'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -151,6 +171,9 @@ import type { PrinterTile, TileState } from '@/services/printers-page/model'
 
 const LABELS: Partial<Record<TileState, string>> = {
   printing: 'Printing', paused: 'Paused', ready: 'Idle', error: 'Needs attention'
+}
+const SHARED_ACCESS: Partial<Record<string, string>> = {
+  operator: ' · can print', viewer: ' · can view', manager: ' · can manage'
 }
 const ACTIONS: HomeCardMenuActionId[] = [
   'open', 'pause', 'resume', 'start', 'share', 'rename', 'move',
@@ -334,6 +357,7 @@ export default class HomeCard extends Vue {
 
   readonly descriptionId = `home-card-time-${++nextDescriptionId}`
   description = ''
+  failedSharerPhoto: string | null = null
   opener: HTMLButtonElement | null = null
   menuOpen = false
   moveOpen = false
@@ -390,7 +414,22 @@ export default class HomeCard extends Vue {
   get detail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
     if (this.offline) return this.tile.detail
-    return this.tile.job?.file || (this.tile.state === 'ready' ? 'Ready' : this.tile.detail)
+    if (this.tile.state === 'ready') {
+      return this.facts.active === 'local' ? `Ready · ${this.tile.detail}` : 'Ready'
+    }
+    return this.tile.job?.file || this.tile.detail
+  }
+
+  get sharedAccess () {
+    return SHARED_ACCESS[this.tile.entry.cloud?.role ?? ''] ?? ''
+  }
+
+  get sharerPhoto () {
+    const sharer = this.tile.entry.cloud?.sharer
+    const url = sharer && 'avatar_url' in sharer && typeof sharer.avatar_url === 'string'
+      ? publicAvatarUrl(sharer.avatar_url)
+      : null
+    return url === this.failedSharerPhoto ? null : url
   }
 
   get temperatures () {
@@ -519,6 +558,32 @@ export default class HomeCard extends Vue {
     font-size: 13px;
 
     span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+
+  .hcard__shared {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--m3d-text-muted);
+    font-size: 12.5px;
+
+    [data-tid='shared-by'] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    strong { color: var(--m3d-text); font-weight: 600; }
+  }
+
+  .hcard__sharer-avatar {
+    position: relative;
+    display: grid;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    place-items: center;
+    overflow: hidden;
+    border-radius: var(--m3d-radius-pill);
+    background: var(--m3d-accent-soft);
+    color: var(--m3d-text);
+
+    img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
   }
 
   .hcard__heat {
