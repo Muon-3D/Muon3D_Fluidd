@@ -292,11 +292,11 @@ registerCloudRouteGate(printerId => {
   return !(cloudState.printersAsOf > 0 && !cloudState.printers.some(p => p.id === printerId))
 })
 
-/** For a Bluetooth drop (SPEC 21.12), require a relay status recorded after the drop. */
+/** Require a relay read and, after a Bluetooth drop (SPEC 21.12), a read newer than the drop. */
 registerRelaySessionCheck((printerId, sinceMs) => {
   const status = cloudState.status
   const fresh = (entry: PrinterStatus | undefined) =>
-    entry?.reachable === true && (sinceMs === undefined || (entry.via === 'relay' && entry.updatedAt > sinceMs))
+    entry?.reachable === true && entry.via === 'relay' && (sinceMs === undefined || entry.updatedAt > sinceMs)
   return fresh(status?.[printerId]) || fresh(status?.[printerId.toLowerCase()])
 })
 
