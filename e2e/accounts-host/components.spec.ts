@@ -99,4 +99,66 @@ forEachTheme(theme => {
     await expect(page.getByRole('status').filter({ hasText: /^Copied$/ })).toBeVisible()
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('sign_in_failed sample-request')
   })
+
+  test('5.8 provider grid is 2 columns under 560 px and 4 from 560 px', async ({ page }) => {
+    await page.goto('/__layout?identity')
+    const grid = page.getByRole('group', { name: 'All providers', exact: true })
+    const buttons = grid.getByRole('button')
+    await expect(buttons).toHaveCount(4, { timeout: 5000 })
+    for (const [width, firstRow] of [[559, 2], [560, 4]]) {
+      await grid.evaluate((element, width) => { element.style.width = `${width}px` }, width)
+      const rows = await buttons.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().top))
+      expect(rows.filter(row => row === rows[0])).toHaveLength(firstRow)
+    }
+    await grid.evaluate(element => { element.style.width = '' })
+  })
+
+  test('L-05 no provider label is clipped at 1440 and 390 px', async ({ page }) => {
+    await page.goto('/__layout?identity')
+    const grid = page.getByRole('group', { name: 'All providers', exact: true })
+    const buttons = grid.getByRole('button')
+    await expect(buttons).toHaveCount(4, { timeout: 5000 })
+    await page.evaluate(() => document.fonts.ready.then(() => undefined))
+    const labels = buttons.locator('.pg-label')
+    const measure = () => labels.evaluateAll(elements => elements.map(element => ({
+      text: (element as HTMLElement).innerText,
+      fits: element.scrollWidth <= element.clientWidth
+    })))
+    await expect.poll(measure).toEqual(['Google', 'GitHub', 'Microsoft', 'Apple'].map(text => ({ text, fits: true })))
+
+    for (const width of [231, 232, 400]) {
+      await grid.evaluate((element, width) => { element.style.width = `${(width === 400 ? 4 * width + 30 : 2 * width + 10)}px` }, width)
+      await expect.poll(measure).toEqual(['Google', 'GitHub', 'Microsoft', 'Apple'].map(name => ({
+        text: width >= 232 ? `Continue with ${name}` : name,
+        fits: true
+      })))
+    }
+    await grid.evaluate(element => { element.style.width = '' })
+  })
+
+  test('L-19 only the Last used badge is uppercase', async ({ page }, testInfo) => {
+    await page.goto('/__layout?identity')
+    const step = page.getByText('Layer 02 / 03 · Password', { exact: true })
+    await expect(step).toHaveCSS('text-transform', 'none', { timeout: 5000 })
+    const providers = page.getByRole('group', { name: 'Provider availability', exact: true })
+    const google = providers.getByRole('button', { name: 'Continue with Google, last used', exact: true })
+    const badge = google.getByText('Last used', { exact: true })
+    await expect(badge).toHaveCSS('text-transform', 'uppercase')
+    await expect(badge).toHaveCSS('color', 'rgb(0, 0, 0)')
+    const soon = providers.getByRole('button', { name: 'Continue with Microsoft', exact: true }).getByText('Soon', { exact: true })
+    await expect(soon).toHaveCSS('text-transform', 'none')
+    await expect(soon).toHaveCSS('font-size', '11px')
+
+    await page.evaluate(() => document.fonts.ready.then(() => undefined))
+    const name = `${testInfo.project.name}-${theme}-identity.png`
+    const path = join(testInfo.project.outputDir, `layout-motion-identity-${testInfo.project.name}-${theme}`, name)
+    await page.screenshot({
+      path,
+      fullPage: true,
+      scale: 'css',
+      animations: 'disabled',
+      style: '.auth-page { height: auto; min-height: 100dvh; }'
+    })
+    await testInfo.attach(name, { path, contentType: 'image/png' })
+  })
 })
