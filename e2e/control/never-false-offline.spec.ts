@@ -24,6 +24,14 @@ async function savedPrinter (page: Page) {
   }, { apiUrl: API, endpointId: ID })
 }
 
+async function idleLanPrinter (page: Page) {
+  const status = PRESETS.idleHomed()
+  await usePrinter(page, status, { ticks: false })
+  await page.route(`${API}/printer/objects/query?**`, route => route.fulfill({
+    json: { result: { status } }, headers: { 'access-control-allow-origin': '*' }
+  }))
+}
+
 // The LAN scanner's result, independent of the account and the active websocket.
 async function lanFound (page: Page) {
   await page.evaluate(async ({ id, apiUrl }) => {
@@ -57,7 +65,7 @@ async function lookNearby (page: Page) {
 for (const saved of [false, true]) {
   test(`KAN-3154: signed-out ${saved ? 'saved' : 'discovered'} LAN printer is Ready`, async ({ page }) => {
     await useNearbyPrinters(page, PAIRED_BEFORE)
-    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await idleLanPrinter(page)
     if (saved) await savedPrinter(page)
     await open(page)
     await lanFound(page)
@@ -118,7 +126,7 @@ test.describe('account printers', () => {
     account.account = { id: 'alice', email: 'alice@example.test', name: 'Alice' }
     account.printers = [{ id: ID, name: 'Boxwood', model: 'M1', state: 'offline', online: false, last_seen: 0 }]
     await useNearbyPrinters(page, PAIRED_BEFORE)
-    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await idleLanPrinter(page)
     await savedPrinter(page)
     await page.route(`${CONSOLE}/v1/auth/sign-in`, route => {
       account.account = { id: 'bob', email: 'bob@example.test', name: 'Bob' }
