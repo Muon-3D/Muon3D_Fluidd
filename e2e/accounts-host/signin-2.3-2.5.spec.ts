@@ -264,12 +264,43 @@ function signInCases () {
   })
 
   for (const format of ['legacy JSON', 'problem document']) {
-    test(`2.4 an expired authorization can be restarted after a ${format} response`, async ({ page }) => {
-      const state = await open(page, '?step_up=1&flow=fixture-flow&return=' + encodeURIComponent(target))
-      await page.route('/v1/auth/sign-in', route => route.fulfill(format === 'legacy JSON'
-        ? { status: 401, json: { error: 'that sign-in has expired; sign in again' } }
-        : { status: 401, contentType: 'application/problem+json', json: { status: 401, code: 'ticket_invalid', title: 'That sign-in has expired' } }))
-      await page.route(url => url.pathname === '/authorize', route => route.fulfill({ status: 204 }))
+    test(`2.4 an expired step-up prompts for fresh sign-in after a ${format} response`, async ({ page, context }) => {
+      const state = await open(page, '?flow=fixture-flow&return=' + encodeURIComponent(target))
+      const restartUrl = target + (format === 'legacy JSON' ? '&prompt=login' : '&max_age=0')
+      await context.addCookies([{
+        name: 'fixture_console_session',
+        value: 'fixture-live-session',
+        url: new URL(page.url()).origin,
+        httpOnly: true
+      }])
+      await page.route('/v1/auth/sign-in', route => {
+        if (format === 'legacy JSON') {
+          return route.fulfill({
+            status: 401,
+            json: { error: 'that sign-in has expired; sign in again', restart_url: restartUrl }
+          })
+        }
+        return route.fulfill({
+          status: 401,
+          contentType: 'application/problem+json',
+          json: {
+            status: 401,
+            code: 'ticket_invalid',
+            title: 'That sign-in has expired',
+            restart_url: restartUrl
+          }
+        })
+      })
+      const freshSignIn = '/signin?flow=fresh-flow&return=' + encodeURIComponent(target)
+      await page.route(url => url.pathname === '/authorize', async route => {
+        const request = route.request()
+        const params = new URL(request.url()).searchParams
+        const fresh = params.get('prompt') === 'login' || params.get('max_age') === '0'
+        const live = (await request.headerValue('cookie'))?.includes('fixture_console_session=') === true
+        expect(live).toBe(true)
+        if (!fresh && live) return route.fulfill({ status: 204 })
+        return route.fulfill({ status: 303, headers: { Location: freshSignIn } })
+      })
       await chooseEmail(page)
       await submitPassword(page)
       const alert = page.getByRole('alert')
@@ -277,18 +308,32 @@ function signInCases () {
       await expect(page.getByText(miss, { exact: true })).toHaveCount(0)
       await expect(field(page, 'Password')).toHaveValue('')
       const restart = alert.getByRole('link', { name: 'Sign in again' })
-      await expect(restart).toHaveAttribute('href', target)
-      const restarted = page.waitForRequest(new URL(target, page.url()).href)
+      await expect(restart).toHaveAttribute('href', restartUrl)
       await restart.click()
-      await restarted
+      await expect(page).toHaveURL(freshSignIn)
+      await expect(title(page, 'Sign in')).toBeVisible()
       expect(state.seen).not.toContain('POST /v1/handoff')
     })
   }
 
+  test('2.4 an expired step-up without a restart URL does not use its normalized return', async ({ page }) => {
+    await open(page, '?flow=fixture-flow&return=' + encodeURIComponent(target))
+    await page.route('/v1/auth/sign-in', route => route.fulfill({
+      status: 401,
+      json: { error: 'that sign-in has expired; sign in again' }
+    }))
+    await chooseEmail(page)
+    await submitPassword(page)
+    const alert = page.getByRole('alert')
+    await expect(alert).toContainText('Return to the app and start sign-in again.')
+    await expect(alert.getByRole('link', { name: 'Sign in again' })).toHaveCount(0)
+  })
+
   test('2.4 too many tries disables Sign in with a countdown', async ({ page }) => {
     await open(page)
     await page.route('/v1/auth/sign-in', route => route.fulfill({
-      status: 429, contentType: 'application/problem+json',
+      status: 429,
+      contentType: 'application/problem+json',
       json: { title: 'Too many requests', status: 429, code: 'rate_limited', retry_after_s: 3 }
     }))
     await chooseEmail(page)

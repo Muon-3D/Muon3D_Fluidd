@@ -239,10 +239,13 @@
             <template v-else-if="issue?.kind === 'expired'">
               That sign-in has expired.
               <a
-                v-if="clientChecked"
+                v-if="issue.restartUrl"
                 class="auth-link"
-                :href="validReturn || '/signin'"
+                :href="issue.restartUrl"
               >Sign in again</a>
+              <template v-else>
+                Return to the app and start sign-in again.
+              </template>
             </template>
             <template v-else-if="issue?.kind === 'suspended'">
               This account is suspended. Contact us through <a
@@ -346,7 +349,7 @@ type Show = (screen: string, direction?: 'forward' | 'back') => void
 type Go = (url: string) => void
 type Notice = { text: string, variant: 'danger' | 'warning' }
 type Challenge = { token: string, receivedAt: number, method: 'password' | 'link' }
-type SignInIssue = AuthIssue | { kind: 'expired', code?: string, requestId?: string | null }
+type SignInIssue = AuthIssue | { kind: 'expired', restartUrl: string | null, code?: string, requestId?: string | null }
 const unavailableProviders = providerIds.map(id => ({ id, enabled: false }))
 
 function queryNotice (error: unknown, providerId: unknown): Notice | null {
@@ -662,7 +665,12 @@ export default defineComponent({
             // The password endpoint also serves legacy JSON with the console's error message.
             if (error.code === 'ticket_invalid' || error.detail === 'that sign-in has expired; sign in again') {
               password.value = ''
-              issue.value = { kind: 'expired', requestId: error.request_id }
+              // The continuation has already had its fresh-auth parameters stripped.
+              issue.value = {
+                kind: 'expired',
+                restartUrl: parseReturn({ return: error.ext.restart_url }),
+                requestId: error.request_id
+              }
               return
             }
             fieldError.value = "That email and password don't match."
