@@ -184,9 +184,33 @@ forEachTheme(theme => {
     await page.locator('.auth-page').evaluate(page => {
       page.style.transition = 'none'
     })
-    await page.getByRole('button', { name: 'Finish probe' }).click()
+    const hash = await page.getByRole('button', { name: 'Finish probe' }).evaluate(button => {
+      button.click()
+      return window.location.hash
+    })
+    expect(hash).toBe('#handoff')
     await expect(page).toHaveURL(/#handoff$/)
     await page.goto('/__layout')
+  })
+
+  test('6.1 browser Back cancels the pending handoff', async ({ page }) => {
+    await openWithStill(page)
+    const url = page.url()
+    await next(page).click()
+    await expect(password(page)).toBeFocused()
+    await page.clock.install()
+    const layout = page.locator('.auth-page')
+    await layout.evaluate(page => { page.style.transitionDelay = '10s' })
+    await page.getByRole('button', { name: 'Finish probe' }).click()
+    await expect(layout).toHaveClass(/\bauth-page--leaving\b/)
+    await page.goBack()
+    await expect(page.getByRole('textbox', { name: 'Probe email' })).toBeFocused()
+    await expect(layout).not.toHaveClass(/\bauth-page--leaving\b/)
+    expect(page.url()).toBe(url)
+
+    // The fallback is scheduled for the delay and fade duration plus one second.
+    await page.clock.fastForward(12_000)
+    expect(page.url()).toBe(url)
   })
 
   test('2.3 form works with every scene request blocked', async ({ page }) => {
@@ -333,7 +357,8 @@ forEachTheme(theme => {
     expect(decodedAt).toBeLessThanOrEqual(Math.min(...scriptStarts))
   })
 
-  test('2.3 keeps the decoded still visible while the next step image decodes', async ({ page }) => {
+  test('2.3 waits for the replacement still when the scene import completes mid-decode', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.addInitScript(() => {
       const decode = HTMLImageElement.prototype.decode
       const passwordDecode = new Promise<void>(resolve => {
@@ -349,19 +374,53 @@ forEachTheme(theme => {
         }
       }
     })
-    await openWithStill(page)
+    let releaseElement!: () => void
+    const elementGate = new Promise<void>(resolve => { releaseElement = resolve })
+    await page.route(elementScript, async route => {
+      await elementGate
+      await route.continue()
+    })
     const choose = art(page).locator('img.art-still[src*="signin-choose-"]')
     const replacement = art(page).locator('img.art-still[src*="signin-password-"]')
-    await expect(choose).toHaveAttribute('data-decoded', 'true')
-    await next(page).click()
+    const scene = art(page).locator('muon-scene')
     try {
+      await Promise.all([page.waitForRequest(elementScript), page.goto('/__layout')])
+      await expect(choose).toHaveAttribute('data-decoded', 'true')
+      await next(page).click()
       await expect(replacement).toHaveAttribute('data-decode-held', 'true')
+
+      releaseElement()
+      const registered = await page.evaluate(async () => {
+        // Join the same import so the assertion runs after module evaluation.
+        const entry = '/vendor/muon3d-scenes/element.js'
+        await import(entry)
+        return Boolean(customElements.get('muon-scene'))
+      })
+      expect(registered).toBe(false)
+      await expect(scene).toHaveCSS('opacity', '0')
       await expect(choose).toBeVisible()
       await expect(replacement).toBeHidden()
     } finally {
+      releaseElement()
       await page.evaluate(() => document.dispatchEvent(new Event('release-password-still')))
     }
     await expect(replacement).toBeVisible()
     await expect(choose).toHaveCount(0)
+    await expect(scene).toHaveAttribute('data-state', 'reduced')
+  })
+
+  test('2.3 shows the plain panel when the replacement still fails and the scene is unavailable', async ({ page }) => {
+    await page.route('**/signin-password-*.webp', route => route.abort())
+    await Promise.all([page.waitForRequest(elementScript), openWithStill(page)])
+    const still = art(page).locator('img.art-still[src*="signin-choose-"]')
+    await expect.poll(() => still.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await expect(still).toBeVisible()
+    await next(page).click()
+    await expect(password(page)).toBeFocused()
+    await expect(art(page).locator('.art-still')).toHaveCount(0)
+    await expect(art(page).locator('muon-scene')).toHaveCSS('opacity', '0')
+    await expect(art(page)).toHaveCSS('background-color', await page.locator('body').evaluate(
+      body => getComputedStyle(body).backgroundColor
+    ))
   })
 })

@@ -33,13 +33,13 @@ export type ArtStep = 'choose' | 'create' | 'password' | 'code' | 'passkey' | 'd
 
 const scenesPath = '/vendor/muon3d-scenes/'
 
-async function registerScene () {
+async function loadSceneRegistration () {
   const base = new URL(scenesPath, import.meta.url)
   const entry = new URL('element.js', base).href
   const { defineMuonScene } = await import(/* @vite-ignore */ entry) as {
     defineMuonScene: (options: { base: URL }) => void
   }
-  defineMuonScene({ base })
+  return () => defineMuonScene({ base })
 }
 
 export default defineComponent({
@@ -56,12 +56,15 @@ export default defineComponent({
     const theme = ref(readTheme())
     const stills = ref<HTMLImageElement[]>([])
     const decodedUrl = ref<string>()
+    const failedUrl = ref<string>()
     const stillUrl = computed(() =>
       new URL(`${scenesPath}stills/iso-converge/signin-${props.step}-${theme.value}.webp`, import.meta.url).href
     )
-    const stillUrls = computed(() => decodedUrl.value && decodedUrl.value !== stillUrl.value
-      ? [decodedUrl.value, stillUrl.value]
-      : [stillUrl.value])
+    const stillUrls = computed(() => {
+      const url = stillUrl.value
+      if (url === failedUrl.value) return []
+      return decodedUrl.value && decodedUrl.value !== url ? [decodedUrl.value, url] : [url]
+    })
     let observer: MutationObserver | undefined
     let stopWatching: (() => void) | undefined
 
@@ -72,6 +75,7 @@ export default defineComponent({
       observer.observe(html, { attributeFilter: ['data-theme'] })
 
       stopWatching = watch(stillUrl, async (url, previous, onCleanup) => {
+        failedUrl.value = undefined
         let cancelled = false
         let cancelRegistration: (() => void) | undefined
         onCleanup(() => {
@@ -84,13 +88,21 @@ export default defineComponent({
         if (cancelled || !still) return
         const decoded = await still.decode().then(() => true, () => false)
         if (cancelled || url !== stillUrl.value) return
-        if (decoded) decodedUrl.value = url
+        decodedUrl.value = decoded ? url : undefined
+        if (!decoded) failedUrl.value = url
         if (customElements.get('muon-scene')) return
 
         // Let the current still paint before requesting any scene JS.
         const frame = requestAnimationFrame(() => {
-          const register = () => {
-            if (url === stillUrl.value) registerScene().catch(() => {})
+          const register = async () => {
+            if (cancelled || url !== stillUrl.value || customElements.get('muon-scene')) return
+            try {
+              const defineScene = await loadSceneRegistration()
+              // The watcher for a newer still owns registration once that decode settles.
+              if (!cancelled && url === stillUrl.value && !customElements.get('muon-scene')) defineScene()
+            } catch {
+              // Keep the still or plain background if the scene is unavailable.
+            }
           }
           if (typeof window.requestIdleCallback === 'function') {
             const idle = window.requestIdleCallback(register, { timeout: 2000 })
