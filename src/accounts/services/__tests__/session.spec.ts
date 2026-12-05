@@ -3,7 +3,7 @@ import { createMfaAttempt, finishSignIn, getPendingSession, retryHandoff } from 
 
 const session = { token: 'fixture-session', account: { name: 'Tester', email: 'tester@example.test' } }
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
-const fetchMock = vi.fn<typeof fetch>()
+const fetchMock = vi.fn<[RequestInfo | URL, RequestInit?], Promise<Response>>()
 
 function options () {
   return { verify: vi.fn(), offer: vi.fn(), go: vi.fn(), next: '/account', stepUp: false }
