@@ -87,7 +87,7 @@ export default defineComponent({
   text-decoration: underline;
 }
 
-.account-chip__change:focus-visible {
+.account-chip .account-chip__change:focus-visible {
   outline: 3px solid var(--m3d-accent-text);
   outline-offset: 2px;
 }
