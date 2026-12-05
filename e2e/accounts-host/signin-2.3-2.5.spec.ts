@@ -42,13 +42,11 @@ async function twoStep (page: Page) {
 
 async function paste (page: Page, code: string) {
   await digit(page, 1).focus()
-  await digit(page, 1).dispatchEvent('paste', {
-    clipboardData: await page.evaluateHandle(code => {
-      const data = new DataTransfer()
-      data.setData('text/plain', code)
-      return data
-    }, code)
-  })
+  await digit(page, 1).evaluate((input, text) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', text)
+    input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+  }, code)
 }
 
 async function screenshot (page: Page, info: TestInfo, name: string) {

@@ -258,6 +258,10 @@ export default defineComponent({
 </script>
 
 <style scoped>
+a.auth-link {
+  color: var(--m3d-accent-text);
+}
+
 .two-step-form {
   display: flex;
   flex-direction: column;

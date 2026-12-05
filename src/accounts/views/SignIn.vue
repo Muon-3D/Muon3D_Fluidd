@@ -719,6 +719,10 @@ export default defineComponent({
 </script>
 
 <style scoped>
+a.auth-link {
+  color: var(--m3d-accent-text);
+}
+
 .signin-form,
 .signin-skeleton {
   display: flex;
