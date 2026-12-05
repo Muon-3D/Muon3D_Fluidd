@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoDestroy, mount } from '@vue/test-utils'
+import FrameIcon from '@/components/ui/FrameIcon.vue'
 import RouteIcons from '../RouteIcons.vue'
 import ConnectionBadge from '../ConnectionBadge.vue'
 import ConnectionLegend from '../ConnectionLegend.vue'
@@ -61,6 +62,15 @@ describe('RouteIcons', () => {
     expect(wrapper.attributes('data-tid')).toBe('route-icons-workshop')
     expect(wrapper.findAll('button').wrappers.map(button => button.attributes('aria-label')))
       .toEqual(['Local network, in use', 'Muon3D cloud, available', 'Bluetooth, available'])
+  })
+
+  it.each([
+    ['bt', 'ble', { bluetoothPaired: true, bluetoothHeard: true }],
+    ['shared', 'cloud', { signedIn: true, shared: true, relayReachable: true }]
+  ] as const)('renders the storyboard %s glyph in the route pill', (name, route, facts) => {
+    const glyph = mount(FrameIcon, { propsData: { name } })
+    expect(routes(facts).get(`[data-tid="route-icon-${route}"] svg`).element.innerHTML)
+      .toBe(glyph.element.innerHTML)
   })
 
   it('tooltip text on focus', async () => {
@@ -152,6 +162,12 @@ describe('RouteIcons', () => {
 })
 
 describe('ConnectionLegend', () => {
+  it.each(['bt', 'shared'] as const)('renders the storyboard %s glyph in the legend', name => {
+    const glyph = mount(FrameIcon, { propsData: { name } })
+    const wrapper = mount(ConnectionLegend, { propsData: { kinds: ['wifi', name] } })
+    expect(wrapper.get('li:nth-child(2) svg').element.innerHTML).toBe(glyph.element.innerHTML)
+  })
+
   it('legend lists only present kinds', () => {
     const wrapper = mount(ConnectionLegend, { propsData: { kinds: ['shared', 'wifi', 'shared'] } })
     expect(wrapper.findAll('li').wrappers.map(item => item.get('span').text()))

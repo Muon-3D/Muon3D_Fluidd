@@ -10,7 +10,7 @@ export const CONNECTION_COPY = {
     description: 'Direct on this network. Everything works: camera, uploads and every control.'
   },
   bt: {
-    icon: 'bluetooth',
+    icon: 'bt',
     label: 'Bluetooth',
     description: 'Nearby over Bluetooth: status, Wi-Fi set-up and starting a stored job. No camera, no uploads.'
   },
@@ -20,7 +20,7 @@ export const CONNECTION_COPY = {
     description: 'Remote, through the MUON3D relay; needs sign-in. Everything works; the camera runs at a lower frame rate.'
   },
   shared: {
-    icon: 'user',
+    icon: 'shared',
     label: 'Shared with you',
     description: 'Shared by its owner, through the cloud. What you can do depends on the role you were given.'
   },
