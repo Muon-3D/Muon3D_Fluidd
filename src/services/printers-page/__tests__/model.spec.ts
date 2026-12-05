@@ -510,11 +510,11 @@ describe('route line through a Bluetooth to LAN handoff (KAN-4994)', () => {
   it('does not hold forever: with nothing carrying after the hold, its own line shows', () => {
     const hold = new RouteLabelHold()
     lineOf(bluetooth(), hold, 0)
-    expect(lineOf(between(), hold, ROUTE_HOLD_MS + 1)).toBe('Remote, through Muon3D')
+    expect(lineOf(between(), hold, ROUTE_HOLD_MS + 1)).toBe('Not connected')
   })
 
   it('without a hold, a printer that was never carried shows its own line', () => {
-    expect(lineOf(between(), new RouteLabelHold(), 0)).toBe('Remote, through Muon3D')
+    expect(lineOf(between(), new RouteLabelHold(), 0)).toBe('Not connected')
   })
 })
 
@@ -527,7 +527,7 @@ describe('a held Bluetooth route with no carrying link is never Muon3D (KAN-7832
 
   it('reads Bluetooth not connected, not "Remote, through Muon3D"', () => {
     const e = cloudEntry('p1', 'Boxwood', { host: null, active: 'cloud' })
-    expect(lineOf(e)).toBe('Remote, through Muon3D')
+    expect(lineOf(e)).toBe('Not connected')
     useBluetoothFor('p1', fakePrinter().device)
     expect(lineOf(e)).toBe('Bluetooth not connected')
   })
