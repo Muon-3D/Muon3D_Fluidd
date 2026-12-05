@@ -487,6 +487,10 @@ export default class HomeCard extends Vue {
   }
 
   .hcard__routes :deep(.route-tooltip-anchor) { pointer-events: auto; }
+  .hcard__routes :deep(.route-ic) {
+    min-width: 24px;
+    min-height: 24px;
+  }
 
   .hcard__meta { padding: 0 8px; }
 
