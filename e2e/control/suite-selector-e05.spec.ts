@@ -128,9 +128,11 @@ test.describe('cloud', () => {
     expect(width).toBeLessThanOrEqual(360)
     expect(scroll).toBeLessThanOrEqual(client + 1)
     if (!isMobile) {
-      const duration = await page.evaluate(() => performance.getEntriesByName('e05:suite-menu-open', 'measure').at(-1)?.duration)
-      info.annotations.push({ type: 'suite menu open', description: `${duration?.toFixed(2)} ms` })
-      console.log(`Suite menu open: ${duration?.toFixed(2)} ms`)
+      const measure = () => page.evaluate(() => performance.getEntriesByName('e05:suite-menu-open', 'measure').at(-1)?.duration)
+      await expect.poll(measure).toBeDefined()
+      const duration = (await measure())!
+      info.annotations.push({ type: 'suite menu open', description: `${duration.toFixed(2)} ms` })
+      console.log(`Suite menu open: ${duration.toFixed(2)} ms`)
       expect(duration).toBeLessThan(100)
     }
     await page.getByTestId('suite-item-app').focus()
