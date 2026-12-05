@@ -4,7 +4,8 @@ import type { DirectoryEntry } from '../directory'
 import { routeMode } from '../route-choice'
 import { relaySessionUp } from '../endpoint-hooks'
 import { bluetoothCarrying, bluetoothDropped, bluetoothLinkUp, bluetoothOpening } from '@/services/muon-ble/link'
-import type { NearbyPrinter } from '@/services/muon-ble/nearby'
+import { nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
+import { routeIcons } from '@/services/printers-page/route-icons'
 
 vi.mock('../endpoint-hooks', async importOriginal => ({
   ...await importOriginal<typeof import('../endpoint-hooks')>(),
@@ -92,6 +93,40 @@ describe('buildConnectionFacts', () => {
       active: 'cloud', signedIn: true, shared: true, relayReachable: true, relaySessionUp: true, onThisNetwork: false
     })
     expect(buildConnectionFacts(entry({ cloud: { ...cloud, shared: false }, linkedTo: 'mine' }), sources).linkedMine).toBe(true)
+  })
+
+  it('keeps a live relay available during a Bluetooth-carried session with stale presence', () => {
+    vi.mocked(relaySessionUp).mockReturnValue(true)
+    vi.mocked(bluetoothCarrying).mockReturnValue(true)
+    const facts = buildConnectionFacts(entry({
+      active: 'cloud', section: 'cloud', cloud: { ...cloud, online: false }
+    }), sources)
+
+    expect(facts.relayReachable).toBe(true)
+    expect(routeIcons(facts)).toEqual({
+      icons: [{ key: 'cloud', state: 'available' }, { key: 'ble', state: 'in-use' }],
+      label: 'Bluetooth',
+      offline: false
+    })
+  })
+
+  it('shows only LAN when a LAN read succeeds and the relay is down', () => {
+    const facts = buildConnectionFacts(entry({ active: 'local', linkedTo: 'mine' }), {
+      ...sources, status: { reachable: true, updatedAt: sources.now }
+    })
+
+    expect(facts.relayReachable).toBe(false)
+    expect(routeIcons(facts).icons).toEqual([{ key: 'lan', state: 'in-use' }])
+  })
+
+  it.each([[false, 'idle'], [true, 'scan']] as const)('reads the chooser state when choosing=%s', (choosing, state) => {
+    const previous = nearbyState.choosing
+    nearbyState.choosing = choosing
+    try {
+      expect(buildConnectionFacts(entry({ nearby }), sources)).toMatchObject({ bleScan: { state }, nearbyRssi: null })
+    } finally {
+      nearbyState.choosing = previous
+    }
   })
 
   it('facts from a Bluetooth-carried session', () => {

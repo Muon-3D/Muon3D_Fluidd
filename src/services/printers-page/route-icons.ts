@@ -76,15 +76,20 @@ function chipFor (route: Route, facts: ConnectionFacts, connected: Route | null)
       if (auto && facts.attempt === 'lan') return 'Waiting'
       if (!facts.relayReachable) return 'Unavailable'
       return auto && connected === 'lan' ? 'Standby' : 'Available'
-    case 'ble':
-      if (!facts.bluetoothSupported && connected !== 'ble') return 'Not available'
-      if (connected === 'ble') return facts.sessionMode === 'ble' ? 'Held' : 'Active'
-      if (facts.sessionMode === 'ble' && facts.bluetoothLinkUp && facts.drop?.route !== 'ble') return 'Held'
+    case 'ble': {
+      if (!facts.bluetoothSupported) return 'Not available'
+      const scan = facts.bleScan.state
+      if (scan === 'scan') return 'Searching…'
+      if (scan === 'found' || scan === 'pairing' || scan === 'wrong') return 'Found'
+      const nearby = facts.bluetoothPaired && facts.bluetoothHeard && scan !== 'timeout' && scan !== 'error'
+      const held = connected === 'ble' || (facts.drop?.route !== 'ble' && (facts.bluetoothLinkUp || nearby))
+      if (facts.sessionMode === 'ble' && held) return 'Held'
+      if (connected === 'ble') return 'Active'
       if (attempting) return 'Connecting'
       if (afterLanDrop) return 'Then'
       if (auto && facts.attempt) return 'Waiting'
-      if (!facts.bluetoothPaired || !facts.bluetoothHeard) return 'Not nearby'
-      return facts.sessionMode === 'ble' && facts.drop?.route !== 'ble' ? 'Held' : 'Available'
+      return nearby ? 'Available' : 'Not nearby'
+    }
   }
 }
 

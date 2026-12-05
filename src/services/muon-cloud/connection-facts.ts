@@ -23,6 +23,8 @@ export interface ConnectionFacts {
   bluetoothSupported: boolean;
   bluetoothPaired: boolean;
   bluetoothHeard: boolean;
+  bleScan: { state: 'idle' | 'scan' | 'found' | 'pairing' | 'wrong' | 'timeout' | 'error' };
+  nearbyRssi: number | null;
   bluetoothCarrying: boolean;
   bluetoothParked: boolean;
   bluetoothLinkUp: boolean;
@@ -36,6 +38,7 @@ export interface ConnectionSources {
   signedIn: boolean;
   /** Inputs used by the page to offer a known local route. */
   localRouteInput?: LocalRouteInput;
+  /** A status read may come from LAN or Bluetooth; relay truth comes from the endpoint hook. */
   status?: PrinterStatus;
   cloudReachable?: boolean;
   bluetoothSupported?: boolean;
@@ -59,8 +62,7 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
   const local = sources.localRouteInput && localRoute(sources.localRouteInput)
   const knownLocal = !!local && local.kind !== 'none' && !(local.kind === 'page' && local.unconfirmed)
   const relayPresent = !!entry.cloud && consolePresence(entry.cloud, now) === 'online'
-  const statusViaRelay = !carrying && !dropped && sources.status?.reachable === true
-  const canReachRelay = (sources.cloudReachable ?? reachState.reachable) && (relayPresent || statusViaRelay)
+  const canReachRelay = (sources.cloudReachable ?? reachState.reachable) && relayPresent
   const retry = sources.retry
   const drop = retry
     ? { route: retry.route, secondsLeft: Math.max(0, Math.ceil((retry.until - now) / 1000)) }
@@ -72,11 +74,13 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
     linkedMine,
     shared,
     onThisNetwork: entry.active === 'local' || !!entry.host || knownLocal,
-    relayReachable: (linkedMine || shared) && ((sessionUp && !carrying) || canReachRelay),
+    relayReachable: (linkedMine || shared) && (sessionUp || canReachRelay),
     relaySessionUp: sessionUp,
     bluetoothSupported: sources.bluetoothSupported ?? bluetoothSupport().supported,
     bluetoothPaired: !!nearby || (!!id && !!bluetoothDeviceFor(id)),
     bluetoothHeard: heardRecently(nearby, now),
+    bleScan: { state: nearbyState.choosing ? 'scan' : 'idle' },
+    nearbyRssi: null, // E05-T10 will supply advertisement RSSI.
     bluetoothCarrying: carrying,
     bluetoothParked: false, // E05-T21 will supply the parked-link state.
     bluetoothLinkUp: !!id && bluetoothLinkUp(id),
