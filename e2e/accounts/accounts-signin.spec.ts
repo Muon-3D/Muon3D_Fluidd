@@ -5,8 +5,10 @@
  */
 import type { Page } from '@playwright/test'
 import { createHash } from 'node:crypto'
-import { test, expect } from '../fixtures'
+import { test, expect, ready } from '../fixtures'
 import { serveConsoleHere } from '../fakes/console'
+import { expectNoA11yViolations } from '../a11y'
+import { useAppearance } from '../theme'
 
 const PORT = Number(process.env.E2E_ACCOUNTS_PORT || 8092)
 const ORIGIN = `http://localhost:${PORT}`
@@ -79,8 +81,63 @@ test('a return with the wrong state redeems nothing and leaves no code in the ad
 
 test('a return from the wrong issuer redeems nothing', async ({ page, open }) => {
   const seen = await fakeAccounts(page, q => ({ code: 'code-1', state: q.get('state')!, iss: 'https://control.muon3d.com' }))
-  await open('/')
+  await Promise.all([
+    page.waitForURL(url => url.searchParams.get('code') === 'code-1', { waitUntil: 'commit' }),
+    open('/')
+  ])
+  expect(seen.authorize).toHaveLength(1)
+  await expect.poll(() => page.evaluate(async (stateModule) => {
+    const { cloudState } = await import(stateModule)
+    return cloudState.error
+  }, '/src/services/muon-cloud/state.ts')).toBe('That sign-in came from the wrong place. Sign in again.')
   await expect.poll(() => page.url()).not.toContain('code=')
   expect(seen.token).toHaveLength(0)
   expect((await tokens(page)).access).toBeNull()
 })
+
+for (const theme of ['dark', 'light'] as const) {
+  test.describe(theme, () => {
+    test.beforeEach(async ({ page }) => {
+      await useAppearance(page, theme)
+    })
+
+    test('2.2 Sign in lands on the accounts authorize and returns signed in', async ({ page }) => {
+      // Simulate a tab that has already tried silent sign-in so the request must come from the click.
+      await page.addInitScript(() => sessionStorage.setItem('muon.cloud.silent', '1'))
+      const seen = await fakeAccounts(page, granted)
+      await page.goto('/')
+      await ready(page)
+      const signIn = page.getByTestId('topbar-sign-in')
+      await expect(signIn).toBeVisible()
+      await expectNoA11yViolations(page, { include: '[data-tid="topbar-sign-in"]' })
+
+      const [authorize, me] = await Promise.all([
+        page.waitForRequest(request => request.url().startsWith(`${ISS}/authorize?`)),
+        page.waitForResponse(response => new URL(response.url()).pathname === '/v1/me' && response.ok()),
+        signIn.click()
+      ])
+      expect(authorize.isNavigationRequest()).toBe(true)
+      expect(await me.json()).toMatchObject({
+        staff_roles: [],
+        beta: { member: false, since: null },
+        orgs: [],
+        passkey_prompt: 'hidden',
+        email_verified: true
+      })
+      await expect(page.getByTestId('account')).toBeVisible()
+      expect(seen.authorize).toHaveLength(1)
+      expect(seen.authorize[0].get('client_id')).toBe('fluidd')
+      expect(seen.authorize[0].has('prompt')).toBe(false)
+      await expectNoA11yViolations(page, { include: '[data-tid="account"]' })
+    })
+
+    test('2.7 an id from https://accounts.muon3d.com is accepted', async ({ page }) => {
+      const seen = await fakeAccounts(page, q => ({ ...granted(q), iss: 'https://accounts.muon3d.com' }))
+      await page.goto('/')
+      await expect(page.getByTestId('account')).toBeVisible()
+      expect(seen.token).toHaveLength(1)
+      expect(seen.token[0].get('client_id')).toBe('fluidd')
+      await expectNoA11yViolations(page, { include: '[data-tid="account"]' })
+    })
+  })
+}
