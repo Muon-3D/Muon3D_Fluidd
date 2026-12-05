@@ -51,7 +51,9 @@ async function paste (page: Page, code: string) {
 
 async function screenshot (page: Page, info: TestInfo, name: string) {
   await page.evaluate(() => document.fonts.ready)
-  await info.attach(name, { body: await page.screenshot({ animations: 'disabled', fullPage: true }), contentType: 'image/png' })
+  const path = info.outputPath(name + '.png')
+  await page.screenshot({ path, animations: 'disabled', fullPage: true, scale: 'css' })
+  await info.attach(name, { path, contentType: 'image/png' })
 }
 
 function assertNoSecrets (page: Page) {

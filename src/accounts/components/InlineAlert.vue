@@ -114,6 +114,10 @@ export default defineComponent({
 
 .inline-alert__content {
   min-width: 0;
+
+  ::v-deep a.auth-link {
+    color: color-mix(in srgb, var(--m3d-accent-text) 75%, var(--m3d-text));
+  }
 }
 
 .inline-alert__details {

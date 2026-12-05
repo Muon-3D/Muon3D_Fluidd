@@ -748,6 +748,11 @@ a.auth-link {
   color: var(--m3d-accent-text);
 }
 
+.auth-sub,
+.auth-text {
+  color: color-mix(in srgb, var(--m3d-text-muted) 75%, var(--m3d-text));
+}
+
 .signin-form,
 .signin-skeleton {
   display: flex;
