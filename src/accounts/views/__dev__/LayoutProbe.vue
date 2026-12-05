@@ -40,12 +40,11 @@
           v-else
           class="layout-probe layout-probe--second"
         >
-          <p
-            class="auth-step-label"
-            aria-label="Step 2 of 2: Password"
-          >
-            Layer 02 / 02 · Password
-          </p>
+          <StepLabel
+            :step="2"
+            :total="2"
+            label="Password"
+          />
           <h1
             class="auth-h1"
             tabindex="-1"
@@ -126,12 +125,63 @@
       </InlineAlert>
       <InlineAlert>Check your email for the code.</InlineAlert>
     </div>
+    <section
+      v-if="step === 'choose'"
+      class="layout-probe-identity"
+      aria-labelledby="probe-identity-heading"
+    >
+      <h2 id="probe-identity-heading">
+        Accounts identity
+      </h2>
+      <StepLabel
+        :step="2"
+        :total="3"
+        label="Password"
+      />
+      <AccountChip
+        :email="longAddress"
+        name="Alex"
+      />
+      <AccountChip
+        email="j•••@example.com"
+        masked
+      />
+      <ProviderGrid
+        :providers="availability"
+        intent="signin"
+        aria-label="Provider availability"
+      />
+      <OrDivider />
+      <ProviderGrid
+        :providers="allProviders"
+        intent="signup"
+        aria-label="All providers"
+      />
+      <div class="probe-product-row">
+        <ProductTile
+          name="Muon3D Control"
+          client-id="fluidd"
+        />
+        <ProductTile
+          name="Muon3D app"
+          client-id="muon3d-app"
+        />
+      </div>
+      <Fingerprint />
+    </section>
   </AuthLayout>
 </template>
 
 <script lang="ts">
 import { mdiArrowRight, mdiRefresh } from '@mdi/js'
 import { defineComponent } from 'vue'
+import AccountChip from '../../components/AccountChip.vue'
+import Fingerprint from '../../components/Fingerprint.vue'
+import OrDivider from '../../components/OrDivider.vue'
+import ProductTile from '../../components/ProductTile.vue'
+import ProviderGrid from '../../components/ProviderGrid.vue'
+import StepLabel from '../../components/StepLabel.vue'
+import { providerIds } from '../../services/providers'
 import AuthButton from '../../components/AuthButton.vue'
 import AuthField from '../../components/AuthField.vue'
 import CodeBoxes from '../../components/CodeBoxes.vue'
@@ -143,13 +193,23 @@ import type { ArtStep } from '../../components/ArtPanel.vue'
 
 export default defineComponent({
   name: 'LayoutProbe',
-  components: { AuthButton, AuthField, AuthLayout, AuthScreens, CodeBoxes, Countdown, InlineAlert },
+  components: {
+    AccountChip, AuthButton, AuthField, AuthLayout, AuthScreens, CodeBoxes, Countdown,
+    Fingerprint, InlineAlert, OrDivider, ProductTile, ProviderGrid, StepLabel
+  },
   data () {
     return {
       step: 'choose' as ArtStep,
       email: '',
       samplePassword: '',
       unexpectedClick: false,
+      longAddress: 'a'.repeat(48) + '@example.com',
+      availability: providerIds.map(id => ({
+        id,
+        enabled: id === 'google' || id === 'apple',
+        last_used: id === 'google'
+      })),
+      allProviders: providerIds.map(id => ({ id, enabled: true })),
       mdiArrowRight,
       mdiRefresh
     }
@@ -162,10 +222,22 @@ export default defineComponent({
 
 <style lang="scss" scoped>
 .layout-probe,
-.layout-probe-controls {
+.layout-probe-controls,
+.layout-probe-identity {
   display: flex;
   flex-direction: column;
   gap: var(--auth-gap, 16px);
+}
+
+.layout-probe-identity h2 {
+  margin: 8px 0 0;
+  font-size: 18px;
+}
+
+.probe-product-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
 }
 
 .probe-button-row {
