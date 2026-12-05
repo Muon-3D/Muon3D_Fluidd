@@ -128,24 +128,27 @@ export async function goToAllPrinters (page: Page) {
     await page.keyboard.press('Escape')
     await expect(sheet).toBeHidden()
   }
-  if (new URL(page.url()).pathname === '/') return
-
-  const rail = page.getByTestId('rail-all-printers')
-  const brand = page.getByTestId('header-brand')
-  if (await rail.isVisible()) {
-    await rail.click()
-  } else if (await page.locator('.app-header--suite').isVisible()) {
-    // The tab bar is only present once the printer is connected.
-    await page.getByTestId('suite-selector').click()
-    await page.getByTestId('suite-item-control').click()
-  } else if (await brand.isVisible()) {
-    await brand.click()
-  } else {
-    await page.getByTestId('printer-switch').click()
-    await page.getByTestId('all-printers').click()
-    await expect(sheet).toBeHidden()
+  if (new URL(page.url()).pathname !== '/') {
+    const rail = page.getByTestId('rail-all-printers')
+    const brand = page.getByTestId('header-brand')
+    if (await rail.isVisible()) {
+      await rail.click()
+    } else if (await page.locator('.app-header--suite').isVisible()) {
+      // The tab bar is only present once the printer is connected.
+      await page.getByTestId('suite-selector').click()
+      await page.getByTestId('suite-item-control').click()
+    } else if (await brand.isVisible()) {
+      await brand.click()
+    } else {
+      await page.getByTestId('printer-switch').click()
+      await page.getByTestId('all-printers').click()
+    }
   }
+  await expect(sheet).toBeHidden()
   await expect.poll(() => new URL(page.url()).pathname).toBe('/')
+  const heading = page.getByRole('heading', { name: 'All printers', exact: true })
+  const emptyHeading = page.getByTestId('printers-welcome').getByRole('heading', { name: 'No printers yet', exact: true })
+  await expect(heading.or(emptyHeading)).toBeVisible()
 }
 
 export { expect }

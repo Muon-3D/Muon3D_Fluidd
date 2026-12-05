@@ -58,6 +58,7 @@ for (const origin of ['printer-served', 'hosted'] as const) {
   for (const theme of ['dark', 'light'] as const) {
     test.describe(`${origin}, ${theme}`, () => {
       if (hosted) {
+        test.use({ printerHosted: false })
         test.afterEach(async ({ page }) => {
           // Vite can still be fetching prefetched routes after the last assertion.
           await page.unrouteAll({ behavior: 'ignoreErrors' })
@@ -112,26 +113,28 @@ for (const origin of ['printer-served', 'hosted'] as const) {
         if (mid.nav !== null) expect(Math.abs(mid.lockup - mid.nav)).toBeLessThanOrEqual(2)
       })
 
-      test(hosted ? 'MUON3D and Control use the suite lock-up' : 'MUON3D and Control share a size, a baseline and a cap height', async ({ page, isMobile }) => {
-        const { wordmark, product } = await look(page, hosted)
-        if (hosted) {
-          // The E05 spec checks the glyph baselines and cap-height alignment.
+      if (hosted) {
+        test('MUON3D and Control use the suite lock-up', async ({ page, isMobile }) => {
+          const { product } = await look(page, true)
           await expect(page.getByTestId('suite-selector')).toHaveText(/MUON3D\s*Control/)
           await expect(page.getByTestId('header-brand')).toHaveCount(0)
           expect(product.size).toBe(isMobile ? '16px' : '19px')
-          return
-        }
-        if (isMobile) {
-          // No room beside the phone bar's icons: MUON3D stands alone there.
-          expect('hidden' in product).toBe(true)
-          return
-        }
-        await expect(page.getByTestId('header-product')).toHaveText('Control')
-        expect(product.size).toBe(wordmark.size)
-        expect(product.family).toBe(wordmark.family)
-        expect(Math.abs(product.bottom - wordmark.bottom)).toBeLessThanOrEqual(1)
-        expect(Math.abs(product.height - wordmark.height)).toBeLessThanOrEqual(1)
-      })
+        })
+      } else {
+        test('MUON3D and Control share a size, a baseline and a cap height', async ({ page, isMobile }) => {
+          const { wordmark, product } = await look(page, false)
+          if (isMobile) {
+            // No room beside the phone bar's icons: MUON3D stands alone there.
+            await expect(page.getByTestId('header-product')).toBeHidden()
+          } else {
+            await expect(page.getByTestId('header-product')).toHaveText('Control')
+            expect(product.size).toBe(wordmark.size)
+            expect(product.family).toBe(wordmark.family)
+            expect(Math.abs(product.bottom - wordmark.bottom)).toBeLessThanOrEqual(1)
+            expect(Math.abs(product.height - wordmark.height)).toBeLessThanOrEqual(1)
+          }
+        })
+      }
     })
   }
 }
