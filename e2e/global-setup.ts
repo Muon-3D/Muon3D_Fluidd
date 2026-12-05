@@ -8,6 +8,8 @@ import { serveModels, modelService } from './fakes/models'
 import { serveConsole, consoleState, useConsole } from './fakes/console'
 import { MOCK_PORT } from './ports'
 
+const WARMUP_TIMEOUT_MS = 240_000
+
 export default async function globalSetup (config: FullConfig) {
   const baseURL = config.projects[0].use.baseURL as string
   const browser = await chromium.launch()
@@ -15,9 +17,10 @@ export default async function globalSetup (config: FullConfig) {
   try {
     // Vite does not scan the service worker or the registration module with the
     // app's entries. Transform both before any page caches Vite's module URLs.
+    const requestOptions = { failOnStatusCode: true, timeout: WARMUP_TIMEOUT_MS }
     await Promise.all([
-      page.request.get(`${baseURL}/dev-sw.js?dev-sw`, { failOnStatusCode: true }),
-      page.request.get(`${baseURL}/@vite-plugin-pwa/virtual:pwa-register`, { failOnStatusCode: true })
+      page.request.get(`${baseURL}/dev-sw.js?dev-sw`, requestOptions),
+      page.request.get(`${baseURL}/@vite-plugin-pwa/virtual:pwa-register`, requestOptions)
     ])
     await serveModels(page, modelService())
     await serveConsole(page, consoleState())
@@ -29,9 +32,9 @@ export default async function globalSetup (config: FullConfig) {
       config.endpoints = [`http://localhost:${MOCK_PORT}`]
       await route.fulfill({ response, json: config })
     })
-    await page.goto(`${baseURL}/boxwood-367a/library?view=discover`, { timeout: 240_000 })
-    await page.locator('#muon-loader').waitFor({ state: 'detached', timeout: 240_000 })
-    await page.locator('[data-tid="muon-library"]').waitFor({ timeout: 240_000 })
+    await page.goto(`${baseURL}/boxwood-367a/library?view=discover`, { timeout: WARMUP_TIMEOUT_MS })
+    await page.locator('#muon-loader').waitFor({ state: 'detached', timeout: WARMUP_TIMEOUT_MS })
+    await page.locator('[data-tid="muon-library"]').waitFor({ timeout: WARMUP_TIMEOUT_MS })
   } catch (error) {
     throw new Error(`e2e warm-up: Control didn't come up at ${baseURL} within 4 minutes (is vite or the mock printer failing?): ${String(error)}`)
   } finally {
