@@ -26,6 +26,9 @@ test.beforeEach(async ({ page }) => {
 async function home (page: Page, path = '/') {
   await page.goto(path)
   await ready(page)
+  if (path === '/' || path.startsWith('/?')) {
+    await expect(page.getByTestId('page-title')).toBeVisible({ timeout: 30_000 })
+  }
 }
 
 async function openFind (page: Page) {
@@ -76,7 +79,11 @@ test('2.1c the link opens a popup that searches at once', async ({ page }) => {
   await expect(dialog(page)).toHaveRole('dialog')
   await expect(page).toHaveURL(before)
   await expect(status(page)).toContainText('Searching nearby and on this network…')
-  await expect(page.getByTestId('find-checks').getByRole('heading')).toHaveText(titles)
+  const headings = page.getByTestId('find-checks').getByRole('heading')
+  await expect(headings).toHaveCount(titles.length)
+  for (const [index, title] of titles.entries()) {
+    await expect(headings.nth(index)).toHaveAccessibleName(title)
+  }
 })
 
 test('2.1d nothing found after 12 s', async ({ page }) => {
@@ -93,27 +100,15 @@ test('2.1d nothing found after 12 s', async ({ page }) => {
 
 test('2.1e a printer answers', async ({ page }) => {
   let answer = false
-  const addr = '192.168.1.60'
+  const addr = `127.0.0.1:${MOCK_PORT}`
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
   await page.route(`${CONSOLE}/v1/links/nearby`, route => route.fulfill({
     headers,
     json: { printers: answer ? [{ printer_id: 'workshop-m1', name: 'Workshop M1', model: 'M1', linked: false, local_addrs: [addr] }] : [] }
   }))
-  await page.route(`http://${addr}/**`, async route => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
-    if (route.request().url().includes('/server/muon/identity')) {
-      return answer
-        ? route.fulfill({ headers, json: { name: 'Workshop M1', display: 'Workshop M1', endpoint_id: 'workshop-m1', entry: 'open' } })
-        : route.abort()
-    }
-    if (route.request().url().includes('/server/muon/link')) return route.fulfill({ headers, json: { result: { phase: 'unlinked' } } })
-    return route.fulfill({ headers, json: { result: { status: { webhooks: { state: 'ready' }, print_stats: { state: 'standby' } } } } })
-  })
-  await page.routeWebSocket(`ws://${addr}/websocket`, ws => {
-    const printer = ws.connectToServer(`ws://localhost:${MOCK_PORT}/websocket`)
-    ws.onMessage(message => printer.send(message))
-    printer.onMessage(message => ws.send(message))
-  })
+  await page.route(`http://${addr}/server/muon/identity`, route => answer
+    ? route.fulfill({ headers, json: { name: 'Workshop M1', display: 'Workshop M1', endpoint_id: 'workshop-m1', entry: 'open' } })
+    : route.abort())
   await home(page)
   answer = true
   await link(page).click({ timeout: 8000 })
@@ -121,7 +116,7 @@ test('2.1e a printer answers', async ({ page }) => {
   await expect(page.getByTestId('find-checks')).toHaveCSS('opacity', '0.55')
   await status(page).getByRole('button', { name: 'Connect' }).click()
   await expect(dialog(page)).toHaveCount(0)
-  await expect(page).toHaveURL(/\/workshop-m1(?:\/|$)/)
+  await expect(page).toHaveURL(/\/workshop-m1(?:-[a-z0-9]+)?\/?$/)
 })
 
 test('2.1g Search over Bluetooth opens the browser chooser', async ({ page }) => {
@@ -179,6 +174,14 @@ test('R-134 no Add a printer on the home', async ({ page }) => {
   await palette.getByText('Don’t see your printer?').click()
   await expect(dialog(page)).toBeVisible()
   await expect(page).toHaveURL(before)
+})
+
+test('Try its address uses the existing address validation', async ({ page }) => {
+  await openFind(page)
+  await page.getByTestId('find-address').fill('http://[')
+  await page.getByTestId('find-address-connect').click()
+  await expect(dialog(page).getByRole('alert')).toContainText("That isn't an address")
+  await expect(dialog(page)).toBeVisible()
 })
 
 test('R-146 Esc closes and focus returns to the link', async ({ page }) => {

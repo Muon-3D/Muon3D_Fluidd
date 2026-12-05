@@ -1,131 +1,138 @@
 <template>
-  <v-dialog
-    v-model="open"
-    max-width="660"
-    :fullscreen="isMobileViewport"
-    content-class="command-bar__dialog"
-    @keydown.esc="open = false"
-  >
-    <div
-      class="command-bar"
-      data-tid="command-bar"
+  <div>
+    <v-dialog
+      v-model="open"
+      max-width="660"
+      :fullscreen="isMobileViewport"
+      content-class="command-bar__dialog"
+      @keydown.esc="open = false"
     >
-      <div class="command-bar__field">
-        <frame-icon name="search" />
-        <input
-          ref="input"
-          v-model="query"
-          type="text"
-          placeholder="Search or run a command"
-          aria-label="Search or run a command"
-          autocomplete="off"
-          spellcheck="false"
-          @keydown.down.prevent="move(1)"
-          @keydown.up.prevent="move(-1)"
-          @keydown.enter.prevent="runAt(selected)"
-        >
-        <span
-          v-if="printerName"
-          class="command-bar__chip"
-        >{{ printerName }}</span>
-        <button
-          type="button"
-          class="command-bar__close"
-          aria-label="Close"
-          @click="open = false"
-        >
-          <kbd v-if="!isMobileViewport">Esc</kbd>
-          <frame-icon
-            v-else
-            name="x"
-          />
-        </button>
-      </div>
-
-      <p
-        v-if="commandRefusal"
-        role="alert"
-        class="command-bar__empty"
-      >
-        {{ commandRefusal }}
-      </p>
       <div
-        ref="list"
-        class="command-bar__list"
-        role="listbox"
-        aria-label="Commands"
+        class="command-bar"
+        data-tid="command-bar"
       >
-        <template v-for="(command, i) in results">
-          <div
-            v-if="i === 0 || results[i - 1].group !== command.group"
-            :key="`${command.group}-head`"
-            class="command-bar__group"
+        <div class="command-bar__field">
+          <frame-icon name="search" />
+          <input
+            ref="input"
+            v-model="query"
+            type="text"
+            placeholder="Search or run a command"
+            aria-label="Search or run a command"
+            autocomplete="off"
+            spellcheck="false"
+            @keydown.down.prevent="move(1)"
+            @keydown.up.prevent="move(-1)"
+            @keydown.enter.prevent="runAt(selected)"
           >
-            {{ command.group }}
-          </div>
+          <span
+            v-if="printerName"
+            class="command-bar__chip"
+          >{{ printerName }}</span>
           <button
-            :key="command.id"
             type="button"
-            role="option"
-            class="command-bar__row"
-            :class="{ 'command-bar__row--on': i === selected }"
-            :aria-selected="i === selected ? 'true' : 'false'"
-            :data-tid="`command-${command.id}`"
-            @mousemove="selected = i"
-            @click="runAt(i)"
+            class="command-bar__close"
+            aria-label="Close"
+            @click="open = false"
           >
-            <span class="command-bar__icon">
-              <frame-icon
-                :name="command.icon || 'chevronRight'"
-                small
-              />
-            </span>
-            <span class="command-bar__label">
-              <template v-for="(segment, s) in segmentsOf(command)">
-                <b
-                  v-if="segment.match"
-                  :key="s"
-                >{{ segment.text }}</b>
-                <template v-else>{{ segment.text }}</template>
-              </template>
-              <span
-                v-if="command.hint"
-                class="command-bar__hint"
-              > · {{ command.hint }}</span>
-            </span>
-            <span class="command-bar__right">
-              <template v-if="command.keys && keysOn && !isMobileViewport">
-                <kbd
-                  v-for="key in command.keys"
-                  :key="key"
-                >{{ key }}</kbd>
-              </template>
-              <span
-                v-else-if="command.verb"
-                class="command-bar__verb"
-              >{{ command.verb }}</span>
-            </span>
+            <kbd v-if="!isMobileViewport">Esc</kbd>
+            <frame-icon
+              v-else
+              name="x"
+            />
           </button>
-        </template>
+        </div>
+
         <p
-          v-if="!results.length"
+          v-if="commandRefusal"
+          role="alert"
           class="command-bar__empty"
         >
-          Nothing matches "{{ query }}".
+          {{ commandRefusal }}
         </p>
-      </div>
+        <div
+          ref="list"
+          class="command-bar__list"
+          role="listbox"
+          aria-label="Commands"
+        >
+          <template v-for="(command, i) in results">
+            <div
+              v-if="i === 0 || results[i - 1].group !== command.group"
+              :key="`${command.group}-head`"
+              class="command-bar__group"
+            >
+              {{ command.group }}
+            </div>
+            <button
+              :key="command.id"
+              type="button"
+              role="option"
+              class="command-bar__row"
+              :class="{ 'command-bar__row--on': i === selected }"
+              :aria-selected="i === selected ? 'true' : 'false'"
+              :data-tid="`command-${command.id}`"
+              @mousemove="selected = i"
+              @click="runAt(i)"
+            >
+              <span class="command-bar__icon">
+                <frame-icon
+                  :name="command.icon || 'chevronRight'"
+                  small
+                />
+              </span>
+              <span class="command-bar__label">
+                <template v-for="(segment, s) in segmentsOf(command)">
+                  <b
+                    v-if="segment.match"
+                    :key="s"
+                  >{{ segment.text }}</b>
+                  <template v-else>{{ segment.text }}</template>
+                </template>
+                <span
+                  v-if="command.hint"
+                  class="command-bar__hint"
+                > · {{ command.hint }}</span>
+              </span>
+              <span class="command-bar__right">
+                <template v-if="command.keys && keysOn && !isMobileViewport">
+                  <kbd
+                    v-for="key in command.keys"
+                    :key="key"
+                  >{{ key }}</kbd>
+                </template>
+                <span
+                  v-else-if="command.verb"
+                  class="command-bar__verb"
+                >{{ command.verb }}</span>
+              </span>
+            </button>
+          </template>
+          <p
+            v-if="!results.length"
+            class="command-bar__empty"
+          >
+            Nothing matches "{{ query }}".
+          </p>
+        </div>
 
-      <div
-        v-if="!isMobileViewport"
-        class="command-bar__foot"
-      >
-        <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
-        <span><kbd>Enter</kbd> run</span>
-        <span class="command-bar__grow" />
-        <span v-if="inPrinter && commandControlAvailable">Start with <kbd>&gt;</kbd> to send G-code</span>
+        <div
+          v-if="!isMobileViewport"
+          class="command-bar__foot"
+        >
+          <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
+          <span><kbd>Enter</kbd> run</span>
+          <span class="command-bar__grow" />
+          <span v-if="inPrinter && commandControlAvailable">Start with <kbd>&gt;</kbd> to send G-code</span>
+        </div>
       </div>
-    </div>
-  </v-dialog>
+    </v-dialog>
+    <find-printer-dialog
+      v-if="findRequested && findEnabled"
+      :opener="findOpener"
+      @close="findOpener = null"
+    />
+  </div>
 </template>
 
 <script lang="ts">
@@ -134,6 +141,7 @@ import FrameMixin from '@/mixins/frame'
 import BrowserMixin from '@/mixins/browser'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { EventBus } from '@/eventBus'
+import { controlHomeV3 } from '@/services/flags'
 import { SocketActions } from '@/api/socketActions'
 import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
@@ -160,25 +168,41 @@ const MAX_JOBS = 300
  * printer's own actions, in one box. A line starting with >
  * is sent as G-code.
  */
-@Component({})
+@Component({
+  components: { FindPrinterDialog: () => import('@/components/printers/FindPrinterDialog.vue') }
+})
 export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCommandsMixin) {
   open = false
   query = ''
   selected = 0
+  findRequested = false
+  findOpener: HTMLElement | null = null
+
+  get findEnabled () {
+    return controlHomeV3(this.$store.state.config.hostConfig)
+  }
+
+  openFind (opener?: HTMLElement) {
+    this.open = false
+    this.findRequested = true
+    this.findOpener = opener ?? document.querySelector<HTMLElement>('[data-tid="command-bar-open"]') ?? document.body
+  }
 
   created () {
     window.addEventListener('keydown', this.onKey, false)
     EventBus.bus.$on('command-bar', this.show)
+    EventBus.bus.$on('find-printer', this.openFind)
   }
 
   beforeDestroy () {
     window.removeEventListener('keydown', this.onKey)
     EventBus.bus.$off('command-bar', this.show)
+    EventBus.bus.$off('find-printer', this.openFind)
   }
 
   /** Ctrl K or ⌘ K opens it from anywhere, even from a text box, unless shortcuts are off. */
   onKey (event: KeyboardEvent) {
-    if (!this.keysOn) return
+    if (!this.keysOn || this.findOpener) return
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
       event.preventDefault()
       if (this.open) this.open = false
@@ -187,6 +211,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   show () {
+    if (this.findOpener) return
     this.commandRefusal = ''
     this.query = ''
     this.selected = 0
@@ -282,6 +307,16 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
 
   get doCommands (): Command[] {
     const list: Command[] = []
+    if (this.findEnabled) {
+      list.push({
+        id: 'find-printer',
+        group: 'Do',
+        label: 'Don’t see your printer?',
+        words: 'add find missing',
+        icon: 'radar',
+        run: () => this.openFind()
+      })
+    }
     const on = this.printerName ? ` on ${this.printerName}` : ''
     const target = this.paletteTarget()
     if (this.inPrinter && this.commandControlAvailable && this.klippyReady) {

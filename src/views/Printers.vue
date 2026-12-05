@@ -62,6 +62,7 @@
         :view="view"
         :show-search="page.counts.printers > 1"
         :show-view="!!page.counts.printers"
+        :hide-add="v3"
         :bluetooth-search="bluetoothSearch"
         :bluetooth-off="bluetoothOff"
         :bluetooth-why="bluetoothWhy"
@@ -91,7 +92,7 @@
         data-tid="blocked-by-page"
       >
         This browser won't let this page reach printers by their IP address, because the page was opened by
-        name. Add a printer by its name instead, as shown on its screen, such as muon-walnut-8987.
+        name. {{ v3 ? 'Connect by its name' : 'Add a printer by its name' }} instead, as shown on its screen, such as muon-walnut-8987.
       </p>
 
       <connection-legend
@@ -574,6 +575,7 @@
     >
       <ghost-card @sign-in="accountDialog = true" />
     </div>
+    <dont-see-printer-link v-if="v3 && !showWelcome && view !== 'list'" />
     <p
       v-if="notice"
       class="note"
@@ -777,6 +779,7 @@ const routeHold = new RouteLabelHold()
     ScanResults,
     PrinterRouteProblem,
     AddPrinterSheet,
+    DontSeePrinterLink: () => import('@/components/printers/DontSeePrinterLink.vue'),
     FoundList,
     OfflineList,
     OtherPrinters,

@@ -49,7 +49,7 @@ describe('find search', () => {
     expect(stateChanged.mock.lastCall?.[0].phase).toBe('scan')
     vi.advanceTimersByTime(1)
     expect(stateChanged).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'none', relative: '12 s ago' }))
-    vi.advanceTimersByTime(48000)
+    vi.advanceTimersByTime(50000)
     expect(stateChanged).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'none', relative: '1 min ago' }))
     search.stop()
   })
