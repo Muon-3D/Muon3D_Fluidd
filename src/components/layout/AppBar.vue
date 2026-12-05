@@ -9,6 +9,8 @@
     extension-height="46"
     :height="phone ? $globals.HEADER_HEIGHT_PHONE : $globals.HEADER_HEIGHT"
   >
+    <suite-selector v-if="v3" />
+
     <!-- A phone: the printer you're on, its alerts, and STOP. -->
     <template v-if="phone">
       <printer-switch-button
@@ -16,7 +18,7 @@
         phone
       />
       <router-link
-        v-else
+        v-else-if="!v3"
         to="/"
         class="app-header__brand app-header__brand--grow"
         aria-label="MUON3D Control, all printers"
@@ -48,7 +50,7 @@
         </button>
         <notices-bell :printer="printerNotices" />
         <router-link
-          v-if="!printerFrame && !onLibrary"
+          v-if="!v3 && !printerFrame && !onLibrary"
           to="/library"
           class="app-header__icon"
           aria-label="Library"
@@ -80,6 +82,7 @@
     <!-- A computer: where you are, what the printer is doing, how to stop it. -->
     <template v-else>
       <router-link
+        v-if="!v3"
         to="/"
         class="app-header__brand"
         aria-label="MUON3D Control, all printers"
@@ -99,7 +102,7 @@
       <printer-switch-button v-if="printerFrame" />
       <!-- No printer chosen: the places that need none, so the Library is one click from home. -->
       <nav
-        v-else
+        v-else-if="!v3"
         class="app-header__places"
         aria-label="Muon3D"
         data-tid="header-places"
@@ -233,6 +236,7 @@
 </template>
 
 <script lang="ts">
+import { controlHomeV3 } from '@/services/flags'
 import { activeSlug } from '@/services/printer-pages'
 import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
@@ -270,11 +274,16 @@ import type { Device } from '@/store/power/types'
     AppUploadAndPrintBtn,
     PrinterSwitchButton,
     QuickActionsMenu,
-    ThemeToggle
+    ThemeToggle,
+    SuiteSelector: () => import('./SuiteSelector.vue')
   }
 })
 export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin, BrowserMixin) {
   pendingChangesDialogOpen = false
+
+  get v3 () {
+    return controlHomeV3(this.$store.getters['config/getHostConfig'])
+  }
 
   get phone (): boolean {
     return this.isMobileViewport
@@ -679,6 +688,11 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     display: none;
   }
 
+  .app-header__cmd,
+  .app-header :deep(.app-header__control-radius) {
+    border-radius: 12px;
+  }
+
   // Search or run a command: a box in the middle, a button when narrow.
   .app-header__cmd {
     display: flex;
@@ -689,7 +703,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     height: 40px;
     margin: 0 auto;
     padding: 0 8px 0 14px;
-    border-radius: 12px;
     background: var(--m3d-surface);
     color: var(--m3d-text-subtle);
     font-size: 14px;
