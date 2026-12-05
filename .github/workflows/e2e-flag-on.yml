@@ -61,7 +61,7 @@ concurrency:
 
 jobs:
   flag-on:
-    name: Playwright flag-on (accounts, year, first paint, Help)
+    name: Playwright flag-on (accounts, year, first paint)
     runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
