@@ -8,7 +8,7 @@
  * and muon-cloud/__tests__/me-timeout.spec.ts.) The printers are the shared mock and page.route fakes; no real printer is asked.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready, PRINTER } from '../fixtures'
+import { test, expect, ready, goToAllPrinters, PRINTER } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
 
@@ -39,17 +39,6 @@ async function twoLocalPrinters (page: Page) {
     add()
     window.addEventListener('pagehide', add)
   }, [SECOND_URL, SECOND.name, SECOND.id])
-}
-
-/** From Boxwood's own page to All printers, inside the app (the printer stays connected, so its hotspot answer is read). */
-async function allPrinters (page: Page) {
-  const link = page.getByRole('banner').getByRole('link', { name: 'MUON3D Control, all printers', exact: true })
-  if (await link.count()) await link.click()
-  else {
-    await page.getByTestId('printer-switch').click()
-    await page.getByTestId('all-printers').click()
-  }
-  await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
 }
 
 const tiles = (page: Page) => page.locator('.tile')
@@ -93,7 +82,8 @@ test.describe('"Through hotspot" is for the printer reached through its own hots
     await page.goto(PRINTER)
     await ready(page)
     await expect(page.locator('[data-tid="hotspot-count"]')).toBeVisible()
-    await allPrinters(page)
+    await goToAllPrinters(page)
+    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
     await expect(tiles(page).first()).toBeVisible()
     await expect(tileOf(page, /Boxwood/i)).toContainText('Through hotspot')
     await expect(tileOf(page, /Sloe/i)).toBeVisible()
@@ -107,7 +97,8 @@ test.describe('"Through hotspot" is for the printer reached through its own hots
     await page.goto(PRINTER)
     await ready(page)
     await expect(page.locator('[data-tid="hotspot-count"]')).toBeVisible()
-    await allPrinters(page)
+    await goToAllPrinters(page)
+    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
     await expect(tileOf(page, /Boxwood/i)).toContainText('Connected locally')
     await expect(tiles(page).filter({ hasText: 'Through hotspot' })).toHaveCount(0)
   })

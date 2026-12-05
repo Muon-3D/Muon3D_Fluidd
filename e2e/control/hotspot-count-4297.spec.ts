@@ -11,7 +11,7 @@
  * over Bluetooth and Muon3D. No printer is touched.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { routeCounts, ROUTE_PRINTER, setStations, useAllRoutes } from '../fakes/routes'
 import { usePrinter, PRESETS } from './printer'
@@ -147,7 +147,7 @@ test.describe('over Bluetooth and Muon3D', () => {
     await page.goto('/')
     await ready(page)
     await setStations(page, stations)
-    await page.getByRole('link', { name: 'All printers' }).first().click()
+    await goToAllPrinters(page)
     await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
     await page.locator(`button[aria-label="Options for ${ROUTE_PRINTER.name}"]`).click()
     await page.locator('.v-list-item').getByText(action, { exact: true }).click()

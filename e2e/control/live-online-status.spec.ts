@@ -8,7 +8,7 @@
  * status poll after it.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 
 test.use({ signedIn: true, serviceWorkers: 'block' })
@@ -38,7 +38,7 @@ test('a printer offline at page load flips to online in the printers list withou
   test.setTimeout(120_000)
   await page.goto('/')
   await ready(page)
-  await page.getByRole('link', { name: 'All printers' }).first().click()
+  await goToAllPrinters(page)
   await expect(list(page)).toContainText('1 offline')
   await expect(list(page)).toContainText(ROUTE_PRINTER.name)
 

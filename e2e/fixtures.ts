@@ -121,4 +121,31 @@ export async function ready (page: Page) {
   await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: 60_000 })
 }
 
+/** Go home within the app so the current printer connection and test fakes survive. */
+export async function goToAllPrinters (page: Page) {
+  const sheet = page.locator('.printer-switch__sheet.v-dialog--active')
+  if (await sheet.isVisible()) {
+    await page.keyboard.press('Escape')
+    await expect(sheet).toBeHidden()
+  }
+  if (new URL(page.url()).pathname === '/') return
+
+  const rail = page.getByTestId('rail-all-printers')
+  const brand = page.getByTestId('header-brand')
+  if (await rail.isVisible()) {
+    await rail.click()
+  } else if (await page.locator('.app-header--suite').isVisible()) {
+    // The tab bar is only present once the printer is connected.
+    await page.getByTestId('suite-selector').click()
+    await page.getByTestId('suite-item-control').click()
+  } else if (await brand.isVisible()) {
+    await brand.click()
+  } else {
+    await page.getByTestId('printer-switch').click()
+    await page.getByTestId('all-printers').click()
+    await expect(sheet).toBeHidden()
+  }
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/')
+}
+
 export { expect }

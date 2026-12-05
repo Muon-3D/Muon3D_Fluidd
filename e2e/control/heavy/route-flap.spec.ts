@@ -1,5 +1,5 @@
 import type { Page, WebSocketRoute } from '@playwright/test'
-import { test, expect, ready } from '../../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../../fixtures'
 import { MOCK_PORT } from '../../ports'
 import { routeCounts, ROUTE_PRINTER, useAllRoutes } from '../../fakes/routes'
 import { PRESETS, usePrinter } from '../printer'
@@ -23,10 +23,7 @@ interface RouteLabel {
 }
 
 async function printers (page: Page) {
-  if (await page.getByRole('link', { name: 'All printers' }).count() === 0) {
-    await page.getByRole('button', { name: 'Switch printer', exact: true }).click()
-  }
-  await page.getByRole('link', { name: 'All printers' }).first().click()
+  await goToAllPrinters(page)
   await expect(page.getByText('Connecting...')).toHaveCount(0)
 }
 
