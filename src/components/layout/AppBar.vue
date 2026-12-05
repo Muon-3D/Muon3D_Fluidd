@@ -671,7 +671,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
 
     .app-header__icon,
-    .app-header__actions :deep(.quick-actions__btn),
     .app-header__actions :deep(.muon-notices__bell),
     .app-header__actions :deep(.theme-toggle) {
       width: 36px;
@@ -694,12 +693,21 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  @media (max-width: 340px) {
+  @media (max-width: 420px) {
     .app-header--suite.app-header--phone.app-header--printer {
       :deep(.v-toolbar__content) {
         padding-inline: 4px;
       }
 
+      .app-header__estop--small {
+        gap: 4px;
+        padding-inline: 6px;
+      }
+    }
+  }
+
+  @media (max-width: 340px) {
+    .app-header--suite.app-header--phone.app-header--printer {
       :deep(.suite__rule) {
         margin-inline: 4px;
       }
@@ -712,9 +720,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
         min-width: 32px;
       }
 
-      .app-header__estop--small {
-        gap: 4px;
-        padding-inline: 6px;
+      .app-header__actions :deep(.quick-actions__btn) {
+        width: 36px;
+        min-width: 36px;
       }
     }
   }
