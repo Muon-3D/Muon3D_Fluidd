@@ -55,6 +55,36 @@ async function lockup (page: Page) {
   })
 }
 
+test.describe('cloud printer header', () => {
+  test.beforeEach(async ({ page }) => {
+    await serveSlicer(page)
+    await visit(page, `${PRINTER}/jobs`)
+  })
+
+  test('2.1b Control goes home from a printer page', async ({ page }) => {
+    await expect(page.getByTestId('printer-switch')).toBeVisible()
+    await selector(page).click()
+    await page.getByTestId('suite-item-control').click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
+  })
+
+  test('the phone printer switch and Quick actions keep separate touch targets', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'Phone header controls')
+    const switcher = page.getByTestId('printer-switch')
+    const quickActions = page.getByTestId('quick-actions')
+
+    for (const width of [412, 390, 360, 320]) {
+      await test.step(`${width} px`, async () => {
+        await page.setViewportSize({ width, height: 844 })
+        await switcher.tap({ trial: true, timeout: 10_000 })
+        await quickActions.tap({ trial: true, timeout: 10_000 })
+        await page.getByTestId('estop').tap({ trial: true, timeout: 10_000 })
+      })
+    }
+  })
+})
+
 test.describe('cloud', () => {
   test.beforeEach(async ({ page }) => {
     await serveSlicer(page)
@@ -156,28 +186,6 @@ test.describe('cloud', () => {
     await expect(await popup).toHaveURL(/^https:\/\/library\.muon3d\.com\/?$/)
     await expect(page).toHaveURL(current)
     await expect(menu(page)).toBeHidden()
-  })
-
-  test('2.1b Control goes home from a printer page', async ({ page }) => {
-    await visit(page, `${PRINTER}/jobs`)
-    await expect(page.getByTestId('printer-switch')).toBeVisible()
-    await selector(page).click()
-    await page.getByTestId('suite-item-control').click()
-    await expect(page).toHaveURL(/\/$/)
-    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
-  })
-
-  test('the phone printer switch and Quick actions keep separate touch targets', async ({ page, isMobile }) => {
-    test.skip(!isMobile, 'Phone header controls')
-    await visit(page, `${PRINTER}/jobs`)
-    const switcher = page.getByTestId('printer-switch')
-    const quickActions = page.getByTestId('quick-actions')
-
-    for (const width of [412, 390, 360, 320]) {
-      await page.setViewportSize({ width, height: 844 })
-      await switcher.tap({ trial: true })
-      await quickActions.tap({ trial: true })
-    }
   })
 
   test('2.1b Slicer stays in this tab', async ({ page, context }) => {

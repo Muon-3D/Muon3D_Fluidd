@@ -4,7 +4,7 @@
     clipped-left
     flat
     class="app-header"
-    :class="{ 'app-header--phone': phone, 'app-header--suite': v3 }"
+    :class="{ 'app-header--phone': phone, 'app-header--suite': v3, 'app-header--printer': printerFrame }"
     color="transparent"
     extension-height="46"
     :height="phone ? $globals.HEADER_HEIGHT_PHONE : $globals.HEADER_HEIGHT"
@@ -679,6 +679,31 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   @media (max-width: 360px) {
     .app-header--suite.app-header--phone .app-header__icon[data-tid='command-bar-open'] {
       order: 1;
+    }
+  }
+
+  @media (max-width: 340px) {
+    .app-header--suite.app-header--phone.app-header--printer {
+      :deep(.v-toolbar__content) {
+        padding-inline: 4px;
+      }
+
+      :deep(.suite__rule) {
+        margin-inline: 4px;
+      }
+
+      :deep(.suite__chevron) {
+        margin-left: 4px;
+      }
+
+      :deep(.printer-switch--phone) {
+        min-width: 32px;
+      }
+
+      .app-header__estop--small {
+        gap: 4px;
+        padding-inline: 6px;
+      }
     }
   }
 
