@@ -45,8 +45,6 @@ describe('HomeCardMenu', () => {
       expect(document.activeElement).toBe(wrapper.get(item('remove')).element)
       await menu.trigger('keydown', { key: 'Home' })
       expect(document.activeElement).toBe(wrapper.get(item('open')).element)
-      await menu.trigger('keydown', { key: 'd' })
-      expect(document.activeElement).toBe(wrapper.get(item('details')).element)
       await menu.trigger('keydown', { key: 'Escape' })
       expect(wrapper.emitted('input')).toEqual([[false]])
       expect(document.activeElement).toBe(opener)
@@ -72,7 +70,7 @@ describe('HomeCardMenu', () => {
     }
   })
 
-  it.each([['printing', 'p', 'pause'], ['paused', 'P', 'resume'], ['idle', 's', 'start'], ['idle', 'F2', 'rename'], ['idle', 'Enter', 'open']])(
+  it.each([['printing', 'p', 'pause'], ['paused', 'P', 'resume'], ['idle', 'F2', 'rename'], ['idle', 'Enter', 'open']])(
     'accelerators for %s: %s emits %s',
     async (state, key, action) => {
       const wrapper = mountMenu(state)
@@ -85,6 +83,61 @@ describe('HomeCardMenu', () => {
       }
     }
   )
+
+  it('uses a non-shortcut letter to focus a matching row without activating it', async () => {
+    const wrapper = mountMenu()
+    try {
+      await wrapper.vm.$nextTick()
+      await wrapper.get(item('open')).trigger('keydown', { key: 'd' })
+      expect(document.activeElement).toBe(wrapper.get(item('details')).element)
+      expect(wrapper.emitted()).toEqual({})
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
+  it('uses S to emit only Start when Start a print is enabled, even with Share focused', async () => {
+    const wrapper = mountMenu('idle')
+    try {
+      await wrapper.vm.$nextTick()
+      const share = wrapper.get(item('share'))
+      const shareButton = share.element as HTMLButtonElement
+      shareButton.focus()
+      await share.trigger('keydown', { key: 'S' })
+      expect(wrapper.emitted()).toEqual({ input: [[false]], start: [[]] })
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
+  it.each([
+    ['printing', 'share'],
+    ['offline', 'start']
+  ])('uses S for type-ahead on a %s printer without an enabled S shortcut', async (state, target) => {
+    const wrapper = mountMenu(state)
+    try {
+      await wrapper.vm.$nextTick()
+      await wrapper.get(item('open')).trigger('keydown', { key: 's' })
+      expect(document.activeElement).toBe(wrapper.get(item(target)).element)
+      expect(wrapper.emitted()).toEqual({})
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
+  it('uses Enter to activate the focused row after moving off Open', async () => {
+    const wrapper = mountMenu()
+    try {
+      await wrapper.vm.$nextTick()
+      await wrapper.get(item('open')).trigger('keydown', { key: 'ArrowDown' })
+      const pause = wrapper.get(item('pause'))
+      expect(document.activeElement).toBe(pause.element)
+      await pause.trigger('keydown', { key: 'Enter' })
+      expect(wrapper.emitted()).toEqual({ input: [[false]], pause: [[]] })
+    } finally {
+      wrapper.destroy()
+    }
+  })
 
   it('exposes disabled rows to keyboard focus without activating them', async () => {
     const wrapper = mountMenu('offline')

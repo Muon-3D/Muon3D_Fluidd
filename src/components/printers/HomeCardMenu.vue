@@ -193,6 +193,7 @@ export default class HomeCardMenu extends Vue {
   }
 
   shortcut (row: HomeCardMenuAction): string | undefined {
+    if (row.disabled) return
     return row.hint === 'P' || row.hint === 'S' || row.hint === 'F2' ? row.hint : undefined
   }
 

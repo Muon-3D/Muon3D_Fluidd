@@ -5,45 +5,45 @@ const context: HomeCardMenuContext = { kind: 'own', state: 'printing', signedIn:
 const rowsFor = (overrides: Partial<HomeCardMenuContext> = {}) => homeCardMenuRows({ ...context, ...overrides })
 const ids = (overrides?: Partial<HomeCardMenuContext>) => rowsFor(overrides).map(row => row.id)
 
+const open = { id: 'open', icon: 'open', label: 'Open', hint: '↵' }
+const move = { id: 'move', icon: 'move', label: 'Move to bench…' }
+const details = { id: 'details', icon: 'info', label: 'Details' }
+const connection = { id: 'connection', icon: 'wifi', label: 'Connection', hint: '›' }
+const separator = { id: 'separator' }
+const remove = { id: 'remove', icon: 'trash', label: 'Remove from Control', danger: true }
+
+const printActions = [
+  ['printing', { id: 'pause', icon: 'pause', label: 'Pause', hint: 'P' }],
+  ['paused', { id: 'resume', icon: 'play', label: 'Resume', hint: 'P' }],
+  ['idle', { id: 'start', icon: 'play', label: 'Start a print…', hint: 'S' }],
+  ['offline', { id: 'start', icon: 'play', label: 'Start', disabled: true }]
+] as const
+
 describe('homeCardMenuRows', () => {
-  it('lists own printing actions in order with their exact copy and hints', () => {
-    expect(rowsFor().map(row => [row.id, 'label' in row ? row.label : undefined, 'hint' in row ? row.hint : undefined])).toEqual([
-      ['open', 'Open', '↵'],
-      ['pause', 'Pause', 'P'],
-      ['share', 'Share…', undefined],
-      ['rename', 'Rename', 'F2'],
-      ['move', 'Move to bench…', undefined],
-      ['details', 'Details', undefined],
-      ['separator', undefined, undefined],
-      ['remove', 'Remove from Control', undefined]
+  it.each(printActions)('lists the full own %s menu', (state, action) => {
+    expect(rowsFor({ state, hasConnection: true })).toStrictEqual([
+      open,
+      action,
+      { id: 'share', icon: 'shared', label: 'Share…' },
+      { id: 'rename', icon: 'edit', label: 'Rename', hint: 'F2' },
+      move,
+      details,
+      connection,
+      separator,
+      remove
     ])
-    expect(rowsFor().at(-1)).toMatchObject({ danger: true })
   })
 
-  it.each([
-    ['paused', 'resume', 'Resume', 'P', false],
-    ['idle', 'start', 'Start a print…', 'S', false],
-    ['offline', 'start', 'Start', undefined, true]
-  ] as const)('uses the correct print action for an own %s printer', (state, id, label, hint, disabled) => {
-    const action = rowsFor({ state })[1]
-    expect(action).toMatchObject({ id, label })
-    expect('hint' in action ? action.hint : undefined).toBe(hint)
-    expect('disabled' in action && action.disabled).toBe(disabled)
-  })
-
-  it.each([
-    ['printing', 'pause'],
-    ['paused', 'resume'],
-    ['idle', 'start'],
-    ['offline', 'start']
-  ] as const)('lists shared %s actions with Leave and the owner note when enabled', (state, action) => {
-    const shared = { kind: 'shared', state, ownerName: 'Alex Example', canLeave: true } as const
-    expect(ids(shared)).toEqual(['open', action, 'move', 'details', 'separator', 'leave'])
-    expect(rowsFor(shared).at(-1)).toMatchObject({
-      label: 'Leave',
-      danger: true,
-      note: 'Only Alex Example can rename or share it.'
-    })
+  it.each(printActions)('lists the full shared %s menu with the owner note', (state, action) => {
+    expect(rowsFor({ kind: 'shared', state, ownerName: 'Alex Example', hasConnection: true, canLeave: true })).toStrictEqual([
+      open,
+      action,
+      move,
+      details,
+      connection,
+      separator,
+      { id: 'leave', icon: 'leave', label: 'Leave', danger: true, note: 'Only Alex Example can rename or share it.' }
+    ])
   })
 
   it('keeps Leave off until enabled', () => {
@@ -51,19 +51,40 @@ describe('homeCardMenuRows', () => {
   })
 
   it.each(['printing', 'paused', 'idle', 'offline'] as const)('lists Bluetooth-only %s actions with Start disabled', state => {
-    const options = { kind: 'bt-only', state } as const
-    expect(ids(options)).toEqual(['open', 'start', 'move', 'details', 'separator', 'remove'])
-    expect(rowsFor(options)[1]).toMatchObject({
-      label: 'Start a print…',
-      disabled: true,
-      hint: 'Over Bluetooth, start a stored job from its page'
-    })
+    expect(rowsFor({ kind: 'bt-only', state, hasConnection: true })).toStrictEqual([
+      open,
+      {
+        id: 'start',
+        icon: 'play',
+        label: 'Start a print…',
+        disabled: true,
+        hint: 'Over Bluetooth, start a stored job from its page'
+      },
+      move,
+      details,
+      connection,
+      separator,
+      remove
+    ])
   })
 
-  it.each(['printing', 'paused', 'idle', 'offline'] as const)('lists found %s actions with Save when enabled', state => {
-    const options = { kind: 'found', state, canSave: true, hasConnection: true } as const
-    expect(ids(options)).toEqual(['open', 'save', 'details', 'connection'])
-    expect(rowsFor(options)[1]).toMatchObject({ label: 'Save to this browser' })
+  const found = { kind: 'found', canSave: true, hasConnection: true } as const
+  const save = { id: 'save', icon: 'download', label: 'Save to this browser' }
+
+  it.each(['printing', 'paused', 'idle', 'offline'] as const)('lists the full found %s menu', state => {
+    expect(rowsFor({ ...found, state })).toStrictEqual([open, save, details, connection])
+  })
+
+  it.each([
+    [false, 'Details'],
+    [true, 'Show on network']
+  ] as const)('lists found actions with onNetwork=%s while Bluetooth is open', (onNetwork, label) => {
+    expect(rowsFor({ ...found, onNetwork, bleLinkOpen: true })).toStrictEqual([
+      open,
+      save,
+      { ...details, label },
+      connection
+    ])
   })
 
   it('keeps Save off until enabled', () => {

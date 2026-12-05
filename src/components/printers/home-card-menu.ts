@@ -59,7 +59,9 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
 
   rows.push({ id: 'details', icon: 'info', label: ctx.onNetwork ? 'Show on network' : 'Details' })
   if (ctx.hasConnection) rows.push({ id: 'connection', icon: 'wifi', label: 'Connection', hint: '›' })
-  if (ctx.bleLinkOpen) rows.push({ id: 'ble-disconnect', icon: 'bt', label: 'Disconnect Bluetooth' })
+  if (ctx.kind !== 'found' && ctx.bleLinkOpen) {
+    rows.push({ id: 'ble-disconnect', icon: 'bt', label: 'Disconnect Bluetooth' })
+  }
 
   if (ctx.kind === 'own' || ctx.kind === 'bt-only') {
     rows.push({ id: 'separator' }, { id: 'remove', icon: 'trash', label: 'Remove from Control', danger: true })
