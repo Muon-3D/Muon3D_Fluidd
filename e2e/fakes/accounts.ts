@@ -124,7 +124,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return signIn(state, state.awaitingCode)
     case 'POST /v1/auth/password/forgot':
       if (typeof data.email !== 'string') return errorResponse(true, 400, 'bad_request', 'email required')
-      return json(202, { ok: true })
+      return json(200, { ok: true })
     case 'GET /v1/me':
       if (state.suspended) return json(403, { error: 'account suspended', staff_suspended: true })
       return json(200, { account: state.signedIn && accountProfile(state.signedIn), email_verified: state.signedIn?.verified ?? true })
@@ -160,7 +160,6 @@ function errorResponse (legacy: boolean, status: number, code: string, title: st
     ...(retryAfter === undefined ? {} : { retry_after_s: retryAfter })
   }, headers, 'application/problem+json')
 }
-
 
 function accountProfile (account: FakeAccount) {
   return { name: account.name, email: account.email }

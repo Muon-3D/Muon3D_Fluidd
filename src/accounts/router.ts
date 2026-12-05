@@ -6,7 +6,7 @@ Vue.use(VueRouter)
 
 // SPEC 4.2 route table: placeholder paths resolve to NotFound until later E02/E03/E04 tickets fill them.
 const routes: RouteConfig[] = [
-  { path: '/signin', name: 'SignIn', component: NotFound },
+  { path: '/signin', name: 'SignIn', component: () => import('./views/SignIn.vue') },
   { path: '/signin/finish', name: 'SignInFinish', component: NotFound },
   { path: '/signup', name: 'SignUp', component: NotFound },
   { path: '/signup/verify', name: 'SignUpVerify', component: NotFound },

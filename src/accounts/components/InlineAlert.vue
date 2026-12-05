@@ -43,7 +43,7 @@ import { defineComponent, type PropType } from 'vue'
 export default defineComponent({
   name: 'InlineAlert',
   props: {
-    variant: { type: String as PropType<'danger' | 'info'>, default: 'info' },
+    variant: { type: String as PropType<'danger' | 'warning' | 'info'>, default: 'info' },
     code: { type: String, default: '' },
     requestId: { type: String, default: '' }
   },
@@ -100,6 +100,10 @@ export default defineComponent({
 
 .inline-alert__body--danger {
   --inline-alert-status: var(--m3d-danger);
+}
+
+.inline-alert__body--warning {
+  --inline-alert-status: var(--m3d-warning);
 }
 
 .inline-alert__icon {

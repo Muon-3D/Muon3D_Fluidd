@@ -1,19 +1,22 @@
 import { mount } from '@vue/test-utils'
+import type Vue from 'vue'
+import type { ComponentOptions } from 'vue'
 import { expect, it } from 'vitest'
 import AuthScreens from '../AuthScreens.vue'
 
 it('popstate restores the previous screen with the back transition', async () => {
-  const wrapper = mount(AuthScreens, { propsData: { initialScreen: 'choose' } })
+  const wrapper = mount(AuthScreens as unknown as ComponentOptions<Vue>, { propsData: { initialScreen: 'choose' } })
+  const vm = wrapper.vm as InstanceType<typeof AuthScreens>
   const choose = window.history.state
   try {
-    wrapper.vm.show('password')
-    await wrapper.vm.$nextTick()
-    expect(wrapper.vm.screen).toBe('password')
-    expect(wrapper.vm.direction).toBe('forward')
+    vm.show('password')
+    await vm.$nextTick()
+    expect(vm.screen).toBe('password')
+    expect(vm.direction).toBe('forward')
     window.dispatchEvent(new PopStateEvent('popstate', { state: choose }))
-    await wrapper.vm.$nextTick()
-    expect(wrapper.vm.screen).toBe('choose')
-    expect(wrapper.vm.direction).toBe('back')
+    await vm.$nextTick()
+    expect(vm.screen).toBe('choose')
+    expect(vm.direction).toBe('back')
   } finally {
     wrapper.destroy()
     window.history.replaceState(choose, '')

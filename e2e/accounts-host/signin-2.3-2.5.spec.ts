@@ -64,13 +64,16 @@ function assertNoSecrets (page: Page) {
 }
 
 forEachTheme(() => {
-  // Keep intentionally-failing runs short while the placeholder is still in place.
-  test.use({ actionTimeout: 3_000 })
+  test.use({ actionTimeout: 12_000 })
+  test.beforeEach(async ({ page }) => {
+    // Keep the shipped stills and let the layout suite cover the animated scene.
+    await page.route('**/vendor/muon3d-scenes/element.js', route => route.abort())
+  })
 
   test('2.3 shows passkey, a 2 × 2 provider grid spanning the column, email and Continue', async ({ page }, info) => {
     await open(page)
-    await expect(page.getByText('MUON3D', { exact: true })).toBeVisible({ timeout: 3_000 })
-    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 3_000 })
+    await expect(page.getByText('MUON3D', { exact: true })).toBeVisible({ timeout: 12_000 })
+    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 12_000 })
     await expect(page.getByText('to continue to', { exact: false })).toContainText('Muon3D Control')
     await expect(button(page, 'Sign in with a passkey')).toBeVisible()
     const providers = page.getByRole('group', { name: 'Sign-in providers' })
@@ -98,7 +101,7 @@ forEachTheme(() => {
     await open(page)
     for (const provider of ['GitHub', 'Microsoft']) {
       const box = button(page, `Continue with ${provider}`)
-      await expect(box).toBeDisabled({ timeout: 3_000 })
+      await expect(box).toBeDisabled({ timeout: 12_000 })
       await expect(box.getByText('Soon', { exact: true })).toBeVisible()
       expect(await box.evaluate(el => (el as HTMLElement).tabIndex)).toBe(-1)
     }
@@ -107,17 +110,17 @@ forEachTheme(() => {
   test('2.3 passkey button is hidden without WebAuthn', async ({ page }) => {
     await page.addInitScript(() => { Object.defineProperty(window, 'PublicKeyCredential', { value: undefined }) })
     await open(page)
-    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 3_000 })
+    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 12_000 })
     await expect(button(page, 'Sign in with a passkey')).toHaveCount(0)
   })
 
   test('2.3 Continue sends no request', async ({ page }) => {
     const state = await open(page)
-    await expect(button(page, 'Continue')).toBeVisible({ timeout: 3_000 })
+    await expect(button(page, 'Continue')).toBeVisible({ timeout: 12_000 })
     await expect(page.getByText('Muon3D Control', { exact: true })).toBeVisible()
-    const before = state.seen.filter(call => call !== 'POST /v1/client-events')
+    const before = [...state.seen]
     await chooseEmail(page, ' ' + account.email + ' ')
-    expect(state.seen.filter(call => call !== 'POST /v1/client-events')).toEqual(before)
+    expect(state.seen).toEqual(before)
   })
 
   test('2.3 invalid email shows the field error', async ({ page }) => {
@@ -128,12 +131,12 @@ forEachTheme(() => {
   })
 
   test('2.3 a known answer after 800 ms is ignored', async ({ page }) => {
+    const known = page.waitForResponse(response => response.url().endsWith('/v1/auth/known'))
     await open(page, '?client=fluidd', state => {
       state.knownDelay = 1_300
       state.known = [{ handle: 'fixture-handle', name: account.name, email: account.email, avatar_url: null, initial: 'T', last_method: 'password', has_passkey: false, has_password: true, last_used: true }]
     })
-    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 3_000 })
-    const known = page.waitForResponse(response => response.url().endsWith('/v1/auth/known'))
+    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 12_000 })
     await field(page, 'Email').fill('typed@example.test')
     await known
     await expect(field(page, 'Email')).toHaveValue('typed@example.test')
@@ -143,7 +146,7 @@ forEachTheme(() => {
   test('2.3 email autofocus only on a fine pointer at 1024 px or wider', async ({ page }) => {
     await open(page)
     const desktop = await page.evaluate(() => matchMedia('(pointer: fine) and (min-width: 1024px)').matches)
-    await expect(field(page, 'Email')).toBeVisible({ timeout: 3_000 })
+    await expect(field(page, 'Email')).toBeVisible({ timeout: 12_000 })
     if (desktop) await expect(field(page, 'Email')).toBeFocused()
     else await expect(field(page, 'Email')).not.toBeFocused()
   })
@@ -151,13 +154,13 @@ forEachTheme(() => {
   test('2.3 handoff_expired error shows the took-too-long alert', async ({ page }) => {
     await open(page, '?error=handoff_expired')
     const alert = page.getByText('That sign-in took too long. Sign in again.', { exact: true })
-    await expect(alert).toBeVisible({ timeout: 3_000 })
+    await expect(alert).toBeVisible({ timeout: 12_000 })
     expect((await alert.boundingBox())!.y).toBeLessThan((await button(page, 'Sign in with a passkey').boundingBox())!.y)
   })
 
   test('2.3 an unverified provider email shows the email verification alert', async ({ page }) => {
     await open(page, '?error=provider_email_unverified&provider=github')
-    await expect(page.getByRole('alert')).toContainText("Your GitHub account hasn't confirmed this email. Continue with your email instead and we'll send you a link.", { timeout: 3_000 })
+    await expect(page.getByRole('alert')).toContainText("Your GitHub account hasn't confirmed this email. Continue with your email instead and we'll send you a link.", { timeout: 12_000 })
     await expect(field(page, 'Email')).toBeVisible()
   })
 
@@ -239,7 +242,7 @@ forEachTheme(() => {
 
   test('2.4 reset=1 opens the reset screen', async ({ page }) => {
     await open(page, '?reset=1')
-    await expect(title(page, 'Reset your password')).toBeVisible({ timeout: 3_000 })
+    await expect(title(page, 'Reset your password')).toBeVisible({ timeout: 12_000 })
     await expect(field(page, 'Email')).toBeVisible()
   })
 
@@ -255,9 +258,10 @@ forEachTheme(() => {
 
   test('2.5 six code boxes fill the column width', async ({ page }) => {
     await twoStep(page)
-    const [first, last, col] = await Promise.all([digit(page, 1).boundingBox(), digit(page, 6).boundingBox(), page.locator('.auth-col').boundingBox()])
-    expect(Math.abs(first!.x - col!.x)).toBeLessThanOrEqual(1)
-    expect(Math.abs(last!.x + last!.width - (col!.x + col!.width))).toBeLessThanOrEqual(1)
+    await expect.poll(async () => {
+      const [first, last, col] = await Promise.all([digit(page, 1).boundingBox(), digit(page, 6).boundingBox(), page.locator('.auth-col').boundingBox()])
+      return Math.max(Math.abs(first!.x - col!.x), Math.abs(last!.x + last!.width - (col!.x + col!.width)))
+    }).toBeLessThanOrEqual(1)
   })
 
   test('2.5 paste fills all boxes and submits', async ({ page }) => {
@@ -325,8 +329,8 @@ forEachTheme(() => {
   test('2.3 to 2.7 handoff fades out and goes to /handoff with next = return', async ({ page }) => {
     const state = await open(page, '?client=fluidd&return=' + encodeURIComponent(target))
     await chooseEmail(page)
-    await page.evaluate(() => {
-      document.querySelector('main')?.addEventListener('transitionrun', event => {
+    await page.getByRole('main').evaluate(element => {
+      element.addEventListener('transitionrun', event => {
         if ((event as TransitionEvent).propertyName === 'opacity' && event.target === event.currentTarget) {
           document.documentElement.dataset.handoffFade = getComputedStyle(event.currentTarget as Element).transitionDuration
         }
@@ -342,7 +346,7 @@ forEachTheme(() => {
   test('L-14 H1 is 26 px over 32 px and buttons and fields are 48 px', async ({ page }) => {
     await open(page)
     const heading = title(page, 'Sign in')
-    await expect(heading).toHaveCSS('font-size', '26px', { timeout: 3_000 })
+    await expect(heading).toHaveCSS('font-size', '26px', { timeout: 12_000 })
     await expect(heading).toHaveCSS('line-height', '32px')
     await expect(heading).toHaveCSS('font-weight', '700')
     await expect(button(page, 'Sign in with a passkey')).toHaveCSS('height', '48px')
@@ -352,7 +356,7 @@ forEachTheme(() => {
 
   test('15 sign-in screens set document.title', async ({ page }) => {
     await open(page, '', state => { state.accounts[0].twoStep = true })
-    await expect(page).toHaveTitle('Sign in · MUON3D', { timeout: 3_000 })
+    await expect(page).toHaveTitle('Sign in · MUON3D', { timeout: 12_000 })
     await chooseEmail(page)
     await expect(page).toHaveTitle('Enter your password · MUON3D')
     await button(page, 'Forgot password?').click()
@@ -377,7 +381,7 @@ forEachTheme(() => {
 
   test('no secrets in storage or URL', async ({ page }) => {
     const state = await open(page, '', state => { state.accounts[0].twoStep = true })
-    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 3_000 })
+    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 12_000 })
     expect(await assertNoSecrets(page)).toBe(true)
     await chooseEmail(page)
     expect(await assertNoSecrets(page)).toBe(true)

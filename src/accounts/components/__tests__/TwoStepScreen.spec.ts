@@ -1,4 +1,6 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
+import type Vue from 'vue'
+import type { ComponentOptions } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import TwoStepScreen from '../screens/TwoStepScreen.vue'
 import CodeBoxes from '../CodeBoxes.vue'
@@ -6,7 +8,7 @@ import CodeBoxes from '../CodeBoxes.vue'
 const session = { token: 'fixture-session', account: { email: 'tester@example.test', name: 'Tester' } }
 
 function screen (props = {}) {
-  return mount(TwoStepScreen, {
+  return mount(TwoStepScreen as unknown as ComponentOptions<Vue>, {
     propsData: {
       mfaToken: 'fixture-mfa',
       method: 'password',
@@ -18,7 +20,11 @@ function screen (props = {}) {
   })
 }
 
-afterEach(() => vi.unstubAllGlobals())
+function flushPromises () {
+  return new Promise<void>(resolve => setTimeout(resolve, 0))
+}
+
+afterEach(() => { vi.unstubAllGlobals() })
 
 it('emits back took_long after 300 s', async () => {
   const fetchMock = vi.fn()
