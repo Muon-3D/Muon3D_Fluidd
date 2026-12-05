@@ -57,6 +57,12 @@ test.describe('signed in', () => {
 
     test('Library from All printers opens at /library with no printer, and the printer pages stay a click away', async ({ page, open, isMobile }) => {
       await open(`${PRINTER}`)
+      // The Library needs only the mock printer. Reuse an empty discovery result
+      // so opening All printers does not sweep the runner's network.
+      await page.evaluate(async () => {
+        const { discoveryState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'discovery.ts'].join('/'))
+        discoveryState.finishedAt = Date.now()
+      })
       await go(page, isMobile, 'All printers', 'more-all-printers')
       await expect(page).toHaveURL(/\/$/)
       // The cloud suite opens the external Library. These links open the embedded page.
