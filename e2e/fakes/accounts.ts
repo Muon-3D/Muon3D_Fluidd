@@ -68,7 +68,7 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     const request = route.request()
     return route.fulfill(accountsResponse(state, request.method(), '/v1/client-events', request.postDataJSON()))
   })
-  await page.route('/v1/auth/**', route => {
+  await page.route('/v1/auth/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
     const response = accountsResponse(state, request.method(), path, request.postDataJSON())

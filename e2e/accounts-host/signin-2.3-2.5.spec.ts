@@ -155,6 +155,12 @@ forEachTheme(() => {
     expect((await alert.boundingBox())!.y).toBeLessThan((await button(page, 'Sign in with a passkey').boundingBox())!.y)
   })
 
+  test('2.3 an unverified provider email shows the email verification alert', async ({ page }) => {
+    await open(page, '?error=provider_email_unverified&provider=github')
+    await expect(page.getByRole('alert')).toContainText("Your GitHub account hasn't confirmed this email. Continue with your email instead and we'll send you a link.", { timeout: 3_000 })
+    await expect(field(page, 'Email')).toBeVisible()
+  })
+
   test('2.3 offline shows the offline alert', async ({ page, context }) => {
     await open(page)
     await chooseEmail(page)
