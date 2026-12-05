@@ -1,6 +1,6 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { expectNoA11yViolations } from '../a11y'
-import { AccountsFake, serveAccounts } from '../fakes/accounts'
+import { AccountsFake, accountsResponse, serveAccounts } from '../fakes/accounts'
 import { forEachTheme } from './themes'
 
 const account = { email: 'tester@example.test', name: 'Test Person', password: 'fixture-password', twoStep: false, passkeys: [], verified: true }
@@ -12,11 +12,16 @@ const digit = (page: Page, index: number) => field(page, `Digit ${index} of 6`)
 const miss = "That email and password don't match."
 const wrongCode = "That code didn't work. Check it and try again."
 
-async function open (page: Page, query = '?client=fluidd', setup?: (state: AccountsFake) => void) {
+async function installAccountsFake (page: Page, setup?: (state: AccountsFake) => void) {
   const state = new AccountsFake()
   state.accounts.push({ ...account })
   setup?.(state)
   await serveAccounts(page, state)
+  return state
+}
+
+async function open (page: Page, query = '?client=fluidd', setup?: (state: AccountsFake) => void) {
+  const state = await installAccountsFake(page, setup)
   await page.goto('/signin' + query)
   return state
 }
@@ -121,6 +126,25 @@ function signInCases () {
     }
   })
 
+  test('2.3 an enabled provider is unavailable until its finish route ships', async ({ page }) => {
+    let oauthStarts = 0
+    await page.route(url => url.pathname === '/oauth/google/start', route => {
+      oauthStarts++
+      return route.fulfill({ status: 303, headers: { Location: '/signin/finish' } })
+    })
+    const providers = page.waitForResponse(response => new URL(response.url()).pathname === '/v1/auth/providers')
+    await open(page)
+    expect((await (await providers).json()).providers).toContainEqual(expect.objectContaining({ id: 'google', enabled: true }))
+    const google = button(page, 'Continue with Google')
+    await expect(google).toBeDisabled()
+    await expect(google.getByText('Soon', { exact: true })).toBeVisible()
+    expect(await google.evaluate(el => (el as HTMLElement).tabIndex)).toBe(-1)
+    await google.dispatchEvent('click')
+    await expect(title(page, 'Sign in')).toBeVisible()
+    await expect(page).toHaveURL(/\/signin\?client=fluidd$/)
+    expect(oauthStarts).toBe(0)
+  })
+
   test('2.3 passkey button is hidden without WebAuthn', async ({ page }) => {
     await page.addInitScript(() => { Object.defineProperty(window, 'PublicKeyCredential', { value: undefined }) })
     await open(page)
@@ -145,16 +169,30 @@ function signInCases () {
   })
 
   test('2.3 a known answer after 800 ms is ignored', async ({ page }) => {
-    const known = page.waitForResponse(response => response.url().endsWith('/v1/auth/known'))
-    await open(page, '?client=fluidd', state => {
-      state.knownDelay = 1_300
+    const state = await installAccountsFake(page, state => {
       state.known = [{ handle: 'fixture-handle', name: account.name, email: account.email, avatar_url: null, initial: 'T', last_method: 'password', has_passkey: false, has_password: true, last_used: true }]
     })
-    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 12_000 })
-    await field(page, 'Email').fill('typed@example.test')
-    await known
-    await expect(field(page, 'Email')).toHaveValue('typed@example.test')
-    await expect(page.getByText(account.email)).toHaveCount(0)
+    let releaseKnown!: () => void
+    const held = new Promise<void>(resolve => { releaseKnown = resolve })
+    await page.route('/v1/auth/known', async route => {
+      await held
+      return route.fulfill(accountsResponse(state, 'GET', '/v1/auth/known'))
+    })
+    try {
+      const requested = page.waitForRequest('/v1/auth/known')
+      await page.goto('/signin?client=fluidd')
+      await requested
+      await expect(title(page, 'Sign in')).toBeVisible({ timeout: 12_000 })
+      await field(page, 'Email').fill('typed@example.test')
+      await expect(button(page, 'Continue')).toBeEnabled()
+      const response = page.waitForResponse('/v1/auth/known')
+      releaseKnown()
+      expect((await (await response).json()).accounts).toHaveLength(1)
+      await expect(field(page, 'Email')).toHaveValue('typed@example.test')
+      await expect(page.getByText(account.email)).toHaveCount(0)
+    } finally {
+      releaseKnown()
+    }
   })
 
   test('2.3 email autofocus only on a fine pointer at 1024 px or wider', async ({ page }) => {
@@ -173,9 +211,14 @@ function signInCases () {
   })
 
   test('2.3 an unverified provider email shows the email verification alert', async ({ page }) => {
-    await open(page, '?error=provider_email_unverified&provider=github')
-    await expect(page.getByRole('alert')).toContainText("Your GitHub account hasn't confirmed this email. Continue with your email instead and we'll send you a link.", { timeout: 12_000 })
-    await expect(field(page, 'Email')).toBeVisible()
+    const state = await open(page, '?error=provider_email_unverified&provider=github')
+    await expect(page.getByRole('alert')).toHaveText("Your GitHub account hasn't confirmed this email. Continue with your email instead.", { timeout: 12_000 })
+    await expect(field(page, 'Email')).toBeFocused()
+    const before = [...state.seen]
+    await chooseEmail(page)
+    await expect(field(page, 'Password')).toBeVisible()
+    await expect(button(page, 'Email me a sign-in link instead')).toHaveCount(0)
+    expect(state.seen).toEqual(before)
   })
 
   test('2.3 offline shows the offline alert', async ({ page, context }) => {
@@ -196,6 +239,17 @@ function signInCases () {
     await expect(page.getByRole('button', { name: /Change email/ })).toBeVisible()
   })
 
+  test('2.4 Change keeps the address and focuses it on desktop', async ({ page }) => {
+    await open(page)
+    await chooseEmail(page)
+    await page.getByRole('button', { name: /Change email/ }).click()
+    const address = field(page, 'Email')
+    await expect(address).toHaveValue(account.email)
+    const desktop = await page.evaluate(() => matchMedia('(pointer: fine) and (min-width: 1024px)').matches)
+    if (desktop) await expect(address).toBeFocused()
+    else await expect(title(page, 'Sign in')).toBeFocused()
+  })
+
   test("2.4 wrong password says the email and password don't match", async ({ page }, info) => {
     await open(page)
     await chooseEmail(page)
@@ -208,6 +262,28 @@ function signInCases () {
     await submitPassword(page, 'incorrect')
     await expect(field(page, 'Password')).toHaveAccessibleDescription(miss)
   })
+
+  for (const format of ['legacy JSON', 'problem document']) {
+    test(`2.4 an expired authorization can be restarted after a ${format} response`, async ({ page }) => {
+      const state = await open(page, '?step_up=1&flow=fixture-flow&return=' + encodeURIComponent(target))
+      await page.route('/v1/auth/sign-in', route => route.fulfill(format === 'legacy JSON'
+        ? { status: 401, json: { error: 'that sign-in has expired; sign in again' } }
+        : { status: 401, contentType: 'application/problem+json', json: { status: 401, code: 'ticket_invalid', title: 'That sign-in has expired' } }))
+      await page.route(url => url.pathname === '/authorize', route => route.fulfill({ status: 204 }))
+      await chooseEmail(page)
+      await submitPassword(page)
+      const alert = page.getByRole('alert')
+      await expect(alert).toContainText('That sign-in has expired.')
+      await expect(page.getByText(miss, { exact: true })).toHaveCount(0)
+      await expect(field(page, 'Password')).toHaveValue('')
+      const restart = alert.getByRole('link', { name: 'Sign in again' })
+      await expect(restart).toHaveAttribute('href', target)
+      const restarted = page.waitForRequest(new URL(target, page.url()).href)
+      await restart.click()
+      await restarted
+      expect(state.seen).not.toContain('POST /v1/handoff')
+    })
+  }
 
   test('2.4 too many tries disables Sign in with a countdown', async ({ page }) => {
     await open(page)
@@ -312,6 +388,26 @@ function signInCases () {
     await expect.poll(() => state.handoffs.length).toBe(1)
   })
 
+  test('2.5 accepted recovery code clears before handoff and does not need resubmitting', async ({ page }) => {
+    const state = await twoStep(page)
+    let attempts = 0
+    await page.route('/v1/handoff', route => {
+      if (++attempts === 1) return route.fulfill({ status: 503, json: { error: 'Service unavailable' } })
+      return route.fallback()
+    })
+    await button(page, 'Use a recovery code').click()
+    const recovery = field(page, 'Recovery code')
+    await recovery.fill('ABCD-1234')
+    await button(page, 'Verify').click()
+    const retry = page.getByRole('alert').getByRole('button', { name: 'Try again' })
+    await expect(retry).toBeEnabled()
+    await expect(recovery).toHaveValue('')
+    await retry.click()
+    await expect.poll(() => state.handoffs.length).toBe(1)
+    expect(attempts).toBe(2)
+    expect(state.seen.filter(call => call === 'POST /v1/auth/mfa')).toHaveLength(1)
+  })
+
   test('2.5 a wrong code before either limit shows the wrong-code error', async ({ page }, info) => {
     await twoStep(page)
     await paste(page, '000000')
@@ -361,6 +457,56 @@ function signInCases () {
     expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe(target)
     expect(state.seen).toContain('POST /v1/handoff')
     expect(await page.evaluate(() => document.documentElement.dataset.handoffFade)).toBe('0.24s')
+  })
+
+  test('2.7 a delayed client lookup preserves the authorization request', async ({ page }) => {
+    const state = await installAccountsFake(page)
+    let releaseClient!: () => void
+    const held = new Promise<void>(resolve => { releaseClient = resolve })
+    await page.route('/v1/auth/clients/fluidd', async route => {
+      await held
+      return route.fallback()
+    })
+    await page.clock.install()
+    try {
+      const requested = page.waitForRequest('/v1/auth/clients/fluidd')
+      await page.goto('/signin?return=' + encodeURIComponent(target))
+      await requested
+      await page.clock.fastForward(900)
+      await chooseEmail(page)
+      const accepted = page.waitForResponse('/v1/auth/sign-in')
+      await submitPassword(page)
+      expect((await accepted).ok()).toBe(true)
+      await expect(field(page, 'Password')).toHaveValue('')
+      expect(state.seen).not.toContain('POST /v1/handoff')
+      releaseClient()
+      await expect.poll(() => state.handoffs.length).toBe(1)
+      expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe(target)
+    } finally {
+      releaseClient()
+    }
+  })
+
+  test('2.7 a failed client lookup can be retried without reposting credentials', async ({ page }) => {
+    const state = await installAccountsFake(page)
+    let attempts = 0
+    await page.route('/v1/auth/clients/fluidd', route => {
+      if (++attempts === 1) return route.fulfill({ status: 503, json: { error: 'Service unavailable' } })
+      return route.fallback()
+    })
+    await page.goto('/signin?return=' + encodeURIComponent(target))
+    await chooseEmail(page)
+    await submitPassword(page)
+    const alert = page.getByRole('alert').filter({ hasText: "We couldn't check which app you're signing in to." })
+    const retry = alert.getByRole('button', { name: 'Try again' })
+    await expect(retry).toBeEnabled()
+    await expect(field(page, 'Password')).toHaveValue('')
+    expect(state.seen).not.toContain('POST /v1/handoff')
+    await retry.click()
+    await expect.poll(() => state.handoffs.length).toBe(1)
+    expect(attempts).toBe(2)
+    expect(state.seen.filter(call => call === 'POST /v1/auth/sign-in')).toHaveLength(1)
+    expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe(target)
   })
 
   test('L-14 H1 is 26 px over 32 px and buttons and fields are 48 px', async ({ page }) => {
