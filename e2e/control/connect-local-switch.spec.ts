@@ -45,7 +45,7 @@ async function routes (page: Page, account: Parameters<typeof useAllRoutes>[1]) 
 }
 
 async function onCloud (page: Page) {
-  await page.goto('/')
+  await page.goto('/', { waitUntil: 'commit' })
   await ready(page)
   await goToAllPrinters(page)
   await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
