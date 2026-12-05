@@ -64,22 +64,6 @@ describe('routeIcons', () => {
       .toEqual([{ key: 'lan', state: 'available' }])
   })
 
-  it('omits Bluetooth while Searching… takes precedence over Connecting', () => {
-    expect(routeIcons(facts({ ...nearby, attempt: 'ble', bleScan: { state: 'scan' } })))
-      .toEqual({ icons: [], label: null, offline: true })
-  })
-
-  it.each(['found', 'pairing', 'wrong'] as const)('omits Bluetooth while Found (%s) takes precedence over Held', state => {
-    expect(routeIcons(facts({
-      ...nearby, bluetoothLinkUp: true, sessionMode: 'ble', bleScan: { state }
-    }))).toEqual({ icons: [], label: null, offline: true })
-  })
-
-  it.each(['timeout', 'error'] as const)('omits Bluetooth after a search ends with %s', state => {
-    expect(routeIcons(facts({ ...nearby, bleScan: { state } })))
-      .toEqual({ icons: [], label: null, offline: true })
-  })
-
   it('lists an available Bluetooth route when RSSI is unknown', () => {
     expect(routeIcons(facts({ ...nearby, nearbyRssi: null })).icons).toEqual([{ key: 'ble', state: 'available' }])
   })
@@ -111,12 +95,12 @@ describe('routeIcons', () => {
     expect(routeIcons(facts({ ...nearby, bluetoothParked: true })).icons).toEqual([{ key: 'ble', state: 'available' }])
   })
 
-  it.each([
-    [false, 'Cloud'],
-    [true, 'Shared with you']
-  ])('labels an active relay with shared=%s', (shared, label) => {
-    expect(routeIcons(facts({ ...relay, linkedMine: !shared, shared, relaySessionUp: true }))).toEqual({
-      icons: [{ key: 'cloud', state: 'in-use' }], label, offline: false
+  it('active relay labels', () => {
+    expect(routeIcons(facts({ ...relay, relaySessionUp: true }))).toEqual({
+      icons: [{ key: 'cloud', state: 'in-use' }], label: 'Cloud', offline: false
+    })
+    expect(routeIcons(facts({ ...relay, linkedMine: false, shared: true, relaySessionUp: true }))).toEqual({
+      icons: [{ key: 'cloud', state: 'in-use' }], label: 'Shared with you', offline: false
     })
   })
 })

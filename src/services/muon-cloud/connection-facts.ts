@@ -2,8 +2,8 @@ import { heardRecently } from '@/services/muon-ble/heard'
 import {
   bluetoothCarrying, bluetoothDeviceFor, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening
 } from '@/services/muon-ble/link'
-import { isPrinter, nearbyState, rememberedName, type NearbyPrinter } from '@/services/muon-ble/nearby'
-import { advertEndpointPrefix, bluetoothSupport, type ChooserScope } from '@/services/muon-ble/webBluetooth'
+import { isPrinter, nearbyState } from '@/services/muon-ble/nearby'
+import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import type { DirectoryEntry } from './directory'
 import { relaySessionUp, relaySessionUpSince } from './endpoint-hooks'
 import { localRoute, type LocalRouteInput } from './local-route'
@@ -49,14 +49,6 @@ export interface ConnectionSources {
   now?: number;
 }
 
-function matchesChooserScope (scope: ChooserScope, id: string | undefined, nearby: NearbyPrinter | undefined): boolean {
-  switch (scope.kind) {
-    case 'all': return true
-    case 'endpoint': return advertEndpointPrefix(nearby?.advert?.endpointPrefix ?? id) === scope.prefix
-    case 'name': return (nearby ? nearby.deviceName : id && rememberedName(id)) === scope.name
-  }
-}
-
 /** Read the existing route facts without probing or starting a connection. */
 export function buildConnectionFacts (entry: DirectoryEntry, sources: ConnectionSources): ConnectionFacts {
   const id = entry.endpointId ?? entry.cloud?.id
@@ -76,15 +68,6 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
   const canReachRelay = (sources.cloudReachable ?? reachState.reachable) && relayPresent
   const paired = !!(nearby?.endpointId || nearby?.held || (id && bluetoothDeviceFor(id)))
   const heard = heardRecently(nearby, sources.now ?? nearbyState.now)
-  const { choosing, choosingScope } = nearbyState
-  let bleScan: ConnectionFacts['bleScan'] = { state: 'idle' }
-  if (!carrying && !linkUp) {
-    if (nearby && heard && !paired) {
-      bleScan = { state: 'found', localName: nearby.localName }
-    } else if (choosing && !heard && choosingScope && matchesChooserScope(choosingScope, id, nearby)) {
-      bleScan = { state: 'scan' }
-    }
-  }
   const retry = sources.retry
   const drop = retry
     ? { route: retry.route, secondsLeft: Math.max(0, Math.ceil((retry.until - now) / 1000)) }
@@ -101,7 +84,7 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
     bluetoothSupported: sources.bluetoothSupported ?? bluetoothSupport().supported,
     bluetoothPaired: paired,
     bluetoothHeard: heard,
-    bleScan,
+    bleScan: { state: 'idle' }, // TODO(E05-T22): Read the printer search state from find-printer.ts.
     nearbyRssi: null, // SPEC 21.13: develop has no advertisement RSSI until E05-T10.
     bluetoothCarrying: carrying,
     bluetoothParked: false, // E05-T21 will supply the parked-link state.

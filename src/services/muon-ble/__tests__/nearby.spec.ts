@@ -1,30 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { clearNearby, dropBluetoothHold, holdBluetooth, isPrinter, lookNearby, nearbyState, permittedPrinterFor, rememberedName, startNearby, stopNearby } from '../nearby'
 import { heardRecently } from '../heard'
-import { chooserOptions, MUON_BLE_SERVICE, type BleDevice } from '../webBluetooth'
-import { advert, EID, fakeBluetooth, fakePrinter, info, OTHER_EID, removeBluetooth } from './fakes'
+import { chooserOptions } from '../webBluetooth'
+import { advert, EID, fakeBluetooth, fakePrinter, OTHER_EID, removeBluetooth } from './fakes'
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
-
-function printerWithPendingInfo () {
-  const { device } = fakePrinter()
-  let startRead!: () => void
-  let resolveInfo!: (value: DataView) => void
-  const readStarted = new Promise<void>(resolve => { startRead = resolve })
-  const infoValue = new Promise<DataView>(resolve => { resolveInfo = resolve })
-  vi.spyOn(device.gatt, 'getPrimaryService').mockImplementationOnce(async uuid => {
-    expect(uuid).toBe(MUON_BLE_SERVICE)
-    return {
-      getCharacteristic: async () => ({
-        readValue: () => {
-          startRead()
-          return infoValue
-        }
-      })
-    }
-  })
-  return { device, readStarted, finishInfo: () => resolveInfo(new DataView(info().buffer)) }
-}
 
 beforeEach(() => {
   localStorage.clear()
@@ -146,105 +126,6 @@ describe('Look nearby for one printer (KAN-2470)', () => {
     expect(await lookNearby({ endpointId: EID })).toBeNull()
     expect(requests).toHaveLength(1)
     expect(nearbyState.error).toBeNull()
-  })
-
-  it.each([
-    new DOMException('User cancelled', 'NotFoundError'),
-    new Error('Chooser failed')
-  ])('keeps the newer chooser open when the older chooser rejects with $name', async error => {
-    const { bt } = fakeBluetooth()
-    let rejectOlder!: (error: Error) => void
-    let rejectNewer!: (error: Error) => void
-    bt.requestDevice
-      .mockImplementationOnce(() => new Promise<BleDevice>((resolve, reject) => { rejectOlder = reject }))
-      .mockImplementationOnce(() => new Promise<BleDevice>((resolve, reject) => { rejectNewer = reject }))
-    const older = lookNearby({ endpointId: EID })
-    const newer = lookNearby({ name: 'second' })
-
-    rejectOlder(error)
-    expect(await older).toBeNull()
-    const { choosing, choosingScope, error: chooserError, errorDetail } = nearbyState
-    rejectNewer(new DOMException('User cancelled', 'NotFoundError'))
-    expect(await newer).toBeNull()
-
-    expect({ choosing, choosingScope, error: chooserError, errorDetail }).toEqual({
-      choosing: true, choosingScope: { kind: 'name', name: 'second' }, error: null, errorDetail: null
-    })
-    expect(nearbyState).toMatchObject({ choosing: false, choosingScope: null, error: null, errorDetail: null })
-  })
-
-  it('records an older chooser that returns a device while the newer chooser is open', async () => {
-    const printer = fakePrinter()
-    const { bt } = fakeBluetooth()
-    let resolveOlder!: (device: BleDevice) => void
-    let rejectNewer!: (error: Error) => void
-    bt.requestDevice
-      .mockImplementationOnce(() => new Promise<BleDevice>(resolve => { resolveOlder = resolve }))
-      .mockImplementationOnce(() => new Promise<BleDevice>((resolve, reject) => { rejectNewer = reject }))
-    const older = lookNearby({ endpointId: EID })
-    const newer = lookNearby({ name: 'second' })
-
-    resolveOlder(printer.device)
-    const result = await older
-    const { choosing, choosingScope } = nearbyState
-    rejectNewer(new DOMException('User cancelled', 'NotFoundError'))
-    await newer
-
-    expect(result).toMatchObject({ deviceId: printer.device.id, endpointId: EID })
-    expect(nearbyState.printers).toEqual([result])
-    expect(rememberedName(EID)).toBe(printer.device.name)
-    expect({ choosing, choosingScope }).toEqual({ choosing: true, choosingScope: { kind: 'name', name: 'second' } })
-  })
-
-  it.each(['before', 'after'] as const)('records the older pick when the newer chooser is dismissed %s INFO resolves', async dismissal => {
-    const printer = printerWithPendingInfo()
-    const { bt } = fakeBluetooth({ chosen: printer.device })
-    let rejectNewer!: (error: Error) => void
-    bt.requestDevice
-      .mockResolvedValueOnce(printer.device)
-      .mockImplementationOnce(() => new Promise<BleDevice>((resolve, reject) => { rejectNewer = reject }))
-    const older = lookNearby({ endpointId: EID })
-    await printer.readStarted
-    const newer = lookNearby({ name: 'second' })
-    const dismissNewer = () => rejectNewer(new DOMException('User cancelled', 'NotFoundError'))
-    if (dismissal === 'before') {
-      dismissNewer()
-      expect(await newer).toBeNull()
-    }
-
-    printer.finishInfo()
-    const result = await older
-    const { choosing, choosingScope, error, errorDetail } = nearbyState
-    if (dismissal === 'after') {
-      dismissNewer()
-      expect(await newer).toBeNull()
-    }
-
-    expect(result).toMatchObject({ deviceId: printer.device.id, endpointId: EID })
-    expect(nearbyState.printers).toEqual([result])
-    expect(heardRecently(result)).toBe(true)
-    expect(await permittedPrinterFor(EID)).toBe(result)
-    expect({ choosing, choosingScope, error, errorDetail }).toEqual({
-      choosing: dismissal === 'after',
-      choosingScope: dismissal === 'after' ? { kind: 'name', name: 'second' } : null,
-      error: null,
-      errorDetail: null
-    })
-    expect(nearbyState).toMatchObject({ choosing: false, choosingScope: null, error: null, errorDetail: null })
-  })
-
-  it('records one sighting when overlapping choosers pick the same printer', async () => {
-    const printer = printerWithPendingInfo()
-    fakeBluetooth({ chosen: printer.device })
-    const older = lookNearby({ endpointId: EID })
-    await printer.readStarted
-    const newer = await lookNearby({ name: printer.device.name })
-    printer.finishInfo()
-    const result = await older
-
-    expect(newer).toMatchObject({ deviceId: printer.device.id, endpointId: EID })
-    expect(result).toBe(newer)
-    expect(nearbyState.printers).toEqual([newer])
   })
 
   it('uses getDevices when the browser has it, and the chooser when it is undefined', async () => {

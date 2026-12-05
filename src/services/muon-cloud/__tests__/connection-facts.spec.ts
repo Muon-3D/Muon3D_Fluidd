@@ -5,8 +5,8 @@ import { routeMode } from '../route-choice'
 import { relaySessionUp } from '../endpoint-hooks'
 import { cloudState } from '../state'
 import { bluetoothCarrying, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening } from '@/services/muon-ble/link'
-import { lookNearby, nearbyState, startNearby, stopNearby, type NearbyPrinter } from '@/services/muon-ble/nearby'
-import { advert, EID, fakeBluetooth, fakePrinter, OTHER_EID, removeBluetooth } from '@/services/muon-ble/__tests__/fakes'
+import { lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
+import { fakeBluetooth, removeBluetooth } from '@/services/muon-ble/__tests__/fakes'
 import { routeIcons } from '@/services/printers-page/route-icons'
 
 vi.mock('../route-choice', async importOriginal => ({
@@ -145,167 +145,15 @@ describe('buildConnectionFacts', () => {
     expect(routeIcons(facts).icons).toEqual([{ key: 'lan', state: 'in-use' }])
   })
 
-  it('shows Searching for all unheard printers during an untargeted chooser', () => {
-    const { choosing, choosingScope, printers } = nearbyState
-    nearbyState.choosing = true
-    nearbyState.choosingScope = { kind: 'all' }
-    nearbyState.printers = [nearby]
-    try {
-      expect(buildConnectionFacts(entry(), sources)).toMatchObject({
-        bluetoothHeard: true, bleScan: { state: 'idle' }, nearbyRssi: null
-      })
-      expect(buildConnectionFacts(entry({ endpointId: 'other' }), sources)).toMatchObject({
-        bluetoothHeard: false, bleScan: { state: 'scan' }, nearbyRssi: null
-      })
-      expect(buildConnectionFacts(entry({ endpointId: EID }), sources).bleScan.state).toBe('scan')
-    } finally {
-      nearbyState.choosing = choosing
-      nearbyState.choosingScope = choosingScope
-      nearbyState.printers = printers
-    }
-  })
-
-  it('shows Searching only for the unheard printer matching the chooser target prefix', async () => {
+  it('keeps Bluetooth search idle while the browser chooser is open', async () => {
     fakeBluetooth()
-    const endpointId = EID.slice(0, 16) + OTHER_EID.slice(16)
-    const choosing = lookNearby({ endpointId: EID.toUpperCase() })
+    const choosing = lookNearby()
     try {
-      expect(nearbyState.choosingScope).toEqual({ kind: 'endpoint', prefix: EID.slice(0, 16) })
-      expect(buildConnectionFacts(entry({ endpointId: ` ${endpointId.toUpperCase()} ` }), sources).bleScan.state).toBe('scan')
-      expect(buildConnectionFacts(entry({ endpointId: OTHER_EID }), sources).bleScan.state).toBe('idle')
-      expect(buildConnectionFacts(entry({ endpointId, nearby: { ...nearby, endpointId } }), sources)).toMatchObject({
-        bluetoothHeard: true, bleScan: { state: 'idle' }
-      })
+      expect(nearbyState.choosing).toBe(true)
+      expect(buildConnectionFacts(entry(), sources).bleScan).toEqual({ state: 'idle' })
     } finally {
       await choosing
       removeBluetooth()
-    }
-    expect(nearbyState.choosingScope).toBeNull()
-    expect(buildConnectionFacts(entry({ endpointId }), sources).bleScan.state).toBe('idle')
-  })
-
-  it('shows Searching only for unheard printers with the exact device name in a name-only chooser', async () => {
-    fakeBluetooth()
-    const localName = 'walnut-8987'
-    const named = entry({ endpointId: EID, nearby: { ...nearby, endpointId: EID, localName, deviceName: localName, heardAt: 0 } })
-    const other = entry({
-      endpointId: OTHER_EID,
-      nearby: { ...nearby, endpointId: OTHER_EID, localName: localName.toUpperCase(), deviceName: localName.toUpperCase(), heardAt: 0 }
-    })
-    const unknown = entry({ endpointId: null, name: localName })
-    const choosing = lookNearby({ name: localName })
-    try {
-      expect(buildConnectionFacts(named, sources).bleScan.state).toBe('scan')
-      expect(buildConnectionFacts(other, sources).bleScan.state).toBe('idle')
-      expect(buildConnectionFacts(unknown, sources).bleScan.state).toBe('idle')
-    } finally {
-      await choosing
-      removeBluetooth()
-    }
-  })
-
-  it.each([
-    ['Device Name', 'scan'],
-    ['walnut-8987', 'idle']
-  ])('reports the name-only chooser for %s as %s when device and advert names differ', async (name, state) => {
-    const printer = fakePrinter({ name: 'Device Name', watch: true })
-    const { printers } = nearbyState
-    localStorage.clear()
-    nearbyState.printers = []
-    const { bt } = fakeBluetooth({ chosen: printer.device })
-    try {
-      await startNearby()
-      const sighting = (await lookNearby())!
-      printer.advertise(advert(0), 'walnut-8987')
-      expect(sighting.localName).toBe('walnut-8987')
-      sighting.heardAt = 0
-      bt.requestDevice.mockRejectedValueOnce(new DOMException('User cancelled', 'NotFoundError'))
-      const choosing = lookNearby({ name })
-      const scan = buildConnectionFacts(entry({ endpointId: EID, nearby: sighting }), sources).bleScan.state
-      await choosing
-      expect(scan).toBe(state)
-    } finally {
-      stopNearby()
-      removeBluetooth()
-      nearbyState.printers = printers
-      localStorage.clear()
-    }
-  })
-
-  it('keeps a printer with only an advertised name idle in a name-only chooser', async () => {
-    fakeBluetooth()
-    const choosing = lookNearby({ name: 'walnut-8987' })
-    const scan = buildConnectionFacts(entry({
-      nearby: { ...nearby, device: fakePrinter({ name: null }).device, localName: 'walnut-8987', heardAt: 0 }
-    }), sources).bleScan.state
-    await choosing
-    removeBluetooth()
-    expect(scan).toBe('idle')
-  })
-
-  it.each([
-    [null, EID, 'scan'],
-    [OTHER_EID, EID, 'scan'],
-    [EID, OTHER_EID, 'idle']
-  ])('uses the advert prefix for a printer with directory id %s and advertised id %s', async (endpointId, advertisedId, state) => {
-    fakeBluetooth()
-    const choosing = lookNearby({ endpointId: EID })
-    const scan = buildConnectionFacts(entry({
-      endpointId,
-      nearby: {
-        ...nearby,
-        endpointId,
-        heardAt: 0,
-        advert: { endpointPrefix: advertisedId.slice(0, 16).toUpperCase(), busy: false, unclaimed: false }
-      }
-    }), sources).bleScan.state
-    await choosing
-    removeBluetooth()
-    expect(scan).toBe(state)
-  })
-
-  it('matches a name chooser using the device name recorded by the last chooser when there is no sighting', async () => {
-    fakeBluetooth()
-    const storageKey = 'muon.ble.printers'
-    const previous = localStorage.getItem(storageKey)
-    const localName = 'walnut-8987'
-    localStorage.setItem(storageKey, JSON.stringify({ device: { endpointId: 'm1', localName } }))
-    const choosing = lookNearby({ name: localName })
-    try {
-      expect(buildConnectionFacts(entry(), sources).bleScan.state).toBe('scan')
-    } finally {
-      await choosing
-      removeBluetooth()
-      if (previous === null) localStorage.removeItem(storageKey)
-      else localStorage.setItem(storageKey, previous)
-    }
-  })
-
-  it('shows Searching for all unheard printers when the chooser id is unusable and has no name', async () => {
-    fakeBluetooth()
-    const choosing = lookNearby({ endpointId: 'not-an-endpoint-id' })
-    try {
-      expect(buildConnectionFacts(entry({ endpointId: EID }), sources).bleScan.state).toBe('scan')
-      expect(buildConnectionFacts(entry({ endpointId: OTHER_EID }), sources).bleScan.state).toBe('scan')
-      expect(buildConnectionFacts(entry({ endpointId: null }), sources).bleScan.state).toBe('scan')
-    } finally {
-      await choosing
-      removeBluetooth()
-    }
-  })
-
-  it('reports a fresh Bluetooth advertisement matching the printer prefix as found before pairing', () => {
-    const { printers } = nearbyState
-    const endpointPrefix = '0123456789abcdef'
-    nearbyState.printers = [{
-      ...nearby, endpointId: null, advert: { endpointPrefix, busy: false, unclaimed: false }
-    }]
-    try {
-      expect(buildConnectionFacts(entry({ endpointId: endpointPrefix + endpointPrefix }), sources)).toMatchObject({
-        bluetoothPaired: false, bluetoothHeard: true, bleScan: { state: 'found', localName: nearby.localName }, nearbyRssi: null
-      })
-    } finally {
-      nearbyState.printers = printers
     }
   })
 

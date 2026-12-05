@@ -20,8 +20,8 @@ import {
   bluetoothAvailable,
   bluetoothSupport,
   choosePrinter,
+  type ChooserTarget,
   chooserDismissed,
-  chooserScope,
   decodeAdvert,
   displayName,
   MUON_BLE_COMPANY_ID,
@@ -29,9 +29,7 @@ import {
   webBluetooth,
   type BleAdvert,
   type BleAdvertisementEvent,
-  type BleDevice,
-  type ChooserScope,
-  type ChooserTarget
+  type BleDevice
 } from './webBluetooth'
 
 /** A printer this page heard over Bluetooth. */
@@ -39,8 +37,6 @@ export interface NearbyPrinter {
   /** The browser's id for the device, stable for this origin. */
   deviceId: string;
   device: BleDevice;
-  /** The BluetoothDevice name last seen for this device, used by the chooser's exact name filter. */
-  deviceName?: string | null;
   /** The advertised name, `walnut-8987`. */
   localName: string;
   /** As its screen shows it, "Walnut · 8987"; the advertised name otherwise. */
@@ -66,8 +62,6 @@ export const nearbyState = Vue.observable({
   printers: [] as NearbyPrinter[],
   /** The chooser is open. */
   choosing: false,
-  /** The chooser's filter, or null when closed. */
-  choosingScope: null as ChooserScope | null,
   error: null as string | null,
   /** What the browser said, kept for a small Details line; the plain sentence is `error`. */
   errorDetail: null as string | null,
@@ -116,28 +110,22 @@ function remember (deviceId: string, value: Remembered) {
   } catch { /* no storage: the printer is only heard again after another Look nearby */ }
 }
 
-function newSighting (device: BleDevice, localName = '', endpointId: string | null = null, heardAt = 0): NearbyPrinter {
-  return {
-    deviceId: device.id,
-    device,
-    deviceName: device.name ?? null,
-    localName,
-    display: displayName(localName) ?? localName,
-    endpointId,
-    held: false,
-    advert: null,
-    heardAt
-  }
-}
-
 /** Adds or refreshes a sighting, and returns it. */
 function upsert (device: BleDevice, fields: { localName?: string | null, endpointId?: string | null, advert?: BleAdvert | null, heard?: boolean }): NearbyPrinter {
   let p = nearbyState.printers.find(x => x.deviceId === device.id)
   if (!p) {
-    p = newSighting(device)
+    p = {
+      deviceId: device.id,
+      device,
+      localName: '',
+      display: '',
+      endpointId: null,
+      held: false,
+      advert: null,
+      heardAt: 0
+    }
     nearbyState.printers.push(p)
   }
-  p.deviceName = device.name ?? null
   if (fields.localName) {
     p.localName = fields.localName
     p.display = displayName(fields.localName) ?? fields.localName
@@ -271,8 +259,6 @@ export function plainBluetoothError (error: unknown): string {
   return "Couldn't read the printer over Bluetooth. Try again."
 }
 
-let chooserRequestId = 0
-
 /**
  * Look nearby: the browser's chooser, then the chosen printer's `INFO`. Call
  * it straight from a click. With a `target` the chooser lists only that
@@ -280,35 +266,29 @@ let chooserRequestId = 0
  * person closed the chooser.
  */
 export async function lookNearby (target?: ChooserTarget | null): Promise<NearbyPrinter | null> {
-  const requestId = ++chooserRequestId
   nearbyState.error = null
   nearbyState.errorDetail = null
-  nearbyState.choosingScope = chooserScope(target)
   nearbyState.choosing = true
   try {
     const chosen = await choosePrinter(target)
-    // A newer chooser owns the status, but this pick still grants access to its printer.
     remember(chosen.device.id, { endpointId: chosen.info.endpointId, localName: chosen.name })
     const printer = upsert(chosen.device, { localName: chosen.name, endpointId: chosen.info.endpointId, heard: true })
     if (listening) watch(chosen.device, listening.signal)
     return printer
   } catch (error) {
-    if (requestId === chooserRequestId && !chooserDismissed(error)) {
+    if (!chooserDismissed(error)) {
       nearbyState.error = plainBluetoothError(error)
       nearbyState.errorDetail = String((error as Error)?.message ?? error)
     }
     return null
   } finally {
-    if (requestId === chooserRequestId) {
-      nearbyState.choosing = false
-      nearbyState.choosingScope = null
-    }
+    nearbyState.choosing = false
   }
 }
 
 /**
- * The device name this browser recorded when it chose the printer, stored as
- * `localName`. The chooser uses it when its EndpointId can't be matched (KAN-2516).
+ * The name this printer advertised when this browser last chose it, for the
+ * chooser's name filter when its EndpointId can't be matched (KAN-2516).
  * Undefined when it was never chosen here.
  */
 export function rememberedName (endpointId: string): string | undefined {
