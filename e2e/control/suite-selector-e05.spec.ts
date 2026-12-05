@@ -161,6 +161,14 @@ test.describe('cloud', () => {
     }))
     expect(width).toBeLessThanOrEqual(360)
     expect(scroll).toBeLessThanOrEqual(client + 1)
+    const copy = await rows.locator('.suite-menu__name, .suite-menu__description').evaluateAll(async elements => {
+      await document.fonts.ready
+      return elements.map(el => ({ text: el.textContent, scroll: el.scrollWidth, client: el.clientWidth }))
+    })
+    expect(copy).toHaveLength(8)
+    for (const { text, scroll, client } of copy) {
+      expect(scroll, `Menu text fits: ${text}`).toBeLessThanOrEqual(client + 1)
+    }
     if (!isMobile) {
       const measure = () => page.evaluate(() => performance.getEntriesByName('e05:suite-menu-open', 'measure').at(-1)?.duration)
       await expect.poll(measure).toBeDefined()

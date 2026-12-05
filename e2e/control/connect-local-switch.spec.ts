@@ -12,10 +12,6 @@ test.use({ serviceWorkers: 'block' })
 const A = `http://localhost:${MOCK_PORT}`
 const B = `http://127.0.0.1:${MOCK_PORT}`
 const SECOND = { id: '8f21abcd'.repeat(8), name: 'Sloe 8f21' }
-// Route activation has its own deadline. Give its socket time to open before
-// checking the ordering and the data on the new connection.
-const CLOUD_CONNECT_MS = 30_000
-const LAN_CONNECT_MS = 45_000
 const item = (page: Page, name: string) => page.locator('.v-list-item').getByText(name, { exact: true })
 const where = (page: Page) => page.evaluate(async () => {
   const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
@@ -51,7 +47,7 @@ async function onCloud (page: Page) {
   await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).click()
   await item(page, 'Connect through Muon3D').click()
-  await expect.poll(() => where(page), { timeout: CLOUD_CONNECT_MS }).toMatchObject({ socketOpen: true, mode: 'cloud' })
+  await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'cloud' })
   await expect(page.getByTestId('printer-switch').first()).toContainText(/Boxwood/i)
 }
 
@@ -84,7 +80,7 @@ test.describe('Connect locally', () => {
         }
         await expect(item(page, 'Connect locally')).toBeVisible()
         await item(page, 'Connect locally').click()
-        await expect.poll(() => where(page), { timeout: LAN_CONNECT_MS }).toMatchObject({ apiUrl: A, socketOpen: true, activeCloud: null, mode: 'lan' })
+        await expect.poll(() => where(page)).toMatchObject({ apiUrl: A, socketOpen: true, activeCloud: null, mode: 'lan' })
         await expect(page).toHaveURL(/\/boxwood-367a$/)
         await goToAllPrinters(page)
         await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
@@ -114,7 +110,7 @@ test.describe('Connect locally', () => {
       }
       await expect(item(page, 'Connect locally')).toBeVisible()
       await item(page, 'Connect locally').click()
-      await expect.poll(() => where(page), { timeout: LAN_CONNECT_MS }).toMatchObject({ apiUrl: A, socketOpen: true, activeCloud: null, mode: 'lan' })
+      await expect.poll(() => where(page)).toMatchObject({ apiUrl: A, socketOpen: true, activeCloud: null, mode: 'lan' })
       await expect(page.getByTestId('printer-switch').first()).toContainText('Ready')
     })
   }
@@ -178,7 +174,7 @@ test.describe('switching printers', () => {
           await reachOnLan(page)
           await menu(page, isMobile)
           await item(page, 'Connect locally').click()
-          await expect.poll(() => where(page), { timeout: LAN_CONNECT_MS }).toMatchObject({ apiUrl: A, socketOpen: true, activeCloud: null })
+          await expect.poll(() => where(page)).toMatchObject({ apiUrl: A, socketOpen: true, activeCloud: null })
         }
         await page.evaluate(() => { (window as any).__switchDocument = 'same document' })
         await discoverSecond(page)
@@ -191,7 +187,7 @@ test.describe('switching printers', () => {
           await page.getByTestId('printer-switch').first().click()
           await page.locator('.muon-card').filter({ hasText: SECOND.name }).click()
         }
-        await expect.poll(() => where(page), { timeout: LAN_CONNECT_MS }).toMatchObject({ apiUrl: B, socketOpen: true, activeCloud: null })
+        await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true, activeCloud: null })
         await expect(page.getByTestId('printer-switch').first()).toContainText(/Sloe/i)
         await expect(page).toHaveURL(/\/sloe-8f21(?:-[a-z0-9]+)?$/)
         const closed = events.findIndex(e => e.printer === 'A' && e.event === 'close')
