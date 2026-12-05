@@ -10,12 +10,26 @@
     >
       <span /><span /><span />
     </div>
+    <InlineAlert
+      v-if="!loadingChoices && clientLookupFailed"
+      variant="danger"
+    >
+      We couldn't check which app you're signing in to.
+      <AuthButton
+        variant="link"
+        :disabled="busy || clientChecking"
+        @click="retryClient(fadeOutAndGo)"
+      >
+        Try again
+      </AuthButton>
+    </InlineAlert>
     <AuthScreens
-      v-else
+      v-if="!loadingChoices"
       ref="screens"
       v-slot="{ screen, show }"
       :initial-screen="initialScreen"
       :focus-inputs="desktop"
+      :focus-filled-inputs="screenName === 'choose'"
       @screen-change="setScreen"
     >
       <TwoStepScreen
@@ -93,7 +107,7 @@
         <form
           class="signin-form"
           novalidate
-          @submit.prevent="continueWithEmail(show, fadeOutAndGo)"
+          @submit.prevent="continueWithEmail(show)"
         >
           <AuthField
             id="accounts-signin-email"
@@ -155,7 +169,7 @@
           </p>
           <AuthButton
             variant="secondary"
-            @click="changeEmail(show)"
+            @click="backToSignIn(show)"
           >
             Back to sign-in
           </AuthButton>
@@ -181,7 +195,7 @@
               type="password"
               autocomplete="current-password"
               :error="fieldError"
-              :disabled="busy || needsHandoff"
+              :disabled="busy || needsHandoff || issue?.kind === 'expired'"
             />
           </template>
           <template v-else>
@@ -222,6 +236,14 @@
             <template v-else-if="issue?.kind === 'offline'">
               {{ offlineCopy }}
             </template>
+            <template v-else-if="issue?.kind === 'expired'">
+              That sign-in has expired.
+              <a
+                v-if="clientChecked"
+                class="auth-link"
+                :href="validReturn || '/signin'"
+              >Sign in again</a>
+            </template>
             <template v-else-if="issue?.kind === 'suspended'">
               This account is suspended. Contact us through <a
                 class="auth-link"
@@ -243,24 +265,17 @@
           <AuthButton
             v-else
             type="submit"
-            :disabled="busy || limited || needsHandoff"
+            :disabled="busy || limited || needsHandoff || issue?.kind === 'expired'"
             :loading="busy"
           >
             {{ screen === 'password' ? 'Sign in' : 'Send reset link' }}
           </AuthButton>
         </form>
         <template v-if="screen === 'password'">
+          <!-- TODO(E02-T21): Add the emailed sign-in link action when the 4.x screens ship. -->
           <AuthButton
             variant="link"
             class="signin-alternative auth-small"
-            :disabled="busy || !hooks.emailLink"
-            @click="openEmailLink(show, fadeOutAndGo)"
-          >
-            Email me a sign-in link instead
-          </AuthButton>
-          <AuthButton
-            variant="link"
-            class="signin-alternative signin-forgot auth-small"
             :disabled="busy"
             @click="openForgot(show)"
           >
@@ -314,13 +329,6 @@ interface SignInHooks {
   offer?: (round: 1 | 2) => Promise<void>
   known?: (accounts: KnownAccount[]) => void
   passkey?: () => void
-  emailLink?: (context: {
-    email: string
-    clientId: string | null
-    returnTo: string | undefined
-    done: (session: SignInSession) => void
-    requireMfa: (token: string, receivedAt: number) => void
-  }) => void
 }
 
 export const signInHooks: InjectionKey<SignInHooks> = Symbol('SignIn hooks')
@@ -338,6 +346,8 @@ type Show = (screen: string, direction?: 'forward' | 'back') => void
 type Go = (url: string) => void
 type Notice = { text: string, variant: 'danger' | 'warning' }
 type Challenge = { token: string, receivedAt: number, method: 'password' | 'link' }
+type SignInIssue = AuthIssue | { kind: 'expired', code?: string, requestId?: string | null }
+const unavailableProviders = providerIds.map(id => ({ id, enabled: false }))
 
 function queryNotice (error: unknown, providerId: unknown): Notice | null {
   const provider = providerIds.find(id => id === providerId)
@@ -350,7 +360,8 @@ function queryNotice (error: unknown, providerId: unknown): Notice | null {
     case 'provider_failed':
       return { text: `${provider ? name : 'Provider'} sign-in didn't work. Try again, or use another way.`, variant: 'danger' }
     case 'provider_email_unverified':
-      return { text: `Your ${name} account hasn't confirmed this email. Continue with your email instead and we'll send you a link.`, variant: 'danger' }
+      // TODO(E02-T21): Restore the emailed-link continuation from SPEC 8.13 when it ships.
+      return { text: `Your ${name} account hasn't confirmed this email. Continue with your email instead.`, variant: 'danger' }
     case 'two_step_timeout':
       return { text: 'That took too long. Sign in again.', variant: 'warning' }
     case 'two_step_tries':
@@ -389,10 +400,16 @@ export default defineComponent({
     const desktop = ref(false)
     provide(signInFocus, desktop)
     const loadingChoices = ref(initialScreen === 'choose')
-    const providers = ref<Provider[]>()
+    const configuredProviders = ref<Provider[]>()
+    const canFinishProviderSignIn = vm.$router.getRoutes().some(route => route.name === 'SignInFinish')
     const client = ref<Awaited<ReturnType<typeof getClient>>>(null)
     const clientName = computed(() => client.value?.name ?? 'your MUON3D account')
     const clientChecked = ref(!returnTo)
+    const clientChecking = ref(false)
+    const clientLookupFailed = ref(false)
+    const providers = computed(() =>
+      canFinishProviderSignIn && clientChecked.value ? configuredProviders.value : unavailableProviders
+    )
     const nextPath = computed(() => safeReturn(returnTo, client.value?.id ?? null))
     const validReturn = computed(() => nextPath.value === '/account' ? undefined : nextPath.value)
     const forwardQuery = computed(() => {
@@ -405,7 +422,7 @@ export default defineComponent({
     const email = ref('')
     const password = ref('')
     const fieldError = ref('')
-    const issue = ref<AuthIssue | null>(null)
+    const issue = ref<SignInIssue | null>(null)
     const notice = ref(initialScreen === 'choose' ? queryNotice(query.error, query.provider) : null)
     const challenge = ref<Challenge | null>(null)
     const limits = ref(0)
@@ -417,6 +434,7 @@ export default defineComponent({
     let mounted = true
     let knownTimer: number | undefined
     let pendingClient: Promise<void> | undefined
+    let pendingFinish: { session: SignInSession, method: Challenge['method'] } | null = null
 
     function setTitle () {
       const heading = headings[screenName.value]
@@ -424,7 +442,7 @@ export default defineComponent({
     }
 
     function focusInitialEmail () {
-      if (desktop.value) {
+      if (desktop.value || (initialScreen === 'choose' && query.error === 'provider_email_unverified')) {
         const field = document.getElementById(initialScreen === 'choose' ? 'accounts-signin-email' : 'accounts-reset-email')
         field?.focus()
       }
@@ -451,7 +469,24 @@ export default defineComponent({
       password.value = ''
       challenge.value = null
       needsHandoff.value = false
+      pendingFinish = null
       busy.value = false
+    }
+
+    function lookupClient () {
+      if (!clientId || pendingClient) return pendingClient
+      clientChecking.value = true
+      pendingClient = getClient(clientId).then(value => {
+        client.value = value
+        clientChecked.value = true
+        clientLookupFailed.value = false
+      }).catch(() => {
+        if (returnTo) clientLookupFailed.value = true
+      }).finally(() => {
+        pendingClient = undefined
+        clientChecking.value = false
+      })
+      return pendingClient
     }
 
     onMounted(() => {
@@ -460,19 +495,8 @@ export default defineComponent({
       window.addEventListener('online', online)
       window.addEventListener('pagehide', clearOnPageHide)
       window.addEventListener('pageshow', restoreFromCache)
-      if (clientId) {
-        const lookup = getClient(clientId).then(value => { client.value = value }).catch(() => {})
-        if (returnTo) {
-          // Keep onward links and handoff from using a return while its client is being checked.
-          let timer: number | undefined
-          const deadline = new Promise<void>(resolve => { timer = window.setTimeout(resolve, 800) })
-          pendingClient = Promise.race([lookup, deadline]).finally(() => {
-            window.clearTimeout(timer)
-            clientChecked.value = true
-          })
-        }
-      }
-      getProviders().then(value => { providers.value = value }).catch(() => {})
+      lookupClient()
+      getProviders().then(value => { configuredProviders.value = value }).catch(() => {})
 
       const expiresAt = performance.now() + 800
       function showChoices (accounts: KnownAccount[] = []) {
@@ -493,6 +517,7 @@ export default defineComponent({
     onBeforeUnmount(() => {
       mounted = false
       version++
+      pendingFinish = null
       window.clearTimeout(knownTimer)
       window.removeEventListener('online', online)
       window.removeEventListener('pagehide', clearOnPageHide)
@@ -503,6 +528,7 @@ export default defineComponent({
       version++
       if (needsHandoff.value) clearPendingSession()
       needsHandoff.value = false
+      pendingFinish = null
       const remaining = (retryUntil.get(next) ?? 0) - Date.now()
       issue.value = remaining > 0 ? { kind: 'limited', seconds: remaining / 1000 } : null
       notice.value = null
@@ -526,8 +552,12 @@ export default defineComponent({
 
     function changeEmail (show: Show) {
       if (busy.value) return
-      email.value = ''
       show('choose', 'back')
+    }
+
+    function backToSignIn (show: Show) {
+      email.value = ''
+      changeEmail(show)
     }
 
     function validateEmail () {
@@ -540,28 +570,9 @@ export default defineComponent({
       return false
     }
 
-    function continueWithEmail (show: Show, go: Go) {
+    function continueWithEmail (show: Show) {
       if (!validateEmail()) return
-      if (query.error === 'provider_email_unverified' && hooks.emailLink) {
-        openEmailLink(show, go)
-        return
-      }
       show('password')
-    }
-
-    function openEmailLink (show: Show, go: Go) {
-      const started = version
-      hooks.emailLink?.({
-        email: email.value,
-        clientId: client.value?.id ?? null,
-        returnTo: validReturn.value,
-        done: session => {
-          if (version === started) finishFactor(session, 'link', go)
-        },
-        requireMfa: (token, receivedAt) => {
-          if (version === started) startChallenge(token, 'link', show, receivedAt)
-        }
-      })
     }
 
     function openForgot (show: Show) {
@@ -612,8 +623,13 @@ export default defineComponent({
 
     async function finish (session: SignInSession, method: Challenge['method'], go: Go, started: number) {
       needsHandoff.value = true
-      if (pendingClient) await pendingClient
+      if (!clientChecked.value) {
+        pendingFinish = { session, method }
+        await pendingClient
+        if (!clientChecked.value) return
+      }
       if (version !== started) return
+      pendingFinish = null
       await finishSignIn(session, method, {
         ...handoffOptions(go, started),
         // The opaque same-origin flow is resolved by the console. Skip the optional
@@ -625,7 +641,7 @@ export default defineComponent({
     }
 
     async function signIn (show: Show, go: Go) {
-      if (busy.value || limited.value || needsHandoff.value) return
+      if (busy.value || limited.value || needsHandoff.value || issue.value?.kind === 'expired') return
       if (!password.value) {
         fieldError.value = 'Enter your password.'
         return
@@ -643,6 +659,12 @@ export default defineComponent({
         if (version !== started) return
         if (!needsHandoff.value && error instanceof ApiProblem) {
           if (error.status === 401) {
+            // The password endpoint also serves legacy JSON with the console's error message.
+            if (error.code === 'ticket_invalid' || error.detail === 'that sign-in has expired; sign in again') {
+              password.value = ''
+              issue.value = { kind: 'expired', requestId: error.request_id }
+              return
+            }
             fieldError.value = "That email and password don't match."
             return
           }
@@ -685,6 +707,20 @@ export default defineComponent({
       }
     }
 
+    async function retryClient (go: Go) {
+      await lookupClient()
+      if (!clientChecked.value || !pendingFinish || busy.value) return
+      const { session, method } = pendingFinish
+      const started = beginAction()
+      try {
+        await finish(session, method, go, started)
+      } catch (error) {
+        if (version === started) fail(error)
+      } finally {
+        if (version === started) busy.value = false
+      }
+    }
+
     async function sendReset (show: Show) {
       if (busy.value || limited.value || !validateEmail()) return
       const started = beginAction()
@@ -699,10 +735,13 @@ export default defineComponent({
     }
 
     return {
+      backToSignIn,
       challenge,
       changeEmail,
       clearCountdown,
       clientChecked,
+      clientChecking,
+      clientLookupFailed,
       clientName,
       continueWithEmail,
       desktop,
@@ -723,13 +762,14 @@ export default defineComponent({
       needsHandoff,
       notice,
       offlineCopy,
-      openEmailLink,
       openForgot,
       password,
       providers,
       resetAddressEntry,
       retry,
+      retryClient,
       scene,
+      screenName,
       screens,
       sendReset,
       serverCopy,
@@ -780,9 +820,5 @@ a.auth-link {
 
 .signin-alternative {
   align-self: flex-start;
-}
-
-.signin-forgot {
-  margin-top: -8px;
 }
 </style>

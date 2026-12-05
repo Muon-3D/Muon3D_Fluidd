@@ -97,7 +97,8 @@ export default defineComponent({
     },
     historyKey: { type: String, default: 'accountsScreen' },
     trackHistory: { type: Boolean, default: true },
-    focusInputs: { type: Boolean, default: true }
+    focusInputs: { type: Boolean, default: true },
+    focusFilledInputs: { type: Boolean, default: false }
   },
   data () {
     return {
@@ -144,10 +145,11 @@ export default defineComponent({
     focusScreen (el: Element) {
       if (el.contains(document.activeElement)) return
       const inputs = el.querySelectorAll<HTMLInputElement>('input:not([type="hidden"]):not(:disabled):not([readonly])')
-      const empty = Array.from(inputs).find(input =>
-        !input.value && input.getClientRects().length > 0 && getComputedStyle(input).visibility === 'visible'
+      const field = Array.from(inputs).find(input =>
+        (this.focusFilledInputs || !input.value) &&
+        input.getClientRects().length > 0 && getComputedStyle(input).visibility === 'visible'
       )
-      const target = (this.focusInputs ? empty : undefined) ?? el.querySelector<HTMLElement>('h1')
+      const target = (this.focusInputs ? field : undefined) ?? el.querySelector<HTMLElement>('h1')
       if (target?.tagName === 'H1' && !target.hasAttribute('tabindex')) target.tabIndex = -1
       target?.focus()
     }
