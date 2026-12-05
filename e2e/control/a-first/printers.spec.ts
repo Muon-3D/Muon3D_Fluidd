@@ -150,6 +150,8 @@ test('Add printer opens one sheet with the ways in: this network and an address'
 })
 
 test('the sheet searches the network again: the console is asked again, and it says it is looking', async ({ page }) => {
+  // Only the printer supplied by the fixture answers the LAN sweep.
+  await page.route(/^http:\/\/(?:192\.168\.|10\.)/, route => route.abort())
   const found = await withFoundPrinter(page)
   await openPrinters(page)
   await expect(page.getByTestId('found')).toBeVisible()
