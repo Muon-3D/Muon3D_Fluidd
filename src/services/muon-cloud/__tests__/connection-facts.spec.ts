@@ -5,7 +5,8 @@ import { routeMode } from '../route-choice'
 import { relaySessionUp } from '../endpoint-hooks'
 import { cloudState } from '../state'
 import { bluetoothCarrying, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening } from '@/services/muon-ble/link'
-import { nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
+import { lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
+import { EID, fakeBluetooth, OTHER_EID, removeBluetooth } from '@/services/muon-ble/__tests__/fakes'
 import { routeIcons } from '@/services/printers-page/route-icons'
 
 vi.mock('../route-choice', async importOriginal => ({
@@ -144,7 +145,7 @@ describe('buildConnectionFacts', () => {
     expect(routeIcons(facts).icons).toEqual([{ key: 'lan', state: 'in-use' }])
   })
 
-  it('uses the chooser as a search signal only for printers that have not been heard', () => {
+  it('shows Searching for all unheard printers during an untargeted chooser', () => {
     const { choosing, printers } = nearbyState
     nearbyState.choosing = true
     nearbyState.printers = [nearby]
@@ -155,10 +156,30 @@ describe('buildConnectionFacts', () => {
       expect(buildConnectionFacts(entry({ endpointId: 'other' }), sources)).toMatchObject({
         bluetoothHeard: false, bleScan: { state: 'scan' }, nearbyRssi: null
       })
+      expect(buildConnectionFacts(entry({ endpointId: EID }), sources).bleScan.state).toBe('scan')
     } finally {
       nearbyState.choosing = choosing
       nearbyState.printers = printers
     }
+  })
+
+  it('shows Searching only for the unheard printer matching the chooser target prefix', async () => {
+    fakeBluetooth()
+    const endpointId = EID.slice(0, 16) + OTHER_EID.slice(16)
+    const choosing = lookNearby({ endpointId: EID.toUpperCase() })
+    try {
+      expect(nearbyState.choosingFor).toBe(EID)
+      expect(buildConnectionFacts(entry({ endpointId }), sources).bleScan.state).toBe('scan')
+      expect(buildConnectionFacts(entry({ endpointId: OTHER_EID }), sources).bleScan.state).toBe('idle')
+      expect(buildConnectionFacts(entry({ endpointId, nearby: { ...nearby, endpointId } }), sources)).toMatchObject({
+        bluetoothHeard: true, bleScan: { state: 'idle' }
+      })
+    } finally {
+      await choosing
+      removeBluetooth()
+    }
+    expect(nearbyState.choosingFor).toBeNull()
+    expect(buildConnectionFacts(entry({ endpointId }), sources).bleScan.state).toBe('idle')
   })
 
   it('reports a fresh Bluetooth advertisement matching the printer prefix as found before pairing', () => {

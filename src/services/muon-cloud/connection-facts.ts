@@ -68,12 +68,13 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
   const canReachRelay = (sources.cloudReachable ?? reachState.reachable) && relayPresent
   const paired = !!(nearby?.endpointId || nearby?.held || (id && bluetoothDeviceFor(id)))
   const heard = heardRecently(nearby, sources.now ?? nearbyState.now)
+  const { choosing, choosingFor } = nearbyState
   let bleScan: ConnectionFacts['bleScan'] = { state: 'idle' }
   if (!carrying && !linkUp) {
     if (nearby && heard && !paired) {
       bleScan = { state: 'found', localName: nearby.localName }
-    } else if (nearbyState.choosing && !heard) {
-      // The chooser is global. Until there's a per-printer scan, only unheard printers show "Searching…".
+    } else if (choosing && !heard &&
+      (choosingFor === null || id?.trim().toLowerCase().slice(0, 16) === choosingFor.slice(0, 16))) {
       bleScan = { state: 'scan' }
     }
   }
