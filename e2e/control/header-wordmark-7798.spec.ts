@@ -4,15 +4,15 @@
  * and All printers (`/`) has no "Printers" title in the bar.
  *
  * Run on the printer-served origin (Control at the printer's own address: the e2e vite on localhost, which no
- * blacklist names) and on a hosted one (https page whose host is blacklisted, as hosted-no-origin-printer-7615.spec.ts
- * does), in dark and light, glass on and off. Desktop and phone are the two projects.
+ * blacklist names) and on a hosted one (which now has the E05 suite lock-up), in dark and light,
+ * glass on and off. Desktop and phone are the two projects.
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
 
-test.use({ serviceWorkers: 'block' })
+test.use({ printerHosted: true, serviceWorkers: 'block' })
 
 const HOSTED_HOST = 'control.e2e.test'
 const HOSTED = `https://${HOSTED_HOST}`
@@ -30,50 +30,63 @@ async function hostedPage (page: Page) {
   })
 }
 
-async function look (page: Page) {
-  return page.evaluate(() => {
+async function look (page: Page, hosted: boolean) {
+  return page.evaluate(hosted => {
     const probe = document.createElement('i')
     probe.style.color = 'var(--m3d-text)'
     const header = document.querySelector('.app-header') as HTMLElement
     header.appendChild(probe)
     const text = getComputedStyle(probe).color
     probe.remove()
-    const read = (tid: string) => {
-      const el = document.querySelector(`[data-tid="${tid}"]`) as HTMLElement
+    const read = (selector: string) => {
+      const el = document.querySelector(selector) as HTMLElement
       if (getComputedStyle(el).display === 'none') return { color: '', size: '', spacing: '', family: '', bottom: 0, height: 0, hidden: true }
       const style = getComputedStyle(el)
       const box = el.getBoundingClientRect()
       return { color: style.color, size: style.fontSize, spacing: style.letterSpacing, family: style.fontFamily, bottom: box.bottom, height: box.height }
     }
-    return { text, wordmark: read('header-wordmark'), product: read('header-product') }
-  })
+    return {
+      text,
+      wordmark: read(hosted ? '.suite__mark' : '[data-tid="header-wordmark"]'),
+      product: read(hosted ? '.suite__product' : '[data-tid="header-product"]')
+    }
+  }, hosted)
 }
 
 for (const origin of ['printer-served', 'hosted'] as const) {
+  const hosted = origin === 'hosted'
   for (const theme of ['dark', 'light'] as const) {
     test.describe(`${origin}, ${theme}`, () => {
+      if (hosted) {
+        test.use({ printerHosted: false })
+        test.afterEach(async ({ page }) => {
+          // Vite can still be fetching prefetched routes after the last assertion.
+          await page.unrouteAll({ behavior: 'ignoreErrors' })
+        })
+      }
+
       test.beforeEach(async ({ page }) => {
         await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-        if (origin === 'hosted') {
+        if (hosted) {
           await hostedPage(page)
           await page.goto(`${HOSTED}/`)
         } else {
           await page.goto('/')
         }
         await ready(page)
-        await expect(page.getByTestId('header-brand')).toBeVisible()
+        await expect(page.getByTestId(hosted ? 'suite-selector' : 'header-brand')).toBeVisible()
         // Dark is the default; the header's switch makes it light.
         if (theme === 'light') await page.getByTestId('theme-toggle').click()
         await expect(page.locator('.v-application')).toHaveClass(new RegExp(`theme--${theme}`))
       })
 
       for (const glass of [true, false]) {
-        test(`the wordmark is the text colour, 18px, untracked (glass ${glass ? 'on' : 'off'})`, async ({ page }) => {
+        test(`the wordmark uses the expected colour and size with no tracking (glass ${glass ? 'on' : 'off'})`, async ({ page, isMobile }) => {
           if (!glass) await page.evaluate(() => document.documentElement.removeAttribute('data-m3d-style'))
           else await expect(page.locator('html')).toHaveAttribute('data-m3d-style', 'glass')
-          const { text, wordmark } = await look(page)
+          const { text, wordmark } = await look(page, hosted)
           expect(wordmark.color).toBe(text)
-          expect(wordmark.size).toBe('18px')
+          expect(wordmark.size).toBe(hosted && isMobile ? '15px' : '18px')
           expect(['normal', '0px']).toContain(wordmark.spacing)
         })
       }
@@ -84,9 +97,10 @@ for (const origin of ['printer-served', 'hosted'] as const) {
       })
 
       test('the lock-up is centred in the bar, in line with the nav', async ({ page }) => {
-        const mid = await page.evaluate(() => {
+        const mid = await page.evaluate(hosted => {
           const centre = (el: Element | null) => { if (!el) return null; const b = el.getBoundingClientRect(); return b.top + b.height / 2 }
-          const text = [...document.querySelectorAll('[data-tid="header-wordmark"], [data-tid="header-product"]')].filter(el => getComputedStyle(el).display !== 'none')
+          const names = hosted ? '.suite__lockup' : '[data-tid="header-wordmark"], [data-tid="header-product"]'
+          const text = [...document.querySelectorAll(names)].filter(el => getComputedStyle(el).display !== 'none')
           const tops = text.map(el => el.getBoundingClientRect().top)
           const bottoms = text.map(el => el.getBoundingClientRect().bottom)
           return {
@@ -94,24 +108,33 @@ for (const origin of ['printer-served', 'hosted'] as const) {
             bar: centre(document.querySelector('.app-header .v-toolbar__content')),
             nav: centre(document.querySelector('[data-tid="header-place-library"]'))
           }
-        })
+        }, hosted)
         expect(Math.abs(mid.lockup - mid.bar!)).toBeLessThanOrEqual(2)
         if (mid.nav !== null) expect(Math.abs(mid.lockup - mid.nav)).toBeLessThanOrEqual(2)
       })
 
-      test('MUON3D and Control share a size, a baseline and a cap height', async ({ page }, info) => {
-        const { wordmark, product } = await look(page)
-        if (info.project.name === 'phone') {
-          // No room beside the phone bar's icons: MUON3D stands alone there.
-          expect('hidden' in product).toBe(true)
-          return
-        }
-        await expect(page.getByTestId('header-product')).toHaveText('Control')
-        expect(product.size).toBe(wordmark.size)
-        expect(product.family).toBe(wordmark.family)
-        expect(Math.abs(product.bottom - wordmark.bottom)).toBeLessThanOrEqual(1)
-        expect(Math.abs(product.height - wordmark.height)).toBeLessThanOrEqual(1)
-      })
+      if (hosted) {
+        test('MUON3D and Control use the suite lock-up', async ({ page, isMobile }) => {
+          const { product } = await look(page, true)
+          await expect(page.getByTestId('suite-selector')).toHaveText(/MUON3D\s*Control/)
+          await expect(page.getByTestId('header-brand')).toHaveCount(0)
+          expect(product.size).toBe(isMobile ? '16px' : '19px')
+        })
+      } else {
+        test('MUON3D and Control share a size, a baseline and a cap height', async ({ page, isMobile }) => {
+          const { wordmark, product } = await look(page, false)
+          if (isMobile) {
+            // No room beside the phone bar's icons: MUON3D stands alone there.
+            await expect(page.getByTestId('header-product')).toBeHidden()
+          } else {
+            await expect(page.getByTestId('header-product')).toHaveText('Control')
+            expect(product.size).toBe(wordmark.size)
+            expect(product.family).toBe(wordmark.family)
+            expect(Math.abs(product.bottom - wordmark.bottom)).toBeLessThanOrEqual(1)
+            expect(Math.abs(product.height - wordmark.height)).toBeLessThanOrEqual(1)
+          }
+        })
+      }
     })
   }
 }

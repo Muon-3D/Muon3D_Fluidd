@@ -278,7 +278,9 @@ test('offline: with the printer gone the panel keeps its last view, says so, and
   await openMacros(page, open)
   const writes = printer.called('server.database.post_item').length
   await printer.offline()
-  await expect(page.getByText('Reconnecting', { exact: false }).first()).toBeVisible({ timeout: 30_000 })
+  const banner = page.getByTestId('connection-reconnecting')
+  await expect(banner).toBeVisible({ timeout: 30_000 })
+  await expect(banner).toContainText('Reconnecting…')
   await expect(page.getByTestId('macro-panel-offline')).toContainText("isn't connected")
   await expect(row(page, 'load_filament')).toBeVisible()
   await expect(row(page, 'load_filament')).toHaveAttribute('draggable', 'false')

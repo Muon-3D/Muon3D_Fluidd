@@ -79,6 +79,8 @@ async function toBench (page: Page) {
 test('Bench is a third view: this browser\'s printer stands on its bench, drawn printing with its part growing', async ({ page }) => {
   await openPrinters(page)
   await toBench(page)
+  await expect(page.getByTestId('suite-selector')).toBeVisible()
+  await expect(page.getByTestId('header-places')).toHaveCount(0)
   // Signed out, the printers saved in this browser are one bench.
   const bench = page.getByTestId('group-saved')
   await expect(bench).toBeVisible()

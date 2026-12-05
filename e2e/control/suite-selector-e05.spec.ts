@@ -1,0 +1,323 @@
+import type { Page } from '@playwright/test'
+import { test, expect, ready, PRINTER } from '../fixtures'
+import { expectNoA11yViolations } from '../a11y'
+import { useAppearance, type Theme } from '../theme'
+import { usePrinter, PRESETS } from './printer'
+
+// The fixture rewrites config.json on every visit, including the theme reload.
+test.use({ serviceWorkers: 'block' })
+
+const selector = (page: Page) => page.getByTestId('suite-selector')
+const chevron = (page: Page) => selector(page).locator('.suite__chevron')
+const menu = (page: Page) => page.getByTestId('suite-menu')
+const headerIds = ['header-brand', 'header-places', 'header-library', 'header-place-library']
+
+async function visit (page: Page, path = '/') {
+  await page.goto(path, { waitUntil: 'commit' })
+  await ready(page)
+}
+
+async function serveSlicer (page: Page) {
+  await page.route('**/slicer/embed.html*', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<meta name="muon3d-embed-hosts" content="self"><title>Muon3D Slicer</title>'
+  }))
+}
+
+async function lockup (page: Page) {
+  return selector(page).evaluate(async button => {
+    await document.fonts.ready
+    const glyphs = (name: string) => {
+      const el = button.querySelector<HTMLElement>(`.suite__${name}`)!
+      const style = getComputedStyle(el)
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const text = range.getBoundingClientRect()
+      const canvas = document.createElement('canvas').getContext('2d')!
+      canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      const metrics = canvas.measureText(el.textContent!)
+      const baseline = text.top + metrics.fontBoundingBoxAscent
+      return {
+        size: style.fontSize,
+        weight: style.fontWeight,
+        spacing: style.letterSpacing,
+        left: text.left,
+        right: text.right,
+        baseline,
+        capHeight: canvas.measureText('H').actualBoundingBoxAscent,
+        centre: baseline + (metrics.actualBoundingBoxDescent - metrics.actualBoundingBoxAscent) / 2
+      }
+    }
+    const mark = glyphs('mark')
+    const product = glyphs('product')
+    const rule = button.querySelector('.suite__rule')!.getBoundingClientRect()
+    const arrow = button.querySelector('.suite__chevron')!.getBoundingClientRect()
+    return { mark, product, ruleHeight: rule.height, before: rule.left - mark.right, after: product.left - rule.right, arrowCentre: arrow.top + arrow.height / 2 }
+  })
+}
+
+test.describe('cloud printer header', () => {
+  test.beforeEach(async ({ page }) => {
+    await serveSlicer(page)
+    await visit(page, `${PRINTER}/jobs`)
+  })
+
+  test('2.1b Control goes home from a printer page', async ({ page }) => {
+    await expect(page.getByTestId('printer-switch')).toBeVisible()
+    await selector(page).click()
+    await page.getByTestId('suite-item-control').click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
+  })
+
+  test('the phone printer switch and Quick actions keep separate touch targets', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'Phone header controls')
+    const switcher = page.getByTestId('printer-switch')
+    const quickActions = page.getByTestId('quick-actions')
+
+    for (const width of [412, 390, 360, 320]) {
+      await test.step(`${width} px`, async () => {
+        await page.setViewportSize({ width, height: 844 })
+        await switcher.tap({ trial: true, timeout: 10_000 })
+        await quickActions.tap({ trial: true, timeout: 10_000 })
+        await page.getByTestId('estop').tap({ trial: true, timeout: 10_000 })
+      })
+    }
+  })
+})
+
+test.describe('cloud', () => {
+  test.beforeEach(async ({ page }) => {
+    await serveSlicer(page)
+    await visit(page)
+  })
+
+  test('2.1 the selector is plain text at rest', async ({ page, isMobile }) => {
+    await expect(selector(page)).toHaveText(/MUON3D\s*Control/)
+    await expect(selector(page)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(chevron(page)).toHaveCSS('opacity', isMobile ? '0.6' : '0')
+  })
+
+  test('2.1a hover shows the card', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Touch devices show the chevron at rest')
+    const fill = await selector(page).evaluate(el => {
+      const probe = document.createElement('span')
+      probe.style.backgroundColor = 'var(--m3d-fill)'
+      el.append(probe)
+      const colour = getComputedStyle(probe).backgroundColor
+      probe.remove()
+      return colour
+    })
+    const before = (await selector(page).boundingBox())!
+    await selector(page).hover()
+    await expect(selector(page)).toHaveCSS('background-color', fill)
+    await expect(chevron(page)).toHaveCSS('opacity', '0.8')
+    const after = (await selector(page).boundingBox())!
+    expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(0.5)
+  })
+
+  test('2.1 the lock-up', async ({ page, isMobile }) => {
+    const { mark, product, ruleHeight, before, after } = await lockup(page)
+    expect(mark.size).toBe(isMobile ? '15px' : '18px')
+    expect(['0px', 'normal']).toContain(mark.spacing)
+    expect(product.size).toBe(isMobile ? '16px' : '19px')
+    expect(product.weight).toBe('600')
+    expect(Math.abs(mark.baseline - product.baseline)).toBeLessThanOrEqual(1)
+    expect(Math.abs(mark.capHeight - product.capHeight)).toBeLessThanOrEqual(1)
+    expect(Math.abs(ruleHeight - 0.77 * parseFloat(mark.size))).toBeLessThanOrEqual(1)
+    expect(Math.abs(before - (isMobile ? 9 : 11))).toBeLessThanOrEqual(1)
+    expect(Math.abs(after - (isMobile ? 8 : 10))).toBeLessThanOrEqual(1)
+  })
+
+  test('R-145 the chevron is centred', async ({ page, isMobile }) => {
+    async function centred () {
+      await expect.poll(async () => {
+        const { mark, arrowCentre } = await lockup(page)
+        return Math.abs(mark.centre - arrowCentre)
+      }).toBeLessThanOrEqual(1)
+    }
+    await centred()
+    if (!isMobile) {
+      await selector(page).hover()
+      await centred()
+    }
+    await selector(page).click()
+    await expect(menu(page)).toBeVisible()
+    await centred()
+  })
+
+  test('2.1b click opens four products', async ({ page, isMobile }, info) => {
+    if (!isMobile) await page.waitForLoadState('networkidle')
+    await selector(page).click()
+    await expect(menu(page)).toBeVisible()
+    const rows = menu(page).getByRole('menuitem')
+    expect(await rows.evaluateAll(items => items.map(item => item.getAttribute('data-tid')))).toEqual(
+      ['control', 'slicer', 'library', 'app'].map(id => `suite-item-${id}`)
+    )
+    await expect(rows.first()).toHaveAttribute('aria-current', 'page')
+    await expect(rows.first()).toBeFocused()
+    await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName(/opens in a new tab$/)
+    const { width, scroll, client } = await menu(page).evaluate(el => ({
+      width: el.offsetWidth, scroll: el.scrollWidth, client: el.clientWidth
+    }))
+    expect(width).toBeLessThanOrEqual(360)
+    expect(scroll).toBeLessThanOrEqual(client + 1)
+    const copy = await rows.locator('.suite-menu__name, .suite-menu__description').evaluateAll(async elements => {
+      await document.fonts.ready
+      return elements.map(el => ({ text: el.textContent, scroll: el.scrollWidth, client: el.clientWidth }))
+    })
+    expect(copy).toHaveLength(8)
+    for (const { text, scroll, client } of copy) {
+      expect(scroll, `Menu text fits: ${text}`).toBeLessThanOrEqual(client + 1)
+    }
+    if (!isMobile) {
+      const measure = () => page.evaluate(() => performance.getEntriesByName('e05:suite-menu-open', 'measure').at(-1)?.duration)
+      await expect.poll(measure).toBeDefined()
+      const duration = (await measure())!
+      info.annotations.push({ type: 'suite menu open', description: `${duration.toFixed(2)} ms` })
+      console.log(`Suite menu open: ${duration.toFixed(2)} ms`)
+      expect(duration).toBeLessThan(100)
+    }
+    await page.getByTestId('suite-item-app').focus()
+    const qr = page.locator('.suite-menu__qr canvas')
+    if (isMobile) await expect(qr).toHaveCount(0)
+    else await expect(qr).toBeVisible()
+    await page.mouse.click(12, 400)
+    await expect(menu(page)).toBeHidden()
+  })
+
+  test('2.1b Library opens a new tab', async ({ page, context }) => {
+    await context.route('https://library.muon3d.com/**', route => route.fulfill({ contentType: 'text/html', body: '' }))
+    const current = page.url()
+    await selector(page).click()
+    const popup = page.waitForEvent('popup')
+    await page.getByTestId('suite-item-library').click()
+    await expect(await popup).toHaveURL(/^https:\/\/library\.muon3d\.com\/?$/)
+    await expect(page).toHaveURL(current)
+    await expect(menu(page)).toBeHidden()
+  })
+
+  test('2.1b Slicer stays in this tab', async ({ page, context }) => {
+    await selector(page).click()
+    await page.getByTestId('suite-item-slicer').click()
+    await expect(page).toHaveURL(/\/slice$/)
+    await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
+    expect(context.pages()).toHaveLength(1)
+  })
+
+  test('2.1b keyboard', async ({ page }) => {
+    await selector(page).focus()
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('suite-item-control')).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByTestId('suite-item-library')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(menu(page)).toBeHidden()
+    await expect(selector(page)).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(page.getByTestId('suite-item-app')).toBeFocused()
+    await page.keyboard.press('Home')
+    await expect(page.getByTestId('suite-item-control')).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(page.getByTestId('suite-item-app')).toBeFocused()
+    await page.keyboard.press('s')
+    await expect(page.getByTestId('suite-item-slicer')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(menu(page)).toBeHidden()
+    await expect(page.getByTestId('command-bar-open')).toBeFocused()
+  })
+
+  test('R-043 no Library in the bar', async ({ page }) => {
+    for (const id of headerIds) await expect(page.getByTestId(id)).toHaveCount(0)
+  })
+
+  test('2.1 the top bar existing controls', async ({ page }) => {
+    await expect(selector(page)).toHaveCount(1)
+    await expect(page.getByTestId('command-bar-open')).toHaveCount(1)
+    await expect(page.getByTestId('topbar-sign-in')).toHaveCount(1)
+    await expect(page.getByTestId('account')).toHaveCount(0)
+    for (const id of headerIds) await expect(page.getByTestId(id)).toHaveCount(0)
+  })
+
+  test('phone', async ({ page, isMobile }) => {
+    await expect(selector(page)).toBeVisible()
+    await expect(page.locator('.app-header .v-toolbar__content')).toHaveCSS('height', isMobile ? '56px' : '64px')
+    if (isMobile) {
+      await expect(chevron(page)).toHaveCSS('opacity', '0.6')
+      await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
+      await page.setViewportSize({ width: 360, height: 844 })
+      await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
+      await page.getByTestId('command-bar-open').click()
+      await expect(page.getByTestId('command-bar')).toBeVisible()
+    }
+    await expect(page.getByTestId('header-places')).toHaveCount(0)
+  })
+})
+
+test('2.1b Slicer stays in this tab from a printer page', async ({ page, context }) => {
+  await serveSlicer(page)
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await visit(page, `${PRINTER}/jobs`)
+  await selector(page).click()
+  await page.getByTestId('suite-item-slicer').click()
+  await expect(page).toHaveURL(new RegExp(`${PRINTER}/slice$`))
+  expect(context.pages()).toHaveLength(1)
+})
+
+test.describe('signed in', () => {
+  test.use({ signedIn: true })
+  test('2.1 the top bar existing controls include the avatar', async ({ page }) => {
+    await visit(page)
+    await expect(page.getByTestId('account')).toHaveCount(1)
+    await expect(page.getByTestId('topbar-sign-in')).toHaveCount(0)
+    await expect(page.getByTestId('command-bar-open')).toHaveCount(1)
+    await expect(selector(page)).toHaveCount(1)
+    for (const id of headerIds) await expect(page.getByTestId(id)).toHaveCount(0)
+  })
+})
+
+test.describe('printerHosted', () => {
+  test.use({ printerHosted: true })
+  test('2.1 the top bar existing controls include the printer-origin brand', async ({ page }) => {
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await visit(page)
+    await expect(page.getByTestId('header-brand')).toHaveCount(1)
+    await expect(selector(page)).toHaveCount(0)
+  })
+})
+
+test.describe('themes', () => {
+  test('light and dark', async ({ page, isMobile }, info) => {
+    async function capture (theme: Theme, frame: string) {
+      if (!process.env.E2E_SUITE_SCREENSHOTS) return
+      await page.screenshot({ path: info.outputPath(`${theme}-${frame}.png`), animations: 'disabled' })
+    }
+
+    const backgrounds: string[] = []
+    for (const theme of ['light', 'dark'] as const satisfies readonly Theme[]) {
+      await page.goto('about:blank')
+      await useAppearance(page, theme)
+      await visit(page)
+      const app = page.locator('.v-application').first()
+      await expect(app).toHaveClass(new RegExp(`theme--${theme}`))
+      await expect(app).not.toHaveClass(new RegExp(`theme--${theme === 'light' ? 'dark' : 'light'}`))
+      const background = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--m3d-bg').trim())
+      expect(background).not.toBe('')
+      backgrounds.push(background)
+      await expect(selector(page)).toBeVisible()
+      await capture(theme, '2.1')
+      if (!isMobile) {
+        await selector(page).hover()
+        await expect(chevron(page)).toHaveCSS('opacity', '0.8')
+        await capture(theme, '2.1a')
+      }
+      await selector(page).click()
+      await expect(menu(page)).toBeVisible()
+      await capture(theme, '2.1b')
+      await expectNoA11yViolations(page, { include: '.suite-switcher' })
+    }
+    expect(backgrounds[0]).not.toBe(backgrounds[1])
+  })
+})
