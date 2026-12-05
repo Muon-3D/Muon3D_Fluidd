@@ -123,7 +123,7 @@ export default class SuiteSelector extends Vue {
 
     performance.mark('e05:suite-menu-start')
     this.open = true
-    void this.$nextTick(() => {
+    this.$nextTick(() => {
       if (!this.open) return
       this.items[index]?.focus()
       performance.mark('e05:suite-menu-visible')
