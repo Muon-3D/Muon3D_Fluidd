@@ -165,12 +165,12 @@ test.describe('signed in', () => {
     const shared = page.getByTestId('group-shared')
     await expect(shared.getByRole('heading', { name: 'Shared with you' })).toBeVisible()
     await expect(shared.getByTestId('printer-tile-cloud:p-elder').getByTestId('shared-by')).toHaveText('from Mara')
-    // The same tag, from the same data, in Grid and in List, and only on the shared one.
+    // Grid shows the owner's name and access level. List keeps the shorter owner tag.
     for (const view of ['grid', 'list']) {
       await page.getByTestId(`view-${view}`).click()
       await expect(page.getByTestId(`view-${view}`)).toHaveAttribute('aria-pressed', 'true')
       const elder = page.getByTestId('group-shared').getByTestId(`${view === 'grid' ? 'home-card' : 'printer-tile'}-cloud:p-elder`)
-      await expect(elder.getByTestId('shared-by')).toHaveText('from Mara')
+      await expect(elder.getByTestId('shared-by')).toHaveText(view === 'grid' ? 'Shared by Mara · can print' : 'from Mara')
       await expect(page.getByTestId('shared-by')).toHaveCount(1)
     }
   })
