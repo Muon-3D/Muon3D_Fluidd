@@ -76,6 +76,8 @@ test.describe('cloud printer header', () => {
     const quickActions = page.getByTestId('quick-actions')
     const bell = page.getByTestId('notices-bell')
     const header = page.locator('.app-header')
+    const suite = selector(page)
+    await expect(suite).toHaveAccessibleName('Muon3D Control: switch product')
 
     for (const width of [412, 390, 360, 320]) {
       await test.step(`${width} px`, async () => {
@@ -83,6 +85,10 @@ test.describe('cloud printer header', () => {
         await switcher.tap({ trial: true, timeout: 10_000 })
         await quickActions.tap({ trial: true, timeout: 10_000 })
         await page.getByTestId('estop').tap({ trial: true, timeout: 10_000 })
+
+        const suiteBox = (await suite.boundingBox())!
+        expect(suiteBox.width).toBeGreaterThanOrEqual(24)
+        expect(suiteBox.height).toBeGreaterThanOrEqual(24)
 
         const bellBox = (await bell.boundingBox())!
         const headerBox = (await header.boundingBox())!
@@ -260,8 +266,13 @@ test.describe('cloud', () => {
     if (isMobile) {
       await expect(chevron(page)).toHaveCSS('opacity', '0.6')
       await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
+      for (const width of [360, 320]) {
+        await page.setViewportSize({ width, height: 844 })
+        for (const id of ['command-bar-open', 'notices-bell', 'theme-toggle', 'topbar-sign-in']) {
+          await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 })
+        }
+      }
       await page.setViewportSize({ width: 360, height: 844 })
-      await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
       await page.getByTestId('command-bar-open').click()
       await expect(page.getByTestId('command-bar')).toBeVisible()
     }

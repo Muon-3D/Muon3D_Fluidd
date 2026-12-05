@@ -663,13 +663,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       gap: 2px;
     }
 
-    &.app-header--printer .app-header__actions {
-      flex-shrink: 1;
-      min-width: 0;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
-
     .app-header__icon,
     .app-header__actions :deep(.muon-notices__bell),
     .app-header__actions :deep(.theme-toggle) {
@@ -678,17 +671,12 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  @media (max-width: 360px) {
-    .app-header--suite.app-header--phone {
-      .app-header__icon[data-tid='command-bar-open'] {
-        order: 1;
-      }
-
-      .app-header__actions {
-        flex-shrink: 1;
-        min-width: 0;
-        overflow-x: auto;
-        scrollbar-width: none;
+  @media (max-width: 384px) {
+    // The signed-out home needs room for Search, Notices, Theme and Sign in.
+    .app-header--suite.app-header--phone:not(.app-header--printer) {
+      :deep(.suite__rule),
+      :deep(.suite__product) {
+        display: none;
       }
     }
   }
@@ -697,6 +685,11 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     .app-header--suite.app-header--phone.app-header--printer {
       :deep(.v-toolbar__content) {
         padding-inline: 4px;
+      }
+
+      :deep(.suite__rule),
+      :deep(.suite__product) {
+        display: none;
       }
 
       .app-header__estop--small {
@@ -708,10 +701,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   @media (max-width: 340px) {
     .app-header--suite.app-header--phone.app-header--printer {
-      :deep(.suite__rule) {
-        margin-inline: 4px;
-      }
-
       :deep(.suite__chevron) {
         margin-left: 4px;
       }
