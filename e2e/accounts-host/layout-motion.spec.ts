@@ -162,7 +162,7 @@ forEachTheme(theme => {
     await expect(password(page)).toBeFocused()
     await page.locator('.auth-page').evaluate(page => {
       // Start the fade late enough to catch a timer measured from the click.
-      page.style.transitionDelay = '180ms'
+      page.style.transitionDelay = '900ms'
       page.addEventListener('transitionend', event => {
         if (event instanceof TransitionEvent && event.target === page && event.propertyName === 'opacity') {
           page.dataset.fadeEndHash = window.location.hash
@@ -266,6 +266,23 @@ forEachTheme(theme => {
         await decode.call(this)
         if (this.matches('img.art-still')) this.dataset.decodedAt ??= String(performance.now())
       }
+
+      const requestFrame = window.requestAnimationFrame.bind(window)
+      const heldFrames: FrameRequestCallback[] = []
+      let holdSceneFrames = true
+      window.requestAnimationFrame = callback => {
+        if (!holdSceneFrames || !new Error().stack?.includes('/vendor/muon3d-scenes/core.js:')) {
+          return requestFrame(callback)
+        }
+        return requestFrame(() => {
+          heldFrames.push(callback)
+          document.body.dataset.sceneFrameHeld = 'true'
+        })
+      }
+      document.addEventListener('release-scene-frames', () => {
+        holdSceneFrames = false
+        heldFrames.forEach(callback => requestFrame(callback))
+      }, { once: true })
     })
 
     let releaseCore!: () => void
@@ -295,6 +312,16 @@ forEachTheme(theme => {
     expect(elementResponse.ok(), 'element.js response').toBe(true)
     expect(coreResponse.ok(), 'core.js response').toBe(true)
 
+    try {
+      await expect(page.locator('body')).toHaveAttribute('data-scene-frame-held', 'true')
+      await expect(scene).toHaveAttribute('data-state', 'loading')
+      await expect(scene).toHaveCSS('opacity', '0')
+      await expect(still).toBeVisible()
+      await expect(still).toHaveCSS('opacity', '1')
+    } finally {
+      await page.evaluate(() => document.dispatchEvent(new Event('release-scene-frames')))
+    }
+
     await expect(scene).toHaveAttribute('data-state', 'reduced')
     await expect(scene).toHaveCSS('opacity', '1')
     const decodedAt = Number(await still.getAttribute('data-decoded-at'))
@@ -304,5 +331,37 @@ forEachTheme(theme => {
     expect(decodedAt).toBeGreaterThan(0)
     expect(scriptStarts).toHaveLength(2)
     expect(decodedAt).toBeLessThanOrEqual(Math.min(...scriptStarts))
+  })
+
+  test('2.3 keeps the decoded still visible while the next step image decodes', async ({ page }) => {
+    await page.addInitScript(() => {
+      const decode = HTMLImageElement.prototype.decode
+      const passwordDecode = new Promise<void>(resolve => {
+        document.addEventListener('release-password-still', () => resolve(), { once: true })
+      })
+      HTMLImageElement.prototype.decode = async function (this: HTMLImageElement) {
+        await decode.call(this)
+        if (this.matches('.art-still') && this.src.includes('signin-password-')) {
+          this.dataset.decodeHeld = 'true'
+          await passwordDecode
+        } else if (this.matches('.art-still')) {
+          this.dataset.decoded = 'true'
+        }
+      }
+    })
+    await openWithStill(page)
+    const choose = art(page).locator('img.art-still[src*="signin-choose-"]')
+    const replacement = art(page).locator('img.art-still[src*="signin-password-"]')
+    await expect(choose).toHaveAttribute('data-decoded', 'true')
+    await next(page).click()
+    try {
+      await expect(replacement).toHaveAttribute('data-decode-held', 'true')
+      await expect(choose).toBeVisible()
+      await expect(replacement).toBeHidden()
+    } finally {
+      await page.evaluate(() => document.dispatchEvent(new Event('release-password-still')))
+    }
+    await expect(replacement).toBeVisible()
+    await expect(choose).toHaveCount(0)
   })
 })

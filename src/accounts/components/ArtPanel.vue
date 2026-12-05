@@ -4,10 +4,12 @@
     aria-hidden="true"
   >
     <img
-      :key="stillUrl"
-      ref="still"
+      v-for="url in stillUrls"
+      :key="url"
+      ref="stills"
       class="art-still"
-      :src="stillUrl"
+      :class="{ 'art-still--pending': decodedUrl && url !== decodedUrl }"
+      :src="url"
       alt=""
       width="540"
       height="800"
@@ -25,7 +27,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, onMounted, onUnmounted, ref, type PropType } from 'vue'
+import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from 'vue'
 
 export type ArtStep = 'choose' | 'create' | 'password' | 'code' | 'passkey' | 'done' | 'error' | 'wait'
 
@@ -48,54 +50,66 @@ export default defineComponent({
       default: 'choose'
     }
   },
-  setup () {
-    const still = ref<HTMLImageElement>()
-    const theme = ref(document.documentElement.dataset.theme === 'light' ? 'light' : 'dark')
+  setup (props) {
+    const html = document.documentElement
+    const readTheme = () => html.dataset.theme === 'light' ? 'light' : 'dark'
+    const theme = ref(readTheme())
+    const stills = ref<HTMLImageElement[]>([])
+    const decodedUrl = ref<string>()
+    const stillUrl = computed(() =>
+      new URL(`${scenesPath}stills/iso-converge/signin-${props.step}-${theme.value}.webp`, import.meta.url).href
+    )
+    const stillUrls = computed(() => decodedUrl.value && decodedUrl.value !== stillUrl.value
+      ? [decodedUrl.value, stillUrl.value]
+      : [stillUrl.value])
     let observer: MutationObserver | undefined
-    let cancelScheduledRegistration: (() => void) | undefined
-    let mounted = false
+    let stopWatching: (() => void) | undefined
 
-    onMounted(async () => {
-      mounted = true
-      const html = document.documentElement
+    onMounted(() => {
       observer = new MutationObserver(() => {
-        theme.value = html.dataset.theme === 'light' ? 'light' : 'dark'
+        theme.value = readTheme()
       })
       observer.observe(html, { attributeFilter: ['data-theme'] })
 
-      if (customElements.get('muon-scene')) return
+      stopWatching = watch(stillUrl, async (url, previous, onCleanup) => {
+        let cancelled = false
+        let cancelRegistration: (() => void) | undefined
+        onCleanup(() => {
+          cancelled = true
+          cancelRegistration?.()
+        })
 
-      // Let the initial still settle and paint before requesting any scene JS.
-      await still.value?.decode().catch(() => {})
-      if (!mounted) return
-      const frame = requestAnimationFrame(() => {
-        const register = () => {
-          registerScene().catch(() => {})
-        }
-        if (typeof window.requestIdleCallback === 'function') {
-          const idle = window.requestIdleCallback(register, { timeout: 2000 })
-          cancelScheduledRegistration = () => window.cancelIdleCallback(idle)
-        } else {
-          const timer = window.setTimeout(register, 200)
-          cancelScheduledRegistration = () => window.clearTimeout(timer)
-        }
-      })
-      cancelScheduledRegistration = () => cancelAnimationFrame(frame)
+        await nextTick()
+        const still = stills.value.find(image => image.src === url)
+        if (cancelled || !still) return
+        const decoded = await still.decode().then(() => true, () => false)
+        if (cancelled || url !== stillUrl.value) return
+        if (decoded) decodedUrl.value = url
+        if (customElements.get('muon-scene')) return
+
+        // Let the current still paint before requesting any scene JS.
+        const frame = requestAnimationFrame(() => {
+          const register = () => {
+            if (url === stillUrl.value) registerScene().catch(() => {})
+          }
+          if (typeof window.requestIdleCallback === 'function') {
+            const idle = window.requestIdleCallback(register, { timeout: 2000 })
+            cancelRegistration = () => window.cancelIdleCallback(idle)
+          } else {
+            const timer = window.setTimeout(register, 200)
+            cancelRegistration = () => window.clearTimeout(timer)
+          }
+        })
+        cancelRegistration = () => cancelAnimationFrame(frame)
+      }, { immediate: true, flush: 'post' })
     })
 
-    onUnmounted(() => {
-      mounted = false
+    onBeforeUnmount(() => {
       observer?.disconnect()
-      cancelScheduledRegistration?.()
+      stopWatching?.()
     })
 
-    return { still, theme }
-  },
-  computed: {
-    stillUrl (): string {
-      const path = `${scenesPath}stills/iso-converge/signin-${this.step}-${this.theme}.webp`
-      return new URL(path, import.meta.url).href
-    }
+    return { stills, stillUrls, decodedUrl }
   },
   methods: {
     hideBrokenStill (event: Event) {
@@ -118,6 +132,10 @@ export default defineComponent({
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+.art-still--pending {
+  visibility: hidden;
 }
 
 .art-still {
