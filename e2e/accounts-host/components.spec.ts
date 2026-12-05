@@ -136,6 +136,35 @@ forEachTheme(theme => {
     await grid.evaluate(element => { element.style.width = '' })
   })
 
+  test('disabled providers have no pointer, hover, or press styles', async ({ page }) => {
+    await page.goto('/__layout?identity')
+    const providers = page.getByRole('group', { name: 'Provider availability', exact: true })
+    const google = providers.getByRole('button', { name: 'Continue with Google, last used', exact: true })
+    const apple = providers.getByRole('button', { name: 'Continue with Apple', exact: true })
+    const soon = providers.getByRole('button', { name: 'Continue with Microsoft', exact: true })
+
+    await apple.hover()
+    await expect(apple).toHaveCSS('cursor', 'pointer')
+    await expect(apple).toHaveCSS('filter', /^brightness/)
+
+    await page.route('**/oauth/google/start?*', route => route.fulfill({ status: 204 }))
+    await google.click()
+    await expect(apple).toBeDisabled()
+    await expect(soon).toBeDisabled()
+
+    for (const provider of [apple, soon]) {
+      await provider.hover()
+      await expect(provider).not.toHaveCSS('cursor', 'pointer')
+      await expect(provider).toHaveCSS('filter', 'none')
+      await page.mouse.down()
+      try {
+        await expect(provider).toHaveCSS('transform', 'none')
+      } finally {
+        await page.mouse.up()
+      }
+    }
+  })
+
   test('L-19 only the Last used badge is uppercase', async ({ page }, testInfo) => {
     await page.goto('/__layout?identity')
     const step = page.getByText('Layer 02 / 03 · Password', { exact: true })
