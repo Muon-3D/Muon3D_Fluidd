@@ -3,6 +3,7 @@
  * take minutes on a cold cache, and would otherwise land on whichever test
  * runs first. Loads Control once, until the splash is gone.
  */
+import { readFileSync } from 'node:fs'
 import { chromium, type FullConfig } from '@playwright/test'
 import { serveModels, modelService } from './fakes/models'
 import { serveConsole, consoleState, useConsole } from './fakes/console'
@@ -26,11 +27,11 @@ export default async function globalSetup (config: FullConfig) {
     await serveConsole(page, consoleState())
     await useConsole(page)
     await page.route('**/config.json', async route => {
-      const response = await route.fetch()
-      const config = await response.json()
+      // The test fixture reads this from disk too, since busy Vite can reset the request.
+      const config = JSON.parse(readFileSync(new URL('../public/config.json', import.meta.url), 'utf8'))
       config.blacklist = ['localhost', '127.0.0.1']
       config.endpoints = [`http://localhost:${MOCK_PORT}`]
-      await route.fulfill({ response, json: config })
+      await route.fulfill({ json: config })
     })
     await page.goto(`${baseURL}/boxwood-367a/library?view=discover`, { timeout: WARMUP_TIMEOUT_MS })
     await page.locator('#muon-loader').waitFor({ state: 'detached', timeout: WARMUP_TIMEOUT_MS })
