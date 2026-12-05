@@ -4,7 +4,7 @@
     clipped-left
     flat
     class="app-header"
-    :class="{ 'app-header--phone': phone }"
+    :class="{ 'app-header--phone': phone, 'app-header--suite': v3 }"
     color="transparent"
     extension-height="46"
     :height="phone ? $globals.HEADER_HEIGHT_PHONE : $globals.HEADER_HEIGHT"
@@ -642,6 +642,39 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   .app-header--phone :deep(.v-toolbar__content) {
     gap: 8px;
     padding: 0 12px 0 16px;
+  }
+
+  .app-header--suite.app-header--phone {
+    :deep(.v-toolbar__content) {
+      gap: 2px;
+      padding: 0 8px 0 12px;
+    }
+
+    .app-header__actions {
+      gap: 2px;
+    }
+
+    .app-header__icon,
+    .app-header__actions :deep(.muon-notices__bell),
+    .app-header__actions :deep(.theme-toggle) {
+      width: 36px;
+      min-width: 36px;
+    }
+  }
+
+  @media (max-width: 360px) {
+    .app-header--suite.app-header--phone {
+      .app-header__icon[data-tid='command-bar-open'] {
+        display: none;
+      }
+
+      .app-header__actions {
+        flex-shrink: 1;
+        min-width: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+    }
   }
 
   .app-header__brand {
