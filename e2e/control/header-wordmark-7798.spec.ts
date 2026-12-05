@@ -57,6 +57,13 @@ for (const origin of ['printer-served', 'hosted'] as const) {
   const hosted = origin === 'hosted'
   for (const theme of ['dark', 'light'] as const) {
     test.describe(`${origin}, ${theme}`, () => {
+      if (hosted) {
+        test.afterEach(async ({ page }) => {
+          // Vite can still be fetching prefetched routes after the last assertion.
+          await page.unrouteAll({ behavior: 'ignoreErrors' })
+        })
+      }
+
       test.beforeEach(async ({ page }) => {
         await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
         if (hosted) {
