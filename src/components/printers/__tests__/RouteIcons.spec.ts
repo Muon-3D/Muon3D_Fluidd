@@ -1,19 +1,36 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { enableAutoDestroy, mount } from '@vue/test-utils'
 import RouteIcons from '../RouteIcons.vue'
 import ConnectionBadge from '../ConnectionBadge.vue'
 import ConnectionLegend from '../ConnectionLegend.vue'
 import type { ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 
+enableAutoDestroy(afterEach)
+
 function routes (overrides: Partial<ConnectionFacts> = {}) {
   return mount(RouteIcons, {
+    attachTo: document.body,
     propsData: {
       printerKey: 'workshop',
       facts: {
-        active: null, signedIn: false, linkedMine: false, shared: false, onThisNetwork: false,
-        relayReachable: false, relaySessionUp: false, bluetoothSupported: true, bluetoothPaired: false,
-        bluetoothHeard: false, bluetoothCarrying: false, bluetoothParked: false, bluetoothLinkUp: false,
-        attempt: null, drop: null, sessionMode: 'auto', defaultMode: 'auto', ...overrides
+        active: null,
+        signedIn: false,
+        linkedMine: false,
+        shared: false,
+        onThisNetwork: false,
+        relayReachable: false,
+        relaySessionUp: false,
+        bluetoothSupported: true,
+        bluetoothPaired: false,
+        bluetoothHeard: false,
+        bluetoothCarrying: false,
+        bluetoothParked: false,
+        bluetoothLinkUp: false,
+        attempt: null,
+        drop: null,
+        sessionMode: 'auto',
+        defaultMode: 'auto',
+        ...overrides
       }
     }
   })
@@ -27,12 +44,17 @@ const legendCopy = [
 ]
 
 describe('RouteIcons', () => {
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => { vi.useRealTimers() })
 
   it('renders icons in fixed order', () => {
     const wrapper = routes({
-      active: 'local', signedIn: true, linkedMine: true, relayReachable: true,
-      onThisNetwork: true, bluetoothPaired: true, bluetoothHeard: true
+      active: 'local',
+      signedIn: true,
+      linkedMine: true,
+      relayReachable: true,
+      onThisNetwork: true,
+      bluetoothPaired: true,
+      bluetoothHeard: true
     })
     expect(wrapper.attributes('data-tid')).toBe('route-icons-workshop')
     expect(wrapper.findAll('button').wrappers.map(button => button.attributes('aria-label')))
@@ -61,13 +83,28 @@ describe('RouteIcons', () => {
     expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
     expect(wrapper.get('[role="tooltip"] strong').text()).toBe('Local network · available')
-    await button.trigger('pointerleave', { pointerType: 'mouse' })
+    await wrapper.get('.route-tooltip-anchor').trigger('pointerleave', { pointerType: 'mouse' })
+    await button.trigger('pointerdown', { pointerType: 'touch' })
     await button.trigger('focus')
     await button.trigger('click', { pointerType: 'touch' })
     expect(wrapper.find('[role="tooltip"]').exists()).toBe(true)
     await button.trigger('click', { pointerType: 'touch' })
     expect(wrapper.find('[role="tooltip"]').exists()).toBe(false)
-    wrapper.destroy()
+  })
+
+  it('opens the next tooltip with one tap when focus moves to another route', async () => {
+    const wrapper = routes({ onThisNetwork: true, bluetoothPaired: true, bluetoothHeard: true })
+    const wifi = wrapper.get('[data-tid="route-icon-lan"]')
+    const bluetooth = wrapper.get('[data-tid="route-icon-ble"]')
+    await wifi.trigger('pointerdown', { pointerType: 'touch' })
+    await wifi.trigger('focus')
+    await wifi.trigger('click', { pointerType: 'touch' })
+    expect(wrapper.get('[role="tooltip"] strong').text()).toBe('Local network · available')
+
+    await bluetooth.trigger('pointerdown', { pointerType: 'touch' })
+    await bluetooth.trigger('focus')
+    await bluetooth.trigger('click', { pointerType: 'touch' })
+    expect(wrapper.get('[role="tooltip"] strong').text()).toBe('Bluetooth · available')
   })
 
   it('renders offline text only', () => {
@@ -112,7 +149,7 @@ describe('ConnectionLegend', () => {
 
 describe('ConnectionBadge', () => {
   it('renders the static kind with exact label and what-works copy', async () => {
-    const wrapper = mount(ConnectionBadge, { propsData: { kind: 'shared' } })
+    const wrapper = mount(ConnectionBadge, { attachTo: document.body, propsData: { kind: 'shared' } })
     expect(wrapper.get('button').text()).toBe(legendCopy[3][0])
     await wrapper.get('button').trigger('focus')
     expect(wrapper.get('[role="tooltip"]').text()).toContain(legendCopy[3][1])
