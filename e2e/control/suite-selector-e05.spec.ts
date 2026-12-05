@@ -283,7 +283,7 @@ test.describe('printerHosted', () => {
   test('2.1 the top bar existing controls include the printer-origin brand', async ({ page }) => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await visit(page)
-    await expect(page.getByTestId('header-brand')).toHaveCount(1)
+    await expect(page.getByTestId('header-brand')).toBeVisible()
     await expect(selector(page)).toHaveCount(0)
   })
 })
