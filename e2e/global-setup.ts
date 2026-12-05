@@ -13,6 +13,12 @@ export default async function globalSetup (config: FullConfig) {
   const browser = await chromium.launch()
   const page = await browser.newPage()
   try {
+    // Vite does not scan the service worker or the registration module with the
+    // app's entries. Transform both before any page caches Vite's module URLs.
+    await Promise.all([
+      page.request.get(`${baseURL}/dev-sw.js?dev-sw`, { failOnStatusCode: true }),
+      page.request.get(`${baseURL}/@vite-plugin-pwa/virtual:pwa-register`, { failOnStatusCode: true })
+    ])
     await serveModels(page, modelService())
     await serveConsole(page, consoleState())
     await useConsole(page)
