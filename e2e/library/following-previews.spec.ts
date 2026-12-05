@@ -52,22 +52,25 @@ test.describe('signed in', () => {
     for (const i of [0, 1]) await expect.poll(() => drawn(pictures.nth(i))).toBe(true)
   })
 
-  test('Library from All printers opens at /library with no printer, and the printer pages stay a click away', async ({ page, open, isMobile }) => {
-    await open(`${PRINTER}`)
-    await go(page, isMobile, 'All printers', 'more-all-printers')
-    await expect(page).toHaveURL(/\/$/)
-    // On All printers the Library is the rail's own link on a desktop and the header's button on a phone.
-    if (isMobile) await page.getByTestId('header-library').click()
-    else await go(page, false, 'Library', '')
-    await expect(page.getByTestId('library-page')).toBeVisible()
-    await expect(page).toHaveURL(/\/library$/)
-    expect(new URL(page.url()).pathname).not.toContain('boxwood')
-    // No printer is open: Print on is not offered a printer by name.
-    await expect(page.getByTestId('library-page')).not.toContainText('Boxwood')
-    // From a printer's own page, the Library stays beside that printer.
-    await page.goto(`${PRINTER}/jobs`)
-    await go(page, isMobile, 'Library', 'more-library')
-    await expect(page).toHaveURL(new RegExp(`${PRINTER}/library$`))
+  test.describe('the printer-hosted embedded Library', () => {
+    test.use({ printerHosted: true, serviceWorkers: 'block' })
+
+    test('Library from All printers opens at /library with no printer, and the printer pages stay a click away', async ({ page, open, isMobile }) => {
+      await open(`${PRINTER}`)
+      await go(page, isMobile, 'All printers', 'more-all-printers')
+      await expect(page).toHaveURL(/\/$/)
+      // The cloud suite opens the external Library. These links open the embedded page.
+      await page.getByTestId(isMobile ? 'header-library' : 'header-place-library').click()
+      await expect(page.getByTestId('library-page')).toBeVisible()
+      await expect(page).toHaveURL(/\/library$/)
+      expect(new URL(page.url()).pathname).not.toContain('boxwood')
+      // No printer is open: Print on is not offered a printer by name.
+      await expect(page.getByTestId('library-page')).not.toContainText('Boxwood')
+      // From a printer's own page, the Library stays beside that printer.
+      await page.goto(`${PRINTER}/jobs`)
+      await go(page, isMobile, 'Library', 'more-library')
+      await expect(page).toHaveURL(new RegExp(`${PRINTER}/library$`))
+    })
   })
 })
 

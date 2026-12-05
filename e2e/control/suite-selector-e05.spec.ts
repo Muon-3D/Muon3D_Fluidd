@@ -158,6 +158,15 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeHidden()
   })
 
+  test('2.1b Control goes home from a printer page', async ({ page }) => {
+    await visit(page, `${PRINTER}/jobs`)
+    await expect(page.getByTestId('printer-switch')).toBeVisible()
+    await selector(page).click()
+    await page.getByTestId('suite-item-control').click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
+  })
+
   test('2.1b Slicer stays in this tab', async ({ page, context }) => {
     await selector(page).click()
     await page.getByTestId('suite-item-slicer').click()
