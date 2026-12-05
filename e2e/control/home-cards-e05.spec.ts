@@ -3,6 +3,7 @@ import { test, expect, ready, PRINTER } from '../fixtures'
 import { expectNoA11yViolations } from '../a11y'
 import { useAppearance, type Theme } from '../theme'
 import { CONSOLE } from '../fakes/console'
+import { ROUTE_PRINTER } from '../fakes/routes'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
 
@@ -81,9 +82,11 @@ test('2.1 route icons say how Control reaches it', async ({ page }) => {
 })
 
 test.describe('Bluetooth-carried printer', () => {
-  test.use({ signedIn: false })
-
-  test('R-142 a Bluetooth session shows the Bluetooth icon, never cloud', async ({ page, open }) => {
+  test('R-142 a Bluetooth session shows the Bluetooth icon, never cloud', async ({ page, open, account }) => {
+    account.printers.push({
+      ...ROUTE_PRINTER, model: 'M1', state: 'idle', shared: false, online: true,
+      last_seen: Math.floor(Date.now() / 1000)
+    })
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await open('/system')
     await page.evaluate(async ({ port, prefix }) => {
