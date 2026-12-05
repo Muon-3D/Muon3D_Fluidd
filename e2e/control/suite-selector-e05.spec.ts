@@ -70,10 +70,12 @@ test.describe('cloud printer header', () => {
     await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
   })
 
-  test('the phone printer switch and Quick actions keep separate touch targets', async ({ page, isMobile }) => {
+  test('the phone printer header keeps its controls visible and tappable', async ({ page, isMobile }) => {
     test.skip(!isMobile, 'Phone header controls')
     const switcher = page.getByTestId('printer-switch')
     const quickActions = page.getByTestId('quick-actions')
+    const bell = page.getByTestId('notices-bell')
+    const header = page.locator('.app-header')
 
     for (const width of [412, 390, 360, 320]) {
       await test.step(`${width} px`, async () => {
@@ -81,6 +83,17 @@ test.describe('cloud printer header', () => {
         await switcher.tap({ trial: true, timeout: 10_000 })
         await quickActions.tap({ trial: true, timeout: 10_000 })
         await page.getByTestId('estop').tap({ trial: true, timeout: 10_000 })
+
+        const bellBox = (await bell.boundingBox())!
+        const headerBox = (await header.boundingBox())!
+        const actionsBox = (await header.locator('.app-header__actions').boundingBox())!
+        expect(bellBox.x).toBeGreaterThanOrEqual(Math.max(0, headerBox.x, actionsBox.x))
+        expect(bellBox.y).toBeGreaterThanOrEqual(Math.max(0, headerBox.y))
+        expect(bellBox.x + bellBox.width, 'notices bell right edge').toBeLessThanOrEqual(
+          Math.min(width, headerBox.x + headerBox.width, actionsBox.x + actionsBox.width)
+        )
+        expect(bellBox.y + bellBox.height).toBeLessThanOrEqual(Math.min(844, headerBox.y + headerBox.height))
+        await bell.tap({ trial: true, timeout: 10_000 })
       })
     }
   })
