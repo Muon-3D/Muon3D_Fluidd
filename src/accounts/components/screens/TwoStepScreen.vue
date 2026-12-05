@@ -206,7 +206,10 @@ export default defineComponent({
         if (!current) return
         finished.value = true
         if ('reason' in result) emit('back', result)
-        else emit('done', result)
+        else {
+          recovery.value = ''
+          emit('done', result)
+        }
       } catch (error) {
         if (!current || isCode !== (screen === 'code')) return
         if (error instanceof ApiProblem && error.status === 401) {
