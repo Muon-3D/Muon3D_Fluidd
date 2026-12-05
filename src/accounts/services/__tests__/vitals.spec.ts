@@ -13,20 +13,12 @@ const payload = {
 }
 
 const sendBeacon = vi.fn<[string, Blob], boolean>(() => true)
-const fetchMock = vi.fn()
+const fetchMock = vi.fn<[string, RequestInit], Promise<void>>()
+const originalUrl = window.location.href
 
 function changeVisibility (state: DocumentVisibilityState) {
   vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
   document.dispatchEvent(new Event('visibilitychange'))
-}
-
-function readBeacon (blob: Blob): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(JSON.parse(String(reader.result)))
-    reader.onerror = () => reject(reader.error)
-    reader.readAsText(blob)
-  })
 }
 
 describe('accounts vitals', () => {
@@ -41,39 +33,27 @@ describe('accounts vitals', () => {
     delete (navigator as Partial<Navigator>).sendBeacon
     vi.restoreAllMocks()
     localStorage.clear()
+    window.history.replaceState(null, '', originalUrl)
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
     vi.clearAllMocks()
   })
 
-  it('one beacon per load with only allowed keys', async () => {
-    startVitals(() => '/legal/:doc')
+  it('sends one keepalive request with no referrer or sign-in URL in the payload', () => {
+    window.history.replaceState(null, '', '/signin?return=private-query#private-fragment')
+    startVitals(() => '/signin')
     changeVisibility('visible')
-    expect(sendBeacon).not.toHaveBeenCalled()
-
-    changeVisibility('hidden')
-    changeVisibility('visible')
-    changeVisibility('hidden')
-
-    expect(sendBeacon).toHaveBeenCalledTimes(1)
-    expect(sendBeacon).toHaveBeenCalledWith('/v1/client-events', expect.any(Blob))
-    const blob = sendBeacon.mock.calls[0][1]
-    expect(blob.type).toBe('application/json')
-    expect(await readBeacon(blob)).toEqual(payload)
     expect(fetchMock).not.toHaveBeenCalled()
-  })
-
-  it('falls back to fetch keepalive', () => {
-    delete (navigator as Partial<Navigator>).sendBeacon
-    localStorage.setItem('muon3d.reports', 'on')
-    startVitals(() => '/legal/:doc')
+    changeVisibility('hidden')
+    changeVisibility('visible')
     changeVisibility('hidden')
 
+    expect(sendBeacon).not.toHaveBeenCalled()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledWith('/v1/client-events', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, route_template: '/signin' }),
       keepalive: true,
       credentials: 'omit',
       referrerPolicy: 'no-referrer'
@@ -96,7 +76,7 @@ describe('accounts vitals', () => {
     startVitals(() => '/legal/:doc')
     changeVisibility('hidden')
 
-    expect(sendBeacon).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it.each(['', 'a'.repeat(41), '1.0.0 suffix', '1.0.0\n'])('skips invalid release %j', version => {
@@ -108,16 +88,18 @@ describe('accounts vitals', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('falls back when the browser cannot queue the beacon', () => {
-    sendBeacon.mockReturnValueOnce(false)
+  it('handles a rejected fetch without retrying through sendBeacon', async () => {
+    localStorage.setItem('muon3d.reports', 'on')
+    fetchMock.mockRejectedValueOnce(new TypeError('Network error'))
     startVitals(() => '/legal/:doc')
     changeVisibility('hidden')
+    await Promise.resolve()
 
-    expect(sendBeacon).toHaveBeenCalledTimes(1)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sendBeacon).not.toHaveBeenCalled()
   })
 
-  it('reads buffered vitals and counts errors without including their content', async () => {
+  it('reads buffered vitals and counts errors without including their content', () => {
     const entries: Record<string, object[]> = {
       'largest-contentful-paint': [{ startTime: 100 }, { startTime: 820.4 }],
       'layout-shift': [
@@ -152,8 +134,8 @@ describe('accounts vitals', () => {
     window.dispatchEvent(new Event('unhandledrejection'))
     changeVisibility('hidden')
 
-    expect(sendBeacon).toHaveBeenCalledTimes(1)
-    expect(await readBeacon(sendBeacon.mock.calls[0][1])).toEqual({
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({
       ...payload,
       lcp_ms: 820,
       inp_ms: 40,

@@ -98,8 +98,6 @@ export function startVitals (routeTemplate: () => string | undefined): void {
       errors
     })
 
-    if (navigator.sendBeacon?.(ENDPOINT, new Blob([body], { type: JSON_TYPE }))) return
-
     fetch(ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': JSON_TYPE },
