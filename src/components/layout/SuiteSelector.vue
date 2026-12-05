@@ -31,6 +31,7 @@
       <div
         v-if="open"
         id="suite-products"
+        ref="menu"
         class="suite-menu v-menu__content menuable__content__active"
         role="menu"
         aria-label="Muon3D products"
@@ -121,16 +122,27 @@ export default class SuiteSelector extends Vue {
       return
     }
 
-    performance.mark('e05:suite-menu-start')
+    performance.clearMarks('e05:suite-menu-start')
+    performance.clearMarks('e05:suite-menu-visible')
+    performance.clearMeasures('e05:suite-menu-open')
+    const start = performance.mark('e05:suite-menu-start')
     this.open = true
     this.$nextTick(() => {
       if (!this.open) return
       this.items[index]?.focus()
-      performance.mark('e05:suite-menu-visible')
-      performance.clearMeasures('e05:suite-menu-open')
-      performance.measure('e05:suite-menu-open', 'e05:suite-menu-start', 'e05:suite-menu-visible')
-      performance.clearMarks('e05:suite-menu-start')
-      performance.clearMarks('e05:suite-menu-visible')
+      const menu = this.$refs.menu as HTMLElement
+
+      // The enter transition inserts the menu with zero opacity.
+      const measureVisible = () => {
+        if (!this.open || menu !== this.$refs.menu) return
+        if (getComputedStyle(menu).opacity === '0') {
+          requestAnimationFrame(measureVisible)
+          return
+        }
+        const visible = performance.mark('e05:suite-menu-visible')
+        performance.measure('e05:suite-menu-open', { start: start.startTime, end: visible.startTime })
+      }
+      requestAnimationFrame(measureVisible)
     })
   }
 
