@@ -81,23 +81,26 @@ test.describe('themes', () => {
   }
 })
 
-test('15.1 known help paths resolve to their placeholders', async ({ page }) => {
+test('15.1 Go to Help opens the Help home', async ({ page }) => {
   await page.goto('/help/nowhere')
   await page.getByRole('link', { name: 'Go to Help' }).click()
   await expect(page).toHaveURL('/help')
   await expect(page.getByTestId('help-placeholder')).toHaveText('HelpHome')
-
-  for (const [path, name] of [
-    ['/help/assistant', 'HelpAssistant'],
-    ['/help/warranty/new', 'WarrantyNew'],
-    ['/help/warranty/W-7K2QD', 'WarrantyClaim'],
-    ['/help/printer/software', 'HelpTriage'],
-    ['/help/printer/software/home-wifi', 'HelpFix']
-  ]) {
-    await page.goto(path)
-    await expect(page.getByTestId('help-placeholder'), path).toHaveText(name)
-  }
 })
+
+for (const [path, name] of [
+  ['/help/assistant', 'HelpAssistant'],
+  ['/help/warranty/new', 'WarrantyNew'],
+  ['/help/warranty/W-7K2QD', 'WarrantyClaim'],
+  ['/help/printer/software', 'HelpTriage'],
+  ['/help/printer/software/home-wifi', 'HelpFix']
+]) {
+  test(`15.1 ${path} renders the ${name} placeholder`, async ({ page }) => {
+    await page.goto(path)
+    await ready(page)
+    await expect(page.getByTestId('help-placeholder')).toHaveText(name)
+  })
+}
 
 test('15.1 help API fake serves frame data and per-route failures', async ({ page }) => {
   const help = new HelpState()
