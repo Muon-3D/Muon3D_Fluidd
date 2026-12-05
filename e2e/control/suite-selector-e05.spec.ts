@@ -4,6 +4,9 @@ import { expectNoA11yViolations } from '../a11y'
 import { useAppearance, type Theme } from '../theme'
 import { usePrinter, PRESETS } from './printer'
 
+// The fixture rewrites config.json on every visit, including the theme reload.
+test.use({ serviceWorkers: 'block' })
+
 const selector = (page: Page) => page.getByTestId('suite-selector')
 const chevron = (page: Page) => selector(page).locator('.suite__chevron')
 const menu = (page: Page) => page.getByTestId('suite-menu')
