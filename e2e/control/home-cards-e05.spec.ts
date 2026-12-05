@@ -83,20 +83,15 @@ test('2.1 route icons say how Control reaches it', async ({ page }) => {
 test.describe('Bluetooth-carried printer', () => {
   test.use({ signedIn: false })
 
-  test('R-142 a Bluetooth session shows the Bluetooth icon, never cloud', async ({ page, open }) => {
+  test('R-142 a Bluetooth session shows the Bluetooth icon, never cloud', async ({ page }) => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-    await open('/system')
-    await page.evaluate(async ({ port, prefix }) => {
+    await home(page)
+    // Establish the fake session with the home mounted. Parking it when leaving a printer is E05-T21.
+    await page.evaluate(async port => {
       const fixture = await import(/* @vite-ignore */ '../../../../../../../../e2e/fakes/managedBluetooth.ts')
       ;(window as any).homeBluetooth = await fixture.managedBluetooth(`http://localhost:${port}`, { operator: true })
-      const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
-      await router.push(prefix)
-    }, { port: MOCK_PORT, prefix: PRINTER })
+    }, MOCK_PORT)
     await expect.poll(() => page.evaluate(() => (window as any).homeBluetooth.label())).toBe('Via Bluetooth')
-    await page.evaluate(async () => {
-      const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
-      await router.push('/')
-    })
     const icon = page.getByRole('button', { name: 'Bluetooth, connected' })
     await expect(icon).toHaveClass(/route-ic--in-use/)
     await expect(cards(page).filter({ has: icon })).not.toContainText(/\bCloud\b|through Muon3D/)
