@@ -554,6 +554,46 @@ function signInCases () {
     expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe(target)
   })
 
+  test('2.7 a hung client lookup is aborted and can be retried with the accepted session', async ({ page }) => {
+    const state = await installAccountsFake(page)
+    const clientPath = '/v1/auth/clients/fluidd'
+    let attempts = 0
+    let releaseClient!: () => void
+    const held = new Promise<void>(resolve => { releaseClient = resolve })
+    await page.route(clientPath, async route => {
+      if (++attempts > 1) return route.fallback()
+      await held
+      await route.abort().catch(() => {})
+    })
+    await page.clock.install()
+    try {
+      const requested = page.waitForRequest(clientPath)
+      await page.goto('/signin?return=' + encodeURIComponent(target))
+      await requested
+      await chooseEmail(page)
+      const accepted = page.waitForResponse('/v1/auth/sign-in')
+      await submitPassword(page)
+      expect((await accepted).ok()).toBe(true)
+      await expect(field(page, 'Password')).toHaveValue('')
+      await expect(button(page, 'Sign in')).toBeDisabled()
+      expect(state.seen).not.toContain('POST /v1/handoff')
+
+      const aborted = page.waitForEvent('requestfailed', request => new URL(request.url()).pathname === clientPath)
+      await page.clock.fastForward(5000)
+      expect((await aborted).failure()?.errorText).toBe('net::ERR_ABORTED')
+      const alert = page.getByRole('alert').filter({ hasText: "We couldn't check which app you're signing in to." })
+      const retry = alert.getByRole('button', { name: 'Try again' })
+      await expect(retry).toBeEnabled()
+      await retry.click()
+      await expect.poll(() => state.handoffs.length).toBe(1)
+      expect(attempts).toBe(2)
+      expect(state.seen.filter(call => call === 'POST /v1/auth/sign-in')).toHaveLength(1)
+      expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe(target)
+    } finally {
+      releaseClient()
+    }
+  })
+
   test('L-14 H1 is 26 px over 32 px and buttons and fields are 48 px', async ({ page }) => {
     await open(page)
     const heading = title(page, 'Sign in')

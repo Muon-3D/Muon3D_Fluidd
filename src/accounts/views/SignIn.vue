@@ -345,6 +345,7 @@ const headings: Record<string, string> = {
 const scenes: Record<string, ArtStep> = { password: 'password', code: 'code', 'forgot-sent': 'code' }
 const offlineCopy = "You're offline. Check your connection and try again."
 const serverCopy = 'Something went wrong on our side. Try again.'
+const CLIENT_LOOKUP_TIMEOUT_MS = 5000
 type Show = (screen: string, direction?: 'forward' | 'back') => void
 type Go = (url: string) => void
 type Notice = { text: string, variant: 'danger' | 'warning' }
@@ -436,6 +437,7 @@ export default defineComponent({
     let version = 0
     let mounted = true
     let knownTimer: number | undefined
+    let clientLookupController: AbortController | undefined
     let pendingClient: Promise<void> | undefined
     let pendingFinish: { session: SignInSession, method: Challenge['method'] } | null = null
 
@@ -478,14 +480,18 @@ export default defineComponent({
 
     function lookupClient () {
       if (!clientId || pendingClient) return pendingClient
+      const controller = clientLookupController = new AbortController()
+      const timeout = window.setTimeout(() => controller.abort(), CLIENT_LOOKUP_TIMEOUT_MS)
       clientChecking.value = true
-      pendingClient = getClient(clientId).then(value => {
+      pendingClient = getClient(clientId, controller.signal).then(value => {
         client.value = value
         clientChecked.value = true
         clientLookupFailed.value = false
       }).catch(() => {
-        if (returnTo) clientLookupFailed.value = true
+        if (mounted && returnTo) clientLookupFailed.value = true
       }).finally(() => {
+        window.clearTimeout(timeout)
+        clientLookupController = undefined
         pendingClient = undefined
         clientChecking.value = false
       })
@@ -521,6 +527,7 @@ export default defineComponent({
       mounted = false
       version++
       pendingFinish = null
+      clientLookupController?.abort()
       window.clearTimeout(knownTimer)
       window.removeEventListener('online', online)
       window.removeEventListener('pagehide', clearOnPageHide)
