@@ -88,8 +88,9 @@ describe('ProviderGrid', () => {
   })
 
   it('removes the registered pageshow listener on unmount', () => {
-    const addListener = vi.spyOn(window, 'addEventListener')
-    const removeListener = vi.spyOn(window, 'removeEventListener')
+    const browserWindow: Window = window
+    const addListener = vi.spyOn(browserWindow, 'addEventListener')
+    const removeListener = vi.spyOn(browserWindow, 'removeEventListener')
     const grid = mountGrid(providers)
     const registrations = addListener.mock.calls.filter(([type]) => type === 'pageshow')
     const removalsBeforeUnmount = removeListener.mock.calls.length
