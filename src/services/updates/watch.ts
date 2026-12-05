@@ -1,6 +1,6 @@
 import Vue from 'vue'
-import { ACTIVE_PHASES, DEFAULT_BUDGET_MS, expired, lost, outcome, remember, type AuxUpdateStatus, type Remembered } from './model'
-import { recordOutcome, type HistoryOutcome } from './history'
+import { ACTIVE_PHASES, DEFAULT_BUDGET_MS, backgroundInstallState, commitStateUnknown, expired, failureSession, lost, outcome, remember, type AuxUpdateStatus, type Remembered } from './model'
+import { recordOutcome } from './history'
 
 /**
  * Fluidd's eye on the printer's own update: its Aux /update/status, read
@@ -29,11 +29,16 @@ type Get = (url: string) => Promise<{ status?: number, data?: unknown }>
 const storageKey = (printer: string) => `muon3d.update.${printer}`
 
 function save () {
+  const key = storageKey(updateWatch.printer)
+  const r = updateWatch.remembered
   try {
-    const key = storageKey(updateWatch.printer)
-    if (updateWatch.remembered) localStorage.setItem(key, JSON.stringify(updateWatch.remembered))
+    if (r) localStorage.setItem(key, JSON.stringify(r))
     else localStorage.removeItem(key)
   } catch { /* private window: it lasts until the tab closes */ }
+  try {
+    if (r?.startedAt && ACTIVE_PHASES.includes(r.phase)) sessionStorage.setItem(key, JSON.stringify(r))
+    else sessionStorage.removeItem(key)
+  } catch { /* unavailable in this tab */ }
 }
 
 /**
@@ -44,8 +49,11 @@ function save () {
  * offlineScreen).
  */
 function load (printer: string): Remembered | null {
+  const key = storageKey(printer)
+  let raw: string | null = null
+  try { raw = sessionStorage.getItem(key) } catch { /* unavailable in this tab */ }
   try {
-    const raw = localStorage.getItem(storageKey(printer))
+    raw ??= localStorage.getItem(key)
     const r = raw ? JSON.parse(raw) as Remembered : null
     // "Lost" was about the page that wrote it: in this one the printer has not yet gone quiet.
     return r ? { ...r, lostAt: null } : null
@@ -77,6 +85,19 @@ const RETRY_DENIED_MS = 10 * 1000
 const active = () => !!updateWatch.remembered && ACTIVE_PHASES.includes(updateWatch.remembered.phase) && !expired(updateWatch.remembered, Date.now())
 
 const hasActiveEntry = () => !!updateWatch.remembered && ACTIVE_PHASES.includes(updateWatch.remembered.phase)
+
+export function currentBackgroundInstall () {
+  if (!updateWatch.answered || hasActiveEntry()) return null
+  return backgroundInstallState(updateWatch.status)
+}
+
+export function currentCommitStateUnknown (): boolean {
+  if (!updateWatch.answered || !commitStateUnknown(updateWatch.status)) return false
+  const phase = updateWatch.remembered?.phase
+  if (phase === 'preparing' || phase === 'installing' || phase === 'rebooting') return false
+  const result = currentOutcome()
+  return result !== 'failed' && result !== 'rolled_back'
+}
 
 function stopTicker () {
   if (ticker) clearInterval(ticker)
@@ -139,13 +160,21 @@ export async function poll (): Promise<void> {
     const data = answer.data as Record<string, unknown> | undefined
     const status = (data && typeof data === 'object' && 'result' in data ? data.result : data) as AuxUpdateStatus | undefined
     if (answer.status === 200 && status && typeof status === 'object') {
+      const previousFailure = failureSession(updateWatch.status)
       updateWatch.answered = true
       updateWatch.status = status
       const before = updateWatch.remembered
-      updateWatch.remembered = remember(before, status, Date.now())
+      const background = backgroundInstallState(status)
+      const installRequested = !!before?.startedAt && active()
+      updateWatch.remembered = background && !installRequested ? null : remember(before, status, Date.now())
       const ended = updateWatch.remembered?.phase
-      if (before && ACTIVE_PHASES.includes(before.phase) && (ended === 'updated' || ended === 'rolled_back' || ended === 'failed')) {
-        recordOutcome(updateWatch.printer, { version: updateWatch.remembered?.to ?? null, outcome: ended as HistoryOutcome, at: Date.now() })
+      const failure = failureSession(status)
+      if (failure && (failure.phase !== previousFailure?.phase || failure.job_id !== previousFailure.job_id ||
+        failure.to_version !== previousFailure.to_version || failure.finished_at !== previousFailure.finished_at)) {
+        const at = Date.parse(failure.finished_at ?? '')
+        recordOutcome(updateWatch.printer, { version: failure.to_version ?? before?.to ?? null, outcome: failure.phase, at: Number.isFinite(at) ? at : Date.now() })
+      } else if (before && ACTIVE_PHASES.includes(before.phase) && (ended === 'updated' || ended === 'rolled_back' || ended === 'failed')) {
+        recordOutcome(updateWatch.printer, { version: updateWatch.remembered?.to ?? null, outcome: ended, at: Date.now() })
       }
       save()
     }
@@ -211,7 +240,9 @@ export function installStarted (from: string | null, to: string | null) {
 
 /** How the followed install ended, once the printer is back. */
 export function currentOutcome () {
-  return outcome(updateWatch.remembered, updateWatch.status)
+  const remembered = outcome(updateWatch.remembered, updateWatch.status)
+  if (!updateWatch.answered || hasActiveEntry()) return remembered
+  return failureSession(updateWatch.status)?.phase ?? remembered
 }
 
 /** The outcome has been shown: forget the install. */

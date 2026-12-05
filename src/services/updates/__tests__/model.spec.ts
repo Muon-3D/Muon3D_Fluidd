@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BOXWOOD_STAGED } from './fixtures/boxwood-staged'
-import { DEFAULT_BUDGET_MS, PREPARING_GRACE_MS, UNSEEN_GRACE_MS, bannerVisible, expired, lost, offlineScreen, outcome, commitPending, isStaged, stagedUnverified, remember, sessionOf, updateHeadline, updateSteps, versionLabel, type AuxUpdateStatus } from '../model'
+import { DEFAULT_BUDGET_MS, PREPARING_GRACE_MS, UNSEEN_GRACE_MS, backgroundInstallState, bannerVisible, expired, lost, offlineScreen, outcome, commitPending, commitStateUnknown, isStaged, stagedUnverified, remember, sessionOf, updateHeadline, updateSteps, versionLabel, type AuxUpdateStatus } from '../model'
 
 const FROM = '20261006141553-d0044d8'
 const TO = '20261012093000-abc1234'
@@ -25,6 +25,19 @@ describe('following an install across the restart', () => {
   it('remembers an install under way, with its progress and the printer\'s restart budget', () => {
     const r = remember(null, status('installing'), 1000)
     expect(r).toMatchObject({ jobId: 'j1', phase: 'installing', from: FROM, to: TO, progress: 43, budgetMs: 1_200_000, lostAt: null })
+  })
+
+  it('recognizes unfamiliar commit values without guessing whether the update is verifying', () => {
+    for (const state of ['unknown', 'not_in_this_version']) {
+      expect(commitStateUnknown({ ...BOXWOOD_STAGED, commit: { state } })).toBe(true)
+      const status: AuxUpdateStatus = { ...BOXWOOD_STAGED, commit: { state }, requires_commit: true, session: { phase: 'verifying' } }
+      expect(commitPending(status)).toBe(true)
+      expect(sessionOf(status)).toBeNull()
+      expect(backgroundInstallState(status)).toBeNull()
+    }
+    for (const state of [undefined, 'idle', 'pending', 'verifying', 'committing', 'committed', 'failed']) {
+      expect(commitStateUnknown({ commit: { state } })).toBe(false)
+    }
   })
 
   it('says "updating" while the printer is quiet within its budget, then that it is late', () => {
@@ -204,7 +217,7 @@ describe('an update staged on the spare slot, waiting for a person (Boxwood\'s r
     expect(sessionOf(staged)).toBeNull()
   })
 
-  it('is "verifying" only when a commit is asked for or its state is not committed', () => {
+  it('is "verifying" only when a commit is asked for or in progress', () => {
     expect(commitPending(clone({ requires_commit: true }))).toBe(true)
     expect(commitPending(clone({ commit: { state: 'pending', required: true } }))).toBe(true)
     expect(sessionOf(clone({ requires_commit: true }))?.phase).toBe('verifying')
@@ -213,6 +226,39 @@ describe('an update staged on the spare slot, waiting for a person (Boxwood\'s r
     expect(sessionOf(clone({ state: 'commit_pending' }))).toBeNull()
     expect(sessionOf(clone({ state: 'committing' }))).toBeNull()
     expect(bannerVisible(remember(null, clone({ state: 'commit_pending' }), 0), 0, true)).toBe(false)
+    expect(sessionOf(clone({ commit: { state: 'verifying' } }))?.phase).toBe('verifying')
+    expect(commitPending(clone({ commit: { state: 'failed' } }))).toBe(false)
+    for (const state of ['idle', 'unknown']) {
+      const status = clone({ commit: { state } })
+      expect(commitPending(status)).toBe(false)
+      expect(bannerVisible(remember(null, status, 0), 0, true)).toBe(false)
+    }
+  })
+
+  it('keeps automatic work quiet, and only calls a written stage waiting for restart', () => {
+    expect(backgroundInstallState(staged)).toBe('waiting')
+    expect(backgroundInstallState(clone({ stage: { state: 'staging' } }))).toBe('quiet')
+    expect(backgroundInstallState(clone({ current_version: staged.stage?.version }))).toBe('quiet')
+    expect(backgroundInstallState(status('installing', { install: { initiated_by: 'muon' } }))).toBe('quiet')
+    expect(backgroundInstallState(status('verifying', { requires_commit: true, install: { auto_trial_version: TO } }))).toBe('quiet')
+    const booted = clone({ current_version: staged.stage?.version, requires_commit: true })
+    expect(backgroundInstallState({ ...booted, install: { phase: 'idle', claimed_version: null } })).toBe('quiet')
+    expect(backgroundInstallState({ ...booted, install: { phase: 'idle', claimed_version: staged.stage?.version } })).toBeNull()
+    const adopted = status('installing', { stage: { state: 'staging' } })
+    expect(backgroundInstallState(adopted)).toBeNull()
+    expect(backgroundInstallState({ ...adopted, install: { initiated_by: 'owner', auto_trial_version: TO } })).toBeNull()
+  })
+
+  it.each([
+    ['failed', { install: { phase: 'failed', initiated_by: 'muon', auto_trial_version: TO } }],
+    ['failed', { stage: { state: 'idle', last_skip_reason: 'the staging write did not finish: network went away' } }],
+    ['rolled_back', { stage: { state: 'idle', last_skip_reason: 'the automatic trial rolled back' } }],
+    ['rolled_back', { stage: { state: 'idle', last_skip_reason: 'this build already failed an automatic trial' } }],
+    ['failed', { session: { phase: 'verifying' }, requires_commit: true, commit: { state: 'failed', error: { message: 'Health check failed' } } }]
+  ] as const)('reads a reported %s separately from background progress', (phase, report) => {
+    const status: AuxUpdateStatus = { state: 'idle', target_version: TO, ...report }
+    expect(sessionOf(status)?.phase).toBe(phase)
+    expect(backgroundInstallState(status)).toBeNull()
   })
 
   it('does not adopt a stage into an install the person pressed, and drops it after the grace', () => {

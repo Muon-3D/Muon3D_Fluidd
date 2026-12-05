@@ -58,7 +58,10 @@
 
         <secure-address-banner />
 
-        <update-banner v-if="showUpdateBanner" />
+        <update-banner
+          v-if="showUpdateBanner"
+          :background="backgroundUpdateWaiting ? 'waiting' : null"
+        />
 
         <deletion-notice v-if="deletionCloudView" />
 
@@ -150,7 +153,7 @@ import UploadProgress from './components/jobs/UploadProgress.vue'
 import ConnectingScreen from './components/layout/ConnectingScreen.vue'
 import UpdatingScreen from './components/updates/UpdatingScreen.vue'
 import UpdateBanner from './components/updates/UpdateBanner.vue'
-import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
+import { currentBackgroundInstall, currentCommitStateUnknown, currentOutcome, installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent } from '@/services/updates/after-print'
 import { SocketActions } from '@/api/socketActions'
 import { bannerVisible, offlineScreen } from '@/services/updates/model'
@@ -421,12 +424,16 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return printerNameParts(this.$store.getters['config/getDisplayName'] as string).name
   }
 
-  /** The bar over every page while the printer installs an update, but on the Updating page itself. */
+  get backgroundUpdateWaiting (): boolean {
+    return currentBackgroundInstall() === 'waiting'
+  }
+
   get showUpdateBanner (): boolean {
-    if (this.foreignPrinterRoute) return false
-    const r = updateWatch.remembered
-    return bannerVisible(r, updateWatch.now, updateWatch.answered) && this.printerFrame && this.socketConnected &&
-      this.$route.name !== 'Updating' && updateWatch.printer === (activeSlug() ?? '')
+    if (this.foreignPrinterRoute || !this.printerFrame || !this.socketConnected || this.$route.name === 'Updating' ||
+      updateWatch.printer !== (activeSlug() ?? '')) return false
+    const outcome = updateWatch.answered && currentOutcome()
+    return currentCommitStateUnknown() || this.backgroundUpdateWaiting || outcome === 'failed' || outcome === 'rolled_back' ||
+      bannerVisible(updateWatch.remembered, updateWatch.now, updateWatch.answered)
   }
 
   @Watch('$store.state.config.apiUrl')

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { installStarted, printerLost, stopWatching, updateWatch, watchUpdates } from '../watch'
-import { bannerVisible, offlineScreen } from '../model'
+import { currentBackgroundInstall, currentOutcome, installStarted, printerLost, stopWatching, updateWatch, watchUpdates } from '../watch'
+import { PREPARING_GRACE_MS, bannerVisible, offlineScreen } from '../model'
 import { BOXWOOD_STAGED } from './fixtures/boxwood-staged'
 
 const refused = () => Promise.resolve({ status: 403, data: { error: { message: 'Forbidden by policy' } } })
@@ -37,6 +37,7 @@ describe('updateWatch polling', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     localStorage.clear()
+    sessionStorage.clear()
     updateWatch.printer = ''
   })
 
@@ -177,12 +178,56 @@ describe('updateWatch polling', () => {
     expect(bannerVisible(updateWatch.remembered, Date.now(), updateWatch.answered)).toBe(false)
   })
 
-  it('with the real staged status (Boxwood), remembers nothing and shows nothing', async () => {
+  it('with the real staged status (Boxwood), shows only that the background install is waiting', async () => {
     const real = () => Promise.resolve({ status: 200, data: { result: BOXWOOD_STAGED } })
     watchUpdates('boxwood', vi.fn(real))
     await settle()
     expect(updateWatch.remembered).toBeNull()
     expect(bannerVisible(updateWatch.remembered, Date.now(), updateWatch.answered)).toBe(false)
+    expect(currentBackgroundInstall()).toBe('waiting')
+  })
+
+  it('keeps an explicit install visible during the usual preparing grace even if the status is still staged', async () => {
+    const real = () => Promise.resolve({ status: 200, data: { result: BOXWOOD_STAGED } })
+    watchUpdates('boxwood', vi.fn(real))
+    await settle()
+    installStarted(BOXWOOD_STAGED.current_version ?? null, BOXWOOD_STAGED.target_version ?? null)
+    await settle()
+    expect(updateWatch.remembered?.phase).toBe('preparing')
+    expect(currentBackgroundInstall()).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(PREPARING_GRACE_MS + 5000)
+    expect(updateWatch.remembered).toBeNull()
+    expect(currentBackgroundInstall()).toBe('waiting')
+  })
+
+  it('restores a tab’s explicit install even if another tab clears the shared cache', async () => {
+    const real = () => Promise.resolve({ status: 200, data: BOXWOOD_STAGED })
+    watchUpdates('boxwood', real)
+    await settle()
+    installStarted(BOXWOOD_STAGED.current_version ?? null, BOXWOOD_STAGED.target_version ?? null)
+    await settle()
+    localStorage.removeItem('muon3d.update.boxwood')
+    updateWatch.printer = ''
+    watchUpdates('boxwood', real)
+    await settle()
+    expect(updateWatch.remembered?.phase).toBe('preparing')
+    expect(currentBackgroundInstall()).toBeNull()
+  })
+
+  it('records a reported automatic rollback once even though it did not follow the install', async () => {
+    const real = () => Promise.resolve({
+      status: 200,
+      data: { ...BOXWOOD_STAGED, stage: { state: 'idle', last_skip_reason: 'the automatic trial rolled back' } }
+    })
+    watchUpdates('trial', real)
+    await settle()
+    expect(currentOutcome()).toBe('rolled_back')
+    expect(updateWatch.remembered).toBeNull()
+    await vi.advanceTimersByTimeAsync(2 * 60 * 60_000)
+    expect(JSON.parse(localStorage.getItem('muon3d.update.history.trial') ?? '[]')).toEqual([
+      { version: null, outcome: 'rolled_back', at: expect.any(Number) }
+    ])
   })
 
   it('with the real status and the top-level state left at commit_pending, still shows no bar', async () => {
