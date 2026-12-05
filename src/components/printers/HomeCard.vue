@@ -1,0 +1,415 @@
+<template>
+  <article
+    class="hcard"
+    :class="{ 'hcard--paused': tile.state === 'paused', 'hcard--found': newlyFound, 'hcard--menu': menuOpen }"
+    :data-tid="`home-card-${tile.key}`"
+  >
+    <a
+      class="hcard__link"
+      :href="href"
+      :aria-label="`Open ${tile.name}`"
+      :aria-describedby="secondsLeft === null ? undefined : descriptionId"
+      :data-tid="`home-card-open-${tile.key}`"
+      @click="open"
+      @keydown="onLinkKey"
+    />
+    <div
+      class="hcard__media"
+      aria-hidden="true"
+    >
+      <printer-still
+        :offline="offline || noAccess"
+        :eager="eager"
+      />
+      <div
+        v-if="progress !== null"
+        class="hcard__progress"
+        :style="{ '--hcard-progress': progress / 100 }"
+      >
+        <span>{{ progress }}%</span>
+      </div>
+      <timer-pill
+        v-if="secondsLeft !== null"
+        class="hcard__timer"
+        :seconds-left="secondsLeft"
+        :reported-at="reportedAt"
+        :paused="tile.state === 'paused'"
+        @description="description = $event"
+      />
+    </div>
+    <route-icons
+      class="hcard__routes"
+      :facts="facts"
+      :printer-key="tile.key"
+    />
+    <div class="hcard__meta">
+      <div class="hcard__title">
+        <h3 :title="tile.name">
+          {{ tile.name }}
+        </h3>
+        <tone-pill :tone="noAccess ? 'warn' : offline ? 'off' : tile.tone">
+          {{ stateLabel }}
+        </tone-pill>
+      </div>
+      <div
+        class="hcard__detail"
+        :title="detail"
+      >
+        <v-progress-circular
+          v-if="connecting"
+          indeterminate
+          size="11"
+          width="2"
+          data-tid="tile-connecting"
+          aria-hidden="true"
+        />
+        <span>{{ detail }}</span>
+      </div>
+      <div
+        v-if="temperatures.length"
+        class="hcard__heat"
+      >
+        <span
+          v-for="heater in temperatures"
+          :key="heater.label"
+          :title="`${heater.label}: ${heater.temperature} °C`"
+        />
+      </div>
+    </div>
+    <span
+      v-if="secondsLeft !== null"
+      :id="descriptionId"
+      class="sr-only"
+    >{{ description }}</span>
+    <button
+      ref="more"
+      type="button"
+      class="hcard__more"
+      aria-haspopup="menu"
+      :aria-expanded="menuOpen ? 'true' : 'false'"
+      :aria-label="`More actions for ${tile.name}`"
+      :data-tid="`home-card-more-${tile.key}`"
+    >
+      ⋯
+    </button>
+    <home-card-menu
+      :value="menuOpen"
+      :opener="opener"
+      :name="tile.name"
+      :context="menuContext"
+      @input="setMenu"
+      v-on="menuListeners"
+    />
+  </article>
+</template>
+
+<script lang="ts">
+import { Component, Prop, Vue } from 'vue-property-decorator'
+import HomeCardMenu from './HomeCardMenu.vue'
+import PrinterStill from './PrinterStill.vue'
+import RouteIcons from './RouteIcons.vue'
+import TimerPill from './TimerPill.vue'
+import TonePill from './TonePill.vue'
+import type { HomeCardMenuActionId, HomeCardMenuContext } from './home-card-menu'
+import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
+import { connectionKind, routeIcons, type ConnectionKind } from '@/services/printers-page/route-icons'
+import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
+import { slugForCloudPrinter } from '@/services/printer-pages/slug'
+import { instanceFor, instanceForHost } from '@/services/muon-cloud/discovery'
+import { cloudState } from '@/services/muon-cloud/state'
+import { cloudApi, CloudError } from '@/services/muon-cloud/api'
+import { accountApi } from '@/services/account/api'
+import type { DirectoryEntry } from '@/services/muon-cloud/directory'
+import type { PrinterTile, TileState } from '@/services/printers-page/model'
+
+const LABELS: Partial<Record<TileState, string>> = {
+  printing: 'Printing', paused: 'Paused', ready: 'Idle', error: 'Needs attention'
+}
+const ACTIONS: HomeCardMenuActionId[] = [
+  'open', 'pause', 'resume', 'start', 'share', 'rename', 'move',
+  'details', 'connection', 'ble-disconnect', 'remove', 'leave', 'save'
+]
+
+export function homeCardPath (entry: DirectoryEntry, page?: string) {
+  const slug = entry.active ? activeSlug() : null
+  if (slug) return printerPath(slug, page)
+  const instance = entry.saved[0] ?? (entry.lan
+    ? instanceFor(entry.lan)
+    : entry.host ? instanceForHost(entry.host, entry.name, entry.endpointId) : null)
+  if (instance) return printerPath(slugForInstance(instance), page)
+  return entry.cloud ? printerPath(slugForCloudPrinter(entry.cloud), page) : '/'
+}
+
+export function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, eager: boolean, newlyFound: boolean) {
+  const entry = tile.entry
+  const status = entry.cloud && cloudState.status[entry.cloud.id]
+  const offline = tile.state === 'offline' || (!online && !!entry.cloud && entry.active !== 'local' && !entry.lan?.health?.status?.reachable)
+  const noAccess = !!entry.cloud && entry.active !== 'local' && status?.error === 'refused'
+  const facts = buildConnectionFacts(entry, { signedIn, status })
+  if (offline) Object.assign(facts, { active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false })
+  const menuContext: HomeCardMenuContext = {
+    kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
+    state: offline || noAccess ? 'offline' : tile.state === 'printing' || tile.state === 'paused' ? tile.state : 'idle',
+    signedIn,
+    ownerName: tile.sharedBy ?? undefined,
+    onNetwork: facts.onThisNetwork,
+    hasConnection: true,
+    bleLinkOpen: facts.bluetoothLinkUp,
+    canLeave: !!entry.cloud && 'share_id' in entry.cloud && !!entry.cloud.share_id,
+    canSave: entry.row?.action === 'open'
+  }
+  return {
+    tile,
+    facts,
+    menuContext,
+    eager,
+    newlyFound,
+    offline,
+    noAccess,
+    path: homeCardPath(entry),
+    reportedAt: entry.active ? undefined : (status?.reachable ? status : entry.lan?.health?.status)?.updatedAt
+  }
+}
+
+export function homeConnectionKinds (cards: ReadonlyArray<{ facts: ConnectionFacts }>): ConnectionKind[] {
+  return [...new Set(cards.flatMap(({ facts }) => routeIcons(facts).icons.map(icon => connectionKind(icon.key, facts.shared))))]
+}
+
+/** The background refresh keeps the last successful list and does not expose request failures. */
+export async function probeCloudPrinterList () {
+  try {
+    await cloudApi.printers()
+    return null
+  } catch (error) {
+    return { code: error instanceof CloudError ? String(error.body.code ?? '') : '' }
+  }
+}
+
+export function leaveHomePrinter (printerId: string, shareId: string) {
+  return accountApi.removeShare(printerId, shareId)
+}
+
+let nextDescriptionId = 0
+
+@Component({ components: { HomeCardMenu, PrinterStill, RouteIcons, TimerPill, TonePill } })
+export default class HomeCard extends Vue {
+  @Prop({ type: Object, required: true }) readonly tile!: PrinterTile
+  @Prop({ type: Object, required: true }) readonly facts!: ConnectionFacts
+  @Prop({ type: Object, required: true }) readonly menuContext!: HomeCardMenuContext
+  @Prop({ type: String, required: true }) readonly href!: string
+  @Prop({ type: Boolean }) readonly eager!: boolean
+  @Prop({ type: Boolean }) readonly newlyFound!: boolean
+  @Prop({ type: Boolean }) readonly offline!: boolean
+  @Prop({ type: Boolean }) readonly noAccess!: boolean
+  @Prop({ type: Number }) readonly reportedAt?: number
+
+  readonly descriptionId = `home-card-time-${++nextDescriptionId}`
+  description = ''
+  opener: HTMLButtonElement | null = null
+  menuOpen = false
+
+  mounted () {
+    this.opener = this.$refs.more as HTMLButtonElement
+  }
+
+  get menuListeners () {
+    return Object.fromEntries(ACTIONS.map(action => [action, () => {
+      if (action === 'connection') this.setMenu(false)
+      this.$emit('action', action)
+    }]))
+  }
+
+  get printing () {
+    return !this.offline && !this.noAccess && (this.tile.state === 'printing' || this.tile.state === 'paused')
+  }
+
+  get secondsLeft () {
+    return this.printing ? this.tile.job?.secondsLeft ?? null : null
+  }
+
+  get progress () {
+    return this.printing ? this.tile.job?.progress ?? null : null
+  }
+
+  get connecting () {
+    return !this.offline && !this.noAccess && ['connecting', 'reconnecting'].includes(this.tile.state)
+  }
+
+  get stateLabel () {
+    if (this.noAccess) return 'No access'
+    if (this.offline) return 'Offline'
+    return LABELS[this.tile.state] ?? this.tile.label
+  }
+
+  get detail () {
+    if (this.noAccess) return 'Ask the owner to share it again.'
+    if (this.offline) return this.tile.detail
+    return this.tile.job?.file || (this.tile.state === 'ready' ? 'Ready' : this.tile.detail)
+  }
+
+  get temperatures () {
+    return [
+      { label: 'Nozzle', temperature: this.tile.job?.nozzle },
+      { label: 'Plate', temperature: this.tile.job?.bed }
+    ].filter(heater => heater.temperature != null)
+  }
+
+  open (event: MouseEvent) {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    this.$emit('action', 'open')
+  }
+
+  onLinkKey (event: KeyboardEvent) {
+    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+    event.preventDefault()
+    this.setMenu(true)
+  }
+
+  setMenu (open: boolean) {
+    if (open) performance.mark('e05:card-menu-open')
+    this.menuOpen = open
+    if (open) this.$nextTick(() => performance.mark('e05:card-menu-visible'))
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+  .hcard {
+    position: relative;
+    min-width: 0;
+    padding: 8px 8px 16px;
+    border-radius: var(--m3d-radius-md);
+    background: var(--m3d-surface);
+    transition: box-shadow var(--m3d-motion-slower) var(--m3d-ease-standard);
+  }
+
+  .hcard:hover, .hcard:focus-within, .hcard--menu { z-index: 3; }
+  .hcard--found { box-shadow: 0 0 0 1.5px var(--m3d-accent); transition: none; }
+
+  .hcard__link {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  .hcard__link:focus-visible, .hcard__more:focus-visible {
+    outline: 3px solid var(--m3d-focus-ring);
+    outline-offset: 2px;
+  }
+
+  .hcard__media {
+    position: relative;
+    aspect-ratio: 5 / 4;
+    overflow: hidden;
+    border-radius: var(--m3d-radius-float);
+    background: var(--m3d-surface-2);
+  }
+
+  .hcard__progress {
+    position: absolute;
+    inset: 0 auto auto 22px;
+    width: 2px;
+    height: calc((100% - 34px) * var(--hcard-progress));
+    background: currentColor;
+    color: var(--m3d-accent);
+
+    span {
+      position: absolute;
+      top: 100%;
+      font: 600 12px var(--m3d-font-mono);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  .hcard--paused .hcard__progress { color: var(--m3d-warning); }
+
+  .hcard__timer {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    transition: right var(--m3d-motion-fast) var(--m3d-ease-standard);
+  }
+
+  .hcard__routes {
+    position: relative;
+    left: 14px;
+    margin-top: -38px;
+    vertical-align: top;
+  }
+
+  .hcard__meta { padding: 0 8px; }
+
+  .hcard__title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    min-width: 0;
+
+    h3 {
+      overflow: hidden;
+      margin: 0;
+      font: 600 17px var(--m3d-font-title);
+      letter-spacing: -0.01em;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
+  .hcard__detail {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+
+    span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  }
+
+  .hcard__heat {
+    display: grid;
+    gap: 3px;
+    margin-top: 8px;
+
+    span {
+      height: 3px;
+      border-radius: var(--m3d-radius-pill);
+      background: var(--m3d-accent-soft);
+    }
+  }
+
+  .hcard__more {
+    position: absolute;
+    z-index: 3;
+    top: 20px;
+    right: 20px;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--m3d-radius-pill);
+    background: var(--m3d-surface);
+    color: var(--m3d-text);
+    font-size: 17px;
+    opacity: 0;
+    transition: opacity var(--m3d-motion-fast) var(--m3d-ease-standard);
+  }
+
+  .hcard:hover .hcard__more, .hcard:focus-within .hcard__more, .hcard--menu .hcard__more { opacity: 1; }
+  .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer { right: 56px; }
+  .hcard--menu .hcard__more { box-shadow: 0 0 0 1.5px var(--m3d-accent); }
+
+  @media (hover: none) {
+    .hcard__more { opacity: 1; }
+    .hcard__timer { right: 56px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hcard, .hcard__timer { transition: none; }
+  }
+
+  html.m3d-reduced-motion .hcard,
+  html.m3d-reduced-motion .hcard__timer { transition: none; }
+</style>
