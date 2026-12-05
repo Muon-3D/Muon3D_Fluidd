@@ -292,10 +292,12 @@ registerCloudRouteGate(printerId => {
   return !(cloudState.printersAsOf > 0 && !cloudState.printers.some(p => p.id === printerId))
 })
 
-/** True while the relay session to `printerId` is up (SPEC 21.12). */
-registerRelaySessionCheck(printerId => {
+/** True while the relay session to `printerId` is up (SPEC 21.12). When `sinceMs` is set, only a status recorded after it counts. */
+registerRelaySessionCheck((printerId, sinceMs) => {
   const status = cloudState.status
-  return status?.[printerId]?.reachable === true || status?.[printerId.toLowerCase()]?.reachable === true
+  const fresh = (entry: PrinterStatus | undefined) =>
+    entry?.reachable === true && (sinceMs === undefined || entry.updatedAt > sinceMs)
+  return fresh(status?.[printerId]) || fresh(status?.[printerId.toLowerCase()])
 })
 
 async function handoff (printerId: string, signal: AbortSignal): Promise<AuthorizedManagedRelaySession> {

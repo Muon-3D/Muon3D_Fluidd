@@ -283,7 +283,7 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
     expect(remoteRouteIcon(EID)).toBe('bluetooth')
   })
 
-  it('dropped with relay up', async () => {
+  it('dropped with a stale relay status reads Bluetooth dropped', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {
       const printer = fakePrinter()
@@ -295,9 +295,36 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
       await vi.advanceTimersByTimeAsync(1500)
       Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
       expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
-      // Rule 2 yields to rule 3 once the drop ends carrying and the relay session is up.
+      await vi.advanceTimersByTimeAsync(100)
+      // A status recorded before the drop was polled over Bluetooth, not the relay.
       noteBluetoothDropped(EID, 'The Bluetooth link dropped.')
       expect(bluetoothCarrying(EID)).toBe(false)
+      expect(remoteRouteLabel(EID)).toBe('Bluetooth dropped')
+      expect(remoteRouteIcon(EID)).toBe('bluetooth')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('dropped then the relay answers reads Through Muon3D', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const printer = fakePrinter()
+      const { endpoint } = fakeEndpoint()
+      useBluetoothFor(EID, printer.device)
+      await bluetoothRouteFor(endpoint, EID)
+      await vi.advanceTimersByTimeAsync(100)
+      printer.notify(new Uint8Array([7]))
+      await vi.advanceTimersByTimeAsync(1500)
+      Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
+      expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
+      await vi.advanceTimersByTimeAsync(100)
+      noteBluetoothDropped(EID, 'The Bluetooth link dropped.')
+      expect(bluetoothCarrying(EID)).toBe(false)
+      expect(remoteRouteLabel(EID)).toBe('Bluetooth dropped')
+      await vi.advanceTimersByTimeAsync(100)
+      // Rule 2 yields to rule 3 once the relay answers after the drop.
+      Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
       expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
       expect(remoteRouteIcon(EID)).toBe('cloud')
     } finally {

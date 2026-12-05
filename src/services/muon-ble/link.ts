@@ -16,7 +16,7 @@
  * object supports.
  */
 import Vue from 'vue'
-import { onEndpointReplacing, relaySessionUp } from '@/services/muon-cloud/endpoint-hooks'
+import { onEndpointReplacing, relaySessionUp, relaySessionUpSince } from '@/services/muon-cloud/endpoint-hooks'
 import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold } from './nearby'
 import {
   decodeInfo,
@@ -503,8 +503,8 @@ export function remoteRouteLabel (printerId: string | null | undefined): RemoteR
   if (!printerId) return 'Not connected'
   // Radio truth (KAN-2531, SPEC 21.12): "Via Bluetooth" only while the printer is heard over the radio.
   if (bluetoothCarrying(printerId)) return 'Via Bluetooth'
-  // SPEC 21.12 rule 2 vs 3: a drop with no other route up says "Bluetooth dropped"; with the relay up it falls to rule 3.
-  if (bluetoothDropped(printerId)) return relaySessionUp(printerId) ? 'Through Muon3D' : 'Bluetooth dropped'
+  // SPEC 21.12 rule 2 vs 3: a drop with no other route up says "Bluetooth dropped"; only a relay answer after the drop falls to rule 3.
+  if (bluetoothDropped(printerId)) return relaySessionUpSince(printerId, bluetoothDroppedAt(printerId)) ? 'Through Muon3D' : 'Bluetooth dropped'
   if (!wantsBluetoothFor(printerId)) return relaySessionUp(printerId) ? 'Through Muon3D' : 'Not connected'
   // Bluetooth is the held route (KAN-7832, D-080), but the held choice is not the carrier: when the relay really answers
   // (the fall-back note is set) the session is on Muon3D, and that is said. Otherwise nothing carries yet, and it is Bluetooth's.
@@ -516,7 +516,7 @@ export function remoteRouteLabel (printerId: string | null | undefined): RemoteR
 export function remoteRouteIcon (printerId: string | null | undefined): 'bluetooth' | 'cloud' {
   if (!printerId) return 'cloud'
   if (bluetoothCarrying(printerId)) return 'bluetooth'
-  if (bluetoothDropped(printerId)) return relaySessionUp(printerId) ? 'cloud' : 'bluetooth'
+  if (bluetoothDropped(printerId)) return relaySessionUpSince(printerId, bluetoothDroppedAt(printerId)) ? 'cloud' : 'bluetooth'
   return wantsBluetoothFor(printerId) && !bluetoothFellBack(printerId) ? 'bluetooth' : 'cloud'
 }
 
@@ -558,7 +558,6 @@ export function noteBluetoothDropped (printerId: string, reason: string) {
   if (!routes.has(id)) return
   if (!routeState.dropped[id]) droppedAt.set(id, Date.now())
   Vue.set(routeState.dropped, id, reason)
-  Vue.set(routeState.carrying, id, false)
   // The link is gone: Control stops claiming the printer is reachable over Bluetooth (KAN-5974).
   const device = routes.get(id)?.device
   if (device) dropBluetoothHold(device)

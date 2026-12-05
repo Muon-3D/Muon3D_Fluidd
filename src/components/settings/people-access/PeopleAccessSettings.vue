@@ -987,7 +987,7 @@ import {
 import { cloudApi, type CloudPrinter } from '@/services/muon-cloud/api'
 import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { remoteRouteLabel } from '@/services/muon-ble/link'
+import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { networkRouteLabel } from '@/services/hotspot/model'
 import { accountApi, type InviteLink, type JoinApproval, type PrinterInvite, type PrinterShare } from '@/services/account/api'
 import { accountState, describe, loadApprovals } from '@/services/account/state'
@@ -1261,12 +1261,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
 
   get routeIcon (): 'bluetooth' | 'cloud' | 'home' {
     if (!this.remote) return 'home'
-    return this.routeText === 'Via Bluetooth' ||
-      this.routeText === 'Bluetooth dropped' ||
-      this.routeText === 'Bluetooth not connected' ||
-      this.routeText === 'Bluetooth, waiting for the printer…'
-      ? 'bluetooth'
-      : 'cloud'
+    return remoteRouteIcon(cloudState.activePrinterId)
   }
 
   get routeIconDim (): boolean {

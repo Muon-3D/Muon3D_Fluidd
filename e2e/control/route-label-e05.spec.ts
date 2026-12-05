@@ -52,15 +52,7 @@ test('Bluetooth session shows the Bluetooth icon and “Via Bluetooth”', async
 test('a dropped Bluetooth link reads "Bluetooth dropped", never "Through Muon3D"', async ({ page }, testInfo) => {
   const phone = testInfo.project.name.includes('phone')
   await openBluetoothSession(page, phone)
-  await page.evaluate(async () => {
-    // SPEC 21.12 rule 2 requires the relay session to be down for "Bluetooth dropped".
-    const { cloudState } = await import(/* @vite-ignore */ '../../../../../../../../src/services/muon-cloud/state.ts')
-    if (cloudState.activePrinterId) {
-      delete cloudState.status[cloudState.activePrinterId]
-      delete cloudState.status[cloudState.activePrinterId.toLowerCase()]
-    }
-    ;(window as any).managedBle.dropRoute()
-  })
+  await page.evaluate(() => (window as any).managedBle.dropRoute())
   await expect.poll(() => page.evaluate(() => (window as any).managedBle.label())).toBe('Bluetooth dropped')
   await expect(page.locator('body')).not.toContainText('Through Muon3D')
   if (phone) {

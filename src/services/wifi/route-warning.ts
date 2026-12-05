@@ -10,6 +10,7 @@ import { remoteRouteLabel } from '@/services/muon-ble/link'
 export function remoteWarningKind (remote: boolean): 'ble' | 'cloud' | null {
   if (!remote) return null
   const label = remoteRouteLabel(cloudState.activePrinterId)
-  if (label === 'Not connected') return null
-  return label.startsWith('Through Muon3D') ? 'cloud' : 'ble'
+  if (label === 'Via Bluetooth' || label === 'Bluetooth, waiting for the printer…') return 'ble'
+  if (label.startsWith('Through Muon3D')) return 'cloud'
+  return null
 }

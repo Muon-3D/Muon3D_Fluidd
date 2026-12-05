@@ -14,9 +14,9 @@ const ID = '3fa9c0de'.repeat(8)
 const EXPECTED: Record<RemoteRouteLabel, 'ble' | 'cloud' | null> = {
   'Via Bluetooth': 'ble',
   'Through Muon3D': 'cloud',
-  'Bluetooth dropped': 'ble',
+  'Bluetooth dropped': null,
   'Not connected': null,
-  'Bluetooth not connected': 'ble',
+  'Bluetooth not connected': null,
   'Bluetooth, waiting for the printer…': 'ble',
   'Through Muon3D, Bluetooth not answering': 'cloud'
 }
