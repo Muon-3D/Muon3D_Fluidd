@@ -94,6 +94,7 @@
         </v-icon>
       </button>
       <button
+        v-if="!hideAdd"
         type="button"
         class="btn btn--primary"
         data-tid="add-printer"
@@ -142,6 +143,9 @@ export default class PrintersHeader extends Vue {
 
   @Prop({ type: Boolean })
   readonly showView?: boolean
+
+  @Prop({ type: Boolean })
+  readonly hideAdd?: boolean
 
   /** Web Bluetooth is here (Chromium, secure context). */
   @Prop({ type: Boolean })
