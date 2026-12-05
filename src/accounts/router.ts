@@ -22,6 +22,9 @@ const routes: RouteConfig[] = [
   { path: '/account/*', name: 'AccountSub', component: NotFound },
   { path: '/confirm', name: 'Confirm', component: NotFound },
   { path: '/staff-only', name: 'StaffOnly', component: NotFound },
+  ...(import.meta.env.DEV || import.meta.env.VITE_ACCOUNTS_E2E
+    ? [{ path: '/__layout', name: 'LayoutProbe', component: () => import('./views/__dev__/LayoutProbe.vue') }]
+    : []),
   { path: '*', name: 'NotFound', component: NotFound }
 ]
 

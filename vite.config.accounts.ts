@@ -1,13 +1,23 @@
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue2'
 import path from 'path'
-import { existsSync, readFileSync, realpathSync, renameSync } from 'fs'
+import { cpSync, existsSync, readFileSync, realpathSync, renameSync } from 'fs'
+import { readFile } from 'fs/promises'
 
 const pkg = JSON.parse(
   readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')
 ) as { version: string }
 
 const release = `${pkg.version}-${(process.env.GITHUB_SHA ?? 'dev').slice(0, 7)}`
+const scenesPath = '/vendor/muon3d-scenes'
+const scenesDir = path.join(__dirname, scenesPath)
+const sceneTypes = new Map([
+  ['.js', 'text/javascript'],
+  ['.webp', 'image/webp'],
+  ['.png', 'image/png'],
+  ['.json', 'application/json'],
+  ['.md', 'text/plain']
+])
 
 function accountsEntryPlugin (): Plugin {
   let outDir = path.resolve(__dirname, 'dist-accounts')
@@ -18,6 +28,27 @@ function accountsEntryPlugin (): Plugin {
       outDir = path.resolve(config.root, config.build.outDir)
     },
     configureServer (server) {
+      // Serve the pinned release as-is, including its browser-resolved dynamic imports.
+      const manifest = JSON.parse(readFileSync(path.join(scenesDir, 'VENDORED.json'), 'utf8')) as {
+        files: Record<string, string>
+      }
+      const sceneFiles = new Set([...Object.keys(manifest.files), 'VENDORED.json'])
+      server.middlewares.use(scenesPath, (req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return next()
+        const file = req.url?.split('?')[0].slice(1) ?? ''
+        const contentType = sceneTypes.get(path.extname(file))
+        if (!sceneFiles.has(file) || !contentType) {
+          res.statusCode = 404
+          res.end()
+          return
+        }
+        void readFile(path.join(scenesDir, file)).then(bytes => {
+          res.setHeader('Content-Type', contentType)
+          res.setHeader('Content-Length', bytes.length)
+          res.end(bytes)
+        }, next)
+      })
+
       server.middlewares.use((req, _res, next) => {
         const url = req.url ?? '/'
         const queryIdx = url.indexOf('?')
@@ -44,6 +75,12 @@ function accountsEntryPlugin (): Plugin {
       const to = path.join(outDir, 'index.html')
       if (existsSync(from)) {
         renameSync(from, to)
+        // Preserve the scene release's runtime import URLs and keep it outside the accounts chunk graph.
+        cpSync(
+          scenesDir,
+          path.join(outDir, scenesPath),
+          { recursive: true }
+        )
       }
     }
   }
@@ -82,7 +119,8 @@ export default defineConfig(() => {
     ],
 
     define: {
-      'import.meta.env.VITE_RELEASE': JSON.stringify(release)
+      'import.meta.env.VITE_RELEASE': JSON.stringify(release),
+      'import.meta.env.VITE_ACCOUNTS_E2E': JSON.stringify(e2e)
     },
 
     css: {
