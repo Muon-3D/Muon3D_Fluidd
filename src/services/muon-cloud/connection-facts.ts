@@ -2,8 +2,8 @@ import { heardRecently } from '@/services/muon-ble/heard'
 import {
   bluetoothCarrying, bluetoothDeviceFor, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening
 } from '@/services/muon-ble/link'
-import { isPrinter, nearbyState } from '@/services/muon-ble/nearby'
-import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
+import { isPrinter, nearbyState, rememberedName } from '@/services/muon-ble/nearby'
+import { advertEndpointPrefix, bluetoothSupport, type ChooserScope } from '@/services/muon-ble/webBluetooth'
 import type { DirectoryEntry } from './directory'
 import { relaySessionUp, relaySessionUpSince } from './endpoint-hooks'
 import { localRoute, type LocalRouteInput } from './local-route'
@@ -49,6 +49,14 @@ export interface ConnectionSources {
   now?: number;
 }
 
+function matchesChooserScope (scope: ChooserScope, id: string | undefined, localName: string | undefined): boolean {
+  switch (scope.kind) {
+    case 'all': return true
+    case 'endpoint': return advertEndpointPrefix(id) === scope.prefix
+    case 'name': return (localName || (id ? rememberedName(id) : undefined)) === scope.name
+  }
+}
+
 /** Read the existing route facts without probing or starting a connection. */
 export function buildConnectionFacts (entry: DirectoryEntry, sources: ConnectionSources): ConnectionFacts {
   const id = entry.endpointId ?? entry.cloud?.id
@@ -68,13 +76,12 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
   const canReachRelay = (sources.cloudReachable ?? reachState.reachable) && relayPresent
   const paired = !!(nearby?.endpointId || nearby?.held || (id && bluetoothDeviceFor(id)))
   const heard = heardRecently(nearby, sources.now ?? nearbyState.now)
-  const { choosing, choosingFor } = nearbyState
+  const { choosing, choosingScope } = nearbyState
   let bleScan: ConnectionFacts['bleScan'] = { state: 'idle' }
   if (!carrying && !linkUp) {
     if (nearby && heard && !paired) {
       bleScan = { state: 'found', localName: nearby.localName }
-    } else if (choosing && !heard &&
-      (choosingFor === null || id?.trim().toLowerCase().slice(0, 16) === choosingFor.slice(0, 16))) {
+    } else if (choosing && !heard && choosingScope && matchesChooserScope(choosingScope, id, nearby?.localName)) {
       bleScan = { state: 'scan' }
     }
   }

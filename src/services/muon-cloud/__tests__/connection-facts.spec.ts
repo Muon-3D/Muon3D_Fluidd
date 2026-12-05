@@ -146,8 +146,9 @@ describe('buildConnectionFacts', () => {
   })
 
   it('shows Searching for all unheard printers during an untargeted chooser', () => {
-    const { choosing, printers } = nearbyState
+    const { choosing, choosingScope, printers } = nearbyState
     nearbyState.choosing = true
+    nearbyState.choosingScope = { kind: 'all' }
     nearbyState.printers = [nearby]
     try {
       expect(buildConnectionFacts(entry(), sources)).toMatchObject({
@@ -159,6 +160,7 @@ describe('buildConnectionFacts', () => {
       expect(buildConnectionFacts(entry({ endpointId: EID }), sources).bleScan.state).toBe('scan')
     } finally {
       nearbyState.choosing = choosing
+      nearbyState.choosingScope = choosingScope
       nearbyState.printers = printers
     }
   })
@@ -168,8 +170,8 @@ describe('buildConnectionFacts', () => {
     const endpointId = EID.slice(0, 16) + OTHER_EID.slice(16)
     const choosing = lookNearby({ endpointId: EID.toUpperCase() })
     try {
-      expect(nearbyState.choosingFor).toBe(EID)
-      expect(buildConnectionFacts(entry({ endpointId }), sources).bleScan.state).toBe('scan')
+      expect(nearbyState.choosingScope).toEqual({ kind: 'endpoint', prefix: EID.slice(0, 16) })
+      expect(buildConnectionFacts(entry({ endpointId: ` ${endpointId.toUpperCase()} ` }), sources).bleScan.state).toBe('scan')
       expect(buildConnectionFacts(entry({ endpointId: OTHER_EID }), sources).bleScan.state).toBe('idle')
       expect(buildConnectionFacts(entry({ endpointId, nearby: { ...nearby, endpointId } }), sources)).toMatchObject({
         bluetoothHeard: true, bleScan: { state: 'idle' }
@@ -178,8 +180,58 @@ describe('buildConnectionFacts', () => {
       await choosing
       removeBluetooth()
     }
-    expect(nearbyState.choosingFor).toBeNull()
+    expect(nearbyState.choosingScope).toBeNull()
     expect(buildConnectionFacts(entry({ endpointId }), sources).bleScan.state).toBe('idle')
+  })
+
+  it('shows Searching only for unheard printers with the exact advertised name in a name-only chooser', async () => {
+    fakeBluetooth()
+    const localName = 'walnut-8987'
+    const named = entry({ endpointId: EID, nearby: { ...nearby, endpointId: EID, localName, heardAt: 0 } })
+    const other = entry({
+      endpointId: OTHER_EID,
+      nearby: { ...nearby, endpointId: OTHER_EID, localName: localName.toUpperCase(), heardAt: 0 }
+    })
+    const unknown = entry({ endpointId: null, name: localName })
+    const choosing = lookNearby({ name: localName })
+    try {
+      expect(buildConnectionFacts(named, sources).bleScan.state).toBe('scan')
+      expect(buildConnectionFacts(other, sources).bleScan.state).toBe('idle')
+      expect(buildConnectionFacts(unknown, sources).bleScan.state).toBe('idle')
+    } finally {
+      await choosing
+      removeBluetooth()
+    }
+  })
+
+  it('matches a name chooser using the remembered advertisement for an unheard printer', async () => {
+    fakeBluetooth()
+    const storageKey = 'muon.ble.printers'
+    const previous = localStorage.getItem(storageKey)
+    const localName = 'walnut-8987'
+    localStorage.setItem(storageKey, JSON.stringify({ device: { endpointId: 'm1', localName } }))
+    const choosing = lookNearby({ name: localName })
+    try {
+      expect(buildConnectionFacts(entry(), sources).bleScan.state).toBe('scan')
+    } finally {
+      await choosing
+      removeBluetooth()
+      if (previous === null) localStorage.removeItem(storageKey)
+      else localStorage.setItem(storageKey, previous)
+    }
+  })
+
+  it('shows Searching for all unheard printers when the chooser id is unusable and has no name', async () => {
+    fakeBluetooth()
+    const choosing = lookNearby({ endpointId: 'not-an-endpoint-id' })
+    try {
+      expect(buildConnectionFacts(entry({ endpointId: EID }), sources).bleScan.state).toBe('scan')
+      expect(buildConnectionFacts(entry({ endpointId: OTHER_EID }), sources).bleScan.state).toBe('scan')
+      expect(buildConnectionFacts(entry({ endpointId: null }), sources).bleScan.state).toBe('scan')
+    } finally {
+      await choosing
+      removeBluetooth()
+    }
   })
 
   it('reports a fresh Bluetooth advertisement matching the printer prefix as found before pairing', () => {

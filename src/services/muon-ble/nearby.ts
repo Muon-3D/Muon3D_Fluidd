@@ -20,8 +20,8 @@ import {
   bluetoothAvailable,
   bluetoothSupport,
   choosePrinter,
-  type ChooserTarget,
   chooserDismissed,
+  chooserScope,
   decodeAdvert,
   displayName,
   MUON_BLE_COMPANY_ID,
@@ -29,7 +29,9 @@ import {
   webBluetooth,
   type BleAdvert,
   type BleAdvertisementEvent,
-  type BleDevice
+  type BleDevice,
+  type ChooserScope,
+  type ChooserTarget
 } from './webBluetooth'
 
 /** A printer this page heard over Bluetooth. */
@@ -62,8 +64,8 @@ export const nearbyState = Vue.observable({
   printers: [] as NearbyPrinter[],
   /** The chooser is open. */
   choosing: false,
-  /** The chooser's target EndpointId, if any. */
-  choosingFor: null as string | null,
+  /** The chooser's filter, or null when closed. */
+  choosingScope: null as ChooserScope | null,
   error: null as string | null,
   /** What the browser said, kept for a small Details line; the plain sentence is `error`. */
   errorDetail: null as string | null,
@@ -270,7 +272,7 @@ export function plainBluetoothError (error: unknown): string {
 export async function lookNearby (target?: ChooserTarget | null): Promise<NearbyPrinter | null> {
   nearbyState.error = null
   nearbyState.errorDetail = null
-  nearbyState.choosingFor = target?.endpointId?.trim().toLowerCase() ?? null
+  nearbyState.choosingScope = chooserScope(target)
   nearbyState.choosing = true
   try {
     const chosen = await choosePrinter(target)
@@ -286,7 +288,7 @@ export async function lookNearby (target?: ChooserTarget | null): Promise<Nearby
     return null
   } finally {
     nearbyState.choosing = false
-    nearbyState.choosingFor = null
+    nearbyState.choosingScope = null
   }
 }
 

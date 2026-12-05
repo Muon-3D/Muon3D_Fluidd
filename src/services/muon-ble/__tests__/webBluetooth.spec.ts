@@ -6,6 +6,7 @@ import {
   choosePrinter,
   chooserOptions,
   chooserDismissed,
+  chooserScope,
   decodeAdvert,
   decodeInfo,
   displayName,
@@ -182,6 +183,37 @@ describe('chooserOptions (KAN-2470)', () => {
   it('falls back to the name, or to every printer, when the id is not usable', () => {
     expect(only(chooserOptions({ endpointId: 'zz', name: 'walnut-8987' })).name).toBe('walnut-8987')
     expect(only(chooserOptions({ endpointId: 'zz' }))).toEqual({ services: [MUON_BLE_SERVICE] })
+  })
+})
+
+describe('chooserScope', () => {
+  const name = 'walnut-8987'
+  const serviceFilter = { services: [MUON_BLE_SERVICE] }
+  const nameFilter = { ...serviceFilter, name }
+  const endpointScope = { kind: 'endpoint', prefix: EID.slice(0, 16) }
+  const nameScope = { kind: 'name', name }
+  const allScope = { kind: 'all' }
+  const endpointFilter = {
+    ...serviceFilter,
+    manufacturerData: [{
+      companyIdentifier: MUON_BLE_COMPANY_ID,
+      dataPrefix: new Uint8Array([0, 0, 0x3f, 0xa9, 0xc0, 0xde, 0x3f, 0xa9, 0xc0, 0xde]),
+      mask: new Uint8Array([0, 0, ...Array(8).fill(0xff)])
+    }]
+  }
+
+  it.each([
+    { label: 'a valid id', target: { endpointId: ` ${EID.toUpperCase()} ` }, scope: endpointScope, filter: endpointFilter },
+    { label: 'a valid id and a name', target: { endpointId: EID, name }, scope: endpointScope, filter: endpointFilter },
+    { label: 'a short id and a name', target: { endpointId: 'abcd', name }, scope: nameScope, filter: nameFilter },
+    { label: 'a non-hex id and a name', target: { endpointId: 'z'.repeat(16), name }, scope: nameScope, filter: nameFilter },
+    { label: 'a short id alone', target: { endpointId: 'abcd' }, scope: allScope, filter: serviceFilter },
+    { label: 'a non-hex id alone', target: { endpointId: 'z'.repeat(16) }, scope: allScope, filter: serviceFilter },
+    { label: 'a name alone', target: { name }, scope: nameScope, filter: nameFilter },
+    { label: 'no target', target: undefined, scope: allScope, filter: serviceFilter }
+  ])('agrees with the requestDevice filter for $label', ({ target, scope, filter }) => {
+    expect(chooserScope(target)).toEqual(scope)
+    expect(chooserOptions(target)).toEqual({ filters: [filter], optionalManufacturerData: [MUON_BLE_COMPANY_ID] })
   })
 })
 

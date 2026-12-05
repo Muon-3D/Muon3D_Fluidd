@@ -264,6 +264,23 @@ export interface ChooserTarget {
   name?: string | null;
 }
 
+export type ChooserScope =
+  | { kind: 'endpoint', prefix: string }
+  | { kind: 'name', name: string }
+  | { kind: 'all' }
+
+export function advertEndpointPrefix (endpointId?: string | null): string | null {
+  return /^[0-9a-f]{16}/.exec(endpointId?.trim().toLowerCase() ?? '')?.[0] ?? null
+}
+
+/** The filter shared by the browser chooser and the per-printer search status. */
+export function chooserScope (target?: ChooserTarget | null): ChooserScope {
+  const prefix = advertEndpointPrefix(target?.endpointId)
+  if (prefix) return { kind: 'endpoint', prefix }
+  if (target?.name) return { kind: 'name', name: target.name }
+  return { kind: 'all' }
+}
+
 /**
  * The 10 bytes an advertisement's manufacturer data starts with for this
  * EndpointId, and the mask that ignores the two flag bytes: the layout
@@ -271,12 +288,15 @@ export interface ChooserTarget {
  * `null` when the id is not at least 16 hex characters.
  */
 export function advertMatch (endpointId: string): { dataPrefix: Uint8Array, mask: Uint8Array } | null {
-  const id = endpointId.trim().toLowerCase()
-  if (!/^[0-9a-f]{16}/.test(id)) return null
+  const prefix = advertEndpointPrefix(endpointId)
+  return prefix ? advertPrefixMatch(prefix) : null
+}
+
+function advertPrefixMatch (prefix: string): { dataPrefix: Uint8Array, mask: Uint8Array } {
   const dataPrefix = new Uint8Array(10)
   const mask = new Uint8Array(10)
   for (let i = 0; i < 8; i++) {
-    dataPrefix[2 + i] = parseInt(id.slice(i * 2, i * 2 + 2), 16)
+    dataPrefix[2 + i] = parseInt(prefix.slice(i * 2, i * 2 + 2), 16)
     mask[2 + i] = 0xff
   }
   return { dataPrefix, mask }
@@ -290,11 +310,11 @@ export function advertMatch (endpointId: string): { dataPrefix: Uint8Array, mask
  */
 export function chooserOptions (target?: ChooserTarget | null): Record<string, unknown> {
   const filter: Record<string, unknown> = { services: [MUON_BLE_SERVICE] }
-  const match = target?.endpointId ? advertMatch(target.endpointId) : null
-  if (match) {
-    filter.manufacturerData = [{ companyIdentifier: MUON_BLE_COMPANY_ID, dataPrefix: match.dataPrefix, mask: match.mask }]
-  } else if (target?.name) {
-    filter.name = target.name
+  const scope = chooserScope(target)
+  if (scope.kind === 'endpoint') {
+    filter.manufacturerData = [{ companyIdentifier: MUON_BLE_COMPANY_ID, ...advertPrefixMatch(scope.prefix) }]
+  } else if (scope.kind === 'name') {
+    filter.name = scope.name
   }
   return { filters: [filter], optionalManufacturerData: [MUON_BLE_COMPANY_ID] }
 }
