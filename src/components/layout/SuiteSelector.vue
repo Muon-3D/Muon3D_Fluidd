@@ -9,9 +9,9 @@
       :aria-expanded="open"
       :aria-controls="open ? 'suite-products' : undefined"
       aria-label="Muon3D Control: switch product"
-      @click="open ? close() : show(0, $event)"
-      @keydown.down.prevent.stop="show(0, $event)"
-      @keydown.up.prevent.stop="show(products.length - 1, $event)"
+      @click="open ? close() : show(0)"
+      @keydown.down.prevent.stop="show(0)"
+      @keydown.up.prevent.stop="show(products.length - 1)"
     >
       <span class="suite__lockup">
         <span class="suite__mark">MUON3D</span>
@@ -114,13 +114,13 @@ export default class SuiteSelector extends Vue {
   readonly products = SUITE_PRODUCTS
   readonly appUrl = MUON_APP_URL
 
-  show (index: number, event: Event) {
+  show (index: number) {
     if (this.open) {
       this.items[index]?.focus()
       return
     }
 
-    performance.mark('e05:suite-menu-start', { startTime: event.timeStamp })
+    performance.mark('e05:suite-menu-start')
     this.open = true
     void this.$nextTick(() => {
       if (!this.open) return
@@ -138,10 +138,14 @@ export default class SuiteSelector extends Vue {
   }
 
   @Watch('$route')
+  onRouteChange () {
+    this.close()
+  }
+
   close (restoreFocus = false) {
     this.open = false
     this.qrReady = false
-    if (restoreFocus === true) (this.$refs.trigger as HTMLButtonElement).focus()
+    if (restoreFocus) (this.$refs.trigger as HTMLButtonElement).focus()
   }
 
   mounted () {
@@ -300,6 +304,7 @@ export default class SuiteSelector extends Vue {
   // Reuse the app's floating Vuetify glass surface and transition.
   position: absolute;
   overflow: visible;
+  contain: none;
   z-index: 1;
 }
 
@@ -402,14 +407,15 @@ export default class SuiteSelector extends Vue {
 @mixin suite-reduced-motion {
   .suite { transform: none; }
   .suite__chevron { transition-property: opacity; }
-  .v-menu-transition-enter, .v-menu-transition-leave-to { transform: none; }
+  .v-menu-transition-enter, .v-menu-transition-leave-to { transform: none !important; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   @include suite-reduced-motion;
 }
 
-html.m3d-reduced-motion {
-  @include suite-reduced-motion;
-}
+:global(html.m3d-reduced-motion .suite-switcher .suite) { transform: none; }
+:global(html.m3d-reduced-motion .suite-switcher .suite__chevron) { transition-property: opacity; }
+:global(html.m3d-reduced-motion .suite-switcher .v-menu-transition-enter),
+:global(html.m3d-reduced-motion .suite-switcher .v-menu-transition-leave-to) { transform: none !important; }
 </style>

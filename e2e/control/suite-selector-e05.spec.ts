@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { expectNoA11yViolations } from '../a11y'
-import { useAppearance } from '../theme'
+import { useAppearance, type Theme } from '../theme'
 import { usePrinter, PRESETS } from './printer'
 
 const selector = (page: Page) => page.getByTestId('suite-selector')
@@ -12,6 +12,13 @@ const headerIds = ['header-brand', 'header-places', 'header-library', 'header-pl
 async function visit (page: Page, path = '/') {
   await page.goto(path, { waitUntil: 'commit' })
   await ready(page)
+}
+
+async function serveSlicer (page: Page) {
+  await page.route('**/slicer/embed.html*', route => route.fulfill({
+    contentType: 'text/html',
+    body: '<meta name="muon3d-embed-hosts" content="self"><title>Muon3D Slicer</title>'
+  }))
 }
 
 async function lockup (page: Page) {
@@ -46,7 +53,10 @@ async function lockup (page: Page) {
 }
 
 test.describe('cloud', () => {
-  test.beforeEach(async ({ page }) => { await visit(page) })
+  test.beforeEach(async ({ page }) => {
+    await serveSlicer(page)
+    await visit(page)
+  })
 
   test('2.1 the selector is plain text at rest', async ({ page, isMobile }) => {
     await expect(selector(page)).toHaveText(/MUON3D\s*Control/)
@@ -110,6 +120,7 @@ test.describe('cloud', () => {
       ['control', 'slicer', 'library', 'app'].map(id => `suite-item-${id}`)
     )
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
+    await expect(rows.first()).toBeFocused()
     await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName(/opens in a new tab$/)
     const { width, scroll, client } = await menu(page).evaluate(el => ({
       width: el.offsetWidth, scroll: el.scrollWidth, client: el.clientWidth
@@ -122,6 +133,12 @@ test.describe('cloud', () => {
       console.log(`Suite menu open: ${duration?.toFixed(2)} ms`)
       expect(duration).toBeLessThan(100)
     }
+    await page.getByTestId('suite-item-app').focus()
+    const qr = page.locator('.suite-menu__qr canvas')
+    if (isMobile) await expect(qr).toHaveCount(0)
+    else await expect(qr).toBeVisible()
+    await page.mouse.click(12, 400)
+    await expect(menu(page)).toBeHidden()
   })
 
   test('2.1b Library opens a new tab', async ({ page, context }) => {
@@ -139,7 +156,7 @@ test.describe('cloud', () => {
     await selector(page).click()
     await page.getByTestId('suite-item-slicer').click()
     await expect(page).toHaveURL(/\/slice$/)
-    await expect(page.getByTestId('slice-view')).toBeVisible()
+    await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
     expect(context.pages()).toHaveLength(1)
   })
 
@@ -187,6 +204,7 @@ test.describe('cloud', () => {
 })
 
 test('2.1b Slicer stays in this tab from a printer page', async ({ page, context }) => {
+  await serveSlicer(page)
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await visit(page, `${PRINTER}/jobs`)
   await selector(page).click()
@@ -218,13 +236,18 @@ test.describe('printerHosted', () => {
 })
 
 test.describe('themes', () => {
-  for (const theme of ['light', 'dark'] as const) {
-    test(theme, async ({ page, isMobile }, info) => {
+  test('light and dark', async ({ page, isMobile }, info) => {
+    const backgrounds: string[] = []
+    for (const theme of ['light', 'dark'] as const satisfies readonly Theme[]) {
+      await page.goto('about:blank')
       await useAppearance(page, theme)
       await visit(page)
-      await expect(page.locator('.v-application').first()).toHaveClass(new RegExp(`theme--${theme}`))
+      const app = page.locator('.v-application').first()
+      await expect(app).toHaveClass(new RegExp(`theme--${theme}`))
+      await expect(app).not.toHaveClass(new RegExp(`theme--${theme === 'light' ? 'dark' : 'light'}`))
       const background = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--m3d-bg').trim())
       expect(background).not.toBe('')
+      backgrounds.push(background)
       async function capture (frame: string) {
         if (!process.env.E2E_SUITE_SCREENSHOTS) return
         await page.screenshot({ path: info.outputPath(`${theme}-${frame}.png`), animations: 'disabled' })
@@ -240,6 +263,7 @@ test.describe('themes', () => {
       await expect(menu(page)).toBeVisible()
       await expectNoA11yViolations(page, { include: '.suite-switcher' })
       await capture('2.1b')
-    })
-  }
+    }
+    expect(backgrounds[0]).not.toBe(backgrounds[1])
+  })
 })

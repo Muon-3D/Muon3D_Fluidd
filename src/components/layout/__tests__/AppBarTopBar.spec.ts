@@ -46,7 +46,9 @@ function bar (computed: Record<string, unknown> = {}, hosted = false) {
     },
     stubs: {
       SuiteSelector: { template: '<button data-tid="suite-selector" />' },
-      'v-app-bar': { template: '<header><slot /></header>' }, 'v-tooltip': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /></div>' } }
+      'v-app-bar': { template: '<header><slot /></header>' },
+      'v-tooltip': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /></div>' }
+    }
   })
 }
 
