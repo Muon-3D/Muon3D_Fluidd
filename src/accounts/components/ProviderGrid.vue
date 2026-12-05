@@ -15,6 +15,7 @@
           class="provider-control"
           :class="[`provider-control--${provider.id}`, { 'provider-control--last': provider.enabled && provider.last_used }]"
           :type="provider.enabled ? 'button' : undefined"
+          :disabled="provider.enabled && pending !== undefined && pending !== provider.id"
           :role="provider.enabled ? undefined : 'button'"
           :aria-label="`Continue with ${names[provider.id]}`"
           :aria-labelledby="provider.enabled && provider.last_used ? lastUsedLabelId : undefined"

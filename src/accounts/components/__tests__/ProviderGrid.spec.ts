@@ -65,20 +65,32 @@ describe('ProviderGrid', () => {
     const grid = mountGrid(providers)
     const github = grid.get('button[aria-label="Continue with GitHub"]')
     const google = grid.get('button[aria-label="Continue with Google"]')
+    const apple = grid.get('button[aria-label="Continue with Apple"]')
+    const microsoft = grid.get('[role="button"][aria-label="Continue with Microsoft"]')
 
     try {
       await github.trigger('click')
       expect(github.attributes('aria-busy')).toBe('true')
+      expect(github.attributes('disabled')).toBeUndefined()
+      expect(google.attributes('disabled')).toBeDefined()
+      expect(apple.attributes('disabled')).toBeDefined()
       expect(assign).toHaveBeenCalledWith('/oauth/github/start?intent=signin')
 
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }))
       await google.trigger('click')
       expect(github.attributes('aria-busy')).toBe('true')
+      expect(google.attributes('disabled')).toBeDefined()
       expect(assign).toHaveBeenCalledTimes(1)
 
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))
       await grid.vm.$nextTick()
-      expect(github.attributes('aria-busy')).toBeUndefined()
+      for (const button of [github, google, apple]) {
+        expect(button.attributes('disabled')).toBeUndefined()
+        expect(button.attributes('aria-busy')).toBeUndefined()
+      }
+      expect(microsoft.attributes('aria-disabled')).toBe('true')
+      expect(microsoft.attributes('tabindex')).toBeUndefined()
+      expect(microsoft.text()).toContain('Soon')
       await google.trigger('click')
       expect(assign).toHaveBeenCalledTimes(2)
       expect(assign).toHaveBeenLastCalledWith('/oauth/google/start?intent=signin')
