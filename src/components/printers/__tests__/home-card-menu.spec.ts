@@ -7,7 +7,7 @@ const ids = (overrides?: Partial<HomeCardMenuContext>) => rowsFor(overrides).map
 
 describe('homeCardMenuRows', () => {
   it('lists own printing actions in order with their exact copy and hints', () => {
-    expect(rowsFor().map(row => [row.id, row.label, row.hint])).toEqual([
+    expect(rowsFor().map(row => [row.id, 'label' in row ? row.label : undefined, 'hint' in row ? row.hint : undefined])).toEqual([
       ['open', 'Open', '↵'],
       ['pause', 'Pause', 'P'],
       ['share', 'Share…', undefined],
@@ -25,9 +25,10 @@ describe('homeCardMenuRows', () => {
     ['idle', 'start', 'Start a print…', 'S', false],
     ['offline', 'start', 'Start', undefined, true]
   ] as const)('uses the correct print action for an own %s printer', (state, id, label, hint, disabled) => {
-    expect(rowsFor({ state })[1]).toMatchObject({ id, label })
-    expect(rowsFor({ state })[1].hint).toBe(hint)
-    expect(Boolean(rowsFor({ state })[1].disabled)).toBe(disabled)
+    const action = rowsFor({ state })[1]
+    expect(action).toMatchObject({ id, label })
+    expect('hint' in action ? action.hint : undefined).toBe(hint)
+    expect('disabled' in action && action.disabled).toBe(disabled)
   })
 
   it.each([
@@ -62,7 +63,7 @@ describe('homeCardMenuRows', () => {
   it.each(['printing', 'paused', 'idle', 'offline'] as const)('lists found %s actions with Save when enabled', state => {
     const options = { kind: 'found', state, canSave: true, hasConnection: true } as const
     expect(ids(options)).toEqual(['open', 'save', 'details', 'connection'])
-    expect(rowsFor(options)[1].label).toBe('Save to this browser')
+    expect(rowsFor(options)[1]).toMatchObject({ label: 'Save to this browser' })
   })
 
   it('keeps Save off until enabled', () => {
@@ -70,18 +71,18 @@ describe('homeCardMenuRows', () => {
   })
 
   it('shows the network label for Wi-Fi printers', () => {
-    expect(rowsFor({ onNetwork: true }).find(row => row.id === 'details')?.label).toBe('Show on network')
+    expect(rowsFor({ onNetwork: true }).find(row => row.id === 'details')).toMatchObject({ label: 'Show on network' })
   })
 
   it('inserts Connection with a chevron after Details', () => {
     expect(ids({ hasConnection: true }).slice(-4)).toEqual(['details', 'connection', 'separator', 'remove'])
-    expect(rowsFor({ hasConnection: true }).find(row => row.id === 'connection')?.hint).toBe('›')
+    expect(rowsFor({ hasConnection: true }).find(row => row.id === 'connection')).toMatchObject({ hint: '›' })
   })
 
   it('inserts Disconnect Bluetooth before the hairline, after Connection when present', () => {
     expect(ids({ hasConnection: true, bleLinkOpen: true }).slice(-5))
       .toEqual(['details', 'connection', 'ble-disconnect', 'separator', 'remove'])
     expect(ids({ bleLinkOpen: true }).slice(-4)).toEqual(['details', 'ble-disconnect', 'separator', 'remove'])
-    expect(rowsFor({ bleLinkOpen: true }).find(row => row.id === 'ble-disconnect')?.label).toBe('Disconnect Bluetooth')
+    expect(rowsFor({ bleLinkOpen: true }).find(row => row.id === 'ble-disconnect')).toMatchObject({ label: 'Disconnect Bluetooth' })
   })
 })

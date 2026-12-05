@@ -146,7 +146,7 @@ describe('RenamePrinterDialog', () => {
       await wrapper.get('input').setValue(`  ${name}  `)
       await wrapper.get('form').trigger('submit')
       expect(rename).toHaveBeenCalledWith('studio', name)
-      expect(wrapper.emitted('saved')).toEqual([[name]])
+      await vi.waitFor(() => expect(wrapper.emitted('saved')).toEqual([[name]]))
       expect(wrapper.emitted('input')).toEqual([[false]])
     } finally {
       wrapper.destroy()
@@ -154,13 +154,15 @@ describe('RenamePrinterDialog', () => {
   })
 
   it('shows the problem title and copyable code and request ID on failure', async () => {
-    vi.spyOn(cloudApi, 'renamePrinter').mockRejectedValue(new CloudError('Conflict', 409, 'name_taken', {
+    vi.spyOn(cloudApi, 'renamePrinter').mockRejectedValue(new CloudError('Conflict', 409, undefined, {
+      code: 'name_taken',
       title: 'That name is already in use.',
       request_id: 'request-42'
     }))
     const wrapper = mountRename()
     try {
       await wrapper.get('form').trigger('submit')
+      await vi.waitFor(() => expect(wrapper.find('[role="alert"]').exists()).toBe(true))
       const alert = wrapper.get('[role="alert"]')
       expect(alert.text()).toContain('That name is already in use.')
       expect(alert.get('code').text()).toBe('name_taken · request-42')
