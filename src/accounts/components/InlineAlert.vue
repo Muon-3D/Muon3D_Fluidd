@@ -52,23 +52,33 @@ export default defineComponent({
       mdiAlertCircleOutline,
       mdiInformationOutline,
       copyStatus: '',
+      copyRequest: 0,
       copyTimer: undefined as number | undefined
     }
   },
   beforeDestroy () {
+    this.copyRequest++
     window.clearTimeout(this.copyTimer)
   },
   methods: {
     async copy () {
+      const request = ++this.copyRequest
       window.clearTimeout(this.copyTimer)
+      this.copyTimer = undefined
       this.copyStatus = ''
+      let status = 'Copied'
       try {
         await navigator.clipboard.writeText(`${this.code} ${this.requestId}`)
-        this.copyStatus = 'Copied'
       } catch {
-        this.copyStatus = 'Could not copy'
+        status = 'Could not copy'
       }
-      this.copyTimer = window.setTimeout(() => { this.copyStatus = '' }, 2000)
+      if (request !== this.copyRequest) return
+
+      this.copyStatus = status
+      this.copyTimer = window.setTimeout(() => {
+        this.copyStatus = ''
+        this.copyTimer = undefined
+      }, 2000)
     }
   }
 })
