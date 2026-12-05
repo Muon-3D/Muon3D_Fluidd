@@ -53,11 +53,16 @@ export class AccountsFake {
 
   passkeyPrompt: 'show' | 'hidden' = 'show'
   seen: string[] = []
+  clientEvents: unknown[] = []
 }
 
 const AUTH = '/v1/auth/'
 
 export async function serveAccounts (page: Page, state: AccountsFake) {
+  await page.route('/v1/client-events', route => {
+    const request = route.request()
+    return route.fulfill(accountsResponse(state, request.method(), '/v1/client-events', request.postDataJSON()))
+  })
   await page.route('/v1/auth/**', route => {
     const request = route.request()
     return route.fulfill(accountsResponse(state, request.method(), new URL(request.url()).pathname))
@@ -69,7 +74,7 @@ function json (status: number, body: unknown, headers: Record<string, string> = 
 }
 
 /** The response used by the route handler, including the same wire format in unit tests. */
-export function accountsResponse (state: AccountsFake, method: string, path: string) {
+export function accountsResponse (state: AccountsFake, method: string, path: string, body?: unknown) {
   const call = `${method} ${path}`
   state.seen.push(call)
   const legacy = AccountsFake.legacyRoutes.some(route => path === AUTH + route)
@@ -83,6 +88,9 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
   }
 
   switch (call) {
+    case 'POST /v1/client-events':
+      state.clientEvents.push(body)
+      return { status: 204 }
     case 'GET /v1/auth/clients/fluidd':
       return json(200, { id: 'fluidd', name: 'Muon3D Control', first_party: true }, { 'Cache-Control': 'public, max-age=300' })
     case 'GET /v1/auth/providers':
