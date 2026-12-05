@@ -1,4 +1,5 @@
 import { expectNoA11yViolations } from '../a11y'
+import { HelpState, serveHelp } from '../fakes/help'
 import { expect, ready, test } from '../fixtures'
 import { E2E_HELP_MOCK_PORT, E2E_HELP_PORT } from '../ports'
 import { useAppearance } from '../theme'
@@ -58,8 +59,12 @@ test.describe('themes', () => {
 })
 
 test('15.1 known help paths resolve to their placeholders', async ({ page }) => {
+  await page.goto('/help/nowhere')
+  await page.getByRole('link', { name: 'Go to Help' }).click()
+  await expect(page).toHaveURL('/help')
+  await expect(page.getByTestId('help-placeholder')).toHaveText('HelpHome')
+
   for (const [path, name] of [
-    ['/help', 'HelpHome'],
     ['/help/assistant', 'HelpAssistant'],
     ['/help/warranty/new', 'WarrantyNew'],
     ['/help/warranty/W-7K2QD', 'WarrantyClaim'],
@@ -69,4 +74,31 @@ test('15.1 known help paths resolve to their placeholders', async ({ page }) => 
     await page.goto(path)
     await expect(page.getByTestId('help-placeholder'), path).toHaveText(name)
   }
+})
+
+test('15.1 help API fake serves frame data and per-route failures', async ({ page }) => {
+  const help = new HelpState()
+  await serveHelp(page, help)
+  await page.goto('/help')
+  await expect(page.getByTestId('help-placeholder')).toHaveText('HelpHome')
+  expect(help.seen).toEqual([])
+
+  const tree = await page.evaluate(async () => {
+    const response = await fetch('/v1/help/tree')
+    return { status: response.status, etag: response.headers.get('etag'), body: await response.json() }
+  })
+  expect(tree.status).toBe(200)
+  expect(tree.etag).toBe(`"${help.tree.version}"`)
+  expect(tree.body.most_read).toHaveLength(2)
+
+  help.errors['GET /tree'] = { status: 429, code: 'rate_limited', retryAfter: 60 }
+  const failure = await page.evaluate(async () => {
+    const response = await fetch('/v1/help/tree')
+    return { status: response.status, retryAfter: response.headers.get('retry-after'), body: await response.json() }
+  })
+  expect(failure).toMatchObject({
+    status: 429,
+    retryAfter: '60',
+    body: { status: 429, code: 'rate_limited', retry_after_s: 60 }
+  })
 })

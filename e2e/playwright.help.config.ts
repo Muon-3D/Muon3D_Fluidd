@@ -17,7 +17,7 @@ export default defineConfig({
     baseURL: HELP_ORIGIN,
     testIdAttribute: 'data-tid',
     trace: 'retain-on-failure',
-    screenshot: 'only-on-failure',
+    screenshot: process.env.CI ? 'on' : 'only-on-failure',
     colorScheme: 'dark',
     locale: 'en-GB',
     timezoneId: 'Europe/London'
