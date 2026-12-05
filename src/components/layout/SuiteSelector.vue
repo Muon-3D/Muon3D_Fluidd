@@ -415,7 +415,8 @@ export default class SuiteSelector extends Vue {
 }
 
 @media (max-width: 599px) {
-  .suite-switcher { margin-right: auto; }
+  .suite-switcher { margin: 0 auto 0 0; }
+  .suite { padding: 0; }
   .suite__mark { font-size: 15px; }
   .suite__product { font-size: 16px; }
   .suite__rule { height: 11.5px; margin: 0 8px 0 9px; }

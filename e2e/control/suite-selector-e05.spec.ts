@@ -200,7 +200,13 @@ test.describe('cloud', () => {
   test('phone', async ({ page, isMobile }) => {
     await expect(selector(page)).toBeVisible()
     await expect(page.locator('.app-header .v-toolbar__content')).toHaveCSS('height', isMobile ? '56px' : '64px')
-    if (isMobile) await expect(chevron(page)).toHaveCSS('opacity', '0.6')
+    if (isMobile) {
+      await expect(chevron(page)).toHaveCSS('opacity', '0.6')
+      await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
+      await page.setViewportSize({ width: 360, height: 844 })
+      await expect(page.getByTestId('command-bar-open')).toBeHidden()
+      await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
+    }
     await expect(page.getByTestId('header-places')).toHaveCount(0)
   })
 })
