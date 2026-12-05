@@ -19,21 +19,65 @@
           >
             Layout probe
           </h1>
-          <label class="layout-probe__field">
-            Probe email
-            <input
-              v-model="email"
-              type="email"
-              autocomplete="off"
-            >
-          </label>
-          <button type="submit">
+          <AuthField
+            id="probe-email"
+            v-model="email"
+            label="Probe email"
+            type="email"
+            autocomplete="off"
+          />
+          <AuthButton type="submit">
+            <template #icon>
+              <svg viewBox="0 0 24 24" fill="currentColor"><path :d="mdiArrowRight" /></svg>
+            </template>
             Continue
-          </button>
+          </AuthButton>
+          <AuthField
+            id="probe-sample-password"
+            v-model="samplePassword"
+            label="Sample password"
+            type="password"
+            autocomplete="off"
+            error="Enter your password."
+            hint="Use the password for this account."
+          />
+          <CodeBoxes />
+          <div class="auth-row probe-button-row">
+            <AuthButton variant="secondary">
+              <template #icon>
+                <svg viewBox="0 0 24 24" fill="currentColor"><path :d="mdiRefresh" /></svg>
+              </template>
+              Try again
+            </AuthButton>
+            <AuthButton loading @click="unexpectedClick = true">
+              Checking
+            </AuthButton>
+          </div>
+          <Countdown
+            id="probe-countdown"
+            class="auth-text"
+            :retry-after-s="125"
+          />
+          <AuthButton
+            variant="secondary"
+            disabled
+            aria-describedby="probe-countdown"
+          >
+            Resend code
+          </AuthButton>
+          <p v-if="unexpectedClick">Unexpected click</p>
+          <InlineAlert
+            variant="danger"
+            code="sign_in_failed"
+            request-id="sample-request"
+          >
+            We could not sign you in.
+          </InlineAlert>
+          <InlineAlert>Check your email for the code.</InlineAlert>
         </form>
         <div
           v-else
-          class="layout-probe"
+          class="layout-probe layout-probe--second"
         >
           <p
             class="auth-step-label"
@@ -70,18 +114,28 @@
 </template>
 
 <script lang="ts">
+import { mdiArrowRight, mdiRefresh } from '@mdi/js'
 import { defineComponent } from 'vue'
+import AuthButton from '../../components/AuthButton.vue'
+import AuthField from '../../components/AuthField.vue'
+import CodeBoxes from '../../components/CodeBoxes.vue'
+import Countdown from '../../components/Countdown.vue'
+import InlineAlert from '../../components/InlineAlert.vue'
 import AuthLayout from '../../components/AuthLayout.vue'
 import AuthScreens from '../../components/AuthScreens.vue'
 import type { ArtStep } from '../../components/ArtPanel.vue'
 
 export default defineComponent({
   name: 'LayoutProbe',
-  components: { AuthLayout, AuthScreens },
+  components: { AuthButton, AuthField, AuthLayout, AuthScreens, CodeBoxes, Countdown, InlineAlert },
   data () {
     return {
       step: 'choose' as ArtStep,
-      email: ''
+      email: '',
+      samplePassword: '',
+      unexpectedClick: false,
+      mdiArrowRight,
+      mdiRefresh
     }
   },
   mounted () {
@@ -95,7 +149,13 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   gap: var(--auth-gap, 16px);
+}
 
+.probe-button-row {
+  gap: 8px;
+}
+
+.layout-probe--second {
   input,
   button {
     box-sizing: border-box;

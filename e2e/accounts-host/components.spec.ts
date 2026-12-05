@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { expect, test, type Locator } from '@playwright/test'
 import { forEachTheme } from './themes'
 
@@ -14,6 +15,7 @@ async function tokenBackground (locator: Locator, token: string) {
 
 forEachTheme(theme => {
   test.beforeEach(async ({ page }) => {
+    await page.route('**/vendor/muon3d-scenes/element.js', route => route.abort())
     await page.goto('/__layout')
   })
 
@@ -33,9 +35,9 @@ forEachTheme(theme => {
     await expect(field).toHaveCSS('height', '48px', { timeout: 5000 })
     await expect(field).toHaveCSS('border-radius', '10px')
     await expect(field).toHaveCSS('background-color', await tokenBackground(field, '--m3d-fill'))
-    await expect(page.getByText('Probe password', { exact: true })).toHaveCSS('font-weight', '600')
-    await expect(page.getByText('Probe password', { exact: true })).toHaveCSS('font-size', '13px')
-    const password = page.getByLabel('Probe password', { exact: true })
+    await expect(page.getByText('Sample password', { exact: true })).toHaveCSS('font-weight', '600')
+    await expect(page.getByText('Sample password', { exact: true })).toHaveCSS('font-size', '13px')
+    const password = page.getByLabel('Sample password', { exact: true })
     await expect(password).toHaveAttribute('aria-invalid', 'true')
     await expect(password).toHaveAccessibleDescription('Enter your password. Use the password for this account.')
     await expect(password).toHaveAttribute('type', 'password')
@@ -81,10 +83,17 @@ forEachTheme(theme => {
     await expect(page.getByRole('alert').getByText('We could not sign you in.')).toBeVisible({ timeout: 5000 })
     await expect(page.getByRole('status').getByText('Check your email for the code.')).toBeVisible()
     await page.evaluate(() => document.fonts.ready.then(() => undefined))
-    await testInfo.attach(`components-${theme}-${testInfo.project.name}`, {
-      body: await page.screenshot({ fullPage: true, animations: 'disabled' }),
-      contentType: 'image/png'
+    const name = `${testInfo.project.name}-${theme}-controls.png`
+    // The flag-on workflow already collects screenshots of the layout probe here.
+    const path = join(testInfo.project.outputDir, `layout-motion-controls-${testInfo.project.name}-${theme}`, name)
+    await page.screenshot({
+      path,
+      fullPage: true,
+      scale: 'css',
+      animations: 'disabled',
+      style: '.auth-page { height: auto; min-height: 100dvh; }'
     })
+    await testInfo.attach(name, { path, contentType: 'image/png' })
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.getByRole('button', { name: 'Copy' }).click()
     await expect(page.getByRole('status').filter({ hasText: /^Copied$/ })).toBeVisible()
