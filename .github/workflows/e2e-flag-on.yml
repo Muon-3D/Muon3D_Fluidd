@@ -106,19 +106,6 @@ jobs:
       - name: Check fake accounts API errors
         run: npm run test:unit -- --run --config vitest.fast.config.ts e2e/fakes/__tests__/accounts-fake.spec.ts
 
-      # The accounts, year and first paint configs share the mock printer port.
-      # if: !cancelled() so one failing config does not hide the others.
-      - name: Accounts sign-in (VITE_CONTROL_ACCOUNTS_SIGNIN on)
-        run: npm run test:e2e:accounts
-
-      - name: History year grid (VITE_CONTROL_YEAR_SPOOL on)
-        if: ${{ !cancelled() }}
-        run: npm run test:e2e:year
-
-      - name: First paint (VITE_CONTROL_FIRST_PAINT on)
-        if: ${{ !cancelled() }}
-        run: npm run test:e2e:first-paint
-
       - name: Help (VITE_CONTROL_HELP on)
         if: ${{ !cancelled() }}
         run: npm run test:e2e:help
@@ -131,6 +118,20 @@ jobs:
           path: test-results/help/**/*.png
           retention-days: 7
           if-no-files-found: ignore
+
+      # The accounts, year and first paint configs share the mock printer port.
+      # if: !cancelled() so one failing config does not hide the others.
+      - name: Accounts sign-in (VITE_CONTROL_ACCOUNTS_SIGNIN on)
+        if: ${{ !cancelled() }}
+        run: npm run test:e2e:accounts
+
+      - name: History year grid (VITE_CONTROL_YEAR_SPOOL on)
+        if: ${{ !cancelled() }}
+        run: npm run test:e2e:year
+
+      - name: First paint (VITE_CONTROL_FIRST_PAINT on)
+        if: ${{ !cancelled() }}
+        run: npm run test:e2e:first-paint
 
       - name: Upload traces
         if: failure()
