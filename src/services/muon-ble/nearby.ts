@@ -287,9 +287,7 @@ export async function lookNearby (target?: ChooserTarget | null): Promise<Nearby
   nearbyState.choosing = true
   try {
     const chosen = await choosePrinter(target)
-    if (requestId !== chooserRequestId) {
-      return newSighting(chosen.device, chosen.name, chosen.info.endpointId, Date.now())
-    }
+    // A newer chooser owns the status, but this pick still grants access to its printer.
     remember(chosen.device.id, { endpointId: chosen.info.endpointId, localName: chosen.name })
     const printer = upsert(chosen.device, { localName: chosen.name, endpointId: chosen.info.endpointId, heard: true })
     if (listening) watch(chosen.device, listening.signal)
