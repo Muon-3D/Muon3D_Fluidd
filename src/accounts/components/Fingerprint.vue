@@ -17,6 +17,12 @@
   </svg>
 </template>
 
+<script lang="ts">
+import { defineComponent } from 'vue'
+
+export default defineComponent({ name: 'AuthFingerprint' })
+</script>
+
 <style scoped>
 .fingerprint {
   margin: 4px 0 6px;

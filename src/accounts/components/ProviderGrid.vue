@@ -80,10 +80,10 @@ export default defineComponent({
   name: 'ProviderGrid',
   components: { LastUsedBadge, ProviderMark },
   props: {
-    providers: Array as PropType<readonly Provider[]>,
+    providers: { type: Array as PropType<readonly Provider[]>, default: undefined },
     intent: { type: String as PropType<ProviderIntent>, required: true },
-    returnTo: String,
-    loginHint: String
+    returnTo: { type: String, default: undefined },
+    loginHint: { type: String, default: undefined }
   },
   setup (props) {
     const grid = ref<HTMLElement>()
@@ -114,7 +114,7 @@ export default defineComponent({
       }
     })
 
-    watch(ordered, () => { void nextTick(checkLabels) })
+    watch(ordered, () => { nextTick(checkLabels) })
     onBeforeUnmount(() => {
       fontsReady = false
       observer?.disconnect()

@@ -24,7 +24,7 @@ export default defineComponent({
   name: 'AccountChip',
   props: {
     email: { type: String, required: true },
-    name: String,
+    name: { type: String, default: '' },
     masked: Boolean
   },
   emits: ['change'],

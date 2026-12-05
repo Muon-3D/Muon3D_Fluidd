@@ -34,8 +34,8 @@ const user = 'M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2m12-14a4 4 0 1 1-8 0 4 4 
 export default defineComponent({
   name: 'ProductTile',
   props: {
-    clientId: String,
-    name: String
+    clientId: { type: String, default: '' },
+    name: { type: String, default: '' }
   },
   computed: {
     glyph (): string {

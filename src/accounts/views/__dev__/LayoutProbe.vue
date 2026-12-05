@@ -198,8 +198,19 @@ import type { ArtStep } from '../../components/ArtPanel.vue'
 export default defineComponent({
   name: 'LayoutProbe',
   components: {
-    AccountChip, AuthButton, AuthField, AuthLayout, AuthScreens, CodeBoxes, Countdown,
-    Fingerprint, InlineAlert, OrDivider, ProductTile, ProviderGrid, StepLabel
+    AccountChip,
+    AuthButton,
+    AuthField,
+    AuthLayout,
+    AuthScreens,
+    CodeBoxes,
+    Countdown,
+    Fingerprint,
+    InlineAlert,
+    OrDivider,
+    ProductTile,
+    ProviderGrid,
+    StepLabel
   },
   data () {
     return {
