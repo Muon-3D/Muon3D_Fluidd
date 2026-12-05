@@ -574,32 +574,6 @@
     >
       <ghost-card @sign-in="accountDialog = true" />
     </div>
-    <rename-printer-dialog
-      v-if="cardRename"
-      :value="true"
-      :name="cardRename.name"
-      :printer-id="cardRename.cloud?.id"
-      :local-api-url="cardRename.saved[0]?.apiUrl"
-      @input="cardRename = null"
-      @saved="refreshCloudCards"
-    />
-    <m3-dialog
-      v-if="cardMove"
-      :value="true"
-      title="Move to bench"
-      @close="cardMove = null"
-    >
-      <v-list dense>
-        <v-list-item
-          v-for="group in moveGroups"
-          :key="group.id"
-          @click="moveHomeCard(group.id)"
-        >
-          {{ group.name }}
-        </v-list-item>
-      </v-list>
-    </m3-dialog>
-
     <p
       v-if="notice"
       class="note"
@@ -710,7 +684,7 @@ import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
 import { cloudPrinterConnection, cloudState, refreshPrinters, saveLayout } from '@/services/muon-cloud/state'
 import { activationState } from '@/services/muon-cloud/activate'
-import { bluetoothCarrying, releaseBluetoothLink, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothCarrying, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { discoverPrinters, discoveryState, lanAddresses, lanFetch, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
 import { loadedRecord } from '@/services/muon-cloud/status'
@@ -754,7 +728,7 @@ import { blocksForeignHttp } from '@/util/browser-family'
 import { pageBlocksPrinter } from '@/util/page-blocks-printer'
 
 import { controlHomeV3 } from '@/services/flags'
-import type { HomeCardMenuActionId } from '@/components/printers/home-card-menu'
+import type { HomeCardAction } from '@/components/printers/HomeCard.vue'
 
 type View = 'cards' | 'list' | 'bench'
 
@@ -810,9 +784,7 @@ const routeHold = new RouteLabelHold()
     PrintingNowCard,
     HomeCard: () => import('@/components/printers/HomeCard.vue'),
     ConnectionLegend: () => import('@/components/printers/ConnectionLegend.vue'),
-    GhostCard: () => import('@/components/printers/GhostCard.vue'),
-    RenamePrinterDialog: () => import('@/components/printers/RenamePrinterDialog.vue'),
-    M3Dialog: () => import('@/components/ui/M3Dialog.vue')
+    GhostCard: () => import('@/components/printers/GhostCard.vue')
   }
 })
 export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, FilesMixin) {
@@ -825,8 +797,6 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   skeletonDelay: number | undefined = undefined
   cloudListProblem: { code: string } | null = null
   homeCards: typeof import('@/components/printers/HomeCard.vue').homeCardActions | null = null
-  cardRename: DirectoryEntry | null = null
-  cardMove: string | null = null
   foundKeys: string[] = []
   foundHighlight: string | null = null
   foundTimeout: number | undefined = undefined
@@ -1002,10 +972,6 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     if (!problem) await refreshPrinters()
   }
 
-  refreshCloudCards () {
-    refreshPrinters().catch(() => {})
-  }
-
   /** Card order also determines which stills load eagerly. */
   get cardTiles () {
     return [...this.shownGroups.flatMap(group => this.groupTiles[group.id]), ...this.foundShown, ...this.offlineShown]
@@ -1030,7 +996,7 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
 
   cardProps (tile: PrinterTile) {
     const card = this.cardModelsByKey[tile.key]
-    return { ...card, href: this.$router.resolve(card.path).href }
+    return { ...card, canGroup: this.canGroup, href: this.$router.resolve(card.path).href }
   }
 
   @Watch('page.found', { immediate: true })
@@ -1044,48 +1010,8 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     this.foundTimeout = window.setTimeout(() => { this.foundHighlight = null }, FOUND_OUTLINE_MS)
   }
 
-  get moveGroups () {
-    return [{ id: 'ungrouped', name: 'Not in a group' }, ...cloudState.layout.groups]
-  }
-
-  moveHomeCard (group: string) {
-    if (!this.cardMove) return
-    this.moveToGroup(this.cardMove, group)
-    this.cardMove = null
-  }
-
-  async onCardAction (tile: PrinterTile, action: HomeCardMenuActionId) {
-    const entry = tile.entry
-    switch (action) {
-      case 'open': return this.openEntry(entry)
-      case 'start': return this.$router.push(this.homeCards!.homeCardPath(entry, 'jobs')).catch(() => {})
-      case 'pause':
-      case 'resume': return this.control(async () => {
-        if (entry.active) return action === 'pause' ? this.pausePrint() : this.resumePrint()
-        this.notice = await this.homeCards!.homePrint(tile, action)
-      })
-      case 'rename': this.cardRename = entry; return
-      case 'move':
-        if (this.canGroup && entry.cloud) this.cardMove = entry.cloud.id
-        else if (!this.account) this.accountDialog = true
-        return
-      case 'share':
-        if (!this.account) { this.accountDialog = true; return }
-        return this.openAccess(entry)
-      case 'connection': return this.openAccess(entry)
-      case 'details':
-        if (entry.host) return this.connectLocal(entry)
-        return this.openAccess(entry)
-      case 'remove':
-        if (await this.homeCards!.confirmHomeRemoval(tile, this.$confirm.bind(this))) this.remove(entry)
-        return
-      case 'leave':
-        this.notice = await this.homeCards!.leaveHomePrinter(tile, this.$confirm.bind(this))
-        return
-      case 'save': return this.openFoundEntry(entry)
-      case 'ble-disconnect':
-        if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
-    }
+  onCardAction (tile: PrinterTile, action: HomeCardAction) {
+    return this.homeCards?.activate(this, tile, action)
   }
 
   get mixedContentBlocked (): boolean {
