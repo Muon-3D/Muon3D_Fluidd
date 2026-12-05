@@ -212,6 +212,13 @@ async function probeCloudPrinterList () {
   }
 }
 
+async function retryCloudPrinters (view: Pick<Printers, 'account' | 'gone' | 'cloudListProblem'>, account: string) {
+  const problem = await probeCloudPrinterList()
+  if (view.gone || view.account?.id !== account) return
+  view.cloudListProblem = cloudState.printersAsOf ? null : problem
+  if (!problem) await refreshPrinters()
+}
+
 async function homePrint (tile: PrinterTile, action: 'pause' | 'resume') {
   const { lan, cloud } = tile.entry
   const path = `/printer/print/${action}`
@@ -295,7 +302,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
 export const homeCardActions = {
   homeCardModel,
   homeConnectionKinds,
-  probeCloudPrinterList,
+  retryCloudPrinters,
   activate
 }
 

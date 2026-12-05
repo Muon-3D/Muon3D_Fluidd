@@ -964,11 +964,8 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   async retryCloudPrinters () {
     const account = this.account?.id
     if (!account) return
-    const { probeCloudPrinterList } = (await import('@/components/printers/HomeCard.vue')).homeCardActions
-    const problem = await probeCloudPrinterList()
-    if (this.gone || this.account?.id !== account) return
-    this.cloudListProblem = cloudState.printersAsOf ? null : problem
-    if (!problem) await refreshPrinters()
+    const { retryCloudPrinters } = (await import('@/components/printers/HomeCard.vue')).homeCardActions
+    await retryCloudPrinters(this, account)
   }
 
   /** Card order also determines which stills load eagerly. */
