@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cloudFeatureEnabled, controlHomeV3, firstPaintEnabled, yearSpoolEnabled } from '..'
+import { cloudFeatureEnabled, controlHomeV3, firstPaintEnabled, helpEnabled, yearSpoolEnabled } from '..'
 
 const hostConfigState = {
   hosted: false,
@@ -25,6 +25,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
@@ -110,7 +111,7 @@ describe('cloudFeatureEnabled', () => {
     expect(cloudFeatureEnabled('VITE_X', at('https://192-168-1-37.abcdefghijklmnopqrst.muonlan.net'))).toBe(false)
 
     // Even if an e2e env var ever named a printer secure origin, it stays false.
-    vi.stubEnv('VITE_CONTROL_ACCOUNTS_E2E_ORIGIN', PRINTER_SECURE)
+    vi.stubEnv('VITE_CONTROL_E2E_ORIGIN', PRINTER_SECURE)
     expect(cloudFeatureEnabled('VITE_X', at(PRINTER_SECURE))).toBe(false)
   })
 
@@ -119,9 +120,37 @@ describe('cloudFeatureEnabled', () => {
     vi.stubEnv('VITE_X', 'true')
     expect(cloudFeatureEnabled('VITE_X', at(E2E_ORIGIN))).toBe(false)
 
-    vi.stubEnv('VITE_CONTROL_ACCOUNTS_E2E_ORIGIN', E2E_ORIGIN)
+    vi.stubEnv('VITE_CONTROL_E2E_ORIGIN', E2E_ORIGIN)
     expect(controlHomeV3(hostConfigState, at(E2E_ORIGIN))).toBe(true)
     expect(cloudFeatureEnabled('VITE_X', at(E2E_ORIGIN))).toBe(true)
     expect(cloudFeatureEnabled('VITE_X', at('http://localhost:8091'))).toBe(false)
+  })
+})
+
+describe('helpEnabled', () => {
+  it('helpEnabled needs exact true, cloud origin and not printer origin', () => {
+    vi.stubGlobal('location', at(CONTROL))
+    expect(helpEnabled()).toBe(false)
+
+    for (const value of ['', 'false', '1', 'TRUE', ' true']) {
+      vi.stubEnv('VITE_CONTROL_HELP', value)
+      expect(helpEnabled()).toBe(false)
+    }
+
+    vi.stubEnv('VITE_CONTROL_HELP', 'true')
+    expect(helpEnabled()).toBe(true)
+
+    vi.stubGlobal('location', at(E2E_ORIGIN))
+    expect(helpEnabled()).toBe(false)
+
+    vi.stubEnv('VITE_CONTROL_E2E_ORIGIN', E2E_ORIGIN)
+    expect(helpEnabled()).toBe(true)
+
+    vi.stubGlobal('location', at(PRINTER_LAN))
+    expect(helpEnabled()).toBe(false)
+
+    vi.stubEnv('VITE_CONTROL_E2E_ORIGIN', PRINTER_SECURE)
+    vi.stubGlobal('location', at(PRINTER_SECURE))
+    expect(helpEnabled()).toBe(false)
   })
 })
