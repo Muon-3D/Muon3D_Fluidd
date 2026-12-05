@@ -101,6 +101,7 @@ forEachTheme(theme => {
   })
 
   test('5.8 provider grid is 2 columns under 560 px and 4 from 560 px', async ({ page }) => {
+    await page.goto('/__layout?identity')
     const grid = page.getByRole('group', { name: 'All providers', exact: true })
     const buttons = grid.getByRole('button')
     await expect(buttons).toHaveCount(4, { timeout: 5000 })
@@ -113,6 +114,7 @@ forEachTheme(theme => {
   })
 
   test('L-05 no provider label is clipped at 1440 and 390 px', async ({ page }) => {
+    await page.goto('/__layout?identity')
     const grid = page.getByRole('group', { name: 'All providers', exact: true })
     const buttons = grid.getByRole('button')
     await expect(buttons).toHaveCount(4, { timeout: 5000 })
@@ -135,6 +137,7 @@ forEachTheme(theme => {
   })
 
   test('L-19 only the Last used badge is uppercase', async ({ page }, testInfo) => {
+    await page.goto('/__layout?identity')
     const step = page.getByText('Layer 02 / 03 · Password', { exact: true })
     await expect(step).toHaveCSS('text-transform', 'none', { timeout: 5000 })
     const providers = page.getByRole('group', { name: 'Provider availability', exact: true })

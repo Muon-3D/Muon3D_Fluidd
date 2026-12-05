@@ -4,6 +4,7 @@
     :step="step"
   >
     <AuthScreens
+      v-if="!showIdentity"
       initial-screen="choose"
       @screen-change="step = $event"
     >
@@ -71,7 +72,7 @@
       </template>
     </AuthScreens>
     <div
-      v-if="step === 'choose'"
+      v-if="step === 'choose' && !showIdentity"
       class="layout-probe-controls"
     >
       <AuthField
@@ -126,13 +127,16 @@
       <InlineAlert>Check your email for the code.</InlineAlert>
     </div>
     <section
-      v-if="step === 'choose'"
+      v-if="showIdentity"
       class="layout-probe-identity"
       aria-labelledby="probe-identity-heading"
     >
-      <h2 id="probe-identity-heading">
+      <h1
+        id="probe-identity-heading"
+        class="auth-h1"
+      >
         Accounts identity
-      </h2>
+      </h1>
       <StepLabel
         :step="2"
         :total="3"
@@ -200,6 +204,7 @@ export default defineComponent({
   data () {
     return {
       step: 'choose' as ArtStep,
+      showIdentity: new URLSearchParams(window.location.search).has('identity'),
       email: '',
       samplePassword: '',
       unexpectedClick: false,
@@ -227,11 +232,6 @@ export default defineComponent({
   display: flex;
   flex-direction: column;
   gap: var(--auth-gap, 16px);
-}
-
-.layout-probe-identity h2 {
-  margin: 8px 0 0;
-  font-size: 18px;
 }
 
 .probe-product-row {
