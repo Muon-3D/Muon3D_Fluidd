@@ -77,11 +77,11 @@
             small
             class="suite-menu__check"
           />
-          <span
+          <frame-icon
             v-if="product.kind === 'external'"
+            name="external"
             class="suite-menu__external"
-            aria-hidden="true"
-          >↗</span>
+          />
         </button>
         <div
           v-if="qrReady"
@@ -393,7 +393,11 @@ export default class SuiteSelector extends Vue {
 }
 
 .suite-menu__check { color: var(--m3d-accent); }
-.suite-menu__external { font-size: 13px; color: var(--m3d-text-muted); }
+.suite-menu__external {
+  width: 13px;
+  height: 13px;
+  color: var(--m3d-text-muted);
+}
 
 .suite-menu__qr {
   display: none;
