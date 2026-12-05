@@ -107,8 +107,25 @@ describe('Accounts handoff', () => {
   it('continues the handoff when the opacity transition is cancelled', () => {
     startFade()
     layout.element.dispatchEvent(opacityEvent('transitioncancel'))
-    vi.runAllTimers()
 
     expect(assign.mock.calls).toEqual([['#handoff']])
+    vi.runAllTimers()
+    expect(assign.mock.calls).toEqual([['#handoff']])
+  })
+
+  it('discards the pending handoff on same-document Back and accepts a new one', () => {
+    startFade()
+    globalThis.dispatchEvent(new PopStateEvent('popstate'))
+
+    expect(layout.classes()).not.toContain('auth-page--leaving')
+    expect(vi.getTimerCount()).toBe(0)
+    layout.element.dispatchEvent(opacityEvent('transitioncancel'))
+    expect(assign).not.toHaveBeenCalled()
+    vi.runAllTimers()
+    expect(assign).not.toHaveBeenCalled()
+
+    activate(1)
+    layout.element.dispatchEvent(opacityEvent('transitionend'))
+    expect(assign.mock.calls).toEqual([['#second']])
   })
 })

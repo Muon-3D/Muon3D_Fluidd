@@ -26,18 +26,24 @@ export function useAuthHandoff (pageRef: Ref<HTMLElement | undefined>) {
   let leaving = false
   let cancelFade: (() => void) | undefined
 
-  function onPageShow (event: PageTransitionEvent) {
-    if (event.persisted) {
-      cancelFade?.()
-      leaving = false
-      pageRef.value?.classList.remove('auth-page--leaving')
-    }
+  function resetHandoff () {
+    cancelFade?.()
+    leaving = false
+    pageRef.value?.classList.remove('auth-page--leaving')
   }
 
-  onMounted(() => window.addEventListener('pageshow', onPageShow))
+  function onPageShow (event: PageTransitionEvent) {
+    if (event.persisted) resetHandoff()
+  }
+
+  onMounted(() => {
+    window.addEventListener('pageshow', onPageShow)
+    window.addEventListener('popstate', resetHandoff)
+  })
   onBeforeUnmount(() => {
     cancelFade?.()
     window.removeEventListener('pageshow', onPageShow)
+    window.removeEventListener('popstate', resetHandoff)
   })
 
   /** Call with the handoff URL already validated by the accounts flow. */
