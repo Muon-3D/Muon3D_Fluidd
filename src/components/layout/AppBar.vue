@@ -661,6 +661,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
     .app-header__actions {
       gap: 2px;
+    }
+
+    &.app-header--printer .app-header__actions {
       flex-shrink: 1;
       min-width: 0;
       overflow-x: auto;
@@ -677,8 +680,17 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   @media (max-width: 360px) {
-    .app-header--suite.app-header--phone .app-header__icon[data-tid='command-bar-open'] {
-      order: 1;
+    .app-header--suite.app-header--phone {
+      .app-header__icon[data-tid='command-bar-open'] {
+        order: 1;
+      }
+
+      .app-header__actions {
+        flex-shrink: 1;
+        min-width: 0;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
     }
   }
 
