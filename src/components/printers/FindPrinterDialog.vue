@@ -10,6 +10,7 @@
       @cancel.prevent="close"
       @click.self="onOutside"
       @keydown.tab="trapTab"
+      @keydown.stop
     >
       <header>
         <button
@@ -428,7 +429,9 @@ export default class FindPrinterDialog extends Mixins(PrinterEntriesMixin) {
         const nearby = entry.nearby ?? entry.row?.nearby
         const network = entry.lan || entry.host
         if (route === 'network' ? !network : !heardRecently(nearby, this.nearby.now)) continue
-        const name = route === 'bluetooth' ? nearby?.localName || entry.name : entry.name
+        const name = route === 'bluetooth' && nearby?.localName.startsWith('muon-')
+          ? nearby.localName
+          : entry.name
         receive({ key: entry.endpointId?.toLowerCase() ?? entry.key, name, route, entry })
       }
     }, { immediate: true })
@@ -539,7 +542,7 @@ export default class FindPrinterDialog extends Mixins(PrinterEntriesMixin) {
   border: 0;
   border-radius: var(--m3d-radius-lg);
   background: var(--m3d-surface);
-  box-shadow: var(--m3d-shadow-edge), var(--m3d-shadow-float);
+  box-shadow: var(--m3d-glass-edge), var(--m3d-shadow-float);
   color: var(--m3d-text);
   font-family: var(--m3d-font-sans);
   font-variant-numeric: tabular-nums;
@@ -548,7 +551,7 @@ export default class FindPrinterDialog extends Mixins(PrinterEntriesMixin) {
   opacity: 0;
   transform: scale(0.96);
   --fp-motion: var(--m3d-motion-base);
-  --fp-exit: calc(var(--fp-motion) * var(--m3d-motion-exit-ratio));
+  --fp-exit: calc(var(--fp-motion) * var(--m3d-motion-exit-ratio, 0.75));
   transition: opacity var(--fp-exit) var(--m3d-ease-exit),
     transform var(--fp-exit) var(--m3d-ease-exit),
     display var(--fp-exit) allow-discrete, overlay var(--fp-exit) allow-discrete;
@@ -608,7 +611,7 @@ export default class FindPrinterDialog extends Mixins(PrinterEntriesMixin) {
 .fp__status {
   margin-top: 16px;
   padding: 14px 16px;
-  border-radius: var(--m3d-radius-snackbar);
+  border-radius: var(--m3d-radius-snackbar, calc((var(--m3d-radius-float) + var(--m3d-radius-md)) / 2));
   background: var(--m3d-surface-2);
 }
 

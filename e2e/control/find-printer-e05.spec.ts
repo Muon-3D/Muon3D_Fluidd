@@ -79,6 +79,7 @@ test('2.1c the link opens a popup that searches at once', async ({ page }) => {
   await expect(dialog(page)).toHaveRole('dialog')
   await expect(page).toHaveURL(before)
   await expect(status(page)).toContainText('Searching nearby and on this network…')
+  await expect(status(page)).toHaveCSS('border-radius', '18px')
   const headings = page.getByTestId('find-checks').getByRole('heading')
   await expect(headings).toHaveCount(titles.length)
   for (const [index, title] of titles.entries()) {
@@ -186,7 +187,9 @@ test('Try its address uses the existing address validation', async ({ page }) =>
 
 test('R-146 Esc closes and focus returns to the link', async ({ page }) => {
   await openFind(page)
+  const before = page.url()
   await expect(dialog(page).getByRole('button', { name: 'Close' })).toBeFocused()
+  await page.keyboard.press('1')
   await page.keyboard.press('Shift+Tab')
   await expect(dialog(page).getByRole('link', { name: /Troubleshooting guide/ })).toBeFocused()
   await page.keyboard.press('Escape')
@@ -197,6 +200,7 @@ test('R-146 Esc closes and focus returns to the link', async ({ page }) => {
   await page.mouse.click(2, 2)
   await expect(dialog(page)).toHaveCount(0)
   await expect(link(page)).toBeFocused()
+  await expect(page).toHaveURL(before)
 })
 
 test.describe('printer served', () => {
