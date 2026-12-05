@@ -214,19 +214,19 @@ export default defineComponent({
   color: var(--brand-black);
 }
 
-button.provider-control {
+button.provider-control:enabled {
   cursor: pointer;
 }
 
-button.provider-control:hover {
+button.provider-control:enabled:hover {
   filter: brightness(0.96);
 }
 
-.theme--dark button.provider-control:hover {
+.theme--dark button.provider-control:enabled:hover {
   filter: brightness(1.12);
 }
 
-button.provider-control:active {
+button.provider-control:enabled:active {
   transform: scale(var(--m3d-motion-press-scale, 0.95));
 }
 
@@ -297,7 +297,7 @@ button.provider-control:focus-visible {
     animation: none;
   }
 
-  button.provider-control:active {
+  button.provider-control:enabled:active {
     transform: none;
   }
 }
