@@ -115,8 +115,8 @@ import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-clou
 import { connectionKind, routeIcons, type ConnectionKind } from '@/services/printers-page/route-icons'
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
-import { instanceFor, instanceForHost } from '@/services/muon-cloud/discovery'
-import { cloudState } from '@/services/muon-cloud/state'
+import { instanceFor, instanceForHost, lanFetch } from '@/services/muon-cloud/discovery'
+import { cloudPrinterConnection, cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { cloudApi, CloudError } from '@/services/muon-cloud/api'
 import { accountApi } from '@/services/account/api'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -130,7 +130,7 @@ const ACTIONS: HomeCardMenuActionId[] = [
   'details', 'connection', 'ble-disconnect', 'remove', 'leave', 'save'
 ]
 
-export function homeCardPath (entry: DirectoryEntry, page?: string) {
+function homeCardPath (entry: DirectoryEntry, page?: string) {
   const slug = entry.active ? activeSlug() : null
   if (slug) return printerPath(slug, page)
   const instance = entry.saved[0] ?? (entry.lan
@@ -140,7 +140,7 @@ export function homeCardPath (entry: DirectoryEntry, page?: string) {
   return entry.cloud ? printerPath(slugForCloudPrinter(entry.cloud), page) : '/'
 }
 
-export function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, eager: boolean, newlyFound: boolean) {
+function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, eager: boolean, newlyFound: boolean) {
   const entry = tile.entry
   const status = entry.cloud && cloudState.status[entry.cloud.id]
   const offline = tile.state === 'offline' || (!online && !!entry.cloud && entry.active !== 'local' && !entry.lan?.health?.status?.reachable)
@@ -171,12 +171,12 @@ export function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boo
   }
 }
 
-export function homeConnectionKinds (cards: ReadonlyArray<{ facts: ConnectionFacts }>): ConnectionKind[] {
+function homeConnectionKinds (cards: ReadonlyArray<{ facts: ConnectionFacts }>): ConnectionKind[] {
   return [...new Set(cards.flatMap(({ facts }) => routeIcons(facts).icons.map(icon => connectionKind(icon.key, facts.shared))))]
 }
 
 /** The background refresh keeps the last successful list and does not expose request failures. */
-export async function probeCloudPrinterList () {
+async function probeCloudPrinterList () {
   try {
     await cloudApi.printers()
     return null
@@ -185,8 +185,51 @@ export async function probeCloudPrinterList () {
   }
 }
 
-export function leaveHomePrinter (printerId: string, shareId: string) {
-  return accountApi.removeShare(printerId, shareId)
+async function homePrint (tile: PrinterTile, action: 'pause' | 'resume') {
+  const { lan, cloud } = tile.entry
+  const path = `/printer/print/${action}`
+  const options = { method: 'POST' }
+  try {
+    const response = lan && !tile.remote
+      ? await lanFetch(`${lan.apiUrl}${path}`, options)
+      : cloud ? await (await cloudPrinterConnection(cloud.id)).fetch(path, options) : null
+    if (response?.ok) return null
+  } catch { /* report the same message when the route is unavailable */ }
+  return `Could not ${action} ${tile.name}.`
+}
+
+function confirmHomeRemoval (tile: PrinterTile, confirm: Vue['$confirm']) {
+  return confirm(`Control forgets ${tile.name} in this browser.`, {
+    title: `Remove ${tile.name}?`, buttonTrueText: 'Remove', danger: true
+  })
+}
+
+async function leaveHomePrinter (tile: PrinterTile, confirm: Vue['$confirm']) {
+  const printer = tile.entry.cloud
+  const shareId = printer && 'share_id' in printer ? printer.share_id : null
+  if (!printer || typeof shareId !== 'string') return null
+  const owner = tile.sharedBy || 'the owner'
+  const confirmed = await confirm(`You won't see it or be able to print on it until ${owner} shares it again.`, {
+    title: `Leave ${tile.name}?`, buttonTrueText: 'Leave', danger: true
+  })
+  if (!confirmed) return null
+  try {
+    await accountApi.removeShare(printer.id, shareId)
+    await refreshPrinters()
+    return `You left ${tile.name}`
+  } catch (error) {
+    return error instanceof Error ? error.message : 'Could not leave this printer.'
+  }
+}
+
+export const homeCardActions = {
+  homeCardPath,
+  homeCardModel,
+  homeConnectionKinds,
+  probeCloudPrinterList,
+  homePrint,
+  confirmHomeRemoval,
+  leaveHomePrinter
 }
 
 let nextDescriptionId = 0

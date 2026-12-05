@@ -824,7 +824,7 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   skeletonDelayPassed = false
   skeletonDelay: number | undefined = undefined
   cloudListProblem: { code: string } | null = null
-  homeCards: typeof import('@/components/printers/HomeCard.vue') | null = null
+  homeCards: typeof import('@/components/printers/HomeCard.vue').homeCardActions | null = null
   cardRename: DirectoryEntry | null = null
   cardMove: string | null = null
   foundKeys: string[] = []
@@ -967,7 +967,7 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
 
   @Watch('homeGrid', { immediate: true })
   async loadHomeCards (enabled: boolean) {
-    if (enabled && !this.homeCards) this.homeCards = await import('@/components/printers/HomeCard.vue')
+    if (enabled && !this.homeCards) this.homeCards = (await import('@/components/printers/HomeCard.vue')).homeCardActions
   }
 
   get directoryReady () {
@@ -995,7 +995,7 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   async retryCloudPrinters () {
     const account = this.account?.id
     if (!account) return
-    const { probeCloudPrinterList } = await import('@/components/printers/HomeCard.vue')
+    const { probeCloudPrinterList } = (await import('@/components/printers/HomeCard.vue')).homeCardActions
     const problem = await probeCloudPrinterList()
     if (this.gone || this.account?.id !== account) return
     this.cloudListProblem = cloudState.printersAsOf ? null : problem
@@ -1054,28 +1054,16 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     this.cardMove = null
   }
 
-  async controlHomePrint (tile: PrinterTile, action: 'pause' | 'resume') {
-    const entry = tile.entry
-    if (entry.active) return action === 'pause' ? this.pausePrint() : this.resumePrint()
-    const path = `/printer/print/${action}`
-    const options = { method: 'POST' }
-    try {
-      const response = entry.lan && !tile.remote
-        ? await lanFetch(`${entry.lan.apiUrl}${path}`, options)
-        : entry.cloud ? await (await cloudPrinterConnection(entry.cloud.id)).fetch(path, options) : null
-      if (!response?.ok) this.notice = `Could not ${action} ${tile.name}.`
-    } catch {
-      this.notice = `Could not ${action} ${tile.name}.`
-    }
-  }
-
   async onCardAction (tile: PrinterTile, action: HomeCardMenuActionId) {
     const entry = tile.entry
     switch (action) {
       case 'open': return this.openEntry(entry)
       case 'start': return this.$router.push(this.homeCards!.homeCardPath(entry, 'jobs')).catch(() => {})
       case 'pause':
-      case 'resume': return this.control(() => this.controlHomePrint(tile, action))
+      case 'resume': return this.control(async () => {
+        if (entry.active) return action === 'pause' ? this.pausePrint() : this.resumePrint()
+        this.notice = await this.homeCards!.homePrint(tile, action)
+      })
       case 'rename': this.cardRename = entry; return
       case 'move':
         if (this.canGroup && entry.cloud) this.cardMove = entry.cloud.id
@@ -1089,28 +1077,11 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
         if (entry.host) return this.connectLocal(entry)
         return this.openAccess(entry)
       case 'remove':
-        if (await this.$confirm(`Control forgets ${tile.name} in this browser.`, { title: `Remove ${tile.name}?`, buttonTrueText: 'Remove', danger: true })) {
-          this.remove(entry)
-        }
+        if (await this.homeCards!.confirmHomeRemoval(tile, this.$confirm.bind(this))) this.remove(entry)
         return
-      case 'leave': {
-        const printer = entry.cloud
-        const shareId = printer && 'share_id' in printer ? printer.share_id : null
-        if (!printer || typeof shareId !== 'string') return
-        const owner = tile.sharedBy || 'the owner'
-        const confirmed = await this.$confirm(`You won't see it or be able to print on it until ${owner} shares it again.`, {
-          title: `Leave ${tile.name}?`, buttonTrueText: 'Leave', danger: true
-        })
-        if (!confirmed) return
-        try {
-          await this.homeCards!.leaveHomePrinter(printer.id, shareId)
-          await refreshPrinters()
-          this.notice = `You left ${tile.name}`
-        } catch (error) {
-          this.notice = error instanceof Error ? error.message : 'Could not leave this printer.'
-        }
+      case 'leave':
+        this.notice = await this.homeCards!.leaveHomePrinter(tile, this.$confirm.bind(this))
         return
-      }
       case 'save': return this.openFoundEntry(entry)
       case 'ble-disconnect':
         if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
