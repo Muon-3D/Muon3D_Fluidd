@@ -5,8 +5,8 @@ import { routeMode } from '../route-choice'
 import { relaySessionUp } from '../endpoint-hooks'
 import { cloudState } from '../state'
 import { bluetoothCarrying, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening } from '@/services/muon-ble/link'
-import { lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
-import { EID, fakeBluetooth, OTHER_EID, removeBluetooth } from '@/services/muon-ble/__tests__/fakes'
+import { lookNearby, nearbyState, startNearby, stopNearby, type NearbyPrinter } from '@/services/muon-ble/nearby'
+import { advert, EID, fakeBluetooth, fakePrinter, OTHER_EID, removeBluetooth } from '@/services/muon-ble/__tests__/fakes'
 import { routeIcons } from '@/services/printers-page/route-icons'
 
 vi.mock('../route-choice', async importOriginal => ({
@@ -184,13 +184,13 @@ describe('buildConnectionFacts', () => {
     expect(buildConnectionFacts(entry({ endpointId }), sources).bleScan.state).toBe('idle')
   })
 
-  it('shows Searching only for unheard printers with the exact advertised name in a name-only chooser', async () => {
+  it('shows Searching only for unheard printers with the exact device name in a name-only chooser', async () => {
     fakeBluetooth()
     const localName = 'walnut-8987'
-    const named = entry({ endpointId: EID, nearby: { ...nearby, endpointId: EID, localName, heardAt: 0 } })
+    const named = entry({ endpointId: EID, nearby: { ...nearby, endpointId: EID, localName, deviceName: localName, heardAt: 0 } })
     const other = entry({
       endpointId: OTHER_EID,
-      nearby: { ...nearby, endpointId: OTHER_EID, localName: localName.toUpperCase(), heardAt: 0 }
+      nearby: { ...nearby, endpointId: OTHER_EID, localName: localName.toUpperCase(), deviceName: localName.toUpperCase(), heardAt: 0 }
     })
     const unknown = entry({ endpointId: null, name: localName })
     const choosing = lookNearby({ name: localName })
@@ -204,7 +204,67 @@ describe('buildConnectionFacts', () => {
     }
   })
 
-  it('matches a name chooser using the remembered advertisement for an unheard printer', async () => {
+  it.each([
+    ['Device Name', 'scan'],
+    ['walnut-8987', 'idle']
+  ])('reports the name-only chooser for %s as %s when device and advert names differ', async (name, state) => {
+    const printer = fakePrinter({ name: 'Device Name', watch: true })
+    const { printers } = nearbyState
+    localStorage.clear()
+    nearbyState.printers = []
+    const { bt } = fakeBluetooth({ chosen: printer.device })
+    try {
+      await startNearby()
+      const sighting = (await lookNearby())!
+      printer.advertise(advert(0), 'walnut-8987')
+      expect(sighting.localName).toBe('walnut-8987')
+      sighting.heardAt = 0
+      bt.requestDevice.mockRejectedValueOnce(new DOMException('User cancelled', 'NotFoundError'))
+      const choosing = lookNearby({ name })
+      const scan = buildConnectionFacts(entry({ endpointId: EID, nearby: sighting }), sources).bleScan.state
+      await choosing
+      expect(scan).toBe(state)
+    } finally {
+      stopNearby()
+      removeBluetooth()
+      nearbyState.printers = printers
+      localStorage.clear()
+    }
+  })
+
+  it('keeps a printer with only an advertised name idle in a name-only chooser', async () => {
+    fakeBluetooth()
+    const choosing = lookNearby({ name: 'walnut-8987' })
+    const scan = buildConnectionFacts(entry({
+      nearby: { ...nearby, device: fakePrinter({ name: null }).device, localName: 'walnut-8987', heardAt: 0 }
+    }), sources).bleScan.state
+    await choosing
+    removeBluetooth()
+    expect(scan).toBe('idle')
+  })
+
+  it.each([
+    [null, EID, 'scan'],
+    [OTHER_EID, EID, 'scan'],
+    [EID, OTHER_EID, 'idle']
+  ])('uses the advert prefix for a printer with directory id %s and advertised id %s', async (endpointId, advertisedId, state) => {
+    fakeBluetooth()
+    const choosing = lookNearby({ endpointId: EID })
+    const scan = buildConnectionFacts(entry({
+      endpointId,
+      nearby: {
+        ...nearby,
+        endpointId,
+        heardAt: 0,
+        advert: { endpointPrefix: advertisedId.slice(0, 16).toUpperCase(), busy: false, unclaimed: false }
+      }
+    }), sources).bleScan.state
+    await choosing
+    removeBluetooth()
+    expect(scan).toBe(state)
+  })
+
+  it('matches a name chooser using the device name recorded by the last chooser when there is no sighting', async () => {
     fakeBluetooth()
     const storageKey = 'muon.ble.printers'
     const previous = localStorage.getItem(storageKey)

@@ -2,7 +2,7 @@ import { heardRecently } from '@/services/muon-ble/heard'
 import {
   bluetoothCarrying, bluetoothDeviceFor, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening
 } from '@/services/muon-ble/link'
-import { isPrinter, nearbyState, rememberedName } from '@/services/muon-ble/nearby'
+import { isPrinter, nearbyState, rememberedName, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { advertEndpointPrefix, bluetoothSupport, type ChooserScope } from '@/services/muon-ble/webBluetooth'
 import type { DirectoryEntry } from './directory'
 import { relaySessionUp, relaySessionUpSince } from './endpoint-hooks'
@@ -49,11 +49,11 @@ export interface ConnectionSources {
   now?: number;
 }
 
-function matchesChooserScope (scope: ChooserScope, id: string | undefined, localName: string | undefined): boolean {
+function matchesChooserScope (scope: ChooserScope, id: string | undefined, nearby: NearbyPrinter | undefined): boolean {
   switch (scope.kind) {
     case 'all': return true
-    case 'endpoint': return advertEndpointPrefix(id) === scope.prefix
-    case 'name': return (localName || (id ? rememberedName(id) : undefined)) === scope.name
+    case 'endpoint': return advertEndpointPrefix(nearby?.advert?.endpointPrefix ?? id) === scope.prefix
+    case 'name': return (nearby ? nearby.deviceName : id && rememberedName(id)) === scope.name
   }
 }
 
@@ -81,7 +81,7 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
   if (!carrying && !linkUp) {
     if (nearby && heard && !paired) {
       bleScan = { state: 'found', localName: nearby.localName }
-    } else if (choosing && !heard && choosingScope && matchesChooserScope(choosingScope, id, nearby?.localName)) {
+    } else if (choosing && !heard && choosingScope && matchesChooserScope(choosingScope, id, nearby)) {
       bleScan = { state: 'scan' }
     }
   }
