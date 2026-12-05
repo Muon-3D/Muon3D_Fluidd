@@ -35,7 +35,7 @@ export function startVitals (routeTemplate: () => string | undefined): void {
   function observe (
     type: string,
     read: (entries: PerformanceEntry[]) => void,
-    options?: PerformanceObserverInit
+    options?: { durationThreshold: number }
   ): boolean {
     if (typeof PerformanceObserver === 'undefined' ||
         !PerformanceObserver.supportedEntryTypes?.includes(type)) return false
@@ -100,7 +100,7 @@ export function startVitals (routeTemplate: () => string | undefined): void {
 
     if (navigator.sendBeacon?.(ENDPOINT, new Blob([body], { type: JSON_TYPE }))) return
 
-    void fetch(ENDPOINT, {
+    fetch(ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': JSON_TYPE },
       body,
