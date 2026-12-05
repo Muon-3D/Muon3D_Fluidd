@@ -44,6 +44,7 @@ async function lockup (page: Page) {
         left: text.left,
         right: text.right,
         baseline,
+        capHeight: canvas.measureText('H').actualBoundingBoxAscent,
         centre: baseline + (metrics.actualBoundingBoxDescent - metrics.actualBoundingBoxAscent) / 2
       }
     }
@@ -123,6 +124,7 @@ test.describe('cloud', () => {
     expect(product.size).toBe(isMobile ? '16px' : '19px')
     expect(product.weight).toBe('600')
     expect(Math.abs(mark.baseline - product.baseline)).toBeLessThanOrEqual(1)
+    expect(Math.abs(mark.capHeight - product.capHeight)).toBeLessThanOrEqual(1)
     expect(Math.abs(ruleHeight - 0.77 * parseFloat(mark.size))).toBeLessThanOrEqual(1)
     expect(Math.abs(before - (isMobile ? 9 : 11))).toBeLessThanOrEqual(1)
     expect(Math.abs(after - (isMobile ? 8 : 10))).toBeLessThanOrEqual(1)
