@@ -405,7 +405,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { SocketActions } from '@/api/socketActions'
-import { ACTIVE_PHASES, bannerVisible, commitPending, isStaged, stagedUnverified, versionLabel } from '@/services/updates/model'
+import { ACTIVE_PHASES, bannerVisible, commitPending, commitStateUnknown, failureSession, isStaged, stagedUnverified, versionLabel } from '@/services/updates/model'
 import { currentOutcome, installStarted, poll, updateWatch } from '@/services/updates/watch'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
@@ -646,7 +646,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     }
   }
 
-  /** Staged, checked, and the printer installs it on its next restart. */
+  /** Staged and checked, so the printer can activate it and restart. */
   get restartReady (): boolean {
     return !!this.autoInstall && this.available && stagedReady(this.status)
   }
@@ -760,6 +760,10 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     if (phase === 'installing') return { text: this.progress !== null ? `Updating · ${this.progress}%` : 'Updating', tone: 'busy' }
     if (phase === 'preparing') return { text: 'Starting the update', tone: 'busy' }
     if (phase === 'rebooting') return { text: 'Restarting', tone: 'busy' }
+    const failure = failureSession(this.status)
+    if (failure?.phase === 'failed') return { text: 'Update failed', tone: 'warn' }
+    if (failure?.phase === 'rolled_back') return { text: 'Previous version restored', tone: 'warn' }
+    if (commitStateUnknown(this.status)) return { text: String(this.$t('app.version.status.unknown')), tone: 'warn' }
     if (phase === 'verifying' || commitPending(this.status as never)) return { text: 'Checking the update', tone: 'busy' }
     // Staged on the spare slot and waiting for a person: a quiet badge, never "checking".
     if (this.restartReady) return { text: STAGED_TEXT, tone: 'warn' }
@@ -770,9 +774,9 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   get outcomeText (): string {
     const o = currentOutcome()
-    const message = this.status?.session?.error?.message
+    const message = failureSession(this.status)?.error?.message
     if (o === 'rolled_back') return `The last update didn't complete, so the printer went back to the version it had.${message ? ` ${message}` : ''}`
-    if (o === 'failed') return `The last update didn't install; nothing changed.${message ? ` ${message}` : ''}`
+    if (o === 'failed') return `The printer could not finish the last update.${message ? ` ${message}` : ''}`
     if (this.status?.state === 'failed' && this.status.error) return this.status.error
     return ''
   }
@@ -782,7 +786,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     if (!this.klippyConnected) return 'Klipper is not connected.'
     if (this.printerBusy) return 'Not while printing.'
     if (this.active) return 'An update is already under way.'
-    if (commitPending(this.status as never)) return 'The printer is still checking the last update.'
+    if (commitPending(this.status as never)) return this.status?.commit?.state === 'failed' ? 'The last update could not be verified.' : 'The printer is still checking the last update.'
     // The staged record cannot prove the spare slot still holds that version (empty slot fingerprint, KAN-1364).
     if (stagedUnverified(this.status as never)) return "An update is staged, but it can't be checked from here yet. Install it from the printer's screen."
     return ''

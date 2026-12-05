@@ -1,7 +1,7 @@
 /**
  * Settings › Updates (KAN-1925, brief control-settings-1109): automatic
  * updates are on and the knob confirmation is off on a fresh printer; both
- * persist; a staged update says it installs on the next restart; "Restart
+ * persist; a staged update is ready to install; "Restart
  * now to update" waits for an idle, cool printer. The printer's answers are
  * faked per test with page.route, so the shared mock never changes.
  */
@@ -23,10 +23,10 @@ const STAGED = {
 }
 
 /** The printer's update choices, kept for this test across reloads, as a fresh printer has them. */
-async function printerChoices (page: Page, status: Record<string, unknown> = { state: 'idle', current_version: '0.9.3', session: null }) {
+async function printerChoices (page: Page, status: Record<string, unknown> | (() => Record<string, unknown>) = { state: 'idle', current_version: '0.9.3', session: null }) {
   const kept = { enabled: true, required: false }
   const posts: string[] = []
-  await page.route('**/server/aux/update/status', route => route.fulfill({ json: status }))
+  await page.route('**/server/aux/update/status', route => route.fulfill({ json: typeof status === 'function' ? status() : status }))
   await page.route('**/server/aux/update/auto_install', route => {
     if (route.request().method() === 'POST') {
       kept.enabled = !!route.request().postDataJSON()?.enabled
@@ -53,7 +53,7 @@ test('a fresh printer has automatic updates on and the printer confirmation off,
   await open('/settings#versions')
   await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
   await expect(presenceSwitch(page)).toHaveAttribute('aria-checked', 'false')
-  await expect(page.getByTestId('software-auto-text')).toHaveText('Automatic updates: On. New versions download in the background and install the next time the printer restarts.')
+  await expect(page.getByTestId('software-auto-text')).toHaveText('Automatic updates: On. New versions download in the background.')
   const panel = page.getByTestId('software-settings')
   await expect(panel).not.toContainText(/install window|quiet hours|when idle|while idle/i)
 })
@@ -86,12 +86,13 @@ test('a printer that wants the knob pressed says so, with the Wi-Fi words', asyn
   await expect(presenceSwitch(page)).toHaveAttribute('aria-checked', 'false')
 })
 
-test('a staged update says it installs on the next restart', async ({ page, open }) => {
+test('a staged update is ready but does not promise activation on restart', async ({ page, open }) => {
   await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
   await printerChoices(page, STAGED)
   await open('/settings#versions')
-  await expect(page.getByTestId('software-staged')).toHaveText('Update ready, installs on next restart')
-  await expect(page.getByTestId('software-state')).toHaveText('Update ready, installs on next restart')
+  await expect(page.getByTestId('software-staged')).toHaveText('Update ready')
+  await expect(page.getByTestId('software-state')).toHaveText('Update ready')
+  await expect(page.getByTestId('software-settings')).not.toContainText('installs on next restart')
   await expect(page.getByTestId('software-restart')).toHaveText('Restart now to update')
   await expect(page.getByTestId('software-install')).toHaveCount(0)
 })
@@ -215,6 +216,28 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     await page.getByTestId('software-install-dialog').getByTestId('software-install-go').click()
     await expect.poll(() => printer.called('machine.update.client').length).toBe(1)
     await expect(page).toHaveURL(/\/updating/)
+  })
+
+  test('the install pressed in this tab survives a reload while Aux still looks staged', async ({ page, open }) => {
+    await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+    let report: Record<string, unknown> = READY
+    await printerChoices(page, () => report)
+    await open('/settings#versions')
+    await page.getByTestId('software-install').click()
+    await page.getByTestId('software-install-dialog').getByTestId('software-install-go').click()
+    await expect(page.getByRole('heading', { name: 'Preparing update' })).toBeVisible()
+
+    report = { ...READY, state: 'installing', progress: 58, install: { phase: 'installing', job_id: 'job-1' } }
+    await expect(page.getByTestId('updating-percent')).toContainText('58')
+
+    report = { ...READY, stage: { state: 'staged', version: READY.target_version } }
+    await page.evaluate(() => localStorage.removeItem('muon3d.update.boxwood-367a'))
+    const status = page.waitForResponse('**/server/aux/update/status')
+    await page.reload()
+    await status
+    await expect(page.getByRole('status').filter({ hasText: 'Installing update' })).toContainText('Step 1 of 4')
+    await expect(page.getByTestId('updating-percent')).toContainText('58')
+    await expect(page.getByTestId('update-background')).toHaveCount(0)
   })
 
   test('Install after this print: kept across a reload, sent only once the print is over', async ({ page, open }) => {
