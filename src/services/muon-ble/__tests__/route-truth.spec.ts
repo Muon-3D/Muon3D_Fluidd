@@ -239,7 +239,7 @@ describe('one label for the route, from the link that is up (KAN-1566)', () => {
     expect(bluetoothOpening(EID)).toBe(false)
   })
 
-  it('says Through Muon3D with no printer', () => {
+  it('says Not connected with no printer', () => {
     expect(remoteRouteLabel(null)).toBe('Not connected')
   })
 })

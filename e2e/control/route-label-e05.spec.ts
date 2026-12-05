@@ -15,83 +15,101 @@ import { expectNoA11yViolations } from '../a11y'
 test.use({ serviceWorkers: 'block' })
 
 const rail = (page: Page) => page.getByTestId('rail-route')
+const subtitle = (page: Page) => page.locator('.app-page-header__subtitle')
+const wifiPill = (page: Page) => page.getByTestId('wifi-route-pill')
 
-async function openBluetoothSession (page: Page) {
+async function openBluetoothSession (page: Page, phone: boolean) {
   await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await page.goto('/system')
   await ready(page)
-  await page.evaluate(async ({ port, prefix }) => {
+  await page.evaluate(async ({ port, path }) => {
     const fixture = await import(/* @vite-ignore */ '../../../../../../../../e2e/fakes/managedBluetooth.ts')
     ;(window as any).managedBle = await fixture.managedBluetooth(`http://localhost:${port}`, { operator: true })
     const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
-    await router.push(prefix)
-  }, { port: MOCK_PORT, prefix: PRINTER })
+    await router.push(path)
+  }, { port: MOCK_PORT, path: phone ? `${PRINTER}/wifi` : PRINTER })
   await expect.poll(() => page.evaluate(() => (window as any).managedBle.label())).toBe('Via Bluetooth')
 }
 
-test('Bluetooth session shows the Bluetooth icon and “Via Bluetooth”', async ({ page }) => {
-  await openBluetoothSession(page)
+test('Bluetooth session shows the Bluetooth icon and “Via Bluetooth”', async ({ page }, testInfo) => {
+  const phone = testInfo.project.name.includes('phone')
+  await openBluetoothSession(page, phone)
   await expect(page.locator('body')).not.toContainText('Through Muon3D')
   expect(await page.evaluate(() => (window as any).managedBle.label())).toBe('Via Bluetooth')
-  if (await rail(page).isVisible()) {
+  if (phone) {
+    // On phone, AppRail is not rendered and AppPageTitle suppresses its subtitle on overview;
+    // the Wi-Fi page's route pill renders remoteRouteLabel unconditionally.
+    await expect(wifiPill(page)).toHaveText('Via Bluetooth')
+  } else {
     await expect(rail(page)).toContainText('Via Bluetooth')
     await expect(rail(page).getByTestId('route-icon')).toHaveAttribute('data-route-icon', 'bluetooth')
     await expect(rail(page).locator('[data-route-icon="cloud"]')).toHaveCount(0)
-  }
-  const subtitle = page.locator('.app-page-header__subtitle')
-  if (await subtitle.isVisible()) {
-    await expect(subtitle).toContainText('Via Bluetooth')
+    await expect(subtitle(page)).toHaveText('Via Bluetooth')
   }
 })
 
-test('a dropped Bluetooth link reads "Bluetooth dropped", never "Through Muon3D"', async ({ page }) => {
-  await openBluetoothSession(page)
-  await page.evaluate(() => (window as any).managedBle.dropRoute())
+test('a dropped Bluetooth link reads "Bluetooth dropped", never "Through Muon3D"', async ({ page }, testInfo) => {
+  const phone = testInfo.project.name.includes('phone')
+  await openBluetoothSession(page, phone)
+  await page.evaluate(async () => {
+    // SPEC 21.12 rule 2 requires the relay session to be down for "Bluetooth dropped".
+    const { cloudState } = await import(/* @vite-ignore */ '../../../../../../../../src/services/muon-cloud/state.ts')
+    if (cloudState.activePrinterId) {
+      delete cloudState.status[cloudState.activePrinterId]
+      delete cloudState.status[cloudState.activePrinterId.toLowerCase()]
+    }
+    ;(window as any).managedBle.dropRoute()
+  })
   await expect.poll(() => page.evaluate(() => (window as any).managedBle.label())).toBe('Bluetooth dropped')
   await expect(page.locator('body')).not.toContainText('Through Muon3D')
-  if (await rail(page).isVisible()) {
+  if (phone) {
+    await expect(wifiPill(page)).toHaveText('Bluetooth dropped')
+  } else {
     await expect(rail(page)).toContainText('Bluetooth dropped')
     await expect(rail(page).getByTestId('route-icon')).toHaveAttribute('data-route-icon', 'bluetooth')
+    await expect(subtitle(page)).toHaveText('Bluetooth dropped')
   }
 })
 
-test('no session shows “Not connected”, never “Through Muon3D”', async ({ page }) => {
-  await openBluetoothSession(page)
+test('no session shows “Not connected”, never “Through Muon3D”', async ({ page }, testInfo) => {
+  const phone = testInfo.project.name.includes('phone')
+  await openBluetoothSession(page, phone)
   await page.evaluate(() => (window as any).managedBle.forgetBluetooth())
   await expect.poll(() => page.evaluate(() => (window as any).managedBle.label())).toBe('Not connected')
   await expect(page.locator('body')).not.toContainText('Through Muon3D')
-  if (await rail(page).isVisible()) {
+  if (phone) {
+    await expect(wifiPill(page)).toHaveText('Not connected')
+  } else {
     await expect(rail(page)).toContainText('Not connected')
     await expect(rail(page)).not.toContainText('Through Muon3D')
     const icon = rail(page).getByTestId('route-icon')
     await expect(icon).toHaveAttribute('data-route-icon', 'cloud')
-    const opacity = await icon.evaluate(el => Number(getComputedStyle(el).opacity))
-    expect(opacity).toBeCloseTo(0.5, 1)
-  }
-  const subtitle = page.locator('.app-page-header__subtitle')
-  if (await subtitle.isVisible()) {
-    await expect(subtitle).toContainText('Not connected')
+    await expect(icon).toHaveCSS('opacity', '0.5')
+    await expect(subtitle(page)).toHaveText('Not connected')
   }
 })
 
 test.describe('themes', () => {
-  test('light and dark', async ({ context }) => {
+  test('light and dark', async ({ context }, testInfo) => {
+    const phone = testInfo.project.name.includes('phone')
     const bg: Record<string, string> = {}
     for (const theme of ['light', 'dark'] as Theme[]) {
       const p = await context.newPage()
       await useAppearance(p, theme)
-      await openBluetoothSession(p)
+      await openBluetoothSession(p, phone)
       const other = theme === 'light' ? 'dark' : 'light'
       await expect(p.locator('.v-application').first()).toHaveClass(new RegExp(`theme--${theme}`))
       await expect(p.locator('.v-application').first()).not.toHaveClass(new RegExp(`theme--${other}`))
       bg[theme] = await p.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--m3d-bg').trim())
       expect(bg[theme]).not.toBe('')
       // Scope axe to the route label elements this ticket changes; other printer-page chrome has pre-existing contrast issues.
-      if (await rail(p).isVisible()) {
+      if (phone) {
+        await expect(wifiPill(p)).toBeVisible()
+        await expectNoA11yViolations(p, { include: '[data-tid="wifi-route-pill"]' })
+      } else {
+        await expect(rail(p)).toBeVisible()
         await expectNoA11yViolations(p, { include: '[data-tid="rail-route"] .app-rail__route-title' })
-      }
-      if (await p.locator('.app-page-header__subtitle').isVisible()) {
         await expectNoA11yViolations(p, { include: '.app-page-header__subtitle' })
       }
       await p.close()

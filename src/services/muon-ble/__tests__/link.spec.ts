@@ -259,11 +259,6 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
       Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
       expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
       expect(remoteRouteIcon(EID)).toBe('bluetooth')
-      // Noting a drop while carrying ends the carrying claim and flips the label to 'Bluetooth dropped'.
-      noteBluetoothDropped(EID, 'The Bluetooth link dropped.')
-      expect(bluetoothCarrying(EID)).toBe(false)
-      expect(remoteRouteLabel(EID)).toBe('Bluetooth dropped')
-      expect(remoteRouteIcon(EID)).toBe('bluetooth')
     } finally {
       vi.useRealTimers()
     }
@@ -286,6 +281,28 @@ describe('remoteRouteLabel (SPEC 21.12)', () => {
     await Promise.resolve()
     expect(remoteRouteLabel(EID)).toBe('Bluetooth dropped')
     expect(remoteRouteIcon(EID)).toBe('bluetooth')
+  })
+
+  it('dropped with relay up', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const printer = fakePrinter()
+      const { endpoint } = fakeEndpoint()
+      useBluetoothFor(EID, printer.device)
+      await bluetoothRouteFor(endpoint, EID)
+      await vi.advanceTimersByTimeAsync(100)
+      printer.notify(new Uint8Array([7]))
+      await vi.advanceTimersByTimeAsync(1500)
+      Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
+      expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
+      // Rule 2 yields to rule 3 once the drop ends carrying and the relay session is up.
+      noteBluetoothDropped(EID, 'The Bluetooth link dropped.')
+      expect(bluetoothCarrying(EID)).toBe(false)
+      expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
+      expect(remoteRouteIcon(EID)).toBe('cloud')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('nothing up', () => {

@@ -503,7 +503,8 @@ export function remoteRouteLabel (printerId: string | null | undefined): RemoteR
   if (!printerId) return 'Not connected'
   // Radio truth (KAN-2531, SPEC 21.12): "Via Bluetooth" only while the printer is heard over the radio.
   if (bluetoothCarrying(printerId)) return 'Via Bluetooth'
-  if (bluetoothDropped(printerId)) return 'Bluetooth dropped'
+  // SPEC 21.12 rule 2 vs 3: a drop with no other route up says "Bluetooth dropped"; with the relay up it falls to rule 3.
+  if (bluetoothDropped(printerId)) return relaySessionUp(printerId) ? 'Through Muon3D' : 'Bluetooth dropped'
   if (!wantsBluetoothFor(printerId)) return relaySessionUp(printerId) ? 'Through Muon3D' : 'Not connected'
   // Bluetooth is the held route (KAN-7832, D-080), but the held choice is not the carrier: when the relay really answers
   // (the fall-back note is set) the session is on Muon3D, and that is said. Otherwise nothing carries yet, and it is Bluetooth's.
@@ -511,10 +512,11 @@ export function remoteRouteLabel (printerId: string | null | undefined): RemoteR
   return bluetoothLinkUp(printerId) ? 'Bluetooth, waiting for the printer…' : 'Bluetooth not connected'
 }
 
-/** The route's icon name, from the same truth as its label: Bluetooth while it carries, dropped, or is held with nothing else carrying, else the cloud (KAN-7833, SPEC 21.12). */
+/** The route's icon name, from the same truth as its label: Bluetooth while it carries, dropped with no relay up, or is held with nothing else carrying, else the cloud (KAN-7833, SPEC 21.12). */
 export function remoteRouteIcon (printerId: string | null | undefined): 'bluetooth' | 'cloud' {
   if (!printerId) return 'cloud'
-  if (bluetoothCarrying(printerId) || bluetoothDropped(printerId)) return 'bluetooth'
+  if (bluetoothCarrying(printerId)) return 'bluetooth'
+  if (bluetoothDropped(printerId)) return relaySessionUp(printerId) ? 'cloud' : 'bluetooth'
   return wantsBluetoothFor(printerId) && !bluetoothFellBack(printerId) ? 'bluetooth' : 'cloud'
 }
 
