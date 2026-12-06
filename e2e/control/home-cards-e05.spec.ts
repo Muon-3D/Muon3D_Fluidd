@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { expectNoA11yViolations } from '../a11y'
@@ -135,8 +136,15 @@ test('2.1 keyboard', async ({ page }) => {
   await expect(more(page)).toBeFocused()
 })
 
-test('R-123/R-109 one still per theme, never stretched', async ({ page, account }) => {
-  const sharer = { account_id: 'mara', display_name: 'Mara', avatar_url: `${CONSOLE}/avatars/mara.webp` }
+test('R-123/R-109 one still per theme, never stretched', async ({ page, account, baseURL }) => {
+  const avatar = new URL('/e2e-sharer-photo.webp', baseURL).href
+  const sharer = { account_id: 'mara', display_name: 'Mara', avatar_url: avatar }
+  const photo = fileURLToPath(new URL('../../src/assets/m1/m1-card-empty-dark.webp', import.meta.url))
+  let photoRequests = 0
+  await page.route(avatar, async route => {
+    await route.fulfill({ path: photo })
+    photoRequests++
+  })
   account.printers.push({
     id: 'shared-m1',
     name: 'Shared M1',
@@ -152,6 +160,7 @@ test('R-123/R-109 one still per theme, never stretched', async ({ page, account 
     await useAppearance(page, theme)
     await home(page)
     await expect(shared.getByTestId('shared-by')).toHaveText('Shared by Mara · can print')
+    await expect.poll(() => photoRequests).toBeGreaterThan(0)
     for (const card of await cards(page).all()) {
       const image = card.locator('img')
       await expect(image).toHaveCount(1)
