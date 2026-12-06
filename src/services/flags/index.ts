@@ -46,7 +46,13 @@ export function cloudFeatureEnabled (
 }
 
 export function helpEnabled (): boolean {
-  return cloudFeatureEnabled('VITE_CONTROL_HELP')
+  if (cloudFeatureEnabled('VITE_CONTROL_HELP')) return true
+
+  // E05-T02 currently checks the Accounts E2E origin. Help also accepts
+  // the Control E2E origin defined in SPEC 8.0.
+  const origin = import.meta.env.VITE_CONTROL_E2E_ORIGIN
+  return import.meta.env.VITE_CONTROL_HELP === 'true' &&
+    !!origin && window.location.origin === origin && !isPrinterSecureOrigin(window.location)
 }
 
 /**

@@ -205,12 +205,13 @@ test.describe('help API fake state', () => {
   })
 
   test('15.3 a created warranty claim reads back as received', async ({ page }) => {
-    const created = await helpRequest(page, '/warranty-claims', 'POST', {
+    const request = {
       printer_id: 'prn_workshop',
       description: 'The printer drops off Wi-Fi.',
       address,
       attach: { session_id: null, report_ids: [] }
-    })
+    }
+    const created = await helpRequest(page, '/warranty-claims', 'POST', request)
     expect(created.status).toBe(201)
     expect(created.body.state).toBe('received')
 
@@ -223,6 +224,21 @@ test.describe('help API fake state', () => {
     })
     const claims = await helpRequest(page, '/warranty-claims')
     expect(claims.body.items).toContainEqual(expect.objectContaining({ id: created.body.id, state: 'received' }))
+
+    const duplicate = await helpRequest(page, '/warranty-claims', 'POST', {
+      ...request,
+      address: { ...address, line1: '2 Test Lane' }
+    })
+    expect(await helpRequest(page, '/warranty/address')).toEqual({ status: 200, body: { address } })
+    const printers = await helpRequest(page, '/warranty/printers')
+    expect(printers.body.items).toContainEqual(expect.objectContaining({
+      printer_id: request.printer_id,
+      open_claim_id: created.body.id
+    }))
+    expect(duplicate).toMatchObject({
+      status: 409,
+      body: { status: 409, code: 'claim_open', claim_id: created.body.id }
+    })
   })
 
   test('15.3 a warranty reply without a pending question returns bad_state', async ({ page }) => {

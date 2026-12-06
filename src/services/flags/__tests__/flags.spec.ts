@@ -143,9 +143,6 @@ describe('helpEnabled', () => {
     vi.stubGlobal('location', at(E2E_ORIGIN))
     expect(helpEnabled()).toBe(false)
 
-    vi.stubEnv('VITE_CONTROL_E2E_ORIGIN', E2E_ORIGIN)
-    expect(helpEnabled()).toBe(false)
-
     vi.stubEnv('VITE_CONTROL_ACCOUNTS_E2E_ORIGIN', E2E_ORIGIN)
     expect(helpEnabled()).toBe(true)
 
@@ -153,6 +150,24 @@ describe('helpEnabled', () => {
     expect(helpEnabled()).toBe(false)
 
     vi.stubEnv('VITE_CONTROL_ACCOUNTS_E2E_ORIGIN', PRINTER_SECURE)
+    vi.stubGlobal('location', at(PRINTER_SECURE))
+    expect(helpEnabled()).toBe(false)
+  })
+
+  it('helpEnabled accepts the Control E2E origin alone', () => {
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_E2E_ORIGIN', '')
+    vi.stubEnv('VITE_CONTROL_E2E_ORIGIN', E2E_ORIGIN)
+    vi.stubGlobal('location', at(E2E_ORIGIN))
+
+    vi.stubEnv('VITE_CONTROL_HELP', 'TRUE')
+    expect(helpEnabled()).toBe(false)
+    vi.stubEnv('VITE_CONTROL_HELP', 'true')
+    expect(helpEnabled()).toBe(true)
+
+    vi.stubGlobal('location', at('http://localhost:8091'))
+    expect(helpEnabled()).toBe(false)
+
+    vi.stubEnv('VITE_CONTROL_E2E_ORIGIN', PRINTER_SECURE)
     vi.stubGlobal('location', at(PRINTER_SECURE))
     expect(helpEnabled()).toBe(false)
   })

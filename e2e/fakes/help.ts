@@ -334,7 +334,15 @@ function helpReply (state: HelpState, call: string, url: URL, request: Request):
         id: state.claim.id, state: state.claim.state, printer_name: state.claim.printer.name,
         created_at: state.claim.created_at, updated_at: NOW
       }] })
-    case 'POST /warranty-claims':
+    case 'POST /warranty-claims': {
+      const { printer_id, address } = request.postDataJSON()
+      const ownedPrinter = state.printers.find(printer => printer.printer_id === printer_id)
+      if (!ownedPrinter) return problem({ status: 403, code: 'not_owner' })
+      if (ownedPrinter.open_claim_id) {
+        return problem({ status: 409, code: 'claim_open', extra: { claim_id: ownedPrinter.open_claim_id } })
+      }
+
+      state.address = address
       state.claim = {
         ...state.claim,
         state: 'received',
@@ -343,8 +351,10 @@ function helpReply (state: HelpState, call: string, url: URL, request: Request):
         waiting: null,
         closed: null
       }
+      ownedPrinter.open_claim_id = state.claim.id
       state.adminClaim.state = state.claim.state
       return json({ id: state.claim.id, state: state.claim.state, created_at: state.claim.created_at, sla_due_at: state.adminClaim.sla.due_at }, 201)
+    }
     case `GET ${claimPath}`:
       return json(state.claim)
     case `POST ${claimPath}/replies`:
