@@ -672,8 +672,64 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   @media (max-width: 384px) {
-    // The signed-out home needs room for Search, Notices, Theme and Sign in.
-    .app-header--suite.app-header--phone:not(.app-header--printer) {
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .app-header__estop--small) {
+      :deep(.v-toolbar__content) {
+        gap: 0;
+        padding-inline: 4px;
+      }
+
+      .app-header__actions {
+        gap: 0;
+      }
+
+      :deep(.muon-account__sign-in.v-btn.v-size--small) {
+        min-width: 0;
+        padding-inline: 4px;
+      }
+    }
+
+    // Account can keep a printer open behind it. Leave space for STOP.
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.app-header__estop--small) {
+      :deep(.suite__rule),
+      :deep(.suite__chevron) {
+        margin-inline: 2px;
+      }
+
+      .app-header__icon,
+      .app-header__actions :deep(.muon-notices__bell) {
+        width: 28px;
+        min-width: 28px;
+      }
+
+      .app-header__actions :deep(.muon-account__avatar) {
+        width: 32px;
+      }
+
+      .app-header__estop--small {
+        gap: 4px;
+        padding-inline: 4px;
+      }
+    }
+  }
+
+  @media (320px < width < 360px) {
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .muon-account__avatar, .app-header__estop--small) {
+      // Keep both names visible between the full-size and compact breakpoints.
+      --suite-narrow-mark-size: calc(12vw - 28.2px);
+
+      :deep(.suite__mark) {
+        font-size: var(--suite-narrow-mark-size);
+      }
+
+      :deep(.suite__product) {
+        font-size: calc(var(--suite-narrow-mark-size) + 1px);
+      }
+    }
+  }
+
+  @media (max-width: 320px) {
+    // The account controls leave too little room for the full lock-up at 320 px.
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .muon-account__avatar, .app-header__estop--small) {
       :deep(.suite__rule),
       :deep(.suite__product) {
         display: none;
