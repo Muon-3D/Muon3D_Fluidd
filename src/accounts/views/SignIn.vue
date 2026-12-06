@@ -673,9 +673,12 @@ export default defineComponent({
             if (error.code === 'ticket_invalid' || error.detail === 'that sign-in has expired; sign in again') {
               password.value = ''
               // The continuation has already had its fresh-auth parameters stripped.
+              const restartUrl = parseReturn({ return: error.ext.restart_url })
+              const params = restartUrl ? new URL(restartUrl, window.location.origin).searchParams : null
+              const freshAuth = params?.get('prompt')?.split(' ').includes('login') || params?.get('max_age') === '0'
               issue.value = {
                 kind: 'expired',
-                restartUrl: parseReturn({ return: error.ext.restart_url }),
+                restartUrl: freshAuth ? restartUrl : null,
                 requestId: error.request_id
               }
               return

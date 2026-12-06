@@ -59,3 +59,46 @@ it.each([100, 801])('offers remembered accounts only within the cutoff (%i ms)',
     wrapper.destroy()
   }
 })
+
+it.each([
+  { query: '&prompt=login', offersRestart: true },
+  { query: '&max_age=0', offersRestart: true },
+  { query: '', offersRestart: false }
+])('shows the expired sign-in action for restart query "$query"', async ({ query, offersRestart }) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  const restartUrl = '/authorize?client_id=fluidd&state=fixture' + query
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path === '/v1/auth/sign-in') {
+      return new Response(JSON.stringify({
+        error: 'that sign-in has expired; sign in again',
+        restart_url: restartUrl
+      }), { status: 401 })
+    }
+    return new Response(JSON.stringify({ accounts: [], providers: [] }))
+  }))
+  const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
+    mocks: { $route: { query: {} }, $router: { getRoutes: () => [] } },
+    stubs: ['ArtPanel', 'router-link']
+  })
+  try {
+    await vi.waitFor(() => expect(wrapper.find('#accounts-signin-email').exists()).toBe(true))
+    await wrapper.find('#accounts-signin-email').setValue('tester@example.test')
+    await wrapper.find('form').trigger('submit')
+    await wrapper.find('#accounts-signin-password').setValue('fixture-password')
+    await wrapper.find('form').trigger('submit')
+
+    await vi.waitFor(() => expect(wrapper.find('[role="alert"]').exists()).toBe(true))
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.text()).toContain('That sign-in has expired.')
+    if (offersRestart) {
+      const link = alert.find('a')
+      expect(link.text()).toBe('Sign in again')
+      expect(link.attributes('href')).toBe(restartUrl)
+    } else {
+      expect(alert.text()).toContain('Return to the app and start sign-in again.')
+      expect(alert.find('a').exists()).toBe(false)
+    }
+  } finally {
+    wrapper.destroy()
+  }
+})
