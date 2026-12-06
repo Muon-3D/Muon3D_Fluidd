@@ -10,7 +10,7 @@
  * Every route reaches the same mock printer (e2e/fakes/routes.ts).
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { reachOnLan, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 
@@ -25,7 +25,7 @@ const where = (page: Page) => page.evaluate(async () => {
 async function onWifiPageOverMuon3D (page: Page) {
   await page.goto('/')
   await ready(page)
-  await page.getByRole('link', { name: 'All printers' }).first().click()
+  await goToAllPrinters(page)
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
   await page.locator(`button[aria-label="Options for ${ROUTE_PRINTER.name}"]`).click()
   await page.locator('.v-list-item').getByText('Connect through Muon3D', { exact: true }).click()

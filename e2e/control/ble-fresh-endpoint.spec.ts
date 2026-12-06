@@ -13,7 +13,7 @@
  *   and never shows "Via Bluetooth".
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { REBIND_PRINTER, rebindEvents, useRebindRoutes } from '../fakes/rebind'
 
 // The page's service worker answers its fetches itself, past page.route: a reload could then load the real muon-link-web.
@@ -37,7 +37,7 @@ async function cloudThenChooseBluetooth (page: Page) {
   await page.goto('/')
   await ready(page)
   await expect.poll(() => lastConnect(page)).toBe('connect#1 cloud')
-  await page.getByRole('link', { name: 'All printers' }).first().click()
+  await goToAllPrinters(page)
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
   await page.locator(`button[aria-label="Options for ${REBIND_PRINTER.name}"]`).click()
   await page.getByRole('menuitem', { name: 'Connect over Bluetooth' }).click()

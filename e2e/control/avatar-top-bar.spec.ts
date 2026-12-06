@@ -36,6 +36,8 @@ test('the top bar shows your photo, read once from the authenticated route', asy
   models.avatar = { type: 'image/png', bytes: PNG.length, body: PNG_1X1 }
   await openProfile(page, account, models)
   await expect(face(page).locator('img')).toBeVisible()
+  await expect(page.getByTestId('suite-selector')).toBeVisible()
+  await expect(page.getByTestId('header-brand')).toHaveCount(0)
   await expect(face(page).locator('img')).toHaveAttribute('src', /^blob:/)
   // The top bar and the Profile page share one read.
   expect(avatarReads(models)).toHaveLength(2) // the top bar's, and the Profile page's refresh after the profile loads
