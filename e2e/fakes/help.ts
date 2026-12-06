@@ -303,8 +303,17 @@ function helpReply (state: HelpState, call: string, url: URL, request: Request):
         pow: { challenge: '0'.repeat(64), difficulty: 18, expires_at: expiresIn(10 * 60_000) },
         auth: { kind: 'account', name: 'Alex Morgan' }
       }, 201)
-    case 'POST /assistant/messages':
-      return json({ message, limits: state.limits, pow: null })
+    case 'POST /assistant/messages': {
+      const { text } = request.postDataJSON()
+      const turn = state.limits.session.used + 1
+      const assistant = { ...message, id: `am_workshop_${turn}` }
+      state.transcript.push(
+        { id: `um_workshop_${turn}`, role: 'user', text: text.trim(), at: NOW, citations: [], matched: false },
+        assistant
+      )
+      for (const limit of Object.values(state.limits)) limit.used += 1
+      return json({ message: assistant, limits: state.limits, pow: null })
+    }
     case `GET /assistant/sessions/${SESSION_ID}`:
       return json({
         session_id: SESSION_ID, context: state.context, limits: state.limits,
@@ -318,7 +327,7 @@ function helpReply (state: HelpState, call: string, url: URL, request: Request):
     case 'GET /warranty/address':
       return json({ address: state.address })
     case 'PUT /warranty/address':
-      state.address = request.postDataJSON()
+      state.address = request.postDataJSON().address
       return noContent
     case 'GET /warranty-claims':
       return json({ items: [{
@@ -326,10 +335,22 @@ function helpReply (state: HelpState, call: string, url: URL, request: Request):
         created_at: state.claim.created_at, updated_at: NOW
       }] })
     case 'POST /warranty-claims':
-      return json({ id: state.claim.id, state: 'received', created_at: NOW, sla_due_at: state.adminClaim.sla.due_at }, 201)
+      state.claim = {
+        ...state.claim,
+        state: 'received',
+        created_at: NOW,
+        steps: claim.steps.map(step => ({ ...step, at: step.key === 'received' ? NOW : null })),
+        waiting: null,
+        closed: null
+      }
+      state.adminClaim.state = state.claim.state
+      return json({ id: state.claim.id, state: state.claim.state, created_at: state.claim.created_at, sla_due_at: state.adminClaim.sla.due_at }, 201)
     case `GET ${claimPath}`:
       return json(state.claim)
     case `POST ${claimPath}/replies`:
+      if (!state.claim.waiting || state.claim.state === 'shipped' || state.claim.state === 'closed') {
+        return problem({ status: 409, code: 'bad_state', detail: `Claim ${state.claim.id} is ${state.claim.state}.` })
+      }
       state.claim.waiting = null
       return noContent
     case 'GET /admin/summary':

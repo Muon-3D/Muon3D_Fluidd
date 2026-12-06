@@ -325,7 +325,7 @@ const helpRoutes: RouteConfig[] = [
     meta: helpMeta
   },
   {
-    // Vue Router uses a unique name for each named route record.
+    // SPEC 8.0 calls both paths HelpTriage. Vue Router needs distinct names for the two records.
     path: `${HELP_AREA}/:topic`,
     name: 'HelpTriageTopic',
     component: HelpTriage,

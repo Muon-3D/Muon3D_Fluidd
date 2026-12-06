@@ -10,7 +10,7 @@ import { isPrinterSecureOrigin } from '@/services/secure-origin'
 const CONTROL_ORIGIN = 'https://control.muon3d.com'
 
 function e2eOrigin (): string {
-  return (import.meta.env.VITE_CONTROL_E2E_ORIGIN as string | undefined) || ''
+  return (import.meta.env.VITE_CONTROL_ACCOUNTS_E2E_ORIGIN as string | undefined) || ''
 }
 
 /**
@@ -30,7 +30,7 @@ export function controlHomeV3 (
 /**
  * Cloud-only build-time feature flag (SPEC 1.1): true only when
  * `import.meta.env[flag]` is exactly `"true"`, the origin is
- * `https://control.muon3d.com` (or `VITE_CONTROL_E2E_ORIGIN`), and
+ * `https://control.muon3d.com` (or `VITE_CONTROL_ACCOUNTS_E2E_ORIGIN`), and
  * not a printer secure origin.
  */
 export function cloudFeatureEnabled (

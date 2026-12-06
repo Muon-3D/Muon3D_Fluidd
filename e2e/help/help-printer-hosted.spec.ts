@@ -54,21 +54,21 @@ test('15.1 registers eight printer-independent help routes before the global fal
     const { $router } = (element as HTMLElement & { __vue__: Vue }).__vue__
     return $router.getRoutes()
       .filter(route => route.path.startsWith('/help') || route.path === '*')
-      .map(route => ({ path: route.path, printerIndependent: route.meta?.printerIndependent }))
+      .map(route => ({ path: route.path, name: route.name, printerIndependent: route.meta?.printerIndependent }))
   })
 
   const area = '/help/:area(account|printer|prints|control|app|library|warranty)'
   expect(routes).toEqual([
     ...[
-      '/help',
-      '/help/assistant',
-      '/help/warranty/new',
-      '/help/warranty/:claimId(W-[0-9A-HJKMNP-TV-Z]{5})',
-      area,
-      `${area}/:topic`,
-      `${area}/:topic/:fix`,
-      '/help/:rest(.*)*'
-    ].map(path => ({ path, printerIndependent: true })),
+      ['/help', 'HelpHome'],
+      ['/help/assistant', 'HelpAssistant'],
+      ['/help/warranty/new', 'WarrantyNew'],
+      ['/help/warranty/:claimId(W-[0-9A-HJKMNP-TV-Z]{5})', 'WarrantyClaim'],
+      [area, 'HelpTriage'],
+      [`${area}/:topic`, 'HelpTriageTopic'],
+      [`${area}/:topic/:fix`, 'HelpFix'],
+      ['/help/:rest(.*)*', 'HelpNotFound']
+    ].map(([path, name]) => ({ path, name, printerIndependent: true })),
     expect.objectContaining({ path: '*' })
   ])
 })
@@ -153,5 +153,80 @@ test('15.1 help API fake serves frame data and per-route failures', async ({ pag
     status: 429,
     retryAfter: '60',
     body: { status: 429, code: 'rate_limited', retry_after_s: 60 }
+  })
+})
+
+function helpRequest (page: Page, path: string, method = 'GET', body?: Record<string, unknown>) {
+  return page.evaluate(async ({ path, method, body }) => {
+    const response = await fetch(`/v1/help${path}`, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    })
+    return { status: response.status, body: response.status === 204 ? null : await response.json() }
+  }, { path, method, body })
+}
+
+test.describe('help API fake state', () => {
+  const address = { name: 'Alex Morgan', line1: '1 Test Lane', line2: '', city: 'London', postcode: 'SW1A 1AA', country: 'GB' }
+
+  test.beforeEach(async ({ page }) => {
+    await serveHelp(page, new HelpState())
+    await page.goto('/help')
+  })
+
+  test('15.2 assistant messages persist both turns and increment usage', async ({ page }) => {
+    const { body: { session_id: sessionId } } = await helpRequest(page, '/assistant/sessions', 'POST', {})
+    const sessionPath = `/assistant/sessions/${sessionId}`
+    const { body: before } = await helpRequest(page, sessionPath)
+    const text = 'The printer drops off Wi-Fi.'
+    const sent = await helpRequest(page, '/assistant/messages', 'POST', { session_id: sessionId, text, pow: null })
+    expect(sent.status).toBe(200)
+    expect(sent.body.message.role).toBe('assistant')
+
+    const { body: after } = await helpRequest(page, sessionPath)
+    const expectedLimits = {
+      session: { used: 5, max: 10 },
+      account: { used: 10, max: 30 },
+      network: { used: 32, max: 200 }
+    }
+    expect(after.transcript).toEqual([
+      ...before.transcript,
+      expect.objectContaining({ role: 'user', text }),
+      sent.body.message
+    ])
+    expect(sent.body.limits).toEqual(expectedLimits)
+    expect(after.limits).toEqual(expectedLimits)
+  })
+
+  test('15.3 warranty address round-trips without an extra wrapper', async ({ page }) => {
+    expect((await helpRequest(page, '/warranty/address', 'PUT', { address })).status).toBe(204)
+    expect(await helpRequest(page, '/warranty/address')).toEqual({ status: 200, body: { address } })
+  })
+
+  test('15.3 a created warranty claim reads back as received', async ({ page }) => {
+    const created = await helpRequest(page, '/warranty-claims', 'POST', {
+      printer_id: 'prn_workshop',
+      description: 'The printer drops off Wi-Fi.',
+      address,
+      attach: { session_id: null, report_ids: [] }
+    })
+    expect(created.status).toBe(201)
+    expect(created.body.state).toBe('received')
+
+    const details = await helpRequest(page, `/warranty-claims/${created.body.id}`)
+    expect(details.status).toBe(200)
+    expect(details.body).toMatchObject({
+      id: created.body.id,
+      state: 'received',
+      steps: expect.arrayContaining([{ key: 'received', at: created.body.created_at }, { key: 'assessing', at: null }])
+    })
+    const claims = await helpRequest(page, '/warranty-claims')
+    expect(claims.body.items).toContainEqual(expect.objectContaining({ id: created.body.id, state: 'received' }))
+  })
+
+  test('15.3 a warranty reply without a pending question returns bad_state', async ({ page }) => {
+    const reply = await helpRequest(page, '/warranty-claims/W-7K2QD/replies', 'POST', { text: 'Here are more details.' })
+    expect(reply).toMatchObject({ status: 409, body: { status: 409, code: 'bad_state' } })
   })
 })
