@@ -75,6 +75,7 @@ test.describe('cloud printer header', () => {
     const switcher = page.getByTestId('printer-switch')
     const quickActions = page.getByTestId('quick-actions')
     const bell = page.getByTestId('notices-bell')
+    const badge = bell.getByTestId('notices-count')
     const header = page.locator('.app-header')
     const suite = selector(page)
     await expect(suite).toHaveAccessibleName('Muon3D Control: switch product')
@@ -99,6 +100,12 @@ test.describe('cloud printer header', () => {
           Math.min(width, headerBox.x + headerBox.width, actionsBox.x + actionsBox.width)
         )
         expect(bellBox.y + bellBox.height).toBeLessThanOrEqual(Math.min(844, headerBox.y + headerBox.height))
+        await expect(badge).toBeVisible()
+        const badgeBox = (await badge.boundingBox())!
+        expect(badgeBox.x, 'unread badge left edge').toBeGreaterThanOrEqual(0)
+        expect(badgeBox.y, 'unread badge top edge').toBeGreaterThanOrEqual(0)
+        expect(badgeBox.x + badgeBox.width, 'unread badge right edge').toBeLessThanOrEqual(width)
+        expect(badgeBox.y + badgeBox.height, 'unread badge bottom edge').toBeLessThanOrEqual(844)
         await bell.tap({ trial: true, timeout: 10_000 })
       })
     }
@@ -292,6 +299,22 @@ test('2.1b Slicer stays in this tab from a printer page', async ({ page, context
 
 test.describe('signed in', () => {
   test.use({ signedIn: true })
+
+  for (const width of [360, 384]) {
+    test(`the cloud home shows the full lock-up at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await visit(page)
+      await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
+      await expect(page.getByTestId('account')).toBeVisible()
+      const suite = selector(page)
+      await expect(suite.locator('.suite__mark')).toBeVisible()
+      const product = suite.locator('.suite__product')
+      await expect(product).toHaveText('Control')
+      await expect.soft(product).toBeVisible()
+      await expect.soft(suite.locator('.suite__rule')).toBeVisible()
+    })
+  }
+
   test('2.1 the top bar existing controls include the avatar', async ({ page }) => {
     await visit(page)
     await expect(page.getByTestId('account')).toHaveCount(1)
