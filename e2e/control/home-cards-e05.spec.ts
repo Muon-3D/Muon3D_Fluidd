@@ -90,8 +90,12 @@ test.describe('Bluetooth-carried printer', () => {
     await useNearbyPrinters(page, PAIRED_BEFORE)
     await page.addInitScript(({ port, endpointId }) => {
       localStorage.setItem('appInstances', JSON.stringify([{
-        name: 'Boxwood', mdnsHost: 'muon-boxwood-367a.local', apiUrl: `http://localhost:${port}`,
-        socketUrl: `ws://localhost:${port}/websocket`, endpointId, active: false
+        name: 'Boxwood',
+        mdnsHost: 'muon-boxwood-367a.local',
+        apiUrl: `http://localhost:${port}`,
+        socketUrl: `ws://localhost:${port}/websocket`,
+        endpointId,
+        active: false
       }]))
     }, { port: MOCK_PORT, endpointId: PAIRED_BEFORE.id })
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
@@ -109,7 +113,7 @@ test.describe('Bluetooth-carried printer', () => {
     })
     await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
     const icon = boxwood(page).getByRole('button', { name: 'Bluetooth, connected' })
-    await expect(icon).toHaveAttribute('data-tid', 'route-icon-bt')
+    await expect(icon).toHaveAttribute('data-tid', 'route-icon-ble')
     await expect(icon).toHaveClass(/route-ic--in-use/)
     await expect(boxwood(page)).toContainText('Bluetooth')
     await expect(boxwood(page)).not.toContainText(/\bCloud\b|through Muon3D/)
@@ -132,9 +136,16 @@ test('2.1 keyboard', async ({ page }) => {
 })
 
 test('R-123/R-109 one still per theme, never stretched', async ({ page, account }) => {
+  const sharer = { account_id: 'mara', display_name: 'Mara', avatar_url: `${CONSOLE}/avatars/mara.webp` }
   account.printers.push({
-    id: 'shared-m1', name: 'Shared M1', model: 'M1', state: 'idle', shared: true, online: true, role: 'operator',
-    sharer: { account_id: 'mara', display_name: 'Mara', avatar_url: `${CONSOLE}/avatars/mara.webp` }
+    id: 'shared-m1',
+    name: 'Shared M1',
+    model: 'M1',
+    state: 'idle',
+    shared: true,
+    online: true,
+    role: 'operator',
+    sharer
   })
   const shared = cards(page).filter({ hasText: 'Shared M1' })
   for (const theme of ['light', 'dark'] as const) {
@@ -157,7 +168,12 @@ test('R-123/R-109 one still per theme, never stretched', async ({ page, account 
 
 test('2.18 legend lists the kinds on the page', async ({ page, account }) => {
   account.printers.push({
-    id: 'relay-m1', name: 'Relay M1', model: 'M1', state: 'idle', shared: false, online: true,
+    id: 'relay-m1',
+    name: 'Relay M1',
+    model: 'M1',
+    state: 'idle',
+    shared: false,
+    online: true,
     last_seen: Math.floor(Date.now() / 1000)
   })
   await home(page)
@@ -214,9 +230,12 @@ test('2.1 retry keeps the error until the cloud printers actually reload', async
     if (answer === 'reload_error') await held
     if (answer === 'success') {
       result = 'extra_request_error'
-      return route.fulfill({ headers, json: {
-        printers: [{ id: 'retry-m1', name: 'Recovered M1', model: 'M1', state: 'offline', online: false, last_seen: 1 }]
-      } })
+      return route.fulfill({
+        headers,
+        json: {
+          printers: [{ id: 'retry-m1', name: 'Recovered M1', model: 'M1', state: 'offline', online: false, last_seen: 1 }]
+        }
+      })
     }
     return route.fulfill({ status: 503, headers, json: { title: 'Unavailable', code: answer } })
   })

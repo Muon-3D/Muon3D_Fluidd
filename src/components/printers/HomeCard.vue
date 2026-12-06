@@ -74,13 +74,11 @@
           class="hcard__sharer-avatar"
         >
           {{ tile.sharedBy.charAt(0).toUpperCase() }}
-          <img
+          <span
             v-if="sharerPhoto"
-            :key="sharerPhoto"
-            :src="sharerPhoto"
-            alt=""
-            @error="failedSharerPhoto = sharerPhoto"
-          >
+            class="hcard__sharer-photo"
+            :style="{ backgroundImage: `url(${JSON.stringify(sharerPhoto)})` }"
+          />
         </span>
         <span data-tid="shared-by">Shared by <strong>{{ tile.sharedBy }}</strong>{{ sharedAccess }}</span>
       </div>
@@ -154,14 +152,14 @@ import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
-import type { HomeCardMenuActionId, HomeCardMenuContext } from './home-card-menu'
+import type { HomeCardMenuAction, HomeCardMenuActionId, HomeCardMenuContext } from './home-card-menu'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import { connectionKind, routeIcons, type ConnectionKind } from '@/services/printers-page/route-icons'
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
 import { instanceFor, instanceForHost, lanFetch } from '@/services/muon-cloud/discovery'
 import { cloudPrinterConnection, cloudState, refreshPrinters } from '@/services/muon-cloud/state'
-import { cloudApi, CloudError } from '@/services/muon-cloud/api'
+import { cloudApi, CloudError, type CloudAccount } from '@/services/muon-cloud/api'
 import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
 import { releaseBluetoothLink } from '@/services/muon-ble/link'
@@ -177,17 +175,18 @@ const SHARED_ACCESS: Partial<Record<string, string>> = {
 }
 const ACTIONS: HomeCardMenuActionId[] = [
   'open', 'pause', 'resume', 'start', 'share', 'rename', 'move',
-  'details', 'connection', 'ble-disconnect', 'remove', 'leave', 'save'
+  'details', 'connection', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask', 'connect-bluetooth'
 ]
+const FOUND_ACTION_ICONS = { link: 'link', ask: 'lock', 'connect-bluetooth': 'bt' } as const
 
-function homeCardPath (entry: DirectoryEntry, page?: string) {
+function homeCardPath (entry: DirectoryEntry) {
   const slug = entry.active ? activeSlug() : null
-  if (slug) return printerPath(slug, page)
+  if (slug) return printerPath(slug)
   const instance = entry.saved[0] ?? (entry.lan
     ? instanceFor(entry.lan)
     : entry.host ? instanceForHost(entry.host, entry.name, entry.endpointId) : null)
-  if (instance) return printerPath(slugForInstance(instance), page)
-  return entry.cloud ? printerPath(slugForCloudPrinter(entry.cloud), page) : '/'
+  if (instance) return printerPath(slugForInstance(instance))
+  return entry.cloud ? printerPath(slugForCloudPrinter(entry.cloud)) : '/'
 }
 
 function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, eager: boolean, newlyFound: boolean) {
@@ -199,7 +198,9 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
   if (offline) Object.assign(facts, { active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false })
   const menuContext: HomeCardMenuContext = {
     kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
-    state: offline || noAccess ? 'offline' : tile.state === 'printing' || tile.state === 'paused' ? tile.state : 'idle',
+    state: offline || noAccess
+      ? 'offline'
+      : tile.state === 'printing' || tile.state === 'paused' ? tile.state : tile.state === 'ready' ? 'idle' : 'offline',
     signedIn,
     ownerName: tile.sharedBy ?? undefined,
     onNetwork: facts.onThisNetwork,
@@ -225,21 +226,46 @@ function homeConnectionKinds (cards: ReadonlyArray<{ facts: ConnectionFacts }>):
   return [...new Set(cards.flatMap(({ facts }) => routeIcons(facts).icons.map(icon => connectionKind(icon.key, facts.shared))))]
 }
 
-/** The background refresh keeps the last successful list and does not expose request failures. */
-async function probeCloudPrinterList () {
+type CloudListView = Pick<Printers, 'account' | 'gone' | 'cloudListProblem'>
+
+/** Apply the retry's own result because the background refresh suppresses request failures. */
+async function retryCloudPrinters (view: CloudListView, account: CloudAccount) {
+  const current = () => !view.gone && view.account === account
+  const sentAt = Date.now()
+  const previousList = cloudState.printersAsOf
   try {
-    await cloudApi.printers()
-    return null
+    const { printers } = await cloudApi.printers()
+    if (!current()) return
+    if (cloudState.printersAsOf <= sentAt) {
+      cloudState.printers = printers
+      cloudState.printersAsOf = sentAt
+    }
+    view.cloudListProblem = null
   } catch (error) {
-    return { code: error instanceof CloudError ? String(error.body.code ?? '') : '' }
+    if (current() && cloudState.printersAsOf === previousList) {
+      view.cloudListProblem = { code: error instanceof CloudError ? String(error.body.code ?? '') : '' }
+    }
   }
 }
 
-async function retryCloudPrinters (view: Pick<Printers, 'account' | 'gone' | 'cloudListProblem'>, account: string) {
-  const problem = await probeCloudPrinterList()
-  if (view.gone || view.account?.id !== account) return
-  view.cloudListProblem = cloudState.printersAsOf ? null : problem
-  if (!problem) await refreshPrinters()
+function cardMenuContext (
+  view: Pick<Printers, 'foundActions' | 'actionsFor'>,
+  card: ReturnType<typeof homeCardModel>,
+  busy: boolean
+): HomeCardMenuContext {
+  const { tile, facts, menuContext } = card
+  const { entry } = tile
+  const canOfferBluetooth = !entry.cloud && (facts.bluetoothPaired || (!entry.active && !!entry.endpointId))
+  const actions = entry.section === 'found'
+    ? view.foundActions(entry)
+    : canOfferBluetooth ? view.actionsFor(entry).filter(action => action.id === 'connect-bluetooth') : []
+  const printerActions = actions.flatMap((action): HomeCardMenuAction[] => {
+    const { id, label, disabled, hint } = action
+    return id === 'link' || id === 'ask' || id === 'connect-bluetooth'
+      ? [{ id, label, disabled, hint, icon: FOUND_ACTION_ICONS[id] }]
+      : []
+  })
+  return { ...menuContext, printerActions, state: busy ? 'offline' : menuContext.state }
 }
 
 async function homePrint (tile: PrinterTile, action: 'pause' | 'resume') {
@@ -285,14 +311,17 @@ export interface HomeCardAction {
 }
 
 type CardActionHandlers = Pick<Printers,
-  '$router' | '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openEntry' | 'openFoundEntry' |
+  '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
   'openAccess' | 'connectLocal' | 'control' | 'pausePrint' | 'resumePrint' | 'moveToGroup' | 'remove'>
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
   const entry = tile.entry
   switch (action.id) {
-    case 'open': return view.openEntry(entry)
-    case 'start': return view.$router.push(homeCardPath(entry, 'jobs')).catch(() => {})
+    case 'open': return view.openCardEntry(entry)
+    case 'start': return view.openCardEntry(entry, 'jobs')
+    case 'link':
+    case 'ask':
+    case 'connect-bluetooth': return view.onFoundAction(entry, action.id)
     case 'pause':
     case 'resume': {
       const command = action.id
@@ -324,6 +353,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
 
 export const homeCardActions = {
   homeCardModel,
+  cardMenuContext,
   homeConnectionKinds,
   retryCloudPrinters,
   activate
@@ -357,7 +387,6 @@ export default class HomeCard extends Vue {
 
   readonly descriptionId = `home-card-time-${++nextDescriptionId}`
   description = ''
-  failedSharerPhoto: string | null = null
   opener: HTMLButtonElement | null = null
   menuOpen = false
   moveOpen = false
@@ -408,6 +437,7 @@ export default class HomeCard extends Vue {
   get stateLabel () {
     if (this.noAccess) return 'No access'
     if (this.offline) return 'Offline'
+    if (this.busy) return 'Connecting'
     return LABELS[this.tile.state] ?? this.tile.label
   }
 
@@ -426,10 +456,9 @@ export default class HomeCard extends Vue {
 
   get sharerPhoto () {
     const sharer = this.tile.entry.cloud?.sharer
-    const url = sharer && 'avatar_url' in sharer && typeof sharer.avatar_url === 'string'
+    return sharer && 'avatar_url' in sharer && typeof sharer.avatar_url === 'string'
       ? publicAvatarUrl(sharer.avatar_url)
       : null
-    return url === this.failedSharerPhoto ? null : url
   }
 
   get temperatures () {
@@ -582,8 +611,13 @@ export default class HomeCard extends Vue {
     border-radius: var(--m3d-radius-pill);
     background: var(--m3d-accent-soft);
     color: var(--m3d-text);
+  }
 
-    img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .hcard__sharer-photo {
+    position: absolute;
+    inset: 0;
+    background-position: center;
+    background-size: cover;
   }
 
   .hcard__heat {

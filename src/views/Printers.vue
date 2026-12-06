@@ -28,7 +28,7 @@
     </p>
     <div
       v-if="homeGrid && waitingForDirectory"
-      class="printers__grid"
+      class="printers__grid printers__grid--card"
       aria-busy="true"
     >
       <div
@@ -796,6 +796,8 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   skeletonDelayPassed = false
   skeletonDelay: number | undefined = undefined
   cloudListProblem: { code: string } | null = null
+  cloudListRetryAccount: Printers['account'] = null
+  cardJobsKey: string | null = null
   homeCards: typeof import('@/components/printers/HomeCard.vue').homeCardActions | null = null
   foundKeys: string[] = []
   foundHighlight: string | null = null
@@ -889,8 +891,20 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   }
 
   /** Opened from here, a printer's own page follows. */
-  afterOpen () {
-    this.$router.push(printerHomePath()).catch(() => {})
+  afterOpen (key?: string) {
+    const home = printerHomePath()
+    this.$router.push(home !== '/' && key === this.cardJobsKey ? `${home}/jobs` : home).catch(() => {})
+  }
+
+  async openCardEntry (entry: DirectoryEntry, page?: 'jobs') {
+    if (page !== 'jobs') return this.openEntry(entry)
+    if (this.openingKey) return
+    this.cardJobsKey = entry.key
+    try {
+      return await this.openEntry(entry)
+    } finally {
+      this.cardJobsKey = null
+    }
   }
 
   /** The print on the printer Fluidd is on now, from its own socket. */
@@ -953,21 +967,26 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     this.online = navigator.onLine
   }
 
-  get initialCloudListMissing () {
-    return this.homeGrid && cloudState.ready && !!this.account && !cloudState.printersAsOf && this.online
+  get missingCloudListAccount () {
+    return this.homeGrid && cloudState.ready && !cloudState.printersAsOf && this.online ? this.account : null
   }
 
-  @Watch('initialCloudListMissing', { immediate: true })
-  checkCloudList (missing: boolean) {
-    if (missing) this.retryCloudPrinters()
-    else this.cloudListProblem = null
+  @Watch('missingCloudListAccount', { immediate: true })
+  checkCloudList (account: Printers['account'], previous?: Printers['account']) {
+    if (!this.account || cloudState.printersAsOf || (account && previous && account !== previous)) this.cloudListProblem = null
+    if (account) this.retryCloudPrinters()
   }
 
   async retryCloudPrinters () {
-    const account = this.account?.id
-    if (!account) return
-    const { retryCloudPrinters } = (await import('@/components/printers/HomeCard.vue')).homeCardActions
-    await retryCloudPrinters(this, account)
+    const account = this.account
+    if (!account || this.cloudListRetryAccount === account) return
+    this.cloudListRetryAccount = account
+    try {
+      const { retryCloudPrinters } = (await import('@/components/printers/HomeCard.vue')).homeCardActions
+      await retryCloudPrinters(this, account)
+    } finally {
+      if (this.cloudListRetryAccount === account) this.cloudListRetryAccount = null
+    }
   }
 
   /** Card order also determines which stills load eagerly. */
@@ -994,7 +1013,14 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
 
   cardProps (tile: PrinterTile) {
     const card = this.cardModelsByKey[tile.key]
-    return { ...card, busy: this.openingKey === tile.key, canGroup: this.canGroup, href: this.$router.resolve(card.path).href }
+    const busy = this.openingKey === tile.key
+    return {
+      ...card,
+      busy,
+      canGroup: this.canGroup,
+      href: this.$router.resolve(card.path).href,
+      menuContext: this.homeCards?.cardMenuContext(this, card, busy)
+    }
   }
 
   @Watch('page.found', { immediate: true })
@@ -1433,6 +1459,24 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 16px;
+  }
+
+  .home-skeleton {
+    aspect-ratio: 1;
+    border-radius: var(--m3d-radius-md);
+    background: var(--m3d-surface);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html:not(.m3d-reduced-motion) .home-skeleton {
+      background-image: linear-gradient(90deg, var(--m3d-surface), var(--m3d-fill-2), var(--m3d-surface));
+      background-size: 200% 100%;
+      animation: home-skeleton-shimmer calc(2 * var(--m3d-motion-camera)) linear infinite;
+    }
+  }
+
+  @keyframes home-skeleton-shimmer {
+    to { background-position: -200% 0; }
   }
 
   .printers__grid--row {
