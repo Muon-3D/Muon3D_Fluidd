@@ -94,7 +94,11 @@ export default defineComponent({
     initialScreen: {
       type: String,
       required: true
-    }
+    },
+    historyKey: { type: String, default: 'accountsScreen' },
+    trackHistory: { type: Boolean, default: true },
+    focusInputs: { type: Boolean, default: true },
+    focusFilledInputs: { type: Boolean, default: false }
   },
   data () {
     return {
@@ -105,38 +109,47 @@ export default defineComponent({
     }
   },
   mounted () {
-    window.history.replaceState(this.screenState(this.screen), '')
-    window.addEventListener('popstate', this.onPopState)
+    if (this.trackHistory) {
+      window.history.replaceState(this.screenState(this.screen), '')
+      window.addEventListener('popstate', this.onPopState)
+    }
   },
   beforeDestroy () {
     window.removeEventListener('popstate', this.onPopState)
   },
   methods: {
     screenState (screen: string) {
-      return { ...window.history.state, accountsScreen: { flow: this.flow, screen } }
+      return { ...window.history.state, [this.historyKey]: { flow: this.flow, screen } }
     },
     show (screen: string, direction: Direction = 'forward') {
       if (screen === this.screen) return
-      window.history.pushState(this.screenState(screen), '')
+      if (this.trackHistory) window.history.pushState(this.screenState(screen), '')
       this.changeScreen(screen, direction)
     },
+    replace (screen: string) {
+      if (this.trackHistory) window.history.replaceState(this.screenState(screen), '')
+      this.changeScreen(screen, 'back')
+    },
     onPopState (event: PopStateEvent) {
-      const state = event.state?.accountsScreen
+      const state = event.state?.[this.historyKey]
       if (window.location.href === this.entryUrl && state?.flow === this.flow && typeof state.screen === 'string') {
         this.changeScreen(state.screen, 'back')
       }
     },
     changeScreen (screen: string, direction: Direction) {
+      if (screen === this.screen) return
       this.direction = direction
       this.screen = screen
       this.$emit('screen-change', screen)
     },
     focusScreen (el: Element) {
+      if (el.contains(document.activeElement)) return
       const inputs = el.querySelectorAll<HTMLInputElement>('input:not([type="hidden"]):not(:disabled):not([readonly])')
-      const empty = Array.from(inputs).find(input =>
-        !input.value && input.getClientRects().length > 0 && getComputedStyle(input).visibility === 'visible'
+      const field = Array.from(inputs).find(input =>
+        (this.focusFilledInputs || !input.value) &&
+        input.getClientRects().length > 0 && getComputedStyle(input).visibility === 'visible'
       )
-      const target = empty ?? el.querySelector<HTMLElement>('h1')
+      const target = (this.focusInputs ? field : undefined) ?? el.querySelector<HTMLElement>('h1')
       if (target?.tagName === 'H1' && !target.hasAttribute('tabindex')) target.tabIndex = -1
       target?.focus()
     }

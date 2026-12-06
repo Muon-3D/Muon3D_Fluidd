@@ -43,7 +43,7 @@ import { defineComponent, type PropType } from 'vue'
 export default defineComponent({
   name: 'InlineAlert',
   props: {
-    variant: { type: String as PropType<'danger' | 'info'>, default: 'info' },
+    variant: { type: String as PropType<'danger' | 'warning' | 'info'>, default: 'info' },
     code: { type: String, default: '' },
     requestId: { type: String, default: '' }
   },
@@ -102,6 +102,10 @@ export default defineComponent({
   --inline-alert-status: var(--m3d-danger);
 }
 
+.inline-alert__body--warning {
+  --inline-alert-status: var(--m3d-warning);
+}
+
 .inline-alert__icon {
   flex: 0 0 20px;
   height: 20px;
@@ -110,6 +114,10 @@ export default defineComponent({
 
 .inline-alert__content {
   min-width: 0;
+
+  ::v-deep a.auth-link {
+    color: color-mix(in srgb, var(--m3d-accent-text) 75%, var(--m3d-text));
+  }
 }
 
 .inline-alert__details {

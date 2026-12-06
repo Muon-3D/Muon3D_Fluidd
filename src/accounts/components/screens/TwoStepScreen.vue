@@ -1,0 +1,285 @@
+<template>
+  <AuthScreens
+    v-slot="{ screen, show }"
+    initial-screen="code"
+    history-key="accountsTwoStep"
+    :track-history="insideSignIn"
+    :focus-inputs="desktop"
+    @screen-change="setScreen"
+  >
+    <StepLabel
+      v-if="screen === 'code'"
+      :step="3"
+      :total="3"
+      label="Two-step"
+    />
+    <h1
+      class="auth-h1"
+      tabindex="-1"
+    >
+      {{ heading(screen) }}
+    </h1>
+    <fieldset
+      class="two-step-chip"
+      :disabled="busy"
+    >
+      <AccountChip
+        :email="email || maskedEmail"
+        :masked="!!maskedEmail"
+        @change="$emit('change')"
+      />
+    </fieldset>
+    <p
+      v-if="screen === 'code'"
+      class="auth-text"
+    >
+      Open your authenticator app and type the 6-digit code for MUON3D.
+    </p>
+    <form
+      class="two-step-form"
+      @submit.prevent="submit(screen === 'code' ? code : recovery)"
+    >
+      <CodeBoxes
+        v-if="screen === 'code'"
+        ref="boxes"
+        :error="fieldError"
+        :rejection-count="rejections"
+        :loading="busy || finished"
+        @complete="complete"
+      />
+      <AuthField
+        v-else
+        id="accounts-recovery-code"
+        v-model="recovery"
+        label="Recovery code"
+        autocomplete="off"
+        autocapitalize="none"
+        spellcheck="false"
+        :error="fieldError"
+        :disabled="busy || finished"
+      />
+      <InlineAlert
+        v-if="issue"
+        :variant="issue.kind === 'limited' ? 'warning' : 'danger'"
+        :code="issue.code"
+        :request-id="issue.requestId || undefined"
+      >
+        <template v-if="issue.kind === 'limited'">
+          Too many tries. Try again in <Countdown
+            :key="limits"
+            :retry-after-s="issue.seconds"
+            @done="issue = null"
+          />, or use another way.
+        </template>
+        <template v-else-if="issue.kind === 'offline'">
+          You're offline. Check your connection and try again.
+        </template>
+        <template v-else-if="issue.kind === 'suspended'">
+          This account is suspended. Contact us through <a
+            class="auth-link"
+            :href="help"
+          >Help</a>.
+        </template>
+        <template v-else>
+          Something went wrong on our side. Try again.
+        </template>
+      </InlineAlert>
+      <slot name="feedback" />
+      <AuthButton
+        type="submit"
+        :disabled="busy || finished || limited || (screen === 'code' && code.length !== 6)"
+        :loading="busy"
+      >
+        Verify
+      </AuthButton>
+    </form>
+    <AuthButton
+      variant="link"
+      class="two-step-switch auth-small"
+      :disabled="busy || finished"
+      @click="screen === 'code' ? show('recovery') : show('code', 'back')"
+    >
+      {{ screen === 'code' ? 'Use a recovery code' : 'Use your authenticator app instead' }}
+    </AuthButton>
+  </AuthScreens>
+</template>
+
+<script lang="ts">
+import { computed, defineComponent, inject, onBeforeUnmount, onMounted, ref, type InjectionKey, type PropType, type Ref } from 'vue'
+import AccountChip from '../AccountChip.vue'
+import AuthButton from '../AuthButton.vue'
+import AuthField from '../AuthField.vue'
+import AuthScreens from '../AuthScreens.vue'
+import CodeBoxes from '../CodeBoxes.vue'
+import Countdown from '../Countdown.vue'
+import InlineAlert from '../InlineAlert.vue'
+import StepLabel from '../StepLabel.vue'
+import { ApiProblem } from '../../services/api'
+import { HELP_URL } from '../../services/links'
+import { createMfaAttempt, signInIssue, type AuthIssue, type MfaBack, type SignInMethod, type SignInSession } from '../../services/session'
+
+export const signInFocus: InjectionKey<Ref<boolean>> = Symbol('SignIn focus')
+
+type Origin = 'password' | 'link' | 'provider'
+
+function heading (screen: string) {
+  return screen === 'code' ? 'Enter your code' : 'Enter a recovery code'
+}
+
+export default defineComponent({
+  name: 'TwoStepScreen',
+  components: { AccountChip, AuthButton, AuthField, AuthScreens, CodeBoxes, Countdown, InlineAlert, StepLabel },
+  props: {
+    mfaToken: { type: String, required: true },
+    method: { type: String as PropType<SignInMethod>, required: true },
+    origin: { type: String as PropType<Origin>, required: true },
+    email: { type: String, default: '' },
+    maskedEmail: { type: String, default: '' },
+    receivedAt: { type: Number, required: true }
+  },
+  emits: {
+    done: (session: SignInSession) => typeof session.token === 'string',
+    back: (detail: MfaBack) => detail.reason === 'took_long' || detail.reason === 'too_many_codes',
+    change: () => true
+  },
+  setup (props, { emit }) {
+    const signInDesktop = inject(signInFocus, null)
+    const desktop = signInDesktop ?? ref(false)
+    const boxes = ref<InstanceType<typeof CodeBoxes>>()
+    const code = ref('')
+    const recovery = ref('')
+    const fieldError = ref('')
+    const issue = ref<AuthIssue | null>(null)
+    const busy = ref(false)
+    const finished = ref(false)
+    const limits = ref(0)
+    const rejections = ref(0)
+    const limited = computed(() => issue.value?.kind === 'limited')
+    const attempt = createMfaAttempt(props.receivedAt)
+    let screen = 'code'
+    let current = true
+    let retryDeadline = 0
+
+    function setScreen (next: string) {
+      screen = next
+      code.value = ''
+      recovery.value = ''
+      fieldError.value = ''
+      if (limited.value) {
+        issue.value = { kind: 'limited', seconds: Math.max(0, (retryDeadline - Date.now()) / 1000) }
+      } else issue.value = null
+      document.title = heading(screen) + ' · MUON3D'
+    }
+
+    function online () {
+      if (issue.value?.kind === 'offline') issue.value = null
+    }
+
+    onMounted(() => {
+      document.title = heading(screen) + ' · MUON3D'
+      if (!signInDesktop) {
+        desktop.value = window.matchMedia?.('(pointer: fine) and (min-width: 1024px)').matches ?? false
+        if (desktop.value) boxes.value?.focusBox(0)
+      }
+      window.addEventListener('online', online)
+    })
+    onBeforeUnmount(() => {
+      current = false
+      window.removeEventListener('online', online)
+    })
+
+    async function submit (entry: string) {
+      if (busy.value || finished.value || limited.value) return
+      const isCode = screen === 'code'
+      const value = entry.trim()
+      if (isCode && !/^\d{6}$/.test(value)) return
+      if (!isCode && (value.length < 1 || value.length > 32)) {
+        fieldError.value = value ? 'Enter a recovery code of 32 characters or fewer.' : 'Enter a recovery code.'
+        return
+      }
+
+      busy.value = true
+      issue.value = null
+      fieldError.value = ''
+      try {
+        const result = await attempt(props.mfaToken, value)
+        if (!current) return
+        finished.value = true
+        if ('reason' in result) emit('back', result)
+        else {
+          recovery.value = ''
+          emit('done', result)
+        }
+      } catch (error) {
+        if (!current || isCode !== (screen === 'code')) return
+        if (error instanceof ApiProblem && error.status === 401) {
+          if (isCode) {
+            code.value = ''
+            rejections.value++
+          }
+          fieldError.value = isCode
+            ? "That code didn't work. Check it and try again."
+            : "That recovery code didn't work. Each code works once."
+        } else {
+          issue.value = signInIssue(error)
+          if (issue.value.kind === 'limited') {
+            retryDeadline = Date.now() + issue.value.seconds * 1000
+            limits.value++
+          }
+        }
+      } finally {
+        busy.value = false
+      }
+    }
+
+    function complete (value: string) {
+      code.value = value
+      return submit(value)
+    }
+
+    return {
+      boxes,
+      code,
+      recovery,
+      fieldError,
+      busy,
+      finished,
+      issue,
+      limits,
+      rejections,
+      limited,
+      desktop,
+      insideSignIn: !!signInDesktop,
+      heading,
+      setScreen,
+      submit,
+      complete,
+      help: HELP_URL
+    }
+  }
+})
+</script>
+
+<style scoped>
+.auth-text {
+  color: color-mix(in srgb, var(--m3d-text-muted) 75%, var(--m3d-text));
+}
+
+.two-step-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--auth-gap, 16px);
+}
+
+.two-step-chip {
+  display: flex;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.two-step-switch {
+  align-self: flex-start;
+}
+</style>
