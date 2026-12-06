@@ -52,7 +52,6 @@ async function allPrinters (page: Page) {
   await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
 }
 
-const listTiles = (page: Page) => page.locator('.tile')
 const homeCards = (page: Page) => page.locator('article[data-tid^="home-card-"]')
 
 test.describe('the hotspot badge does not block taps (phone tab bar)', () => {
@@ -94,8 +93,8 @@ test.describe('"Through hotspot" is for the printer reached through its own hots
     await ready(page)
     await expect(page.locator('[data-tid="hotspot-count"]')).toBeVisible()
     await allPrinters(page)
-    await page.getByTestId('view-list').click()
-    const tiles = listTiles(page)
+    await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
+    const tiles = homeCards(page)
     await expect(tiles.first()).toBeVisible()
     await expect(tiles.filter({ hasText: /Boxwood/i })).toContainText('Through hotspot')
     await expect(tiles.filter({ hasText: /Sloe/i })).toBeVisible()

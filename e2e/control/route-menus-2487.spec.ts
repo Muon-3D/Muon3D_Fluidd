@@ -187,8 +187,6 @@ test.describe('another account, or none, changes only the Muon3D route', () => {
 
   test('a printer you do not own is offered over Bluetooth, and choosing it holds Bluetooth', async ({ page, account }) => {
     account.printers = []
-    // The standalone Bluetooth action is in List. A directory with only found printers hides the view switch.
-    await page.addInitScript(() => localStorage.setItem('muon3d.printers.view', 'list'))
     await page.goto('/')
     await ready(page)
     await page.getByRole('link', { name: 'All printers' }).first().click()
@@ -197,7 +195,10 @@ test.describe('another account, or none, changes only the Muon3D route', () => {
       const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
       return m.hearNearby()
     })).toBe(true)
-    await page.getByTestId('found-connect-bluetooth').click()
+    await foundOnLan(page, ROUTE_PRINTER.id, ROUTE_PRINTER.name)
+    const found = page.getByTestId('found')
+    await found.getByRole('button', { name: /More actions/ }).click()
+    await found.getByRole('menuitem', { name: 'Connect over Bluetooth', exact: true }).click()
     await expect.poll(() => lastRoute(page)).toBe('ble')
     await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'ble' })
   })

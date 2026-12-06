@@ -147,6 +147,17 @@ test('a bench folds away, and stays folded', async ({ page }) => {
   await expect(page.getByTestId('group-saved').locator('[data-tid^="printer-tile-"]').first()).toBeVisible()
 })
 
+test('the default Grid has the printing printer before switching to List', async ({ page }) => {
+  await openPrinters(page)
+  await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
+  const printing = page.locator('article[data-tid^="home-card-"]').filter({ hasText: 'Boxwood' })
+  await expect(printing).toBeVisible()
+  await expect(printing).toContainText('Printing')
+  await expect(printing.getByTestId('timer-pill')).toBeVisible()
+  await page.getByTestId('view-list').click()
+  await expect(page.getByTestId('printing-now')).toContainText('Boxwood')
+})
+
 test.describe('signed in', () => {
   test.use({ signedIn: true })
 
@@ -254,6 +265,17 @@ test.describe('signed in', () => {
     await expect(larch.getByTestId('bench-action-link')).toHaveText('Add')
     await larch.getByTestId('bench-action-link').click()
     await expect(page.getByRole('dialog')).toContainText('Link a printer to your account')
+  })
+
+  test('a found printer linked to another account offers Ask for access in Grid', async ({ page }) => {
+    await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm')])
+    await withFoundPrinter(page, { linked: true })
+    await openPrinters(page)
+    const found = page.getByTestId('found')
+    await found.getByRole('button', { name: /More actions/ }).click()
+    await found.getByRole('menuitem', { name: 'Ask for access' }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByTestId('access-code').or(page.getByTestId('access-outcome'))).toBeVisible()
   })
 
   test('a found printer linked to another account offers Ask its owner, and it opens the request dialog', async ({ page }) => {

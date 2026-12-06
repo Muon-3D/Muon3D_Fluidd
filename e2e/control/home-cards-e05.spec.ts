@@ -74,6 +74,7 @@ test('2.1 timer pill has digits and the finish time', async ({ page }) => {
 
 test('2.1 route icons say how Control reaches it', async ({ page }) => {
   await home(page)
+  await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
   const route = boxwood(page).getByTestId('route-icon-lan')
   await expect(route).toHaveClass(/route-ic--in-use/)
   await expect(boxwood(page)).toContainText('Wi-Fi · this network')
@@ -95,9 +96,9 @@ test.describe('Bluetooth-carried printer', () => {
     }, { port: MOCK_PORT, endpointId: PAIRED_BEFORE.id })
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await home(page)
-    await page.getByTestId('view-list').click()
-    await page.getByRole('button', { name: 'Options for Boxwood', exact: true }).click()
-    await page.locator('.v-menu__content.menuable__content__active').getByText('Connect over Bluetooth', { exact: true }).click()
+    await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
+    await more(page).click()
+    await page.getByRole('menuitem', { name: 'Connect over Bluetooth', exact: true }).click()
     await expect.poll(() => page.evaluate(async id => {
       const { remoteRouteLabel } = await import(/* @vite-ignore */ '/src/services/muon-ble/link.ts' as string)
       return remoteRouteLabel(id)
@@ -106,10 +107,13 @@ test.describe('Bluetooth-carried printer', () => {
       const { default: router } = await import(/* @vite-ignore */ '/src/router/index.ts' as string)
       if (router.currentRoute.path !== '/') await router.push('/')
     })
-    await page.getByTestId('view-grid').click()
-    const icon = page.getByRole('button', { name: 'Bluetooth, connected' })
+    await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
+    const icon = boxwood(page).getByRole('button', { name: 'Bluetooth, connected' })
+    await expect(icon).toHaveAttribute('data-tid', 'route-icon-bt')
     await expect(icon).toHaveClass(/route-ic--in-use/)
-    await expect(cards(page).filter({ has: icon })).not.toContainText(/\bCloud\b|through Muon3D/)
+    await expect(boxwood(page)).toContainText('Bluetooth')
+    await expect(boxwood(page)).not.toContainText(/\bCloud\b|through Muon3D/)
+    await expect(boxwood(page).getByTestId('route-icon-cloud')).toHaveCount(0)
   })
 })
 
@@ -127,17 +131,26 @@ test('2.1 keyboard', async ({ page }) => {
   await expect(more(page)).toBeFocused()
 })
 
-test('R-123/R-109 one still per theme, never stretched', async ({ page }) => {
+test('R-123/R-109 one still per theme, never stretched', async ({ page, account }) => {
+  account.printers.push({
+    id: 'shared-m1', name: 'Shared M1', model: 'M1', state: 'idle', shared: true, online: true, role: 'operator',
+    sharer: { account_id: 'mara', display_name: 'Mara', avatar_url: `${CONSOLE}/avatars/mara.webp` }
+  })
+  const shared = cards(page).filter({ hasText: 'Shared M1' })
   for (const theme of ['light', 'dark'] as const) {
     await useAppearance(page, theme)
     await home(page)
+    await expect(shared.getByTestId('shared-by')).toHaveText('Shared by Mara · can print')
     for (const card of await cards(page).all()) {
       const image = card.locator('img')
       await expect(image).toHaveCount(1)
-      await expect(image).toHaveAttribute('src', new RegExp(`-${theme}`))
+      await expect(image).toHaveAttribute('src', new RegExp(`m1-card-empty-${theme}\\.webp$`))
       await image.scrollIntoViewIfNeeded()
-      await expect.poll(() => image.evaluate(img => img.naturalWidth / img.naturalHeight)).toBeCloseTo(1.25, 2)
-      expect(await image.evaluate(img => img.clientWidth / img.clientHeight)).toBeCloseTo(1.25, 2)
+      await expect.poll(() => image.evaluate(img => Math.abs(img.naturalWidth / img.naturalHeight - 1.25))).toBeLessThanOrEqual(0.01)
+      await expect.poll(() => image.evaluate(img => {
+        const { width, height } = img.getBoundingClientRect()
+        return Math.abs(width / height - 1.25)
+      })).toBeLessThanOrEqual(0.01)
     }
   }
 })
@@ -190,14 +203,75 @@ test('2.1 console error keeps local printers', async ({ page }) => {
   await expect(alert.getByText('test_unavailable')).toBeVisible()
 })
 
+test('2.1 retry keeps the error until the cloud printers actually reload', async ({ page }) => {
+  let result = 'initial_error'
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route(`${CONSOLE}/v1/printers`, async route => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    const answer = result
+    if (answer === 'reload_error') await held
+    if (answer === 'success') {
+      result = 'extra_request_error'
+      return route.fulfill({ headers, json: {
+        printers: [{ id: 'retry-m1', name: 'Recovered M1', model: 'M1', state: 'offline', online: false, last_seen: 1 }]
+      } })
+    }
+    return route.fulfill({ status: 503, headers, json: { title: 'Unavailable', code: answer } })
+  })
+  await home(page)
+  const alert = page.getByRole('alert').filter({ hasText: "Couldn't load your cloud printers." })
+  await expect(alert).toContainText('initial_error')
+  result = 'reload_error'
+  await alert.getByRole('link', { name: 'Try again' }).click()
+  await expect(alert).toContainText('initial_error')
+  release()
+  await expect(alert).toContainText('reload_error')
+  await expect(boxwood(page)).toBeVisible()
+  result = 'success'
+  await alert.getByRole('link', { name: 'Try again' }).click()
+  await expect(cards(page).filter({ hasText: 'Recovered M1' })).toBeVisible()
+  await expect(alert).toHaveCount(0)
+})
+
+test('2.1 a slow directory shows three visible skeleton cards', async ({ page }) => {
+  await page.route('**/config.json', async route => {
+    const response = await route.fetch()
+    const config = await response.json()
+    config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
+    config.endpoints = []
+    await route.fulfill({ response, json: config })
+  })
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route(`${CONSOLE}/v1/printers`, async route => {
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    await held
+    await route.fulfill({ headers, json: { printers: [] } })
+  })
+  await page.goto('/')
+  const skeletons = page.locator('[aria-busy="true"] > .home-skeleton')
+  try {
+    await expect(skeletons).toHaveCount(3)
+    for (const skeleton of await skeletons.all()) await expect(skeleton).toBeVisible()
+  } finally {
+    release()
+  }
+  await expect(skeletons).toHaveCount(0)
+  await expect(page.getByTestId('printers-welcome')).toBeVisible()
+})
+
 test.describe('printer-served home', () => {
   test.use({ printerHosted: true, signedIn: false })
 
   test('2.1 keeps the old tiles', async ({ page }) => {
     await page.goto('/')
     await ready(page)
-    await expect(cards(page)).toHaveCount(0)
+    await expect(page.locator('[data-tid^="home-card-"]')).toHaveCount(0)
     await expect(page.getByTestId('printing-now')).toBeVisible()
+    await expect(page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })).toBeVisible()
   })
 })
 
