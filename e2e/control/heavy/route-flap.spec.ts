@@ -28,6 +28,7 @@ async function printers (page: Page) {
   }
   await page.getByRole('link', { name: 'All printers' }).first().click()
   await expect(page.getByText('Connecting...')).toHaveCount(0)
+  await page.getByTestId('view-list').click()
 }
 
 async function menu (page: Page) {

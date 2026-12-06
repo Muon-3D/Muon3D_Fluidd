@@ -45,6 +45,17 @@ async function menu (page: Page, mobile: boolean) {
   } else await page.getByTestId('printer-page-menu-button').click()
 }
 
+async function localRouteAction (page: Page, surface: 'page' | 'tile', isMobile: boolean) {
+  if (surface === 'page') {
+    await menu(page, isMobile)
+    return item(page, 'Connect locally')
+  }
+  await allPrinters(page)
+  await page.getByTestId('view-grid').click()
+  await page.getByRole('button', { name: `More actions for ${ROUTE_PRINTER.name}`, exact: true }).click()
+  return page.getByRole('menuitem', { name: 'Show on network', exact: true })
+}
+
 async function routes (page: Page, account: Parameters<typeof useAllRoutes>[1]) {
   await useAllRoutes(page, account)
   await page.route(`${CONSOLE}/v1/printers/*/access`, r => r.request().headers().authorization || r.request().method() === 'OPTIONS'
@@ -60,6 +71,7 @@ async function onCloud (page: Page) {
   await page.goto('/')
   await ready(page)
   await allPrinters(page)
+  await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).click()
   await item(page, 'Connect through Muon3D').click()
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'cloud' })
@@ -87,16 +99,13 @@ test.describe('Connect locally', () => {
         await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
         await onCloud(page)
         await reachOnLan(page)
-        if (surface === 'page') await menu(page, isMobile)
-        else {
-          await allPrinters(page)
-          await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).click()
-        }
-        await expect(item(page, 'Connect locally')).toBeVisible()
-        await item(page, 'Connect locally').click()
+        const action = await localRouteAction(page, surface, isMobile)
+        await expect(action).toBeVisible()
+        await action.click()
         await expect.poll(() => where(page)).toMatchObject({ apiUrl: A, socketOpen: true, activeCloud: null, mode: 'lan' })
         await expect(page).toHaveURL(/\/boxwood-367a$/)
         await allPrinters(page)
+        await page.getByTestId('view-list').click()
         await expect(page.locator('.tile').filter({ hasText: /Boxwood/i })).toContainText('Connected locally')
       })
     }
@@ -115,13 +124,9 @@ test.describe('Connect locally', () => {
       await page.getByTestId('connect-bluetooth').click()
       await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, carrying: true })
       await reachOnLan(page)
-      if (surface === 'page') await menu(page, isMobile)
-      else {
-        await allPrinters(page)
-        await page.locator('button.tile__menu').click()
-      }
-      await expect(item(page, 'Connect locally')).toBeVisible()
-      await item(page, 'Connect locally').click()
+      const action = await localRouteAction(page, surface, isMobile)
+      await expect(action).toBeVisible()
+      await action.click()
       await expect.poll(() => where(page)).toMatchObject({ apiUrl: A, socketOpen: true, activeCloud: null, mode: 'lan' })
       await expect(page.getByTestId('printer-switch').first()).toContainText('Ready')
     })
@@ -146,6 +151,7 @@ test('the primary Bluetooth button uses the Bluetooth icon and opens a BLE sessi
 test('the nearby tile primary action shows the Bluetooth icon and opens its BLE session', async ({ page }) => {
   await useNearbyPrinters(page, PAIRED_BEFORE, { advertise: true })
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await page.addInitScript(() => localStorage.setItem('muon3d.printers.view', 'list'))
   await page.goto('/')
   await ready(page)
   await page.getByRole('button', { name: 'Look nearby', exact: true }).click()
@@ -193,7 +199,8 @@ test.describe('switching printers', () => {
         events.length = 0
         if (surface === 'printers') {
           await allPrinters(page)
-          await page.locator('.tile').filter({ hasText: SECOND.name }).click()
+          await page.getByTestId('view-grid').click()
+          await page.getByRole('link', { name: `Open ${SECOND.name}`, exact: true }).click()
         } else {
           await page.getByTestId('printer-switch').first().click()
           await page.locator('.muon-card').filter({ hasText: SECOND.name }).click()

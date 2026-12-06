@@ -19,6 +19,7 @@ for (const route of ['LAN', 'cloud'] as const) {
         } else {
           await page.goto('/')
           await ready(page)
+          await page.getByTestId('view-list').click()
           await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).click()
           await page.locator('.menuable__content__active [data-action="connect-cloud"]').click()
           await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()

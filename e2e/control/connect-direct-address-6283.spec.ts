@@ -33,7 +33,7 @@ async function hostedPage (page: Page) {
     const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
-    config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
+    config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
     config.endpoints = [MOCK]
     return route.fulfill({ response, json: config })
   })
@@ -78,6 +78,7 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], m
 }
 
 async function connectLocally (page: Page) {
+  await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).first().click()
   await item(page, 'Connect locally').click()
 }
@@ -110,6 +111,7 @@ async function expectConnected (page: Page, seen: string[]) {
 
 /** The printer's tile says "Connected locally (by address, not encrypted)"; when it does not, the failure says what the page was on. */
 async function expectBadge (page: Page, seen: string[]) {
+  await page.getByTestId('view-list').click()
   await expect.poll(async () => {
     const text = await page.locator('.tile').filter({ hasText: /Boxwood/i }).first().innerText().catch(() => '')
     if (text.includes('Connected locally') && text.includes('(by address, not encrypted)')) return 'badge'
@@ -176,7 +178,7 @@ test.describe('Connect locally by address when the secure name is blocked', () =
   test('already allowed, Auto: a click on the printer connects by address before Muon3D', async ({ page, account }) => {
     const seen = consoleOf(page)
     await start(page, account, 'granted', [IP], { id: ROUTE_PRINTER.id })
-    await page.locator('.tile').filter({ hasText: ROUTE_PRINTER.name }).first().click()
+    await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`))).toBe(true)
     await expectConnected(page, seen)
     await allPrinters(page)
@@ -190,6 +192,7 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await expectFallbackButtons(page)
     expect((await lanAsks(page)).some(a => a.url.startsWith('ws://'))).toBe(false)
     await allPrinters(page)
+    await page.getByTestId('view-list').click()
     await expect(page.locator('.tile').filter({ hasText: /Boxwood/i })).not.toContainText('by address')
   })
 
