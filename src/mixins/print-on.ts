@@ -44,9 +44,19 @@ export default class PrintOnMixin extends Mixins(PrinterRowsMixin) {
       null
   }
 
+  /** The printer Print now would use, whether it was clicked or is the default. */
+  get chosenRowId (): string | null {
+    return this.chosenRow?.id ?? null
+  }
+
+  /** A different printer (a click, or the default moving as printers change) starts the checklist over: nothing was checked for it. */
+  @Watch('chosenRowId')
+  onChosenRow () {
+    this.checks = emptyPreprintTicks()
+  }
+
   choose (row: TargetRow) {
     if (this.sending || (row.action !== 'print' && row.action !== 'queue')) return
-    if (row.id !== this.chosen) this.checks = emptyPreprintTicks()
     this.chosen = row.id
   }
 

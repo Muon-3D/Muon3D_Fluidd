@@ -279,7 +279,7 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
       // The same pre-print checklist as every other start. The file's material is read when the printer knows it; unknown never blocks.
       const preprint = await preprintFor(this, this.uploadedPath)
       const ok = await this.$confirm('', { buttonTrueText: 'Start print', width: 620, preprint, plateNotice: plateNoticeFor(this.$store.state) })
-      if (!ok) return
+      if (!ok || !this.canStart) return
       this.rememberRun()
       await httpClientActions.post('/printer/print/start', { filename: this.uploadedPath }, { timeout: START_ANSWER_MS })
       this.$router.push('/' + this.selected.slug).catch(() => {})

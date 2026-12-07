@@ -11,10 +11,12 @@ import { test, expect } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { ownItem } from '../fakes/models'
 import { ROUTE_PRINTER } from '../fakes/routes'
-import { PRESETS, usePrinter } from './printer'
+import { overlay, PRESETS, usePrinter } from './printer'
+import { slugForAddress } from '../../src/services/printer-pages/slug'
 
 const API = `http://localhost:${MOCK_PORT}`
 const PRINTER_HOST = '192.168.1.50'
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
 const KEYS = ['plate', 'material', 'clean'] as const
 
 /** The checklist is up, empty, and the start button is off. */
@@ -37,41 +39,66 @@ async function tickAll (scope: ReturnType<Page['locator']>, button: ReturnType<P
   await expect(button).toBeEnabled()
 }
 
+/** The printer Fluidd is on is the account's Boxwood, loaded with PLA on a 0.4 mm nozzle: Hex planter (PLA, 0.4) fits it. */
+async function boxwoodOnPla (page: Page, account: any, models: any) {
+  await page.addInitScript(([apiUrl, name, endpointId]) => {
+    localStorage.setItem('appInstances', JSON.stringify([{ apiUrl, name, endpointId, socketUrl: apiUrl.replace(/^http/, 'ws') + '/websocket', active: false }]))
+  }, [API, ROUTE_PRINTER.name, ROUTE_PRINTER.id])
+  await usePrinter(page, overlay(PRESETS.idleHomed(), {
+    save_variables: { variables: { muon_material: '"PLA"', muon_material_colour: '' } },
+    configfile: { settings: { extruder: { nozzle_diameter: 0.4 } } }
+  }), { ticks: false })
+  models.items.push(ownItem('a', { name: 'Hex planter', material: 'PLA' }))
+  account.printers.push({ id: ROUTE_PRINTER.id, name: ROUTE_PRINTER.name, model: 'M1', state: 'ready', version: '1.0.0', linked_at: 0, last_seen: 0, online: true, online_since: 0 } as never)
+  // What the page sends over HTTP: the file, then the start. Recorded, never the websocket's printer.print.start.
+  const starts: unknown[] = []
+  await page.route(`${API}/server/files/upload`, route => route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers: CORS })
+    : route.fulfill({ headers: CORS, json: { item: { path: 'Hex planter.gcode', root: 'gcodes' }, result: 'success' } }))
+  await page.route(`${API}/printer/print/start`, route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
+    starts.push(route.request().postDataJSON())
+    return route.fulfill({ headers: CORS, json: { result: 'ok' } })
+  })
+  return starts
+}
+
 test.describe('Library Print on…', () => {
   test.use({ signedIn: true })
 
   async function openPrintOn (page: Page, account: any, models: any, open: (path: string) => Promise<void>) {
-    await page.addInitScript(([apiUrl, name, endpointId]) => {
-      localStorage.setItem('appInstances', JSON.stringify([{ apiUrl, name, endpointId, socketUrl: apiUrl.replace(/^http/, 'ws') + '/websocket', active: true }]))
-    }, [API, ROUTE_PRINTER.name, ROUTE_PRINTER.id])
-    const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-    printer.state.answers['printer.print.start'] = 'ok'
-    models.items.push(ownItem('a', { name: 'Hex planter', material: 'PLA' }))
-    account.printers.push({ id: ROUTE_PRINTER.id, name: ROUTE_PRINTER.name, model: 'Muon3D M1', state: 'online', version: '1', linked_at: 0, last_seen: 0, online: true, online_since: null } as never)
+    const starts = await boxwoodOnPla(page, account, models)
     await open('/library?view=mine')
     await page.getByTestId('library-shelf-sliced').getByRole('button', { name: /Print on .*: Hex planter/ }).click()
     await expect(page.getByTestId('print-on')).toBeVisible()
-    return printer
+    return starts
   }
 
-  test('shows the checklist instead of the plate switch; Print now turns on at three ticks and only then sends', async ({ page, account, models, open }) => {
-    const printer = await openPrintOn(page, account, models, open)
+  test('shows the checklist instead of the plate switch; Print now turns on at three ticks and only then starts the print', async ({ page, account, models, open }) => {
+    const starts = await openPrintOn(page, account, models, open)
     const dlg = page.getByTestId('print-on')
+    const printNow = dlg.getByTestId('print-on-print')
     await expect(dlg.getByTestId('print-on-plate')).toHaveCount(0)
-    await expectEmptyChecklist(dlg, dlg.getByTestId('print-on-print'))
+    await expect(dlg.getByTestId('print-on-check-title')).toContainText('Check Boxwood')
+    await expectEmptyChecklist(dlg, printNow)
     await expect(dlg.getByTestId('print-on-hint')).toHaveText('Print now turns on when all three are ticked.')
-    expect(printer.called('printer.print.start')).toEqual([])
-    await tickAll(dlg, dlg.getByTestId('print-on-print'))
+    expect(starts).toEqual([])
+    await tickAll(dlg, printNow)
     await expect(dlg.getByTestId('print-on-hint')).toHaveText('All three are ticked. You are good to go.')
+    expect(starts).toEqual([])
+    await printNow.click()
+    await expect.poll(() => starts).toHaveLength(1)
+    expect(starts[0]).toEqual({ filename: 'Hex planter.gcode' })
   })
 
   test('Cancel sends nothing', async ({ page, account, models, open }) => {
-    const printer = await openPrintOn(page, account, models, open)
+    const starts = await openPrintOn(page, account, models, open)
     const dlg = page.getByTestId('print-on')
     await dlg.getByTestId('preprint-all').click()
+    await expect(dlg.getByTestId('print-on-print')).toBeEnabled()
     await dlg.getByTestId('print-on-cancel').click()
     await expect(dlg).toBeHidden()
-    expect(printer.called('printer.print.start')).toEqual([])
+    expect(starts).toEqual([])
   })
 })
 
@@ -79,16 +106,9 @@ test.describe('Library print hand-off', () => {
   test.use({ signedIn: true })
 
   test('asks the checklist on Start print, sends /printer/print/start only after Start, and Cancel sends nothing', async ({ page, account, models, open }) => {
-    await page.addInitScript(([apiUrl, name, endpointId]) => {
-      localStorage.setItem('appInstances', JSON.stringify([{ apiUrl, name, endpointId, socketUrl: apiUrl.replace(/^http/, 'ws') + '/websocket', active: true }]))
-    }, [API, ROUTE_PRINTER.name, ROUTE_PRINTER.id])
-    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-    models.items.push(ownItem('a', { name: 'Hex planter', material: 'PLA' }))
-    account.printers.push({ id: ROUTE_PRINTER.id, name: ROUTE_PRINTER.name, model: 'Muon3D M1', state: 'online', version: '1', linked_at: 0, last_seen: 0, online: true, online_since: null } as never)
-    const starts: unknown[] = []
-    await page.route(`${API}/server/files/upload`, route => route.fulfill({ json: { item: { path: 'Hex planter.gcode', root: 'gcodes' }, result: 'success' } }))
-    await page.route(`${API}/printer/print/start`, route => { starts.push(route.request().postDataJSON()); return route.fulfill({ json: { result: 'ok' } }) })
-    await open('/print?library=a&version=1&file=a-g')
+    const starts = await boxwoodOnPla(page, account, models)
+    // Version 1 of an item lists its G-code as a-g1; the fake's download serves bytes that match that listing.
+    await open('/print?library=a&version=1&file=a-g1')
 
     await page.getByTestId('handoff-printer').selectOption({ index: 1 })
     await page.getByRole('button', { name: 'Confirm and upload' }).click()
@@ -101,7 +121,6 @@ test.describe('Library print hand-off', () => {
     const dlg = page.getByTestId('confirm')
     await expectEmptyChecklist(dlg, dlg.getByTestId('confirm-ok'))
     await expect(dlg.getByTestId('preprint-hint')).toHaveText('Start print turns on when all three are ticked.')
-    // The file's material is not known here: it shows the unknown state and never blocks.
     await dlg.getByTestId('confirm-cancel').click()
     await expect(dlg).toHaveCount(0)
     expect(starts).toEqual([])
@@ -132,12 +151,15 @@ test.describe('Foreign printer Jobs', () => {
       }
     }, PRINTER_HOST)
     const sent: Array<{ url: string, method: string }> = []
+    // OctoPrint's live socket is refused, so the adapter falls back to polling the routes below.
+    await page.routeWebSocket(/sockjs\/websocket/, ws => { ws.close() })
     await page.route(`http://${PRINTER_HOST}/**`, route => {
       const request = route.request()
       const url = new URL(request.url())
+      if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
       if (request.method() === 'POST' && url.pathname.startsWith('/api/files/local')) sent.push({ url: url.pathname, method: request.method() })
-      if (url.pathname === '/api/files/local') return route.fulfill({ json: { files: [{ name: 'cube.gcode', path: 'cube.gcode', type: 'machinecode' }] }, headers: { 'access-control-allow-origin': '*' } })
-      return route.fulfill({ json: {}, headers: { 'access-control-allow-origin': '*' } })
+      if (url.pathname === '/api/files/local') return route.fulfill({ json: { files: [{ name: 'cube.gcode', path: 'cube.gcode', type: 'machinecode' }] }, headers: CORS })
+      return route.fulfill({ json: {}, headers: CORS })
     })
     return sent
   }
@@ -145,7 +167,7 @@ test.describe('Foreign printer Jobs', () => {
   test('Print asks the checklist: Cancel sends nothing, Start sends after three ticks', async ({ page, open }) => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     const sent = await foreignPrinter(page)
-    await open('/garden-printer/jobs')
+    await open(`/${slugForAddress('Garden Printer', `http://${PRINTER_HOST}`)}/jobs`)
     const print = page.getByRole('button', { name: 'Print', exact: true }).first()
     await print.click()
     const dlg = page.getByTestId('confirm')
@@ -164,7 +186,7 @@ test.describe('Foreign printer Jobs', () => {
   test('Upload and print asks the checklist before uploading anything', async ({ page, open }) => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     const sent = await foreignPrinter(page)
-    await open('/garden-printer/jobs')
+    await open(`/${slugForAddress('Garden Printer', `http://${PRINTER_HOST}`)}/jobs`)
     const file = { name: 'part.gcode', mimeType: 'text/plain', buffer: Buffer.from('G28\n') }
     await page.locator('input[type="file"]').setInputFiles(file)
     const dlg = page.getByTestId('confirm')

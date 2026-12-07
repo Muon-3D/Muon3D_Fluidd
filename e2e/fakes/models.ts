@@ -303,6 +303,14 @@ export async function serveModels (page: Page, state: ModelServiceState) {
       return route.fulfill({ status: p ? 200 : 404, contentType: 'image/svg+xml', body: picture(p?.colour ?? '#444') })
     }
     // Your own print's picture: a presigned address (here the service's own image route), not the bytes.
+    // Your own G-code: a presigned address for the stored bytes (gzip), which match the listing in its versions.
+    if (path === '/v1/public/gcode-blob') {
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', headers: { 'access-control-allow-origin': '*' }, body: GCODE_STORED })
+    }
+    const ownFile = path.match(/^\/v1\/items\/([^/]+)\/files\/([^/]+)\/content-url$/)
+    if (ownFile && method === 'GET' && state.items.some(i => i.id === ownFile[1])) {
+      return json(route, { method: 'GET', url: `${MODELS}/v1/public/gcode-blob`, needs_auth: false, expires_at: '2030-01-01T00:00:00Z' })
+    }
     const ownThumb = path.match(/^\/v1\/items\/([^/]+)\/thumbnail-url$/)
     if (ownThumb && method === 'GET') {
       return json(route, { method: 'GET', url: `${MODELS}/v1/public/publications/${all[0]?.id}/images/thumb`, needs_auth: false, expires_at: '2030-01-01T00:00:00Z' })
@@ -389,7 +397,7 @@ export async function serveModels (page: Page, state: ModelServiceState) {
         state: 'ready',
         created_at: new Date(Date.parse(it.updated_at) - (3 - n) * 86_400_000).toISOString(),
         summary: null,
-        files: [{ id: `${it.id}-g${n}`, role: 'gcode', format: 'gcode', encoding: 'gzip', size_bytes: 1, sha256: 'x', setup: { printer_model: 'Muon3D M1', nozzle_mm: 0.4, material: n === 3 ? it.material : 'PLA' } }]
+        files: [{ id: `${it.id}-g${n}`, role: 'gcode', format: 'gcode', encoding: 'gzip', size_bytes: GCODE_STORED.length, sha256: GCODE_SHA256, setup: { printer_model: 'Muon3D M1', nozzle_mm: 0.4, material: n === 3 ? it.material : 'PLA' } }]
       })).reverse()
       return json(route, { versions })
     }

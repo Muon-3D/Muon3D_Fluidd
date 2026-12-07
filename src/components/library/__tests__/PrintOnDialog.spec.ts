@@ -32,10 +32,11 @@ function row (over: Partial<TargetRow>): TargetRow {
   }
 }
 
-function open (rows: TargetRow[]) {
-  return mount(PrintOnDialog, {
-    propsData: { item: { id: 'item-1', name: 'Hinge bracket', setups: [setup], versioned: true, version: 1 } },
-    computed: { rows: () => rows },
+function open (rows: TargetRow[], prefer: string | null = null) {
+  const state = Vue.observable({ rows })
+  const wrapper = mount(PrintOnDialog, {
+    propsData: { item: { id: 'item-1', name: 'Hinge bracket', setups: [setup], versioned: true, version: 1 }, prefer },
+    computed: { rows: () => state.rows },
     mocks: {
       $store: { state: { config: { apiUrl: '', instances: [] }, printer: { printer: {} } }, getters: {} }
     },
@@ -48,6 +49,7 @@ function open (rows: TargetRow[]) {
     i18n,
     attachTo: document.body
   })
+  return Object.assign(wrapper, { setRows: (next: TargetRow[]) => { state.rows = next } })
 }
 
 const tid = (wrapper: ReturnType<typeof open>, id: string) => wrapper.find(`[data-tid="${id}"]`)
@@ -140,6 +142,24 @@ describe('Print on… (Library v3, page 10): how it reads', () => {
     expect(tid(wrapper, 'print-on-plate').exists()).toBe(false)
     await tid(wrapper, 'print-on-cancel').trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(1)
+    expect(sendToPrinter).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('starts the checklist over when the default printer changes without a click, and names the printer', async () => {
+    sendToPrinter.mockClear()
+    const hazel = row({ id: 'h', name: 'Hazel', slug: 'hazel', active: false })
+    const walnutOffline = row({ id: 'w', name: 'Walnut', slug: 'walnut', active: false, action: 'none' as any, status: 'Offline', tone: 'off' })
+    const wrapper = open([hazel, walnutOffline], 'w')
+    expect(tid(wrapper, 'print-on-check-title').text()).toBe('Check Hazel, then start')
+    await tid(wrapper, 'preprint-all').trigger('click')
+    expect(tid(wrapper, 'print-on-print').attributes('disabled')).toBeUndefined()
+    // The preferred printer comes online: the default moves to it.
+    wrapper.setRows([hazel, row({ id: 'w', name: 'Walnut', slug: 'walnut', active: false })])
+    await Vue.nextTick()
+    expect(tid(wrapper, 'print-on-check-title').text()).toBe('Check Walnut, then start')
+    expect(tid(wrapper, 'preprint-count').text()).toBe('0 of 3 checked')
+    expect(tid(wrapper, 'print-on-print').attributes('disabled')).toBe('disabled')
     expect(sendToPrinter).not.toHaveBeenCalled()
     wrapper.destroy()
   })

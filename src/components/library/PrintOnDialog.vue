@@ -90,7 +90,16 @@
       v-if="asksPlate && chosenRow"
       class="print-on__plate-box"
       data-tid="print-on-checklist"
+      role="group"
+      :aria-label="`Check ${chosenRow.name}, then start`"
+      aria-describedby="print-on-plate-why"
     >
+      <p
+        class="print-on__check-title"
+        data-tid="print-on-check-title"
+      >
+        Check {{ chosenRow.name }}, then start
+      </p>
       <pre-print-checklist
         v-model="checks"
         :wants="wants"
@@ -103,6 +112,7 @@
         {{ checklistReady ? 'All three are ticked. You are good to go.' : 'Print now turns on when all three are ticked.' }}
       </p>
       <p
+        id="print-on-plate-why"
         class="print-on__why"
         data-tid="print-on-plate-why"
       >
@@ -312,6 +322,11 @@ export default class PrintOnDialog extends Mixins(PrintOnMixin) {
     padding: 12px 14px;
     border-radius: 14px;
     background: var(--m3d-surface-2);
+  }
+
+  .print-on__check-title {
+    margin: 0 0 8px;
+    font-weight: 600;
   }
 
   .print-on__why {
