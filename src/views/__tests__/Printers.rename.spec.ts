@@ -50,7 +50,7 @@ describe('naming a new group', () => {
       router: new VueRouter({ mode: 'abstract', routes: [] }),
       computed: { isMobileViewport: () => false },
       mocks: { $store: store, $vuetify: { breakpoint: { mobile: false } } },
-      stubs: { PrintersSection: { template: '<section><slot name="title" /><slot name="actions" /><slot /></section>' } }
+      stubs: { PrinterTileGrid: false, PrintersSection: { template: '<section><slot name="title" /><slot name="actions" /><slot /></section>' } }
     })
     const vm = wrapper.vm as unknown as { addGroup: () => void, renaming: string | null }
     vm.addGroup()
