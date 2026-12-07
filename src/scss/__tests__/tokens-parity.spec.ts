@@ -219,6 +219,9 @@ describe('Control glass tokens match the vendored design system', () => {
     it(`${key} is Control's own ${value} (I-857)`, () => {
       const raw = controlLookup(theme, true)(name)
       expect(raw && normalise(resolveVars(raw, controlLookup(theme, true), theme))).toEqual(normalise(value))
+      // Once the design system takes the same grey, this exception should go.
+      const ds = dsLookup(theme, true)(name)
+      expect(ds && normalise(resolveVars(ds, dsLookup(theme, true), theme)), `${key}: the design system now matches; drop the exception`).not.toEqual(normalise(value))
     })
   }
 

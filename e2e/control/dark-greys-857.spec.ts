@@ -10,9 +10,11 @@ import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 
 const NEW = { '--m3d-bg': '#191919', '--m3d-surface': '#1f1f1f', '--m3d-surface-2': '#303030', '--m3d-raised': '#303030' }
-const OLD = { '--m3d-bg': '#000', '--m3d-surface': '#1c1c1e', '--m3d-surface-2': '#2c2c2e', '--m3d-raised': '#2c2c2e' }
+const OLD = { '--m3d-bg': '#000', '--m3d-surface': '#1c1c1e', '--m3d-surface-2': '#2c2c2e', '--m3d-raised': '#2c2c2e', '--m3d-sidebar': 'rgb(28 28 30 / 78%)' }
 
-const token = (page: Page, name: string) => page.evaluate(n => getComputedStyle(document.documentElement).getPropertyValue(n).trim().toLowerCase(), name)
+// Read where the dark theme declares them: the themed container, not <html>.
+const token = (page: Page, name: string) => page.locator('.v-application.theme--dark').first().evaluate((el, n) => getComputedStyle(el).getPropertyValue(n).trim().toLowerCase(), name)
+const pageBackground = (page: Page) => page.locator('.v-application').first().evaluate(el => getComputedStyle(el).backgroundColor)
 
 /** WCAG contrast of two colours the browser can parse. */
 const contrast = (page: Page, fg: string, bg: string) => page.evaluate(([a, b]) => {
@@ -28,10 +30,13 @@ const contrast = (page: Page, fg: string, bg: string) => page.evaluate(([a, b]) 
 
 async function shoot (page: Page, info: TestInfo, name: string) {
   await info.attach(`${name}-after.png`, { body: await page.screenshot(), contentType: 'image/png' })
-  const css = `html[data-m3d-style], html { ${Object.entries(OLD).map(([k, v]) => `${k}: ${v} !important;`).join(' ')} }`
+  // The tokens are declared on .v-application.theme--dark too, so the old values go there as well.
+  const css = `html, html[data-m3d-style] .v-application.theme--dark, .v-application.theme--dark { ${Object.entries(OLD).map(([k, v]) => `${k}: ${v} !important;`).join(' ')} }`
   const tag = await page.addStyleTag({ content: css })
+  await expect.poll(() => pageBackground(page)).toBe('rgb(0, 0, 0)')
   await info.attach(`${name}-before.png`, { body: await page.screenshot(), contentType: 'image/png' })
   await tag.evaluate(el => el.remove())
+  await expect.poll(() => pageBackground(page)).toBe('rgb(25, 25, 25)')
 }
 
 for (const [name, path] of [['overview', '/'], ['console', '/console']] as const) {
@@ -41,7 +46,7 @@ for (const [name, path] of [['overview', '/'], ['console', '/console']] as const
     await expect(page.locator('.v-application.theme--dark')).toBeVisible()
     for (const [k, v] of Object.entries(NEW)) expect(await token(page, k), k).toBe(v)
     // The page itself is the darkest grey.
-    await expect.poll(() => page.locator('.v-application').first().evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(25, 25, 25)')
+    await expect.poll(() => pageBackground(page)).toBe('rgb(25, 25, 25)')
     const text = await token(page, '--m3d-text')
     const muted = await token(page, '--m3d-text-muted')
     for (const grey of ['#191919', '#1f1f1f', '#303030']) {
