@@ -28,8 +28,8 @@
       ref="screens"
       v-slot="{ screen, show }"
       :initial-screen="initialScreen"
-      :focus-inputs="desktop"
-      :focus-filled-inputs="screenName === 'choose'"
+      :focus-inputs="desktop && !focusHeadingNext"
+      :focus-filled-inputs="focusEmailOnReturn"
       @screen-change="setScreen"
     >
       <TwoStepScreen
@@ -41,6 +41,7 @@
         :origin="challenge.method"
         :email="email"
         @back="endChallenge"
+        @cancel="cancelChallenge"
         @change="changeEmail(show)"
         @done="finishMfa($event, fadeOutAndGo)"
       >
@@ -140,11 +141,9 @@
         </p>
       </template>
       <template v-else-if="screen !== 'code'">
-        <StepLabel
-          v-if="screen === 'password'"
-          :step="2"
-          :total="3"
-          label="Password"
+        <BackButton
+          :disabled="busy"
+          @click="goBack(screen)"
         />
         <h1
           class="auth-h1"
@@ -300,11 +299,11 @@ import AuthButton from '../components/AuthButton.vue'
 import AuthField from '../components/AuthField.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import AuthScreens from '../components/AuthScreens.vue'
+import BackButton from '../components/BackButton.vue'
 import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
 import OrDivider from '../components/OrDivider.vue'
 import ProviderGrid from '../components/ProviderGrid.vue'
-import StepLabel from '../components/StepLabel.vue'
 import TwoStepScreen, { signInFocus } from '../components/screens/TwoStepScreen.vue'
 import { ApiProblem, apiFetch } from '../services/api'
 import { getClient } from '../services/clients'
@@ -383,11 +382,11 @@ export default defineComponent({
     AuthField,
     AuthLayout,
     AuthScreens,
+    BackButton,
     Countdown,
     InlineAlert,
     OrDivider,
     ProviderGrid,
-    StepLabel,
     TwoStepScreen
   },
   setup () {
@@ -398,6 +397,10 @@ export default defineComponent({
     const clientId = clientIdOf(query)
     const initialScreen = query.reset === '1' ? 'forgot' : 'choose'
     const resetAddressEntry = ref(initialScreen === 'forgot')
+    const forgotFromPassword = ref(false)
+    const focusHeadingNext = ref(false)
+    const focusEmailOnReturn = ref(false)
+    let pendingChangeEmail = false
     const screenName = ref(initialScreen)
     const screens = ref<InstanceType<typeof AuthScreens>>()
     const scene = computed(() => scenes[screenName.value] ?? 'choose')
@@ -534,11 +537,15 @@ export default defineComponent({
       window.removeEventListener('pageshow', restoreFromCache)
     })
 
-    function setScreen (next: string) {
+    function setScreen (next: string, direction?: 'forward' | 'back') {
       version++
       if (needsHandoff.value) clearPendingSession()
       needsHandoff.value = false
       pendingFinish = null
+      const editEmail = pendingChangeEmail && next === 'choose'
+      pendingChangeEmail = false
+      focusEmailOnReturn.value = editEmail
+      focusHeadingNext.value = direction === 'back' && !editEmail
       const remaining = (retryUntil.get(next) ?? 0) - Date.now()
       issue.value = remaining > 0 ? { kind: 'limited', seconds: remaining / 1000 } : null
       notice.value = null
@@ -547,6 +554,7 @@ export default defineComponent({
       password.value = ''
       screenName.value = next
 
+      if (next === 'choose') forgotFromPassword.value = false
       if (next === 'code') {
         if (!challenge.value) screens.value?.replace(email.value ? 'password' : 'choose')
         return
@@ -562,7 +570,19 @@ export default defineComponent({
 
     function changeEmail (show: Show) {
       if (busy.value) return
+      pendingChangeEmail = true
       show('choose', 'back')
+    }
+
+    function backTarget (current: string) {
+      if (current === 'forgot-sent') return 'forgot'
+      if (current === 'forgot') return forgotFromPassword.value && email.value ? 'password' : 'choose'
+      return 'choose'
+    }
+
+    function goBack (current: string) {
+      if (busy.value) return
+      screens.value?.back(backTarget(current))
     }
 
     function backToSignIn (show: Show) {
@@ -586,6 +606,7 @@ export default defineComponent({
     }
 
     function openForgot (show: Show) {
+      forgotFromPassword.value = true
       resetAddressEntry.value = false
       show('forgot')
     }
@@ -595,10 +616,19 @@ export default defineComponent({
       show('code')
     }
 
+    function challengeBackTarget () {
+      return challenge.value?.method === 'password' ? 'password' : 'choose'
+    }
+
+    function cancelChallenge () {
+      if (busy.value) return
+      screens.value?.back(challengeBackTarget())
+    }
+
     function endChallenge ({ reason }: MfaBack) {
-      const fromPassword = challenge.value?.method === 'password'
-      screens.value?.show(fromPassword ? 'password' : 'choose', 'back')
-      const again = fromPassword ? 'Enter your password again.' : 'Sign in again.'
+      const target = challengeBackTarget()
+      screens.value?.show(target, 'back')
+      const again = target === 'password' ? 'Enter your password again.' : 'Sign in again.'
       notice.value = {
         variant: 'warning',
         text: (reason === 'took_long' ? 'That took too long. ' : 'Too many wrong codes. ') + again
@@ -754,6 +784,7 @@ export default defineComponent({
 
     return {
       backToSignIn,
+      cancelChallenge,
       challenge,
       changeEmail,
       clearCountdown,
@@ -767,7 +798,10 @@ export default defineComponent({
       endChallenge,
       fieldError,
       finishMfa,
+      focusEmailOnReturn,
+      focusHeadingNext,
       forwardQuery,
+      goBack,
       hasWebAuthn,
       headings,
       hooks,

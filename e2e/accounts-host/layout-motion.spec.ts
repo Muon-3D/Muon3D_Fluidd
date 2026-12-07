@@ -63,13 +63,14 @@ forEachTheme(theme => {
     await expect(heading(page, 'Layout probe')).toBeVisible()
     const panel = (await art(page).boundingBox())!
     const column = (await page.locator('.auth-col').boundingBox())!
-    const width = page.viewportSize()!.width
+    const { width, height } = page.viewportSize()!
     if (width >= 1024) {
+      const scale = Math.min(1.6, Math.max(1, Math.min(width / 1280, height / 800)))
       expect(panel.x).toBe(0)
       expect(Math.abs(panel.width - width * 0.42)).toBeLessThanOrEqual(1)
-      expect(column.width).toBe(420)
-      expect(column.x - panel.width).toBe(96)
-      expect(column.y).toBe(64)
+      expect(Math.abs(column.width - 420 * scale)).toBeLessThanOrEqual(2)
+      expect(Math.abs((column.x - panel.width) - 96 * scale)).toBeLessThanOrEqual(2)
+      expect(Math.abs(column.y - 64 * scale)).toBeLessThanOrEqual(2)
     } else {
       expect(panel.width).toBe(width)
       expect(panel.height).toBe(160)
@@ -274,12 +275,13 @@ forEachTheme(theme => {
     expect(readFileSync('src/accounts/services/links.ts', 'utf8')).not.toMatch(/\bimport\b/)
   })
 
-  test('5.3 H1 is 26 px over 32 px at weight 700', async ({ page }) => {
+  test('5.3 H1 is Krona One 26 px over 32 px at weight 400', async ({ page }) => {
     await openWithStill(page)
     const h1 = heading(page, 'Layout probe')
+    await expect(h1).toHaveCSS('font-family', /^["']?Krona One["']?(?:,|$)/)
     await expect(h1).toHaveCSS('font-size', '26px')
     await expect(h1).toHaveCSS('line-height', '32px')
-    await expect(h1).toHaveCSS('font-weight', '700')
+    await expect(h1).toHaveCSS('font-weight', '400')
   })
 
   test('2.3 the still decodes before any scene script and shows until the scene is drawable', async ({ page }) => {

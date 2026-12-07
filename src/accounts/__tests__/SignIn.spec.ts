@@ -102,3 +102,24 @@ it.each([
     wrapper.destroy()
   }
 })
+
+it('Back from ?reset=1 forgot returns to choose and no Layer text is rendered', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ accounts: [], providers: [] }))))
+  const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
+    mocks: { $route: { query: { reset: '1' } }, $router: { getRoutes: () => [] } },
+    stubs: ['ArtPanel', 'router-link']
+  })
+  try {
+    expect(wrapper.find('h1').text()).toBe('Reset your password')
+    expect(wrapper.text()).not.toMatch(/layer/i)
+    const back = wrapper.findAll('button').wrappers.find(button => button.text().trim() === 'Back')
+    expect(back).toBeDefined()
+    await back!.trigger('click')
+    expect(wrapper.find('h1').text()).toBe('Sign in')
+    expect(wrapper.text()).not.toMatch(/layer/i)
+    expect(wrapper.findAll('button').wrappers.find(button => button.text().trim() === 'Back')).toBeUndefined()
+  } finally {
+    wrapper.destroy()
+  }
+})

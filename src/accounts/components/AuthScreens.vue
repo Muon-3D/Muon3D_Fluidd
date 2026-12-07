@@ -11,6 +11,7 @@
       <slot
         :screen="screen"
         :show="show"
+        :back="back"
       />
     </div>
   </transition>
@@ -20,6 +21,11 @@
 import { defineComponent, onBeforeUnmount, onMounted, type Ref } from 'vue'
 
 type Direction = 'forward' | 'back'
+interface ScreenHistoryEntry {
+  flow: string
+  screen: string
+  index: number
+}
 let nextFlow = 0
 
 export function useAuthHandoff (pageRef: Ref<HTMLElement | undefined>) {
@@ -105,12 +111,14 @@ export default defineComponent({
       screen: this.initialScreen,
       direction: 'forward' as Direction,
       flow: `${performance.timeOrigin}:${++nextFlow}`,
-      entryUrl: window.location.href
+      entryUrl: window.location.href,
+      historyIndex: 0,
+      historyStack: [this.initialScreen] as string[]
     }
   },
   mounted () {
     if (this.trackHistory) {
-      window.history.replaceState(this.screenState(this.screen), '')
+      window.history.replaceState(this.screenState(this.screen, 0), '')
       window.addEventListener('popstate', this.onPopState)
     }
   },
@@ -118,29 +126,60 @@ export default defineComponent({
     window.removeEventListener('popstate', this.onPopState)
   },
   methods: {
-    screenState (screen: string) {
-      return { ...window.history.state, [this.historyKey]: { flow: this.flow, screen } }
+    screenState (screen: string, index = this.historyIndex) {
+      return {
+        ...window.history.state,
+        [this.historyKey]: { flow: this.flow, screen, index } as ScreenHistoryEntry
+      }
     },
     show (screen: string, direction: Direction = 'forward') {
       if (screen === this.screen) return
-      if (this.trackHistory) window.history.pushState(this.screenState(screen), '')
+      if (this.trackHistory) {
+        this.historyStack = this.historyStack.slice(0, this.historyIndex + 1)
+        this.historyStack.push(screen)
+        this.historyIndex = this.historyStack.length - 1
+        window.history.pushState(this.screenState(screen, this.historyIndex), '')
+      }
       this.changeScreen(screen, direction)
     },
+    back (target: string) {
+      if (this.trackHistory && this.historyIndex > 0 && this.historyStack[this.historyIndex - 1] === target) {
+        window.history.back()
+        return
+      }
+      this.show(target, 'back')
+    },
     replace (screen: string) {
-      if (this.trackHistory) window.history.replaceState(this.screenState(screen), '')
+      if (this.trackHistory) {
+        this.historyStack[this.historyIndex] = screen
+        window.history.replaceState(this.screenState(screen, this.historyIndex), '')
+      }
       this.changeScreen(screen, 'back')
     },
     onPopState (event: PopStateEvent) {
+      if (window.location.href !== this.entryUrl) return
       const state = event.state?.[this.historyKey]
-      if (window.location.href === this.entryUrl && state?.flow === this.flow && typeof state.screen === 'string') {
-        this.changeScreen(state.screen, 'back')
+      if (state && typeof state === 'object' && state.flow === this.flow && typeof state.screen === 'string') {
+        const nextIndex = typeof state.index === 'number' ? state.index : 0
+        const direction: Direction = nextIndex > this.historyIndex ? 'forward' : 'back'
+        this.historyIndex = nextIndex
+        this.changeScreen(state.screen, direction)
+        return
+      }
+      if (typeof state === 'string') {
+        this.changeScreen(state, 'back')
+        return
+      }
+      if (state === undefined && this.historyKey === 'accountsScreen' && this.historyIndex > 0) {
+        this.historyIndex = 0
+        this.changeScreen(this.initialScreen, 'back')
       }
     },
     changeScreen (screen: string, direction: Direction) {
       if (screen === this.screen) return
       this.direction = direction
       this.screen = screen
-      this.$emit('screen-change', screen)
+      this.$emit('screen-change', screen, direction)
     },
     focusScreen (el: Element) {
       if (el.contains(document.activeElement)) return

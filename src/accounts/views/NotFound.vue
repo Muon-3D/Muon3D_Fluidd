@@ -60,10 +60,10 @@ export default defineComponent({
 }
 
 .auth-h1 {
-  font-family: var(--m3d-font-title);
+  font-family: var(--m3d-font-display);
   font-size: 26px;
   line-height: 32px;
-  font-weight: 700;
+  font-weight: 400;
   letter-spacing: -0.005em;
   color: var(--m3d-text);
   margin: 0;

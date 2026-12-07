@@ -83,3 +83,22 @@ it('recovery copy and errors', async () => {
   expect(fetch).toHaveBeenCalledWith('/v1/auth/mfa', expect.objectContaining({ body: '{"mfa_token":"fixture-mfa","code":"wrong"}' }))
   wrapper.destroy()
 })
+
+it('shows Back without Layer text; recovery Back returns to code and code Back emits cancel', async () => {
+  const wrapper = screen()
+  try {
+    expect(wrapper.text()).not.toMatch(/layer/i)
+    await wrapper.findAll('button').wrappers.find(button => button.text().trim() === 'Use a recovery code')?.trigger('click')
+    expect(wrapper.find('h1').text()).toBe('Enter a recovery code')
+    expect(wrapper.text()).not.toMatch(/layer/i)
+
+    await wrapper.findAll('button').wrappers.find(button => button.text().trim() === 'Back')?.trigger('click')
+    expect(wrapper.find('h1').text()).toBe('Enter your code')
+    expect(wrapper.emitted('cancel')).toBeUndefined()
+
+    await wrapper.findAll('button').wrappers.find(button => button.text().trim() === 'Back')?.trigger('click')
+    expect(wrapper.emitted('cancel')).toHaveLength(1)
+  } finally {
+    wrapper.destroy()
+  }
+})
