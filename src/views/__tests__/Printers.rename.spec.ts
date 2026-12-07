@@ -34,6 +34,7 @@ vi.mock('@/services/muon-ble/nearby', () => ({
 const { cloudApi } = await import('@/services/muon-cloud/api')
 const { cloudState } = await import('@/services/muon-cloud/state')
 const { default: Printers } = await import('../Printers.vue')
+const { default: PrinterTileGrid } = await import('@/components/printers/PrinterTileGrid.vue')
 
 afterEach(() => { vi.restoreAllMocks(); cloudState.account = null; cloudState.printers = []; cloudState.layout = { ...cloudState.layout, groups: [] } })
 
@@ -50,7 +51,7 @@ describe('naming a new group', () => {
       router: new VueRouter({ mode: 'abstract', routes: [] }),
       computed: { isMobileViewport: () => false },
       mocks: { $store: store, $vuetify: { breakpoint: { mobile: false } } },
-      stubs: { PrinterTileGrid: false, PrintersSection: { template: '<section><slot name="title" /><slot name="actions" /><slot /></section>' } }
+      stubs: { PrinterTileGrid, PrintersSection: { template: '<section><slot name="title" /><slot name="actions" /><slot /></section>' } }
     })
     const vm = wrapper.vm as unknown as { addGroup: () => void, renaming: string | null }
     vm.addGroup()
