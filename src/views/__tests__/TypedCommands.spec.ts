@@ -251,3 +251,64 @@ describe.each([Console])('typed batch submission', component => {
     wrapper.destroy()
   })
 })
+
+/** Klipper has shut down (or errored) while its last print state still says printing (KAN-2040). */
+function showHalted (klippyState: 'Shutdown' | 'Error', printerState: 'printing' | 'busy' = 'printing') {
+  const w = show(Console)
+  Object.assign(w.vm.$store.getters, { 'printer/getKlippyReady': false, 'printer/getKlippyState': klippyState, 'printer/getPrinterState': printerState })
+  return w
+}
+
+describe('after Klipper shuts down or errors (KAN-2040)', () => {
+  it.each([['Shutdown', 'printing'], ['Error', 'busy']] as const)('sends FIRMWARE_RESTART and RESTART after the confirm though the stale state says %s / %s', async (k, p) => {
+    for (const command of ['FIRMWARE_RESTART', 'RESTART']) {
+      vi.clearAllMocks()
+      const w = showHalted(k, p)
+      await w.setData({ command })
+      await (w.vm as Console).send()
+      expect(w.vm.$confirm).toHaveBeenCalledTimes(1)
+      expect(SocketActions.printerGcodeScript).toHaveBeenCalledWith(command, undefined)
+      w.destroy()
+    }
+  })
+
+  it('sends STATUS without asking, and M112 also calls the emergency stop', async () => {
+    const w = showHalted('Shutdown')
+    await w.setData({ command: 'STATUS' })
+    await (w.vm as Console).send()
+    expect(w.vm.$confirm).not.toHaveBeenCalled()
+    expect(SocketActions.printerGcodeScript).toHaveBeenCalledWith('STATUS', undefined)
+    await w.setData({ command: 'M112' })
+    await (w.vm as Console).send()
+    expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(1)
+    w.destroy()
+  })
+
+  it.each(['G28', 'M105', 'FIRMWARE_RESTART\nG28', 'FIRMWARE_RESTART 1', '; G28'])('refuses %j and says which commands work', async command => {
+    const w = showHalted('Shutdown')
+    await w.setData({ command })
+    await (w.vm as Console).send()
+    expect(w.vm.$confirm).not.toHaveBeenCalled()
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    expect(w.find('[role="alert"]').text()).toContain('Only FIRMWARE_RESTART, RESTART, STATUS and M112 work until it restarts.')
+    w.destroy()
+  })
+
+  it('says "stopped with an error" for an error state', async () => {
+    const w = showHalted('Error')
+    await w.setData({ command: 'G28' })
+    await (w.vm as Console).send()
+    expect(w.find('[role="alert"]').text()).toContain('Klipper has stopped with an error.')
+    w.destroy()
+  })
+
+  it('still refuses a restart when Klipper is ready and really printing', async () => {
+    const w = show(Console)
+    w.vm.$store.getters['printer/getPrinterState'] = 'printing'
+    await w.setData({ command: 'FIRMWARE_RESTART' })
+    await (w.vm as Console).send()
+    expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+    expect(w.find('[role="alert"]').text()).toContain('no longer paused or busy')
+    w.destroy()
+  })
+})

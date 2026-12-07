@@ -7,18 +7,31 @@
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 
-/** Klipper shut down mid-print: its last print state still says printing. */
-async function shutDownMidPrint (page: import('@playwright/test').Page, state: 'shutdown' | 'error' = 'shutdown') {
-  const printer = await usePrinter(page, {
-    ...PRESETS.idleHomed(),
-    webhooks: { state, state_message: "MCU 'mcu' shutdown: Timer too close" },
-    idle_timeout: { state: 'Printing' },
-    print_stats: { state: 'printing', filename: 'M1_bracket.gcode', message: '' },
-    virtual_sdcard: { is_active: true, progress: 0.44, file_path: 'M1_bracket.gcode' }
-  })
-  printer.state.results['server.info'] = { klippy_state: state, klippy_connected: true }
-  printer.state.results['printer.info'] = { state, state_message: "MCU 'mcu' shutdown: Timer too close" }
+const PRINTING = {
+  idle_timeout: { state: 'Printing' },
+  print_stats: { state: 'printing', filename: 'M1_bracket.gcode', message: '' },
+  virtual_sdcard: { is_active: true, progress: 0.44, file_path: 'M1_bracket.gcode' }
+}
+
+type Open = (path: string) => Promise<unknown>
+
+/**
+ * Open the console on a printer that is really printing (so the page holds the print state), then
+ * shut Klipper down. Klipper stops reporting at a shutdown, so the page keeps "printing": the stale
+ * state the restart gate used to trip on.
+ */
+async function shutDownMidPrint (page: import('@playwright/test').Page, open: Open, state: 'shutdown' | 'error' = 'shutdown') {
+  const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...PRINTING })
   printer.state.answers['printer.emergency_stop'] = 'ok'
+  await open('/console')
+  // While it really prints, a restart chip is off: the stale state is loaded.
+  await expect(page.getByTestId('console-quick-FIRMWARE_RESTART')).toBeDisabled()
+  const message = "MCU 'mcu' shutdown: Timer too close"
+  printer.state.results['server.info'] = { klippy_state: state, klippy_connected: true, state_message: message }
+  printer.state.results['printer.info'] = { state, state_message: message }
+  printer.report({ webhooks: { state, state_message: message } })
+  printer.notify('notify_klippy_shutdown')
+  await expect(page.getByText('Klipper not ready').first()).toBeVisible()
   return printer
 }
 
@@ -31,8 +44,7 @@ const BUSY = 'Wait until the printer has finished and is no longer paused or bus
 const ONLY = 'Only FIRMWARE_RESTART, RESTART, STATUS and M112 work until it restarts.'
 
 test('after a shutdown mid-print, typing FIRMWARE_RESTART asks once and then sends it', async ({ page, open }) => {
-  const printer = await shutDownMidPrint(page)
-  await open('/console')
+  const printer = await shutDownMidPrint(page, open)
   await type(page, 'FIRMWARE_RESTART')
   await expect(page.getByText('Restart Klipper?')).toBeVisible()
   await expect(page.getByText(BUSY)).toHaveCount(0)
@@ -41,9 +53,10 @@ test('after a shutdown mid-print, typing FIRMWARE_RESTART asks once and then sen
 })
 
 test('after a shutdown, the FIRMWARE_RESTART chip works and a chip that moves the head stays off', async ({ page, open }) => {
-  const printer = await shutDownMidPrint(page)
-  await open('/console')
+  const printer = await shutDownMidPrint(page, open)
   await expect(page.getByTestId('console-quick-G28')).toBeDisabled()
+  await expect(page.getByTestId('console-quick-M105')).toBeDisabled()
+  await expect(page.getByTestId('console-quick-STATUS')).toBeEnabled()
   await expect(page.getByTestId('console-quick-FIRMWARE_RESTART')).toBeEnabled()
   await page.getByTestId('console-quick-FIRMWARE_RESTART').click()
   await page.getByTestId('confirm-ok').click()
@@ -51,17 +64,16 @@ test('after a shutdown, the FIRMWARE_RESTART chip works and a chip that moves th
 })
 
 test('after a shutdown, STATUS sends at once and M112 still stops the printer', async ({ page, open }) => {
-  const printer = await shutDownMidPrint(page)
-  await open('/console')
+  const printer = await shutDownMidPrint(page, open)
   await type(page, 'STATUS')
   await expect.poll(() => printer.gcode).toEqual(['STATUS'])
   await type(page, 'M112')
   await expect.poll(() => printer.calls.some(c => c.method === 'printer.emergency_stop')).toBe(true)
+  await expect.poll(() => printer.gcode).toEqual(['STATUS', 'M112'])
 })
 
 test('after a shutdown, any other command is not sent, and the reason says which ones work', async ({ page, open }) => {
-  const printer = await shutDownMidPrint(page)
-  await open('/console')
+  const printer = await shutDownMidPrint(page, open)
   await type(page, 'G28')
   await expect(page.getByRole('alert').filter({ hasText: 'Klipper has shut down.' })).toContainText(ONLY)
   // A script that mixes a restart with anything else is refused whole.
@@ -72,8 +84,7 @@ test('after a shutdown, any other command is not sent, and the reason says which
 })
 
 test('after a Klipper error, typing RESTART is sent once confirmed', async ({ page, open }) => {
-  const printer = await shutDownMidPrint(page, 'error')
-  await open('/console')
+  const printer = await shutDownMidPrint(page, open, 'error')
   await type(page, 'G28')
   await expect(page.getByRole('alert').filter({ hasText: 'Klipper has stopped with an error.' })).toContainText(ONLY)
   await type(page, 'RESTART')

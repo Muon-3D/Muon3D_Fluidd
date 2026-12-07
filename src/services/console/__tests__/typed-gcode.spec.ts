@@ -42,7 +42,8 @@ describe('Klipper typed sensor preflight', () => {
 
   it.each([
     ['FIRMWARE_RESTART', true], ['restart', true], ['STATUS', true], ['M112', true], ['N3 STATUS*7', true],
-    ['STATUS\nFIRMWARE_RESTART', true], ['G28', false], ['FIRMWARE_RESTART\nG28', false], ['SAVE_CONFIG', false], ['M1120', false]
+    ['STATUS\nFIRMWARE_RESTART', true], ['G28', false], ['FIRMWARE_RESTART\nG28', false], ['SAVE_CONFIG', false], ['M1120', false],
+    ['FIRMWARE_RESTART 1', false], ['STATUS 1', false], ['STATUS FOO=1', true], ['; G28', false], ['N1 ; note', false], ['', false]
   ])('after a shutdown only recovery commands pass (KAN-2040): %s', (script, only) => {
     expect(inspectTypedGcode(script as string, config).onlyRecovery).toBe(only)
   })

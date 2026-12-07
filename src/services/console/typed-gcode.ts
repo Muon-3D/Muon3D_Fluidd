@@ -13,7 +13,8 @@ export interface TypedBatch {
 export const RECOVERY_COMMANDS = ['FIRMWARE_RESTART', 'RESTART', 'STATUS', 'M112'] as const
 
 export function isRecoveryCommand (command: string): boolean {
-  return (RECOVERY_COMMANDS as readonly string[]).includes(command.trim().split(/\s+/, 1)[0].toUpperCase())
+  // Exact names: Klipper reads "FIRMWARE_RESTART 1" as another command, so it is not a recovery one.
+  return (RECOVERY_COMMANDS as readonly string[]).includes(command.trim().toUpperCase())
 }
 
 /** Klipper gcode.py command detection, including numbered lines. Not macro expansion. */
@@ -57,10 +58,12 @@ export function inspectTypedGcode (script: string, configfile?: SensorConfigFile
   let onlyRestarts = true
   let savesConfig = false
   let onlyRecovery = true
+  let hasCommand = false
   for (const original of script.split('\n')) {
     const line = original.trim()
     const command = commandOf(line)
     if (!command) continue
+    hasCommand = true
     if (!isRecoveryCommand(command)) onlyRecovery = false
     if (['RESTART', 'FIRMWARE_RESTART'].includes(command)) {
       restarts = true
@@ -89,5 +92,6 @@ export function inspectTypedGcode (script: string, configfile?: SensorConfigFile
       return { refusal: 'Not sent. This sensor starts the automatic filament load, or its settings have not loaded yet. Control keeps it on.', restarts, onlyRestarts, savesConfig, onlyRecovery }
     }
   }
-  return { refusal: null, restarts, onlyRestarts, savesConfig, onlyRecovery }
+  // A script with nothing to run (only comments) is not a recovery one.
+  return { refusal: null, restarts, onlyRestarts, savesConfig, onlyRecovery: hasCommand && onlyRecovery }
 }

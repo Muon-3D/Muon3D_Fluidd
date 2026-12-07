@@ -12,10 +12,10 @@ vi.mock('@/services/muon-cloud/state', async () => {
   return { cloudState: Vue.observable({ ready: true, account: null, activePrinterId: null, printers: [], activePrinterId2: null }) }
 })
 
-interface Opts { ready?: boolean, connected?: boolean, state?: string, homed?: string, apiUrl?: string, socket?: boolean, connecting?: boolean }
+interface Opts { ready?: boolean, connected?: boolean, state?: string, homed?: string, apiUrl?: string, socket?: boolean, connecting?: boolean, klippy?: string }
 
 function show (o: Opts = {}) {
-  const { ready = true, connected = true, state = 'ready', homed = 'xyz', apiUrl = 'http://hazel.local', socket = true, connecting = false } = o
+  const { ready = true, connected = true, state = 'ready', homed = 'xyz', apiUrl = 'http://hazel.local', socket = true, connecting = false, klippy = 'Ready' } = o
   return shallowMount(Console, {
     mocks: {
       $store: {
@@ -28,6 +28,7 @@ function show (o: Opts = {}) {
           'printer/getKlippyReady': ready,
           'printer/getKlippyConnected': connected,
           'printer/getPrinterState': state,
+          'printer/getKlippyState': klippy,
           'console/getAllKnownCommands': {},
           'console/getConsoleEntries': [],
           'macros/getMacros': []
@@ -105,5 +106,23 @@ describe('Console quick commands', () => {
     const w = show({ apiUrl: 'https://muon3d.example/api' })
     for (const c of ['G28', 'M105', 'BED_MESH_CALIBRATE', 'QUERY_PROBE', 'STATUS']) expect(chip(w, c).disabled, c).toBe(true)
     expect(SocketActions.printerGcodeScript).not.toHaveBeenCalled()
+  })
+})
+
+describe('Console quick commands after Klipper shuts down (KAN-2040)', () => {
+  it.each(['Shutdown', 'Error'])('%s, with a stale printing state: the restart and STATUS chips go, the rest stay off', klippy => {
+    const w = show({ ready: false, state: 'printing', klippy })
+    for (const c of ['FIRMWARE_RESTART', 'STATUS']) expect(chip(w, c).disabled, c).toBe(false)
+    for (const c of ['G28', 'M105', 'BED_MESH_CALIBRATE', 'QUERY_PROBE']) expect(chip(w, c).disabled, c).toBe(true)
+    expect(chip(w, 'M105').title).toBe('Klipper has stopped. Restart it first')
+    w.destroy()
+  })
+
+  it('are all off for a viewer, with the reason that they cannot control it', () => {
+    printerTransportBinding.remote = true
+    const w = show({ ready: false, state: 'printing', klippy: 'Shutdown', apiUrl: 'https://muon3d.example/api' })
+    for (const c of ['FIRMWARE_RESTART', 'STATUS', 'G28']) expect(chip(w, c).disabled, c).toBe(true)
+    expect(chip(w, 'STATUS').title).toBe('You can only send when you can control this printer')
+    w.destroy()
   })
 })
