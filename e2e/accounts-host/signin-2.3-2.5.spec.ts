@@ -646,6 +646,37 @@ function signInCases () {
     expect(state.handoffs[0]).not.toMatch(/fixture-(session|mfa)|tester|Test.Person/)
   })
 
+  test('the small MUON3D logo links to muon3d.com in the same tab with one keyboard focus ring', async ({ page }) => {
+    await open(page)
+    await expect(title(page, 'Sign in')).toBeVisible({ timeout: 12_000 })
+    const logo = page.getByRole('link', { name: 'MUON3D home', exact: true })
+    for (const step of ['choose', 'password'] as const) {
+      if (step === 'password') {
+        await chooseEmail(page)
+        await expect(title(page, 'Enter your password')).toBeVisible()
+      }
+      await expect(logo).toHaveCount(1)
+      await expect(logo).toHaveText('MUON3D')
+      await expect(logo).toHaveAttribute('href', 'https://muon3d.com')
+      expect(await logo.getAttribute('target')).toBeNull()
+    }
+    // Keyboard focus: exactly one ring (an outline), no box-shadow on top of it.
+    await button(page, 'Back').focus()
+    await page.keyboard.press('Shift+Tab')
+    await expect(logo).toBeFocused()
+    const ring = await logo.evaluate(el => {
+      const cs = getComputedStyle(el)
+      return { outline: cs.outlineStyle, width: cs.outlineWidth, shadow: cs.boxShadow }
+    })
+    expect(ring.outline).toBe('solid')
+    expect(parseFloat(ring.width)).toBeGreaterThan(0)
+    expect(ring.shadow).toBe('none')
+    // A click navigates this tab to the home page (the request is stopped so the test stays offline).
+    await page.route('https://muon3d.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>home</title>' }))
+    await logo.click()
+    await expect(page).toHaveURL(/^https:\/\/muon3d\.com\/?$/)
+  })
+
   test('back button and browser Back/Forward navigate choose <-> password without changing URL', async ({ page }) => {
     await open(page)
     await expect(title(page, 'Sign in')).toBeVisible({ timeout: 12_000 })

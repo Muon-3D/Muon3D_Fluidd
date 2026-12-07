@@ -11,12 +11,11 @@
         :class="{ 'auth-form--dense': dense }"
       >
         <div class="auth-col">
-          <div
+          <a
             class="auth-wordmark"
-            aria-hidden="false"
-          >
-            MUON3D
-          </div>
+            :href="homeUrl"
+            aria-label="MUON3D home"
+          >MUON3D</a>
           <slot :fade-out-and-go="fadeOutAndGo" />
           <footer class="auth-foot">
             <a
@@ -44,7 +43,7 @@
 import { defineComponent, onBeforeUnmount, onMounted, ref, type PropType } from 'vue'
 import ArtPanel, { type ArtStep } from './ArtPanel.vue'
 import { useAuthHandoff } from './AuthScreens.vue'
-import { HELP_URL, PRIVACY_URL, TERMS_URL } from '../services/links'
+import { HELP_URL, HOME_URL, PRIVACY_URL, TERMS_URL } from '../services/links'
 
 export const AUTH_DESKTOP_MIN_WIDTH = 1024
 export const AUTH_BASE_WIDTH = 1280
@@ -91,7 +90,7 @@ export default defineComponent({
       window.removeEventListener('resize', updateScale)
     })
 
-    return { page, scale, links, fadeOutAndGo: useAuthHandoff(page) }
+    return { page, scale, links, homeUrl: HOME_URL, fadeOutAndGo: useAuthHandoff(page) }
   }
 })
 </script>
@@ -125,10 +124,24 @@ export default defineComponent({
 }
 
 .auth-wordmark {
+  align-self: flex-start;
   margin-bottom: 32px;
+  border-radius: 4px;
   color: var(--m3d-text);
   font: 18px / 20px var(--m3d-font-display);
   letter-spacing: 0;
+  text-decoration: none;
+}
+
+// One focus style: an outline ring for keyboard focus only, never a box-shadow as well.
+.auth-col a.auth-wordmark:focus {
+  outline: none;
+}
+
+.auth-col a.auth-wordmark:focus-visible {
+  outline: 3px solid var(--m3d-focus-ring);
+  outline-offset: 2px;
+  box-shadow: none;
 }
 
 .auth-form--dense {
