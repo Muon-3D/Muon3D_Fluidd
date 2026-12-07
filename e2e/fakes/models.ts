@@ -108,7 +108,7 @@ export function itemJson (i: FakeItem) {
     version: 3,
     versions: 3,
     origin: i.origin,
-    setups: i.gcode ? [{ printer_model: 'Muon3D M1', nozzle_mm: 0.4, material: i.material, print_seconds: 3600, filament_g: 20, file_id: `${i.id}-g` }] : []
+    setups: i.gcode ? [{ printer_model: 'Muon3D M1', nozzle_mm: 0.4, material: i.material, print_seconds: 3600, filament_g: 20, file_id: `${i.id}-g3` }] : []
   }
 }
 

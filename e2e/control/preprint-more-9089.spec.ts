@@ -7,14 +7,16 @@
  * the material row says "Check by eye" and never blocks.
  */
 import type { Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
+import { test, expect, ready } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { ownItem } from '../fakes/models'
-import { ROUTE_PRINTER } from '../fakes/routes'
 import { overlay, PRESETS, usePrinter } from './printer'
 import { slugForAddress } from '../../src/services/printer-pages/slug'
 
 const API = `http://localhost:${MOCK_PORT}`
+/** The mock's own EndpointId (/server/muon/identity), which learnActiveIdentity() writes onto the saved instance. */
+const BOXWOOD_ID = 'mockendpointboxwood367a'
+const BOXWOOD_NAME = 'Boxwood 367a'
 const PRINTER_HOST = '192.168.1.50'
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
 const KEYS = ['plate', 'material', 'clean'] as const
@@ -43,13 +45,13 @@ async function tickAll (scope: ReturnType<Page['locator']>, button: ReturnType<P
 async function boxwoodOnPla (page: Page, account: any, models: any) {
   await page.addInitScript(([apiUrl, name, endpointId]) => {
     localStorage.setItem('appInstances', JSON.stringify([{ apiUrl, name, endpointId, socketUrl: apiUrl.replace(/^http/, 'ws') + '/websocket', active: false }]))
-  }, [API, ROUTE_PRINTER.name, ROUTE_PRINTER.id])
+  }, [API, BOXWOOD_NAME, BOXWOOD_ID])
   await usePrinter(page, overlay(PRESETS.idleHomed(), {
     save_variables: { variables: { muon_material: '"PLA"', muon_material_colour: '' } },
     configfile: { settings: { extruder: { nozzle_diameter: 0.4 } } }
   }), { ticks: false })
   models.items.push(ownItem('a', { name: 'Hex planter', material: 'PLA' }))
-  account.printers.push({ id: ROUTE_PRINTER.id, name: ROUTE_PRINTER.name, model: 'M1', state: 'ready', version: '1.0.0', linked_at: 0, last_seen: 0, online: true, online_since: 0 } as never)
+  account.printers.push({ id: BOXWOOD_ID, name: BOXWOOD_NAME, model: 'M1', state: 'ready', version: '1.0.0', linked_at: 0, last_seen: 0, online: true, online_since: 0 } as never)
   // What the page sends over HTTP: the file, then the start. Recorded, never the websocket's printer.print.start.
   const starts: unknown[] = []
   await page.route(`${API}/server/files/upload`, route => route.request().method() === 'OPTIONS'
@@ -137,17 +139,21 @@ test.describe('Foreign printer Jobs', () => {
   /** A saved OctoPrint at PRINTER_HOST, in the foreign registry's IndexedDB. */
   async function foreignPrinter (page: Page) {
     await page.addInitScript((host) => {
+      const record = {
+        id: 'octo-1', kind: 'octoprint', name: 'Garden Printer', host, via: 'direct', formFactor: 'bed-slinger', credentialsRef: null, addedAt: 1
+      }
       const request = indexedDB.open('muon3d-foreign-printers', 1)
       request.onupgradeneeded = () => {
         const db = request.result
-        db.createObjectStore('printers', { keyPath: 'id' })
+        db.createObjectStore('printers', { keyPath: 'id' }).put(record)
         db.createObjectStore('secrets', { keyPath: 'ref' })
         db.createObjectStore('keys', { keyPath: 'id' })
       }
       request.onsuccess = () => {
-        request.result.transaction('printers', 'readwrite').objectStore('printers').put({
-          id: 'octo-1', kind: 'octoprint', name: 'Garden Printer', host, via: 'direct', formFactor: 'bed-slinger', credentialsRef: null, addedAt: 1
-        })
+        const db = request.result
+        const tx = db.transaction('printers', 'readwrite')
+        tx.objectStore('printers').put(record)
+        tx.oncomplete = () => db.close()
       }
     }, PRINTER_HOST)
     const sent: Array<{ url: string, method: string }> = []
@@ -164,10 +170,12 @@ test.describe('Foreign printer Jobs', () => {
     return sent
   }
 
-  test('Print asks the checklist: Cancel sends nothing, Start sends after three ticks', async ({ page, open }) => {
+  test('Print asks the checklist: Cancel sends nothing, Start sends after three ticks', async ({ page }) => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     const sent = await foreignPrinter(page)
-    await open(`/${slugForAddress('Garden Printer', `http://${PRINTER_HOST}`)}/jobs`)
+    // Open the foreign slug directly: fixtures' open() prepends /boxwood-367a to every non-/print path.
+    await page.goto(`/${slugForAddress('Garden Printer', `http://${PRINTER_HOST}`)}/jobs`)
+    await ready(page)
     const print = page.getByRole('button', { name: 'Print', exact: true }).first()
     await print.click()
     const dlg = page.getByTestId('confirm')
@@ -183,19 +191,24 @@ test.describe('Foreign printer Jobs', () => {
     await expect.poll(() => sent.length).toBe(1)
   })
 
-  test('Upload and print asks the checklist before uploading anything', async ({ page, open }) => {
+  test('Upload and print asks the checklist before uploading anything', async ({ page }) => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     const sent = await foreignPrinter(page)
-    await open(`/${slugForAddress('Garden Printer', `http://${PRINTER_HOST}`)}/jobs`)
+    await page.goto(`/${slugForAddress('Garden Printer', `http://${PRINTER_HOST}`)}/jobs`)
+    await ready(page)
+    // Wait for ForeignPrinterJobs.created() -> connectAll() + listFiles() so the OctoPrint adapter is ready.
+    await expect(page.getByRole('button', { name: 'Print', exact: true }).first()).toBeVisible()
     const file = { name: 'part.gcode', mimeType: 'text/plain', buffer: Buffer.from('G28\n') }
-    await page.locator('input[type="file"]').setInputFiles(file)
+    // Scoped to .foreign-page because AppBar.vue also mounts a hidden input[type="file"].
+    const uploadInput = page.locator('.foreign-page input[type="file"]')
+    await uploadInput.setInputFiles(file)
     const dlg = page.getByTestId('confirm')
     await expectEmptyChecklist(dlg, dlg.getByTestId('confirm-ok'))
     await dlg.getByTestId('confirm-cancel').click()
     await expect(dlg).toHaveCount(0)
     expect(sent).toEqual([])
 
-    await page.locator('input[type="file"]').setInputFiles(file)
+    await uploadInput.setInputFiles(file)
     await tickAll(dlg, dlg.getByTestId('confirm-ok'))
     await dlg.getByTestId('confirm-ok').click()
     await expect.poll(() => sent.length).toBe(1)
