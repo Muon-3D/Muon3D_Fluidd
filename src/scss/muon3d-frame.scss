@@ -89,6 +89,11 @@
   color: var(--m3d-on-accent, #00201e) !important;
 }
 
+/* Light theme: white text on the light accent is 4.29:1; a 15% darker fill gives ~5.6:1 (WCAG AA, axe; KAN-8308). */
+.theme--light .cbtn--primary {
+  background: color-mix(in srgb, var(--m3d-accent) 85%, #000);
+}
+
 .cbtn--danger {
   background: color-mix(in srgb, var(--m3d-danger) 16%, transparent);
   color: var(--m3d-danger) !important;
