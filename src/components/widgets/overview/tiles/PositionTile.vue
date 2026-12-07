@@ -212,4 +212,19 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 .po__motors:focus-visible { outline: 2px solid var(--m3d-focus-ring, var(--m3d-accent)); outline-offset: 2px; }
 .po__err { color: var(--m3d-danger); font-size: 12px; font-weight: 600; }
 .po__off { color: var(--m3d-text-muted); font-size: 12px; }
+
+@container tile (max-width: 260px) {
+  .po__nohome { white-space: normal; line-height: 1.15; }
+}
+@container tile (max-width: 230px) {
+  .po__xyz { gap: 4px; }
+  .po__axis { min-height: 48px; padding: 5px 4px; border-radius: 12px; }
+  .po__top { min-height: 22px; }
+  .po__k { font-size: 11px; }
+  .po__val { margin: 0 -2px; padding: 2px; max-width: calc(100% + 4px); }
+  .po .po__val b, .po .po__input { font-size: 12px; }
+  .po__input { margin: 0 -2px; padding: 2px; width: calc(100% + 4px); }
+  .po__home { width: 22px; height: 22px; border-radius: 7px; }
+  .po__nohome { font-size: 10.5px; }
+}
 </style>

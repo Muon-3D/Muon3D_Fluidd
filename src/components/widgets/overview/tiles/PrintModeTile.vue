@@ -73,9 +73,9 @@ export default class PrintModeTile extends Mixins(OverviewMixin) {
 </script>
 
 <style lang="scss">
-.pm__modes { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
-.pm__mode { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 44px; padding: 8px 4px; border-radius: 12px; background: var(--m3d-fill); color: var(--m3d-text); font: inherit; font-size: 12.5px; cursor: pointer; }
-.pm__mode b { font-weight: 600; }
+.pm__modes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; }
+.pm__mode { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; min-height: 44px; padding: 8px 4px; border-radius: 12px; background: var(--m3d-fill); color: var(--m3d-text); font: inherit; font-size: 12.5px; cursor: pointer; }
+.pm__mode b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .pm__mode span { color: var(--m3d-text-muted); font-size: 11.5px; text-align: center; }
 .pm__mode--on { background: var(--m3d-accent); color: var(--m3d-on-accent, #fff); }
 .pm__mode--on span { color: inherit; opacity: 0.85; }
@@ -84,4 +84,9 @@ export default class PrintModeTile extends Mixins(OverviewMixin) {
 .pm--M .pm__mode span { text-align: left; }
 .pm__none { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
 .pm__none span { color: var(--m3d-text-muted); font-size: 12.5px; }
+
+@container tile (max-width: 230px) {
+  .pm__modes { gap: 4px; }
+  .pm__mode { padding: 6px 2px; border-radius: 10px; font-size: 11px; }
+}
 </style>
