@@ -15,12 +15,12 @@ const seg = (w: any, group: string, label: string) => w.findAll(`[aria-label="${
 afterEach(() => { resetSocket(); handMoveLock.target = null; ownMotion.until = 0 })
 
 describe('PositionTile', () => {
-  it('renders with no data as dashes and not homed', () => {
+  it('renders with no data as not homed, with no per-axis home buttons', () => {
     const w = m(PositionTile, tileStore({ empty: true }))
     expect(w.text()).toContain('Position')
-    // Nothing is homed, so every axis says so and has its own Home (I-542) instead of a number.
     expect(w.findAll('[data-tid="axis-not-homed"]')).toHaveLength(3)
-    expect(w.findAll('[data-tid^="home-"]')).toHaveLength(3)
+    for (const axis of ['x', 'y', 'z']) expect(w.find(`[data-tid="home-${axis}"]`).exists()).toBe(false)
+    expect(w.findAll('[data-tid="position-home-row"] button').wrappers.map(b => b.text().trim())).toEqual(['Home XY', 'Home', 'Motors off'])
     expect(w.find('[data-tid="tile-state"]').text()).toBe('Not homed')
     w.destroy()
   })
@@ -32,34 +32,44 @@ describe('PositionTile', () => {
     w.destroy()
   })
 
-  it('gives only an axis that is not homed its own Home, and refuses while printing', async () => {
-    const homedAll = m(PositionTile, tileStore())
-    expect(homedAll.find('[data-tid="home-z"]').exists()).toBe(false)
-    homedAll.destroy()
+  it('has Home XY, Home, Motors off in one top row, sends G28 X Y / G28 / M84, and hides while printing', async () => {
     const store = tileStore()
     store.state.printer.printer.toolhead.homed_axes = 'xy'
     const w = m(PositionTile, store)
-    expect(w.find('[data-tid="home-x"]').exists()).toBe(false)
-    await w.find('[data-tid="home-z"]').trigger('click')
-    expect(sent()).toEqual(['G28 Z'])
+    for (const axis of ['x', 'y', 'z']) expect(w.find(`[data-tid="home-${axis}"]`).exists()).toBe(false)
+    const buttons = w.findAll('[data-tid="position-home-row"] button')
+    expect(buttons.wrappers.map(b => b.text().trim())).toEqual(['Home XY', 'Home', 'Motors off'])
+    await w.find('[data-tid="home-xy"]').trigger('click')
+    await w.find('[data-tid="home-all"]').trigger('click')
+    await w.find('[data-tid="motors-off"]').trigger('click')
+    expect(sent()).toEqual(['G28 X Y', 'G28', 'M84'])
     w.destroy()
     resetSocket()
     const busyStore = tileStore({ printing: true })
     busyStore.state.printer.printer.toolhead.homed_axes = 'xy'
     const busy = m(PositionTile, busyStore)
     // KAN-2606: mid-print the Home and Motors off controls are not there at all, only a plain line.
-    expect(busy.find('[data-tid="home-z"]').exists()).toBe(false)
+    expect(busy.find('[data-tid="position-home-row"]').exists()).toBe(false)
+    expect(busy.find('[data-tid="home-xy"]').exists()).toBe(false)
+    expect(busy.find('[data-tid="home-all"]').exists()).toBe(false)
     expect(busy.find('[data-tid="motors-off"]').exists()).toBe(false)
     expect(busy.find('[data-tid="position-printing"]').text()).toBe('Moving the toolhead is off while printing.')
     busy.destroy()
   })
 
-  it('has Motors off as a small icon in the header, and no endstops menu', async () => {
-    const w = m(PositionTile, tileStore())
+  it('disables the top row when Klipper is not ready, and has no endstops menu', async () => {
+    const off = tileStore()
+    Vue.set(off.getters, 'printer/getKlippyReady', false)
+    const w = m(PositionTile, off)
     expect(w.find('[data-tid="tile-more"]').exists()).toBe(false)
     expect(w.text()).not.toContain('Endstops')
-    await w.find('[data-tid="motors-off"]').trigger('click')
-    expect(sent()).toEqual(['M84'])
+    const buttons = w.findAll('[data-tid="position-home-row"] button')
+    expect(buttons).toHaveLength(3)
+    for (const b of buttons.wrappers) {
+      expect(b.attributes('disabled')).toBeDefined()
+      await b.trigger('click')
+    }
+    expect(sent()).toEqual([])
     w.destroy()
   })
 })
