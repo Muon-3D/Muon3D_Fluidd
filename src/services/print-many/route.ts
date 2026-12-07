@@ -397,21 +397,21 @@ export function createBluetoothRoute (session: BleFetchSession): PrintRoute {
     kind: 'bluetooth',
     async request (method, path, body, progress, timeoutMs, signal) {
       if (signal?.aborted) throw makeAbortError()
-      if (session.isOpen && !session.isOpen()) {
-        throw new RouteError('bluetooth-lost', 'Bluetooth link lost')
-      }
       const headers = body ? ['content-type', body.contentType] : []
       const payload = body ? toUint8Array(body.bytes) : new Uint8Array(0)
-      const send = session.fetchWithProgress
-        ? session.fetchWithProgress(
-          method,
-          path,
-          headers,
-          payload,
-          progress ? (sent, total) => progress(sent, total) : undefined
-        )
-        : session.fetch(method, path, headers, payload)
       try {
+        if (session.isOpen && !session.isOpen()) {
+          throw new RouteError('bluetooth-lost', 'Bluetooth link lost')
+        }
+        const send = session.fetchWithProgress
+          ? session.fetchWithProgress(
+            method,
+            path,
+            headers,
+            payload,
+            progress ? (sent, total) => progress(sent, total) : undefined
+          )
+          : session.fetch(method, path, headers, payload)
         const answer = await raceRequest(send, timeoutMs, signal)
         return { status: answer.status, json: parseBodyJson(answer.body) }
       } catch (err) {
@@ -531,12 +531,12 @@ export async function resolveRoute (
         }
         if (answering) return deps.lanRoute(apiUrl, entry)
       }
-    } else if (entry.lan?.apiUrl) {
+    } else if (entry.lan?.apiUrl?.trim()) {
       // Discovery already heard this printer answering on LAN.
-      return deps.lanRoute(entry.lan.apiUrl, entry)
-    } else if (!entry.cloud && entry.saved.length > 0) {
+      return deps.lanRoute(urls[0], entry)
+    } else if (!entry.cloud) {
       // Pure browser-saved local printer with no cloud route.
-      return deps.lanRoute(entry.saved[0].apiUrl, entry)
+      return deps.lanRoute(urls[0], entry)
     }
   }
 

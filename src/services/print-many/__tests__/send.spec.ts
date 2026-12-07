@@ -649,4 +649,102 @@ describe('sendMany & sendOne', () => {
     expect(blePeak).toBe(1)
     expect(results.every(r => r.outcome === 'started')).toBe(true)
   })
+
+  it('gives Bluetooth targets their own serial lane without holding general pool slots (NIT 2)', async () => {
+    const b1 = makeTarget('1', 'BLE-1', { route: 'bluetooth' })
+    const b2 = makeTarget('2', 'BLE-2', { route: 'bluetooth' })
+    const b3 = makeTarget('3', 'BLE-3', { route: 'bluetooth' })
+    const l1 = makeTarget('4', 'LAN-1')
+    const l2 = makeTarget('5', 'LAN-2')
+    const l3 = makeTarget('6', 'LAN-3')
+
+    let bleActive = 0
+    let blePeak = 0
+    const bleHold: Array<() => void> = []
+    let lanStarted = 0
+
+    const makeBlockingBle = () => makeFakeRoute({
+      kind: 'bluetooth',
+      onUpload: () => new Promise<PrintRouteResponse>((resolve) => {
+        bleActive++
+        if (bleActive > blePeak) blePeak = bleActive
+        bleHold.push(() => {
+          bleActive--
+          resolve({
+            status: 201,
+            json: {
+              item: { path: 'benchy.gcode', root: 'gcodes', size: GCODE_BYTES.byteLength },
+              print_started: false,
+              print_queued: false
+            }
+          })
+        })
+      })
+    })
+
+    const makeFastLan = () => makeFakeRoute({
+      kind: 'lan',
+      onStart: () => {
+        lanStarted++
+        return { status: 200, json: { result: 'ok' } }
+      }
+    })
+
+    const routes = new Map([
+      [b1.entry.key, makeBlockingBle().route],
+      [b2.entry.key, makeBlockingBle().route],
+      [b3.entry.key, makeBlockingBle().route],
+      [l1.entry.key, makeFastLan().route],
+      [l2.entry.key, makeFastLan().route],
+      [l3.entry.key, makeFastLan().route]
+    ])
+
+    const done = sendMany(
+      makeJob(),
+      [b1, b2, b3, l1, l2, l3],
+      { resolveRoute: routeFromMap(routes) },
+      () => {}
+    )
+
+    // All 3 LAN targets must finish even while BLE-1 is still blocked and BLE-2/BLE-3 wait behind it.
+    await vi.waitFor(() => expect(lanStarted).toBe(3))
+    expect(blePeak).toBe(1)
+    expect(bleHold).toHaveLength(1)
+
+    // Now release the Bluetooth targets one by one.
+    for (let i = 0; i < 3; i++) {
+      await vi.waitFor(() => expect(bleHold.length).toBeGreaterThan(i))
+      expect(blePeak).toBe(1)
+      bleHold[i]()
+    }
+
+    const results = await done
+    expect(blePeak).toBe(1)
+    expect(results.map(r => r.name)).toEqual(['BLE-1', 'BLE-2', 'BLE-3', 'LAN-1', 'LAN-2', 'LAN-3'])
+    expect(results.every(r => r.outcome === 'started')).toBe(true)
+  })
+
+  it('prefers the parsed checksum message over generic HTTP 422 text (NIT 7)', async () => {
+    const target = makeTarget('1', 'CorruptUpload')
+    const fake = makeFakeRoute({
+      onUpload: () => ({ status: 422, json: { error: { message: 'Unprocessable Entity' } } })
+    })
+
+    const result = await sendOne(
+      makeJob(),
+      target,
+      { resolveRoute: () => fake.route },
+      () => {}
+    )
+
+    expect(result).toMatchObject({
+      outcome: 'failed',
+      error: {
+        kind: 'refused',
+        status: 422,
+        message: 'The file the printer wrote does not match its checksum',
+        detail: 'Unprocessable Entity'
+      }
+    })
+  })
 })

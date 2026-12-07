@@ -98,6 +98,11 @@
             {{ brand(tile) }}<template v-if="record(tile).model"> · {{ record(tile).model }}</template>
             · {{ record(tile).via === 'direct' ? 'direct' : `through ${record(tile).m1Name || 'M1'}` }}
           </span>
+          <span
+            v-if="pickOf(tile).ok && warningOf(tile)"
+            class="row__sub tone--warn"
+            data-tid="tile-warning"
+          >{{ warningOf(tile) }}</span>
         </div>
         <tone-pill :tone="tile.tone">
           {{ tile.label }}
@@ -143,12 +148,22 @@ export default class OtherPrinters extends Vue {
   @Prop({ type: String, default: 'print' })
   readonly intent!: PickIntent
 
+  @Prop({ type: Function, default: null })
+  readonly pickabilityFor!: ((tile: PrinterTile) => Pickability) | null
+
+  @Prop({ type: Function, default: null })
+  readonly warningFor!: ((tile: PrinterTile) => string | null) | null
+
   get isPick (): boolean {
     return this.mode === 'pick'
   }
 
   pickOf (tile: PrinterTile): Pickability {
-    return pickable(tile, this.intent)
+    return this.pickabilityFor ? this.pickabilityFor(tile) : pickable(tile, this.intent)
+  }
+
+  warningOf (tile: PrinterTile): string | null {
+    return this.warningFor ? this.warningFor(tile) : null
   }
 
   isSelected (key: string): boolean {

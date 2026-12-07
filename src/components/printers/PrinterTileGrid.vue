@@ -79,6 +79,7 @@
           :disabled="isPick && !pickOf(tile).ok"
           :disabled-reason="isPick ? pickOf(tile).reason : null"
           :pick-action="isPick ? pickActionFor(tile) : null"
+          :warning="isPick ? warningOf(tile) : null"
           @open="$emit('open', tile.entry)"
           @toggle="$emit('toggle', tile.key)"
           @action="$emit('action', tile.entry, $event)"
@@ -123,6 +124,8 @@
         :mode="mode"
         :selected="selected"
         :intent="intent"
+        :pickability-for="pickabilityFor"
+        :warning-for="warningFor"
         @action="onFoundAction"
         @cancel="$emit('found-cancel', $event)"
         @toggle="$emit('toggle', $event)"
@@ -147,6 +150,8 @@
         :mode="mode"
         :selected="selected"
         :intent="intent"
+        :pickability-for="pickabilityFor"
+        :warning-for="warningFor"
         @open="$emit('open-foreign', $event)"
         @forget="$emit('forget-foreign', $event)"
         @toggle="$emit('toggle', $event)"
@@ -261,6 +266,12 @@ export default class PrinterTileGrid extends Vue {
   @Prop({ type: String, default: '' })
   readonly mixedContentNote!: string
 
+  @Prop({ type: Function, default: null })
+  readonly pickabilityFor!: ((tile: PrinterTile) => Pickability) | null
+
+  @Prop({ type: Function, default: null })
+  readonly warningFor!: ((tile: PrinterTile) => string | null) | null
+
   get isPick (): boolean {
     return this.mode === 'pick'
   }
@@ -274,7 +285,11 @@ export default class PrinterTileGrid extends Vue {
   }
 
   pickOf (tile: PrinterTile): Pickability {
-    return pickable(tile, this.intent)
+    return this.pickabilityFor ? this.pickabilityFor(tile) : pickable(tile, this.intent)
+  }
+
+  warningOf (tile: PrinterTile): string | null {
+    return this.warningFor ? this.warningFor(tile) : null
   }
 
   pickActionFor (tile: PrinterTile): CardAction | null {

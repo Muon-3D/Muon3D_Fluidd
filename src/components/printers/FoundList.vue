@@ -129,6 +129,11 @@
             class="row__sub"
           >{{ about(tile) }}</span>
           <span
+            v-if="pickOf(tile).ok && warningOf(tile)"
+            class="row__sub tone--warn"
+            data-tid="tile-warning"
+          >{{ warningOf(tile) }}</span>
+          <span
             v-if="steps(tile)"
             class="row__sub"
             :data-tid="`found-steps-${tile.key}`"
@@ -243,12 +248,22 @@ export default class FoundList extends Vue {
   @Prop({ type: String, default: 'print' })
   readonly intent!: PickIntent
 
+  @Prop({ type: Function, default: null })
+  readonly pickabilityFor!: ((tile: PrinterTile) => Pickability) | null
+
+  @Prop({ type: Function, default: null })
+  readonly warningFor!: ((tile: PrinterTile) => string | null) | null
+
   get isPick (): boolean {
     return this.mode === 'pick'
   }
 
   pickOf (tile: PrinterTile): Pickability {
-    return pickable(tile, this.intent)
+    return this.pickabilityFor ? this.pickabilityFor(tile) : pickable(tile, this.intent)
+  }
+
+  warningOf (tile: PrinterTile): string | null {
+    return this.warningFor ? this.warningFor(tile) : null
   }
 
   isSelected (key: string): boolean {

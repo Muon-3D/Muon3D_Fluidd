@@ -482,30 +482,22 @@
 <script lang="ts">
 import { visibleInterval } from '@/util/visible-interval'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
-import PrinterEntriesMixin from '@/mixins/printer-entries'
+import PrintersPageMixin from '@/mixins/printers-page'
 import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
 import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
-import { activationState } from '@/services/muon-cloud/activate'
-import { bluetoothCarrying, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { discoverPrinters, discoveryState, lanAddresses, lanFetch, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
-import { loadedRecord } from '@/services/muon-cloud/status'
 import { jobPicture } from '@/services/printers-page/pictures'
-import { foreignEntries, savedUpdates, type Directory, type DirectoryEntry } from '@/services/muon-cloud/directory'
+import { savedUpdates } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
 import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
 import {
   needsYou,
-  printersPage,
-  RouteLabelHold,
-  type PrintersPage,
   type PrinterTile,
-  type TileGroup,
-  type TileJob
+  type TileGroup
 } from '@/services/printers-page/model'
-import type { TimeEstimates } from '@/store/printer/types'
 import { shortDuration } from '@/util/short-duration'
 import { eventTargetIsContentEditable } from '@/util/event-helpers'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
@@ -523,9 +515,7 @@ import AddPrinterSheet from '@/components/printers/AddPrinterSheet.vue'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import PrintingNowCard from '@/components/printers/PrintingNowCard.vue'
 import type { FoundChoice } from '@/components/common/AddInstanceDialog.vue'
-import { liveForeign, loadForeign, connectAll, forget as forgetForeign } from '@/services/foreign-printers/live'
-import { blocksForeignHttp } from '@/util/browser-family'
-import { pageBlocksPrinter } from '@/util/page-blocks-printer'
+import { loadForeign, connectAll, forget as forgetForeign } from '@/services/foreign-printers/live'
 
 type View = 'cards' | 'list' | 'bench'
 
@@ -554,9 +544,6 @@ function readView (): View {
  * you're signed in; then what is offline. With nothing yet, it welcomes
  * and helps find the first printer.
  */
-/** Outside the component's reactive data: it is written while the page is computed. */
-const routeHold = new RouteLabelHold()
-
 @Component({
   components: {
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
@@ -576,7 +563,7 @@ const routeHold = new RouteLabelHold()
     PrintingNowCard
   }
 })
-export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, FilesMixin) {
+export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, FilesMixin) {
   query = ''
   /** A print control was just used: the next one waits a moment (a double click is one). */
   controlBusy = false
@@ -585,7 +572,6 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   drawOn = true
   readonly newBench = 'new-bench'
   readonly otherActions = OTHER_ACTIONS
-  readonly mixedContentNote = "Firefox and Safari block this page (https) from talking to a printer on plain http — that's mixed content. Chrome can reach printers on your network: open Control in Chrome."
   addSheetOpen = false
   dragging: string | null = null
   dropTarget: string | null = null
@@ -661,45 +647,6 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   /** Opened from here, a printer's own page follows. */
   afterOpen () {
     this.$router.push(printerHomePath()).catch(() => {})
-  }
-
-  /** The print on the printer Fluidd is on now, from its own socket. */
-  get activeJob (): TileJob | null {
-    if (!this.printerPrinting && !this.printerPaused) return null
-    const printer = this.$store.state.printer.printer
-    const estimates = this.$store.getters['printer/getTimeEstimates'] as TimeEstimates
-    const left = (estimates.eta - Date.now()) / 1000
-    return {
-      file: printer.print_stats?.filename || null,
-      progress: Math.floor((this.$store.getters['printer/getPrintProgress'] as number) * 100),
-      secondsLeft: left > 0 ? left : null,
-      layer: (this.$store.getters['printer/getPrintLayer'] as number) || null,
-      layers: (this.$store.getters['printer/getPrintLayers'] as number) || null,
-      nozzle: typeof printer.extruder?.temperature === 'number' ? Math.round(printer.extruder.temperature) : null,
-      bed: typeof printer.heater_bed?.temperature === 'number' ? Math.round(printer.heater_bed.temperature) : null,
-      nozzleTarget: typeof printer.extruder?.target === 'number' ? printer.extruder.target : null,
-      bedTarget: typeof printer.heater_bed?.target === 'number' ? printer.heater_bed.target : null,
-      material: loadedRecord(printer.save_variables?.variables) ?? null
-    }
-  }
-
-  get page (): PrintersPage {
-    const directory: Directory = {
-      ...this.directory,
-      foreign: foreignEntries(liveForeign.records.map(r => ({ record: r, status: liveForeign.status[r.id] ?? null })))
-    }
-    return printersPage({
-      directory,
-      groups: this.account && !this.deletionPending ? cloudState.layout.groups : [],
-      status: cloudState.status,
-      activeJob: this.activeJob,
-      signedIn: !!this.account,
-      routeHold
-    })
-  }
-
-  get mixedContentBlocked (): boolean {
-    return blocksForeignHttp() && this.page.other.some(tile => pageBlocksPrinter(`http://${tile.entry.host}`))
   }
 
   openForeign (tile: PrinterTile) {
@@ -819,34 +766,6 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     return !!(this.printingNow.length || this.shownGroups.length || this.foundShown.length || this.otherShown.length || this.offlineShown.length)
   }
 
-  foundActionsFor (tile: PrinterTile) {
-    return this.foundActions(tile.entry)
-  }
-
-  offlineActionsFor (tile: PrinterTile) {
-    return this.actionsFor(tile.entry)
-  }
-
-  onFoundRow (tile: PrinterTile, id: string) {
-    return this.onFoundAction(tile.entry, id)
-  }
-
-  connectSteps (tile: PrinterTile): string | null {
-    const id = tile.entry.endpointId ?? tile.entry.nearby?.endpointId ?? ''
-    if (!id || !wantsBluetoothFor(id)) return null
-    const at = bluetoothCarrying(id) ? 2 : activationState.switching === id ? 1 : 0
-    const names = [`Finding ${tile.name}`, 'Connecting', 'Opening']
-    return names.map((n, i) => i === at ? `[${n}]` : n).join(' > ')
-  }
-
-  onFoundCancel (tile: PrinterTile) {
-    this.cancelOpen(tile.entry)
-  }
-
-  onOfflineRow (tile: PrinterTile, id: string) {
-    return this.onAction(tile.entry, id)
-  }
-
   /** Grid or List, on every size. */
   get tileVariant (): 'card' | 'row' {
     return this.view === 'list' ? 'row' : 'card'
@@ -900,11 +819,6 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   onPickFound (key: string) {
     const tile = this.page.found.find(t => t.key === key)
     if (tile) this.openFoundEntry(tile.entry)
-  }
-
-  onFoundAction (e: DirectoryEntry, id: string) {
-    if (id === 'set-up' || id === 'nearby-info') return this.openFoundEntry(e)
-    return this.onAction(e, id)
   }
 
   // -- groups (the account's, U6) --------------------------------------------

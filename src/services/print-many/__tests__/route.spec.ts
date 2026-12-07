@@ -273,6 +273,23 @@ describe('resolveRoute', () => {
     await expect(resolveRoute(entry, {})).rejects.toBeInstanceOf(RouteError)
     await expect(resolveRoute(entry, {})).rejects.toMatchObject({ kind: 'offline' })
   })
+
+  it('uses the first non-empty trimmed saved LAN address consistently when saved[0] is blank (NIT 3)', async () => {
+    const lanRoute = vi.fn((url: string) => stubRoute('lan', url))
+    const entry = makeEntry({
+      section: 'local',
+      cloud: undefined,
+      lan: undefined,
+      saved: [
+        { name: 'Blank', apiUrl: '   ', socketUrl: '', active: false },
+        { name: 'Valid', apiUrl: '  http://192.168.1.50  ', socketUrl: 'ws://192.168.1.50/websocket', active: false }
+      ]
+    })
+
+    const resolved = await resolveRoute(entry, { lanRoute })
+    expect(resolved.kind).toBe('lan')
+    expect(lanRoute).toHaveBeenCalledWith('http://192.168.1.50', entry)
+  })
 })
 
 describe('route adapters', () => {
@@ -371,6 +388,14 @@ describe('route adapters', () => {
       fetch: vi.fn()
     }
     await expect(createBluetoothRoute(closedSession).request('GET', '/server/info'))
+      .rejects.toMatchObject({ kind: 'bluetooth-lost', message: 'Bluetooth link lost' })
+
+    // Synchronous throw from a freed WASM handle must also map to RouteError('bluetooth-lost') (NIT 5).
+    const throwingSession: BleFetchSession = {
+      isOpen: () => true,
+      fetch: () => { throw new Error('null pointer passed to rust') }
+    }
+    await expect(createBluetoothRoute(throwingSession).request('GET', '/server/info'))
       .rejects.toMatchObject({ kind: 'bluetooth-lost', message: 'Bluetooth link lost' })
   })
 })
