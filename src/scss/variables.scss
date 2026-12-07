@@ -26,12 +26,13 @@ $dialog-card-actions-padding: 0 16px 16px;
 
 $tooltip-background-color: #e8ecee;
 
+// Jack, 7 Dec (I-857): #191919 page, #1F1F1F cards, #303030 the raised grey.
 $material-dark: (
-  'background': #13171a,
-  'cards': #1a1f22,
+  'background': #191919,
+  'cards': #1f1f1f,
   'table': (
-    'active': #212629,
-    'hover': #212629
+    'active': #303030,
+    'hover': #303030
   ),
   'text': (
     'theme': #e8ecee,
@@ -45,16 +46,16 @@ $material-dark: (
 );
 
 $material-dark-elevation-colors: (
-  '0': #13171a,
-  '1': #1a1f22,
-  '2': #1a1f22,
-  '3': #212629,
-  '4': #212629,
-  '6': #222729,
-  '8': #222729,
-  '12': #222729,
-  '16': #222729,
-  '24': #222729
+  '0': #191919,
+  '1': #1f1f1f,
+  '2': #1f1f1f,
+  '3': #303030,
+  '4': #303030,
+  '6': #303030,
+  '8': #303030,
+  '12': #303030,
+  '16': #303030,
+  '24': #303030
 );
 
 $timeline-divider-width: 48px;

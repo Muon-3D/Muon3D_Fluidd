@@ -109,7 +109,7 @@ for (const theme of ['light', 'dark'] as const) {
     await expect(page.locator(box)).toBeVisible()
     const look = await page.locator('#muon-loader').evaluate(el => ({ bg: getComputedStyle(el).backgroundColor, canvasInside: !!el.querySelector('canvas') }))
     expect(look.canvasInside).toBe(true)
-    expect(look.bg).toBe(theme === 'light' ? 'rgb(242, 242, 247)' : 'rgb(0, 0, 0)')
+    expect(look.bg).toBe(theme === 'light' ? 'rgb(242, 242, 247)' : 'rgb(25, 25, 25)')
   })
 }
 

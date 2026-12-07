@@ -16,7 +16,8 @@ export async function expectTheme (page: Page, theme: ResolvedTheme) {
   await expect(body).not.toHaveClass(new RegExp(`\\btheme--${theme === 'dark' ? 'light' : 'dark'}\\b`))
   await expect(html).toHaveAttribute('data-theme', theme)
   await expect(html).toHaveAttribute('data-m3d-style', 'glass')
-  const backgrounds = theme === 'dark' ? ['#000000', '#000'] : ['#f2f2f7']
+  // Dark is Jack's page grey (I-857), shared with Control.
+  const backgrounds = theme === 'dark' ? ['#191919'] : ['#f2f2f7']
   await expect.poll(() => page.evaluate(() =>
     getComputedStyle(document.body).getPropertyValue('--m3d-bg').trim()
   )).toMatch(new RegExp(`^(?:${backgrounds.join('|')})$`))
