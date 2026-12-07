@@ -201,10 +201,31 @@ function same (a: Norm, b: Norm): boolean {
 
 // ------------------------------------------------------------------ tests --
 
+/**
+ * Where Control differs from the design system on purpose, with who asked. Each is
+ * pinned to its own value, so a change on either side still fails a test.
+ * Jack, 7 Dec 2026 (I-857, KAN-9080): Control's dark greys are #191919, #1F1F1F and #303030.
+ */
+const CONTROL_ONLY: Record<string, string> = {
+  '--m3d-bg (dark)': '#191919',
+  '--m3d-surface (dark)': '#1f1f1f',
+  '--m3d-surface-2 (dark)': '#303030',
+  '--m3d-raised (dark)': '#303030'
+}
+
 describe('Control glass tokens match the vendored design system', () => {
+  for (const [key, value] of Object.entries(CONTROL_ONLY)) {
+    const [name, theme] = [key.split(' ')[0], key.slice(key.indexOf('(') + 1, -1) as Theme]
+    it(`${key} is Control's own ${value} (I-857)`, () => {
+      const raw = controlLookup(theme, true)(name)
+      expect(raw && normalise(resolveVars(raw, controlLookup(theme, true), theme))).toEqual(normalise(value))
+    })
+  }
+
   for (const { name, themed } of CORE_TOKENS) {
     const themes: Array<Theme | 'any'> = themed ? ['dark', 'light'] : ['any']
     for (const theme of themes) {
+      if (`${name} (${theme})` in CONTROL_ONLY) continue
       it(`${name} (${theme}) equals Control`, () => {
         const controlRaw = controlLookup(theme, themed)(name)
         const dsRawFound = dsLookup(theme, themed)(name)
