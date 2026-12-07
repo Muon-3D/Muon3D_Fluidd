@@ -36,13 +36,16 @@ import {
   parseLibraryProject,
   parseLibrarySaved,
   parseLibraryStatus,
+  parseManyResult,
   parsePrintDecision,
   parseQueueAnswer,
   parseRequest,
   type BridgePrinter,
+  type ManyPrintParams,
   type PrintMode,
   type Welcome
 } from '../vendor/printer-client/bridge/protocol'
+import { cancelledError } from '../vendor/printer-client/errors/parse'
 import { createFluiddAdapter } from '../adapter'
 import { startSlicerHost } from '../host'
 import { createFluiddLibrary } from '../library'
@@ -158,9 +161,13 @@ describe('vectors: messages, as the host reads them', () => {
   }
   for (const c of messages.answers as any[]) {
     it(`answer: ${c.name}`, () => {
-      const read = c.op === 'queue.add' ? parseQueueAnswer(c.result) : parsePrintDecision(c.result, c.paths as string[], c.mode as PrintMode)
+      const read = c.op === 'queue.add'
+        ? parseQueueAnswer(c.result)
+        : c.op === 'print.many'
+          ? parseManyResult(subst(c.result))
+          : parsePrintDecision(c.result, c.paths as string[], c.mode as PrintMode)
       if (c.expect === 'refused') return expect(read).toBeNull()
-      expect(read).toEqual(c.expect)
+      expect(read).toEqual(subst(c.expect))
     })
   }
 })
@@ -271,7 +278,7 @@ interface LibraryConfig {
 
 let scenarios = 0
 
-async function runScenario (c: { selected: string | null, capabilities?: string[], library?: LibraryConfig, steps: Step[] }) {
+async function runScenario (c: { selected: string | null, capabilities?: string[], library?: LibraryConfig, printMany?: boolean, steps: Step[] }) {
   const printers: Record<string, Live> = {}
   for (const [name, p] of Object.entries(hostCases.printers as Record<string, Record<string, unknown>>)) {
     printers[name] = { ...newPrinter(name), bridge: subst(p) as BridgePrinter }
@@ -281,7 +288,9 @@ async function runScenario (c: { selected: string | null, capabilities?: string[
   let dialogs = 0
   let asked: string | null = null
   let dialog: Step['dialog']
+  let duringSelect: string | null | undefined
   let cancelRequest: (() => void) | null = null
+  const manyCalls: string[] = []
   const moonraker = fakeMoonraker(printers, () => selected)
 
   // The account's Library: Fluidd's handlers and its Library service, over an in-memory model service. Each scenario
@@ -320,7 +329,22 @@ async function runScenario (c: { selected: string | null, capabilities?: string[
       if (dialog === 'upload-only' || dialog === 'close') return { choice: 'upload-only' }
       if (dialog === 'print-unticked') return { choice: 'print', plateClear: false }
       return { choice: 'print', plateClear: dialog === 'print-ticked' || req.plateClear === 'not-needed' }
-    }
+    },
+    ...(c.printMany
+      ? {
+          printMany: async (params: ManyPrintParams) => {
+            if (dialog === 'close') throw cancelledError()
+            manyCalls.push(`print.many ${params.name} ${params.intent}`)
+            if (duringSelect !== undefined) {
+              selected = duringSelect
+              host.printerChanged()
+            }
+            return {
+              results: Object.values(printers).map(p => ({ key: p.bridge.key, name: p.bridge.name, outcome: 'started' as const }))
+            }
+          }
+        }
+      : {})
   })
 
   const welcomed: { welcome: Welcome, port: MessagePort }[] = []
@@ -361,10 +385,12 @@ async function runScenario (c: { selected: string | null, capabilities?: string[
       moonraker.calls.length = 0
       service.writes.length = 0
       browsed.length = 0
+      manyCalls.length = 0
       service.whileUploading(null)
       dialogs = 0
       asked = null
       dialog = step.dialog
+      duringSelect = step.during && 'select' in step.during ? step.during.select : undefined
       moonraker.during = null
       cancelRequest = null
       if ('select' in step && !step.request && !step.upload) {
@@ -424,9 +450,9 @@ async function runScenario (c: { selected: string | null, capabilities?: string[
         expect((got.error as { kind: string }).kind, `${what}: ${JSON.stringify(got.error)}`).toBe(step.expect.error)
       } else {
         expect(got.error, `${what}: ${JSON.stringify(got.error)}`).toBeUndefined()
-        expectPartial(got.result, step.expect.result, what)
+        expectPartial(got.result, subst(step.expect.result) as Record<string, unknown>, what)
       }
-      expect([...moonraker.calls, ...service.writes, ...browsed], `${what}: the printer's and the Library's writes`).toEqual(step.calls ?? [])
+      expect([...moonraker.calls, ...service.writes, ...browsed, ...manyCalls], `${what}: the printer's and the Library's writes`).toEqual(step.calls ?? [])
       if (step.dialog === undefined) expect(dialogs, `${what}: no dialog`).toBe(0)
       if (step.asked !== undefined) expect(asked, `${what}: the dialog's Plate is clear`).toBe(step.asked)
     }

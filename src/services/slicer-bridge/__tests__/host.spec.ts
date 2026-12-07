@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { startSlicerHost } from '../host'
 import * as statusFeed from '../statusFeed'
 import type { FluiddSelection } from '../selection'
-import type { ConfirmAnswer, ConfirmRequest } from '../vendor/printer-client/bridge/host'
+import type { ConfirmAnswer, ConfirmRequest, HostAdapter } from '../vendor/printer-client/bridge/host'
 import { fakeMoonraker, newPrinter } from './moonraker'
 
 const WALNUT_ID = 'a'.repeat(64)
@@ -54,7 +54,7 @@ const cloudSelection = (id: string, name: string): FluiddSelection => ({
 })
 
 /** The frame: hello, then the port's messages in order. */
-async function setup (initial: FluiddSelection) {
+async function setup (initial: FluiddSelection, extra: { printMany?: HostAdapter['printMany'] } = {}) {
   let selection = initial
   const store = fakeStore()
   const printers = { walnut: newPrinter('walnut'), oak: newPrinter('oak') }
@@ -62,7 +62,8 @@ async function setup (initial: FluiddSelection) {
   const listeners = new Set<(e: MessageEvent) => void>()
   const target = { addEventListener: (_t: string, l: any) => { listeners.add(l) }, removeEventListener: (_t: string, l: any) => { listeners.delete(l) } }
   let port: MessagePort | null = null
-  const contentWindow = { postMessage: (_m: unknown, _o: string, transfer: unknown[]) => { port = transfer[0] as MessagePort } }
+  let welcome: any = null
+  const contentWindow = { postMessage: (m: unknown, _o: string, transfer: unknown[]) => { welcome = m; port = transfer[0] as MessagePort } }
   const frame = { contentWindow, src: '' } as unknown as HTMLIFrameElement
   const dialogs: ConfirmRequest[] = []
   const host = startSlicerHost({
@@ -77,6 +78,7 @@ async function setup (initial: FluiddSelection) {
       dialogs.push(request)
       return { choice: 'upload-only' }
     },
+    printMany: extra.printMany,
     theme: 'dark',
     hostVersion: 'test',
     target
@@ -115,6 +117,7 @@ async function setup (initial: FluiddSelection) {
   }
   return {
     host,
+    welcome,
     store,
     moonraker,
     received,
@@ -238,6 +241,46 @@ describe('Fluidd\'s host', () => {
     // The host read the printer's history itself: no job yet, so nothing on the plate, and no tick asked.
     expect(t.dialogs[0].plateClear).toBe('not-needed')
     expect(t.moonraker.calls).toEqual(['upload walnut a.gcode'])
+    t.close()
+  })
+
+  it('grants print.many, forwards per-printer progress and answers results', async () => {
+    const t = await setup(cloudSelection(WALNUT_ID, 'Walnut'), {
+      printMany: async (params, progress) => {
+        progress({ key: WALNUT_ID, name: 'Walnut', phase: 'uploading', sent: 4, total: 4 })
+        progress({ key: OAK_ID, name: 'Oak', phase: 'starting', sent: null, total: null })
+        return {
+          results: [
+            { key: WALNUT_ID, name: 'Walnut', outcome: 'started' },
+            { key: OAK_ID, name: 'Oak', outcome: 'started' }
+          ]
+        }
+      }
+    })
+    expect(t.welcome.capabilities).toContain('print.many')
+    const bytes = new TextEncoder().encode('G28\n')
+    const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('')
+    const id = t.send('print.many', {
+      printer: null,
+      name: 'a.gcode',
+      body: bytes.buffer,
+      checksum: digest,
+      intent: 'print',
+      summary: { printerModel: 'Muon3D M1', nozzleMm: 0.4, material: 'PLA', seconds: 120 }
+    })
+    const answer = await t.receive(m => m.re === id && !('progress' in m))
+    expect(answer.printer).toBeNull()
+    expect(answer.result).toEqual({
+      results: [
+        { key: WALNUT_ID, name: 'Walnut', outcome: 'started' },
+        { key: OAK_ID, name: 'Oak', outcome: 'started' }
+      ]
+    })
+    const progress = t.received.filter(m => m.re === id && 'progress' in m).map(m => m.progress)
+    expect(progress).toEqual([
+      { many: { key: WALNUT_ID, name: 'Walnut', phase: 'uploading', sent: 4, total: 4 } },
+      { many: { key: OAK_ID, name: 'Oak', phase: 'starting', sent: null, total: null } }
+    ])
     t.close()
   })
 })

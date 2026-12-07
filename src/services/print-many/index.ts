@@ -40,3 +40,12 @@ export {
   type SendStep,
   type SendTarget
 } from './send'
+
+export {
+  tilePickability,
+  tilePrinterModel,
+  tileWarning,
+  toManyPrinterResult,
+  toManyProgress,
+  type TileLoadedFacts
+} from './compatibility'

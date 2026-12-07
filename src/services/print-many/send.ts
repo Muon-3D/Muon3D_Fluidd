@@ -106,7 +106,8 @@ export interface SendDeps {
 
 interface InternalOptions {
   getUploadBody?: () => UploadBody;
-  withBluetoothLock?: <T>(fn: () => Promise<T>, signal?: AbortSignal) => Promise<T>;
+  /** Enqueues a resolved Bluetooth target onto the dedicated serial BLE lane without holding a pool slot. */
+  enqueueBluetooth?: (routeKind: PrintRouteKind, run: () => Promise<SendResult>) => void;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -178,8 +179,12 @@ function mapPrinterError (parsed: PrinterError, rawBody?: unknown): SendError {
   if (parsed.kind === 'lost' || parsed.kind === 'timeout') {
     return makeSendError('lost', "Connection lost: the printer didn't answer", { detail: parsed.detail })
   }
-  // Moonraker or gateway refusal: prefer the printer's own cleaned error text.
   const detail = parsed.detail || answerText(rawBody) || ''
+  // HTTP 422 checksum mismatch: Moonraker often returns generic "Unprocessable Entity"; prefer the parsed message.
+  if (parsed.kind === 'checksum') {
+    return makeSendError('refused', parsed.message, { status, detail })
+  }
+  // Moonraker or gateway refusal: prefer the printer's own cleaned error text.
   const message = detail || parsed.message
   return makeSendError('refused', message, { status, detail })
 }
@@ -305,7 +310,7 @@ async function sendOneInternal (
   onUpdate: (key: string, step: SendStep) => void,
   signal: AbortSignal | undefined,
   internal: InternalOptions
-): Promise<SendResult> {
+): Promise<SendResult | null> {
   const finish = (result: SendResult): SendResult => {
     onUpdate(target.key, { phase: 'done', result })
     return result
@@ -333,6 +338,20 @@ async function sendOneInternal (
   const access = printAccess(target.entry)
   if (!access.ok) {
     return fail(makeSendError('forbidden', access.reason ?? FORBIDDEN_MESSAGE))
+  }
+
+  const printerId = target.entry.endpointId ?? target.entry.cloud?.id ?? target.entry.nearby?.endpointId ?? null
+  const chosen = deps.routeDeps?.chosenRoute?.(target.entry) ?? null
+  const knownBluetooth = chosen !== null
+    ? chosen === 'bluetooth'
+    : (target.entry.route === 'bluetooth' ||
+        (!!printerId && deps.routeDeps?.wantsBluetooth?.(printerId) === true))
+  if (knownBluetooth && internal.enqueueBluetooth) {
+    // Run route resolution (which may open GATT / BLE) + transfer on the dedicated serial BLE lane.
+    internal.enqueueBluetooth('bluetooth', () => sendOneInternal(job, target, deps, onUpdate, signal, {
+      getUploadBody: internal.getUploadBody
+    }) as Promise<SendResult>)
+    return null
   }
 
   let route: PrintRoute
@@ -544,14 +563,11 @@ async function sendOneInternal (
     })
   }
 
-  // A printer Fluidd has selected over Bluetooth reaches it on the same link: it takes the lock too.
-  const onBluetooth = route.kind === 'bluetooth' || target.entry.route === 'bluetooth'
-  if (onBluetooth && internal.withBluetoothLock) {
-    try {
-      return await internal.withBluetoothLock(runOnRoute, signal)
-    } catch (err) {
-      return fail(mapThrownError(err, { routeKind: route.kind, signal }), { route: route.kind })
-    }
+  // A route discovered to be Bluetooth via auto-fallback still moves to the serial BLE lane.
+  const onBluetooth = route.kind === 'bluetooth' || knownBluetooth
+  if (onBluetooth && internal.enqueueBluetooth) {
+    internal.enqueueBluetooth(route.kind, runOnRoute)
+    return null
   }
 
   return runOnRoute()
@@ -561,20 +577,21 @@ async function sendOneInternal (
  * Sends a single G-code job to one printer.
  * Used directly by `sendMany` and by UI retry actions for a single printer.
  */
-export function sendOne (
+export async function sendOne (
   job: SendJob,
   target: SendTarget,
   deps: SendDeps,
   onUpdate: (key: string, step: SendStep) => void,
   signal?: AbortSignal
 ): Promise<SendResult> {
-  return sendOneInternal(job, target, deps, onUpdate, signal, {})
+  return (await sendOneInternal(job, target, deps, onUpdate, signal, {})) as SendResult
 }
 
 /**
  * Sends one G-code job to `targets`, running at most `concurrency` (default 3)
  * printers at once. Every target is independent: one failure never stops the rest.
- * Bluetooth targets are serialized one at a time on the radio.
+ * Bluetooth targets run on their own serial lane so waiting for the BLE radio
+ * never holds one of the general concurrency slots.
  */
 export async function sendMany (
   job: SendJob,
@@ -602,24 +619,42 @@ export async function sendMany (
     return cachedBody as UploadBody
   }
 
-  // Serialize Bluetooth targets one at a time without blocking non-BLE routes.
+  // Dedicated serial lane for Bluetooth targets: runs one at a time without occupying the general pool.
   let bleTail: Promise<void> = Promise.resolve()
-  async function withBluetoothLock<T> (fn: () => Promise<T>, lockSignal?: AbortSignal): Promise<T> {
+  const bleTasks: Promise<void>[] = []
+  const enqueueBluetooth = (index: number, routeKind: PrintRouteKind, run: () => Promise<SendResult>) => {
+    const target = targets[index]
     const previous = bleTail
     let release: () => void = () => {}
     const current = new Promise<void>((resolve) => { release = resolve })
     bleTail = previous.then(() => current, () => current)
-    try {
-      await raceWithAbort(previous, lockSignal)
-      if (lockSignal?.aborted) {
-        const err = new Error('The request was aborted')
-        err.name = 'AbortError'
-        throw err
+    const task = (async () => {
+      try {
+        await raceWithAbort(previous, signal)
+        if (signal?.aborted) {
+          const err = new Error('The request was aborted')
+          err.name = 'AbortError'
+          throw err
+        }
+        results[index] = await run()
+      } catch (err) {
+        const sendError = mapThrownError(err, { routeKind, signal })
+        const failed: SendResult = {
+          key: target.key,
+          name: target.name,
+          outcome: 'failed',
+          route: routeKind,
+          reason: sendError.message,
+          message: sendError.message,
+          error: sendError
+        }
+        onUpdate(target.key, { phase: 'done', result: failed })
+        results[index] = failed
+      } finally {
+        release()
       }
-      return await fn()
-    } finally {
-      release()
-    }
+    })()
+    bleTasks.push(task)
   }
 
   const limit = Math.max(1, Math.floor(deps.concurrency ?? MAX_CONCURRENT_SENDS))
@@ -631,17 +666,23 @@ export async function sendMany (
     Array.from({ length: workerCount }, async () => {
       while (nextIndex < targets.length) {
         const index = nextIndex++
-        results[index] = await sendOneInternal(
+        const result = await sendOneInternal(
           job,
           targets[index],
           deps,
           onUpdate,
           signal,
-          { getUploadBody, withBluetoothLock }
+          {
+            getUploadBody,
+            enqueueBluetooth: (routeKind, run) => enqueueBluetooth(index, routeKind, run)
+          }
         )
+        if (result !== null) results[index] = result
       }
     })
   )
+
+  await Promise.all(bleTasks)
 
   return results
 }

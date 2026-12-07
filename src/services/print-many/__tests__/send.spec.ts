@@ -649,4 +649,169 @@ describe('sendMany & sendOne', () => {
     expect(blePeak).toBe(1)
     expect(results.every(r => r.outcome === 'started')).toBe(true)
   })
+
+  it('gives Bluetooth targets their own serial lane without holding general pool slots (NIT 2)', async () => {
+    const b1 = makeTarget('1', 'BLE-1', { route: 'bluetooth' })
+    const b2 = makeTarget('2', 'BLE-2', { route: 'bluetooth' })
+    const b3 = makeTarget('3', 'BLE-3', { route: 'bluetooth' })
+    const l1 = makeTarget('4', 'LAN-1')
+    const l2 = makeTarget('5', 'LAN-2')
+    const l3 = makeTarget('6', 'LAN-3')
+
+    let bleActive = 0
+    let blePeak = 0
+    const bleHold: Array<() => void> = []
+    let lanStarted = 0
+
+    const makeBlockingBle = () => makeFakeRoute({
+      kind: 'bluetooth',
+      onUpload: () => new Promise<PrintRouteResponse>((resolve) => {
+        bleActive++
+        if (bleActive > blePeak) blePeak = bleActive
+        bleHold.push(() => {
+          bleActive--
+          resolve({
+            status: 201,
+            json: {
+              item: { path: 'benchy.gcode', root: 'gcodes', size: GCODE_BYTES.byteLength },
+              print_started: false,
+              print_queued: false
+            }
+          })
+        })
+      })
+    })
+
+    const makeFastLan = () => makeFakeRoute({
+      kind: 'lan',
+      onStart: () => {
+        lanStarted++
+        return { status: 200, json: { result: 'ok' } }
+      }
+    })
+
+    const routes = new Map([
+      [b1.entry.key, makeBlockingBle().route],
+      [b2.entry.key, makeBlockingBle().route],
+      [b3.entry.key, makeBlockingBle().route],
+      [l1.entry.key, makeFastLan().route],
+      [l2.entry.key, makeFastLan().route],
+      [l3.entry.key, makeFastLan().route]
+    ])
+
+    const done = sendMany(
+      makeJob(),
+      [b1, b2, b3, l1, l2, l3],
+      { resolveRoute: routeFromMap(routes) },
+      () => {}
+    )
+
+    // All 3 LAN targets must finish even while BLE-1 is still blocked and BLE-2/BLE-3 wait behind it.
+    await vi.waitFor(() => expect(lanStarted).toBe(3))
+    expect(blePeak).toBe(1)
+    expect(bleHold).toHaveLength(1)
+
+    // Now release the Bluetooth targets one by one.
+    for (let i = 0; i < 3; i++) {
+      await vi.waitFor(() => expect(bleHold.length).toBeGreaterThan(i))
+      expect(blePeak).toBe(1)
+      bleHold[i]()
+    }
+
+    const results = await done
+    expect(blePeak).toBe(1)
+    expect(results.map(r => r.name)).toEqual(['BLE-1', 'BLE-2', 'BLE-3', 'LAN-1', 'LAN-2', 'LAN-3'])
+    expect(results.every(r => r.outcome === 'started')).toBe(true)
+  })
+
+  it('prefers the parsed checksum message over generic HTTP 422 text (NIT 7)', async () => {
+    const target = makeTarget('1', 'CorruptUpload')
+    const fake = makeFakeRoute({
+      onUpload: () => ({ status: 422, json: { error: { message: 'Unprocessable Entity' } } })
+    })
+
+    const result = await sendOne(
+      makeJob(),
+      target,
+      { resolveRoute: () => fake.route },
+      () => {}
+    )
+
+    expect(result).toMatchObject({
+      outcome: 'failed',
+      error: {
+        kind: 'refused',
+        status: 422,
+        message: 'The file the printer wrote does not match its checksum',
+        detail: 'Unprocessable Entity'
+      }
+    })
+  })
+
+  it('uses chosenRoute when deciding knownBluetooth so explicit bluetooth serializes resolution and explicit lan stays on the pool', async () => {
+    // 1. Explicit chosenRoute === 'bluetooth' without entry.route === 'bluetooth' still serializes route resolution
+    //    and never occupies the general concurrency pool.
+    const b1 = makeTarget('1', 'ChosenBLE-1')
+    const b2 = makeTarget('2', 'ChosenBLE-2')
+    const b3 = makeTarget('3', 'ChosenBLE-3')
+    const l1 = makeTarget('4', 'ExplicitLAN', {
+      route: 'bluetooth',
+      lan: {
+        host: '192.168.1.40',
+        apiUrl: 'http://192.168.1.40',
+        name: 'ExplicitLAN',
+        endpointId: '4'.padEnd(64, '0'),
+        link: { phase: 'linked' }
+      }
+    })
+
+    let bleResolveActive = 0
+    let bleResolvePeak = 0
+    const bleResolveHolds: Array<() => void> = []
+    let lanStarted = false
+
+    const lanFake = makeFakeRoute({
+      kind: 'lan',
+      onStart: () => {
+        lanStarted = true
+        return { status: 200, json: { result: 'ok' } }
+      }
+    })
+
+    const done = sendMany(
+      makeJob(),
+      [b1, b2, b3, l1],
+      {
+        routeDeps: {
+          chosenRoute: (entry) => (entry.key === l1.entry.key ? 'lan' : 'bluetooth'),
+          lanRoute: () => lanFake.route,
+          bluetoothRoute: async () => new Promise<PrintRoute>((resolve) => {
+            bleResolveActive++
+            if (bleResolveActive > bleResolvePeak) bleResolvePeak = bleResolveActive
+            bleResolveHolds.push(() => {
+              bleResolveActive--
+              resolve(makeFakeRoute({ kind: 'bluetooth' }).route)
+            })
+          })
+        }
+      },
+      () => {}
+    )
+
+    // Explicit LAN target (even though entry.route === 'bluetooth') must not wait behind the BLE lane.
+    await vi.waitFor(() => expect(lanStarted).toBe(true))
+    expect(bleResolvePeak).toBe(1)
+    expect(bleResolveHolds).toHaveLength(1)
+
+    for (let i = 0; i < 3; i++) {
+      await vi.waitFor(() => expect(bleResolveHolds.length).toBeGreaterThan(i))
+      expect(bleResolvePeak).toBe(1)
+      bleResolveHolds[i]()
+    }
+
+    const results = await done
+    expect(bleResolvePeak).toBe(1)
+    expect(results.every(r => r.outcome === 'started')).toBe(true)
+    expect(results[3].route).toBe('lan')
+  })
 })

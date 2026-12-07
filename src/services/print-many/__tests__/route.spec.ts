@@ -273,6 +273,23 @@ describe('resolveRoute', () => {
     await expect(resolveRoute(entry, {})).rejects.toBeInstanceOf(RouteError)
     await expect(resolveRoute(entry, {})).rejects.toMatchObject({ kind: 'offline' })
   })
+
+  it('uses the first non-empty trimmed saved LAN address consistently when saved[0] is blank (NIT 3)', async () => {
+    const lanRoute = vi.fn((url: string) => stubRoute('lan', url))
+    const entry = makeEntry({
+      section: 'local',
+      cloud: undefined,
+      lan: undefined,
+      saved: [
+        { name: 'Blank', apiUrl: '   ', socketUrl: '', active: false },
+        { name: 'Valid', apiUrl: '  http://192.168.1.50  ', socketUrl: 'ws://192.168.1.50/websocket', active: false }
+      ]
+    })
+
+    const resolved = await resolveRoute(entry, { lanRoute })
+    expect(resolved.kind).toBe('lan')
+    expect(lanRoute).toHaveBeenCalledWith('http://192.168.1.50', entry)
+  })
 })
 
 describe('route adapters', () => {
@@ -316,6 +333,37 @@ describe('route adapters', () => {
         headers: { 'Content-Type': 'multipart/form-data; boundary=abc' }
       })
     )
+  })
+
+  it('createSelectedRoute refuses with RouteError(offline) when isSelected becomes false', async () => {
+    const http: HttpClient = {
+      get: vi.fn(async () => ({
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config: {} as any,
+        data: JSON.stringify({ result: {} })
+      })),
+      post: vi.fn(async () => ({
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config: {} as any,
+        data: JSON.stringify({ result: 'ok' })
+      }))
+    }
+    let selected = true
+    const route = createSelectedRoute(http, { isSelected: () => selected })
+    await expect(route.request('GET', '/printer/objects/query?print_stats=state,filename')).resolves.toMatchObject({ status: 200 })
+    expect(http.get).toHaveBeenCalledTimes(1)
+
+    selected = false
+    await expect(route.request('GET', '/printer/objects/query?print_stats=state,filename'))
+      .rejects.toMatchObject({ name: 'RouteError', kind: 'offline' })
+    await expect(route.request('POST', '/printer/print/start', { bytes: '{}', contentType: 'application/json' }))
+      .rejects.toMatchObject({ name: 'RouteError', kind: 'offline' })
+    expect(http.get).toHaveBeenCalledTimes(1)
+    expect(http.post).not.toHaveBeenCalled()
   })
 
   it('createLanRoute requests the normalized LAN URL via fetchImplementation', async () => {
@@ -371,6 +419,14 @@ describe('route adapters', () => {
       fetch: vi.fn()
     }
     await expect(createBluetoothRoute(closedSession).request('GET', '/server/info'))
+      .rejects.toMatchObject({ kind: 'bluetooth-lost', message: 'Bluetooth link lost' })
+
+    // Synchronous throw from a freed WASM handle must also map to RouteError('bluetooth-lost') (NIT 5).
+    const throwingSession: BleFetchSession = {
+      isOpen: () => true,
+      fetch: () => { throw new Error('null pointer passed to rust') }
+    }
+    await expect(createBluetoothRoute(throwingSession).request('GET', '/server/info'))
       .rejects.toMatchObject({ kind: 'bluetooth-lost', message: 'Bluetooth link lost' })
   })
 })

@@ -193,6 +193,11 @@
           />
           {{ detailText }}
         </span>
+        <span
+          v-if="warning && !isDisabled"
+          class="tile__warning"
+          data-tid="tile-warning"
+        >{{ warning }}</span>
       </div>
 
       <span
@@ -268,6 +273,9 @@ export default class PrinterTileCard extends Vue {
 
   @Prop({ type: Object, default: null })
   readonly pickAction!: CardAction | null
+
+  @Prop({ type: String, default: null })
+  readonly warning!: string | null
 
   get isDisabled (): boolean {
     return this.disabled || !!this.disabledReason
@@ -563,6 +571,12 @@ export default class PrinterTileCard extends Vue {
   .tile__detail--warn { color: var(--m3d-warning); }
   .tile__detail--err { color: var(--m3d-danger); }
   .tile__detail--info { color: #6aa8ff; }
+
+  .tile__warning {
+    color: var(--m3d-warning);
+    font-size: 12px;
+    line-height: 1.35;
+  }
 
   .tile__menu {
     display: inline-flex;
