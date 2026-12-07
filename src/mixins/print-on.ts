@@ -1,5 +1,6 @@
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import { printerPath } from '@/services/printer-pages'
+import { allState, emptyPreprintTicks, type PreprintKey } from '@/services/jobs/preprint'
 import { describeLibraryError } from '@/services/library/api'
 import { sendToPrinter, type SendMode, type StoredFileFacts } from '@/services/library/print-on'
 import type { TargetRow } from '@/services/library/print-targets'
@@ -7,7 +8,7 @@ import PrinterRowsMixin from './printer-rows'
 
 /**
  * What Print on… does, apart from how it looks: the account's printers as
- * rows to choose from (printer-rows.ts), the one chosen, the plate check
+ * rows to choose from (printer-rows.ts), the one chosen, the pre-print checklist
  * for Print now, and Print now, Add to queue, Save to the printer (all
  * print-on.ts) or Re-slice (Slice on that printer, with the print).
  */
@@ -18,7 +19,8 @@ export default class PrintOnMixin extends Mixins(PrinterRowsMixin) {
   readonly prefer!: string | null
 
   chosen: string | null = null
-  plateClear = false
+  /** The pre-print checklist: nothing is ever ticked for the person. */
+  checks: Record<PreprintKey, boolean> = emptyPreprintTicks()
   sending = false
   step = ''
   error = ''
@@ -27,7 +29,7 @@ export default class PrintOnMixin extends Mixins(PrinterRowsMixin) {
   onItem () {
     this.error = ''
     this.step = ''
-    this.plateClear = false
+    this.checks = emptyPreprintTicks()
     this.chosen = null
   }
 
@@ -44,11 +46,11 @@ export default class PrintOnMixin extends Mixins(PrinterRowsMixin) {
 
   choose (row: TargetRow) {
     if (this.sending || (row.action !== 'print' && row.action !== 'queue')) return
-    if (row.id !== this.chosen) this.plateClear = false
+    if (row.id !== this.chosen) this.checks = emptyPreprintTicks()
     this.chosen = row.id
   }
 
-  /** Print now needs the plate check; a queued print starts once the plate is cleared anyway. */
+  /** Print now needs the pre-print checklist; a queued print starts once the plate is cleared anyway. */
   get asksPlate (): boolean {
     return this.chosenRow?.action === 'print'
   }
@@ -56,7 +58,7 @@ export default class PrintOnMixin extends Mixins(PrinterRowsMixin) {
   get canGo (): boolean {
     const row = this.chosenRow
     if (!row || this.sending) return false
-    return row.action === 'queue' || (row.action === 'print' && this.plateClear)
+    return row.action === 'queue' || (row.action === 'print' && allState(this.checks) === true)
   }
 
   close () {

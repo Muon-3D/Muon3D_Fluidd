@@ -148,6 +148,8 @@ import { fitText, setupFit } from '@/services/library/fit'
 import { httpClientActions } from '@/api/httpClientActions'
 import { rememberLibraryFile } from '@/services/library/runs'
 import { printerPath } from '@/services/printer-pages'
+import { preprintFor } from '@/services/jobs/preprint'
+import { plateNoticeFor } from '@/services/plate/ask'
 import '@/scss/muon3d-library.scss'
 
 @Component({ components: { CloudAccountDialog } })
@@ -274,6 +276,10 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
     if (!this.uploadedPath || !this.selected || !this.item || !this.canStart) return
     this.busy = true; this.actionError = ''
     try {
+      // The same pre-print checklist as every other start. The file's material is read when the printer knows it; unknown never blocks.
+      const preprint = await preprintFor(this, this.uploadedPath)
+      const ok = await this.$confirm('', { buttonTrueText: 'Start print', width: 620, preprint, plateNotice: plateNoticeFor(this.$store.state) })
+      if (!ok) return
       this.rememberRun()
       await httpClientActions.post('/printer/print/start', { filename: this.uploadedPath }, { timeout: START_ANSWER_MS })
       this.$router.push('/' + this.selected.slug).catch(() => {})
