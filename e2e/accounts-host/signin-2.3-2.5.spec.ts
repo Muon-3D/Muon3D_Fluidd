@@ -661,6 +661,8 @@ function signInCases () {
       expect(await logo.getAttribute('target')).toBeNull()
     }
     // Keyboard focus: exactly one ring (an outline), no box-shadow on top of it.
+    // Let the screen's enter transition finish first: at its end the screen moves focus to its first field.
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0)
     await button(page, 'Back').focus()
     await page.keyboard.press('Shift+Tab')
     await expect(logo).toBeFocused()
@@ -669,6 +671,7 @@ function signInCases () {
       return { outline: cs.outlineStyle, wide: parseFloat(cs.outlineWidth) > 0, shadow: cs.boxShadow }
     })
     await expect.poll(ring).toEqual({ outline: 'solid', wide: true, shadow: 'none' })
+    await expect(logo).toBeFocused()
     // A click navigates this tab to the home page (the request is stopped so the test stays offline).
     await page.route('https://muon3d.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>home</title>' }))
     await logo.click()
