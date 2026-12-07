@@ -1,0 +1,481 @@
+<template>
+  <div
+    class="printer-tile-grid"
+    :class="{ 'printer-tile-grid--phone': mobile }"
+  >
+    <printers-section
+      v-for="g in shownGroups"
+      :key="g.id"
+      :count="groupTiles[g.id].length"
+      :note="groupNote(g)"
+      :class="{ 'printers__section--drop': !isPick && dropTarget === g.id }"
+      :data-tid="`group-${g.id}`"
+      @dragover.native.prevent="onGroupDragOver(g)"
+      @dragleave.native="onGroupDragLeave"
+      @drop.native.prevent="onGroupDrop(g)"
+    >
+      <template #title>
+        <input
+          v-if="!isPick && renaming === g.id"
+          ref="rename"
+          class="printers__rename"
+          :value="renameDraft"
+          aria-label="Group name"
+          @input="$emit('group-rename-input', $event)"
+          @keydown.enter="$emit('group-rename-finish', g.id)"
+          @keydown.esc="$emit('group-rename-cancel')"
+          @blur="$emit('group-rename-finish', g.id)"
+        >
+        <h2
+          v-else
+          class="printers__group-name"
+        >
+          {{ g.name }}
+        </h2>
+      </template>
+      <template #actions>
+        <v-menu
+          v-if="!isPick && g.editable"
+          left
+          offset-y
+        >
+          <template #activator="{ on, attrs }">
+            <button
+              type="button"
+              class="icon-btn"
+              aria-label="Group options"
+              v-bind="attrs"
+              v-on="on"
+            >
+              <frame-icon name="more" />
+            </button>
+          </template>
+          <v-list dense>
+            <v-list-item @click="$emit('group-rename-start', g.id)">
+              <v-list-item-title>Rename</v-list-item-title>
+            </v-list-item>
+            <v-list-item @click="$emit('group-remove', g.id)">
+              <v-list-item-title class="error--text">
+                Remove group
+              </v-list-item-title>
+            </v-list-item>
+          </v-list>
+        </v-menu>
+      </template>
+
+      <div :class="gridClass">
+        <printer-tile-card
+          v-for="tile in groupTiles[g.id]"
+          :key="tile.key"
+          :tile="tile"
+          :variant="variant"
+          :stage-height="150"
+          :actions="isPick ? [] : actionsFor(tile.entry)"
+          :busy="openingKey === tile.key"
+          :draggable="!isPick && canGroup && !!tile.entry.cloud"
+          :selectable="isPick"
+          :selected="isPick && isSelected(tile.key)"
+          :disabled="isPick && !pickOf(tile).ok"
+          :disabled-reason="isPick ? pickOf(tile).reason : null"
+          :pick-action="isPick ? pickActionFor(tile) : null"
+          @open="$emit('open', tile.entry)"
+          @toggle="$emit('toggle', tile.key)"
+          @action="$emit('action', tile.entry, $event)"
+          @dragstart="$emit('drag-start', tile)"
+          @dragend="$emit('drag-end')"
+        />
+        <div
+          v-if="!isPick && (g.editable || g.id === 'ungrouped') && (dragging || !g.tiles.length)"
+          class="drop-hint"
+        >
+          <frame-icon name="plus" />
+          <span>{{ dropHint(g) }}</span>
+        </div>
+      </div>
+    </printers-section>
+
+    <!-- Found nearby, not yours yet: hidden when nothing is found. -->
+    <printers-section
+      v-if="foundShown.length"
+      title="Other printers on your network"
+      :count="foundShown.length"
+      data-tid="found"
+    >
+      <template #actions>
+        <span
+          v-if="searching"
+          class="printers__looking"
+        >
+          <v-progress-circular
+            indeterminate
+            size="11"
+            width="2"
+          />
+          Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }}…
+        </span>
+      </template>
+      <found-list
+        :tiles="foundShown"
+        :actions-for="foundActionsFor"
+        :busy-key="openingKey"
+        :steps-for="connectSteps"
+        :mode="mode"
+        :selected="selected"
+        :intent="intent"
+        @action="onFoundAction"
+        @cancel="$emit('found-cancel', $event)"
+        @toggle="$emit('toggle', $event)"
+      />
+    </printers-section>
+
+    <printers-section
+      v-if="otherShown.length"
+      title="Other brands"
+      :count="otherShown.length"
+      note="Not M1s, saved in this browser only. They never go through Muon3D's servers."
+      data-tid="other-printers"
+    >
+      <p
+        v-if="mixedContentBlocked"
+        class="foreign-warning"
+      >
+        {{ mixedContentNote }}
+      </p>
+      <other-printers
+        :tiles="otherShown"
+        :mode="mode"
+        :selected="selected"
+        :intent="intent"
+        @open="$emit('open-foreign', $event)"
+        @forget="$emit('forget-foreign', $event)"
+        @toggle="$emit('toggle', $event)"
+      />
+    </printers-section>
+
+    <!-- Offline is last and dimmed, with its reason. -->
+    <printers-section
+      v-if="offlineShown.length"
+      title="Offline"
+      :count="offlineShown.length"
+      muted
+      data-tid="offline"
+    >
+      <offline-list
+        :tiles="offlineShown"
+        :actions-for="offlineActionsFor"
+        :mode="mode"
+        @action="onOfflineAction"
+      />
+    </printers-section>
+  </div>
+</template>
+
+<script lang="ts">
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
+import { needsYou, type PrintersPage, type PrinterTile, type TileGroup } from '@/services/printers-page/model'
+import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
+import PrintersSection from './PrintersSection.vue'
+import PrinterTileCard from './PrinterTileCard.vue'
+import FoundList from './FoundList.vue'
+import OtherPrinters from './OtherPrinters.vue'
+import OfflineList from './OfflineList.vue'
+
+/**
+ * The printer tiles area shared by Control's All printers page (`mode="open"`)
+ * and the slicer's multi-printer picker (`mode="pick"`): groups, found nearby,
+ * other brands and offline. Presentational — connection, access and layout logic
+ * stay in the parent.
+ */
+@Component({
+  components: {
+    PrintersSection,
+    PrinterTileCard,
+    FoundList,
+    OtherPrinters,
+    OfflineList
+  }
+})
+export default class PrinterTileGrid extends Vue {
+  @Prop({ type: Object, required: true })
+  readonly page!: PrintersPage
+
+  @Prop({ type: String, default: 'open' })
+  readonly mode!: 'open' | 'pick'
+
+  @Prop({ type: Array, default: () => [] })
+  readonly selected!: string[]
+
+  @Prop({ type: String, default: 'print' })
+  readonly intent!: PickIntent
+
+  @Prop({ type: String, default: 'card' })
+  readonly variant!: 'card' | 'row'
+
+  @Prop({ type: String, default: '' })
+  readonly query!: string
+
+  @Prop({ type: Boolean, default: false })
+  readonly mobile!: boolean
+
+  @Prop({ type: Function, default: () => [] })
+  readonly actionsFor!: (entry: DirectoryEntry) => CardAction[]
+
+  @Prop({ type: Function, default: () => [] })
+  readonly foundActionsFor!: (tile: PrinterTile) => CardAction[]
+
+  @Prop({ type: Function, default: () => [] })
+  readonly offlineActionsFor!: (tile: PrinterTile) => CardAction[]
+
+  @Prop({ type: Function, default: () => null })
+  readonly connectSteps!: (tile: PrinterTile) => string | null
+
+  @Prop({ type: String, default: null })
+  readonly openingKey!: string | null
+
+  @Prop({ type: Boolean, default: false })
+  readonly canGroup!: boolean
+
+  @Prop({ type: String, default: null })
+  readonly dragging!: string | null
+
+  @Prop({ type: String, default: null })
+  readonly dropTarget!: string | null
+
+  @Prop({ type: String, default: null })
+  readonly renaming!: string | null
+
+  @Prop({ type: String, default: '' })
+  readonly renameDraft!: string
+
+  @Prop({ type: Boolean, default: false })
+  readonly searching!: boolean
+
+  @Prop({ type: String, default: null })
+  readonly scanNetwork!: string | null
+
+  @Prop({ type: Boolean, default: false })
+  readonly mixedContentBlocked!: boolean
+
+  @Prop({ type: String, default: '' })
+  readonly mixedContentNote!: string
+
+  get isPick (): boolean {
+    return this.mode === 'pick'
+  }
+
+  get selectedSet (): Set<string> {
+    return new Set(this.selected)
+  }
+
+  isSelected (key: string): boolean {
+    return this.selectedSet.has(key)
+  }
+
+  pickOf (tile: PrinterTile): Pickability {
+    return pickable(tile, this.intent)
+  }
+
+  pickActionFor (tile: PrinterTile): CardAction | null {
+    if (tile.state === 'locked') {
+      return this.actionsFor(tile.entry).find(a => a.id === 'ask') ?? null
+    }
+    if (tile.state === 'nearby') {
+      return this.actionsFor(tile.entry).find(a => a.id === 'connect-bluetooth' || a.id === 'pair-bluetooth') ?? null
+    }
+    return null
+  }
+
+  /** What a search looks at: the name, the state in words, the line under it and the group. */
+  matches (tile: PrinterTile): boolean {
+    const q = this.query.trim().toLowerCase()
+    if (!q) return true
+    const words = [tile.name, tile.label, tile.state, tile.detail, tile.groupName ?? '', tile.entry.host ?? '', needsYou(tile.state) ? 'needs you' : '']
+    return words.join(' ').toLowerCase().includes(q)
+  }
+
+  /** Each group's printers matching the search, worked out once per change rather than on every render. */
+  get groupTiles (): Record<string, PrinterTile[]> {
+    const tiles: Record<string, PrinterTile[]> = {}
+    for (const g of this.page.groups) tiles[g.id] = g.tiles.filter(t => this.matches(t))
+    return tiles
+  }
+
+  get shownGroups (): TileGroup[] {
+    return this.page.groups.filter(g => {
+      if (this.groupTiles[g.id].length) return true
+      if (this.isPick) return false
+      if (this.query) return false
+      // Yours stay (to rename, remove or drop into); "Not in a group" only while dragging.
+      return g.editable || (g.id === 'ungrouped' && !!this.dragging)
+    })
+  }
+
+  get foundShown (): PrinterTile[] {
+    return this.page.found.filter(t => this.matches(t))
+  }
+
+  get otherShown (): PrinterTile[] {
+    return this.page.other.filter(t => this.matches(t))
+  }
+
+  get offlineShown (): PrinterTile[] {
+    return this.page.offline.filter(t => this.matches(t))
+  }
+
+  /** "1 printing · 2 ready", and for your own groups how to rearrange them. */
+  groupNote (g: TileGroup): string {
+    let note = g.tiles.length ? g.summary : ''
+    if (!this.isPick && g.editable && !this.mobile) note = [note, 'drag printers in or out'].filter(Boolean).join(' · ')
+    return note
+  }
+
+  dropHint (g: TileGroup): string {
+    if (g.id === 'ungrouped') return 'Drop a printer here to take it out of its group'
+    return g.tiles.length ? 'Drop a printer here' : 'Drag printers here'
+  }
+
+  get gridClass (): string {
+    return `printers__grid printers__grid--${this.variant}`
+  }
+
+  @Watch('renaming', { immediate: true })
+  onRenaming (id: string | null) {
+    if (!id || this.isPick) return
+    this.$nextTick(() => {
+      const ref = this.$refs.rename
+      const input = Array.isArray(ref) ? ref[0] : ref
+      if (input instanceof HTMLInputElement) {
+        input.focus()
+        input.select()
+      }
+    })
+  }
+
+  onGroupDragOver (g: TileGroup) {
+    if (!this.isPick) this.$emit('drag-over', g)
+  }
+
+  onGroupDragLeave () {
+    if (!this.isPick) this.$emit('drag-leave')
+  }
+
+  onGroupDrop (g: TileGroup) {
+    if (!this.isPick) this.$emit('drop', g)
+  }
+
+  onFoundAction (tile: PrinterTile, id: string) {
+    this.$emit('found-action', tile, id)
+  }
+
+  onOfflineAction (tile: PrinterTile, id: string) {
+    this.$emit('offline-action', tile, id)
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+  .printer-tile-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    min-width: 0;
+  }
+
+  .printer-tile-grid--phone {
+    gap: 22px;
+  }
+
+  // -- the one grid: 4 across on desktop, 2 on a tablet and a phone (v3 section 7) ----
+
+  .printers__grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 16px;
+  }
+
+  .printers__grid--row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    overflow: hidden;
+    border-radius: 22px;
+    background: var(--m3d-surface);
+
+    > * + * {
+      border-top: 1px solid var(--m3d-border);
+    }
+  }
+
+  @media (max-width: 1023px) {
+    .printers__grid--card {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 699px) {
+    .printers__grid--card {
+      gap: 12px;
+    }
+  }
+
+  .printers__section--drop {
+    box-shadow: 0 0 0 2px var(--m3d-accent), 0 0 0 10px var(--m3d-accent-soft);
+  }
+
+  .printers__group-name {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+  }
+
+  .printer-tile-grid--phone .printers__group-name {
+    font-size: 17px;
+  }
+
+  .printers__rename {
+    min-width: 0;
+    padding: 2px 8px;
+    border: 0;
+    border-radius: 8px;
+    outline: 2px solid var(--m3d-accent);
+    background: var(--m3d-surface-2);
+    color: var(--m3d-text);
+    font: inherit;
+    font-size: 20px;
+    font-weight: 700;
+  }
+
+  .drop-hint {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 120px;
+    padding: 24px;
+    border: 1.5px dashed var(--m3d-border-strong);
+    border-radius: 22px;
+    color: var(--m3d-text-subtle);
+    font-size: 14px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .printers__grid--row .drop-hint {
+    min-height: 60px;
+    border: 0;
+  }
+
+  .printers__looking {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+  }
+
+  .foreign-warning {
+    margin: 0;
+    color: var(--m3d-warning);
+  }
+</style>

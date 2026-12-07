@@ -7,7 +7,18 @@
       v-for="tile in tiles"
       :key="tile.key"
       class="row"
+      :class="{
+        'row--selectable': isPick,
+        'row--selected': isPick && isSelected(tile.key),
+        'row--disabled': isPick && !pickOf(tile).ok
+      }"
+      :role="isPick ? 'checkbox' : undefined"
+      :aria-checked="isPick ? String(isSelected(tile.key)) : undefined"
+      :aria-disabled="isPick && !pickOf(tile).ok ? 'true' : undefined"
+      :tabindex="isPick ? 0 : undefined"
       :data-tid="`found-${tile.key}`"
+      @click="onRowClick(tile)"
+      @keydown.self="onRowKeydown(tile, $event)"
     >
       <span
         class="row__icon"
@@ -19,7 +30,12 @@
         <span class="row__title">{{ tile.name }}</span>
         <span class="row__sub mono">{{ host(tile) }}</span>
         <span
-          v-if="about(tile)"
+          v-if="isPick && pickOf(tile).reason"
+          class="row__sub"
+          data-tid="found-disabled-reason"
+        >{{ pickOf(tile).reason }}</span>
+        <span
+          v-else-if="about(tile)"
           class="row__sub"
         >{{ about(tile) }}</span>
         <span
@@ -34,7 +50,7 @@
         type="button"
         class="btn btn--sm"
         data-tid="found-cancel"
-        @click="$emit('cancel', tile)"
+        @click.stop="$emit('cancel', tile)"
       >
         Cancel
       </button>
@@ -51,17 +67,17 @@
         class="btn btn--sm"
         :disabled="a.disabled"
         :data-tid="`found-${a.id}`"
-        @click="$emit('action', tile, a.id)"
+        @click.stop="$emit('action', tile, a.id)"
       >
         {{ a.label }}
       </button>
       <button
-        v-if="primary(tile).id"
+        v-if="showPrimary(tile)"
         type="button"
         class="btn btn--sm btn--primary"
         :disabled="busyKey === tile.key || primary(tile).disabled"
         :data-tid="`found-${primary(tile).id}`"
-        @click="$emit('action', tile, primary(tile).id)"
+        @click.stop="$emit('action', tile, primary(tile).id)"
       >
         <v-progress-circular
           v-if="busyKey === tile.key"
@@ -82,6 +98,19 @@
         </v-icon>
         {{ primary(tile).label }}
       </button>
+      <span
+        v-if="isPick && pickOf(tile).ok"
+        class="row__check"
+        :class="{ 'row__check--on': isSelected(tile.key) }"
+        aria-hidden="true"
+        data-tid="found-check"
+      >
+        <frame-icon
+          v-if="isSelected(tile.key)"
+          name="check"
+          small
+        />
+      </span>
     </div>
   </div>
 </template>
@@ -90,6 +119,7 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
 import type { PrinterTile } from '@/services/printers-page/model'
+import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
 import TonePill from './TonePill.vue'
 
 /**
@@ -113,6 +143,42 @@ export default class FoundList extends Vue {
   @Prop({ type: Function, default: () => null })
   readonly stepsFor!: (tile: PrinterTile) => string | null
 
+  @Prop({ type: String, default: 'open' })
+  readonly mode!: 'open' | 'pick'
+
+  @Prop({ type: Array, default: () => [] })
+  readonly selected!: string[]
+
+  @Prop({ type: String, default: 'print' })
+  readonly intent!: PickIntent
+
+  get isPick (): boolean {
+    return this.mode === 'pick'
+  }
+
+  pickOf (tile: PrinterTile): Pickability {
+    return pickable(tile, this.intent)
+  }
+
+  isSelected (key: string): boolean {
+    return this.selected.includes(key)
+  }
+
+  onRowClick (tile: PrinterTile) {
+    if (!this.isPick) return
+    if (this.pickOf(tile).ok) this.$emit('toggle', tile.key)
+  }
+
+  onRowKeydown (tile: PrinterTile, event: KeyboardEvent) {
+    if (!this.isPick) return
+    if (event.key === 'Enter' || event.keyCode === 13) {
+      this.onRowClick(tile)
+    } else if (event.key === ' ' || event.key === 'Spacebar' || event.keyCode === 32) {
+      event.preventDefault()
+      this.onRowClick(tile)
+    }
+  }
+
   host (tile: PrinterTile): string {
     return tile.entry.lan?.host ?? tile.entry.host ?? ''
   }
@@ -131,13 +197,22 @@ export default class FoundList extends Vue {
     return open ? { ...open, label: 'Open' } : { id: '', label: '', icon: '' }
   }
 
+  showPrimary (tile: PrinterTile): boolean {
+    const p = this.primary(tile)
+    if (!p.id) return false
+    if (this.isPick && p.id === 'connect') return false
+    return true
+  }
+
   /** The steps of a Bluetooth connect in flight on this row, the current one marked; null when none is. */
   steps (tile: PrinterTile): string | null {
     return this.busyKey === tile.key ? this.stepsFor(tile) : null
   }
 
   secondary (tile: PrinterTile): CardAction[] {
-    return this.actionsFor(tile).filter(a => a.id !== 'connect')
+    const list = this.actionsFor(tile).filter(a => a.id !== 'connect')
+    if (!this.isPick) return list
+    return list.filter(a => a.id === 'ask' || a.id === 'connect-bluetooth')
   }
 
   about (tile: PrinterTile): string {
@@ -148,3 +223,46 @@ export default class FoundList extends Vue {
   }
 }
 </script>
+
+<style lang="scss" scoped>
+  .row--selectable {
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--m3d-accent);
+      outline-offset: -2px;
+    }
+  }
+
+  .row--selected {
+    background: var(--m3d-accent-soft);
+    box-shadow: inset 3px 0 0 0 var(--m3d-accent);
+  }
+
+  .row--disabled {
+    cursor: default;
+
+    .row__icon,
+    .row__text {
+      opacity: 0.6;
+    }
+  }
+
+  .row__check {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: 2px solid var(--m3d-border-strong);
+    border-radius: 8px;
+    background: var(--m3d-surface);
+    color: var(--m3d-on-accent, #00201e);
+  }
+
+  .row__check--on {
+    border-color: var(--m3d-accent);
+    background: var(--m3d-accent);
+  }
+</style>

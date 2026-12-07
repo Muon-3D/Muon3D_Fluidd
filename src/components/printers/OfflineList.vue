@@ -7,6 +7,7 @@
       v-for="tile in tiles"
       :key="tile.key"
       class="row"
+      :aria-disabled="mode === 'pick' ? 'true' : undefined"
     >
       <span class="row__icon"><frame-icon name="printer" /></span>
       <div class="row__text">
@@ -20,7 +21,7 @@
         Offline
       </tone-pill>
       <v-menu
-        v-if="actionsFor(tile).length"
+        v-if="mode !== 'pick' && actionsFor(tile).length"
         left
         offset-y
       >
@@ -72,6 +73,9 @@ export default class OfflineList extends Vue {
 
   @Prop({ type: Function, required: true })
   readonly actionsFor!: (tile: PrinterTile) => CardAction[]
+
+  @Prop({ type: String, default: 'open' })
+  readonly mode!: 'open' | 'pick'
 
   /** "Last seen 3d ago" when the console knows, else what the page knows. */
   reason (tile: PrinterTile): string {
