@@ -26,6 +26,7 @@ const WALNUT_URL = `http://${WALNUT_HOST}`
 const OAK_HOST = '192.168.77.22'
 const OAK_URL = `http://${OAK_HOST}`
 const ELDER_HOST = '192.168.77.23'
+const VIEWER_HOST = '192.168.77.24'
 
 const WALNUT_ID = '1'.repeat(64)
 const OAK_ID = '2'.repeat(64)
@@ -57,6 +58,8 @@ interface RecordedPrinter {
   filename: string;
   failUploadStatus: number | null;
   failUploadMessage: string;
+  /** Optional promise gate that delays answering POST /server/files/upload until resolved. */
+  holdUpload?: Promise<void>;
 }
 
 function parseMultipart (raw: Buffer | null): RecordedUpload {
@@ -192,6 +195,7 @@ async function recordSelectedPrinter (page: Page, initialState = 'standby', init
       })
     }
     if (req.method() === 'POST' && url.pathname === '/server/files/upload') {
+      if (rec.holdUpload) await rec.holdUpload
       const upload = parseMultipart(req.postDataBuffer())
       rec.uploads.push(upload)
       if (rec.failUploadStatus) {
@@ -295,6 +299,7 @@ async function serveLanPrinter (
       })
     }
     if (req.method() === 'POST' && url.pathname === '/server/files/upload') {
+      if (rec.holdUpload) await rec.holdUpload
       const upload = parseMultipart(req.postDataBuffer())
       rec.uploads.push(upload)
       if (rec.failUploadStatus) {
@@ -488,10 +493,12 @@ test('c. Queue intent: printing printer becomes pickable, no plate tick asked, q
   expect(parsed.result.results).toEqual([expect.objectContaining({ name: 'Oak', outcome: 'queued' })])
 })
 
-test('d. upload refusal (HTTP 507) shows error with Retry while the other printer still starts, and Retry succeeds', async ({ page, open }) => {
+test('d. upload refusal (HTTP 507) shows Retry disabled while sending, enabled when done, and Retry succeeds', async ({ page, open }) => {
   await serveFakeSlicer(page)
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   const boxwood = await recordSelectedPrinter(page)
+  let releaseBoxwoodUpload: (() => void) | null = null
+  boxwood.holdUpload = new Promise<void>((resolve) => { releaseBoxwoodUpload = resolve })
   const walnut = await serveLanPrinter(page, { apiUrl: WALNUT_URL, name: 'Walnut', endpointId: WALNUT_ID })
   walnut.failUploadStatus = 507
   walnut.failUploadMessage = 'No space left on device'
@@ -514,9 +521,16 @@ test('d. upload refusal (HTTP 507) shows error with Retry while the other printe
   const boxwoodRow = results.locator('[data-tid^="result-row-"]').filter({ hasText: 'Boxwood' })
   const walnutRow = results.locator('[data-tid^="result-row-"]').filter({ hasText: 'Walnut' })
 
-  await expect(boxwoodRow.getByTestId('result-row-status')).toHaveText('Printing ✓', { timeout: 15_000 })
+  // While Boxwood is still sending, Walnut's Retry button is shown but disabled.
   await expect(walnutRow.getByTestId('result-row-status')).toContainText('Failed: No space left on device', { timeout: 15_000 })
   await expect(walnutRow.getByTestId('result-retry')).toBeVisible()
+  await expect(walnutRow.getByTestId('result-retry')).toBeDisabled()
+  await expect(dialog.getByTestId('print-many-done')).toBeDisabled()
+
+  // Let Boxwood finish; Retry becomes enabled once sending settles.
+  releaseBoxwoodUpload?.()
+  await expect(boxwoodRow.getByTestId('result-row-status')).toHaveText('Printing ✓', { timeout: 15_000 })
+  await expect(walnutRow.getByTestId('result-retry')).toBeEnabled()
   expect(boxwood.starts).toEqual(['benchy.gcode'])
   expect(walnut.starts).toEqual([])
 
@@ -683,6 +697,7 @@ test.describe('signed in', () => {
     await serveFakeSlicer(page)
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await recordSelectedPrinter(page)
+    await serveLanPrinter(page, { apiUrl: `http://${VIEWER_HOST}`, name: 'WatchOnly', endpointId: VIEWER_ID, linked: true })
 
     await page.route(`${CONSOLE}/v1/printers`, (route) => {
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS_HEADERS })
@@ -701,6 +716,19 @@ test.describe('signed in', () => {
         })
       })
     })
+    await page.route(`${CONSOLE}/v1/links/nearby`, (route) => {
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS_HEADERS })
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: CORS_HEADERS,
+        body: JSON.stringify({
+          printers: [
+            { printer_id: VIEWER_ID, name: 'WatchOnly', model: 'M1', linked: true, local_addrs: [VIEWER_HOST] }
+          ]
+        })
+      })
+    })
 
     const frame = await openFakeSlicer(page, open)
     await frame.locator('#send-print').click()
@@ -708,6 +736,7 @@ test.describe('signed in', () => {
     const dialog = page.getByTestId('print-many-dialog')
     const viewerTile = dialog.getByTestId(`printer-tile-cloud:${VIEWER_ID}`)
     await expect(viewerTile).toBeVisible({ timeout: 15_000 })
+    await expect(viewerTile).toContainText('Ready', { timeout: 15_000 })
     await expect(viewerTile.getByTestId('shared-by')).toHaveText('from Sam')
     await expect(viewerTile.getByTestId('tile-disabled-reason')).toHaveText('View only: ask the owner for print access')
     await expect(viewerTile.getByTestId('tile-checkbox')).toHaveAttribute('aria-disabled', 'true')

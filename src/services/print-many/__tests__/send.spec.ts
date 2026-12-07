@@ -747,4 +747,71 @@ describe('sendMany & sendOne', () => {
       }
     })
   })
+
+  it('uses chosenRoute when deciding knownBluetooth so explicit bluetooth serializes resolution and explicit lan stays on the pool', async () => {
+    // 1. Explicit chosenRoute === 'bluetooth' without entry.route === 'bluetooth' still serializes route resolution
+    //    and never occupies the general concurrency pool.
+    const b1 = makeTarget('1', 'ChosenBLE-1')
+    const b2 = makeTarget('2', 'ChosenBLE-2')
+    const b3 = makeTarget('3', 'ChosenBLE-3')
+    const l1 = makeTarget('4', 'ExplicitLAN', {
+      route: 'bluetooth',
+      lan: {
+        host: '192.168.1.40',
+        apiUrl: 'http://192.168.1.40',
+        name: 'ExplicitLAN',
+        endpointId: '4'.padEnd(64, '0'),
+        link: { phase: 'linked' }
+      }
+    })
+
+    let bleResolveActive = 0
+    let bleResolvePeak = 0
+    const bleResolveHolds: Array<() => void> = []
+    let lanStarted = false
+
+    const lanFake = makeFakeRoute({
+      kind: 'lan',
+      onStart: () => {
+        lanStarted = true
+        return { status: 200, json: { result: 'ok' } }
+      }
+    })
+
+    const done = sendMany(
+      makeJob(),
+      [b1, b2, b3, l1],
+      {
+        routeDeps: {
+          chosenRoute: (entry) => (entry.key === l1.entry.key ? 'lan' : 'bluetooth'),
+          lanRoute: () => lanFake.route,
+          bluetoothRoute: async () => new Promise<PrintRoute>((resolve) => {
+            bleResolveActive++
+            if (bleResolveActive > bleResolvePeak) bleResolvePeak = bleResolveActive
+            bleResolveHolds.push(() => {
+              bleResolveActive--
+              resolve(makeFakeRoute({ kind: 'bluetooth' }).route)
+            })
+          })
+        }
+      },
+      () => {}
+    )
+
+    // Explicit LAN target (even though entry.route === 'bluetooth') must not wait behind the BLE lane.
+    await vi.waitFor(() => expect(lanStarted).toBe(true))
+    expect(bleResolvePeak).toBe(1)
+    expect(bleResolveHolds).toHaveLength(1)
+
+    for (let i = 0; i < 3; i++) {
+      await vi.waitFor(() => expect(bleResolveHolds.length).toBeGreaterThan(i))
+      expect(bleResolvePeak).toBe(1)
+      bleResolveHolds[i]()
+    }
+
+    const results = await done
+    expect(bleResolvePeak).toBe(1)
+    expect(results.every(r => r.outcome === 'started')).toBe(true)
+    expect(results[3].route).toBe('lan')
+  })
 })

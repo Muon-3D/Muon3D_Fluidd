@@ -252,6 +252,8 @@ function combineSignals (timeoutMs?: number, signal?: AbortSignal): {
 export interface SelectedRouteOptions {
   /** Whether `$httpClient` reports upload progress (false over Iroh). Defaults to `true`. */
   reportsProgress?: () => boolean;
+  /** Live check that `$httpClient` still targets this printer; throws `RouteError('offline', ...)` when false. */
+  isSelected?: () => boolean;
 }
 
 /**
@@ -263,10 +265,16 @@ export function createSelectedRoute (
   options: SelectedRouteOptions = {}
 ): PrintRoute {
   const reportsProgress = options.reportsProgress ?? (() => true)
+  const ensureSelected = () => {
+    if (options.isSelected && !options.isSelected()) {
+      throw new RouteError('offline', 'Selected printer changed')
+    }
+  }
   return {
     kind: 'selected',
     async request (method, path, body, progress, timeoutMs, signal) {
       if (signal?.aborted) throw makeAbortError()
+      ensureSelected()
       const config: AxiosRequestConfig = {
         ...RAW_AXIOS_CONFIG,
         timeout: timeoutMs ?? 0,

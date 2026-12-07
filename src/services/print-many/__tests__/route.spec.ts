@@ -335,6 +335,37 @@ describe('route adapters', () => {
     )
   })
 
+  it('createSelectedRoute refuses with RouteError(offline) when isSelected becomes false', async () => {
+    const http: HttpClient = {
+      get: vi.fn(async () => ({
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config: {} as any,
+        data: JSON.stringify({ result: {} })
+      })),
+      post: vi.fn(async () => ({
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config: {} as any,
+        data: JSON.stringify({ result: 'ok' })
+      }))
+    }
+    let selected = true
+    const route = createSelectedRoute(http, { isSelected: () => selected })
+    await expect(route.request('GET', '/printer/objects/query?print_stats=state,filename')).resolves.toMatchObject({ status: 200 })
+    expect(http.get).toHaveBeenCalledTimes(1)
+
+    selected = false
+    await expect(route.request('GET', '/printer/objects/query?print_stats=state,filename'))
+      .rejects.toMatchObject({ name: 'RouteError', kind: 'offline' })
+    await expect(route.request('POST', '/printer/print/start', { bytes: '{}', contentType: 'application/json' }))
+      .rejects.toMatchObject({ name: 'RouteError', kind: 'offline' })
+    expect(http.get).toHaveBeenCalledTimes(1)
+    expect(http.post).not.toHaveBeenCalled()
+  })
+
   it('createLanRoute requests the normalized LAN URL via fetchImplementation', async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ result: 'ok' }), { status: 200 }))
     const route = createLanRoute('http://192.168.1.42/', { fetchImplementation: fetchImpl as unknown as typeof fetch })

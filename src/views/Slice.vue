@@ -98,8 +98,7 @@ import type {
 import PrintConfirmDialog, { type LoadedMaterial, type PrintConfirmRequest } from '@/components/slicer/PrintConfirmDialog.vue'
 import PrintToPrintersDialog from '@/components/slicer/PrintToPrintersDialog.vue'
 import { startSlicerHost, type SlicerHost } from '@/services/slicer-bridge/host'
-import { createPrintManySendDeps } from '@/services/slicer-bridge/printManyRoutes'
-import type { SendDeps } from '@/services/print-many'
+import { createPrintManySendDeps, type PrintManySendDeps } from '@/services/slicer-bridge/printManyRoutes'
 import { readFluiddSelection } from '@/services/slicer-bridge/fluidd'
 import { configuredSlicerUrl, probeSlicer, resetSlicerProbe, slicerPresence, type SlicerPresence } from '@/services/slicer-bridge/slicerUrl'
 import { isBoundToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
@@ -128,6 +127,7 @@ interface OpenManyDialog {
   progress: (step: ManyProgress) => void;
   resolve: (result: ManyResult) => void;
   reject: (error: unknown) => void;
+  cleanup: () => void;
 }
 
 /**
@@ -193,7 +193,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
   setupFrame = 0
   dialog: OpenDialog | null = null
   manyDialog: OpenManyDialog | null = null
-  manySendDeps: SendDeps | null = null
+  manySendDeps: PrintManySendDeps | null = null
   dirty = false
   closed = false
   stopWatching: (() => void) | null = null
@@ -325,7 +325,8 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     })
     this.manySendDeps = createPrintManySendDeps({
       http: this.$httpClient,
-      remote: () => isBoundToPrinterTransport(this.$httpClient)
+      remote: () => isBoundToPrinterTransport(this.$httpClient),
+      apiUrl: () => this.$store.state.config?.apiUrl
     })
     this.host = startSlicerHost({
       frame,
@@ -477,8 +478,12 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     cancelAnimationFrame(this.setupFrame)
     this.dialog?.reject(new Error('The slicer closed'))
     this.dialog = null
-    this.manyDialog?.reject(cancelledError())
+    const openMany = this.manyDialog
     this.manyDialog = null
+    openMany?.cleanup()
+    openMany?.reject(cancelledError())
+    this.manySendDeps?.dispose()
+    this.manySendDeps = null
     this.host?.close()
     this.host = null
   }
@@ -540,12 +545,15 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     if (this.manyDialog || this.dialog) return Promise.reject(printerError('busy', 'Another print dialog is already open'))
     if (signal.aborted) return Promise.reject(cancelledError())
     return new Promise<ManyResult>((resolve, reject) => {
-      const open: OpenManyDialog = { params, progress, resolve, reject }
       const onAbort = () => {
         if (this.manyDialog !== open) return
         this.manyDialog = null
         reject(cancelledError())
       }
+      const cleanup = () => {
+        signal.removeEventListener('abort', onAbort)
+      }
+      const open: OpenManyDialog = { params, progress, resolve, reject, cleanup }
       signal.addEventListener('abort', onAbort, { once: true })
       this.manyDialog = open
     })
@@ -559,6 +567,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     const open = this.manyDialog
     if (!open) return
     this.manyDialog = null
+    open.cleanup()
     open.resolve(result)
   }
 
@@ -566,6 +575,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     const open = this.manyDialog
     if (!open) return
     this.manyDialog = null
+    open.cleanup()
     open.reject(cancelledError())
   }
 }

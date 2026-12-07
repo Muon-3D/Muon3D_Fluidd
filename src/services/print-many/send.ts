@@ -341,8 +341,11 @@ async function sendOneInternal (
   }
 
   const printerId = target.entry.endpointId ?? target.entry.cloud?.id ?? target.entry.nearby?.endpointId ?? null
-  const knownBluetooth = target.entry.route === 'bluetooth' ||
-    (!!printerId && deps.routeDeps?.wantsBluetooth?.(printerId) === true)
+  const chosen = deps.routeDeps?.chosenRoute?.(target.entry) ?? null
+  const knownBluetooth = chosen !== null
+    ? chosen === 'bluetooth'
+    : (target.entry.route === 'bluetooth' ||
+        (!!printerId && deps.routeDeps?.wantsBluetooth?.(printerId) === true))
   if (knownBluetooth && internal.enqueueBluetooth) {
     // Run route resolution (which may open GATT / BLE) + transfer on the dedicated serial BLE lane.
     internal.enqueueBluetooth('bluetooth', () => sendOneInternal(job, target, deps, onUpdate, signal, {

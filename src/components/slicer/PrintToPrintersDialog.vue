@@ -45,14 +45,17 @@
           data-tid="print-many-intent"
         >
           <button
-            v-for="opt in intentOptions"
+            v-for="(opt, index) in intentOptions"
             :key="opt.id"
+            ref="intentButtons"
             type="button"
             role="radio"
             :aria-checked="intent === opt.id ? 'true' : 'false'"
+            :tabindex="intent === opt.id ? 0 : -1"
             :class="{ on: intent === opt.id }"
             :data-tid="`intent-${opt.id}`"
             @click="setIntent(opt.id)"
+            @keydown="onIntentKeydown($event, index)"
           >
             {{ opt.label }}
           </button>
@@ -170,34 +173,6 @@
             data-tid="print-many-plate"
           />
         </template>
-
-        <p
-          v-if="notice"
-          class="note"
-          data-tid="route-notice"
-        >
-          {{ notice }}
-          <a
-            v-if="noticeLink"
-            :href="noticeLink"
-            data-tid="notice-link"
-          >{{ noticeLink }}</a>
-        </p>
-        <printer-route-problem
-          :problem="routeProblem"
-          :ask="askMuonLocal"
-          @choose="onProblemChoice"
-          @cancel="cancelMuonLocal"
-        />
-        <p
-          v-if="activationError"
-          class="note note--error"
-        >
-          {{ activationError }}
-          <template v-if="activationFallback">
-            <a :href="activationFallback">Open the printer's own page</a> instead.
-          </template>
-        </p>
       </template>
 
       <!-- Results stage: one row per picked printer -->
@@ -239,6 +214,8 @@
             <span
               class="row__sub"
               :class="rowToneClass(row)"
+              role="status"
+              aria-live="polite"
               data-tid="result-row-status"
             >{{ rowStatusText(row) }}</span>
           </div>
@@ -258,7 +235,8 @@
               v-if="canRetry(row)"
               type="button"
               class="btn btn--sm"
-              :disabled="row.retrying"
+              :disabled="row.retrying || stage !== 'results'"
+              :aria-label="`${$t('app.slicer.many.retry')} ${row.name}`"
               data-tid="result-retry"
               @click="retryRow(row)"
             >
@@ -267,6 +245,34 @@
           </div>
         </div>
       </div>
+
+      <p
+        v-if="notice"
+        class="note"
+        data-tid="route-notice"
+      >
+        {{ notice }}
+        <a
+          v-if="noticeLink"
+          :href="noticeLink"
+          data-tid="notice-link"
+        >{{ noticeLink }}</a>
+      </p>
+      <printer-route-problem
+        :problem="routeProblem"
+        :ask="askMuonLocal"
+        @choose="onProblemChoice"
+        @cancel="cancelMuonLocal"
+      />
+      <p
+        v-if="activationError"
+        class="note note--error"
+      >
+        {{ activationError }}
+        <template v-if="activationFallback">
+          <a :href="activationFallback">Open the printer's own page</a> instead.
+        </template>
+      </p>
 
       <cloud-account-dialog
         v-if="accountDialog"
@@ -354,6 +360,7 @@ import {
   tileWarning,
   toManyPrinterResult,
   toManyProgress,
+  type PrintRouteKind,
   type SendDeps,
   type SendJob,
   type SendResult,
@@ -423,6 +430,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   retryControllers: AbortController[] = []
   sendPromise: Promise<void> | null = null
   statusTimer: (() => void) | null = null
+  sessionId = 0
+  bleRetryTail: Promise<void> = Promise.resolve()
 
   get dialogOpen (): boolean {
     return this.request !== null && !this.hiddenWhileFinishing
@@ -513,6 +522,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   afterOpen () {
     if (this.navigateAfterOpen) {
       this.navigateAfterOpen = false
+      this.emitDone()
       this.$router.push(printerHomePath()).catch(() => {})
     }
   }
@@ -545,6 +555,25 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     this.pruneSelection()
   }
 
+  onIntentKeydown (event: KeyboardEvent, index: number) {
+    const len = this.intentOptions.length
+    let nextIndex: number | null = null
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextIndex = (index + 1) % len
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextIndex = (index - 1 + len) % len
+    }
+    if (nextIndex === null) return
+    event.preventDefault()
+    const next = this.intentOptions[nextIndex]
+    if (!next) return
+    this.setIntent(next.id)
+    this.$nextTick(() => {
+      const buttons = this.$refs.intentButtons as HTMLButtonElement[] | undefined
+      buttons?.[nextIndex!]?.focus()
+    })
+  }
+
   toggleKey (key: string) {
     if (this.stage !== 'pick') return
     const tile = this.allPickCandidates.find(t => t.key === key)
@@ -553,6 +582,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.selectedKeys = this.selectedKeys.filter(k => k !== key)
     } else if (this.selectedKeys.length < LIMITS.manyPrinters) {
       this.selectedKeys = [...this.selectedKeys, key]
+      this.plateClear = false
     }
   }
 
@@ -562,10 +592,14 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.selectedKeys = this.selectedKeys.filter(k => !readySet.has(k))
       return
     }
+    const prevCount = this.selectedKeys.length
     const next = new Set(this.selectedKeys)
     for (const t of this.readyPickableTiles) {
       if (next.size >= LIMITS.manyPrinters) break
       next.add(t.key)
+    }
+    if (next.size > prevCount) {
+      this.plateClear = false
     }
     this.selectedKeys = [...next]
   }
@@ -584,6 +618,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
 
   @Watch('request', { immediate: true })
   onRequest (request: ManyPrintParams | null) {
+    this.sessionId++
     if (request) {
       this.abortActiveSends()
       this.shown = request
@@ -612,6 +647,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   }
 
   beforeDestroy () {
+    this.sessionId++
     this.stopPolling()
     this.abortActiveSends()
   }
@@ -644,7 +680,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     }
   }
 
-  updateRowFromStep (key: string, step: SendStep) {
+  updateRowFromStep (key: string, step: SendStep, session = this.sessionId) {
+    if (session !== this.sessionId) return
     const row = this.rows.find(r => r.key === key)
     if (!row) return
     if (step.phase === 'done') {
@@ -661,6 +698,35 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     this.$emit('progress', toManyProgress(row.key, row.name, step))
   }
 
+  freshEntryFor (row: SendRow): DirectoryEntry {
+    return this.allPickCandidates.find(t => t.key === row.key)?.entry ?? { ...row.entry, active: null }
+  }
+
+  isBluetoothRetry (entry: DirectoryEntry, prevRoute?: PrintRouteKind): boolean {
+    const chosen = this.sendDeps?.routeDeps?.chosenRoute?.(entry) ?? null
+    if (chosen === 'bluetooth') return true
+    if (chosen !== null) return false
+    if (prevRoute === 'bluetooth' || entry.route === 'bluetooth') return true
+    const id = entry.endpointId ?? entry.cloud?.id ?? entry.nearby?.endpointId ?? null
+    if (id && this.sendDeps?.routeDeps?.wantsBluetooth?.(id) === true) return true
+    return !!entry.nearby
+  }
+
+  waitForBleTurn (previous: Promise<void>, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      let settled = false
+      const done = () => {
+        if (settled) return
+        settled = true
+        signal.removeEventListener('abort', done)
+        resolve()
+      }
+      signal.addEventListener('abort', done, { once: true })
+      previous.then(done, done)
+    })
+  }
+
   async startSend () {
     if (!this.canSend || !this.request || !this.sendDeps) return
     const picked: PrinterTile[] = []
@@ -671,6 +737,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     }
     if (!picked.length) return
 
+    const session = this.sessionId
     this.stage = 'sending'
     this.rows = picked.map(tile => ({
       key: tile.key,
@@ -700,18 +767,19 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
         job,
         targets,
         this.sendDeps!,
-        (key, step) => this.updateRowFromStep(key, step),
+        (key, step) => this.updateRowFromStep(key, step, session),
         abort.signal
       )
+      if (session !== this.sessionId) return
       for (const res of results) {
         const row = this.rows.find(r => r.key === res.key)
-        if (row && !row.result) {
+        if (row && !row.result && !row.retrying) {
           row.phase = 'done'
           row.result = res
         }
       }
       this.stage = 'results'
-      if (this.hiddenWhileFinishing) {
+      if (this.hiddenWhileFinishing && !this.inFlight) {
         this.emitDone()
       }
     })()
@@ -721,7 +789,11 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   }
 
   async retryRow (row: SendRow) {
-    if (!this.current || !this.sendDeps || row.retrying) return
+    if (this.stage !== 'results' || !this.current || !this.sendDeps || row.retrying) return
+    const session = this.sessionId
+    const prevRoute = row.result?.route
+    const freshEntry = this.freshEntryFor(row)
+    row.entry = freshEntry
     row.retrying = true
     row.phase = 'waiting'
     row.sent = null
@@ -731,22 +803,38 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
 
     const controller = new AbortController()
     this.retryControllers.push(controller)
-    const target: SendTarget = { key: row.key, name: row.name, entry: row.entry }
+    const needsBleSerial = this.isBluetoothRetry(freshEntry, prevRoute)
+    const prevBleTail = this.bleRetryTail
+    let releaseBle: () => void = () => {}
+    if (needsBleSerial) {
+      const currentBle = new Promise<void>((resolve) => { releaseBle = resolve })
+      this.bleRetryTail = prevBleTail.then(() => currentBle, () => currentBle)
+    }
+
+    const target: SendTarget = { key: row.key, name: row.name, entry: freshEntry }
     try {
+      if (needsBleSerial) {
+        await this.waitForBleTurn(prevBleTail, controller.signal)
+        if (session !== this.sessionId) return
+      }
       const result = await sendOne(
         this.currentJob(),
         target,
         this.sendDeps,
-        (key, step) => this.updateRowFromStep(key, step),
+        (key, step) => this.updateRowFromStep(key, step, session),
         controller.signal
       )
+      if (session !== this.sessionId) return
       row.phase = 'done'
       row.result = result
     } finally {
-      row.retrying = false
+      releaseBle()
       this.retryControllers = this.retryControllers.filter(c => c !== controller)
-      if (this.hiddenWhileFinishing && !this.inFlight) {
-        this.emitDone()
+      if (session === this.sessionId) {
+        row.retrying = false
+        if (this.hiddenWhileFinishing && !this.inFlight) {
+          this.emitDone()
+        }
       }
     }
   }
@@ -803,13 +891,14 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
 
   openUnconfirmed (row: SendRow) {
     if (this.inFlight) return
-    this.emitDone()
-    if (row.entry.active !== null) {
+    const entry = this.freshEntryFor(row)
+    if (entry.active !== null) {
+      this.emitDone()
       this.$router.push(printerHomePath()).catch(() => {})
       return
     }
     this.navigateAfterOpen = true
-    Promise.resolve(this.openEntry(row.entry)).finally(() => {
+    Promise.resolve(this.openEntry(entry)).finally(() => {
       this.navigateAfterOpen = false
     })
   }

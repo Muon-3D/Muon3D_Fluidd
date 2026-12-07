@@ -1,25 +1,35 @@
 /**
  * Wires `src/services/print-many`'s `resolveRoute` dependencies to Fluidd's real
  * per-printer transports:
- * - Selected printer -> Fluidd's `$httpClient` (`createSelectedRoute`);
+ * - Selected printer -> Fluidd's `$httpClient` (`createSelectedRoute`, guarded by live selection);
  * - Saved / LAN printers -> direct `fetch` (`createLanRoute`);
  * - Account printers -> shared `cloudPrinterConnection(id)` (`createCloudRoute`, never closed);
- * - Bluetooth printers -> `bluetoothRouteFor` on the tab's Iroh endpoint (`createBluetoothRoute`),
- *   reusing the open link/session per printer so retries never leak WASM handles.
+ * - Bluetooth printers -> `bluetoothRouteFor` (explicit) or `openBleLink` (auto-fallback, without
+ *   recording a held Bluetooth preference) on the tab's shared `browserEndpoint`, reusing the open
+ *   link/session per printer and closing cached handles on `dispose()`.
  *
  * Explicit route choices (`routeMode`, `wantsBluetoothFor`) are held without fallback.
  */
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
+import { activationState } from '@/services/muon-cloud/activate'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { cloudPrinterConnection, cloudState } from '@/services/muon-cloud/state'
-import { endpointForDial } from '@/services/muon-cloud/iroh'
+import { browserEndpoint } from '@/services/muon-cloud/iroh'
 import { relayUrlForBluetooth } from '@/services/muon-cloud/relay'
 import { routeMode } from '@/services/muon-cloud/route-choice'
-import { bluetoothRouteFor, useBluetoothFor, wantsBluetoothFor, type BleLinkHandle } from '@/services/muon-ble/link'
+import {
+  bluetoothRouteFor,
+  openBleLink,
+  takesBleLinks,
+  wantsBluetoothFor,
+  type BleLinkHandle
+} from '@/services/muon-ble/link'
 import {
   createBluetoothRoute,
   createCloudRoute,
   createLanRoute,
   createSelectedRoute,
+  RouteError,
   type BleFetchSession,
   type PrintRoute,
   type PrintRouteKind,
@@ -32,6 +42,13 @@ export interface PrintManyRouteOptions {
   http: HttpClient;
   /** True when `$httpClient` is bound to a managed transport (Iroh/BLE) that doesn't report axios upload progress. */
   remote: () => boolean;
+  /** Fluidd's current local API URL (`$store.state.config.apiUrl`), checked when no cloud printer is active. */
+  apiUrl?: () => string | null | undefined;
+}
+
+export interface PrintManySendDeps extends SendDeps {
+  /** Closes all cached Bluetooth printer handles opened by this session. */
+  dispose: () => void;
 }
 
 interface CachedBleSession {
@@ -40,25 +57,58 @@ interface CachedBleSession {
   close: () => void;
 }
 
-function chosenRouteFor (entry: DirectoryEntry): PrintRouteKind | null {
-  const id = entry.cloud?.id ?? entry.endpointId
-  if (!id) return null
-  const mode = routeMode(id)
-  if (mode === 'auto') return null
-  if (mode === 'ble') return 'bluetooth'
-  if (mode === 'cloud') return entry.active === 'cloud' ? null : 'cloud'
-  if (mode === 'lan') return entry.active === 'local' ? null : 'lan'
-  return null
+function normalizeApiUrl (url: string | null | undefined): string {
+  return (url ?? '').trim().replace(/\/+$/, '').toLowerCase()
+}
+
+function isEntrySelected (
+  entry: DirectoryEntry,
+  getApiUrl?: () => string | null | undefined
+): boolean {
+  if (activationState.switching !== null) return false
+  const activeCloud = cloudState.activePrinterId?.toLowerCase() ?? null
+  if (activeCloud) {
+    const entryId = (entry.cloud?.id ?? entry.endpointId ?? entry.nearby?.endpointId)?.toLowerCase() ?? null
+    return entryId !== null && entryId === activeCloud
+  }
+  const currentApi = normalizeApiUrl(getApiUrl?.())
+  if (!currentApi || isManagedApiUrl(currentApi)) return false
+  if (entry.saved.some(s => normalizeApiUrl(s.apiUrl) === currentApi)) return true
+  if (entry.lan?.apiUrl && normalizeApiUrl(entry.lan.apiUrl) === currentApi) return true
+  return false
 }
 
 /** Builds `SendDeps` wired to Fluidd's live transports for `sendMany` / `sendOne`. */
-export function createPrintManySendDeps (options: PrintManyRouteOptions): SendDeps {
+export function createPrintManySendDeps (options: PrintManyRouteOptions): PrintManySendDeps {
   const bleSessions = new Map<string, CachedBleSession>()
 
+  const isSelected = (entry: DirectoryEntry): boolean => isEntrySelected(entry, options.apiUrl)
+
+  const chosenRouteFor = (entry: DirectoryEntry): PrintRouteKind | null => {
+    const id = entry.cloud?.id ?? entry.endpointId ?? entry.nearby?.endpointId
+    if (!id) return null
+    const mode = routeMode(id)
+    if (mode === 'auto') return null
+    if (mode === 'ble') {
+      return isSelected(entry) && entry.active === 'cloud' && entry.route === 'bluetooth' ? null : 'bluetooth'
+    }
+    if (mode === 'cloud') {
+      return isSelected(entry) && entry.active === 'cloud' && entry.route !== 'bluetooth' ? null : 'cloud'
+    }
+    if (mode === 'lan') {
+      return isSelected(entry) && entry.active === 'local' ? null : 'lan'
+    }
+    return null
+  }
+
   const routeDeps: ResolveRouteDeps = {
+    isSelected,
     chosenRoute: chosenRouteFor,
     wantsBluetooth: (printerId: string) => wantsBluetoothFor(printerId),
-    selectedRoute: () => createSelectedRoute(options.http, { reportsProgress: () => !options.remote() }),
+    selectedRoute: (entry: DirectoryEntry) => createSelectedRoute(options.http, {
+      reportsProgress: () => !options.remote(),
+      isSelected: () => isSelected(entry)
+    }),
     lanRoute: (apiUrl: string) => createLanRoute(apiUrl),
     cloudRoute: async (printerId: string): Promise<PrintRoute | null> => {
       const transport = await cloudPrinterConnection(printerId)
@@ -74,28 +124,57 @@ export function createPrintManySendDeps (options: PrintManyRouteOptions): SendDe
         bleSessions.delete(id)
         try { cached.close() } catch { /* already closed */ }
       }
-      if (!wantsBluetoothFor(printerId) && entry.nearby?.device) {
-        useBluetoothFor(printerId, entry.nearby.device)
+      const endpoint = await browserEndpoint(relayUrlForBluetooth(cloudState.config?.relay_url))
+      let link: BleLinkHandle | null = null
+      let ownsLink = false
+      if (wantsBluetoothFor(printerId)) {
+        link = await bluetoothRouteFor(endpoint, printerId)
+      } else if (entry.nearby?.device && takesBleLinks(endpoint)) {
+        link = await openBleLink(endpoint, entry.nearby.device)
+        ownsLink = true
+        if (link.printerId.toLowerCase() !== id) {
+          await link.disconnect().catch(() => {})
+          throw new RouteError('bluetooth-lost', 'The printer nearby is not the one asked for.')
+        }
       }
-      const endpoint = await endpointForDial(relayUrlForBluetooth(cloudState.config?.relay_url), printerId)
-      const link = await bluetoothRouteFor(endpoint, printerId)
       if (!link) return null
-      const printer = await endpoint.connect(printerId, 'bluetooth')
+      let printer
+      try {
+        printer = await endpoint.connect(printerId, 'bluetooth')
+      } catch (err) {
+        if (ownsLink) await link.disconnect().catch(() => {})
+        throw err
+      }
+      const activeLink = link
       const session: BleFetchSession = {
-        isOpen: () => link.isOpen(),
+        isOpen: () => activeLink.isOpen(),
         fetch: (method, path, headers, body) => printer.fetch(method, path, headers, body),
         fetchWithProgress: printer.fetchWithProgress
           ? (method, path, headers, body, progress) => printer.fetchWithProgress!(method, path, headers, body, progress)
           : undefined
       }
+      let closed = false
       const closeOnce = () => {
-        if (bleSessions.get(id)?.link === link) bleSessions.delete(id)
+        if (closed) return
+        closed = true
+        if (bleSessions.get(id)?.link === activeLink) bleSessions.delete(id)
         try { printer.close() } catch { /* already closed */ }
+        if (ownsLink) {
+          activeLink.disconnect().catch(() => {})
+        }
       }
-      bleSessions.set(id, { link, session, close: closeOnce })
-      link.closed.then(closeOnce, closeOnce)
+      bleSessions.set(id, { link: activeLink, session, close: closeOnce })
+      activeLink.closed.then(closeOnce, closeOnce)
       return createBluetoothRoute(session)
     }
   }
-  return { routeDeps }
+
+  const dispose = () => {
+    for (const cached of [...bleSessions.values()]) {
+      try { cached.close() } catch { /* already closed */ }
+    }
+    bleSessions.clear()
+  }
+
+  return { routeDeps, dispose }
 }
