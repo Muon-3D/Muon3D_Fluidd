@@ -37,11 +37,18 @@ describe('Klipper typed sensor preflight', () => {
   })
 
   it.each(['RESTART', 'firmware_restart'])('recognises recovery restarts: %s', script => {
-    expect(inspectTypedGcode(script, config)).toEqual({ refusal: null, restarts: true, onlyRestarts: true, savesConfig: false })
+    expect(inspectTypedGcode(script, config)).toEqual({ refusal: null, restarts: true, onlyRestarts: true, savesConfig: false, onlyRecovery: true })
+  })
+
+  it.each([
+    ['FIRMWARE_RESTART', true], ['restart', true], ['STATUS', true], ['M112', true], ['N3 STATUS*7', true],
+    ['STATUS\nFIRMWARE_RESTART', true], ['G28', false], ['FIRMWARE_RESTART\nG28', false], ['SAVE_CONFIG', false], ['M1120', false]
+  ])('after a shutdown only recovery commands pass (KAN-2040): %s', (script, only) => {
+    expect(inspectTypedGcode(script as string, config).onlyRecovery).toBe(only)
   })
 
   it('distinguishes SAVE_CONFIG from recovery-only batches', () => {
-    expect(inspectTypedGcode('N2 SAVE_CONFIG*34', config)).toEqual({ refusal: null, restarts: true, onlyRestarts: false, savesConfig: true })
-    expect(inspectTypedGcode('RESTART\nSAVE_CONFIG', config)).toEqual({ refusal: null, restarts: true, onlyRestarts: false, savesConfig: true })
+    expect(inspectTypedGcode('N2 SAVE_CONFIG*34', config)).toEqual({ refusal: null, restarts: true, onlyRestarts: false, savesConfig: true, onlyRecovery: false })
+    expect(inspectTypedGcode('RESTART\nSAVE_CONFIG', config)).toEqual({ refusal: null, restarts: true, onlyRestarts: false, savesConfig: true, onlyRecovery: false })
   })
 })

@@ -31,12 +31,13 @@ describe('typed G-code hardening branches', () => {
       refusal: 'Not sent. Check the sensor name and ENABLE value. Control cannot safely check this sensor command.',
       restarts: true,
       onlyRestarts: false,
-      savesConfig: false
+      savesConfig: false,
+      onlyRecovery: false
     })
   })
 
   it('does not treat restart-like prefixes or comments as restart commands', () => {
-    expect(inspectTypedGcode('; RESTART\nRESTART_NOW\nM105')).toEqual({ refusal: null, restarts: false, onlyRestarts: false, savesConfig: false })
+    expect(inspectTypedGcode('; RESTART\nRESTART_NOW\nM105')).toEqual({ refusal: null, restarts: false, onlyRestarts: false, savesConfig: false, onlyRecovery: false })
   })
 
   it('accepts numbered sensor commands without a checksum and with CRLF input', () => {
