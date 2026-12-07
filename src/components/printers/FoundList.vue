@@ -13,7 +13,7 @@
         'row--disabled': isPick && !pickOf(tile).ok
       }"
       :role="isPick ? 'checkbox' : undefined"
-      :aria-checked="isPick ? String(isSelected(tile.key)) : undefined"
+      :aria-checked="isPick ? (isSelected(tile.key) ? 'true' : 'false') : undefined"
       :aria-disabled="isPick && !pickOf(tile).ok ? 'true' : undefined"
       :tabindex="isPick ? 0 : undefined"
       :data-tid="`found-${tile.key}`"

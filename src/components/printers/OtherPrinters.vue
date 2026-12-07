@@ -12,7 +12,7 @@
         'other--disabled': isPick && !pickOf(tile).ok
       }"
       :role="isPick ? 'checkbox' : 'link'"
-      :aria-checked="isPick ? String(isSelected(tile.key)) : undefined"
+      :aria-checked="isPick ? (isSelected(tile.key) ? 'true' : 'false') : undefined"
       :aria-disabled="isPick && !pickOf(tile).ok ? 'true' : undefined"
       tabindex="0"
       :aria-label="isPick ? undefined : `Open ${tile.name}`"

@@ -14,7 +14,7 @@
       }
     ]"
     :role="selectable ? 'checkbox' : 'button'"
-    :aria-checked="selectable ? String(!!selected) : undefined"
+    :aria-checked="selectable ? (selected ? 'true' : 'false') : undefined"
     :aria-disabled="isDisabled ? 'true' : undefined"
     tabindex="0"
     :draggable="draggable && !selectable ? 'true' : 'false'"
