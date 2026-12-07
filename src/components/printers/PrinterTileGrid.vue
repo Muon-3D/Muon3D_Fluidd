@@ -1,5 +1,6 @@
 <template>
   <div
+    v-if="hasAny"
     class="printer-tile-grid"
     :class="{ 'printer-tile-grid--phone': mobile }"
   >
@@ -10,9 +11,9 @@
       :note="groupNote(g)"
       :class="{ 'printers__section--drop': !isPick && dropTarget === g.id }"
       :data-tid="`group-${g.id}`"
-      @dragover.native.prevent="onGroupDragOver(g)"
+      @dragover.native="onGroupDragOver(g, $event)"
       @dragleave.native="onGroupDragLeave"
-      @drop.native.prevent="onGroupDrop(g)"
+      @drop.native="onGroupDrop(g, $event)"
     >
       <template #title>
         <input
@@ -323,6 +324,10 @@ export default class PrinterTileGrid extends Vue {
     return this.page.offline.filter(t => this.matches(t))
   }
 
+  get hasAny (): boolean {
+    return !!(this.shownGroups.length || this.foundShown.length || this.otherShown.length || this.offlineShown.length)
+  }
+
   /** "1 printing · 2 ready", and for your own groups how to rearrange them. */
   groupNote (g: TileGroup): string {
     let note = g.tiles.length ? g.summary : ''
@@ -352,16 +357,20 @@ export default class PrinterTileGrid extends Vue {
     })
   }
 
-  onGroupDragOver (g: TileGroup) {
-    if (!this.isPick) this.$emit('drag-over', g)
+  onGroupDragOver (g: TileGroup, event: Event) {
+    if (this.isPick) return
+    event.preventDefault()
+    this.$emit('drag-over', g)
   }
 
   onGroupDragLeave () {
     if (!this.isPick) this.$emit('drag-leave')
   }
 
-  onGroupDrop (g: TileGroup) {
-    if (!this.isPick) this.$emit('drop', g)
+  onGroupDrop (g: TileGroup, event: Event) {
+    if (this.isPick) return
+    event.preventDefault()
+    this.$emit('drop', g)
   }
 
   onFoundAction (tile: PrinterTile, id: string) {
@@ -373,6 +382,8 @@ export default class PrinterTileGrid extends Vue {
   }
 }
 </script>
+
+<style lang="scss" src="./printers-ui.scss"></style>
 
 <style lang="scss" scoped>
   .printer-tile-grid {

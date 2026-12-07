@@ -133,8 +133,12 @@ describe('PrinterTileCard pick mode', () => {
       propsData: { tile, actions, selectable: true, selected: false },
       stubs: STUBS
     })
-    expect(unselected.attributes('role')).toBe('checkbox')
-    expect(unselected.attributes('aria-checked')).toBe('false')
+    expect(unselected.attributes('role')).toBeUndefined()
+    expect(unselected.attributes('aria-disabled')).toBeUndefined()
+    const unselectedBox = unselected.find('[role="checkbox"]')
+    expect(unselectedBox.exists()).toBe(true)
+    expect(unselectedBox.attributes('aria-checked')).toBe('false')
+    expect(unselectedBox.attributes('tabindex')).toBe('0')
     expect(unselected.classes()).not.toContain('tile--selected')
     expect(unselected.find('button[aria-label="Options for Walnut"]').exists()).toBe(false)
     expect(unselected.find('[data-tid="shared-by"]').text()).toBe('from Mara')
@@ -143,33 +147,58 @@ describe('PrinterTileCard pick mode', () => {
       propsData: { tile, actions, selectable: true, selected: true },
       stubs: STUBS
     })
-    expect(selected.attributes('role')).toBe('checkbox')
-    expect(selected.attributes('aria-checked')).toBe('true')
+    const selectedBox = selected.find('[role="checkbox"]')
+    expect(selectedBox.attributes('aria-checked')).toBe('true')
     expect(selected.classes()).toContain('tile--selected')
     expect(selected.find('[data-tid="tile-check"]').classes()).toContain('tile__check--on')
 
-    await selected.trigger('click')
-    await selected.trigger('keydown.space')
-    await selected.trigger('keydown.enter')
+    await selectedBox.trigger('click')
+    await selectedBox.trigger('keydown.space')
+    await selectedBox.trigger('keydown.enter')
     expect(selected.emitted('toggle')).toEqual([['cloud:walnut'], ['cloud:walnut'], ['cloud:walnut']])
     expect(selected.emitted('open')).toBeUndefined()
   })
 
-  it('disables non-pickable tiles with aria-disabled and reason, blocking toggle', async () => {
+  it('disables non-pickable tiles with aria-disabled on the checkbox and reason, blocking toggle', async () => {
     const tile = makeTile('cloud:boxwood', 'Boxwood', 'printing')
     const w = shallowMount(PrinterTileCard, {
       propsData: { tile, selectable: true, selected: false, disabled: true, disabledReason: 'Printing: choose Queue' },
       stubs: STUBS
     })
-    expect(w.attributes('aria-disabled')).toBe('true')
+    expect(w.attributes('aria-disabled')).toBeUndefined()
+    const box = w.find('[role="checkbox"]')
+    expect(box.attributes('aria-disabled')).toBe('true')
     expect(w.classes()).toContain('tile--disabled')
     expect(w.find('[data-tid="tile-disabled-reason"]').text()).toBe('Printing: choose Queue')
 
-    await w.trigger('click')
-    await w.trigger('keydown.space')
-    await w.trigger('keydown.enter')
+    await box.trigger('click')
+    await box.trigger('keydown.space')
+    await box.trigger('keydown.enter')
     expect(w.emitted('toggle')).toBeUndefined()
     expect(w.emitted('open')).toBeUndefined()
+  })
+
+  it('keeps the pick-mode action button as a sibling of role="checkbox" and disables it while busy', async () => {
+    const tile = makeTile('local:oak', 'Oak', 'locked')
+    const pickAction: CardAction = { id: 'ask', label: 'Ask for access', icon: '$printerAsk' }
+    const idle = shallowMount(PrinterTileCard, {
+      propsData: { tile, selectable: true, disabled: true, disabledReason: 'Ask for access', pickAction, busy: false },
+      stubs: STUBS
+    })
+    const box = idle.find('[role="checkbox"]')
+    expect(box.find('button').exists()).toBe(false)
+    const btn = idle.find('[data-tid="tile-action-ask"]')
+    expect(btn.exists()).toBe(true)
+    expect(btn.attributes('disabled')).toBeUndefined()
+    await btn.trigger('click')
+    expect(idle.emitted('action')).toEqual([['ask']])
+    expect(idle.emitted('toggle')).toBeUndefined()
+
+    const busy = shallowMount(PrinterTileCard, {
+      propsData: { tile, selectable: true, disabled: true, disabledReason: 'Ask for access', pickAction, busy: true },
+      stubs: STUBS
+    })
+    expect(busy.find('[data-tid="tile-action-ask"]').attributes('disabled')).toBe('disabled')
   })
 
   it('shows a spinner for connecting and reconnecting tiles in pick mode', () => {
@@ -244,27 +273,35 @@ describe('PrinterTileGrid', () => {
     expect(w.find('button[aria-label="Options for Pine"]').exists()).toBe(false)
 
     const readyEl = w.find('[data-tid="printer-tile-cloud:walnut"]')
-    expect(readyEl.attributes('role')).toBe('checkbox')
-    expect(readyEl.attributes('aria-checked')).toBe('true')
-    expect(readyEl.attributes('aria-disabled')).toBeUndefined()
-    expect(readyEl.attributes('draggable')).toBe('false')
+    const readyBox = readyEl.find('[role="checkbox"]')
+    expect(readyEl.attributes('role')).toBeUndefined()
+    expect(readyEl.attributes('draggable')).toBeUndefined()
+    expect(readyBox.attributes('aria-checked')).toBe('true')
+    expect(readyBox.attributes('aria-disabled')).toBeUndefined()
+    expect(readyBox.attributes('tabindex')).toBe('0')
     expect(readyEl.find('[data-tid="shared-by"]').text()).toBe('from Mara')
 
-    await readyEl.trigger('click')
-    await readyEl.trigger('keydown.space')
+    await readyBox.trigger('click')
+    await readyBox.trigger('keydown.space')
     expect(w.emitted('toggle')).toEqual([['cloud:walnut'], ['cloud:walnut']])
     expect(w.emitted('open')).toBeUndefined()
 
     // Printing tile is disabled for intent 'print' and does not toggle.
     const printingEl = w.find('[data-tid="printer-tile-cloud:boxwood"]')
-    expect(printingEl.attributes('aria-disabled')).toBe('true')
+    const printingBox = printingEl.find('[role="checkbox"]')
+    expect(printingBox.attributes('aria-disabled')).toBe('true')
     expect(printingEl.text()).toContain('Printing: choose Queue')
-    await printingEl.trigger('click')
-    await printingEl.trigger('keydown.space')
+    await printingBox.trigger('click')
+    await printingBox.trigger('keydown.space')
     expect(w.emitted('toggle')).toHaveLength(2)
 
-    // Offline list row is disabled in pick mode.
-    expect(w.find('[data-tid="offline-list"] .row').attributes('aria-disabled')).toBe('true')
+    // Offline list row puts aria-disabled only on its checkbox control (never on a roleless div).
+    const offlineRow = w.find('[data-tid="offline-list"] .row')
+    expect(offlineRow.attributes('aria-disabled')).toBeUndefined()
+    const offlineBox = offlineRow.find('[role="checkbox"]')
+    expect(offlineBox.attributes('aria-checked')).toBe('false')
+    expect(offlineBox.attributes('aria-disabled')).toBe('true')
+    expect(offlineBox.attributes('tabindex')).toBe('0')
   })
 
   it('allows picking printing and paused tiles when intent is queue or upload', async () => {
@@ -277,17 +314,122 @@ describe('PrinterTileGrid', () => {
         propsData: { page, mode: 'pick', intent },
         stubs: STUBS
       })
-      const pEl = w.find('[data-tid="printer-tile-cloud:boxwood"]')
-      const pausedEl = w.find('[data-tid="printer-tile-cloud:elm"]')
-      expect(pEl.attributes('aria-disabled')).toBeUndefined()
-      expect(pausedEl.attributes('aria-disabled')).toBeUndefined()
-      await pEl.trigger('click')
-      await pausedEl.trigger('keydown.space')
+      const pBox = w.find('[data-tid="printer-tile-cloud:boxwood"] [role="checkbox"]')
+      const pausedBox = w.find('[data-tid="printer-tile-cloud:elm"] [role="checkbox"]')
+      expect(pBox.attributes('aria-disabled')).toBeUndefined()
+      expect(pausedBox.attributes('aria-disabled')).toBeUndefined()
+      await pBox.trigger('click')
+      await pausedBox.trigger('keydown.space')
       expect(w.emitted('toggle')).toEqual([['cloud:boxwood'], ['cloud:elm']])
     }
   })
 
-  it('keeps Ask for access and Connect over Bluetooth working in pick mode without toggling', async () => {
+  it('refuses viewer-role cloud printers in pick mode while keeping operator and undefined roles pickable', async () => {
+    const viewer = makeTile('cloud:elder', 'Elder', 'ready', {
+      sharedBy: 'Mara',
+      entry: makeEntry('cloud:elder', {
+        cloud: { id: 'cloud:elder', name: 'Elder', model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: true, online_since: null, role: 'viewer' }
+      })
+    })
+    const operator = makeTile('cloud:larch', 'Larch', 'ready', {
+      sharedBy: 'Mara',
+      entry: makeEntry('cloud:larch', {
+        cloud: { id: 'cloud:larch', name: 'Larch', model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: true, online_since: null, role: 'operator' }
+      })
+    })
+    const page = makePage({ groups: [makeGroup('shared', 'Shared with you', [viewer, operator])] })
+    const w = mount(PrinterTileGrid, {
+      propsData: { page, mode: 'pick', intent: 'print' },
+      stubs: STUBS
+    })
+
+    const viewerEl = w.find('[data-tid="printer-tile-cloud:elder"]')
+    const viewerBox = viewerEl.find('[role="checkbox"]')
+    expect(viewerBox.attributes('aria-disabled')).toBe('true')
+    expect(viewerEl.find('[data-tid="tile-disabled-reason"]').text()).toBe('View only: ask the owner for print access')
+    await viewerBox.trigger('click')
+    expect(w.emitted('toggle')).toBeUndefined()
+
+    const operatorBox = w.find('[data-tid="printer-tile-cloud:larch"] [role="checkbox"]')
+    expect(operatorBox.attributes('aria-disabled')).toBeUndefined()
+    await operatorBox.trigger('click')
+    expect(w.emitted('toggle')).toEqual([['cloud:larch']])
+  })
+
+  it('blocks unlinked Bluetooth-only found printers until linked over Bluetooth while keeping Pair/Connect working', async () => {
+    const nearbyUnpaired = makeTile('found:ble:1', 'Alder', 'ready', {
+      entry: makeEntry('found:ble:1', {
+        section: 'found',
+        host: null,
+        row: {
+          key: 'ble:1',
+          name: 'Alder',
+          host: null,
+          meta: 'Set up · nearby',
+          status: 'nearby',
+          linked: false,
+          canLink: false,
+          nearby: { deviceId: 'dev-1', device: {} as never, localName: 'alder', display: 'Alder', endpointId: 'ep-1', held: false, advert: null, heardAt: 1 },
+          action: 'nearby-info'
+        }
+      })
+    })
+    const btNotLinked = makeTile('found:ble:2', 'Maple', 'ready', {
+      entry: makeEntry('found:ble:2', {
+        section: 'found',
+        host: null,
+        row: { key: 'ble:2', name: 'Maple', host: null, meta: 'Nearby · Bluetooth', status: 'nearby', linked: false, canLink: false, action: 'open-bluetooth' }
+      })
+    })
+    const btLinked = makeTile('found:ble:3', 'Rowan', 'ready', {
+      entry: makeEntry('found:ble:3', {
+        section: 'found',
+        host: null,
+        route: 'bluetooth',
+        row: { key: 'ble:3', name: 'Rowan', host: null, meta: 'Connected · Bluetooth', status: 'connected', linked: false, canLink: false, action: 'open-bluetooth' }
+      })
+    })
+    const page = makePage({ found: [nearbyUnpaired, btNotLinked, btLinked] })
+    const w = mount(PrinterTileGrid, {
+      propsData: {
+        page,
+        mode: 'pick',
+        foundActionsFor: (t: PrinterTile) => {
+          if (t.key === 'found:ble:2') return [{ id: 'connect-bluetooth', label: 'Connect over Bluetooth', icon: '$bluetooth' }]
+          return []
+        }
+      },
+      stubs: STUBS
+    })
+
+    const alderRow = w.find('[data-tid="found-found:ble:1"]')
+    const alderBox = alderRow.find('[role="checkbox"]')
+    expect(alderBox.attributes('aria-disabled')).toBe('true')
+    expect(alderRow.find('[data-tid="found-disabled-reason"]').text()).toBe('Connect over Bluetooth first')
+    expect(alderBox.find('button').exists()).toBe(false)
+    await alderBox.trigger('click')
+    expect(w.emitted('toggle')).toBeUndefined()
+    await alderRow.find('[data-tid="found-pair-bluetooth"]').trigger('click')
+    expect(w.emitted('found-action')).toEqual([[nearbyUnpaired, 'pair-bluetooth']])
+
+    const mapleRow = w.find('[data-tid="found-found:ble:2"]')
+    const mapleBox = mapleRow.find('[role="checkbox"]')
+    expect(mapleBox.attributes('aria-disabled')).toBe('true')
+    expect(mapleRow.find('[data-tid="found-disabled-reason"]').text()).toBe('Connect over Bluetooth first')
+    expect(mapleBox.find('button').exists()).toBe(false)
+    await mapleBox.trigger('click')
+    expect(w.emitted('toggle')).toBeUndefined()
+    await mapleRow.find('[data-tid="found-connect-bluetooth"]').trigger('click')
+    expect(w.emitted('found-action')![1]).toEqual([btNotLinked, 'connect-bluetooth'])
+
+    const rowanRow = w.find('[data-tid="found-found:ble:3"]')
+    const rowanBox = rowanRow.find('[role="checkbox"]')
+    expect(rowanBox.attributes('aria-disabled')).toBeUndefined()
+    await rowanBox.trigger('click')
+    expect(w.emitted('toggle')).toEqual([['found:ble:3']])
+  })
+
+  it('keeps Ask for access and Connect over Bluetooth working as siblings in pick mode without toggling or nesting interactive controls', async () => {
     const locked = makeTile('local:oak', 'Oak', 'locked', { entry: makeEntry('local:oak', { section: 'local', health: 'locked' }) })
     const nearby = makeTile('cloud:ash', 'Ash', 'nearby', { entry: makeEntry('cloud:ash', { health: 'nearby' }) })
     const foundReady = makeTile('found:hazel', 'Hazel', 'ready', {
@@ -296,9 +438,30 @@ describe('PrinterTileGrid', () => {
     const foundLocked = makeTile('found:birch', 'Birch', 'locked', {
       entry: makeEntry('found:birch', { section: 'found', host: '192.168.1.38', health: 'locked', linkedTo: 'other' })
     })
+    const otherReady = makeTile('foreign:prusa', 'Prusa MK4', 'ready', {
+      entry: makeEntry('foreign:prusa', {
+        section: 'foreign',
+        foreign: {
+          record: { id: 'prusa', name: 'Prusa MK4', kind: 'prusalink', host: '192.168.1.40', via: 'direct', formFactor: 'bed-slinger', credentialsRef: null, addedAt: 0 },
+          status: { state: 'idle', message: null, file: null, progress: null, timeLeft: null, temps: [], cameraUrl: null }
+        }
+      })
+    })
+    const otherPrinting = makeTile('foreign:bambu', 'Bambu A1', 'printing', {
+      entry: makeEntry('foreign:bambu', {
+        section: 'foreign',
+        foreign: {
+          record: { id: 'bambu', name: 'Bambu A1', kind: 'octoprint', host: '192.168.1.41', via: 'direct', formFactor: 'bed-slinger', credentialsRef: null, addedAt: 0 },
+          status: { state: 'printing', message: null, file: null, progress: null, timeLeft: null, temps: [], cameraUrl: null }
+        }
+      })
+    })
+    const offline = makeTile('cloud:pine', 'Pine', 'offline')
     const page = makePage({
       groups: [makeGroup('ungrouped', 'Your printers', [locked, nearby])],
-      found: [foundReady, foundLocked]
+      found: [foundReady, foundLocked],
+      other: [otherReady, otherPrinting],
+      offline: [offline]
     })
 
     const w = mount(PrinterTileGrid, {
@@ -319,9 +482,19 @@ describe('PrinterTileGrid', () => {
       stubs: STUBS
     })
 
+    // Accessibility invariants across the whole grid in pick mode:
+    // 1. No button nested inside any role="checkbox".
+    for (const cb of w.findAll('[role="checkbox"]').wrappers) {
+      expect(cb.find('button').exists()).toBe(false)
+    }
+    // 2. Every aria-disabled element has an ARIA role.
+    for (const el of w.findAll('[aria-disabled]').wrappers) {
+      expect(el.attributes('role')).toBeTruthy()
+    }
+
     // Locked tile is disabled, shows reason, and its Ask for access button still fires action.
     const oakEl = w.find('[data-tid="printer-tile-local:oak"]')
-    expect(oakEl.attributes('aria-disabled')).toBe('true')
+    expect(oakEl.find('[role="checkbox"]').attributes('aria-disabled')).toBe('true')
     expect(oakEl.text()).toContain('Ask for access')
     await oakEl.find('[data-tid="tile-action-ask"]').trigger('click')
     expect(w.emitted('action')).toEqual([[locked.entry, 'ask']])
@@ -329,7 +502,7 @@ describe('PrinterTileGrid', () => {
 
     // Nearby tile is disabled, shows reason, and its Connect over Bluetooth button still fires action.
     const ashEl = w.find('[data-tid="printer-tile-cloud:ash"]')
-    expect(ashEl.attributes('aria-disabled')).toBe('true')
+    expect(ashEl.find('[role="checkbox"]').attributes('aria-disabled')).toBe('true')
     expect(ashEl.text()).toContain('Connect over Bluetooth first')
     await ashEl.find('[data-tid="tile-action-connect-bluetooth"]').trigger('click')
     expect(w.emitted('action')![1]).toEqual([nearby.entry, 'connect-bluetooth'])
@@ -338,12 +511,66 @@ describe('PrinterTileGrid', () => {
     // Ready found printer toggles instead of offering Open; locked found printer keeps Ask for access.
     const hazelEl = w.find('[data-tid="found-found:hazel"]')
     expect(hazelEl.find('[data-tid="found-connect"]').exists()).toBe(false)
-    await hazelEl.trigger('click')
+    await hazelEl.find('[role="checkbox"]').trigger('click')
     expect(w.emitted('toggle')).toEqual([['found:hazel']])
 
     const birchEl = w.find('[data-tid="found-found:birch"]')
-    expect(birchEl.attributes('aria-disabled')).toBe('true')
+    expect(birchEl.find('[role="checkbox"]').attributes('aria-disabled')).toBe('true')
     await birchEl.find('[data-tid="found-ask"]').trigger('click')
     expect(w.emitted('found-action')).toEqual([[foundLocked, 'ask']])
+
+    // OtherPrinters in pick mode: ready toggles on click/Space/Enter, printing is disabled for print intent.
+    const prusaBox = w.find('[data-tid="other-foreign:prusa"] [role="checkbox"]')
+    expect(prusaBox.attributes('aria-disabled')).toBeUndefined()
+    await prusaBox.trigger('click')
+    await prusaBox.trigger('keydown.space')
+    await prusaBox.trigger('keydown.enter')
+    expect(w.emitted('toggle')!.slice(1)).toEqual([['foreign:prusa'], ['foreign:prusa'], ['foreign:prusa']])
+
+    const bambuBox = w.find('[data-tid="other-foreign:bambu"] [role="checkbox"]')
+    expect(bambuBox.attributes('aria-disabled')).toBe('true')
+    await bambuBox.trigger('click')
+    expect(w.emitted('toggle')).toHaveLength(4)
+  })
+
+  it('hides its root wrapper when no groups, found, other or offline items match', () => {
+    const ready = makeTile('cloud:walnut', 'Walnut', 'ready')
+    const page = makePage({ groups: [makeGroup('g1', 'Workshop', [ready])] })
+    const w = mount(PrinterTileGrid, {
+      propsData: { page, mode: 'open', query: 'does-not-match' },
+      stubs: STUBS
+    })
+    expect(w.find('.printer-tile-grid').exists()).toBe(false)
+  })
+
+  it('prevents default on dragover/drop in open mode, but not in pick mode', async () => {
+    const ready = makeTile('cloud:walnut', 'Walnut', 'ready')
+    const page = makePage({ groups: [makeGroup('g1', 'Workshop', [ready], true)] })
+
+    const openW = mount(PrinterTileGrid, {
+      propsData: { page, mode: 'open', canGroup: true },
+      stubs: STUBS
+    })
+    const openOver = new Event('dragover', { cancelable: true })
+    const openDrop = new Event('drop', { cancelable: true })
+    openW.find('[data-tid="group-g1"]').element.dispatchEvent(openOver)
+    openW.find('[data-tid="group-g1"]').element.dispatchEvent(openDrop)
+    expect(openOver.defaultPrevented).toBe(true)
+    expect(openDrop.defaultPrevented).toBe(true)
+    expect(openW.emitted('drag-over')).toHaveLength(1)
+    expect(openW.emitted('drop')).toHaveLength(1)
+
+    const pickW = mount(PrinterTileGrid, {
+      propsData: { page, mode: 'pick', canGroup: true },
+      stubs: STUBS
+    })
+    const pickOver = new Event('dragover', { cancelable: true })
+    const pickDrop = new Event('drop', { cancelable: true })
+    pickW.find('[data-tid="group-g1"]').element.dispatchEvent(pickOver)
+    pickW.find('[data-tid="group-g1"]').element.dispatchEvent(pickDrop)
+    expect(pickOver.defaultPrevented).toBe(false)
+    expect(pickDrop.defaultPrevented).toBe(false)
+    expect(pickW.emitted('drag-over')).toBeUndefined()
+    expect(pickW.emitted('drop')).toBeUndefined()
   })
 })

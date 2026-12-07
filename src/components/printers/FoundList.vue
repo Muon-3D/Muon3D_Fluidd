@@ -1,5 +1,6 @@
 <template>
   <div
+    v-if="!isPick"
     class="rows"
     data-tid="found-list"
   >
@@ -7,18 +8,7 @@
       v-for="tile in tiles"
       :key="tile.key"
       class="row"
-      :class="{
-        'row--selectable': isPick,
-        'row--selected': isPick && isSelected(tile.key),
-        'row--disabled': isPick && !pickOf(tile).ok
-      }"
-      :role="isPick ? 'checkbox' : undefined"
-      :aria-checked="isPick ? (isSelected(tile.key) ? 'true' : 'false') : undefined"
-      :aria-disabled="isPick && !pickOf(tile).ok ? 'true' : undefined"
-      :tabindex="isPick ? 0 : undefined"
       :data-tid="`found-${tile.key}`"
-      @click="onRowClick(tile)"
-      @keydown.self="onRowKeydown(tile, $event)"
     >
       <span
         class="row__icon"
@@ -30,12 +20,7 @@
         <span class="row__title">{{ tile.name }}</span>
         <span class="row__sub mono">{{ host(tile) }}</span>
         <span
-          v-if="isPick && pickOf(tile).reason"
-          class="row__sub"
-          data-tid="found-disabled-reason"
-        >{{ pickOf(tile).reason }}</span>
-        <span
-          v-else-if="about(tile)"
+          v-if="about(tile)"
           class="row__sub"
         >{{ about(tile) }}</span>
         <span
@@ -50,7 +35,7 @@
         type="button"
         class="btn btn--sm"
         data-tid="found-cancel"
-        @click.stop="$emit('cancel', tile)"
+        @click="$emit('cancel', tile)"
       >
         Cancel
       </button>
@@ -67,7 +52,7 @@
         class="btn btn--sm"
         :disabled="a.disabled"
         :data-tid="`found-${a.id}`"
-        @click.stop="$emit('action', tile, a.id)"
+        @click="$emit('action', tile, a.id)"
       >
         {{ a.label }}
       </button>
@@ -77,7 +62,7 @@
         class="btn btn--sm btn--primary"
         :disabled="busyKey === tile.key || primary(tile).disabled"
         :data-tid="`found-${primary(tile).id}`"
-        @click.stop="$emit('action', tile, primary(tile).id)"
+        @click="$emit('action', tile, primary(tile).id)"
       >
         <v-progress-circular
           v-if="busyKey === tile.key"
@@ -98,19 +83,125 @@
         </v-icon>
         {{ primary(tile).label }}
       </button>
-      <span
-        v-if="isPick && pickOf(tile).ok"
-        class="row__check"
-        :class="{ 'row__check--on': isSelected(tile.key) }"
-        aria-hidden="true"
-        data-tid="found-check"
+    </div>
+  </div>
+  <div
+    v-else
+    class="rows"
+    data-tid="found-list"
+  >
+    <div
+      v-for="tile in tiles"
+      :key="tile.key"
+      class="row row--pick-item"
+      :class="{
+        'row--selected': isSelected(tile.key),
+        'row--disabled': !pickOf(tile).ok
+      }"
+      :data-tid="`found-${tile.key}`"
+    >
+      <div
+        class="row__pick"
+        role="checkbox"
+        :aria-checked="isSelected(tile.key) ? 'true' : 'false'"
+        :aria-disabled="!pickOf(tile).ok ? 'true' : undefined"
+        tabindex="0"
+        data-tid="found-checkbox"
+        @click="onRowClick(tile)"
+        @keydown="onRowKeydown(tile, $event)"
       >
+        <span
+          class="row__icon"
+          :class="{ 'row__icon--accent': tile.state === 'new' }"
+        >
+          <frame-icon name="wifi" />
+        </span>
+        <div class="row__text">
+          <span class="row__title">{{ tile.name }}</span>
+          <span class="row__sub mono">{{ host(tile) }}</span>
+          <span
+            v-if="pickOf(tile).reason"
+            class="row__sub"
+            data-tid="found-disabled-reason"
+          >{{ pickOf(tile).reason }}</span>
+          <span
+            v-else-if="about(tile)"
+            class="row__sub"
+          >{{ about(tile) }}</span>
+          <span
+            v-if="steps(tile)"
+            class="row__sub"
+            :data-tid="`found-steps-${tile.key}`"
+            role="status"
+          >Connecting over Bluetooth… {{ steps(tile) }}</span>
+        </div>
+        <tone-pill
+          v-if="tile.state !== 'new' && tile.state !== 'ready'"
+          :tone="tile.tone"
+        >
+          {{ tile.label }}
+        </tone-pill>
+        <span
+          v-if="pickOf(tile).ok"
+          class="row__check"
+          :class="{ 'row__check--on': isSelected(tile.key) }"
+          aria-hidden="true"
+          data-tid="found-check"
+        >
+          <frame-icon
+            v-if="isSelected(tile.key)"
+            name="check"
+            small
+          />
+        </span>
+      </div>
+      <button
+        v-if="steps(tile)"
+        type="button"
+        class="btn btn--sm"
+        data-tid="found-cancel"
+        @click="$emit('cancel', tile)"
+      >
+        Cancel
+      </button>
+      <button
+        v-for="a in secondary(tile)"
+        :key="a.id"
+        type="button"
+        class="btn btn--sm"
+        :disabled="a.disabled"
+        :data-tid="`found-${a.id}`"
+        @click="$emit('action', tile, a.id)"
+      >
+        {{ a.label }}
+      </button>
+      <button
+        v-if="showPrimary(tile)"
+        type="button"
+        class="btn btn--sm btn--primary"
+        :disabled="busyKey === tile.key || primary(tile).disabled"
+        :data-tid="`found-${primary(tile).id}`"
+        @click="$emit('action', tile, primary(tile).id)"
+      >
+        <v-progress-circular
+          v-if="busyKey === tile.key"
+          indeterminate
+          size="14"
+          width="2"
+        />
         <frame-icon
-          v-if="isSelected(tile.key)"
-          name="check"
+          v-else-if="primary(tile).id === 'connect'"
+          name="chevronRight"
           small
         />
-      </span>
+        <v-icon
+          v-else-if="primary(tile).id === 'pair-bluetooth' || primary(tile).icon === '$bluetooth'"
+          small
+        >
+          $bluetooth
+        </v-icon>
+        {{ primary(tile).label }}
+      </button>
     </div>
   </div>
 </template>
@@ -172,6 +263,7 @@ export default class FoundList extends Vue {
   onRowKeydown (tile: PrinterTile, event: KeyboardEvent) {
     if (!this.isPick) return
     if (event.key === 'Enter' || event.keyCode === 13) {
+      event.preventDefault()
       this.onRowClick(tile)
     } else if (event.key === ' ' || event.key === 'Spacebar' || event.keyCode === 32) {
       event.preventDefault()
@@ -225,12 +317,18 @@ export default class FoundList extends Vue {
 </script>
 
 <style lang="scss" scoped>
-  .row--selectable {
+  .row__pick {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
     cursor: pointer;
 
     &:focus-visible {
       outline: 2px solid var(--m3d-accent);
-      outline-offset: -2px;
+      outline-offset: 2px;
+      border-radius: 10px;
     }
   }
 
@@ -240,7 +338,9 @@ export default class FoundList extends Vue {
   }
 
   .row--disabled {
-    cursor: default;
+    .row__pick {
+      cursor: default;
+    }
 
     .row__icon,
     .row__text {

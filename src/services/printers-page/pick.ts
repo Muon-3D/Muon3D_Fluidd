@@ -12,6 +12,15 @@ export interface Pickability {
  * and the plain-words reason shown under its name when it cannot.
  */
 export function pickable (tile: PrinterTile, intent: PickIntent = 'print'): Pickability {
+  if (tile.entry?.cloud?.role === 'viewer') {
+    return { ok: false, reason: 'View only: ask the owner for print access' }
+  }
+  if (tile.entry?.section === 'found') {
+    const action = tile.entry.row?.action
+    if (action === 'nearby-info' || (action === 'open-bluetooth' && tile.entry.route !== 'bluetooth')) {
+      return { ok: false, reason: 'Connect over Bluetooth first' }
+    }
+  }
   switch (tile.state) {
     case 'ready':
       return { ok: true, reason: null }

@@ -1,23 +1,19 @@
 <template>
   <div
+    v-if="!selectable"
     class="tile"
     :class="[
       `tile--${variant}`,
       {
-        'tile--needs': needs && !(selectable && selected),
-        'tile--printing': tile.state === 'printing' && !(selectable && selected),
+        'tile--needs': needs,
+        'tile--printing': tile.state === 'printing',
         'tile--busy': busy,
-        'tile--offline': tile.state === 'offline',
-        'tile--selectable': selectable,
-        'tile--selected': selectable && selected,
-        'tile--disabled': isDisabled
+        'tile--offline': tile.state === 'offline'
       }
     ]"
-    :role="selectable ? 'checkbox' : 'button'"
-    :aria-checked="selectable ? (selected ? 'true' : 'false') : undefined"
-    :aria-disabled="isDisabled ? 'true' : undefined"
+    role="button"
     tabindex="0"
-    :draggable="draggable && !selectable ? 'true' : 'false'"
+    :draggable="draggable ? 'true' : 'false'"
     :data-tid="`printer-tile-${tile.key}`"
     @click="onClick"
     @keydown.self="onKeydown"
@@ -55,15 +51,14 @@
       <span
         class="tile__detail"
         :class="`tile__detail--${detailTone}`"
-        :data-tid="disabledReason ? 'tile-disabled-reason' : undefined"
       >
         <frame-icon
-          v-if="tile.remote && !disabledReason"
+          v-if="tile.remote"
           name="cloud"
           small
         />
         <v-progress-circular
-          v-if="showSpinner"
+          v-if="busy"
           data-tid="tile-connecting"
           indeterminate
           size="11"
@@ -71,35 +66,10 @@
         />
         {{ detailText }}
       </span>
-      <button
-        v-if="selectable && pickAction"
-        type="button"
-        class="tile__pick-action"
-        :disabled="pickAction.disabled"
-        :data-tid="`tile-action-${pickAction.id}`"
-        @click.stop="$emit('action', pickAction.id)"
-        @keydown.stop
-      >
-        {{ pickAction.label }}
-      </button>
     </div>
 
-    <span
-      v-if="selectable"
-      class="tile__check"
-      :class="{ 'tile__check--on': selected }"
-      aria-hidden="true"
-      data-tid="tile-check"
-    >
-      <frame-icon
-        v-if="selected"
-        name="check"
-        small
-      />
-    </span>
-
     <v-menu
-      v-if="!selectable && actions.length"
+      v-if="actions.length"
       left
       offset-y
     >
@@ -143,11 +113,112 @@
       </v-list>
     </v-menu>
     <frame-icon
-      v-else-if="!selectable && variant === 'row'"
+      v-else-if="variant === 'row'"
       name="chevronRight"
       small
       class="tile__chevron"
     />
+  </div>
+  <div
+    v-else
+    class="tile tile--selectable"
+    :class="[
+      `tile--${variant}`,
+      {
+        'tile--needs': needs && !selected,
+        'tile--printing': tile.state === 'printing' && !selected,
+        'tile--busy': busy,
+        'tile--offline': tile.state === 'offline',
+        'tile--selected': selected,
+        'tile--disabled': isDisabled,
+        'tile--has-action': !!pickAction
+      }
+    ]"
+    :data-tid="`printer-tile-${tile.key}`"
+  >
+    <div
+      class="tile__pick"
+      role="checkbox"
+      :aria-checked="selected ? 'true' : 'false'"
+      :aria-disabled="isDisabled ? 'true' : undefined"
+      tabindex="0"
+      data-tid="tile-checkbox"
+      @click="onClick"
+      @keydown="onKeydown"
+    >
+      <printer-stage
+        v-if="variant === 'card'"
+        :state="thumbState"
+        :height="stageHeight"
+        class="tile__stage"
+      />
+      <printer-thumb
+        v-else
+        :size="variant === 'row' ? 44 : 48"
+        :state="thumbState"
+      />
+
+      <div class="tile__text">
+        <div class="tile__title">
+          <span class="tile__name">{{ tile.name }}</span>
+          <tone-pill
+            v-if="variant === 'card'"
+            :tone="tile.tone"
+          >
+            {{ tile.label }}
+          </tone-pill>
+        </div>
+        <span
+          v-if="tile.sharedBy"
+          class="tile__tag"
+          data-tid="shared-by"
+          :title="`from ${tile.sharedBy}`"
+        >from {{ tile.sharedBy }}</span>
+        <span
+          class="tile__detail"
+          :class="`tile__detail--${detailTone}`"
+          :data-tid="disabledReason ? 'tile-disabled-reason' : undefined"
+        >
+          <frame-icon
+            v-if="tile.remote && !disabledReason"
+            name="cloud"
+            small
+          />
+          <v-progress-circular
+            v-if="showSpinner"
+            data-tid="tile-connecting"
+            indeterminate
+            size="11"
+            width="2"
+          />
+          {{ detailText }}
+        </span>
+      </div>
+
+      <span
+        class="tile__check"
+        :class="{ 'tile__check--on': selected }"
+        aria-hidden="true"
+        data-tid="tile-check"
+      >
+        <frame-icon
+          v-if="selected"
+          name="check"
+          small
+        />
+      </span>
+    </div>
+
+    <button
+      v-if="pickAction"
+      type="button"
+      class="tile__pick-action"
+      :disabled="busy || pickAction.disabled"
+      :data-tid="`tile-action-${pickAction.id}`"
+      @click="$emit('action', pickAction.id)"
+    >
+      {{ pickAction.label }}
+    </button>
   </div>
 </template>
 
@@ -242,6 +313,7 @@ export default class PrinterTileCard extends Vue {
 
   onKeydown (event: KeyboardEvent) {
     if (event.key === 'Enter' || event.keyCode === 13) {
+      if (this.selectable) event.preventDefault()
       this.onClick()
     } else if (this.selectable && (event.key === ' ' || event.key === 'Spacebar' || event.keyCode === 32)) {
       event.preventDefault()
@@ -294,12 +366,47 @@ export default class PrinterTileCard extends Vue {
     filter: grayscale(0.6);
   }
 
+  .tile--selectable {
+    cursor: default;
+  }
+
+  .tile__pick {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    border-radius: inherit;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--m3d-accent);
+      outline-offset: -2px;
+    }
+  }
+
+  .tile--card .tile__pick {
+    flex-direction: column;
+  }
+
+  .tile--compact .tile__pick,
+  .tile--row .tile__pick {
+    align-items: center;
+    gap: 10px;
+  }
+
+  .tile--row .tile__pick {
+    gap: 12px;
+  }
+
   .tile--selected {
     box-shadow: inset 0 0 0 2px var(--m3d-accent) !important;
   }
 
   .tile--disabled {
     cursor: default;
+
+    .tile__pick {
+      cursor: default;
+    }
 
     .tile__stage,
     .tile__title,
@@ -515,5 +622,20 @@ export default class PrinterTileCard extends Vue {
     &:hover:not(:disabled) {
       filter: brightness(1.1);
     }
+  }
+
+  .tile--card.tile--has-action .tile__text {
+    padding-bottom: 8px;
+  }
+
+  .tile--card .tile__pick-action {
+    margin: 0 16px 14px;
+  }
+
+  .tile--compact .tile__pick-action,
+  .tile--row .tile__pick-action {
+    flex: none;
+    align-self: center;
+    margin-top: 0;
   }
 </style>

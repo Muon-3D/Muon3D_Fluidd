@@ -1,5 +1,6 @@
 <template>
   <div
+    v-if="!isPick"
     class="rows"
     data-tid="other-list"
   >
@@ -7,15 +8,9 @@
       v-for="tile in tiles"
       :key="tile.key"
       class="row other"
-      :class="{
-        'other--selected': isPick && isSelected(tile.key),
-        'other--disabled': isPick && !pickOf(tile).ok
-      }"
-      :role="isPick ? 'checkbox' : 'link'"
-      :aria-checked="isPick ? (isSelected(tile.key) ? 'true' : 'false') : undefined"
-      :aria-disabled="isPick && !pickOf(tile).ok ? 'true' : undefined"
+      role="link"
       tabindex="0"
-      :aria-label="isPick ? undefined : `Open ${tile.name}`"
+      :aria-label="`Open ${tile.name}`"
       @click="onRowClick(tile)"
       @keydown.enter.prevent="onRowClick(tile)"
       @keydown.space.prevent="onRowClick(tile)"
@@ -25,15 +20,7 @@
       </span>
       <div class="row__text">
         <span class="row__title">{{ tile.name }}</span>
-        <span
-          v-if="isPick && pickOf(tile).reason"
-          class="row__sub"
-          data-tid="other-disabled-reason"
-        >{{ pickOf(tile).reason }}</span>
-        <span
-          v-else
-          class="row__sub"
-        >
+        <span class="row__sub">
           {{ brand(tile) }}<template v-if="record(tile).model"> · {{ record(tile).model }}</template>
           · {{ record(tile).via === 'direct' ? 'direct' : `through ${record(tile).m1Name || 'M1'}` }}
         </span>
@@ -41,21 +28,7 @@
       <tone-pill :tone="tile.tone">
         {{ tile.label }}
       </tone-pill>
-      <span
-        v-if="isPick"
-        class="other__check"
-        :class="{ 'other__check--on': isSelected(tile.key) }"
-        aria-hidden="true"
-        data-tid="other-check"
-      >
-        <frame-icon
-          v-if="isSelected(tile.key)"
-          name="check"
-          small
-        />
-      </span>
       <v-menu
-        v-else
         left
         offset-y
       >
@@ -80,6 +53,68 @@
           </v-list-item>
         </v-list>
       </v-menu>
+    </article>
+  </div>
+  <div
+    v-else
+    class="rows"
+    data-tid="other-list"
+  >
+    <article
+      v-for="tile in tiles"
+      :key="tile.key"
+      class="row other other--pick-item"
+      :class="{
+        'other--selected': isSelected(tile.key),
+        'other--disabled': !pickOf(tile).ok
+      }"
+      :data-tid="`other-${tile.key}`"
+    >
+      <div
+        class="other__pick"
+        role="checkbox"
+        :aria-checked="isSelected(tile.key) ? 'true' : 'false'"
+        :aria-disabled="!pickOf(tile).ok ? 'true' : undefined"
+        tabindex="0"
+        data-tid="other-checkbox"
+        @click="onRowClick(tile)"
+        @keydown.enter.prevent="onRowClick(tile)"
+        @keydown.space.prevent="onRowClick(tile)"
+      >
+        <span class="row__icon other__icon">
+          <foreign-silhouette :form-factor="record(tile).formFactor" />
+        </span>
+        <div class="row__text">
+          <span class="row__title">{{ tile.name }}</span>
+          <span
+            v-if="pickOf(tile).reason"
+            class="row__sub"
+            data-tid="other-disabled-reason"
+          >{{ pickOf(tile).reason }}</span>
+          <span
+            v-else
+            class="row__sub"
+          >
+            {{ brand(tile) }}<template v-if="record(tile).model"> · {{ record(tile).model }}</template>
+            · {{ record(tile).via === 'direct' ? 'direct' : `through ${record(tile).m1Name || 'M1'}` }}
+          </span>
+        </div>
+        <tone-pill :tone="tile.tone">
+          {{ tile.label }}
+        </tone-pill>
+        <span
+          class="other__check"
+          :class="{ 'other__check--on': isSelected(tile.key) }"
+          aria-hidden="true"
+          data-tid="other-check"
+        >
+          <frame-icon
+            v-if="isSelected(tile.key)"
+            name="check"
+            small
+          />
+        </span>
+      </div>
     </article>
   </div>
 </template>
@@ -141,7 +176,23 @@ export default class OtherPrinters extends Vue {
 <style lang="scss" scoped>
   .other { cursor: pointer; }
   .other:focus-visible { outline: 2px solid var(--m3d-accent); outline-offset: -2px; }
+  .other--pick-item { cursor: default; }
   .other__icon { overflow: hidden; }
+
+  .other__pick {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--m3d-accent);
+      outline-offset: 2px;
+      border-radius: 10px;
+    }
+  }
 
   .other--selected {
     background: var(--m3d-accent-soft);
@@ -150,6 +201,10 @@ export default class OtherPrinters extends Vue {
 
   .other--disabled {
     cursor: default;
+
+    .other__pick {
+      cursor: default;
+    }
 
     .row__icon,
     .row__text,
