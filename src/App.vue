@@ -461,7 +461,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       this.$store.state.config.uiSettings.general.autoRecoverOnFault !== false,
       faults ?? null,
       hostPower.offAt ?? null,
-      updateWatch.remembered?.phase ?? null
+      updateWatch.remembered?.phase ?? null,
+      !!this.$store.state.version?.busy
     ])
   }
 

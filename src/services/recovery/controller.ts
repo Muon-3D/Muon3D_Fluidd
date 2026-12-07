@@ -26,9 +26,11 @@ import {
   ATTEMPT_TIMEOUT_MS,
   BACK_AUTO_HIDE_MS,
   COUNTER_RESET_READY_MS,
+  CYCLE_WINDOW_MS,
   GRACE_PERIOD_MS,
   KLIPPY_DOWN_GRACE_MS,
   MAX_ATTEMPTS,
+  MAX_CYCLES_PER_WINDOW,
   MOONRAKER_RECONNECT_LIMIT,
   STARTUP_STUCK_MS,
   actionCopy,
@@ -38,6 +40,7 @@ import {
   delayWithJitter,
   detectIncident,
   notificationTitle,
+  type HoldReason,
   type IncidentKind,
   type RecoveryAction,
   type RecoveryBannerModel,
@@ -140,6 +143,10 @@ export class RecoveryController {
 
   private channel: BroadcastChannel | null = null
   private readonly counters = new Map<string, PrinterCounter>()
+  /** E-stop / thermal holds stay until Klippy reports ready again, whatever the 60 s e-stop window says. */
+  private readonly stickyHolds = new Map<string, HoldReason>()
+  /** Start times of automatic recovery cycles per printer, for the rolling cap. */
+  private readonly cycleStarts = new Map<string, number[]>()
   private readonly onStorageBound: (e: StorageEvent) => void
   private readonly onBeforeUnloadBound: () => void
 
@@ -267,9 +274,9 @@ export class RecoveryController {
 
     const startupDurationMs = this.startupSince !== null ? Math.max(0, now - this.startupSince) : 0
     const hostOff = hostPower.offAt !== null
-    const updating = !!updateWatch.remembered && ACTIVE_PHASES.includes(updateWatch.remembered.phase)
+    const updating = this.isUpdating()
 
-    let detected = detectIncident({
+    let detected = this.applyStickyHold(detectIncident({
       klippyState,
       klippyConnected,
       stateMessage,
@@ -282,8 +289,8 @@ export class RecoveryController {
       recentEstop: wasEmergencyStopRecent(now),
       hasMachineFaultReset,
       klipperServiceStopped: this.klipperServiceStopped(),
-      updating: !!updateWatch.remembered && ACTIVE_PHASES.includes(updateWatch.remembered.phase)
-    })
+      updating
+    }), printerKey)
 
     // Do not treat intentional host shutdown or OTA update reboot as an unexpected Moonraker outage.
     if (detected?.kind === 'moonraker_unreachable' && (hostOff || updating)) {
@@ -326,6 +333,40 @@ export class RecoveryController {
     this.handleKlippyIncident(detected, printerKey, now)
   }
 
+  /** An update (OTA/aux watcher or Moonraker's update_manager) restarts services on purpose. */
+  private isUpdating (): boolean {
+    const watching = !!updateWatch.remembered && ACTIVE_PHASES.includes(updateWatch.remembered.phase)
+    return watching || !!this.store?.state.version?.busy
+  }
+
+  /** Once held for an e-stop or thermal fault, every later Klippy fault for that printer is held until `ready`. */
+  private applyStickyHold (incident: RecoveryIncident | null, printerKey: string = this.state.printerKey): RecoveryIncident | null {
+    if (!incident || incident.kind === 'moonraker_unreachable') return incident
+    const reason = this.stickyHolds.get(printerKey)
+    if (!reason || incident.holdReason === reason) return incident
+    return { ...incident, autoRestart: false, holdReason: reason, fingerprint: `${incident.kind}:${reason}` }
+  }
+
+  private onPeerGone (): void {
+    this.state.delegatedToPeer = false
+    this.clearPeerPoll()
+    // Mirroring a peer that left: never start an attempt of our own. Ready is picked up by evaluate; otherwise show the button.
+    const mirroring = this.state.phase === 'waiting' || this.state.phase === 'restarting'
+    if (mirroring && !this.state.manual && this.state.incident && !this.isReadyNow()) {
+      this.state.phase = 'failed'
+      this.state.attempt = MAX_ATTEMPTS
+      this.syncNotification()
+      return
+    }
+    this.evaluate()
+  }
+
+  private isReadyNow (): boolean {
+    if (!this.store) return false
+    const info = (this.store.getters['server/getInfo'] ?? {}) as Partial<ServerInfo>
+    return String(info.klippy_state ?? '').trim().toLowerCase() === 'ready' && !!info.klippy_connected
+  }
+
   private handleMoonrakerUnreachable (detected: RecoveryIncident, now: number): void {
     // If the user explicitly clicked Reconnect and it's in progress, keep showing restarting until timeout.
     if (this.state.phase === 'restarting' && this.state.manual && this.state.incident?.kind === 'moonraker_unreachable') {
@@ -357,6 +398,12 @@ export class RecoveryController {
 
     // Deliberate stops (e-stop / thermal safety) NEVER auto-restart.
     if (!detected.autoRestart) {
+      // A manual restart under way keeps its progress display while Klippy comes back.
+      if (this.state.phase === 'restarting' && this.state.manual) {
+        this.state.incident = detected
+        this.syncNotification()
+        return
+      }
       this.enterHeld(detected, printerKey)
       return
     }
@@ -415,6 +462,22 @@ export class RecoveryController {
       this.incrementIncidentCount(printerKey)
     }
 
+    // A fault that keeps coming back after every restart must not loop: cap the cycles in a rolling window.
+    const starts = (this.cycleStarts.get(printerKey) ?? []).filter(t => now - t < CYCLE_WINDOW_MS)
+    if (starts.length >= MAX_CYCLES_PER_WINDOW) {
+      this.cycleStarts.set(printerKey, starts)
+      this.clearCycleTimers()
+      this.releaseLock()
+      this.state.incident = detected
+      this.state.phase = 'failed'
+      this.state.attempt = 0
+      this.state.manual = false
+      this.syncNotification()
+      return
+    }
+    starts.push(now)
+    this.cycleStarts.set(printerKey, starts)
+
     this.clearCycleTimers()
     this.state.incident = detected
     this.state.phase = 'waiting'
@@ -433,6 +496,9 @@ export class RecoveryController {
 
   private enterHeld (detected: RecoveryIncident, printerKey: string): void {
     const wasIdle = this.state.phase === 'idle' || this.state.phase === 'back'
+    if (detected.holdReason === 'estop' || detected.holdReason === 'thermal') {
+      this.stickyHolds.set(printerKey, detected.holdReason)
+    }
     this.clearCycleTimers()
     this.releaseLock()
     if (wasIdle) {
@@ -622,7 +688,7 @@ export class RecoveryController {
     const hasMachineFaultReset = machineFaults(this.store.state.printer?.printer).some(f => f.canReset)
     const startupDurationMs = this.startupSince !== null ? Math.max(0, now - this.startupSince) : 0
 
-    return detectIncident({
+    return this.applyStickyHold(detectIncident({
       klippyState,
       klippyConnected,
       stateMessage,
@@ -635,11 +701,12 @@ export class RecoveryController {
       recentEstop: wasEmergencyStopRecent(now),
       hasMachineFaultReset,
       klipperServiceStopped: this.klipperServiceStopped(),
-      updating: !!updateWatch.remembered && ACTIVE_PHASES.includes(updateWatch.remembered.phase)
-    })
+      updating: this.isUpdating()
+    }), this.state.printerKey)
   }
 
   private onPrinterReady (printerKey: string, now: number): void {
+    this.stickyHolds.delete(printerKey)
     this.scheduleReadyResetTimer(printerKey, now)
 
     if (this.state.phase === 'waiting' || this.state.phase === 'restarting' || this.state.phase === 'failed' || this.state.phase === 'held') {
@@ -815,6 +882,8 @@ export class RecoveryController {
     if (!lock) return null
     if (lock.tabId === this.tabId) return null
     if (lock.expiresAt <= now) return null
+    // The owner refreshes its lock every 15 s: silent for a whole attempt timeout means it is gone or stuck.
+    if (now - lock.updatedAt > ATTEMPT_TIMEOUT_MS) return null
     return lock
   }
 
@@ -891,11 +960,7 @@ export class RecoveryController {
     if (!this.active || !this.state.printerKey) return
     if (event.key !== this.lockKey(this.state.printerKey)) return
     if (!event.newValue) {
-      if (this.state.delegatedToPeer) {
-        this.state.delegatedToPeer = false
-        this.clearPeerPoll()
-        this.evaluate()
-      }
+      if (this.state.delegatedToPeer) this.onPeerGone()
       return
     }
     try {
@@ -909,11 +974,7 @@ export class RecoveryController {
     const { lock } = msg
     if (lock.tabId === this.tabId || lock.printerKey !== this.state.printerKey) return
     if (msg.type === 'release') {
-      if (this.state.delegatedToPeer) {
-        this.state.delegatedToPeer = false
-        this.clearPeerPoll()
-        this.evaluate()
-      }
+      if (this.state.delegatedToPeer) this.onPeerGone()
       return
     }
     if (lock.expiresAt > this.now() && (lock.phase === 'waiting' || lock.phase === 'restarting')) {
@@ -995,11 +1056,7 @@ export class RecoveryController {
         this.clearPeerPoll()
         return
       }
-      if (!this.readOtherTabLock(this.state.printerKey, this.now())) {
-        this.state.delegatedToPeer = false
-        this.clearPeerPoll()
-        this.evaluate()
-      }
+      if (!this.readOtherTabLock(this.state.printerKey, this.now())) this.onPeerGone()
     }, PEER_POLL_MS)
   }
 

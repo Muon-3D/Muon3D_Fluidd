@@ -70,6 +70,8 @@ export default class RecoveryBanner extends Vue {
   }
 
   get visible (): boolean {
+    // A Moonraker drop is shown by ConnectionBanner alone; the bell still carries the Reconnect button.
+    if (recoveryState.incident?.kind === 'moonraker_unreachable') return false
     return this.phase !== 'idle'
   }
 

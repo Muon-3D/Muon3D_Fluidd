@@ -16,6 +16,9 @@ export const JITTER_MAX_MS = 2_000
 export const COUNTER_RESET_READY_MS = 120_000
 export const BACK_AUTO_HIDE_MS = 4_000
 export const MOONRAKER_RECONNECT_LIMIT = 3
+/** At most this many automatic recovery cycles per printer in any rolling window; further incidents go straight to the manual button. */
+export const MAX_CYCLES_PER_WINDOW = 2
+export const CYCLE_WINDOW_MS = 30 * 60_000
 
 export type RecoveryAction = 'firmware_restart' | 'klipper_restart' | 'service_restart' | 'reconnect'
 
@@ -88,8 +91,9 @@ export interface RecoveryBannerModel {
 }
 
 const BOARD_ERROR_RE = /mcu|unable to connect|lost communication|timer too close/i
-const ESTOP_RE = /m112|emergency/i
-const THERMAL_SAFETY_RE = /heater|thermal|temperature|ADC out of range|verify_heater|not heating/i
+// Moonraker's printer.emergency_stop makes Klipper shut down with "Shutdown due to webhooks request".
+const ESTOP_RE = /m112|emergency|webhooks request/i
+const THERMAL_SAFETY_RE = /heater|thermal|temperature|ADC out of range|verify_heater|not heating|thermocouple|max31/i
 
 const KLIPPER_TITLE = RESTART_ROWS.find(r => r.id === 'klipper')?.title ?? 'Restart Klipper'
 const BOARDS_TITLE = RESTART_ROWS.find(r => r.id === 'boards')?.title ?? 'Restart Klipper and the boards'
@@ -331,6 +335,11 @@ export function bannerText (state: RecoveryBannerModel): string {
   }
 
   if (phase === 'failed') {
+    if (attempt === 0) {
+      return msg
+        ? `Klipper keeps stopping, so automatic restarts are paused: ${msg}`
+        : 'Klipper keeps stopping, so automatic restarts are paused.'
+    }
     return msg
       ? `Klipper didn't come back after ${maxAttempts} tries: ${msg}`
       : `Klipper didn't come back after ${maxAttempts} tries.`

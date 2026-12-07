@@ -10,6 +10,7 @@ import {
   ATTEMPT_TIMEOUT_MS,
   BACK_AUTO_HIDE_MS,
   COUNTER_RESET_READY_MS,
+  CYCLE_WINDOW_MS,
   GRACE_PERIOD_MS,
   MAX_ATTEMPTS,
   RETRY_BACKOFF_MS,
@@ -42,6 +43,7 @@ function makeStore (over: {
   autoRecoverOnFault?: boolean;
   apiUrl?: string;
   faults?: string[];
+  versionBusy?: boolean;
 } = {}) {
   const data = {
     klippyState: over.klippyState ?? 'ready',
@@ -52,11 +54,15 @@ function makeStore (over: {
     authenticated: over.authenticated ?? true,
     autoRecoverOnFault: over.autoRecoverOnFault ?? true,
     apiUrl: over.apiUrl ?? 'http://boxwood.local',
-    faults: over.faults ?? [] as string[]
+    faults: over.faults ?? [] as string[],
+    versionBusy: over.versionBusy ?? false
   }
   const dispatched: Array<{ type: string; payload: unknown }> = []
   const store = {
     state: {
+      version: {
+        get busy () { return data.versionBusy }
+      },
       config: {
         get apiUrl () { return data.apiUrl },
         uiSettings: {
@@ -272,5 +278,208 @@ describe('RecoveryController', () => {
     expect(state.incidentCount).toBe(0)
 
     ctrl.detach()
+  })
+  function makeCtrl (store: any, data: any, actions: RecoveryAction[], serverInfoCalls?: { n: number }) {
+    const state = makeState()
+    const ctrl = new RecoveryController(state, {
+      random: () => 0,
+      sendServerInfo: async () => {
+        if (serverInfoCalls) serverInfoCalls.n++
+        return { klippy_state: data.klippyState, klippy_connected: data.klippyConnected }
+      },
+      sendAction: async action => { actions.push(action); return 'ok' }
+    })
+    ctrl.attach(store)
+    return { state, ctrl }
+  }
+
+  it('holds a "Shutdown due to webhooks request" e-stop seen in another tab and sends nothing', async () => {
+    const { store } = makeStore({ klippyState: 'shutdown', stateMessage: 'Shutdown due to webhooks request' })
+    const actions: RecoveryAction[] = []
+    const { state, ctrl } = makeCtrl(store, { klippyState: 'shutdown', klippyConnected: true }, actions)
+    expect(state.phase).toBe('held')
+    expect(state.incident?.holdReason).toBe('estop')
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(actions).toEqual([])
+    ctrl.detach()
+  })
+
+  it('keeps an e-stop hold across a reconnect and past the 60 s window, then recovers a later unrelated fault', async () => {
+    const { store, data } = makeStore({ klippyState: 'shutdown', stateMessage: 'Shutdown due to webhooks request' })
+    const actions: RecoveryAction[] = []
+    const { state, ctrl } = makeCtrl(store, data, actions)
+    expect(state.phase).toBe('held')
+
+    // Socket drops and comes back; the shutdown message is now unknown (state message cleared) and the e-stop window is long gone.
+    data.socketConnected = false
+    ctrl.evaluate()
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    data.socketConnected = true
+    data.stateMessage = "MCU 'mcu' shutdown: Timer too close"
+    ctrl.evaluate()
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(actions).toEqual([])
+    expect(state.phase).toBe('held')
+    expect(state.incident?.holdReason).toBe('estop')
+
+    // The user restarts by hand, Klipper is ready, and a later unrelated fault recovers on its own again.
+    data.klippyState = 'ready'
+    data.stateMessage = 'Printer is ready'
+    ctrl.evaluate()
+    expect(state.phase).toBe('back')
+    await vi.advanceTimersByTimeAsync(BACK_AUTO_HIDE_MS)
+    data.klippyState = 'shutdown'
+    data.stateMessage = "MCU 'mcu' shutdown: Timer too close"
+    ctrl.evaluate()
+    expect(state.phase).toBe('waiting')
+    await vi.advanceTimersByTimeAsync(GRACE_PERIOD_MS)
+    expect(actions).toEqual(['firmware_restart'])
+    ctrl.detach()
+  })
+
+  it('sends nothing during a thermal hold even after a new incident', async () => {
+    const { store, data } = makeStore({ klippyState: 'shutdown', stateMessage: 'Heater extruder not heating at expected rate' })
+    const actions: RecoveryAction[] = []
+    const { state, ctrl } = makeCtrl(store, data, actions)
+    expect(state.phase).toBe('held')
+    data.stateMessage = 'Lost communication with MCU'
+    data.klippyState = 'error'
+    ctrl.evaluate()
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(actions).toEqual([])
+    expect(state.incident?.holdReason).toBe('thermal')
+    ctrl.detach()
+  })
+
+  it('allows at most 2 automatic cycles in 30 minutes; the third incident goes straight to failed with no RPC', async () => {
+    const { store, data } = makeStore({ klippyState: 'shutdown', stateMessage: "MCU 'mcu' shutdown: Timer too close" })
+    const actions: RecoveryAction[] = []
+    const { state, ctrl } = makeCtrl(store, data, actions)
+
+    for (let i = 1; i <= 2; i++) {
+      await vi.advanceTimersByTimeAsync(GRACE_PERIOD_MS)
+      expect(actions).toHaveLength(i)
+      data.klippyState = 'ready'
+      data.stateMessage = 'Printer is ready'
+      ctrl.evaluate()
+      expect(state.phase).toBe('back')
+      await vi.advanceTimersByTimeAsync(BACK_AUTO_HIDE_MS)
+      data.klippyState = 'shutdown'
+      data.stateMessage = "MCU 'mcu' shutdown: Timer too close"
+      ctrl.evaluate()
+      if (i === 1) expect(state.phase).toBe('waiting')
+    }
+    // Third incident within the window.
+    expect(state.phase).toBe('failed')
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(actions).toHaveLength(2)
+    expect(CYCLE_WINDOW_MS).toBe(30 * 60_000)
+
+    // Once the window has passed, recovery works again.
+    data.klippyState = 'ready'
+    ctrl.evaluate()
+    await vi.advanceTimersByTimeAsync(CYCLE_WINDOW_MS)
+    data.klippyState = 'shutdown'
+    ctrl.evaluate()
+    expect(state.phase).toBe('waiting')
+    ctrl.detach()
+  })
+
+  it('raises no incident and sends nothing for a fault during a Moonraker update_manager update', async () => {
+    const { store, data, dispatched } = makeStore({
+      klippyState: 'shutdown',
+      stateMessage: "MCU 'mcu' shutdown: Timer too close",
+      versionBusy: true
+    })
+    const actions: RecoveryAction[] = []
+    const calls = { n: 0 }
+    const { state, ctrl } = makeCtrl(store, data, actions, calls)
+    expect(state.phase).toBe('idle')
+    expect(state.incident).toBeNull()
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(actions).toEqual([])
+    expect(calls.n).toBe(0)
+    expect(dispatched.filter(d => d.type === 'notifications/pushNotification')).toEqual([])
+    ctrl.detach()
+  })
+
+  it('a viewer without control sees status and sends no RPC even when the fault persists', async () => {
+    const { store, data } = makeStore({
+      klippyState: 'shutdown',
+      stateMessage: "MCU 'mcu' shutdown: Timer too close",
+      authenticated: false
+    })
+    const actions: RecoveryAction[] = []
+    const calls = { n: 0 }
+    const { state, ctrl } = makeCtrl(store, data, actions, calls)
+    expect(state.canControl).toBe(false)
+    expect(state.phase).toBe('held')
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    ctrl.evaluate()
+    expect(actions).toEqual([])
+    expect(calls.n).toBe(0)
+    expect(state.phase).toBe('held')
+    expect(await ctrl.requestManualRestart(vi.fn(async () => true))).toBe(false)
+    expect(actions).toEqual([])
+    ctrl.detach()
+  })
+
+  it('a second tab mirroring a silent owner moves to failed and does not start its own attempt', async () => {
+    const { store, data } = makeStore({ klippyState: 'shutdown', stateMessage: "MCU 'mcu' shutdown: Timer too close" })
+    const now = Date.now()
+    const actions: RecoveryAction[] = []
+    const stateB = makeState()
+    const ctrlB = new RecoveryController(stateB, {
+      random: () => 0,
+      sendServerInfo: async () => ({ klippy_state: data.klippyState, klippy_connected: data.klippyConnected }),
+      sendAction: async action => { actions.push(action); return 'ok' }
+    })
+    ctrlB.attach(store, { evaluateImmediately: false })
+    ctrlB.evaluate() // learns the printer key
+    ctrlB.suspend()
+    const key = stateB.printerKey
+    localStorage.setItem(`muon3d.recovery.lock.${key}`, JSON.stringify({
+      tabId: 'owner-tab',
+      printerKey: key,
+      phase: 'restarting',
+      attempt: 1,
+      maxAttempts: 3,
+      incidentKind: 'klippy_error_mcu',
+      updatedAt: now,
+      expiresAt: now + 5 * 60_000
+    }))
+    ctrlB.evaluate()
+    expect(stateB.delegatedToPeer).toBe(true)
+    expect(stateB.phase).toBe('restarting')
+
+    await vi.advanceTimersByTimeAsync(ATTEMPT_TIMEOUT_MS + 6_000)
+    expect(stateB.phase).toBe('failed')
+    expect(stateB.delegatedToPeer).toBe(false)
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(actions).toEqual([])
+    expect(stateB.phase).toBe('failed')
+    ctrlB.detach()
+  })
+
+  it('a second tab ends in failed when the owner tab gives up', async () => {
+    const { store, data } = makeStore({ klippyState: 'shutdown', stateMessage: "MCU 'mcu' shutdown: Timer too close" })
+    const actionsB: RecoveryAction[] = []
+    const stateA = makeState()
+    const stateB = makeState()
+    const info = async () => ({ klippy_state: data.klippyState, klippy_connected: data.klippyConnected })
+    const ctrlA = new RecoveryController(stateA, { random: () => 0, sendServerInfo: info, sendAction: async () => undefined })
+    const ctrlB = new RecoveryController(stateB, { random: () => 0.5, sendServerInfo: info, sendAction: async action => { actionsB.push(action); return 'ok' } })
+    ctrlA.attach(store)
+    ctrlB.attach(store)
+    await vi.advanceTimersByTimeAsync(GRACE_PERIOD_MS + 2_000)
+    expect(stateB.delegatedToPeer).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(RETRY_BACKOFF_MS[1] + RETRY_BACKOFF_MS[2] + 10_000)
+    expect(stateA.phase).toBe('failed')
+    expect(stateB.phase).toBe('failed')
+    expect(stateB.delegatedToPeer).toBe(false)
+    expect(actionsB).toEqual([])
+    ctrlA.detach()
+    ctrlB.detach()
   })
 })

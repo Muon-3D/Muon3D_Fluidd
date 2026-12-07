@@ -172,6 +172,8 @@ describe('recovery model — incident detection', () => {
 
   it.each([
     'Shutdown due to M112 command',
+    'Shutdown due to webhooks request',
+    'SHUTDOWN DUE TO WEBHOOKS REQUEST',
     'Emergency stop triggered',
     'shutdown: m112'
   ])('holds emergency stop shutdown (%s) and never auto-restarts', (stateMessage) => {
