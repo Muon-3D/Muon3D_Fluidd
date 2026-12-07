@@ -482,4 +482,96 @@ describe('RecoveryController', () => {
     ctrlA.detach()
     ctrlB.detach()
   })
+  async function runTwoCycles (ctrl: RecoveryController, data: any, state: RecoveryState, actions: RecoveryAction[]) {
+    for (let i = 1; i <= 2; i++) {
+      await vi.advanceTimersByTimeAsync(GRACE_PERIOD_MS)
+      expect(actions).toHaveLength(i)
+      data.klippyState = 'ready'
+      data.stateMessage = 'Printer is ready'
+      ctrl.evaluate()
+      expect(state.phase).toBe('back')
+      await vi.advanceTimersByTimeAsync(BACK_AUTO_HIDE_MS)
+      data.klippyState = 'shutdown'
+      data.stateMessage = "MCU 'mcu' shutdown: Timer too close"
+      ctrl.evaluate()
+    }
+  }
+
+  it('counts cycles per printer across tabs: a third incident fails in either tab with no RPC', async () => {
+    const { store, data } = makeStore({ klippyState: 'shutdown', stateMessage: "MCU 'mcu' shutdown: Timer too close" })
+    const actions: RecoveryAction[] = []
+    const a = makeCtrl(store, data, actions)
+    const b = makeCtrl(store, data, actions)
+    await runTwoCycles(a.ctrl, data, a.state, actions)
+    b.ctrl.evaluate()
+    expect(a.state.phase).toBe('failed')
+    expect(b.state.phase).toBe('failed')
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(actions).toHaveLength(2)
+    a.ctrl.detach()
+    b.ctrl.detach()
+  })
+
+  it('a reloaded controller still sees the cycle count; malformed storage counts as empty', async () => {
+    const { store, data } = makeStore({ klippyState: 'shutdown', stateMessage: "MCU 'mcu' shutdown: Timer too close" })
+    const actions: RecoveryAction[] = []
+    const a = makeCtrl(store, data, actions)
+    await runTwoCycles(a.ctrl, data, a.state, actions)
+    a.ctrl.detach()
+    const reloaded = makeCtrl(store, data, actions)
+    expect(reloaded.state.phase).toBe('failed')
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(actions).toHaveLength(2)
+    reloaded.ctrl.detach()
+
+    const key = Object.keys(localStorage).find(k => k.startsWith('muon3d.recovery.cycles.'))!
+    localStorage.setItem(key, '{not json')
+    const again = makeCtrl(store, data, actions)
+    expect(again.state.phase).toBe('waiting')
+    again.ctrl.detach()
+  })
+
+  it('an e-stop hold survives a reload until Klipper reports ready', async () => {
+    const { store, data } = makeStore({ klippyState: 'shutdown', stateMessage: 'Shutdown due to webhooks request' })
+    const actions: RecoveryAction[] = []
+    const a = makeCtrl(store, data, actions)
+    expect(a.state.phase).toBe('held')
+    a.ctrl.detach()
+    data.stateMessage = "MCU 'mcu' shutdown: Timer too close"
+    const b = makeCtrl(store, data, actions)
+    expect(b.state.phase).toBe('held')
+    expect(b.state.incident?.holdReason).toBe('estop')
+    await vi.advanceTimersByTimeAsync(5 * 60_000)
+    expect(actions).toEqual([])
+    data.klippyState = 'ready'
+    b.ctrl.evaluate()
+    expect(localStorage.length).toBe(0)
+    b.ctrl.detach()
+  })
+
+  it('a live owner whose heartbeat is 61 s old keeps the lock against a new tab, which mirrors and sends nothing', async () => {
+    const { store, data } = makeStore({ klippyState: 'shutdown', stateMessage: "MCU 'mcu' shutdown: Timer too close" })
+    const actions: RecoveryAction[] = []
+    const probe = makeCtrl(store, data, [])
+    const key = probe.state.printerKey
+    probe.ctrl.detach()
+    localStorage.clear()
+    const now = Date.now()
+    localStorage.setItem(`muon3d.recovery.lock.${key}`, JSON.stringify({
+      tabId: 'owner-tab',
+      printerKey: key,
+      phase: 'restarting',
+      attempt: 1,
+      maxAttempts: 3,
+      incidentKind: 'klippy_error_mcu',
+      updatedAt: now - 61_000,
+      expiresAt: now + 29_000
+    }))
+    const fresh = makeCtrl(store, data, actions)
+    expect(fresh.state.delegatedToPeer).toBe(true)
+    expect(fresh.state.phase).toBe('restarting')
+    await vi.advanceTimersByTimeAsync(GRACE_PERIOD_MS + 2_000)
+    expect(actions).toEqual([])
+    fresh.ctrl.detach()
+  })
 })

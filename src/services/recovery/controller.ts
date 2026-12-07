@@ -53,6 +53,8 @@ export const RECOVERY_ACTION_RUN_KEY = 'recovery-restart'
 export const RECOVERY_NOTIFICATION_TID = 'recovery-notification-restart'
 
 const LOCK_PREFIX = 'muon3d.recovery.lock.'
+const CYCLES_PREFIX = 'muon3d.recovery.cycles.'
+const HOLD_PREFIX = 'muon3d.recovery.hold.'
 const CHANNEL_NAME = 'muon3d.recovery'
 const LOCK_TTL_MS = 90_000
 const LOCK_HEARTBEAT_MS = 15_000
@@ -144,6 +146,8 @@ export class RecoveryController {
   private channel: BroadcastChannel | null = null
   private readonly counters = new Map<string, PrinterCounter>()
   /** E-stop / thermal holds stay until Klippy reports ready again, whatever the 60 s e-stop window says. */
+  /** `updatedAt` of a silent owner's lock we already gave up on, so we do not mirror it again. */
+  private silentPeerUpdatedAt: number | null = null
   private readonly stickyHolds = new Map<string, HoldReason>()
   /** Start times of automatic recovery cycles per printer, for the rolling cap. */
   private readonly cycleStarts = new Map<string, number[]>()
@@ -342,7 +346,7 @@ export class RecoveryController {
   /** Once held for an e-stop or thermal fault, every later Klippy fault for that printer is held until `ready`. */
   private applyStickyHold (incident: RecoveryIncident | null, printerKey: string = this.state.printerKey): RecoveryIncident | null {
     if (!incident || incident.kind === 'moonraker_unreachable') return incident
-    const reason = this.stickyHolds.get(printerKey)
+    const reason = this.readStickyHold(printerKey)
     if (!reason || incident.holdReason === reason) return incident
     return { ...incident, autoRestart: false, holdReason: reason, fingerprint: `${incident.kind}:${reason}` }
   }
@@ -410,7 +414,8 @@ export class RecoveryController {
 
     // Check whether another tab is currently running recovery for this printer.
     const peerLock = this.readOtherTabLock(printerKey, now)
-    if (peerLock && (peerLock.phase === 'waiting' || peerLock.phase === 'restarting')) {
+    const gaveUpOnPeer = this.state.phase === 'failed' && peerLock?.updatedAt === this.silentPeerUpdatedAt
+    if (peerLock && !gaveUpOnPeer && (peerLock.phase === 'waiting' || peerLock.phase === 'restarting')) {
       this.clearCycleTimers()
       this.state.incident = detected
       this.state.phase = peerLock.phase
@@ -463,9 +468,7 @@ export class RecoveryController {
     }
 
     // A fault that keeps coming back after every restart must not loop: cap the cycles in a rolling window.
-    const starts = (this.cycleStarts.get(printerKey) ?? []).filter(t => now - t < CYCLE_WINDOW_MS)
-    if (starts.length >= MAX_CYCLES_PER_WINDOW) {
-      this.cycleStarts.set(printerKey, starts)
+    if (this.readCycleStarts(printerKey, now).length >= MAX_CYCLES_PER_WINDOW) {
       this.clearCycleTimers()
       this.releaseLock()
       this.state.incident = detected
@@ -475,8 +478,6 @@ export class RecoveryController {
       this.syncNotification()
       return
     }
-    starts.push(now)
-    this.cycleStarts.set(printerKey, starts)
 
     this.clearCycleTimers()
     this.state.incident = detected
@@ -497,7 +498,7 @@ export class RecoveryController {
   private enterHeld (detected: RecoveryIncident, printerKey: string): void {
     const wasIdle = this.state.phase === 'idle' || this.state.phase === 'back'
     if (detected.holdReason === 'estop' || detected.holdReason === 'thermal') {
-      this.stickyHolds.set(printerKey, detected.holdReason)
+      this.writeStickyHold(printerKey, detected.holdReason)
     }
     this.clearCycleTimers()
     this.releaseLock()
@@ -534,6 +535,9 @@ export class RecoveryController {
       this.syncNotification()
       return
     }
+
+    // The tab that wins the lock and starts a cycle records it, so the cap is per printer across tabs and reloads.
+    if (attemptIndex === 0) this.recordCycleStart(this.state.printerKey, this.now())
 
     // Right before each attempt, re-read server.info. If another client already fixed it, stop and report success.
     const freshInfo = await this.sendServerInfo() as Partial<ServerInfo> | undefined
@@ -706,7 +710,7 @@ export class RecoveryController {
   }
 
   private onPrinterReady (printerKey: string, now: number): void {
-    this.stickyHolds.delete(printerKey)
+    this.clearStickyHold(printerKey)
     this.scheduleReadyResetTimer(printerKey, now)
 
     if (this.state.phase === 'waiting' || this.state.phase === 'restarting' || this.state.phase === 'failed' || this.state.phase === 'held') {
@@ -882,9 +886,56 @@ export class RecoveryController {
     if (!lock) return null
     if (lock.tabId === this.tabId) return null
     if (lock.expiresAt <= now) return null
-    // The owner refreshes its lock every 15 s: silent for a whole attempt timeout means it is gone or stuck.
-    if (now - lock.updatedAt > ATTEMPT_TIMEOUT_MS) return null
     return lock
+  }
+
+  /**
+   * A lock the owner has not refreshed for a whole attempt timeout. Only a tab that is already mirroring uses this,
+   * to give up on a stuck owner; taking a lock still waits for the 90 s expiry (hidden tabs heartbeat about once a minute).
+   */
+  private isPeerSilent (lock: RecoveryLock, now: number): boolean {
+    return now - lock.updatedAt > ATTEMPT_TIMEOUT_MS
+  }
+
+  // -- Per-printer persisted state (cycle starts, sticky holds) --------------
+
+  private readCycleStarts (printerKey: string, now: number): number[] {
+    let list: unknown = this.cycleStarts.get(printerKey) ?? []
+    try {
+      const raw = localStorage.getItem(`${CYCLES_PREFIX}${printerKey}`)
+      if (raw) list = JSON.parse(raw)
+    } catch { /* malformed or unavailable: use what we have */ }
+    if (!Array.isArray(list)) return []
+    return list.filter((t): t is number => typeof t === 'number' && Number.isFinite(t) && now - t < CYCLE_WINDOW_MS && t <= now + CYCLE_WINDOW_MS)
+  }
+
+  private recordCycleStart (printerKey: string, now: number): void {
+    if (!printerKey) return
+    const starts = [...this.readCycleStarts(printerKey, now), now]
+    this.cycleStarts.set(printerKey, starts)
+    try {
+      localStorage.setItem(`${CYCLES_PREFIX}${printerKey}`, JSON.stringify(starts))
+    } catch { /* private window or quota */ }
+  }
+
+  private readStickyHold (printerKey: string): HoldReason | null {
+    let reason: unknown = this.stickyHolds.get(printerKey)
+    try {
+      const raw = localStorage.getItem(`${HOLD_PREFIX}${printerKey}`)
+      if (raw) reason = raw
+    } catch { /* unavailable */ }
+    return reason === 'estop' || reason === 'thermal' ? reason : null
+  }
+
+  private writeStickyHold (printerKey: string, reason: HoldReason): void {
+    if (!printerKey) return
+    this.stickyHolds.set(printerKey, reason)
+    try { localStorage.setItem(`${HOLD_PREFIX}${printerKey}`, reason) } catch { /* ignore */ }
+  }
+
+  private clearStickyHold (printerKey: string): void {
+    this.stickyHolds.delete(printerKey)
+    try { localStorage.removeItem(`${HOLD_PREFIX}${printerKey}`) } catch { /* ignore */ }
   }
 
   private tryAcquireLock (printerKey: string, phase: RecoveryPhase, attempt: number, incidentKind: IncidentKind | null): boolean {
@@ -1056,7 +1107,14 @@ export class RecoveryController {
         this.clearPeerPoll()
         return
       }
-      if (!this.readOtherTabLock(this.state.printerKey, this.now())) this.onPeerGone()
+      const now = this.now()
+      const lock = this.readOtherTabLock(this.state.printerKey, now)
+      if (!lock) {
+        this.onPeerGone()
+      } else if (this.isPeerSilent(lock, now)) {
+        this.silentPeerUpdatedAt = lock.updatedAt
+        this.onPeerGone()
+      }
     }, PEER_POLL_MS)
   }
 
