@@ -261,6 +261,7 @@ describe('sendMany & sendOne', () => {
     expect(active).toBe(3)
 
     // Release one at a time and ensure active never exceeds 3.
+    // eslint-disable-next-line no-unmodified-loop-condition -- `active` changes in the fake route's callbacks
     while (releaseQueue.length > 0 || active > 0) {
       const next = releaseQueue.shift()
       if (next) next()
