@@ -56,8 +56,7 @@ test('52 MiB through Muon3D shows intermediate byte progress and publishes the f
 test('upload then Print starts the exact uploaded file', async ({ page }) => {
   await page.getByTestId('jobs-upload-input').setInputFiles({ name: 'print-upload.gcode', mimeType: 'text/x-gcode', buffer: Buffer.from('G28\n') })
   await page.getByTestId('job-ready-print').click()
-  const plate = page.getByTestId('confirm-plate')
-  if (await plate.count()) await plate.click()
+  await page.getByTestId('preprint-all').click()
   await page.getByTestId('confirm-ok').click()
   await expect.poll(() => printer.called('printer.print.start')).toEqual([{ filename: 'print-upload.gcode' }])
 })
