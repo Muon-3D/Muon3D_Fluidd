@@ -41,11 +41,6 @@
           v-else
           class="layout-probe layout-probe--second"
         >
-          <StepLabel
-            :step="2"
-            :total="2"
-            label="Password"
-          />
           <h1
             class="auth-h1"
             tabindex="-1"
@@ -137,11 +132,6 @@
       >
         Accounts identity
       </h1>
-      <StepLabel
-        :step="2"
-        :total="3"
-        label="Password"
-      />
       <AccountChip
         :email="longAddress"
         name="Alex"
@@ -184,7 +174,6 @@ import Fingerprint from '../../components/Fingerprint.vue'
 import OrDivider from '../../components/OrDivider.vue'
 import ProductTile from '../../components/ProductTile.vue'
 import ProviderGrid from '../../components/ProviderGrid.vue'
-import StepLabel from '../../components/StepLabel.vue'
 import { providerIds } from '../../services/providers'
 import AuthButton from '../../components/AuthButton.vue'
 import AuthField from '../../components/AuthField.vue'
@@ -209,8 +198,7 @@ export default defineComponent({
     InlineAlert,
     OrDivider,
     ProductTile,
-    ProviderGrid,
-    StepLabel
+    ProviderGrid
   },
   data () {
     return {

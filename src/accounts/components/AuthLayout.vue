@@ -2,6 +2,7 @@
   <main
     ref="page"
     class="auth-page"
+    :style="{ '--auth-scale': String(scale) }"
   >
     <ArtPanel :step="step" />
     <div class="auth-form-scroll">
@@ -10,12 +11,11 @@
         :class="{ 'auth-form--dense': dense }"
       >
         <div class="auth-col">
-          <div
+          <a
             class="auth-wordmark"
-            aria-hidden="false"
-          >
-            MUON3D
-          </div>
+            :href="homeUrl"
+            aria-label="MUON3D home"
+          >MUON3D</a>
           <slot :fade-out-and-go="fadeOutAndGo" />
           <footer class="auth-foot">
             <a
@@ -40,10 +40,22 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, type PropType } from 'vue'
+import { defineComponent, onBeforeUnmount, onMounted, ref, type PropType } from 'vue'
 import ArtPanel, { type ArtStep } from './ArtPanel.vue'
 import { useAuthHandoff } from './AuthScreens.vue'
-import { HELP_URL, PRIVACY_URL, TERMS_URL } from '../services/links'
+import { HELP_URL, HOME_URL, PRIVACY_URL, TERMS_URL } from '../services/links'
+
+export const AUTH_DESKTOP_MIN_WIDTH = 1024
+export const AUTH_BASE_WIDTH = 1280
+export const AUTH_BASE_HEIGHT = 800
+export const AUTH_SCALE_MIN = 1
+export const AUTH_SCALE_MAX = 1.6
+
+export function computeAuthScale (width: number, height: number): number {
+  if (width < AUTH_DESKTOP_MIN_WIDTH) return 1
+  const raw = Math.min(width / AUTH_BASE_WIDTH, height / AUTH_BASE_HEIGHT)
+  return Math.min(AUTH_SCALE_MAX, Math.max(AUTH_SCALE_MIN, raw))
+}
 
 const links = [
   { label: 'Privacy', href: PRIVACY_URL },
@@ -63,7 +75,22 @@ export default defineComponent({
   },
   setup () {
     const page = ref<HTMLElement>()
-    return { page, links, fadeOutAndGo: useAuthHandoff(page) }
+    const scale = ref(computeAuthScale(window.innerWidth, window.innerHeight))
+
+    function updateScale () {
+      scale.value = computeAuthScale(window.innerWidth, window.innerHeight)
+    }
+
+    onMounted(() => {
+      updateScale()
+      window.addEventListener('resize', updateScale, { passive: true })
+    })
+
+    onBeforeUnmount(() => {
+      window.removeEventListener('resize', updateScale)
+    })
+
+    return { page, scale, links, homeUrl: HOME_URL, fadeOutAndGo: useAuthHandoff(page) }
   }
 })
 </script>
@@ -85,6 +112,7 @@ export default defineComponent({
   box-sizing: border-box;
   min-height: 100%;
   padding: 64px 48px 96px 96px;
+  zoom: var(--auth-scale, 1);
 }
 
 .auth-col {
@@ -96,10 +124,24 @@ export default defineComponent({
 }
 
 .auth-wordmark {
+  align-self: flex-start;
   margin-bottom: 32px;
+  border-radius: 4px;
   color: var(--m3d-text);
   font: 18px / 20px var(--m3d-font-display);
   letter-spacing: 0;
+  text-decoration: none;
+}
+
+// One focus style: an outline ring for keyboard focus only, never a box-shadow as well.
+.auth-col a.auth-wordmark:focus {
+  outline: none;
+}
+
+.auth-col a.auth-wordmark:focus-visible {
+  outline: 3px solid var(--m3d-focus-ring);
+  outline-offset: 2px;
+  box-shadow: none;
 }
 
 .auth-form--dense {
@@ -150,6 +192,7 @@ export default defineComponent({
 
   .auth-form {
     padding: 48px 40px 96px 48px;
+    zoom: 1;
   }
 
   .auth-foot {
@@ -171,6 +214,7 @@ export default defineComponent({
 
   .auth-form {
     padding: 24px 20px 32px;
+    zoom: 1;
   }
 
   .auth-col {

@@ -1,17 +1,15 @@
 <template>
   <AuthScreens
-    v-slot="{ screen, show }"
+    v-slot="{ screen, show, back }"
     initial-screen="code"
     history-key="accountsTwoStep"
     :track-history="insideSignIn"
-    :focus-inputs="desktop"
+    :focus-inputs="desktop && !focusHeadingNext"
     @screen-change="setScreen"
   >
-    <StepLabel
-      v-if="screen === 'code'"
-      :step="3"
-      :total="3"
-      label="Two-step"
+    <BackButton
+      :disabled="busy || finished"
+      @click="screen === 'recovery' ? back('code') : $emit('cancel')"
     />
     <h1
       class="auth-h1"
@@ -97,7 +95,7 @@
       variant="link"
       class="two-step-switch auth-small"
       :disabled="busy || finished"
-      @click="screen === 'code' ? show('recovery') : show('code', 'back')"
+      @click="screen === 'code' ? show('recovery') : back('code')"
     >
       {{ screen === 'code' ? 'Use a recovery code' : 'Use your authenticator app instead' }}
     </AuthButton>
@@ -110,10 +108,10 @@ import AccountChip from '../AccountChip.vue'
 import AuthButton from '../AuthButton.vue'
 import AuthField from '../AuthField.vue'
 import AuthScreens from '../AuthScreens.vue'
+import BackButton from '../BackButton.vue'
 import CodeBoxes from '../CodeBoxes.vue'
 import Countdown from '../Countdown.vue'
 import InlineAlert from '../InlineAlert.vue'
-import StepLabel from '../StepLabel.vue'
 import { ApiProblem } from '../../services/api'
 import { HELP_URL } from '../../services/links'
 import { createMfaAttempt, signInIssue, type AuthIssue, type MfaBack, type SignInMethod, type SignInSession } from '../../services/session'
@@ -128,7 +126,7 @@ function heading (screen: string) {
 
 export default defineComponent({
   name: 'TwoStepScreen',
-  components: { AccountChip, AuthButton, AuthField, AuthScreens, CodeBoxes, Countdown, InlineAlert, StepLabel },
+  components: { AccountChip, AuthButton, AuthField, AuthScreens, BackButton, CodeBoxes, Countdown, InlineAlert },
   props: {
     mfaToken: { type: String, required: true },
     method: { type: String as PropType<SignInMethod>, required: true },
@@ -140,11 +138,13 @@ export default defineComponent({
   emits: {
     done: (session: SignInSession) => typeof session.token === 'string',
     back: (detail: MfaBack) => detail.reason === 'took_long' || detail.reason === 'too_many_codes',
+    cancel: () => true,
     change: () => true
   },
   setup (props, { emit }) {
     const signInDesktop = inject(signInFocus, null)
     const desktop = signInDesktop ?? ref(false)
+    const focusHeadingNext = ref(false)
     const boxes = ref<InstanceType<typeof CodeBoxes>>()
     const code = ref('')
     const recovery = ref('')
@@ -160,8 +160,9 @@ export default defineComponent({
     let current = true
     let retryDeadline = 0
 
-    function setScreen (next: string) {
+    function setScreen (next: string, direction?: 'forward' | 'back') {
       screen = next
+      focusHeadingNext.value = direction === 'back'
       code.value = ''
       recovery.value = ''
       fieldError.value = ''
@@ -249,6 +250,7 @@ export default defineComponent({
       rejections,
       limited,
       desktop,
+      focusHeadingNext,
       insideSignIn: !!signInDesktop,
       heading,
       setScreen,

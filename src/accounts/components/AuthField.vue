@@ -131,14 +131,15 @@ export default defineComponent({
   color: var(--m3d-text);
   font: 400 15px / 20px var(--m3d-font-sans);
 
-  &:focus {
-    outline: none;
-  }
-
   &::placeholder {
     color: var(--m3d-text-subtle);
     opacity: 1;
   }
+}
+
+.auth-field .auth-field__well .auth-field__input:focus,
+.auth-field .auth-field__well .auth-field__input:focus-visible {
+  outline: none;
 }
 
 .auth-field__toggle {

@@ -57,19 +57,26 @@ async function motion (page: Page, phase: 'leave' | 'enter') {
   }
 }
 
+// The form side is drawn through CSS zoom (--auth-scale, KAN-9045), so computed transform offsets
+// come back in design px times that scale (1.125 on the 1440x900 host-desktop project).
+async function formScale (page: Page) {
+  return page.locator('.auth-page').evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--auth-scale')) || 1)
+}
+
 forEachTheme(theme => {
   test('2.3 art panel is the left 42% on desktop and a 160 px band on phone', async ({ page }, info) => {
     await openWithStill(page)
     await expect(heading(page, 'Layout probe')).toBeVisible()
     const panel = (await art(page).boundingBox())!
     const column = (await page.locator('.auth-col').boundingBox())!
-    const width = page.viewportSize()!.width
+    const { width, height } = page.viewportSize()!
     if (width >= 1024) {
+      const scale = Math.min(1.6, Math.max(1, Math.min(width / 1280, height / 800)))
       expect(panel.x).toBe(0)
       expect(Math.abs(panel.width - width * 0.42)).toBeLessThanOrEqual(1)
-      expect(column.width).toBe(420)
-      expect(column.x - panel.width).toBe(96)
-      expect(column.y).toBe(64)
+      expect(Math.abs(column.width - 420 * scale)).toBeLessThanOrEqual(2)
+      expect(Math.abs((column.x - panel.width) - 96 * scale)).toBeLessThanOrEqual(2)
+      expect(Math.abs(column.y - 64 * scale)).toBeLessThanOrEqual(2)
     } else {
       expect(panel.width).toBe(width)
       expect(panel.height).toBe(160)
@@ -102,8 +109,8 @@ forEachTheme(theme => {
     const enter = await motion(page, 'enter')
     expect(leave.duration).toBe('0.12s, 0.12s')
     expect(enter.duration).toBe('0.24s, 0.24s')
-    expect(leave.x).toBe(-12)
-    expect(enter.x).toBe(16)
+    expect(leave.x).toBeCloseTo(-12 * await formScale(page), 3)
+    expect(enter.x).toBeCloseTo(16 * await formScale(page), 3)
     for (const axis of enter.scale) expect(axis).toBeCloseTo(0.985, 5)
     await expect(password(page)).toBeFocused()
 
@@ -113,9 +120,9 @@ forEachTheme(theme => {
     await next(page).click()
     await expect(password(page)).toBeFocused()
     await page.goBack()
-    expect((await motion(page, 'leave')).x).toBe(12)
+    expect((await motion(page, 'leave')).x).toBeCloseTo(12 * await formScale(page), 3)
     const backEnter = await motion(page, 'enter')
-    expect(backEnter.x).toBe(-16)
+    expect(backEnter.x).toBeCloseTo(-16 * await formScale(page), 3)
     for (const axis of backEnter.scale) expect(axis).toBeCloseTo(0.985, 5)
     await expect(page.getByRole('textbox', { name: 'Probe email' })).toBeFocused()
   })
@@ -132,8 +139,8 @@ forEachTheme(theme => {
     const enter = await motion(page, 'enter')
     expect(leave.duration).toBe('0.12s, 0.12s')
     expect(enter.duration).toBe('0.24s, 0.24s')
-    expect(leave.x).toBe(12)
-    expect(enter.x).toBe(-16)
+    expect(leave.x).toBeCloseTo(12 * await formScale(page), 3)
+    expect(enter.x).toBeCloseTo(-16 * await formScale(page), 3)
     for (const axis of enter.scale) expect(axis).toBeCloseTo(0.985, 5)
     await expect(heading(page, 'Layout probe')).toBeFocused()
     await expect(page.getByRole('textbox', { name: 'Probe email' })).toHaveValue('probe@example.com')
@@ -274,12 +281,13 @@ forEachTheme(theme => {
     expect(readFileSync('src/accounts/services/links.ts', 'utf8')).not.toMatch(/\bimport\b/)
   })
 
-  test('5.3 H1 is 26 px over 32 px at weight 700', async ({ page }) => {
+  test('5.3 H1 is Krona One 26 px over 32 px at weight 400', async ({ page }) => {
     await openWithStill(page)
     const h1 = heading(page, 'Layout probe')
+    await expect(h1).toHaveCSS('font-family', /^["']?Krona One["']?(?:,|$)/)
     await expect(h1).toHaveCSS('font-size', '26px')
     await expect(h1).toHaveCSS('line-height', '32px')
-    await expect(h1).toHaveCSS('font-weight', '700')
+    await expect(h1).toHaveCSS('font-weight', '400')
   })
 
   test('2.3 the still decodes before any scene script and shows until the scene is drawable', async ({ page }) => {
