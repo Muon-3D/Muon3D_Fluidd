@@ -1,5 +1,6 @@
 <template>
   <div
+    v-if="mode !== 'pick'"
     class="rows rows--dim"
     data-tid="offline-list"
   >
@@ -56,6 +57,41 @@
       </v-menu>
     </div>
   </div>
+  <div
+    v-else
+    class="rows rows--dim"
+    data-tid="offline-list"
+  >
+    <div
+      v-for="tile in tiles"
+      :key="tile.key"
+      class="row"
+      :data-tid="`offline-${tile.key}`"
+    >
+      <div
+        class="row__pick"
+        role="checkbox"
+        aria-checked="false"
+        aria-disabled="true"
+        tabindex="0"
+        data-tid="offline-checkbox"
+        @keydown.space.prevent
+        @keydown.enter.prevent
+      >
+        <span class="row__icon"><frame-icon name="printer" /></span>
+        <div class="row__text">
+          <span class="row__title">{{ tile.name }}</span>
+          <span
+            class="row__sub"
+            data-tid="offline-reason"
+          >{{ reason(tile) }} · Is it switched on and on Wi-Fi?</span>
+        </div>
+        <tone-pill tone="err">
+          Offline
+        </tone-pill>
+      </div>
+    </div>
+  </div>
 </template>
 
 <script lang="ts">
@@ -72,6 +108,9 @@ export default class OfflineList extends Vue {
 
   @Prop({ type: Function, required: true })
   readonly actionsFor!: (tile: PrinterTile) => CardAction[]
+
+  @Prop({ type: String, default: 'open' })
+  readonly mode!: 'open' | 'pick'
 
   /** "Last seen 3d ago" when the console knows, else what the page knows. */
   reason (tile: PrinterTile): string {
@@ -95,5 +134,20 @@ export default class OfflineList extends Vue {
   .rows--dim .row__icon,
   .rows--dim .row__text {
     opacity: 0.6;
+  }
+
+  .row__pick {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+    cursor: default;
+
+    &:focus-visible {
+      outline: 2px solid var(--m3d-accent);
+      outline-offset: 2px;
+      border-radius: 10px;
+    }
   }
 </style>
