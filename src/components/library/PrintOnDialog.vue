@@ -102,6 +102,12 @@
       >
         {{ checklistReady ? 'All three are ticked. You are good to go.' : 'Print now turns on when all three are ticked.' }}
       </p>
+      <p
+        class="print-on__why"
+        data-tid="print-on-plate-why"
+      >
+        {{ $t('app.plate_check.why') }}
+      </p>
     </div>
 
     <p
