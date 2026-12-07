@@ -9,6 +9,22 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { grantedRoleFor } from '@/services/muon-ble/granted-role'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 
+/** Shared check for whether this client may send printer control commands (used by TypedCommandsMixin and auto-recovery). */
+export function commandControlAvailableFor (store: { state: { config?: { apiUrl?: string } }; getters: Record<string, any> }): boolean {
+  const socketConnected = !!store.getters['socket/getConnectionState']
+  const apiConnected = !!store.getters['socket/getApiConnected']
+  const authenticated = !!store.getters['auth/getAuthenticated']
+  if (!socketConnected || !apiConnected || !authenticated) return false
+  const remote = isManagedApiUrl(store.state.config?.apiUrl)
+  if (remote !== printerTransportBinding.remote) return false
+  if (!remote) return true // Existing LAN authentication; Moonraker remains the authority.
+  const held = cloudState.printers.find(p => p.id === cloudState.activePrinterId)
+  if (held) return held.role === 'operator'
+  // No account holds it: an Open printer's Operator guest over Bluetooth (D-166, KAN-4309). Never over the relay.
+  const id = cloudState.activePrinterId
+  return !!id && remoteRouteLabel(id) === 'Via Bluetooth' && grantedRoleFor(id) === 'operator'
+}
+
 /** Typed entry points share this preflight/send path; panel-generated G-code stays in StateMixin. */
 @Component
 export default class TypedCommandsMixin extends Mixins(StateMixin) {
@@ -24,15 +40,7 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
   }
 
   get commandControlAvailable (): boolean {
-    if (!this.socketConnected || !this.apiConnected || !this.authenticated) return false
-    const remote = isManagedApiUrl(this.$store.state.config.apiUrl)
-    if (remote !== printerTransportBinding.remote) return false
-    if (!remote) return true // Existing LAN authentication; Moonraker remains the authority.
-    const held = cloudState.printers.find(p => p.id === cloudState.activePrinterId)
-    if (held) return held.role === 'operator'
-    // No account holds it: an Open printer's Operator guest over Bluetooth (D-166, KAN-4309). Never over the relay.
-    const id = cloudState.activePrinterId
-    return !!id && remoteRouteLabel(id) === 'Via Bluetooth' && grantedRoleFor(id) === 'operator'
+    return commandControlAvailableFor(this.$store)
   }
 
   get restartRefusal (): string {
