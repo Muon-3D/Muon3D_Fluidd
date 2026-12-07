@@ -215,14 +215,32 @@ test.describe('Control auto-recovery (KAN-9069)', () => {
       'notify_klippy_disconnected'
     )
 
-    const banner = page.getByTestId('recovery-banner')
-    await expect(banner).toBeVisible()
+    // An ordinary restart drops Klippy for a few seconds: nothing for the first 30 s.
+    await advance(page, 25_000)
+    expect(printer.called('machine.services.restart')).toEqual([])
 
+    const banner = page.getByTestId('recovery-banner')
+    await advance(page, 6_000)
+    await expect(banner).toBeVisible()
     await advance(page, 8_000)
     await expect.poll(() => printer.called('machine.services.restart')).toEqual([{ service: 'klipper' }])
     await expect(banner).toContainText('Restarting the Klipper service')
     expect(printer.called('printer.firmware_restart')).toEqual([])
     expect(printer.called('printer.restart')).toEqual([])
+  })
+
+  test('5b. a Klipper service someone stopped is held: the button shows, nothing is sent on its own', async ({ page, open }) => {
+    const printer = await setupPrinter(page)
+    await open('/')
+    printer.state.results['machine.system_info'] = { system_info: { service_state: { klipper: { active_state: 'inactive', sub_state: 'dead' }, moonraker: { active_state: 'active', sub_state: 'running' } } } }
+    triggerFault(printer, { klippy_state: 'disconnected', klippy_connected: false }, 'Klippy not connected.', 'notify_klippy_disconnected')
+
+    const banner = page.getByTestId('recovery-banner')
+    await advance(page, 40_000)
+    await expect(banner).toHaveAttribute('data-phase', 'held')
+    await expect(banner).toContainText("Klipper's service was stopped")
+    await expect(banner.getByTestId('recovery-restart')).toBeVisible()
+    expect(printer.called('machine.services.restart')).toEqual([])
   })
 
   test('6. a non-MCU error sends printer.restart', async ({ page, open }) => {

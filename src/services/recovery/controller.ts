@@ -27,6 +27,7 @@ import {
   BACK_AUTO_HIDE_MS,
   COUNTER_RESET_READY_MS,
   GRACE_PERIOD_MS,
+  KLIPPY_DOWN_GRACE_MS,
   MAX_ATTEMPTS,
   MOONRAKER_RECONNECT_LIMIT,
   STARTUP_STUCK_MS,
@@ -146,8 +147,12 @@ export class RecoveryController {
     this.state = state
     this.random = deps.random ?? Math.random
     this.now = deps.now ?? Date.now
-    this.sendServerInfo = deps.sendServerInfo ?? (() => SocketActions.serverInfo())
-    this.sendAction = deps.sendAction ?? ((action: RecoveryAction) => this.defaultSendAction(action))
+    // A rejected RPC counts as no answer (a failed try), never an unhandled rejection.
+    const safe = <A extends unknown[]>(f: (...a: A) => Promise<unknown> | unknown) => async (...a: A): Promise<unknown> => {
+      try { return await f(...a) } catch { return undefined }
+    }
+    this.sendServerInfo = safe(deps.sendServerInfo ?? (() => SocketActions.serverInfo()))
+    this.sendAction = safe(deps.sendAction ?? ((action: RecoveryAction) => this.defaultSendAction(action)))
     this.getReconnectCount = deps.getReconnectCount ?? (() => Vue.$socket?.reconnectCount ?? 0)
     this.onStorageBound = (e: StorageEvent) => this.handleStorageEvent(e)
     this.onBeforeUnloadBound = () => this.releaseLock()
@@ -172,7 +177,7 @@ export class RecoveryController {
     this.reconnectFn = callbacks.reconnect ?? null
     this.active = true
     this.installCrossTab()
-    registerNotificationAction(RECOVERY_ACTION_RUN_KEY, confirm => this.requestManualRestart(confirm))
+    registerNotificationAction(RECOVERY_ACTION_RUN_KEY, async confirm => { await this.requestManualRestart(confirm) })
     if (callbacks.evaluateImmediately !== false) {
       this.evaluate()
     }
@@ -249,7 +254,8 @@ export class RecoveryController {
     }
 
     // Track continuous `startup` duration for the 45 s stuck-startup detector.
-    if (socketConnected && apiConnected && serverInfoLoaded && klippyConnected && klippyState === 'startup') {
+    // Also counts the time Klippy is not connected at all (KLIPPY_DOWN_GRACE_MS): an ordinary restart drops it briefly.
+    if (socketConnected && apiConnected && serverInfoLoaded && (klippyState === 'startup' || !klippyConnected || klippyState === 'disconnected')) {
       if (this.startupSince === null) {
         this.startupSince = now
         this.scheduleStartupTimer()
@@ -274,7 +280,9 @@ export class RecoveryController {
       serverInfoLoaded,
       startupDurationMs,
       recentEstop: wasEmergencyStopRecent(now),
-      hasMachineFaultReset
+      hasMachineFaultReset,
+      klipperServiceStopped: this.klipperServiceStopped(),
+      updating: !!updateWatch.remembered && ACTIVE_PHASES.includes(updateWatch.remembered.phase)
     })
 
     // Do not treat intentional host shutdown or OTA update reboot as an unexpected Moonraker outage.
@@ -419,7 +427,7 @@ export class RecoveryController {
     this.graceTimer = setTimeout(() => {
       this.graceTimer = null
       if (gen !== this.generation || !this.active) return
-      void this.executeAttempt(0, gen)
+      this.executeAttempt(0, gen)
     }, waitMs)
   }
 
@@ -528,7 +536,7 @@ export class RecoveryController {
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null
       if (!this.active || gen !== this.generation) return
-      void this.executeAttempt(nextIndex, gen)
+      this.executeAttempt(nextIndex, gen)
     }, delayMs)
   }
 
@@ -625,7 +633,9 @@ export class RecoveryController {
       serverInfoLoaded,
       startupDurationMs,
       recentEstop: wasEmergencyStopRecent(now),
-      hasMachineFaultReset
+      hasMachineFaultReset,
+      klipperServiceStopped: this.klipperServiceStopped(),
+      updating: !!updateWatch.remembered && ACTIVE_PHASES.includes(updateWatch.remembered.phase)
     })
   }
 
@@ -763,7 +773,7 @@ export class RecoveryController {
     if (signature === this.lastNotificationSignature) return
     this.lastNotificationSignature = signature
 
-    void this.store.dispatch('notifications/pushNotification', {
+    this.store.dispatch('notifications/pushNotification', {
       id: RECOVERY_NOTIFICATION_ID,
       type,
       title,
@@ -778,7 +788,7 @@ export class RecoveryController {
     if (!this.store) return
     if (!this.lastNotificationSignature) return
     this.lastNotificationSignature = ''
-    void this.store.dispatch('notifications/clearNotification', RECOVERY_NOTIFICATION_ID)
+    this.store.dispatch('notifications/clearNotification', RECOVERY_NOTIFICATION_ID)
   }
 
   // -- Cross-tab lock (localStorage + BroadcastChannel / storage event) -------
@@ -934,12 +944,22 @@ export class RecoveryController {
     this.attemptTimer = null
   }
 
+  /** systemd says the Klipper service is inactive: someone stopped it (a crash reads failed or activating). */
+  private klipperServiceStopped (): boolean {
+    const svc = this.store?.state.server?.system_info?.service_state?.klipper
+    return svc?.active_state === 'inactive'
+  }
+
   private scheduleStartupTimer (): void {
     this.clearStartupTimer()
+    // Look again when a dropped Klippy has been gone long enough, then when a startup has been stuck long enough.
     this.startupTimer = setTimeout(() => {
-      this.startupTimer = null
+      this.startupTimer = setTimeout(() => {
+        this.startupTimer = null
+        this.evaluate()
+      }, STARTUP_STUCK_MS - KLIPPY_DOWN_GRACE_MS)
       this.evaluate()
-    }, STARTUP_STUCK_MS)
+    }, KLIPPY_DOWN_GRACE_MS)
   }
 
   private clearStartupTimer (): void {

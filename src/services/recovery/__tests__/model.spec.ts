@@ -109,6 +109,7 @@ describe('recovery model — incident detection', () => {
     const inc = detectIncident(readyInput({
       klippyState: 'disconnected',
       klippyConnected: false,
+      startupDurationMs: 30_000,
       stateMessage: 'Klippy not connected.'
     }))
     expect(inc).toMatchObject({
@@ -124,9 +125,24 @@ describe('recovery model — incident detection', () => {
   it('maps klippy_state disconnected even if klippy_connected is true to service_restart', () => {
     const inc = detectIncident(readyInput({
       klippyState: 'disconnected',
-      klippyConnected: true
+      klippyConnected: true,
+      startupDurationMs: 30_000
     }))
     expect(inc?.action).toBe('service_restart')
+  })
+
+  it('leaves a short Klippy drop alone: an ordinary restart is under way (< 30 s)', () => {
+    expect(detectIncident(readyInput({ klippyState: 'disconnected', klippyConnected: false, startupDurationMs: 29_999 }))).toBeNull()
+  })
+
+  it('holds, and never starts on its own, a Klipper service someone stopped', () => {
+    const inc = detectIncident(readyInput({ klippyState: 'disconnected', klippyConnected: false, startupDurationMs: 30_000, klipperServiceStopped: true }))
+    expect(inc).toMatchObject({ kind: 'klippy_disconnected', action: 'service_restart', autoRestart: false, holdReason: 'stopped' })
+  })
+
+  it('restarts nothing while a software update runs', () => {
+    expect(detectIncident(readyInput({ klippyState: 'shutdown', stateMessage: "MCU 'mcu' shutdown: Timer too close", updating: true }))).toBeNull()
+    expect(detectIncident(readyInput({ klippyState: 'disconnected', klippyConnected: false, startupDurationMs: 60_000, updating: true }))).toBeNull()
   })
 
   it('ignores normal startup (< 45 s) and restarts service once stuck in startup for 45 s', () => {

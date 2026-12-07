@@ -10,6 +10,8 @@ export const MAX_ATTEMPTS = 3
 export const RETRY_BACKOFF_MS = [0, 15_000, 45_000] as const
 export const ATTEMPT_TIMEOUT_MS = 60_000
 export const STARTUP_STUCK_MS = 45_000
+/** Klippy not connected to Moonraker for this long counts; shorter is an ordinary restart under way. */
+export const KLIPPY_DOWN_GRACE_MS = 30_000
 export const JITTER_MAX_MS = 2_000
 export const COUNTER_RESET_READY_MS = 120_000
 export const BACK_AUTO_HIDE_MS = 4_000
@@ -19,7 +21,7 @@ export type RecoveryAction = 'firmware_restart' | 'klipper_restart' | 'service_r
 
 export type RecoveryPhase = 'idle' | 'waiting' | 'restarting' | 'back' | 'failed' | 'held'
 
-export type HoldReason = 'estop' | 'thermal'
+export type HoldReason = 'estop' | 'thermal' | 'stopped'
 
 export type IncidentKind =
   | 'klippy_shutdown'
@@ -46,6 +48,10 @@ export interface RecoveryInput {
   recentEstop: boolean;
   /** True if MachineFaultBar is showing a fault that it already resets itself. */
   hasMachineFaultReset: boolean;
+  /** Someone stopped the Klipper service on purpose (systemd reports it inactive): never start it on its own. */
+  klipperServiceStopped?: boolean;
+  /** A software update is under way: services restart as part of it, so nothing is restarted on its own. */
+  updating?: boolean;
 }
 
 export interface RecoveryIncident {
@@ -173,6 +179,7 @@ export function detectIncident (input: RecoveryInput): RecoveryIncident | null {
 
   // Wait until Moonraker has answered server.info at least once.
   if (!input.serverInfoLoaded) return null
+  if (input.updating) return null
 
   const state = (input.klippyState || '').trim().toLowerCase()
   if (state === 'ready' && input.klippyConnected) return null
@@ -180,17 +187,20 @@ export function detectIncident (input: RecoveryInput): RecoveryIncident | null {
   const message = cleanStateMessage(input.stateMessage)
 
   // Moonraker is up, but Klippy is not connected at all.
+  // A restart (anyone's) drops Klippy for a few seconds: only a long drop counts.
   if (!input.klippyConnected || state === 'disconnected') {
+    if (input.startupDurationMs < KLIPPY_DOWN_GRACE_MS) return null
     const copy = actionCopy('service_restart')
+    const stopped = !!input.klipperServiceStopped
     return {
       kind: 'klippy_disconnected',
       action: 'service_restart',
-      autoRestart: true,
-      holdReason: null,
+      autoRestart: !stopped,
+      holdReason: stopped ? 'stopped' : null,
       message,
       progressVerb: copy.progressVerb,
       buttonLabel: copy.buttonLabel,
-      fingerprint: 'klippy_disconnected'
+      fingerprint: stopped ? 'klippy_disconnected:stopped' : 'klippy_disconnected'
     }
   }
 
@@ -306,6 +316,9 @@ export function bannerText (state: RecoveryBannerModel): string {
     if (incident.holdReason === 'estop') {
       return "Stopped by the emergency stop. Restart when you're ready."
     }
+    if (incident.holdReason === 'stopped') {
+      return "Klipper's service was stopped. Start it again when you're ready."
+    }
     if (incident.holdReason === 'thermal') {
       return msg
         ? `Stopped by a heater or thermal safety fault: ${msg}. Restart when you're ready.`
@@ -335,6 +348,7 @@ export function notificationTitle (state: RecoveryBannerModel): string {
   if (phase === 'held') {
     if (incident.holdReason === 'estop') return 'Emergency stop'
     if (incident.holdReason === 'thermal') return 'Heater or thermal safety stop'
+    if (incident.holdReason === 'stopped') return 'Klipper service stopped'
     return 'Klipper stopped'
   }
   if (phase === 'restarting') return incident.progressVerb
