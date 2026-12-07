@@ -43,6 +43,24 @@ import type { Move } from '@/store/gcodePreview/types'
  */
 const motionClock = Vue.observable({ epoch: 0 })
 
+/**
+ * The colour just picked on a [save_variables] printer, held until Klipper
+ * reports the updated save_variables back (or the printer changes). Keeps
+ * the swatch selection responsive while SAVE_VARIABLE is in flight or held
+ * in the socket status cache, while confirmed Moonraker status stays truth.
+ */
+const pendingLoadedColour = Vue.observable<{
+  printer: object | null
+  target: string
+  colour: string | null
+  baseline: string | null
+}>({
+  printer: null,
+  target: '',
+  colour: null,
+  baseline: null
+})
+
 /** The control panels on the page now: a press held by one that is taken off the page (a view changes under it) is made by another. */
 interface LivePanel { panelTarget: string, isGone: () => boolean }
 const livePanels = new Set<LivePanel>()
@@ -341,15 +359,46 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   /**
+   * The loaded filament's colour as last confirmed by the printer (or local
+   * settings when the printer has no [save_variables]).
+   */
+  get confirmedLoadedColour (): string | null {
+    return this.savesMaterial
+      ? savedMaterialColour(this.$store.state.printer.printer.save_variables?.variables)
+      : normaliseColour(this.$store.state.config.uiSettings.general.loadedMaterialColour)
+  }
+
+  @Watch('confirmedLoadedColour')
+  clearPendingLoadedColour (value: string | null) {
+    if (
+      pendingLoadedColour.colour &&
+      pendingLoadedColour.printer === this.$store.state.printer.printer &&
+      pendingLoadedColour.target === this.panelTarget &&
+      value !== pendingLoadedColour.baseline
+    ) {
+      pendingLoadedColour.colour = null
+      pendingLoadedColour.baseline = null
+    }
+  }
+
+  /**
    * The loaded filament's colour, when someone has said it: the printer's
    * save_variables muon_material_colour (set here, on Control and from the
    * slicer), else, on a printer that can't remember one, the one set here.
    * Null when nobody has: a material's swatch is not its colour.
    */
   get loadedColour (): string | null {
-    return this.savesMaterial
-      ? savedMaterialColour(this.$store.state.printer.printer.save_variables?.variables)
-      : normaliseColour(this.$store.state.config.uiSettings.general.loadedMaterialColour)
+    const confirmed = this.confirmedLoadedColour
+    if (
+      this.savesMaterial &&
+      pendingLoadedColour.colour &&
+      pendingLoadedColour.printer === this.$store.state.printer.printer &&
+      pendingLoadedColour.target === this.panelTarget &&
+      confirmed === pendingLoadedColour.baseline
+    ) {
+      return pendingLoadedColour.colour
+    }
+    return confirmed
   }
 
   setLoadedMaterial (choice: MaterialChoice) {
@@ -364,6 +413,16 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     const hex = normaliseColour(colour)
     if (!hex) return
     if (this.savesMaterial) {
+      const confirmed = this.confirmedLoadedColour
+      if (hex === confirmed) {
+        pendingLoadedColour.colour = null
+        pendingLoadedColour.baseline = null
+      } else {
+        pendingLoadedColour.printer = this.$store.state.printer.printer
+        pendingLoadedColour.target = this.panelTarget
+        pendingLoadedColour.baseline = confirmed
+        pendingLoadedColour.colour = hex
+      }
       this.sendGcode(saveMaterialColourCommand(hex))
     } else {
       this.$store.dispatch('config/saveByPath', { path: 'uiSettings.general.loadedMaterialColour', value: hex, server: true })

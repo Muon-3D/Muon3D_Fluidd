@@ -7,9 +7,9 @@ const choices = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PC', 'Bamboo blend']
   name, nozzle: 215, bed: 60, colour: '#E8A53B', presetId: null
 }))
 
-function setup (pins: string[] | null = null, busy = false) {
+function setup (pins: string[] | null = null, busy = false, variables: Record<string, unknown> = { muon_material: 'PLA' }) {
   const general = Vue.observable({ pinnedMaterials: pins })
-  const printer = Vue.observable({ save_variables: { variables: { muon_material: 'PLA' } }, printing: busy, paused: false })
+  const printer = Vue.observable({ save_variables: { variables }, printing: busy, paused: false })
   const send = vi.fn()
   const dispatch = vi.fn((_action, payload) => { general.pinnedMaterials = payload.value })
   const wrapper = shallowMount(MaterialPicker, {
@@ -39,6 +39,7 @@ function setup (pins: string[] | null = null, busy = false) {
   return {
     wrapper,
     general,
+    printer,
     send,
     dispatch,
     cleanup: () => {
@@ -100,6 +101,33 @@ describe('material picker (v3 storyboard)', () => {
     const { wrapper, send, cleanup } = setup()
     await wrapper.find('[data-tid="material-PETG"]').trigger('click')
     expect(send.mock.calls.flat().join('\n')).toContain('muon_material')
+    cleanup()
+  })
+
+  it('moves the selected colour ring immediately on click before save_variables returns, then follows confirmed status', async () => {
+    const { wrapper, printer, send, cleanup } = setup(null, false, { muon_material: 'PLA', muon_material_colour: '2f63c6' })
+    const blue = wrapper.find('[data-tid="colour-Blue"]')
+    const red = wrapper.find('[data-tid="colour-Red"]')
+    const green = wrapper.find('[data-tid="colour-Green"]')
+
+    expect(blue.attributes('aria-selected')).toBe('true')
+    expect(blue.classes()).toContain('matp__colour--on')
+    expect(red.attributes('aria-selected')).toBe('false')
+
+    await red.trigger('click')
+    expect(send).toHaveBeenCalledWith('SAVE_VARIABLE VARIABLE=muon_material_colour VALUE=\'"D13438"\'')
+    expect(red.attributes('aria-selected')).toBe('true')
+    expect(red.classes()).toContain('matp__colour--on')
+    expect(blue.attributes('aria-selected')).toBe('false')
+    expect(blue.classes()).not.toContain('matp__colour--on')
+
+    // Confirmed status from the printer remains authoritative (no echo back).
+    send.mockClear()
+    printer.save_variables.variables = { muon_material: 'PLA', muon_material_colour: '3A9F4F' }
+    await wrapper.vm.$nextTick()
+    expect(green.attributes('aria-selected')).toBe('true')
+    expect(red.attributes('aria-selected')).toBe('false')
+    expect(send).not.toHaveBeenCalled()
     cleanup()
   })
 })
