@@ -1,7 +1,7 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
 import { SocketActions } from '@/api/socketActions'
-import { inspectTypedGcode } from '@/services/console/typed-gcode'
+import { inspectTypedGcode, RECOVERY_COMMANDS } from '@/services/console/typed-gcode'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerIdentity } from '@/services/printer-identity'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
@@ -35,8 +35,22 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     return !!id && remoteRouteLabel(id) === 'Via Bluetooth' && grantedRoleFor(id) === 'operator'
   }
 
+  /**
+   * Klipper has shut down or stopped with an error. It stops reporting then, so the
+   * print state it last sent (printing, busy) is stale and must not block recovery (KAN-2040).
+   */
+  get klippyHalted (): boolean {
+    return !!this.klippyConnected && ['shutdown', 'error'].includes((this.klippyState ?? '').toLowerCase())
+  }
+
+  get haltedRefusal (): string {
+    const how = (this.klippyState ?? '').toLowerCase() === 'error' ? 'stopped with an error' : 'shut down'
+    return `Not sent. Klipper has ${how}. Only ${RECOVERY_COMMANDS.slice(0, -1).join(', ')} and ${RECOVERY_COMMANDS[RECOVERY_COMMANDS.length - 1]} work until it restarts.`
+  }
+
   get restartRefusal (): string {
     if (!this.commandControlAvailable) return 'Not sent. Connect to a printer you can control first.'
+    if (this.klippyHalted) return ''
     if (this.printerBusy) return 'Not sent. Wait until the printer has finished and is no longer paused or busy.'
     // A known Klipper error/shutdown can be recovered even before print status loads.
     if (this.printerState === 'loading' && !['error', 'shutdown'].includes(this.klippyState.toLowerCase())) return 'Not sent. Wait for the printer status before restarting.'
@@ -73,6 +87,10 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
       this.commandRefusal = 'Not sent. Klipper is not connected.'
       return false
     }
+    if (this.klippyHalted && !batch.onlyRecovery) {
+      this.commandRefusal = this.haltedRefusal
+      return false
+    }
     if (batch.restarts && !await this.confirmCommandRestart()) return false
     if (batch.savesConfig && (!this.klippyConnected || !this.klippyReady)) {
       this.commandRefusal = 'Not sent. Klipper must be running to save settings.'
@@ -80,6 +98,10 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     }
     if (!this.klippyConnected && !batch.onlyRestarts) {
       this.commandRefusal = 'Not sent. Klipper is not connected.'
+      return false
+    }
+    if (this.klippyHalted && !batch.onlyRecovery) {
+      this.commandRefusal = this.haltedRefusal
       return false
     }
     // Re-read config after a confirmation as well as connection, identity and busy state.
