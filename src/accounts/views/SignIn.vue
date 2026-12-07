@@ -1,0 +1,842 @@
+<template>
+  <AuthLayout
+    v-slot="{ fadeOutAndGo }"
+    :step="scene"
+  >
+    <div
+      v-if="loadingChoices"
+      class="signin-skeleton"
+      aria-hidden="true"
+    >
+      <span /><span /><span />
+    </div>
+    <InlineAlert
+      v-if="!loadingChoices && clientLookupFailed"
+      variant="danger"
+    >
+      We couldn't check which app you're signing in to.
+      <AuthButton
+        variant="link"
+        :disabled="busy || clientChecking"
+        @click="retryClient(fadeOutAndGo)"
+      >
+        Try again
+      </AuthButton>
+    </InlineAlert>
+    <AuthScreens
+      v-if="!loadingChoices"
+      ref="screens"
+      v-slot="{ screen, show }"
+      :initial-screen="initialScreen"
+      :focus-inputs="desktop"
+      :focus-filled-inputs="screenName === 'choose'"
+      @screen-change="setScreen"
+    >
+      <TwoStepScreen
+        v-if="screen === 'code' && challenge"
+        :key="challenge.receivedAt"
+        :mfa-token="challenge.token"
+        :received-at="challenge.receivedAt"
+        :method="challenge.method"
+        :origin="challenge.method"
+        :email="email"
+        @back="endChallenge"
+        @change="changeEmail(show)"
+        @done="finishMfa($event, fadeOutAndGo)"
+      >
+        <template #feedback>
+          <InlineAlert
+            v-if="issue"
+            variant="danger"
+            :code="issue.code"
+            :request-id="issue.requestId || undefined"
+          >
+            <template v-if="issue?.kind === 'suspended'">
+              This account is suspended. Contact us through <a
+                class="auth-link"
+                :href="help"
+              >Help</a>.
+            </template>
+            <template v-else>
+              {{ issue?.kind === 'offline' ? offlineCopy : serverCopy }}
+            </template>
+            <AuthButton
+              v-if="needsHandoff"
+              variant="link"
+              :disabled="busy"
+              @click="retry(fadeOutAndGo)"
+            >
+              Try again
+            </AuthButton>
+          </InlineAlert>
+        </template>
+      </TwoStepScreen>
+      <template v-else-if="screen === 'choose'">
+        <h1
+          class="auth-h1"
+          tabindex="-1"
+        >
+          Sign in
+        </h1>
+        <p class="auth-sub">
+          to continue to <b>{{ clientName }}</b>
+        </p>
+        <InlineAlert
+          v-if="notice"
+          :variant="notice.variant"
+        >
+          {{ notice.text }}
+        </InlineAlert>
+        <AuthButton
+          v-if="hasWebAuthn"
+          :disabled="!hooks.passkey"
+          @click="hooks.passkey?.()"
+        >
+          <template #icon>
+            <svg viewBox="0 0 24 24"><path :d="keyIcon" /></svg>
+          </template>
+          Sign in with a passkey
+        </AuthButton>
+        <ProviderGrid
+          aria-label="Sign-in providers"
+          :providers="providers"
+          intent="signin"
+          :return-to="validReturn || undefined"
+        />
+        <OrDivider />
+        <form
+          class="signin-form"
+          novalidate
+          @submit.prevent="continueWithEmail(show)"
+        >
+          <AuthField
+            id="accounts-signin-email"
+            v-model="email"
+            label="Email"
+            type="email"
+            placeholder="you@example.com"
+            autocomplete="username webauthn"
+            autocapitalize="none"
+            spellcheck="false"
+            inputmode="email"
+            :error="fieldError"
+          />
+          <AuthButton
+            type="submit"
+            variant="secondary"
+          >
+            Continue
+          </AuthButton>
+        </form>
+        <p class="auth-text auth-small">
+          New to MUON3D? <router-link
+            v-if="clientChecked"
+            class="auth-link"
+            :to="{ path: '/signup', query: forwardQuery }"
+          >
+            Create an account
+          </router-link>
+          <span v-else>Create an account</span>
+        </p>
+      </template>
+      <template v-else-if="screen !== 'code'">
+        <StepLabel
+          v-if="screen === 'password'"
+          :step="2"
+          :total="3"
+          label="Password"
+        />
+        <h1
+          class="auth-h1"
+          tabindex="-1"
+        >
+          {{ headings[screen] }}
+        </h1>
+        <fieldset
+          v-if="email && (screen !== 'forgot' || !resetAddressEntry)"
+          class="signin-chip"
+          :disabled="busy"
+        >
+          <AccountChip
+            :email="email"
+            @change="changeEmail(show)"
+          />
+        </fieldset>
+        <template v-if="screen === 'forgot-sent'">
+          <p class="auth-text">
+            If there's a MUON3D account for this email, we've sent a link to reset its password.
+            The link works for 1 hour.
+          </p>
+          <AuthButton
+            variant="secondary"
+            @click="backToSignIn(show)"
+          >
+            Back to sign-in
+          </AuthButton>
+        </template>
+        <form
+          v-else
+          class="signin-form"
+          novalidate
+          @submit.prevent="screen === 'password' ? signIn(show, fadeOutAndGo) : sendReset(show)"
+        >
+          <template v-if="screen === 'password'">
+            <input
+              type="email"
+              autocomplete="username"
+              :value="email"
+              hidden
+              readonly
+            >
+            <AuthField
+              id="accounts-signin-password"
+              v-model="password"
+              label="Password"
+              type="password"
+              autocomplete="current-password"
+              :error="fieldError"
+              :disabled="busy || needsHandoff || issue?.kind === 'expired'"
+            />
+          </template>
+          <template v-else>
+            <p class="auth-text">
+              We'll email you a link to choose a new password.
+            </p>
+            <AuthField
+              v-if="resetAddressEntry"
+              id="accounts-reset-email"
+              v-model="email"
+              label="Email"
+              type="email"
+              placeholder="you@example.com"
+              autocomplete="email"
+              autocapitalize="none"
+              spellcheck="false"
+              inputmode="email"
+              :error="fieldError"
+              :disabled="busy"
+            />
+          </template>
+          <InlineAlert
+            v-if="notice || issue"
+            :variant="notice?.variant || (limited ? 'warning' : 'danger')"
+            :code="issue?.code"
+            :request-id="issue?.requestId || undefined"
+          >
+            <template v-if="notice">
+              {{ notice.text }}
+            </template>
+            <template v-else-if="issue?.kind === 'limited'">
+              Too many tries. Try again in <Countdown
+                :key="limits"
+                :retry-after-s="issue.seconds"
+                @done="clearCountdown"
+              />, or use another way.
+            </template>
+            <template v-else-if="issue?.kind === 'offline'">
+              {{ offlineCopy }}
+            </template>
+            <template v-else-if="issue?.kind === 'expired'">
+              That sign-in has expired.
+              <a
+                v-if="issue.restartUrl"
+                class="auth-link"
+                :href="issue.restartUrl"
+              >Sign in again</a>
+              <template v-else>
+                Return to the app and start sign-in again.
+              </template>
+            </template>
+            <template v-else-if="issue?.kind === 'suspended'">
+              This account is suspended. Contact us through <a
+                class="auth-link"
+                :href="help"
+              >Help</a>.
+            </template>
+            <template v-else>
+              {{ serverCopy }}
+            </template>
+          </InlineAlert>
+          <AuthButton
+            v-if="needsHandoff && issue"
+            :disabled="busy"
+            :loading="busy"
+            @click="retry(fadeOutAndGo)"
+          >
+            Try again
+          </AuthButton>
+          <AuthButton
+            v-else
+            type="submit"
+            :disabled="busy || limited || needsHandoff || issue?.kind === 'expired'"
+            :loading="busy"
+          >
+            {{ screen === 'password' ? 'Sign in' : 'Send reset link' }}
+          </AuthButton>
+        </form>
+        <template v-if="screen === 'password'">
+          <!-- TODO(E02-T21): Add the emailed sign-in link action when the 4.x screens ship. -->
+          <AuthButton
+            variant="link"
+            class="signin-alternative auth-small"
+            :disabled="busy"
+            @click="openForgot(show)"
+          >
+            Forgot password?
+          </AuthButton>
+        </template>
+      </template>
+    </AuthScreens>
+  </AuthLayout>
+</template>
+
+<script lang="ts">
+import { mdiKeyOutline } from '@mdi/js'
+import { computed, defineComponent, getCurrentInstance, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, type InjectionKey } from 'vue'
+import type { Dictionary } from 'vue-router/types/router'
+import AccountChip from '../components/AccountChip.vue'
+import type { ArtStep } from '../components/ArtPanel.vue'
+import AuthButton from '../components/AuthButton.vue'
+import AuthField from '../components/AuthField.vue'
+import AuthLayout from '../components/AuthLayout.vue'
+import AuthScreens from '../components/AuthScreens.vue'
+import Countdown from '../components/Countdown.vue'
+import InlineAlert from '../components/InlineAlert.vue'
+import OrDivider from '../components/OrDivider.vue'
+import ProviderGrid from '../components/ProviderGrid.vue'
+import StepLabel from '../components/StepLabel.vue'
+import TwoStepScreen, { signInFocus } from '../components/screens/TwoStepScreen.vue'
+import { ApiProblem, apiFetch } from '../services/api'
+import { getClient } from '../services/clients'
+import { HELP_URL } from '../services/links'
+import { getProviders, providerIds, providerNames, type Provider } from '../services/providers'
+import { clientIdOf, parseReturn, safeReturn } from '../services/return'
+import {
+  clearPendingSession, finishSignIn, retryHandoff, signInIssue,
+  type AuthIssue, type MfaBack, type SignInSession
+} from '../services/session'
+
+export interface KnownAccount {
+  handle: string
+  name: string
+  email: string
+  avatar_url: string | null
+  initial: string
+  last_method: string
+  has_passkey: boolean
+  has_password: boolean
+  last_used: boolean
+}
+
+interface SignInHooks {
+  offer?: (round: 1 | 2) => Promise<void>
+  known?: (accounts: KnownAccount[]) => void
+  passkey?: () => void
+}
+
+export const signInHooks: InjectionKey<SignInHooks> = Symbol('SignIn hooks')
+
+const headings: Record<string, string> = {
+  choose: 'Sign in',
+  password: 'Enter your password',
+  forgot: 'Reset your password',
+  'forgot-sent': 'Check your email'
+}
+const scenes: Record<string, ArtStep> = { password: 'password', code: 'code', 'forgot-sent': 'code' }
+const offlineCopy = "You're offline. Check your connection and try again."
+const serverCopy = 'Something went wrong on our side. Try again.'
+const CLIENT_LOOKUP_TIMEOUT_MS = 5000
+type Show = (screen: string, direction?: 'forward' | 'back') => void
+type Go = (url: string) => void
+type Notice = { text: string, variant: 'danger' | 'warning' }
+type Challenge = { token: string, receivedAt: number, method: 'password' | 'link' }
+type SignInIssue = AuthIssue | { kind: 'expired', restartUrl: string | null, code?: string, requestId?: string | null }
+const unavailableProviders = providerIds.map(id => ({ id, enabled: false }))
+
+function queryNotice (error: unknown, providerId: unknown): Notice | null {
+  const provider = providerIds.find(id => id === providerId)
+  const name = provider ? providerNames[provider] : 'provider'
+  switch (error) {
+    case 'handoff_expired':
+      return { text: 'That sign-in took too long. Sign in again.', variant: 'danger' }
+    case 'link_required':
+      return { text: `There's already a MUON3D account with that email. Sign in to it, then link ${name} from Account › Sign-in & security.`, variant: 'danger' }
+    case 'provider_failed':
+      return { text: `${provider ? name : 'Provider'} sign-in didn't work. Try again, or use another way.`, variant: 'danger' }
+    case 'provider_email_unverified':
+      // TODO(E02-T21): Restore the emailed-link continuation from SPEC 8.13 when it ships.
+      return { text: `Your ${name} account hasn't confirmed this email. Continue with your email instead.`, variant: 'danger' }
+    case 'two_step_timeout':
+      return { text: 'That took too long. Sign in again.', variant: 'warning' }
+    case 'two_step_tries':
+      return { text: 'Too many wrong codes. Sign in again.', variant: 'warning' }
+    default:
+      return null
+  }
+}
+
+export default defineComponent({
+  name: 'SignIn',
+  components: {
+    AccountChip,
+    AuthButton,
+    AuthField,
+    AuthLayout,
+    AuthScreens,
+    Countdown,
+    InlineAlert,
+    OrDivider,
+    ProviderGrid,
+    StepLabel,
+    TwoStepScreen
+  },
+  setup () {
+    const vm = getCurrentInstance()!.proxy
+    const query = vm.$route.query
+    const hooks = inject(signInHooks, {})
+    const returnTo = parseReturn(query)
+    const clientId = clientIdOf(query)
+    const initialScreen = query.reset === '1' ? 'forgot' : 'choose'
+    const resetAddressEntry = ref(initialScreen === 'forgot')
+    const screenName = ref(initialScreen)
+    const screens = ref<InstanceType<typeof AuthScreens>>()
+    const scene = computed(() => scenes[screenName.value] ?? 'choose')
+    const desktop = ref(false)
+    provide(signInFocus, desktop)
+    const loadingChoices = ref(initialScreen === 'choose')
+    const configuredProviders = ref<Provider[]>()
+    const canFinishProviderSignIn = vm.$router.getRoutes().some(route => route.name === 'SignInFinish')
+    const client = ref<Awaited<ReturnType<typeof getClient>>>(null)
+    const clientName = computed(() => client.value?.name ?? 'your MUON3D account')
+    const clientChecked = ref(!returnTo)
+    const clientChecking = ref(false)
+    const clientLookupFailed = ref(false)
+    const providers = computed(() =>
+      canFinishProviderSignIn && clientChecked.value ? configuredProviders.value : unavailableProviders
+    )
+    const nextPath = computed(() => safeReturn(returnTo, client.value?.id ?? null))
+    const validReturn = computed(() => nextPath.value === '/account' ? undefined : nextPath.value)
+    const forwardQuery = computed(() => {
+      const result: Dictionary<string> = {}
+      if (typeof query.client === 'string') result.client = query.client
+      if (validReturn.value) result.return = validReturn.value
+      return result
+    })
+    const hasWebAuthn = typeof window.PublicKeyCredential !== 'undefined'
+    const email = ref('')
+    const password = ref('')
+    const fieldError = ref('')
+    const issue = ref<SignInIssue | null>(null)
+    const notice = ref(initialScreen === 'choose' ? queryNotice(query.error, query.provider) : null)
+    const challenge = ref<Challenge | null>(null)
+    const limits = ref(0)
+    const limited = computed(() => issue.value?.kind === 'limited')
+    const retryUntil = new Map<string, number>()
+    const busy = ref(false)
+    const needsHandoff = ref(false)
+    let version = 0
+    let mounted = true
+    let knownTimer: number | undefined
+    let clientLookupController: AbortController | undefined
+    let pendingClient: Promise<void> | undefined
+    let pendingFinish: { session: SignInSession, method: Challenge['method'] } | null = null
+
+    function setTitle () {
+      const heading = headings[screenName.value]
+      if (heading) document.title = heading + ' · MUON3D'
+    }
+
+    function focusInitialEmail () {
+      if (desktop.value || (initialScreen === 'choose' && query.error === 'provider_email_unverified')) {
+        const field = document.getElementById(initialScreen === 'choose' ? 'accounts-signin-email' : 'accounts-reset-email')
+        field?.focus()
+      }
+    }
+
+    function online () {
+      if (issue.value?.kind === 'offline') {
+        issue.value = needsHandoff.value ? { kind: 'server' } : null
+      }
+    }
+
+    function clearCountdown () {
+      if (limited.value && (retryUntil.get(screenName.value) ?? 0) <= Date.now()) issue.value = null
+    }
+
+    function restoreFromCache (event: PageTransitionEvent) {
+      if (event.persisted && screenName.value === 'code') {
+        screens.value?.replace(email.value ? 'password' : 'choose')
+      }
+    }
+
+    function clearOnPageHide () {
+      version++
+      password.value = ''
+      challenge.value = null
+      needsHandoff.value = false
+      pendingFinish = null
+      busy.value = false
+    }
+
+    function lookupClient () {
+      if (!clientId || pendingClient) return pendingClient
+      const controller = clientLookupController = new AbortController()
+      const timeout = window.setTimeout(() => controller.abort(), CLIENT_LOOKUP_TIMEOUT_MS)
+      clientChecking.value = true
+      pendingClient = getClient(clientId, controller.signal).then(value => {
+        client.value = value
+        clientChecked.value = true
+        clientLookupFailed.value = false
+      }).catch(() => {
+        if (mounted && returnTo) clientLookupFailed.value = true
+      }).finally(() => {
+        window.clearTimeout(timeout)
+        clientLookupController = undefined
+        pendingClient = undefined
+        clientChecking.value = false
+      })
+      return pendingClient
+    }
+
+    onMounted(() => {
+      desktop.value = matchMedia('(pointer: fine) and (min-width: 1024px)').matches
+      setTitle()
+      window.addEventListener('online', online)
+      window.addEventListener('pagehide', clearOnPageHide)
+      window.addEventListener('pageshow', restoreFromCache)
+      lookupClient()
+      getProviders().then(value => { configuredProviders.value = value }).catch(() => {})
+
+      const expiresAt = performance.now() + 800
+      function showChoices (accounts: KnownAccount[] = []) {
+        if (!mounted || !loadingChoices.value) return
+        window.clearTimeout(knownTimer)
+        loadingChoices.value = false
+        if (accounts.length && performance.now() < expiresAt) hooks.known?.(accounts)
+        nextTick(focusInitialEmail)
+      }
+      knownTimer = window.setTimeout(showChoices, 800)
+      apiFetch<{ accounts: KnownAccount[] }>('/v1/auth/known').then(
+        result => showChoices(result.accounts),
+        () => showChoices()
+      )
+      if (!loadingChoices.value) nextTick(focusInitialEmail)
+    })
+
+    onBeforeUnmount(() => {
+      mounted = false
+      version++
+      pendingFinish = null
+      clientLookupController?.abort()
+      window.clearTimeout(knownTimer)
+      window.removeEventListener('online', online)
+      window.removeEventListener('pagehide', clearOnPageHide)
+      window.removeEventListener('pageshow', restoreFromCache)
+    })
+
+    function setScreen (next: string) {
+      version++
+      if (needsHandoff.value) clearPendingSession()
+      needsHandoff.value = false
+      pendingFinish = null
+      const remaining = (retryUntil.get(next) ?? 0) - Date.now()
+      issue.value = remaining > 0 ? { kind: 'limited', seconds: remaining / 1000 } : null
+      notice.value = null
+      fieldError.value = ''
+      busy.value = false
+      password.value = ''
+      screenName.value = next
+
+      if (next === 'code') {
+        if (!challenge.value) screens.value?.replace(email.value ? 'password' : 'choose')
+        return
+      }
+      challenge.value = null
+      if (next === 'password' && !email.value) {
+        screens.value?.replace('choose')
+        return
+      }
+      if (next === 'forgot' && !email.value) resetAddressEntry.value = true
+      setTitle()
+    }
+
+    function changeEmail (show: Show) {
+      if (busy.value) return
+      show('choose', 'back')
+    }
+
+    function backToSignIn (show: Show) {
+      email.value = ''
+      changeEmail(show)
+    }
+
+    function validateEmail () {
+      const value = email.value.trim()
+      if (value.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
+        email.value = value
+        return true
+      }
+      fieldError.value = 'Enter an email address like you@example.com.'
+      return false
+    }
+
+    function continueWithEmail (show: Show) {
+      if (!validateEmail()) return
+      show('password')
+    }
+
+    function openForgot (show: Show) {
+      resetAddressEntry.value = false
+      show('forgot')
+    }
+
+    function startChallenge (token: string, method: Challenge['method'], show: Show, receivedAt = Date.now()) {
+      challenge.value = { token, method, receivedAt }
+      show('code')
+    }
+
+    function endChallenge ({ reason }: MfaBack) {
+      const fromPassword = challenge.value?.method === 'password'
+      screens.value?.show(fromPassword ? 'password' : 'choose', 'back')
+      const again = fromPassword ? 'Enter your password again.' : 'Sign in again.'
+      notice.value = {
+        variant: 'warning',
+        text: (reason === 'took_long' ? 'That took too long. ' : 'Too many wrong codes. ') + again
+      }
+    }
+
+    function handoffOptions (go: Go, started: number) {
+      return {
+        go,
+        active: () => version === started,
+        next: nextPath.value
+      }
+    }
+
+    function beginAction () {
+      busy.value = true
+      fieldError.value = ''
+      issue.value = null
+      notice.value = null
+      return version
+    }
+
+    function fail (error: unknown) {
+      const feedback = signInIssue(error, !needsHandoff.value)
+      if (feedback.kind === 'limited') {
+        retryUntil.set(screenName.value, Date.now() + feedback.seconds * 1000)
+        limits.value++
+      }
+      if (feedback.kind === 'suspended') needsHandoff.value = false
+      issue.value = feedback
+    }
+
+    async function finish (session: SignInSession, method: Challenge['method'], go: Go, started: number) {
+      needsHandoff.value = true
+      if (!clientChecked.value) {
+        pendingFinish = { session, method }
+        await pendingClient
+        if (!clientChecked.value) return
+      }
+      if (version !== started) return
+      pendingFinish = null
+      await finishSignIn(session, method, {
+        ...handoffOptions(go, started),
+        // The opaque same-origin flow is resolved by the console. Skip the optional
+        // prompt while it is present; the console owns step-up and remembering.
+        stepUp: typeof query.flow === 'string' && !!query.flow,
+        verify: () => vm.$router.push({ path: '/signup/verify', query: forwardQuery.value }),
+        offer: hooks.offer
+      })
+    }
+
+    async function signIn (show: Show, go: Go) {
+      if (busy.value || limited.value || needsHandoff.value || issue.value?.kind === 'expired') return
+      if (!password.value) {
+        fieldError.value = 'Enter your password.'
+        return
+      }
+      const started = beginAction()
+      try {
+        const request = apiFetch<SignInSession>('/v1/auth/sign-in', {
+          method: 'POST',
+          body: { email: email.value, password: password.value, device: 'accounts-web' }
+        })
+        const session = await request
+        if (version === started) password.value = ''
+        if (version === started) await finish(session, 'password', go, started)
+      } catch (error) {
+        if (version !== started) return
+        if (!needsHandoff.value && error instanceof ApiProblem) {
+          if (error.status === 401) {
+            // The password endpoint also serves legacy JSON with the console's error message.
+            if (error.code === 'ticket_invalid' || error.detail === 'that sign-in has expired; sign in again') {
+              password.value = ''
+              // The continuation has already had its fresh-auth parameters stripped.
+              const restartUrl = parseReturn({ return: error.ext.restart_url })
+              const params = restartUrl ? new URL(restartUrl, window.location.origin).searchParams : null
+              const freshAuth = params?.get('prompt')?.split(' ').includes('login') || params?.get('max_age') === '0'
+              issue.value = {
+                kind: 'expired',
+                restartUrl: freshAuth ? restartUrl : null,
+                requestId: error.request_id
+              }
+              return
+            }
+            fieldError.value = "That email and password don't match."
+            return
+          }
+          if (error.status === 403 && typeof error.ext.mfa_token === 'string' && error.ext.mfa_token) {
+            startChallenge(error.ext.mfa_token, 'password', show)
+            return
+          }
+        }
+        fail(error)
+      } finally {
+        if (version === started) busy.value = false
+      }
+    }
+
+    function finishMfa (session: SignInSession, go: Go) {
+      if (challenge.value) return finishFactor(session, challenge.value.method, go)
+    }
+
+    async function finishFactor (session: SignInSession, method: Challenge['method'], go: Go) {
+      if (busy.value || needsHandoff.value) return
+      const started = beginAction()
+      try {
+        await finish(session, method, go, started)
+      } catch (error) {
+        if (version === started) fail(error)
+      } finally {
+        if (version === started) busy.value = false
+      }
+    }
+
+    async function retry (go: Go) {
+      if (!needsHandoff.value || busy.value) return
+      const started = beginAction()
+      try {
+        await retryHandoff(handoffOptions(go, started))
+      } catch (error) {
+        if (version === started) fail(error)
+      } finally {
+        if (version === started) busy.value = false
+      }
+    }
+
+    async function retryClient (go: Go) {
+      await lookupClient()
+      if (!clientChecked.value || !pendingFinish || busy.value) return
+      const { session, method } = pendingFinish
+      const started = beginAction()
+      try {
+        await finish(session, method, go, started)
+      } catch (error) {
+        if (version === started) fail(error)
+      } finally {
+        if (version === started) busy.value = false
+      }
+    }
+
+    async function sendReset (show: Show) {
+      if (busy.value || limited.value || !validateEmail()) return
+      const started = beginAction()
+      try {
+        await apiFetch('/v1/auth/password/forgot', { method: 'POST', body: { email: email.value } })
+        if (version === started) show('forgot-sent')
+      } catch (error) {
+        if (version === started) fail(error)
+      } finally {
+        if (version === started) busy.value = false
+      }
+    }
+
+    return {
+      backToSignIn,
+      challenge,
+      changeEmail,
+      clearCountdown,
+      clientChecked,
+      clientChecking,
+      clientLookupFailed,
+      clientName,
+      continueWithEmail,
+      desktop,
+      email,
+      endChallenge,
+      fieldError,
+      finishMfa,
+      forwardQuery,
+      hasWebAuthn,
+      headings,
+      hooks,
+      initialScreen,
+      issue,
+      keyIcon: mdiKeyOutline,
+      limited,
+      limits,
+      loadingChoices,
+      needsHandoff,
+      notice,
+      offlineCopy,
+      openForgot,
+      password,
+      providers,
+      resetAddressEntry,
+      retry,
+      retryClient,
+      scene,
+      screenName,
+      screens,
+      sendReset,
+      serverCopy,
+      setScreen,
+      signIn,
+      busy,
+      validReturn,
+      help: HELP_URL
+    }
+  }
+})
+</script>
+
+<style scoped>
+a.auth-link {
+  color: var(--m3d-accent-text);
+}
+
+.auth-sub,
+.auth-text {
+  color: color-mix(in srgb, var(--m3d-text-muted) 75%, var(--m3d-text));
+}
+
+.signin-form,
+.signin-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--auth-gap, 16px);
+}
+
+.signin-skeleton span {
+  height: 48px;
+  border-radius: var(--m3d-radius-sm);
+  background: var(--m3d-fill-2);
+}
+
+.signin-skeleton span:first-child {
+  height: 32px;
+}
+
+.signin-chip {
+  display: flex;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.signin-alternative {
+  align-self: flex-start;
+}
+</style>

@@ -1,0 +1,104 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, expect, it, vi } from 'vitest'
+import type Vue from 'vue'
+import type { ComponentOptions } from 'vue'
+import SignIn, { signInHooks, type KnownAccount } from '../views/SignIn.vue'
+
+const remembered: KnownAccount[] = [{
+  handle: 'fixture-handle',
+  name: 'Test Person',
+  email: 'tester@example.test',
+  avatar_url: null,
+  initial: 'T',
+  last_method: 'password',
+  has_passkey: false,
+  has_password: true,
+  last_used: true
+}]
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+})
+
+it.each([100, 801])('offers remembered accounts only within the cutoff (%i ms)', async delay => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  let releaseKnown!: (response: Response) => void
+  const pending = new Promise<Response>(resolve => { releaseKnown = resolve })
+  vi.stubGlobal('fetch', vi.fn((path: string) => path === '/v1/auth/known'
+    ? pending
+    : Promise.resolve(new Response(JSON.stringify({ providers: [] })))
+  ))
+  const known = vi.fn()
+  const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
+    mocks: { $route: { query: {} }, $router: { getRoutes: () => [] } },
+    provide: { [signInHooks as symbol]: { known } },
+    stubs: ['ArtPanel', 'router-link']
+  })
+  const email = () => wrapper.find<HTMLInputElement>('input[type="email"]')
+  try {
+    expect(email().exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(delay)
+    if (delay > 800) {
+      expect(email().exists()).toBe(true)
+      await email().setValue('typed@example.test')
+      expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeUndefined()
+    }
+
+    releaseKnown(new Response(JSON.stringify({ accounts: remembered })))
+    await vi.advanceTimersByTimeAsync(0)
+    if (delay > 800) {
+      expect(known).not.toHaveBeenCalled()
+      expect(email().element.value).toBe('typed@example.test')
+    } else {
+      expect(known).toHaveBeenCalledTimes(1)
+      expect(known).toHaveBeenCalledWith(remembered)
+    }
+  } finally {
+    wrapper.destroy()
+  }
+})
+
+it.each([
+  { query: '&prompt=login', offersRestart: true },
+  { query: '&max_age=0', offersRestart: true },
+  { query: '', offersRestart: false }
+])('shows the expired sign-in action for restart query "$query"', async ({ query, offersRestart }) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  const restartUrl = '/authorize?client_id=fluidd&state=fixture' + query
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path === '/v1/auth/sign-in') {
+      return new Response(JSON.stringify({
+        error: 'that sign-in has expired; sign in again',
+        restart_url: restartUrl
+      }), { status: 401 })
+    }
+    return new Response(JSON.stringify({ accounts: [], providers: [] }))
+  }))
+  const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
+    mocks: { $route: { query: {} }, $router: { getRoutes: () => [] } },
+    stubs: ['ArtPanel', 'router-link']
+  })
+  try {
+    await vi.waitFor(() => expect(wrapper.find('#accounts-signin-email').exists()).toBe(true))
+    await wrapper.find('#accounts-signin-email').setValue('tester@example.test')
+    await wrapper.find('form').trigger('submit')
+    await wrapper.find('#accounts-signin-password').setValue('fixture-password')
+    await wrapper.find('form').trigger('submit')
+
+    await vi.waitFor(() => expect(wrapper.find('[role="alert"]').exists()).toBe(true))
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.text()).toContain('That sign-in has expired.')
+    if (offersRestart) {
+      const link = alert.find('a')
+      expect(link.text()).toBe('Sign in again')
+      expect(link.attributes('href')).toBe(restartUrl)
+    } else {
+      expect(alert.text()).toContain('Return to the app and start sign-in again.')
+      expect(alert.find('a').exists()).toBe(false)
+    }
+  } finally {
+    wrapper.destroy()
+  }
+})
