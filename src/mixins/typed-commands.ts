@@ -11,11 +11,16 @@ import { remoteRouteLabel } from '@/services/muon-ble/link'
 
 /** Shared check for whether this client may send printer control commands (used by TypedCommandsMixin and auto-recovery). */
 export function commandControlAvailableFor (store: { state: { config?: { apiUrl?: string } }; getters: Record<string, any> }): boolean {
-  const socketConnected = !!store.getters['socket/getConnectionState']
-  const apiConnected = !!store.getters['socket/getApiConnected']
-  const authenticated = !!store.getters['auth/getAuthenticated']
-  if (!socketConnected || !apiConnected || !authenticated) return false
-  const remote = isManagedApiUrl(store.state.config?.apiUrl)
+  return controlAvailable({
+    socketConnected: !!store.getters['socket/getConnectionState'],
+    apiConnected: !!store.getters['socket/getApiConnected'],
+    authenticated: !!store.getters['auth/getAuthenticated']
+  }, store.state.config?.apiUrl)
+}
+
+function controlAvailable (flags: { socketConnected: boolean; apiConnected: boolean; authenticated: boolean }, apiUrl?: string): boolean {
+  if (!flags.socketConnected || !flags.apiConnected || !flags.authenticated) return false
+  const remote = isManagedApiUrl(apiUrl)
   if (remote !== printerTransportBinding.remote) return false
   if (!remote) return true // Existing LAN authentication; Moonraker remains the authority.
   const held = cloudState.printers.find(p => p.id === cloudState.activePrinterId)
@@ -40,7 +45,11 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
   }
 
   get commandControlAvailable (): boolean {
-    return commandControlAvailableFor(this.$store)
+    return controlAvailable({
+      socketConnected: !!this.socketConnected,
+      apiConnected: !!this.apiConnected,
+      authenticated: !!this.authenticated
+    }, this.$store.state.config?.apiUrl)
   }
 
   get restartRefusal (): string {
