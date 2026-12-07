@@ -59,11 +59,38 @@ export default class ForeignPrinterJobs extends Mixins(StateMixin) {
     this.files = await this.adapter?.listFiles?.() ?? []
   }
 
-  print (path: string) { return this.runAction(() => this.adapter?.printFile?.(path)) }
+  /**
+   * The same three-item checklist as every other print start. A foreign printer
+   * does not tell us what the file wants or what is loaded, so the material row
+   * shows its unknown state and never blocks. Cancel sends nothing.
+   */
+  private checklist (file: string) {
+    return this.$confirm('', {
+      buttonTrueText: 'Start print',
+      width: 620,
+      preprint: {
+        printer: this.record?.name || 'the printer',
+        file,
+        estimate: null,
+        wants: null,
+        loaded: { loaded: true, name: null, colour: null }
+      }
+    })
+  }
+
+  async print (path: string) {
+    const name = this.files.find(f => f.path === path)?.name ?? path.split('/').pop() ?? path
+    if (!await this.checklist(name)) return
+    await this.runAction(() => this.adapter?.printFile?.(path))
+  }
 
   async upload (event: Event) {
-    const file = (event.target as HTMLInputElement).files?.[0]
-    if (file) await this.runAction(() => this.adapter?.upload?.(file, file.name, true))
+    const input = event.target as HTMLInputElement
+    const file = input.files?.[0]
+    if (!file) return
+    const ok = await this.checklist(file.name)
+    input.value = ''
+    if (ok) await this.runAction(() => this.adapter?.upload?.(file, file.name, true))
   }
 
   private async runAction (action: () => Promise<void> | undefined) {
