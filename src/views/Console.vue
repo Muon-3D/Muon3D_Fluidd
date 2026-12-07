@@ -995,12 +995,25 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
 
   // A phone: the output first, the quick commands under it, the line to send always in view.
   .cons--phone {
+    // The tile grows with what is in it (a refusal, a note, a banner above) and never spills past its
+    // own box: a fixed height let the send row overflow it, and the page's room for the tab bar sits
+    // after the box, so the row could not be scrolled clear of the bar (KAN-9069).
     .cons__output {
-      height: calc(100svh - 330px);
-      min-height: 380px;
+      height: auto;
+      min-height: max(380px, calc(100svh - 330px));
+    }
+
+    .cons__log {
+      display: flex;
+      flex: 1 0 auto;
+      flex-direction: column;
+      height: 160px;
     }
 
     .cons__scroller {
+      flex: 1 1 0;
+      height: auto;
+      min-height: 0;
       padding: 8px 12px;
     }
 

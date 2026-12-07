@@ -129,6 +129,8 @@ export interface GeneralConfig {
   printProgressCalculation: PrintProgressCalculation[];
   printEtaCalculation: PrintEtaCalculation[];
   enableDiagnostics: boolean;
+  /** Automatically restart Klipper / boards after a recoverable fault (KAN-9069). */
+  autoRecoverOnFault: boolean;
   /** Overview shows a 3D view / Camera switch when a camera is configured. */
   overviewCameraToggle: boolean;
   thumbnailSize: number;

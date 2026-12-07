@@ -210,6 +210,7 @@ export const actions: ActionTree<SocketState, RootState> = {
 
   async notifyKlippyReady () {
     consola.debug('Klippy Ready')
+    SocketActions.serverInfo()
   },
 
   // The printer's USB copy job moved on (KAN-4814).
