@@ -23,6 +23,9 @@ export const MAX_CONCURRENT_SENDS = 3
 /** How long `POST /printer/print/start` (and queue) may take to answer (150 s). */
 export const START_ANSWER_MS = 150_000
 
+/** How long a print_stats read may take: reads never wait forever (the selected route's client has no default here). */
+export const READ_ANSWER_MS = 20_000
+
 const PRINT_STATS_QUERY = '/printer/objects/query?print_stats=state,filename'
 const UPLOAD_PATH = '/server/files/upload'
 const START_PATH = '/printer/print/start'
@@ -355,7 +358,7 @@ async function sendOneInternal (
     let statsBefore: { state: string, filename: string }
     try {
       const statsRes = await raceWithAbort(
-        route.request('GET', PRINT_STATS_QUERY, undefined, undefined, undefined, signal),
+        route.request('GET', PRINT_STATS_QUERY, undefined, undefined, READ_ANSWER_MS, signal),
         signal
       )
       const parsedError = parsePrinterAnswer({ status: statsRes.status, body: statsRes.json })
@@ -478,7 +481,7 @@ async function sendOneInternal (
     onUpdate(target.key, { phase: 'starting' })
     try {
       const recheckRes = await raceWithAbort(
-        route.request('GET', PRINT_STATS_QUERY, undefined, undefined, undefined, signal),
+        route.request('GET', PRINT_STATS_QUERY, undefined, undefined, READ_ANSWER_MS, signal),
         signal
       )
       const parsedError = parsePrinterAnswer({ status: recheckRes.status, body: recheckRes.json })
@@ -541,7 +544,9 @@ async function sendOneInternal (
     })
   }
 
-  if (route.kind === 'bluetooth' && internal.withBluetoothLock) {
+  // A printer Fluidd has selected over Bluetooth reaches it on the same link: it takes the lock too.
+  const onBluetooth = route.kind === 'bluetooth' || target.entry.route === 'bluetooth'
+  if (onBluetooth && internal.withBluetoothLock) {
     try {
       return await internal.withBluetoothLock(runOnRoute, signal)
     } catch (err) {

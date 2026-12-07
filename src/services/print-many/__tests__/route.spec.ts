@@ -19,7 +19,7 @@ import {
 
 const ID_A = 'a'.repeat(64)
 
-function stubRoute (kind: PrintRouteKind, tag = kind): PrintRoute & { tag: string } {
+function stubRoute (kind: PrintRouteKind, tag: string = kind): PrintRoute & { tag: string } {
   return {
     kind,
     tag,
