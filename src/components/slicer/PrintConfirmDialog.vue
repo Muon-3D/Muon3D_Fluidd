@@ -7,8 +7,8 @@
     close-test="slicer-confirm-close"
     :close-label="$t('app.general.btn.close')"
     :focus-title="false"
-    max-width="480"
-    content-class="slicer-confirm"
+    :max-width="asksPreprint ? 620 : 480"
+    :content-class="asksPreprint ? 'slicer-confirm m3-confirm-preprint-frame' : 'slicer-confirm'"
     data-tid="slicer-confirm"
     @close="handleInput(false)"
   >
@@ -39,7 +39,7 @@
         >{{ current ? current.printer : '' }}</span>
       </div>
       <div
-        v-if="loaded"
+        v-if="loaded && loaded.name"
         class="pcd__fact"
       >
         <span class="pcd__label">{{ $t('app.slicer.confirm.loaded') }}</span>
@@ -48,6 +48,7 @@
           data-test="slicer-confirm-loaded"
         >
           <span
+            v-if="loaded.colour"
             class="pcd__swatch"
             :style="{ background: loaded.colour }"
           />
@@ -56,18 +57,12 @@
       </div>
     </div>
 
-    <plate-check
-      v-if="asksPlateClear"
-      v-model="plateClear"
-      data-test="slicer-confirm-plate"
+    <pre-print-checklist
+      v-if="asksPreprint"
+      v-model="preprintChecks"
+      :wants="wants"
+      :loaded="checklistLoaded"
     />
-    <p
-      v-else-if="current && current.mode === 'start'"
-      class="m3-dlg__note"
-      data-test="slicer-confirm-plate-not-needed"
-    >
-      {{ $t('app.slicer.confirm.plate_not_needed') }}
-    </p>
 
     <p class="m3-dlg__note">
       {{ $t('app.slicer.confirm.save_note') }}
@@ -86,8 +81,8 @@
         type="button"
         class="cbtn cbtn--primary"
         data-test="slicer-confirm-print"
-        :disabled="!armed || (asksPlateClear && !plateClear)"
-        @click="answer({ choice: 'print', plateClear })"
+        :disabled="!armed || (asksPreprint && !preprintReady)"
+        @click="answer({ choice: 'print', plateClear: asksPreprint ? preprintReady : false })"
       >
         {{ current && current.mode === 'queue' ? $t('app.slicer.confirm.queue') : $t('app.slicer.confirm.print') }}
       </button>
@@ -100,8 +95,9 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { ConfirmAnswer } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
 import type { PlateClearAsk, PrintMode } from '@/services/slicer-bridge/vendor/printer-client/bridge/protocol'
 import { jobTitle } from '@/services/jobs/model'
+import { allState, emptyPreprint, wantsFrom, type PreprintKey, type PreprintLoaded } from '@/services/jobs/preprint'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
-import PlateCheck from '@/components/ui/PlateCheck.vue'
+import PrePrintChecklist from '@/components/ui/PrePrintChecklist.vue'
 
 /**
  * How long Print (or Queue) stays off after the dialog shows, and after this
@@ -115,24 +111,26 @@ export interface PrintConfirmRequest {
   paths: string[];
   mode: PrintMode;
   plateClear: PlateClearAsk;
+  filament_type?: string;
+  metadata?: { filament_type?: string };
 }
 
-/** What the printer has loaded, when Fluidd knows: shown beside the file. */
+/** What the printer has loaded, when Fluidd knows: shown beside the file and in the checklist. */
 export interface LoadedMaterial {
-  name: string;
-  colour: string;
+  loaded?: boolean;
+  name: string | null;
+  colour: string | null;
 }
 
 /**
  * Fluidd's own check before a print the slicer in /slice asks for
  * (printer-bridge/1's print.request): the slicer never starts a print, the
  * person does, here. It shows which file ("then ‹n› more" for the plates
- * queued after it), on which printer, with what loaded, then the plate
- * check when the host decided it must be asked (never for a queue entry):
- * the M1 prints upside down onto its plate, so a part left there is a
- * crash, and Print now stays off until it is ticked. Save to the printer,
- * ✕, Esc and a click outside all answer Upload only: the files stay on the
- * printer and nothing starts.
+ * queued after it), on which printer, with what loaded, and for every print
+ * start (never for a queue entry) the three-item pre-print checklist (R-152):
+ * Print stays off until all three are ticked. Save to the printer, ✕, Esc and
+ * a click outside all answer Upload only: the files stay on the printer and
+ * nothing starts.
  *
  * Focus starts on the title, never on Print, so a key held or pressed twice
  * where the slicer's button was cannot confirm the print. Print also stays
@@ -141,7 +139,7 @@ export interface LoadedMaterial {
  * frame (the second of a double-click, a frame that asks at the moment of a
  * click) cannot land on it.
  */
-@Component({ components: { M3Dialog, PlateCheck } })
+@Component({ components: { M3Dialog, PrePrintChecklist } })
 export default class PrintConfirmDialog extends Vue {
   @Prop({ type: Object, default: null })
   readonly request!: PrintConfirmRequest | null
@@ -149,7 +147,7 @@ export default class PrintConfirmDialog extends Vue {
   @Prop({ type: Object, default: null })
   readonly loaded!: LoadedMaterial | null
 
-  plateClear = false
+  preprintChecks: Record<PreprintKey, boolean> = emptyPreprint()
   answered = false
   armed = false
   armTimer: ReturnType<typeof setTimeout> | null = null
@@ -165,8 +163,26 @@ export default class PrintConfirmDialog extends Vue {
     return this.request ?? this.shown
   }
 
-  get asksPlateClear (): boolean {
-    return this.request?.mode === 'start' && this.request.plateClear === 'ask'
+  /** Every print start asks the pre-print checklist; queuing does not start a print. */
+  get asksPreprint (): boolean {
+    return this.request?.mode === 'start'
+  }
+
+  get preprintReady (): boolean {
+    return allState(this.preprintChecks) === true
+  }
+
+  get wants (): string | null {
+    const req = this.current
+    if (!req) return null
+    return wantsFrom({ filament_type: req.filament_type ?? req.metadata?.filament_type })
+  }
+
+  get checklistLoaded (): PreprintLoaded {
+    if (!this.loaded) return { loaded: false, name: null, colour: null }
+    const name = this.loaded.name ?? null
+    const loaded = this.loaded.loaded ?? !!name
+    return { loaded, name, colour: this.loaded.colour ?? null }
   }
 
   get fileCount (): number {
@@ -204,7 +220,7 @@ export default class PrintConfirmDialog extends Vue {
 
   @Watch('request')
   onRequest (request: PrintConfirmRequest | null) {
-    this.plateClear = false
+    this.preprintChecks = emptyPreprint()
     this.answered = false
     if (request) {
       this.shown = request
@@ -253,7 +269,7 @@ export default class PrintConfirmDialog extends Vue {
 
   answer (answer: ConfirmAnswer) {
     if (!this.request || this.answered) return
-    if (answer.choice === 'print' && (!this.armed || (this.asksPlateClear && !answer.plateClear))) return
+    if (answer.choice === 'print' && (!this.armed || (this.asksPreprint && (!this.preprintReady || !answer.plateClear)))) return
     this.answered = true
     this.$emit('answer', answer)
   }
@@ -318,6 +334,6 @@ export default class PrintConfirmDialog extends Vue {
     width: 12px;
     height: 12px;
     border-radius: 50%;
-    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 20%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m3d-text) 20%, transparent);
   }
 </style>

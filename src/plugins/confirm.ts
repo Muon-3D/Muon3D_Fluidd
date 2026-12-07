@@ -2,6 +2,7 @@ import type { PluginObject, VueConstructor } from 'vue'
 import type Vuetify from 'vuetify/lib'
 import type VueI18n from 'vue-i18n'
 import M3Confirm from '@/components/ui/M3Confirm.vue'
+import type { PreprintOptions } from '@/services/jobs/preprint'
 
 /**
  * What `$confirm` asks. `title` is the question, `message` (the first
@@ -20,6 +21,8 @@ export interface ConfirmOptions {
   width?: number;
   /** A print starts: the button stays off until the plate check is ticked. */
   plateCheck?: boolean;
+  /** A print starts: the three-item pre-print checklist (R-152). Wins over plateCheck. */
+  preprint?: PreprintOptions | null;
   /** A print starts and the printer says the plate needs confirming: shows the plate-clear notice inline (CT-14). */
   plateNotice?: { managed: boolean } | null;
   /**

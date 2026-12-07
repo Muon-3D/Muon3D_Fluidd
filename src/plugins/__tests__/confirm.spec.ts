@@ -7,7 +7,7 @@ vi.mock('@/components/ui/M3Confirm.vue', async () => {
   return {
     default: V.extend({
       name: 'M3Confirm',
-      props: ['message', 'title', 'buttonTrueText', 'danger', 'plateCheck', 'color', 'icon'],
+      props: ['message', 'title', 'buttonTrueText', 'danger', 'plateCheck', 'preprint', 'width', 'color', 'icon'],
       render (h) {
         return h('div', { class: 'fake-confirm', attrs: { 'data-props': JSON.stringify(this.$props) } }, this.message)
       }
@@ -56,5 +56,25 @@ describe('$confirm', () => {
     expect(props.plateCheck).toBe(true)
     answer(true)
     await expect(second).resolves.toBe(true)
+  })
+
+  it('passes preprint and width options through to M3Confirm', async () => {
+    const Local = Vue.extend()
+    Local.use(ConfirmPlugin, { vuetify: {} as never })
+    const vm = new Local()
+    const preprint = {
+      printer: 'Boxwood',
+      file: 'Spring clip v2.gcode',
+      estimate: 'about 45 min',
+      wants: 'PETG',
+      loaded: { loaded: true, name: 'PETG', colour: '#8B8F94' }
+    }
+    const asked = vm.$confirm('', { buttonTrueText: 'Start print', width: 620, preprint })
+    const props = JSON.parse((document.querySelector('.fake-confirm') as HTMLElement).dataset.props ?? '{}')
+    expect(props.buttonTrueText).toBe('Start print')
+    expect(props.width).toBe(620)
+    expect(props.preprint).toEqual(preprint)
+    answer(true)
+    await expect(asked).resolves.toBe(true)
   })
 })

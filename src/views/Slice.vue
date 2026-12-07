@@ -234,14 +234,24 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
   get dialogRequest (): PrintConfirmRequest | null {
     const request = this.dialog?.request
     if (!request) return null
-    return { printer: request.printer.name, paths: request.paths, mode: request.mode, plateClear: request.plateClear }
+    const extra = request as { filament_type?: string, metadata?: { filament_type?: string } }
+    const filament_type = extra.filament_type ?? extra.metadata?.filament_type
+    return {
+      printer: request.printer.name,
+      paths: request.paths,
+      mode: request.mode,
+      plateClear: request.plateClear,
+      ...(filament_type ? { filament_type } : {})
+    }
   }
 
   /** What the printer has loaded, beside the file in the print check. */
   get dialogLoaded (): LoadedMaterial | null {
     try {
-      const loaded = this.loadedMaterial
-      return loaded ? { name: loaded.name, colour: loaded.colour } : null
+      const filament = this.loadedFilament
+      const colour = this.loadedColour
+      if (!filament.loaded && !filament.name) return null
+      return { loaded: filament.loaded, name: filament.name, colour }
     } catch {
       return null
     }
