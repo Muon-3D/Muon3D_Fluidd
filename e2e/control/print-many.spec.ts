@@ -740,7 +740,7 @@ test.describe('signed in', () => {
     await expect(viewerTile.getByTestId('shared-by')).toHaveText('from Sam')
     await expect(viewerTile.getByTestId('tile-disabled-reason')).toHaveText('View only: ask the owner for print access')
     await expect(viewerTile.getByTestId('tile-checkbox')).toHaveAttribute('aria-disabled', 'true')
-    await viewerTile.getByTestId('tile-checkbox').click()
+    await viewerTile.getByTestId('tile-checkbox').click({ force: true })
     await expect(viewerTile.getByTestId('tile-checkbox')).toHaveAttribute('aria-checked', 'false')
     await expect(dialog.getByTestId('print-many-send')).toBeDisabled()
   })

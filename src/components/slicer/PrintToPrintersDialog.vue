@@ -619,6 +619,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   @Watch('request', { immediate: true })
   onRequest (request: ManyPrintParams | null) {
     this.sessionId++
+    this.navigateAfterOpen = false
     if (request) {
       this.abortActiveSends()
       this.shown = request
@@ -629,7 +630,6 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.rows = []
       this.hiddenWhileFinishing = false
       this.answered = false
-      this.navigateAfterOpen = false
       this.sendPromise = null
       this.startPolling()
       this.$nextTick(() => (this.$refs.dialog as M3Dialog | undefined)?.focus())
@@ -648,6 +648,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
 
   beforeDestroy () {
     this.sessionId++
+    this.navigateAfterOpen = false
     this.stopPolling()
     this.abortActiveSends()
   }
@@ -891,6 +892,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
 
   openUnconfirmed (row: SendRow) {
     if (this.inFlight) return
+    const session = this.sessionId
     const entry = this.freshEntryFor(row)
     if (entry.active !== null) {
       this.emitDone()
@@ -899,7 +901,9 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     }
     this.navigateAfterOpen = true
     Promise.resolve(this.openEntry(entry)).finally(() => {
-      this.navigateAfterOpen = false
+      if (session === this.sessionId) {
+        this.navigateAfterOpen = false
+      }
     })
   }
 

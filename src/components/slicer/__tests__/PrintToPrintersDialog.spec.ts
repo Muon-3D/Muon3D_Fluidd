@@ -492,4 +492,47 @@ describe('PrintToPrintersDialog', () => {
 
     wrapper.destroy()
   })
+
+  it('openUnconfirmed does not emit done or navigate if request closes before openEntry settles', async () => {
+    const t1 = makeTile('1', 'Unconfirmed')
+    const sendDeps: SendDeps = { resolveRoute: () => makeRoute() }
+    const pageState = Vue.observable({ page: makePage([t1]) })
+    const wrapper = mountDialog({ sendDeps, pageState })
+    const vm = wrapper.vm as any
+
+    vm.stage = 'results'
+    vm.rows = [{
+      key: t1.key,
+      name: t1.name,
+      entry: t1.entry,
+      phase: 'done',
+      sent: null,
+      total: null,
+      result: { key: t1.key, name: t1.name, outcome: 'failed', error: { kind: 'unconfirmed', message: 'Check it' } },
+      retrying: false
+    }]
+
+    const pushSpy = vi.spyOn(vm.$router, 'push')
+    let releaseOpen!: () => void
+    vi.spyOn(vm, 'openEntry').mockImplementation(() => new Promise<boolean>((resolve) => {
+      releaseOpen = () => {
+        vm.afterOpen()
+        resolve(true)
+      }
+    }))
+
+    vm.openUnconfirmed(vm.rows[0])
+    expect(vm.navigateAfterOpen).toBe(true)
+
+    // Bridge aborts the request while openEntry is still pending.
+    await wrapper.setProps({ request: null })
+    expect(vm.navigateAfterOpen).toBe(false)
+
+    releaseOpen()
+    await Promise.resolve()
+    expect(wrapper.emitted('done')).toBeUndefined()
+    expect(pushSpy).not.toHaveBeenCalled()
+
+    wrapper.destroy()
+  })
 })

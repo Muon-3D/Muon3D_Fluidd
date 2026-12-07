@@ -63,11 +63,13 @@ function normalizeApiUrl (url: string | null | undefined): string {
 
 function isEntrySelected (
   entry: DirectoryEntry,
+  isRemote: () => boolean,
   getApiUrl?: () => string | null | undefined
 ): boolean {
   if (activationState.switching !== null) return false
-  const activeCloud = cloudState.activePrinterId?.toLowerCase() ?? null
-  if (activeCloud) {
+  if (isRemote()) {
+    const activeCloud = cloudState.activePrinterId?.toLowerCase() ?? null
+    if (!activeCloud) return false
     const entryId = (entry.cloud?.id ?? entry.endpointId ?? entry.nearby?.endpointId)?.toLowerCase() ?? null
     return entryId !== null && entryId === activeCloud
   }
@@ -82,7 +84,7 @@ function isEntrySelected (
 export function createPrintManySendDeps (options: PrintManyRouteOptions): PrintManySendDeps {
   const bleSessions = new Map<string, CachedBleSession>()
 
-  const isSelected = (entry: DirectoryEntry): boolean => isEntrySelected(entry, options.apiUrl)
+  const isSelected = (entry: DirectoryEntry): boolean => isEntrySelected(entry, options.remote, options.apiUrl)
 
   const chosenRouteFor = (entry: DirectoryEntry): PrintRouteKind | null => {
     const id = entry.cloud?.id ?? entry.endpointId ?? entry.nearby?.endpointId
@@ -90,13 +92,13 @@ export function createPrintManySendDeps (options: PrintManyRouteOptions): PrintM
     const mode = routeMode(id)
     if (mode === 'auto') return null
     if (mode === 'ble') {
-      return isSelected(entry) && entry.active === 'cloud' && entry.route === 'bluetooth' ? null : 'bluetooth'
+      return isSelected(entry) && options.remote() && entry.route === 'bluetooth' ? null : 'bluetooth'
     }
     if (mode === 'cloud') {
-      return isSelected(entry) && entry.active === 'cloud' && entry.route !== 'bluetooth' ? null : 'cloud'
+      return isSelected(entry) && options.remote() && entry.route !== 'bluetooth' ? null : 'cloud'
     }
     if (mode === 'lan') {
-      return isSelected(entry) && entry.active === 'local' ? null : 'lan'
+      return isSelected(entry) && !options.remote() ? null : 'lan'
     }
     return null
   }

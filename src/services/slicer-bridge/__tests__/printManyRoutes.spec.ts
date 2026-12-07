@@ -230,10 +230,11 @@ describe('createPrintManySendDeps', () => {
 
   it('selectedRoute refuses with RouteError(offline) when Fluidd selection changes before a request', async () => {
     let currentApi = 'http://192.168.1.10'
+    let remote = false
     const http = makeHttp()
     const deps = createPrintManySendDeps({
       http,
-      remote: () => false,
+      remote: () => remote,
       apiUrl: () => currentApi
     })
 
@@ -260,9 +261,48 @@ describe('createPrintManySendDeps', () => {
 
     // Switch to a cloud printer: also refuses.
     currentApi = 'http://192.168.1.10'
+    remote = true
     cloudStateMock.cloudState.activePrinterId = ID_B
     await expect(route.request('GET', '/printer/objects/query?print_stats=state,filename'))
       .rejects.toMatchObject({ name: 'RouteError', kind: 'offline' })
     expect(http.get).toHaveBeenCalledTimes(1)
+  })
+
+  it('uses cloudRoute rather than selectedRoute when cloudState.activePrinterId is stale while remote() is false', async () => {
+    cloudStateMock.cloudState.activePrinterId = ID_A
+    const transport = {
+      fetch: vi.fn(async () => new Response('{}', { status: 200 })),
+      openWebSocket: vi.fn(),
+      close: vi.fn()
+    }
+    cloudStateMock.cloudPrinterConnection.mockResolvedValue(transport)
+
+    const http = makeHttp()
+    const deps = createPrintManySendDeps({
+      http,
+      remote: () => false,
+      apiUrl: () => 'http://192.168.1.10'
+    })
+
+    const cloudEntry = makeEntry({
+      active: null,
+      cloud: {
+        id: ID_A,
+        name: 'Walnut',
+        model: 'Muon3D M1',
+        version: '1.0.0',
+        linked_at: 1,
+        last_seen: 2,
+        online: true,
+        online_since: 1,
+        role: 'operator'
+      }
+    })
+
+    const route = await resolveRoute(cloudEntry, deps.routeDeps!)
+    expect(route.kind).toBe('cloud')
+    expect(cloudStateMock.cloudPrinterConnection).toHaveBeenCalledWith(ID_A)
+    expect(http.get).not.toHaveBeenCalled()
+    expect(http.post).not.toHaveBeenCalled()
   })
 })
