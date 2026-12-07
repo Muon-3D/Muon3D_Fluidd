@@ -126,11 +126,9 @@ export default defineComponent({
     window.removeEventListener('popstate', this.onPopState)
   },
   methods: {
-    screenState (screen: string, index = this.historyIndex) {
-      return {
-        ...window.history.state,
-        [this.historyKey]: { flow: this.flow, screen, index } as ScreenHistoryEntry
-      }
+    screenState (screen: string, index?: number) {
+      const entry: ScreenHistoryEntry = { flow: this.flow, screen, index: index ?? this.historyIndex }
+      return { ...window.history.state, [this.historyKey]: entry }
     },
     show (screen: string, direction: Direction = 'forward') {
       if (screen === this.screen) return

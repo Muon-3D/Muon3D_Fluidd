@@ -52,7 +52,7 @@ it('exposes --auth-scale on the layout root, updates on resize, and cleans up on
     await wrapper.vm.$nextTick()
     expect((wrapper.element as HTMLElement).style.getPropertyValue('--auth-scale')).toBe('1')
   } finally {
-    const resizeCall = addSpy.mock.calls.find(call => call[0] === 'resize')
+    const resizeCall = addSpy.mock.calls.find(call => (call[0] as string) === 'resize')
     wrapper.destroy()
     expect(removeSpy).toHaveBeenCalledWith('resize', resizeCall?.[1])
   }

@@ -664,17 +664,18 @@ function signInCases () {
     await button(page, 'Back').focus()
     await page.keyboard.press('Shift+Tab')
     await expect(logo).toBeFocused()
-    const ring = await logo.evaluate(el => {
+    const ring = () => logo.evaluate(el => {
       const cs = getComputedStyle(el)
-      return { outline: cs.outlineStyle, width: cs.outlineWidth, shadow: cs.boxShadow }
+      return { outline: cs.outlineStyle, wide: parseFloat(cs.outlineWidth) > 0, shadow: cs.boxShadow }
     })
-    expect(ring.outline).toBe('solid')
-    expect(parseFloat(ring.width)).toBeGreaterThan(0)
-    expect(ring.shadow).toBe('none')
+    await expect.poll(ring).toEqual({ outline: 'solid', wide: true, shadow: 'none' })
     // A click navigates this tab to the home page (the request is stopped so the test stays offline).
     await page.route('https://muon3d.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>home</title>' }))
     await logo.click()
     await expect(page).toHaveURL(/^https:\/\/muon3d\.com\/?$/)
+    // Come back so the shared afterEach finds the sign-in page.
+    await page.goBack()
+    await expect(page.getByRole('main')).toBeVisible({ timeout: 12_000 })
   })
 
   test('back button and browser Back/Forward navigate choose <-> password without changing URL', async ({ page }) => {
