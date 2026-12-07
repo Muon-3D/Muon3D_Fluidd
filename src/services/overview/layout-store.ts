@@ -14,20 +14,41 @@ export interface LayoutContext { accountId: string | null; printerId: string | n
 type Storage_ = Pick<Storage, 'getItem' | 'setItem'>
 
 /** The first version-2 row (Hotend 2, Bed 2, Position 3, Print mode 5 columns). Jack, 7 Dec (KAN-9068): the four are equal. */
-const UNEVEN_ROW: Record<string, number> = { hotend: 2, bed: 2, position: 3, mode: 5 }
+const UNEVEN_ROW = new Map<string, number>([['hotend', 2], ['bed', 2], ['position', 3], ['mode', 5]])
 
-/** A layout that still has the first, uneven row exactly as it came gets the equal one; a row someone resized is left alone. */
-export function evenTopRow (layout: OverviewLayout): OverviewLayout {
-  const row = layout.tiles.filter(t => t.id in UNEVEN_ROW)
-  if (row.length !== 4 || row.some(t => t.span !== UNEVEN_ROW[t.id] || t.rows !== 1)) return layout
-  return { ...layout, tiles: layout.tiles.map(t => t.id in UNEVEN_ROW ? { ...t, span: 3 } : t) }
+/**
+ * Rewrites the untouched first version-2 row (2/2/3/5, 1 row high) to 3/3/3/3 before `readLayout`
+ * snaps obsolete spans (otherwise `mode: 5` would snap to M = 6). Any resized, repeated or
+ * incomplete row is left alone.
+ */
+export function evenTopRow (raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const rawTiles = (raw as { tiles?: unknown }).tiles
+  if (!Array.isArray(rawTiles)) return raw
+  const seen = new Set<string>()
+  for (const entry of rawTiles) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const { id, span, rows } = entry as { id?: unknown; span?: unknown; rows?: unknown }
+    if (typeof id !== 'string' || !UNEVEN_ROW.has(id)) continue
+    if (seen.has(id) || span !== UNEVEN_ROW.get(id) || rows !== 1) return raw
+    seen.add(id)
+  }
+  if (seen.size !== UNEVEN_ROW.size) return raw
+  return {
+    ...raw,
+    tiles: rawTiles.map(entry => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry
+      const id = (entry as { id?: unknown }).id
+      return typeof id === 'string' && UNEVEN_ROW.has(id) ? { ...entry, span: 3 } : entry
+    })
+  }
 }
 
 function checked (raw: unknown, defs: TileDefault[]): { layout: OverviewLayout; savedAt: number } | null {
-  if ((raw as { version?: unknown } | null)?.version !== LAYOUT_VERSION) return null
-  const read = readLayout(raw, defs)
-  if (!read) return null
-  const layout = evenTopRow(read)
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  if ((raw as { version?: unknown }).version !== LAYOUT_VERSION) return null
+  const layout = readLayout(evenTopRow(raw), defs)
+  if (!layout) return null
   const at = (raw as { savedAt?: unknown }).savedAt
   return { layout, savedAt: typeof at === 'number' && Number.isFinite(at) ? at : 0 }
 }

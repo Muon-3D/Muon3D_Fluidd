@@ -67,8 +67,8 @@ describe('the catalogue', () => {
     expect(byId('macros').sizes).toEqual([{ key: 'XS', span: 3, rows: 1 }, { key: 'S', span: 3, rows: 2 }, { key: 'M', span: 8, rows: 1 }, { key: 'L', span: 12, rows: 1 }])
   })
 
-  it('keeps S narrow: at most 5 columns, and 3 unless it is a one-row widget in the I-542 row', () => {
-    for (const w of widgetMeta) for (const z of w.sizes.filter(s => s.key === 'S')) expect(z.span).toBeLessThanOrEqual(5)
+  it('keeps S narrow: 3 columns on every widget', () => {
+    for (const w of widgetMeta) for (const z of w.sizes.filter(s => s.key === 'S')) expect(z.span).toBe(3)
   })
 
   it('offers the 3D printer only at M, 7 by 2, and L, 12 by 2', () => {
