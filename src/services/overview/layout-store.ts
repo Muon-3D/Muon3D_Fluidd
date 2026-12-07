@@ -13,10 +13,21 @@ export interface SavedLayout extends OverviewLayout { version: typeof LAYOUT_VER
 export interface LayoutContext { accountId: string | null; printerId: string | null; page?: string }
 type Storage_ = Pick<Storage, 'getItem' | 'setItem'>
 
+/** The first version-2 row (Hotend 2, Bed 2, Position 3, Print mode 5 columns). Jack, 7 Dec (KAN-9068): the four are equal. */
+const UNEVEN_ROW: Record<string, number> = { hotend: 2, bed: 2, position: 3, mode: 5 }
+
+/** A layout that still has the first, uneven row exactly as it came gets the equal one; a row someone resized is left alone. */
+export function evenTopRow (layout: OverviewLayout): OverviewLayout {
+  const row = layout.tiles.filter(t => t.id in UNEVEN_ROW)
+  if (row.length !== 4 || row.some(t => t.span !== UNEVEN_ROW[t.id] || t.rows !== 1)) return layout
+  return { ...layout, tiles: layout.tiles.map(t => t.id in UNEVEN_ROW ? { ...t, span: 3 } : t) }
+}
+
 function checked (raw: unknown, defs: TileDefault[]): { layout: OverviewLayout; savedAt: number } | null {
   if ((raw as { version?: unknown } | null)?.version !== LAYOUT_VERSION) return null
-  const layout = readLayout(raw, defs)
-  if (!layout) return null
+  const read = readLayout(raw, defs)
+  if (!read) return null
+  const layout = evenTopRow(read)
   const at = (raw as { savedAt?: unknown }).savedAt
   return { layout, savedAt: typeof at === 'number' && Number.isFinite(at) ? at : 0 }
 }

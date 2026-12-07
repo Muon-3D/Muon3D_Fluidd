@@ -460,8 +460,8 @@ export default class Overview extends Mixins(DevGuardMixin) {
   cellStyle (tile: DrawnTile): Record<string, string> {
     // A tile left at its own width keeps its own tablet width; a resized one takes half or the whole row.
     const tablet = tile.span > 6 ? 12 : 6
-    // On a phone a small widget sits two to a row; anything wider has a row of its own.
-    return { '--span': String(tile.span), '--rows': String(tile.rows), '--tablet': String(tablet), '--phone': String(tile.span <= 3 && !['mode', 'position'].includes(tile.id) ? 1 : 2) }
+    // On a phone a small widget sits two to a row, so the four in the top row are two by two, all one width (KAN-9068); anything wider has a row of its own.
+    return { '--span': String(tile.span), '--rows': String(tile.rows), '--tablet': String(tablet), '--phone': String(tile.span <= 3 ? 1 : 2) }
   }
 
   titleOf (id: string): string { return this.defs.find(d => d.id === id)?.title ?? id }

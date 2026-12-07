@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultLayout, layoutKey, serverLayoutKey, type TileDefault } from '../layout'
-import { loadLayout, saveLayout } from '../layout-store'
+import { evenTopRow, loadLayout, saveLayout } from '../layout-store'
 
 const defs: TileDefault[] = [{ id: 'stage', span: 7, rows: 2 }, { id: 'job', span: 5 }, { id: 'bed', span: 3 }]
 const ctx = { accountId: 'acc-1', printerId: 'boxwood' }
@@ -64,5 +64,20 @@ describe('saving and loading the Overview layout', () => {
     const broken = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('full') } }
     expect(() => saveLayout(ctx, mine, broken, 1)).not.toThrow()
     expect(loadLayout(ctx, undefined, broken, defs)).toEqual(defaultLayout(defs))
+  })
+})
+
+describe('the top row saved before it was even (KAN-9068)', () => {
+  const uneven = { tiles: [{ id: 'stage', span: 7, rows: 2 }, { id: 'hotend', span: 2, rows: 1 }, { id: 'bed', span: 2, rows: 1 }, { id: 'position', span: 3, rows: 1 }, { id: 'mode', span: 5, rows: 1 }], hidden: [] }
+
+  it('gives the untouched first row four equal widths', () => {
+    expect(evenTopRow(uneven).tiles.map(t => t.span)).toEqual([7, 3, 3, 3, 3])
+  })
+
+  it('leaves a row someone resized, or one with a tile hidden, as it is', () => {
+    const resized = { ...uneven, tiles: uneven.tiles.map(t => t.id === 'mode' ? { ...t, span: 4 } : t) }
+    expect(evenTopRow(resized)).toBe(resized)
+    const fewer = { ...uneven, tiles: uneven.tiles.filter(t => t.id !== 'bed') }
+    expect(evenTopRow(fewer)).toBe(fewer)
   })
 })
