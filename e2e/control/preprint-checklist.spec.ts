@@ -340,9 +340,9 @@ test.describe('phone', () => {
     const frame = page.locator('.v-dialog.m3-confirm-preprint-frame')
     await expect(frame).toBeVisible()
 
-    const box = (await frame.boundingBox())!
-    expect(box.width).toBeGreaterThanOrEqual(388)
-    expect(box.y + box.height).toBeGreaterThanOrEqual(840)
+    // Measure the sheet once its open animation has settled: full width, down to the bottom edge.
+    await expect.poll(async () => (await frame.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(388)
+    await expect.poll(async () => { const b = await frame.boundingBox(); return b ? b.y + b.height : 0 }).toBeGreaterThanOrEqual(840)
 
     for (const button of [dlg.getByTestId('preprint-all'), dlg.getByTestId('confirm-cancel'), dlg.getByTestId('confirm-ok')]) {
       const b = (await button.boundingBox())!

@@ -278,7 +278,8 @@
 }
 
 .m3-dlg__eyebrow {
-  color: var(--m3d-accent);
+  /* A touch of the text colour keeps 12 px accent text above 4.5:1 on a light dialog (axe, KAN-8308). */
+  color: color-mix(in srgb, var(--m3d-accent) 80%, var(--m3d-text));
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
