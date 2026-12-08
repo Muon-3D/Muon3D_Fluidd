@@ -6,7 +6,7 @@ import { activeSlugNow, foreignSlugNow } from './printerSlugSource'
 import { noteAccountEntry } from '@/services/account/came-from'
 import { PRINTER_PAGE_PATHS } from './printerPagePaths'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
-import { helpEnabled } from '@/services/flags'
+import { cloudFeatureEnabled, helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import Updating from '@/views/Updating.vue'
 import { isStaleChunkError, reloadForNewBuild } from '@/util/stale-build'
@@ -346,6 +346,15 @@ const helpRoutes: RouteConfig[] = [
 ]
 
 const routes: Array<RouteConfig> = [
+  // Registered only with VITE_CONTROL_REPORTS on (KAN-7224, E07 SPEC 5.4): off, a visit falls to the 404 page.
+  ...(cloudFeatureEnabled('VITE_CONTROL_REPORTS')
+    ? [{
+        path: '/settings/privacy',
+        name: 'PrivacySettings',
+        component: () => import('@/views/settings/PrivacySettings.vue'),
+        meta: { printerIndependent: true }
+      }]
+    : []),
   {
     path: '/admin',
     name: 'Admin',

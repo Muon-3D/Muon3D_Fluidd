@@ -4,7 +4,9 @@ import AppBar from '../AppBar.vue'
 
 vi.mock('@/services/flags', () => ({
   controlHomeV3: (config?: { hosted?: boolean }) => config?.hosted === true,
-  helpEnabled: () => false
+  helpEnabled: () => false,
+  // The router registers its flag-gated routes (KAN-7224) when it loads.
+  cloudFeatureEnabled: () => false
 }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, activePrinterId: null, printers: [] } }))
