@@ -521,9 +521,9 @@ export default class PrinterTileCard extends Vue {
     }
     if (!this.selectable) {
       if (this.isPrintingVisual && this.tile.job?.file) return this.tile.job.file
-      // A ready card's line is its route ("Connected locally", "Through
-      // hotspot", "… (by address, not encrypted)"), as on the old card:
-      // the pill already says the state.
+      // A ready card's line is "Ready · <route>" ("Ready · Connected
+      // locally", "Ready · Through hotspot"), as on the old card.
+      if (this.tile.state === 'ready') return this.tile.detail ? `Ready · ${this.tile.detail}` : 'Ready'
     }
     return this.tile.detail
   }
