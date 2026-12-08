@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import path from 'path'
-import { loaderCanGo, LOADER_ID, rememberTheme, removeLoader, THEME_KEY } from '../loader'
+import { loaderCanGo, LOADER_ID, rememberTheme, rememberedDark, removeLoader, THEME_KEY } from '../loader'
 
 const docWithLoader = () => {
   const doc = document.implementation.createHTMLDocument()
@@ -104,5 +104,38 @@ describe('index.html', () => {
     for (const i of otherScripts) expect(theme).toBeLessThan(i)
     if (firstStyle > -1) expect(theme).toBeLessThan(firstStyle)
     if (firstLinkCss > -1) expect(theme).toBeLessThan(firstLinkCss)
+  })
+})
+
+describe('rememberedDark (KAN-2296)', () => {
+  const prefer = (dark: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('dark') ? dark : !dark }))
+
+  afterEach(() => {
+    localStorage.removeItem(THEME_KEY)
+    vi.unstubAllGlobals()
+  })
+
+  it('starts in the saved theme, whatever the device prefers', () => {
+    prefer(true)
+    localStorage.setItem(THEME_KEY, 'light')
+    expect(rememberedDark()).toBe(false)
+    prefer(false)
+    localStorage.setItem(THEME_KEY, 'dark')
+    expect(rememberedDark()).toBe(true)
+  })
+
+  it('follows the device when nothing is saved, and falls back to dark without it', () => {
+    prefer(false)
+    expect(rememberedDark()).toBe(false)
+    prefer(true)
+    expect(rememberedDark()).toBe(true)
+    vi.stubGlobal('matchMedia', undefined)
+    expect(rememberedDark()).toBe(true)
+  })
+
+  it('ignores a value it does not know', () => {
+    prefer(false)
+    localStorage.setItem(THEME_KEY, 'sepia')
+    expect(rememberedDark()).toBe(false)
   })
 })

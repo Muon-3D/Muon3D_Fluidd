@@ -1,4 +1,5 @@
 import { Icons } from '@/globals'
+import { rememberedDark } from '@/services/startup/loader'
 import Vue from 'vue'
 import Vuetify from 'vuetify/lib'
 import { Ripple } from 'vuetify/lib/directives'
@@ -19,7 +20,7 @@ export default new Vuetify({
     values: Icons
   },
   theme: {
-    dark: true,
+    dark: rememberedDark(),
     options: {
       customProperties: true
     },

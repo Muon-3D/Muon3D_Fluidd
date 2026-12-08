@@ -303,7 +303,11 @@ export const actions: ActionTree<ConfigState, RootState> = {
    * theme a printer saved before is kept as theirs the first time.
    */
   applyAppearance ({ state, commit, dispatch }) {
-    const { appearance, migrate } = resolveAppearance(readAppearance(), state.uiSettings.theme)
+    const stored = readAppearance()
+    // Before the printer's settings arrive, with nothing chosen in this browser, the shell keeps the theme it
+    // started in (KAN-2296): resolving now would put the default (dark) back and read the start theme as the printer's.
+    if (!stored && !state.uiSettingsLoaded) return
+    const { appearance, migrate } = resolveAppearance(stored, state.uiSettings.theme)
     if (migrate) writeAppearance(migrate)
     commit('setSaveByPath', { path: 'uiSettings.theme.color', value: appearance.color })
     commit('setThemeMode', appearance.mode)
