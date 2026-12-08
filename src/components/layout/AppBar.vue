@@ -795,7 +795,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   .app-header__product {
     // KAN-9262: CONTROL in caps, in the MUON3D brand font, accent teal.
-    color: var(--m3d-accent);
+    color: var(--m3d-accent-text);
     font-family: var(--m3d-font-display);
     text-transform: uppercase;
     font-size: 18px;

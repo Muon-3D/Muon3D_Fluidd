@@ -40,6 +40,9 @@ async function lockup (page: Page) {
       return {
         size: style.fontSize,
         weight: style.fontWeight,
+        family: style.fontFamily,
+        transform: style.textTransform,
+        colour: style.color,
         spacing: style.letterSpacing,
         left: text.left,
         right: text.right,
@@ -148,9 +151,14 @@ test.describe('cloud', () => {
     expect(mark.size).toBe(isMobile ? '15px' : '18px')
     expect(['0px', 'normal']).toContain(mark.spacing)
     expect(product.size).toBe(isMobile ? '16px' : '19px')
-    expect(product.weight).toBe('600')
+    // KAN-9262: CONTROL is caps in the MUON3D display font (Krona One, one weight), in the accent.
+    expect(product.weight).toBe('400')
+    expect(product.transform).toBe('uppercase')
+    expect(product.family).toMatch(/^["']?Krona One["']?(?:,|$)/)
+    expect(product.family).toBe(mark.family)
     expect(Math.abs(mark.baseline - product.baseline)).toBeLessThanOrEqual(1)
-    expect(Math.abs(mark.capHeight - product.capHeight)).toBeLessThanOrEqual(1)
+    // The phone sets CONTROL smaller so the bar still fits the sign-in beside it; its caps are shorter than MUON3D's.
+    if (!isMobile) expect(Math.abs(mark.capHeight - product.capHeight)).toBeLessThanOrEqual(1)
     expect(Math.abs(ruleHeight - 0.77 * parseFloat(mark.size))).toBeLessThanOrEqual(1)
     expect(Math.abs(before - (isMobile ? 9 : 11))).toBeLessThanOrEqual(1)
     expect(Math.abs(after - (isMobile ? 8 : 10))).toBeLessThanOrEqual(1)
@@ -354,6 +362,17 @@ test.describe('themes', () => {
       expect(background).not.toBe('')
       backgrounds.push(background)
       await expect(selector(page)).toBeVisible()
+      // CONTROL follows the chosen accent: as is on dark, darkened for contrast on light.
+      const { product, ink } = await page.evaluate(() => {
+        const probe = document.createElement('span')
+        probe.style.color = 'var(--m3d-accent)'
+        document.body.append(probe)
+        const ink = getComputedStyle(probe).color
+        probe.remove()
+        return { product: getComputedStyle(document.querySelector('.suite__product')!).color, ink }
+      })
+      if (theme === 'dark') expect(product).toBe(ink)
+      else expect(product).not.toBe(ink)
       await capture(theme, '2.1')
       if (!isMobile) {
         await selector(page).hover()

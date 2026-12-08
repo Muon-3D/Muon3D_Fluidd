@@ -292,7 +292,7 @@ export default class SuiteSelector extends Vue {
 
 .suite__product {
   // KAN-9262: CONTROL in caps, in the MUON3D brand font, accent teal.
-  color: var(--m3d-accent);
+  color: var(--m3d-accent-text);
   font: 19px/1 var(--m3d-font-display);
   text-transform: uppercase;
 }
@@ -446,7 +446,7 @@ export default class SuiteSelector extends Vue {
   .suite-switcher { margin: 0 auto 0 0; }
   .suite { padding: 0; }
   .suite__mark { font-size: 15px; }
-  .suite__product { font-size: 16px; }
+  .suite__product { font-size: 11px; }
   .suite__rule { height: 11.5px; margin: 0 8px 0 9px; }
   .suite .suite__chevron { opacity: 0.6; }
 }
