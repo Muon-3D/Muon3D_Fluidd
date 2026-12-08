@@ -16,8 +16,8 @@
         class="move__hbtn move__hbtn--icon move__zoff"
         :class="{ 'move__zoff--on': showZOffset }"
         :aria-pressed="showZOffset ? 'true' : 'false'"
-        :aria-label="showZOffset ? 'Hide Z offset' : 'Z offset'"
-        :title="showZOffset ? 'Hide Z offset' : 'Z offset'"
+        aria-label="Z offset"
+        title="Z offset"
         data-tid="move-zoffset"
         @click="showZOffset = !showZOffset"
       >

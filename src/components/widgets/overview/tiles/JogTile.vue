@@ -210,6 +210,7 @@ export default class JogTile extends Mixins(OverviewMixin) {
     if (!this.controlReady) return this.controlLock
     if (this.busy) return this.moveLockReason
     if (!this.isHomed('XY')) return 'Home first (Home XY in the title bar) to move the head.'
+    if (!this.isHomed('Z')) return 'Home all in the title bar to move the plate.'
     return ''
   }
 

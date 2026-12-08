@@ -450,7 +450,7 @@ test.describe('the Trackpad panel', () => {
     const tile = page.locator('[data-tile="trackpad"]')
     await tile.scrollIntoViewIfNeeded()
     await expect(tile.getByTestId('move-trackpad')).toBeVisible()
-    await expect(tile.getByTestId('move-homes')).toBeVisible()
+    await expect(tile.getByTestId('position-title-actions')).toBeVisible()
     await expect(tile.getByTestId('move-pad')).toHaveCount(0)
     await expect(tile.getByTestId('move-position')).toHaveCount(0)
     await expect(tile.getByText('Fine jog')).toHaveCount(0)
