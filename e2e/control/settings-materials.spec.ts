@@ -167,10 +167,26 @@ test.describe('Settings › Materials', () => {
     await library.getByTestId('library-prev').click()
     await expect(rows.first()).toHaveAttribute('data-tid', first!)
     await library.getByTestId('library-next').click()
+    const pages = Number((await library.getByTestId('library-page').innerText()).match(/of (\d+)/)![1])
+    for (let i = 2; i < pages; i++) await library.getByTestId('library-next').click()
+    await expect(library.getByTestId('library-next')).toBeDisabled()
+    await library.getByTestId('library-prev').click()
+    await library.getByTestId('library-next').click()
     await library.getByTestId('library-search').fill('polylite pla')
     await expect(library.getByTestId('library-pager')).toHaveCount(0)
     await library.getByTestId('library-search').fill('')
     await expect(library.getByTestId('library-page')).toContainText('Page 1 of ')
+  })
+
+  test('#presets-yours opens on Your presets, and the tabs move with the arrow keys', async ({ page, open }) => {
+    await materialsPrinter(page, { presets: [preset('n1', 'Nylon', 260, 70)] })
+    await open(`${PRINTER}/settings#presets-yours`)
+    await expect(pane(page).getByTestId('library-tab-yours')).toHaveAttribute('aria-selected', 'true')
+    await expect(row(page, 'Nylon')).toBeVisible()
+    await pane(page).getByTestId('library-tab-yours').focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(pane(page).getByTestId('library-tab-library')).toHaveAttribute('aria-selected', 'true')
+    await expect(pane(page).getByTestId('library-tab-library')).toBeFocused()
   })
 
   test('Add a material (from the filament picker): one popup with search, filters, maker ranges, and a hardened-nozzle question for carbon fibre', async ({ page, open }) => {
@@ -206,7 +222,9 @@ test.describe('Settings › Materials', () => {
     await sheet.getByTestId('preset-name').fill('PLA slow first layer')
     await sheet.getByTestId('preset-save').click()
     await expect(sheet).toHaveCount(0)
-    await pane(page).getByTestId('library-tab-yours').click()
+    // Saving switches to Your presets, so the new one is seen, and the address keeps the tab.
+    await expect(pane(page).getByTestId('library-tab-yours')).toHaveAttribute('aria-selected', 'true')
+    await expect(page).toHaveURL(/#presets-yours$/)
     await expect(pane(page).getByTestId('materials-yours').getByTestId('material-row-PLA slow first layer')).toContainText('Yours · from Polymaker PolyTerra PLA')
     const saved = writes(printer, 'uiSettings.dashboard.tempPresets').at(-1) as Array<Record<string, unknown>>
     expect(saved.find(p => p.name === 'PLA slow first layer')).toMatchObject({ origin: 'own', source: 'Polymaker PolyTerra PLA' })

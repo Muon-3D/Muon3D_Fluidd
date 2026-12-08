@@ -55,31 +55,42 @@
         class="mats__tabs"
         role="tablist"
         aria-label="Material library"
+        @keydown.left.prevent="moveTab"
+        @keydown.right.prevent="moveTab"
       >
         <button
+          id="mats-tab-library"
           type="button"
           role="tab"
           class="mats__tab"
+          aria-controls="mats-panel-library"
           :aria-selected="tab === 'library' ? 'true' : 'false'"
+          :tabindex="tab === 'library' ? 0 : -1"
           data-tid="library-tab-library"
-          @click="tab = 'library'"
+          @click="setTab('library')"
         >
           Library
         </button>
         <button
+          id="mats-tab-yours"
           type="button"
           role="tab"
           class="mats__tab"
+          aria-controls="mats-panel-yours"
+          :aria-label="`Your presets, ${ownPresets.length}`"
           :aria-selected="tab === 'yours' ? 'true' : 'false'"
+          :tabindex="tab === 'yours' ? 0 : -1"
           data-tid="library-tab-yours"
-          @click="tab = 'yours'"
+          @click="setTab('yours')"
         >
-          Your presets<span class="mats__count">{{ ownPresets.length }}</span>
+          Your presets <span class="mats__count">{{ ownPresets.length }}</span>
         </button>
       </div>
       <div
         v-if="tab === 'yours'"
+        id="mats-panel-yours"
         role="tabpanel"
+        aria-labelledby="mats-tab-yours"
         data-tid="materials-yours"
       >
         <preset-rows
@@ -94,170 +105,177 @@
           None yet. "Make my own" above, or change one of the materials on the printer.
         </p>
       </div>
-      <library-offline
-        v-else-if="libraryState === 'offline'"
-        @retry="loadLibrary"
-      />
-      <p
-        v-else-if="libraryState === 'loading'"
-        class="mats__note"
-        role="status"
-      >
-        Loading the material library…
-      </p>
       <div
         v-else
-        class="mats__lib"
-        :class="{ 'mats__lib--phone': isMobileViewport }"
+        id="mats-panel-library"
+        role="tabpanel"
+        aria-labelledby="mats-tab-library"
       >
-        <div
-          class="mats__brands"
-          role="group"
-          aria-label="Brands"
+        <library-offline
+          v-if="libraryState === 'offline'"
+          @retry="loadLibrary"
+        />
+        <p
+          v-else-if="libraryState === 'loading'"
+          class="mats__note"
+          role="status"
         >
-          <button
-            type="button"
-            class="mats__brand"
-            :aria-pressed="brand === null ? 'true' : 'false'"
-            data-tid="library-brand-all"
-            @click="brand = null"
-          >
-            <span>All brands</span><span class="mats__count">{{ libraryEntries.length }}</span>
-          </button>
-          <button
-            v-for="b in brands"
-            :key="b.brand"
-            type="button"
-            class="mats__brand"
-            :aria-pressed="brand === b.brand ? 'true' : 'false'"
-            :data-tid="`library-brand-${b.brand}`"
-            @click="brand = b.brand"
-          >
-            <span>{{ b.brand }}</span><span class="mats__count">{{ b.count }}</span>
-          </button>
-        </div>
-        <div class="mats__results">
-          <input
-            v-model="libraryQuery"
-            type="search"
-            class="mats__search"
-            aria-label="Search the library"
-            placeholder="Search the library"
-            data-tid="library-search"
-          >
+          Loading the material library…
+        </p>
+        <div
+          v-else
+          class="mats__lib"
+          :class="{ 'mats__lib--phone': isMobileViewport }"
+        >
           <div
-            class="mats__chips"
+            class="mats__brands"
             role="group"
-            aria-label="Type"
+            aria-label="Brands"
           >
             <button
-              v-for="c in chips"
-              :key="c.id"
               type="button"
-              class="mats__chip"
-              :aria-pressed="chosen.includes(c.id) ? 'true' : 'false'"
-              :data-tid="`library-chip-${c.id}`"
-              @click="toggleChip(c.id)"
+              class="mats__brand"
+              :aria-pressed="brand === null ? 'true' : 'false'"
+              data-tid="library-brand-all"
+              @click="brand = null"
             >
-              {{ c.label }}
+              <span>All brands</span><span class="mats__count">{{ libraryEntries.length }}</span>
+            </button>
+            <button
+              v-for="b in brands"
+              :key="b.brand"
+              type="button"
+              class="mats__brand"
+              :aria-pressed="brand === b.brand ? 'true' : 'false'"
+              :data-tid="`library-brand-${b.brand}`"
+              @click="brand = b.brand"
+            >
+              <span>{{ b.brand }}</span><span class="mats__count">{{ b.count }}</span>
             </button>
           </div>
-          <ul
-            class="mats__list"
-            data-tid="library-results"
-          >
-            <li
-              v-for="e in shownLibrary"
-              :key="e.id"
-              class="mats__lrow"
-              :data-tid="`library-row-${e.id}`"
+          <div class="mats__results">
+            <input
+              v-model="libraryQuery"
+              type="search"
+              class="mats__search"
+              aria-label="Search the library"
+              placeholder="Search the library"
+              data-tid="library-search"
             >
-              <span
-                class="mats__swatch"
-                :style="{ background: e.colour }"
-              />
-              <span class="m3-set__label">
-                <b>{{ e.name }}</b>
-                <span>{{ e.brand }} · {{ e.testedOnM1 ? 'Tested on M1' : e.abrasive ? 'needs a hardened nozzle' : `${e.diameter} mm` }}</span>
-              </span>
-              <span class="mats__temps">{{ e.nozzle.default }}° · {{ e.bed.default }}°</span>
+            <div
+              class="mats__chips"
+              role="group"
+              aria-label="Type"
+            >
+              <button
+                v-for="c in chips"
+                :key="c.id"
+                type="button"
+                class="mats__chip"
+                :aria-pressed="chosen.includes(c.id) ? 'true' : 'false'"
+                :data-tid="`library-chip-${c.id}`"
+                @click="toggleChip(c.id)"
+              >
+                {{ c.label }}
+              </button>
+            </div>
+            <ul
+              class="mats__list"
+              data-tid="library-results"
+            >
+              <li
+                v-for="e in shownLibrary"
+                :key="e.id"
+                class="mats__lrow"
+                :data-tid="`library-row-${e.id}`"
+              >
+                <span
+                  class="mats__swatch"
+                  :style="{ background: e.colour }"
+                />
+                <span class="m3-set__label">
+                  <b>{{ e.name }}</b>
+                  <span>{{ e.brand }} · {{ e.testedOnM1 ? 'Tested on M1' : e.abrasive ? 'needs a hardened nozzle' : `${e.diameter} mm` }}</span>
+                </span>
+                <span class="mats__temps">{{ e.nozzle.default }}° · {{ e.bed.default }}°</span>
+                <button
+                  type="button"
+                  class="mats__icon"
+                  :aria-label="`Make my own from ${e.brand} ${e.name}`"
+                  title="Make my own from this"
+                  :data-tid="`library-own-${e.id}`"
+                  @click="makeOwn(e)"
+                >
+                  <frame-icon
+                    name="copy"
+                    small
+                  />
+                </button>
+                <span
+                  v-if="onPrinter(e)"
+                  class="mats__on"
+                  :data-tid="`library-on-${e.id}`"
+                >On {{ printerLabel }}</span>
+                <button
+                  v-else
+                  type="button"
+                  class="cbtn cbtn--sm"
+                  :data-tid="`library-add-${e.id}`"
+                  @click="addEntry(e)"
+                >
+                  <frame-icon
+                    name="plus"
+                    small
+                  />
+                  Add
+                </button>
+              </li>
+              <li
+                v-if="!libraryResults.length"
+                class="mats__note"
+                role="status"
+              >
+                Nothing in the library matches. Use "Make my own" instead.
+              </li>
+            </ul>
+            <nav
+              v-if="pageCount > 1"
+              class="mats__pager"
+              aria-label="Library pages"
+              data-tid="library-pager"
+            >
               <button
                 type="button"
                 class="mats__icon"
-                :aria-label="`Make my own from ${e.brand} ${e.name}`"
-                title="Make my own from this"
-                :data-tid="`library-own-${e.id}`"
-                @click="makeOwn(e)"
+                aria-label="Previous page"
+                :disabled="page === 0"
+                data-tid="library-prev"
+                @click="page--"
               >
                 <frame-icon
-                  name="copy"
+                  name="chevronLeft"
                   small
                 />
               </button>
               <span
-                v-if="onPrinter(e)"
-                class="mats__on"
-                :data-tid="`library-on-${e.id}`"
-              >On {{ printerLabel }}</span>
+                role="status"
+                data-tid="library-page"
+              >Page {{ page + 1 }} of {{ pageCount }} · {{ libraryResults.length }} materials</span>
               <button
-                v-else
                 type="button"
-                class="cbtn cbtn--sm"
-                :data-tid="`library-add-${e.id}`"
-                @click="addEntry(e)"
+                class="mats__icon"
+                aria-label="Next page"
+                :disabled="page >= pageCount - 1"
+                data-tid="library-next"
+                @click="page++"
               >
                 <frame-icon
-                  name="plus"
+                  name="chevronRight"
                   small
                 />
-                Add
               </button>
-            </li>
-            <li
-              v-if="!libraryResults.length"
-              class="mats__note"
-              role="status"
-            >
-              Nothing in the library matches. Use "Make my own" instead.
-            </li>
-          </ul>
-          <nav
-            v-if="pageCount > 1"
-            class="mats__pager"
-            aria-label="Library pages"
-            data-tid="library-pager"
-          >
-            <button
-              type="button"
-              class="mats__icon"
-              aria-label="Previous page"
-              :disabled="page === 0"
-              data-tid="library-prev"
-              @click="page--"
-            >
-              <frame-icon
-                name="chevronLeft"
-                small
-              />
-            </button>
-            <span
-              role="status"
-              data-tid="library-page"
-            >Page {{ page + 1 }} of {{ pageCount }} · {{ libraryResults.length }} materials</span>
-            <button
-              type="button"
-              class="mats__icon"
-              aria-label="Next page"
-              :disabled="page >= pageCount - 1"
-              data-tid="library-next"
-              @click="page++"
-            >
-              <frame-icon
-                name="chevronRight"
-                small
-              />
-            </button>
-          </nav>
+            </nav>
+          </div>
         </div>
       </div>
       <p class="mats__note">
@@ -330,13 +348,50 @@ export default class PresetSettings extends Mixins(MaterialLibraryMixin, Browser
   chips = LIBRARY_CHIPS
   page = 0
   tab: 'library' | 'yours' = 'library'
+  /** "Make my own" is open: when the new preset arrives, show it in Your presets. */
+  awaitingOwn = false
   editing: TemperaturePreset | null = null
   editingKey = 0
   dragging: string | null = null
   dragOver: string | null = null
 
+  created () {
+    this.tab = this.hashTab()
+  }
+
   mounted () {
     this.loadLibrary()
+  }
+
+  /** The tab the address names: `#presets-yours` is Your presets, so a reload keeps it. */
+  hashTab (): 'library' | 'yours' {
+    return this.$route?.hash === '#presets-yours' ? 'yours' : 'library'
+  }
+
+  @Watch('$route.hash')
+  onHash () {
+    this.tab = this.hashTab()
+  }
+
+  setTab (tab: 'library' | 'yours') {
+    this.tab = tab
+    this.$router?.replace({ path: this.$route.path, query: this.$route.query, hash: tab === 'yours' ? '#presets-yours' : '#presets' }).catch(() => {})
+  }
+
+  /** Left and right move between the two tabs, focus with them. */
+  moveTab () {
+    const next = this.tab === 'library' ? 'yours' : 'library'
+    this.setTab(next)
+    this.$nextTick(() => (this.$el.querySelector(`#mats-tab-${next}`) as HTMLElement | null)?.focus())
+  }
+
+  /** A preset made from "Make my own" has arrived: show it. */
+  @Watch('ownPresets.length')
+  onOwnCount (now: number, before: number) {
+    if (this.awaitingOwn && now > before) {
+      this.awaitingOwn = false
+      this.setTab('yours')
+    }
   }
 
   isOwn (p: TemperaturePreset): boolean {
@@ -396,11 +451,13 @@ export default class PresetSettings extends Mixins(MaterialLibraryMixin, Browser
   }
 
   edit (p: TemperaturePreset) {
+    this.awaitingOwn = false
     this.editing = p
     this.editingKey++
   }
 
   makeOwn (e: LibraryEntry | null) {
+    this.awaitingOwn = true
     this.editing = ownDraft(e ? this.presetFor(e) : null, this.heaterNames)
     this.editingKey++
   }
