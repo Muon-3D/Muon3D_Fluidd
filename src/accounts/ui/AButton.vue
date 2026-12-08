@@ -130,12 +130,13 @@ export default defineComponent({
 }
 
 .a-btn--danger {
-  background: color-mix(in srgb, var(--m3d-danger) 16%, transparent);
-  color: var(--m3d-danger);
+  /* A 16% tint put the danger text at 4.0 to 4.2:1 (needs 4.5:1 at 13px): a lighter tint and a text colour nudged toward the page text clear it in both themes. */
+  background: color-mix(in srgb, var(--m3d-danger) 8%, transparent);
+  color: color-mix(in srgb, var(--m3d-danger) 88%, var(--m3d-text));
 }
 
 .a-btn--danger:hover:not(.a-btn--disabled) {
-  background: color-mix(in srgb, var(--m3d-danger) 24%, transparent);
+  background: color-mix(in srgb, var(--m3d-danger) 14%, transparent);
 }
 
 .a-btn--ghost {
