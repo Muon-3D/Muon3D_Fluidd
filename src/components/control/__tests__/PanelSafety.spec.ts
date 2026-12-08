@@ -39,7 +39,10 @@ describe('generated Control commands', () => {
   })
 
   it('sends a homed move at the slower Z speed and a valid target exactly once each', () => {
-    const s = show(); s.vm.moveTo({ X: 120, Z: 40 }); s.vm.setHeater(s.vm.nozzle, 230)
+    const s = show()
+    // An M1 enforces the slicer outlines even with no no_go keys, so the head's G-code position must be known (as on a real printer).
+    s.store.state.printer.printer.gcode_move.gcode_position = [100, 87, 12.4, 0]
+    s.vm.moveTo({ X: 120, Z: 40 }); s.vm.setHeater(s.vm.nozzle, 230)
     expect(socket.printerGcodeScript.mock.calls.map(c => c[0])).toEqual(['SAVE_GCODE_STATE NAME=_ui_movement\nG90\nG1 X120 Z40 F600\nRESTORE_GCODE_STATE NAME=_ui_movement', 'SET_HEATER_TEMPERATURE HEATER=extruder TARGET=230'])
     s.wrapper.destroy()
   })
