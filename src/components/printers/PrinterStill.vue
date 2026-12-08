@@ -24,11 +24,16 @@ export type PrinterStillSize = 'card' | 'row' | 'cut'
 
 const DARK_SRC = new URL('../../assets/m1/m1-card-empty-dark.webp', import.meta.url).href
 const LIGHT_SRC = new URL('../../assets/m1/m1-card-empty-light.webp', import.meta.url).href
+const DARK_PRINTING_SRC = new URL('../../assets/m1/m1-card-dark.webp', import.meta.url).href
+const LIGHT_PRINTING_SRC = new URL('../../assets/m1/m1-card-light.webp', import.meta.url).href
 
 @Component({})
 export default class PrinterStill extends Vue {
   @Prop({ type: String, default: 'card' })
   readonly size!: PrinterStillSize
+
+  @Prop({ type: Boolean, default: false })
+  readonly printing!: boolean
 
   @Prop({ type: Boolean, default: false })
   readonly offline!: boolean
@@ -42,6 +47,7 @@ export default class PrinterStill extends Vue {
   }
 
   get src (): string {
+    if (this.printing) return this.isDark ? DARK_PRINTING_SRC : LIGHT_PRINTING_SRC
     return this.isDark ? DARK_SRC : LIGHT_SRC
   }
 
