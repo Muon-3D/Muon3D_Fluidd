@@ -85,8 +85,10 @@
           @quick-action="$emit('quick-action', tile, $event)"
           @toggle="$emit('toggle', tile.key)"
           @action="$emit('action', tile.entry, $event)"
-          @dragstart="$emit('drag-start', tile)"
-          @dragend="$emit('drag-end')"
+          @press="onTilePress(tile)"
+          @press-end="onTilePressEnd"
+          @dragstart="onTileDragStart(tile)"
+          @dragend="onTileDragEnd"
         />
         <div
           v-if="!isPick && (g.editable || g.id === 'ungrouped') && (dragging || !g.tiles.length)"
@@ -376,6 +378,9 @@ export default class PrinterTileGrid extends Vue {
   @Prop({ type: Function, default: null })
   readonly warningFor!: ((tile: PrinterTile) => string | null) | null
 
+  /** The tile the current press started on: a scroll between press and dragstart can retarget the native dragstart to a neighbour under the cursor. */
+  pressedTile: PrinterTile | null = null
+
   get isPick (): boolean {
     return this.mode === 'pick'
   }
@@ -503,6 +508,25 @@ export default class PrinterTileGrid extends Vue {
     if (this.isPick) return
     event.preventDefault()
     this.$emit('drop', g)
+  }
+
+  onTilePress (tile: PrinterTile) {
+    this.pressedTile = tile
+  }
+
+  onTilePressEnd () {
+    this.pressedTile = null
+  }
+
+  onTileDragStart (tile: PrinterTile) {
+    const dragged = this.pressedTile ?? tile
+    this.pressedTile = null
+    this.$emit('drag-start', dragged)
+  }
+
+  onTileDragEnd () {
+    this.pressedTile = null
+    this.$emit('drag-end')
   }
 
   onFoundAction (tile: PrinterTile, id: string) {

@@ -19,6 +19,8 @@
     @keydown.self="onKeydown"
     @dragstart="onDragStart"
     @dragend="onDragEnd"
+    @mousedown="onPress"
+    @mouseup="onPressEnd"
   >
     <div
       v-if="variant === 'card'"
@@ -519,7 +521,9 @@ export default class PrinterTileCard extends Vue {
     }
     if (!this.selectable) {
       if (this.isPrintingVisual && this.tile.job?.file) return this.tile.job.file
-      if (this.tile.state === 'ready') return 'Ready'
+      // A ready card's line is its route ("Connected locally", "Through
+      // hotspot", "… (by address, not encrypted)"), as on the old card:
+      // the pill already says the state.
     }
     return this.tile.detail
   }
@@ -555,6 +559,15 @@ export default class PrinterTileCard extends Vue {
 
   onDragEnd () {
     if (!this.selectable) this.$emit('dragend')
+  }
+
+  /** The tile a press started on, even if a scroll before the first drag move retargets the native dragstart. */
+  onPress () {
+    if (!this.selectable) this.$emit('press')
+  }
+
+  onPressEnd () {
+    if (!this.selectable) this.$emit('press-end')
   }
 }
 </script>
