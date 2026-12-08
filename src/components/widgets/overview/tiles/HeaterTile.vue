@@ -5,7 +5,6 @@
     :icon="kind === 'bed' ? 'thermometer' : 'nozzle'"
     :state="disconnected ? '' : status.label"
     :tone="status.tone"
-    :menu="menu"
     :open="open"
     :locked="locked"
     :class="{ ht: true, [`ht--${size}`]: true, 'ht--disconnected': disconnected }"
@@ -58,50 +57,64 @@
         :key="panelTarget"
         class="hp"
       >
-        <div class="hp__top">
-          <span class="hp__now">{{ nowText }}<small>now</small></span>
-          <template v-for="context in [panelTarget]">
-            <number-field
-              :key="context"
-              :value="heater ? Math.round(heater.target) : null"
-              unit="°"
-              :label="`${name} target`"
-              :min="0"
-              :max="maxTemp"
+        <div class="hp__card hp__card--read">
+          <div class="hp__top">
+            <span class="hp__now">{{ nowText }}<small>now</small></span>
+            <template v-for="context in [panelTarget]">
+              <number-field
+                :key="context"
+                :value="heater ? Math.round(heater.target) : null"
+                unit="°"
+                :label="`${name} target`"
+                :min="0"
+                :max="maxTemp"
+                :disabled="!controlReady"
+                @change="commitTarget(context, $event)"
+              />
+            </template>
+          </div>
+          <div
+            class="hp__presets"
+            role="group"
+            :aria-label="`${name} presets`"
+          >
+            <button
+              v-for="m in presetChoices"
+              :key="m.name"
+              type="button"
+              class="hp__preset"
+              :class="{ 'hp__preset--on': heater && Math.round(heater.target) === m.temp }"
               :disabled="!controlReady"
-              @change="commitTarget(context, $event)"
-            />
-          </template>
+              :data-preset="m.name"
+              @click="setHeater(heater, m.temp)"
+            >
+              {{ m.name }} {{ m.temp }}
+            </button>
+            <button
+              type="button"
+              class="hp__preset"
+              :class="{ 'hp__preset--on': heater && !heater.target }"
+              :disabled="!controlReady"
+              data-tid="heater-off"
+              @click="setHeater(heater, 0)"
+            >
+              Off
+            </button>
+          </div>
         </div>
-        <div
-          class="hp__presets"
-          role="group"
-          :aria-label="`${name} presets`"
-        >
-          <button
-            v-for="m in presetChoices"
-            :key="m.name"
-            type="button"
-            class="hp__preset"
-            :class="{ 'hp__preset--on': heater && Math.round(heater.target) === m.temp }"
-            :disabled="!controlReady"
-            :data-preset="m.name"
-            @click="setHeater(heater, m.temp)"
-          >
-            {{ m.name }} {{ m.temp }}
-          </button>
+        <div class="ot__rows hp__card">
           <button
             type="button"
-            class="hp__preset"
-            :class="{ 'hp__preset--on': heater && !heater.target }"
+            class="ot__row"
             :disabled="!controlReady"
-            data-tid="heater-off"
-            @click="setHeater(heater, 0)"
+            data-tid="cool-down"
+            @click="coolDown"
           >
-            Off
+            <frame-icon
+              name="snow"
+              small
+            />Cool down
           </button>
-        </div>
-        <div class="ot__rows">
           <div class="ot__row">
             <frame-icon
               name="pulse"
@@ -113,27 +126,32 @@
               @input="toggleGraph"
             />
           </div>
-          <router-link
-            class="ot__row"
-            data-row="pid"
-            :to="pagePath('/maintenance')"
-          >
-            <frame-icon
-              name="settings"
-              small
-            />PID tune and limits…<span class="hp__hint">max {{ maxTemp }}°</span>
-          </router-link>
-          <router-link
-            v-if="kind === 'hotend'"
-            class="ot__row"
-            data-row="load"
-            :to="pagePath('/control')"
-          >
-            <frame-icon
-              name="spool"
-              small
-            />Load or unload filament…
-          </router-link>
+          <template v-if="kind === 'hotend'">
+            <button
+              type="button"
+              class="ot__row"
+              :disabled="!controlReady || !canLoad"
+              data-tid="heater-load"
+              @click="runFilament('load')"
+            >
+              <frame-icon
+                name="spool"
+                small
+              />Load filament
+            </button>
+            <button
+              type="button"
+              class="ot__row"
+              :disabled="!controlReady || !canUnload"
+              data-tid="heater-unload"
+              @click="runFilament('unload')"
+            >
+              <frame-icon
+                name="spool"
+                small
+              />Unload filament
+            </button>
+          </template>
           <router-link
             v-if="kind === 'bed' && meshSupported"
             class="ot__row"
@@ -155,18 +173,16 @@
               small
             />Edit temperature presets…
           </router-link>
-          <button
-            type="button"
+          <router-link
             class="ot__row"
-            :disabled="!controlReady"
-            data-tid="cool-down"
-            @click="coolDown"
+            data-row="pid"
+            :to="pagePath('/maintenance')"
           >
             <frame-icon
-              name="snow"
+              name="settings"
               small
-            />Cool down
-          </button>
+            />PID tune and limits…
+          </router-link>
         </div>
       </div>
     </template>
@@ -177,7 +193,7 @@
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import { heaterTile, type HeaterTile as HeaterReading } from '@/services/overview/model'
-import type { TileMenuItem } from '@/services/overview/tiles'
+import FilamentActionsMixin from '@/mixins/filament-actions'
 import type { Heater } from '@/store/printer/types'
 import TileShell from './TileShell.vue'
 import NumberField from '@/components/control/NumberField.vue'
@@ -192,7 +208,7 @@ type Kind = 'hotend' | 'bed'
  * an exact target, the materials, show on graph, PID, and cool down.
  */
 @Component({ components: { TileShell, NumberField, ToggleSwitch, HeaterSparkline } })
-export default class HeaterTile extends Mixins(OverviewMixin) {
+export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMixin) {
   @Prop({ type: String, default: 'hotend' }) readonly kind!: Kind
 
   open = false
@@ -256,15 +272,26 @@ export default class HeaterTile extends Mixins(OverviewMixin) {
     if (context === this.panelTarget && !this.disconnected) this.setHeater(this.heater, value)
   }
 
-  get menu (): TileMenuItem[] {
-    const items: TileMenuItem[] = [
-      { id: 'graph', label: 'Show on graph', toggle: true, on: this.onGraph, action: this.toggleGraph },
-      { id: 'pid', label: 'PID tune and limits…', to: this.pagePath('/maintenance') }
-    ]
-    if (this.kind === 'hotend') items.push({ id: 'load', label: 'Load or unload…', to: this.pagePath('/control') })
-    else if (this.meshSupported) items.push({ id: 'mesh', label: 'Bed mesh…', to: this.pagePath('/tune') })
-    items.push({ id: 'presets', label: 'Presets…', to: `${this.pagePath('/settings')}#presets` })
-    return items
+  get canLoad (): boolean { return 'command' in this.loadPlan }
+  get canUnload (): boolean { return 'command' in this.unloadPlan }
+
+  async runFilament (which: 'load' | 'unload') {
+    this.open = false
+    await this.runFilamentPlan(which)
+  }
+
+  /** Click opens the popup with the target selected, ready to type over. */
+  @Watch('open')
+  focusTarget (open: boolean) {
+    if (!open) return
+    this.$nextTick(() => {
+      const input = this.$el.querySelector<HTMLInputElement>('.hp .numfield input')
+      if (!input) return
+      input.focus()
+      input.select()
+      const pop = this.$el.querySelector<HTMLElement>('.ot__pop')
+      pop?.scrollIntoView?.({ block: 'nearest' })
+    })
   }
 }
 </script>
@@ -284,5 +311,12 @@ export default class HeaterTile extends Mixins(OverviewMixin) {
 .hp__preset { flex: 1 1 auto; min-height: 32px; padding: 0 10px; border-radius: 12px; color: var(--m3d-text-muted); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .hp__preset:disabled { opacity: 0.45; cursor: default; }
 .hp__preset--on { background: var(--m3d-accent); color: var(--m3d-on-accent, #00201e); }
-.hp__hint { color: var(--m3d-text-subtle); font-family: var(--m3d-font-mono); font-size: 12px; }
+/* KAN-9252: the popup over the tile is no bigger than the tile (current and target, the presets), and the options sit in their own card under it. On a phone it is anchored to the tile and scrolls with the page. */
+.ht .ot__pop { scroll-margin-bottom: 96px; width: 100%; max-width: 100%; padding: 0; gap: 8px; box-sizing: border-box; background: none; box-shadow: none; border-radius: 0; }
+.hp { display: flex; flex-direction: column; gap: 8px; }
+.hp__card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 22px; background: var(--m3d-surface); box-shadow: var(--m3d-shadow-float), inset 0 0 0 1px var(--m3d-border-strong); }
+.ot__rows.hp__card { gap: 0; padding: 6px; }
+@media (max-width: 599px) {
+  .ht .ot__pop { position: absolute; top: calc(100% + 8px); right: 0; bottom: auto; left: 0; width: auto; max-height: none; overflow: visible; z-index: 8; }
+}
 </style>

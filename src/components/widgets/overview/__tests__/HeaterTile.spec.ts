@@ -52,7 +52,8 @@ describe('HeaterTile', () => {
     expect(sent()[2]).toBe('SET_HEATER_TEMPERATURE HEATER=extruder TARGET=0')
     expect(w.find('[data-row="pid"]').exists()).toBe(true)
     expect(w.find('[data-row="presets"]').exists()).toBe(true)
-    expect(w.find('[data-row="load"]').exists()).toBe(true)
+    expect(w.find('[data-tid="heater-load"]').exists()).toBe(true)
+    expect(w.find('[data-tid="heater-unload"]').exists()).toBe(true)
     w.destroy()
   })
 
@@ -97,13 +98,27 @@ describe('HeaterTile', () => {
     w.destroy()
   })
 
-  it('keeps show-on-graph and PID in the three dots', async () => {
+  it('has no three-dots menu, and lists the options in order with PID and limits last', async () => {
     const store = tileStore()
     const w = mountHeater(store, 'hotend')
-    await w.find('[data-tid="tile-more"]').trigger('click')
-    expect(w.findAll('[data-menu]').wrappers.map(i => i.attributes('data-menu'))).toEqual(['graph', 'pid', 'load', 'presets'])
-    await w.find('[data-menu="graph"]').trigger('click')
+    expect(w.find('[data-tid="tile-more"]').exists()).toBe(false)
+    await w.find('[data-tid="tile-door"]').trigger('click')
+    const labels = w.findAll('.hp .ot__row').wrappers.map(r => r.text().replace(/\s+/g, ' ').trim())
+    expect(labels).toEqual(['Cool down', 'Show on graph', 'Load filament', 'Unload filament', 'Edit temperature presets…', 'PID tune and limits…'])
+    await w.findAll('.hp .ot__row').wrappers[1].find('input, button, [role="switch"]').trigger('click')
     expect(store.dispatch).toHaveBeenCalledWith('charts/saveSelectedLegends', expect.objectContaining({ extruder: expect.any(Boolean) }))
+    w.destroy()
+  })
+
+  it('selects the target when the popup opens', async () => {
+    const w = mount(HeaterTile, { ...tileMount(tileStore()), propsData: { kind: 'hotend' }, attachTo: document.body })
+    await w.find('[data-tid="tile-door"]').trigger('click')
+    await w.vm.$nextTick()
+    await w.vm.$nextTick()
+    const input = w.find('input[aria-label="Hotend target"]').element as HTMLInputElement
+    expect(document.activeElement).toBe(input)
+    expect(input.selectionStart).toBe(0)
+    expect(input.selectionEnd).toBe(input.value.length)
     w.destroy()
   })
 
