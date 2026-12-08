@@ -52,9 +52,11 @@ describe('menus follow the live route', () => {
     expect(ids(methods.cloudActions(entry({ active: 'cloud' })))).toEqual(['connect-local', 'connect-bluetooth'])
   })
 
-  it('on the local network: Muon3D and Bluetooth', () => {
+  it('on the local network: Connected locally stays listed, greyed, then Muon3D and Bluetooth (I-881)', () => {
     chooseRouteMode(EID, 'lan')
-    expect(ids(methods.cloudActions(entry({ active: 'local' })))).toEqual(['connect-cloud', 'connect-bluetooth'])
+    const all = methods.cloudActions(entry({ active: 'local' })) as CardAction[]
+    expect(ids(all)).toEqual(['connect-local', 'connect-cloud', 'connect-bluetooth'])
+    expect(all[0]).toMatchObject({ label: 'Connected locally', disabled: true })
   })
 
   it('not open: all three, with the unavailable one greyed and a reason', () => {

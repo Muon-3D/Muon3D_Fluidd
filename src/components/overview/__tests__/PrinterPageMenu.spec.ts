@@ -92,12 +92,13 @@ describe('the printer page menu (KAN-1429)', () => {
     w.destroy()
   })
 
-  it('held on the local network offers Bluetooth, never Connect locally, and no Muon3D route off the account (KAN-2487, KAN-3586)', async () => {
+  it('held on the local network offers Bluetooth, lists Connected locally as the current route, and no Muon3D route off the account (KAN-2487, KAN-3586, I-881)', async () => {
     nearbyState.support = 'supported'
     chooseRouteMode('walnut', 'lan')
     const w = mountMenu(entry({ section: 'local', active: 'local', cloud: undefined }))
     await open(w)
-    expect(item('connect-local')).toBeNull()
+    expect(item('connect-local')?.className).toContain('v-list-item--disabled')
+    expect(item('connect-local')?.textContent).toContain('Connected locally')
     expect(item('connect-cloud')).toBeNull()
     expect(item('connect-bluetooth')?.className).not.toContain('v-list-item--disabled')
     w.destroy()

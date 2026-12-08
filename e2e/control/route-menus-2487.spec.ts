@@ -136,6 +136,22 @@ test('Connect locally is open on Bluetooth when the printer answers on the netwo
   expect((await where(page)).mode).toBe('lan')
 })
 
+test('after Connect locally the local route stays in the menu, marked as the current route (I-881, KAN-9192)', async ({ page, isMobile }) => {
+  await allPrinters(page)
+  await cardMenu(page, ROUTE_PRINTER.name).click()
+  await item(page, 'Connect over Bluetooth').click()
+  await expect.poll(() => lastRoute(page)).toBe('ble')
+  await reachOnLan(page)
+  await pageMenu(page, isMobile)
+  await item(page, 'Connect locally').click()
+  await expect.poll(async () => (await where(page)).mode).toBe('lan')
+
+  await pageMenu(page, isMobile)
+  await expect(route(page, ID.local)).toBeVisible()
+  await expect(route(page, ID.local)).toContainText('Connected locally')
+  await expect(route(page, ID.local)).toHaveClass(greyed)
+})
+
 test('the main menu of a printer that is not open lists all three, with the unavailable one greyed and why', async ({ page }) => {
   await allPrinters(page)
   await cardMenu(page, SLOE.name).click()
