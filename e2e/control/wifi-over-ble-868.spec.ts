@@ -23,13 +23,18 @@ import { OPEN_PRINTER, pairEvents, setPairingGate, useNearbyPrinters } from '../
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
 
-async function openWifiOverBluetooth (page: Page, hotspot?: { ssid: string, security_enabled: boolean }) {
+async function openWifiOverBluetooth (
+  page: Page,
+  options: { hotspot?: { ssid: string, security_enabled: boolean }, mode?: 'ok' | 'not_found' } = {}
+) {
   await useNearbyPrinters(page, OPEN_PRINTER, { advertise: true })
-  if (hotspot) {
-    await page.addInitScript(hs => {
+  if (options.hotspot || options.mode) {
+    await page.addInitScript(opts => {
       const s = (window as any).__e2ePair
-      if (s?.network) s.network.hotspot = hs
-    }, hotspot)
+      if (!s?.network) return
+      if (opts.hotspot) s.network.hotspot = opts.hotspot
+      if (opts.mode) s.network.mode = opts.mode
+    }, options)
   }
   await page.goto('/')
   await ready(page)
@@ -53,7 +58,7 @@ const bleNetwork = (page: Page) => page.evaluate(() => {
   return { calls: [...n.calls], connectBodies: [...n.connectBodies], hotspotBodies: [...n.hotspotBodies] }
 })
 
-test('signed out over Bluetooth on an Open printer: joins, disconnects, forgets an apostrophe SSID, and toggles hotspot', async ({ page }) => {
+test('signed out over Bluetooth on an Open printer: joins, disconnects, forgets an apostrophe SSID, and manages hotspot', async ({ page }) => {
   test.setTimeout(180_000)
   const aux: string[] = []
   page.on('request', r => { if (/\/server\/aux\/wifi\//.test(r.url())) aux.push(r.url()) })
@@ -68,13 +73,20 @@ test('signed out over Bluetooth on an Open printer: joins, disconnects, forgets 
   await expect.poll(async () => (await bleNetwork(page)).calls).toContain('POST /wifi/connect')
   expect((await bleNetwork(page)).connectBodies).toEqual([{ ssid: 'Cafe' }])
 
+  // Disconnect from the current network.
+  await box.getByTestId('wifi-disconnect').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Disconnect', exact: true }).click()
+  await expect.poll(async () => (await bleNetwork(page)).calls).toContain('POST /wifi/disconnect')
+  await expect(page.getByRole('dialog')).toBeHidden()
+
   // Forget an SSID with apostrophe and parentheses: RFC 3986 percent-encoded for muon-link.
   await box.getByTestId('wifi-networks').locator('[data-ssid="Jack\'s Wi-Fi (5G)"]').getByRole('button', { name: 'Forget' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Forget', exact: true }).click()
   await expect.poll(async () => (await bleNetwork(page)).calls).toContain('DELETE /wifi/forget?ssid=Jack%27s%20Wi-Fi%20%285G%29')
 
   // Turn the hotspot on and off.
-  await expect(page.getByTestId('hotspot-card').getByLabel('Name (SSID)')).toHaveValue('Muon-Alder')
+  const card = page.getByTestId('hotspot-card')
+  await expect(card.getByLabel('Name (SSID)')).toHaveValue('Muon-Alder')
   await page.getByTestId('hotspot-turn-on').click()
   await page.getByRole('dialog').getByRole('button', { name: 'Proceed' }).click()
   await expect.poll(async () => (await bleNetwork(page)).calls).toContain('POST /hotspot/up')
@@ -83,12 +95,21 @@ test('signed out over Bluetooth on an Open printer: joins, disconnects, forgets 
   await page.getByRole('dialog').getByRole('button', { name: 'Proceed' }).click()
   await expect.poll(async () => (await bleNetwork(page)).calls).toContain('POST /hotspot/down')
 
+  // Typing and clearing the password on a secured hotspot keeps security enabled and renames via /hotspot/change.
+  await page.getByTestId('hotspot-edit').click()
+  await card.getByLabel('Name (SSID)').fill('Muon-Alder-2')
+  await card.getByLabel('Password', { exact: true }).fill('temporary-pw')
+  await card.getByLabel('Password', { exact: true }).fill('')
+  await page.getByTestId('hotspot-apply').click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Proceed' }).click()
+  await expect.poll(async () => (await bleNetwork(page)).hotspotBodies).toEqual([{ ssid: 'Muon-Alder-2' }])
+
   expect(aux).toEqual([])
 })
 
 test('over Bluetooth an already-open hotspot can be renamed through /hotspot/change', async ({ page }) => {
   test.setTimeout(180_000)
-  await openWifiOverBluetooth(page, { ssid: 'Muon-Open', security_enabled: false })
+  await openWifiOverBluetooth(page, { hotspot: { ssid: 'Muon-Open', security_enabled: false } })
   const card = page.getByTestId('hotspot-card')
   await expect(card.getByLabel('Name (SSID)')).toHaveValue('Muon-Open')
 
@@ -102,8 +123,8 @@ test('over Bluetooth an already-open hotspot can be renamed through /hotspot/cha
 
 test('over Bluetooth a muon-link 404 not_found shows the route notice instead of stalling', async ({ page }) => {
   test.setTimeout(180_000)
-  await openWifiOverBluetooth(page)
-  await page.evaluate(() => { (window as any).__e2ePair.network.mode = 'not_found' })
-  await page.getByTestId('wifi-refresh').click()
+  await openWifiOverBluetooth(page, { mode: 'not_found' })
   await expect(page.getByTestId('wifi-route-problem')).toContainText("can't change Wi-Fi over this connection yet")
+  await expect(page.getByTestId('hotspot-route-problem')).toContainText("can't change the hotspot over this connection yet")
+  await expect(page.getByText("Reading the hotspot's settings…")).toHaveCount(0)
 })

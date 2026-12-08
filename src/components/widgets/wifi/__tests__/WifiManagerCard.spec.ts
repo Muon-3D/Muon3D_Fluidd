@@ -132,6 +132,7 @@ describe('WifiManagerCard over Iroh (KAN-3601)', () => {
 
   afterEach(() => {
     printerTransportBinding.remote = false
+    refusedHere.disconnect = false
     vi.useRealTimers()
   })
 
@@ -197,7 +198,6 @@ describe('WifiManagerCard over Iroh (KAN-3601)', () => {
 
     expect(wrapper.find('[data-tid=wifi-disconnect]').exists()).toBe(true)
     expect(wrapper.find('[data-tid=wifi-disconnect-panel]').exists()).toBe(false)
-    refusedHere.disconnect = false
     wrapper.destroy()
   })
 })
