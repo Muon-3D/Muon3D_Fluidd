@@ -264,6 +264,7 @@
             >
               <button
                 type="button"
+                role="menuitem"
                 class="acct-menu__btn acct-menu__btn--primary"
                 data-tid="account-sign-in"
                 @click="openSignIn('sign-in')"
@@ -272,6 +273,7 @@
               </button>
               <button
                 type="button"
+                role="menuitem"
                 class="acct-menu__btn"
                 data-tid="account-create"
                 @click="openSignIn('sign-up')"
@@ -286,6 +288,8 @@
           <!-- 1 & 2. Theme, Units, Language -->
           <div
             class="acct-menu__theme-row"
+            role="group"
+            aria-label="Theme"
             @click.stop
           >
             <span class="acct-menu__theme-label">
@@ -297,13 +301,11 @@
             <div
               class="acct-theme"
               :class="`acct-theme--${themeMode}`"
-              role="radiogroup"
-              aria-label="Theme"
               data-tid="menu-theme"
             >
               <button
                 type="button"
-                role="radio"
+                role="menuitemradio"
                 class="acct-theme__seg"
                 :class="{ 'acct-theme__seg--on': themeMode === 'light' }"
                 :aria-checked="themeMode === 'light' ? 'true' : 'false'"
@@ -331,7 +333,7 @@
               </button>
               <button
                 type="button"
-                role="radio"
+                role="menuitemradio"
                 class="acct-theme__seg"
                 :class="{ 'acct-theme__seg--on': themeMode === 'dark' }"
                 :aria-checked="themeMode === 'dark' ? 'true' : 'false'"
@@ -355,7 +357,7 @@
               </button>
               <button
                 type="button"
-                role="radio"
+                role="menuitemradio"
                 class="acct-theme__seg"
                 :class="{ 'acct-theme__seg--on': themeMode === 'auto' }"
                 :aria-checked="themeMode === 'auto' ? 'true' : 'false'"
@@ -1085,6 +1087,12 @@ export default class CloudAccountMenu extends Vue {
     box-shadow: 0 0 0 2px var(--m3d-accent);
   }
 
+  // White on the light accent is 4.29:1 (13px needs 4.5:1): darken the fill
+  // only here, where the white text sits, in the light theme.
+  .theme--light .muon-account__sign-in {
+    background-color: color-mix(in srgb, var(--m3d-accent) 80%, #000) !important;
+  }
+
   .muon-account__initials {
     display: grid;
     place-items: center;
@@ -1171,6 +1179,13 @@ export default class CloudAccountMenu extends Vue {
     &:hover {
       filter: brightness(0.95);
     }
+  }
+
+  // In the light theme --m3d-on-accent is white on this fill: 4.29:1 at 13px
+  // needs 4.5:1, so the fill darkens here where the white text sits (as the
+  // topbar Sign in pill above).
+  .theme--light .acct-menu__btn--primary {
+    background: color-mix(in srgb, var(--m3d-accent) 80%, #000);
   }
 
   .acct-menu__who {

@@ -122,8 +122,9 @@ for (const theme of THEMES) {
       await expectNoA11yViolations(page, { include: '[role="menu"][aria-label="Account"]' })
       await attachShot(page, info, `control-menu-signed-in-${theme}`)
 
-      // Muon app QR reveal on click
-      await menu.getByTestId('menu-muon-app').click()
+      // Muon app QR reveal: hovering the row reveals it (by design), clicking toggles it shut.
+      // A plain click lands the mouse on the row first, so the hover-open and the click-toggle cancel out.
+      await menu.getByTestId('menu-muon-app').hover()
       await expect(menu.getByTestId('menu-muon-app-qr')).toBeVisible()
       await attachShot(page, info, `control-menu-muon-qr-${theme}`)
       await menu.getByTestId('menu-muon-app').click()
@@ -132,7 +133,8 @@ for (const theme of THEMES) {
       // Theme 3-way toggle switches between dark and light live
       const targetTheme = theme === 'dark' ? 'light' : 'dark'
       await menu.getByTestId(`menu-theme-${targetTheme}`).click()
-      await expect(page.locator('html')).toHaveAttribute('data-theme', targetTheme)
+      // Control carries its theme as the v-application class; html[data-theme] is the accounts app's alone.
+      await expect(page.locator('.v-application')).toHaveClass(new RegExp(`theme--${targetTheme}`))
     })
   })
 }

@@ -630,8 +630,34 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   .app-header--phone :deep(.v-toolbar__content) {
-    gap: 8px;
-    padding: 0 12px 0 16px;
+    gap: 6px;
+    padding: 0 8px 0 10px;
+  }
+
+  // A phone's bar: the signed-out Sign in + ⋯ account items widened the actions
+  // past what the wordmark can sit beside, so every item steps down a size
+  // (the wordmark itself keeps its 18px).
+  .app-header--phone {
+    .app-header__actions {
+      gap: 2px;
+
+      :deep(.v-btn.v-btn--fab.v-size--small),
+      :deep(.v-btn.v-btn--icon) {
+        width: 36px !important;
+        min-width: 36px !important;
+        height: 36px !important;
+      }
+
+      :deep(.muon-account__more) {
+        width: 32px;
+        height: 32px;
+      }
+    }
+
+    .app-header__icon {
+      width: 36px;
+      height: 36px;
+    }
   }
 
   .app-header__brand {
