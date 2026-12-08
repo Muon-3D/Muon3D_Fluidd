@@ -211,7 +211,14 @@ export default defineConfig(async ({ command, mode }) => {
     cacheDir: `.vite-e2e/${process.env.E2E_PORT || '8090'}`,
     // Workers are entries too: no page imports parseGcode.worker.ts, so its shlex was only found when the
     // first test opened a file, which re-optimised and reloaded every open page (KAN-4976).
-    optimizeDeps: { entries: ['index.html', 'src/**/*.vue', 'src/workers/*.ts'] }
+    optimizeDeps: {
+      entries: ['index.html', 'src/**/*.vue', 'src/workers/*.ts'],
+      // The dev service worker (src/sw.ts) and virtual:pwa-register load workbox at runtime, and the scan can't
+      // see through either. Without these, the first page that registers the worker re-optimised and reloaded
+      // every open page mid-run; a spec that had imported src/ itself then held a second Vue with no $socket
+      // (KAN-9149, route-bt-label-icon, upload-feedback, usb on shard 3).
+      include: ['workbox-precaching', 'workbox-core', 'workbox-routing', 'workbox-strategies', 'workbox-expiration', 'workbox-recipes', 'workbox-window']
+    }
   } : {}),
 
   build: {
