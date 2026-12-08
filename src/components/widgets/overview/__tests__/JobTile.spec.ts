@@ -99,14 +99,14 @@ describe('JobTile', () => {
     w.destroy()
   })
 
-  it('keeps the Pro depth in the three dots: live numbers, the queue, history', async () => {
+  it('has no three-dots menu; live numbers and exclude objects are links on the tile', async () => {
     const store = tileStore({ printing: true })
     Vue.set(store.state.printer.printer, 'exclude_object', { objects: [{ name: 'A' }, { name: 'B' }], excluded_objects: [] })
     const w = mountJob(store)
-    await w.find('[data-tid="tile-more"]').trigger('click')
-    const ids = w.findAll('[data-menu]').wrappers.map(i => i.attributes('data-menu'))
-    expect(ids).toEqual(expect.arrayContaining(['live', 'objects', 'queue', 'history']))
-    await w.find('[data-menu="objects"]').trigger('click')
+    expect(w.find('[data-tid="tile-more"]').exists()).toBe(false)
+    await w.find('[data-tid="job-live"]').trigger('click')
+    expect(w.text()).toContain('Live numbers')
+    await w.find('[data-tid="job-objects"]').trigger('click')
     expect(w.text()).toContain('Objects on the plate')
     w.destroy()
   })

@@ -2,7 +2,6 @@
   <tile-shell
     tile="filament"
     title="Filament"
-    :menu="menu"
     :class="['ft', `ft--${size}`]"
   >
     <filament-section
@@ -10,6 +9,15 @@
       :compact="size === 'S'"
       tid-prefix="overview-"
     />
+    <button
+      v-if="spoolmanAvailable && size !== 'S'"
+      type="button"
+      class="ft__spool"
+      data-tid="filament-spoolman"
+      @click="pickSpool"
+    >
+      Pick a Spoolman spool
+    </button>
     <p
       v-if="size === 'L'"
       class="ot__sub ft__note"
@@ -23,8 +31,6 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import FilamentActionsMixin from '@/mixins/filament-actions'
-import type { TileMenuItem } from '@/services/overview/tiles'
-import { sensorsPath } from '@/services/control/sensors-link'
 import TileShell from './TileShell.vue'
 import FilamentSection from '@/components/control/FilamentSection.vue'
 
@@ -32,23 +38,15 @@ import FilamentSection from '@/components/control/FilamentSection.vue'
  * What is loaded, and the buttons to change it: Control's filament section
  * (FilamentSection), the same component (Jack, 6 Nov 2026: "the same
  * component, in parity"), without Extrude by hand. A press on the ring or
- * its name, or ⋯ Set material and colour, opens the material panel
+ * its name opens the material panel
  * (MaterialPicker) directly. There is no amount and no percentage: the
  * printer does not track them.
  */
 @Component({ components: { TileShell, FilamentSection } })
 export default class FilamentTile extends Mixins(OverviewMixin, FilamentActionsMixin) {
-  get menu (): TileMenuItem[] {
-    const items: TileMenuItem[] = [
-      { id: 'material', label: 'Set material and colour…', action: () => this.openPanel() },
-      { id: 'load', label: 'Load or unload…', action: () => this.openPanel() },
-      { id: 'sensors', label: 'Filament sensors…', to: sensorsPath() }
-    ]
-    if (this.$store.getters['spoolman/getAvailable']) {
-      items.push({ id: 'spoolman', label: 'Pick a Spoolman spool…', action: () => this.$store.commit('spoolman/setDialogState', { show: true }) })
-    }
-    return items
-  }
+  get spoolmanAvailable (): boolean { return !!this.$store.getters['spoolman/getAvailable'] }
+
+  pickSpool () { this.$store.commit('spoolman/setDialogState', { show: true }) }
 
   openPanel () {
     (this.$refs.section as FilamentSection | undefined)?.openPanel()
@@ -58,4 +56,5 @@ export default class FilamentTile extends Mixins(OverviewMixin, FilamentActionsM
 
 <style lang="scss">
 .ft__note { margin-top: 8px; }
+.ft__spool { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--m3d-accent); font: inherit; font-size: 13px; cursor: pointer; }
 </style>

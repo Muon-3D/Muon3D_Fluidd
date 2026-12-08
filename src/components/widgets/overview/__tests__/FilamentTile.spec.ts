@@ -49,18 +49,17 @@ describe('FilamentTile', () => {
     w.destroy()
   })
 
-  it('keeps load, sensors and Spoolman behind the three dots', async () => {
+  it('has no three-dots menu, and keeps the Spoolman picker as a link', async () => {
     const store = tileStore()
     Vue.set(store.getters, 'spoolman/getAvailable', true)
     const w = mountIt(store)
-    await w.find('[data-tid="tile-more"]').trigger('click')
-    expect(w.findAll('[data-menu]').wrappers.map(i => i.attributes('data-menu'))).toEqual(['material', 'load', 'sensors', 'spoolman'])
-    await w.find('[data-menu="spoolman"]').trigger('click')
+    expect(w.find('[data-tid="tile-more"]').exists()).toBe(false)
+    await w.find('[data-tid="filament-spoolman"]').trigger('click')
     expect(store.commit).toHaveBeenCalledWith('spoolman/setDialogState', { show: true })
     w.destroy()
   })
 
-  it('opens the material panel itself from ⋯ Set material and Load or unload, with no dialog of its own', async () => {
+  it('has the material panel on the ring and Load/Unload as buttons, with no dialog of its own', async () => {
     const w = mountIt(tileStore())
     const picker = w.findComponent({ name: 'MaterialPicker' }).exists()
       ? w.findComponent({ name: 'MaterialPicker' })
@@ -69,15 +68,9 @@ describe('FilamentTile', () => {
     expect(w.find('[data-tid="tile-dialog"]').exists()).toBe(false)
     const section = w.findComponent({ name: 'FilamentSection' })
     expect(section.exists()).toBe(true)
-    for (const id of ['material', 'load']) {
-      const vm = section.vm as unknown as { $refs: { picker: { open: boolean } } }
-      vm.$refs.picker = { open: false } as never
-      await w.find('[data-tid="tile-more"]').trigger('click')
-      await w.find(`[data-menu="${id}"]`).trigger('click')
-      await w.vm.$nextTick()
-      await w.vm.$nextTick()
-      expect(vm.$refs.picker.open).toBe(true)
-    }
+    // The ring and name (not a menu) open the material panel; Load and Unload are buttons of the section itself.
+    expect(w.find('[data-tid="filament-row"]').exists()).toBe(true)
+    expect(w.find('[data-tid="overview-load-filament"], [data-tid="overview-change-filament"]').exists()).toBe(true)
     w.destroy()
   })
 })
