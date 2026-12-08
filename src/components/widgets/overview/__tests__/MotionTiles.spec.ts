@@ -20,7 +20,7 @@ describe('PositionTile', () => {
     expect(w.text()).toContain('Position')
     expect(w.findAll('[data-tid="axis-not-homed"]')).toHaveLength(3)
     for (const axis of ['x', 'y', 'z']) expect(w.find(`[data-tid="home-${axis}"]`).exists()).toBe(false)
-    expect(w.findAll('[data-tid="position-home-row"] button').wrappers.map(b => b.text().trim())).toEqual(['Home XY', 'Home', 'Motors off'])
+    expect(w.findAll('.ot__head button').wrappers.map(b => b.attributes('aria-label'))).toEqual(['Home XY', 'Home all', 'Motors off'])
     expect(w.find('[data-tid="tile-state"]').text()).toBe('Not homed')
     w.destroy()
   })
@@ -32,13 +32,13 @@ describe('PositionTile', () => {
     w.destroy()
   })
 
-  it('has Home XY, Home, Motors off in one top row, sends G28 X Y / G28 / M84, and hides while printing', async () => {
+  it('has Home XY, Home, Motors off as title-bar icons, sends G28 X Y / G28 / M84, and hides while printing', async () => {
     const store = tileStore()
     store.state.printer.printer.toolhead.homed_axes = 'xy'
     const w = m(PositionTile, store)
     for (const axis of ['x', 'y', 'z']) expect(w.find(`[data-tid="home-${axis}"]`).exists()).toBe(false)
-    const buttons = w.findAll('[data-tid="position-home-row"] button')
-    expect(buttons.wrappers.map(b => b.text().trim())).toEqual(['Home XY', 'Home', 'Motors off'])
+    const buttons = w.findAll('.ot__head button')
+    expect(buttons.wrappers.map(b => b.attributes('aria-label'))).toEqual(['Home XY', 'Home all', 'Motors off'])
     await w.find('[data-tid="home-xy"]').trigger('click')
     await w.find('[data-tid="home-all"]').trigger('click')
     await w.find('[data-tid="motors-off"]').trigger('click')
@@ -49,7 +49,7 @@ describe('PositionTile', () => {
     busyStore.state.printer.printer.toolhead.homed_axes = 'xy'
     const busy = m(PositionTile, busyStore)
     // KAN-2606: mid-print the Home and Motors off controls are not there at all, only a plain line.
-    expect(busy.find('[data-tid="position-home-row"]').exists()).toBe(false)
+    expect(busy.find('[data-tid="position-title-actions"]').exists()).toBe(false)
     expect(busy.find('[data-tid="home-xy"]').exists()).toBe(false)
     expect(busy.find('[data-tid="home-all"]').exists()).toBe(false)
     expect(busy.find('[data-tid="motors-off"]').exists()).toBe(false)
@@ -63,7 +63,7 @@ describe('PositionTile', () => {
     const w = m(PositionTile, off)
     expect(w.find('[data-tid="tile-more"]').exists()).toBe(false)
     expect(w.text()).not.toContain('Endstops')
-    const buttons = w.findAll('[data-tid="position-home-row"] button')
+    const buttons = w.findAll('.ot__head button')
     expect(buttons).toHaveLength(3)
     for (const b of buttons.wrappers) {
       expect(b.attributes('disabled')).toBeDefined()

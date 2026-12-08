@@ -7,54 +7,77 @@
     :tone="homed ? 'ok' : 'warm'"
     :class="['po', `po--${size}`]"
   >
-    <div
+    <template
       v-if="!printLocked"
-      class="po__actions"
-      data-tid="position-home-row"
+      #head
     >
-      <button
-        type="button"
-        class="po__btn"
-        :disabled="!canHome || !!homeXYReason"
-        :title="homeXYReason || 'Home X and Y (G28 X Y)'"
-        data-tid="home-xy"
-        @click="home('XY')"
+      <span
+        class="po__tools"
+        data-tid="position-title-actions"
       >
-        <v-progress-circular
-          v-if="homing('XY')"
-          indeterminate
-          size="12"
-          width="2"
-        />
-        <span>Home XY</span>
-      </button>
-      <button
-        type="button"
-        class="po__btn"
-        :disabled="!canHome"
-        title="Home all (G28)"
-        data-tid="home-all"
-        @click="home()"
-      >
-        <v-progress-circular
-          v-if="homing()"
-          indeterminate
-          size="12"
-          width="2"
-        />
-        <span>Home</span>
-      </button>
-      <button
-        type="button"
-        class="po__btn"
-        :disabled="!canHome"
-        title="Turn the motors off (M84)"
-        data-tid="motors-off"
-        @click="motorsOff"
-      >
-        <span>Motors off</span>
-      </button>
-    </div>
+        <button
+          type="button"
+          class="po__tb po__tb--xy"
+          :disabled="!canHome || !!homeXYReason"
+          aria-label="Home XY"
+          :title="homeXYReason || 'Home XY'"
+          data-tid="home-xy"
+          @click="home('XY')"
+        >
+          <v-progress-circular
+            v-if="homing('XY')"
+            indeterminate
+            size="12"
+            width="2"
+          />
+          <template v-else>
+            <span
+              class="po__xy"
+              aria-hidden="true"
+            >XY</span>
+            <frame-icon
+              name="home"
+              small
+            />
+          </template>
+        </button>
+        <button
+          type="button"
+          class="po__tb"
+          :disabled="!canHome"
+          aria-label="Home all"
+          title="Home all"
+          data-tid="home-all"
+          @click="home()"
+        >
+          <v-progress-circular
+            v-if="homing()"
+            indeterminate
+            size="12"
+            width="2"
+          />
+          <frame-icon
+            v-else
+            name="home"
+            small
+          />
+        </button>
+        <button
+          type="button"
+          class="po__tb"
+          :disabled="!canHome"
+          aria-label="Motors off"
+          title="Turn the motors off (M84)"
+          data-tid="motors-off"
+          @click="motorsOff"
+        >
+          <frame-icon
+            name="motorsOff"
+            small
+          />
+        </button>
+      </span>
+    </template>
     <span
       v-if="!printLocked && homeXYReason"
       class="po__reason"
@@ -138,10 +161,10 @@ import { homeXYDisabledReason } from '@/services/control/home-readiness'
 import TileShell from './TileShell.vue'
 
 /**
- * Where the head is, live, and whether it is homed. Top row: Home XY, Home
- * (all), Motors off. Press an axis to type a number (it goes through moveTo:
- * the same checks as the Trackpad); an axis that is not homed says so. The
- * endstops are not in a menu here any more.
+ * Where the head is, live, and whether it is homed. The title bar has three
+ * small icon buttons: Home XY, Home (all), Motors off. Press an axis to type a
+ * number (it goes through moveTo: the same checks as the Trackpad); an axis
+ * that is not homed says so. The endstops are not in a menu here any more.
  */
 @Component({ components: { TileShell } })
 export default class PositionTile extends Mixins(OverviewMixin) {
@@ -203,11 +226,14 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 </script>
 
 <style lang="scss">
-.po__actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.po__btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 32px; padding: 4px 6px; border-radius: 10px; background: var(--m3d-surface-2); color: var(--m3d-text); font-size: 12px; font-weight: 600; line-height: 1.15; text-align: center; white-space: nowrap; cursor: pointer; }
-.po__btn:hover:not(:disabled) { filter: brightness(1.15); }
-.po__btn:disabled { opacity: 0.45; cursor: default; }
-.po__btn:focus-visible { outline: 2px solid var(--m3d-focus-ring, var(--m3d-accent)); outline-offset: 2px; }
+.po__tools { display: inline-flex; align-items: center; gap: 4px; }
+/* I-870: with three title-bar buttons, a narrow tile keeps the homed state as a coloured dot (the text stays for screen readers) so the title never clips. */
+@container tile (max-width: 400px) { .po .ot__state { font-size: 0; width: 10px; height: 10px; padding: 0; flex: none; } }
+.po__tb { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 26px; height: 26px; padding: 0 4px; border-radius: 9px; background: var(--m3d-fill); color: var(--m3d-text-muted); cursor: pointer; }
+.po__tb:hover:not(:disabled) { color: var(--m3d-text); filter: brightness(1.15); }
+.po__tb:disabled { opacity: 0.45; cursor: default; }
+.po__tb:focus-visible { outline: 2px solid var(--m3d-focus-ring, var(--m3d-accent)); outline-offset: 2px; }
+.po__xy { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
 .po__xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .po__axis { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0; min-height: 52px; padding: 6px 8px 6px 10px; border-radius: 14px; background: var(--m3d-surface-2); }
 .po__top { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
@@ -228,10 +254,6 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 
 @container tile (max-width: 260px) {
   .po__nohome { white-space: normal; line-height: 1.15; }
-}
-@container tile (max-width: 245px) {
-  .po__actions { gap: 4px; }
-  .po__btn { padding: 4px 3px; font-size: 11px; white-space: normal; }
 }
 @container tile (max-width: 230px) {
   .po__xyz { gap: 4px; }

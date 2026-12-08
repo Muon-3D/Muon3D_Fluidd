@@ -81,9 +81,7 @@
           "clean nozzle",
           "edit",
           "filament",
-          "home",
           "home all",
-          "home xy",
           "homed",
           "hotend",
           "jog",
@@ -91,7 +89,6 @@
           "live",
           "load",
           "load filament",
-          "motors off",
           "no material loaded",
           "no print modes set up.",
           "not available on this printer",
@@ -116,6 +113,7 @@
           "unload",
           "unload filament",
           "x",
+          "xy",
           "y",
           "z"
         ]
@@ -202,9 +200,7 @@
           "clean nozzle",
           "edit",
           "filament",
-          "home",
           "home all",
-          "home xy",
           "homed",
           "hotend",
           "jog",
@@ -212,7 +208,6 @@
           "live",
           "load",
           "load filament",
-          "motors off",
           "no material loaded",
           "no print modes set up.",
           "not available on this printer",
@@ -237,6 +232,7 @@
           "unload",
           "unload filament",
           "x",
+          "xy",
           "y",
           "z"
         ]
@@ -307,9 +303,7 @@
           "change filament",
           "edit",
           "filament",
-          "home",
           "home all",
-          "home xy",
           "homed",
           "hotend",
           "jog",
@@ -317,7 +311,6 @@
           "live",
           "load",
           "load filament",
-          "motors off",
           "no material loaded",
           "no print modes set up.",
           "not available on this printer",
@@ -342,6 +335,7 @@
           "unload",
           "unload filament",
           "x",
+          "xy",
           "y",
           "z"
         ]
@@ -410,9 +404,7 @@
           "change filament",
           "edit",
           "filament",
-          "home",
           "home all",
-          "home xy",
           "homed",
           "hotend",
           "jog",
@@ -420,7 +412,6 @@
           "live",
           "load",
           "load filament",
-          "motors off",
           "no material loaded",
           "no print modes set up.",
           "not available on this printer",
@@ -445,6 +436,7 @@
           "unload",
           "unload filament",
           "x",
+          "xy",
           "y",
           "z"
         ]

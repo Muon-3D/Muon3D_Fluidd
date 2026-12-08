@@ -18,7 +18,7 @@ const open = async (C: any, size: string) => {
   return w
 }
 
-// KAN-6008 / I-866: Position carries the top row (Home XY, Home, Motors off) at every size, with no per-axis Home; Jog carries none.
+// KAN-6008 / I-866 / KAN-9180: Position carries Home XY, Home, Motors off as title-bar icons at every size, with no per-axis Home; Jog carries none.
 describe.each(SIZES)('Home on the Overview tiles, size %s', size => {
   it('JogTile: has no Home all, and no X-Y-only home', async () => {
     const w = await open(JogTile, size)
@@ -30,7 +30,7 @@ describe.each(SIZES)('Home on the Overview tiles, size %s', size => {
 
   it('PositionTile: has Home XY, Home, Motors off in order and no per-axis home', async () => {
     const w = await open(PositionTile, size)
-    expect(w.findAll('[data-tid="position-home-row"] button').wrappers.map(b => b.text().trim())).toEqual(['Home XY', 'Home', 'Motors off'])
+    expect(w.findAll('.ot__head button').wrappers.map(b => b.attributes('aria-label'))).toEqual(['Home XY', 'Home all', 'Motors off'])
     for (const axis of ['x', 'y', 'z']) expect(w.find(`[data-tid="home-${axis}"]`).exists()).toBe(false)
     expect(sent()).toEqual([])
     w.destroy()
