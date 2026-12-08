@@ -181,7 +181,7 @@ export default class ControlQuickCommands extends Mixins(MacroRunMixin) {
 
   get commands (): QuickCommand[] {
     const byScore = (a: ShownMacro, b: ShownMacro) => b.score - a.score || a.name.localeCompare(b.name)
-    return this.arrangedMacros
+    return this.offeredMacros
       // One rule with the Overview tile and the Macros page's tick list: never the print controls (quick-command-picks).
       .filter(m => quickCommandEligible(m) && !coveredElsewhere(m.name) && !RESTART_COMMANDS.some(r => r.name === m.name.toUpperCase()))
       .sort((a, b) => Number(!!b.userGroup) - Number(!!a.userGroup) || byScore(a, b))

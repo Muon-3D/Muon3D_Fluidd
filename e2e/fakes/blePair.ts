@@ -128,6 +128,40 @@ class Printer {
       const entry = S().printers.find(p => p.id === this.id)?.entry
       return { status: 200, headers: ['content-type', 'application/json'], body: text(entry ? { accepting: entry === 'open', entry } : { accepting: false }) }
     }
+    if (path.startsWith('/muon-link/network/')) {
+      const net = S().network
+      const [bare, rawQuery = ''] = path.split('?')
+      const tail = bare.slice('/muon-link/network'.length)
+      const query = rawQuery ? '?' + rawQuery : ''
+      net.calls.push(method + ' ' + tail + query)
+      const json = (status, value) => ({ status, headers: ['content-type', 'application/json'], body: text(value) })
+      if (net.mode === 'not_found') return json(404, { error: 'not_found' })
+      if (method === 'GET' && tail === '/wifi/scan') {
+        if (rawQuery) return json(400, { error: 'bad_request', detail: 'this route takes no query' })
+        return json(200, net.scan)
+      }
+      if (method === 'GET' && tail === '/wifi/saved') return json(200, net.saved)
+      if (method === 'POST' && tail === '/wifi/connect') {
+        net.connectBodies.push(JSON.parse(new TextDecoder().decode(body)))
+        return json(200, { status: 'connected' })
+      }
+      if (method === 'POST' && tail === '/wifi/disconnect') return json(200, { status: 'disconnected' })
+      if (method === 'DELETE' && tail === '/wifi/forget') {
+        const value = rawQuery.startsWith('ssid=') ? rawQuery.slice(5) : ''
+        // Mirrors muon-link crates/muon-link-device/src/network.rs aux_query().
+        if (!value || !/^[A-Za-z0-9%._~-]+$/.test(value)) {
+          return json(400, { error: 'bad_request', detail: 'the ssid must be percent-encoded' })
+        }
+        return json(200, { status: 'forgotten' })
+      }
+      if (method === 'GET' && tail === '/hotspot') return json(200, net.hotspot)
+      if (method === 'POST' && tail === '/hotspot/change') {
+        net.hotspotBodies.push(JSON.parse(new TextDecoder().decode(body)))
+        return json(202, { id: 'change-1' })
+      }
+      if (method === 'POST' && (tail === '/hotspot/up' || tail === '/hotspot/down')) return json(200, { status: 'ok' })
+      return json(404, { error: 'not_found' })
+    }
     const h = new Headers()
     for (let i = 0; i + 1 < headers.length; i += 2) h.append(headers[i], headers[i + 1])
     const answer = await fetch(PRINTER + path, { method, headers: h, body: method === 'GET' || method === 'HEAD' || !body.length ? undefined : body })
@@ -266,11 +300,38 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
   // Nothing here is about the 3D model; the photoreal M1 stalls software WebGL.
   await page.addInitScript(() => localStorage.setItem('m1model', 'simple'))
   await page.addInitScript(([printers, id, advertise, panel, approval, granted, ownerOnly]) => {
-    const state: any = { events: [] as string[], printers, paired: [] as string[], bleLive: 0, heard: id, panel, approval, ownerOnly, refusedPaths: [] as string[], refusedMethods: [] as string[], ownerOnlyMethods: ['server.config', 'server.muon.get_protection', 'machine.update.status'] }
+    const state: any = {
+      events: [] as string[],
+      printers,
+      paired: [] as string[],
+      bleLive: 0,
+      heard: id,
+      panel,
+      approval,
+      ownerOnly,
+      refusedPaths: [] as string[],
+      refusedMethods: [] as string[],
+      ownerOnlyMethods: ['server.config', 'server.muon.get_protection', 'machine.update.status'],
+      network: {
+        mode: 'ok',
+        calls: [] as string[],
+        connectBodies: [] as unknown[],
+        hotspotBodies: [] as unknown[],
+        hotspot: { ssid: 'Muon-Alder', security_enabled: true } as unknown,
+        saved: [{ name: 'Workshop' }, { name: "Jack's Wi-Fi (5G)" }],
+        scan: [
+          { in_use: true, ssid: 'Workshop', chan: 36, freq: 5180, rate: 540, signal: 78, security: 'WPA2' },
+          { in_use: false, ssid: "Jack's Wi-Fi (5G)", chan: 44, freq: 5220, rate: 540, signal: 70, security: 'WPA2' },
+          { in_use: false, ssid: 'Cafe', chan: 1, freq: 2412, rate: 65, signal: 40, security: '' }
+        ]
+      }
+    }
     for (const p of printers as any[]) if (p.kind === 'paired') state.paired.push(p.id)
     ;(window as any).__e2ePair = state
     try { for (const k of JSON.parse(sessionStorage.getItem('e2ePaired') ?? '[]')) if (!state.paired.includes(k)) state.paired.push(k) } catch {}
+    // Chooser calls survive a reload (sessionStorage), so a count taken before one is comparable after.
     const asked: unknown[] = []
+    try { for (let i = 0; i < Number(sessionStorage.getItem('e2eChooserAsks') ?? 0); i++) asked.push(null) } catch {}
     ;(window as any).__bluetoothAsks = asked
     const pickedPrinter = (printers as any[]).find(p => p.id === id)
     const device: any = new EventTarget()
@@ -285,6 +346,7 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
       bytes[1] = pickedPrinter.kind === 'new' ? 1 : 0
       for (let i = 0; i < 8; i++) bytes[2 + i] = parseInt((id as string).slice(i * 2, i * 2 + 2), 16)
       const send = () => {
+        if (state.advertising === false) return
         const event: any = new Event('advertisementreceived')
         event.device = device
         event.name = pickedPrinter.advertised
@@ -322,6 +384,8 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
       get connected () { return connected },
       connect: async () => {
         if (state.radioOff) throw new DOMException('Bluetooth adapter not available.', 'NetworkError')
+        // After dropLink the printer is still heard but does not take the link back, so a reconnect cannot race the check.
+        if (state.refuseLink) throw new DOMException('Connection attempt failed.', 'NetworkError')
         connected = true
         return device.gatt
       },
@@ -345,9 +409,14 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     let chosen = !!granted
     try { if (sessionStorage.getItem(keptKey)) chosen = true } catch {}
     const bt: any = new EventTarget()
-    bt.requestDevice = async (options: unknown) => { asked.push(options); chosen = true; try { sessionStorage.setItem(keptKey, '1') } catch {} return device }
+    bt.requestDevice = async (options: unknown) => { asked.push(options); try { sessionStorage.setItem('e2eChooserAsks', String(asked.length)) } catch {}; chosen = true; try { sessionStorage.setItem(keptKey, '1') } catch {} return device }
     bt.getDevices = async () => chosen ? [device] : []
     bt.getAvailability = async () => true
+    // The link alone drops (the page's GATT link is cut); the radio stays on and the printer is still heard, but it does
+    // not take a new link, so the page's own reconnect (BluetoothFallbackBanner) cannot win the race with the check.
+    state.dropLink = () => { state.refuseLink = true; device.gatt.disconnect() }
+    // The printer walks off: the link drops and it stops advertising.
+    state.goAway = () => { state.advertising = false; device.gatt.disconnect() }
     // The radio goes away: the link drops and nothing connects until it is back.
     state.radio = (on: boolean) => {
       state.radioOff = !on

@@ -237,6 +237,7 @@ app:
       upload_print: Upload & Print
       view: View
       reset_stats: Reset Stats
+      connect: Connect
       disconnect: Disconnect
       forget: Forget
       back: Back
@@ -1039,6 +1040,16 @@ app:
       too-long: Too long
       invalid-character: Invalid character
     data_rate: Data Rate
+    join:
+      title: Password for {ssid}
+      empty_hint: Leave it empty if the printer has already saved this network.
+      invalid_password: A Wi-Fi password is 8 to 63 characters, or 64 hexadecimal digits.
+      checking: No answer from the printer while it joins {ssid}. Asking it again for up to a minute.
+      lost: Lost contact with the printer while it joins {ssid}. If it can't join, it goes back to {previous}.
+      lost_no_previous: Lost contact with the printer while it joins {ssid}. If it can't join, it goes back to its own hotspot.
+      step_join: Put this device on {ssid}, then reload this page.
+      step_previous: If the join failed, put this device back on {previous}, then reload this page.
+      step_other: Or connect over Bluetooth, or on the printer's hotspot if it is on.
     modal:
       disconnect:
         title: Confirm Disconnect
@@ -1062,9 +1073,13 @@ app:
           Wi-Fi. Changing the network drops this connection until the printer
           is back online. Connect over Bluetooth first to stay connected.
     msg:
+      busy: The printer is busy with other Wi-Fi work. Try again in a moment.
       connect:
         success: Sucessfully Connected to
         error: 'Error when connecting:'
+        restored: Could not join {ssid}. The printer went back to {previous}.
+        not_joined: The printer did not join {ssid}. It is on {current}.
+        not_joined_offline: The printer did not join {ssid}, and is on no Wi-Fi network.
       disconnect:
         error: 'Error when disconnecting:'
       hotspot:
@@ -1106,6 +1121,40 @@ app:
       upload_only: Save to the printer
       print: Print now
       queue: Add to the queue
+    many:
+      title_print: Print on printers
+      title_queue: Queue on printers
+      title_upload: Upload to printers
+      intent_label: Send action
+      intent_print: Print
+      intent_queue: Queue
+      intent_upload: Upload only
+      select_all_ready: Select all ready
+      clear_selection: Clear selection
+      selected_count: '{n} selected'
+      btn_print: 'Print on {n} printer | Print on {n} printers'
+      btn_queue: 'Queue on {n} printer | Queue on {n} printers'
+      btn_upload: 'Upload to {n} printer | Upload to {n} printers'
+      plate_clear: The plate is clear on every printer I picked
+      empty_title: No printers yet
+      empty_body: Add a printer to start printing from the slicer.
+      add_printer: Add a printer
+      sign_in_prompt: Sign in to see your account's printers
+      sign_in: Sign in
+      done: Done
+      sending: Sending…
+      retry: Retry
+      open_printer: Open {name}
+      phase_waiting: Waiting
+      phase_uploading: Uploading {n}%
+      phase_uploading_indeterminate: Uploading…
+      phase_starting: Starting
+      phase_queueing: Queueing
+      outcome_started: Printing ✓
+      outcome_queued: Queued ✓
+      outcome_uploaded: Uploaded
+      outcome_failed: 'Failed: {reason}'
+      outcome_skipped: 'Skipped: {reason}'
     leave:
       title: Leave the slicer?
       text: The slicer has changes you haven't saved. If you leave now, they're lost.

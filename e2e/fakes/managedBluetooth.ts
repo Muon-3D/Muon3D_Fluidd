@@ -2,7 +2,7 @@ import Vue from 'vue'
 import store from '../../src/store'
 import { appInit } from '../../src/init'
 import { IrohPrinter, dialPrinter } from '../../src/services/muon-cloud/iroh'
-import { useBluetoothFor, remoteRouteLabel, bluetoothDropped } from '../../src/services/muon-ble/link'
+import { useBluetoothFor, remoteRouteLabel, bluetoothDropped, stopUsingBluetoothFor, releaseBluetoothLink, noteBluetoothDropped } from '../../src/services/muon-ble/link'
 import { MUON_BLE_INFO, MUON_BLE_TX } from '../../src/services/muon-ble/webBluetooth'
 import { cloudState } from '../../src/services/muon-cloud/state'
 import { ManagedIrohPrinterTransport } from '../../src/services/managed-transport'
@@ -14,9 +14,12 @@ import { chooseRouteMode } from '../../src/services/muon-cloud/route-choice'
 export const ID = '3fa9c0de'.repeat(8)
 
 /** Fake only the radio and WASM boundary; use Control's real driver and transport. */
-export async function managedBluetooth (origin: string, options: { operator?: boolean } = {}) {
-  const counts = { dials: 0, closes: 0, identities: 0, aux: 0, sockets: 0, policyRefusals: 0, rpc: [] as string[], refusedMethods: [] as string[] }
-  const upload = { pause: false, stall: false, calls: 0, attempts: [] as Array<{ name: string, size: number, root: string, path: string, checksum: string, completed: boolean }> }
+export async function managedBluetooth (origin: string, options: { operator?: boolean, linked?: boolean } = {}) {
+  const counts = { dials: 0, routes: [] as Array<string | undefined>, closes: 0, identities: 0, aux: 0, sockets: 0, policyRefusals: 0, rpc: [] as string[], refusedMethods: [] as string[] }
+  // `dropAfter`: bytes after which the next upload's session is cut once (a short drop mid-upload).
+  const upload = { pause: false, stall: false, dropAfter: 0, calls: 0, attempts: [] as Array<{ name: string, size: number, root: string, path: string, checksum: string, completed: boolean }> }
+  // `ws`: Moonraker's own messages stop while the radio stays alive (the first load queued ahead of them). `radio`: the printer says nothing over the radio (the link is up, nothing carried).
+  const silence = { ws: false, radio: false }
   const notices = new Set<(message: string) => void>()
   const policyMessage = 'muon-link policy refused this request: not on the remote allowlist; unlisted endpoints are Owner-only by default'
   const device: any = new EventTarget()
@@ -32,7 +35,7 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
       radio = true
       // The printer speaks over the radio (QUIC keep-alive): only that makes "Via Bluetooth" true (KAN-2531).
       speaker ??= setInterval(() => {
-        if (!radio) return
+        if (!radio || silence.radio) return
         tx.value = new DataView(new Uint8Array([0x4b]).buffer)
         tx.dispatchEvent(new Event('characteristicvaluechanged'))
       }, 1000)
@@ -73,8 +76,9 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
         close: () => { closed = true; wake?.() }
       }
     },
-    connect: async () => {
+    connect: async (_id?: string, route?: string) => {
       counts.dials++
+      counts.routes.push(route)
       let closed = false
       const session: any = {
         printerId: () => ID,
@@ -91,6 +95,11 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
           progress?.(0, body.length)
           for (let sent = 32 * 1024; sent < body.length; sent += 32 * 1024) {
             progress?.(sent, body.length)
+            if (upload.dropAfter && sent >= upload.dropAfter) {
+              upload.dropAfter = 0
+              session.close()
+              throw new Error('Bluetooth connection closed')
+            }
             while ((upload.pause || upload.stall) && !closed) await new Promise(resolve => setTimeout(resolve, 25))
             if (closed) throw new Error('Bluetooth connection closed')
           }
@@ -123,8 +132,9 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
           const directories = new Map<number, string>()
           const notify = (message: string) => { queue.push(message); wake?.() }
           notices.add(notify)
-          const heartbeat = setInterval(() => notify(JSON.stringify({ jsonrpc: '2.0', method: 'notify_status_update', params: [{}, Date.now() / 1000] })), 1000)
+          const heartbeat = setInterval(() => silence.ws || notify(JSON.stringify({ jsonrpc: '2.0', method: 'notify_status_update', params: [{}, Date.now() / 1000] })), 1000)
           wire.onmessage = event => {
+            if (silence.ws) return
             const message = JSON.parse(event.data)
             const directory = directories.get(message.id)
             directories.delete(message.id)
@@ -141,6 +151,8 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
           await new Promise<void>(resolve => { wire.onopen = () => resolve() })
           return {
             send: async (text: string) => {
+              // Nothing is answered while the first load fills the radio (not even a policy refusal).
+              if (silence.ws) return
               const request = JSON.parse(text)
               counts.rpc.push(request.method)
               if (request.method === 'server.files.get_directory') directories.set(request.id, request.params.path)
@@ -176,13 +188,19 @@ export async function managedBluetooth (origin: string, options: { operator?: bo
   await transport.fetch('/server/info')
   Vue.$socket.releaseTransportSocket(true)
   bindHttpClientToPrinterTransport(Vue.$httpClient, transport)
-  cloudState.printers = [{ id: ID, name: 'Boxwood · 367A', model: 'M1', version: '1', linked_at: 1, last_seen: Date.now() / 1000, online: true, role: options.operator ? 'operator' : undefined }]
+  cloudState.printers = options.linked === false ? [] : [{ id: ID, name: 'Boxwood · 367A', model: 'M1', version: '1', linked_at: 1, last_seen: Date.now() / 1000, online: true, role: options.operator ? 'operator' : undefined }]
   cloudState.activePrinterId = ID
   await appInit({ apiUrl: MANAGED_API_URL, socketUrl: MANAGED_SOCKET_URL, name: 'Boxwood · 367A' }, store.state.config.hostConfig)
   Vue.$socket.adoptTransportSocket(await transport.openWebSocket('/websocket'), () => transport.openWebSocket('/websocket'))
   return {
     counts,
     upload,
+    silence,
+    forgetBluetooth: () => stopUsingBluetoothFor(ID),
+    // The radio link is hung up but Bluetooth stays the person's chosen route (KAN-7832): not connected, nothing else chosen.
+    releaseLink: () => releaseBluetoothLink(ID),
+    dropRoute: () => noteBluetoothDropped(ID, 'The Bluetooth link dropped.'),
+    cutSession: () => wires.forEach(w => w.close()),
     refuseIdentity: connectedEndpointId,
     refuseRpc: () => Vue.$socket.emit('machine.update.status'),
     query: () => transport.fetch('/server/info'),

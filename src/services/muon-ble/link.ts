@@ -16,7 +16,8 @@
  * object supports.
  */
 import Vue from 'vue'
-import { onEndpointReplacing } from '@/services/muon-cloud/endpoint-hooks'
+import { onEndpointReplacing, relaySessionUp, relaySessionUpSince } from '@/services/muon-cloud/endpoint-hooks'
+import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold } from './nearby'
 import {
   decodeInfo,
   gattDroppedMessage,
@@ -429,7 +430,7 @@ const droppedAt = new Map<string, number>()
 /** True while the session to `printerId` really travels over Bluetooth: the one truth for every label. */
 export function bluetoothCarrying (printerId: string): boolean {
   const id = printerId.toLowerCase()
-  return routeState.carrying[id] === true && radioState.heard[id] === true
+  return routeState.carrying[id] === true && radioState.heard[id] === true && !routeState.dropped[id]
 }
 
 /**
@@ -483,16 +484,45 @@ export function bluetoothLinkUp (printerId: string): boolean {
   return routeState.up[printerId.toLowerCase()] === true
 }
 
+/** Route label for a printer reached through a managed session (KAN-1566, KAN-7832, SPEC 21.12). */
+export type RemoteRouteLabel =
+  | 'Via Bluetooth'
+  | 'Through Muon3D'
+  | 'Bluetooth dropped'
+  | 'Not connected'
+  | 'Bluetooth not connected'
+  | 'Bluetooth, waiting for the printer…'
+  | 'Through Muon3D, Bluetooth not answering'
+
 /**
  * How the open printer is reached when it came through Muon3D's session: the
  * one label for every place that names the route (title, rail, reconnect
- * screen, menus), from the same truth as the Bluetooth badge (KAN-1566).
+ * screen, menus), from the same truth as the Bluetooth badge (KAN-1566, SPEC 21.12).
  */
-export function remoteRouteLabel (printerId: string | null | undefined): 'Via Bluetooth' | 'Through Muon3D' | 'Bluetooth dropped' {
-  if (!printerId) return 'Through Muon3D'
-  // Radio truth (KAN-2531): "Via Bluetooth" only while the printer is heard over the radio.
+export function remoteRouteLabel (printerId: string | null | undefined): RemoteRouteLabel {
+  if (!printerId) return 'Not connected'
+  // Radio truth (KAN-2531, SPEC 21.12): "Via Bluetooth" only while the printer is heard over the radio.
   if (bluetoothCarrying(printerId)) return 'Via Bluetooth'
-  return bluetoothDropped(printerId) ? 'Bluetooth dropped' : 'Through Muon3D'
+  // SPEC 21.12 rule 2 vs 3: a drop with no other route up says "Bluetooth dropped"; only a relay answer after the drop falls to rule 3.
+  if (bluetoothDropped(printerId)) return relaySessionUpSince(printerId, bluetoothDroppedAt(printerId)) ? 'Through Muon3D' : 'Bluetooth dropped'
+  if (!wantsBluetoothFor(printerId)) return relaySessionUp(printerId) ? 'Through Muon3D' : 'Not connected'
+  // Bluetooth is the held route (KAN-7832, D-080), but the held choice is not the carrier: when the relay really answers
+  // (the fall-back note is set) the session is on Muon3D, and that is said. Otherwise nothing carries yet, and it is Bluetooth's.
+  if (bluetoothFellBack(printerId)) return 'Through Muon3D, Bluetooth not answering'
+  return bluetoothLinkUp(printerId) ? 'Bluetooth, waiting for the printer…' : 'Bluetooth not connected'
+}
+
+/** The route's icon name, from the same truth as its label: Bluetooth while it carries, dropped with no relay up, or is held with nothing else carrying, else the cloud (KAN-7833, SPEC 21.12). */
+export function remoteRouteIcon (printerId: string | null | undefined): 'bluetooth' | 'cloud' {
+  if (!printerId) return 'cloud'
+  if (bluetoothCarrying(printerId)) return 'bluetooth'
+  if (bluetoothDropped(printerId)) return relaySessionUpSince(printerId, bluetoothDroppedAt(printerId)) ? 'cloud' : 'bluetooth'
+  return wantsBluetoothFor(printerId) && !bluetoothFellBack(printerId) ? 'bluetooth' : 'cloud'
+}
+
+/** Which transport a managed session is on: 'ble' while Bluetooth carries or is held with nothing else carrying, else 'cloud'. One truth for every surface. */
+export function remoteRouteKind (printerId: string | null | undefined): 'ble' | 'cloud' {
+  return remoteRouteIcon(printerId) === 'bluetooth' ? 'ble' : 'cloud'
 }
 
 /** Why the open went on through Muon3D though Bluetooth was chosen, or null. */
@@ -528,6 +558,9 @@ export function noteBluetoothDropped (printerId: string, reason: string) {
   if (!routes.has(id)) return
   if (!routeState.dropped[id]) droppedAt.set(id, Date.now())
   Vue.set(routeState.dropped, id, reason)
+  // The link is gone: Control stops claiming the printer is reachable over Bluetooth (KAN-5974).
+  const device = routes.get(id)?.device
+  if (device) dropBluetoothHold(device)
 }
 
 /**
@@ -587,6 +620,8 @@ export function releaseBluetoothLink (printerId: string): Promise<void> {
   if (!route?.link) return Promise.resolve()
   const hangingUp = route.link.disconnect().catch(() => {})
   route.link = null
+  // Not connected any more, but reconnectable for a while: nearby, not "connected" (KAN-5974).
+  releaseBluetoothHold(route.device)
   Vue.set(routeState.up, printerId.toLowerCase(), false)
   Vue.set(routeState.carrying, printerId.toLowerCase(), false)
   return hangingUp
@@ -597,6 +632,7 @@ export function stopUsingBluetoothFor (printerId: string) {
   const route = routes.get(id)
   pinOn(route?.pinnedOn, id, false)
   route?.link?.disconnect()
+  if (route) dropBluetoothHold(route.device)
   routes.delete(id)
   forgetRouteState(id)
 }
@@ -630,6 +666,9 @@ export async function bluetoothRouteFor (endpoint: unknown, printerId: string, o
   let link: BleLinkHandle
   try {
     link = route.link = await openBleLink(endpoint, route.device, options)
+  } catch (error) {
+    dropBluetoothHold(route.device)
+    throw error
   } finally {
     Vue.set(routeState.opening, id, false)
   }
@@ -638,6 +677,9 @@ export async function bluetoothRouteFor (endpoint: unknown, printerId: string, o
     route.link = null
     throw new Error('The printer nearby is not the one asked for.')
   }
+  // Held from here until the link drops (KAN-5974): a connected printer stops advertising, and the Printers page
+  // must still say it can be reconnected, with no chooser.
+  holdBluetooth(route.device, { endpointId: id })
   Vue.set(routeState.up, id, true)
   Vue.delete(routeState.fellBack, id)
   Vue.delete(routeState.dropped, id)

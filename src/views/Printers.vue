@@ -284,157 +284,45 @@
         </printer-bench>
       </template>
 
-      <template v-else>
-        <printers-section
-          v-for="g in shownGroups"
-          :key="g.id"
-          :count="groupTiles[g.id].length"
-          :note="groupNote(g)"
-          :class="{ 'printers__section--drop': dropTarget === g.id }"
-          :data-tid="`group-${g.id}`"
-          @dragover.native.prevent="onDragOver(g)"
-          @dragleave.native="dropTarget = null"
-          @drop.native.prevent="onDrop(g)"
-        >
-          <template #title>
-            <input
-              v-if="renaming === g.id"
-              ref="rename"
-              class="printers__rename"
-              :value="renameDraft"
-              aria-label="Group name"
-              @input="onRenameInput"
-              @keydown.enter="finishRename(g.id)"
-              @keydown.esc="renaming = null"
-              @blur="finishRename(g.id)"
-            >
-            <h2
-              v-else
-              class="printers__group-name"
-            >
-              {{ g.name }}
-            </h2>
-          </template>
-          <template #actions>
-            <v-menu
-              v-if="g.editable"
-              left
-              offset-y
-            >
-              <template #activator="{ on, attrs }">
-                <button
-                  type="button"
-                  class="icon-btn"
-                  aria-label="Group options"
-                  v-bind="attrs"
-                  v-on="on"
-                >
-                  <frame-icon name="more" />
-                </button>
-              </template>
-              <v-list dense>
-                <v-list-item @click="startRename(g.id)">
-                  <v-list-item-title>Rename</v-list-item-title>
-                </v-list-item>
-                <v-list-item @click="removeGroup(g.id)">
-                  <v-list-item-title class="error--text">
-                    Remove group
-                  </v-list-item-title>
-                </v-list-item>
-              </v-list>
-            </v-menu>
-          </template>
-
-          <div :class="gridClass">
-            <printer-tile-card
-              v-for="tile in groupTiles[g.id]"
-              :key="tile.key"
-              :tile="tile"
-              :variant="tileVariant"
-              :stage-height="150"
-              :actions="actionsFor(tile.entry)"
-              :busy="openingKey === tile.key"
-              :draggable="canGroup && !!tile.entry.cloud"
-              @open="openEntry(tile.entry)"
-              @action="onAction(tile.entry, $event)"
-              @dragstart="onDragStart(tile)"
-              @dragend="onDragEnd"
-            />
-            <div
-              v-if="(g.editable || g.id === 'ungrouped') && (dragging || !g.tiles.length)"
-              class="drop-hint"
-            >
-              <frame-icon name="plus" />
-              <span>{{ dropHint(g) }}</span>
-            </div>
-          </div>
-        </printers-section>
-
-        <!-- Found nearby, not yours yet: hidden when nothing is found. -->
-        <printers-section
-          v-if="foundShown.length"
-          title="Other printers on your network"
-          :count="foundShown.length"
-          data-tid="found"
-        >
-          <template #actions>
-            <span
-              v-if="searching"
-              class="printers__looking"
-            >
-              <v-progress-circular
-                indeterminate
-                size="11"
-                width="2"
-              />
-              Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }}…
-            </span>
-          </template>
-          <found-list
-            :tiles="foundShown"
-            :actions-for="foundActionsFor"
-            :busy-key="openingKey"
-            :steps-for="connectSteps"
-            @action="onFoundRow"
-            @cancel="onFoundCancel"
-          />
-        </printers-section>
-
-        <printers-section
-          v-if="otherShown.length"
-          title="Other brands"
-          :count="otherShown.length"
-          note="Not M1s, saved in this browser only. They never go through Muon3D's servers."
-          data-tid="other-printers"
-        >
-          <p
-            v-if="mixedContentBlocked"
-            class="foreign-warning"
-          >
-            {{ mixedContentNote }}
-          </p>
-          <other-printers
-            :tiles="otherShown"
-            @open="openForeign"
-            @forget="forgetForeignPrinter"
-          />
-        </printers-section>
-
-        <!-- Offline is last and dimmed, with its reason. -->
-        <printers-section
-          v-if="offlineShown.length"
-          title="Offline"
-          :count="offlineShown.length"
-          muted
-          data-tid="offline"
-        >
-          <offline-list
-            :tiles="offlineShown"
-            :actions-for="offlineActionsFor"
-            @action="onOfflineRow"
-          />
-        </printers-section>
-      </template>
+      <printer-tile-grid
+        v-else
+        mode="open"
+        :page="page"
+        :variant="tileVariant"
+        :query="query"
+        :mobile="isMobileViewport"
+        :actions-for="actionsFor"
+        :found-actions-for="foundActionsFor"
+        :offline-actions-for="offlineActionsFor"
+        :connect-steps="connectSteps"
+        :opening-key="openingKey"
+        :can-group="canGroup"
+        :dragging="dragging"
+        :drop-target="dropTarget"
+        :renaming="renaming"
+        :rename-draft="renameDraft"
+        :searching="searching"
+        :scan-network="scanNetwork"
+        :mixed-content-blocked="mixedContentBlocked"
+        :mixed-content-note="mixedContentNote"
+        @open="openEntry"
+        @action="onAction"
+        @found-action="onFoundRow"
+        @found-cancel="onFoundCancel"
+        @open-foreign="openForeign"
+        @forget-foreign="forgetForeignPrinter"
+        @offline-action="onOfflineRow"
+        @group-rename-start="startRename"
+        @group-rename-input="onRenameInput"
+        @group-rename-finish="finishRename"
+        @group-rename-cancel="renaming = null"
+        @group-remove="removeGroup"
+        @drag-start="onDragStart"
+        @drag-end="onDragEnd"
+        @drag-over="onDragOver"
+        @drag-leave="dropTarget = null"
+        @drop="onDrop"
+      />
 
       <!-- Nothing matches: say so, and how to get back, in every view. -->
       <div
@@ -594,30 +482,22 @@
 <script lang="ts">
 import { visibleInterval } from '@/util/visible-interval'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
-import PrinterEntriesMixin from '@/mixins/printer-entries'
+import PrintersPageMixin from '@/mixins/printers-page'
 import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
 import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
-import { activationState } from '@/services/muon-cloud/activate'
-import { bluetoothCarrying, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { discoverPrinters, discoveryState, lanAddresses, lanFetch, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
-import { loadedRecord } from '@/services/muon-cloud/status'
 import { jobPicture } from '@/services/printers-page/pictures'
-import { foreignEntries, savedUpdates, type Directory, type DirectoryEntry } from '@/services/muon-cloud/directory'
+import { savedUpdates } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
 import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
 import {
   needsYou,
-  printersPage,
-  RouteLabelHold,
-  type PrintersPage,
   type PrinterTile,
-  type TileGroup,
-  type TileJob
+  type TileGroup
 } from '@/services/printers-page/model'
-import type { TimeEstimates } from '@/store/printer/types'
 import { shortDuration } from '@/util/short-duration'
 import { eventTargetIsContentEditable } from '@/util/event-helpers'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
@@ -632,15 +512,10 @@ import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import ScanResults from '@/components/printers/ScanResults.vue'
 import AddPrinterSheet from '@/components/printers/AddPrinterSheet.vue'
-import FoundList from '@/components/printers/FoundList.vue'
-import OfflineList from '@/components/printers/OfflineList.vue'
-import OtherPrinters from '@/components/printers/OtherPrinters.vue'
-import PrinterTileCard from '@/components/printers/PrinterTileCard.vue'
+import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import PrintingNowCard from '@/components/printers/PrintingNowCard.vue'
 import type { FoundChoice } from '@/components/common/AddInstanceDialog.vue'
-import { liveForeign, loadForeign, connectAll, forget as forgetForeign } from '@/services/foreign-printers/live'
-import { blocksForeignHttp } from '@/util/browser-family'
-import { pageBlocksPrinter } from '@/util/page-blocks-printer'
+import { loadForeign, connectAll, forget as forgetForeign } from '@/services/foreign-printers/live'
 
 type View = 'cards' | 'list' | 'bench'
 
@@ -669,9 +544,6 @@ function readView (): View {
  * you're signed in; then what is offline. With nothing yet, it welcomes
  * and helps find the first printer.
  */
-/** Outside the component's reactive data: it is written while the page is computed. */
-const routeHold = new RouteLabelHold()
-
 @Component({
   components: {
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
@@ -687,14 +559,11 @@ const routeHold = new RouteLabelHold()
     ScanResults,
     PrinterRouteProblem,
     AddPrinterSheet,
-    FoundList,
-    OfflineList,
-    OtherPrinters,
-    PrinterTileCard,
+    PrinterTileGrid,
     PrintingNowCard
   }
 })
-export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, FilesMixin) {
+export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, FilesMixin) {
   query = ''
   /** A print control was just used: the next one waits a moment (a double click is one). */
   controlBusy = false
@@ -703,7 +572,6 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   drawOn = true
   readonly newBench = 'new-bench'
   readonly otherActions = OTHER_ACTIONS
-  readonly mixedContentNote = "Firefox and Safari block this page (https) from talking to a printer on plain http — that's mixed content. Chrome can reach printers on your network: open Control in Chrome."
   addSheetOpen = false
   dragging: string | null = null
   dropTarget: string | null = null
@@ -779,45 +647,6 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   /** Opened from here, a printer's own page follows. */
   afterOpen () {
     this.$router.push(printerHomePath()).catch(() => {})
-  }
-
-  /** The print on the printer Fluidd is on now, from its own socket. */
-  get activeJob (): TileJob | null {
-    if (!this.printerPrinting && !this.printerPaused) return null
-    const printer = this.$store.state.printer.printer
-    const estimates = this.$store.getters['printer/getTimeEstimates'] as TimeEstimates
-    const left = (estimates.eta - Date.now()) / 1000
-    return {
-      file: printer.print_stats?.filename || null,
-      progress: Math.floor((this.$store.getters['printer/getPrintProgress'] as number) * 100),
-      secondsLeft: left > 0 ? left : null,
-      layer: (this.$store.getters['printer/getPrintLayer'] as number) || null,
-      layers: (this.$store.getters['printer/getPrintLayers'] as number) || null,
-      nozzle: typeof printer.extruder?.temperature === 'number' ? Math.round(printer.extruder.temperature) : null,
-      bed: typeof printer.heater_bed?.temperature === 'number' ? Math.round(printer.heater_bed.temperature) : null,
-      nozzleTarget: typeof printer.extruder?.target === 'number' ? printer.extruder.target : null,
-      bedTarget: typeof printer.heater_bed?.target === 'number' ? printer.heater_bed.target : null,
-      material: loadedRecord(printer.save_variables?.variables) ?? null
-    }
-  }
-
-  get page (): PrintersPage {
-    const directory: Directory = {
-      ...this.directory,
-      foreign: foreignEntries(liveForeign.records.map(r => ({ record: r, status: liveForeign.status[r.id] ?? null })))
-    }
-    return printersPage({
-      directory,
-      groups: this.account && !this.deletionPending ? cloudState.layout.groups : [],
-      status: cloudState.status,
-      activeJob: this.activeJob,
-      signedIn: !!this.account,
-      routeHold
-    })
-  }
-
-  get mixedContentBlocked (): boolean {
-    return blocksForeignHttp() && this.page.other.some(tile => pageBlocksPrinter(`http://${tile.entry.host}`))
   }
 
   openForeign (tile: PrinterTile) {
@@ -921,13 +750,6 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     })
   }
 
-  /** "1 printing · 2 ready", and for your own groups how to rearrange them. */
-  groupNote (g: TileGroup): string {
-    let note = g.tiles.length ? g.summary : ''
-    if (g.editable && !this.isMobileViewport) note = [note, 'drag printers in or out'].filter(Boolean).join(' · ')
-    return note
-  }
-
   get foundShown (): PrinterTile[] {
     return this.page.found.filter(t => this.matches(t))
   }
@@ -944,46 +766,9 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     return !!(this.printingNow.length || this.shownGroups.length || this.foundShown.length || this.otherShown.length || this.offlineShown.length)
   }
 
-  foundActionsFor (tile: PrinterTile) {
-    return this.foundActions(tile.entry)
-  }
-
-  offlineActionsFor (tile: PrinterTile) {
-    return this.actionsFor(tile.entry)
-  }
-
-  onFoundRow (tile: PrinterTile, id: string) {
-    return this.onFoundAction(tile.entry, id)
-  }
-
-  connectSteps (tile: PrinterTile): string | null {
-    const id = tile.entry.endpointId ?? tile.entry.nearby?.endpointId ?? ''
-    if (!id || !wantsBluetoothFor(id)) return null
-    const at = bluetoothCarrying(id) ? 2 : activationState.switching === id ? 1 : 0
-    const names = [`Finding ${tile.name}`, 'Connecting', 'Opening']
-    return names.map((n, i) => i === at ? `[${n}]` : n).join(' > ')
-  }
-
-  onFoundCancel (tile: PrinterTile) {
-    this.cancelOpen(tile.entry)
-  }
-
-  onOfflineRow (tile: PrinterTile, id: string) {
-    return this.onAction(tile.entry, id)
-  }
-
-  dropHint (g: TileGroup): string {
-    if (g.id === 'ungrouped') return 'Drop a printer here to take it out of its group'
-    return g.tiles.length ? 'Drop a printer here' : 'Drag printers here'
-  }
-
   /** Grid or List, on every size. */
   get tileVariant (): 'card' | 'row' {
     return this.view === 'list' ? 'row' : 'card'
-  }
-
-  get gridClass (): string {
-    return `printers__grid printers__grid--${this.tileVariant}`
   }
 
   /** Pause, resume or stop the print on the printer Fluidd is on, once per click however fast it is clicked. */
@@ -1034,11 +819,6 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
   onPickFound (key: string) {
     const tile = this.page.found.find(t => t.key === key)
     if (tile) this.openFoundEntry(tile.entry)
-  }
-
-  onFoundAction (e: DirectoryEntry, id: string) {
-    if (id === 'set-up' || id === 'nearby-info') return this.openFoundEntry(e)
-    return this.onAction(e, id)
   }
 
   // -- groups (the account's, U6) --------------------------------------------
@@ -1207,60 +987,16 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     padding: 4px 0 24px;
   }
 
-  // -- the one grid: 4 across on desktop, 2 on a tablet and a phone (v3 section 7) ----
-
-  .printers__grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
-  }
-
-  .printers__grid--row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    overflow: hidden;
-    border-radius: 22px;
-    background: var(--m3d-surface);
-
-    > * + * {
-      border-top: 1px solid var(--m3d-border);
-    }
-  }
-
   .printers__now {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 16px;
   }
 
-  @media (max-width: 1023px) {
-    .printers__grid--card {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-  }
-
   @media (max-width: 699px) {
-    .printers__grid--card {
-      gap: 12px;
-    }
-
     .printers__now {
       grid-template-columns: minmax(0, 1fr);
     }
-  }
-
-  .printers__section--drop {
-    box-shadow: 0 0 0 2px var(--m3d-accent), 0 0 0 10px var(--m3d-accent-soft);
-  }
-
-  .printers__group-name {
-    margin: 0;
-    font-size: 20px;
-    font-weight: 700;
-  }
-
-  .printers--phone .printers__group-name {
-    font-size: 17px;
   }
 
   .printers__bench-name {
@@ -1334,27 +1070,6 @@ export default class Printers extends Mixins(PrinterEntriesMixin, BrowserMixin, 
     font: inherit;
     font-size: 20px;
     font-weight: 700;
-  }
-
-  .drop-hint {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 120px;
-    padding: 24px;
-    border: 1.5px dashed var(--m3d-border-strong);
-    border-radius: 22px;
-    color: var(--m3d-text-subtle);
-    font-size: 14px;
-    font-weight: 600;
-    text-align: center;
-  }
-
-  .printers__grid--row .drop-hint {
-    min-height: 60px;
-    border: 0;
   }
 
   // -- states -----------------------------------------------------------------

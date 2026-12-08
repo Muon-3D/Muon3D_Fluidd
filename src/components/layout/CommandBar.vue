@@ -137,16 +137,17 @@ import { EventBus } from '@/eventBus'
 import { SocketActions } from '@/api/socketActions'
 import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
+import { macroGroupOf } from '@/services/macros/arrange'
 import type { MoonrakerRootFile } from '@/store/files/types'
 import { highlight, rankCommands, type Command, type Segment } from '@/services/command-bar/rank'
 import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, visiblePages, visibleSections } from '@/router/printerSections'
 import { accountSections } from '@/services/account/model'
 import { activeSlug, foreignRecordForSlug, knownPrinters, printerHomePath, printerPath, samePageFor } from '@/services/printer-pages'
 import { cloudState } from '@/services/muon-cloud/state'
-import { bluetoothCarrying } from '@/services/muon-ble/link'
+import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { savedName } from '@/services/muon-cloud/directory'
 import { jobName } from '@/services/printers-page/model'
-import { plateCheckNeeded } from '@/services/jobs/plate'
+import { preprintFor } from '@/services/jobs/preprint'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { printerNameParts } from '@/util/printer-name'
 import { presetCommands, presetSummary } from '@/util/temperature-preset'
@@ -428,12 +429,11 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   async printJob (path: string, target = this.paletteTarget()) {
-    const name = jobName(path) ?? path
-    const printer = this.printerName ?? 'The printer'
-    const ok = await this.$confirm(`${printer} heats up, homes and starts printing.`, {
-      title: `Print ${name} on ${this.printerName ?? 'this printer'}?`,
-      buttonTrueText: 'Print now',
-      plateCheck: plateCheckNeeded(this.$store.state.history?.jobs),
+    const preprint = await preprintFor(this, path)
+    const ok = await this.$confirm('', {
+      buttonTrueText: 'Start print',
+      width: 620,
+      preprint,
       plateNotice: plateNoticeFor(this.$store.state)
     })
     if (!ok) return
@@ -453,7 +453,9 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   get macroCommands (): Command[] {
     if (!this.inPrinter || !this.commandControlAvailable || !this.klippyReady) return []
     const target = this.paletteTarget()
-    const macros = visibleMacros(this.$store.getters['macros/getVisibleMacros'] as MacroGroup[])
+    const printing = this.printerPrinting || this.printerPaused
+    // Moving the toolhead is off while printing (KAN-2606): the macros that are plain moves are not offered.
+    const macros = visibleMacros(this.$store.getters['macros/getVisibleMacros'] as MacroGroup[]).filter(m => !(printing && macroGroupOf(m.name) === 'moving'))
     return macros.map(m => ({
       id: `macro-${m.name}`,
       group: 'Quick commands' as const,
@@ -552,7 +554,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
         id: `printer-${target.slug}`,
         group: 'Printers',
         label: parts.name,
-        hint: [parts.suffix, here ? 'open now' : target.kind === 'cloud' ? (bluetoothCarrying(target.printerId) ? 'via Bluetooth' : 'through Muon3D') : null].filter(Boolean).join(' · ') || undefined,
+        hint: [parts.suffix, here ? 'open now' : target.kind === 'cloud' ? (remoteRouteIcon(target.printerId) === 'bluetooth' ? remoteRouteLabel(target.printerId).replace(/^Via /, 'via ') : 'through Muon3D') : null].filter(Boolean).join(' · ') || undefined,
         words: `${target.slug} printer switch`,
         verb: 'Open',
         icon: 'printers',

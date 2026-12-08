@@ -347,6 +347,22 @@ describe('HotspotManagerCard', () => {
       expect(dispatch).toHaveBeenCalledWith('protection/onRefused')
     })
 
+    it('a toggle the printer keeps refusing as busy (409) says so in words, never the raw text (KAN-7498)', async () => {
+      vi.useFakeTimers()
+      apDown.mockRejectedValue({ response: { status: 409, data: { detail: 'at most 4 Wi-Fi operations may be in flight at once' } } })
+      const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
+      await vi.advanceTimersByTimeAsync(10)
+
+      const done = (wrapper.vm as any).confirmToggle()
+      await vi.advanceTimersByTimeAsync(1000 + 2000 + 4000 + 8000)
+      await done
+
+      expect(apDown).toHaveBeenCalledTimes(5)
+      expect(emit).toHaveBeenCalledWith('app.wifi.msg.hotspot.toggle_error app.wifi.msg.busy', { type: 'error', timeout: 5000 })
+      expect(JSON.stringify(emit.mock.calls)).not.toContain('in flight')
+      wrapper.destroy()
+    })
+
     it("shows Moonraker's reason when a toggle is refused, and asks for the level again", async () => {
       const reason = "'/server/aux/wifi/ap/down' is protected on this printer."
       apDown.mockRejectedValueOnce(refused(reason))
@@ -509,12 +525,55 @@ describe('HotspotManagerCard over Iroh (07 §3)', () => {
 
   it('says so, in place of the form, when this muon-link has no hotspot route', async () => {
     printerTransportBinding.remote = true
-    apShowCredentials.mockRejectedValue({ response: { status: 404, data: 'Not Found' } })
+    apShowCredentials.mockRejectedValueOnce({ response: { status: 404, data: 'Not Found' } })
     const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
     await vi.advanceTimersByTimeAsync(0)
 
     expect(wrapper.find('[data-tid="hotspot-route-problem"]').text()).toContain("can't change the hotspot over this connection yet")
     expect(wrapper.find('[data-tid="hotspot-body"]').exists()).toBe(false)
+    wrapper.destroy()
+
+    apShowCredentials.mockRejectedValueOnce({ response: { status: 404, data: { error: 'not_found' } } })
+    const wrapperJson = shallowMount(HotspotManagerCard, { mocks: mocks() })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(wrapperJson.find('[data-tid="hotspot-route-problem"]').text()).toContain("can't change the hotspot over this connection yet")
+    expect(wrapperJson.find('[data-tid="hotspot-body"]').exists()).toBe(false)
+    wrapperJson.destroy()
+  })
+
+  it('renames an already-open hotspot over Bluetooth without refusing as panel-only (KAN-2767)', async () => {
+    printerTransportBinding.remote = true
+    apShowCredentials.mockResolvedValueOnce({ data: { ssid: 'Muon-Open', password: null, autoconnect: true, security_enabled: false } })
+    apChange.mockResolvedValue({ status: 202, data: { id: 'c2' } })
+    const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
+    await vi.advanceTimersByTimeAsync(0)
+    const vm = wrapper.vm as any
+    vm.toggleEditing()
+    vm.form.ssid = 'Muon-Open-2'
+    await vm.confirmApply()
+
+    expect(apChange).toHaveBeenCalledWith({ ssid: 'Muon-Open-2' })
+    expect(apModify).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('keeps security enabled on a secured hotspot over Bluetooth if a typed password is cleared back to empty (KAN-2767)', async () => {
+    printerTransportBinding.remote = true
+    apChange.mockResolvedValue({ status: 202, data: { id: 'c3' } })
+    const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
+    await vi.advanceTimersByTimeAsync(0)
+    const vm = wrapper.vm as any
+    vm.toggleEditing()
+    vm.form.ssid = 'Muon-Renamed'
+    vm.form.password = 'temp'
+    await vm.$nextTick()
+    vm.form.password = ''
+    await vm.$nextTick()
+    expect(vm.form.securityEnabled).toBe(true)
+
+    await vm.confirmApply()
+    expect(apChange).toHaveBeenCalledWith({ ssid: 'Muon-Renamed' })
     wrapper.destroy()
   })
 

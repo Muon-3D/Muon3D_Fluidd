@@ -430,6 +430,22 @@
       <div class="gs__row">
         <div class="gs__grow">
           <div class="gs__t">
+            Restart on its own after a fault
+          </div>
+          <div class="gs__s">
+            When Klipper or a board stops, Control tries to restart it automatically. Emergency stops and heater faults always wait for you.
+          </div>
+        </div>
+        <toggle-switch
+          :value="autoRecoverOnFault"
+          label="Restart on its own after a fault"
+          data-tid="setting-auto-recovery"
+          @input="autoRecoverOnFault = $event"
+        />
+      </div>
+      <div class="gs__row">
+        <div class="gs__grow">
+          <div class="gs__t">
             Charts page
           </div>
           <div class="gs__s">
@@ -904,6 +920,14 @@ export default class GeneralSettings extends Mixins(StateMixin) {
 
   set sectionsToIgnorePendingConfigurationChanges (value: string[]) {
     this.saveGeneral('sectionsToIgnorePendingConfigurationChanges', [...new Set(value)].sort((a, b) => a.localeCompare(b)))
+  }
+
+  get autoRecoverOnFault (): boolean {
+    return this.general.autoRecoverOnFault !== false
+  }
+
+  set autoRecoverOnFault (value: boolean) {
+    this.saveGeneral('autoRecoverOnFault', value)
   }
 
   get enableDiagnostics (): boolean {

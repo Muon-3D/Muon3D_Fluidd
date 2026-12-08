@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ControlMixin from '@/mixins/control'
 import { panelStore, waits } from './panel-fixture'
 import { handMoveLock, headStatus, scriptsInFlight, trackScript } from '@/services/control/safe-move'
+import { clearHeld, clearNotice } from '@/services/control/hand-queue'
 
 const socket = vi.hoisted(() => ({ printerGcodeScript: vi.fn() }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: socket }))
@@ -32,7 +33,7 @@ const moves = () => sent().flatMap(s => s.split('\n')).filter(l => l.startsWith(
 
 describe('hand moves and the bed notch', () => {
   beforeEach(() => { headStatus.fresh = true; scriptsInFlight.count = 0 })
-  afterEach(() => { socket.printerGcodeScript.mockClear(); bus.$emit.mockClear(); handMoveLock.target = null; vi.useRealTimers() })
+  afterEach(() => { socket.printerGcodeScript.mockClear(); bus.$emit.mockClear(); handMoveLock.target = null; clearHeld(); clearNotice(); vi.useRealTimers() })
 
   it('lifts to the traverse height before a pad click that crosses the notch low down', () => {
     const s = show([60, 10, 0.4])
@@ -90,16 +91,20 @@ describe('hand moves and the bed notch', () => {
     s.wrapper.destroy()
   })
 
-  it('waits for one hand move to land before planning the next from a stale position', () => {
+  it('holds the next hand move until the last one lands, then plans it from where the head is (KAN-2606)', () => {
+    vi.useFakeTimers()
     const s = show([150, 60, 1])
     s.vm.moveTo({ X: 150, Y: 20 })
-    s.vm.moveTo({ X: 50, Y: 60 }) // the printer hasn't reported the first yet
+    s.vm.moveTo({ X: 50, Y: 60 }) // the printer hasn't reported the first yet: held, not refused
     expect(sent()).toHaveLength(1)
-    expect(bus.$emit).toHaveBeenCalledWith('Wait for the head to finish moving.', { type: 'warning' })
-    // The printer reports the head at the first target: the next move is planned from there.
+    expect(s.vm.moveHeld).toBe(true)
+    expect(bus.$emit).not.toHaveBeenCalled()
+    // The printer reports the head at the first target: the held move is planned from there, once.
     const p = s.store.state.printer.printer
     p.toolhead.position = [150, 20, 1, 0]; p.gcode_move.gcode_position = [150, 20, 1, 0]
-    s.vm.moveTo({ X: 50, Y: 60 })
+    vi.advanceTimersByTime(250)
+    expect(s.vm.moveHeld).toBe(false)
+    expect(sent()).toHaveLength(2)
     expect(moves().slice(1)).toEqual(['G1 Z6 F600', 'G1 X50 Y60 F7800', 'G1 Z1 F600'])
     s.wrapper.destroy()
   })
@@ -209,25 +214,27 @@ describe('hand moves and the bed notch', () => {
   it('waits for a fresh status after a reconnect before planning from the head position', () => {
     const s = show([150, 60, 1])
     headStatus.fresh = false // the socket dropped; the position held is the old connection's
+    vi.useFakeTimers()
     s.vm.moveTo({ X: 150, Y: 20 })
     expect(socket.printerGcodeScript).not.toHaveBeenCalled()
-    expect(bus.$emit).toHaveBeenCalledWith('Wait for the printer to report where the head is.', { type: 'warning' })
-    headStatus.fresh = true // the subscription answered
-    s.vm.moveTo({ X: 150, Y: 20 })
+    expect(s.vm.moveHeld).toBe(true)
+    headStatus.fresh = true // the subscription answered: the held move goes
+    vi.advanceTimersByTime(250)
     expect(sent()).toHaveLength(1)
     s.wrapper.destroy()
   })
 
   it('waits behind any G-code script still running (homing, the probe check, a macro)', async () => {
+    vi.useFakeTimers()
     const s = show([150, 60, 1])
     let answer!: () => void
     trackScript(new Promise<void>(resolve => { answer = resolve })) // e.g. G28 from Home all
     s.vm.moveTo({ X: 150, Y: 20 })
     expect(socket.printerGcodeScript).not.toHaveBeenCalled()
-    expect(bus.$emit).toHaveBeenCalledWith('Wait for the printer to finish what it is doing.', { type: 'warning' })
+    expect(s.vm.moveHeld).toBe(true)
     answer(); await Promise.resolve(); await Promise.resolve()
     expect(scriptsInFlight.count).toBe(0)
-    s.vm.moveTo({ X: 150, Y: 20 })
+    vi.advanceTimersByTime(250)
     expect(sent()).toHaveLength(1)
     s.wrapper.destroy()
   })

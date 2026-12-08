@@ -85,6 +85,7 @@ describe('FilesMixin uploadFiles result', () => {
       { filepath: 'b.gcode', cancelled: false }
     ]
     owner.uploadFile = (FilesMixin as any).options.methods.uploadFile
+    owner.uploadWithRetries = (FilesMixin as any).options.methods.uploadWithRetries
     return owner
   }
 

@@ -67,3 +67,52 @@ export function resetEndpointHooks (): void {
   reboundListeners.clear()
   replacingListeners.clear()
 }
+
+/** Said when Muon3D cannot be the route: nobody is signed in, or the printer is not on the account (KAN-7616). */
+export const NO_CLOUD_ROUTE = 'Muon3D is not a way in to this printer from here: you are signed out, or it is not linked to your account. Connect over Bluetooth or the local network.'
+
+const cloudRouteGates = new Set<(printerId: string) => boolean>()
+
+/** state.ts says here when the console can be a route to a printer at all: a session, and the printer on the account. */
+export function registerCloudRouteGate (gate: (printerId: string) => boolean): () => void {
+  cloudRouteGates.add(gate)
+  return () => { cloudRouteGates.delete(gate) }
+}
+
+/** False when a registered gate says no session and no link make the Muon3D route impossible for `printerId`. */
+export function cloudRouteOpen (printerId: string): boolean {
+  for (const gate of cloudRouteGates) {
+    try {
+      if (!gate(printerId)) return false
+    } catch { /* a broken gate never blocks a connect */ }
+  }
+  return true
+}
+
+const relaySessionChecks = new Set<(printerId: string, sinceMs?: number) => boolean>()
+
+/** state.ts says here when the relay session to `printerId` is up (SPEC 21.12). */
+export function registerRelaySessionCheck (check: (printerId: string, sinceMs?: number) => boolean): () => void {
+  relaySessionChecks.add(check)
+  return () => { relaySessionChecks.delete(check) }
+}
+
+/** True while a registered check says the relay session to `printerId` is up (SPEC 21.12). */
+export function relaySessionUp (printerId: string): boolean {
+  for (const check of relaySessionChecks) {
+    try {
+      if (check(printerId)) return true
+    } catch { /* a broken check never breaks the label */ }
+  }
+  return false
+}
+
+/** True while a registered check says the relay session to `printerId` answered after `sinceMs` (SPEC 21.12). */
+export function relaySessionUpSince (printerId: string, sinceMs: number): boolean {
+  for (const check of relaySessionChecks) {
+    try {
+      if (check(printerId, sinceMs)) return true
+    } catch { /* a broken check never breaks the label */ }
+  }
+  return false
+}

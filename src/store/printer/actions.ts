@@ -9,6 +9,8 @@ import { consola } from 'consola'
 import type { DiagnosticsCardContainer } from '@/store/diagnostics/types'
 import sandboxedEval from '@/plugins/sandboxedEval'
 import { headStatus } from '@/services/control/safe-move'
+import { clearPendingLoadedColour, pendingLoadedColour } from '@/services/control/loaded-colour'
+import { savedMaterialColour } from '@/services/control/model'
 
 // let retryTimeout: number
 
@@ -19,6 +21,7 @@ export const actions: ActionTree<PrinterState, RootState> = {
    * Reset our store
    */
   async reset ({ commit }) {
+    clearPendingLoadedColour()
     commit('setReset')
   },
 
@@ -122,6 +125,7 @@ export const actions: ActionTree<PrinterState, RootState> = {
     await dispatch('onNotifyStatusUpdate', status)
     // The head position Control holds is now this connection's (safe-move.ts).
     headStatus.fresh = true
+    clearPendingLoadedColour()
 
     SocketActions.serverGcodeStore()
     SocketActions.printerGcodeHelp()
@@ -161,6 +165,13 @@ export const actions: ActionTree<PrinterState, RootState> = {
         const val = payload[key]
         // Commit the value.
         commit('setSocketNotify', { key, payload: val })
+      }
+
+      if ('save_variables' in payload && pendingLoadedColour.colour !== null) {
+        const vars = payload.save_variables?.variables ?? rootState.printer.printer?.save_variables?.variables
+        if (savedMaterialColour(vars) !== pendingLoadedColour.baseline) {
+          clearPendingLoadedColour()
+        }
       }
 
       // Add a temp chart entry

@@ -16,7 +16,9 @@
  */
 import type { CloudPrinter } from './api'
 import { lanLinkAvailability, nearbyHost, sameLanPrinter, sameNamedPrinter, type CloudNearbyPrinter, type LanPrinter } from './discovery'
-import { isPrinter, type NearbyPrinter } from '@/services/muon-ble/nearby'
+import { isPrinter, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
+import { heardRecently } from '@/services/muon-ble/heard'
+import { bluetoothLinkUp, wantsBluetoothFor } from '@/services/muon-ble/link'
 
 /**
  * What a row's main button does:
@@ -149,6 +151,25 @@ export function searchRows (sources: SearchSources): SearchRow[] {
       continue
     }
     const setUp = p.advert ? !p.advert.unclaimed : null
+    // KAN-5974: this page is connected to it over Bluetooth right now (it stopped advertising while linked): it is
+    // reachable, and a click reconnects with no chooser, not a printer to set up or a stranger to refuse. "Connected"
+    // only while the route reports the link up; held, or chosen and heard lately, but not up (hung up) is Nearby.
+    const eid = p.endpointId
+    if (eid && (p.held || (wantsBluetoothFor(eid) && heardRecently(p, nearbyState.now || Date.now())))) {
+      const up = bluetoothLinkUp(eid)
+      rows.push({
+        key: `ble:${p.deviceId}`,
+        name: heardAs(p),
+        host: null,
+        meta: up ? 'Connected · Bluetooth' : 'Nearby · Bluetooth',
+        status: up ? 'connected over Bluetooth' : 'nearby over Bluetooth',
+        linked: false,
+        canLink: false,
+        nearby: p,
+        action: 'open-bluetooth'
+      })
+      continue
+    }
     rows.push({
       key: `ble:${p.deviceId}`,
       name: heardAs(p),

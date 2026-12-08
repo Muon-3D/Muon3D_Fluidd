@@ -40,7 +40,7 @@
         class="m1-screen__empty"
         data-tid="m1-screen-needs-network"
       >
-        Screen view needs a network connection
+        Screen view needs Wi-Fi or Muon3D: Bluetooth is too slow to load the screen
       </p>
       <p
         v-else-if="unreachable"

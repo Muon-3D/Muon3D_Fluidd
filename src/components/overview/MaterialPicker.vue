@@ -143,11 +143,11 @@
             type="button"
             role="option"
             class="matp__colour"
-            :class="{ 'matp__colour--on': loadedColour === c.colour }"
+            :class="{ 'matp__colour--on': isSelectedColour(c.colour) }"
             :style="{ background: c.colour }"
             :title="c.name"
             :aria-label="c.name"
-            :aria-selected="loadedColour === c.colour ? 'true' : 'false'"
+            :aria-selected="isSelectedColour(c.colour) ? 'true' : 'false'"
             :data-tid="`colour-${c.name}`"
             @click="chooseColour(c.colour)"
           />
@@ -269,8 +269,14 @@ export default class MaterialPicker extends Mixins(FilamentActionsMixin) {
     return this.loadedColour ? `${m.name} · ${this.loadedColourName}` : m.name
   }
 
+  isSelectedColour (colour: string): boolean {
+    const current = normaliseColour(this.loadedColour)
+    return !!current && current === normaliseColour(colour)
+  }
+
   isListed (colour: string): boolean {
-    return this.colours.some(c => c.colour === colour)
+    const hex = normaliseColour(colour)
+    return !!hex && this.colours.some(c => normaliseColour(c.colour) === hex)
   }
 
   /** The colour of what's loaded can change at any time: a change of filament mid-print is what M600 is for. */

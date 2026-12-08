@@ -28,8 +28,10 @@ import {
 } from '@/services/control/model'
 import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
-import { endOwnMotion, handMoveSettling, headStatus, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, readNoGo, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
+import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, readNoGo, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
+import { clearPendingLoadedColour, pendingLoadedColour, setPendingLoadedColour } from '@/services/control/loaded-colour'
 import Vue from 'vue'
+import { clearHeld, handState, holdPress, isHeld, noteSent, sentCount } from '@/services/control/hand-queue'
 import { needParts } from '@/services/setup-anim/gate'
 import { EventBus } from '@/eventBus'
 import type { LoadedFilament } from '@/services/jobs/model'
@@ -41,6 +43,10 @@ import type { Move } from '@/store/gcodePreview/types'
  * (safe-move's ownMotion), so `busy` is worked out again at both moments.
  */
 const motionClock = Vue.observable({ epoch: 0 })
+
+/** The control panels on the page now: a press held by one that is taken off the page (a view changes under it) is made by another. */
+interface LivePanel { panelTarget: string, isGone: () => boolean }
+const livePanels = new Set<LivePanel>()
 let motionTimer: ReturnType<typeof setTimeout> | null = null
 
 /** A print's peak flow, worked out once per parsed file, however many panels ask. */
@@ -157,6 +163,71 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return ''
   }
 
+  /**
+   * A hand move is in flight: its script hasn't returned, or the head hasn't
+   * been reported where it was sent, or the printer is busy with it. Nothing
+   * is refused for it: the keys show they are busy, and a press is held and
+   * sent once the printer is ready (holdMove). Klipper decides what is safe.
+   */
+  get moveInFlight (): boolean {
+    // Read so this is worked out again when a move starts and when its wait ends (neither is reactive by itself).
+    const seen = motionClock.epoch >= 0
+    if (!seen || this.printLocked) return false
+    const commanded = this.$store.state.printer.printer.gcode_move?.gcode_position as number[] | undefined
+    return scriptsInFlight.count > 0 || this.busyWithOwnMove || handMovePending(commanded, this.panelTarget)
+  }
+
+  /** A press is waiting for the printer, to go when it is ready. */
+  get moveHeld (): boolean {
+    return handState.held
+  }
+
+  /** Klipper's reason for turning a move down, or that a held press ran out of time ('' when there is nothing to say). */
+  get moveNotice (): string {
+    return handState.notice
+  }
+
+  created () {
+    livePanels.add(this)
+  }
+
+  beforeDestroy () {
+    livePanels.delete(this)
+  }
+
+  /** This component has been taken off the page: a press it held is no longer its to send. */
+  isGone (): boolean {
+    return (this as unknown as { _isDestroyed?: boolean })._isDestroyed === true
+  }
+
+  /**
+   * Hold a press that came too early (the last move is still in flight): the
+   * latest press replaces the one waiting, and it is made again, with every
+   * check, the moment the printer is ready. After a few seconds it is dropped,
+   * and the page says so. `run` is the whole press.
+   */
+  holdMove (run: (panel: ControlMixin) => unknown, ready: () => boolean = () => !this.handMoveWait()) {
+    const target = this.panelTarget
+    holdPress(target, () => {
+      // The panel that held it may have gone (a view changed under it): another on the same printer makes the press.
+      const panel = (this.isGone() ? [...livePanels].find(p => !p.isGone() && p.panelTarget === target) : this) as ControlMixin | undefined
+      if (!panel) {
+        handState.notice = 'That press was not sent: the view it was made in is gone. Press it again.'
+        handState.noticeKind = 'dropped'
+        return
+      }
+      // A print began, or this is another printer now: the press is moot (Klipper's state decides, the page just doesn't send).
+      if (target !== panel.panelTarget || panel.printLocked) return
+      const before = sentCount.n
+      run(panel)
+      // Taken, then not sent because the printer is now busy with something that isn't this page's move: say so.
+      if (sentCount.n === before && !isHeld() && panel.busy && !panel.printLocked) {
+        handState.notice = 'That press was not sent: the printer is busy with something else.'
+        handState.noticeKind = 'dropped'
+      }
+    }, () => this.isGone() || ready())
+  }
+
   get toolhead () {
     return this.$store.state.printer.printer.toolhead ?? {}
   }
@@ -222,7 +293,8 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
 
   /** Whether the printer can remember the material itself (Klipper's [save_variables]; the M1 has it). */
   get savesMaterial (): boolean {
-    return 'save_variables' in this.$store.state.printer.printer
+    const printer = this.$store?.state?.printer?.printer
+    return !!printer && typeof printer === 'object' && 'save_variables' in printer
   }
 
   /**
@@ -232,8 +304,8 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    */
   get loadedMaterial (): MaterialChoice | null {
     const name = this.savesMaterial
-      ? savedMaterialName(this.$store.state.printer.printer.save_variables?.variables)
-      : (this.$store.state.config.uiSettings.general.loadedMaterial as string | null)
+      ? savedMaterialName(this.$store?.state?.printer?.printer?.save_variables?.variables)
+      : (this.$store?.state?.config?.uiSettings?.general?.loadedMaterial as string | null | undefined) ?? null
     const choice = loadedChoice(this.materialChoices, name)
     const colour = this.loadedColour
     return choice && colour ? { ...choice, colour } : choice
@@ -271,15 +343,37 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   /**
+   * The loaded filament's colour as last confirmed by the printer (or local
+   * settings when the printer has no [save_variables]).
+   */
+  get confirmedLoadedColour (): string | null {
+    return this.savesMaterial
+      ? savedMaterialColour(this.$store?.state?.printer?.printer?.save_variables?.variables)
+      : normaliseColour(this.$store?.state?.config?.uiSettings?.general?.loadedMaterialColour)
+  }
+
+  /**
    * The loaded filament's colour, when someone has said it: the printer's
    * save_variables muon_material_colour (set here, on Control and from the
    * slicer), else, on a printer that can't remember one, the one set here.
    * Null when nobody has: a material's swatch is not its colour.
    */
   get loadedColour (): string | null {
-    return this.savesMaterial
-      ? savedMaterialColour(this.$store.state.printer.printer.save_variables?.variables)
-      : normaliseColour(this.$store.state.config.uiSettings.general.loadedMaterialColour)
+    const confirmed = this.confirmedLoadedColour
+    const printer = this.$store?.state?.printer?.printer
+    if (
+      this.savesMaterial &&
+      printer &&
+      pendingLoadedColour.colour &&
+      pendingLoadedColour.printer === printer &&
+      pendingLoadedColour.target === this.panelTarget
+    ) {
+      if (confirmed === pendingLoadedColour.baseline) {
+        return pendingLoadedColour.colour
+      }
+      clearPendingLoadedColour()
+    }
+    return confirmed
   }
 
   setLoadedMaterial (choice: MaterialChoice) {
@@ -294,6 +388,13 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     const hex = normaliseColour(colour)
     if (!hex) return
     if (this.savesMaterial) {
+      const confirmed = this.confirmedLoadedColour
+      const printer = this.$store?.state?.printer?.printer
+      if (!printer || hex === confirmed) {
+        clearPendingLoadedColour()
+      } else {
+        setPendingLoadedColour(printer, this.panelTarget, hex, confirmed)
+      }
       this.sendGcode(saveMaterialColourCommand(hex))
     } else {
       this.$store.dispatch('config/saveByPath', { path: 'uiSettings.general.loadedMaterialColour', value: hex, server: true })
@@ -420,6 +521,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   onControlReadyForHandMove (ready: boolean) {
     if (!ready) {
       releaseHandMove()
+      clearHeld()
       // Klippy gone (restart, shutdown, disconnect): it is subscribed afresh
       // when it comes back, so wait for that status before planning. (Losing
       // control for other reasons keeps the same subscription.)
@@ -461,15 +563,15 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     const travel = this.travelMs(realTo)
     const target = realTo.slice(0, 3).map((v, i) => Math.round((v - offset[i]) * 1000) / 1000)
     lockHandMove(target, this.panelTarget, now, travel)
+    noteSent()
     // Only a move sent while the printer wasn't busy opens the own-move window; one sent mid-move never extends it
     // (it only moves the window's target, so the printer heading there still counts as this page's move).
     const from = (this.$store.state.printer.printer.gcode_move?.gcode_position as number[] | undefined)?.slice(0, 3)
     const ms = noteOwnMotion(this.panelTarget, now, travel, this.printerState !== 'busy', target, from)
     motionClock.epoch++
-    if (ms > 0) {
-      if (motionTimer !== null) clearTimeout(motionTimer)
-      motionTimer = setTimeout(() => { motionTimer = null; motionClock.epoch++ }, ms + 20)
-    }
+    // Wake once the own-move window and the wait for the head to land have both run out, so "in flight" reads again then.
+    if (motionTimer !== null) clearTimeout(motionTimer)
+    motionTimer = setTimeout(() => { motionTimer = null; motionClock.epoch++ }, Math.max(ms, settleMs(travel)) + 20)
   }
 
   /**
@@ -493,6 +595,15 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return Number.isFinite(ms) ? ms : 0
   }
 
+  /** A hand move or home from a control: its request is flagged, so Klipper's refusal shows beside the controls (KAN-2606). Anything else keeps its toast. */
+  sendHandGcode (gcode: string, wait?: string) {
+    this.sendGcode(gcode, wait, true)
+  }
+
+  sendHandMove (movementGcode: string, rate: number, absolute = false) {
+    this.sendHandGcode(this.moveScript(movementGcode, rate, absolute))
+  }
+
   /** Send a planned move: lift, across, down, as one absolute script. */
   sendPlannedMoves (steps: Place[]) {
     const line = (p: Place) => {
@@ -500,15 +611,14 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       const rate = p.Z !== undefined ? this.zSpeed : this.xySpeed
       return `G1 ${words.join(' ')} F${rate * 60}`
     }
-    this.sendGcode(['SAVE_GCODE_STATE NAME=_ui_movement', 'G90', ...steps.map(line), 'RESTORE_GCODE_STATE NAME=_ui_movement'].join('\n'))
+    this.sendHandGcode(['SAVE_GCODE_STATE NAME=_ui_movement', 'G90', ...steps.map(line), 'RESTORE_GCODE_STATE NAME=_ui_movement'].join('\n'))
   }
 
   /** A step along one axis, cut short at the machine's limits, kept out of the bed's no-go regions. */
   moveBy (axis: Axis, distance: number) {
     if (!this.controlReady || this.busy || !this.isHomed(axis) || !Number.isFinite(distance)) return
     if (![this.xySpeed, this.zSpeed].every(v => Number.isFinite(v) && v > 0)) return
-    const wait = this.handMoveWait()
-    if (wait) { this.refuseMove(wait); return }
+    if (this.handMoveWait()) { this.holdMove(p => p.moveBy(axis, distance)); return }
     const i = 'XYZ'.indexOf(axis)
     const signed = this.inverted(axis) ? -distance : distance
     const target = clampTo(this.position[i] + signed, this.axisMin[i], this.axisMax[i])
@@ -519,7 +629,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     const plan = this.planHandMove(realTo)
     if (!plan.ok) { this.refuseMove(plan.reason); return }
     if (plan.lifted) this.sendPlannedMoves(plan.steps)
-    else this.sendMoveGcode(`${axis}${by}`, axis === 'Z' ? this.zSpeed : this.xySpeed)
+    else this.sendHandMove(`${axis}${by}`, axis === 'Z' ? this.zSpeed : this.xySpeed)
     this.markHandMove(realTo)
   }
 
@@ -528,11 +638,10 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    * Sent through moveTo, so it gets the same checks as every hand move
    * (homed, not printing, the hand-move wait and the no-go planner).
    */
-  moveByXY (dx: number, dy: number): boolean {
+  moveByXY (dx: number, dy: number): boolean | 'held' {
     if (!this.controlReady || this.busy || !this.isHomed('XY') || !Number.isFinite(dx) || !Number.isFinite(dy)) return false
     if (![this.xySpeed, this.zSpeed].every(v => Number.isFinite(v) && v > 0)) return false
-    const wait = this.handMoveWait()
-    if (wait) { this.refuseMove(wait); return false }
+    if (this.handMoveWait()) { this.holdMove(p => p.moveByXY(dx, dy)); return 'held' }
     // Planned from the toolhead (commanded) position and sent as a relative
     // step, as moveBy does, so a position that lags can't swallow a step.
     const realTo = [0, 1, 2].map(j => Number(this.position[j])) as [number, number, number]
@@ -548,7 +657,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     const plan = this.planHandMove(realTo)
     if (!plan.ok) { this.refuseMove(plan.reason); return false }
     if (plan.lifted) this.sendPlannedMoves(plan.steps)
-    else this.sendMoveGcode(['X', 'Y'].filter((_, i) => by[i]).map(a => `${a}${by['XY'.indexOf(a)]}`).join(' '), this.xySpeed)
+    else this.sendHandMove(['X', 'Y'].filter((_, i) => by[i]).map(a => `${a}${by['XY'.indexOf(a)]}`).join(' '), this.xySpeed)
     this.markHandMove(realTo)
     return true
   }
@@ -578,7 +687,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   /** To a place given in G-code coordinates, inside the machine and out of the bed's no-go regions. True when it was sent. */
-  moveTo (place: { X?: number, Y?: number, Z?: number }): boolean {
+  moveTo (place: { X?: number, Y?: number, Z?: number }): boolean | 'held' {
     if (!this.controlReady || this.busy || ![this.xySpeed, this.zSpeed].every(v => Number.isFinite(v) && v > 0)) return false
     const parts: string[] = []
     let rate = this.xySpeed
@@ -591,16 +700,20 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       if (axis === 'Z') rate = Math.min(rate, this.zSpeed)
     }
     if (!parts.length) return false
-    const wait = this.handMoveWait()
-    if (wait) { this.refuseMove(wait); return false }
+    if (this.handMoveWait()) { this.holdMove(p => p.moveTo(place)); return 'held' }
     const offset = this.gcodeOffset ?? [0, 0, 0]
     const realTo = (['X', 'Y', 'Z'] as Axis[]).map((a, i) => place[a] !== undefined ? (place[a] as number) + offset[i] : Number(this.position[i])) as [number, number, number]
     const plan = this.planHandMove(realTo)
     if (!plan.ok) { this.refuseMove(plan.reason); return false }
     if (plan.lifted) this.sendPlannedMoves(plan.steps)
-    else this.sendMoveGcode(parts.join(' '), rate, true)
+    else this.sendHandMove(parts.join(' '), rate, true)
     this.markHandMove(realTo)
     return true
+  }
+
+  /** A script or hand move is still in flight, so Home waits behind it. */
+  homeMustWait (): boolean {
+    return scriptsInFlight.count > 0 || handMoveSettling(this.$store.state.printer.printer.gcode_move?.gcode_position, this.panelTarget)
   }
 
   homeWait (axes = ''): string {
@@ -614,7 +727,10 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     // Parts the printer says Home still needs (toolhead, spine, lever, plate): the pop-up shows them, and the homing goes ahead when they are fitted (KAN-6012).
     const action = axes === 'Z' ? 'home_z' : axes === 'XY' ? 'home_xy' : 'home'
     if (needParts(this.$store.state.printer.printer, action, () => this.home(axes))) return
-    this.sendGcode(axes ? `G28 ${axes.split('').join(' ')}` : 'G28', this.homeWait(axes))
+    // Home goes behind a move or script still in flight (Klipper would queue it anyway; the page says so), but needs no head position.
+    if (this.homeMustWait()) { this.holdMove(p => p.home(axes), () => !this.homeMustWait()); return }
+    noteSent()
+    this.sendHandGcode(axes ? `G28 ${axes.split('').join(' ')}` : 'G28', this.homeWait(axes))
   }
 
   homing (axes = ''): boolean {

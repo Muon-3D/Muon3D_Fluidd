@@ -7,7 +7,7 @@ import type { TimeEstimates } from '@/store/printer/types'
 import type { HistoryItem } from '@/store/history/types'
 import type { QueuedJob } from '@/store/jobQueue/types'
 import { jobName } from '@/services/printers-page/model'
-import { plateCheckNeeded } from '@/services/jobs/plate'
+import { preprintFor } from '@/services/jobs/preprint'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { filamentFact, heaterTile, longDuration, spoolFact, type HeaterTile } from '@/services/overview/model'
 import { activeSlug, printerHomePath } from '@/services/printer-pages'
@@ -189,11 +189,12 @@ export default class OverviewMixin extends Mixins(ControlMixin, FilesMixin) {
   async printAgain (filename: string) {
     if (!this.controlReady || this.busy) return
     const target = this.panelTarget
-    const name = jobName(filename) ?? filename
-    const ok = await this.$confirm(`${this.printerName} heats up, homes and starts printing.`, {
-      title: `Print ${name} on ${this.printerName}?`,
-      buttonTrueText: 'Print now',
-      plateCheck: plateCheckNeeded(this.$store.state.history?.jobs),
+    const preprint = await preprintFor(this, filename)
+    if (target !== this.panelTarget || !this.controlReady || this.busy) return
+    const ok = await this.$confirm('', {
+      buttonTrueText: 'Start print',
+      width: 620,
+      preprint,
       plateNotice: plateNoticeFor(this.$store.state),
       film: this.filmChoice
     })

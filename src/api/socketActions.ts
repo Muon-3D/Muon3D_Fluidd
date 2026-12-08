@@ -3,6 +3,7 @@ import { Globals, Waits } from '@/globals'
 import type { NotifyOptions } from '@/plugins/socketClient'
 import { consola } from 'consola'
 import { trackScript } from '@/services/control/safe-move'
+import { noteEmergencyStop } from '@/services/recovery/estop'
 import type { TimelapseWritableSettings } from '@/store/timelapse/types'
 import type { WebcamConfig } from '@/store/webcams/types'
 
@@ -17,7 +18,7 @@ const baseEmit = (method: string, options: NotifyOptions) => {
 export const SocketActions = {
   async machineServicesRestart (service: string) {
     const wait = Waits.onServiceRestart
-    baseEmit(
+    return baseEmit(
       'machine.services.restart', {
         dispatch: 'void',
         params: { service },
@@ -270,7 +271,7 @@ export const SocketActions = {
   },
 
   async printerRestart () {
-    baseEmit(
+    return baseEmit(
       'printer.restart', {
         dispatch: 'void',
         wait: Waits.onKlipperRestart
@@ -279,7 +280,7 @@ export const SocketActions = {
   },
 
   async printerFirmwareRestart () {
-    baseEmit(
+    return baseEmit(
       'printer.firmware_restart', {
         dispatch: 'void',
         wait: Waits.onKlipperFirmwareRestart
@@ -353,7 +354,7 @@ export const SocketActions = {
     )
   },
 
-  async printerGcodeScript (gcode: string, wait?: string) {
+  async printerGcodeScript (gcode: string, wait?: string, handMove = false) {
     // Every script counts until answered: hand moves wait behind it (safe-move.ts).
     return trackScript(baseEmit(
       'printer.gcode.script', {
@@ -361,7 +362,8 @@ export const SocketActions = {
         params: {
           script: gcode
         },
-        wait
+        wait,
+        ...(handMove ? { handMove: true } : {})
       }
     ) as Promise<unknown> | undefined)
   },
@@ -375,7 +377,8 @@ export const SocketActions = {
   },
 
   async printerEmergencyStop () {
-    baseEmit(
+    noteEmergencyStop()
+    return baseEmit(
       'printer.emergency_stop', {
         dispatch: 'void'
       }
@@ -383,7 +386,7 @@ export const SocketActions = {
   },
 
   async serverInfo () {
-    baseEmit(
+    return baseEmit(
       'server.info', {
         dispatch: 'server/onServerInfo'
       }

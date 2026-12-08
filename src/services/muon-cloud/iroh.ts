@@ -18,7 +18,7 @@ import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFi
 import { EventBus } from '@/eventBus'
 import { pinnedBluetoothError } from '@/services/muon-ble/refusal'
 import { CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, cloudSessionAllowed, cloudTokensPersist } from './api'
-import { endpointBusy, notifyEndpointRebound, notifyEndpointReplacing } from './endpoint-hooks'
+import { cloudRouteOpen, endpointBusy, NO_CLOUD_ROUTE, notifyEndpointRebound, notifyEndpointReplacing } from './endpoint-hooks'
 import bundledWasmUrl from './vendor/muon-link-web/8d40fca/muon_link_web_bg.wasm?url'
 
 const KEY_STORAGE = 'muon.cloud.key'
@@ -459,6 +459,9 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
     noteBluetoothDropped(printerId, message)
     throw new Error(`Couldn't reach the printer over Bluetooth: ${message}`)
   }
+  // KAN-7616: no Bluetooth choice and no session or link for Muon3D: there is no route left to dial, and the relay
+  // is never tried for it.
+  if (!wantsBluetoothFor(printerId) && !cloudRouteOpen(printerId)) throw new Error(NO_CLOUD_ROUTE)
   // An explicit Bluetooth choice is held as the route: "auto" includes the relay, which offline stalls.
   const route = wantsBluetoothFor(printerId) ? 'bluetooth' as const : undefined
   const printer = await connectWithApproval(endpoint, printerId, 'Muon3D Control', route) ?? await (route ? endpoint.connect(printerId, route) : endpoint.connect(printerId))

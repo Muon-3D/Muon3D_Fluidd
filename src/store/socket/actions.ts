@@ -11,6 +11,8 @@ import { isProtectedSurface } from '@/store/protection/helpers'
 import { applyState as applySetupState } from '@/services/muon-setup/state'
 import { onUsbJobNotification } from '@/services/usb/state'
 import { headStatus } from '@/services/control/safe-move'
+import { clearPendingLoadedColour } from '@/services/control/loaded-colour'
+import { noteKlipperRefusal } from '@/services/control/hand-queue'
 import { resetGates } from '@/services/gates/state'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 
@@ -59,6 +61,7 @@ export const actions: ActionTree<SocketState, RootState> = {
     resetGates()
     // Whatever the reason, the head position held now is from the old connection.
     headStatus.fresh = false
+    clearPendingLoadedColour()
     const modules = ['server', 'power', 'webcams', 'jobQueue', 'charts', 'wait', 'gcodePreview']
 
     if (event.wasClean) {
@@ -109,6 +112,9 @@ export const actions: ActionTree<SocketState, RootState> = {
     }
     // The Lighting screen shows a refused LED_MODE change in place, so it is not a toast as well.
     if (method === 'printer.gcode.script' && String(payload.__request__?.params?.script ?? '').startsWith('LED_MODE')) return
+    if (method === 'printer.gcode.script' && String(payload.__request__?.params?.script ?? '').includes('VARIABLE=muon_material_colour')) {
+      clearPendingLoadedColour()
+    }
     if (
       payload.code === 403 &&
       method &&
@@ -117,6 +123,13 @@ export const actions: ActionTree<SocketState, RootState> = {
     ) {
       dispatch('protection/onRefused', undefined, { root: true })
       if (method === 'machine.update.status') return
+    }
+
+    // Klipper refusing a hand move or a home ("Move out of range", "Must home axis first"): its reason is shown next to the
+    // controls (KAN-2606), in its own words, so it is not also a toast.
+    if (method === 'printer.gcode.script' && payload.code >= 400 && payload.code < 500 && payload.__request__?.handMove === true) {
+      noteKlipperRefusal(payload.message)
+      return
     }
 
     if (payload.code >= 400 && payload.code < 500) {
@@ -189,6 +202,7 @@ export const actions: ActionTree<SocketState, RootState> = {
   async notifyKlippyDisconnected () {
     // Klipper restarts unhomed; until it's subscribed again the position held is stale.
     headStatus.fresh = false
+    clearPendingLoadedColour()
     SocketActions.serverInfo()
   },
 
@@ -197,11 +211,13 @@ export const actions: ActionTree<SocketState, RootState> = {
    */
   async notifyKlippyShutdown () {
     headStatus.fresh = false
+    clearPendingLoadedColour()
     SocketActions.serverInfo()
   },
 
   async notifyKlippyReady () {
     consola.debug('Klippy Ready')
+    SocketActions.serverInfo()
   },
 
   // The printer's USB copy job moved on (KAN-4814).

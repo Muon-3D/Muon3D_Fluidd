@@ -39,6 +39,9 @@ export const QUICK_DEFAULTS: QuickDefault[] = [
  * runs (busy): sent mid-print they would home, probe or heat in the middle of the
  * job. Filament load/unload/cut and Lights off stay available.
  */
+/** The defaults that are plain moves of the head or plate: not offered at all while a print runs (KAN-2606). */
+export const QUICK_MOVE_IDS: ReadonlySet<string> = new Set(['home', 'park', 'center', 'zpark'])
+
 export const QUICK_BUSY_BLOCKED: ReadonlySet<string> = new Set(['home', 'purge', 'clean', 'park', 'center', 'mesh', 'pid-hotend', 'pid-bed', 'probe', 'zpark'])
 
 /** Left out of the default on purpose (test, dev and one-off macros): they stay under All commands. */

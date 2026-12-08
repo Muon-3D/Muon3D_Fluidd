@@ -8,7 +8,9 @@ describe('managedNetworkUrl (KAN-3601)', () => {
     ['POST', 'https://muon-cloud.invalid/server/aux/wifi/connect', '/muon-link/network/wifi/connect'],
     ['POST', '/server/aux/wifi/disconnect', '/muon-link/network/wifi/disconnect'],
     ['DELETE', '/server/aux/wifi/forget?ssid=Home%20Net', '/muon-link/network/wifi/forget?ssid=Home%20Net'],
+    ['DELETE', "/server/aux/wifi/forget?ssid=Jack's+Wi-Fi+(5G)!", '/muon-link/network/wifi/forget?ssid=Jack%27s%20Wi-Fi%20%285G%29%21'],
     ['POST', '/server/aux/wifi/up?ssid=a%26b', '/muon-link/network/wifi/up?ssid=a%26b'],
+    ['POST', '/server/aux/wifi/up?ssid=Lab*(2)', '/muon-link/network/wifi/up?ssid=Lab%2A%282%29'],
     ['GET', '/server/aux/wifi/ap/stations', '/muon-link/network/wifi/ap/stations'],
     ['GET', '/server/aux/wifi/ap/show', '/muon-link/network/hotspot'],
     ['POST', '/server/aux/wifi/ap/change', '/muon-link/network/hotspot/change'],
@@ -49,8 +51,10 @@ describe('managedNetworkProblem', () => {
     expect(managedNetworkProblem(failed(404, 'Not Found'), 'the hotspot')?.message).toContain("can't change the hotspot over this connection yet")
   })
 
-  it('reads a bare 404 as an older muon-link', () => {
+  it('reads a bare 404 or muon-link not_found 404 as an older muon-link', () => {
     expect(managedNetworkProblem(failed(404, 'Not Found'))?.kind).toBe('not-available')
+    expect(managedNetworkProblem(failed(404, { error: 'not_found' }), 'the hotspot')?.kind).toBe('not-available')
+    expect(managedNetworkProblem(failed(404, { error: 'not_found' }), 'the hotspot')?.message).toContain("can't change the hotspot over this connection yet")
   })
 
   it('leaves permission refusals and join failures to their own notices', () => {

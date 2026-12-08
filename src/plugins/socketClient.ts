@@ -19,6 +19,7 @@ import {
 } from '@/services/managed-transport'
 import axios from 'axios'
 import { cloudState } from '@/services/muon-cloud/state'
+import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
 
 /** The longest wait between two tries to reconnect. */
@@ -110,11 +111,16 @@ export class WebSocketClient {
     clearTimeout(this.pingTimeout)
     clearTimeout(this.deadTimeout)
     const connection = this.connection
+    // Over Bluetooth the radio is slow, not gone: the clocks are longer (KAN-7616).
+    const printerId = cloudState.activePrinterId
+    const overBluetooth = !!printerId && bluetoothCarrying(printerId)
+    const pingAfter = overBluetooth ? Globals.SOCKET_PING_INTERVAL_BLUETOOTH : Globals.SOCKET_PING_INTERVAL
+    const deadAfter = overBluetooth ? Globals.SOCKET_DEAD_AFTER_BLUETOOTH : Globals.SOCKET_DEAD_AFTER
     this.pingTimeout = setTimeout(() => {
       if (this.quietIsExpected()) return
-      consola.debug(`${this.logPrefix} No message for ${Globals.SOCKET_PING_INTERVAL} ms`)
+      consola.debug(`${this.logPrefix} No message for ${pingAfter} ms`)
       if (this.store) this.store.commit('socket/setSocketStalled', true)
-    }, Globals.SOCKET_PING_INTERVAL)
+    }, pingAfter)
     this.deadTimeout = setTimeout(() => {
       if (!connection || this.connection !== connection) return
       // Quiet was expected (a download, a restart Fluidd asked for): look
@@ -124,9 +130,9 @@ export class WebSocketClient {
         this.armSilenceTimers()
         return
       }
-      consola.debug(`${this.logPrefix} No message for ${Globals.SOCKET_DEAD_AFTER} ms, replacing the connection`)
+      consola.debug(`${this.logPrefix} No message for ${deadAfter} ms, replacing the connection`)
       this.giveUp(connection)
-    }, Globals.SOCKET_DEAD_AFTER)
+    }, deadAfter)
   }
 
   private quietIsExpected () {
@@ -490,6 +496,7 @@ export class WebSocketClient {
         request.params = options.params
       }
       if (options && options.dispatch) request.dispatch = options.dispatch
+      if (options?.handMove) request.handMove = true
       if (options?.captureContext && this.store) {
         request.requestContext = {
           apiUrl: this.store.state.config.apiUrl,
@@ -546,6 +553,8 @@ export interface NotifyOptions {
   commit?: string;
   wait?: string;
   captureContext?: boolean;
+  /** Sent by a control's own move or home: a refusal is shown beside the controls, not as a toast (KAN-2606). */
+  handMove?: boolean;
 }
 
 interface Request {
@@ -555,6 +564,7 @@ interface Request {
   commit?: string;
   params?: any;
   wait?: string;
+  handMove?: boolean;
   resolve?: (result: unknown) => void;
   requestContext?: { apiUrl: string; connectionId: string | null, printerId: string | null, connectionAttempt: number };
 }

@@ -3,15 +3,17 @@
  * one planned move, sent when the pointer lifts; "Live" is the head following
  * the pointer while it is down.
  *
- * Live needs the printer's own jog stream (Klipper MUON_JOG, PR 125), which
- * is held for motion review, so it is off for now: the choice is shown, can
- * not be picked, and a remembered "live" is ignored. It is never done by
- * sending a run of G1 moves. Flip `TRACKPAD_LIVE_AVAILABLE` when it ships.
+ * Live needs the printer's own jog stream (Klipper MUON_JOG, Muon3D_Klipper
+ * #125 and #132), so it is a runtime check on the connected printer, not a
+ * constant: a printer without MUON_JOG keeps Live shown but off, and never
+ * does it by sending a run of G1 moves. It is never offered mid-print (the
+ * same rule as the rest of hand moving, KAN-2606): Klipper refuses MUON_JOG
+ * then too.
  */
 export type TrackpadMode = 'release' | 'live'
 
-export const TRACKPAD_LIVE_AVAILABLE = false
 export const TRACKPAD_LIVE_REASON = 'Live moving arrives with a printer update'
+export const TRACKPAD_LIVE_PRINTING_REASON = 'Not while printing'
 export const TRACKPAD_MODE_KEY = 'm3d.trackpad.mode'
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
@@ -20,38 +22,43 @@ const browserStore = (): Store | null => {
   try { return typeof localStorage === 'undefined' ? null : localStorage } catch { return null }
 }
 
-/** What was last chosen on this device (the person's own choice), 'release' when nothing or nothing usable. */
-export function readTrackpadMode (store: Store | null = browserStore(), liveAvailable = TRACKPAD_LIVE_AVAILABLE): TrackpadMode {
+/** What was last chosen on this device (the person's own choice), 'release' when nothing or nothing usable. Whether Live can run now is `trackpadLiveGate`. */
+export function readTrackpadMode (store: Store | null = browserStore()): TrackpadMode {
   try {
-    return liveAvailable && store?.getItem(TRACKPAD_MODE_KEY) === 'live' ? 'live' : 'release'
+    return store?.getItem(TRACKPAD_MODE_KEY) === 'live' ? 'live' : 'release'
   } catch { return 'release' }
 }
 
-/**
- * What Live moving drives: the printer's own jog stream (Klipper MUON_JOG,
- * PR 125, the motion project), which retargets the head mid-move. `start`
- * and `update` take the place the pointer is over (G-code coordinates);
- * `end` is the pointer lifting. One stream per drag, never a run of G1s.
- */
-export interface LiveTrackpadStream {
-  start (to: { X: number, Y: number }): void
-  update (to: { X: number, Y: number }): void
-  end (): void
+/** What the connected printer can do now, for `trackpadLiveGate`. */
+export interface TrackpadLiveFacts {
+  /** The printer's G-code commands (printer/getAvailableCommands): MUON_JOG is there when Klipper has [muon_jog]. */
+  commands?: Record<string, unknown> | null
+  /** The printer's Klipper config (printer.configfile.settings): a [muon_jog] section. */
+  settings?: Record<string, unknown> | null
+  /** The printer's muon_jog status object, when it reports one. */
+  status?: unknown
+  /** A real print is running or paused (print_stats), not the printer merely busy. */
+  printing?: boolean
 }
 
-/**
- * The live stream for the printer now, or null while it has none. Null for
- * every printer until MUON_JOG ships, so Live stays disabled and the Trackpad
- * moves On release. The motion project fills this in.
- */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function liveTrackpadStream (commands: Record<string, unknown> | null | undefined): LiveTrackpadStream | null {
-  // MUON_JOG in the printer's commands will be the sign; the stream itself is the motion project's (Klipper #125).
-  return null
+/** Klipper has the MUON_JOG streaming jog: any one of its commands, its config section or its status object says so. */
+export function hasMuonJog (facts: Pick<TrackpadLiveFacts, 'commands' | 'settings' | 'status'>): boolean {
+  const commands = facts.commands ?? {}
+  return Object.keys(commands).some(k => k.toUpperCase() === 'MUON_JOG') ||
+    !!facts.settings?.muon_jog ||
+    (facts.status !== undefined && facts.status !== null && typeof facts.status === 'object')
 }
 
-export function writeTrackpadMode (mode: TrackpadMode, store: Store | null = browserStore(), liveAvailable = TRACKPAD_LIVE_AVAILABLE): TrackpadMode {
-  const next: TrackpadMode = mode === 'live' && liveAvailable ? 'live' : 'release'
+/** Whether Live can be picked and run now, and the reason it can't. Never while printing; never without MUON_JOG. */
+export function trackpadLiveGate (facts: TrackpadLiveFacts): { available: boolean, reason: string } {
+  if (facts.printing) return { available: false, reason: TRACKPAD_LIVE_PRINTING_REASON }
+  if (!hasMuonJog(facts)) return { available: false, reason: TRACKPAD_LIVE_REASON }
+  return { available: true, reason: '' }
+}
+
+/** Remember the choice on this device. Live is remembered even on a printer that can't do it now; `trackpadLiveGate` decides whether it runs. */
+export function writeTrackpadMode (mode: TrackpadMode, store: Store | null = browserStore()): TrackpadMode {
+  const next: TrackpadMode = mode === 'live' ? 'live' : 'release'
   try { store?.setItem(TRACKPAD_MODE_KEY, next) } catch { /* private window: the choice lasts for this page only */ }
   return next
 }

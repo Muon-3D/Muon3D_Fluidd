@@ -10,9 +10,10 @@ import { MOCK_PORT } from './ports'
  *   npm run test:e2e:accounts
  */
 const ACCOUNTS_PORT = Number(process.env.E2E_ACCOUNTS_PORT || 8092)
+const ACCOUNTS_HOST_PORT = Number(process.env.E2E_ACCOUNTS_HOST_PORT || 8093)
+const ACCOUNTS_HOST_URL = `http://localhost:${ACCOUNTS_HOST_PORT}`
 
 export default defineConfig({
-  testDir: './accounts',
   globalTimeout: 20 * 60_000,
   outputDir: '../test-results-accounts',
   timeout: 240_000,
@@ -20,17 +21,34 @@ export default defineConfig({
   fullyParallel: true,
   workers: process.env.CI ? 2 : 3,
   retries: process.env.CI ? 2 : 0,
-  reporter: process.env.CI ? [['github']] : 'list',
+  reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
-    testIdAttribute: 'data-tid',
     baseURL: `http://localhost:${ACCOUNTS_PORT}`,
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     colorScheme: 'dark'
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
-    { name: 'phone', use: { ...devices['Pixel 7'], viewport: { width: 360, height: 780 } } }
+    {
+      name: 'desktop',
+      testDir: './accounts',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, testIdAttribute: 'data-tid' }
+    },
+    {
+      name: 'phone',
+      testDir: './accounts',
+      use: { ...devices['Pixel 7'], viewport: { width: 360, height: 780 }, testIdAttribute: 'data-tid' }
+    },
+    {
+      name: 'host-desktop',
+      testDir: './accounts-host',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 }, baseURL: ACCOUNTS_HOST_URL }
+    },
+    {
+      name: 'host-phone',
+      testDir: './accounts-host',
+      use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 }, baseURL: ACCOUNTS_HOST_URL }
+    }
   ],
   webServer: [
     {
@@ -48,6 +66,15 @@ export default defineConfig({
       timeout: 240_000,
       stdout: 'pipe',
       env: { E2E: '1', E2E_PORT: String(ACCOUNTS_PORT), VITE_CONTROL_ACCOUNTS_SIGNIN: 'true', VITE_CONTROL_ACCOUNTS_E2E_ORIGIN: `http://localhost:${ACCOUNTS_PORT}`, VITE_CONTROL_ACCOUNTS_URL: `http://localhost:${ACCOUNTS_PORT}/accounts` }
+    },
+    {
+      command: `npx vite --config vite.config.accounts.ts --port ${ACCOUNTS_HOST_PORT} --strictPort`,
+      port: ACCOUNTS_HOST_PORT,
+      cwd: '..',
+      reuseExistingServer: !process.env.CI,
+      timeout: 240_000,
+      stdout: 'pipe',
+      env: { E2E: '1', E2E_ACCOUNTS_HOST_PORT: String(ACCOUNTS_HOST_PORT) }
     }
   ]
 })

@@ -460,8 +460,9 @@ export default class Overview extends Mixins(DevGuardMixin) {
   cellStyle (tile: DrawnTile): Record<string, string> {
     // A tile left at its own width keeps its own tablet width; a resized one takes half or the whole row.
     const tablet = tile.span > 6 ? 12 : 6
-    // On a phone a small widget sits two to a row; anything wider has a row of its own.
-    return { '--span': String(tile.span), '--rows': String(tile.rows), '--tablet': String(tablet), '--phone': String(tile.span <= 3 && !['mode', 'position'].includes(tile.id) ? 1 : 2) }
+    // On a phone the four top-row tiles (Hotend, Bed, Position, Print mode) take a full row each so all four are equal width without squeezing (KAN-9068); other small widgets sit two to a row.
+    const phone = tile.span <= 3 && !['hotend', 'bed', 'position', 'mode'].includes(tile.id) ? 1 : 2
+    return { '--span': String(tile.span), '--rows': String(tile.rows), '--tablet': String(tablet), '--phone': String(phone) }
   }
 
   titleOf (id: string): string { return this.defs.find(d => d.id === id)?.title ?? id }
@@ -714,7 +715,7 @@ export default class Overview extends Mixins(DevGuardMixin) {
 }
 
 .overview__grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
-.overview__cell { position: relative; display: flex; grid-column: span var(--span); grid-row: span var(--rows); min-width: 0; }
+.overview__cell { position: relative; display: flex; grid-column: span var(--span); grid-row: span var(--rows); min-width: 0; container-type: inline-size; container-name: overview-cell; }
 /* Normally the wrapper takes no part in layout: the tile is the cell's only child, as it always was. */
 .overview__body { display: contents; }
 .overview__body > * { flex: 1 1 auto; min-width: 0; }

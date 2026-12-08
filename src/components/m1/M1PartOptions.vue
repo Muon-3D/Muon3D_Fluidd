@@ -23,6 +23,7 @@
               :aria-label="b.label"
               :title="b.label"
               :disabled="!!moveLock && b.id !== 'home'"
+              :aria-busy="moveInFlight ? 'true' : undefined"
               :data-tid="`m1-pad-${b.id}`"
               @click="b.run()"
             >
@@ -32,6 +33,14 @@
               />
             </button>
           </div>
+          <p
+            v-if="moveHeld || moveNotice"
+            class="m1-opts__note"
+            role="status"
+            data-tid="m1-move-notice"
+          >
+            {{ moveHeld ? 'Waiting for the last move to land. Your latest press goes next.' : moveNotice }}
+          </p>
           <div
             class="m1-opts__seg"
             role="radiogroup"
@@ -474,6 +483,17 @@ export default class M1PartOptions extends Mixins(MaintenanceMixin, FilamentActi
       border-radius: 8px;
       background: transparent;
     }
+  }
+
+  .m1-opts__note {
+    margin: 0;
+    color: #98989d;
+    font-size: 11px;
+  }
+
+  .m1-opts__pad button[aria-busy='true'] {
+    cursor: progress;
+    opacity: 0.6;
   }
 
   .m1-opts__pad {

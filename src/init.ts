@@ -18,6 +18,9 @@ import { resetGates } from './services/gates/state'
 import { isManagedApiUrl } from './services/muon-cloud/origin'
 import { activeSlug, correctAddress, isActiveSlug, learnActiveIdentity } from './services/printer-pages'
 import { configureModelsTransport } from './services/library/transport'
+import { ownEndpoint } from './util/own-endpoint'
+
+export { ownEndpoint }
 
 // Load API configuration
 /**
@@ -79,23 +82,6 @@ export const answersWithin = async (apiUrl: string, timeout: number): Promise<bo
 }
 
 /**
- * The page's own address as a printer, when the page may be one: not a
- * hosted console, and not a blacklisted host such as app.muon3d.com. A
- * console's own origin answers `/server/info` with something, and any answer
- * counts in `answersWithin`, so a hosted page must never be offered.
- */
-export const ownEndpoint = (
-  hostConfig: HostConfig,
-  loc: { protocol: string, host: string, hostname: string } = document.location
-): string | null => {
-  if (hostConfig?.hosted) return null
-  const hostname = loc.hostname.toLowerCase()
-  const blacklist = hostConfig && 'blacklist' in hostConfig ? hostConfig.blacklist : []
-  if (blacklist.some(s => s.toLowerCase() === hostname)) return null
-  return `${loc.protocol}//${loc.host}`
-}
-
-/**
  * The printer to start on, given the one used last. A printer's own page
  * whose last printer is somewhere else, such as an address from another
  * network, used to wait for the operating system's connection timeout
@@ -125,10 +111,36 @@ const hostnameOf = (url: string): string | null => {
   try { return new URL(url).hostname } catch { return null }
 }
 
+/**
+ * KAN-7615: a hosted page (control.muon3d.com) is not a printer, yet a saved
+ * entry whose address is that page's own origin could still be restored: it
+ * opened a "control.muon3d.com" row stuck on Connecting. Such entries are
+ * dropped from the saved list on a page that may not be a printer.
+ */
+export const withoutOwnOrigin = (
+  instances: InstanceConfig[],
+  own: string | null,
+  loc: { origin: string } = document.location
+): InstanceConfig[] => {
+  if (own) return instances
+  const origin = loc.origin.toLowerCase()
+  return instances.filter(instance => {
+    try {
+      return new URL(instance.apiUrl).origin.toLowerCase() !== origin
+    } catch {
+      return true
+    }
+  })
+}
+
 export const getApiConfig = async (hostConfig: HostConfig): Promise<ApiConfig | InstanceConfig> => {
   // Local storage load
   if (Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage) {
-    const instances = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]) as InstanceConfig[]
+    const saved = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY]) as InstanceConfig[]
+    const instances = Array.isArray(saved) ? withoutOwnOrigin(saved, ownEndpoint(hostConfig)) : saved
+    if (Array.isArray(saved) && instances.length !== saved.length) {
+      localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
+    }
     if (instances && instances.length) {
       for (const config of instances) {
         // I-133: a saved plain-http printer is never connected by itself from the

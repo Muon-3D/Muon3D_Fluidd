@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { cloudApi, CloudError, storeToken, type CloudPrinter } from '../api'
 import * as state from '../state'
 import * as bluetooth from '@/services/muon-ble/link'
+import { fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 
 const fake = vi.hoisted(() => ({
   down: false,
@@ -140,6 +141,32 @@ it('does not call one slow read Offline', async () => {
   fake.fetchPause = new Promise<void>(resolve => setTimeout(resolve, 5000))
   await vi.advanceTimersByTimeAsync(5500)
   expect(state.cloudState.status.boxwood.error).not.toBe('offline')
+})
+
+it('keeps the Bluetooth dropped label when an in-flight Bluetooth status poll answers', async () => {
+  const id = printer.id
+  bluetooth.useBluetoothFor(id, fakePrinter().device)
+  try {
+    let finishFetch!: () => void
+    fake.fetchPause = new Promise<void>(resolve => { finishFetch = resolve })
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(fake.dials).toBe(1)
+    expect(state.cloudState.status[id]).toBeUndefined()
+
+    bluetooth.noteBluetoothDropped(id, 'The Bluetooth link dropped.')
+    const droppedAt = Date.now()
+    await vi.advanceTimersToNextTimerAsync()
+    finishFetch()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(state.cloudState.status[id]).toMatchObject({ reachable: true })
+    expect(state.cloudState.status[id].updatedAt).toBeGreaterThan(droppedAt)
+    expect(bluetooth.remoteRouteLabel(id)).toBe('Bluetooth dropped')
+    expect(bluetooth.remoteRouteIcon(id)).toBe('bluetooth')
+    expect(state.cloudState.status[id].via).toBe('bluetooth')
+  } finally {
+    bluetooth.stopUsingBluetoothFor(id)
+  }
 })
 
 it.each([0, 119_000, 180_000])('keeps a carrying Bluetooth printer reachable when console last_seen is %s ms old', async age => {

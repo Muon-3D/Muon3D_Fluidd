@@ -77,15 +77,29 @@ export default class MacrosMixin extends Vue {
       })
   }
 
+  /**
+   * A real print is running or paused (print_stats, Klipper's own record). Moving the toolhead is off then, so the macros that
+   * are plain moves (Home, Park, Center…: the Moving group) are not offered as buttons (KAN-2606).
+   */
+  get printingNow (): boolean {
+    const state = String(this.$store.state.printer.printer.print_stats?.state ?? '').toLowerCase()
+    return state === 'printing' || state === 'paused'
+  }
+
+  /** The macros to offer as buttons now: all of them, less the plain moves while a print runs. The Macros page itself still lists every one. */
+  get offeredMacros (): ShownMacro[] {
+    return this.printingNow ? this.arrangedMacros.filter(m => m.group !== 'moving') : this.arrangedMacros
+  }
+
   /** The groups in order, each sorted best first; groups set under Settings › Macros come first. */
   get macroGroups (): ShownMacroGroup[] {
     const groups: ShownMacroGroup[] = []
-    const userGroups = [...new Set(this.arrangedMacros.map(m => m.userGroup).filter((g): g is string => !!g))].sort()
+    const userGroups = [...new Set(this.offeredMacros.map(m => m.userGroup).filter((g): g is string => !!g))].sort()
     for (const label of userGroups) {
-      groups.push({ id: `user:${label}`, label, macros: this.arrangedMacros.filter(m => m.userGroup === label) })
+      groups.push({ id: `user:${label}`, label, macros: this.offeredMacros.filter(m => m.userGroup === label) })
     }
     for (const g of MACRO_GROUPS) {
-      const macros = this.arrangedMacros.filter(m => !m.userGroup && m.group === g.id)
+      const macros = this.offeredMacros.filter(m => !m.userGroup && m.group === g.id)
       if (macros.length) groups.push({ id: g.id, label: g.label, macros })
     }
     return groups.map(g => ({ ...g, macros: [...g.macros].sort((a, b) => b.score - a.score || a.name.localeCompare(b.name)) }))
@@ -93,7 +107,7 @@ export default class MacrosMixin extends Vue {
 
   /** The few to put first, a couple from each group. */
   topMacroList (count: number): ShownMacro[] {
-    return topMacros(this.arrangedMacros, count) as ShownMacro[]
+    return topMacros(this.offeredMacros, count) as ShownMacro[]
   }
 
   /** What the person chose on the Macros page's Quick commands section (KAN-2122), or null for the automatic pick. */
@@ -103,12 +117,12 @@ export default class MacrosMixin extends Vue {
 
   /** The names the automatic pick shows at the tile's largest. */
   get autoQuickCommandNames (): string[] {
-    return this.topMacroList(QUICK_COMMANDS_MAX).map(m => m.name)
+    return (topMacros(this.arrangedMacros, QUICK_COMMANDS_MAX) as ShownMacro[]).map(m => m.name)
   }
 
   /** The Quick commands to show, at most `count`: the person's picks in their order, else the automatic pick. */
   quickCommandList (count: number): ShownMacro[] {
-    return pickedMacros(this.arrangedMacros.filter(quickCommandEligible), this.quickCommandPicks, n => this.topMacroList(n), count)
+    return pickedMacros(this.offeredMacros.filter(quickCommandEligible), this.quickCommandPicks, n => this.topMacroList(n), count)
   }
 
   /** Tick or untick a command for Overview and Control; kept in the printer's settings. */

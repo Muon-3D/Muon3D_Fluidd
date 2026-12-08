@@ -1,0 +1,162 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { load } from 'js-yaml'
+import { describe, expect, it } from 'vitest'
+
+interface WorkflowDoc {
+  on?: {
+    pull_request?: {
+      paths?: string[]
+    }
+  }
+  jobs?: Record<string, { name?: string }>
+}
+
+interface WorkflowStep {
+  name?: string
+  run?: string
+  env?: WorkflowEnv
+}
+
+type WorkflowEnv = Record<string, string | number | boolean>
+
+type DeployWorkflowDoc = WorkflowDoc & {
+  name?: string
+  on?: { push?: { branches?: string[] } }
+  concurrency?: { group?: string }
+  env?: WorkflowEnv
+  jobs?: Record<string, { if?: string, env?: WorkflowEnv, steps?: WorkflowStep[] }>
+}
+
+function readWorkflow (file: string) {
+  const raw = readFileSync(join(process.cwd(), '.github/workflows', file), 'utf8')
+  return load(raw) as DeployWorkflowDoc
+}
+
+function echoesSecret (script: string, env: WorkflowEnv = {}) {
+  const secretExpression = /\$\{\{\s*secrets\s*(?:\.|\[)/i
+  const echoArguments = /(?:^|[;&|])\s*echo\s+([^\r\n]*)/gm
+  const shellVariable = /\$(?:\{([_a-zA-Z]\w*)\}|([_a-zA-Z]\w*))/g
+
+  for (const [, args] of script.replace(/\\\r?\n/g, ' ').matchAll(echoArguments)) {
+    if (secretExpression.test(args)) return true
+
+    for (const [, bracedName, bareName] of args.matchAll(shellVariable)) {
+      if (secretExpression.test(String(env[bracedName ?? bareName] ?? ''))) return true
+    }
+  }
+
+  return false
+}
+
+const REQUIRED_ACCOUNTS_PATHS = [
+  'accounts.html',
+  'vite.config.accounts.ts',
+  'public/accounts/**',
+  'public/fonts/**',
+  'src/accounts/**',
+  'src/scss/**',
+  'src/services/account/**',
+  'src/services/suite/**',
+  'vendor/muon3d-scenes/**',
+  'e2e/accounts-host/**',
+  'e2e/fakes/accounts.ts',
+  'e2e/a11y.ts',
+  'package.json',
+  'package-lock.json'
+]
+
+describe('GitHub workflows', () => {
+  it('e2e-flag-on watches the accounts paths', () => {
+    const raw = readFileSync(
+      join(process.cwd(), '.github/workflows/e2e-flag-on.yml'),
+      'utf8'
+    )
+    const doc = load(raw) as WorkflowDoc
+    const paths = doc.on?.pull_request?.paths ?? []
+
+    for (const entry of REQUIRED_ACCOUNTS_PATHS) {
+      expect(paths, `missing path in e2e-flag-on.yml: ${entry}`).toContain(entry)
+    }
+    expect(paths).toContain('.github/workflows/e2e-flag-on.yml')
+    expect(paths).toContain('.github/workflows/deploy-accounts.yml')
+    expect(paths).toContain('scripts/__tests__/workflows.spec.ts')
+    expect(doc.jobs?.['flag-on']?.name).toBe('Playwright flag-on (accounts, year, first paint)')
+  })
+
+  it('deploy-accounts is gated by ACCOUNTS_CD_ENABLED and the develop ref', () => {
+    const workflow = readWorkflow('deploy-accounts.yml')
+    const deploy = workflow.jobs?.deploy
+
+    expect(workflow.name).toBe('Deploy accounts')
+    expect(Object.keys(workflow.on ?? {}).sort()).toEqual(['push', 'workflow_dispatch'])
+    expect(workflow.on?.push?.branches).toEqual(['develop'])
+    expect(Object.keys(workflow.jobs ?? {})).toEqual(['deploy'])
+    expect(deploy?.if).toBe("vars.ACCOUNTS_CD_ENABLED == 'true' && github.ref == 'refs/heads/develop'")
+    expect(deploy?.steps?.[0]?.run).toBe('test "$GITHUB_REF" = refs/heads/develop')
+    expect(workflow.concurrency?.group).toBe('deploy-accounts')
+  })
+
+  it('deploy-accounts builds accounts and deploys accounts <sha>', () => {
+    const steps = readWorkflow('deploy-accounts.yml').jobs?.deploy?.steps ?? []
+    const commands = steps.flatMap(step => (step.run ?? '').split('\n').map(line => line.trim()))
+
+    expect(commands).toContain('npm run build:accounts')
+    expect(commands).not.toContain('npm run build')
+
+    const pack = steps.find(step => step.name === 'Mark the release and pack it')?.run ?? ''
+    expect(pack).toContain('"${GITHUB_SHA}" > dist-accounts/muon-release.txt')
+    expect(pack).toMatch(/find dist-accounts -type l/)
+    expect(pack).toContain('tar --exclude=\'./.vite\' -czf "${RUNNER_TEMP}/site.tgz" -C dist-accounts .')
+
+    const deploy = steps.find(step => step.name === 'Deploy over SSH')?.run ?? ''
+    expect(deploy).toMatch(/\bssh -T\b/)
+    expect(deploy).toContain('"deploy accounts ${GITHUB_SHA}" < "${RUNNER_TEMP}/site.tgz"')
+
+    const verify = steps.find(step => step.name === 'Verify the live release')?.run ?? ''
+    expect(verify).toContain('for i in 1 2 3 4 5 6; do')
+    expect(verify).toContain('curl -fsS https://accounts.muon3d.com/muon-release.txt')
+    expect(verify).toContain('[ "$live" = "${GITHUB_SHA}" ]')
+    expect(steps.find(step => step.name === 'Summary')?.run).toContain('rollback accounts')
+  })
+
+  it('no workflow echoes a secret', () => {
+    const files = readdirSync(join(process.cwd(), '.github/workflows')).filter(file => /\.ya?ml$/.test(file))
+    let scriptsScanned = 0
+
+    for (const file of files) {
+      const workflow = readWorkflow(file)
+      for (const job of Object.values(workflow.jobs ?? {})) {
+        for (const step of job.steps ?? []) {
+          if (!step.run?.trim()) continue
+
+          scriptsScanned++
+          const env = { ...workflow.env, ...job.env, ...step.env }
+          expect(echoesSecret(step.run, env), `secret echoed in ${file}`).toBe(false)
+        }
+      }
+    }
+
+    expect(scriptsScanned).toBeGreaterThan(0)
+  })
+
+  it('detects a direct secret expression in an echo command', () => {
+    expect(echoesSecret('echo "${{ secrets.X }}"')).toBe(true)
+  })
+
+  it('detects a secret-backed environment variable in an echo command', () => {
+    const env = { DEPLOY_SSH_KEY: '${{ secrets.X }}' }
+
+    expect(echoesSecret('echo "$DEPLOY_SSH_KEY"', env)).toBe(true)
+    expect(echoesSecret('echo "${DEPLOY_SSH_KEY}"', env)).toBe(true)
+  })
+
+  it('build.yml builds both entries', () => {
+    const steps = readWorkflow('build.yml').jobs?.build?.steps ?? []
+    const control = steps.findIndex(step => step.run?.trim() === 'npm run build')
+    const accounts = steps.findIndex(step => step.name === 'Build accounts' && step.run?.trim() === 'npm run build:accounts')
+
+    expect(control).toBeGreaterThanOrEqual(0)
+    expect(accounts).toBeGreaterThan(control)
+  })
+})

@@ -4,6 +4,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PrinterEntriesMixin, { liveRouteOf } from '../printer-entries'
+import { carryOverBluetooth, undoCarry } from './bleCarrying'
+import { EID, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 import * as link from '@/services/muon-ble/link'
 import * as nearby from '@/services/muon-ble/nearby'
 import { chooseRouteMode, routeMode } from '@/services/muon-cloud/route-choice'
@@ -14,17 +16,17 @@ type Fn = (this: unknown, ...a: any[]) => any
 const methods = (PrinterEntriesMixin as unknown as { options: { methods: Record<string, Fn> } }).options.methods
 
 const entry = (over: Partial<DirectoryEntry> = {}): DirectoryEntry => ({
-  key: 'cloud:p1',
+  key: `cloud:${EID}`,
   section: 'cloud',
   name: 'Boxwood',
-  endpointId: 'p1',
+  endpointId: EID,
   health: 'online',
   detail: '',
   host: null,
   active: null,
   linkedTo: 'mine',
   saved: [],
-  cloud: { id: 'p1', online: true } as DirectoryEntry['cloud'],
+  cloud: { id: EID, online: true } as DirectoryEntry['cloud'],
   ...over
 })
 const ids = (a: CardAction[]) => a.map(x => x.id).filter(id => id.startsWith('connect-'))
@@ -34,25 +36,24 @@ beforeEach(() => {
   discoveryState.cloud = []
   discoveryState.cloudChecked = true
 })
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => { undoCarry(); vi.restoreAllMocks() })
 
 describe('menus follow the live route', () => {
-  it('on Bluetooth: Connect locally and Muon3D, not Bluetooth', () => {
-    chooseRouteMode('p1', 'ble')
-    vi.spyOn(link, 'bluetoothCarrying').mockReturnValue(true)
+  it('on Bluetooth: Connect locally and Muon3D, not Bluetooth', async () => {
+    chooseRouteMode(EID, 'ble')
+    await carryOverBluetooth(EID)
     const e = entry({ active: 'cloud', host: '192.168.1.20' })
     expect(liveRouteOf(e)).toBe('ble')
     expect(ids(methods.cloudActions(e))).toEqual(['connect-local', 'connect-cloud'])
   })
 
   it('on Muon3D: Connect locally and Bluetooth', () => {
-    chooseRouteMode('p1', 'cloud')
-    vi.spyOn(link, 'bluetoothCarrying').mockReturnValue(false)
+    chooseRouteMode(EID, 'cloud')
     expect(ids(methods.cloudActions(entry({ active: 'cloud' })))).toEqual(['connect-local', 'connect-bluetooth'])
   })
 
   it('on the local network: Muon3D and Bluetooth', () => {
-    chooseRouteMode('p1', 'lan')
+    chooseRouteMode(EID, 'lan')
     expect(ids(methods.cloudActions(entry({ active: 'local' })))).toEqual(['connect-cloud', 'connect-bluetooth'])
   })
 
@@ -64,8 +65,8 @@ describe('menus follow the live route', () => {
     expect(local.hint).toBeTruthy()
   })
 
-  it('Connect locally is open while connected over Bluetooth, when the printer answers on the network', () => {
-    vi.spyOn(link, 'bluetoothCarrying').mockReturnValue(true)
+  it('Connect locally is open while connected over Bluetooth, when the printer answers on the network', async () => {
+    await carryOverBluetooth(EID)
     const all = methods.cloudActions(entry({ active: 'cloud', host: '192.168.1.20' })) as CardAction[]
     expect(all.find(a => a.id === 'connect-local')).toMatchObject({ disabled: false })
   })
@@ -165,7 +166,7 @@ describe('routes for a printer you do not own', () => {
     const device = { id: 'dev' }
     const c = { connectCloud: methods.connectCloud, run: connect }
     await methods.connectCloud.call(c, saved, device)
-    expect(routeMode('p1')).toBe('ble')
+    expect(routeMode(EID)).toBe('ble')
     expect(connect).toHaveBeenCalled()
   })
 })
@@ -192,5 +193,30 @@ describe('a known printer is on the network before it is opened (KAN-2487)', () 
   it('without that, it is still Not found on this network (control)', () => {
     const [e] = printerDirectory(sources()).local
     expect(e.detail).toBe('Not found on this network')
+  })
+})
+
+describe('a held Bluetooth route follows what carries the session (KAN-7832)', () => {
+  const e = () => entry({ active: 'cloud' })
+
+  it('held with nothing carrying: ble', () => {
+    expect(liveRouteOf(e())).toBe('cloud')
+    link.useBluetoothFor(EID, fakePrinter().device)
+    expect(liveRouteOf(e())).toBe('ble')
+    link.stopUsingBluetoothFor(EID)
+    expect(liveRouteOf(e())).toBe('cloud')
+  })
+
+  it('held and carrying: ble', async () => {
+    await carryOverBluetooth(EID)
+    expect(liveRouteOf(e())).toBe('ble')
+  })
+
+  it('held but the relay is carrying: cloud, and Bluetooth is offered again as a retry', () => {
+    link.useBluetoothFor(EID, fakePrinter().device)
+    link.noteBluetoothFellBack(EID, 'The printer answered through Muon3D, not over Bluetooth.')
+    expect(liveRouteOf(e())).toBe('cloud')
+    expect(ids(methods.cloudActions(entry({ active: 'cloud' })))).toContain('connect-bluetooth')
+    link.stopUsingBluetoothFor(EID)
   })
 })

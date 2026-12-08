@@ -40,7 +40,7 @@ import { isPrinter, lookNearby, nearbyState, permittedPrinterFor, type NearbyPri
 import { scanForPrinters, scanState } from '@/services/scan'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { bleRetryState, retryBluetooth } from '@/services/muon-ble/retry'
-import { bluetoothCarrying, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { chooseRouteMode, routeMode, type Route } from '@/services/muon-cloud/route-choice'
 import { routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route-menu'
 import type { BleDevice } from '@/services/muon-ble/webBluetooth'
@@ -121,7 +121,7 @@ export function liveRouteOf (e: DirectoryEntry): Route | null {
   if (e.active === 'local') return 'lan'
   if (e.active !== 'cloud') return null
   const id = idOf(e)
-  return id && bluetoothCarrying(id) ? 'ble' : 'cloud'
+  return remoteRouteKind(id)
 }
 
 /** The routes this printer offers: the ones it is not on, or all three when it is not open (KAN-2487). */

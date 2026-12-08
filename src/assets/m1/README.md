@@ -132,3 +132,13 @@ What's left of any inner part is only the surface that really shows through an o
 ## KAN-2048: no internal geometry
 
 `tools/m1-exterior-only.mjs` then `tools/m1-look-patch.mjs` produced the current file. A face stays when a ray from outside reaches it (orthographic and close-range perspective views, plus rays sent out from both faces of every triangle; the table under the feet is opaque) AND the side that ray reached opens onto outside air, or onto a port, vent or slot no deeper than a few millimetres. That is decided per part group on a voxel solid whose narrow openings are sealed (the base's and the toolhead's open undersides are closed). The inner surface of every shell, its ribs and inner walls, the inside of the hose and every internal part are dropped. A near-black, unlit `M1_Backing` surface sits just behind openings and seams, riding with its part, so a gap shows black. The look patch makes the filament motor indicator black and covers the slot right of the nozzle with a small heating-warning triangle. Node names, materials, skins and UVs of the remaining faces are unchanged.
+
+## Control home v3 stills (E05)
+
+Copied byte-for-byte from `Muon-3D/muon3d-design` branch `plan/staff-surface-v3`, `docs/control/staff-surface/` (empty-plate renders from `muon3d-media` `e6665c2`, Blender):
+
+| File | Size | SHA-256 |
+|---|---|---|
+| `m1-card-empty-light.webp` | 17,710 B (1000 × 800) | `5e4025c6167bf624d9ac5efe3690e6d97cede0a87407dea18430c27a6cdd2fa2` |
+| `m1-card-empty-dark.webp` | 24,448 B (1000 × 800) | `60c3333c1d138ce7f49010ae8b1ce8321bcf43015f66b9a6c921b950e9ada031` |
+| `first-run.webp` | 56,970 B (1600 × 1067 RGBA) | `6e1ba2ff14b1f8a51880f7443b111c2ade9af0f20dec37075bfdb69a4f4c56fe` |

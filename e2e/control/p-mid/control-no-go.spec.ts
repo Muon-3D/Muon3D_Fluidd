@@ -161,10 +161,11 @@ test('an ordinary jog away from the notch is one move, as before', async ({ page
 test('while printing, the move controls are locked and send nothing', async ({ page, open }) => {
   const printer = await usePrinter(page) // the mock as it is: mid-print
   await open('/control')
-  // While printing the trackpad and jog stay on the page, greyed out and disabled (KAN-2039).
+  // While printing the trackpad and jog are not on the page at all, only a plain line (KAN-2606; they were greyed out under KAN-2039).
   await expect(page.getByTestId('control-move').getByText('Locked while printing')).toBeVisible()
-  await expect(page.getByTestId('move-trackpad')).toHaveAttribute('aria-disabled', 'true')
-  await expect(page.getByRole('button', { name: 'Head right (X+)' })).toBeDisabled()
+  await expect(page.getByTestId('move-printing')).toHaveText('Moving the toolhead is off while printing.')
+  await expect(page.getByTestId('move-trackpad')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Head right (X+)' })).toHaveCount(0)
   expect(printer.gcode).toEqual([])
 })
 

@@ -1,0 +1,105 @@
+import { Component, Mixins } from 'vue-property-decorator'
+import PrinterEntriesMixin from '@/mixins/printer-entries'
+import { cloudState } from '@/services/muon-cloud/state'
+import { activationState } from '@/services/muon-cloud/activate'
+import { bluetoothCarrying, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { loadedRecord } from '@/services/muon-cloud/status'
+import { foreignEntries, type Directory, type DirectoryEntry } from '@/services/muon-cloud/directory'
+import {
+  printersPage,
+  RouteLabelHold,
+  type PrintersPage,
+  type PrinterTile,
+  type TileJob
+} from '@/services/printers-page/model'
+import type { TimeEstimates } from '@/store/printer/types'
+import { liveForeign } from '@/services/foreign-printers/live'
+import { blocksForeignHttp } from '@/util/browser-family'
+import { pageBlocksPrinter } from '@/util/page-blocks-printer'
+
+/** Outside reactive data: it is written while the page model is computed. */
+const routeHold = new RouteLabelHold()
+
+/**
+ * Shared composition of the Printers page model (`printersPage(...)`), live
+ * active job, mixed-content notice, and `<printer-tile-grid>` action/status
+ * helpers. Used by both `Printers.vue` and `PrintToPrintersDialog.vue` so the
+ * slicer's picker shows the exact same printers, states, sharing lines,
+ * Bluetooth actions and access actions as the Printers page.
+ */
+@Component
+export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
+  readonly mixedContentNote = "Firefox and Safari block this page (https) from talking to a printer on plain http — that's mixed content. Chrome can reach printers on your network: open Control in Chrome."
+
+  /** The print on the printer Fluidd is on now, from its own socket. */
+  get activeJob (): TileJob | null {
+    if (!this.printerPrinting && !this.printerPaused) return null
+    const printer = this.$store.state.printer.printer
+    const estimates = this.$store.getters['printer/getTimeEstimates'] as TimeEstimates
+    const left = (estimates.eta - Date.now()) / 1000
+    return {
+      file: printer.print_stats?.filename || null,
+      progress: Math.floor((this.$store.getters['printer/getPrintProgress'] as number) * 100),
+      secondsLeft: left > 0 ? left : null,
+      layer: (this.$store.getters['printer/getPrintLayer'] as number) || null,
+      layers: (this.$store.getters['printer/getPrintLayers'] as number) || null,
+      nozzle: typeof printer.extruder?.temperature === 'number' ? Math.round(printer.extruder.temperature) : null,
+      bed: typeof printer.heater_bed?.temperature === 'number' ? Math.round(printer.heater_bed.temperature) : null,
+      nozzleTarget: typeof printer.extruder?.target === 'number' ? printer.extruder.target : null,
+      bedTarget: typeof printer.heater_bed?.target === 'number' ? printer.heater_bed.target : null,
+      material: loadedRecord(printer.save_variables?.variables) ?? null
+    }
+  }
+
+  get page (): PrintersPage {
+    const directory: Directory = {
+      ...this.directory,
+      foreign: foreignEntries(liveForeign.records.map(r => ({ record: r, status: liveForeign.status[r.id] ?? null })))
+    }
+    return printersPage({
+      directory,
+      groups: this.account && !this.deletionPending ? cloudState.layout.groups : [],
+      status: cloudState.status,
+      activeJob: this.activeJob,
+      signedIn: !!this.account,
+      routeHold
+    })
+  }
+
+  get mixedContentBlocked (): boolean {
+    return blocksForeignHttp() && this.page.other.some(tile => pageBlocksPrinter(`http://${tile.entry.host}`))
+  }
+
+  foundActionsFor (tile: PrinterTile) {
+    return this.foundActions(tile.entry)
+  }
+
+  offlineActionsFor (tile: PrinterTile) {
+    return this.actionsFor(tile.entry)
+  }
+
+  onFoundAction (e: DirectoryEntry, id: string) {
+    if (id === 'set-up' || id === 'nearby-info') return this.openFoundEntry(e)
+    return this.onAction(e, id)
+  }
+
+  onFoundRow (tile: PrinterTile, id: string) {
+    return this.onFoundAction(tile.entry, id)
+  }
+
+  connectSteps (tile: PrinterTile): string | null {
+    const id = tile.entry.endpointId ?? tile.entry.nearby?.endpointId ?? ''
+    if (!id || !wantsBluetoothFor(id)) return null
+    const at = bluetoothCarrying(id) ? 2 : activationState.switching === id ? 1 : 0
+    const names = [`Finding ${tile.name}`, 'Connecting', 'Opening']
+    return names.map((n, i) => i === at ? `[${n}]` : n).join(' > ')
+  }
+
+  onFoundCancel (tile: PrinterTile) {
+    this.cancelOpen(tile.entry)
+  }
+
+  onOfflineRow (tile: PrinterTile, id: string) {
+    return this.onAction(tile.entry, id)
+  }
+}
