@@ -6,9 +6,9 @@ const settle = () => new Promise(resolve => setTimeout(resolve))
 const state = (entry: string, levelsPreset = 'standard') => ({ entry, levelsPreset }) as never
 const list = (value: string) => ({ claimed: true, knobs: ['hotspot_toggle', 'hotspot_change', 'wifi_change', 'update_install', 'plate_clear', 'usb_print', 'dev_mode'].map(id => ({ id, value })), switches: [] })
 
-const show = (entry: string, answer: () => unknown, managed = false) => {
+const show = (entry: string, answer: () => unknown, managed = false, owner = false) => {
   const get = vi.fn(async () => answer())
-  const wrapper = mount(OpennessSummary as any, { propsData: { state: state(entry), managed }, mocks: { $httpClient: { get } } })
+  const wrapper = mount(OpennessSummary as any, { propsData: { state: state(entry), managed, owner }, stubs: { 'router-link': { props: ['to'], template: '<a :href="to.hash"><slot /></a>' } }, mocks: { $httpClient: { get } } })
   return { wrapper, get }
 }
 
@@ -51,5 +51,16 @@ describe('OpennessSummary', () => {
     await wrapper.setProps({ refreshKey: 'a|1' })
     await settle()
     expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it('says open is the default and locking down is optional, with a link to Security only for the owner', async () => {
+    const owner = show('open', () => ({ status: 200, data: list('anyone') }), false, true)
+    await settle()
+    expect(owner.wrapper.find('[data-tid="pa-openness-hint"]').text()).toContain('Open by default; locking down is optional.')
+    expect(owner.wrapper.find('[data-tid="pa-openness-security"]').attributes('href')).toBe('#security')
+    const other = show('open', () => ({ status: 200, data: list('anyone') }))
+    await settle()
+    expect(other.wrapper.find('[data-tid="pa-openness-hint"]').exists()).toBe(true)
+    expect(other.wrapper.find('[data-tid="pa-openness-security"]').exists()).toBe(false)
   })
 })

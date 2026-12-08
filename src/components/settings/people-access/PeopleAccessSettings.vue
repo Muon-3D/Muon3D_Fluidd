@@ -378,6 +378,7 @@
         <openness-summary
           :state="state"
           :managed="managedSession"
+          :owner="viewer === 'owner'"
           :refresh-key="`${printerKey}|${renderKey}`"
         />
         <div
