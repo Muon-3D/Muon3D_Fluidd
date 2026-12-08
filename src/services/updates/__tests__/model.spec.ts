@@ -211,6 +211,12 @@ describe('an update staged on the spare slot, waiting for a person (Boxwood\'s r
     expect(sessionOf(clone({ commit: { state: 'committing' } }))?.phase).toBe('verifying')
     // The top-level state is not read: MuonOS leaves commit_pending there for hours with the commit committed.
     expect(sessionOf(clone({ state: 'commit_pending' }))).toBeNull()
+    // KAN-7476: nothing to commit (Newt: idle, requires_commit false) resolves to up to date, not 'Verifying update'.
+    const idle = clone({ requires_commit: false, commit: { state: 'idle', required: false } })
+    expect(commitPending(idle)).toBe(false)
+    expect(sessionOf(idle)).toBeNull()
+    expect(bannerVisible(remember(null, idle, 0), 0, true)).toBe(false)
+    expect(commitPending(clone({ requires_commit: false, commit: { state: 'failed' } }))).toBe(false)
     expect(sessionOf(clone({ state: 'committing' }))).toBeNull()
     expect(bannerVisible(remember(null, clone({ state: 'commit_pending' }), 0), 0, true)).toBe(false)
   })
