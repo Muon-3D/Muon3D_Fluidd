@@ -45,6 +45,16 @@ export function cloudFeatureEnabled (
   return e2e !== '' && location.origin === e2e
 }
 
+export function helpEnabled (): boolean {
+  if (cloudFeatureEnabled('VITE_CONTROL_HELP')) return true
+
+  // E05-T02 currently checks the Accounts E2E origin. Help also accepts
+  // the Control E2E origin defined in SPEC 8.0.
+  const origin = import.meta.env.VITE_CONTROL_E2E_ORIGIN
+  return import.meta.env.VITE_CONTROL_HELP === 'true' &&
+    !!origin && window.location.origin === origin && !isPrinterSecureOrigin(window.location)
+}
+
 /**
  * History > "the year at a glance" (a contribution grid of days) and "the
  * spool" (a ring of the year), design-lab concepts A and C. Off by default.
