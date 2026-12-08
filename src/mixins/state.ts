@@ -56,6 +56,21 @@ export default class StateMixin extends Vue {
     )
   }
 
+  /**
+   * The printer is busy with something that is not a print (homing, a macro,
+   * a move): idle_timeout says Printing but print_stats does not (KAN-9227).
+   * Busy is its own state: it is never "printing", and print-only controls
+   * stay hidden for it.
+   */
+  get printerBusyOnly (): boolean {
+    return this.printerState.toLowerCase() === 'busy'
+  }
+
+  /** A real print is running or paused (not just busy). */
+  get printerJobRunning (): boolean {
+    return this.printerPrinting || this.printerPaused
+  }
+
   // Returns a boolean indicating if the printer is paused.
   get printerPaused (): boolean {
     return this.printerState.toLowerCase() === 'paused'

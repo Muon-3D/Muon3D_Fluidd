@@ -48,8 +48,8 @@ export default class PrinterStatusMixin extends Mixins(StateMixin) {
 
     switch (this.printerState.toLowerCase()) {
       case 'printing':
-      case 'busy':
         return 'active'
+      case 'busy':
       case 'paused':
         return 'warn'
       case 'error':
