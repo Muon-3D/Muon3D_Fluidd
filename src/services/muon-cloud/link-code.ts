@@ -18,16 +18,27 @@ export function groupLinkCode (code: string): string {
   return normalizeLinkCode(code).replace(/^(\d{3})(\d+)$/, '$1 $2')
 }
 
-/** The printer's clock is not set before this (a CM4 has no RTC), so a countdown against it is not shown. */
-const CLOCK_SANE_AFTER_MS = Date.UTC(2025, 0, 1)
+/** How long a link code lives on the printer, in seconds. */
+export const LINK_CODE_LIFETIME_S = 600
 
 /**
- * Seconds until `expiresAt` (Unix seconds), never below zero, or null when there is no expiry or this browser's
- * clock cannot be trusted.
+ * Where this browser's clock says the code runs out (Unix milliseconds), or null when no countdown should be shown.
+ *
+ * The printer's clock is not this browser's: a CM4 has no RTC, so before time sync its `expires_at` can be years
+ * behind (or ahead). Only the time left, `expires_at` minus the printer's own "now" as this browser sees it, is
+ * trusted, and only when it is a possible lifetime of a code. Otherwise nothing is shown.
  */
-export function codeSecondsLeft (expiresAt: unknown, nowMs: number): number | null {
-  if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || nowMs < CLOCK_SANE_AFTER_MS) return null
-  return Math.max(0, Math.floor(expiresAt - nowMs / 1000))
+export function codeDeadlineMs (expiresAt: unknown, nowMs: number): number | null {
+  if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) return null
+  const left = expiresAt - nowMs / 1000
+  if (left < 0 || left > LINK_CODE_LIFETIME_S) return null
+  return nowMs + left * 1000
+}
+
+/** Seconds until the local `deadlineMs`, never below zero, or null when there is no deadline. */
+export function codeSecondsLeft (deadlineMs: number | null, nowMs: number): number | null {
+  if (deadlineMs === null) return null
+  return Math.max(0, Math.floor((deadlineMs - nowMs) / 1000))
 }
 
 /** 299 -> "4:59". */

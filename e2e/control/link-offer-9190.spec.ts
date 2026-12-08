@@ -67,6 +67,20 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1]) {
   await ready(page)
 }
 
+async function recordLinkStart (page: Page) {
+  const asked: string[] = []
+  await page.route(`${CONSOLE}/v1/links/start`, route => {
+    asked.push(JSON.parse(route.request().postData() ?? '{}').printer_id)
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' },
+      body: '{"ok":true}'
+    })
+  })
+  return asked
+}
+
 async function connectLocally (page: Page) {
   await page.getByRole('button', { name: `Options for ${SLOE.name}`, exact: true }).first().click()
   await item(page, 'Connect locally').click()
@@ -74,6 +88,7 @@ async function connectLocally (page: Page) {
 
 test.describe('Offer to link after a local connect', () => {
   test('connect, the line appears, Link opens the code entry for that printer', async ({ page, account }) => {
+    const asked = await recordLinkStart(page)
     await start(page, account)
     await expect(offer(page)).toHaveCount(0)
     await connectLocally(page)
@@ -81,6 +96,8 @@ test.describe('Offer to link after a local connect', () => {
     await expect(offer(page)).toContainText('Link this printer to your account')
     await page.getByTestId('link-offer-link').click()
     await expect(page.getByText('Link a printer to your account', { exact: true })).toBeVisible()
+    // It asks the right printer (Sloe) for a code, not just any.
+    await expect.poll(() => asked).toEqual([SLOE.id])
   })
 
   test('Not now hides it for this printer, and it stays hidden after a reload', async ({ page, account }) => {

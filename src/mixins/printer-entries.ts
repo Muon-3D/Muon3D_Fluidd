@@ -108,11 +108,15 @@ function localRouteOf (e: DirectoryEntry): LocalRoute {
  */
 export function linkTargetOf (e: DirectoryEntry): { printerId: string, host: string } | null {
   const id = idOf(e)
-  const printerId = e.row?.cloudId ?? (id ? nearbyOf(id)?.printerId : undefined) ?? ''
+  const printerId = e.row?.cloudId || (id ? nearbyOf(id)?.printerId : undefined) || e.cloud?.id || ''
   const live = e.active === 'local' ? (e.saved ?? []).map(s => hostOf(s.apiUrl)).find(Boolean) ?? '' : ''
-  const host = e.host ?? live
-  if (printerId || host) return { printerId, host }
-  return localRouteOf(e).kind === 'none' ? null : { printerId: '', host: '' }
+  const host = e.host || live
+  if (printerId || host) return { printerId, host: host ?? '' }
+  // The route Connect locally would take names where the printer is: its secure name, or the address the page can open.
+  const route = localRouteOf(e)
+  if (route.kind === 'secure') return { printerId: '', host: route.name }
+  if (route.kind === 'page') return { printerId: '', host: route.host }
+  return route.kind === 'none' ? null : { printerId: '', host: '' }
 }
 
 /** The line under Connect locally: where it goes, or why it cannot. */

@@ -39,6 +39,20 @@ async function nearby (page: Page, addrs: string[]) {
   }))
 }
 
+async function recordLinkStart (page: Page) {
+  const asked: string[] = []
+  await page.route(`${CONSOLE}/v1/links/start`, route => {
+    asked.push(JSON.parse(route.request().postData() ?? '{}').printer_id)
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' },
+      body: '{"ok":true}'
+    })
+  })
+  return asked
+}
+
 async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], addrs: string[]) {
   await lna(page, 'unsupported')
   await useAllRoutes(page, account)
@@ -56,6 +70,7 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], a
 
 test.describe('Link to my account without a probe host', () => {
   test('the nearby list has the printer: Link is enabled and opens the code entry', async ({ page, account }) => {
+    const asked = await recordLinkStart(page)
     await start(page, account, ['192.168.1.78'])
     const link = page.locator('.v-list-item', { hasText: 'Link to my account' })
     await expect(link).not.toContainText('Not found on this network')
@@ -63,5 +78,7 @@ test.describe('Link to my account without a probe host', () => {
     await item(page, 'Link to my account').click()
     await expect(page.getByText('Link a printer to your account', { exact: true })).toBeVisible()
     await expect(page.getByText("Or enter the code on the printer's screen")).toBeVisible()
+    // It asks the right printer (Sloe) for a code.
+    await expect.poll(() => asked).toEqual([SLOE.id])
   })
 })

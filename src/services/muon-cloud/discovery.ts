@@ -405,6 +405,21 @@ function apiUrlFor (host: string) {
 }
 
 /**
+ * A printer at `host` that the LAN search did not list, for asking it for a code directly (KAN-9191): the address
+ * Connect locally would use, or its own secure name (served over HTTPS). Its name is filled in once it answers.
+ */
+export function lanPrinterAt (host: string): LanPrinter {
+  const secure = /\.muonlan\.net$/i.test(host)
+  return {
+    host,
+    apiUrl: secure ? `https://${host}` : apiUrlFor(host),
+    name: host,
+    endpointId: null,
+    link: { phase: 'connecting' }
+  }
+}
+
+/**
  * Reads a printer's link state through its own Moonraker.
  *
  * A 404 means the printer's software has no account link (`unsupported`).

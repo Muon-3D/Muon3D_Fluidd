@@ -4,7 +4,7 @@
  * I-880 / KAN-9191: Link to my account resolves the printer the way Connect locally does.
  */
 import { beforeEach, describe, expect, it } from 'vitest'
-import PrinterEntriesMixin from '../printer-entries'
+import PrinterEntriesMixin, { linkTargetOf } from '../printer-entries'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 
@@ -52,5 +52,21 @@ describe('Link to my account resolves like Connect locally (I-880)', () => {
 
   it('nothing resolves it: disabled, "Not found on this network"', () => {
     expect(link(entry())).toMatchObject({ disabled: true, hint: 'Not found on this network' })
+  })
+
+  it('a saved printer with an unconfirmed page route and no row: aims at that host', () => {
+    const e = entry({ endpointId: null, saved: [{ apiUrl: 'http://muon-sloe-b26d.local', mdnsHost: 'muon-sloe-b26d.local' }] as never })
+    expect(linkTargetOf(e)).toEqual({ printerId: '', host: 'muon-sloe-b26d.local' })
+  })
+
+  it('a secure route with no row or nearby entry: aims at its secure name', () => {
+    const e = entry({ endpointId: null, cloud: { id: '', secure_name: 'abcdefghijklmnopqrst.muonlan.net' } as never })
+    expect(linkTargetOf(e)).toMatchObject({ host: 'abcdefghijklmnopqrst.muonlan.net' })
+  })
+
+  it('the account id is the fallback printer id, and empty strings fall through', () => {
+    const e = entry({ row: { cloudId: '' } as never, cloud: { id: 'p9' } as never })
+    expect(linkTargetOf(e)).toMatchObject({ printerId: 'p9' })
+    expect(linkTargetOf(entry({ host: '', active: null }))).toBeNull()
   })
 })
