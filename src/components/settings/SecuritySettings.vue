@@ -52,13 +52,6 @@
           >{{ p.label }}</button>
         </span>
       </can-manage-access>
-      <p
-        v-if="presetNote"
-        class="sec__note sec__note--warn"
-        data-tid="security-preset-note"
-      >
-        {{ presetNote }}
-      </p>
     </div>
 
     <div
@@ -132,13 +125,6 @@
         :label="valueLabel(k.value)"
         :reason-text="reasonFor(k)"
       />
-      <p
-        v-if="notes[k.id]"
-        class="sec__note sec__note--warn"
-        data-tid="security-note"
-      >
-        {{ notes[k.id] }}
-      </p>
     </div>
 
     <div
@@ -181,13 +167,6 @@
           :label="sw.value ? 'On' : 'Off'"
           :reason-text="switchReason(sw)"
         />
-        <p
-          v-if="notes[`switch:${sw.id}`]"
-          class="sec__note sec__note--warn"
-          data-tid="security-note"
-        >
-          {{ notes[`switch:${sw.id}`] }}
-        </p>
       </div>
     </div>
 
@@ -228,7 +207,7 @@
         v-if="!waiting"
         data-tid="security-save-count"
       >
-        {{ pending.length }} {{ pending.length === 1 ? 'change' : 'changes' }} not saved. {{ printerName }} will ask you to confirm on its screen.
+        {{ pending.length }} {{ pending.length === 1 ? 'change' : 'changes' }} not saved. {{ printerName }} may ask you to confirm on its screen.
       </p>
       <p
         v-else
@@ -297,7 +276,7 @@ import {
 import { PRESETS, currentPreset, planFor, presetLabel, type PresetId } from '@/services/permissions/presets'
 import { keep } from '@/services/gates/state'
 import { emptyStaged, pendingChanges, stageKnob, stageSwitch, withStaged, type Change, type Staged } from '@/services/permissions/staging'
-import { applyChanges, type ApplyResult } from '@/services/permissions/apply'
+import { applyChanges, saveNoteFor, type ApplyResult } from '@/services/permissions/apply'
 import { accessViewer, type AccessViewer } from '@/services/people-access/model'
 import { currentPrinterAccess, type AccessState } from '@/services/muon-access/api'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -327,10 +306,8 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   waitToken = 0
   saveNote = ''
   access: AccessState | null = null
-  notes: Record<string, string> = {}
   readonly valueLabel = valueLabel
   readonly presets = PRESETS
-  presetNote = ''
   /** This browser's choice, not the printer's: it means nothing on a page the console serves. */
   printerPage = couldHaveSecureAddress()
   autoSwitch = switchesAutomatically()
@@ -372,7 +349,6 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
    */
   stagePreset (id: PresetId) {
     if (this.locked || !this.knobs) return
-    this.presetNote = ''
     this.saveNote = ''
     for (const change of planFor(id, this.knobs)) this.staged = stageKnob(this.staged, this.knobs, change.id, change.value)
   }
@@ -410,9 +386,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
 
   discard () {
     this.staged = emptyStaged()
-    this.presetNote = ''
     this.saveNote = ''
-    this.notes = {}
   }
 
   /**
@@ -430,7 +404,6 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     const token = ++this.waitToken
     this.saving = 'save'
     this.saveNote = ''
-    this.notes = {}
     let result: ApplyResult
     try {
       result = await applyChanges({
@@ -453,25 +426,42 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     this.saving = ''
     this.waiting = false
     await this.load()
-    // What was saved is no longer staged; a refusal stays for another try; a request that ran out changed nothing.
-    const keep = result.expired ? [] : changes.filter(c => !result.saved.includes(c))
+    // What was saved is no longer staged. A refusal, or a change nobody confirmed, stays staged so nothing is lost.
     const next = emptyStaged()
-    for (const c of keep) {
+    for (const c of changes.filter(c => !result.saved.includes(c))) {
       if (c.kind === 'knob') next.knobs[c.id] = c.value
       else next.switches[c.id] = c.value
     }
     this.staged = next
-    if (result.refused.length) this.saveNote = result.refused.join(' ')
-    else if (result.expired) this.saveNote = "Nobody confirmed on the printer's screen in time. Nothing changed."
-    else this.saveNote = 'Saved.'
+    this.saveNote = saveNoteFor(result)
   }
 
+  /** The person stops waiting: nothing is thrown away. Their edits stay staged; the printer may still be confirmed on its screen. */
   stopWaiting () {
     this.waitToken++
     this.saving = ''
     this.waiting = false
-    this.saveNote = 'Stopped waiting. The printer keeps asking until its screen times out; nothing changes unless it is confirmed there.'
+    this.saveNote = 'Stopped waiting. Your edits are still here. If someone confirms on the printer, it applies them.'
+    this.load()
+  }
+
+  /** Which printer these answers belong to; a switch drops everything read, staged or being saved. */
+  get printerKey (): string {
+    return `${this.$store.state.config.apiUrl ?? ''}|${cloudState.activePrinterId ?? ''}`
+  }
+
+  @Watch('printerKey')
+  onPrinterChange () {
+    this.waitToken++ // a Save in flight stops: its next request would go to the other printer
+    this.saving = ''
+    this.waiting = false
     this.staged = emptyStaged()
+    this.saveNote = ''
+    this.access = null
+    this.knobs = null
+    this.switches = []
+    this.claimed = null
+    if (this.isMuonPrinter === true) this.load()
   }
 
   beforeDestroy () {

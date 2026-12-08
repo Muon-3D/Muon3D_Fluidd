@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyChanges, consentOf, type Reply } from '../apply'
+import { applyChanges, consentOf, saveNoteFor, type Reply } from '../apply'
 import type { Change } from '../staging'
 
 const KNOB: Change = { kind: 'knob', id: 'wifi_change', value: 'owner' }
@@ -99,5 +99,54 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
     expect(consentOf(ASK)).toEqual({ challengeId: 'c1' })
     expect(consentOf({ status: 200, data: { result: { consent_required: true, challenge_id: 'z' } } })).toEqual({ challengeId: 'z' })
     expect(consentOf({ status: 200, data: { applied: true } })).toBeNull()
+  })
+
+  it('429 while waiting is keep waiting, within the cap', async () => {
+    const r = run([ASK, { status: 429, data: {} }, { status: 200, data: {} }])
+    expect((await r.result).saved).toEqual([KNOB])
+    expect(r.sent).toHaveLength(3)
+  })
+
+  it('a 202 without a challenge_id is an error, never re-sent with an empty one', async () => {
+    const r = run([{ status: 202, data: { consent_required: true } }])
+    const out = await r.result
+    expect(out.saved).toEqual([])
+    expect(out.refused[0]).toMatch(/did not say how/)
+    expect(r.sent).toHaveLength(1)
+  })
+
+  it.each([404, 405])('%i on /apply falls back to the per-change routes', async (status) => {
+    const r = run([{ status, data: {} }, { status: 200, data: {} }])
+    expect((await r.result).saved).toEqual([KNOB])
+    expect(r.sent[1].path).toBe('/server/aux/permissions')
+  })
+
+  it('a 404 on a per-change route is a refusal naming the setting; the next change still goes', async () => {
+    const r = run([{ status: 404, data: {} }, { status: 404, data: {} }, { status: 200, data: {} }], [KNOB, SWITCH])
+    const out = await r.result
+    expect(out.refused).toEqual(["wifi_change: The printer didn't take that change."])
+    expect(out.saved).toEqual([SWITCH])
+  })
+
+  it('stops between changes in the fallback when the person stops waiting', async () => {
+    const r = run([{ status: 404, data: {} }, { status: 200, data: {} }, { status: 200, data: {} }], [KNOB, SWITCH], { cancelAfter: 1 })
+    const out = await r.result
+    expect(out.saved).toEqual([KNOB])
+    expect(out.stopped).toBe(true)
+    expect(r.sent).toHaveLength(2)
+  })
+
+  it('200 on the first change, then 202 and 410 on the second: one saved, the rest ran out', async () => {
+    const r = run([{ status: 404, data: {} }, { status: 200, data: {} }, ASK, { status: 410, data: {} }], [KNOB, SWITCH])
+    const out = await r.result
+    expect(out).toEqual({ saved: [KNOB], refused: [], expired: true, stopped: false })
+    expect(saveNoteFor(out)).toBe("1 saved. The rest weren't confirmed in time; nothing else changed.")
+  })
+
+  it('says what a Save did', () => {
+    expect(saveNoteFor({ saved: [KNOB], refused: [], expired: false, stopped: false })).toBe('Saved.')
+    expect(saveNoteFor({ saved: [], refused: [], expired: false, stopped: false })).toBe('Saved.')
+    expect(saveNoteFor({ saved: [KNOB, SWITCH], refused: ['Wi-Fi: Owner only.'], expired: true, stopped: false })).toBe("2 saved. Wi-Fi: Owner only. The rest weren't confirmed in time; nothing else changed.")
+    expect(saveNoteFor({ saved: [], refused: [], expired: true, stopped: false })).toBe("Nobody confirmed on the printer's screen in time. Nothing changed.")
   })
 })

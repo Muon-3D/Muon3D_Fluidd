@@ -7,7 +7,7 @@ import type { Change } from './staging'
  * answers 202 `{consent_required, challenge_id, expires_at, instruction}`
  * (through Moonraker it may be a 200 `{result: {consent_required, ...}}`).
  * Control then sends the same body plus `challenge_id` about every 2 s:
- *   409 not pressed yet, keep waiting · 200 applied · 403 refused at the
+ *   409 not pressed yet (so does 429), keep waiting · 200 applied · 403 refused at the
  *   panel · 410 or 404 the request ran out.
  * `POST <permissions>/apply {changes:[{kind,id,value}]}` takes every change of
  * one Save under one challenge; a printer without it (404) is sent the
@@ -64,8 +64,10 @@ const wire = (c: Change) => ({ kind: c.kind, id: c.id, value: c.value })
 /** One request that may ask on the panel: sends it, and waits out the challenge. */
 async function runOne (path: string, body: Record<string, unknown>, o: Required<Pick<ApplyOptions, 'post' | 'pollMs' | 'waitMs' | 'sleep' | 'now'>> & Pick<ApplyOptions, 'onAsk' | 'cancelled'>): Promise<ApplyOutcome | { kind: 'missing' }> {
   let reply = await o.post(path, body)
-  if (reply.status === 404) return { kind: 'missing' }
+  // No such route (or not for this method): a printer without the batch, or one that answers 403/405 for it.
+  if (reply.status === 404 || reply.status === 405) return { kind: 'missing' }
   const ask = consentOf(reply)
+  if (ask && !ask.challengeId) return { kind: 'refused', message: 'The printer asked to confirm but did not say how. Nothing changed.' }
   if (!ask) {
     if (reply.status >= 200 && reply.status < 300) return { kind: 'saved' }
     return { kind: 'refused', message: refusal(unwrap(reply.data)).message }
@@ -76,7 +78,7 @@ async function runOne (path: string, body: Record<string, unknown>, o: Required<
     await o.sleep(o.pollMs)
     if (o.cancelled?.()) return { kind: 'stopped' }
     reply = await o.post(path, { ...body, challenge_id: ask.challengeId })
-    if (reply.status === 409) continue
+    if (reply.status === 409 || reply.status === 429) continue // not pressed yet, or the printer asks to slow down
     if (reply.status === 410 || reply.status === 404) return { kind: 'expired' }
     if (reply.status === 403) return { kind: 'refused', message: refusal(unwrap(reply.data)).message }
     if (reply.status >= 200 && reply.status < 300) {
@@ -110,6 +112,7 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
     return out
   }
   for (const c of opts.changes) {
+    if (o.cancelled?.()) { out.stopped = true; break }
     const path = c.kind === 'knob' ? permissionsPath(opts.managed) : switchPath(opts.managed)
     const r = await runOne(path, { id: c.id, value: c.value }, o)
     if (r.kind === 'saved') out.saved.push(c)
@@ -122,4 +125,14 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
     }
   }
   return out
+}
+
+/** What a Save did, in the printer's words: what was saved, what was refused, what nobody confirmed. */
+export function saveNoteFor (r: ApplyResult): string {
+  if (!r.refused.length && !r.expired) return 'Saved.'
+  const parts: string[] = []
+  if (r.saved.length) parts.push(`${r.saved.length} saved.`)
+  if (r.refused.length) parts.push(r.refused.join(' '))
+  if (r.expired) parts.push(r.saved.length || r.refused.length ? "The rest weren't confirmed in time; nothing else changed." : "Nobody confirmed on the printer's screen in time. Nothing changed.")
+  return parts.join(' ')
 }

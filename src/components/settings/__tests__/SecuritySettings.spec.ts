@@ -1,3 +1,4 @@
+import Vue from 'vue'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
@@ -29,7 +30,7 @@ function mounted (apiUrl: string, post: (url: string, body: unknown) => unknown 
     computed: { isMuonPrinter: () => true, canManageAccess: () => true },
     mocks: {
       $httpClient: http,
-      $store: { state: { config: { apiUrl } }, getters: { 'config/getDisplayName': 'Boxwood' } }
+      $store: { state: Vue.observable({ config: { apiUrl } }), getters: { 'config/getDisplayName': 'Boxwood' } }
     },
     stubs: { 'locked-row': { props: ['label', 'reasonText'], template: '<div data-tid="locked-row"><span data-tid="locked-row-label">{{ label }}</span></div>' }, 'can-manage-access': { template: '<div><slot /></div>' }, 'toggle-switch': { props: ['value', 'label'], template: '<button role="switch" :aria-label="label" @click="$emit(\'input\', !value)" />' } }
   })
@@ -193,7 +194,9 @@ describe('Security settings routes', () => {
         await wrapper.find('[data-tid="security-save"]').trigger('click')
         await vi.advanceTimersByTimeAsync(2100)
         expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Nobody confirmed')
-        expect((wrapper.find('[data-knob="wifi_change"] select').element as HTMLSelectElement).value).toBe('owner_and_shared')
+        // Nothing changed on the printer, and the edit stays staged for another try.
+        expect((wrapper.find('[data-knob="wifi_change"] select').element as HTMLSelectElement).value).toBe('owner')
+        expect(wrapper.find('[data-tid="security-save-count"]').text()).toContain('1 change not saved')
       } finally {
         vi.useRealTimers()
       }
@@ -209,10 +212,50 @@ describe('Security settings routes', () => {
         await wrapper.find('[data-tid="security-save"]').trigger('click')
         await vi.advanceTimersByTimeAsync(95000)
         expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Nobody confirmed')
-        expect((wrapper.find('[data-knob="wifi_change"] select').element as HTMLSelectElement).value).toBe('owner_and_shared')
+        // Nothing changed on the printer, and the edit stays staged for another try.
+        expect((wrapper.find('[data-knob="wifi_change"] select').element as HTMLSelectElement).value).toBe('owner')
+        expect(wrapper.find('[data-tid="security-save-count"]').text()).toContain('1 change not saved')
       } finally {
         vi.useRealTimers()
       }
+    })
+
+    it('switching printers drops a Save in flight and what was staged, and reads the new printer', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const replies: Array<{ status: number, data: unknown }> = [{ status: 202, data: { consent_required: true, challenge_id: 'c1' } }]
+        const { wrapper, http } = mounted('http://boxwood.local', () => replies.shift() ?? { status: 409, data: {} })
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        expect(wrapper.find('[data-tid="security-confirming"]').exists()).toBe(true)
+        const gets = http.get.mock.calls.length
+        const posts = http.post.mock.calls.length
+        ;(wrapper.vm as any).$store.state.config.apiUrl = 'http://walnut.local'
+        await vi.advanceTimersByTimeAsync(10000)
+        expect(http.post.mock.calls.length).toBe(posts) // nothing more goes to the other printer
+        expect(wrapper.find('[data-tid="security-save-bar"]').exists()).toBe(false)
+        expect(wrapper.find('[data-tid="security-save-note"]').exists()).toBe(false)
+        expect(http.get.mock.calls.length).toBeGreaterThan(gets)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('keeps what was refused or unconfirmed staged, and says what was saved', async () => {
+      asOwner()
+      const replies = [{ status: 404, data: {} }, { status: 200, data: {} }, { status: 403, data: { detail: { message: 'Owner only.' } } }]
+      const { wrapper } = mounted('http://boxwood.local', () => replies.shift()!)
+      await settle()
+      await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+      await wrapper.find('[data-switch="hotspot_change_confirm"] button').trigger('click')
+      await wrapper.find('[data-tid="security-save"]').trigger('click')
+      await settle()
+      expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('1 saved.')
+      expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Owner only.')
+      expect(wrapper.find('[data-tid="security-save-count"]').text()).toContain('1 change not saved')
     })
   })
 })
