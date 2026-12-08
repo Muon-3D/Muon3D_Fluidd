@@ -100,6 +100,8 @@
   --m3d-stage-hi: #3a4247;
   --m3d-stage-mid: #283034;
   --m3d-stage-lo: #1b2023;
+  /* The 3D preview's flat backdrop: the Muon slicer's (slicer.muon3d.com) dark background. */
+  --m3d-preview-bg: #101719;
 }
 
 .v-application.theme--light {
@@ -122,6 +124,8 @@
   --m3d-stage-hi: #eceef0;
   --m3d-stage-mid: #d8dbdf;
   --m3d-stage-lo: #c4c8cd;
+  /* The slicer's light background. */
+  --m3d-preview-bg: #eef2f2;
 }
 
 /*

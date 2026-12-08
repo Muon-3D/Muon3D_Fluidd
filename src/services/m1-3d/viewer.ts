@@ -1,4 +1,5 @@
 import { THREE, m1, type M1Root } from './load'
+import { stageColours } from './stage-colours'
 import { PlacementSmoother } from './smooth-placement'
 import { placeModel, type Calibration, type ModelPlacement, type ModelPose } from './pose'
 import type { Toolpath } from './toolpath'
@@ -316,13 +317,6 @@ function fit (camera: THREE.PerspectiveCamera, box: THREE.Box3, target: THREE.Ve
   }
   const e = extent(hi)
   return { distance: hi, centre: [(e.x0 + e.x1) / 2, (e.y0 + e.y1) / 2] }
-}
-
-/** The stage's colours, middle out, from the theme (muon3d.scss's --m3d-stage-*). */
-function stageColours (el: Element): [string, string, string] {
-  const style = getComputedStyle(el)
-  const read = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback
-  return [read('--m3d-stage-hi', '#eceef0'), read('--m3d-stage-mid', '#d8dbdf'), read('--m3d-stage-lo', '#c4c8cd')]
 }
 
 /**
