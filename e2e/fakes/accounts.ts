@@ -124,7 +124,8 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     }
     state.loggedOut++
     state.signedIn = undefined
-    await route.fulfill({ status: 302, headers: { location: '/signin' } })
+    // Like the console: after sign-out it sends the browser to `/`.
+    await route.fulfill({ status: 302, headers: { location: '/' } })
   })
   await page.route(url => url.pathname === '/handoff', async route => {
     state.handoffs.push(route.request().url())

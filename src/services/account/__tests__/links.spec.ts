@@ -17,6 +17,12 @@ describe('account links helper', () => {
     expect(accountsHostAccountUrl('tokens')).toBe(`${ACCOUNTS_ACCOUNT_URL}/tokens`)
   })
 
+  it('never treats inherited object keys as account sections', () => {
+    vi.spyOn(accountsMod, 'accountsSignInEnabled').mockReturnValue(true)
+    expect(accountPageUrl('constructor')).toBe('/account/constructor')
+    expect(accountPageUrl('toString')).toBe('/account/toString')
+  })
+
   it('points to local /account when accounts sign-in cutover flag is off', () => {
     vi.spyOn(accountsMod, 'accountsSignInEnabled').mockReturnValue(false)
     expect(accountLinksExternal()).toBe(false)
