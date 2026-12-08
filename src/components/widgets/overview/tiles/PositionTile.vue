@@ -3,8 +3,6 @@
     tile="position"
     title="Position"
     icon="expand"
-    :state="homedText"
-    :tone="homed ? 'ok' : 'warm'"
     :class="['po', `po--${size}`]"
   >
     <template
@@ -183,13 +181,6 @@ export default class PositionTile extends Mixins(OverviewMixin) {
     return Array.isArray(p) && p.slice(0, 3).every(Number.isFinite)
   }
 
-  get homed (): boolean { return this.known && this.isHomed('XYZ') }
-
-  get homedText (): string {
-    if (this.homed) return 'Homed'
-    return this.homedAxes ? `Homed ${this.homedAxes.split('').join(' ')}` : 'Not homed'
-  }
-
   shown (i: number): string { return this.known ? this.position[i].toFixed(i === 2 ? 2 : 1) : '—' }
 
   get canHome (): boolean { return this.controlReady && !this.busy }
@@ -227,13 +218,12 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 
 <style lang="scss">
 .po__tools { display: inline-flex; align-items: center; gap: 4px; }
-/* I-870: with three title-bar buttons, a narrow tile keeps the homed state as a coloured dot (the text stays for screen readers) so the title never clips. */
-@container tile (max-width: 400px) { .po .ot__state { font-size: 0; width: 10px; height: 10px; padding: 0; flex: none; } }
-.po__tb { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 26px; height: 26px; padding: 0 4px; border-radius: 9px; background: var(--m3d-fill); color: var(--m3d-text-muted); cursor: pointer; }
-.po__tb:hover:not(:disabled) { color: var(--m3d-text); filter: brightness(1.15); }
+.po__tb { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 26px; height: 26px; padding: 0 4px; border-radius: 9px; background: var(--m3d-fill); color: var(--m3d-text); line-height: 1; cursor: pointer; }
+.po .po__tb .frame-icon { display: inline-flex; align-items: center; justify-content: center; color: inherit; }
+.po__tb:hover:not(:disabled) { filter: brightness(1.15); }
 .po__tb:disabled { opacity: 0.45; cursor: default; }
 .po__tb:focus-visible { outline: 2px solid var(--m3d-focus-ring, var(--m3d-accent)); outline-offset: 2px; }
-.po__xy { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
+.po__xy { color: var(--m3d-text); font-size: 11px; font-weight: 700; letter-spacing: 0.04em; line-height: 1; }
 .po__xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .po__axis { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0; min-height: 52px; padding: 6px 8px 6px 10px; border-radius: 14px; background: var(--m3d-surface-2); }
 .po__top { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
