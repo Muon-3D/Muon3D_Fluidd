@@ -73,6 +73,8 @@ function base (component: any, options: Record<string, any> = {}): Fixture {
       $store: store,
       $waits: waits,
       $confirm: confirm,
+      // 404 = a printer without /update/install: the install falls back to the socket call this matrix counts.
+      $httpClient: { get: vi.fn().mockResolvedValue({ status: 404 }), post: vi.fn().mockResolvedValue({ status: 404 }) },
       $route: Vue.observable({ params: { printer: 'hazel' }, fullPath: '/hazel', meta: {} }),
       $router: { push: vi.fn().mockResolvedValue(undefined) },
       $vuetify: { breakpoint: { mdAndDown: false } }
