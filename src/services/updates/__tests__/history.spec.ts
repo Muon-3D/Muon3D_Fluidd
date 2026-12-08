@@ -60,6 +60,17 @@ describe('printer history (KAN-9228)', () => {
     expect((await fetchPrinterHistory(get({ result: { history: rows } })))?.length).toBe(2)
     expect((await fetchPrinterHistory(get({ result: rows })))?.length).toBe(2)
   })
+  it('reads the real /update/history shape wrapped by Moonraker', async () => {
+    const entries = [
+      { id: 1, at: '2026-12-01T09:00:00Z', from_version: '0', to_version: '1', initiated_by: 'owner', state: 'installed', finished_at: '2026-12-01T09:30:00Z' },
+      { id: 2, at: '2026-12-03T09:00:00Z', from_version: '1', to_version: '2', initiated_by: 'muon', state: 'rolled_back', finished_at: null },
+      { id: 3, at: '2026-12-04T09:00:00Z', from_version: '1', to_version: '3', initiated_by: 'owner', state: 'not_activated', finished_at: '2026-12-04T10:00:00Z' },
+      { id: 4, at: '2026-12-05T09:00:00Z', from_version: '1', to_version: '4', initiated_by: 'owner', state: 'pending', finished_at: null }
+    ]
+    const got = await fetchPrinterHistory(vi.fn(async () => ({ status: 200, data: { result: { entries } } })))
+    expect(got?.map(e => [e.version, e.outcome])).toEqual([['3', 'failed'], ['2', 'rolled_back'], ['1', 'updated']])
+    expect(got?.[1].at).toBe(Date.parse('2026-12-03T09:00:00Z'))
+  })
   it('a failing or useless /update/history is null, never an error', async () => {
     expect(await fetchPrinterHistory(vi.fn(async () => ({ status: 404 })))).toBeNull()
     expect(await fetchPrinterHistory(vi.fn(async () => ({ status: 200, data: 'x' })))).toBeNull()

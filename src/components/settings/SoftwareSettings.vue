@@ -172,6 +172,7 @@
           <button
             type="button"
             class="cbtn cbtn--primary"
+            :disabled="knobBusy"
             data-tid="software-knob-pressed"
             @click="knobPressed"
           >
@@ -494,7 +495,10 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     await poll()
     this.loadPolicy()
     this.loadKept()
-    this.loadPrinterHistory()
+  }
+
+  beforeDestroy () {
+    if (this.knobTimer) clearTimeout(this.knobTimer)
   }
 
   async loadPrinterHistory () {
@@ -509,6 +513,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     this.fetchedHistory = null
     loadAfterPrint(this.watchedPrinter)
     loadHistory(this.watchedPrinter)
+    this.loadPrinterHistory()
   }
 
   get watchedPrinter (): string {
@@ -727,7 +732,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
       return
     }
     if (result.kind === 'knob') {
-      this.waitForKnob(result.challengeId, { target, component, from: fromVersion, to: toVersion })
+      this.waitForKnob(result.challengeId, { target, component, from: fromVersion, to: toVersion }, result.expiresAt)
       return
     }
     installStarted(fromVersion, toVersion)
@@ -803,34 +808,60 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   /** The knob press the printer asked for before it installs: its challenge, and the install it was asked for. */
   knob: { id: string, snapshot: InstallSnapshot } | null = null
+  knobBusy = false
+  knobTimer: ReturnType<typeof setTimeout> | null = null
 
-  waitForKnob (id: string | null, snapshot: InstallSnapshot) {
+  clearKnob () {
+    this.knob = null
+    if (this.knobTimer) clearTimeout(this.knobTimer)
+    this.knobTimer = null
+  }
+
+  waitForKnob (id: string | null, snapshot: InstallSnapshot, expiresAt: number | null = null) {
+    this.clearKnob()
     this.knob = id ? { id, snapshot } : null
     this.installRefusal = id
       ? `${KNOB_TEXT}, then press "I pressed it" here. Nothing starts until you do.`
       : `${KNOB_TEXT}. The printer did not give a confirmation to send back, so start it again afterwards.`
+    if (id && expiresAt) {
+      // The printer drops the confirmation when it expires: drop the prompt with it.
+      this.knobTimer = setTimeout(() => {
+        this.clearKnob()
+        this.installRefusal = 'The confirmation at the printer ran out. Press Install again.'
+      }, Math.max(0, expiresAt - Date.now()))
+    }
   }
 
   /** After the press: send the challenge back. The printer opens a new one for every plain ask, so asking again would never get past the knob. */
   async knobPressed () {
     const knob = this.knob
-    if (!knob) return
+    if (!knob || this.knobBusy) return
     const { target, component, from, to } = knob.snapshot
     if (target !== this.commandTarget || component !== this.otaKey || to !== (this.status?.target_version ?? null)) {
-      this.knob = null
+      this.clearKnob()
       this.installRefusal = 'Not sent. The printer or the update changed. Try again.'
       return
     }
-    const result = await this.begin(component, knob.id)
+    this.knobBusy = true
+    let result: StartResult
+    try {
+      result = await this.begin(component, knob.id)
+    } finally {
+      this.knobBusy = false
+    }
     if (result.kind === 'refused') {
-      this.installRefusal = `Not started. ${result.message}`
+      // Only "not accepted at the printer yet" (a 409) or a dropped connection keeps the button: the same challenge can still be sent.
+      // A 403, a 409 for an unknown, expired or changed one, and 429/503 end it: the person presses Install again.
+      const notYet = (result.status === 409 && !/ask again|changed|expired|no such|unknown/i.test(result.message)) || result.status === 0
+      if (!notYet) this.clearKnob()
+      this.installRefusal = notYet ? `Not yet. ${result.message}` : `Not started. ${result.message} Press Install again.`
       return
     }
     if (result.kind === 'knob') {
-      this.waitForKnob(result.challengeId, knob.snapshot)
+      this.waitForKnob(result.challengeId, knob.snapshot, result.expiresAt)
       return
     }
-    this.knob = null
+    this.clearKnob()
     this.installRefusal = ''
     installStarted(from, to)
     this.$router.push(this.updatingTo).catch(() => undefined)
@@ -925,7 +956,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
       return
     }
     if (result.kind === 'knob') {
-      this.waitForKnob(result.challengeId, { target, component, from: fromVersion, to: toVersion })
+      this.waitForKnob(result.challengeId, { target, component, from: fromVersion, to: toVersion }, result.expiresAt)
       return
     }
     installStarted(fromVersion, toVersion)

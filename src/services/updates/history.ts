@@ -72,17 +72,44 @@ export function printerHistory (status: AuxUpdateStatus | null): HistoryEntry[] 
 export const HISTORY_PATH = '/server/aux/update/history'
 
 /**
+ * The real /update/history row (MuonOS update_routes.py:140-149, ota_models.py:1136-1155):
+ * `{ id, at, from_version, to_version, initiated_by, state: pending|installed|rolled_back|not_activated, finished_at }`.
+ * pending is not an outcome yet and is skipped; version is the one it went to; finished_at falls back to at.
+ */
+const STATE_OUTCOME: Record<string, HistoryOutcome> = { installed: 'updated', rolled_back: 'rolled_back', not_activated: 'failed' }
+
+export function parseEntries (list: unknown): HistoryEntry[] | null {
+  if (!Array.isArray(list)) return null
+  return list
+    .map(item => {
+      const i = (item ?? {}) as { to_version?: string, state?: string, finished_at?: string | null, at?: string | null }
+      const outcome = STATE_OUTCOME[i.state ?? '']
+      const when = i.finished_at ?? i.at
+      const at = when ? Date.parse(when) : NaN
+      if (!outcome || !Number.isFinite(at)) return null
+      return { version: i.to_version ?? null, outcome, at }
+    })
+    .filter((e): e is HistoryEntry => !!e)
+    .sort((a, b) => b.at - a.at)
+    .slice(0, HISTORY_MAX)
+}
+
+/**
  * Firmware before MuonOS #635 does not put `history` on /update/status; its list is only at
- * GET /update/history (a bare array, or `{ history }`, or Moonraker's `{ result }` around either).
+ * GET /update/history: `{ entries: [...] }`, which Moonraker wraps as `{ result: { entries } }`
+ * (a bare `[{version, outcome, finished_at}]` or `{ history }` is read too).
  * null when the route fails or says nothing usable: the caller shows what this browser followed.
  */
 export async function fetchPrinterHistory (get: (url: string) => Promise<{ status: number, data?: unknown }>): Promise<HistoryEntry[] | null> {
   try {
     const r = await get(HISTORY_PATH)
     if (r.status < 200 || r.status >= 300) return null
-    let body = r.data as { result?: unknown, history?: unknown } | unknown[] | null | undefined
-    if (body && !Array.isArray(body) && 'result' in body) body = body.result as typeof body
-    if (body && !Array.isArray(body) && typeof body === 'object') body = (body as { history?: unknown }).history as unknown[]
+    let body = r.data as Record<string, unknown> | unknown[] | null | undefined
+    if (body && !Array.isArray(body) && typeof body === 'object' && 'result' in body) body = body.result as typeof body
+    if (body && !Array.isArray(body) && typeof body === 'object') {
+      if (Array.isArray(body.entries)) return parseEntries(body.entries)
+      return parseHistory(body.history)
+    }
     return parseHistory(body)
   } catch {
     return null

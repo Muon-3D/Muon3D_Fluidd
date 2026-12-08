@@ -10,9 +10,9 @@ export const START_PATH = '/server/aux/update/install'
 
 export type StartResult =
   | { kind: 'started' }
-  | { kind: 'knob', challengeId: string | null }
+  | { kind: 'knob', challengeId: string | null, expiresAt: number | null }
   | { kind: 'fallback' }
-  | { kind: 'refused', message: string }
+  | { kind: 'refused', message: string, status: number }
 
 type Post = (url: string, body: unknown, config: { validateStatus: () => boolean }) => Promise<{ status: number, data?: unknown }>
 
@@ -24,11 +24,16 @@ function messageOf (data: unknown): string {
 }
 
 /** The knob challenge the printer opened, or null when this answer is not one. */
-function consentOf (data: unknown): { challengeId: string | null } | null {
-  const body = (data && typeof data === 'object' && 'result' in data ? (data as { result: unknown }).result : data) as { consent_required?: unknown, challenge_id?: unknown } | null | undefined
+function consentOf (data: unknown): { challengeId: string | null, expiresAt: number | null } | null {
+  const body = (data && typeof data === 'object' && 'result' in data ? (data as { result: unknown }).result : data) as { consent_required?: unknown, challenge_id?: unknown, expires_at?: unknown } | null | undefined
   if (!body || typeof body !== 'object') return null
   const id = typeof body.challenge_id === 'string' && body.challenge_id !== '' ? body.challenge_id : null
-  return body.consent_required === true || id ? { challengeId: id } : null
+  // expires_at: epoch seconds or milliseconds, or an ISO time; null when absent or unreadable.
+  const raw = body.expires_at
+  let expiresAt: number | null = null
+  if (typeof raw === 'number' && Number.isFinite(raw)) expiresAt = raw < 1e12 ? raw * 1000 : raw
+  else if (typeof raw === 'string' && Number.isFinite(Date.parse(raw))) expiresAt = Date.parse(raw)
+  return body.consent_required === true || id ? { challengeId: id, expiresAt } : null
 }
 
 /**
@@ -41,14 +46,14 @@ export async function startInstall (post: Post, challengeId?: string): Promise<S
   try {
     r = await post(START_PATH, challengeId ? { challenge_id: challengeId } : {}, { validateStatus: () => true })
   } catch {
-    return { kind: 'refused', message: "The printer didn't answer, so nothing was started. Try again." }
+    return { kind: 'refused', message: "The printer didn't answer, so nothing was started. Try again.", status: 0 }
   }
   // A knob press is wanted: directly a 202, through Moonraker a 200 { result: { consent_required, challenge_id } }.
   // Nothing is installed until the request is sent again with the challenge after the press, so this is not "started".
   const consent = consentOf(r.data)
-  if (r.status === 202 || consent) return { kind: 'knob', challengeId: consent?.challengeId ?? null }
+  if (r.status === 202 || consent) return { kind: 'knob', challengeId: consent?.challengeId ?? null, expiresAt: consent?.expiresAt ?? null }
   if (r.status >= 200 && r.status < 300) return { kind: 'started' }
   if (r.status === 404 || r.status === 405) return { kind: 'fallback' }
-  if (r.status === 401 || r.status === 403) return { kind: 'refused', message: messageOf(r.data) || 'The printer did not accept this from here. Ask the owner, or start it on the printer.' }
-  return { kind: 'refused', message: messageOf(r.data) || "The printer couldn't start the update. Nothing was changed. Try again." }
+  if (r.status === 401 || r.status === 403) return { kind: 'refused', message: messageOf(r.data) || 'The printer did not accept this from here. Ask the owner, or start it on the printer.', status: r.status }
+  return { kind: 'refused', message: messageOf(r.data) || "The printer couldn't start the update. Nothing was changed. Try again.", status: r.status }
 }

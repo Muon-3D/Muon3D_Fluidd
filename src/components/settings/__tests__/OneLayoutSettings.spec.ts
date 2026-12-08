@@ -356,6 +356,25 @@ describe('Settings in one layout', () => {
     wrapper.destroy()
   })
 
+  it('KAN-9228: "I pressed it" stays for "not yet" (409) and ends on a 403 or an expired confirmation', async () => {
+    vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 200, data: { result: { consent_required: true, challenge_id: 'c1' } } })
+    const vm = wrapper.vm as any
+    await vm.install()
+    vm.$httpClient.post.mockResolvedValue({ status: 409, data: { error: { message: 'The knob has not been pressed' } } })
+    await vm.knobPressed()
+    expect(vm.knob).not.toBeNull()
+    vm.$httpClient.post.mockResolvedValue({ status: 409, data: { error: { message: 'No such confirmation for an install; ask again.' } } })
+    await vm.knobPressed()
+    expect(vm.knob).toBeNull()
+    await vm.install()
+    vm.$httpClient.post.mockResolvedValue({ status: 403, data: { error: { message: 'Refused at the printer' } } })
+    await vm.knobPressed()
+    expect(vm.knob).toBeNull()
+    wrapper.destroy()
+  })
+
   it('KAN-9228: a refused start says so and does not walk to the Updating page', async () => {
     const update = vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
     const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
