@@ -7,9 +7,9 @@
  * its edge (e2e/fakes/managedBluetooth.ts); Control's own transport, loader and bridge do the rest.
  */
 import type { Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
-import { usePrinter, PRESETS } from './printer'
-import { MOCK_PORT } from '../ports'
+import { test, expect } from '../../fixtures'
+import { usePrinter, PRESETS } from '../printer'
+import { MOCK_PORT } from '../../ports'
 
 test.use({ webgl: true })
 
