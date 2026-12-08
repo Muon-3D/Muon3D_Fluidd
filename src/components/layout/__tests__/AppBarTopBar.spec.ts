@@ -3,7 +3,8 @@ import { shallowMount } from '@vue/test-utils'
 import AppBar from '../AppBar.vue'
 
 vi.mock('@/services/flags', () => ({
-  controlHomeV3: (config?: { hosted?: boolean }) => config?.hosted === true
+  controlHomeV3: (config?: { hosted?: boolean }) => config?.hosted === true,
+  helpEnabled: () => false
 }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, activePrinterId: null, printers: [] } }))

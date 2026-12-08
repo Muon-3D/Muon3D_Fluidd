@@ -32,12 +32,6 @@
   font-size: 14px;
 }
 
-.help-not-found .cbtn--primary {
-  /* Control's theme may choose white for the accent at a 3:1 ratio. */
-  color: #000 !important;
-  color: contrast-color(var(--m3d-accent)) !important;
-}
-
 @media (max-width: 599px) {
   .help-not-found {
     padding: 18px 16px;
