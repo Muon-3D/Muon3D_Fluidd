@@ -374,7 +374,7 @@ export function planMove (
       // The shortest way round whose legs the notch rules can live with: a leg that touches the notch low down is flown over it
       // at the crossing height (the way round is never lifted over the outcrop itself).
       for (const via of routes) {
-        const pts: Array<[number, number]> = [start, ...via, end]
+        const pts: Array<[number, number]> = [start, ...via.map(v => [v[0], v[1]] as [number, number]), end]
         const touchesNotch = pts.slice(1).some((p, i) => overNotch(noGo, p[0], p[1], pad) || pathCrossesNotch(noGo, pts[i], p, pad))
         const lowest = Math.min(from.z, to.z)
         if (touchesNotch && (!zHomed || lowest < clear)) {
