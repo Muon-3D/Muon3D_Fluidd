@@ -1,0 +1,379 @@
+<template>
+  <div class="prv-wrap">
+    <h1 class="a-sr">
+      Privacy &amp; data
+    </h1>
+
+    <ACard
+      title="Crash and failure reports"
+      class="prv-span-6"
+      data-tid="privacy-reports-card"
+    >
+      <template #end>
+        <ASwitch
+          :value="autoReportsValue"
+          label="Crash and failure reports"
+          write
+          :disabled="!autoReportsSupported"
+          :pending="savingKey === 'auto_reports'"
+          data-tid="privacy-auto-reports"
+          @input="togglePref('auto_reports', $event)"
+        />
+      </template>
+      <p class="prv-copy">
+        Automatic minimal events: what failed, the version and the printer model. No files, no names. Turn off any time.
+        <span
+          v-if="!autoReportsSupported"
+          class="prv-soon"
+        > (Coming soon on this server.)</span>
+      </p>
+    </ACard>
+
+    <ACard
+      title="Product updates by email"
+      class="prv-span-6"
+      data-tid="privacy-email-card"
+    >
+      <template #end>
+        <ASwitch
+          :value="Boolean(prefs?.email_news)"
+          label="Product updates by email"
+          write
+          :disabled="!prefs"
+          :pending="savingKey === 'email_news'"
+          data-tid="privacy-email-news"
+          @input="togglePref('email_news', $event)"
+        />
+      </template>
+      <p class="prv-copy">
+        A short note when something new ships. Never more than twice a month.
+      </p>
+    </ACard>
+
+    <ACard
+      class="prv-span-12"
+      data-tid="privacy-download-card"
+    >
+      <div class="prv-row">
+        <div class="prv-row__text">
+          <h2 class="prv-h2">
+            Download your data
+          </h2>
+          <p class="prv-copy">
+            Your profile, sign-in history, printers and Library uploads as a ZIP. Ready within 24 hours.
+          </p>
+          <p
+            v-if="exportNote"
+            class="prv-status"
+            data-tid="privacy-export-status"
+          >
+            {{ exportNote }}
+          </p>
+        </div>
+        <AButton
+          size="sm"
+          write
+          :loading="requestingExport"
+          :disabled="exportPending"
+          data-tid="privacy-request-download"
+          @click="requestDownload"
+        >
+          Request download
+        </AButton>
+      </div>
+    </ACard>
+
+    <ACard
+      id="delete"
+      tone="danger"
+      class="prv-span-12"
+      data-tid="privacy-delete-card"
+    >
+      <div class="prv-row">
+        <div class="prv-row__text">
+          <h2 class="prv-h2 prv-h2--danger">
+            Delete account
+          </h2>
+          <p class="prv-copy">
+            <b>Goes:</b> your profile, passkeys, sessions, remembered chips and Library drafts.
+            <b>Stays:</b> your printers keep working; they are released from your account, so you or the next owner can add them again. Published models stay up, credited to “a former member”.
+          </p>
+        </div>
+        <AButton
+          v-if="!page.deleting.value"
+          variant="danger"
+          size="sm"
+          write
+          data-tid="privacy-delete-btn"
+          @click="openDelete"
+        >
+          Delete account…
+        </AButton>
+      </div>
+    </ACard>
+
+    <ADialog
+      :open="deleteOpen"
+      danger
+      eyebrow="Delete account"
+      title="Delete your Muon3D account?"
+      @close="deleteOpen = false"
+    >
+      <p class="prv-dlg-copy">
+        Your account is suspended now and deleted on {{ deleteDateText }}. Until then you can sign in and keep it.
+      </p>
+      <label class="prv-check">
+        <input
+          v-model="deleteConfirmed"
+          type="checkbox"
+          data-tid="delete-confirm-checkbox"
+        >
+        <span>I understand my printers are released from my account</span>
+      </label>
+      <template #actions>
+        <AButton
+          data-dialog-cancel
+          @click="deleteOpen = false"
+        >
+          Cancel
+        </AButton>
+        <AButton
+          variant="danger"
+          write
+          :disabled="!deleteConfirmed"
+          :loading="deletingBusy"
+          data-tid="delete-confirm-submit"
+          @click="confirmDelete"
+        >
+          Delete account
+        </AButton>
+      </template>
+    </ADialog>
+  </div>
+</template>
+
+<script lang="ts">
+import { computed, defineComponent, onMounted, ref, watch } from 'vue'
+import { accountsApi, ApiProblem, isUnauthorized, redirectToSignIn, type AccountExportItem, type AccountPreferences } from '../../services/account-api'
+import { epochSeconds, fullDateText } from '../../services/account-models'
+import AButton from '../../ui/AButton.vue'
+import ACard from '../../ui/ACard.vue'
+import ADialog from '../../ui/ADialog.vue'
+import ASwitch from '../../ui/ASwitch.vue'
+import { showToast } from '../../ui/toast'
+import { useAccountPage } from './page-state'
+
+export default defineComponent({
+  name: 'AccountPrivacyPage',
+  components: { AButton, ACard, ADialog, ASwitch },
+  setup () {
+    const page = useAccountPage()
+    const prefs = ref<AccountPreferences | null>(null)
+    const exportsList = ref<AccountExportItem[]>([])
+    const savingKey = ref('')
+    const requestingExport = ref(false)
+    const deleteOpen = ref(false)
+    const deleteConfirmed = ref(false)
+    const deletingBusy = ref(false)
+
+    const autoReportsSupported = computed(() => typeof prefs.value?.auto_reports === 'boolean')
+    const autoReportsValue = computed(() => (autoReportsSupported.value ? Boolean(prefs.value?.auto_reports) : true))
+
+    const latestExport = computed(() => exportsList.value[0] ?? null)
+    const exportPending = computed(() => {
+      const s = latestExport.value?.status
+      return s === 'pending' || s === 'queued' || s === 'building'
+    })
+
+    const exportNote = computed(() => {
+      const exp = latestExport.value
+      if (!exp) return ''
+      if (exp.status === 'pending' || exp.status === 'queued' || exp.status === 'building') {
+        return "Preparing your download. We'll email you when it's ready."
+      }
+      if (exp.status === 'ready') return 'Your download is ready. Check your email for the download link.'
+      if (exp.status === 'expired') return 'That download has expired.'
+      if (exp.status === 'failed') return 'That download failed.'
+      return ''
+    })
+
+    const deleteDateText = computed(() => fullDateText(Math.floor(Date.now() / 1000) + 14 * 86_400))
+
+    async function load () {
+      const [p, ex] = await Promise.all([
+        accountsApi.preferences().catch(err => (isUnauthorized(err) ? (redirectToSignIn(), null) : null)),
+        accountsApi.exports().catch(() => [])
+      ])
+      prefs.value = p
+      exportsList.value = ex ?? []
+    }
+
+    async function togglePref (key: 'auto_reports' | 'email_news', value: boolean) {
+      if (!prefs.value) return
+      const prev = prefs.value[key]
+      prefs.value = { ...prefs.value, [key]: value }
+      savingKey.value = key
+      try {
+        prefs.value = await accountsApi.setPreferences({ [key]: value })
+        const label = key === 'auto_reports' ? 'Crash reports' : 'Product emails'
+        showToast({ kind: 'success', text: `${label} turned ${value ? 'on' : 'off'}.` })
+      } catch (err) {
+        prefs.value = { ...prefs.value, [key]: prev }
+        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "That didn't save. Try again." })
+      } finally {
+        savingKey.value = ''
+      }
+    }
+
+    async function requestDownload () {
+      requestingExport.value = true
+      try {
+        const res = await page.withReauth(reauth => accountsApi.requestExport(reauth), 'Confirm it’s you to request a copy of your data.')
+        if (!res) return
+        exportsList.value = [res, ...exportsList.value]
+        showToast({ kind: 'success', text: "Download requested. We'll email you when it's ready." })
+      } catch (err) {
+        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't request download." })
+      } finally {
+        requestingExport.value = false
+      }
+    }
+
+    function openDelete () {
+      deleteConfirmed.value = false
+      deleteOpen.value = true
+    }
+
+    async function confirmDelete () {
+      if (!deleteConfirmed.value) return
+      deletingBusy.value = true
+      try {
+        const res = await page.withReauth(reauth => accountsApi.deleteAccount(reauth), 'Confirm it’s you to delete your account.')
+        if (!res) return
+        deleteOpen.value = false
+        const when = res.delete_after ? fullDateText(epochSeconds(res.delete_after) ?? Math.floor(Date.now() / 1000) + 14 * 86_400) : deleteDateText.value
+        showToast({ kind: 'success', text: `Your account will be deleted on ${when}.` })
+        await page.refreshMe()
+      } catch (err) {
+        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't schedule account deletion." })
+      } finally {
+        deletingBusy.value = false
+      }
+    }
+
+    onMounted(load)
+    watch(() => page.reloadKey.value, load)
+
+    return {
+      page,
+      prefs,
+      savingKey,
+      autoReportsSupported,
+      autoReportsValue,
+      requestingExport,
+      exportPending,
+      exportNote,
+      deleteOpen,
+      deleteConfirmed,
+      deletingBusy,
+      deleteDateText,
+      togglePref,
+      requestDownload,
+      openDelete,
+      confirmDelete
+    }
+  }
+})
+</script>
+
+<style scoped>
+.prv-wrap {
+  display: contents;
+}
+
+.a-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.prv-span-6 {
+  grid-column: span 6;
+}
+
+.prv-span-12 {
+  grid-column: span 12;
+}
+
+.prv-copy {
+  margin: 0;
+  color: var(--m3d-text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.prv-copy b {
+  color: var(--m3d-text);
+}
+
+.prv-soon {
+  color: var(--m3d-text-subtle);
+}
+
+.prv-status {
+  margin: 8px 0 0;
+  color: var(--m3d-accent-text);
+  font-size: 13px;
+}
+
+.prv-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.prv-row__text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+}
+
+.prv-h2 {
+  margin: 0;
+  font: 600 17px / 1.3 var(--m3d-font-title);
+}
+
+.prv-h2--danger {
+  color: var(--m3d-danger);
+}
+
+.prv-dlg-copy {
+  margin: 0;
+}
+
+.prv-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--m3d-text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+@media (max-width: 1099px) {
+  .prv-span-6,
+  .prv-span-12 {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 599px) {
+  .prv-row {
+    flex-direction: column;
+  }
+}
+</style>

@@ -1,0 +1,267 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type Vue from 'vue'
+import type { ComponentOptions } from 'vue'
+import { computed, defineComponent, h, provide, ref } from 'vue'
+import { ACCOUNT_PAGE_KEY, type AccountPageState } from '../views/account/page-state'
+import AccountOverviewPage from '../views/account/AccountOverviewPage.vue'
+import AccountProfilePage from '../views/account/AccountProfilePage.vue'
+import AccountSecurityPage from '../views/account/AccountSecurityPage.vue'
+import AccountSessionsPage from '../views/account/AccountSessionsPage.vue'
+import AccountAppsPage from '../views/account/AccountAppsPage.vue'
+import AccountPrintersPage from '../views/account/AccountPrintersPage.vue'
+import AccountPrivacyPage from '../views/account/AccountPrivacyPage.vue'
+import AccountNotificationsPage from '../views/account/AccountNotificationsPage.vue'
+import AccountBand from '../views/account/AccountBand.vue'
+import { signOut, resetSignOutForTests } from '../services/session'
+
+vi.mock('vue-router/composables', () => ({
+  useRoute: () => ({ path: '/account', query: {}, hash: '' }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() })
+}))
+
+function createMockContext (overrides: Partial<AccountPageState> = {}): AccountPageState {
+  const me = ref({
+    account: {
+      id: 'acc-1',
+      name: 'Jack Wilson',
+      email: 'jack@muon3d.com',
+      created_at: 1_735_689_600,
+      has_password: true,
+      two_step: true
+    },
+    email_verified: true,
+    sign_in: { password: true, passkeys: 1, identities: [], two_step: true, recovery_left: 8, email_links: true },
+    passkey_prompt: 'hidden' as const,
+    staff_suspended: false
+  })
+  const printers = ref([
+    {
+      id: 'p1',
+      name: 'Studio M1',
+      model: 'M1',
+      online: true,
+      shared: false,
+      last_seen: 1_796_000_000
+    }
+  ])
+  return {
+    me,
+    printers,
+    printersLoaded: ref(true),
+    loading: ref(false),
+    online: ref(true),
+    writesDisabled: computed(() => false),
+    deleting: computed(() => false),
+    firstLoadError: ref(null),
+    reloadKey: ref(0),
+    reauth: ref({ open: false, needsCode: false, reason: '' }),
+    reportFirstLoadError: vi.fn(),
+    retry: vi.fn(),
+    refreshMe: vi.fn(async () => {}),
+    refreshPrinters: vi.fn(async () => {}),
+    withReauth: vi.fn(async fn => fn({})),
+    submitReauth: vi.fn(),
+    cancelReauth: vi.fn(),
+    ...overrides
+  }
+}
+
+function mountInShell (Page: unknown, ctx: AccountPageState) {
+  const Host = defineComponent({
+    name: 'TestShellHost',
+    setup () {
+      provide(ACCOUNT_PAGE_KEY, ctx)
+      return () => h(Page as ComponentOptions<Vue>)
+    }
+  })
+  return mount(Host as unknown as ComponentOptions<Vue>, {
+    stubs: {
+      'router-link': defineComponent({
+        render (this: Vue, createElement): ReturnType<typeof h> {
+          return createElement('a', this.$slots.default)
+        }
+      })
+    }
+  })
+}
+
+function stubFetch () {
+  vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+    const url = String(input)
+    if (url.includes('/v1/me/events')) {
+      return new Response(JSON.stringify({
+        events: [{ id: 'e1', kind: 'sign_in', device: 'Chrome on Mac', detail: { client: 'control', method: 'passkey' }, at: 1_796_000_000 }]
+      }))
+    }
+    if (url.includes('/v1/me/activity')) {
+      return new Response(JSON.stringify({ days: [], printers: [{ id: 'p1', name: 'Studio M1' }] }))
+    }
+    if (url.includes('/v1/me/passkeys')) {
+      return new Response(JSON.stringify({
+        passkeys: [{ id: 'pk1', name: 'MacBook Pro', created_at: 1_790_000_000, last_used_at: 1_795_000_000 }]
+      }))
+    }
+    if (url.includes('/v1/me/identities')) {
+      return new Response(JSON.stringify({ identities: [] }))
+    }
+    if (url.includes('/v1/auth/providers')) {
+      return new Response(JSON.stringify({
+        providers: [
+          { id: 'google', enabled: true },
+          { id: 'apple', enabled: true },
+          { id: 'github', enabled: false, state: 'coming_soon' },
+          { id: 'microsoft', enabled: false, state: 'coming_soon' }
+        ]
+      }))
+    }
+    if (url.includes('/v1/me/sessions')) {
+      return new Response(JSON.stringify({
+        sessions: [{ id: 's1', device_label: 'Chrome on macOS', kind: 'browser', created_at: 1_795_000_000, last_used_at: 1_796_000_000, current: true }]
+      }))
+    }
+    if (url.includes('/v1/me/connected-apps')) {
+      return new Response(JSON.stringify({
+        apps: [
+          { client_id: 'fluidd', name: 'Muon3D Control', scopes: ['printers:read'], first_party: true, approved_at: 1_790_000_000 },
+          { client_id: 'third-party-1', name: 'PrintMetrics', scopes: ['printers:read'], approved_at: 1_795_000_000 }
+        ]
+      }))
+    }
+    if (url.includes('/v1/me/preferences')) {
+      return new Response(JSON.stringify({
+        preferences: { notify_security: true, notify_sharing: true, notify_product: false }
+      }))
+    }
+    if (url.includes('/v1/me/exports')) {
+      return new Response(JSON.stringify({ exports: [] }))
+    }
+    return new Response(JSON.stringify({}), { status: 404 })
+  }))
+}
+
+async function flush () {
+  await Promise.resolve()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await Promise.resolve()
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+  resetSignOutForTests()
+})
+
+describe('accounts.muon3d.com Account pages', () => {
+  it('renders AccountBand with initials avatar and member since tag', () => {
+    const w = mount(AccountBand as unknown as ComponentOptions<Vue>, {
+      propsData: { name: 'Jack Wilson', email: 'jack@muon3d.com', createdAt: 1_735_689_600 },
+      stubs: ['muon-scene']
+    })
+    expect(w.find('[data-tid="account-band-avatar"]').text().trim()).toBe('J')
+    expect(w.text()).toContain('Jack Wilson')
+    expect(w.text()).toContain('jack@muon3d.com')
+    expect(w.text()).toContain('Member since')
+    w.destroy()
+  })
+
+  it('renders Overview with printers, security check-up, spool, and NO Muon3D apps card', async () => {
+    stubFetch()
+    const w = mountInShell(AccountOverviewPage, createMockContext())
+    await flush()
+    expect(w.text()).toContain('Studio M1')
+    expect(w.text()).toContain('Security check-up')
+    expect(w.text()).toContain('Printing activity')
+    expect(w.text()).toContain('Recent sign-ins')
+    expect(w.text()).not.toContain('Your Muon3D apps')
+    w.destroy()
+  })
+
+  it('renders Profile, Security, Sessions, Apps (excluding first-party), Printers, Privacy, Notifications', async () => {
+    stubFetch()
+    const ctx = createMockContext()
+
+    const profile = mountInShell(AccountProfilePage, ctx)
+    expect(profile.text()).toContain('Jack Wilson')
+    expect(profile.text()).toContain('Verified')
+    profile.destroy()
+
+    const security = mountInShell(AccountSecurityPage, ctx)
+    await flush()
+    expect(security.text()).toContain('MacBook Pro')
+    expect(security.text()).toContain('Two-step verification')
+    expect(security.text()).toContain('Signed in with')
+    security.destroy()
+
+    const sessions = mountInShell(AccountSessionsPage, ctx)
+    await flush()
+    expect(sessions.text()).toContain('This device')
+    expect(sessions.text()).toContain('Mac')
+    sessions.destroy()
+
+    const apps = mountInShell(AccountAppsPage, ctx)
+    await flush()
+    expect(apps.text()).toContain('PrintMetrics')
+    expect(apps.text()).not.toContain('Muon3D Control')
+    apps.destroy()
+
+    const printers = mountInShell(AccountPrintersPage, ctx)
+    await flush()
+    expect(printers.text()).toContain('Studio M1')
+    printers.destroy()
+
+    const privacy = mountInShell(AccountPrivacyPage, ctx)
+    await flush()
+    expect(privacy.text()).toContain('Download your data')
+    expect(privacy.text()).toContain('Delete account')
+    privacy.destroy()
+
+    const notifications = mountInShell(AccountNotificationsPage, ctx)
+    await flush()
+    expect(notifications.text()).toContain('Sign-in alerts')
+    expect(notifications.text()).toContain('Always on')
+    notifications.destroy()
+  })
+
+  it('signOut clears stored cloud tokens and navigates once to /logout', () => {
+    localStorage.setItem('muon.cloud.token', 'tok')
+    localStorage.setItem('muon.cloud.refresh', 'ref')
+    const assign = vi.fn()
+    vi.stubGlobal('location', { assign, origin: 'https://accounts.muon3d.com', pathname: '/account', search: '', hash: '' })
+    signOut()
+    signOut()
+    expect(localStorage.getItem('muon.cloud.token')).toBeNull()
+    expect(localStorage.getItem('muon.cloud.refresh')).toBeNull()
+    expect(assign).toHaveBeenCalledTimes(1)
+    expect(assign).toHaveBeenCalledWith('/logout')
+  })
+
+  it('keeps src/accounts free of Vuetify, Vuex store, Moonraker, and hardcoded hex colours', () => {
+    const accountsRoot = resolve(__dirname, '..')
+    const files: string[] = []
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry)
+        const st = statSync(full)
+        if (st.isDirectory()) {
+          if (entry === '__tests__') continue
+          walk(full)
+        } else if (/\.(ts|vue)$/.test(entry)) {
+          files.push(full)
+        }
+      }
+    }
+    walk(accountsRoot)
+
+    for (const file of files) {
+      const text = readFileSync(file, 'utf8')
+      expect(text, `forbidden import in ${file}`).not.toMatch(/from\s+['"][^'"]*(?:vuetify|moonraker|\/store\/|@\/store)/i)
+      expect(text, `Control sign-out imported in ${file}`).not.toMatch(/beginSignOut|signOutNow/)
+      if (file.includes(`${join('views', 'account')}`) || file.includes(`${join('accounts', 'ui')}`)) {
+        expect(text, `hardcoded hex colour in ${file}`).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+      }
+    }
+  })
+})

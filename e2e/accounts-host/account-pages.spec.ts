@@ -1,0 +1,209 @@
+/**
+ * V3-SPEC §6 "Your MUON3D account" (frames 6.1–6.7, 12.2′) served on accounts.muon3d.com.
+ *
+ * Runs on both host-desktop (1440×900) and host-phone (390×844) in dark and light themes
+ * via `forEachTheme` (which verifies theme tokens and axe accessibility on every test),
+ * capturing full-page screenshots for visual review.
+ */
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { AccountsFake, serveAccounts } from '../fakes/accounts'
+import { forEachTheme } from './themes'
+
+const NOW = 1_796_000_000
+
+function seedAccount (state: AccountsFake, overrides: { passkeys?: boolean, passkeyPrompt?: 'show' | 'hidden', apps?: boolean } = {}) {
+  const withPasskeys = overrides.passkeys !== false
+  const withApps = overrides.apps !== false
+
+  const user = {
+    email: 'jack@muon3d.com',
+    name: 'Jack Wilson',
+    password: 'fixture-password',
+    twoStep: true,
+    verified: true,
+    created_at: 1_735_689_600,
+    passkeys: withPasskeys
+      ? [
+          { id: 'pk-1', name: 'MacBook Pro', created_at: NOW - 86_400 * 30, last_used_at: NOW - 3600 },
+          { id: 'pk-2', name: 'iPhone 16 Pro', created_at: NOW - 86_400 * 14, last_used_at: NOW - 86_400 * 2 }
+        ]
+      : []
+  }
+  state.accounts = [user]
+  state.signedIn = user
+  state.passkeyPrompt = overrides.passkeyPrompt ?? 'hidden'
+
+  state.printers = [
+    { id: 'prn-1', name: 'Boxwood', model: 'M1', online: true, shared: false, last_route: 'lan', last_used_at: NOW - 1800, linked_at: NOW - 86_400 * 120, share_count: 1 },
+    { id: 'prn-2', name: 'Walnut', model: 'M1', online: true, shared: true, shared_by: 'Harry C.', role: 'operator', share_id: 'sh-2', last_used_at: NOW - 7200 },
+    { id: 'prn-3', name: 'Cedar', model: 'M1', online: false, shared: false, last_seen: NOW - 86_400 * 2, last_used_at: NOW - 86_400 * 2, linked_at: NOW - 86_400 * 60 },
+    { id: 'prn-4', name: 'Hazel', model: 'M1', online: false, shared: true, shared_by: 'Sam', role: 'viewer', share_id: 'sh-4', last_seen: NOW - 86_400 * 5, last_used_at: NOW - 86_400 * 5 },
+    { id: 'prn-5', name: 'Birch', model: 'M1', online: true, shared: false, last_used_at: NOW - 86_400 * 7, linked_at: NOW - 86_400 * 40 },
+    { id: 'prn-6', name: 'Maple', model: 'M1', online: true, shared: false, last_used_at: NOW - 86_400 * 9, linked_at: NOW - 86_400 * 20 }
+  ]
+
+  state.sharesByPrinter['prn-1'] = {
+    shares: [{ id: 's-1', name: 'Harry C.', email: 'harry@muon3d.com', role: 'operator' }],
+    invites: [{ id: 'i-1', email: 'alex@example.test', role: 'viewer' }]
+  }
+
+  state.events = [
+    { id: 'ev-1', kind: 'sign_in', device: 'Chrome on macOS', place: 'London, UK', detail: { client: 'control', method: 'passkey' }, at: NOW - 600 },
+    { id: 'ev-2', kind: 'sign_in', device: 'Muon3D app on iPhone', place: 'London, UK', detail: { client: 'app', method: 'passkey' }, at: NOW - 86_400 }
+  ]
+
+  state.identities = [
+    { provider: 'google', email: 'jack@muon3d.com', created_at: NOW - 86_400 * 90 }
+  ]
+
+  state.sessions = [
+    { id: 'ses-1', device_label: 'Chrome on macOS', kind: 'browser', place: 'London, UK', created_at: NOW - 86_400 * 10, last_used_at: NOW - 30, current: true },
+    { id: 'ses-2', device_label: 'Safari on iPhone', kind: 'browser', place: 'London, UK', created_at: NOW - 86_400 * 4, last_used_at: NOW - 7200, current: false },
+    { id: 'ses-3', device: 'iPad Pro', kind: 'app', place: 'Bristol, UK', created_at: NOW - 86_400 * 20, last_used_at: NOW - 86_400 * 2, current: false }
+  ]
+
+  state.connectedApps = [
+    { client_id: 'fluidd', name: 'Muon3D Control', scopes: ['printers:read'], first_party: true, approved_at: NOW - 86_400 * 100 },
+    { client_id: 'slicer', name: 'Muon3D Slicer', scopes: ['printers:read'], approved_at: NOW - 86_400 * 100 },
+    ...(withApps
+      ? [
+          { client_id: 'home-assistant', name: 'Home Assistant', scopes: ['printers:read', 'printers:camera'], approved_at: NOW - 86_400 * 14, last_used_at: NOW - 1800 }
+        ]
+      : [])
+  ]
+
+  state.activity = {
+    days: [
+      { day: '2026-12-07', print_seconds: 14_400, prints: 3, by_printer: [{ printer_id: 'prn-1', print_seconds: 14_400, prints: 3 }] },
+      { day: '2026-12-06', print_seconds: 7_200, prints: 1, by_printer: [{ printer_id: 'prn-1', print_seconds: 7_200, prints: 1 }] }
+    ],
+    printers: [{ id: 'prn-1', name: 'Boxwood' }],
+    totals: { busiest: { printer_id: 'prn-1', print_seconds: 21_600 } }
+  }
+}
+
+async function openAccount (page: Page, path: string, setup?: (state: AccountsFake) => void) {
+  const state = new AccountsFake()
+  seedAccount(state)
+  setup?.(state)
+  await serveAccounts(page, state)
+  await page.route('**/vendor/muon3d-scenes/element.js', route => route.abort())
+  await page.goto(path)
+  await expect(page.locator('[data-tid="account-band"]')).toBeVisible({ timeout: 12_000 })
+  return state
+}
+
+async function attachShot (page: Page, info: TestInfo, name: string) {
+  await page.evaluate(() => document.fonts.ready)
+  const path = info.outputPath(`${name}.png`)
+  await page.screenshot({ path, animations: 'disabled', fullPage: true, scale: 'css' })
+  await info.attach(name, { path, contentType: 'image/png' })
+}
+
+forEachTheme(theme => {
+  test(`6.1 Overview renders full-width shell, band avatar centred (R-093), 5 printers max, check-up and spool (${theme})`, async ({ page }, info) => {
+    await openAccount(page, '/account')
+
+    // Zero horizontal overflow on both desktop (1440) and phone (390)
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
+    expect(overflow).toBeLessThanOrEqual(1)
+
+    // Band avatar letter is geometrically centred within 1 px (R-093)
+    const avatarBox = await page.locator('[data-tid="account-band-avatar"]').boundingBox()
+    const letterBox = await page.locator('[data-tid="account-band-letter"]').boundingBox()
+    expect(avatarBox).not.toBeNull()
+    expect(letterBox).not.toBeNull()
+    const ax = avatarBox!.x + avatarBox!.width / 2
+    const ay = avatarBox!.y + avatarBox!.height / 2
+    const lx = letterBox!.x + letterBox!.width / 2
+    const ly = letterBox!.y + letterBox!.height / 2
+    expect(Math.abs(ax - lx)).toBeLessThanOrEqual(1.5)
+    expect(Math.abs(ay - ly)).toBeLessThanOrEqual(1.5)
+
+    // Overview caps printers at 5 and shows "Show all 6 printers" footer
+    await expect(page.locator('[data-tid="overview-printer-row"]')).toHaveCount(5)
+    await expect(page.locator('[data-tid="overview-printers-card"]')).toContainText('6')
+    await expect(page.locator('[data-tid="overview-checkup-card"]')).toBeVisible()
+    await expect(page.locator('[data-tid="overview-spool-card"]')).toBeVisible()
+    await expect(page.locator('[data-tid="overview-signins-card"]')).toBeVisible()
+    // V3-SPEC v9: no "Your Muon3D apps" card
+    await expect(page.getByText('Your Muon3D apps')).toHaveCount(0)
+
+    await attachShot(page, info, `account-overview-${theme}`)
+  })
+
+  test(`12.2′ Overview shows muted passkey-prompt note when passkey_prompt is hidden and user has no passkeys (${theme})`, async ({ page }, info) => {
+    await openAccount(page, '/account', state => {
+      seedAccount(state, { passkeys: false, passkeyPrompt: 'hidden' })
+    })
+    await expect(page.locator('[data-tid="overview-checkup-card"]')).toContainText('Not now')
+    await attachShot(page, info, `account-overview-12-2-${theme}`)
+  })
+
+  test(`6.1″ & 6.5 Printers switches between list and cards view and opens Sharing sheet (${theme})`, async ({ page }, info) => {
+    await openAccount(page, '/account/printers')
+    await expect(page.locator('[data-tid="printers-list"]')).toBeVisible()
+    await attachShot(page, info, `account-printers-list-${theme}`)
+
+    // Open Sharing sheet for owned printer
+    await page.locator('[data-tid="printer-share-btn"]').first().click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('dialog')).toContainText('harry@muon3d.com')
+    await page.keyboard.press('Escape')
+
+    // Switch to Cards view
+    await page.getByRole('radio', { name: 'Cards' }).click()
+    await expect(page.locator('[data-tid="printers-cards"]')).toBeVisible()
+    await attachShot(page, info, `account-printers-cards-${theme}`)
+  })
+
+  test(`6.2 Sign-in & security lists passkeys, methods and Signed in with (${theme})`, async ({ page }, info) => {
+    await openAccount(page, '/account/security')
+    await expect(page.locator('[data-tid="passkey-card"]')).toHaveCount(2)
+    await expect(page.locator('[data-tid="security-methods"]')).toContainText('Two-step verification')
+    await expect(page.locator('[data-tid="email-links-switch"]')).toHaveAttribute('aria-disabled', 'true')
+    await attachShot(page, info, `account-security-${theme}`)
+  })
+
+  test(`6.3 Devices & sessions lists This device and other devices (${theme})`, async ({ page }, info) => {
+    await openAccount(page, '/account/sessions')
+    await expect(page.locator('[data-tid="sessions-list"]')).toContainText('This device')
+    await expect(page.locator('[data-tid="sessions-list"]')).toContainText('iPhone')
+    await attachShot(page, info, `account-sessions-${theme}`)
+  })
+
+  test(`6.4a & 6.4b Connected apps hides first-party Muon3D apps and shows empty state after disconnect (${theme})`, async ({ page }, info) => {
+    await openAccount(page, '/account/apps')
+    await expect(page.getByText('Muon3D Control')).toHaveCount(0)
+    await expect(page.getByText('Muon3D Slicer')).toHaveCount(0)
+    await expect(page.getByText('Home Assistant')).toBeVisible()
+    await attachShot(page, info, `account-apps-${theme}`)
+
+    // Disconnect and verify 6.4b empty state
+    await page.getByRole('button', { name: /Disconnect/i }).first().click()
+    await page.getByRole('dialog').getByRole('button', { name: /^Disconnect$/i }).click()
+    await expect(page.getByText('No external apps connected')).toBeVisible()
+    await attachShot(page, info, `account-apps-empty-${theme}`)
+  })
+
+  test(`6.6 Privacy & data shows switches, download and red danger zone (${theme})`, async ({ page }, info) => {
+    await openAccount(page, '/account/privacy')
+    await expect(page.locator('[data-tid="privacy-download-card"]')).toBeVisible()
+    await expect(page.locator('[data-tid="privacy-delete-card"]')).toBeVisible()
+    await attachShot(page, info, `account-privacy-${theme}`)
+  })
+
+  test(`Profile, Notifications and Sign out via /logout (${theme})`, async ({ page }, info) => {
+    const state = await openAccount(page, '/account/profile')
+    await expect(page.getByText('Jack Wilson').first()).toBeVisible()
+    await attachShot(page, info, `account-profile-${theme}`)
+
+    await page.goto('/account/notifications')
+    await expect(page.getByText('Sign-in alerts')).toBeVisible()
+    await attachShot(page, info, `account-notifications-${theme}`)
+
+    await page.locator('[data-tid="account-sign-out"]:visible').first().click()
+    await expect(page).toHaveURL(/\/signin/)
+    expect(state.loggedOut).toBe(1)
+  })
+})
