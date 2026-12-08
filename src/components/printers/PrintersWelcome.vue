@@ -3,7 +3,32 @@
     class="welcome"
     data-tid="printers-welcome"
   >
-    <span class="welcome__icon"><frame-icon name="printers" /></span>
+    <div
+      class="welcome__art"
+      data-tid="welcome-lattice"
+      aria-hidden="true"
+    >
+      <svg
+        class="welcome__lattice"
+        viewBox="0 0 640 148"
+        preserveAspectRatio="xMidYMin slice"
+        fill="none"
+      >
+        <line
+          x1="0"
+          y1="0.5"
+          x2="640"
+          y2="0.5"
+          class="welcome__plate"
+        />
+        <polyline
+          v-for="(pts, i) in latticeLines"
+          :key="i"
+          :points="pts"
+          class="welcome__thread"
+        />
+      </svg>
+    </div>
     <h1
       class="welcome__title"
       data-tid="page-title"
@@ -11,18 +36,28 @@
       No printers yet
     </h1>
     <p class="welcome__lead">
-      Nothing has turned up on this network. Keep this page open while your printer starts: it appears here by itself.
+      Add your first printer, or keep this page open while your printer starts: it appears here by itself.
     </p>
 
-    <button
-      type="button"
-      class="btn btn--primary"
-      data-tid="scan-printers"
-      :disabled="scanning"
-      @click="$emit('scan')"
-    >
-      {{ scanning ? 'Scanning…' : 'Scan for printers' }}
-    </button>
+    <div class="welcome__actions">
+      <button
+        type="button"
+        class="btn btn--primary"
+        data-tid="add-first-printer"
+        @click="$emit('address')"
+      >
+        Add your first printer
+      </button>
+      <button
+        type="button"
+        class="btn"
+        data-tid="scan-printers"
+        :disabled="scanning"
+        @click="$emit('scan')"
+      >
+        {{ scanning ? 'Scanning…' : 'Find printers on this network' }}
+      </button>
+    </div>
     <scan-results />
 
     <div class="welcome__search">
@@ -141,12 +176,42 @@ import ScanResults from './ScanResults.vue'
 import type { BluetoothWhy } from '@/services/muon-ble/unavailable'
 
 /**
- * The empty state (v3 section 6): a centred icon square, one bold line for
- * what is missing, one muted line for how to fix it, and the ways to find
- * the first printer.
+ * Deterministic triangular lattice of hanging threads anchored to the top plate
+ * line (V3-SPEC §0.1, §0.3, §1.6). Pure stencil lines, no fills or gradients.
+ */
+function buildLatticeLines (): string[] {
+  const lines: string[] = []
+  const count = 32
+  const width = 640
+  const stepX = width / (count + 1)
+  const stepY = 24
+  for (let i = 0; i < count; i++) {
+    const baseX = (i + 1) * stepX
+    const hops = 2 + ((i * 7 + 3) % 5)
+    let x = baseX
+    let y = 0
+    const pts: string[] = [`${x.toFixed(1)},0`]
+    for (let h = 1; h <= hops; h++) {
+      const dir = ((i + h) % 2 === 0 ? 1 : -1) * (stepX * 0.45)
+      x = Math.max(8, Math.min(width - 8, x + dir))
+      y = Math.min(138, h * stepY)
+      pts.push(`${x.toFixed(1)},${y.toFixed(1)}`)
+    }
+    lines.push(pts.join(' '))
+  }
+  return lines
+}
+
+const LATTICE_LINES = buildLatticeLines()
+
+/**
+ * The empty state (V3-SPEC §1.6): the art panel's lattice hanging from the
+ * plate line, "Add your first printer", "Find printers on this network", and
+ * the ways to reach a printer.
  */
 @Component({ components: { BluetoothWhyText, ScanResults } })
 export default class PrintersWelcome extends Vue {
+  readonly latticeLines = LATTICE_LINES
   @Prop({ type: Boolean })
   readonly signedIn?: boolean
 
@@ -183,21 +248,51 @@ export default class PrintersWelcome extends Vue {
     gap: 14px;
     max-width: 640px;
     margin: 0 auto;
-    padding-top: 40px;
+    padding-top: 16px;
     text-align: center;
   }
 
-  .welcome__icon {
-    display: inline-flex;
+  // Inverse customer-register art panel (§0.1): light paper in dark mode, dark ink in light mode.
+  .welcome__art {
+    width: 100%;
+    height: 148px;
+    overflow: hidden;
+    border-radius: 14px;
+    background: #eef3f2;
+    color: #1e7f79;
+  }
+
+  .theme--light .welcome__art {
+    background: #0d1716;
+    color: #80d6d1;
+  }
+
+  .welcome__lattice {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .welcome__plate {
+    stroke: currentColor;
+    stroke-width: 1;
+    stroke-opacity: 0.6;
+  }
+
+  .welcome__thread {
+    stroke: currentColor;
+    stroke-width: 1;
+    stroke-opacity: 0.55;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .welcome__actions {
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: center;
-    width: 64px;
-    height: 64px;
-    border-radius: 18px;
-    background: var(--m3d-surface-2);
-    color: var(--m3d-text-muted);
-
-    svg { width: 30px; height: 30px; }
+    gap: 10px;
   }
 
   .welcome__title {

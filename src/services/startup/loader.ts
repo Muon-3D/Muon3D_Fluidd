@@ -22,6 +22,24 @@ export function rememberTheme (isDark: boolean): void {
   } catch {}
 }
 
+/**
+ * The theme to start in before the printer's settings arrive (KAN-2296): the one remembered for the loader, else
+ * the device's own preference, else dark. Read each time, so a store reset lands on the same theme.
+ */
+export function rememberedDark (): boolean {
+  try {
+    const saved = localStorage.getItem(THEME_KEY)
+    if (saved === 'light') return false
+    if (saved === 'dark') return true
+  } catch {}
+  try {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches
+    }
+  } catch {}
+  return true
+}
+
 export function setLoaderProgress (p: number, doc: Document = document): void {
   doc.getElementById(LOADER_ID)?.style.setProperty('--muon-loader-progress', String(p))
 }

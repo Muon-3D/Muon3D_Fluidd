@@ -108,14 +108,17 @@ export function sessionOf (status: AuxUpdateStatus | null): UpdateSession | null
 
 /**
  * The printer is checking a new version it restarted into: it asks for a commit
- * (requires_commit) or the commit is not "committed". The top-level state
+ * (requires_commit) or the commit is pending, verifying or committing. The top-level state
  * (commit_pending, committing) is not read: MuonOS leaves commit_pending there for hours. An error left in commit
  * while its state is "committed" is an old failure and says nothing about now.
  */
 export function commitPending (status: AuxUpdateStatus | null): boolean {
   if (!status) return false
   if (status.requires_commit) return true
-  return !!status.commit?.state && status.commit.state !== 'committed'
+  // An allow-list: 'idle' (no commit ever ran, e.g. a bench-installed image), 'committed' and
+  // 'failed' are not a check under way. Reading "not committed" as pending showed 'Verifying update' forever (KAN-7476).
+  const state = status.commit?.state
+  return state === 'pending' || state === 'verifying' || state === 'committing'
 }
 
 /**

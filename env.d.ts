@@ -30,6 +30,7 @@ interface ImportMetaEnv {
   readonly VITE_CONTROL_FIRST_PAINT?: string
   readonly VITE_CONTROL_ACCOUNTS_SIGNIN?: string
   readonly VITE_CONTROL_ACCOUNTS_E2E_ORIGIN?: string
+  readonly VITE_CONTROL_HELP?: string
   readonly VITE_CONTROL_ACCOUNTS_URL?: string
   readonly VERSION: string
   readonly HASH: string

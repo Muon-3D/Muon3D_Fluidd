@@ -90,4 +90,22 @@ describe('active organisation', () => {
     expect(orgState.active).toBe(second.id)
     expect(orgState.orgs.map(org => org.id)).toEqual([second.id])
   })
+
+  it('keeps the saved active org across a reload and the first sign-in as the same account', async () => {
+    localStorage.setItem(key, second.id)
+    // A reload: a fresh module that has captured the signed-out state, then the real sign-in.
+    vi.resetModules()
+    const events = await import('@/services/muon-cloud/account-events')
+    events.announceAccount(events.SIGNED_OUT)
+    const fresh = await import('../active')
+    events.announceAccount({ signedIn: true, id: 'test-account', name: 'Example' })
+    expect(localStorage.getItem(key)).toBe(second.id)
+    await fresh.loadActiveOrg()
+    expect(fresh.orgState.active).toBe(second.id)
+    expect(localStorage.getItem(key)).toBe(second.id)
+    // A real account switch after that still clears it.
+    events.announceAccount({ signedIn: true, id: 'account-two', name: 'Two' })
+    expect(localStorage.getItem(key)).toBeNull()
+    expect(fresh.orgState.active).toBeNull()
+  })
 })

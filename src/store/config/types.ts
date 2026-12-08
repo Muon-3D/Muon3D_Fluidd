@@ -16,6 +16,8 @@ export interface ConfigState {
   hostConfig: HostConfig;
   /** Whose personal settings apply (quickCommandsKey of the signed-in account), once known. */
   personalKey: string | null;
+  /** Whether the printer's UI settings have arrived; until then the shell holds the theme it started in (KAN-2296). */
+  uiSettingsLoaded: boolean;
   /** The printer-wide values of the personal settings, as loaded, under anyone's own. */
   sharedPersonal: PersonalSettings | null;
 }

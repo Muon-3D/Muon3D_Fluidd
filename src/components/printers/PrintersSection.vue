@@ -11,11 +11,22 @@
       </slot>
       <span
         v-if="count != null"
-        class="psec__count"
-        data-tid="section-count"
-      >{{ count }}</span>
+        class="psec__count-wrap"
+      >
+        <span
+          class="psec__dot"
+          aria-hidden="true"
+        >·</span>
+        <span
+          class="psec__count"
+          data-tid="section-count"
+        >{{ count }}</span>
+      </span>
       <slot name="after" />
-      <span class="psec__grow" />
+      <span
+        class="psec__rule"
+        aria-hidden="true"
+      />
       <span
         v-if="note"
         class="psec__note"
@@ -59,18 +70,33 @@ export default class PrintersSection extends Vue {
   .psec__head {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     gap: 6px 10px;
     min-height: 32px;
   }
 
   .psec__name {
     margin: 0;
-    font-size: 20px;
-    font-weight: 700;
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
   }
 
   .psec__name--muted { color: var(--m3d-text-muted); }
+
+  .psec__count-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .psec__dot {
+    color: var(--m3d-text-subtle);
+  }
 
   .psec__count,
   .psec__note {
@@ -79,10 +105,17 @@ export default class PrintersSection extends Vue {
   }
 
   .psec__note { font-size: 13px; }
-  .psec__grow { flex: 1 1 auto; }
+
+  // Plate-line rule extending across the bench heading (V3-SPEC §1.6).
+  .psec__rule {
+    flex: 1 1 24px;
+    height: 1px;
+    background: var(--m3d-accent-line, var(--m3d-border));
+    opacity: 0.7;
+  }
 
   @media (max-width: 699px) {
-    .psec__name { font-size: 17px; }
+    .psec__name { font-size: 16px; }
     .psec__note { display: none; }
   }
 </style>
