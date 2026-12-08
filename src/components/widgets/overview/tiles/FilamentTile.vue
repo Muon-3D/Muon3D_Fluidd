@@ -5,12 +5,11 @@
     :class="['ft', `ft--${size}`]"
   >
     <filament-section
-      ref="section"
       :compact="size === 'S'"
       tid-prefix="overview-"
     />
     <button
-      v-if="spoolmanAvailable && size !== 'S'"
+      v-if="spoolmanAvailable"
       type="button"
       class="ft__spool"
       data-tid="filament-spoolman"
@@ -30,7 +29,6 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
-import FilamentActionsMixin from '@/mixins/filament-actions'
 import TileShell from './TileShell.vue'
 import FilamentSection from '@/components/control/FilamentSection.vue'
 
@@ -43,14 +41,10 @@ import FilamentSection from '@/components/control/FilamentSection.vue'
  * printer does not track them.
  */
 @Component({ components: { TileShell, FilamentSection } })
-export default class FilamentTile extends Mixins(OverviewMixin, FilamentActionsMixin) {
+export default class FilamentTile extends Mixins(OverviewMixin) {
   get spoolmanAvailable (): boolean { return !!this.$store.getters['spoolman/getAvailable'] }
 
   pickSpool () { this.$store.commit('spoolman/setDialogState', { show: true }) }
-
-  openPanel () {
-    (this.$refs.section as FilamentSection | undefined)?.openPanel()
-  }
 }
 </script>
 

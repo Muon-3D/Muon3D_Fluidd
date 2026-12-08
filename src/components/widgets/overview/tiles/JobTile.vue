@@ -52,10 +52,7 @@
         </div>
       </div>
       <first-layer-nudges v-if="size !== 'S' && !devOnlyLocked" />
-      <div
-        v-if="size !== 'S'"
-        class="jt__more"
-      >
+      <div class="jt__more">
         <button
           type="button"
           class="jt__link jt__linkbtn"
@@ -187,8 +184,9 @@ import FirstLayerNudges from '@/components/overview/FirstLayerNudges.vue'
 /**
  * The print running now, with nothing wasted under it: the part and its
  * facts, how far, the three times, and Pause and Stop. Idle, it offers the
- * last jobs to print again. Live numbers, the plate objects, the queue and
- * history are behind the three dots.
+ * last jobs to print again. Live numbers and Exclude objects are text links under the times, at
+ * every size (the objects list mounts only here); the queue and history are
+ * on the Jobs pages.
  */
 @Component({ components: { TileShell, TileDialog, ObjectsList, FirstLayerNudges } })
 export default class JobTile extends Mixins(OverviewMixin, DevGuardMixin) {
@@ -286,7 +284,7 @@ export default class JobTile extends Mixins(OverviewMixin, DevGuardMixin) {
 .jt__job { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
 .jt__job .jt__text { flex: 1 1 auto; }
 .jt__more { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-.jt__linkbtn { padding: 0; background: none; border: 0; font: inherit; font-size: 13px; cursor: pointer; }
+.jt__linkbtn { padding: 0; background: none; border: 0; font: inherit; cursor: pointer; }
 .jt__link { color: var(--m3d-accent) !important; font-size: 13px; text-decoration: none; }
 .jt__facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 0; }
 .jt__facts dt { color: var(--m3d-text-muted); font-size: 13px; }
