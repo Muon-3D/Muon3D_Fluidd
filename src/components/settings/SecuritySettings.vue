@@ -453,7 +453,8 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
       else keepStaged.switches[c.id] = c.value
     }
     this.staged = keepStaged
-    this.saveNote = refused.join(' ')
+    // A printer that applies a change at once (200, no panel step: today's MuonOS) is saved, with nothing to wait for.
+    this.saveNote = refused.length ? refused.join(' ') : open.length ? '' : 'Saved.'
     if (open.length) this.waitForPanel(open)
   }
 

@@ -137,6 +137,24 @@ describe('Security settings routes', () => {
       expect((wrapper.find('[data-knob="wifi_change"] select').element as HTMLSelectElement).value).toBe('owner_and_shared')
     })
 
+    it('a printer that applies at once (200, no panel step) is saved with nothing to wait for', async () => {
+      asOwner()
+      let list: unknown = LIST
+      const { wrapper, http } = mounted('http://boxwood.local', (_url: string, body: any) => {
+        list = { ...LIST, knobs: LIST.knobs.map(k => (k.id === body.id ? { ...k, value: body.value } : k)) }
+        return { status: 200, data: { knob: { id: body.id, value: body.value } } }
+      })
+      await settle()
+      http.get.mockImplementation(async () => ({ status: 200, data: list }))
+      await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+      await wrapper.find('[data-tid="security-save"]').trigger('click')
+      await settle()
+      expect(wrapper.find('[data-tid="security-confirming"]').exists()).toBe(false)
+      expect(wrapper.find('[data-tid="security-save-bar"]').exists()).toBe(false)
+      expect(wrapper.find('[data-tid="security-save-note"]').text()).toBe('Saved.')
+      expect((wrapper.find('[data-knob="wifi_change"] select').element as HTMLSelectElement).value).toBe('owner')
+    })
+
     it('waits for the printer\'s panel after Save (202) and clears once it reports the change', async () => {
       vi.useFakeTimers()
       try {
