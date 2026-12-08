@@ -50,8 +50,13 @@ export default class OpennessSummary extends Vue {
     this.load()
   }
 
+  /** A reconnect or a change made elsewhere (the phone, the panel) reads again: the parent's render key moves with them. */
+  @Prop({ type: [Number, String], default: 0 }) readonly refreshKey!: number | string
+
   @Watch('managed')
+  @Watch('refreshKey')
   @Watch('state.entry')
+  @Watch('state.levelsPreset')
   async load () {
     const token = ++this.token
     try {

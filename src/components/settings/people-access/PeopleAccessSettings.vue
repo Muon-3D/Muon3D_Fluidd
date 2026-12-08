@@ -378,6 +378,7 @@
         <openness-summary
           :state="state"
           :managed="managedSession"
+          :refresh-key="`${printerKey}|${renderKey}`"
         />
         <div
           class="pa-list"
@@ -1090,12 +1091,13 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
    * a switch to another printer, or a reconnect, drops it and reads again, and
    * an answer that arrives for the previous printer is ignored.
    */
-  get managedSession (): boolean {
-    return isManagedApiUrl(this.$store.state.config.apiUrl as string | null)
-  }
-
   get printerKey (): string {
     return `${this.$store.state.config.apiUrl ?? ''}|${this.cloudPrinterId ?? ''}`
+  }
+
+  /** This session reaches the printer through the managed route (/muon-link), not the LAN. */
+  get managedSession (): boolean {
+    return isManagedApiUrl(this.$store.state.config.apiUrl as string | null)
   }
 
   @Watch('printerKey')

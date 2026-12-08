@@ -1,5 +1,5 @@
 import type { AccessEntry, LevelsPreset } from '@/services/muon-access/api'
-import { presetLabel, type PresetState } from '@/services/permissions/presets'
+import { PRESETS, presetLabel, type PresetState } from '@/services/permissions/presets'
 
 /**
  * "How open is this printer" (KAN-9230 PR A): one plain statement that ties
@@ -20,11 +20,12 @@ const ENTRY_TEXT: Record<AccessEntry, string> = {
   protected: 'Protected: only people you have let in can get in.'
 }
 
+/** The Security section's own blurbs (services/permissions/presets), so the two places say the same thing. */
 const PRESET_TEXT: Record<string, string> = {
-  open: 'Anyone who can reach it may change its settings.',
-  protected: 'The owner and the people you share it with may change its settings; the hotspot and developer mode stay with the owner.',
-  'locked-down': 'Only the owner may change its settings.',
-  custom: 'Its settings are not one of the three presets.'
+  open: PRESETS.find(p => p.id === 'open')!.blurb,
+  protected: PRESETS.find(p => p.id === 'protected')!.blurb,
+  'locked-down': "Only the owner can use any of the printer's Security settings.",
+  custom: 'Its Security settings are not one of the three presets, so some may be more open than others.'
 }
 
 const LEVEL_WORDS: Record<string, string> = { relaxed: 'Relaxed', standard: 'Standard', strict: 'Strict' }
@@ -33,13 +34,15 @@ const LEVEL_WORDS: Record<string, string> = { relaxed: 'Relaxed', standard: 'Sta
 export function opennessOf (entry: AccessEntry | null | undefined, preset: PresetState | null, levels: LevelsPreset | string | null | undefined): Openness | null {
   if (entry !== 'open' && entry !== 'protected') return null
   const lines: Openness['lines'] = [{ id: 'entry', label: 'Who can get in', text: ENTRY_TEXT[entry] }]
-  if (preset) lines.push({ id: 'preset', label: 'Who can change settings', text: `${presetLabel(preset)}. ${PRESET_TEXT[preset]}` })
+  if (preset) lines.push({ id: 'preset', label: 'Security setting', text: `${presetLabel(preset)}. ${PRESET_TEXT[preset]}` })
   if (levels) lines.push({ id: 'levels', label: 'Access levels', text: `${LEVEL_WORDS[levels] ?? levels}.` })
-  const entryWord = entry === 'open' ? 'open' : 'protected'
-  const headline = preset && preset !== 'custom' && preset !== entry && preset !== 'locked-down'
-    ? `Entry is ${entryWord}, but its settings follow the ${presetLabel(preset)} preset.`
-    : preset === 'locked-down'
-      ? `Entry is ${entryWord}, and only the owner may change its settings.`
-      : `This printer is ${entryWord}.`
+  const word = entry === 'open' ? 'open' : 'protected'
+  // Said only as far as it is known: no preset read (loading, refused, failed) is just the entry; a custom mix is not "protected".
+  let headline: string
+  if (!preset) headline = `Entry is ${word}.`
+  else if (preset === 'locked-down') headline = `Entry is ${word}, and only the owner may use its Security settings.`
+  else if (preset === 'custom') headline = entry === 'protected' ? 'Entry is protected; some settings are not.' : 'Entry is open; its Security settings are custom.'
+  else if (preset === entry) headline = `This printer is ${word}.`
+  else headline = `Entry is ${word}, but its Security settings follow the ${presetLabel(preset)} preset.`
   return { headline, lines }
 }
