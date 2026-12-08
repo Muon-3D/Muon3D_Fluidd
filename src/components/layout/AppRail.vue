@@ -103,7 +103,7 @@
                 data-tid="route-icon"
                 :data-route-icon="routeIcon"
                 small
-                :class="remote ? 'app-rail__route-icon--remote' : 'app-rail__route-icon'"
+                :class="[remote ? 'app-rail__route-icon--remote' : 'app-rail__route-icon', { 'app-rail__route-icon--dim': routeIconDim }]"
               />
               <span v-if="!compact">{{ routeTitle }}</span>
               <frame-icon
@@ -190,6 +190,10 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
 
   get routeTitle (): string {
     return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : networkRouteLabel()
+  }
+
+  get routeIconDim (): boolean {
+    return this.remote && this.routeTitle === 'Not connected'
   }
 
   get routeDetail (): string {
@@ -312,6 +316,10 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
 
   .app-rail__route-icon--remote {
     color: var(--m3d-accent);
+  }
+
+  .app-rail__route-icon--dim {
+    opacity: 0.5;
   }
 
   .app-rail__route-detail {

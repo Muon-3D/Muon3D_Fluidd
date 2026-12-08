@@ -54,12 +54,17 @@ export function managedNetworkUrl (method: string | undefined, url: string | und
   const route = ROUTES.find(r => r.method === verb && r.path === match[1])
   if (!route) return null
   // muon-link takes exactly `ssid=<name>` where it takes a query, and nothing on the others.
+  // Its aux_query validator accepts only RFC 3986 unreserved bytes plus `%`, so encode [!'()*] too.
   let query = ''
   if (route.ssid) {
     const ssid = new URLSearchParams(match[2] ?? '').get('ssid')
-    if (ssid) query = `?ssid=${encodeURIComponent(ssid)}`
+    if (ssid) query = `?ssid=${encodeSsid(ssid)}`
   }
   return `${MANAGED_NETWORK_PREFIX}${route.link ?? route.path}${query}`
+}
+
+function encodeSsid (ssid: string): string {
+  return encodeURIComponent(ssid).replace(/[!'()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
 }
 
 /** What a refusal by muon-link's own network rules or an older muon-link means for the person. */
@@ -89,7 +94,7 @@ export function managedNetworkProblem (error: unknown, what = 'Wi-Fi'): ManagedN
   const code = typeof detail.code === 'string' ? detail.code : typeof body.error === 'string' ? body.error : ''
   if (response.status === 403 && PATH_RULES(what)[code]) return { kind: 'path-rule', message: PATH_RULES(what)[code] }
   if (response.status === 403 && NOT_ALLOWED[code]) return { kind: 'not-allowed', message: NOT_ALLOWED[code](what) }
-  // An older muon-link has no such route: a bare 404 with no body of ours.
-  if (response.status === 404 && !code) return { kind: 'not-available', message: notAvailable(what) }
+  // An older muon-link (or one without this route) answers a bare 404 or `{"error":"not_found"}`.
+  if (response.status === 404 && (!code || code === 'not_found')) return { kind: 'not-available', message: notAvailable(what) }
   return null
 }

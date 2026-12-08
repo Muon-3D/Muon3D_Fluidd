@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Vendored from @muon3d/printer-client 0.5.0 (src/bridge/host.ts), Copyright 2026 Muon 3D
+// Vendored from @muon3d/printer-client 0.6.0 (src/bridge/host.ts), Copyright 2026 Muon 3D
 // Technologies Limited, under the Apache License 2.0 (vendor/printer-client/LICENSE and NOTICE). Changed for
 // Fluidd by tools/vendor-printer-client.cjs: relative imports without ".ts"; Object.hasOwn as hasOwnProperty.call.
 // The host's side of printer-bridge/1 (protocol.ts), without a framework: the page that frames a printer client (Fluidd's
@@ -60,6 +60,10 @@
 // - Models handed over (0.5.0): modelsOpen() sends the person's model files as models.open, read first, only to a
 //   client whose hello listed `models.open`, and says whether it did, so a host can tell the person to add them by
 //   hand in an older client.
+// - Many printers (0.6.0): when the adapter provides `printMany`, the helper grants `print.many` and answers its
+//   requests through it, naming no printer (a switch of the host's selected printer never ends one). Each progress
+//   report is validated (parseManyProgress) and sent as `{ many: ... }`, and the answer is read as a client reads it
+//   (parseManyResult). Closing the picker before sending rejects with `cancelled`.
 //
 // An adapter's error reaches the frame as it is only when it is a PrinterError (errors/kinds.ts), so a host that maps
 // its printer's answers with errors/parse.ts passes the printer's own words through. Any other error (a fetch's, a
@@ -87,6 +91,8 @@ import {
   parseLibraryProject,
   parseLibrarySaved,
   parseLibraryStatus,
+  parseManyProgress,
+  parseManyResult,
   parseModelsOpen,
   parseRequest,
   type BridgeError,
@@ -104,6 +110,9 @@ import {
   type LibrarySave,
   type LibrarySaved,
   type LibraryStatus,
+  type ManyPrintParams,
+  type ManyProgress,
+  type ManyResult,
   type ModelsOpen,
   type OpRequest,
   type PlateClearAsk,
@@ -158,6 +167,8 @@ export interface HostAdapter {
   confirm(request: ConfirmRequest): Promise<ConfirmAnswer>;
   /** The status feed of `key`, or null when the host has none. */
   status(key: string): StatusFeed | null;
+  /** Sends a sliced plate to one or more printers picked in the host's own dialog (0.6.0). Given, the welcome grants `print.many`. */
+  printMany?(params: ManyPrintParams, progress: (step: ManyProgress) => void, signal: AbortSignal): Promise<ManyResult>;
 }
 
 /**
@@ -410,6 +421,7 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
       ...(options.onMaterial ? ['printer.material'] : []),
       ...(options.library ? ['library'] : []),
       ...(options.account ? ['account'] : []),
+      ...(adapter.printMany ? ['print.many'] : []),
     ]),
   ];
   const now = options.now ?? (() => Date.now());
@@ -669,7 +681,10 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
       if (running && running.printer === req.printer && running.cancellable) running.abort.abort(CANCELLED);
       return answer(s, req.op, id, req.printer, {});
     }
-    if (req.printer === null) return req.op === 'account.status' || req.op === 'account.assertion' ? account(s, id, req) : library(s, id, req);
+    if (req.printer === null) {
+      if (req.op === 'print.many') return printMany(s, id, req);
+      return req.op === 'account.status' || req.op === 'account.assertion' ? account(s, id, req) : library(s, id, req);
+    }
     const sel = selectedAs(req.printer);
     if (!sel) return fail(s, req.op, id, req.printer, printerChangedError());
     if (WRITES.includes(req.op)) {
@@ -832,7 +847,20 @@ export function createBridgeHost(options: BridgeHostOptions): BridgeHost {
     accountIdent = ident;
   };
 
-  const library = (s: Session, id: number, req: Exclude<Extract<OpRequest, { printer: null }>, { op: 'account.status' | 'account.assertion' }>): Promise<void> | void => {
+  const printMany = (s: Session, id: number, req: Extract<OpRequest, { op: 'print.many' }>): Promise<void> | void => {
+    const handler = adapter.printMany;
+    if (!handler) return fail(s, req.op, id, null, { kind: 'unsupported', message: 'The host does not support printing to many printers' });
+    const { op: _op, printer: _printer, ...params } = req;
+    return run(s, id, req.op, null, async (signal) => {
+      const progress = (step: ManyProgress) => {
+        const valid = parseManyProgress(step);
+        if (valid && session === s && !signal.aborted) post(s, { v: 1, re: id, printer: null, progress: { many: valid } });
+      };
+      return checked(parseManyResult(await handler(params, progress, signal)), req.op);
+    });
+  };
+
+  const library = (s: Session, id: number, req: Exclude<Extract<OpRequest, { printer: null }>, { op: 'account.status' | 'account.assertion' | 'print.many' }>): Promise<void> | void => {
     const lib = options.library;
     if (!lib) return fail(s, req.op, id, null, { kind: 'unsupported', message: 'The host has no Library' });
     switch (req.op) {

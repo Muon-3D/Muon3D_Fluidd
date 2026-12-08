@@ -5,6 +5,16 @@ export interface TypedBatch {
   restarts: boolean;
   onlyRestarts: boolean;
   savesConfig: boolean;
+  /** Every command is one Klipper still takes after a shutdown or error (KAN-2040). */
+  onlyRecovery: boolean;
+}
+
+/** What still works once Klipper has shut down or stopped with an error: the restarts, STATUS and the emergency stop (KAN-2040). */
+export const RECOVERY_COMMANDS = ['FIRMWARE_RESTART', 'RESTART', 'STATUS', 'M112'] as const
+
+export function isRecoveryCommand (command: string): boolean {
+  // Exact names: Klipper reads "FIRMWARE_RESTART 1" as another command, so it is not a recovery one.
+  return (RECOVERY_COMMANDS as readonly string[]).includes(command.trim().toUpperCase())
 }
 
 /** Klipper gcode.py command detection, including numbered lines. Not macro expansion. */
@@ -47,10 +57,14 @@ export function inspectTypedGcode (script: string, configfile?: SensorConfigFile
   let restarts = false
   let onlyRestarts = true
   let savesConfig = false
+  let onlyRecovery = true
+  let hasCommand = false
   for (const original of script.split('\n')) {
     const line = original.trim()
     const command = commandOf(line)
     if (!command) continue
+    hasCommand = true
+    if (!isRecoveryCommand(command)) onlyRecovery = false
     if (['RESTART', 'FIRMWARE_RESTART'].includes(command)) {
       restarts = true
       continue
@@ -72,11 +86,12 @@ export function inspectTypedGcode (script: string, configfile?: SensorConfigFile
     }
     const args = parameters(line.slice(start, end))
     if (!args?.SENSOR || !/^[+-]?\d+$/.test(args.ENABLE ?? '')) {
-      return { refusal: 'Not sent. Check the sensor name and ENABLE value. Control cannot safely check this sensor command.', restarts, onlyRestarts, savesConfig }
+      return { refusal: 'Not sent. Check the sensor name and ENABLE value. Control cannot safely check this sensor command.', restarts, onlyRestarts, savesConfig, onlyRecovery }
     }
     if (!sensorCommand(args.SENSOR, Number(args.ENABLE) !== 0, configfile)) {
-      return { refusal: 'Not sent. This sensor starts the automatic filament load, or its settings have not loaded yet. Control keeps it on.', restarts, onlyRestarts, savesConfig }
+      return { refusal: 'Not sent. This sensor starts the automatic filament load, or its settings have not loaded yet. Control keeps it on.', restarts, onlyRestarts, savesConfig, onlyRecovery }
     }
   }
-  return { refusal: null, restarts, onlyRestarts, savesConfig }
+  // A script with nothing to run (only comments) is not a recovery one.
+  return { refusal: null, restarts, onlyRestarts, savesConfig, onlyRecovery: hasCommand && onlyRecovery }
 }

@@ -44,8 +44,10 @@ describe('Overview page', () => {
   it('gives each cell its widths for the three screen sizes', () => {
     const store = tileStore()
     const w = mount(Overview, tileMount(store, { stubs: { ...tileMount(store).stubs, ...heavy } }))
-    const style = w.find('[data-cell="mode"]').attributes('style')
-    expect(style).toContain('--span: 5'); expect(style).toContain('--tablet: 6'); expect(style).toContain('--phone: 2')
+    for (const id of ['hotend', 'bed', 'position', 'mode']) {
+      const style = w.find(`[data-cell="${id}"]`).attributes('style')
+      expect(style).toContain('--span: 3'); expect(style).toContain('--tablet: 6'); expect(style).toContain('--phone: 2')
+    }
     w.destroy()
   })
 })

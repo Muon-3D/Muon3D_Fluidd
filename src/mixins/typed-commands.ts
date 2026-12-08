@@ -1,13 +1,34 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
 import { SocketActions } from '@/api/socketActions'
-import { inspectTypedGcode } from '@/services/console/typed-gcode'
+import { inspectTypedGcode, RECOVERY_COMMANDS } from '@/services/console/typed-gcode'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerIdentity } from '@/services/printer-identity'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { grantedRoleFor } from '@/services/muon-ble/granted-role'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
+
+/** Shared check for whether this client may send printer control commands (used by TypedCommandsMixin and auto-recovery). */
+export function commandControlAvailableFor (store: { state: { config?: { apiUrl?: string } }; getters: Record<string, any> }): boolean {
+  return controlAvailable({
+    socketConnected: !!store.getters['socket/getConnectionState'],
+    apiConnected: !!store.getters['socket/getApiConnected'],
+    authenticated: !!store.getters['auth/getAuthenticated']
+  }, store.state.config?.apiUrl)
+}
+
+function controlAvailable (flags: { socketConnected: boolean; apiConnected: boolean; authenticated: boolean }, apiUrl?: string): boolean {
+  if (!flags.socketConnected || !flags.apiConnected || !flags.authenticated) return false
+  const remote = isManagedApiUrl(apiUrl)
+  if (remote !== printerTransportBinding.remote) return false
+  if (!remote) return true // Existing LAN authentication; Moonraker remains the authority.
+  const held = cloudState.printers.find(p => p.id === cloudState.activePrinterId)
+  if (held) return held.role === 'operator'
+  // No account holds it: an Open printer's Operator guest over Bluetooth (D-166, KAN-4309). Never over the relay.
+  const id = cloudState.activePrinterId
+  return !!id && remoteRouteLabel(id) === 'Via Bluetooth' && grantedRoleFor(id) === 'operator'
+}
 
 /** Typed entry points share this preflight/send path; panel-generated G-code stays in StateMixin. */
 @Component
@@ -24,19 +45,29 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
   }
 
   get commandControlAvailable (): boolean {
-    if (!this.socketConnected || !this.apiConnected || !this.authenticated) return false
-    const remote = isManagedApiUrl(this.$store.state.config.apiUrl)
-    if (remote !== printerTransportBinding.remote) return false
-    if (!remote) return true // Existing LAN authentication; Moonraker remains the authority.
-    const held = cloudState.printers.find(p => p.id === cloudState.activePrinterId)
-    if (held) return held.role === 'operator'
-    // No account holds it: an Open printer's Operator guest over Bluetooth (D-166, KAN-4309). Never over the relay.
-    const id = cloudState.activePrinterId
-    return !!id && remoteRouteLabel(id) === 'Via Bluetooth' && grantedRoleFor(id) === 'operator'
+    return controlAvailable({
+      socketConnected: !!this.socketConnected,
+      apiConnected: !!this.apiConnected,
+      authenticated: !!this.authenticated
+    }, this.$store.state.config?.apiUrl)
+  }
+
+  /**
+   * Klipper has shut down or stopped with an error. It stops reporting then, so the
+   * print state it last sent (printing, busy) is stale and must not block recovery (KAN-2040).
+   */
+  get klippyHalted (): boolean {
+    return !!this.klippyConnected && ['shutdown', 'error'].includes((this.klippyState ?? '').toLowerCase())
+  }
+
+  get haltedRefusal (): string {
+    const how = (this.klippyState ?? '').toLowerCase() === 'error' ? 'stopped with an error' : 'shut down'
+    return `Not sent. Klipper has ${how}. Only ${RECOVERY_COMMANDS.slice(0, -1).join(', ')} and ${RECOVERY_COMMANDS[RECOVERY_COMMANDS.length - 1]} work until it restarts.`
   }
 
   get restartRefusal (): string {
     if (!this.commandControlAvailable) return 'Not sent. Connect to a printer you can control first.'
+    if (this.klippyHalted) return ''
     if (this.printerBusy) return 'Not sent. Wait until the printer has finished and is no longer paused or busy.'
     // A known Klipper error/shutdown can be recovered even before print status loads.
     if (this.printerState === 'loading' && !['error', 'shutdown'].includes(this.klippyState.toLowerCase())) return 'Not sent. Wait for the printer status before restarting.'
@@ -73,6 +104,10 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
       this.commandRefusal = 'Not sent. Klipper is not connected.'
       return false
     }
+    if (this.klippyHalted && !batch.onlyRecovery) {
+      this.commandRefusal = this.haltedRefusal
+      return false
+    }
     if (batch.restarts && !await this.confirmCommandRestart()) return false
     if (batch.savesConfig && (!this.klippyConnected || !this.klippyReady)) {
       this.commandRefusal = 'Not sent. Klipper must be running to save settings.'
@@ -80,6 +115,10 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     }
     if (!this.klippyConnected && !batch.onlyRestarts) {
       this.commandRefusal = 'Not sent. Klipper is not connected.'
+      return false
+    }
+    if (this.klippyHalted && !batch.onlyRecovery) {
+      this.commandRefusal = this.haltedRefusal
       return false
     }
     // Re-read config after a confirmation as well as connection, identity and busy state.

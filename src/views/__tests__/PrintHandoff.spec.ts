@@ -13,7 +13,11 @@ const mocks = vi.hoisted(() => ({
   versions: vi.fn(),
   publication: vi.fn(),
   remember: vi.fn(),
-  start: vi.fn(async () => {})
+  start: vi.fn(async () => {}),
+  confirm: vi.fn(async () => true)
+}))
+vi.mock('@/services/jobs/preprint', () => ({
+  preprintFor: vi.fn(async (_vm: unknown, file: string) => ({ printer: 'Hazel', file, estimate: null, wants: null, loaded: { loaded: true, name: null, colour: null } }))
 }))
 
 vi.mock('@/mixins/printer-rows', async () => {
@@ -47,7 +51,7 @@ function mount (query: Record<string, string> = {}) {
   const replace = vi.spyOn(router, 'replace')
   const wrapper = shallowMount(PrintHandoff, {
     router,
-    mocks: { $store: { state: { printer: { printer: {} } }, getters: {}, dispatch: vi.fn() } },
+    mocks: { $store: { state: { printer: { printer: {} }, config: {} }, getters: {}, dispatch: vi.fn() }, $confirm: mocks.confirm },
     stubs: { CloudAccountDialog: true }
   })
   const vm = wrapper.vm as any
@@ -59,7 +63,7 @@ function mount (query: Record<string, string> = {}) {
 beforeEach(() => {
   mocks.rows = [row('active', true), row('other', false)]
   mocks.upload.mockClear(); mocks.fetchOwn.mockClear(); mocks.downloadShared.mockClear(); mocks.start.mockClear()
-  mocks.remember.mockClear()
+  mocks.remember.mockClear(); mocks.confirm.mockReset().mockResolvedValue(true)
   mocks.item.mockReset().mockResolvedValue({ id: 'item', name: 'Owner part' })
   mocks.versions.mockReset().mockResolvedValue({ versions: [{ number: 3, files: [{ id: 'file', role: 'gcode', setup, size_bytes: 3, format: 'gcode', encoding: 'identity', sha256: 'a'.repeat(64) }] }] })
   mocks.publication.mockReset().mockResolvedValue({ title: 'Community part', version: 3, files: [{ id: 'public-file', role: 'gcode', setup, size_bytes: 3, format: 'gcode', encoding: 'identity', sha256: 'b'.repeat(64) }] })
@@ -188,5 +192,37 @@ describe('Print hand-off target safety', () => {
     vm.chosen = 'other'
     await vm.openSelected()
     expect(router.push).toHaveBeenCalledWith({ path: '/other-slug/print', query: { library: 'item', file: 'file', version: '3', printer: 'other' } })
+  })
+
+  it('asks the shared pre-print checklist before the start, and sends it only after Start', async () => {
+    const { vm } = mount()
+    vm.chosen = 'active'
+    await Vue.nextTick()
+    await vm.upload()
+    let answer: (v: boolean) => void = () => {}
+    mocks.confirm.mockImplementationOnce(() => new Promise<boolean>(resolve => { answer = resolve }))
+    const started = vm.start()
+    await Vue.nextTick(); await Vue.nextTick()
+    expect(mocks.confirm).toHaveBeenCalledWith('', expect.objectContaining({
+      buttonTrueText: 'Start print',
+      preprint: expect.objectContaining({ printer: 'Hazel', file: 'part.gcode', wants: null })
+    }))
+    expect(mocks.start).not.toHaveBeenCalled()
+    answer(true)
+    await started
+    expect(mocks.start).toHaveBeenCalledWith('/printer/print/start', { filename: 'part.gcode' }, { timeout: 150000 })
+  })
+
+  it('Cancel on the checklist sends nothing and remembers no run', async () => {
+    const { vm } = mount()
+    vm.chosen = 'active'
+    await Vue.nextTick()
+    await vm.upload()
+    mocks.confirm.mockResolvedValueOnce(false)
+    mocks.remember.mockClear()
+    await vm.start()
+    expect(mocks.start).not.toHaveBeenCalled()
+    expect(mocks.remember).not.toHaveBeenCalled()
+    expect(vm.busy).toBe(false)
   })
 })

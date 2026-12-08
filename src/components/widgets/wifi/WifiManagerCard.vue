@@ -131,7 +131,7 @@
           </dl>
           <div class="wf__now-acts">
             <span
-              v-if="disconnectIsPanelOnly"
+              v-if="!remote && disconnectIsPanelOnly"
               class="wf__note"
               data-tid="wifi-disconnect-panel"
             >{{ panelOnlyNote }}</span>

@@ -51,7 +51,7 @@
           </button>
         </div>
         <section
-          v-if="!klippyReady"
+          v-if="showKlippyAlert"
           class="muon-notices__alert muon-notices__alert--error"
           data-tid="notice-klippy"
         >
@@ -98,9 +98,16 @@
             />
             <span class="muon-notices__when">{{ $filters.formatRelativeTimeToNow(n.timestamp * 1000) }}</span>
             <span
-              v-if="n.to || n.type === 'announcement'"
+              v-if="n.to || n.type === 'announcement' || n.action"
               class="muon-notices__links"
             >
+              <button
+                v-if="n.action"
+                type="button"
+                class="muon-notices__link muon-notices__link--action"
+                :data-tid="n.action.tid || 'notice-action'"
+                @click="runAction(n)"
+              >{{ n.action.label }}</button>
               <template v-if="n.to">
                 <router-link
                   v-if="!n.to.startsWith('http')"
@@ -196,6 +203,7 @@ import { cloudState, printerName } from '@/services/muon-cloud/state'
 import { dayText } from '@/services/account/model'
 import { markNoticeRead, noticeState, watchNotices } from '@/services/muon-cloud/notices'
 import type { AppNotification } from '@/store/notifications/types'
+import { runNotificationAction } from '@/services/notifications/actions'
 import isSetAppBadgeSupported from '@/util/is-set-app-badge-supported'
 import linkExternalUrls from '@/util/link-external-urls'
 import { Globals } from '@/globals'
@@ -278,8 +286,16 @@ export default class NoticesBell extends Mixins(StateMixin) {
     return groups
   }
 
+  get hasRecoveryNotification (): boolean {
+    return this.printerNotifications.some(n => n.id === 'klipper-recovery')
+  }
+
+  get showKlippyAlert (): boolean {
+    return !this.klippyReady && !this.hasRecoveryNotification
+  }
+
   get klippyDown (): boolean {
-    return this.printer && !this.klippyReady
+    return this.printer && this.showKlippyAlert
   }
 
   get printerCount (): number {
@@ -358,6 +374,12 @@ export default class NoticesBell extends Mixins(StateMixin) {
 
   snooze (n: AppNotification, wake_time: number) {
     this.$store.dispatch('announcements/dismiss', { entry_id: n.id, wake_time })
+  }
+
+  async runAction (n: AppNotification) {
+    if (!n.action?.runKey) return
+    this.menu = false
+    await runNotificationAction(n.action.runKey, this.$confirm)
   }
 
   linkExternalUrls = linkExternalUrls
@@ -522,6 +544,11 @@ export default class NoticesBell extends Mixins(StateMixin) {
   .muon-notices__link {
     background: var(--m3d-surface-2);
     color: var(--m3d-text) !important;
+  }
+
+  .muon-notices__link--action {
+    background: var(--m3d-accent);
+    color: var(--m3d-on-accent, #fff) !important;
   }
 
   .muon-notices__links {

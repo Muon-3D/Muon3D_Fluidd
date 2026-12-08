@@ -1,11 +1,15 @@
+import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bluetoothLinkUp, bluetoothRouteFor, cappedSegment, MAX_WRITE_SEGMENT, openBleLink, releaseBluetoothLink, stopUsingBluetoothFor, takesBleLinks, useBluetoothFor, wantsBluetoothFor } from '../link'
+import { bluetoothCarrying, bluetoothLinkUp, bluetoothRouteFor, cappedSegment, MAX_WRITE_SEGMENT, noteBluetoothDropped, openBleLink, releaseBluetoothLink, remoteRouteIcon, remoteRouteLabel, stopUsingBluetoothFor, takesBleLinks, useBluetoothFor, wantsBluetoothFor } from '../link'
+import { cloudState } from '@/services/muon-cloud/state'
 import { heardRecently, NEARBY_FRESH_MS } from '../heard'
 import { nearbyState } from '../nearby'
 import { EID, fakeEndpoint, fakePrinter, info, OTHER_EID } from './fakes'
 
 afterEach(() => {
   stopUsingBluetoothFor(EID)
+  Vue.delete(cloudState.status, EID)
+  Vue.delete(cloudState.status, EID.toUpperCase())
 })
 
 describe('openBleLink', () => {
@@ -235,5 +239,106 @@ describe('the Bluetooth route', () => {
     useBluetoothFor(EID, printer.device)
     await expect(bluetoothRouteFor(endpoint, EID)).rejects.toThrow(/not the one asked for/)
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
+  })
+})
+
+describe('remoteRouteLabel (SPEC 21.12)', () => {
+  it('remoteRouteLabel carrying', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const printer = fakePrinter()
+      const { endpoint } = fakeEndpoint()
+      useBluetoothFor(EID, printer.device)
+      await bluetoothRouteFor(endpoint, EID)
+      await vi.advanceTimersByTimeAsync(100)
+      printer.notify(new Uint8Array([7]))
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
+      expect(remoteRouteIcon(EID)).toBe('bluetooth')
+      // Rule 1 wins even when the relay session is also up.
+      Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
+      expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
+      expect(remoteRouteIcon(EID)).toBe('bluetooth')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('relay up', () => {
+    Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
+    expect(remoteRouteLabel(EID)).toBe('Through Muon3D')
+    expect(remoteRouteLabel(EID.toUpperCase())).toBe('Through Muon3D')
+    expect(remoteRouteIcon(EID)).toBe('cloud')
+  })
+
+  it('dropped', async () => {
+    const printer = fakePrinter()
+    const { endpoint } = fakeEndpoint()
+    useBluetoothFor(EID, printer.device)
+    const link = await bluetoothRouteFor(endpoint, EID)
+    printer.drop()
+    await link!.closed
+    await Promise.resolve()
+    expect(remoteRouteLabel(EID)).toBe('Bluetooth dropped')
+    expect(remoteRouteIcon(EID)).toBe('bluetooth')
+  })
+
+  it('dropped with a stale relay status reads Bluetooth dropped', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const printer = fakePrinter()
+      const { endpoint } = fakeEndpoint()
+      useBluetoothFor(EID, printer.device)
+      await bluetoothRouteFor(endpoint, EID)
+      await vi.advanceTimersByTimeAsync(100)
+      printer.notify(new Uint8Array([7]))
+      await vi.advanceTimersByTimeAsync(1500)
+      Vue.set(cloudState.status, EID, { reachable: true, via: 'relay', updatedAt: Date.now() })
+      expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
+      await vi.advanceTimersByTimeAsync(100)
+      noteBluetoothDropped(EID, 'The Bluetooth link dropped.')
+      expect(bluetoothCarrying(EID)).toBe(false)
+      expect(remoteRouteLabel(EID)).toBe('Bluetooth dropped')
+      expect(remoteRouteIcon(EID)).toBe('bluetooth')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    { description: 'dropped then the relay answers reads Through Muon3D', via: 'relay', label: 'Through Muon3D', icon: 'cloud' },
+    { description: 'fresh status over Bluetooth after the drop reads Bluetooth dropped', via: 'bluetooth', label: 'Bluetooth dropped', icon: 'bluetooth' }
+  ] as const)('$description', async ({ via, label, icon }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const printer = fakePrinter()
+      const { endpoint } = fakeEndpoint()
+      useBluetoothFor(EID, printer.device)
+      await bluetoothRouteFor(endpoint, EID)
+      await vi.advanceTimersByTimeAsync(100)
+      printer.notify(new Uint8Array([7]))
+      await vi.advanceTimersByTimeAsync(1500)
+      Vue.set(cloudState.status, EID, { reachable: true, updatedAt: Date.now() })
+      expect(remoteRouteLabel(EID)).toBe('Via Bluetooth')
+      await vi.advanceTimersByTimeAsync(100)
+      noteBluetoothDropped(EID, 'The Bluetooth link dropped.')
+      expect(bluetoothCarrying(EID)).toBe(false)
+      expect(remoteRouteLabel(EID)).toBe('Bluetooth dropped')
+      await vi.advanceTimersByTimeAsync(100)
+      Vue.set(cloudState.status, EID, { reachable: true, via, updatedAt: Date.now() })
+      expect(remoteRouteLabel(EID)).toBe(label)
+      expect(remoteRouteIcon(EID)).toBe(icon)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('nothing up', () => {
+    expect(remoteRouteLabel(EID)).toBe('Not connected')
+    expect(remoteRouteIcon(EID)).toBe('cloud')
+    Vue.set(cloudState.status, EID, { reachable: false, error: 'offline', updatedAt: Date.now() })
+    expect(remoteRouteLabel(EID)).toBe('Not connected')
+    expect(remoteRouteLabel(null)).toBe('Not connected')
+    expect(remoteRouteLabel(undefined)).toBe('Not connected')
   })
 })

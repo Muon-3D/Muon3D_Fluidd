@@ -795,7 +795,7 @@ export default class HotspotManagerCard extends Vue {
    * and the new name or key applies when they confirm. Nothing changes here.
    */
   private async changeAtPrinter () {
-    const body = hotspotChangeBody(this.form, this.original.ssid)
+    const body = hotspotChangeBody(this.form, this.original.ssid, this.original.securityEnabled)
     if (!body) {
       // /wifi/ap/change cannot make a hotspot open.
       EventBus.$emit(panelOnlyMessage('make the hotspot open'), { type: 'error', timeout: 8000 })
@@ -830,7 +830,9 @@ export default class HotspotManagerCard extends Vue {
   // —— keep switch ↔ password in sync ——
   @Watch('form.password')
   private onPasswordEdited (newVal: string) {
-    this.form.securityEnabled = !!newVal
+    // Typing a key turns security on; clearing a typed key does not flip a
+    // secured hotspot to open (the current key is redacted, never shown).
+    if (newVal) this.form.securityEnabled = true
   }
 
   @Watch('form.securityEnabled')

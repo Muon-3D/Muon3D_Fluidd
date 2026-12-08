@@ -26,12 +26,13 @@ $dialog-card-actions-padding: 0 16px 16px;
 
 $tooltip-background-color: #e8ecee;
 
+// Jack, 7 Dec (I-857, stepped down in I-862): #141414 page, #1A1A1A cards, #2A2A2A the raised grey.
 $material-dark: (
-  'background': #13171a,
-  'cards': #1a1f22,
+  'background': #141414,
+  'cards': #1a1a1a,
   'table': (
-    'active': #212629,
-    'hover': #212629
+    'active': #2a2a2a,
+    'hover': #2a2a2a
   ),
   'text': (
     'theme': #e8ecee,
@@ -45,16 +46,16 @@ $material-dark: (
 );
 
 $material-dark-elevation-colors: (
-  '0': #13171a,
-  '1': #1a1f22,
-  '2': #1a1f22,
-  '3': #212629,
-  '4': #212629,
-  '6': #222729,
-  '8': #222729,
-  '12': #222729,
-  '16': #222729,
-  '24': #222729
+  '0': #141414,
+  '1': #1a1a1a,
+  '2': #1a1a1a,
+  '3': #2a2a2a,
+  '4': #2a2a2a,
+  '6': #2a2a2a,
+  '8': #2a2a2a,
+  '12': #2a2a2a,
+  '16': #2a2a2a,
+  '24': #2a2a2a
 );
 
 $timeline-divider-width: 48px;

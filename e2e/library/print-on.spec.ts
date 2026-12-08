@@ -2,7 +2,7 @@
  * Print on… (Library v3, page 10): the print's name, each printer in the
  * account once with what it is doing and whether this print can go there,
  * Cancel plus one primary, and where to add a printer. Choosing a ready
- * printer, the plate switch and Print now are PrintOnDialog.spec (the mock
+ * printer, the pre-print checklist and Print now are PrintOnDialog.spec (the mock
  * printer is not one of the account's here).
  */
 import { test, expect } from '../fixtures'
@@ -48,7 +48,7 @@ test('each printer once, with what it is doing; an offline one cannot be chosen,
   await expect(dialog(page).getByRole('radio')).toHaveCount(0)
   await expect(page.getByTestId('print-on-print')).toBeDisabled()
   await expect(page.getByTestId('print-on-save')).toBeDisabled()
-  await expect(page.getByTestId('print-on-plate')).toHaveCount(0)
+  await expect(page.getByTestId('print-on-checklist')).toHaveCount(0)
   await expect(page.getByTestId('print-on-fine')).toContainText('comes from your Library')
   await page.getByTestId('print-on-cancel').click()
   await expect(dialog(page)).toBeHidden()

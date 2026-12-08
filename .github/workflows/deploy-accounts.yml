@@ -1,0 +1,99 @@
+# Deploys accounts.muon3d.com on pushes to develop after Jack runs go file 02 (E02 SPEC 11).
+# Inert until the repository variable ACCOUNTS_CD_ENABLED is 'true'. Triggers are push and
+# manual dispatch only. Secrets DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS are only written to
+# mode-600 files for the restricted muon-web-deploy SSH command.
+name: Deploy accounts
+
+on:
+  push:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-accounts
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Check, build, deploy accounts
+    if: vars.ACCOUNTS_CD_ENABLED == 'true' && github.ref == 'refs/heads/develop'
+    runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --experimental-websocket
+      SITE: accounts
+    steps:
+      - name: Verify the deployment ref
+        # Actions compares strings case-insensitively. Bash enforces the exact ref.
+        run: test "$GITHUB_REF" = refs/heads/develop
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      # The same checks as BUILD (build.yml).
+      - run: npm run lint -- --no-fix
+      - run: npm run type-check
+      - run: npm run test:unit -- --run
+      - run: npm run circular-check
+
+      - run: npm run build:accounts
+
+      - name: Mark the release and pack it
+        run: |
+          set -euo pipefail
+          test -f dist-accounts/index.html
+          symlink="$(find dist-accounts -type l -print -quit)"
+          if [ -n "$symlink" ]; then echo "::error::the build contains symlinks"; exit 1; fi
+          printf '%s' "${GITHUB_SHA}" > dist-accounts/muon-release.txt
+          tar --exclude='./.vite' -czf "${RUNNER_TEMP}/site.tgz" -C dist-accounts .
+          ls -l "${RUNNER_TEMP}/site.tgz"
+
+      - name: Deploy over SSH
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="${RUNNER_TEMP}/deploy_key"; kh="${RUNNER_TEMP}/known_hosts"
+          trap 'rm -f "$key" "$kh"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$kh"
+          chmod 600 "$key" "$kh"
+          ssh -T -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$kh" \
+              deploy@187.6.167.136 "deploy accounts ${GITHUB_SHA}" < "${RUNNER_TEMP}/site.tgz"
+
+      - name: Verify the live release
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5 6; do
+            live="$(curl -fsS https://accounts.muon3d.com/muon-release.txt || true)"
+            if [ "$live" = "${GITHUB_SHA}" ]; then echo "live release is ${GITHUB_SHA}"; exit 0; fi
+            echo "attempt ${i}: live release is '${live}', want ${GITHUB_SHA}"; sleep 5
+          done
+          echo "::error::accounts.muon3d.com/muon-release.txt does not match ${GITHUB_SHA}"; exit 1
+
+      - name: Summary
+        if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          {
+            echo "### Deploy ${SITE}: ${RESULT}"
+            echo
+            echo "- Site: ${SITE} (accounts.muon3d.com)"
+            echo "- Commit: ${GITHUB_SHA}"
+            echo "- Undo: \`ssh deploy@187.6.167.136 \"rollback accounts\"\`"
+          } >> "$GITHUB_STEP_SUMMARY"

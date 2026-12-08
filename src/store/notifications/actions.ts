@@ -37,7 +37,7 @@ export const actions: ActionTree<NotificationsState, RootState> = {
 
     // Sanity check...
     if (n.title && n.title !== '?' && n.id) {
-      const i = state.notifications.findIndex(n => n.title === payload.title)
+      const i = state.notifications.findIndex(existing => (payload.id && existing.id === payload.id) || existing.title === payload.title)
       if (n.merge && i >= 0) {
         commit('setMergeNotification', { n, i })
       } else {

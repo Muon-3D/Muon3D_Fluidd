@@ -18,12 +18,20 @@ const open = async (C: any, size: string) => {
   return w
 }
 
-// KAN-1955 / KAN-2023: Home all is the Trackpad's alone (ControlMove, G28 in the e2e); Jog and Position carry none, at any size.
+// KAN-6008 / I-866: Position carries the top row (Home XY, Home, Motors off) at every size, with no per-axis Home; Jog carries none.
 describe.each(SIZES)('Home on the Overview tiles, size %s', size => {
-  it.each([['JogTile', JogTile], ['PositionTile', PositionTile]] as const)('%s: has no Home all, and no X-Y-only home', async (_name, C) => {
-    const w = await open(C, size)
+  it('JogTile: has no Home all, and no X-Y-only home', async () => {
+    const w = await open(JogTile, size)
     expect(w.findAll('button').wrappers.filter(isHomeAll)).toHaveLength(0)
     expect(w.findAll('button').wrappers.some(b => /Home X ?Y/i.test(b.text()))).toBe(false)
+    expect(sent()).toEqual([])
+    w.destroy()
+  })
+
+  it('PositionTile: has Home XY, Home, Motors off in order and no per-axis home', async () => {
+    const w = await open(PositionTile, size)
+    expect(w.findAll('[data-tid="position-home-row"] button').wrappers.map(b => b.text().trim())).toEqual(['Home XY', 'Home', 'Motors off'])
+    for (const axis of ['x', 'y', 'z']) expect(w.find(`[data-tid="home-${axis}"]`).exists()).toBe(false)
     expect(sent()).toEqual([])
     w.destroy()
   })

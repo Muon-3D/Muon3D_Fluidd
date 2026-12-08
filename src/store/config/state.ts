@@ -73,6 +73,7 @@ export const defaultState = (): ConfigState => {
         printProgressCalculation: ['file'],
         printEtaCalculation: ['file'],
         enableDiagnostics: false,
+        autoRecoverOnFault: true,
         overviewCameraToggle: true,
         thumbnailSize: 32,
         colorPickerValueRange: 'absolute',

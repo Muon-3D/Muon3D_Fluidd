@@ -198,7 +198,7 @@ test('the print sheet shows the notice inline and Print does not clear the plate
   await expect(sheet.getByTestId('plate-clear-notice')).toBeVisible()
   await expect(sheet.getByTestId('plate-clear-notice')).toContainText('Clear the plate before the next print.')
   expect(posts).toEqual([])
-  await sheet.getByTestId('confirm-plate').check()
+  await sheet.getByTestId('preprint-all').click()
   await sheet.getByTestId('confirm-ok').click()
   await expect.poll(() => sent).toEqual(['benchy_0.16mm_PETG.gcode'])
   expect(posts).toEqual([])

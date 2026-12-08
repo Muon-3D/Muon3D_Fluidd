@@ -1,15 +1,22 @@
 import Vue from 'vue'
 import { shallowMount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import MaterialPicker from '@/components/overview/MaterialPicker.vue'
+import { clearPendingLoadedColour } from '@/services/control/loaded-colour'
 
 const choices = ['PLA', 'PETG', 'ABS', 'ASA', 'TPU', 'PA', 'PC', 'Bamboo blend'].map(name => ({
   name, nozzle: 215, bed: 60, colour: '#E8A53B', presetId: null
 }))
 
-function setup (pins: string[] | null = null, busy = false) {
+function setup (
+  pins: string[] | null = null,
+  busy = false,
+  variables: Record<string, unknown> = { muon_material: 'PLA' },
+  panelTarget = 'printer-a'
+) {
   const general = Vue.observable({ pinnedMaterials: pins })
-  const printer = Vue.observable({ save_variables: { variables: { muon_material: 'PLA' } }, printing: busy, paused: false })
+  const printer = Vue.observable({ save_variables: { variables }, printing: busy, paused: false })
+  const target = Vue.observable({ value: panelTarget })
   const send = vi.fn()
   const dispatch = vi.fn((_action, payload) => { general.pinnedMaterials = payload.value })
   const wrapper = shallowMount(MaterialPicker, {
@@ -24,6 +31,7 @@ function setup (pins: string[] | null = null, busy = false) {
     computed: {
       klippyReady: () => true,
       materialChoices: () => choices,
+      panelTarget: () => target.value,
       printerPrinting: () => printer.printing,
       printerPaused: () => printer.paused
     },
@@ -39,6 +47,8 @@ function setup (pins: string[] | null = null, busy = false) {
   return {
     wrapper,
     general,
+    printer,
+    target,
     send,
     dispatch,
     cleanup: () => {
@@ -51,6 +61,9 @@ const names = (wrapper: ReturnType<typeof setup>['wrapper']) =>
   wrapper.find('[data-tid="material-shortlist"]').findAll('[role="option"]').wrappers.map(row => row.find('b').text())
 
 describe('material picker (v3 storyboard)', () => {
+  afterEach(() => {
+    clearPendingLoadedColour()
+  })
   it('shows the pinned materials only, in pin order, defaulting to the four every printer has', () => {
     const { wrapper, cleanup } = setup()
     expect(names(wrapper)).toEqual(['PLA', 'PETG', 'ABS', 'TPU'])
@@ -100,6 +113,104 @@ describe('material picker (v3 storyboard)', () => {
     const { wrapper, send, cleanup } = setup()
     await wrapper.find('[data-tid="material-PETG"]').trigger('click')
     expect(send.mock.calls.flat().join('\n')).toContain('muon_material')
+    cleanup()
+  })
+
+  it('moves the selected colour ring immediately on click before save_variables returns, then follows confirmed status', async () => {
+    const { wrapper, printer, send, cleanup } = setup(null, false, { muon_material: 'PLA', muon_material_colour: '2f63c6' })
+    const blue = wrapper.find('[data-tid="colour-Blue"]')
+    const red = wrapper.find('[data-tid="colour-Red"]')
+    const green = wrapper.find('[data-tid="colour-Green"]')
+
+    expect(blue.attributes('aria-selected')).toBe('true')
+    expect(blue.classes()).toContain('matp__colour--on')
+    expect(red.attributes('aria-selected')).toBe('false')
+
+    await red.trigger('click')
+    expect(send).toHaveBeenCalledWith('SAVE_VARIABLE VARIABLE=muon_material_colour VALUE=\'"D13438"\'')
+    expect(red.attributes('aria-selected')).toBe('true')
+    expect(red.classes()).toContain('matp__colour--on')
+    expect(blue.attributes('aria-selected')).toBe('false')
+    expect(blue.classes()).not.toContain('matp__colour--on')
+
+    // Confirmed status from the printer remains authoritative (no echo back).
+    send.mockClear()
+    printer.save_variables.variables = { muon_material: 'PLA', muon_material_colour: '3A9F4F' }
+    await wrapper.vm.$nextTick()
+    expect(green.attributes('aria-selected')).toBe('true')
+    expect(red.attributes('aria-selected')).toBe('false')
+    expect(send).not.toHaveBeenCalled()
+    cleanup()
+  })
+
+  it('does not resurrect stale pending colour when confirmed status returns to the original baseline (ABA)', async () => {
+    const { wrapper, printer, cleanup } = setup(null, false, { muon_material: 'PLA', muon_material_colour: '2f63c6' })
+    const blue = wrapper.find('[data-tid="colour-Blue"]')
+    const red = wrapper.find('[data-tid="colour-Red"]')
+    const green = wrapper.find('[data-tid="colour-Green"]')
+
+    await red.trigger('click')
+    expect(red.attributes('aria-selected')).toBe('true')
+
+    // Another client sets Green, then later sets Blue (the original baseline) again.
+    printer.save_variables.variables = { muon_material: 'PLA', muon_material_colour: '3A9F4F' }
+    await wrapper.vm.$nextTick()
+    expect(green.attributes('aria-selected')).toBe('true')
+
+    printer.save_variables.variables = { muon_material: 'PLA', muon_material_colour: '2F63C6' }
+    await wrapper.vm.$nextTick()
+    expect(blue.attributes('aria-selected')).toBe('true')
+    expect(red.attributes('aria-selected')).toBe('false')
+    cleanup()
+
+    // Same invariant when the original baseline was null (no colour recorded).
+    const unset = setup(null, false, { muon_material: 'PLA' })
+    const unsetRed = unset.wrapper.find('[data-tid="colour-Red"]')
+    await unsetRed.trigger('click')
+    expect(unsetRed.attributes('aria-selected')).toBe('true')
+
+    unset.printer.save_variables.variables = { muon_material: 'PLA', muon_material_colour: 'D13438' }
+    await unset.wrapper.vm.$nextTick()
+    expect(unsetRed.attributes('aria-selected')).toBe('true')
+
+    unset.printer.save_variables.variables = { muon_material: 'PLA' }
+    await unset.wrapper.vm.$nextTick()
+    expect(unsetRed.attributes('aria-selected')).toBe('false')
+    unset.cleanup()
+  })
+
+  it('isolates pending colour across different printer objects and panel targets', async () => {
+    const first = setup(null, false, { muon_material: 'PLA', muon_material_colour: '2F63C6' }, 'printer-a')
+    const second = setup(null, false, { muon_material: 'PLA', muon_material_colour: '2F63C6' }, 'printer-a')
+
+    await first.wrapper.find('[data-tid="colour-Red"]').trigger('click')
+    expect(first.wrapper.find('[data-tid="colour-Red"]').attributes('aria-selected')).toBe('true')
+    // Different printer store object with the same target must not pick up first's pending colour.
+    expect(second.wrapper.find('[data-tid="colour-Blue"]').attributes('aria-selected')).toBe('true')
+    expect(second.wrapper.find('[data-tid="colour-Red"]').attributes('aria-selected')).toBe('false')
+
+    // Switching panelTarget on the same printer falls back to confirmed colour.
+    first.target.value = 'printer-b'
+    await first.wrapper.vm.$nextTick()
+    expect(first.wrapper.find('[data-tid="colour-Blue"]').attributes('aria-selected')).toBe('true')
+    expect(first.wrapper.find('[data-tid="colour-Red"]').attributes('aria-selected')).toBe('false')
+
+    first.cleanup()
+    second.cleanup()
+  })
+
+  it('reverts to confirmed colour when pending state is cleared', async () => {
+    const { wrapper, cleanup } = setup(null, false, { muon_material: 'PLA', muon_material_colour: '2F63C6' })
+    const blue = wrapper.find('[data-tid="colour-Blue"]')
+    const red = wrapper.find('[data-tid="colour-Red"]')
+
+    await red.trigger('click')
+    expect(red.attributes('aria-selected')).toBe('true')
+
+    clearPendingLoadedColour()
+    await wrapper.vm.$nextTick()
+    expect(blue.attributes('aria-selected')).toBe('true')
+    expect(red.attributes('aria-selected')).toBe('false')
     cleanup()
   })
 })

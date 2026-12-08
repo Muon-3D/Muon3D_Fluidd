@@ -132,6 +132,7 @@ describe('WifiManagerCard over Iroh (KAN-3601)', () => {
 
   afterEach(() => {
     printerTransportBinding.remote = false
+    refusedHere.disconnect = false
     vi.useRealTimers()
   })
 
@@ -183,6 +184,20 @@ describe('WifiManagerCard over Iroh (KAN-3601)', () => {
 
     expect(wifiScan).toHaveBeenCalledTimes(2)
     expect(wrapper.find('[data-tid=wifi-route-problem]').exists()).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('keeps the Disconnect button over Bluetooth even if a previous LAN printer refused disconnect as panel-only (KAN-2767)', async () => {
+    printerTransportBinding.remote = true
+    refusedHere.disconnect = true
+    wifiScan.mockResolvedValue({ data: [{ ssid: 'Workshop', in_use: true, signal: 78, security: 'WPA2', chan: 36, freq: 5180, rate: 540 }] })
+    const wrapper = shallowMount(WifiManagerCard, {
+      mocks: { ...mocks(false), $store: { ...mocks(false).$store, state: { printer: { printer: { info: {} } } } } }
+    })
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(wrapper.find('[data-tid=wifi-disconnect]').exists()).toBe(true)
+    expect(wrapper.find('[data-tid=wifi-disconnect-panel]').exists()).toBe(false)
     wrapper.destroy()
   })
 })

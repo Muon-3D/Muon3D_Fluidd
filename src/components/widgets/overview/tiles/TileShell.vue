@@ -2,7 +2,7 @@
   <section
     ref="root"
     class="ot"
-    :class="{ 'ot--open': open, 'ot--bare': bare }"
+    :class="{ 'ot--open': open, 'ot--bare': bare, 'ot--menu': menu.length > 0 }"
     :data-tile="tile"
     @keydown.esc="close"
   >
@@ -104,16 +104,18 @@ export default class TileShell extends Vue {
 .ot {
   position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 16px 18px; border-radius: 22px;
   background: var(--m3d-surface); color: var(--m3d-text);
+  container-type: inline-size; container-name: tile;
 }
 .ot--bare { padding: 0; overflow: hidden; }
 .ot--open { z-index: 6; box-shadow: 0 0 0 1.5px var(--m3d-accent); }
 .ot__door { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; padding: 0; color: inherit; text-align: left; font: inherit; }
 button.ot__door { cursor: pointer; }
 button.ot__door:focus-visible { outline: 2px solid var(--m3d-focus-ring, var(--m3d-accent)); outline-offset: 4px; border-radius: 12px; }
-.ot__head { display: flex; align-items: center; gap: 8px; min-height: 28px; padding-right: 36px; color: var(--m3d-text-muted); }
-.ot__head .frame-icon { color: var(--m3d-text-muted); }
-.ot__title { color: var(--m3d-text); font-size: 15px; font-weight: 600; }
-.ot__grow { flex: 1 1 auto; }
+.ot__head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; color: var(--m3d-text-muted); }
+.ot--menu .ot__head { padding-right: 36px; }
+.ot__head .frame-icon { flex-shrink: 0; color: var(--m3d-text-muted); }
+.ot__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--m3d-text); font-size: 15px; font-weight: 600; }
+.ot__grow { flex: 1 1 auto; min-width: 0; }
 .ot > .tm.ot__more { position: absolute; top: 14px; right: 14px; }
 .ot__state { padding: 2px 9px; border-radius: 999px; background: var(--m3d-fill-2, var(--m3d-surface-2)); color: var(--m3d-text-muted); font-size: 11.5px; font-weight: 600; white-space: nowrap; }
 .ot__state--ok { background: color-mix(in srgb, var(--m3d-success) 16%, transparent); color: var(--m3d-success); }
@@ -145,4 +147,17 @@ button.ot__row:disabled { opacity: 0.45; cursor: default; }
 .ot__row > :last-child:not(:first-child) { margin-left: auto; }
 .ot__note { margin: 0; color: var(--m3d-text-muted); font-size: 12.5px; }
 .ot__lock { margin: 0; color: var(--m3d-text-subtle); font-size: 12.5px; }
+
+/* Compact header and spacing when a 3-column tile narrows near the 1100 px desktop breakpoint (KAN-9068). */
+@container overview-cell (max-width: 245px) {
+  .ot:not(.ot--bare) { padding: 12px; gap: 6px; }
+  .ot > .tm.ot__more { top: 10px; right: 10px; }
+}
+@container tile (max-width: 230px) {
+  .ot__door { gap: 6px; }
+  .ot__head { gap: 6px; }
+  .ot__state { display: none; }
+  .ot__value { font-size: 26px; }
+  .ot__value small { margin-left: 4px; font-size: 13px; }
+}
 </style>

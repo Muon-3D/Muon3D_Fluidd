@@ -2,6 +2,12 @@ export interface NotificationsState {
   notifications: AppNotification[];
 }
 
+export interface AppNotificationAction {
+  label: string;
+  runKey: string;
+  tid?: string;
+}
+
 export interface AppNotification {
   id: string;
   type: AppNotificationType;
@@ -11,6 +17,7 @@ export interface AppNotification {
   suffixIcon?: string;
   to?: string;
   btnText?: string;
+  action?: AppNotificationAction;
   icon?: string;
   timestamp: number;
   clear: boolean; // user can clear the notification.
@@ -27,6 +34,7 @@ export interface AppPushNotification {
   suffixIcon?: string;
   to?: string;
   btnText?: string;
+  action?: AppNotificationAction;
   icon?: string;
   timestamp?: number;
   snackbar?: boolean;

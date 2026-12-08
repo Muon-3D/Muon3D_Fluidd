@@ -62,6 +62,9 @@ jobs:
       - name: Vendored files match VENDORED.json
         run: npm run vendor:check
 
+      - name: Check vendored scenes
+        run: npm run scenes:check
+
       - name: Run lint
         run: |
           npm run lint -- --no-fix
@@ -81,6 +84,10 @@ jobs:
       - name: Build
         run: |
           npm run build
+
+      - name: Build accounts
+        run: |
+          npm run build:accounts
 
       - name: Check the /setup page budget
         run: |

@@ -81,7 +81,8 @@
             small
           />You: {{ roleWord(viewer).toLowerCase() }}</span>
           <span class="lib-pill"><frame-icon
-            :name="remote ? 'cloud' : 'home'"
+            :name="routeIcon"
+            :class="{ 'pa-route-icon--dim': routeIconDim }"
             small
           />{{ routeText }}</span>
         </div>
@@ -986,7 +987,7 @@ import {
 import { cloudApi, type CloudPrinter } from '@/services/muon-cloud/api'
 import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { remoteRouteLabel } from '@/services/muon-ble/link'
+import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { networkRouteLabel } from '@/services/hotspot/model'
 import { accountApi, type InviteLink, type JoinApproval, type PrinterInvite, type PrinterShare } from '@/services/account/api'
 import { accountState, describe, loadApprovals } from '@/services/account/state'
@@ -1256,6 +1257,15 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
   /** How this browser reached the printer, as the rest of Control words it. */
   get routeText (): string {
     return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : networkRouteLabel()
+  }
+
+  get routeIcon (): 'bluetooth' | 'cloud' | 'home' {
+    if (!this.remote) return 'home'
+    return remoteRouteIcon(cloudState.activePrinterId)
+  }
+
+  get routeIconDim (): boolean {
+    return this.remote && this.routeText === 'Not connected'
   }
 
   get canDoLine (): string {
@@ -1982,5 +1992,9 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
     margin: 12px 2px 0;
     color: var(--m3d-text-muted);
     font-size: 12px;
+  }
+
+  .pa-route-icon--dim {
+    opacity: 0.5;
   }
 </style>

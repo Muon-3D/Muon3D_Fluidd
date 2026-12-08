@@ -29,6 +29,7 @@ import {
 import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
 import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, readNoGo, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
+import { clearPendingLoadedColour, pendingLoadedColour, setPendingLoadedColour } from '@/services/control/loaded-colour'
 import Vue from 'vue'
 import { clearHeld, handState, holdPress, isHeld, noteSent, sentCount } from '@/services/control/hand-queue'
 import { needParts } from '@/services/setup-anim/gate'
@@ -292,7 +293,8 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
 
   /** Whether the printer can remember the material itself (Klipper's [save_variables]; the M1 has it). */
   get savesMaterial (): boolean {
-    return 'save_variables' in this.$store.state.printer.printer
+    const printer = this.$store?.state?.printer?.printer
+    return !!printer && typeof printer === 'object' && 'save_variables' in printer
   }
 
   /**
@@ -302,8 +304,8 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    */
   get loadedMaterial (): MaterialChoice | null {
     const name = this.savesMaterial
-      ? savedMaterialName(this.$store.state.printer.printer.save_variables?.variables)
-      : (this.$store.state.config.uiSettings.general.loadedMaterial as string | null)
+      ? savedMaterialName(this.$store?.state?.printer?.printer?.save_variables?.variables)
+      : (this.$store?.state?.config?.uiSettings?.general?.loadedMaterial as string | null | undefined) ?? null
     const choice = loadedChoice(this.materialChoices, name)
     const colour = this.loadedColour
     return choice && colour ? { ...choice, colour } : choice
@@ -341,15 +343,37 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   /**
+   * The loaded filament's colour as last confirmed by the printer (or local
+   * settings when the printer has no [save_variables]).
+   */
+  get confirmedLoadedColour (): string | null {
+    return this.savesMaterial
+      ? savedMaterialColour(this.$store?.state?.printer?.printer?.save_variables?.variables)
+      : normaliseColour(this.$store?.state?.config?.uiSettings?.general?.loadedMaterialColour)
+  }
+
+  /**
    * The loaded filament's colour, when someone has said it: the printer's
    * save_variables muon_material_colour (set here, on Control and from the
    * slicer), else, on a printer that can't remember one, the one set here.
    * Null when nobody has: a material's swatch is not its colour.
    */
   get loadedColour (): string | null {
-    return this.savesMaterial
-      ? savedMaterialColour(this.$store.state.printer.printer.save_variables?.variables)
-      : normaliseColour(this.$store.state.config.uiSettings.general.loadedMaterialColour)
+    const confirmed = this.confirmedLoadedColour
+    const printer = this.$store?.state?.printer?.printer
+    if (
+      this.savesMaterial &&
+      printer &&
+      pendingLoadedColour.colour &&
+      pendingLoadedColour.printer === printer &&
+      pendingLoadedColour.target === this.panelTarget
+    ) {
+      if (confirmed === pendingLoadedColour.baseline) {
+        return pendingLoadedColour.colour
+      }
+      clearPendingLoadedColour()
+    }
+    return confirmed
   }
 
   setLoadedMaterial (choice: MaterialChoice) {
@@ -364,6 +388,13 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     const hex = normaliseColour(colour)
     if (!hex) return
     if (this.savesMaterial) {
+      const confirmed = this.confirmedLoadedColour
+      const printer = this.$store?.state?.printer?.printer
+      if (!printer || hex === confirmed) {
+        clearPendingLoadedColour()
+      } else {
+        setPendingLoadedColour(printer, this.panelTarget, hex, confirmed)
+      }
       this.sendGcode(saveMaterialColourCommand(hex))
     } else {
       this.$store.dispatch('config/saveByPath', { path: 'uiSettings.general.loadedMaterialColour', value: hex, server: true })

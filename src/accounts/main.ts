@@ -1,6 +1,7 @@
 import Vue from 'vue'
 import App from './App.vue'
 import router from './router'
+import { startVitals } from './services/vitals'
 import { applyTheme, readTheme } from './theme'
 import './styles/accounts.scss'
 
@@ -13,3 +14,8 @@ new Vue({
   router,
   render: (h) => h(App)
 }).$mount('#app')
+
+startVitals(() => {
+  const { matched } = router.currentRoute
+  return matched[matched.length - 1]?.path
+})

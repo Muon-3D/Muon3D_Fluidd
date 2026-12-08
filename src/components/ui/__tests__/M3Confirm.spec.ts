@@ -152,4 +152,70 @@ describe('M3Confirm', () => {
     expect(tid(wrapper, 'confirm-film').exists()).toBe(false)
     wrapper.destroy()
   })
+
+  it('with preprint, renders the checklist header, summary line, hint and keeps Start print off until all three are ticked', async () => {
+    const preprint = {
+      printer: 'Boxwood',
+      file: 'Spring clip v2.gcode',
+      estimate: 'about 45 min',
+      wants: 'PETG',
+      loaded: { loaded: true, name: 'PETG', colour: '#8B8F94' }
+    }
+    const wrapper = ask({ message: '', buttonTrueText: 'Start print', width: 620, preprint })
+    expect(wrapper.find('.m3-dlg__eyebrow').text()).toBe('Before you print')
+    expect(wrapper.find('.m3-dlg__title').text()).toBe('Check Boxwood, then start')
+    expect(tid(wrapper, 'confirm-message').text()).toBe('Spring clip v2.gcode · about 45 min · PETG')
+    expect(tid(wrapper, 'preprint-count').text()).toBe('0 of 3 checked')
+    expect(tid(wrapper, 'preprint-hint').text()).toBe('Start print turns on when all three are ticked.')
+    expect(tid(wrapper, 'confirm-plate').exists()).toBe(false)
+
+    const ok = tid(wrapper, 'confirm-ok')
+    expect(ok.text()).toBe('Start print')
+    expect(ok.attributes('disabled')).toBe('disabled')
+
+    // Refuses choose(true) while unticked.
+    ;(wrapper.vm as any).choose(true)
+    vi.advanceTimersByTime(CLOSE_MS)
+    expect(wrapper.emitted('result')).toBeUndefined()
+
+    // Ticking two of three keeps Start print off.
+    await tid(wrapper, 'preprint-plate').find('input').setChecked(true)
+    await tid(wrapper, 'preprint-clean').find('input').setChecked(true)
+    expect(tid(wrapper, 'preprint-count').text()).toBe('2 of 3 checked')
+    expect(tid(wrapper, 'preprint-all').attributes('aria-checked')).toBe('mixed')
+    expect(ok.attributes('disabled')).toBe('disabled')
+
+    // Ticking the third turns Start print on and updates the hint.
+    await tid(wrapper, 'preprint-material').find('input').setChecked(true)
+    expect(tid(wrapper, 'preprint-count').text()).toBe('3 of 3 checked')
+    expect(tid(wrapper, 'preprint-all').attributes('aria-checked')).toBe('true')
+    expect(tid(wrapper, 'preprint-hint').text()).toBe('All three are ticked. You are good to go.')
+    expect(ok.attributes('disabled')).toBeUndefined()
+
+    await ok.trigger('click')
+    vi.advanceTimersByTime(CLOSE_MS)
+    expect(wrapper.emitted('result')).toEqual([[true]])
+    wrapper.destroy()
+  })
+
+  it('with preprint, omits null parts of the message line and wins over plateCheck', () => {
+    const wrapper = ask({
+      message: '',
+      buttonTrueText: 'Start print',
+      plateCheck: true,
+      plateNotice: { managed: false },
+      preprint: {
+        printer: 'Walnut',
+        file: 'benchy.gcode',
+        estimate: null,
+        wants: null,
+        loaded: { loaded: false, name: null, colour: null }
+      }
+    })
+    expect(tid(wrapper, 'confirm-message').text()).toBe('benchy.gcode')
+    expect(tid(wrapper, 'confirm-plate').exists()).toBe(false)
+    expect(tid(wrapper, 'preprint-checklist').exists()).toBe(true)
+    expect(tid(wrapper, 'plate-clear-notice').exists()).toBe(true)
+    wrapper.destroy()
+  })
 })

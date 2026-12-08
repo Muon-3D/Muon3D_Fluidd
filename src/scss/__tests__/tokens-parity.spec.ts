@@ -201,10 +201,34 @@ function same (a: Norm, b: Norm): boolean {
 
 // ------------------------------------------------------------------ tests --
 
+/**
+ * Where Control differs from the design system on purpose, with who asked. Each is
+ * pinned to its own value, so a change on either side still fails a test.
+ * Jack, 7 Dec 2026 (I-857, KAN-9080; stepped down in I-862, KAN-9148): Control's dark greys are #141414, #1A1A1A and #2A2A2A.
+ */
+const CONTROL_ONLY: Record<string, string> = {
+  '--m3d-bg (dark)': '#141414',
+  '--m3d-surface (dark)': '#1a1a1a',
+  '--m3d-surface-2 (dark)': '#2a2a2a',
+  '--m3d-raised (dark)': '#2a2a2a'
+}
+
 describe('Control glass tokens match the vendored design system', () => {
+  for (const [key, value] of Object.entries(CONTROL_ONLY)) {
+    const [name, theme] = [key.split(' ')[0], key.slice(key.indexOf('(') + 1, -1) as Theme]
+    it(`${key} is Control's own ${value} (I-857 / I-862)`, () => {
+      const raw = controlLookup(theme, true)(name)
+      expect(raw && normalise(resolveVars(raw, controlLookup(theme, true), theme))).toEqual(normalise(value))
+      // Once the design system takes the same grey, this exception should go.
+      const ds = dsLookup(theme, true)(name)
+      expect(ds && normalise(resolveVars(ds, dsLookup(theme, true), theme)), `${key}: the design system now matches; drop the exception`).not.toEqual(normalise(value))
+    })
+  }
+
   for (const { name, themed } of CORE_TOKENS) {
     const themes: Array<Theme | 'any'> = themed ? ['dark', 'light'] : ['any']
     for (const theme of themes) {
+      if (`${name} (${theme})` in CONTROL_ONLY) continue
       it(`${name} (${theme}) equals Control`, () => {
         const controlRaw = controlLookup(theme, themed)(name)
         const dsRawFound = dsLookup(theme, themed)(name)
