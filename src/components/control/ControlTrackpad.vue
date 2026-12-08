@@ -136,8 +136,8 @@ export default class ControlTrackpad extends Mixins(PredictedHeadMixin) {
    */
   get shapes () {
     const noGo = this.noGo
-    if (!noGo || noGo === 'invalid' || !noGo.shapes) return null
-    return noGo.shapes.map(o => {
+    if (!noGo || noGo === 'invalid' || !(noGo.shapes || noGo.fullHeight)) return null
+    return [...noGo.shapes ?? [], ...noGo.fullHeight ?? []].map(o => {
       const pts = o.map(p => bedToPixel({ x: p[0], y: p[1] }, this.bed, PERCENT))
       const at = (v: number) => Math.round(v * 100) / 100
       const xs = pts.map(p => p.x)

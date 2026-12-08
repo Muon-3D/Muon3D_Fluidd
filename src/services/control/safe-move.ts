@@ -25,7 +25,7 @@
  * which send moves directly, are no longer mounted by any page.)
  */
 import Vue from 'vue'
-import { nearOutline, pathNearOutline, type Outline } from './notch-shape'
+import { nearOutline, pathNearOutline, routesAround, type Outline } from './notch-shape'
 
 export interface NoGoRegion {
   min: [number, number]
@@ -44,6 +44,11 @@ export interface NoGoConfig {
    * point-in-shape test, not a rectangle.
    */
   shapes?: ReadonlyArray<Outline>
+  /**
+   * Outlines that are full height (the slicer's outcrop, D-277/Q20): never
+   * entered at any Z, and a path across one is routed around, not lifted over.
+   */
+  fullHeight?: ReadonlyArray<Outline>
   /** bed_mesh's probe-snapping distance, mm. Not part of the notch. */
   tolerance: number
   /** Notch height: below this toolhead Z the nozzle must not be inside a region. */
@@ -80,6 +85,8 @@ const pair = (value: unknown): [number, number] | null => {
  */
 export const NOTCH_MARGIN_MM = 2
 
+const OUTCROP_REFUSAL = 'That spot is beside the filament cutter’s outcrop, which the head never enters, at any height.'
+
 /**
  * The no-go regions from `configfile.settings.bed_mesh`, or null when the
  * printer declares none. Every `no_go_region_N_min/max` pair present is read,
@@ -90,7 +97,7 @@ export const NOTCH_MARGIN_MM = 2
  * counts as within it (traverseZ is Infinity: nothing crosses or ends low
  * over a region).
  */
-export function readNoGo (bedMesh: Record<string, unknown> | undefined | null, shapes: ReadonlyArray<Outline> = []): NoGoConfig | null | 'invalid' {
+export function readNoGo (bedMesh: Record<string, unknown> | undefined | null, shapes: ReadonlyArray<Outline> = [], fullHeight: ReadonlyArray<Outline> = []): NoGoConfig | null | 'invalid' {
   if (!bedMesh) return null
   const numbers = new Set<number>()
   for (const key of Object.keys(bedMesh)) {
@@ -113,7 +120,7 @@ export function readNoGo (bedMesh: Record<string, unknown> | undefined | null, s
   const z = rawZ === null || rawZ === undefined || (typeof rawZ === 'string' && rawZ.trim() === '') ? NaN : Number(rawZ)
   const traverseZ = Number.isFinite(z) && z > 0 ? z : Infinity
   if (!Number.isFinite(tolerance) || tolerance < 0) return 'invalid'
-  return shapes.length ? { regions, tolerance, traverseZ, shapes } : { regions, tolerance, traverseZ }
+  return { regions, tolerance, traverseZ, ...(shapes.length ? { shapes } : {}), ...(fullHeight.length ? { fullHeight } : {}) }
 }
 const inside = (x: number, y: number, r: NoGoRegion, pad: number) =>
   x >= r.min[0] - pad && x <= r.max[0] + pad && y >= r.min[1] - pad && y <= r.max[1] + pad
@@ -351,6 +358,40 @@ export function planMove (
   if (!xyHomed) return { ok: false, reason: 'Home X and Y first: until the head’s place is known, Control keeps it off the notch.' }
 
   const pad = NOTCH_MARGIN_MM
+  const full = noGo.fullHeight ?? []
+  if (full.length) {
+    if (full.some(o => nearOutline([to.x, to.y], o, pad))) return { ok: false, reason: OUTCROP_REFUSAL }
+    // A head already beside the outcrop may leave it directly; otherwise a path across it goes round, at any height.
+    const start: [number, number] = [from.x, from.y]
+    const end: [number, number] = [to.x, to.y]
+    if (movesXY && !full.some(o => nearOutline(start, o, pad)) && full.some(o => pathNearOutline(start, end, o, pad))) {
+      const routes = routesAround(start, end, full, pad, { min: [limits.min[0], limits.min[1]], max: [limits.max[0], limits.max[1]] })
+      const clear = noGo.traverseZ + margin
+      const noWay: MovePlan = { ok: false, reason: 'That path crosses the filament cutter’s outcrop, which the head never enters, and no way round it fits on the bed.' }
+      if (overNotch(noGo, to.x, to.y, pad) && (!zHomed || to.z < clear)) {
+        return { ok: false, reason: zHomed ? (Number.isFinite(clear) ? `That spot is over the bed notch. Raise Z to ${round(clear)} mm first.` : 'That spot is over the bed notch, and the printer doesn’t say the notch height (no_go_traverse_z), so the head stays off it.') : 'Home Z first: until the plate height is known, the head stays off the notch.' }
+      }
+      // The shortest way round whose legs the notch rules can live with: a leg that touches the notch low down is flown over it
+      // at the crossing height (the way round is never lifted over the outcrop itself).
+      for (const via of routes) {
+        const pts: Array<[number, number]> = [start, ...via, end]
+        const touchesNotch = pts.slice(1).some((p, i) => overNotch(noGo, p[0], p[1], pad) || pathCrossesNotch(noGo, pts[i], p, pad))
+        const lowest = Math.min(from.z, to.z)
+        if (touchesNotch && (!zHomed || lowest < clear)) {
+          if (!zHomed) continue
+          const over = Math.max(clear, to.z)
+          if (!Number.isFinite(over) || over > limits.max[2]) continue
+          const lift: Place[] = [{ Z: round(over) }, ...pts.slice(1).map(p => ({ X: round(p[0]), Y: round(p[1]) }))]
+          if (to.z < over) lift.push({ Z: round(to.z) })
+          return { ok: true, steps: lift, lifted: true }
+        }
+        const steps: Place[] = pts.slice(1).map(p => ({ X: round(p[0]), Y: round(p[1]) }))
+        steps[steps.length - 1].Z = round(to.z)
+        return { ok: true, steps, lifted: false }
+      }
+      return noWay
+    }
+  }
   if (!zHomed) {
     const touches = overNotch(noGo, to.x, to.y, pad) || (movesXY && pathCrossesNotch(noGo, [from.x, from.y], [to.x, to.y], pad))
     return touches ? { ok: false, reason: 'Home Z first: until the plate height is known, the head stays off the notch.' } : direct
@@ -415,6 +456,7 @@ export function zNudgeRefusal (
   if (noGo !== 'invalid' && !xyHomed) return 'Home X and Y first: until the head’s place is known, the nozzle will only be raised.'
   if (noGo === 'invalid') return 'The printer’s notch could not be read, so the nozzle will only be raised. Check [bed_mesh] in printer.cfg.'
   if (![head.x, head.y, head.z, margin].every(Number.isFinite)) return 'The head position is not known.'
+  if (noGo.fullHeight?.some(o => nearOutline([head.x, head.y], o, NOTCH_MARGIN_MM))) return 'The head is over the filament cutter’s outcrop. Move it away before lowering the nozzle.'
   const clear = noGo.traverseZ + margin
   const over = overNotch(noGo, head.x, head.y, NOTCH_MARGIN_MM)
   if (over && head.z + by < clear) return Number.isFinite(clear) ? `The head is over the bed notch. Move it away, or raise Z to ${round(clear)} mm, before lowering the nozzle.` : 'The head is over the bed notch. Move it away before lowering the nozzle.'

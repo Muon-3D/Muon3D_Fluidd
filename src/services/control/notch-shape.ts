@@ -10,8 +10,11 @@ export type XY = readonly [number, number]
 /** A closed outline, each edge running from a point to the next and the last back to the first. */
 export type Outline = ReadonlyArray<XY>
 
-/** The outlines Control draws and keeps the nozzle out of (low down) on an M1. */
-export const M1_KEEP_OUT_SHAPES: ReadonlyArray<Outline> = [M1_NOTCH_OUTLINE, M1_CUTTER_OUTLINE]
+/** The slicer's notch (Z 0..6): kept out of below the traverse height, as the printer's own region is. */
+export const M1_KEEP_OUT_SHAPES: ReadonlyArray<Outline> = [M1_NOTCH_OUTLINE]
+
+/** The slicer's outcrop beside it (full height, D-277/Q20): never entered at any Z, and paths are routed around it. */
+export const M1_FULL_HEIGHT_SHAPES: ReadonlyArray<Outline> = [M1_CUTTER_OUTLINE]
 
 /** Is the point inside the outline (even-odd rule; a point on the edge counts as inside)? */
 export function pointInOutline (p: XY, outline: Outline): boolean {
@@ -72,4 +75,54 @@ export function outlinePath (outline: Outline, project: (x: number, y: number) =
   const pts = outline.map(p => project(p[0], p[1]))
   if (pts.some(p => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y))) return ''
   return `M${(pts as Array<{ x: number, y: number }>).map(p => `${Math.round(p.x * 10) / 10} ${Math.round(p.y * 10) / 10}`).join('L')}Z`
+}
+
+const dist = (a: XY, b: XY) => Math.hypot(a[0] - b[0], a[1] - b[1])
+
+/**
+ * The corners of an outline's bounding box, grown by `pad` + 0.5 mm, that lie inside `bounds`: the places a path can
+ * turn to go round it.
+ */
+function turnPoints (outlines: ReadonlyArray<Outline>, pad: number, bounds: { min: XY, max: XY }): XY[] {
+  const out: XY[] = []
+  for (const o of outlines) {
+    const g = pad + 0.5
+    const x0 = Math.min(...o.map(p => p[0])) - g
+    const x1 = Math.max(...o.map(p => p[0])) + g
+    const y0 = Math.min(...o.map(p => p[1])) - g
+    const y1 = Math.max(...o.map(p => p[1])) + g
+    for (const p of [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] as XY[]) {
+      if (p[0] >= bounds.min[0] && p[0] <= bounds.max[0] && p[1] >= bounds.min[1] && p[1] <= bounds.max[1]) out.push(p)
+    }
+  }
+  return out
+}
+
+/**
+ * The shortest way from a to b that stays `pad` mm clear of every outline, as the points to pass through between
+ * them (one or two corners of the outline's grown bounding box); [] when the straight path is already clear, and
+ * null when no way round exists inside `bounds`.
+ */
+export function routeAround (a: XY, b: XY, outlines: ReadonlyArray<Outline>, pad: number, bounds: { min: XY, max: XY }): XY[] | null {
+  return routesAround(a, b, outlines, pad, bounds)[0] ?? null
+}
+
+/** Every way round `routeAround` knows, shortest first (the caller may find the shortest crosses something else). */
+export function routesAround (a: XY, b: XY, outlines: ReadonlyArray<Outline>, pad: number, bounds: { min: XY, max: XY }): XY[][] {
+  const clear = (p: XY, q: XY) => !outlines.some(o => pathNearOutline(p, q, o, pad))
+  if (clear(a, b)) return [[]]
+  const turns = turnPoints(outlines, pad, bounds)
+  const found: Array<{ via: XY[], len: number }> = []
+  const consider = (via: XY[]) => {
+    const pts = [a, ...via, b]
+    let len = 0
+    for (let i = 1; i < pts.length; i++) {
+      if (!clear(pts[i - 1], pts[i])) return
+      len += dist(pts[i - 1], pts[i])
+    }
+    found.push({ via, len })
+  }
+  for (const t of turns) consider([t])
+  for (const t of turns) for (const u of turns) if (t !== u) consider([t, u])
+  return found.sort((x, y) => x.len - y.len).map(f => f.via)
 }

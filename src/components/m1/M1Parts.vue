@@ -692,7 +692,7 @@ export default class M1Parts extends Mixins(ControlMixin) {
       if (JSON.stringify(next) !== JSON.stringify(this.axisMarks)) this.axisMarks = next
       const noGo = this.noGo
       // The real outlines (the slicer's), not the printer's clamp rectangle.
-      const shapes = noGo && noGo !== 'invalid' ? noGo.shapes ?? [] : []
+      const shapes = noGo && noGo !== 'invalid' ? [...noGo.shapes ?? [], ...noGo.fullHeight ?? []] : []
       const bounds = {
         corners: boundCorners(lo, hi, screen),
         notch: shapes.map(o => outlinePath(o, screen)).filter(Boolean)
