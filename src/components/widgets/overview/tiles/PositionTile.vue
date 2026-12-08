@@ -67,7 +67,7 @@
           class="po__tb"
           :disabled="!canHome"
           aria-label="Motors off"
-          title="Motors off"
+          title="Turn the motors off (M84)"
           data-tid="motors-off"
           @click="motorsOff"
         >
@@ -227,6 +227,8 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 
 <style lang="scss">
 .po__tools { display: inline-flex; align-items: center; gap: 4px; }
+/* I-870: with three title-bar buttons, a narrow tile keeps the homed state as a coloured dot (the text stays for screen readers) so the title never clips. */
+@container tile (max-width: 400px) { .po .ot__state { font-size: 0; width: 10px; height: 10px; padding: 0; flex: none; } }
 .po__tb { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 26px; height: 26px; padding: 0 4px; border-radius: 9px; background: var(--m3d-fill); color: var(--m3d-text-muted); cursor: pointer; }
 .po__tb:hover:not(:disabled) { color: var(--m3d-text); filter: brightness(1.15); }
 .po__tb:disabled { opacity: 0.45; cursor: default; }
