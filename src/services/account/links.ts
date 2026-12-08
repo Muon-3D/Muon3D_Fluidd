@@ -35,7 +35,7 @@ const CONTROL_ONLY_SECTIONS = new Set(['tokens', 'library', 'plan'])
 
 function mappedSuffix (section?: string): string {
   const key = (section ?? '').trim().toLowerCase()
-  if (key in SECTION_PATH) return SECTION_PATH[key]
+  if (Object.prototype.hasOwnProperty.call(SECTION_PATH, key)) return SECTION_PATH[key]
   return key ? `/${encodeURIComponent(key)}` : ''
 }
 
@@ -60,7 +60,7 @@ export function accountPageUrl (
   const key = (section ?? '').trim()
   const sectionKey = key.toLowerCase()
   if (accountsSignInEnabled(location) &&
-      !CONTROL_ONLY_SECTIONS.has(sectionKey) && sectionKey in SECTION_PATH) {
+      !CONTROL_ONLY_SECTIONS.has(sectionKey) && Object.prototype.hasOwnProperty.call(SECTION_PATH, sectionKey)) {
     return accountsHostAccountUrl(section, location)
   }
   return key ? `/account/${key}` : '/account'
