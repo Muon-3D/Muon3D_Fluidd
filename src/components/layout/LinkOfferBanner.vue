@@ -75,7 +75,8 @@ export default class LinkOfferBanner extends Mixins(PrinterEntriesMixin) {
   }
 
   get offered (): boolean {
-    void this.dismissals
+    // Read the counter so this getter re-runs after "Not now" (localStorage is not reactive).
+    if (this.dismissals < 0) return false
     const e = this.live
     if (!e) return false
     return shouldOfferLink(
