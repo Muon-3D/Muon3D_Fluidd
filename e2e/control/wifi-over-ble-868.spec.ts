@@ -77,7 +77,8 @@ test('signed out over Bluetooth on an Open printer: joins, disconnects, forgets 
   await box.getByTestId('wifi-disconnect').click()
   await page.getByRole('dialog').getByRole('button', { name: 'Disconnect', exact: true }).click()
   await expect.poll(async () => (await bleNetwork(page)).calls).toContain('POST /wifi/disconnect')
-  await expect(page.getByRole('dialog')).toBeHidden()
+  // The Disconnect confirmation closes (another dialog, e.g. the Wi-Fi panel itself, may stay open).
+  await expect(page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Disconnect', exact: true }) })).toHaveCount(0)
 
   // Forget an SSID with apostrophe and parentheses: RFC 3986 percent-encoded for muon-link.
   await box.getByTestId('wifi-networks').locator('[data-ssid="Jack\'s Wi-Fi (5G)"]').getByRole('button', { name: 'Forget' }).click()
