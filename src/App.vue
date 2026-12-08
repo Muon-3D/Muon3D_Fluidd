@@ -597,6 +597,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   get pageTitle () {
+    if (this.sliceRoute) return undefined
+
     if (this.managedConsoleRoute) {
       return `Muon3D | ${this.$route.name ?? 'Managed preview'}`
     }
@@ -611,7 +613,10 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       : displayName && displayName !== Globals.PRODUCT_NAME ? printerNameParts(displayName).name : Globals.PRODUCT_NAME
     const pageName = this.$route.params.printer ? pageLabel(pageOfRoute(this.$route)) ?? this.$route.name : this.$route.name
 
-    return [this.printerPrinting ? `[${this.progress}%]` : '', instanceName, pageName ?? ''].filter(Boolean).join(' | ')
+    // KAN-9264: product, then printer, then page, most general first: "Control · Newt · Jobs". With no
+    // printer named yet (or none chosen) the product name is not repeated. The Slicer sets its own title.
+    const printer = instanceName === Globals.PRODUCT_NAME ? '' : instanceName
+    return [this.printerPrinting ? `[${this.progress}%]` : '', 'Control', printer, pageName ?? ''].filter(Boolean).join(' · ').replace(/^(\[\d+%\]) · /, '$1 ')
   }
 
   get pageIcon (): LinkPropertyHref[] {

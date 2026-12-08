@@ -73,14 +73,16 @@ test('loading names the printer only with its name, and never says offline while
   for (const t of titles) {
     expect(t).not.toMatch(/null|Dashboard|muon-boxwood-367a/)
   }
-  await expect.poll(() => page.title()).toMatch(/Boxwood \| Overview$/)
+  await expect.poll(() => page.title()).toMatch(/Control · Boxwood · Overview$/)
 })
 
 test('the tab title uses the page names people see', async ({ page, open }) => {
   await open('/history')
-  await expect.poll(() => page.title()).toMatch(/Boxwood \| History$/)
+  await expect.poll(() => page.title()).toMatch(/Control · Boxwood · History$/)
+  await open('/jobs')
+  await expect.poll(() => page.title()).toMatch(/^(\[\d+%\] )?Control · Boxwood · Jobs$/)
   await open('/settings')
-  await expect.poll(() => page.title()).toMatch(/Boxwood \| Settings$/)
+  await expect.poll(() => page.title()).toMatch(/Control · Boxwood · Settings$/)
 })
 
 test('a printer that never answers is named from its address and said to be offline, not left connecting', async ({ page }) => {
