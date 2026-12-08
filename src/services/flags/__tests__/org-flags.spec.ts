@@ -11,6 +11,13 @@ describe.each([
   ['VITE_CONTROL_ORG', orgConsoleEnabled],
   ['VITE_CONTROL_FLEET_OWNER', fleetOwnerEnabled]
 ] as const)('%s', (flag, enabled) => {
+  it('is off by default (no env var, no config)', () => {
+    vi.stubEnv(flag, undefined as unknown as string)
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_E2E_ORIGIN', undefined as unknown as string)
+    expect(enabled(CONTROL)).toBe(false)
+    expect(enabled(E2E)).toBe(false)
+  })
+
   it("flag 'true' on cloud origin is on", () => {
     vi.stubEnv(flag, 'true')
     expect(enabled(CONTROL)).toBe(true)

@@ -73,4 +73,70 @@ describe('organisation permissions', () => {
     expect(pages.some(page => pageAllowed(paused, page))).toBe(false)
     expect(pageAllowed(null, 'overview')).toBe(false)
   })
+
+  it('fails closed with no org, no permissions or a missing permission key', () => {
+    expect(can(null, 'print')).toBe(false)
+    expect(can(undefined, 'print')).toBe(false)
+    const noPermissions = { my_role: { id: 'rol_owner', label: 'Owner' }, console_access: true } as unknown as Org
+    expect(can(noPermissions, 'print')).toBe(false)
+    expect(can(noPermissions, 'manage_members')).toBe(false)
+    expect(pageAllowed(noPermissions, 'people')).toBe(false)
+    expect(pageAllowed(noPermissions, 'groups')).toBe(false)
+    expect(pageAllowed(noPermissions, 'editRoles')).toBe(false)
+    expect(pageAllowed(noPermissions, 'billing')).toBe(false)
+    const partial = {
+      my_role: { id: 'rol_custom', label: 'Custom' },
+      my_permissions: { print: 'all' },
+      console_access: true
+    } as unknown as Org
+    expect(can(partial, 'print')).toBe(true)
+    expect(can(partial, 'billing')).toBe(false)
+    expect(pageAllowed(partial, 'people')).toBe(false)
+    expect(pageAllowed(partial, 'groups')).toBe(false)
+    expect(pageAllowed(partial, 'billing')).toBe(false)
+  })
+
+  it('fails closed for an unknown permission or scope value', () => {
+    const org = role('rol_admin', [all, all, all, all, all, all, none], true)
+    const bogus = {
+      ...org,
+      my_permissions: { ...org.my_permissions, billing: 'everywhere', bogus: 'all' }
+    } as unknown as Org
+    expect(can(bogus, 'bogus' as Perm)).toBe(false)
+    expect(can(bogus, 'billing')).toBe(false)
+    expect(pageAllowed(bogus, 'billing')).toBe(false)
+    const unknownScope = {
+      ...org,
+      my_permissions: { ...org.my_permissions, manage_members: 'everything', settings: 'everywhere' }
+    } as unknown as Org
+    expect(can(unknownScope, 'manage_members')).toBe(false)
+    expect(pageAllowed(unknownScope, 'people')).toBe(false)
+    expect(pageAllowed(unknownScope, 'groups')).toBe(false)
+    expect(pageAllowed(unknownScope, 'settings')).toBe(false)
+    expect(pageAllowed(org, 'bogus' as OrgPage)).toBe(false)
+    const truthyAccess = { ...org, console_access: 'yes' } as unknown as Org
+    expect(pageAllowed(truthyAccess, 'overview')).toBe(false)
+  })
+
+  it('fails closed for malformed group scope and a missing role', () => {
+    const teacher = role('rol_teacher', [all, all, own, own, all, own, none], true)
+    expect(can(teacher, 'settings', { groupId: 'workshop' } as never)).toBe(false)
+    expect(can(teacher, 'settings', { groupId: undefined, memberGroupIds: ['workshop'] } as never)).toBe(false)
+    expect(can(teacher, 'settings', { groupId: '', memberGroupIds: [''] })).toBe(false)
+    expect(can(teacher, 'settings', null as never)).toBe(false)
+    const noRole = { ...teacher, my_role: undefined } as unknown as Org
+    expect(pageAllowed(noRole, 'delete')).toBe(false)
+  })
+
+  it('fails closed for print_rights with no role or a malformed value', () => {
+    expect(passesPrintRights('', 'all_members')).toBe(false)
+    expect(passesPrintRights(null as never, 'all_members')).toBe(false)
+    expect(passesPrintRights('rol_teacher', null as never)).toBe(false)
+    expect(passesPrintRights('rol_teacher', undefined as never)).toBe(false)
+    expect(passesPrintRights('rol_teacher', 'everyone' as never)).toBe(false)
+    expect(passesPrintRights('rol_teacher', { roles: 'rol_teacher' } as never)).toBe(false)
+    expect(passesPrintRights('rol_custom', 'all_members')).toBe(true)
+    expect(passesPrintRights('rol_owner', null as never)).toBe(true)
+    expect(passesPrintRights('rol_admin', null as never)).toBe(true)
+  })
 })

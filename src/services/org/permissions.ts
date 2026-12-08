@@ -11,19 +11,41 @@ export type OrgPage =
   | 'groups' | 'editGroups' | 'settings' | 'orgSettings'
   | 'networking' | 'audit' | 'billing' | 'rename' | 'delete'
 
+const PERMS: readonly Perm[] = ['print', 'upload', 'control', 'settings', 'share', 'manage_members', 'billing']
+
+// Fail closed: no org, an unknown permission or a missing/unknown scope value grants nothing.
+function grantedScope (org: Org | null | undefined, perm: Perm): unknown {
+  if (!org || !PERMS.includes(perm)) return undefined
+  const permissions = org.my_permissions as Partial<Record<Perm, unknown>> | null | undefined
+  return permissions?.[perm]
+}
+
+function anyScope (org: Org | null | undefined, perm: Perm): boolean {
+  const granted = grantedScope(org, perm)
+  return granted === 'all' || granted === 'own_groups'
+}
+
 export function can (org: Org | null | undefined, perm: Perm, scope?: GroupScope): boolean {
-  const granted = org?.my_permissions[perm]
-  return granted === 'all' ||
-    (granted === 'own_groups' && !!scope && scope.groupId !== null && scope.memberGroupIds.includes(scope.groupId))
+  const granted = grantedScope(org, perm)
+  if (granted === 'all') return true
+  if (granted !== 'own_groups' || !scope) return false
+  const groupId: unknown = scope.groupId
+  const memberGroupIds: unknown = scope.memberGroupIds
+  return typeof groupId === 'string' && groupId !== '' && Array.isArray(memberGroupIds) && memberGroupIds.includes(groupId)
 }
 
 /** Evaluate the print_rights setting. Quiet hours and materials have their own checks. */
 export function passesPrintRights (roleId: string, rights: SettingValues['print_rights']): boolean {
-  return roleId === 'rol_owner' || roleId === 'rol_admin' || rights === 'all_members' || rights.roles.includes(roleId)
+  const role: unknown = roleId
+  if (typeof role !== 'string' || role === '') return false
+  if (role === 'rol_owner' || role === 'rol_admin') return true
+  if (rights === 'all_members') return true
+  const roles = (rights as { roles?: unknown } | null | undefined)?.roles
+  return Array.isArray(roles) && roles.includes(role)
 }
 
 export function pageAllowed (org: Org | null | undefined, page: OrgPage): boolean {
-  if (!org?.console_access) return false
+  if (org?.console_access !== true) return false
 
   switch (page) {
     case 'overview':
@@ -32,14 +54,14 @@ export function pageAllowed (org: Org | null | undefined, page: OrgPage): boolea
     case 'invites':
     case 'waiting':
     case 'roles':
-      return org.my_permissions.manage_members !== 'none'
+      return anyScope(org, 'manage_members')
     case 'editRoles':
     case 'policy':
     case 'enrolment':
       return can(org, 'manage_members')
     case 'groups':
     case 'settings':
-      return org.my_permissions.settings !== 'none'
+      return anyScope(org, 'settings')
     case 'editGroups':
     case 'orgSettings':
     case 'networking':
@@ -50,6 +72,8 @@ export function pageAllowed (org: Org | null | undefined, page: OrgPage): boolea
     case 'billing':
       return can(org, 'billing')
     case 'delete':
-      return org.my_role.id === 'rol_owner'
+      return (org.my_role as { id?: unknown } | null | undefined)?.id === 'rol_owner'
+    default:
+      return false
   }
 }

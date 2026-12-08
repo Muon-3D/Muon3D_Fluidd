@@ -87,7 +87,8 @@ function createInvite (org: string, body: EmailInvite | LinkInvite): Promise<Wri
 type AuditExportQuery = Omit<AuditQuery, 'limit' | 'cursor'>
 
 export const orgApi = {
-  // 5.3 Organisations
+  // Not served yet: muon-link-cloud ORG_ROUTES is empty on main (8 Dec); routes land with E08-T02 onward.
+  // 5.3 Organisations // not served yet
   listOrgs: (signal?: AbortSignal) => request<Items<OrgBrief>>('GET', orgsPath, undefined, signal),
   createOrg: (body: CreateOrg) => request<Write<Org>>('POST', orgsPath, body),
   getOrg: (org: string, signal?: AbortSignal) => request<Org>('GET', orgPath(org), undefined, signal),
@@ -102,7 +103,7 @@ export const orgApi = {
   removeDomain: (org: string, domain: string) =>
     request<Audited>('DELETE', `${orgPath(org)}/domains/${segment(domain)}`),
 
-  // 5.4 Members
+  // 5.4 Members // not served yet
   listMembers: (org: string, query: MemberQuery = {}, signal?: AbortSignal) =>
     request<Page<Member>>('GET', `${orgPath(org)}/members${queryString(query)}`, undefined, signal),
   getMember: (org: string, account: string, signal?: AbortSignal) =>
@@ -129,7 +130,7 @@ export const orgApi = {
   approveWaitingRule: (org: string, body: { rule_id: string }) =>
     request<Write<{ approved: number }>>('POST', `${orgPath(org)}/members/waiting/approve-rule`, body),
 
-  // 5.5 Invites
+  // 5.5 Invites // not served yet
   listInvites: (org: string, signal?: AbortSignal) =>
     request<Items<Invite>>('GET', `${orgPath(org)}/invites`, undefined, signal),
   createInvite,
@@ -146,7 +147,7 @@ export const orgApi = {
   listMyInvites: (signal?: AbortSignal) =>
     request<Items<AccountInvite>>('GET', '/v1/me/org-invites', undefined, signal),
 
-  // 5.6 Enrolment
+  // 5.6 Enrolment // not served yet
   listRules: (org: string, signal?: AbortSignal) =>
     request<Items<Rule>>('GET', `${orgPath(org)}/enrolment-rules`, undefined, signal),
   createRule: (org: string, body: CreateRule) => request<Write<Rule>>('POST', `${orgPath(org)}/enrolment-rules`, body),
@@ -159,7 +160,7 @@ export const orgApi = {
   testRule: (org: string, body: RuleTest) =>
     request<{ match: RuleMatch | null }>('POST', `${orgPath(org)}/enrolment-rules/test`, body),
 
-  // 5.7 Roles and policy
+  // 5.7 Roles and policy // not served yet
   listRoles: (org: string, signal?: AbortSignal) =>
     request<Items<Role>>('GET', `${orgPath(org)}/roles`, undefined, signal),
   createRole: (org: string, body: CreateRole) => request<Write<Role>>('POST', `${orgPath(org)}/roles`, body),
@@ -170,7 +171,7 @@ export const orgApi = {
   updatePolicy: (org: string, body: Omit<Policy, 'grace_days'>) =>
     request<Write<Policy>>('PUT', `${orgPath(org)}/policy`, body),
 
-  // 5.8 Groups and printers
+  // 5.8 Groups and printers // not served yet
   listGroups: (org: string, query: GroupQuery = {}, signal?: AbortSignal) =>
     request<Page<Group> & { next_cursor: null }>('GET', `${orgPath(org)}/groups${queryString(query)}`, undefined, signal),
   createGroup: (org: string, body: { name: string }) => request<Write<Group>>('POST', `${orgPath(org)}/groups`, body),
@@ -190,17 +191,19 @@ export const orgApi = {
   getPrintRules: (org: string, id: string, signal?: AbortSignal) =>
     request<PrintRules>('GET', `${orgPath(org)}/printers/${segment(id)}/print-rules`, undefined, signal),
 
-  // 5.9–5.10 Settings and networking
+  // 5.9 Settings // not served yet
   getSettings: (org: string, query: SettingsTarget, signal?: AbortSignal) =>
     request<SettingsView>('GET', `${orgPath(org)}/settings${queryString(query)}`, undefined, signal),
   setSetting: (org: string, body: SetSetting) => request<Write<SettingsView>>('PUT', `${orgPath(org)}/settings`, body),
   resetSettings: (org: string, query: SettingsTarget & { key?: Key }) =>
     request<Write<SettingsView>>('DELETE', `${orgPath(org)}/settings${queryString(query)}`),
+
+  // 5.10 Networking // not served yet
   getNetworking: (org: string) => request<Networking>('GET', `${orgPath(org)}/networking`),
   updateNetworking: (org: string, body: UpdateNetworking) =>
     request<Write<Networking>>('PUT', `${orgPath(org)}/networking`, body),
 
-  // 5.11 Summary, search and saved views
+  // 5.11 Summary, search and saved views // not served yet
   getSummary: (org: string, signal?: AbortSignal) =>
     request<OrgSummary>('GET', `${orgPath(org)}/summary`, undefined, signal),
   search: (org: string, q: string, signal?: AbortSignal) =>
@@ -216,7 +219,7 @@ export const orgApi = {
     await request('DELETE', `${orgPath(org)}/saved-views/${segment(id)}`)
   },
 
-  // 5.12 Audit
+  // 5.12 Audit // not served yet
   listAudit: (org: string, query: AuditQuery = {}, signal?: AbortSignal) =>
     request<Page<AuditEntry>>('GET', `${orgPath(org)}/audit${queryString(query)}`, undefined, signal),
   exportAuditCsv: (org: string, query: AuditExportQuery = {}, signal?: AbortSignal) =>
