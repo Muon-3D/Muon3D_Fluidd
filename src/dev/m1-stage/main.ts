@@ -56,6 +56,7 @@ if (query.get('theme') === 'dark') {
   document.body.style.setProperty('--m3d-stage-hi', '#3a4247')
   document.body.style.setProperty('--m3d-stage-mid', '#283034')
   document.body.style.setProperty('--m3d-stage-lo', '#1b2023')
+  document.body.style.setProperty('--m3d-preview-bg', '#101719')
   document.body.style.background = '#283034'
 }
 // ?pose=x,y,z: the head and the bed, in Klipper's millimetres.
