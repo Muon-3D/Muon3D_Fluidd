@@ -3,8 +3,10 @@
  *
  * When the accounts-host cut-over flag (`VITE_CONTROL_ACCOUNTS_SIGNIN`) is on
  * for this origin, account links go to `accounts.muon3d.com/account` (or the
- * configured e2e accounts host). Otherwise they keep pointing to Control's own
- * `/account` routes so existing Control flows and tests stay unchanged.
+ * configured e2e accounts host) — except the sections the accounts host has
+ * no page for (`tokens`, `library`, `plan`), which stay in Control. Otherwise
+ * they keep pointing to Control's own `/account` routes so existing Control
+ * flows and tests stay unchanged.
  */
 import { ACCOUNTS_ORIGIN, accountsOrigin, accountsSignInEnabled } from '@/services/muon-cloud/accounts'
 
@@ -28,6 +30,9 @@ const SECTION_PATH: Record<string, string> = {
   plan: '/plan'
 }
 
+/** Sections with no page on the accounts host: they stay in Control even when cut over. */
+const CONTROL_ONLY_SECTIONS = new Set(['tokens', 'library', 'plan'])
+
 function mappedSuffix (section?: string): string {
   const key = (section ?? '').trim().toLowerCase()
   if (key in SECTION_PATH) return SECTION_PATH[key]
@@ -42,15 +47,22 @@ export function accountsHostAccountUrl (
   return `${accountsOrigin(location)}/account${mappedSuffix(section)}`
 }
 
-/** Where a Control account link should go: `accounts.muon3d.com/account` when cut over, else `/account`. */
+/**
+ * Where a Control account link should go: `accounts.muon3d.com/account` when
+ * cut over and the accounts host has that section, else Control's `/account`.
+ * A section the accounts host does not have (or does not know) stays in
+ * Control rather than landing on its NotFound page.
+ */
 export function accountPageUrl (
   section?: string,
   location: Pick<Location, 'origin' | 'protocol' | 'hostname'> = window.location
 ): string {
-  if (accountsSignInEnabled(location)) {
+  const key = (section ?? '').trim()
+  const sectionKey = key.toLowerCase()
+  if (accountsSignInEnabled(location) &&
+      !CONTROL_ONLY_SECTIONS.has(sectionKey) && sectionKey in SECTION_PATH) {
     return accountsHostAccountUrl(section, location)
   }
-  const key = (section ?? '').trim()
   return key ? `/account/${key}` : '/account'
 }
 
@@ -61,9 +73,15 @@ export function accountLinksExternal (
   return accountsSignInEnabled(location)
 }
 
-/** Sign-up URL on the accounts host for Control. */
+/**
+ * Where sign-up is: in Control, not on the accounts host (whose `/signup` is
+ * still its NotFound placeholder). Control's sign-in page offers creating an
+ * account, so that is the local URL to hand a caller that needs one.
+ */
 export function accountsSignUpUrl (
-  location: Pick<Location, 'origin'> = window.location
+  // Kept for callers that pass their location; the URL is local either way.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  _location: Pick<Location, 'origin'> = window.location
 ): string {
-  return `${accountsOrigin(location)}/signup?client=fluidd`
+  return '/sign-in'
 }

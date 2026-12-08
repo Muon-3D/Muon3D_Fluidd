@@ -145,7 +145,7 @@
           <!-- PUT /v1/me/sign-in-options does not exist yet on console: disabled state -->
           <ARow
             title="Emailed sign-in links"
-            help="On · links work once, for 15 minutes (changing this option is coming soon)"
+            :help="emailLinksLine"
           >
             <ASwitch
               :value="emailLinksOn"
@@ -557,6 +557,10 @@ export default defineComponent({
       return ts ? `Last changed ${dayText(ts)}` : 'Set'
     })
 
+    const emailLinksLine = computed(() => emailLinksOn.value
+      ? 'On · links work once, for 15 minutes (changing this option is coming soon)'
+      : 'Off · links work once, for 15 minutes (changing this option is coming soon)')
+
     const twoStepLine = computed(() => {
       if (!twoStepOn.value) return 'Off'
       const left = page.me.value?.sign_in?.recovery_left
@@ -836,6 +840,7 @@ export default defineComponent({
       hasPassword,
       twoStepOn,
       emailLinksOn,
+      emailLinksLine,
       passwordLine,
       twoStepLine,
       providerRows,

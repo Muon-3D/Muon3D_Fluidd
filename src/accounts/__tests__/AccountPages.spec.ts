@@ -57,7 +57,7 @@ function createMockContext (overrides: Partial<AccountPageState> = {}): AccountP
     deleting: computed(() => false),
     firstLoadError: ref(null),
     reloadKey: ref(0),
-    reauth: ref({ open: false, needsCode: false, reason: '' }),
+    reauth: ref({ open: false, needsCode: false, hasPassword: true, hasPasskey: true, reason: '' }),
     reportFirstLoadError: vi.fn(),
     retry: vi.fn(),
     refreshMe: vi.fn(async () => {}),
@@ -225,17 +225,30 @@ describe('accounts.muon3d.com Account pages', () => {
     notifications.destroy()
   })
 
-  it('signOut clears stored cloud tokens and navigates once to /logout', () => {
+  it('signOut clears stored cloud tokens and posts a form once to /logout', async () => {
     localStorage.setItem('muon.cloud.token', 'tok')
     localStorage.setItem('muon.cloud.refresh', 'ref')
-    const assign = vi.fn()
-    vi.stubGlobal('location', { assign, origin: 'https://accounts.muon3d.com', pathname: '/account', search: '', hash: '' })
-    signOut()
-    signOut()
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
+    await signOut()
+    await signOut()
     expect(localStorage.getItem('muon.cloud.token')).toBeNull()
     expect(localStorage.getItem('muon.cloud.refresh')).toBeNull()
-    expect(assign).toHaveBeenCalledTimes(1)
-    expect(assign).toHaveBeenCalledWith('/logout')
+    expect(submit).toHaveBeenCalledTimes(1)
+    const form = document.body.querySelector('form')!
+    expect(form.method.toLowerCase()).toBe('post')
+    expect(form.action).toMatch(/\/logout$/)
+    expect(form.querySelectorAll('input')).toHaveLength(0)
+    form.remove()
+  })
+
+  it('signOut resets its leaving flag when the form post fails, so a second click works', async () => {
+    const submit = vi.spyOn(HTMLFormElement.prototype, 'submit')
+      .mockImplementationOnce(() => { throw new Error('navigation failed') })
+      .mockImplementation(() => {})
+    await expect(signOut()).rejects.toThrow('navigation failed')
+    await signOut()
+    expect(submit).toHaveBeenCalledTimes(2)
+    document.body.querySelector('form')?.remove()
   })
 
   it('keeps src/accounts free of Vuetify, Vuex store, Moonraker, and hardcoded hex colours', () => {

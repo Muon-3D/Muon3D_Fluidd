@@ -270,17 +270,7 @@
               >
                 Sign in
               </button>
-              <a
-                v-if="externalAccount"
-                :href="signUpUrl"
-                class="acct-menu__btn"
-                data-tid="account-create"
-                @click="menu = false"
-              >
-                Create account
-              </a>
               <button
-                v-else
                 type="button"
                 class="acct-menu__btn"
                 data-tid="account-create"
@@ -797,7 +787,7 @@ import { deletionState } from '@/services/muon-cloud/deletion'
 import type { InstanceConfig, ThemeMode } from '@/store/config/types'
 import { consoleServesPage } from '@/services/muon-cloud/centralLogin'
 import { beginSignOut } from '@/services/account/sign-out'
-import { accountLinksExternal, accountPageUrl, accountsSignUpUrl } from '@/services/account/links'
+import { accountLinksExternal, accountPageUrl } from '@/services/account/links'
 import { themeModeOf } from '@/services/settings/general'
 import { printerNameParts } from '@/util/printer-name'
 import { activeSlug } from '@/services/printer-pages'
@@ -850,10 +840,6 @@ export default class CloudAccountMenu extends Vue {
 
   get externalAccount (): boolean {
     return accountLinksExternal()
-  }
-
-  get signUpUrl (): string {
-    return accountsSignUpUrl()
   }
 
   get printerManageUrl (): string {

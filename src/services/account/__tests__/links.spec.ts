@@ -33,7 +33,16 @@ describe('account links helper', () => {
     expect(accountPageUrl('devices')).toBe(`${ACCOUNTS_ACCOUNT_URL}/sessions`)
   })
 
-  it('builds the sign-up URL on accounts host', () => {
-    expect(accountsSignUpUrl()).toContain('/signup?client=fluidd')
+  it('keeps tokens, library, plan and sign-up in Control when the flag is on', () => {
+    vi.spyOn(accountsMod, 'accountsSignInEnabled').mockReturnValue(true)
+    expect(accountPageUrl('tokens')).toBe('/account/tokens')
+    expect(accountPageUrl('library')).toBe('/account/library')
+    expect(accountPageUrl('plan')).toBe('/account/plan')
+    expect(accountsSignUpUrl()).toBe('/sign-in')
+  })
+
+  it('builds the sign-up URL in Control, not on the accounts host', () => {
+    expect(accountsSignUpUrl()).toBe('/sign-in')
+    expect(accountsSignUpUrl()).not.toContain(ACCOUNTS_ACCOUNT_URL)
   })
 })
