@@ -15,8 +15,8 @@
       <button
         type="button"
         class="po__btn"
-        :disabled="!canHome"
-        title="Home X and Y (G28 X Y)"
+        :disabled="!canHome || !!homeXYReason"
+        :title="homeXYReason || 'Home X and Y (G28 X Y)'"
         data-tid="home-xy"
         @click="home('XY')"
       >
@@ -55,6 +55,11 @@
         <span>Motors off</span>
       </button>
     </div>
+    <span
+      v-if="!printLocked && homeXYReason"
+      class="po__reason"
+      data-tid="home-xy-reason"
+    >{{ homeXYReason }}</span>
     <span class="po__xyz">
       <span
         v-for="(a, i) in axes"
@@ -129,6 +134,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
+import { homeXYDisabledReason } from '@/services/control/home-readiness'
 import TileShell from './TileShell.vue'
 
 /**
@@ -165,6 +171,7 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 
   get canHome (): boolean { return this.controlReady && !this.busy }
   get canEdit (): boolean { return this.controlReady && !this.busy && this.known }
+  get homeXYReason (): string { return homeXYDisabledReason(this.$store.state.printer.printer) }
 
   startEdit (axis: string, i: number) {
     if (!this.canEdit) return
@@ -217,7 +224,7 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 .po--S .po__val small { display: none; }
 .po--S .po__val b, .po--S .po__input { font-size: 16px; }
 .po__err { color: var(--m3d-danger); font-size: 12px; font-weight: 600; }
-.po__off { color: var(--m3d-text-muted); font-size: 12px; }
+.po__off, .po__reason { color: var(--m3d-text-muted); font-size: 12px; }
 
 @container tile (max-width: 260px) {
   .po__nohome { white-space: normal; line-height: 1.15; }

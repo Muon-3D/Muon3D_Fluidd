@@ -72,6 +72,25 @@ describe('PositionTile', () => {
     expect(sent()).toEqual([])
     w.destroy()
   })
+
+  it('disables Home XY with the plain reason when Klipper says home_xy is not ready, leaving Home and Motors off enabled', async () => {
+    const store = tileStore()
+    store.state.printer.printer.m1_machine = {
+      ready: { home_xy: false },
+      missing: { home_xy: ['toolhead_disconnected'] }
+    }
+    const w = m(PositionTile, store)
+    const homeXY = w.find('[data-tid="home-xy"]')
+    expect(homeXY.exists()).toBe(true)
+    expect(homeXY.attributes('disabled')).toBeDefined()
+    expect(homeXY.attributes('title')).toBe('Connect the toolhead first')
+    expect(w.find('[data-tid="home-xy-reason"]').text()).toBe('Connect the toolhead first')
+    expect(w.find('[data-tid="home-all"]').attributes('disabled')).toBeUndefined()
+    expect(w.find('[data-tid="motors-off"]').attributes('disabled')).toBeUndefined()
+    await homeXY.trigger('click')
+    expect(sent()).toEqual([])
+    w.destroy()
+  })
 })
 
 describe('ZOffsetTile', () => {

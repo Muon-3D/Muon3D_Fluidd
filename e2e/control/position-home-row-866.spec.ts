@@ -91,3 +91,25 @@ test('all three buttons are disabled when Klipper is not ready', async ({ page, 
   }
   expect(printer.gcode).toEqual([])
 })
+
+test('Home XY is disabled with the plain reason when m1_machine says home_xy is not ready; Home and Motors off stay enabled', async ({ page, open }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const printer = await start(page, {
+    m1_machine: {
+      ready: { home_xy: false },
+      missing: { home_xy: ['toolhead_disconnected'] }
+    }
+  })
+  await open('/')
+
+  const position = page.locator('[data-tile="position"]')
+  await expect(position).toBeVisible()
+  const homeXY = position.getByTestId('home-xy')
+  await expect(homeXY).toBeVisible()
+  await expect(homeXY).toBeDisabled()
+  await expect(homeXY).toHaveAttribute('title', 'Connect the toolhead first')
+  await expect(position.getByTestId('home-xy-reason')).toHaveText('Connect the toolhead first')
+  await expect(position.getByTestId('home-all')).toBeEnabled()
+  await expect(position.getByTestId('motors-off')).toBeEnabled()
+  expect(printer.gcode).toEqual([])
+})
