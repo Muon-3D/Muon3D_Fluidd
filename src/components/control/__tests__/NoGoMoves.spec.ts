@@ -36,17 +36,17 @@ describe('hand moves and the bed notch', () => {
   afterEach(() => { socket.printerGcodeScript.mockClear(); bus.$emit.mockClear(); handMoveLock.target = null; clearHeld(); clearNotice(); vi.useRealTimers() })
 
   it('lifts to the traverse height before a pad click that crosses the notch low down', () => {
-    const s = show([60, 10, 0.4])
-    s.vm.moveTo({ X: 140, Y: 10 })
-    expect(moves()).toEqual(['G1 Z6 F600', 'G1 X140 Y10 F7800', 'G1 Z0.4 F600'])
+    const s = show([60, 20, 0.4])
+    s.vm.moveTo({ X: 140, Y: 20 })
+    expect(moves()).toEqual(['G1 Z6 F600', 'G1 X140 Y20 F7800', 'G1 Z0.4 F600'])
     expect(sent()[0].startsWith('SAVE_GCODE_STATE NAME=_ui_movement\nG90\n')).toBe(true)
     s.wrapper.destroy()
   })
 
   it('lifts for a jog step that crosses the notch', () => {
-    const s = show([70, 7, 1])
+    const s = show([70, 20, 1])
     s.vm.moveBy('X', 75)
-    expect(moves()).toEqual(['G1 Z6 F600', 'G1 X145 Y7 F7800', 'G1 Z1 F600'])
+    expect(moves()).toEqual(['G1 Z6 F600', 'G1 X145 Y20 F7800', 'G1 Z1 F600'])
     s.wrapper.destroy()
   })
 
@@ -69,9 +69,9 @@ describe('hand moves and the bed notch', () => {
     // G-code says 6.5, above the traverse height; the nozzle is really at 5.6.
     // The lift must bring the REAL height to 6, which is G-code 6.9; the head
     // then comes back down to where it was (G-code 6.5).
-    const s = show([60, 10, 5.6], M1_BED_MESH, 6.5)
-    s.vm.moveTo({ X: 140, Y: 10 })
-    expect(moves()).toEqual(['G1 Z6.9 F600', 'G1 X140 Y10 F7800', 'G1 Z6.5 F600'])
+    const s = show([60, 20, 5.6], M1_BED_MESH, 6.5)
+    s.vm.moveTo({ X: 140, Y: 20 })
+    expect(moves()).toEqual(['G1 Z6.9 F600', 'G1 X140 Y20 F7800', 'G1 Z6.5 F600'])
     s.wrapper.destroy()
   })
 
@@ -84,10 +84,10 @@ describe('hand moves and the bed notch', () => {
   })
 
   it('adds the spread of the active mesh to the crossing height', () => {
-    const s = show([60, 10, 1])
+    const s = show([60, 20, 1])
     s.store.state.printer.printer.bed_mesh = { profile_name: 'default', mesh_matrix: [[-0.3, 0.1], [0.2, 0.4]] }
-    s.vm.moveTo({ X: 140, Y: 10 })
-    expect(moves()).toEqual(['G1 Z6.7 F600', 'G1 X140 Y10 F7800', 'G1 Z1 F600'])
+    s.vm.moveTo({ X: 140, Y: 20 })
+    expect(moves()).toEqual(['G1 Z6.7 F600', 'G1 X140 Y20 F7800', 'G1 Z1 F600'])
     s.wrapper.destroy()
   })
 
@@ -126,11 +126,36 @@ describe('hand moves and the bed notch', () => {
     s.wrapper.destroy()
   })
 
-  it('moves as before on printers that declare no regions', () => {
+  it('keeps the slicer outlines on an M1 whose Klipper config declares no regions: the outcrop is still refused', () => {
     const s = show([60, 10, 0.4], null)
+    s.vm.moveTo({ X: 140, Y: 10 })
+    expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+    s.wrapper.destroy()
+  })
+
+  it('moves as before on a printer that is not an M1 and declares no regions', () => {
+    const s = show([60, 10, 0.4], null)
+    s.store.getters['server/isMuonPrinter'] = false
     s.vm.moveTo({ X: 140, Y: 10 })
     expect(moves()).toEqual(['G1 X140 Y10 F7800'])
     s.wrapper.destroy()
+  })
+
+  it('refuses a jog step X70 to X130 at Y7, Z1: it crosses the full-height outcrop, never lifted over', () => {
+    const s = show([70, 7, 1])
+    s.vm.moveBy('X', 60)
+    expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+    expect(bus.$emit).toHaveBeenCalledWith(expect.stringContaining('outcrop'), { type: 'warning' })
+    s.wrapper.destroy()
+  })
+
+  it('refuses a pad or drag target in the outcrop at any height', () => {
+    for (const z of [1, 50]) {
+      const s = show([150, 40, z])
+      s.vm.moveTo({ X: 130, Y: 4 })
+      expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+      s.wrapper.destroy()
+    }
   })
 
   it('only lets the head go up when the regions cannot be read', () => {
@@ -178,10 +203,10 @@ describe('hand moves and the bed notch', () => {
 
   it('converts X/Y offsets: plans where the nozzle really is, sends G-code coordinates', () => {
     // G92-style X offset: G-code X reads 10 less than the real X.
-    const s = show([60, 10, 1])
-    s.store.state.printer.printer.gcode_move.gcode_position = [50, 10, 1, 0]
-    s.vm.moveTo({ X: 130, Y: 10 }) // G-code 130 is real 140: across the notch
-    expect(moves()).toEqual(['G1 Z6 F600', 'G1 X130 Y10 F7800', 'G1 Z1 F600'])
+    const s = show([60, 20, 1])
+    s.store.state.printer.printer.gcode_move.gcode_position = [50, 20, 1, 0]
+    s.vm.moveTo({ X: 130, Y: 20 }) // G-code 130 is real 140: across the notch
+    expect(moves()).toEqual(['G1 Z6 F600', 'G1 X130 Y20 F7800', 'G1 Z1 F600'])
     s.wrapper.destroy()
   })
 

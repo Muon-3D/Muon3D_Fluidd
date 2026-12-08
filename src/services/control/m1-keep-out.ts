@@ -83,5 +83,8 @@ export const M1_CUTTER_OUTLINE: ReadonlyArray<readonly [number, number]> = [
   [94.505, 0]
 ]
 
+/** The notch's Z ceiling, mm (the slicer's Z range 0..6); the outcrop has none: it is full height. */
+export const M1_NOTCH_Z_MAX = 6
+
 /** The slicer commit these outlines were generated from. */
 export const M1_KEEP_OUT_SOURCE = '1c0e6845717227ac59c77a9f7a7711d7f1fd0b37'

@@ -28,7 +28,7 @@ import {
 } from '@/services/control/model'
 import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
-import { M1_FULL_HEIGHT_SHAPES, M1_KEEP_OUT_SHAPES } from '@/services/control/notch-shape'
+import { M1_FULL_HEIGHT_SHAPES, M1_KEEP_OUT_SHAPES, M1_NOTCH_Z } from '@/services/control/notch-shape'
 import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, readNoGo, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
 import { clearPendingLoadedColour, pendingLoadedColour, setPendingLoadedColour } from '@/services/control/loaded-colour'
 import Vue from 'vue'
@@ -481,7 +481,9 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   get noGo (): NoGoConfig | null | 'invalid' {
     const settings = this.$store.state.printer.printer.configfile?.settings
     if (!settings || !Object.keys(settings).length) return 'invalid'
-    return readNoGo(settings.bed_mesh, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES)
+    // The slicer's outlines apply to an M1 by what the printer is, not by Klipper declaring a rectangle (which is only a clamp).
+    const m1 = this.$store.getters['server/isMuonPrinter'] !== false
+    return m1 ? readNoGo(settings.bed_mesh, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) : readNoGo(settings.bed_mesh)
   }
 
   /**

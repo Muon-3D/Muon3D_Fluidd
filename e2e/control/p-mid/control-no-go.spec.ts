@@ -114,17 +114,29 @@ test('the notch is read live from the printer: another size and height are drawn
   await expect.poll(() => printer.gcode).toEqual(['SAVE_GCODE_STATE NAME=_ui_movement\nG91\nG1 X50 F7800\nRESTORE_GCODE_STATE NAME=_ui_movement'])
 })
 
-test('a printer that declares no notch has none: nothing drawn, and a low jog there is one plain move', async ({ page, open }) => {
+test('an M1 whose config declares no no_go region still has the slicer outlines drawn and enforced', async ({ page, open }) => {
   const status = PRESETS.idleHomed({ position: [70, 7, 1] })
-  // No [bed_mesh] notch keys at all (null replaces the mock's own bed_mesh settings).
+  // No [bed_mesh] notch keys at all (null replaces the mock's own bed_mesh settings): Klipper's rectangle is only an extra clamp.
   status.configfile = { settings: { bed_mesh: null } }
   const printer = await usePrinter(page, status)
   await open('/control')
   await expect(page.getByTestId('move-trackpad')).toBeVisible()
-  await expect(page.getByTestId('trackpad-notch')).toHaveCount(0)
+  await expect(page.getByTestId('trackpad-notch')).toHaveCount(1)
+  await expect(page.getByTestId('trackpad-outcrop')).toHaveCount(1)
   await chooseStep(page, '50 mm')
   await page.getByRole('button', { name: 'Head right (X+)' }).click()
-  await expect.poll(() => printer.gcode).toEqual(['SAVE_GCODE_STATE NAME=_ui_movement\nG91\nG1 X50 F7800\nRESTORE_GCODE_STATE NAME=_ui_movement'])
+  await expect(page.getByText(/outcrop|bed notch/)).toBeVisible()
+  expect(printer.gcode).toEqual([])
+})
+
+test('a low jog that crosses the outcrop is refused at any height, never lifted over', async ({ page, open }) => {
+  // X 70 to 130 at Y 7: across the outcrop. At Z 20 too.
+  const printer = await usePrinter(page, PRESETS.idleHomed({ position: [70, 7, 20] }))
+  await open('/control')
+  await chooseStep(page, '50 mm')
+  await page.getByRole('button', { name: 'Head right (X+)' }).click()
+  await expect(page.getByText(/outcrop/)).toBeVisible()
+  expect(printer.gcode).toEqual([])
 })
 
 test('Y not homed (head pushed by hand after motors off): the head keys stay off and the arrow keys send nothing', async ({ page, open }) => {

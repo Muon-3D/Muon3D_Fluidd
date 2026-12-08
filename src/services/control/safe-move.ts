@@ -25,7 +25,7 @@
  * which send moves directly, are no longer mounted by any page.)
  */
 import Vue from 'vue'
-import { nearOutline, pathNearOutline, routesAround, type Outline } from './notch-shape'
+import { edgesCrossed, nearOutline, pathNearOutline, pointInOutline, type Outline } from './notch-shape'
 
 export interface NoGoRegion {
   min: [number, number]
@@ -85,7 +85,7 @@ const pair = (value: unknown): [number, number] | null => {
  */
 export const NOTCH_MARGIN_MM = 2
 
-const OUTCROP_REFUSAL = 'That spot is beside the filament cutter’s outcrop, which the head never enters, at any height.'
+const OUTCROP_REFUSAL = 'That spot or path is in the filament cutter’s outcrop area, which the head never enters or crosses, at any height.'
 
 /**
  * The no-go regions from `configfile.settings.bed_mesh`, or null when the
@@ -97,8 +97,10 @@ const OUTCROP_REFUSAL = 'That spot is beside the filament cutter’s outcrop, wh
  * counts as within it (traverseZ is Infinity: nothing crosses or ends low
  * over a region).
  */
-export function readNoGo (bedMesh: Record<string, unknown> | undefined | null, shapes: ReadonlyArray<Outline> = [], fullHeight: ReadonlyArray<Outline> = []): NoGoConfig | null | 'invalid' {
-  if (!bedMesh) return null
+export function readNoGo (bedMesh: Record<string, unknown> | undefined | null, shapes: ReadonlyArray<Outline> = [], fullHeight: ReadonlyArray<Outline> = [], notchZ = Infinity): NoGoConfig | null | 'invalid' {
+  // Printers with the slicer's outlines (an M1) are enforced with or without Klipper's rectangle: it is only an extra clamp.
+  const outlinesOnly = (): NoGoConfig | null => shapes.length || fullHeight.length ? { regions: [], tolerance: 0, traverseZ: notchZ, ...(shapes.length ? { shapes } : {}), ...(fullHeight.length ? { fullHeight } : {}) } : null
+  if (!bedMesh) return outlinesOnly()
   const numbers = new Set<number>()
   for (const key of Object.keys(bedMesh)) {
     const m = /^no_go_region_(\d+)_(min|max)$/.exec(key)
@@ -114,7 +116,7 @@ export function readNoGo (bedMesh: Record<string, unknown> | undefined | null, s
       max: [Math.max(min[0], max[0]), Math.max(min[1], max[1])]
     })
   }
-  if (!regions.length) return null
+  if (!regions.length) return outlinesOnly()
   const tolerance = Number(bedMesh.no_go_boundary_tolerance ?? 0)
   const rawZ = bedMesh.no_go_traverse_z
   const z = rawZ === null || rawZ === undefined || (typeof rawZ === 'string' && rawZ.trim() === '') ? NaN : Number(rawZ)
@@ -359,38 +361,14 @@ export function planMove (
 
   const pad = NOTCH_MARGIN_MM
   const full = noGo.fullHeight ?? []
-  if (full.length) {
-    if (full.some(o => nearOutline([to.x, to.y], o, pad))) return { ok: false, reason: OUTCROP_REFUSAL }
-    // A head already beside the outcrop may leave it directly; otherwise a path across it goes round, at any height.
+  if (full.length && movesXY) {
+    // Full height, at any Z: a move may not end in the outcrop or cross it. A head already beside it may leave (it is not trapped).
     const start: [number, number] = [from.x, from.y]
     const end: [number, number] = [to.x, to.y]
-    if (movesXY && !full.some(o => nearOutline(start, o, pad)) && full.some(o => pathNearOutline(start, end, o, pad))) {
-      const routes = routesAround(start, end, full, pad, { min: [limits.min[0], limits.min[1]], max: [limits.max[0], limits.max[1]] })
-      const clear = noGo.traverseZ + margin
-      const noWay: MovePlan = { ok: false, reason: 'That path crosses the filament cutter’s outcrop, which the head never enters, and no way round it fits on the bed.' }
-      if (overNotch(noGo, to.x, to.y, pad) && (!zHomed || to.z < clear)) {
-        return { ok: false, reason: zHomed ? (Number.isFinite(clear) ? `That spot is over the bed notch. Raise Z to ${round(clear)} mm first.` : 'That spot is over the bed notch, and the printer doesn’t say the notch height (no_go_traverse_z), so the head stays off it.') : 'Home Z first: until the plate height is known, the head stays off the notch.' }
-      }
-      // The shortest way round whose legs the notch rules can live with: a leg that touches the notch low down is flown over it
-      // at the crossing height (the way round is never lifted over the outcrop itself).
-      for (const via of routes) {
-        const pts: Array<[number, number]> = [start, ...via.map(v => [v[0], v[1]] as [number, number]), end]
-        const touchesNotch = pts.slice(1).some((p, i) => overNotch(noGo, p[0], p[1], pad) || pathCrossesNotch(noGo, pts[i], p, pad))
-        const lowest = Math.min(from.z, to.z)
-        if (touchesNotch && (!zHomed || lowest < clear)) {
-          if (!zHomed) continue
-          const over = Math.max(clear, to.z)
-          if (!Number.isFinite(over) || over > limits.max[2]) continue
-          const lift: Place[] = [{ Z: round(over) }, ...pts.slice(1).map(p => ({ X: round(p[0]), Y: round(p[1]) }))]
-          if (to.z < over) lift.push({ Z: round(to.z) })
-          return { ok: true, steps: lift, lifted: true }
-        }
-        const steps: Place[] = pts.slice(1).map(p => ({ X: round(p[0]), Y: round(p[1]) }))
-        steps[steps.length - 1].Z = round(to.z)
-        return { ok: true, steps, lifted: false }
-      }
-      return noWay
-    }
+    const startIn = full.some(o => nearOutline(start, o, pad))
+    if (full.some(o => nearOutline(end, o, pad))) return { ok: false, reason: OUTCROP_REFUSAL }
+    const bad = startIn ? full.some(o => edgesCrossed(start, end, o) > (pointInOutline(start, o) ? 1 : 0)) : full.some(o => pathNearOutline(start, end, o, pad))
+    if (bad) return { ok: false, reason: OUTCROP_REFUSAL }
   }
   if (!zHomed) {
     const touches = overNotch(noGo, to.x, to.y, pad) || (movesXY && pathCrossesNotch(noGo, [from.x, from.y], [to.x, to.y], pad))

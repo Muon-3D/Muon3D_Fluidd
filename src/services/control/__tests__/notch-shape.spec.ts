@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { M1_CUTTER_OUTLINE, M1_NOTCH_OUTLINE, M1_KEEP_OUT_SOURCE } from '../m1-keep-out'
-import { M1_FULL_HEIGHT_SHAPES, M1_KEEP_OUT_SHAPES, nearOutline, outlinePath, pathNearOutline, pointInOutline, routeAround, segmentsIntersect, type Outline } from '../notch-shape'
-import { planMove, readNoGo, zNudgeRefusal, type Limits, type NoGoConfig } from '../safe-move'
+import { M1_FULL_HEIGHT_SHAPES, M1_KEEP_OUT_SHAPES, M1_NOTCH_Z, nearOutline, outlinePath, pathNearOutline, pointInOutline, segmentsIntersect, type Outline } from '../notch-shape'
+import { createHash } from 'node:crypto'
+import { planMove, planXYMove, readNoGo, zNudgeRefusal, type Limits, type NoGoConfig } from '../safe-move'
 
 const SQUARE: Outline = [[0, 0], [10, 0], [10, 10], [0, 10]]
 // An L: the square's top-right quarter is missing, so a rectangle test would call it inside.
 const L: Outline = [[0, 0], [10, 0], [10, 5], [5, 5], [5, 10], [0, 10]]
 
 describe('the vendored slicer outlines', () => {
+  it('are pinned: any change to the points is a deliberate regeneration (scripts/sync-m1-keep-out.mjs)', () => {
+    const hash = createHash('sha256').update(JSON.stringify([M1_NOTCH_OUTLINE, M1_CUTTER_OUTLINE])).digest('hex')
+    expect(hash).toBe('42f2914da59b183aa0bafb2a772ec958ba9bb589d4e2b27c9febb8a430db97e8')
+  })
+
   it('came from a pinned slicer commit', () => {
     expect(M1_KEEP_OUT_SOURCE).toMatch(/^[0-9a-f]{40}$/)
   })
@@ -80,21 +86,6 @@ describe('a path against a shape', () => {
   })
 })
 
-describe('routeAround', () => {
-  const bounds = { min: [-50, -50] as const, max: [200, 180] as const }
-  it('is empty when the straight path is clear', () => {
-    expect(routeAround([20, 0], [20, 30], [SQUARE], 2, bounds)).toEqual([])
-  })
-  it('turns at a corner of the grown box, and the legs are clear', () => {
-    const via = routeAround([-20, 5], [30, 5], [SQUARE], 2, bounds) as Array<readonly [number, number]>
-    expect(via).not.toBeNull()
-    expect(via.length).toBeGreaterThan(0)
-  })
-  it('is null when the bed has no room to go round', () => {
-    expect(routeAround([-1, 5], [11, 5], [SQUARE], 2, { min: [-1, 0], max: [11, 10] })).toBeNull()
-  })
-})
-
 describe('outlinePath', () => {
   it('maps each point and closes', () => {
     expect(outlinePath(SQUARE, (x, y) => ({ x: x * 2, y: y + 1 }))).toBe('M0 1L20 1L20 11L0 11Z')
@@ -134,60 +125,56 @@ describe('the planner keeps out of the real outline, and Klipper\'s rectangle st
     }
   })
 
-  it('routes a path across the outcrop around it, at any Z, not over it', () => {
-    for (const z of [1, 10, 100]) {
-      const plan = planMove({ x: 150, y: 3, z }, { x: 138, y: 3, z }, noGo, LIMITS)
-      expect(plan.ok, `Z ${z} (end beside the outcrop)`).toBe(false)
+  it('refuses a path across the outcrop at every Z: never lifted over, never routed', () => {
+    for (const z of [1, 6, 10, 100, 160]) {
+      expect(planMove({ x: 150, y: 3, z }, { x: 80, y: 3, z }, noGo, LIMITS).ok, `Z ${z}`).toBe(false)
     }
-    const to = { x: 80, y: 3, z: 100 }
-    const plan = planMove({ x: 150, y: 3, z: 100 }, to, noGo, LIMITS)
-    expect(plan.ok).toBe(true)
-    if (!plan.ok) return
-    expect(plan.lifted).toBe(false)
-    // More than one XY step (a turn), none a Z lift, ending at the target; every leg clear of the outcrop.
-    const xy = plan.steps.filter(s => s.X !== undefined)
-    expect(xy.length).toBeGreaterThan(1)
-    expect(plan.steps.every(s => s.Z === undefined || s.Z === 100)).toBe(true)
-    let at: [number, number] = [150, 3]
-    for (const s of xy) {
-      const next: [number, number] = [s.X as number, s.Y as number]
-      expect(pathNearOutline(at, next, M1_CUTTER_OUTLINE, 0)).toBe(false)
-      at = next
-    }
-    expect(at).toEqual([80, 3])
+    // A leg that ends clear but passes through the tip of the outcrop (y 10, x ~113) is refused too.
+    expect(planMove({ x: 60, y: 20, z: 10 }, { x: 140, y: 4, z: 10 }, noGo, LIMITS).ok).toBe(false)
   })
 
-  it('routes around the outcrop low down too, and still lifts for the notch on the way', () => {
-    // From the right of the outcrop at the front, to a spot past the notch on the left, at Z 1: round the outcrop, then over the notch.
-    const plan = planMove({ x: 150, y: 3, z: 1 }, { x: 60, y: 3, z: 1 }, noGo, LIMITS)
-    expect(plan.ok).toBe(true)
-    if (!plan.ok) return
-    expect(plan.lifted).toBe(true)
-    expect(plan.steps[0]).toEqual({ Z: 6 })
-    let at: [number, number] = [150, 3]
-    for (const s of plan.steps.filter(st => st.X !== undefined)) {
-      const next: [number, number] = [s.X as number, s.Y as number]
-      expect(pathNearOutline(at, next, M1_CUTTER_OUTLINE, 0)).toBe(false)
-      at = next
-    }
-    expect(at).toEqual([60, 3])
+  it('allows a path that passes clear of the outcrop', () => {
+    expect(planMove({ x: 150, y: 30, z: 10 }, { x: 80, y: 30, z: 10 }, noGo, LIMITS).ok).toBe(true)
   })
 
-  it('refuses when the head is not homed, as for the notch', () => {
+  it('refuses the outcrop even with Z not homed, and with X/Y not homed', () => {
+    expect(planMove({ x: 150, y: 3, z: 10 }, { x: 132, y: 3, z: 10 }, noGo, LIMITS, 0, false).ok).toBe(false)
     expect(planMove({ x: 150, y: 3, z: 10 }, { x: 132, y: 3, z: 10 }, noGo, LIMITS, 0, true, false).ok).toBe(false)
   })
 
-  it('refuses the outcrop at every Z even with Z not homed', () => {
-    expect(planMove({ x: 150, y: 3, z: 10 }, { x: 132, y: 3, z: 10 }, noGo, LIMITS, 0, false).ok).toBe(false)
-  })
-
-  it('lets a head that is already beside the outcrop leave it', () => {
+  it('lets a head that is already in the outcrop area move out, not across', () => {
     expect(planMove({ x: 132, y: 3, z: 10 }, { x: 160, y: 30, z: 10 }, noGo, LIMITS).ok).toBe(true)
+    expect(planMove({ x: 132, y: 3, z: 10 }, { x: 100, y: 3, z: 10 }, noGo, LIMITS).ok).toBe(false)
   })
 
-  it('is still a plain move high up, over the notch outline only', () => {
+  it('refuses a trackpad drag step (planXYMove) onto the outcrop at any Z', () => {
+    for (const z of [1, 50]) {
+      expect(planXYMove({ x: 150, y: 3, z }, { x: 125, y: 5 }, noGo, LIMITS).ok, `Z ${z}`).toBe(false)
+    }
+  })
+
+  it('still lifts over the notch low down, as the slicer Z range says', () => {
+    const plan = planMove({ x: 60, y: 20, z: 1 }, { x: 140, y: 20, z: 1 }, noGo, LIMITS)
+    expect(plan.ok && plan.lifted).toBe(true)
+  })
+
+  it('is a plain move high up, over the notch outline only', () => {
     const plan = planMove({ x: 100, y: 60, z: 10 }, { x: 100, y: 15, z: 10 }, noGo, LIMITS)
     expect(plan).toEqual({ ok: true, steps: [{ X: 100, Y: 15, Z: 10 }], lifted: false })
+  })
+
+  it('enforces the outlines on an M1 with no Klipper rectangle at all, using the slicer notch Z range', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    expect(bare.regions).toEqual([])
+    expect(bare.traverseZ).toBe(6)
+    expect(planMove({ x: 150, y: 3, z: 10 }, { x: 132, y: 3, z: 10 }, bare, LIMITS).ok).toBe(false)
+    expect(planMove({ x: 100, y: 60, z: 1 }, { x: 100, y: 15, z: 1 }, bare, LIMITS).ok).toBe(false)
+    expect(planMove({ x: 100, y: 60, z: 8 }, { x: 100, y: 15, z: 8 }, bare, LIMITS).ok).toBe(true)
+    expect(readNoGo(undefined, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z)).not.toBeNull()
+  })
+
+  it('draws and enforces nothing on a printer that is not an M1 and declares no region', () => {
+    expect(readNoGo({})).toBeNull()
   })
 
   it('stops a Z-nudge down over the notch, and over the outcrop at any Z', () => {
