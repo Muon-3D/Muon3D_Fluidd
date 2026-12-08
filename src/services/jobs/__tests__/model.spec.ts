@@ -68,13 +68,12 @@ describe('before a dropped file prints', () => {
     expect(checks.every(c => c.warn)).toBe(true)
   })
 
-  it('says Sliced with Muon Slicer and Marked safe for the M1 when the header says so, whatever the metadata calls the slicer', () => {
-    expect(readyChecks({ filament_type: 'PLA', slicer: 'OrcaSlicer' }, 'part.gcode', pla, 'Boxwood', false, { version: '1.0.0', m1: true })).toEqual([
+  it('says Sliced with Muon Slicer (and nothing about safety) when the header says so, whatever the metadata calls the slicer', () => {
+    expect(readyChecks({ filament_type: 'PLA', slicer: 'OrcaSlicer' }, 'part.gcode', pla, 'Boxwood', false, { version: '0.1.0 (abc123)' })).toEqual([
       { ok: true, text: 'Sliced with Muon Slicer' },
-      { ok: true, text: 'Marked safe for the M1' },
       { ok: true, text: 'Needs PLA · PLA is loaded' }
     ])
-    expect(readyChecks({ slicer: 'OrcaSlicer' }, 'part.gcode', pla, 'Boxwood', false, { version: '1.0.0', m1: false }).map(c => c.text)).toEqual(['Sliced with Muon Slicer'])
+    expect(readyChecks({ slicer: 'OrcaSlicer' }, 'part.gcode', pla, 'Boxwood', false, { version: '0.1.0 (abc123)' }).map(c => c.text)).toEqual(['Sliced with Muon Slicer'])
   })
 
   it('says "No material loaded", in that phrase, when nothing is in the printer', () => {

@@ -73,7 +73,6 @@ export interface ReadyCheck {
 
 /** What Jobs says of a file our slicer made (KAN-9255). */
 export const MUON_SLICER_LABEL = 'Sliced with Muon Slicer'
-export const MARKED_SAFE_FOR_M1 = 'Marked safe for the M1'
 
 /** The one phrase for a printer with nothing loaded, wherever Control says it. */
 export const NO_MATERIAL_LOADED = 'No material loaded'
@@ -94,7 +93,6 @@ export function readyChecks (meta: Partial<KlipperFileMeta> | undefined, filenam
   if (muon) {
     // Our own slicer says so in the file's header; the file name and the metadata's slicer name (which can read OrcaSlicer) don't matter.
     checks.push({ ok: true, text: MUON_SLICER_LABEL })
-    if (muon.m1) checks.push({ ok: true, text: MARKED_SAFE_FOR_M1 })
   } else if (/muon3d|\bm1\b/i.test(filename) || /muon3d/i.test(meta?.slicer ?? '')) {
     checks.push({ ok: true, text: 'Sliced for the Muon3D M1' })
   } else if (meta?.slicer) {

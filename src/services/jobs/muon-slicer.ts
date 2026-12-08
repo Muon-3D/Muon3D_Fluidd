@@ -2,32 +2,29 @@ import { httpClientActions } from '@/api/httpClientActions'
 
 /** What a G-code file's header says about our slicer (KAN-9255). */
 export interface MuonSlicerInfo {
-  /** The slicer's version, from `; muon_slicer_version = ...`. */
+  /** The slicer's version and build, as written: `0.1.0 (abc123)`. */
   version: string;
-  /** `; muon_printer_settings` names an M1 preset. */
-  m1: boolean;
 }
 
-/** How much of the file's start is read: the slicer's notes come first. */
+/** How much of the file's start is read: the slicer writes its notes at the top. */
 export const HEADER_BYTES = 32 * 1024
 
 /**
- * Reads our slicer's marks from the head of a G-code file:
- * `; muon_slicer_version = 1.2.0` says Muon Slicer made it, and
- * `; muon_printer_settings = Muon3D M1 0.4 nozzle` that it was set up for an M1.
- * Anything else (OrcaSlicer, PrusaSlicer, a file with no notes) is null.
+ * Reads our slicer's mark from the head of a G-code file. Muon Slicer writes
+ * `; muon_slicer_version = <version> (<build>)` among its `muon_*` header lines
+ * (muon3d-slicer: shared/outputHeader.ts, docs/OUTPUT-FILENAMES.md). Anything
+ * else (OrcaSlicer, PrusaSlicer, a file with no such line) is null. It says
+ * nothing about whether a file is safe for a printer.
  */
 export function parseMuonSlicerHeader (head: string): MuonSlicerInfo | null {
   const version = /^[ \t]*;[ \t]*muon_slicer_version[ \t]*=[ \t]*(.*?)[ \t]*$/m.exec(head)
-  if (!version) return null
-  const settings = /^[ \t]*;[ \t]*muon_printer_settings[ \t]*=[ \t]*(.*?)[ \t]*$/m.exec(head)
-  return { version: version[1], m1: !!settings && /\bm1\b/i.test(settings[1]) }
+  return version ? { version: version[1] } : null
 }
 
 const cache = new Map<string, MuonSlicerInfo | null>()
 
 /**
- * The file's slicer marks, from a small Range read of its head; null when it
+ * The file's slicer mark, from a small Range read of its head; null when it
  * has none or the printer would not send it. Kept per file and change time,
  * so choosing a job again does not read it again.
  */
