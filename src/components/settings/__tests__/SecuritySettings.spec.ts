@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import SecuritySettings from '../SecuritySettings.vue'
 
+const access = vi.hoisted(() => ({
+  state: { owner: { kind: 'none' }, you: { level: 'admin', role: 'operator', trusted: true, principal: 'p' } } as Record<string, unknown>
+}))
+vi.mock('@/services/muon-access/api', async (orig) => ({ ...(await orig<object>()), currentPrinterAccess: () => ({ get: async () => access.state }) }))
+
 const settle = () => new Promise(resolve => setTimeout(resolve))
 
 const LIST = {
@@ -46,10 +51,12 @@ describe('Security settings routes', () => {
     expect(fixed.find('select').exists()).toBe(false)
 
     await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
-    await settle()
-    expect(http.post).toHaveBeenCalledWith('/server/aux/permissions', { id: 'wifi_change', value: 'owner' }, expect.anything())
     await wrapper.find('[data-switch="hotspot_change_confirm"] button').trigger('click')
     await settle()
+    expect(http.post).not.toHaveBeenCalled()
+    await wrapper.find('[data-tid="security-save"]').trigger('click')
+    await settle()
+    expect(http.post).toHaveBeenCalledWith('/server/aux/permissions', { id: 'wifi_change', value: 'owner' }, expect.anything())
     expect(http.post).toHaveBeenCalledWith('/server/aux/permissions/switch', { id: 'hotspot_change_confirm', value: true }, expect.anything())
   })
 
@@ -59,10 +66,12 @@ describe('Security settings routes', () => {
     await settle()
     expect(http.get).toHaveBeenCalledWith('/muon-link/permissions', expect.anything())
     await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+    await wrapper.find('[data-tid="security-save"]').trigger('click')
     await settle()
     expect(http.post).toHaveBeenCalledWith('/muon-link/permissions', { id: 'wifi_change', value: 'owner' }, expect.anything())
-    expect(wrapper.find('[data-knob="wifi_change"] [data-tid="security-note"]').text()).toBe('Only the owner may change Wi-Fi on this printer.')
+    expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Only the owner may change Wi-Fi on this printer.')
     await wrapper.find('[data-switch="hotspot_change_confirm"] button').trigger('click')
+    await wrapper.find('[data-tid="security-save"]').trigger('click')
     await settle()
     expect(http.post).toHaveBeenCalledWith('/muon-link/permissions/switch', { id: 'hotspot_change_confirm', value: true }, expect.anything())
     for (const call of [...http.get.mock.calls, ...http.post.mock.calls]) expect(String(call[0])).not.toContain('/server/aux')
@@ -91,6 +100,77 @@ describe('Security settings routes', () => {
 
     it('says nothing about defaults when they differ', async () => {
       expect(await line(knobs(true, ['anyone', 'owner_and_shared']))).toBe('A claimed printer. The owner can restrict each one.')
+    })
+  })
+
+  describe('owner-only edits, staged, with Save confirmed on the printer (KAN-9231)', () => {
+    const asOwner = () => { access.state = { owner: { kind: 'none' }, you: { level: 'admin', role: 'operator', trusted: true, principal: 'p' } } }
+
+    it('shows no controls to a member of someone else\'s printer', async () => {
+      access.state = { owner: { kind: 'account', email: 'jack@example.com' }, you: { level: 'member', role: 'operator', trusted: false, principal: 'q' } }
+      const { wrapper } = mounted('http://boxwood.local')
+      await settle()
+      expect(wrapper.find('[data-knob="wifi_change"] select').exists()).toBe(false)
+      expect(wrapper.find('[data-tid="security-save"]').exists()).toBe(false)
+      expect(wrapper.find('[data-knob="wifi_change"] [data-tid="locked-row"]').exists()).toBe(true)
+      asOwner()
+    })
+
+    it('shows no controls while who is looking is unknown', async () => {
+      access.state = null as never
+      const { wrapper } = mounted('http://boxwood.local')
+      await settle()
+      expect(wrapper.find('[data-knob="wifi_change"] select').exists()).toBe(false)
+      asOwner()
+    })
+
+    it('stages changes without sending, and Discard takes them back', async () => {
+      asOwner()
+      const { wrapper, http } = mounted('http://boxwood.local')
+      await settle()
+      expect(wrapper.find('[data-tid="security-save"]').exists()).toBe(false)
+      await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+      expect(wrapper.find('[data-tid="security-save-count"]').text()).toContain('1 change not saved')
+      expect(http.post).not.toHaveBeenCalled()
+      await wrapper.find('[data-tid="security-discard"]').trigger('click')
+      expect(wrapper.find('[data-tid="security-save-bar"]').exists()).toBe(false)
+      expect((wrapper.find('[data-knob="wifi_change"] select').element as HTMLSelectElement).value).toBe('owner_and_shared')
+    })
+
+    it('waits for the printer\'s panel after Save (202) and clears once it reports the change', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper, http } = mounted('http://boxwood.local', () => ({ status: 202, data: { consent_required: true } }))
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        expect(wrapper.find('[data-tid="security-confirming"]').text()).toContain("Confirm on Boxwood's screen")
+        // The printer now reports it: the panel confirmed.
+        http.get.mockResolvedValue({ status: 200, data: { ...LIST, knobs: LIST.knobs.map(k => (k.id === 'wifi_change' ? { ...k, value: 'owner' } : k)) } })
+        await vi.advanceTimersByTimeAsync(2500)
+        expect(wrapper.find('[data-tid="security-save-bar"]').exists()).toBe(false)
+        expect((wrapper.find('[data-knob="wifi_change"] select').element as HTMLSelectElement).value).toBe('owner')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('says nothing changed when nobody confirms in time', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper } = mounted('http://boxwood.local', () => ({ status: 202, data: { consent_required: true } }))
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(95000)
+        expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Nobody confirmed')
+        expect((wrapper.find('[data-knob="wifi_change"] select').element as HTMLSelectElement).value).toBe('owner_and_shared')
+      } finally {
+        vi.useRealTimers()
+      }
     })
   })
 })
