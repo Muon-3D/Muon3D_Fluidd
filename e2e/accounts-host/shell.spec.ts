@@ -17,7 +17,7 @@ forEachTheme(() => {
   })
 })
 
-test('shell theme dark sets --m3d-bg to black on the body', async ({ page }) => {
+test('shell theme dark sets --m3d-bg to the dark page grey on the body', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/signin')
   await expect(wordmark(page)).toBeVisible()

@@ -7,18 +7,8 @@
  * recognised with no new chooser; then the link drops and Control stops saying it is connected.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { OPEN_PRINTER, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
-
-/** To Printers from the page: the title bar's link on a wide screen, the printer switch's list on a phone. */
-async function allPrinters (page: Page) {
-  const link = page.getByRole('banner').getByRole('link', { name: 'MUON3D Control, all printers', exact: true })
-  if (await link.count()) await link.click()
-  else {
-    await page.getByTestId('printer-switch').click()
-    await page.getByTestId('all-printers').click()
-  }
-}
 
 const alder = (page: Page) => page.getByTestId('found-list').locator('.row').filter({ hasText: 'Alder' }).first()
 const chooserAsks = (page: Page) => page.evaluate(() => (window as any).__bluetoothAsks.length)
@@ -49,7 +39,7 @@ test('a printer connected over Bluetooth is still recognised on Printers, held, 
   await connectAlder(page)
   const asked = await chooserAsks(page)
 
-  await allPrinters(page)
+  await goToAllPrinters(page)
   await expect(page).toHaveURL(/\/$/)
   const tile = await benchTile(page)
   // Held: the link is up, so the tile says connected over Bluetooth, not a printer to pair.
@@ -67,7 +57,7 @@ test('after a reload the printer is still recognised from getDevices and reconne
   const asked = await chooserAsks(page)
   expect(asked).toBeGreaterThan(0)
 
-  await allPrinters(page)
+  await goToAllPrinters(page)
   await expect(page).toHaveURL(/\/$/)
   // The printer no longer advertises: only Chrome's getDevices list can make the tile reachable after the reload.
   await page.evaluate(() => { (window as any).__e2ePair.advertising = false })
@@ -85,7 +75,7 @@ test('after a reload the printer is still recognised from getDevices and reconne
 
 test('once the printer goes away (link drops, no advertising) the row no longer says connected, and no longer claims it is nearby once stale', async ({ page }) => {
   await connectAlder(page)
-  await allPrinters(page)
+  await goToAllPrinters(page)
   await expect(page).toHaveURL(/\/$/)
   const tile = await benchTile(page)
 
@@ -98,7 +88,7 @@ test('once the printer goes away (link drops, no advertising) the row no longer 
 
 test('once the link drops the printer is no longer held as connected', async ({ page }) => {
   await connectAlder(page)
-  await allPrinters(page)
+  await goToAllPrinters(page)
   await expect(page).toHaveURL(/\/$/)
   const tile = await benchTile(page)
   await expect(tile).toContainText(/Connected\W+Bluetooth/)

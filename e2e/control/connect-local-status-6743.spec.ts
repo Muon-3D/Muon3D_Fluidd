@@ -11,7 +11,7 @@
  * every click is on the tile, which a phone has too.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { lna, lanAsks } from '../fakes/lna'
 import { CONSOLE } from '../fakes/console'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
@@ -78,12 +78,7 @@ async function expectSpinnerThenReady (page: Page, release: () => void) {
   release()
   await expect(tile.getByTestId('tile-connecting')).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`^${HOSTED}/boxwood-367a`))
-  const link = page.getByRole('banner').getByRole('link', { name: 'MUON3D Control, all printers', exact: true })
-  if (await link.count()) await link.click()
-  else {
-    await page.getByTestId('printer-switch').click()
-    await page.getByTestId('all-printers').click()
-  }
+  await goToAllPrinters(page)
   await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
   // Ready, and never left on Connecting beside a connected printer.
   await expect(tileOf(page)).toContainText('Ready')

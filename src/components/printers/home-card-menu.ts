@@ -1,0 +1,78 @@
+export interface HomeCardMenuContext {
+  kind: 'own' | 'shared' | 'bt-only' | 'found'
+  state: 'printing' | 'paused' | 'idle' | 'offline'
+  signedIn: boolean
+  ownerName?: string
+  onNetwork?: boolean
+  hasConnection?: boolean
+  bleLinkOpen?: boolean
+  canLeave?: boolean
+  canSave?: boolean
+}
+
+export type HomeCardMenuActionId =
+  | 'open' | 'pause' | 'resume' | 'start' | 'share' | 'rename' | 'move'
+  | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
+
+export interface HomeCardMenuAction {
+  id: HomeCardMenuActionId
+  icon: string
+  label: string
+  hint?: string
+  danger?: boolean
+  disabled?: boolean
+  note?: string
+}
+
+export type HomeCardMenuRow = HomeCardMenuAction | { id: 'separator' }
+
+const printActions: Record<HomeCardMenuContext['state'], HomeCardMenuAction> = {
+  printing: { id: 'pause', icon: 'pause', label: 'Pause', hint: 'P' },
+  paused: { id: 'resume', icon: 'play', label: 'Resume', hint: 'P' },
+  idle: { id: 'start', icon: 'play', label: 'Start a print…', hint: 'S' },
+  offline: { id: 'start', icon: 'play', label: 'Start', disabled: true }
+}
+
+export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
+  const rows: HomeCardMenuRow[] = [{ id: 'open', icon: 'open', label: 'Open', hint: '↵' }]
+
+  if (ctx.kind === 'found') {
+    if (ctx.canSave) rows.push({ id: 'save', icon: 'download', label: 'Save to this browser' })
+  } else {
+    rows.push(ctx.kind === 'bt-only'
+      ? {
+          id: 'start',
+          icon: 'play',
+          label: 'Start a print…',
+          disabled: true,
+          hint: 'Over Bluetooth, start a stored job from its page'
+        }
+      : { ...printActions[ctx.state] })
+    if (ctx.kind === 'own') {
+      rows.push(
+        { id: 'share', icon: 'shared', label: 'Share…' },
+        { id: 'rename', icon: 'edit', label: 'Rename', hint: 'F2' }
+      )
+    }
+    rows.push({ id: 'move', icon: 'move', label: 'Move to bench…' })
+  }
+
+  rows.push({ id: 'details', icon: 'info', label: ctx.onNetwork ? 'Show on network' : 'Details' })
+  if (ctx.hasConnection) rows.push({ id: 'connection', icon: 'wifi', label: 'Connection', hint: '›' })
+  if (ctx.kind !== 'found' && ctx.bleLinkOpen) {
+    rows.push({ id: 'ble-disconnect', icon: 'bt', label: 'Disconnect Bluetooth' })
+  }
+
+  if (ctx.kind === 'own' || ctx.kind === 'bt-only') {
+    rows.push({ id: 'separator' }, { id: 'remove', icon: 'trash', label: 'Remove from Control', danger: true })
+  } else if (ctx.kind === 'shared' && ctx.canLeave) {
+    rows.push({ id: 'separator' }, {
+      id: 'leave',
+      icon: 'leave',
+      label: 'Leave',
+      danger: true,
+      note: `Only ${ctx.ownerName || 'the owner'} can rename or share it.`
+    })
+  }
+  return rows
+}

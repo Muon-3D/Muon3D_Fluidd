@@ -113,6 +113,7 @@
           "unload",
           "unload filament",
           "x",
+          "xy",
           "y",
           "z"
         ]
@@ -231,6 +232,7 @@
           "unload",
           "unload filament",
           "x",
+          "xy",
           "y",
           "z"
         ]
@@ -333,6 +335,7 @@
           "unload",
           "unload filament",
           "x",
+          "xy",
           "y",
           "z"
         ]
@@ -433,6 +436,7 @@
           "unload",
           "unload filament",
           "x",
+          "xy",
           "y",
           "z"
         ]

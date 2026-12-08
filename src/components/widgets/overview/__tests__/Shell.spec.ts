@@ -44,6 +44,7 @@ describe('TileShell', () => {
   it('shows its title, state and a menu only when it has items', () => {
     const w = mount(TileShell, { stubs, propsData: { tile: 'x', title: 'Hotend', state: 'Heating', tone: 'warm' } })
     expect(w.text()).toContain('Hotend')
+    expect(w.classes()).not.toContain('ot--menu')
     expect(w.find('[data-tid="tile-state"]').classes()).toContain('ot__state--warm')
     expect(w.find('[data-tid="tile-more"]').exists()).toBe(false)
     w.destroy()
@@ -54,6 +55,7 @@ describe('TileShell', () => {
       propsData: { tile: 'x', title: 'Bed', open: true, menu: [{ id: 'a', label: 'A' }] },
       scopedSlots: { popover: '<p data-pop>full controls</p>' }
     })
+    expect(w.classes()).toContain('ot--menu')
     const door = w.find('[data-tid="tile-door"]')
     expect(door.element.tagName).toBe('BUTTON')
     expect(door.attributes('aria-expanded')).toBe('true')

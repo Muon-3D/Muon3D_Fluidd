@@ -14,7 +14,7 @@ const USAGE = [
 ].join('\n');
 
 const RE_REPO = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
-const RE_TAG = /^v\d+\.\d+\.\d+$/;
+const RE_TAG = /^v\d+\.\d+\.\d+(-rc\.\d+)?$/; // a release vX.Y.Z or a pre-release vX.Y.Z-rc.N
 
 function die(code, msg) {
   console.error(msg);

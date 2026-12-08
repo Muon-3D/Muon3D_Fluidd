@@ -11,10 +11,10 @@ import { MOCK_PORT } from '../ports'
 
 const DAY = 86400
 
-/** The plate check must be ticked before Print now goes. */
+/** The pre-print checklist must be confirmed before Start print goes. */
 async function confirmPrint (page: import('@playwright/test').Page) {
-  await page.getByTestId('confirm-plate').check()
-  await page.getByRole('button', { name: 'Print now' }).click()
+  await page.getByTestId('preprint-all').click()
+  await page.getByRole('button', { name: 'Start print' }).click()
 }
 
 /**

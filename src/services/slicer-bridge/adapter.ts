@@ -43,6 +43,8 @@ export interface AdapterOptions {
   status: (key: string) => StatusFeed | null;
   /** Fluidd's own dialog (PrintConfirmDialog.vue, shown by Slice.vue). */
   confirm: (request: ConfirmRequest) => Promise<ConfirmAnswer>;
+  /** Multi-printer send dialog (PrintToPrintersDialog.vue, 0.6.0). Given, the welcome grants `print.many`. */
+  printMany?: HostAdapter['printMany'];
 }
 
 /** How long a start, a queue entry or a cancel may take to answer: a printer may take up to 150 s to answer a start. */
@@ -187,6 +189,8 @@ export function createFluiddAdapter (options: AdapterOptions): HostAdapter {
 
     confirm: (request) => options.confirm(request),
 
-    status: (key) => options.selected()?.key === key ? options.status(key) : null
+    status: (key) => options.selected()?.key === key ? options.status(key) : null,
+
+    ...(options.printMany ? { printMany: options.printMany } : {})
   }
 }

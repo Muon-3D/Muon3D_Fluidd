@@ -14,6 +14,7 @@
 /** A printer's live state. `reachable` and `error` say how the read went. */
 export interface PrinterStatus {
   reachable: boolean;
+  via?: 'bluetooth' | 'relay';
   error?: string;
   state?: string;
   message?: string;

@@ -67,6 +67,14 @@
       :loaded="dialogLoaded"
       @answer="handleAnswer"
     />
+
+    <print-to-printers-dialog
+      :request="manyDialogRequest"
+      :send-deps="manySendDeps"
+      @progress="handleManyProgress"
+      @done="handleManyDone"
+      @cancel="handleManyCancel"
+    />
   </div>
 </template>
 
@@ -80,14 +88,23 @@ import ControlMixin from '@/mixins/control'
 import { readLook } from '@/services/slicer-bridge/look'
 import { listenForSlicerSignIn } from '@/services/slicer-bridge/signIn'
 import { hostSetup, type ActiveSpool } from '@/services/slicer-bridge/setup'
-import type { HostSetup, PrinterMaterial } from '@/services/slicer-bridge/vendor/printer-client/bridge/protocol'
+import type {
+  HostSetup,
+  ManyPrintParams,
+  ManyProgress,
+  ManyResult,
+  PrinterMaterial
+} from '@/services/slicer-bridge/vendor/printer-client/bridge/protocol'
 import PrintConfirmDialog, { type LoadedMaterial, type PrintConfirmRequest } from '@/components/slicer/PrintConfirmDialog.vue'
+import PrintToPrintersDialog from '@/components/slicer/PrintToPrintersDialog.vue'
 import { startSlicerHost, type SlicerHost } from '@/services/slicer-bridge/host'
+import { createPrintManySendDeps, type PrintManySendDeps } from '@/services/slicer-bridge/printManyRoutes'
 import { readFluiddSelection } from '@/services/slicer-bridge/fluidd'
 import { configuredSlicerUrl, probeSlicer, resetSlicerProbe, slicerPresence, type SlicerPresence } from '@/services/slicer-bridge/slicerUrl'
 import { isBoundToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
 import type { ConfirmAnswer, ConfirmRequest } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
 import { printerError } from '@/services/slicer-bridge/vendor/printer-client/errors/kinds'
+import { cancelledError } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
 import { createFluiddLibrary } from '@/services/slicer-bridge/library'
 import { createFluiddAccount } from '@/services/slicer-bridge/account'
 import { addModelText, handOverModels, heldModels } from '@/services/slicer-bridge/handover'
@@ -103,6 +120,14 @@ interface OpenDialog {
   request: ConfirmRequest;
   resolve: (answer: ConfirmAnswer) => void;
   reject: (error: unknown) => void;
+}
+
+interface OpenManyDialog {
+  params: ManyPrintParams;
+  progress: (step: ManyProgress) => void;
+  resolve: (result: ManyResult) => void;
+  reject: (error: unknown) => void;
+  cleanup: () => void;
 }
 
 /**
@@ -147,6 +172,7 @@ export const CROSS_ORIGIN_SANDBOX = 'allow-scripts allow-same-origin allow-forms
 @Component({
   components: {
     PrintConfirmDialog,
+    PrintToPrintersDialog,
     ForeignPrinterSlice
   }
 })
@@ -166,6 +192,8 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
   styleObserver: MutationObserver | null = null
   setupFrame = 0
   dialog: OpenDialog | null = null
+  manyDialog: OpenManyDialog | null = null
+  manySendDeps: PrintManySendDeps | null = null
   dirty = false
   closed = false
   stopWatching: (() => void) | null = null
@@ -234,14 +262,28 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
   get dialogRequest (): PrintConfirmRequest | null {
     const request = this.dialog?.request
     if (!request) return null
-    return { printer: request.printer.name, paths: request.paths, mode: request.mode, plateClear: request.plateClear }
+    const extra = request as { filament_type?: string, metadata?: { filament_type?: string } }
+    const filament_type = extra.filament_type ?? extra.metadata?.filament_type
+    return {
+      printer: request.printer.name,
+      paths: request.paths,
+      mode: request.mode,
+      plateClear: request.plateClear,
+      ...(filament_type ? { filament_type } : {})
+    }
+  }
+
+  get manyDialogRequest (): ManyPrintParams | null {
+    return this.manyDialog?.params ?? null
   }
 
   /** What the printer has loaded, beside the file in the print check. */
   get dialogLoaded (): LoadedMaterial | null {
     try {
-      const loaded = this.loadedMaterial
-      return loaded ? { name: loaded.name, colour: loaded.colour } : null
+      const filament = this.loadedFilament
+      const colour = this.loadedColour
+      if (!filament.loaded && !filament.name) return null
+      return { loaded: filament.loaded, name: filament.name, colour }
     } catch {
       return null
     }
@@ -291,6 +333,11 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
       reload: () => { frame.src = url.href },
       leaving: value => { this.signInLeaving = value }
     })
+    this.manySendDeps = createPrintManySendDeps({
+      http: this.$httpClient,
+      remote: () => isBoundToPrinterTransport(this.$httpClient),
+      apiUrl: () => this.$store.state.config?.apiUrl
+    })
     this.host = startSlicerHost({
       frame,
       slicerUrl: url,
@@ -300,6 +347,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
       remote: () => isBoundToPrinterTransport(this.$httpClient),
       fetchIdentity: this.identityFetcher(),
       confirm: (request) => this.confirm(request),
+      printMany: (params, progress, signal) => this.printMany(params, progress, signal),
       theme: this.theme,
       density: this.density,
       look: this.readLook(),
@@ -440,6 +488,12 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     cancelAnimationFrame(this.setupFrame)
     this.dialog?.reject(new Error('The slicer closed'))
     this.dialog = null
+    const openMany = this.manyDialog
+    this.manyDialog = null
+    openMany?.cleanup()
+    openMany?.reject(cancelledError())
+    this.manySendDeps?.dispose()
+    this.manySendDeps = null
     this.host?.close()
     this.host = null
   }
@@ -475,7 +529,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
 
   /** Fluidd's dialog for one print.request; one at a time. */
   confirm (request: ConfirmRequest): Promise<ConfirmAnswer> {
-    if (this.dialog) return Promise.reject(printerError('busy', 'Another print is waiting for its confirmation'))
+    if (this.dialog || this.manyDialog) return Promise.reject(printerError('busy', 'Another print is waiting for its confirmation'))
     if (request.signal.aborted) return Promise.reject(new Error('The request ended'))
     return new Promise<ConfirmAnswer>((resolve, reject) => {
       const open: OpenDialog = { request, resolve, reject }
@@ -494,6 +548,45 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     if (!open) return
     this.dialog = null
     open.resolve(answer)
+  }
+
+  /** Fluidd's multi-printer dialog for print.many; one at a time. */
+  printMany (params: ManyPrintParams, progress: (step: ManyProgress) => void, signal: AbortSignal): Promise<ManyResult> {
+    if (this.manyDialog || this.dialog) return Promise.reject(printerError('busy', 'Another print dialog is already open'))
+    if (signal.aborted) return Promise.reject(cancelledError())
+    return new Promise<ManyResult>((resolve, reject) => {
+      const onAbort = () => {
+        if (this.manyDialog !== open) return
+        this.manyDialog = null
+        reject(cancelledError())
+      }
+      const cleanup = () => {
+        signal.removeEventListener('abort', onAbort)
+      }
+      const open: OpenManyDialog = { params, progress, resolve, reject, cleanup }
+      signal.addEventListener('abort', onAbort, { once: true })
+      this.manyDialog = open
+    })
+  }
+
+  handleManyProgress (step: ManyProgress) {
+    this.manyDialog?.progress(step)
+  }
+
+  handleManyDone (result: ManyResult) {
+    const open = this.manyDialog
+    if (!open) return
+    this.manyDialog = null
+    open.cleanup()
+    open.resolve(result)
+  }
+
+  handleManyCancel () {
+    const open = this.manyDialog
+    if (!open) return
+    this.manyDialog = null
+    open.cleanup()
+    open.reject(cancelledError())
   }
 }
 </script>

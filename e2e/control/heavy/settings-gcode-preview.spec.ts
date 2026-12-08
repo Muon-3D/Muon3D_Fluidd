@@ -154,7 +154,9 @@ test('offline: the settings keep their view, held still, and nothing is saved', 
   await openSettings(page, open)
   const writes = printer.called('server.database.post_item').length
   await printer.offline()
-  await expect(page.getByText('Reconnecting', { exact: false }).first()).toBeVisible({ timeout: 30_000 })
+  const banner = page.getByTestId('connection-reconnecting')
+  await expect(banner).toBeVisible({ timeout: 30_000 })
+  await expect(banner).toContainText('Reconnecting…')
   await expect(page.locator('[inert]').getByTestId('gcode-preview-settings')).toBeVisible()
   expect(printer.called('server.database.post_item')).toHaveLength(writes)
 })

@@ -175,7 +175,16 @@ export async function answerConsole (route: Route, state: ConsoleState) {
   }
   if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key', 'access-control-allow-methods': '*' } })
   switch (url.pathname) {
-    case '/v1/me': return json(route, { account: { ...state.account, display_name: state.account.name }, endpoint_id: null, ...(state.staffRole === undefined ? {} : { staff_role: state.staffRole }) })
+    case '/v1/me': return json(route, {
+      account: { ...state.account, display_name: state.account.name },
+      endpoint_id: null,
+      ...(state.staffRole === undefined ? {} : { staff_role: state.staffRole }),
+      staff_roles: [],
+      beta: { member: false, since: null },
+      orgs: [],
+      passkey_prompt: 'hidden',
+      email_verified: true
+    })
     case '/v1/me/assertion': return json(route, { assertion: 'e2e-assertion', expires_at: Math.floor(Date.now() / 1000) + 3600 })
     case '/v1/printers': return json(route, { printers: state.printers })
     case '/v1/me/notices': return json(route, { notices: [], unread: 0, next: null })

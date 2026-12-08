@@ -21,68 +21,74 @@ function open (request: PrintConfirmRequest | null, loaded: LoadedMaterial | nul
   return mount(PrintConfirmDialog, { propsData: { request, loaded }, stubs, i18n, attachTo: document.body })
 }
 
-/** The dialog as the person sees it once Print has turned on. */
-async function armed (request: PrintConfirmRequest | null) {
-  const wrapper = open(request)
+/** The dialog as the person sees it once the arm delay has elapsed. */
+async function armed (request: PrintConfirmRequest | null, loaded: LoadedMaterial | null = null) {
+  const wrapper = open(request, loaded)
   vi.advanceTimersByTime(ARM_DELAY_MS)
   await wrapper.vm.$nextTick()
   return wrapper
 }
 
 const text = (wrapper: ReturnType<typeof open>, test: string) => wrapper.find(`[data-test="${test}"]`)
+const tid = (wrapper: ReturnType<typeof open>, id: string) => wrapper.find(`[data-tid="${id}"]`)
 
 describe('PrintConfirmDialog', () => {
   beforeEach(() => { vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers() })
 
-  it('asks "Print ‹part› on ‹printer›?", with the file, the printer and the plates queued after it', async () => {
-    const wrapper = await armed(start({ paths: ['Benchy_0.2mm_PLA_1h12m.gcode', 'b.gcode', 'c.gcode'] }))
+  it('asks "Print ‹part› on ‹printer›?", shows the pre-print checklist and answers plateClear: true once all three are ticked', async () => {
+    const wrapper = await armed(
+      start({ paths: ['Benchy_0.2mm_PLA_1h12m.gcode', 'b.gcode', 'c.gcode'], filament_type: 'PLA' }),
+      { loaded: true, name: 'PLA', colour: '#8B8F94' }
+    )
     expect(wrapper.find('#slicer-confirm-title').text()).toBe('Print Benchy on Walnut?')
     expect(text(wrapper, 'slicer-confirm-file').text()).toBe('Benchy_0.2mm_PLA_1h12m.gcode')
     expect(text(wrapper, 'slicer-confirm-printer').text()).toBe('Walnut')
     expect(text(wrapper, 'slicer-confirm-more').text()).toBe('then 2 more, queued after it')
     expect(text(wrapper, 'slicer-confirm-print').text()).toBe('Print now')
     expect(text(wrapper, 'slicer-confirm-upload').text()).toBe('Save to the printer')
-    expect(text(wrapper, 'slicer-confirm-plate').exists()).toBe(false)
-    expect(text(wrapper, 'slicer-confirm-plate-not-needed').text()).toContain('left nothing on the plate')
-    await text(wrapper, 'slicer-confirm-print').trigger('click')
-    expect(wrapper.emitted('answer')).toEqual([[{ choice: 'print', plateClear: false }]])
-    wrapper.destroy()
-  })
+    expect(tid(wrapper, 'preprint-checklist').exists()).toBe(true)
+    expect(tid(wrapper, 'preprint-material-loaded').text()).toContain('PLA · grey')
+    expect(tid(wrapper, 'preprint-material-match').text()).toContain('Matches')
+    expect(tid(wrapper, 'preprint-material-wants').text()).toContain('PLA · any colour')
 
-  it('in queue mode asks "Queue ‹part› on ‹printer›?" and never the plate check', () => {
-    const wrapper = open(start({ mode: 'queue', paths: ['Benchy_0.2mm_PLA_1h12m.gcode', 'b.gcode'], plateClear: 'ask' }))
-    expect(wrapper.find('#slicer-confirm-title').text()).toBe('Queue Benchy on Walnut?')
-    expect(text(wrapper, 'slicer-confirm-more').text()).toBe('and 1 more after it')
-    expect(text(wrapper, 'slicer-confirm-print').text()).toBe('Add to the queue')
-    expect(text(wrapper, 'slicer-confirm-plate').exists()).toBe(false)
-    expect(text(wrapper, 'slicer-confirm-plate-not-needed').exists()).toBe(false)
-    wrapper.destroy()
-  })
-
-  it('keeps Print off until the plate check is ticked, when the host asks it, and says why', async () => {
-    const wrapper = await armed(start({ plateClear: 'ask' }))
     const print = text(wrapper, 'slicer-confirm-print')
-    expect(text(wrapper, 'slicer-confirm-plate').text()).toContain('The plate is clear')
-    expect(wrapper.text()).toContain('The M1 prints upside down onto its plate')
-    expect(wrapper.text()).toContain('the print crashes into it')
     expect(print.attributes('disabled')).toBe('disabled')
-    ;(wrapper.vm as any).answer({ choice: 'print', plateClear: false })
+    ;(wrapper.vm as any).answer({ choice: 'print', plateClear: true })
     expect(wrapper.emitted('answer')).toBeUndefined()
-    await wrapper.find('input[type="checkbox"]').setChecked(true)
+
+    await tid(wrapper, 'preprint-all').trigger('click')
     expect(print.attributes('disabled')).toBeUndefined()
     await print.trigger('click')
     expect(wrapper.emitted('answer')).toEqual([[{ choice: 'print', plateClear: true }]])
     wrapper.destroy()
   })
 
-  it('turns Print off again when the plate check is unticked', async () => {
+  it('in queue mode asks "Queue ‹part› on ‹printer›?" and does not gate on the checklist', async () => {
+    const wrapper = await armed(start({ mode: 'queue', paths: ['Benchy_0.2mm_PLA_1h12m.gcode', 'b.gcode'], plateClear: 'ask' }))
+    expect(wrapper.find('#slicer-confirm-title').text()).toBe('Queue Benchy on Walnut?')
+    expect(text(wrapper, 'slicer-confirm-more').text()).toBe('and 1 more after it')
+    expect(text(wrapper, 'slicer-confirm-print').text()).toBe('Add to the queue')
+    expect(tid(wrapper, 'preprint-checklist').exists()).toBe(false)
+    expect(text(wrapper, 'slicer-confirm-print').attributes('disabled')).toBeUndefined()
+    await text(wrapper, 'slicer-confirm-print').trigger('click')
+    expect(wrapper.emitted('answer')).toEqual([[{ choice: 'print', plateClear: false }]])
+    wrapper.destroy()
+  })
+
+  it('keeps Print off until all three checklist items are ticked and turns Print off again when any is unticked', async () => {
     const wrapper = await armed(start({ plateClear: 'ask' }))
     const print = text(wrapper, 'slicer-confirm-print')
-    const box = wrapper.find('input[type="checkbox"]')
-    await box.setChecked(true)
+    expect(print.attributes('disabled')).toBe('disabled')
+
+    await tid(wrapper, 'preprint-plate').find('input').setChecked(true)
+    await tid(wrapper, 'preprint-clean').find('input').setChecked(true)
+    expect(print.attributes('disabled')).toBe('disabled')
+
+    await tid(wrapper, 'preprint-material').find('input').setChecked(true)
     expect(print.attributes('disabled')).toBeUndefined()
-    await box.setChecked(false)
+
+    await tid(wrapper, 'preprint-plate').find('input').setChecked(false)
     expect(print.attributes('disabled')).toBe('disabled')
     await print.trigger('click')
     expect(wrapper.emitted('answer')).toBeUndefined()
@@ -113,17 +119,17 @@ describe('PrintConfirmDialog', () => {
     await wrapper.vm.$nextTick()
     expect(document.activeElement?.id).toBe('slicer-confirm-title')
     expect(document.activeElement).not.toBe(text(wrapper, 'slicer-confirm-print').element)
-    await wrapper.find('input[type="checkbox"]').setChecked(true)
+    await tid(wrapper, 'preprint-all').trigger('click')
     await wrapper.setProps({ request: start({ plateClear: 'ask', paths: ['next.gcode'] }) })
-    expect((wrapper.vm as any).plateClear).toBe(false)
-    expect((wrapper.find('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false)
+    expect(tid(wrapper, 'preprint-count').text()).toBe('0 of 3 checked')
+    expect(tid(wrapper, 'preprint-all').attributes('aria-checked')).toBe('false')
     await wrapper.vm.$nextTick()
     expect(document.activeElement?.id).toBe('slicer-confirm-title')
     wrapper.destroy()
   })
 
   it('keeps Print off for a moment after it shows, after each new request and after the window regains the focus', async () => {
-    const wrapper = open(start())
+    const wrapper = open(start({ mode: 'queue' }))
     const print = text(wrapper, 'slicer-confirm-print')
     await wrapper.vm.$nextTick()
     expect(print.attributes('disabled')).toBe('disabled')
@@ -138,7 +144,7 @@ describe('PrintConfirmDialog', () => {
     expect(print.attributes('disabled')).toBeUndefined()
 
     // A new request starts the wait again.
-    await wrapper.setProps({ request: start({ paths: ['next.gcode'] }) })
+    await wrapper.setProps({ request: start({ mode: 'queue', paths: ['next.gcode'] }) })
     expect(print.attributes('disabled')).toBe('disabled')
     vi.advanceTimersByTime(ARM_DELAY_MS)
     await wrapper.vm.$nextTick()
@@ -159,9 +165,9 @@ describe('PrintConfirmDialog', () => {
     wrapper.destroy()
   })
 
-  it('still waits out the moment after it shows when the plate check is ticked at once', async () => {
+  it('still waits out the moment after it shows when the checklist is ticked at once', async () => {
     const wrapper = open(start({ plateClear: 'ask' }))
-    await wrapper.find('input[type="checkbox"]').setChecked(true)
+    await tid(wrapper, 'preprint-all').trigger('click')
     const print = text(wrapper, 'slicer-confirm-print')
     expect(print.attributes('disabled')).toBe('disabled')
     await print.trigger('click')
@@ -175,9 +181,11 @@ describe('PrintConfirmDialog', () => {
   it('shows what the printer has loaded, when Fluidd knows it', () => {
     const wrapper = open(start(), { name: 'PLA', colour: '#E8A53B' })
     expect(text(wrapper, 'slicer-confirm-loaded').text()).toBe('PLA')
+    expect(tid(wrapper, 'preprint-material-wants').text()).toContain('Not in the file')
     wrapper.destroy()
     const unknown = open(start())
     expect(text(unknown, 'slicer-confirm-loaded').exists()).toBe(false)
+    expect(tid(unknown, 'preprint-material-loaded').text()).toContain('Nothing loaded')
     unknown.destroy()
   })
 

@@ -1,12 +1,11 @@
 <template>
   <main class="not-found">
     <div class="not-found__col">
-      <div
+      <a
         class="not-found__wordmark"
-        aria-hidden="false"
-      >
-        MUON3D
-      </div>
+        :href="homeUrl"
+        aria-label="MUON3D home"
+      >MUON3D</a>
       <h1
         class="auth-h1"
         tabindex="-1"
@@ -25,9 +24,13 @@
 
 <script lang="ts">
 import { defineComponent } from 'vue'
+import { HOME_URL } from '../services/links'
 
 export default defineComponent({
   name: 'NotFound',
+  data () {
+    return { homeUrl: HOME_URL }
+  },
   mounted () {
     document.title = 'Page not found · MUON3D'
   }
@@ -51,6 +54,9 @@ export default defineComponent({
 }
 
 .not-found__wordmark {
+  align-self: flex-start;
+  border-radius: 4px;
+  text-decoration: none;
   font-family: var(--m3d-font-display);
   font-size: 18px;
   line-height: 20px;
@@ -59,11 +65,21 @@ export default defineComponent({
   margin-bottom: 32px;
 }
 
+.not-found__col a.not-found__wordmark:focus {
+  outline: none;
+}
+
+.not-found__col a.not-found__wordmark:focus-visible {
+  outline: 3px solid var(--m3d-focus-ring);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
 .auth-h1 {
-  font-family: var(--m3d-font-title);
+  font-family: var(--m3d-font-display);
   font-size: 26px;
   line-height: 32px;
-  font-weight: 700;
+  font-weight: 400;
   letter-spacing: -0.005em;
   color: var(--m3d-text);
   margin: 0;

@@ -1,0 +1,140 @@
+import { ApiOffline, ApiProblem, apiFetch } from './api'
+import type { ProviderId } from './providers'
+
+export type SignInMethod = 'password' | 'passkey' | 'link' | ProviderId
+
+export interface SignInSession {
+  token: string
+  account: { name: string, email: string }
+}
+
+interface PendingSession extends SignInSession {
+  method: SignInMethod
+}
+
+interface HandoffOptions {
+  next: string
+  go: (url: string) => void
+  active?: () => boolean
+}
+
+interface FinishOptions extends HandoffOptions {
+  verify: () => void
+  offer?: (round: 1 | 2) => Promise<void>
+  stepUp: boolean
+}
+
+let pending: PendingSession | null = null
+window.addEventListener('pagehide', clearPendingSession)
+
+export function clearPendingSession () {
+  pending = null
+}
+
+export function getPendingSession () {
+  return pending
+}
+
+function isActive (session: PendingSession, options: HandoffOptions) {
+  if (pending !== session) return false
+  if (options.active?.() !== false) return true
+  clearPendingSession()
+  return false
+}
+
+export function isStaffSuspended (error: unknown): boolean {
+  return error instanceof ApiProblem && error.status === 403 && error.ext.staff_suspended === true
+}
+
+export async function retryHandoff (options: HandoffOptions) {
+  const session = pending
+  if (!session || !isActive(session, options)) return false
+  try {
+    const { code } = await apiFetch<{ code: string }>('/v1/handoff', { method: 'POST', bearer: session.token })
+    if (!isActive(session, options)) return false
+    clearPendingSession()
+    options.go('/handoff?code=' + encodeURIComponent(code) + '&next=' + encodeURIComponent(options.next))
+    return true
+  } catch (error) {
+    if (!isActive(session, options)) return false
+    if (isStaffSuspended(error)) clearPendingSession()
+    throw error
+  }
+}
+
+export async function finishSignIn (session: SignInSession, method: SignInMethod, options: FinishOptions) {
+  const current = pending = { token: session.token, account: { email: session.account.email, name: session.account.name }, method }
+  const { token: bearer } = current
+  const profile = await apiFetch<{ email_verified?: boolean }>('/v1/me', { bearer }).catch(error => {
+    if (isStaffSuspended(error) && isActive(current, options)) {
+      clearPendingSession()
+      throw error
+    }
+    return null
+  })
+  if (!isActive(current, options)) return 'interrupted'
+  if (profile?.email_verified === false) {
+    options.verify()
+    return 'verify'
+  }
+
+  if (method !== 'passkey' && !options.stepUp) {
+    try {
+      const policy = await apiFetch<{ show: boolean, round: 1 | 2 | null }>('/v1/me/passkey-prompt', { bearer })
+      // The offer hook is supplied by the passkey screens when they are registered.
+      if (policy.show && policy.round && options.offer && isActive(current, options) &&
+          await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.() &&
+          isActive(current, options)) await options.offer(policy.round)
+    } catch (error) {
+      if (isStaffSuspended(error) && isActive(current, options)) {
+        clearPendingSession()
+        throw error
+      }
+    }
+  }
+
+  if (!isActive(current, options)) return 'interrupted'
+  return await retryHandoff(options) ? 'handoff' : 'interrupted'
+}
+
+// Mirrors auth.rs SECOND_FACTOR_LIFETIME.
+export const MFA_TOKEN_LIFETIME_S = 300
+// Mirrors auth.rs SECOND_FACTOR_ATTEMPTS.
+export const MFA_MAX_TRIES = 5
+
+export interface MfaBack {
+  reason: 'took_long' | 'too_many_codes'
+}
+
+export function createMfaAttempt (receivedAt: number) {
+  let wrongCodes = 0
+
+  return async (mfaToken: string, code: string): Promise<SignInSession | MfaBack> => {
+    if (wrongCodes >= MFA_MAX_TRIES) return { reason: 'too_many_codes' }
+    if (Date.now() - receivedAt >= MFA_TOKEN_LIFETIME_S * 1000) return { reason: 'took_long' }
+    try {
+      return await apiFetch<SignInSession>('/v1/auth/mfa', { method: 'POST', body: { mfa_token: mfaToken, code } })
+    } catch (error) {
+      if (error instanceof ApiProblem && error.status === 401) {
+        if (++wrongCodes >= MFA_MAX_TRIES) return { reason: 'too_many_codes' }
+        if (Date.now() - receivedAt >= MFA_TOKEN_LIFETIME_S * 1000) return { reason: 'took_long' }
+      }
+      throw error
+    }
+  }
+}
+
+export type AuthIssue = (
+  | { kind: 'offline' | 'suspended' | 'server' }
+  | { kind: 'limited', seconds: number }
+) & { code?: string, requestId?: string | null }
+
+export function signInIssue (error: unknown, allowLimit = true): AuthIssue {
+  if (error instanceof ApiOffline) return { kind: 'offline' }
+  if (isStaffSuspended(error)) return { kind: 'suspended' }
+  if (error instanceof ApiProblem) {
+    if (allowLimit && error.status === 429) return { kind: 'limited', seconds: error.retryAfterS ?? 60 }
+    return { kind: 'server', code: error.code, requestId: error.request_id }
+  }
+  return { kind: 'server' }
+}

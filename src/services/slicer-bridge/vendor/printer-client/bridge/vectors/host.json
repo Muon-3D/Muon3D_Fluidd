@@ -397,6 +397,22 @@
         { "request": { "op": "library.save", "params": { "printer": null, "item": null, "name": "Hinge bracket", "origin": "save", "consent": null, "project": { "$bytes": 64 }, "outputs": [], "thumbnail": { "$bytes": 64 }, "summary": { "layer_height_mm": 0.2, "quality": "Normal" } } }, "expect": { "error": "bad-request" } },
         { "request": { "op": "library.save", "params": { "printer": null, "item": null, "name": "Hinge bracket", "origin": "save", "consent": null, "project": { "$bytes": 0 }, "outputs": [], "thumbnail": null, "summary": { "layer_height_mm": 0.2, "quality": "Normal" } } }, "expect": { "error": "bad-request" } }
       ]
+    },
+    {
+      "name": "print.many (0.6.0): an old host without printMany grants none and refuses with not-allowed",
+      "selected": "walnut",
+      "steps": [
+        { "request": { "op": "print.many", "params": { "printer": null, "name": "a.gcode", "body": { "$bytes": 12 }, "checksum": "a515612f48fac2c3870ef43324ac2096c67273fc4df8488cd3d27cb15dff2c95", "intent": "print", "summary": { "printerModel": "Muon3D M1", "nozzleMm": 0.4, "material": "PLA", "seconds": 60 } } }, "expect": { "error": "not-allowed" } }
+      ]
+    },
+    {
+      "name": "print.many (0.6.0): survives a switch of selected printer and answers per-printer results; closing the picker answers cancelled",
+      "selected": "walnut",
+      "printMany": true,
+      "steps": [
+        { "request": { "op": "print.many", "params": { "printer": null, "name": "a.gcode", "body": { "$bytes": 12 }, "checksum": "a515612f48fac2c3870ef43324ac2096c67273fc4df8488cd3d27cb15dff2c95", "intent": "print", "summary": { "printerModel": "Muon3D M1", "nozzleMm": 0.4, "material": "PLA", "seconds": 60 } } }, "during": { "select": "oak" }, "expect": { "result": { "results": [{ "key": "$walnut", "name": "Walnut", "outcome": "started" }, { "key": "$oak", "name": "Oak", "outcome": "started" }] } }, "calls": ["print.many a.gcode print"] },
+        { "request": { "op": "print.many", "params": { "printer": null, "name": "b.gcode", "body": { "$bytes": 12 }, "checksum": "a515612f48fac2c3870ef43324ac2096c67273fc4df8488cd3d27cb15dff2c95", "intent": "print", "summary": { "printerModel": null, "nozzleMm": null, "material": null, "seconds": null } } }, "dialog": "close", "expect": { "error": "cancelled" } }
+      ]
     }
   ]
 }

@@ -53,8 +53,12 @@ const articleSeeds = [
   }
 ]
 
-const articles = articleSeeds.map(({ path, ...article }) => ({
-  ...article,
+const articles = articleSeeds.map(({ id, number, title, problem, steps }) => ({
+  id,
+  number,
+  title,
+  problem,
+  steps,
   hardware: ['control', 'm1'],
   versions: 'all',
   verified_on: VERIFIED_ON
@@ -316,8 +320,12 @@ function helpReply (state: HelpState, call: string, url: URL, request: Request):
     }
     case `GET /assistant/sessions/${SESSION_ID}`:
       return json({
-        session_id: SESSION_ID, context: state.context, limits: state.limits,
-        transcript: state.transcript, resolved: state.resolved, ended: state.resolved !== null
+        session_id: SESSION_ID,
+        context: state.context,
+        limits: state.limits,
+        transcript: state.transcript,
+        resolved: state.resolved,
+        ended: state.resolved !== null
       })
     case `POST /assistant/sessions/${SESSION_ID}/resolve`:
       state.resolved = request.postDataJSON().resolved
@@ -330,10 +338,15 @@ function helpReply (state: HelpState, call: string, url: URL, request: Request):
       state.address = request.postDataJSON().address
       return noContent
     case 'GET /warranty-claims':
-      return json({ items: [{
-        id: state.claim.id, state: state.claim.state, printer_name: state.claim.printer.name,
-        created_at: state.claim.created_at, updated_at: NOW
-      }] })
+      return json({
+        items: [{
+          id: state.claim.id,
+          state: state.claim.state,
+          printer_name: state.claim.printer.name,
+          created_at: state.claim.created_at,
+          updated_at: NOW
+        }]
+      })
     case 'POST /warranty-claims': {
       const { printer_id, address } = request.postDataJSON()
       const ownedPrinter = state.printers.find(printer => printer.printer_id === printer_id)
@@ -367,8 +380,14 @@ function helpReply (state: HelpState, call: string, url: URL, request: Request):
       return json({
         knowledge: { articles: 48, unresolved_clusters: 7, retired: 5 },
         warranty: {
-          open: 5, waiting: 2, closed: 38, over_sla: 1, over_sla_first: state.claim.id,
-          median_decision_days: 1.6, decision_target_days: 3, replaced_ratio_30d: 0.18
+          open: 5,
+          waiting: 2,
+          closed: 38,
+          over_sla: 1,
+          over_sla_first: state.claim.id,
+          median_decision_days: 1.6,
+          decision_target_days: 3,
+          replaced_ratio_30d: 0.18
         }
       })
     case 'GET /admin/articles':

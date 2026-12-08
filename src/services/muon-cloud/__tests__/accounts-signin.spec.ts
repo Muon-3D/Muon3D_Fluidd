@@ -135,10 +135,10 @@ describe('the return from accounts', () => {
     expect(sessionStorage.getItem(PENDING)).toBeNull()
   })
 
-  it('refuses the console as issuer: only accounts is the issuer', async () => {
+  it('accepts the configured console as issuer and still scrubs the callback', async () => {
     const state = await trip()
     const search = back(`code=abc&state=${state}&iss=${encodeURIComponent(CONTROL)}`)
-    expect(takeCallback({ search })).toMatchObject({ outcome: 'error' })
+    expect(takeCallback({ search })).toMatchObject({ outcome: 'code', code: 'abc', returnTo: '/library?sort=recent' })
     expect(window.location.search).toBe('?sort=recent')
     expect(sessionStorage.getItem(PENDING)).toBeNull()
   })

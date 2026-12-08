@@ -38,7 +38,7 @@ import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
 import { mayDialBluetooth, noteBluetoothFailure, noteBluetoothSuccess } from '@/services/muon-ble/retry'
 import { requestRefused } from '@/services/managed-transport/refusal'
-import { cloudRouteOpen, NO_CLOUD_ROUTE, onEndpointRebound, registerCloudRouteGate } from './endpoint-hooks'
+import { cloudRouteOpen, NO_CLOUD_ROUTE, onEndpointRebound, registerCloudRouteGate, registerRelaySessionCheck } from './endpoint-hooks'
 import { ENDED_KEY, reconnectIfTokenChanged, sessionStreamAvailable, startSessionStream, stopSessionStream } from './session-events'
 import { forgetSignedOut, noteSignedOut, scopeOfReason } from '@/services/account/signed-out-note'
 
@@ -292,6 +292,14 @@ registerCloudRouteGate(printerId => {
   return !(cloudState.printersAsOf > 0 && !cloudState.printers.some(p => p.id === printerId))
 })
 
+/** For a Bluetooth drop (SPEC 21.12), require a relay status recorded after the drop. */
+registerRelaySessionCheck((printerId, sinceMs) => {
+  const status = cloudState.status
+  const fresh = (entry: PrinterStatus | undefined) =>
+    entry?.reachable === true && (sinceMs === undefined || (entry.via === 'relay' && entry.updatedAt > sinceMs))
+  return fresh(status?.[printerId]) || fresh(status?.[printerId.toLowerCase()])
+})
+
 async function handoff (printerId: string, signal: AbortSignal): Promise<AuthorizedManagedRelaySession> {
   signal.throwIfAborted()
   if (wantsBluetoothFor(printerId)) return bluetoothHandoff(printerId, signal)
@@ -371,7 +379,7 @@ async function pollOne (printer: CloudPrinter) {
   const signal = sessionAbort.signal
   const unavailable = (error: string) => {
     if (signal.aborted) return
-    Vue.set(cloudState.status, printer.id, { ...cloudState.status[printer.id], reachable: false, error, updatedAt: Date.now() })
+    Vue.set(cloudState.status, printer.id, { ...cloudState.status[printer.id], reachable: false, via: undefined, error, updatedAt: Date.now() })
   }
   // The printer answered and refused this browser: a result, not silence. Left unset the card said Connecting for good (KAN-3585).
   // A status already read stays: a refusal never marks a working route down (offline-detection.spec.ts).
@@ -406,6 +414,7 @@ async function pollOne (printer: CloudPrinter) {
       reachable: presence === 'online',
       error: presence === 'online' ? undefined : presence,
       ...statusFrom(s),
+      via: overBluetooth ? 'bluetooth' : 'relay',
       updatedAt: Date.now()
     } as PrinterStatus)
   } catch (error) {

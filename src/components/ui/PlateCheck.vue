@@ -31,7 +31,7 @@
           small
         />
       </span>
-      {{ $t('app.plate_check.clear') }}
+      {{ label || $t('app.plate_check.clear') }}
     </label>
   </div>
 </template>
@@ -52,6 +52,9 @@ export default class PlateCheck extends Vue {
 
   @Prop({ type: Boolean })
   readonly disabled!: boolean
+
+  @Prop({ type: String, default: '' })
+  readonly label!: string
 
   onChange (event: Event) {
     this.$emit('input', (event.target as HTMLInputElement).checked)

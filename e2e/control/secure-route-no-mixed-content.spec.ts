@@ -9,7 +9,7 @@
  * Desktop and phone both run it.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { lna, lanAsks } from '../fakes/lna'
 import { securePrinter } from '../fakes/secure-printer'
@@ -106,15 +106,6 @@ async function goTo (page: Page, path: string) {
   }, path)
 }
 
-async function allPrinters (page: Page) {
-  const link = page.getByRole('banner').getByRole('link', { name: 'MUON3D Control, all printers', exact: true })
-  if (await link.count()) await link.click()
-  else {
-    await page.getByTestId('printer-switch').click()
-    await page.getByTestId('all-printers').click()
-  }
-}
-
 async function startSecure (page: Page, account: Parameters<typeof useAllRoutes>[1], webcams: unknown[], persisted = false) {
   await lna(page, 'granted', IP)
   await useAllRoutes(page, account)
@@ -191,7 +182,7 @@ test.describe('Old saved state in this browser', () => {
   test('a printer saved at http://<ip> and a remembered address are never dialled by themselves: load, connect by secure name, zero http or ws', async ({ page, account }) => {
     const { seen } = await startSecure(page, account, [], true)
     // The deep link opened nothing by itself (no http request); the printer is chosen from the list.
-    await allPrinters(page)
+    await goToAllPrinters(page)
     await connectLocally(page)
     await expectOnSecureName(page)
     // From load to now: the saved address was never asked for (the only http/ws before the secure name is the
@@ -222,7 +213,7 @@ test.describe('The by-address route', () => {
     await ready(page)
     await page.locator('.tile').filter({ hasText: ROUTE_PRINTER.name }).first().click()
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`)), { timeout: 30_000 }).toBe(true)
-    await allPrinters(page)
+    await goToAllPrinters(page)
     await expect(page.locator('.tile').filter({ hasText: /Boxwood/i }).first()).toContainText('(by address, not encrypted)', { timeout: 30_000 })
     // A reload (or a deep link) while the secure name still does not resolve reconnects by the same address, with no click.
     await page.reload()
@@ -234,7 +225,7 @@ test.describe('The by-address route', () => {
     await startSecure(page, account, [])
     await connectLocally(page)
     await expectOnSecureName(page)
-    await allPrinters(page)
+    await goToAllPrinters(page)
     const tile = page.locator('.tile').filter({ hasText: /Boxwood/i }).first()
     await expect(tile).toContainText('Connected locally')
     await expect(tile).not.toContainText('not encrypted')

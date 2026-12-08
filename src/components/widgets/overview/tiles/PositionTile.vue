@@ -7,23 +7,82 @@
     :tone="homed ? 'ok' : 'warm'"
     :class="['po', `po--${size}`]"
   >
-    <template #head>
-      <button
-        v-if="!printLocked"
-        type="button"
-        class="po__motors"
-        :disabled="!controlReady || busy"
-        aria-label="Motors off"
-        title="Turn the motors off (M84)"
-        data-tid="motors-off"
-        @click="motorsOff"
+    <template
+      v-if="!printLocked"
+      #head
+    >
+      <span
+        class="po__tools"
+        data-tid="position-title-actions"
       >
-        <frame-icon
-          name="motorsOff"
-          small
-        />
-      </button>
+        <button
+          type="button"
+          class="po__tb po__tb--xy"
+          :disabled="!canHome || !!homeXYReason"
+          aria-label="Home XY"
+          :title="homeXYReason || 'Home XY'"
+          data-tid="home-xy"
+          @click="home('XY')"
+        >
+          <v-progress-circular
+            v-if="homing('XY')"
+            indeterminate
+            size="12"
+            width="2"
+          />
+          <template v-else>
+            <span
+              class="po__xy"
+              aria-hidden="true"
+            >XY</span>
+            <frame-icon
+              name="home"
+              small
+            />
+          </template>
+        </button>
+        <button
+          type="button"
+          class="po__tb"
+          :disabled="!canHome"
+          aria-label="Home all"
+          title="Home all"
+          data-tid="home-all"
+          @click="home()"
+        >
+          <v-progress-circular
+            v-if="homing()"
+            indeterminate
+            size="12"
+            width="2"
+          />
+          <frame-icon
+            v-else
+            name="home"
+            small
+          />
+        </button>
+        <button
+          type="button"
+          class="po__tb"
+          :disabled="!canHome"
+          aria-label="Motors off"
+          title="Turn the motors off (M84)"
+          data-tid="motors-off"
+          @click="motorsOff"
+        >
+          <frame-icon
+            name="motorsOff"
+            small
+          />
+        </button>
+      </span>
     </template>
+    <span
+      v-if="!printLocked && homeXYReason"
+      class="po__reason"
+      data-tid="home-xy-reason"
+    >{{ homeXYReason }}</span>
     <span class="po__xyz">
       <span
         v-for="(a, i) in axes"
@@ -34,28 +93,6 @@
       >
         <span class="po__top">
           <span class="po__k">{{ a }}</span>
-          <button
-            v-if="!isHomed(a) && !printLocked"
-            type="button"
-            class="po__home"
-            :disabled="!canHome"
-            :aria-label="`Home ${a}`"
-            :title="`Home ${a} (G28 ${a})`"
-            :data-tid="`home-${a.toLowerCase()}`"
-            @click="home(a)"
-          >
-            <v-progress-circular
-              v-if="homing(a)"
-              indeterminate
-              size="12"
-              width="2"
-            />
-            <frame-icon
-              v-else
-              name="home"
-              small
-            />
-          </button>
         </span>
         <span
           v-if="!isHomed(a)"
@@ -120,13 +157,14 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
+import { homeXYDisabledReason } from '@/services/control/home-readiness'
 import TileShell from './TileShell.vue'
 
 /**
- * Where the head is, live, and whether it is homed. Press an axis to type a
- * number (it goes through moveTo: the same checks as the Trackpad); an axis that is
- * not homed says so and has its own small Home. Motors off is the small icon in the
- * header. The endstops are not in a menu here any more.
+ * Where the head is, live, and whether it is homed. The title bar has three
+ * small icon buttons: Home XY, Home (all), Motors off. Press an axis to type a
+ * number (it goes through moveTo: the same checks as the Trackpad); an axis
+ * that is not homed says so. The endstops are not in a menu here any more.
  */
 @Component({ components: { TileShell } })
 export default class PositionTile extends Mixins(OverviewMixin) {
@@ -156,6 +194,7 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 
   get canHome (): boolean { return this.controlReady && !this.busy }
   get canEdit (): boolean { return this.controlReady && !this.busy && this.known }
+  get homeXYReason (): string { return homeXYDisabledReason(this.$store.state.printer.printer) }
 
   startEdit (axis: string, i: number) {
     if (!this.canEdit) return
@@ -187,6 +226,14 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 </script>
 
 <style lang="scss">
+.po__tools { display: inline-flex; align-items: center; gap: 4px; }
+/* I-870: with three title-bar buttons, a narrow tile keeps the homed state as a coloured dot (the text stays for screen readers) so the title never clips. */
+@container tile (max-width: 400px) { .po .ot__state { font-size: 0; width: 10px; height: 10px; padding: 0; flex: none; } }
+.po__tb { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 26px; height: 26px; padding: 0 4px; border-radius: 9px; background: var(--m3d-fill); color: var(--m3d-text-muted); cursor: pointer; }
+.po__tb:hover:not(:disabled) { color: var(--m3d-text); filter: brightness(1.15); }
+.po__tb:disabled { opacity: 0.45; cursor: default; }
+.po__tb:focus-visible { outline: 2px solid var(--m3d-focus-ring, var(--m3d-accent)); outline-offset: 2px; }
+.po__xy { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
 .po__xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .po__axis { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0; min-height: 52px; padding: 6px 8px 6px 10px; border-radius: 14px; background: var(--m3d-surface-2); }
 .po__top { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
@@ -200,16 +247,22 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 .po__axis--edit { box-shadow: inset 0 0 0 1.5px var(--m3d-accent); }
 .po__input { width: 100%; min-width: 0; padding: 2px 4px; margin: 0 -4px; border-radius: 8px; background: var(--m3d-fill); color: var(--m3d-text); font-family: var(--m3d-font-mono); font-size: 18px; font-variant-numeric: tabular-nums; outline: none; }
 .po__nohome { color: var(--m3d-warning); font-size: 12px; font-weight: 600; white-space: nowrap; }
-.po__home { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 9px; background: var(--m3d-fill); color: var(--m3d-text); cursor: pointer; }
-.po__home:hover:not(:disabled) { filter: brightness(1.15); }
-.po__home:disabled { opacity: 0.45; cursor: default; }
-.po__home:focus-visible { outline: 2px solid var(--m3d-focus-ring, var(--m3d-accent)); outline-offset: 2px; }
 .po--S .po__val small { display: none; }
 .po--S .po__val b, .po--S .po__input { font-size: 16px; }
-.po__motors { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 9px; background: var(--m3d-fill); color: var(--m3d-text-muted); cursor: pointer; }
-.po__motors:hover:not(:disabled) { color: var(--m3d-text); filter: brightness(1.15); }
-.po__motors:disabled { opacity: 0.45; cursor: default; }
-.po__motors:focus-visible { outline: 2px solid var(--m3d-focus-ring, var(--m3d-accent)); outline-offset: 2px; }
 .po__err { color: var(--m3d-danger); font-size: 12px; font-weight: 600; }
-.po__off { color: var(--m3d-text-muted); font-size: 12px; }
+.po__off, .po__reason { color: var(--m3d-text-muted); font-size: 12px; }
+
+@container tile (max-width: 260px) {
+  .po__nohome { white-space: normal; line-height: 1.15; }
+}
+@container tile (max-width: 230px) {
+  .po__xyz { gap: 4px; }
+  .po__axis { min-height: 48px; padding: 5px 4px; border-radius: 12px; }
+  .po__top { min-height: 22px; }
+  .po__k { font-size: 11px; }
+  .po__val { margin: 0 -2px; padding: 2px; max-width: calc(100% + 4px); }
+  .po .po__val b, .po .po__input { font-size: 12px; }
+  .po__input { margin: 0 -2px; padding: 2px; width: calc(100% + 4px); }
+  .po__nohome { font-size: 10.5px; }
+}
 </style>

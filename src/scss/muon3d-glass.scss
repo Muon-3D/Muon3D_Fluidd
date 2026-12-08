@@ -70,12 +70,13 @@ $glass: "html[data-m3d-style='glass']";
   --m3d-sys-orange: rgb(255 146 48);
   --m3d-sys-green: rgb(48 209 88);
 
-  --m3d-bg: #000;
-  --m3d-surface: #1c1c1e;
-  --m3d-surface-2: #2c2c2e;
+  // Jack, 7 Dec (I-857, stepped down in I-862): the page #141414, and two neutral greys above it, #1A1A1A and #2A2A2A.
+  --m3d-bg: #141414;
+  --m3d-surface: #1a1a1a;
+  --m3d-surface-2: #2a2a2a;
   --m3d-inset: rgb(118 118 128 / 24%);
-  --m3d-raised: #2c2c2e;
-  --m3d-sidebar: rgb(28 28 30 / 78%);
+  --m3d-raised: #2a2a2a;
+  --m3d-sidebar: rgb(26 26 26 / 78%);
   --m3d-fill: rgb(118 118 128 / 24%);
   --m3d-fill-2: rgb(118 118 128 / 14%);
   --m3d-fill-strong: rgb(118 118 128 / 36%);

@@ -1,4 +1,4 @@
-# Flag-on end-to-end tests (KAN-7307). The accounts sign-in, the history year grid, first paint and Help are behind
+# Flag-on end-to-end tests (KAN-7307). The accounts sign-in, the history year grid and first paint are behind
 # build-time flags that are OFF in every shipped build, so the main E2E workflow never draws them. Each config
 # below starts its own vite with its flag ON (the flags are set inside the playwright configs' webServer env,
 # not here, and not in any .env or build workflow). Light on purpose: manual run, plus PRs that touch these
@@ -12,13 +12,6 @@ on:
       - 'e2e/accounts/**'
       - 'e2e/year/**'
       - 'e2e/first-paint/**'
-      - 'e2e/help/**'
-      - 'e2e/fakes/help.ts'
-      - 'e2e/playwright.help.config.ts'
-      - 'src/views/help/**'
-      - 'src/components/help/**'
-      - 'src/services/help/**'
-      - 'src/router/index.ts'
       - 'e2e/playwright.accounts.config.ts'
       - 'e2e/playwright.year.config.ts'
       - 'e2e/playwright.first-paint.config.ts'
@@ -50,6 +43,8 @@ on:
       - 'e2e/a11y.ts'
       - 'package.json'
       - 'package-lock.json'
+      - 'scripts/__tests__/workflows.spec.ts'
+      - '.github/workflows/deploy-accounts.yml'
       - '.github/workflows/e2e-flag-on.yml'
 
 permissions:
@@ -106,23 +101,9 @@ jobs:
       - name: Check fake accounts API errors
         run: npm run test:unit -- --run --config vitest.fast.config.ts e2e/fakes/__tests__/accounts-fake.spec.ts
 
-      - name: Help (VITE_CONTROL_HELP on)
-        if: ${{ !cancelled() }}
-        run: npm run test:e2e:help
-
-      - name: Upload Help screenshots
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: control-help-screenshots
-          path: test-results/help/**/*.png
-          retention-days: 7
-          if-no-files-found: ignore
-
-      # The accounts, year and first paint configs share the mock printer port.
+      # The three configs share the mock printer port, so they run one after another.
       # if: !cancelled() so one failing config does not hide the others.
       - name: Accounts sign-in (VITE_CONTROL_ACCOUNTS_SIGNIN on)
-        if: ${{ !cancelled() }}
         run: npm run test:e2e:accounts
 
       - name: History year grid (VITE_CONTROL_YEAR_SPOOL on)
@@ -133,6 +114,22 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run test:e2e:first-paint
 
+      - name: Upload accounts layout screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens-E02-T16
+          path: test-results-accounts/layout-motion-*/host-*.png
+          if-no-files-found: ignore
+
+      - name: Upload sign-in screen screenshots
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens-E02-T18
+          path: test-results-accounts/signin-2.3-2.5-*/attachments/*.png
+          if-no-files-found: ignore
+
       - name: Upload traces
         if: failure()
         uses: actions/upload-artifact@v4
@@ -142,7 +139,6 @@ jobs:
             test-results-accounts/
             test-results-year/
             test-results-first-paint/
-            test-results/help/
           retention-days: 1
           if-no-files-found: ignore
 

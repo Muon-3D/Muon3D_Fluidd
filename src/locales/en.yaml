@@ -1121,6 +1121,40 @@ app:
       upload_only: Save to the printer
       print: Print now
       queue: Add to the queue
+    many:
+      title_print: Print on printers
+      title_queue: Queue on printers
+      title_upload: Upload to printers
+      intent_label: Send action
+      intent_print: Print
+      intent_queue: Queue
+      intent_upload: Upload only
+      select_all_ready: Select all ready
+      clear_selection: Clear selection
+      selected_count: '{n} selected'
+      btn_print: 'Print on {n} printer | Print on {n} printers'
+      btn_queue: 'Queue on {n} printer | Queue on {n} printers'
+      btn_upload: 'Upload to {n} printer | Upload to {n} printers'
+      plate_clear: The plate is clear on every printer I picked
+      empty_title: No printers yet
+      empty_body: Add a printer to start printing from the slicer.
+      add_printer: Add a printer
+      sign_in_prompt: Sign in to see your account's printers
+      sign_in: Sign in
+      done: Done
+      sending: Sending…
+      retry: Retry
+      open_printer: Open {name}
+      phase_waiting: Waiting
+      phase_uploading: Uploading {n}%
+      phase_uploading_indeterminate: Uploading…
+      phase_starting: Starting
+      phase_queueing: Queueing
+      outcome_started: Printing ✓
+      outcome_queued: Queued ✓
+      outcome_uploaded: Uploaded
+      outcome_failed: 'Failed: {reason}'
+      outcome_skipped: 'Skipped: {reason}'
     leave:
       title: Leave the slicer?
       text: The slicer has changes you haven't saved. If you leave now, they're lost.
