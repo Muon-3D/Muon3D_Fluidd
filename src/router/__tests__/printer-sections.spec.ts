@@ -81,6 +81,13 @@ describe("a printer's sections", () => {
     wrapper.destroy()
   })
 
+  it('shows Camera to the owner with no camera, and to anyone else only when there is one (KAN-9232)', () => {
+    expect(ids({ ...simple, owner: true })).toContain('camera')
+    expect(ids({ ...simple, owner: false })).not.toContain('camera')
+    expect(ids(simple)).not.toContain('camera')
+    expect(ids({ ...everything, owner: false })).toContain('camera')
+  })
+
   it("go to the first camera's own page", () => {
     const camera = SECTIONS.find(s => s.id === 'camera')!
     expect(sectionPath(camera, everything)).toBe('/camera/front')

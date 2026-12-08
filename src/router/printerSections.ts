@@ -17,6 +17,8 @@ export interface SectionContext {
   diagnostics: boolean;
   foreign: boolean;
   bedMesh?: boolean;
+  /** This browser may change the printer's cameras: protection isn't locking it out (the camera settings' own gate). */
+  owner?: boolean;
 }
 
 export interface SectionPage {
@@ -83,7 +85,8 @@ export const SECTIONS: Section[] = [
     label: 'Camera',
     icon: 'camera',
     key: 'v',
-    shows: c => c.camera !== null,
+    // The owner always sees Camera, landing on 'Add a camera' when there is none (cos Q22); others only when there is one.
+    shows: c => c.camera !== null || c.owner === true,
     pages: [{ path: '/camera', label: 'Camera' }]
   },
   {

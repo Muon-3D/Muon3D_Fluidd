@@ -29,6 +29,7 @@ export default class FrameMixin extends Mixins(StateMixin) {
       timelapse: this.$store.getters['server/componentSupport']('timelapse') as boolean,
       diagnostics: this.$store.state.config.uiSettings.general.enableDiagnostics as boolean,
       bedMesh: !!this.$store.getters['mesh/getSupportsBedMesh'],
+      owner: !(this.$store.getters['protection/isLocked'] as boolean),
       foreign: isForeignSlug(this.$route.params.printer)
     }
   }
