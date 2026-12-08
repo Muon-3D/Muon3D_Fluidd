@@ -29,6 +29,7 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
+import FilamentActionsMixin from '@/mixins/filament-actions'
 import TileShell from './TileShell.vue'
 import FilamentSection from '@/components/control/FilamentSection.vue'
 
@@ -41,7 +42,7 @@ import FilamentSection from '@/components/control/FilamentSection.vue'
  * printer does not track them.
  */
 @Component({ components: { TileShell, FilamentSection } })
-export default class FilamentTile extends Mixins(OverviewMixin) {
+export default class FilamentTile extends Mixins(OverviewMixin, FilamentActionsMixin) {
   get spoolmanAvailable (): boolean { return !!this.$store.getters['spoolman/getAvailable'] }
 
   pickSpool () { this.$store.commit('spoolman/setDialogState', { show: true }) }
