@@ -244,7 +244,10 @@
         <span
           class="soft__value"
           data-tid="software-channel-value"
-        >{{ channelName }}</span>
+        >{{ channelName }}<small
+          v-if="channelHint"
+          data-tid="software-channel-legacy"
+        > ({{ channelHint }})</small></span>
       </div>
     </section>
 
@@ -408,7 +411,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { SocketActions } from '@/api/socketActions'
-import { ACTIVE_PHASES, bannerVisible, channelLabel, channelOf, commitPending, installEstimate, isStaged, stagedUnverified, versionLabel } from '@/services/updates/model'
+import { ACTIVE_PHASES, bannerVisible, channelLabel, channelOf, channelSourceOf, commitPending, installEstimate, isStaged, stagedUnverified, versionLabel } from '@/services/updates/model'
 import { currentOutcome, installStarted, poll, updateWatch } from '@/services/updates/watch'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
@@ -420,7 +423,7 @@ import LockedRow from '@/components/settings/gates/LockedRow.vue'
 import MuonGatesMixin from '@/mixins/muon-gates'
 import { afterPrint, cancelAfterPrint, loadAfterPrint, otaComponent, queueAfterPrint, type QueuedInstall } from '@/services/updates/after-print'
 import { startInstall, type StartResult } from '@/services/updates/start'
-import { historyLine, loadHistory, printerHistory, updateHistory, type HistoryEntry } from '@/services/updates/history'
+import { fetchPrinterHistory, historyLine, loadHistory, printerHistory, updateHistory, type HistoryEntry } from '@/services/updates/history'
 import {
   AUTO_INSTALL_PATH, AUTO_OFF_TEXT, AUTO_ON_TEXT, KNOB_TEXT, PRESENCE_PATH, STAGED_TEXT,
   anyHot, flagOf, needsKnob, restartBlocked, stagedReady, type PolicyStatus
@@ -471,14 +474,26 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   when: When | null = null
   pending: InstallSnapshot | null = null
 
-  mounted () {
-    poll()
+  /** The printer's own list from /update/history, for firmware that does not put it on /update/status. */
+  fetchedHistory: HistoryEntry[] | null = null
+
+  async mounted () {
+    await poll()
     this.loadPolicy()
     this.loadKept()
+    this.loadPrinterHistory()
+  }
+
+  async loadPrinterHistory () {
+    if (printerHistory(this.status)) return
+    const printer = this.watchedPrinter
+    const list = await fetchPrinterHistory(url => this.$httpClient.get(url, { validateStatus: () => true }))
+    if (printer === this.watchedPrinter) this.fetchedHistory = list
   }
 
   @Watch('watchedPrinter')
   loadKept () {
+    this.fetchedHistory = null
     loadAfterPrint(this.watchedPrinter)
     loadHistory(this.watchedPrinter)
   }
@@ -584,7 +599,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   // -- history ------------------------------------------------------------------
 
   get history (): HistoryEntry[] {
-    return printerHistory(this.status) ?? (updateHistory.printer === this.watchedPrinter ? updateHistory.entries : [])
+    return printerHistory(this.status) ?? this.fetchedHistory ?? (updateHistory.printer === this.watchedPrinter ? updateHistory.entries : [])
   }
 
   entryVersion (entry: HistoryEntry): string {
@@ -698,8 +713,12 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
       this.installRefusal = `Not started. ${result.message}`
       return
     }
+    if (result.kind === 'knob') {
+      this.installRefusal = `${KNOB_TEXT}. Nothing starts until you do, then ask again.`
+      return
+    }
     installStarted(fromVersion, toVersion)
-    if (this.presence || result.kind === 'knob') this.installRefusal = `${KNOB_TEXT}. The printer restarts when you do.`
+    if (this.presence) this.installRefusal = `${KNOB_TEXT}. The printer restarts when you do.`
     this.$router.push(this.updatingTo).catch(() => undefined)
   }
 
@@ -746,6 +765,11 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   get channelName (): string {
     return channelLabel(channelOf(this.status)) ?? 'Not reported'
+  }
+
+  /** A legacy printer still reports its channel; only the way it holds it differs. */
+  get channelHint (): string {
+    return channelOf(this.status) && channelSourceOf(this.status) === 'legacy' ? 'legacy' : ''
   }
 
   get channelText (): string {
@@ -850,6 +874,10 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     const result = await this.begin(component)
     if (result.kind === 'refused') {
       this.installRefusal = `Not started. ${result.message}`
+      return
+    }
+    if (result.kind === 'knob') {
+      this.installRefusal = `${KNOB_TEXT}. Nothing starts until you do, then ask again.`
       return
     }
     installStarted(fromVersion, toVersion)

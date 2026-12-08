@@ -2,10 +2,11 @@
  * Starting an install from Control (KAN-9228). Control used to send Moonraker's
  * machine.update.client over the socket and walk to the Updating page whatever came back,
  * so a printer whose Moonraker does not manage MuonOS looked like it was updating while
- * nothing ran. The printer's own route is POST /server/aux/update/start: its answer is
+ * nothing ran. The printer's own route is POST /server/aux/update/install (the route Moonraker's own ota_start uses; /update/start
+ * is a hidden alias that Moonraker's aux proxy does not forward, so it always answered 404): its answer is
  * checked, and the socket call is only the fallback for a printer without that route.
  */
-export const START_PATH = '/server/aux/update/start'
+export const START_PATH = '/server/aux/update/install'
 
 export type StartResult =
   | { kind: 'started' }
@@ -22,6 +23,11 @@ function messageOf (data: unknown): string {
   return typeof text === 'string' ? text : ''
 }
 
+function needsConsent (data: unknown): boolean {
+  const body = (data && typeof data === 'object' && 'result' in data ? (data as { result: unknown }).result : data) as { consent_required?: unknown, challenge_id?: unknown } | null | undefined
+  return !!body && typeof body === 'object' && (body.consent_required === true || (typeof body.challenge_id === 'string' && body.challenge_id !== ''))
+}
+
 export async function startInstall (post: Post): Promise<StartResult> {
   let r: { status: number, data?: unknown }
   try {
@@ -29,7 +35,9 @@ export async function startInstall (post: Post): Promise<StartResult> {
   } catch {
     return { kind: 'refused', message: "The printer didn't answer, so nothing was started. Try again." }
   }
-  if (r.status === 202) return { kind: 'knob' }
+  // A knob press is wanted: directly a 202, through Moonraker a 200 { result: { consent_required, challenge_id } }.
+  // Nothing is installed until the request is sent again with the challenge after the press, so this is not "started".
+  if (r.status === 202 || needsConsent(r.data)) return { kind: 'knob' }
   if (r.status >= 200 && r.status < 300) return { kind: 'started' }
   if (r.status === 404 || r.status === 405) return { kind: 'fallback' }
   if (r.status === 401 || r.status === 403) return { kind: 'refused', message: messageOf(r.data) || 'The printer did not accept this from here. Ask the owner, or start it on the printer.' }

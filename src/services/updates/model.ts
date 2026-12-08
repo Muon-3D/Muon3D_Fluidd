@@ -371,6 +371,12 @@ export function channelOf (status: AuxUpdateStatus | null | undefined): OtaChann
   return CHANNELS.includes(channel) ? channel as OtaChannel : null
 }
 
+/** How the printer holds its channel: "protected" or "legacy" (Aux `channel_source`); null when absent. A legacy printer still reports a channel. */
+export function channelSourceOf (status: AuxUpdateStatus | null | undefined): 'protected' | 'legacy' | null {
+  const v = (status as { channel_source?: unknown } | null | undefined)?.channel_source
+  return v === 'protected' || v === 'legacy' ? v : null
+}
+
 /** "Stable", "Beta", "Test"… for a channel name; null stays null. */
 export function channelLabel (channel: string | null): string | null {
   return channel ? channel.charAt(0).toUpperCase() + channel.slice(1) : null

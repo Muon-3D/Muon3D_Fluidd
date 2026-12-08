@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BOXWOOD_STAGED } from './fixtures/boxwood-staged'
-import { channelLabel, channelOf, installEstimate, DEFAULT_BUDGET_MS, PREPARING_GRACE_MS, UNSEEN_GRACE_MS, bannerVisible, expired, lost, offlineScreen, outcome, commitPending, isStaged, stagedUnverified, remember, sessionOf, updateHeadline, updateSteps, versionLabel, type AuxUpdateStatus } from '../model'
+import { channelSourceOf, channelLabel, channelOf, installEstimate, DEFAULT_BUDGET_MS, PREPARING_GRACE_MS, UNSEEN_GRACE_MS, bannerVisible, expired, lost, offlineScreen, outcome, commitPending, isStaged, stagedUnverified, remember, sessionOf, updateHeadline, updateSteps, versionLabel, type AuxUpdateStatus } from '../model'
 
 const FROM = '20261006141553-d0044d8'
 const TO = '20261012093000-abc1234'
@@ -332,6 +332,13 @@ describe('channel and estimate (KAN-9228)', () => {
     expect(channelOf({ state: 'idle', channel: '  ' } as AuxUpdateStatus)).toBeNull()
     expect(channelOf({ state: 'idle', channel: 'nightly' } as AuxUpdateStatus)).toBeNull()
     expect(channelOf(null)).toBeNull()
+    // present, null and absent for the channel and its source (MuonOS #635 contract)
+    expect(channelOf({ state: 'idle', channel: null, release: { channel: null } } as unknown as AuxUpdateStatus)).toBeNull()
+    expect(channelSourceOf({ state: 'idle', channel_source: 'legacy' } as unknown as AuxUpdateStatus)).toBe('legacy')
+    expect(channelSourceOf({ state: 'idle', channel_source: 'protected' } as unknown as AuxUpdateStatus)).toBe('protected')
+    expect(channelSourceOf({ state: 'idle', channel_source: null } as unknown as AuxUpdateStatus)).toBeNull()
+    expect(channelSourceOf({ state: 'idle' } as AuxUpdateStatus)).toBeNull()
+    expect(channelOf({ state: 'idle', channel: 'beta', channel_source: 'legacy' } as unknown as AuxUpdateStatus)).toBe('beta')
     expect(channelLabel('test')).toBe('Test')
     expect(channelLabel(null)).toBeNull()
   })

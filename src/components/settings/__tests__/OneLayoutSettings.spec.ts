@@ -73,7 +73,7 @@ function softwareInstall (state: InstallState, confirm: () => Promise<boolean>, 
     stubs: { 'toggle-switch': true, 'router-link': true },
     mocks: {
       $confirm: confirm,
-      // 404 = a printer without /update/start: Control falls back to the socket call.
+      // 404 = a printer without /update/install: Control falls back to the socket call.
       $httpClient: { post: vi.fn().mockResolvedValue(startAnswer) },
       $store: {
         dispatch: vi.fn(),
@@ -323,8 +323,20 @@ describe('Settings in one layout', () => {
     const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
     const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 200 })
     await (wrapper.vm as any).install()
-    expect((wrapper.vm as any).$httpClient.post).toHaveBeenCalledWith('/server/aux/update/start', {}, expect.any(Object))
+    expect((wrapper.vm as any).$httpClient.post).toHaveBeenCalledWith('/server/aux/update/install', {}, expect.any(Object))
     expect(update).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('KAN-9228: a knob request is not an install: shows the knob text and stays on the page', async () => {
+    const update = vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 200, data: { result: { consent_required: true, challenge_id: 'c1' } } })
+    const push = vi.spyOn((wrapper.vm as any).$router, 'push')
+    await (wrapper.vm as any).install()
+    expect(update).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-tid="software-install-refusal"]').text()).toContain('Press the knob')
     wrapper.destroy()
   })
 
