@@ -120,11 +120,10 @@ test('an address with an anchor opens that section, named in the title', async (
   await expect(page.getByTestId('settings-pane')).toBeVisible()
   if (!isMobile) await expect(page.getByTestId('settings-materials')).toHaveAttribute('aria-current', 'page')
 
-  // The removed Cameras section's old address opens General (KAN-9232), not a blank pane.
+  // The removed Cameras section's old address opens the camera page's settings (KAN-9232), not a blank pane.
   await open('/settings#camera')
-  await expect(page).toHaveURL(/\/settings#general$/)
-  await expect(page.getByTestId('settings-pane')).toBeVisible()
-  if (!isMobile) await expect(page.getByTestId('settings-general')).toHaveAttribute('aria-current', 'page')
+  await expect(page).toHaveURL(/\/camera\?manage=1$/)
+  await expect(page.getByTestId('camera-manage')).toBeVisible()
 
   await open('/settings#versions')
   await expect(page.getByTestId('page-title')).toHaveText('Updates')

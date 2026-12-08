@@ -226,22 +226,56 @@
         <frame-icon name="camera" />
       </span>
       <b>This printer has no camera set up</b>
-      <span>Plug one in, then add it in Settings › Cameras to watch your prints here.</span>
+      <span>Plug one in, then add it here to watch your prints. The M1's own camera needs no set-up.</span>
       <router-link
         :to="addTo"
         class="cbtn cbtn--primary"
+        data-tid="camera-add"
       >
         Add a camera
       </router-link>
     </div>
+
+    <v-dialog
+      :value="manage !== null"
+      max-width="880"
+      scrollable
+      @input="$event || closeManage()"
+    >
+      <div
+        class="camera-manage"
+        data-tid="camera-manage"
+      >
+        <header class="camera-manage__head">
+          <b>Camera settings</b>
+          <button
+            type="button"
+            class="cbtn cbtn--ghost"
+            data-tid="camera-manage-close"
+            @click="closeManage"
+          >
+            Done
+          </button>
+        </header>
+        <protected-notice v-if="locked" />
+        <camera-settings
+          v-else-if="manage !== null"
+          :key="manage"
+          :start-add="manage === 'add'"
+        />
+      </div>
+    </v-dialog>
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import type { RawLocation } from 'vue-router'
 import BrowserMixin from '@/mixins/browser'
 import OverviewMixin from '@/mixins/overview'
 import CameraItem from '@/components/widgets/camera/CameraItem.vue'
+import CameraSettings from '@/components/camera/manage/CameraSettings.vue'
+import ProtectedNotice from '@/components/common/ProtectedNotice.vue'
 import { jobTitle } from '@/services/jobs/model'
 import { EventBus } from '@/eventBus'
 import { activeSlug } from '@/services/printer-pages'
@@ -258,7 +292,7 @@ import type { WebcamConfig } from '@/store/webcams/types'
  * tile (on a phone, in the tile's ··· menu), without the credentials its
  * addresses may carry. What's printing is the header's second line.
  */
-@Component({ components: { CameraItem } })
+@Component({ components: { CameraItem, CameraSettings, ProtectedNotice } })
 export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   detailsOpen = false
   /** The stream's picture failed to load; Retry draws it again. */
@@ -325,8 +359,34 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
     return scopedPath(`/camera/${encodeURI(camera.uid)}`, activeSlug())
   }
 
-  get settingsTo (): string {
-    return this.addTo
+  /** The camera settings open over this page (`?manage=1`), so the camera stays behind them. */
+  get settingsTo (): RawLocation {
+    return { path: this.pagePath, query: { manage: '1' } }
+  }
+
+  /** The same, at the stream types. */
+  get addTo (): RawLocation {
+    return { path: this.pagePath, query: { manage: 'add' } }
+  }
+
+  /** This page's own address, camera and all. */
+  get pagePath (): string {
+    return this.$route?.path ?? scopedPath('/camera', activeSlug())
+  }
+
+  /** What the settings are open on: 'add' (the stream types), '1' (the list), or null when closed. */
+  get manage (): string | null {
+    const value = this.$route?.query.manage
+    return value === 'add' || value === '1' ? value : null
+  }
+
+  /** Protection on and this browser has no identity: the owner changes cameras, at the printer or signed in. */
+  get locked (): boolean {
+    return this.$store.getters['protection/isLocked'] as boolean
+  }
+
+  closeManage () {
+    this.$router.replace({ path: this.pagePath, query: {} }).catch(() => {})
   }
 
   /** An image or video in the stage that couldn't load: the camera's address doesn't answer. */
@@ -350,10 +410,6 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
 
   get timelapseOn (): boolean {
     return !!this.$store.state.timelapse?.settings?.enabled
-  }
-
-  get addTo (): string {
-    return `${scopedPath('/settings', activeSlug())}#camera`
   }
 
   get turnedText (): string {
@@ -514,6 +570,25 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
 </script>
 
 <style lang="scss" scoped>
+  .camera-manage {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: calc(100vh - 48px);
+    padding: 16px 20px;
+    overflow-y: auto;
+    border-radius: 24px;
+    background: var(--m3d-surface-solid, var(--m3d-surface));
+    color: var(--m3d-text);
+  }
+
+  .camera-manage__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 18px;
+  }
+
   .camera-grid {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));

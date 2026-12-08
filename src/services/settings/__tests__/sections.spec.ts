@@ -65,7 +65,7 @@ describe('the section an address opens', () => {
     expect(openSettingsSection('#versions', { components: [] })).toBeNull()
     expect(openSettingsSection('#timelapse', simple)).toBeNull()
     expect(openSettingsSection('#camera', { components: [] })).toBeNull()
-    expect(REMOVED_SECTION_REDIRECTS.camera).toBe('general')
+    expect(REMOVED_SECTION_REDIRECTS.camera).toEqual({ path: '/camera', query: { manage: '1' } })
   })
 })
 

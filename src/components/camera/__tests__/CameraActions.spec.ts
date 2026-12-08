@@ -49,7 +49,7 @@ describe('Camera header actions', () => {
     await wrapper.get('[data-tid="camera-snapshot"]').trigger('click')
     await wrapper.get('[data-tid="camera-fullscreen"]').trigger('click')
     expect(emit.mock.calls.map(call => call[0])).toEqual(['camera-snapshot', 'camera-fullscreen'])
-    expect(wrapper.get('[data-tid="camera-more-settings"]').attributes('data-to')).toBe('/settings#camera')
+    expect(wrapper.get('[data-tid="camera-more-settings"]').attributes('data-to')).toBe('/camera?manage=1')
     expect(wrapper.get('[data-tid="camera-fullscreen"]').text()).toContain('F')
   })
 

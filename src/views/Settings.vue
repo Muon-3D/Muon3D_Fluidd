@@ -213,11 +213,11 @@ export default class Settings extends Mixins(StateMixin, BrowserMixin) {
     this.redirectRemovedSection()
   }
 
-  /** The Cameras section is gone (KAN-9232): an old `#camera` address opens General, also from another section of Settings. */
+  /** The Cameras section is gone (KAN-9232): an old `#camera` address opens the camera page's settings, also from another section of Settings. */
   @Watch('$route.hash')
   redirectRemovedSection () {
     const redirect = REMOVED_SECTION_REDIRECTS[this.$route.hash.replace(/^#/, '')]
-    if (redirect) this.$router.replace({ path: this.$route.path, query: this.$route.query, hash: `#${redirect}` }).catch(() => {})
+    if (redirect) this.$router.replace({ path: scopedPath(redirect.path, activeSlug()), query: redirect.query }).catch(() => {})
   }
 
   mounted () {

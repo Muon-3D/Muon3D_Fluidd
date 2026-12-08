@@ -31,6 +31,7 @@ function mountCamera (cameras: WebcamConfig[], cameraId = cameras[0]?.uid, phone
         getters: {
           'webcams/getEnabledWebcams': cameras,
           'server/componentSupport': () => false,
+          'protection/isLocked': false,
           'config/getDisplayName': 'M1'
         },
         state: { printer: { printer: {} }, config: { uiSettings: {} } }
@@ -53,7 +54,7 @@ function mountCamera (cameras: WebcamConfig[], cameraId = cameras[0]?.uid, phone
         props: { to: [String, Object], custom: Boolean },
         render (this: any, h: any) {
           if (this.custom) return this.$scopedSlots.default({ href: this.to, navigate: () => {} })[0]
-          return h('router-link-stub', { attrs: { to: this.to } }, this.$slots.default)
+          return h('router-link-stub', { attrs: { to: typeof this.to === 'string' ? this.to : JSON.stringify(this.to) } }, this.$slots.default)
         }
       }
     },
@@ -155,7 +156,7 @@ describe('Camera stream details on a phone', () => {
     expect(info.text()).toContain('webrtc-go2rtc')
     expect(info.text()).toContain('30 fps, 5 idle')
     expect(info.text()).not.toContain('secret')
-    expect(info.find('[data-tid="camera-settings"]').attributes('to')).toBe('/settings#camera')
+    expect(info.find('[data-tid="camera-settings"]').attributes('to')).toBe('{"path":"/camera","query":{"manage":"1"}}')
     wrapper.destroy()
   })
 
@@ -222,7 +223,7 @@ describe('Camera v3 layout', () => {
     expect(wrapper.find('[data-tid="camera-tile"]').exists()).toBe(false)
     const empty = wrapper.get('[data-tid="camera-empty"]')
     expect(empty.text()).toContain('This printer has no camera set up')
-    expect(empty.get('router-link-stub').attributes('to')).toBe('/settings#camera')
+    expect(empty.get('router-link-stub').attributes('to')).toBe('{"path":"/camera","query":{"manage":"add"}}')
     wrapper.destroy()
   })
 })

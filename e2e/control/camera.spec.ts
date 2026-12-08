@@ -63,7 +63,10 @@ test('no camera: the page says so and offers to add one, with nothing to snapsho
   await expect(page.getByTestId('camera-tile')).toHaveCount(0)
   await expect(page.getByTestId('camera-snapshot')).toHaveCount(0)
   await empty.getByRole('link', { name: 'Add a camera' }).click()
-  await expect(page).toHaveURL(/\/boxwood-367a\/settings#camera$/)
+  // Camera settings open over the page, at the stream types.
+  await expect(page).toHaveURL(/\/boxwood-367a\/camera\?manage=add$/)
+  await expect(page.getByTestId('camera-manage')).toBeVisible()
+  await expect(page.getByTestId('camera-types')).toBeVisible()
 })
 
 test('no camera: Camera is not in the printer\'s pages', async ({ page, open, isMobile }) => {
@@ -123,7 +126,8 @@ test('the stream\'s details: in the side tile, or the tile\'s ··· menu on a p
   } else {
     await expect(page.getByTestId('camera-info')).toContainText('Chamber')
     await page.getByTestId('camera-settings').click()
-    await expect(page).toHaveURL(/\/boxwood-367a\/settings#camera$/)
+    await expect(page).toHaveURL(/\/boxwood-367a\/camera(\/[^?]*)?\?manage=1$/)
+    await expect(page.getByTestId('camera-manage')).toBeVisible()
   }
 })
 
@@ -187,7 +191,8 @@ test('menu in the header: Full screen (desktop) and the camera settings, as one 
   await expect(page.getByTestId('camera-more-settings')).toBeVisible()
   await expect(page.getByText('Add a camera')).toHaveCount(0)
   await page.getByTestId('camera-more-settings').click()
-  await expect(page).toHaveURL(/\/boxwood-367a\/settings#camera$/)
+  await expect(page).toHaveURL(/\/boxwood-367a\/camera\?manage=1$/)
+  await expect(page.getByTestId('camera-manage')).toBeVisible()
 })
 
 test('Timelapse is in the header when the printer records them', async ({ page, open }) => {

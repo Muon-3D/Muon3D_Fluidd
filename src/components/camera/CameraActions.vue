@@ -98,7 +98,7 @@ export default class CameraActions extends Mixins(BrowserMixin) {
   }
 
   get settingsTo (): string {
-    return `${scopedPath('/settings', activeSlug())}#camera`
+    return `${scopedPath('/camera', activeSlug())}?manage=1`
   }
 
   send (event: string) {

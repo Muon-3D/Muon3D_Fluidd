@@ -86,11 +86,12 @@ export function openSettingsSection (hash: string, c: SettingsContext): Settings
 export const MOVED_TO_ACCOUNT: Record<string, string> = { library: '/account/library' }
 
 /**
- * Settings' Cameras section is gone (KAN-9232). Old addresses (`#camera`,
- * which the camera page and widgets still link to) open General instead of
- * a blank pane.
+ * Settings' Cameras section is gone (KAN-9232): cameras are added and edited on
+ * the camera page. An old `settings#camera` address goes there.
  */
-export const REMOVED_SECTION_REDIRECTS: Record<string, string> = { camera: 'general' }
+export const REMOVED_SECTION_REDIRECTS: Record<string, { path: string, query: Record<string, string> }> = {
+  camera: { path: '/camera', query: { manage: '1' } }
+}
 
 /**
  * The section an address opens: `#theme` is General, `#versions` Updates.
