@@ -57,6 +57,8 @@ async function printerWith (page: Page, { owner = true, refuse, bare = false, cl
   await page.route(new RegExp(`:${MOCK_PORT}/server/muon/access/`), route => {
     const name = new URL(route.request().url()).pathname.split('/').pop() ?? ''
     if (name === 'capabilities') return route.fulfill({ json: { result: { actions: { protection: owner ? 'allowed' : 'refused' } } } })
+    // Who is asking: the owner of an unclaimed printer (an admin, no owner on it), so the controls show. Edits wait for Save.
+    if (name === 'get') return route.fulfill({ json: { result: { owner: { kind: 'none' }, entry: 'open', you: { level: 'admin', role: 'operator', trusted: true, principal: 'e2e' }, ways: {}, privateUploads: false, dataMode: 'shared', levelsPreset: 'standard' } } })
     return route.fulfill({ status: 404, json: { error: { code: 404, message: 'Not Found' } } })
   })
   const state = list ? list() : reported(claimed)
@@ -84,6 +86,12 @@ async function printerWith (page: Page, { owner = true, refuse, bare = false, cl
     return bare ? route.fulfill({ status: 200, json: {} }) : route.fulfill({ json: { knob } })
   })
   return { posts, switchPosts, reads: () => reads }
+}
+
+/** Edits are staged until Save: save, and wait for the printer to have applied them. */
+async function save (page: Page) {
+  await page.getByTestId('security-save').click()
+  await expect(page.getByTestId('security-save-note')).toHaveText('Saved.')
 }
 
 const row = (page: Page, id: string) => page.locator(`[data-tid="security-row"][data-knob="${id}"]`)
@@ -116,7 +124,11 @@ test('a claimed printer shows Owner and shared users as the default, and the val
   await expect(select).toHaveValue('owner_and_shared')
   await expect(row(page, 'wifi_change').getByTestId('security-default')).toHaveText('Default: Owner and shared users.')
   await select.selectOption('anyone')
-  await expect.poll(() => posts).toEqual([{ id: 'wifi_change', value: 'anyone' }])
+  // Nothing is sent until Save.
+  await expect(page.getByTestId('security-save-count')).toContainText('1 change not saved')
+  expect(posts).toEqual([])
+  await save(page)
+  expect(posts).toEqual([{ id: 'wifi_change', value: 'anyone' }])
   await expect(select).toHaveValue('anyone')
   await expect(row(page, 'wifi_change').getByTestId('security-default')).toHaveText('Default: Owner and shared users. Now set to Anyone.')
 })
@@ -141,7 +153,8 @@ test('the owner restricts a setting to Owner, and it stays so after a reload', a
   const select = page.getByRole('combobox', { name: 'Turn the hotspot on or off' })
   await expect(select).toHaveValue('anyone')
   await select.selectOption('owner')
-  await expect.poll(() => posts).toEqual([{ id: 'hotspot_toggle', value: 'owner' }])
+  await save(page)
+  expect(posts).toEqual([{ id: 'hotspot_toggle', value: 'owner' }])
   await page.reload()
   await expect(page.getByRole('combobox', { name: 'Turn the hotspot on or off' })).toHaveValue('owner')
 })
@@ -154,7 +167,8 @@ test('the printer\'s switches are toggles that keep their value', async ({ page,
   await expect(page.locator('[data-switch="hotspot_change_confirm"]').getByTestId('security-switch-default')).toHaveText('Off by default.')
   await expect(page.getByRole('switch', { name: "Show the hotspot password on the printer's screen" })).toHaveAttribute('aria-checked', 'true')
   await confirm.click()
-  await expect.poll(() => switchPosts).toEqual([{ id: 'hotspot_change_confirm', value: true }])
+  await save(page)
+  expect(switchPosts).toEqual([{ id: 'hotspot_change_confirm', value: true }])
   await page.reload()
   await expect(page.getByRole('switch', { name: 'Confirm hotspot changes at the printer' })).toHaveAttribute('aria-checked', 'true')
 })
@@ -183,11 +197,15 @@ test('a refusal shows the printer\'s own words (detail.message) and keeps the va
   await open('/settings#security')
   const select = row(page, 'wifi_change').getByRole('combobox')
   await select.selectOption('anyone')
-  await expect(row(page, 'wifi_change').getByTestId('security-note')).toHaveText(message)
+  await page.getByTestId('security-save').click()
+  await expect(page.getByTestId('security-save-note')).toContainText(message)
+  // Nothing changed: Discard puts the printer's own value back.
+  await page.getByTestId('security-discard').click()
   await expect(select).toHaveValue('owner_and_shared')
   // A refused switch says so too.
   await page.getByRole('switch', { name: 'Confirm hotspot changes at the printer' }).click()
-  await expect(page.locator('[data-switch="hotspot_change_confirm"]').getByTestId('security-note')).toHaveText(message)
+  await page.getByTestId('security-save').click()
+  await expect(page.getByTestId('security-save-note')).toContainText(message)
 })
 
 test('a change taken without the setting in the answer is read again from the printer', async ({ page, open }) => {
@@ -197,8 +215,9 @@ test('a change taken without the setting in the answer is read again from the pr
   await expect(select).toHaveValue('anyone')
   const before = reads()
   await select.selectOption('owner')
-  await expect.poll(() => posts).toEqual([{ id: 'wifi_change', value: 'owner' }])
-  await expect.poll(reads).toBe(before + 1)
+  await save(page)
+  expect(posts).toEqual([{ id: 'wifi_change', value: 'owner' }])
+  expect(reads()).toBe(before + 1)
   await expect(select).toHaveValue('owner')
 })
 
