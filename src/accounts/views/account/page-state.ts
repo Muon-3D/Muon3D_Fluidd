@@ -12,6 +12,8 @@ import {
 export interface ReauthPrompt {
   open: boolean
   needsCode: boolean
+  hasPassword?: boolean
+  hasPasskey?: boolean
   reason: string
   resolve?: (body: ReauthBody | null) => void
 }
@@ -89,10 +91,13 @@ export function provideAccountPage (): AccountPageState {
   }
 
   function askReauth (reason: string): Promise<ReauthBody | null> {
+    const signIn = me.value?.sign_in
     return new Promise(resolve => {
       reauth.value = {
         open: true,
-        needsCode: Boolean(me.value?.sign_in?.two_step),
+        needsCode: Boolean(signIn?.two_step),
+        hasPassword: signIn ? Boolean(signIn.password ?? me.value?.account.has_password) : true,
+        hasPasskey: (signIn?.passkeys ?? 0) > 0,
         reason,
         resolve
       }
@@ -101,13 +106,13 @@ export function provideAccountPage (): AccountPageState {
 
   function submitReauth (body: ReauthBody) {
     const fn = reauth.value.resolve
-    reauth.value = { open: false, needsCode: false, reason: '' }
+    reauth.value = { open: false, needsCode: false, hasPassword: false, hasPasskey: false, reason: '' }
     fn?.(body)
   }
 
   function cancelReauth () {
     const fn = reauth.value.resolve
-    reauth.value = { open: false, needsCode: false, reason: '' }
+    reauth.value = { open: false, needsCode: false, hasPassword: false, hasPasskey: false, reason: '' }
     fn?.(null)
   }
 

@@ -233,6 +233,8 @@
     <AccountReauthDialog
       :open="state.reauth.value.open"
       :needs-code="state.reauth.value.needsCode"
+      :has-password="state.reauth.value.hasPassword"
+      :has-passkey="state.reauth.value.hasPasskey"
       :reason="state.reauth.value.reason"
       @submit="state.submitReauth($event)"
       @cancel="state.cancelReauth()"

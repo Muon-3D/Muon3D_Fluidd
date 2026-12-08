@@ -117,6 +117,11 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     })
   }
   await page.route(url => url.pathname === '/logout', async route => {
+    // The console only ends the session on POST; a GET just redirects to /sign-out.
+    if (route.request().method() !== 'POST') {
+      await route.fulfill({ status: 302, headers: { location: '/sign-out' } })
+      return
+    }
     state.loggedOut++
     state.signedIn = undefined
     await route.fulfill({ status: 302, headers: { location: '/signin' } })
@@ -203,6 +208,10 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return json(200, state.passkeyPrompt === 'show' ? { show: true, round: 1 } : { show: false, round: null })
     case 'GET /v1/me/passkeys':
       return json(200, { passkeys: state.signedIn?.passkeys ?? [] })
+    case 'POST /v1/me/reauth/passkey/options':
+      return json(200, { ceremony_id: 'fixture-reauth', options: { publicKey: { challenge: 'Zm9v', rpId: 'muon3d.com', userVerification: 'required' } }, expires_at: Math.floor(Date.now() / 1000) + 300 })
+    case 'POST /v1/me/reauth/passkey':
+      return json(200, { ok: true })
     case 'GET /v1/me/identities':
       return json(200, { identities: state.identities })
     case 'GET /v1/me/events':

@@ -380,10 +380,10 @@
         >
           <template v-if="spool.empty">
             <div class="sp-empty-title">
-              Activity appears as your printers report it
+              Activity will appear here
             </div>
             <p class="sp-empty-line">
-              Control sends each day's printing time when it connects to a printer you own.
+              There's no printing activity to show yet.
             </p>
           </template>
           <template v-else-if="selectedDay">

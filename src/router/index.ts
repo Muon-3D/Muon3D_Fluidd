@@ -392,8 +392,11 @@ const routes: Array<RouteConfig> = [
     component: () => import('@/views/Account.vue'),
     beforeEnter: (to, _from, next) => {
       const section = (to.params.section || '').toLowerCase()
-      if (accountLinksExternal() && section !== 'appearance') {
-        window.location.replace(accountPageUrl(section))
+      const target = accountPageUrl(section)
+      // Sections the accounts host has no page for stay in Control (their
+      // target is a local `/account/...` path, not the accounts host).
+      if (accountLinksExternal() && section !== 'appearance' && /^https?:\/\//.test(target)) {
+        window.location.replace(target)
         return next(false)
       }
       next()

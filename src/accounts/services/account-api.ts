@@ -1,8 +1,8 @@
 /**
  * Typed HTTP client for the account pages on `accounts.muon3d.com`.
  *
- * Uses `apiFetch` (same-origin session cookie plus optional stored bearer
- * token), keeping the accounts bundle free of Vuetify, Moonraker, and Control's
+ * Uses `apiFetch` (same-origin session cookie), keeping the accounts bundle
+ * free of Vuetify, Moonraker, and Control's
  * Vuex store. Only existing console endpoints are required; optional future
  * endpoints return `null` on 404/405/501 so callers render their empty or
  * disabled state cleanly.
@@ -191,14 +191,6 @@ export interface ReauthBody {
   code?: string
 }
 
-function readBearer (): string | undefined {
-  try {
-    return window.localStorage.getItem('muon.cloud.token') || undefined
-  } catch {
-    return undefined
-  }
-}
-
 export function isReauthRequired (error: unknown): boolean {
   return error instanceof ApiProblem && error.status === 403 && error.ext.reauth_required === true
 }
@@ -217,7 +209,7 @@ export function redirectToSignIn (go: (url: string) => void = url => window.loca
 }
 
 function req<T> (method: string, path: string, body?: unknown): Promise<T> {
-  return apiFetch<T>(path, { method, body, bearer: readBearer() })
+  return apiFetch<T>(path, { method, body })
 }
 
 async function optionalReq<T> (method: string, path: string): Promise<T | null> {
@@ -283,6 +275,12 @@ export const accountsApi = {
     req<{ id: string, name: string }>('PATCH', `/v1/me/passkeys/${encodeURIComponent(id)}`, { name, ...reauth }),
   removePasskey: (id: string, reauth: ReauthBody = {}) =>
     req<{ ok: boolean, signed_out?: boolean }>('DELETE', `/v1/me/passkeys/${encodeURIComponent(id)}`, reauth),
+  // Passkey reauth, as Control's `confirmAccount` does it (options, ceremony,
+  // then the answer) but on this origin's session cookie: the sensitive call
+  // is then retried with no body, the fresh confirmation being on the session.
+  passkeyReauthOptions: () => req<{ ceremony_id: string, options: { publicKey: Record<string, unknown> }, expires_at: number }>('POST', '/v1/me/reauth/passkey/options', {}),
+  passkeyReauth: (ceremonyId: string, credential: unknown) =>
+    req<{ ok: boolean }>('POST', '/v1/me/reauth/passkey', { ceremony_id: ceremonyId, credential }),
 
   identities: async () => (await req<{ identities: AccountIdentity[] }>('GET', '/v1/me/identities')).identities ?? [],
   unlinkIdentity: (provider: string, reauth: ReauthBody = {}) =>
