@@ -44,7 +44,7 @@ test('a jog that would end over the notch is refused, says why, and sends nothin
   expect(printer.gcode).toEqual([])
 })
 
-test('the slicer's notch outline is drawn at its real size and labelled "notch", with no band and no Klipper rectangle', async ({ page, open }) => {
+test('the slicer notch outline is drawn at its real size and labelled "notch", with no band and no Klipper rectangle', async ({ page, open }) => {
   await usePrinter(page, PRESETS.idleHomed({ position: [150, 100, 10] }))
   await open('/control')
   const pad = page.getByTestId('move-trackpad')
