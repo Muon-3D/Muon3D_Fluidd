@@ -3,8 +3,6 @@
     tile="mode"
     title="Print mode"
     icon="fan"
-    :state="modes ? currentLabel : ''"
-    :tone="modes && modes.current ? 'ok' : 'off'"
     :class="['pm', `pm--${size}`]"
   >
     <div
@@ -48,7 +46,7 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import TileShell from './TileShell.vue'
-import { printModeCommand, printModeLabel, readPrintModes, type PrintModes } from '@/services/control/print-mode'
+import { printModeCommand, readPrintModes, type PrintModes } from '@/services/control/print-mode'
 
 /**
  * Quiet, Normal or Turbo, as on Control's Print mode card (ControlPrintMode):
@@ -61,8 +59,6 @@ export default class PrintModeTile extends Mixins(OverviewMixin) {
     const commands = this.$store.getters['printer/getAvailableCommands'] as Record<string, unknown> | undefined
     return readPrintModes(this.$store.state.printer.printer.fan_modes, commands)
   }
-
-  get currentLabel (): string { return printModeLabel(this.modes?.current ?? '') }
 
   setMode (mode: string) {
     const command = printModeCommand(mode, this.modes)

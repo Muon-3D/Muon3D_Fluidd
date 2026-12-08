@@ -21,14 +21,14 @@ describe('PositionTile', () => {
     expect(w.findAll('[data-tid="axis-not-homed"]')).toHaveLength(3)
     for (const axis of ['x', 'y', 'z']) expect(w.find(`[data-tid="home-${axis}"]`).exists()).toBe(false)
     expect(w.findAll('.ot__head button').wrappers.map(b => b.attributes('aria-label'))).toEqual(['Home XY', 'Home all', 'Motors off'])
-    expect(w.find('[data-tid="tile-state"]').text()).toBe('Not homed')
+    expect(w.find('[data-tid="tile-state"]').exists()).toBe(false)
     w.destroy()
   })
 
   it('shows the live X, Y and Z and that it is homed', () => {
     const w = m(PositionTile, tileStore())
     expect(w.findAll('[data-tid="axis"]').wrappers.map(a => a.find('b').text())).toEqual(['100.0', '87.0', '12.40'])
-    expect(w.find('[data-tid="tile-state"]').text()).toBe('Homed')
+    expect(w.find('[data-tid="tile-state"]').exists()).toBe(false)
     w.destroy()
   })
 
