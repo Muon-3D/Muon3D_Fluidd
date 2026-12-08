@@ -54,7 +54,7 @@ import { LOADER_ID, setLoaderProgress, startupState } from './services/startup/l
 import { readSnapshot, renderCachedState } from './services/startup/snapshot'
 import { afterFirstPaint, NO_PREFETCH_PATHS, prefetchRoutes } from './services/startup/idle'
 import { retireProStorage } from './services/retired-storage'
-import { firstPaintEnabled } from './services/flags'
+import { cloudFeatureEnabled, firstPaintEnabled } from './services/flags'
 import { startFirstPaint } from './services/startup/first-paint/state'
 
 // Register global directives.
@@ -127,6 +127,12 @@ applyGlassIcons(vuetify.framework.icons.values as unknown as Record<string, unkn
 
 followMotionSetting()
 followStartup(store)
+
+// Reports (KAN-7224, E07 SPEC 5.1.1): the console ring, the pre-fault buffer and the crash hook start only with
+// VITE_CONTROL_REPORTS on, on Control's own origin; with it off this chunk is never fetched.
+if (cloudFeatureEnabled('VITE_CONTROL_REPORTS')) {
+  import('./services/reports/install').then(m => m.installReports(store)).catch(() => {})
+}
 
 // Behind VITE_CONTROL_FIRST_PAINT: the rim and the printed wordmark take the loader's place until start-up is done.
 if (firstPaintEnabled()) startFirstPaint()

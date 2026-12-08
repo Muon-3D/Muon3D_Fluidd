@@ -22,7 +22,27 @@ export interface ConsolePrinter {
   [key: string]: unknown;
 }
 
+/** The reports routes (E07 SPEC 3.1): what the page sent, and how the console answers. */
+export interface ReportsFake {
+  /** Every `POST /v1/reports`: the body, and the headers the page set. */
+  posts: Array<{ body: Record<string, unknown>, headers: Record<string, string> }>;
+  /** Every `PUT /v1/reports/:n/bundle`: path, headers and the bytes. */
+  puts: Array<{ path: string, headers: Record<string, string>, bytes: Buffer }>;
+  /** The number a manual report gets. */
+  number: string;
+  /** Answers for the next POSTs, in order, before the normal one (a 429 or a 500). */
+  next: Array<{ status: number, body?: unknown, headers?: Record<string, string> }>;
+  /** Answer the bundle PUT with this status (204 when absent). */
+  putStatus?: number;
+}
+
+export function reportsFake (over: Partial<ReportsFake> = {}): ReportsFake {
+  return { posts: [], puts: [], number: 'R-4F2K', next: [], ...over }
+}
+
 export interface ConsoleState {
+  /** The reports routes, when a test needs them. */
+  reports?: ReportsFake;
   account: { id: string, email: string, name: string, created_at?: number, deletion?: { requested_at: number, delete_after: number } | null };
   /** `GET /v1/me`'s `staff_role` field (KAN-5207), when a test needs it: absent for everyone else, as on a console from before KAN-6108. */
   staffRole?: unknown;
@@ -84,6 +104,19 @@ export async function answerConsole (route: Route, state: ConsoleState) {
     let body: unknown = null
     try { body = request.postDataJSON() } catch { body = request.postData() }
     state.changes.push({ call: `${request.method()} ${url.pathname}`, body })
+  }
+  if (state.reports && url.pathname === '/v1/reports' && request.method() === 'POST') {
+    const body = request.postDataJSON() as Record<string, unknown>
+    state.reports.posts.push({ body, headers: request.headers() })
+    const forced = state.reports.next.shift()
+    if (forced) return route.fulfill({ status: forced.status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', ...forced.headers }, body: JSON.stringify(forced.body ?? {}) })
+    if (body.kind === 'crash') return json(route, { ok: true, kind: 'crash' }, 202)
+    const upload = body.bundle ? { url: `/v1/reports/${state.reports.number}/bundle`, token: 'e2e-upload-token', expires_at: '2026-12-08T11:00:00Z' } : null
+    return json(route, { number: state.reports.number, created_at: '2026-12-08T10:50:00Z', bundle_upload: upload }, 201)
+  }
+  if (state.reports && /^\/v1\/reports\/[^/]+\/bundle$/.test(url.pathname) && request.method() === 'PUT') {
+    state.reports.puts.push({ path: url.pathname, headers: request.headers(), bytes: request.postDataBuffer() ?? Buffer.alloc(0) })
+    return route.fulfill({ status: state.reports.putStatus ?? 204, headers: { 'access-control-allow-origin': '*' } })
   }
   const failure = state.failOn?.(`${request.method()} ${url.pathname}`)
   if (failure) return json(route, { error: { code: 'unavailable', message: 'The console is down for a moment.' } }, failure)

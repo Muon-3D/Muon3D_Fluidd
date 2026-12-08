@@ -81,7 +81,7 @@ describe('GitHub workflows', () => {
     expect(paths).toContain('.github/workflows/e2e-flag-on.yml')
     expect(paths).toContain('.github/workflows/deploy-accounts.yml')
     expect(paths).toContain('scripts/__tests__/workflows.spec.ts')
-    expect(doc.jobs?.['flag-on']?.name).toBe('Playwright flag-on (accounts, year, first paint)')
+    expect(doc.jobs?.['flag-on']?.name).toBe('Playwright flag-on')
   })
 
   it('deploy-accounts is gated by ACCOUNTS_CD_ENABLED and the develop ref', () => {

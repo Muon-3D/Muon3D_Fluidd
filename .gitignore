@@ -35,6 +35,7 @@ pnpm-debug.log*
 
 # Playwright (e2e/)
 /test-results/
+/test-results-reports/
 /.vite-e2e/
 /playwright-report/
 /e2e/.cache/

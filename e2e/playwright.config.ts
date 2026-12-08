@@ -15,7 +15,7 @@ const PORT = VITE_PORT
 export default defineConfig({
   testDir: '.',
   // Dedicated configs run offline, flag-on and accounts-host specs. Vitest runs the fake's unit tests.
-  testIgnore: ['offline/**', 'year/**', 'first-paint/**', 'help/**', 'accounts/**', 'accounts-host/**', 'fakes/**/__tests__/**'],
+  testIgnore: ['offline/**', 'year/**', 'first-paint/**', 'help/**', 'accounts/**', 'accounts-host/**', 'reports/**', 'fakes/**/__tests__/**'],
   globalSetup: './global-setup.ts',
   // The whole run, warm-up included: a cold vite in CI can take minutes.
   // 37 min, under the 40-min job limit in .github/workflows/e2e.yml (D-117), leaving
