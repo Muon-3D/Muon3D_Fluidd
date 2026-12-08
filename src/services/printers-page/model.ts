@@ -29,6 +29,14 @@ export interface TileJob {
   material?: { name: string | null, colour: string | null } | null;
 }
 
+/** Current heater readings for a printer, even while idle. */
+export interface TileTemps {
+  nozzle: number | null;
+  bed: number | null;
+  nozzleTarget?: number | null;
+  bedTarget?: number | null;
+}
+
 export interface PrinterTile {
   key: string;
   entry: DirectoryEntry;
@@ -43,6 +51,10 @@ export interface PrinterTile {
   /** Through Muon3D, rather than on this network. */
   remote: boolean;
   job: TileJob | null;
+  /** Current nozzle/plate temperatures when known (even while idle). */
+  temps?: TileTemps | null;
+  /** Optional physical location / bench name when provided by the source. */
+  location?: string | null;
   /** The group it is in, for the printing cards. */
   groupName: string | null;
   /** Who shared it with you, on a printer shared with you (never an address). */
@@ -79,6 +91,8 @@ export interface PageSources {
   status: Record<string, PrinterStatus>;
   /** The print on the printer Fluidd is on now, from its own socket. */
   activeJob: TileJob | null;
+  /** Heater temperatures of the printer Fluidd is on now, even while idle. */
+  activeTemps?: TileTemps | null;
   signedIn: boolean;
   foreign?: DirectoryEntry[];
   /** Keeps a ready tile's route line steady through a route handoff (KAN-4994). Optional: without it each call stands alone. */
@@ -207,6 +221,19 @@ function statusFor (e: DirectoryEntry, status: Record<string, PrinterStatus>): P
   return cloud?.reachable ? cloud : lan ?? cloud
 }
 
+function statusTemps (s: PrinterStatus | undefined): TileTemps | null {
+  if (!s || (!s.reachable && s.error !== 'reconnecting')) return null
+  const nozzle = s.extruder ? Math.round(s.extruder.temperature) : null
+  const bed = s.bed ? Math.round(s.bed.temperature) : null
+  if (nozzle === null && bed === null) return null
+  return {
+    nozzle,
+    bed,
+    nozzleTarget: s.extruder ? s.extruder.target : null,
+    bedTarget: s.bed ? s.bed.target : null
+  }
+}
+
 /** A file's name without its folders and extension: bracket_v2, not prints/bracket_v2.gcode. */
 export function jobName (file: string | null): string | null {
   if (!file) return null
@@ -217,6 +244,7 @@ export function jobName (file: string | null): string | null {
 function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null): PrinterTile {
   const state = stateOf(e, src.status)
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
+  const status = statusFor(e, src.status)
   const job = foreign
     ? {
         file: foreign.file,
@@ -227,7 +255,15 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
         nozzle: foreign.temps.find(t => t.id === 'nozzle')?.actual ?? null,
         bed: foreign.temps.find(t => t.id === 'bed')?.actual ?? null
       }
-    : e.active ? src.activeJob : statusJob(statusFor(e, src.status))
+    : e.active ? src.activeJob : statusJob(status)
+  const temps: TileTemps | null = foreign
+    ? {
+        nozzle: foreign.temps.find(t => t.id === 'nozzle')?.actual ?? null,
+        bed: foreign.temps.find(t => t.id === 'bed')?.actual ?? null
+      }
+    : e.active
+      ? (src.activeTemps ?? (job ? { nozzle: job.nozzle, bed: job.bed, nozzleTarget: job.nozzleTarget, bedTarget: job.bedTarget } : null))
+      : statusTemps(status)
   const parts = printerNameParts(e.name)
   const viaBluetooth = e.route === 'bluetooth'
   // A held Bluetooth route that is not carrying (not connected, or up and waiting) is still Bluetooth, never Muon3D (KAN-7832).
@@ -275,6 +311,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     detail,
     remote,
     job,
+    temps,
     groupName
   }
 }

@@ -41,6 +41,11 @@
         @scan="onScan"
         @connect-bluetooth="onConnectOverBluetooth"
       />
+      <printers-status-strip
+        v-if="page.counts.printers > 0"
+        v-model="statusFilter"
+        :items="statusStrip.items"
+      />
       <scan-results />
 
       <p
@@ -290,6 +295,10 @@
         :page="page"
         :variant="tileVariant"
         :query="query"
+        :filter="statusFilter"
+        :finishing-keys="statusStrip.finishingKeys"
+        :show-ghost="!account && view === 'cards'"
+        :control-busy="controlBusy"
         :mobile="isMobileViewport"
         :actions-for="actionsFor"
         :found-actions-for="foundActionsFor"
@@ -306,6 +315,8 @@
         :mixed-content-blocked="mixedContentBlocked"
         :mixed-content-note="mixedContentNote"
         @open="openEntry"
+        @quick-action="onQuickAction"
+        @sign-in="accountDialog = true"
         @action="onAction"
         @found-action="onFoundRow"
         @found-cancel="onFoundCancel"
@@ -326,24 +337,25 @@
 
       <!-- Nothing matches: say so, and how to get back, in every view. -->
       <div
-        v-if="!deletionPending && query && !anyShown"
+        v-if="!deletionPending && (query || statusFilter !== 'all') && !anyShown"
         class="printers__none"
         data-tid="printers-none"
       >
         <span class="printers__none-icon"><frame-icon name="search" /></span>
-        <b>No printer matches "{{ query }}"</b>
-        <span>Search looks at a printer's name, state and group.</span>
+        <b v-if="query">No printer matches "{{ query }}"</b>
+        <b v-else>No printers match this filter</b>
+        <span v-if="query">Search looks at a printer's name, state and group.</span>
         <button
           type="button"
           class="btn btn--sm"
-          @click="query = ''"
+          @click="clearFilters"
         >
-          Clear search
+          {{ query ? 'Clear search' : 'Show all printers' }}
         </button>
       </div>
 
       <div
-        v-if="!account"
+        v-if="!account && view !== 'cards'"
         class="inset"
       >
         <frame-icon name="cloud" />
@@ -498,6 +510,16 @@ import {
   type PrinterTile,
   type TileGroup
 } from '@/services/printers-page/model'
+import {
+  buildStatusStrip,
+  matchesStatusFilter,
+  parseViewQuery,
+  stripCandidateTiles,
+  viewToQuery,
+  type GridFilter,
+  type PrintersViewMode,
+  type StatusStripModel
+} from '@/services/printers-page/grid'
 import { shortDuration } from '@/util/short-duration'
 import { eventTargetIsContentEditable } from '@/util/event-helpers'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
@@ -505,6 +527,7 @@ import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
 import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
 import AccessRequestDialog from '@/components/muon-access/AccessRequestDialog.vue'
 import PrintersHeader from '@/components/printers/PrintersHeader.vue'
+import PrintersStatusStrip from '@/components/printers/PrintersStatusStrip.vue'
 import PrintersSection from '@/components/printers/PrintersSection.vue'
 import PrinterBench from '@/components/printers/PrinterBench.vue'
 import BenchPrinter, { type BenchAction } from '@/components/printers/BenchPrinter.vue'
@@ -517,7 +540,7 @@ import PrintingNowCard from '@/components/printers/PrintingNowCard.vue'
 import type { FoundChoice } from '@/components/common/AddInstanceDialog.vue'
 import { loadForeign, connectAll, forget as forgetForeign } from '@/services/foreign-printers/live'
 
-type View = 'cards' | 'list' | 'bench'
+type View = PrintersViewMode
 
 /** An Other brands printer on the Bench: open it, or have this browser forget it. */
 const OTHER_ACTIONS: BenchAction[] = [{ id: 'open', label: 'Open' }, { id: 'forget', label: 'Forget' }]
@@ -552,6 +575,7 @@ function readView (): View {
     BluetoothSetupDialog,
     AccessRequestDialog,
     PrintersHeader,
+    PrintersStatusStrip,
     PrintersSection,
     PrinterBench,
     BenchPrinter,
@@ -565,6 +589,7 @@ function readView (): View {
 })
 export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, FilesMixin) {
   query = ''
+  statusFilter: GridFilter = 'all'
   /** A print control was just used: the next one waits a moment (a double click is one). */
   controlBusy = false
   view: View = readView()
@@ -587,6 +612,8 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   statusTimer: (() => void) | null = null
 
   created () {
+    const queryView = parseViewQuery(this.$route?.query?.view)
+    if (queryView) this.view = queryView
     // The drawings draw themselves as the page arrives, then stay drawn.
     window.setTimeout(() => { this.drawOn = false }, 1500)
     loadForeign().then(() => connectAll()).catch(() => {})
@@ -697,12 +724,24 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return parts.join(' · ')
   }
 
-  /** What a search looks at: the name, the state in words, the line under it and the group. */
+  /** Status strip counts and finishing-soon set (V3-SPEC §1.6). */
+  get statusStrip (): StatusStripModel {
+    const tiles = stripCandidateTiles(this.page.groups, this.page.offline, this.page.other)
+    return buildStatusStrip(tiles)
+  }
+
+  /** What a search and status strip filter look at. */
   matches (tile: PrinterTile): boolean {
+    if (!matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys)) return false
     const q = this.query.trim().toLowerCase()
     if (!q) return true
     const words = [tile.name, tile.label, tile.state, tile.detail, tile.groupName ?? '', tile.entry.host ?? '', needsYou(tile.state) ? 'needs you' : '']
     return words.join(' ').toLowerCase().includes(q)
+  }
+
+  clearFilters () {
+    this.query = ''
+    this.statusFilter = 'all'
   }
 
   /** Nothing saved, linked or found, signed in or not: the empty state helps find the first printer. */
@@ -744,7 +783,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   get shownGroups (): TileGroup[] {
     return this.page.groups.filter(g => {
       if (this.groupTiles[g.id].length) return true
-      if (this.query) return false
+      if (this.query || this.statusFilter !== 'all') return false
       // Yours stay (to rename, remove or drop into); "Not in a group" only while dragging.
       return g.editable || (g.id === 'ungrouped' && !!this.dragging)
     })
@@ -780,12 +819,41 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     })
   }
 
+  @Watch('$route.query.view')
+  onViewQueryChange (raw: unknown) {
+    const parsed = parseViewQuery(raw)
+    if (parsed && parsed !== this.view) this.view = parsed
+  }
+
   setView (view: View) {
     this.view = view
     try {
       localStorage.setItem(VIEW_KEY, view)
     } catch {
       // The choice holds for this visit.
+    }
+    const nextQuery = viewToQuery(view)
+    if (this.$router && this.$route && this.$route.query?.view !== nextQuery) {
+      this.$router.replace({ query: { ...this.$route.query, view: nextQuery } }).catch(() => {})
+    }
+  }
+
+  onQuickAction (tile: PrinterTile, action: 'pause' | 'resume' | 'start') {
+    if (action === 'pause') {
+      if (tile.entry.active) return this.control(this.pausePrint)
+      return this.openEntry(tile.entry)
+    }
+    if (action === 'resume') {
+      if (tile.entry.active) return this.control(this.resumePrint)
+      return this.openEntry(tile.entry)
+    }
+    if (action === 'start') {
+      if (tile.entry.active) {
+        const home = printerHomePath()
+        this.$router.push(home === '/' ? '/' : `${home}/jobs`).catch(() => {})
+        return
+      }
+      return this.openEntry(tile.entry)
     }
   }
 
@@ -984,16 +1052,15 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   .printers {
     display: flex;
     flex-direction: column;
-    gap: 28px;
-    max-width: 1440px;
-    margin: 0 auto;
-    padding: 12px 16px 40px;
+    gap: 24px;
+    width: 100%;
+    padding: 12px 24px 40px;
     color: var(--m3d-text);
   }
 
   .printers--phone {
-    gap: 22px;
-    padding: 4px 0 24px;
+    gap: 20px;
+    padding: 4px 12px 24px;
   }
 
   .printers__now {

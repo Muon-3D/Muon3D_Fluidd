@@ -20,12 +20,80 @@
     @dragstart="onDragStart"
     @dragend="onDragEnd"
   >
-    <printer-stage
+    <div
       v-if="variant === 'card'"
-      :state="thumbState"
-      :height="stageHeight"
-      class="tile__stage"
-    />
+      class="tile__stage-v3"
+      :class="{ 'tile__stage-v3--offline': tile.state === 'offline' }"
+    >
+      <div
+        class="tile__zg"
+        aria-hidden="true"
+      >
+        <i style="--y: 0.25" />
+        <i style="--y: 0.5" />
+        <i style="--y: 0.75" />
+        <i style="--y: 1" />
+        <span
+          v-if="hangingProgress !== null"
+          class="tile__hang"
+          :class="{ 'tile__hang--paused': tile.state === 'paused' }"
+          :style="{ height: `calc((100% - 28px) * ${hangingProgress})` }"
+          data-tid="hanging-progress"
+        >
+          <b>{{ progressPercent }}%</b>
+        </span>
+      </div>
+      <div class="tile__well">
+        <printer-still
+          size="card"
+          :printing="isPrintingVisual"
+          :offline="tile.state === 'offline'"
+        />
+      </div>
+      <div
+        v-if="finishClock"
+        class="tile__fclk"
+        :class="{ 'tile__fclk--with-menu': actions.length > 0 }"
+        :title="finishClock.title"
+        data-tid="finish-clock"
+      >
+        <svg
+          viewBox="0 0 52 52"
+          role="img"
+          :aria-label="finishClock.title"
+        >
+          <circle
+            cx="26"
+            cy="26"
+            r="24.5"
+            class="tile__fclk-bg"
+          />
+          <g class="tile__fclk-ticks">
+            <path d="M26 1.5V3.5M50.5 26H48.5M26 50.5V48.5M1.5 26H3.5" />
+          </g>
+          <circle
+            cx="26"
+            cy="26"
+            r="20"
+            class="tile__fclk-track"
+          />
+          <circle
+            cx="26"
+            cy="26"
+            r="20"
+            class="tile__fclk-arc"
+            :stroke-dasharray="finishClockDash"
+            transform="rotate(-90 26 26)"
+          />
+          <text
+            x="26"
+            y="29.5"
+            text-anchor="middle"
+            class="tile__fclk-text"
+          >{{ finishClock.label }}</text>
+        </svg>
+      </div>
+    </div>
     <printer-thumb
       v-else
       :size="variant === 'row' ? 44 : 48"
@@ -37,9 +105,10 @@
         <span class="tile__name">{{ tile.name }}</span>
         <tone-pill
           v-if="variant === 'card'"
-          :tone="tile.tone"
+          :tone="cardPill.tone"
+          data-tid="card-state-pill"
         >
-          {{ tile.label }}
+          {{ cardPill.label }}
         </tone-pill>
       </div>
       <span
@@ -51,9 +120,10 @@
       <span
         class="tile__detail"
         :class="`tile__detail--${detailTone}`"
+        data-tid="card-detail"
       >
         <frame-icon
-          v-if="tile.remote"
+          v-if="tile.remote && variant !== 'card'"
           name="cloud"
           small
         />
@@ -66,6 +136,59 @@
         />
         {{ detailText }}
       </span>
+      <div
+        v-if="variant === 'card'"
+        class="tile__heat"
+        :class="{ 'tile__heat--cold': !hasHeat }"
+        :title="heatTitle"
+        data-tid="heat-stripes"
+      >
+        <span class="tile__heat-track">
+          <span
+            v-if="nozzleHeat > 0"
+            class="tile__heat-fill"
+            :style="{ '--t': nozzleHeat.toFixed(3) }"
+          />
+        </span>
+        <span class="tile__heat-track">
+          <span
+            v-if="plateHeat > 0"
+            class="tile__heat-fill"
+            :style="{ '--t': plateHeat.toFixed(3) }"
+          />
+        </span>
+        <div
+          class="tile__heat-temps"
+          data-tid="heat-readout"
+        >
+          <span>Nozzle {{ nozzleText }}</span>
+          <span>Plate {{ plateText }}</span>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="variant === 'card'"
+      class="tile__qa"
+      data-tid="card-quick-actions"
+    >
+      <button
+        type="button"
+        class="tile__qa-btn"
+        data-tid="card-action-open"
+        @click.stop="$emit('open')"
+      >
+        Open
+      </button>
+      <button
+        type="button"
+        class="tile__qa-btn tile__qa-btn--primary"
+        :disabled="primaryAction.disabled"
+        data-tid="card-action-primary"
+        @click.stop="$emit('quick-action', primaryAction.id)"
+      >
+        {{ primaryAction.label }}
+      </button>
     </div>
 
     <v-menu
@@ -231,15 +354,27 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
 import { needsYou, type PrinterTile, type TileTone } from '@/services/printers-page/model'
+import {
+  cardStatePill,
+  finishClockData,
+  heatFraction,
+  NOZZLE_HEAT_MAX,
+  PLATE_HEAT_MAX,
+  type FinishClockData
+} from '@/services/printers-page/grid'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
 import PrinterStage from './PrinterStage.vue'
+import PrinterStill from './PrinterStill.vue'
 import TonePill from './TonePill.vue'
 
+const FINISH_RING_CIRCUMFERENCE = 2 * Math.PI * 20
+
 /**
- * One printer in a group: a card with the whole M1, a small card when
- * several are printing and room is short, or a row on a phone.
+ * One printer in a bench/group: a 4:5 §1.6 card with M1 still, hanging
+ * progress line, finish clock, heat stripes and hover quick actions,
+ * or a row in List view, or a selectable checkbox card in pick mode.
  */
-@Component({ components: { PrinterStage, TonePill } })
+@Component({ components: { PrinterStage, PrinterStill, TonePill } })
 export default class PrinterTileCard extends Vue {
   @Prop({ type: Object, required: true })
   readonly tile!: PrinterTile
@@ -252,6 +387,9 @@ export default class PrinterTileCard extends Vue {
 
   @Prop({ type: Boolean })
   readonly busy?: boolean
+
+  @Prop({ type: Boolean, default: false })
+  readonly controlBusy!: boolean
 
   @Prop({ type: Boolean })
   readonly draggable?: boolean
@@ -289,10 +427,87 @@ export default class PrinterTileCard extends Vue {
     return !!this.busy || (this.selectable && (this.tile.state === 'connecting' || this.tile.state === 'reconnecting'))
   }
 
+  get isPrintingVisual (): boolean {
+    return this.tile.state === 'printing' || this.tile.state === 'paused'
+  }
+
   get thumbState (): ThumbState {
-    if (this.tile.state === 'printing' || this.tile.state === 'paused') return 'printing'
+    if (this.isPrintingVisual) return 'printing'
     if (this.tile.state === 'offline') return 'offline'
     return 'idle'
+  }
+
+  get cardPill (): { label: string, tone: TileTone } {
+    return cardStatePill(this.tile)
+  }
+
+  get progressPercent (): number | null {
+    const p = this.tile.job?.progress
+    if (typeof p !== 'number' || !Number.isFinite(p)) return null
+    return Math.max(0, Math.min(100, Math.round(p)))
+  }
+
+  get hangingProgress (): number | null {
+    if (!this.isPrintingVisual || this.progressPercent === null) return null
+    return Math.max(0.04, this.progressPercent / 100)
+  }
+
+  get finishClock (): FinishClockData | null {
+    if (!this.isPrintingVisual) return null
+    return finishClockData(this.tile.job)
+  }
+
+  get finishClockDash (): string {
+    const frac = this.finishClock?.fraction ?? 0
+    return `${(FINISH_RING_CIRCUMFERENCE * frac).toFixed(1)} ${FINISH_RING_CIRCUMFERENCE.toFixed(1)}`
+  }
+
+  get nozzleTemp (): number | null {
+    if (this.tile.state === 'offline') return null
+    return this.tile.temps?.nozzle ?? this.tile.job?.nozzle ?? null
+  }
+
+  get plateTemp (): number | null {
+    if (this.tile.state === 'offline') return null
+    return this.tile.temps?.bed ?? this.tile.job?.bed ?? null
+  }
+
+  get nozzleHeat (): number {
+    return heatFraction(this.nozzleTemp, NOZZLE_HEAT_MAX)
+  }
+
+  get plateHeat (): number {
+    return heatFraction(this.plateTemp, PLATE_HEAT_MAX)
+  }
+
+  get hasHeat (): boolean {
+    return this.nozzleHeat > 0 || this.plateHeat > 0
+  }
+
+  get nozzleText (): string {
+    return this.nozzleTemp != null ? `${Math.round(this.nozzleTemp)}°C` : '—'
+  }
+
+  get plateText (): string {
+    return this.plateTemp != null ? `${Math.round(this.plateTemp)}°C` : '—'
+  }
+
+  get heatTitle (): string {
+    return `Nozzle ${this.nozzleText} · Plate ${this.plateText}`
+  }
+
+  get primaryAction (): { id: 'pause' | 'resume' | 'start', label: string, disabled: boolean } {
+    if (this.tile.state === 'printing') {
+      return { id: 'pause', label: 'Pause', disabled: this.controlBusy }
+    }
+    if (this.tile.state === 'paused') {
+      return { id: 'resume', label: 'Resume', disabled: this.controlBusy }
+    }
+    return {
+      id: 'start',
+      label: 'Start',
+      disabled: this.tile.state === 'offline' || this.tile.state === 'unreachable'
+    }
   }
 
   get detailText (): string {
@@ -302,11 +517,16 @@ export default class PrinterTileCard extends Vue {
       if (this.tile.state === 'printing') return this.tile.label === 'Printing' ? 'Printing' : `Printing · ${this.tile.label}`
       return this.tile.state === 'ready' ? `Ready · ${this.tile.detail}` : this.tile.detail
     }
+    if (!this.selectable) {
+      if (this.isPrintingVisual && this.tile.job?.file) return this.tile.job.file
+      if (this.tile.state === 'ready') return 'Ready'
+    }
     return this.tile.detail
   }
 
   get detailTone (): TileTone | 'muted' {
     if (this.disabledReason) return 'muted'
+    if (this.variant === 'card' && !this.selectable) return 'muted'
     if (this.tile.state === 'ready' && this.variant === 'card') return 'muted'
     return this.tile.tone
   }
@@ -369,7 +589,8 @@ export default class PrinterTileCard extends Vue {
     opacity: 0.8;
   }
 
-  .tile--offline {
+  .tile--offline.tile--row,
+  .tile--offline.tile--selectable {
     opacity: 0.6;
     filter: grayscale(0.6);
   }
@@ -432,27 +653,296 @@ export default class PrinterTileCard extends Vue {
 
   .tile--card {
     flex-direction: column;
+    overflow: hidden;
+
+    &:not(.tile--selectable) {
+      aspect-ratio: 4 / 5;
+      min-height: 320px;
+      border: 1px solid var(--m3d-border);
+      border-radius: 14px;
+    }
 
     .tile__stage {
       margin: 8px 8px 0;
     }
 
+    .tile__stage-v3 {
+      position: relative;
+      flex: 0 0 58%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 10px 10px 42px;
+      background: var(--m3d-surface-2);
+      border-bottom: 1px solid var(--m3d-border);
+      overflow: hidden;
+
+      &::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 0;
+        height: 1px;
+        background: var(--m3d-accent);
+        opacity: 0.6;
+        z-index: 2;
+      }
+    }
+
+    .tile__well {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+    }
+
+    .tile__zg {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 42px;
+      pointer-events: none;
+
+      &::before {
+        content: '';
+        position: absolute;
+        left: 20.5px;
+        top: 1px;
+        bottom: 12px;
+        border-left: 1px dotted var(--m3d-border-strong);
+      }
+
+      i {
+        position: absolute;
+        left: 15px;
+        width: 5px;
+        height: 1px;
+        background: var(--m3d-border-strong);
+        top: calc((100% - 28px) * var(--y));
+      }
+    }
+
+    .tile__stage-v3--offline .tile__zg {
+      opacity: 0.45;
+    }
+
+    .tile__hang {
+      position: absolute;
+      left: 20px;
+      top: 0;
+      width: 2px;
+      background: var(--m3d-accent);
+      z-index: 3;
+      transition: height var(--m3d-motion-base, 240ms) var(--m3d-ease-standard, ease);
+
+      &::after {
+        content: '';
+        position: absolute;
+        left: -3px;
+        bottom: -4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        border: 2px solid currentColor;
+        color: var(--m3d-accent);
+        background: var(--m3d-surface-2);
+        box-sizing: border-box;
+      }
+
+      b {
+        position: absolute;
+        left: 50%;
+        top: calc(100% + 7px);
+        transform: translateX(-50%);
+        padding: 1px 2px;
+        background: var(--m3d-surface-2);
+        color: var(--m3d-accent);
+        font-family: var(--m3d-font-mono);
+        font-size: 10px;
+        font-weight: 500;
+        line-height: 12px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+    }
+
+    .tile__hang--paused {
+      background: var(--m3d-warning);
+
+      &::after {
+        color: var(--m3d-warning);
+      }
+
+      b {
+        color: var(--m3d-warning);
+      }
+    }
+
+    .tile__fclk {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      width: 48px;
+      height: 48px;
+      z-index: 3;
+
+      svg {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+    }
+
+    .tile__fclk--with-menu {
+      right: 52px;
+    }
+
+    .tile__fclk-bg {
+      fill: var(--m3d-surface);
+      stroke: var(--m3d-border);
+      stroke-width: 1;
+    }
+
+    .tile__fclk-ticks {
+      stroke: var(--m3d-text-subtle);
+      stroke-width: 1;
+    }
+
+    .tile__fclk-track {
+      fill: none;
+      stroke: var(--m3d-border);
+      stroke-width: 3;
+    }
+
+    .tile__fclk-arc {
+      fill: none;
+      stroke: var(--m3d-accent);
+      stroke-width: 3;
+      stroke-linecap: round;
+    }
+
+    .tile__fclk-text {
+      fill: var(--m3d-text);
+      font-family: var(--m3d-font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+
     .tile__text {
-      gap: 6px;
-      padding: 12px 16px 16px;
+      gap: 4px;
+      padding: 12px 14px 14px;
     }
 
     .tile__name {
-      font-size: 17px;
+      font-size: 15px;
+      font-weight: 600;
+    }
+
+    .tile__heat {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      margin-top: auto;
+      padding-top: 8px;
+    }
+
+    .tile__heat-track {
+      position: relative;
+      display: block;
+      height: 3px;
+      border-radius: 999px;
+      background: var(--m3d-border);
+      overflow: hidden;
+    }
+
+    .tile__heat-fill {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: calc(var(--t) * 100%);
+      border-radius: 999px;
+      background: linear-gradient(90deg, #5ab8ff 0%, #80d6d1 35%, #ffc93c 70%, #ff6b5e 100%);
+      background-size: calc(100% / var(--t)) 100%;
+    }
+
+    .tile__heat-temps {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 14px;
+      color: var(--m3d-text-muted);
+      font-family: var(--m3d-font-mono);
+      font-size: 10.5px;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      opacity: 0;
+      transition: opacity var(--m3d-motion-fast, 160ms) var(--m3d-ease-standard, ease);
+    }
+
+    .tile__qa {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 4;
+      display: flex;
+      gap: 8px;
+      padding: 10px 12px 12px;
+      background: var(--m3d-surface);
+      border-top: 1px solid var(--m3d-border);
+      opacity: 0;
+      transform: translateY(100%);
+      pointer-events: none;
+      transition:
+        opacity var(--m3d-motion-fast, 160ms) var(--m3d-ease-standard, ease),
+        transform var(--m3d-motion-fast, 160ms) var(--m3d-ease-enter, ease);
+    }
+
+    .tile__qa-btn {
+      flex: 1 1 0;
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 10px;
+      background: var(--m3d-surface-2);
+      color: var(--m3d-text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+
+      &:hover:not(:disabled) {
+        filter: brightness(1.08);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--m3d-accent);
+        outline-offset: 2px;
+      }
+
+      &:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+    }
+
+    .tile__qa-btn--primary {
+      background: var(--m3d-accent);
+      color: var(--m3d-on-accent, #00201e);
     }
 
     .tile__menu {
       position: absolute;
-      top: 14px;
-      right: 14px;
-      background: rgb(255 255 255 / 70%);
-      color: #3a3a3c;
-      opacity: 0;
+      top: 10px;
+      right: 10px;
+      z-index: 4;
+      background: var(--m3d-surface);
+      color: var(--m3d-text-muted);
+      border: 1px solid var(--m3d-border);
+      opacity: 0.72;
     }
 
     .tile__check {
@@ -466,11 +956,55 @@ export default class PrinterTileCard extends Vue {
     &:focus-within .tile__menu {
       opacity: 1;
     }
+
+    &:hover .tile__heat-temps,
+    &:focus-within .tile__heat-temps {
+      opacity: 1;
+    }
+
+    &:hover .tile__qa,
+    &:focus-within .tile__qa {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
   }
 
   @media (hover: none) {
     .tile--card .tile__menu {
       opacity: 1;
+    }
+
+    .tile--card .tile__heat-temps {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .tile,
+    .tile--card .tile__hang,
+    .tile--card .tile__heat-temps,
+    .tile--card .tile__qa,
+    .tile__menu {
+      transition: none;
+    }
+
+    .tile--card .tile__qa {
+      transform: none;
+    }
+  }
+
+  .m3d-reduced-motion {
+    .tile,
+    .tile--card .tile__hang,
+    .tile--card .tile__heat-temps,
+    .tile--card .tile__qa,
+    .tile__menu {
+      transition: none;
+    }
+
+    .tile--card .tile__qa {
+      transform: none;
     }
   }
 

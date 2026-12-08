@@ -5,7 +5,7 @@
     :class="{ 'printer-tile-grid--phone': mobile }"
   >
     <printers-section
-      v-for="g in shownGroups"
+      v-for="(g, gIndex) in shownGroups"
       :key="g.id"
       :count="groupTiles[g.id].length"
       :note="groupNote(g)"
@@ -73,6 +73,7 @@
           :stage-height="150"
           :actions="isPick ? [] : actionsFor(tile.entry)"
           :busy="openingKey === tile.key"
+          :control-busy="controlBusy"
           :draggable="!isPick && canGroup && !!tile.entry.cloud"
           :selectable="isPick"
           :selected="isPick && isSelected(tile.key)"
@@ -81,6 +82,7 @@
           :pick-action="isPick ? pickActionFor(tile) : null"
           :warning="isPick ? warningOf(tile) : null"
           @open="$emit('open', tile.entry)"
+          @quick-action="$emit('quick-action', tile, $event)"
           @toggle="$emit('toggle', tile.key)"
           @action="$emit('action', tile.entry, $event)"
           @dragstart="$emit('drag-start', tile)"
@@ -93,8 +95,97 @@
           <frame-icon name="plus" />
           <span>{{ dropHint(g) }}</span>
         </div>
+        <div
+          v-if="showGhostInGroup && gIndex === shownGroups.length - 1"
+          class="ghost-card"
+          data-tid="printer-ghost-card"
+        >
+          <svg
+            class="ghost-card__icon"
+            viewBox="0 0 64 64"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.3"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect
+              x="8"
+              y="10"
+              width="48"
+              height="44"
+              rx="10"
+              stroke-dasharray="4 4"
+            />
+            <path d="M14 18h36M32 18v8" />
+            <circle
+              cx="32"
+              cy="38"
+              r="8"
+            />
+          </svg>
+          <p class="ghost-card__text">
+            Printers on other networks appear when you sign in
+          </p>
+          <button
+            type="button"
+            class="btn btn--sm"
+            data-tid="sign-in"
+            @click="$emit('sign-in')"
+          >
+            Sign in
+          </button>
+        </div>
       </div>
     </printers-section>
+
+    <div
+      v-if="showGhostStandalone"
+      :class="gridClass"
+    >
+      <div
+        class="ghost-card"
+        data-tid="printer-ghost-card"
+      >
+        <svg
+          class="ghost-card__icon"
+          viewBox="0 0 64 64"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.3"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <rect
+            x="8"
+            y="10"
+            width="48"
+            height="44"
+            rx="10"
+            stroke-dasharray="4 4"
+          />
+          <path d="M14 18h36M32 18v8" />
+          <circle
+            cx="32"
+            cy="38"
+            r="8"
+          />
+        </svg>
+        <p class="ghost-card__text">
+          Printers on other networks appear when you sign in
+        </p>
+        <button
+          type="button"
+          class="btn btn--sm"
+          data-tid="sign-in"
+          @click="$emit('sign-in')"
+        >
+          Sign in
+        </button>
+      </div>
+    </div>
 
     <!-- Found nearby, not yours yet: hidden when nothing is found. -->
     <printers-section
@@ -180,6 +271,7 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { needsYou, type PrintersPage, type PrinterTile, type TileGroup } from '@/services/printers-page/model'
+import { matchesStatusFilter, type GridFilter } from '@/services/printers-page/grid'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
 import PrintersSection from './PrintersSection.vue'
 import PrinterTileCard from './PrinterTileCard.vue'
@@ -220,6 +312,18 @@ export default class PrinterTileGrid extends Vue {
 
   @Prop({ type: String, default: '' })
   readonly query!: string
+
+  @Prop({ type: String, default: 'all' })
+  readonly filter!: GridFilter
+
+  @Prop({ type: Object, default: null })
+  readonly finishingKeys!: Set<string> | null
+
+  @Prop({ type: Boolean, default: false })
+  readonly showGhost!: boolean
+
+  @Prop({ type: Boolean, default: false })
+  readonly controlBusy!: boolean
 
   @Prop({ type: Boolean, default: false })
   readonly mobile!: boolean
@@ -302,8 +406,9 @@ export default class PrinterTileGrid extends Vue {
     return null
   }
 
-  /** What a search looks at: the name, the state in words, the line under it and the group. */
+  /** What a search and status filter look at: status strip, then name, state, detail and group. */
   matches (tile: PrinterTile): boolean {
+    if (!matchesStatusFilter(tile, this.filter, this.finishingKeys ?? undefined)) return false
     const q = this.query.trim().toLowerCase()
     if (!q) return true
     const words = [tile.name, tile.label, tile.state, tile.detail, tile.groupName ?? '', tile.entry.host ?? '', needsYou(tile.state) ? 'needs you' : '']
@@ -321,10 +426,22 @@ export default class PrinterTileGrid extends Vue {
     return this.page.groups.filter(g => {
       if (this.groupTiles[g.id].length) return true
       if (this.isPick) return false
-      if (this.query) return false
+      if (this.query || this.filter !== 'all') return false
       // Yours stay (to rename, remove or drop into); "Not in a group" only while dragging.
       return g.editable || (g.id === 'ungrouped' && !!this.dragging)
     })
+  }
+
+  get canShowGhost (): boolean {
+    return this.showGhost && !this.isPick && this.variant === 'card' && !this.query && this.filter === 'all'
+  }
+
+  get showGhostInGroup (): boolean {
+    return this.canShowGhost && this.shownGroups.length > 0
+  }
+
+  get showGhostStandalone (): boolean {
+    return this.canShowGhost && this.shownGroups.length === 0 && (this.foundShown.length > 0 || this.otherShown.length > 0 || this.offlineShown.length > 0)
   }
 
   get foundShown (): PrinterTile[] {
@@ -412,19 +529,20 @@ export default class PrinterTileGrid extends Vue {
     gap: 22px;
   }
 
-  // -- the one grid: 4 across on desktop, 2 on a tablet and a phone (v3 section 7) ----
+  // Full-width auto-fill grid (V3-SPEC §1.6): 260 px minimum card width, 16 px gaps.
 
   .printers__grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
     gap: 16px;
+    align-items: start;
   }
 
   .printers__grid--row {
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
     overflow: hidden;
-    border-radius: 22px;
+    border-radius: 14px;
     background: var(--m3d-surface);
 
     > * + * {
@@ -432,16 +550,33 @@ export default class PrinterTileGrid extends Vue {
     }
   }
 
-  @media (max-width: 1023px) {
-    .printers__grid--card {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
+  .ghost-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    aspect-ratio: 4 / 5;
+    min-height: 320px;
+    padding: 24px;
+    border: 1.5px dashed var(--m3d-border-strong);
+    border-radius: 14px;
+    background: transparent;
+    color: var(--m3d-text-muted);
+    text-align: center;
   }
 
-  @media (max-width: 699px) {
-    .printers__grid--card {
-      gap: 12px;
-    }
+  .ghost-card__icon {
+    width: 56px;
+    height: 56px;
+    color: var(--m3d-text-subtle);
+  }
+
+  .ghost-card__text {
+    max-width: 210px;
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.45;
   }
 
   .printers__section--drop {

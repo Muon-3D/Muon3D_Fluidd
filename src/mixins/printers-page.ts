@@ -10,7 +10,8 @@ import {
   RouteLabelHold,
   type PrintersPage,
   type PrinterTile,
-  type TileJob
+  type TileJob,
+  type TileTemps
 } from '@/services/printers-page/model'
 import type { TimeEstimates } from '@/store/printer/types'
 import { liveForeign } from '@/services/foreign-printers/live'
@@ -51,6 +52,20 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
     }
   }
 
+  /** Heater temperatures of the printer Fluidd is on now, even while idle. */
+  get activeTemps (): TileTemps | null {
+    const printer = this.$store.state.printer.printer
+    const nozzle = typeof printer.extruder?.temperature === 'number' ? Math.round(printer.extruder.temperature) : null
+    const bed = typeof printer.heater_bed?.temperature === 'number' ? Math.round(printer.heater_bed.temperature) : null
+    if (nozzle === null && bed === null) return null
+    return {
+      nozzle,
+      bed,
+      nozzleTarget: typeof printer.extruder?.target === 'number' ? printer.extruder.target : null,
+      bedTarget: typeof printer.heater_bed?.target === 'number' ? printer.heater_bed.target : null
+    }
+  }
+
   get page (): PrintersPage {
     const directory: Directory = {
       ...this.directory,
@@ -61,6 +76,7 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
       groups: this.account && !this.deletionPending ? cloudState.layout.groups : [],
       status: cloudState.status,
       activeJob: this.activeJob,
+      activeTemps: this.activeTemps,
       signedIn: !!this.account,
       routeHold
     })
