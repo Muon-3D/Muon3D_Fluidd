@@ -356,23 +356,73 @@ describe('Settings in one layout', () => {
     wrapper.destroy()
   })
 
-  it('KAN-9228: "I pressed it" stays for "not yet" (409) and ends on a 403 or an expired confirmation', async () => {
+  async function knobWaiting (consent: Record<string, unknown> = { consent_required: true, challenge_id: 'c1' }) {
     vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
     const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
-    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 200, data: { result: { consent_required: true, challenge_id: 'c1' } } })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 200, data: { result: consent } })
     const vm = wrapper.vm as any
     await vm.install()
-    vm.$httpClient.post.mockResolvedValue({ status: 409, data: { error: { message: 'The knob has not been pressed' } } })
+    return { wrapper, vm }
+  }
+
+  it('KAN-9228: "I pressed it" stays only for "not been accepted" (409) and a dropped connection', async () => {
+    const { wrapper, vm } = await knobWaiting()
+    vm.$httpClient.post.mockResolvedValue({ status: 409, data: { error: { message: 'Confirmation c1 has not been accepted at the printer yet.' } } })
     await vm.knobPressed()
     expect(vm.knob).not.toBeNull()
-    vm.$httpClient.post.mockResolvedValue({ status: 409, data: { error: { message: 'No such confirmation for an install; ask again.' } } })
+    vm.$httpClient.post.mockRejectedValue(new Error('offline'))
     await vm.knobPressed()
-    expect(vm.knob).toBeNull()
-    await vm.install()
-    vm.$httpClient.post.mockResolvedValue({ status: 403, data: { error: { message: 'Refused at the printer' } } })
-    await vm.knobPressed()
-    expect(vm.knob).toBeNull()
+    expect(vm.knob).not.toBeNull()
     wrapper.destroy()
+  })
+
+  it.each([
+    [403, 'Refused at the printer'],
+    [409, 'Refusing to start an update while the printer is printing'],
+    [409, 'No such confirmation for an install; ask again.'],
+    [429, 'Too many confirmations'],
+    [503, 'Consent unavailable']
+  ])('KAN-9228: a %i (%s) ends the knob prompt', async (status, message) => {
+    const { wrapper, vm } = await knobWaiting()
+    vm.$httpClient.post.mockResolvedValue({ status, data: { error: { message } } })
+    await vm.knobPressed()
+    expect(vm.knob).toBeNull()
+    expect(wrapper.find('[data-tid="software-install-refusal"]').text()).toContain('Press Install again')
+    wrapper.destroy()
+  })
+
+  it('KAN-9228: "I pressed it" sends once while a request is in flight', async () => {
+    const { wrapper, vm } = await knobWaiting()
+    let release: (v: unknown) => void = () => undefined
+    vm.$httpClient.post.mockReset()
+    vm.$httpClient.post.mockReturnValue(new Promise(resolve => { release = resolve }))
+    const first = vm.knobPressed()
+    await vm.knobPressed()
+    expect(vm.$httpClient.post).toHaveBeenCalledOnce()
+    expect(vm.knobBusy).toBe(true)
+    release({ status: 200, data: {} })
+    await first
+    expect(vm.knobBusy).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('KAN-9228: the knob prompt drops at expires_at, and a clock far off falls back to 2 minutes', async () => {
+    vi.useFakeTimers()
+    try {
+      const soon = await knobWaiting({ consent_required: true, challenge_id: 'c1', expires_at: Date.now() + 30_000 })
+      expect(soon.vm.knob).not.toBeNull()
+      vi.advanceTimersByTime(31_000)
+      expect(soon.vm.knob).toBeNull()
+      soon.wrapper.destroy()
+      const skewed = await knobWaiting({ consent_required: true, challenge_id: 'c2', expires_at: Date.now() - 3_600_000 })
+      vi.advanceTimersByTime(60_000)
+      expect(skewed.vm.knob).not.toBeNull()
+      vi.advanceTimersByTime(61_000)
+      expect(skewed.vm.knob).toBeNull()
+      skewed.wrapper.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('KAN-9228: a refused start says so and does not walk to the Updating page', async () => {

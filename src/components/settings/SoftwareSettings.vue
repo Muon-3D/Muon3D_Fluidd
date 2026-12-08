@@ -502,7 +502,6 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   async loadPrinterHistory () {
-    if (printerHistory(this.status)) return
     const printer = this.watchedPrinter
     const list = await fetchPrinterHistory(url => this.$httpClient.get(url, { validateStatus: () => true }))
     if (printer === this.watchedPrinter) this.fetchedHistory = list
@@ -825,10 +824,12 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
       : `${KNOB_TEXT}. The printer did not give a confirmation to send back, so start it again afterwards.`
     if (id && expiresAt) {
       // The printer drops the confirmation when it expires: drop the prompt with it.
+      // A printer clock far off ours must not drop the prompt at once or never: outside 0 to 10 minutes, wait 2.
+      const left = expiresAt - Date.now()
       this.knobTimer = setTimeout(() => {
         this.clearKnob()
         this.installRefusal = 'The confirmation at the printer ran out. Press Install again.'
-      }, Math.max(0, expiresAt - Date.now()))
+      }, left > 0 && left <= 10 * 60 * 1000 ? left : 120 * 1000)
     }
   }
 
@@ -850,9 +851,9 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
       this.knobBusy = false
     }
     if (result.kind === 'refused') {
-      // Only "not accepted at the printer yet" (a 409) or a dropped connection keeps the button: the same challenge can still be sent.
-      // A 403, a 409 for an unknown, expired or changed one, and 429/503 end it: the person presses Install again.
-      const notYet = (result.status === 409 && !/ask again|changed|expired|no such|unknown/i.test(result.message)) || result.status === 0
+      // Only "not been accepted at the printer yet" (a 409, MuonOS dev_mode_consent.py:317) or a dropped connection keeps the button:
+      // the same challenge can still be sent. Anything else (403, a busy or changed 409, 429, 503) ends it: press Install again.
+      const notYet = (result.status === 409 && /not been accepted/i.test(result.message)) || result.status === 0
       if (!notYet) this.clearKnob()
       this.installRefusal = notYet ? `Not yet. ${result.message}` : `Not started. ${result.message} Press Install again.`
       return
