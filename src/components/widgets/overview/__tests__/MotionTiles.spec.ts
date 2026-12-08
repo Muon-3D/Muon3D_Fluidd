@@ -226,14 +226,15 @@ describe('JogTile', () => {
     expect(sent()).toEqual([])
   })
 
-  it('keeps motors off, extrude and bed screws behind the three dots', async () => {
+  it('has no three-dots menu: the three Position icons are in the title bar, and bed screws is a link', async () => {
     const store = tileStore()
     Vue.set(store.getters, 'printer/getAvailableCommands', { BED_SCREWS_ADJUST: {} })
     const w = m(JogTile, store)
-    await w.find('[data-tid="tile-more"]').trigger('click')
-    expect(w.findAll('[data-menu]').wrappers.map(i => i.attributes('data-menu'))).toEqual(['extrude', 'motors', 'screws'])
-    await w.find('[data-menu="motors"]').trigger('click')
+    expect(w.find('[data-tid="tile-more"]').exists()).toBe(false)
+    expect(w.findAll('.ot__head button').wrappers.map(b => b.attributes('aria-label'))).toEqual(['Home XY', 'Home all', 'Motors off'])
+    await w.find('[data-tid="motors-off"]').trigger('click')
     expect(sent()).toEqual(['M84'])
+    expect(w.find('[data-tid="jog-screws"]').exists()).toBe(true)
     w.destroy()
   })
 })

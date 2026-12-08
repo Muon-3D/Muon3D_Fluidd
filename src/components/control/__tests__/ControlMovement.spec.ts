@@ -251,3 +251,26 @@ describe('live drag', () => {
     })
   })
 })
+
+describe('the Trackpad title bar (KAN-9253)', () => {
+  const trackpad = (muon: boolean) => {
+    const store = panelStore()
+    store.getters['server/isMuonPrinter'] = muon
+    return mount(ControlMove, { propsData: { trackpadOnly: true }, mocks: { $store: store, $waits: waits, $route: { params: { printer: 'mock' } }, $confirm: vi.fn() }, stubs: panelStubs })
+  }
+
+  it('has the three Position icons, no three-dots menu, and Z offset as its own icon off a Muon printer', async () => {
+    const w = trackpad(false)
+    expect(w.find('[data-tid="move-more"]').exists()).toBe(false)
+    expect(w.find('[data-tid="position-title-actions"]').findAll('button').wrappers.map(b => b.attributes('aria-label'))).toEqual(['Home XY', 'Home all', 'Motors off'])
+    await w.find('[data-tid="move-zoffset"]').trigger('click')
+    expect(w.find('[data-tid="control-zoffset"]').exists()).toBe(true)
+    w.destroy()
+  })
+
+  it('has no Z offset icon on a Muon printer', () => {
+    const w = trackpad(true)
+    expect(w.find('[data-tid="move-zoffset"]').exists()).toBe(false)
+    w.destroy()
+  })
+})
