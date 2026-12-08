@@ -7,23 +7,59 @@
     :tone="homed ? 'ok' : 'warm'"
     :class="['po', `po--${size}`]"
   >
-    <template #head>
+    <div
+      v-if="!printLocked"
+      class="po__actions"
+      data-tid="position-home-row"
+    >
       <button
-        v-if="!printLocked"
         type="button"
-        class="po__motors"
-        :disabled="!controlReady || busy"
-        aria-label="Motors off"
+        class="po__btn"
+        :disabled="!canHome || !!homeXYReason"
+        :title="homeXYReason || 'Home X and Y (G28 X Y)'"
+        data-tid="home-xy"
+        @click="home('XY')"
+      >
+        <v-progress-circular
+          v-if="homing('XY')"
+          indeterminate
+          size="12"
+          width="2"
+        />
+        <span>Home XY</span>
+      </button>
+      <button
+        type="button"
+        class="po__btn"
+        :disabled="!canHome"
+        title="Home all (G28)"
+        data-tid="home-all"
+        @click="home()"
+      >
+        <v-progress-circular
+          v-if="homing()"
+          indeterminate
+          size="12"
+          width="2"
+        />
+        <span>Home</span>
+      </button>
+      <button
+        type="button"
+        class="po__btn"
+        :disabled="!canHome"
         title="Turn the motors off (M84)"
         data-tid="motors-off"
         @click="motorsOff"
       >
-        <frame-icon
-          name="motorsOff"
-          small
-        />
+        <span>Motors off</span>
       </button>
-    </template>
+    </div>
+    <span
+      v-if="!printLocked && homeXYReason"
+      class="po__reason"
+      data-tid="home-xy-reason"
+    >{{ homeXYReason }}</span>
     <span class="po__xyz">
       <span
         v-for="(a, i) in axes"
@@ -34,28 +70,6 @@
       >
         <span class="po__top">
           <span class="po__k">{{ a }}</span>
-          <button
-            v-if="!isHomed(a) && !printLocked"
-            type="button"
-            class="po__home"
-            :disabled="!canHome"
-            :aria-label="`Home ${a}`"
-            :title="`Home ${a} (G28 ${a})`"
-            :data-tid="`home-${a.toLowerCase()}`"
-            @click="home(a)"
-          >
-            <v-progress-circular
-              v-if="homing(a)"
-              indeterminate
-              size="12"
-              width="2"
-            />
-            <frame-icon
-              v-else
-              name="home"
-              small
-            />
-          </button>
         </span>
         <span
           v-if="!isHomed(a)"
@@ -120,13 +134,14 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
+import { homeXYDisabledReason } from '@/services/control/home-readiness'
 import TileShell from './TileShell.vue'
 
 /**
- * Where the head is, live, and whether it is homed. Press an axis to type a
- * number (it goes through moveTo: the same checks as the Trackpad); an axis that is
- * not homed says so and has its own small Home. Motors off is the small icon in the
- * header. The endstops are not in a menu here any more.
+ * Where the head is, live, and whether it is homed. Top row: Home XY, Home
+ * (all), Motors off. Press an axis to type a number (it goes through moveTo:
+ * the same checks as the Trackpad); an axis that is not homed says so. The
+ * endstops are not in a menu here any more.
  */
 @Component({ components: { TileShell } })
 export default class PositionTile extends Mixins(OverviewMixin) {
@@ -156,6 +171,7 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 
   get canHome (): boolean { return this.controlReady && !this.busy }
   get canEdit (): boolean { return this.controlReady && !this.busy && this.known }
+  get homeXYReason (): string { return homeXYDisabledReason(this.$store.state.printer.printer) }
 
   startEdit (axis: string, i: number) {
     if (!this.canEdit) return
@@ -187,6 +203,11 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 </script>
 
 <style lang="scss">
+.po__actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.po__btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; min-height: 32px; padding: 4px 6px; border-radius: 10px; background: var(--m3d-surface-2); color: var(--m3d-text); font-size: 12px; font-weight: 600; line-height: 1.15; text-align: center; white-space: nowrap; cursor: pointer; }
+.po__btn:hover:not(:disabled) { filter: brightness(1.15); }
+.po__btn:disabled { opacity: 0.45; cursor: default; }
+.po__btn:focus-visible { outline: 2px solid var(--m3d-focus-ring, var(--m3d-accent)); outline-offset: 2px; }
 .po__xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .po__axis { display: flex; flex-direction: column; justify-content: space-between; gap: 2px; min-width: 0; min-height: 52px; padding: 6px 8px 6px 10px; border-radius: 14px; background: var(--m3d-surface-2); }
 .po__top { display: flex; align-items: center; justify-content: space-between; min-height: 24px; }
@@ -200,21 +221,17 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 .po__axis--edit { box-shadow: inset 0 0 0 1.5px var(--m3d-accent); }
 .po__input { width: 100%; min-width: 0; padding: 2px 4px; margin: 0 -4px; border-radius: 8px; background: var(--m3d-fill); color: var(--m3d-text); font-family: var(--m3d-font-mono); font-size: 18px; font-variant-numeric: tabular-nums; outline: none; }
 .po__nohome { color: var(--m3d-warning); font-size: 12px; font-weight: 600; white-space: nowrap; }
-.po__home { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 9px; background: var(--m3d-fill); color: var(--m3d-text); cursor: pointer; }
-.po__home:hover:not(:disabled) { filter: brightness(1.15); }
-.po__home:disabled { opacity: 0.45; cursor: default; }
-.po__home:focus-visible { outline: 2px solid var(--m3d-focus-ring, var(--m3d-accent)); outline-offset: 2px; }
 .po--S .po__val small { display: none; }
 .po--S .po__val b, .po--S .po__input { font-size: 16px; }
-.po__motors { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 9px; background: var(--m3d-fill); color: var(--m3d-text-muted); cursor: pointer; }
-.po__motors:hover:not(:disabled) { color: var(--m3d-text); filter: brightness(1.15); }
-.po__motors:disabled { opacity: 0.45; cursor: default; }
-.po__motors:focus-visible { outline: 2px solid var(--m3d-focus-ring, var(--m3d-accent)); outline-offset: 2px; }
 .po__err { color: var(--m3d-danger); font-size: 12px; font-weight: 600; }
-.po__off { color: var(--m3d-text-muted); font-size: 12px; }
+.po__off, .po__reason { color: var(--m3d-text-muted); font-size: 12px; }
 
 @container tile (max-width: 260px) {
   .po__nohome { white-space: normal; line-height: 1.15; }
+}
+@container tile (max-width: 245px) {
+  .po__actions { gap: 4px; }
+  .po__btn { padding: 4px 3px; font-size: 11px; white-space: normal; }
 }
 @container tile (max-width: 230px) {
   .po__xyz { gap: 4px; }
@@ -224,7 +241,6 @@ export default class PositionTile extends Mixins(OverviewMixin) {
   .po__val { margin: 0 -2px; padding: 2px; max-width: calc(100% + 4px); }
   .po .po__val b, .po .po__input { font-size: 12px; }
   .po__input { margin: 0 -2px; padding: 2px; width: calc(100% + 4px); }
-  .po__home { width: 22px; height: 22px; border-radius: 7px; }
   .po__nohome { font-size: 10.5px; }
 }
 </style>
