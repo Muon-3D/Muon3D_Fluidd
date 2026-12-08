@@ -55,8 +55,8 @@ describe('the jog pad and the trackpad agree on every direction', () => {
     expect(cells.ne.label).toBe('Head back and right')
   })
 
-  it('draws the M1 notch (x 75–125, y 0–34, the middle of Y=0) on the edge "Head back" moves toward', () => {
-    const r = regionRect({ min: [75, 0], max: [125, 34] }, bed, box)
+  it('draws the M1 notch (the slicer x 80.5–119.5, y 0–27.084, the middle of Y=0) on the edge "Head back" moves toward', () => {
+    const r = regionRect({ min: [80.5, 0], max: [119.5, 27.084] }, bed, box)
     const back = jogLayout().find(c => c.id === 'n')!
     // Head back steps Y toward 0 (Y_BACK), and Y=0 is drawn at the top: the notch touches the top edge.
     expect(Math.sign(back.dy)).toBe(-1)

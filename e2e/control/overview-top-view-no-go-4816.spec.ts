@@ -64,20 +64,20 @@ test('the no-go zone shows in the top view at any height (KAN-5119)', async ({ p
   await ready(page)
   // Z high: the notch is drawn, quietly, with no label.
   await expect(page.getByTestId('m1-bounds')).toBeAttached()
-  await expect(page.getByTestId('m1-notch')).toHaveCount(1)
+  await expect(page.getByTestId('m1-notch')).toHaveCount(2)
   await expect(page.getByTestId('m1-notch-label')).toHaveCount(0)
   if (process.env.SHOTS) await page.getByTestId('m1-parts').screenshot({ path: `${process.env.SHOTS}/zone-high-${test.info().project.name}.png` })
 
   // Z low: the same zone, unchanged.
   printer.report(at([100, 100, 2]))
   await page.waitForTimeout(300)
-  await expect(page.getByTestId('m1-notch')).toHaveCount(1)
+  await expect(page.getByTestId('m1-notch')).toHaveCount(2)
   await expect(page.getByTestId('m1-notch-label')).toHaveCount(0)
   if (process.env.SHOTS) await page.getByTestId('m1-parts').screenshot({ path: `${process.env.SHOTS}/zone-low-${test.info().project.name}.png` })
 
   // At the traverse height: still there.
   printer.report(at([100, 100, 6]))
   await page.waitForTimeout(300)
-  await expect(page.getByTestId('m1-notch')).toHaveCount(1)
+  await expect(page.getByTestId('m1-notch')).toHaveCount(2)
   expect(printer.gcode).toEqual([])
 })

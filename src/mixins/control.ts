@@ -28,6 +28,7 @@ import {
 } from '@/services/control/model'
 import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
+import { M1_KEEP_OUT_SHAPES } from '@/services/control/notch-shape'
 import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, readNoGo, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
 import { clearPendingLoadedColour, pendingLoadedColour, setPendingLoadedColour } from '@/services/control/loaded-colour'
 import Vue from 'vue'
@@ -480,7 +481,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   get noGo (): NoGoConfig | null | 'invalid' {
     const settings = this.$store.state.printer.printer.configfile?.settings
     if (!settings || !Object.keys(settings).length) return 'invalid'
-    return readNoGo(settings.bed_mesh)
+    return readNoGo(settings.bed_mesh, M1_KEEP_OUT_SHAPES)
   }
 
   /**

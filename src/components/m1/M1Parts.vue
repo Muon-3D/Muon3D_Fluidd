@@ -176,6 +176,7 @@ import M1PartOptions from './M1PartOptions.vue'
 import M1Screen from './M1Screen.vue'
 import { PART_IDS, PART_NAMES, type PartId } from '@/services/m1-3d/parts'
 import { axisEdges, boundCorners } from '@/services/m1-3d/drag-bounds'
+import { outlinePath } from '@/services/control/notch-shape'
 import { KnobWheel } from '@/services/m1-3d/knob'
 import { HEAD_PLANE_Y, clampMm, headToWorld, plateDragZ, plateTopForZ, releasePlace, ticks, worldToHead, zForPlateTop } from '@/services/m1-3d/drag-map'
 import type { M1Viewer } from '@/services/m1-3d/viewer'
@@ -690,10 +691,11 @@ export default class M1Parts extends Mixins(ControlMixin) {
       // Written only when a mark moves, so an idle top-down view doesn't render every frame.
       if (JSON.stringify(next) !== JSON.stringify(this.axisMarks)) this.axisMarks = next
       const noGo = this.noGo
-      const regions = noGo && noGo !== 'invalid' ? noGo.regions : []
+      // The real outlines (the slicer's), not the printer's clamp rectangle.
+      const shapes = noGo && noGo !== 'invalid' ? noGo.shapes ?? [] : []
       const bounds = {
         corners: boundCorners(lo, hi, screen),
-        notch: regions.map(r => boundCorners(r.min, r.max, screen, true)).filter(Boolean)
+        notch: shapes.map(o => outlinePath(o, screen)).filter(Boolean)
       }
       if (JSON.stringify(bounds) !== JSON.stringify(this.boundsPx)) this.boundsPx = bounds
     } else {

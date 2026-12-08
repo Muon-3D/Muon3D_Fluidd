@@ -1,0 +1,75 @@
+/**
+ * Point-in-shape tests for the M1's real keep-out outlines (m1-keep-out.ts,
+ * generated from the slicer): a rounded notch and a curved outcrop, not a
+ * rectangle. Pure maths in the printer's X/Y millimetres.
+ */
+import { M1_CUTTER_OUTLINE, M1_NOTCH_OUTLINE } from './m1-keep-out'
+
+export type XY = readonly [number, number]
+
+/** A closed outline, each edge running from a point to the next and the last back to the first. */
+export type Outline = ReadonlyArray<XY>
+
+/** The outlines Control draws and keeps the nozzle out of (low down) on an M1. */
+export const M1_KEEP_OUT_SHAPES: ReadonlyArray<Outline> = [M1_NOTCH_OUTLINE, M1_CUTTER_OUTLINE]
+
+/** Is the point inside the outline (even-odd rule; a point on the edge counts as inside)? */
+export function pointInOutline (p: XY, outline: Outline): boolean {
+  let inside = false
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const a = outline[i]
+    const b = outline[j]
+    if (distToSegment(p, a, b) === 0) return true
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) inside = !inside
+  }
+  return inside
+}
+
+/** Distance from a point to the segment a-b. */
+export function distToSegment (p: XY, a: XY, b: XY): number {
+  const dx = b[0] - a[0]
+  const dy = b[1] - a[1]
+  const len2 = dx * dx + dy * dy
+  const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2))
+  return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy))
+}
+
+const cross = (o: XY, a: XY, b: XY) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+
+/** Do the segments a-b and c-d cross or touch? */
+export function segmentsIntersect (a: XY, b: XY, c: XY, d: XY): boolean {
+  const d1 = cross(c, d, a)
+  const d2 = cross(c, d, b)
+  const d3 = cross(a, b, c)
+  const d4 = cross(a, b, d)
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))
+}
+
+/** Is the point inside the outline or within `pad` mm of its edge? */
+export function nearOutline (p: XY, outline: Outline, pad: number): boolean {
+  if (pointInOutline(p, outline)) return true
+  if (!(pad > 0)) return false
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    if (distToSegment(p, outline[i], outline[j]) <= pad) return true
+  }
+  return false
+}
+
+/** Does the straight path a-b enter the outline, or come within `pad` mm of its edge? */
+export function pathNearOutline (a: XY, b: XY, outline: Outline, pad: number): boolean {
+  if (nearOutline(a, outline, pad) || nearOutline(b, outline, pad)) return true
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const c = outline[i]
+    const d = outline[j]
+    if (segmentsIntersect(a, b, c, d)) return true
+    if (pad > 0 && (distToSegment(c, a, b) <= pad || distToSegment(d, a, b) <= pad)) return true
+  }
+  return false
+}
+
+/** An SVG path (`M x y L ... Z`) for an outline, each point mapped by `project` (null when off-screen gives ''). */
+export function outlinePath (outline: Outline, project: (x: number, y: number) => { x: number, y: number } | null): string {
+  const pts = outline.map(p => project(p[0], p[1]))
+  if (pts.some(p => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y))) return ''
+  return `M${(pts as Array<{ x: number, y: number }>).map(p => `${Math.round(p.x * 10) / 10} ${Math.round(p.y * 10) / 10}`).join('L')}Z`
+}

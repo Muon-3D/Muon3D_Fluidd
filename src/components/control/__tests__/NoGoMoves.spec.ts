@@ -45,8 +45,8 @@ describe('hand moves and the bed notch', () => {
 
   it('lifts for a jog step that crosses the notch', () => {
     const s = show([70, 7, 1])
-    s.vm.moveBy('X', 60)
-    expect(moves()).toEqual(['G1 Z6 F600', 'G1 X130 Y7 F7800', 'G1 Z1 F600'])
+    s.vm.moveBy('X', 75)
+    expect(moves()).toEqual(['G1 Z6 F600', 'G1 X145 Y7 F7800', 'G1 Z1 F600'])
     s.wrapper.destroy()
   })
 

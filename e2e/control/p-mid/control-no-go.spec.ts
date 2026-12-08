@@ -44,20 +44,22 @@ test('a jog that would end over the notch is refused, says why, and sends nothin
   expect(printer.gcode).toEqual([])
 })
 
-test('the notch is drawn at its real size and labelled "notch", with no band around it', async ({ page, open }) => {
+test('the slicer's notch outline is drawn at its real size and labelled "notch", with no band and no Klipper rectangle', async ({ page, open }) => {
   await usePrinter(page, PRESETS.idleHomed({ position: [150, 100, 10] }))
   await open('/control')
   const pad = page.getByTestId('move-trackpad')
   const notch = page.getByTestId('trackpad-notch')
-  await expect(notch).toHaveText('notch')
+  await expect(page.getByTestId('trackpad-notch-label')).toHaveText('notch')
+  await expect(page.getByTestId('trackpad-outcrop')).toHaveCount(1)
   await expect(pad.getByText(/no-go/i)).toHaveCount(0)
   const [p, n] = [await pad.boundingBox(), await notch.boundingBox()]
   if (!p || !n) throw new Error('no trackpad')
-  // 200 mm bed: x 75–125 centred on the Y=0 edge, 34 mm deep.
-  expect(Math.abs((n.x - p.x) / p.width * 200 - 75)).toBeLessThan(1)
-  expect(Math.abs(n.width / p.width * 200 - 50)).toBeLessThan(1)
-  expect(Math.abs(n.height / p.height * 200 - 34)).toBeLessThan(1)
+  // 200 mm bed, the slicer's outline (KAN-9225): x 80.5–119.5 on the Y=0 edge, 27.084 mm deep. Not Klipper's 75–125 x 34 rectangle.
+  expect(Math.abs((n.x - p.x) / p.width * 200 - 80.5)).toBeLessThan(1)
+  expect(Math.abs(n.width / p.width * 200 - 39)).toBeLessThan(1)
+  expect(Math.abs(n.height / p.height * 200 - 27.084)).toBeLessThan(1)
   await expect(page.locator('.tpad__band')).toHaveCount(0)
+  if (process.env.SHOTS) await pad.screenshot({ path: `${process.env.SHOTS}/trackpad-${test.info().project.name}.png` })
 })
 
 test('a low jog inside the old zone but outside the notch is one plain move', async ({ page, open }) => {
@@ -93,12 +95,12 @@ test('the notch is read live from the printer: another size and height are drawn
   const printer = await usePrinter(page, status)
   await open('/control')
   const pad = page.getByTestId('move-trackpad')
+  // The drawn notch is the slicer's outline whatever the printer's rectangle says; the rectangle is only the planner's clamp, below.
   const notch = page.getByTestId('trackpad-notch')
-  await expect(notch).toHaveText('notch')
+  await expect(page.getByTestId('trackpad-notch-label')).toHaveText('notch')
   const [p, n] = [await pad.boundingBox(), await notch.boundingBox()]
   if (!p || !n) throw new Error('no trackpad')
-  expect(Math.abs((n.x - p.x) / p.width * 200 - 20)).toBeLessThan(1)
-  expect(Math.abs(n.width / p.width * 200 - 40)).toBeLessThan(1)
+  expect(Math.abs((n.x - p.x) / p.width * 200 - 80.5)).toBeLessThan(1)
   // Z 2 is within this notch's height (3): a jog that ends inside it is refused.
   await chooseStep(page, '50 mm')
   await page.getByRole('button', { name: 'Head right (X+)' }).click()

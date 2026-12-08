@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest'
+import { M1_CUTTER_OUTLINE, M1_NOTCH_OUTLINE, M1_KEEP_OUT_SOURCE } from '../m1-keep-out'
+import { M1_KEEP_OUT_SHAPES, nearOutline, outlinePath, pathNearOutline, pointInOutline, segmentsIntersect, type Outline } from '../notch-shape'
+import { planMove, readNoGo, zNudgeRefusal, type Limits, type NoGoConfig } from '../safe-move'
+
+const SQUARE: Outline = [[0, 0], [10, 0], [10, 10], [0, 10]]
+// An L: the square's top-right quarter is missing, so a rectangle test would call it inside.
+const L: Outline = [[0, 0], [10, 0], [10, 5], [5, 5], [5, 10], [0, 10]]
+
+describe('the vendored slicer outlines', () => {
+  it('came from a pinned slicer commit', () => {
+    expect(M1_KEEP_OUT_SOURCE).toMatch(/^[0-9a-f]{40}$/)
+  })
+
+  it('has the rounded notch at x 80.5-119.5, y 0-27.084 on the front edge', () => {
+    const xs = M1_NOTCH_OUTLINE.map(p => p[0])
+    const ys = M1_NOTCH_OUTLINE.map(p => p[1])
+    expect([Math.min(...xs), Math.max(...xs)]).toEqual([80.5, 119.5])
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([0, 27.084])
+  })
+
+  it('has the curved outcrop beside it, x 94.505-137.679, y 0-11', () => {
+    const xs = M1_CUTTER_OUTLINE.map(p => p[0])
+    const ys = M1_CUTTER_OUTLINE.map(p => p[1])
+    expect([Math.min(...xs), Math.max(...xs)]).toEqual([94.505, 137.679])
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([0, 11])
+  })
+
+  it('is not a rectangle: the notch\'s corners are rounded', () => {
+    expect(pointInOutline([81, 26], M1_NOTCH_OUTLINE)).toBe(false) // inside the bounding box, in the rounded-off corner
+    expect(pointInOutline([100, 20], M1_NOTCH_OUTLINE)).toBe(true)
+    expect(pointInOutline([81, 5], M1_NOTCH_OUTLINE)).toBe(true)
+  })
+
+  it('has an outcrop that sticks out past the notch on the right, low down', () => {
+    expect(pointInOutline([130, 3], M1_NOTCH_OUTLINE)).toBe(false)
+    expect(pointInOutline([130, 3], M1_CUTTER_OUTLINE)).toBe(true)
+    expect(pointInOutline([130, 9], M1_CUTTER_OUTLINE)).toBe(false) // the curve falls away
+    expect(M1_KEEP_OUT_SHAPES).toHaveLength(2)
+  })
+})
+
+describe('point in shape', () => {
+  it('uses the outline, not its bounding box', () => {
+    expect(pointInOutline([2, 8], L)).toBe(true)
+    expect(pointInOutline([8, 8], L)).toBe(false)
+    expect(pointInOutline([8, 2], L)).toBe(true)
+  })
+
+  it('counts the edge and corners as inside', () => {
+    expect(pointInOutline([5, 0], SQUARE)).toBe(true)
+    expect(pointInOutline([10, 10], SQUARE)).toBe(true)
+    expect(pointInOutline([10.01, 5], SQUARE)).toBe(false)
+  })
+
+  it('grows by a margin measured from the edge', () => {
+    expect(nearOutline([11.5, 5], SQUARE, 2)).toBe(true)
+    expect(nearOutline([12.5, 5], SQUARE, 2)).toBe(false)
+    expect(nearOutline([8, 8], L, 2)).toBe(false) // 3 mm from the L's inner corner
+    expect(nearOutline([7, 7], L, 2.9)).toBe(true)
+  })
+})
+
+describe('a path against a shape', () => {
+  it('detects a crossing with both ends outside', () => {
+    expect(pathNearOutline([-5, 5], [15, 5], SQUARE, 0)).toBe(true)
+    expect(segmentsIntersect([-5, 5], [15, 5], [0, 0], [0, 10])).toBe(true)
+  })
+
+  it('passes through the missing corner of the L', () => {
+    expect(pathNearOutline([6, 11], [11, 6], L, 0)).toBe(false)
+    expect(pathNearOutline([6, 11], [11, 6], L, 2)).toBe(true)
+  })
+
+  it('misses a shape that is clear of it', () => {
+    expect(pathNearOutline([20, 0], [20, 10], SQUARE, 2)).toBe(false)
+    expect(pathNearOutline([13, 0], [13, 10], SQUARE, 2)).toBe(false)
+    expect(pathNearOutline([11.9, 0], [11.9, 10], SQUARE, 2)).toBe(true)
+  })
+})
+
+describe('outlinePath', () => {
+  it('maps each point and closes', () => {
+    expect(outlinePath(SQUARE, (x, y) => ({ x: x * 2, y: y + 1 }))).toBe('M0 1L20 1L20 11L0 11Z')
+    expect(outlinePath(SQUARE, () => null)).toBe('')
+  })
+})
+
+describe('the planner keeps out of the real outline, and Klipper\'s rectangle stays a clamp', () => {
+  const LIMITS: Limits = { min: [0, 0, 0], max: [200, 180, 180] }
+  const bedMesh = { no_go_region_1_min: [75, 0], no_go_region_1_max: [125, 34], no_go_traverse_z: 6 }
+  const noGo = readNoGo(bedMesh, M1_KEEP_OUT_SHAPES) as NoGoConfig
+  const high = { x: 100, y: 60, z: 1 }
+
+  it('refuses a low move that ends inside the notch', () => {
+    const plan = planMove(high, { x: 100, y: 15, z: 1 }, noGo, LIMITS)
+    expect(plan.ok).toBe(false)
+  })
+
+  it('allows a low move into the rounded-off corner, which the notch bounding box would have refused', () => {
+    // Klipper's rectangle moved out of the way, so only the shape judges: (81, 27) is in the notch's bounding box but 4+ mm outside its outline.
+    const shapeOnly = readNoGo({ ...bedMesh, no_go_region_1_min: [200, 170], no_go_region_1_max: [201, 171] }, M1_KEEP_OUT_SHAPES)
+    expect(nearOutline([81, 27], M1_NOTCH_OUTLINE, 2)).toBe(false)
+    expect(planMove({ x: 60, y: 31, z: 1 }, { x: 81, y: 27, z: 1 }, shapeOnly, LIMITS).ok).toBe(true)
+  })
+
+  it('keeps the Klipper rectangle as a clamp: a spot inside it but clear of both outlines is still refused', () => {
+    const plan = planMove({ x: 60, y: 31, z: 1 }, { x: 78, y: 31, z: 1 }, noGo, LIMITS)
+    expect(plan.ok).toBe(false)
+    expect(pointInOutline([78, 31], M1_NOTCH_OUTLINE)).toBe(false)
+    expect(nearOutline([78, 31], M1_NOTCH_OUTLINE, 2)).toBe(false)
+  })
+
+  it('refuses the outcrop beside the notch, outside Klipper\'s rectangle', () => {
+    const plan = planMove({ x: 150, y: 3, z: 1 }, { x: 132, y: 3, z: 1 }, noGo, LIMITS)
+    expect(plan.ok).toBe(false)
+  })
+
+  it('lifts over a low path that crosses the outcrop beyond the rectangle', () => {
+    const plan = planMove({ x: 150, y: 3, z: 1 }, { x: 90, y: 40, z: 1 }, noGo, LIMITS)
+    expect(plan.ok && plan.lifted).toBe(true)
+  })
+
+  it('is a plain move high up, over the outline', () => {
+    const plan = planMove({ x: 150, y: 3, z: 10 }, { x: 132, y: 3, z: 10 }, noGo, LIMITS)
+    expect(plan).toEqual({ ok: true, steps: [{ X: 132, Y: 3, Z: 10 }], lifted: false })
+  })
+
+  it('stops a low Z-nudge down over the outcrop', () => {
+    expect(zNudgeRefusal({ x: 132, y: 3, z: 3 }, -1, noGo)).toMatch(/over the bed notch/)
+    expect(zNudgeRefusal({ x: 150, y: 50, z: 3 }, -1, noGo)).toBe('')
+  })
+})

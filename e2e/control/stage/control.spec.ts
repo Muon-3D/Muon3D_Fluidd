@@ -89,11 +89,11 @@ test.describe('Movement', () => {
     expect(Math.abs(box.width / box.height - 1)).toBeLessThan(0.02)
     const notch = await page.getByTestId('trackpad-notch').boundingBox()
     if (!notch) throw new Error('no notch drawn')
-    // x 75–125 on the Y=0 edge, which is the top (the back) as the jog keys say: Y− is up.
-    expect(Math.abs((notch.x - box.x) / box.width * BED - 75)).toBeLessThan(1)
-    expect(Math.abs(notch.width / box.width * BED - 50)).toBeLessThan(1)
+    // The slicer's outline, x 80.5–119.5 on the Y=0 edge (the top, the back, as the jog keys say: Y− is up), 27.084 mm deep.
+    expect(Math.abs((notch.x - box.x) / box.width * BED - 80.5)).toBeLessThan(1)
+    expect(Math.abs(notch.width / box.width * BED - 39)).toBeLessThan(1)
     expect(Math.abs(notch.y - box.y)).toBeLessThan(1)
-    expect(Math.abs(notch.height / box.height * BED - 34)).toBeLessThan(1)
+    expect(Math.abs(notch.height / box.height * BED - 27.084)).toBeLessThan(1)
     await expect(page.getByRole('button', { name: 'Head back (Y−)' })).toBeVisible()
   })
 
