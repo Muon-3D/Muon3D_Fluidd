@@ -23,6 +23,7 @@ let account = currentAccount().id
 
 onAccountCleared(next => {
   if (next.id === account) return
+  const previous = account
   account = next.id
   listing?.abort()
   details?.abort()
@@ -34,6 +35,9 @@ onAccountCleared(next => {
   orgState.org = null
   orgState.loading = false
   orgState.error = null
+  // After a reload `account` is still the signed-out value the module captured at import, so the first
+  // sign-in is not an account change: keep the saved org. Only a known account that left forgets it.
+  if (previous === null) return
   try {
     localStorage.removeItem(ACTIVE_KEY)
   } catch {
