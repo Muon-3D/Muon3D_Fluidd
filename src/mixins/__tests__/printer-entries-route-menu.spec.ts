@@ -7,7 +7,7 @@ import PrinterEntriesMixin, { liveRouteOf } from '../printer-entries'
 import { carryOverBluetooth, undoCarry } from './bleCarrying'
 import { EID, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 import * as link from '@/services/muon-ble/link'
-import { nearbyState } from '@/services/muon-ble/nearby'
+import * as nearby from '@/services/muon-ble/nearby'
 import { chooseRouteMode, routeMode } from '@/services/muon-cloud/route-choice'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { printerDirectory, type CardAction, type DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -32,7 +32,7 @@ const entry = (over: Partial<DirectoryEntry> = {}): DirectoryEntry => ({
 const ids = (a: CardAction[]) => a.map(x => x.id).filter(id => id.startsWith('connect-'))
 
 beforeEach(() => {
-  nearbyState.support = 'supported'
+  nearby.nearbyState.support = 'supported'
   discoveryState.cloud = []
   discoveryState.cloudChecked = true
 })
@@ -97,6 +97,68 @@ describe('routes for a printer you do not own', () => {
     const found = entry({ section: 'found', cloud: undefined, linkedTo: 'none', nearby: { device: {} } as DirectoryEntry['nearby'] })
     const all = methods.foundActions.call({ askAction: methods.askAction }, found) as CardAction[]
     expect(ids(all)).toContain('connect-bluetooth')
+  })
+
+  it.each([null, 'guest@example.test', 'another@example.test'])('offers both nearby routes and keeps discovered printers reachable for %s', email => {
+    const now = Date.now()
+    const host = '192.168.1.20'
+    const boxwood = { host, apiUrl: `http://${host}`, endpointId: 'boxwood-id', name: 'Boxwood', link: { phase: 'linked' as const, account: 'owner@example.test' }, health: { state: 'ready' as const, checkedAt: now } }
+    const sloe = { printerId: 'sloe-id', name: 'Sloe', model: 'M1', linked: true, localAddrs: ['192.168.1.21'] }
+    const directory = printerDirectory({
+      account: [],
+      status: {},
+      email,
+      saved: [],
+      found: [boxwood],
+      nearby: [{ deviceId: 'radio', device: {} as NonNullable<DirectoryEntry['nearby']>['device'], endpointId: sloe.printerId, display: 'Sloe', localName: 'sloe', advert: null, heardAt: now }],
+      cloudNearby: [sloe],
+      activeCloudId: null,
+      local: null,
+      searching: false,
+      now
+    })
+    expect(directory.cloud).toEqual([])
+    expect(directory.found.map(e => [e.name, e.health, e.linkedTo])).toEqual([
+      ['Boxwood', 'online', 'other'],
+      ['Sloe', 'available', 'other']
+    ])
+    for (const found of directory.found) {
+      const actions = methods.foundActions.call({ askAction: methods.askAction }, found) as CardAction[]
+      expect(actions.filter(a => a.id.startsWith('connect-'))).toMatchObject([
+        { id: 'connect-local', disabled: false },
+        { id: 'connect-bluetooth', disabled: false }
+      ])
+    }
+  })
+
+  it('does not offer a local route when a printer has only been heard over Bluetooth', () => {
+    const found = entry({ section: 'found', cloud: undefined, linkedTo: 'other', nearby: { device: {} } as DirectoryEntry['nearby'] })
+    const actions = methods.foundActions.call({ askAction: methods.askAction }, found) as CardAction[]
+    expect(ids(actions)).toEqual(['connect-bluetooth'])
+  })
+
+  it.each(['picked', 'cancelled', 'wrong device'])('handles a %s chooser for a Bluetooth sighting with no full ID', async outcome => {
+    const sighting = { deviceId: 'boxwood', device: {} as nearby.NearbyPrinter['device'], advert: { endpointPrefix: 'p1' } } as nearby.NearbyPrinter
+    vi.spyOn(nearby, 'lookNearby').mockImplementation(async () => {
+      if (outcome === 'cancelled') return null
+      sighting.endpointId = outcome === 'wrong device' ? 'p2' : 'p1'
+      return sighting
+    })
+    const found = entry({ section: 'found', cloud: undefined, endpointId: null, linkedTo: 'other', nearby: sighting })
+    const vm = { connectCloud: vi.fn(), connectOverBluetooth: methods.connectOverBluetooth, notice: null }
+    await methods.onAction.call(vm, found, 'connect-bluetooth')
+    if (outcome === 'picked') {
+      expect(vm.connectCloud).toHaveBeenCalledWith(expect.objectContaining({ endpointId: 'p1' }), sighting.device, false)
+    } else {
+      expect(vm.connectCloud).not.toHaveBeenCalled()
+      if (outcome === 'wrong device') expect(vm.notice).toContain("That device isn't Boxwood")
+    }
+  })
+
+  it('does not retry Bluetooth for a printer without an endpoint ID', async () => {
+    const connectOverBluetooth = vi.fn()
+    await methods.onAction.call({ connectOverBluetooth }, entry({ cloud: undefined, endpointId: null }), 'retry-bluetooth')
+    expect(connectOverBluetooth).not.toHaveBeenCalled()
   })
 
   it('choosing Bluetooth for it holds Bluetooth, with no account', async () => {
