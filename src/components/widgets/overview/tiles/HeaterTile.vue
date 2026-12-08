@@ -56,6 +56,8 @@
       <div
         :key="panelTarget"
         class="hp"
+        :class="{ 'hp--hl': targetHighlighted }"
+        @focusin="targetHighlighted = false"
       >
         <div class="hp__card hp__card--read">
           <div class="hp__top">
@@ -131,11 +133,12 @@
               type="button"
               class="ot__row"
               :disabled="!controlReady || !canLoad"
+              :title="loadWhy"
               data-tid="heater-load"
               @click="runFilament('load')"
             >
               <frame-icon
-                name="spool"
+                name="download"
                 small
               />Load filament
             </button>
@@ -143,11 +146,12 @@
               type="button"
               class="ot__row"
               :disabled="!controlReady || !canUnload"
+              :title="unloadWhy"
               data-tid="heater-unload"
               @click="runFilament('unload')"
             >
               <frame-icon
-                name="spool"
+                name="upload"
                 small
               />Unload filament
             </button>
@@ -212,6 +216,8 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
   @Prop({ type: String, default: 'hotend' }) readonly kind!: Kind
 
   open = false
+  /** Touch: the target is shown selected without focus, so no soft keyboard opens. */
+  targetHighlighted = false
 
   @Watch('panelTarget')
   closeOnSwitch () { this.open = false }
@@ -275,20 +281,36 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
   get canLoad (): boolean { return 'command' in this.loadPlan }
   get canUnload (): boolean { return 'command' in this.unloadPlan }
 
+  get loadWhy (): string { return this.canLoad ? '' : 'Not available now: the printer is busy, or this needs the nozzle to heat first.' }
+  get unloadWhy (): string { return this.canUnload ? '' : 'Not available now: the printer is busy, or this needs the nozzle to heat first.' }
+
   async runFilament (which: 'load' | 'unload') {
     this.open = false
     await this.runFilamentPlan(which)
   }
 
-  /** Click opens the popup with the target selected, ready to type over. */
+  /**
+   * Desktop: the target is focused and selected on open (Jack: ready to type
+   * over). Touch (cos, Q19): selected but not focused until tapped, so no soft
+   * keyboard covers the popup. One line to flip if focus is wanted everywhere.
+   */
+  shouldAutofocusTarget (): boolean {
+    return !(typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)')?.matches)
+  }
+
   @Watch('open')
   focusTarget (open: boolean) {
+    this.targetHighlighted = false
     if (!open) return
     this.$nextTick(() => {
       const input = this.$el.querySelector<HTMLInputElement>('.hp .numfield input')
       if (!input) return
-      input.focus()
-      input.select()
+      if (this.shouldAutofocusTarget()) {
+        input.focus()
+        input.select()
+      } else {
+        this.targetHighlighted = true
+      }
       const pop = this.$el.querySelector<HTMLElement>('.ot__pop')
       pop?.scrollIntoView?.({ block: 'nearest' })
     })
@@ -303,18 +325,24 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
 .ht__spark { display: block; margin-top: 6px; }
 @media (max-width: 599px) { .ht .ot__state { display: none; } }
 .ht--disconnected { outline: 1px solid var(--m3d-danger); outline-offset: -1px; }
-.hp__top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.hp__now { font-family: var(--m3d-font-rounded); font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hp__top { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.hp__top .numfield { min-width: 0; flex: 0 1 auto; max-width: 100%; }
+.hp--hl .numfield input { background: var(--m3d-accent-soft, rgba(125, 211, 200, 0.28)); border-radius: 6px; }
+.hp__now { min-width: 0; font-family: var(--m3d-font-rounded); font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.hp__now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) { .hp__card--read { gap: 6px; padding: 8px 10px; } .hp__now { font-size: 22px; } .hp__now small { display: none; } }
 .hp__now small { margin-left: 6px; color: var(--m3d-text-muted); font-size: 12px; font-weight: 500; }
 .ht__inline { margin-top: 8px; }
 .hp__presets { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; border-radius: 16px; background: var(--m3d-surface-2); }
 .hp__preset { flex: 1 1 auto; min-height: 32px; padding: 0 10px; border-radius: 12px; color: var(--m3d-text-muted); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .hp__preset:disabled { opacity: 0.45; cursor: default; }
+.hp__card--read .hp__presets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.hp__card--read .hp__preset { flex: 0 0 auto; }
 .hp__preset--on { background: var(--m3d-accent); color: var(--m3d-on-accent, #00201e); }
 /* KAN-9252: the popup over the tile is no bigger than the tile (current and target, the presets), and the options sit in their own card under it. On a phone it is anchored to the tile and scrolls with the page. */
 .ht .ot__pop { scroll-margin-bottom: 96px; width: 100%; max-width: 100%; padding: 0; gap: 8px; box-sizing: border-box; background: none; box-shadow: none; border-radius: 0; }
 .hp { display: flex; flex-direction: column; gap: 8px; }
-.hp__card { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 22px; background: var(--m3d-surface); box-shadow: var(--m3d-shadow-float), inset 0 0 0 1px var(--m3d-border-strong); }
+.hp__card { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 22px; background: var(--m3d-surface); box-shadow: var(--m3d-shadow-float), inset 0 0 0 1px var(--m3d-border-strong); }
 .ot__rows.hp__card { gap: 0; padding: 6px; }
 @media (max-width: 599px) {
   .ht .ot__pop { position: absolute; top: calc(100% + 8px); right: 0; bottom: auto; left: 0; width: auto; max-height: none; overflow: visible; z-index: 8; }

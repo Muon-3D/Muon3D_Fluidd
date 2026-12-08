@@ -132,4 +132,67 @@ describe('HeaterTile', () => {
     expect(s.find('[data-tid="heater-spark"]').exists()).toBe(false)
     s.destroy()
   })
+
+  it('Load sends the load command and closes the popup', async () => {
+    const store = tileStore()
+    Vue.set(store.getters, 'macros/getMacros', [{ name: 'LOAD_FILAMENT', config: { gcode: '' } }, { name: 'UNLOAD_FILAMENT', config: { gcode: '' } }])
+    const w = mountHeater(store, 'hotend')
+    await w.find('[data-tid="tile-door"]').trigger('click')
+    await w.find('[data-tid="heater-load"]').trigger('click')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(sent().length).toBe(1)
+    expect(sent()[0]).toMatch(/LOAD_FILAMENT/)
+    expect(w.find('.hp').exists()).toBe(false)
+    w.destroy()
+  })
+
+  it('Load and Unload are disabled, with a reason, while printing', async () => {
+    const w = mountHeater(tileStore({ printing: true }), 'hotend')
+    await w.find('[data-tid="tile-door"]').trigger('click')
+    for (const tid of ['heater-load', 'heater-unload']) {
+      const b = w.find(`[data-tid="${tid}"]`)
+      expect(b.attributes('disabled')).toBeDefined()
+      expect(b.attributes('title')).toMatch(/Not available now/)
+      await b.trigger('click')
+    }
+    expect(sent()).toEqual([])
+    w.destroy()
+  })
+
+  it('Escape or a click outside sends no target', async () => {
+    const w = mount(HeaterTile, { ...tileMount(tileStore()), propsData: { kind: 'hotend' }, attachTo: document.body })
+    await w.find('[data-tid="tile-door"]').trigger('click')
+    await w.vm.$nextTick()
+    await w.find('section').trigger('keydown', { key: 'Escape' })
+    expect(w.find('.hp').exists()).toBe(false)
+    await w.find('[data-tid="tile-door"]').trigger('click')
+    document.body.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    await w.vm.$nextTick()
+    expect(sent().filter(c => c.startsWith('SET_HEATER_TEMPERATURE'))).toEqual([])
+    w.destroy()
+  })
+
+  describe('target focus on open (cos Q19)', () => {
+    const withPointer = (coarse: boolean) => { window.matchMedia = ((q: string) => ({ matches: coarse && q.includes('coarse'), media: q, addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {} })) as any }
+    const open = async (coarse: boolean) => {
+      withPointer(coarse)
+      const w = mount(HeaterTile, { ...tileMount(tileStore()), propsData: { kind: 'hotend' }, attachTo: document.body })
+      await w.find('[data-tid="tile-door"]').trigger('click')
+      await w.vm.$nextTick(); await w.vm.$nextTick()
+      return w
+    }
+    it('touch: highlighted but not focused', async () => {
+      const w = await open(true)
+      const input = w.find('input[aria-label="Hotend target"]').element
+      expect(document.activeElement).not.toBe(input)
+      expect(w.find('.hp').classes()).toContain('hp--hl')
+      w.destroy()
+    })
+    it('desktop: focused and selected', async () => {
+      const w = await open(false)
+      expect(document.activeElement).toBe(w.find('input[aria-label="Hotend target"]').element)
+      expect(w.find('.hp').classes()).not.toContain('hp--hl')
+      w.destroy()
+    })
+  })
 })
