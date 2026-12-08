@@ -47,13 +47,19 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
   // identity registered after this answers first. (`database: true` on usePrinter would be answered by this first: not used here.)
   if (mode !== 'unsupported') {
     await page.route(new RegExp(`^http://localhost:${MOCK_PORT}/`), async route => {
-      const response = await route.fetch()
-      const headers = { ...response.headers(), 'access-control-allow-origin': '*' }
-      if (/\/printer\/objects\//.test(route.request().url())) {
-        delete (headers as Record<string, string>)['content-length']
-        return route.fulfill({ response, headers, body: idle(await response.text()) })
+      try {
+        const response = await route.fetch()
+        const headers = { ...response.headers(), 'access-control-allow-origin': '*' }
+        if (/\/printer\/objects\//.test(route.request().url())) {
+          delete (headers as Record<string, string>)['content-length']
+          return await route.fulfill({ response, headers, body: idle(await response.text()) })
+        }
+        await route.fulfill({ response, headers })
+      } catch {
+        // The test ended or the page went away while this was in flight (the fetched response is disposed and the
+        // request can't be answered): teardown, not the test's failure, so it must not throw out of the handler.
+        await route.abort().catch(() => {})
       }
-      await route.fulfill({ response, headers })
     })
   }
   if (mode !== 'unsupported') {

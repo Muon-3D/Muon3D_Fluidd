@@ -16,16 +16,28 @@ const cache = new Map<string, Entry>()
 /** What vite serves from source: never an API call, never config.json. */
 const MODULE = /^\/(src\/|node_modules\/|@vite\/|@fs\/|@id\/|assets\/|fonts\/|img\/)|\.(css|svg|woff2?|png|glb)(\?|$)/
 
-export async function cacheModules (context: BrowserContext, origin: string) {
-  await context.route(url => url.origin === origin && MODULE.test(url.pathname + url.search), async route => {
+/** True for a path (with its query) that vite serves from source, so `cacheModules` answers it. */
+export function isModule (pathAndSearch: string) {
+  return MODULE.test(pathAndSearch)
+}
+
+/**
+ * `as` is for a page served under another origin than vite's (a hosted https origin whose requests a spec proxies to
+ * vite): its module requests are asked of `origin` and share the cache, keyed by vite's URL. A spec's own page.route
+ * for that origin must `route.fallback()` those requests, or it answers them first, uncached (KAN-9272).
+ */
+export async function cacheModules (context: BrowserContext, origin: string, as = origin) {
+  await context.route(url => url.origin === as && MODULE.test(url.pathname + url.search), async route => {
     try {
       const request = route.request()
       if (request.method() !== 'GET') return await route.fallback()
-      const key = request.url()
+      const url = new URL(request.url())
+      const key = `${origin}${url.pathname}${url.search}`
       const hit = cache.get(key)
       if (hit) return await route.fulfill(hit)
       // A reset connection (vite busy) is not this test's failure: let the browser ask vite itself, uncached.
-      const response = await route.fetch().catch(() => null)
+      // (For a page under another origin there is no such second route: the browser would ask the hosted name.)
+      const response = await route.fetch({ url: key, maxRetries: as === origin ? 0 : 3 }).catch(() => null)
       if (!response) return await route.fallback()
       if (response.status() !== 200) return await route.fulfill({ response })
       const entry = { status: response.status(), headers: response.headers(), body: await response.body() }

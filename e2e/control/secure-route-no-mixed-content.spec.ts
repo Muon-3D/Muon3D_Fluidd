@@ -8,8 +8,10 @@
  * (e2e/fakes/secure-printer.ts), and every request and websocket the page makes after it is connected is recorded.
  * Desktop and phone both run it.
  */
+import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
+import { cacheModules, isModule } from '../module-cache'
 import { CONSOLE } from '../fakes/console'
 import { lna, lanAsks } from '../fakes/lna'
 import { securePrinter } from '../fakes/secure-printer'
@@ -32,15 +34,32 @@ function webcam (uid: string, streamUrl: string, snapshotUrl: string) {
   }
 }
 
+/**
+ * The page is served at HOSTED, with everything it asks of that origin answered from vite. Its roughly 880 module
+ * requests go through the worker's module cache (e2e/module-cache.ts), as the other specs' do: proxying each one to vite
+ * with route.fetch() put them all on vite at once, uncached, in every test, and one that vite reset (ECONNRESET, a
+ * ClientConnectionResetError in its log) threw out of this handler and left the page waiting (KAN-9272). The few left
+ * (index.html, config.json) are one request each; config.json is read from disk, as in the printerAddress fixture.
+ */
 async function hostedPage (page: Page) {
+  await cacheModules(page.context(), `http://localhost:${VITE_PORT}`, HOSTED)
   await page.route(`${HOSTED}/**`, async route => {
     const url = new URL(route.request().url())
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
-    if (url.pathname !== '/config.json') return route.fulfill({ response })
-    const config = await response.json()
+    if (url.pathname !== '/config.json') {
+      if (isModule(url.pathname + url.search)) return route.fallback()
+      try {
+        const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}`, maxRetries: 3 })
+        return await route.fulfill({ response })
+      } catch {
+        // The page was reloaded or the test ended while this was in flight (the fetched response is disposed and the
+        // request can't be answered): that is the navigation going away, not a failure of this test.
+        return route.abort().catch(() => {})
+      }
+    }
+    const config = JSON.parse(readFileSync(new URL('../../public/config.json', import.meta.url), 'utf8'))
     config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
     config.endpoints = [MOCK]
-    return route.fulfill({ response, json: config })
+    return route.fulfill({ json: config })
   })
 }
 
@@ -79,7 +98,13 @@ function record (page: Page) {
  * What is not https/wss. Once connected by the secure name there is no excuse for any, the mock printer's origin
  * included: the only setup step named is the vite dev server's own reload socket, which exists only under test.
  */
-const SETUP = [new RegExp(`^ws://localhost:${VITE_PORT}/(\\?token=.*)?$`)]
+const SETUP = [
+  new RegExp(`^ws://localhost:${VITE_PORT}/(\\?token=.*)?$`),
+  // The fake relay (e2e/fakes/routes.ts) stands in for the cloud route, which is not http in a real page. It reaches the
+  // mock printer with the browser's own fetch and marks each such request e2e_route=. A poll of it already in flight
+  // when the secure name came up lands after `connected()` on a fast run (KAN-9272): it is the double, not the page.
+  new RegExp(`^http://localhost:${MOCK_PORT}/.*[?&]e2e_route=`)
+]
 function mixed (urls: string[]): string[] {
   return urls.filter(u => /^(http|ws):\/\//i.test(u) && !SETUP.some(re => re.test(u)))
 }
