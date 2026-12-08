@@ -930,7 +930,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     const ask = actions.find(a => a.id === 'ask')
     if (ask) return [{ id: 'ask', label: 'Ask its owner', disabled: ask.disabled }]
     const link = actions.find(a => a.id === 'link')
-    if (link) return [{ id: 'link', label: 'Add', disabled: link.disabled }]
+    if (link) return [{ id: 'link', label: 'Link', disabled: link.disabled }]
     const connect = actions.find(a => a.id === 'connect')
     if (connect) return [{ id: 'connect', label: 'Add', disabled: connect.disabled }]
     return []
