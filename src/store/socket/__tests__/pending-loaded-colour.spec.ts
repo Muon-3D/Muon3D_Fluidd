@@ -45,7 +45,7 @@ describe('socket store clears pendingLoadedColour on disconnect, Klippy reset, a
   })
 
   it('clears pendingLoadedColour on notifyKlippyDisconnected and notifyKlippyShutdown', async () => {
-    vi.spyOn(SocketActions, 'serverInfo').mockImplementation(() => {})
+    vi.spyOn(SocketActions, 'serverInfo').mockImplementation(async () => ({}))
     const { store } = fixture()
 
     setPendingLoadedColour(printer, 'printer-a', '#D13438', '#2F63C6')

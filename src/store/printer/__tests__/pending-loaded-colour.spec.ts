@@ -72,9 +72,9 @@ describe('printer store pendingLoadedColour lifecycle', () => {
   })
 
   it('clears pendingLoadedColour on onPrinterObjectsSubscribe even when status is still at the old baseline', async () => {
-    vi.spyOn(SocketActions, 'serverGcodeStore').mockImplementation(() => {})
-    vi.spyOn(SocketActions, 'printerGcodeHelp').mockImplementation(() => {})
-    vi.spyOn(SocketActions, 'serverTemperatureStore').mockImplementation(() => {})
+    vi.spyOn(SocketActions, 'serverGcodeStore').mockImplementation(async () => {})
+    vi.spyOn(SocketActions, 'printerGcodeHelp').mockImplementation(async () => {})
+    vi.spyOn(SocketActions, 'serverTemperatureStore').mockImplementation(async () => {})
 
     const { store } = fixture()
     setPendingLoadedColour(store.state.printer.printer, 'printer-a', '#D13438', '#2F63C6')
