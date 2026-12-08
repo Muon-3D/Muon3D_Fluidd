@@ -15,7 +15,7 @@ const refreshPrinters = (page: Page) => page.evaluate(async () => {
 async function signOut (page: Page) {
   if (await page.getByTestId('tab-more').isVisible()) await page.getByTestId('tab-more').click()
   await page.getByRole('button', { name: 'Account', exact: true }).click()
-  await page.getByRole('menuitem', { name: /^Sign out/ }).click()
+  await page.getByRole('menu', { name: 'Account', exact: true }).getByTestId('account-sign-out').click()
   await expect(page.getByTestId('signed-out-page')).toBeVisible()
 }
 
