@@ -92,18 +92,6 @@
           Open Files
         </router-link>
         <router-link
-          v-if="settingsSection && settingsSection.id === 'cameras' && !isMobileViewport"
-          :to="addCameraTo"
-          class="cbtn cbtn--primary"
-          data-tid="settings-add-camera"
-        >
-          <frame-icon
-            name="plus"
-            small
-          />
-          Add a camera
-        </router-link>
-        <router-link
           v-if="settingsSection && settingsSection.id === 'timelapse' && !isMobileViewport"
           :to="videosTo"
           class="cbtn cbtn--ghost"
@@ -250,10 +238,6 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
 
   get consoleTo (): string {
     return scopedPath('/console', activeSlug())
-  }
-
-  get addCameraTo (): { path: string, hash: string, query: { add: string } } {
-    return { path: scopedPath('/settings', activeSlug()), hash: '#camera', query: { add: '1' } }
   }
 
   get videosTo (): string {

@@ -46,9 +46,9 @@ test('Developer mode sits below the list, not in it, and opens its own page', as
 test('a section opens under its own title and line; on a phone there is a way back', async ({ page, open, isMobile }) => {
   const printer = await usePrinter(page)
   await open('/settings')
-  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: /^Cameras/ }).click()
-  await expect(page.getByTestId('page-title')).toHaveText('Cameras')
-  if (!isMobile) await expect(page.locator('.app-page-header__subtitle')).toHaveText("The printer's cameras and how they stream")
+  await page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: /^Materials/ }).click()
+  await expect(page.getByTestId('page-title')).toHaveText('Materials')
+  if (!isMobile) await expect(page.locator('.app-page-header__subtitle')).toHaveText('Filament presets and temperatures')
   await expect(page.getByTestId('settings-pane')).toBeVisible()
 
   if (isMobile) {
@@ -57,7 +57,7 @@ test('a section opens under its own title and line; on a phone there is a way ba
     await expect(page.getByTestId('settings-pane')).toHaveCount(0)
   } else {
     // The list stays beside it, the open section marked.
-    await expect(page.getByTestId('settings-cameras')).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByTestId('settings-materials')).toHaveAttribute('aria-current', 'page')
   }
   expect(printer.gcode).toEqual([])
 })
@@ -115,10 +115,15 @@ test('every section row says what it is for, and the page says its settings are 
 
 test('an address with an anchor opens that section, named in the title', async ({ page, open, isMobile }) => {
   await usePrinter(page, {}, { components: ['update_manager'] })
-  await open('/settings#camera')
-  await expect(page.getByTestId('page-title')).toHaveText('Cameras')
+  await open('/settings#presets')
+  await expect(page.getByTestId('page-title')).toHaveText('Materials')
   await expect(page.getByTestId('settings-pane')).toBeVisible()
-  if (!isMobile) await expect(page.getByTestId('settings-cameras')).toHaveAttribute('aria-current', 'page')
+  if (!isMobile) await expect(page.getByTestId('settings-materials')).toHaveAttribute('aria-current', 'page')
+
+  // The removed Cameras section's old address opens General (KAN-9232), not a blank pane.
+  await open('/settings#camera')
+  await expect(page).toHaveURL(/\/settings#general$/)
+  await expect(page.getByTestId('page-title')).toHaveText('General')
 
   await open('/settings#versions')
   await expect(page.getByTestId('page-title')).toHaveText('Updates')
