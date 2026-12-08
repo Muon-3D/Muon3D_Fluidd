@@ -310,7 +310,8 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
 
   /** Whether the printer can remember the material itself (Klipper's [save_variables]; the M1 has it). */
   get savesMaterial (): boolean {
-    return 'save_variables' in this.$store.state.printer.printer
+    const printer = this.$store?.state?.printer?.printer
+    return !!printer && 'save_variables' in printer
   }
 
   /**
@@ -320,8 +321,8 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    */
   get loadedMaterial (): MaterialChoice | null {
     const name = this.savesMaterial
-      ? savedMaterialName(this.$store.state.printer.printer.save_variables?.variables)
-      : (this.$store.state.config.uiSettings.general.loadedMaterial as string | null)
+      ? savedMaterialName(this.$store?.state?.printer?.printer?.save_variables?.variables)
+      : (this.$store?.state?.config?.uiSettings?.general?.loadedMaterial as string | null | undefined) ?? null
     const choice = loadedChoice(this.materialChoices, name)
     const colour = this.loadedColour
     return choice && colour ? { ...choice, colour } : choice
@@ -364,21 +365,8 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    */
   get confirmedLoadedColour (): string | null {
     return this.savesMaterial
-      ? savedMaterialColour(this.$store.state.printer.printer.save_variables?.variables)
-      : normaliseColour(this.$store.state.config.uiSettings.general.loadedMaterialColour)
-  }
-
-  @Watch('confirmedLoadedColour')
-  clearPendingLoadedColour (value: string | null) {
-    if (
-      pendingLoadedColour.colour &&
-      pendingLoadedColour.printer === this.$store.state.printer.printer &&
-      pendingLoadedColour.target === this.panelTarget &&
-      value !== pendingLoadedColour.baseline
-    ) {
-      pendingLoadedColour.colour = null
-      pendingLoadedColour.baseline = null
-    }
+      ? savedMaterialColour(this.$store?.state?.printer?.printer?.save_variables?.variables)
+      : normaliseColour(this.$store?.state?.config?.uiSettings?.general?.loadedMaterialColour)
   }
 
   /**
@@ -389,10 +377,12 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    */
   get loadedColour (): string | null {
     const confirmed = this.confirmedLoadedColour
+    const printer = this.$store?.state?.printer?.printer
     if (
       this.savesMaterial &&
+      printer &&
       pendingLoadedColour.colour &&
-      pendingLoadedColour.printer === this.$store.state.printer.printer &&
+      pendingLoadedColour.printer === printer &&
       pendingLoadedColour.target === this.panelTarget &&
       confirmed === pendingLoadedColour.baseline
     ) {
@@ -414,11 +404,14 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     if (!hex) return
     if (this.savesMaterial) {
       const confirmed = this.confirmedLoadedColour
-      if (hex === confirmed) {
+      const printer = this.$store?.state?.printer?.printer
+      if (!printer || hex === confirmed) {
+        pendingLoadedColour.printer = null
+        pendingLoadedColour.target = ''
         pendingLoadedColour.colour = null
         pendingLoadedColour.baseline = null
       } else {
-        pendingLoadedColour.printer = this.$store.state.printer.printer
+        pendingLoadedColour.printer = printer
         pendingLoadedColour.target = this.panelTarget
         pendingLoadedColour.baseline = confirmed
         pendingLoadedColour.colour = hex
