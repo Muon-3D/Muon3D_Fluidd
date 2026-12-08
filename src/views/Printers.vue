@@ -887,7 +887,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     const actions: Record<string, BenchAction[]> = {}
     for (const g of this.page.groups) for (const t of g.tiles) actions[t.key] = this.benchActions(t)
     for (const t of this.page.offline) actions[t.key] = this.benchActions(t)
-    for (const t of this.page.found) actions[t.key] = this.foundOne(t)
+    for (const t of this.page.found) actions[t.key] = this.foundBenchActions(t)
     return actions
   }
 
@@ -918,22 +918,15 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return id === 'forget' ? this.forgetForeignPrinter(tile) : this.openForeign(tile)
   }
 
-  /**
-   * A printer found nearby that isn't yours has exactly one thing to do with
-   * it: Set up a new one, Add one that is set up and linked to no one, or ask
-   * the owner of one in another account.
-   */
-  foundOne (tile: PrinterTile): BenchAction[] {
+  foundBenchActions (tile: PrinterTile): BenchAction[] {
     const e = tile.entry
     if (e.row?.action === 'set-up') return [{ id: 'set-up', label: 'Set up' }]
     const actions = this.foundActions(e)
-    const ask = actions.find(a => a.id === 'ask')
-    if (ask) return [{ id: 'ask', label: 'Ask its owner', disabled: ask.disabled }]
-    const link = actions.find(a => a.id === 'link')
-    if (link) return [{ id: 'link', label: 'Link', disabled: link.disabled }]
-    const connect = actions.find(a => a.id === 'connect')
-    if (connect) return [{ id: 'connect', label: 'Add', disabled: connect.disabled }]
-    return []
+    const primary = actions.find(a => a.id === 'ask') ?? actions.find(a => a.id === 'link') ?? actions.find(a => a.id === 'connect')
+    const routes = actions.filter(a => a.id === 'connect-local' || a.id === 'connect-bluetooth')
+    // I-879 (b): a found printer that can be linked says Link, not Add.
+    const label = primary?.id === 'ask' ? 'Ask its owner' : primary?.id === 'link' ? 'Link' : 'Add'
+    return primary ? [{ ...primary, label }, ...routes] : routes
   }
 
   onDragOverNew () {

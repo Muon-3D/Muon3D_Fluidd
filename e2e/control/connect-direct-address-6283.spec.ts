@@ -11,7 +11,7 @@
  * project run it, and every click goes through the same buttons a phone has.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { lna, lanAsks, type LnaMode } from '../fakes/lna'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
@@ -127,22 +127,6 @@ async function expectBadge (page: Page, seen: string[]) {
   }, { timeout: 20000 }).toBe('badge')
 }
 
-async function allPrinters (page: Page) {
-  const link = page.getByRole('banner').getByRole('link', { name: 'MUON3D Control, all printers', exact: true })
-  if (await link.count()) await link.click()
-  else {
-    const sheet = page.locator('.printer-switch__sheet.v-dialog--active')
-    if (await sheet.isVisible()) {
-      await page.keyboard.press('Escape')
-      await expect(sheet).toBeHidden()
-    }
-    await page.getByTestId('printer-switch').click()
-    await page.getByTestId('all-printers').click()
-    await expect(sheet).toBeHidden()
-  }
-  await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
-}
-
 /** What the person is left with when no way in place worked: the printer's own page first, Bluetooth beside it. */
 async function expectFallbackButtons (page: Page) {
   await expect(page.getByTestId('route-choice-open-page')).toHaveText(`Open ${ROUTE_PRINTER.name} on this network`)
@@ -163,7 +147,8 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await expect(page.getByTestId('route-notice')).toHaveCount(0)
     await expectConnected(page, seen)
     await expect(page).toHaveURL(new RegExp(`^${HOSTED}/boxwood-367a`))
-    await allPrinters(page)
+    await goToAllPrinters(page)
+    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
     await expectBadge(page, seen)
     // In place on this page, declared local, over the printer's address and never its hotspot; no tab opened.
     const asks = await lanAsks(page)
@@ -179,7 +164,8 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await page.locator('.tile').filter({ hasText: ROUTE_PRINTER.name }).first().click()
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`))).toBe(true)
     await expectConnected(page, seen)
-    await allPrinters(page)
+    await goToAllPrinters(page)
+    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
     await expectBadge(page, seen)
   })
 
@@ -189,7 +175,8 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await expect(page.getByTestId('route-problem-line')).toContainText('DNS rebinding protection')
     await expectFallbackButtons(page)
     expect((await lanAsks(page)).some(a => a.url.startsWith('ws://'))).toBe(false)
-    await allPrinters(page)
+    await goToAllPrinters(page)
+    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
     await expect(page.locator('.tile').filter({ hasText: /Boxwood/i })).not.toContainText('by address')
   })
 

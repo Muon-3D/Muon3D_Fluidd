@@ -442,7 +442,7 @@ export function printerDirectory (src: DirectorySources): Directory {
       section: 'found',
       name: row.name,
       endpointId: row.lan?.endpointId ?? row.cloudId ?? row.nearby?.endpointId ?? null,
-      health: row.lan ? fromLanHealth(row.lan.health) : 'available',
+      health: row.lan ? fromLanHealth(row.lan.health) : !row.host && heard(row.nearby) ? 'nearby' : 'available',
       detail: row.meta,
       host: row.host,
       active: null,

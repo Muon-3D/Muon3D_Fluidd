@@ -35,6 +35,7 @@ import Vue from 'vue'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudApi } from './api'
+import { onAccountCleared } from './account-events'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 
 export interface LanLinkStatus {
@@ -193,10 +194,24 @@ export function sameLanPrinter (lan: LanPrinter, printerId: string, name: string
   return sameNamedPrinter(lan.name, name)
 }
 
+let nearbyAccount = 0
+
+onAccountCleared(() => {
+  const account = ++nearbyAccount
+  discoveryState.cloud = []
+  discoveryState.cloudChecked = false
+  // The session installs the next token synchronously after notifying the listeners.
+  Promise.resolve().then(() => {
+    if (account === nearbyAccount) return refreshCloudNearby()
+  })
+})
+
 /** Asks the Muon3D service which printers, linked or not, share this browser's network. */
 export async function refreshCloudNearby () {
+  const account = nearbyAccount
   try {
     const { printers } = await cloudApi.nearby()
+    if (account !== nearbyAccount) return
     discoveryState.cloud = printers.map(p => ({
       printerId: p.printer_id,
       name: p.name,
@@ -205,11 +220,11 @@ export async function refreshCloudNearby () {
       localAddrs: p.local_addrs ?? [],
       secureName: p.secure_name ?? null
     }))
-    for (const p of discoveryState.cloud) foundThroughService(p).catch(() => {})
+    for (const p of discoveryState.cloud) foundThroughService(p, account).catch(() => {})
   } catch {
-    discoveryState.cloud = []
+    if (account === nearbyAccount) discoveryState.cloud = []
   } finally {
-    discoveryState.cloudChecked = true
+    if (account === nearbyAccount) discoveryState.cloudChecked = true
   }
 }
 
@@ -219,7 +234,7 @@ export async function refreshCloudNearby () {
  * which only a device joined to that hotspot can use. Measured on boxwood,
  * 2026-09-24: the hotspot address came first.
  */
-async function reachableFirst (printer: CloudNearbyPrinter): Promise<string | null> {
+async function reachableFirst (printer: CloudNearbyPrinter, account: number): Promise<string | null> {
   const answers = await Promise.all(printer.localAddrs.map(async host => {
     try {
       await getJson(`${apiUrlFor(host)}/server/muon/identity`, {}, 2500)
@@ -229,7 +244,7 @@ async function reachableFirst (printer: CloudNearbyPrinter): Promise<string | nu
     }
   }))
   const i = answers.indexOf(true)
-  if (i < 0) return null
+  if (i < 0 || account !== nearbyAccount) return null
   const current = discoveryState.cloud.find(c => c.printerId === printer.printerId)
   if (current && i > 0) {
     const addrs = [...printer.localAddrs]
@@ -245,13 +260,13 @@ async function reachableFirst (printer: CloudNearbyPrinter): Promise<string | nu
  * then says what it is doing straight away (14 Oct 2026: Walnut, printing,
  * showed only its name until it was opened).
  */
-async function foundThroughService (printer: CloudNearbyPrinter) {
+async function foundThroughService (printer: CloudNearbyPrinter, account: number) {
   if (pageIsSecure()) return
   if (discoveryState.found.some(l => l.endpointId === printer.printerId)) return
-  const host = printer.localAddrs.length > 1 ? await reachableFirst(printer) : printer.localAddrs[0]
-  if (!host || discoveryState.found.some(l => l.endpointId === printer.printerId)) return
+  const host = printer.localAddrs.length > 1 ? await reachableFirst(printer, account) : printer.localAddrs[0]
+  if (account !== nearbyAccount || !host || discoveryState.found.some(l => l.endpointId === printer.printerId)) return
   const found = await probe(host)
-  if (found) remember(found)
+  if (found && account === nearbyAccount) remember(found)
 }
 
 /**

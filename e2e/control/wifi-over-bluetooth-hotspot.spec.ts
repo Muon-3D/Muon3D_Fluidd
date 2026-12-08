@@ -5,7 +5,7 @@
  * action costs the connection. Desktop and phone run the same steps; every wait is on something the page shows.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { hotspotChanges, networkCalls, routeCounts, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 
@@ -22,7 +22,7 @@ const where = (page: Page) => page.evaluate(async () => {
 async function choose (page: Page, action: 'Connect over Bluetooth' | 'Connect through Muon3D') {
   await page.goto('/')
   await ready(page)
-  await page.getByRole('link', { name: 'All printers' }).first().click()
+  await goToAllPrinters(page)
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
   await page.locator(`button[aria-label="Options for ${ROUTE_PRINTER.name}"]`).click()
   await page.locator('.v-list-item').getByText(action, { exact: true }).click()

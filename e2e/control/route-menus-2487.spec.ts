@@ -12,7 +12,7 @@
  * Every route reaches the same mock printer (e2e/fakes/routes.ts).
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { reachOnLan, routeCounts, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 
@@ -50,7 +50,7 @@ async function foundOnLan (page: Page, id: string, name: string) {
 async function allPrinters (page: Page) {
   await page.goto('/')
   await ready(page)
-  await page.getByRole('link', { name: 'All printers' }).first().click()
+  await goToAllPrinters(page)
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
 }
 
@@ -185,7 +185,7 @@ test.describe('another account, or none, changes only the Muon3D route', () => {
     account.printers = []
     await page.goto('/')
     await ready(page)
-    await page.getByRole('link', { name: 'All printers' }).first().click()
+    await goToAllPrinters(page)
     await foundOnLan(page, ROUTE_PRINTER.id, ROUTE_PRINTER.name)
     // Found on this network, not offline, and not behind the account.
     await expect(page.getByTestId('found-connect')).toBeVisible()
@@ -200,7 +200,7 @@ test.describe('another account, or none, changes only the Muon3D route', () => {
     account.printers = []
     await page.goto('/')
     await ready(page)
-    await page.getByRole('link', { name: 'All printers' }).first().click()
+    await goToAllPrinters(page)
     // This page has heard the printer over Bluetooth (Look nearby), and it is on no account here.
     expect(await page.evaluate(async () => {
       const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
@@ -218,7 +218,7 @@ test.describe('another account, or none, changes only the Muon3D route', () => {
       account.printers = []
       await page.goto('/')
       await ready(page)
-      await page.getByRole('link', { name: 'All printers' }).first().click()
+      await goToAllPrinters(page)
       await foundOnLan(page, ROUTE_PRINTER.id, ROUTE_PRINTER.name)
       await expect(page.getByTestId('found-connect')).toBeVisible()
       await page.getByTestId('found-connect').click()
