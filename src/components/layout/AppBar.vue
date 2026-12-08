@@ -727,6 +727,16 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
+  @media (max-width: 399px) {
+    // KAN-9262: CONTROL in Krona One caps is wide. With Sign-in beside it the lock-up is MUON3D alone; the avatar is smaller, so signed in it fits.
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in) {
+      :deep(.suite__rule),
+      :deep(.suite__product) {
+        display: none;
+      }
+    }
+  }
+
   @media (max-width: 320px) {
     // The account controls leave too little room for the full lock-up at 320 px.
     .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .muon-account__avatar, .app-header__estop--small) {
