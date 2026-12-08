@@ -1,5 +1,6 @@
 import type { KlipperFileMeta } from '@/store/files/types.metadata'
 import { shortDuration } from '@/util/short-duration'
+import type { MuonSlicerInfo } from '@/services/jobs/muon-slicer'
 
 /** Every G-code file the gcodes root accepts (files/getRootProperties), and Prusa's binary G-code. */
 const GCODE = /\.(gcode|g|gc|gco|ufp|nc|bgcode)$/i
@@ -70,6 +71,10 @@ export interface ReadyCheck {
   text: string;
 }
 
+/** What Jobs says of a file our slicer made (KAN-9255). */
+export const MUON_SLICER_LABEL = 'Sliced with Muon Slicer'
+export const MARKED_SAFE_FOR_M1 = 'Marked safe for the M1'
+
 /** The one phrase for a printer with nothing loaded, wherever Control says it. */
 export const NO_MATERIAL_LOADED = 'No material loaded'
 
@@ -84,9 +89,13 @@ export interface LoadedFilament {
  * for, whether that material is the one loaded, and whether the printer is
  * free. Nothing here stops it; it says so before anything moves.
  */
-export function readyChecks (meta: Partial<KlipperFileMeta> | undefined, filename: string, filament: LoadedFilament, printerName: string, busy: boolean): ReadyCheck[] {
+export function readyChecks (meta: Partial<KlipperFileMeta> | undefined, filename: string, filament: LoadedFilament, printerName: string, busy: boolean, muon: MuonSlicerInfo | null = null): ReadyCheck[] {
   const checks: ReadyCheck[] = []
-  if (/muon3d|\bm1\b/i.test(filename) || /muon3d/i.test(meta?.slicer ?? '')) {
+  if (muon) {
+    // Our own slicer says so in the file's header; the file name and the metadata's slicer name (which can read OrcaSlicer) don't matter.
+    checks.push({ ok: true, text: MUON_SLICER_LABEL })
+    if (muon.m1) checks.push({ ok: true, text: MARKED_SAFE_FOR_M1 })
+  } else if (/muon3d|\bm1\b/i.test(filename) || /muon3d/i.test(meta?.slicer ?? '')) {
     checks.push({ ok: true, text: 'Sliced for the Muon3D M1' })
   } else if (meta?.slicer) {
     checks.push({ ok: false, warn: true, text: `Sliced with ${meta.slicer}; not marked for the M1` })

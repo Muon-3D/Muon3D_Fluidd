@@ -204,6 +204,7 @@ import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
 import type { JobFile } from '@/mixins/jobs'
 import { readyChecks, type LoadedFilament, type ReadyCheck } from '@/services/jobs/model'
+import { readMuonSlicerInfo, type MuonSlicerInfo } from '@/services/jobs/muon-slicer'
 import { longDuration } from '@/services/overview/model'
 import GcodePreview from '@/components/widgets/gcode-preview/GcodePreview.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
@@ -248,6 +249,8 @@ export default class JobDetail extends Mixins(BrowserMixin, FilesMixin) {
   playing = false
   timer: number | null = null
   previewError = ''
+  /** What the file's header says of our slicer, once read; null when it has no such notes. */
+  muon: MuonSlicerInfo | null = null
 
   layerValueText (value: number): string {
     return `Layer ${value + 1} of ${this.layerCount}`
@@ -255,6 +258,15 @@ export default class JobDetail extends Mixins(BrowserMixin, FilesMixin) {
 
   get viewOptions (): SegOption[] {
     return [{ value: 'model', label: 'Model' }, { value: 'layers', label: 'Layers' }]
+  }
+
+  @Watch('job', { immediate: true })
+  async readSlicer () {
+    const job = this.job
+    this.muon = null
+    if (!job) return
+    const info = await readMuonSlicerInfo(job.path, job.modified)
+    if (this.job?.path === job.path) this.muon = info
   }
 
   @Watch('job')
@@ -355,7 +367,7 @@ export default class JobDetail extends Mixins(BrowserMixin, FilesMixin) {
 
   get checks (): ReadyCheck[] {
     if (!this.job) return []
-    return readyChecks(this.job.file, this.job.filename, this.filament, this.printerName, !!this.busy)
+    return readyChecks(this.job.file, this.job.filename, this.filament, this.printerName, !!this.busy, this.muon)
   }
 
   get facts (): Array<{ label: string, value: string }> {
@@ -371,7 +383,8 @@ export default class JobDetail extends Mixins(BrowserMixin, FilesMixin) {
       facts.push({ label: 'Layers', value: `${count} × ${f.layer_height} mm · ${f.object_height} mm tall` })
     }
     if (f.first_layer_extr_temp) facts.push({ label: 'Nozzle · bed', value: `${f.first_layer_extr_temp}° · ${f.first_layer_bed_temp ?? 0}°` })
-    if (f.slicer) facts.push({ label: 'Sliced with', value: `${f.slicer}${f.slicer_version ? ` ${f.slicer_version}` : ''}` })
+    if (this.muon) facts.push({ label: 'Sliced with', value: `Muon Slicer${this.muon.version ? ` ${this.muon.version}` : ''}` })
+    else if (f.slicer) facts.push({ label: 'Sliced with', value: `${f.slicer}${f.slicer_version ? ` ${f.slicer_version}` : ''}` })
     // The printer gives a file's time in seconds.
     facts.push({ label: 'Uploaded', value: new Date(f.modified * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) })
     const history = f.history as { start_time?: number } | undefined
