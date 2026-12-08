@@ -85,29 +85,32 @@
       </div>
     </div>
 
-    <!-- Print now only: the plate must be clear. A queued print waits for it anyway. -->
+    <!-- Print now only: the same three-item checklist as every other print start. A queued print waits for the plate anyway. -->
     <div
       v-if="asksPlate && chosenRow"
       class="print-on__plate-box"
+      data-tid="print-on-checklist"
+      role="group"
+      :aria-label="`Check ${chosenRow.name}, then start`"
+      aria-describedby="print-on-plate-why"
     >
-      <label
-        class="print-on__plate"
-        data-tid="print-on-plate"
+      <p
+        class="print-on__check-title"
+        data-tid="print-on-check-title"
       >
-        <input
-          v-model="plateClear"
-          type="checkbox"
-          role="switch"
-          :aria-checked="plateClear ? 'true' : 'false'"
-          aria-describedby="print-on-plate-why"
-          :disabled="sending"
-        >
-        <span
-          class="print-on__switch"
-          aria-hidden="true"
-        />
-        The plate on {{ chosenRow.name }} is clear
-      </label>
+        Check {{ chosenRow.name }}, then start
+      </p>
+      <pre-print-checklist
+        v-model="checks"
+        :wants="wants"
+        :loaded="loadedNow"
+      />
+      <p
+        class="print-on__why"
+        data-tid="print-on-hint"
+      >
+        {{ checklistReady ? 'All three are ticked. You are good to go.' : 'Print now turns on when all three are ticked.' }}
+      </p>
       <p
         id="print-on-plate-why"
         class="print-on__why"
@@ -191,18 +194,36 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
+import PrePrintChecklist from '@/components/ui/PrePrintChecklist.vue'
+import { allState, loadedFromStore, type PreprintLoaded } from '@/services/jobs/preprint'
 import PrintOnMixin from '@/mixins/print-on'
 import type { TargetRow } from '@/services/library/print-targets'
 
 /**
  * Print on… (Library v3, page 10): the print's name, then each printer in
  * the account once, with what it has loaded, what it is doing and whether
- * this print fits it (Ready, Queue, Re-slice); the plate switch for Print
+ * this print fits it (Ready, Queue, Re-slice); the pre-print checklist for Print
  * now; Save to the printer only, Cancel and one primary. What it does is
  * mixins/print-on.ts; only the look is here.
  */
-@Component({ components: { M3Dialog } })
+@Component({ components: { M3Dialog, PrePrintChecklist } })
 export default class PrintOnDialog extends Mixins(PrintOnMixin) {
+  get checklistReady (): boolean {
+    return allState(this.checks) === true
+  }
+
+  /** What the chosen print is sliced for; unknown (null) when the setup does not say. */
+  get wants (): string | null {
+    const fit = this.chosenRow?.fit
+    return fit && fit.kind === 'ready' ? fit.setup.material?.trim() || null : null
+  }
+
+  /** What is loaded on the chosen printer: read from Fluidd here, unknown on another printer (shown as "Check by eye", never blocking). */
+  get loadedNow (): PreprintLoaded {
+    if (this.chosenRow?.active) return loadedFromStore(this.$store)
+    return { loaded: true, name: null, colour: null }
+  }
+
   /** It can be chosen: it prints now, or it queues. */
   choosable (row: TargetRow): boolean {
     return row.action === 'print' || row.action === 'queue'
@@ -303,56 +324,15 @@ export default class PrintOnDialog extends Mixins(PrintOnMixin) {
     background: var(--m3d-surface-2);
   }
 
+  .print-on__check-title {
+    margin: 0 0 8px;
+    font-weight: 600;
+  }
+
   .print-on__why {
-    margin: 6px 0 0 52px;
+    margin: 10px 0 0;
     color: var(--m3d-text-muted);
     font-size: 12px;
-  }
-
-  .print-on__plate {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    font-weight: 500;
-    cursor: pointer;
-
-    input {
-      position: absolute;
-      opacity: 0;
-      width: 1px;
-      height: 1px;
-    }
-
-    input:focus-visible + .print-on__switch { outline: 2px solid var(--m3d-accent); outline-offset: 2px; }
-  }
-
-  .print-on__switch {
-    position: relative;
-    flex: none;
-    width: 40px;
-    height: 24px;
-    border-radius: 12px;
-    background: var(--m3d-border-strong);
-    transition: background 0.15s;
-
-    &::after {
-      content: '';
-      position: absolute;
-      top: 3px;
-      left: 3px;
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      background: #fff;
-      transition: transform 0.15s;
-    }
-  }
-
-  input:checked + .print-on__switch {
-    background: var(--m3d-success);
-
-    &::after { transform: translateX(16px); }
   }
 
   .print-on__step {
@@ -381,11 +361,6 @@ export default class PrintOnDialog extends Mixins(PrintOnMixin) {
     font-size: 12px;
 
     a { color: var(--mlib-link, var(--m3d-accent)); }
-  }
-
-  // The switch's slide and fade are decoration: off for anyone who asked for less motion.
-  @media (prefers-reduced-motion: reduce) {
-    .print-on__switch, .print-on__switch::after { transition: none; }
   }
 
   // A phone stacks the buttons, the one that does it on top (M3Dialog), then Cancel, then Save to the printer only, then the fine print.

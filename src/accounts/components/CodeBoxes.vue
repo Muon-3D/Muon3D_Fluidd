@@ -166,11 +166,12 @@ export default defineComponent({
     --code-box-ring: var(--m3d-danger);
     box-shadow: inset 0 0 0 1px var(--code-box-ring);
   }
+}
 
-  &:focus {
-    outline: none;
-    box-shadow: inset 0 0 0 1px var(--code-box-ring), 0 0 0 3.5px var(--m3d-focus-ring);
-  }
+.code-boxes input.code-boxes__input:focus,
+.code-boxes input.code-boxes__input:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--code-box-ring), 0 0 0 3.5px var(--m3d-focus-ring);
 }
 
 .code-boxes__error {

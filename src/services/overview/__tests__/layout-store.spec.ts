@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { overviewTiles } from '@/components/widgets/overview/registry'
 import { defaultLayout, layoutKey, serverLayoutKey, type TileDefault } from '../layout'
-import { loadLayout, saveLayout } from '../layout-store'
+import { evenTopRow, loadLayout, saveLayout } from '../layout-store'
 
 const defs: TileDefault[] = [{ id: 'stage', span: 7, rows: 2 }, { id: 'job', span: 5 }, { id: 'bed', span: 3 }]
 const ctx = { accountId: 'acc-1', printerId: 'boxwood' }
@@ -64,5 +65,63 @@ describe('saving and loading the Overview layout', () => {
     const broken = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('full') } }
     expect(() => saveLayout(ctx, mine, broken, 1)).not.toThrow()
     expect(loadLayout(ctx, undefined, broken, defs)).toEqual(defaultLayout(defs))
+  })
+})
+
+describe('the top row saved before it was even (KAN-9068)', () => {
+  const key = layoutKey('acc-1', 'boxwood')
+  const uneven = {
+    version: 2,
+    savedAt: 1,
+    tiles: [
+      { id: 'stage', span: 7, rows: 2 },
+      { id: 'hotend', span: 2, rows: 1 },
+      { id: 'bed', span: 2, rows: 1 },
+      { id: 'position', span: 3, rows: 1 },
+      { id: 'mode', span: 5, rows: 1 }
+    ],
+    hidden: []
+  }
+  const spanOf = (layout: { tiles: Array<{ id: string; span: number }> }, id: string) => layout.tiles.find(t => t.id === id)?.span
+
+  it('evens the untouched 2/2/3/5 row to 3/3/3/3 when loaded through loadLayout (before snapSize)', () => {
+    const fromBrowser = loadLayout(ctx, undefined, memory({ [key]: JSON.stringify(uneven) }), overviewTiles)
+    expect(['hotend', 'bed', 'position', 'mode'].map(id => spanOf(fromBrowser, id))).toEqual([3, 3, 3, 3])
+    expect(spanOf(fromBrowser, 'stage')).toBe(7)
+
+    const fromServer = loadLayout(ctx, { [serverLayoutKey('acc-1', 'boxwood')]: uneven }, memory(), overviewTiles)
+    expect(['hotend', 'bed', 'position', 'mode'].map(id => spanOf(fromServer, id))).toEqual([3, 3, 3, 3])
+  })
+
+  it('leaves a row someone resized to a real size (mode M = 6 or position M = 4) alone', () => {
+    const wideMode = { ...uneven, tiles: uneven.tiles.map(t => t.id === 'mode' ? { ...t, span: 6 } : t) }
+    const loadedMode = loadLayout(ctx, undefined, memory({ [key]: JSON.stringify(wideMode) }), overviewTiles)
+    expect(spanOf(loadedMode, 'mode')).toBe(6)
+
+    const widePos = { ...uneven, tiles: uneven.tiles.map(t => t.id === 'position' ? { ...t, span: 4 } : t) }
+    const loadedPos = loadLayout(ctx, undefined, memory({ [key]: JSON.stringify(widePos) }), overviewTiles)
+    expect(spanOf(loadedPos, 'position')).toBe(4)
+    expect(spanOf(loadedPos, 'mode')).toBe(6)
+  })
+
+  it('leaves a row with a missing tile alone', () => {
+    const fewer = { ...uneven, tiles: uneven.tiles.filter(t => t.id !== 'bed'), hidden: ['bed'] }
+    const loaded = loadLayout(ctx, undefined, memory({ [key]: JSON.stringify(fewer) }), overviewTiles)
+    expect(loaded.hidden).toContain('bed')
+    expect(spanOf(loaded, 'mode')).toBe(6)
+  })
+
+  it('handles non-objects, prototype keys and duplicate ids safely', () => {
+    expect(evenTopRow(null)).toBeNull()
+    expect(evenTopRow(['not-an-object'])).toEqual(['not-an-object'])
+    const withJunk = {
+      ...uneven,
+      tiles: [null, 42, { id: 'toString', span: 2, rows: 1 }, { id: '__proto__', span: 2, rows: 1 }, ...uneven.tiles]
+    }
+    const loaded = loadLayout(ctx, undefined, memory({ [key]: JSON.stringify(withJunk) }), overviewTiles)
+    expect(['hotend', 'bed', 'position', 'mode'].map(id => spanOf(loaded, id))).toEqual([3, 3, 3, 3])
+
+    const duplicate = { ...uneven, tiles: [...uneven.tiles, { id: 'hotend', span: 2, rows: 1 }] }
+    expect(evenTopRow(duplicate)).toBe(duplicate)
   })
 })

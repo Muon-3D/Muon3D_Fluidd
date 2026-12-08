@@ -266,6 +266,7 @@ import { commandHelp, entryKind, explain, filterEntries, suggestions, type LogFi
 import TonePill from '@/components/printers/TonePill.vue'
 import ConsoleMacros from '@/components/console/ConsoleMacros.vue'
 import { consoleView } from '@/services/console/view'
+import { inspectTypedGcode } from '@/services/console/typed-gcode'
 import { arrowIsHistory, enterAction, MAX_LINE_ROWS } from '@/services/console/keys'
 import type { ShownMacro } from '@/mixins/macros'
 import { chipText, consoleConfig, quickCommandsFor, accountQuickKey, type ConsoleConfig, type QuickCommand } from '@/services/console/settings'
@@ -547,12 +548,20 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
     return `${h.temperature.toFixed(1)}° / ${Math.round(h.target ?? 0)}`
   }
 
-  /** Why a chip can't be tapped now, or '' when it can. FIRMWARE_RESTART follows the restart rule, since it is how a stopped Klipper is recovered. */
+  /**
+   * Why a chip can't be tapped now, or '' when it can. FIRMWARE_RESTART and RESTART follow the restart rule, since they
+   * are how a stopped Klipper is recovered; after a shutdown or error STATUS and M112 still go too (KAN-2040).
+   */
   chipRefusal (chip: QuickCommand): string {
     const word = firstWord(chip.command)
     const q = QUICK_RULES[word] ?? { moves: false, homed: false }
     if (!chip.send) return this.commandControlAvailable ? '' : 'You can only send when you can control this printer'
-    if (word === 'FIRMWARE_RESTART') return this.restartRefusal ? 'Not now. The printer must be connected, under your control, and idle.' : ''
+    // After a shutdown or error only a chip made wholly of recovery commands goes (KAN-2040).
+    if (this.klippyHalted) {
+      if (!this.commandControlAvailable) return 'You can only send when you can control this printer'
+      return inspectTypedGcode(chip.command).onlyRecovery ? '' : 'Klipper has stopped. Restart it first'
+    }
+    if (word === 'FIRMWARE_RESTART' || word === 'RESTART') return this.restartRefusal ? 'Not now. The printer must be connected, under your control, and idle.' : ''
     if (!this.controlReady) return 'You can only send when Klipper is ready and you can control this printer'
     if (q.moves && this.busy) return 'Not while the printer is busy'
     if (q.homed && !this.isHomed('XYZ')) return 'Home the printer first'
@@ -986,12 +995,25 @@ export default class Console extends Mixins(ControlMixin, FilesMixin, BrowserMix
 
   // A phone: the output first, the quick commands under it, the line to send always in view.
   .cons--phone {
+    // The tile grows with what is in it (a refusal, a note, a banner above) and never spills past its
+    // own box: a fixed height let the send row overflow it, and the page's room for the tab bar sits
+    // after the box, so the row could not be scrolled clear of the bar (KAN-9069).
     .cons__output {
-      height: calc(100svh - 330px);
-      min-height: 380px;
+      height: auto;
+      min-height: max(380px, calc(100svh - 330px));
+    }
+
+    .cons__log {
+      display: flex;
+      flex: 1 0 auto;
+      flex-direction: column;
+      height: 160px;
     }
 
     .cons__scroller {
+      flex: 1 1 0;
+      height: auto;
+      min-height: 0;
       padding: 8px 12px;
     }
 

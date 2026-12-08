@@ -79,11 +79,12 @@
 
 :root,
 .v-application.theme--dark {
-  --m3d-bg: #13171a;
-  --m3d-surface: #1a1f22;
-  --m3d-surface-2: #212629;
+  // The same three greys as the glass style (Jack, 7 Dec, I-857 / I-862), so the first paint matches.
+  --m3d-bg: #141414;
+  --m3d-surface: #1a1a1a;
+  --m3d-surface-2: #2a2a2a;
   --m3d-inset: #101315;
-  --m3d-raised: #222729;
+  --m3d-raised: #2a2a2a;
   --m3d-border: #2c3337;
   --m3d-border-strong: #3d464b;
   --m3d-text: #e8ecee;

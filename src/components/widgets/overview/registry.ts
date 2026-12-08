@@ -68,6 +68,9 @@ const drawn: Record<string, Drawn> = {
   library: { component: LinkTile, props: { tile: 'library', title: 'Print next', icon: 'library', note: 'Pick the next print from your Library.', action: 'Open Library', page: '/library' } }
 }
 
+/** Top-row tiles take a full row each on a phone so all four match width without squeezing (KAN-9068). */
+const fullWidthOnPhone = new Set(['hotend', 'bed', 'position', 'mode'])
+
 /** In reading order, which is also the phone order. */
 export const overviewTiles: OverviewTileDef[] = widgetMeta.map(meta => {
   const size = widgetSize(meta)
@@ -77,6 +80,6 @@ export const overviewTiles: OverviewTileDef[] = widgetMeta.map(meta => {
     span: size.span,
     rows: size.rows,
     tablet: size.span > 6 ? 12 : 6,
-    phone: size.span <= 3 ? 1 : 2
+    phone: size.span <= 3 && !fullWidthOnPhone.has(meta.id) ? 1 : 2
   }
 })

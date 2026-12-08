@@ -32,10 +32,11 @@ function row (over: Partial<TargetRow>): TargetRow {
   }
 }
 
-function open (rows: TargetRow[]) {
-  return mount(PrintOnDialog, {
-    propsData: { item: { id: 'item-1', name: 'Hinge bracket', setups: [setup], versioned: true, version: 1 } },
-    computed: { rows: () => rows },
+function open (rows: TargetRow[], prefer: string | null = null) {
+  const state = Vue.observable({ rows })
+  const wrapper = mount(PrintOnDialog, {
+    propsData: { item: { id: 'item-1', name: 'Hinge bracket', setups: [setup], versioned: true, version: 1 }, prefer },
+    computed: { rows: () => state.rows },
     mocks: {
       $store: { state: { config: { apiUrl: '', instances: [] }, printer: { printer: {} } }, getters: {} }
     },
@@ -48,12 +49,13 @@ function open (rows: TargetRow[]) {
     i18n,
     attachTo: document.body
   })
+  return Object.assign(wrapper, { setRows: (next: TargetRow[]) => { state.rows = next } })
 }
 
 const tid = (wrapper: ReturnType<typeof open>, id: string) => wrapper.find(`[data-tid="${id}"]`)
 
 describe('Print on…', () => {
-  it('starts nothing until the plate check is ticked, then prints on the chosen printer', async () => {
+  it('starts nothing until all three checklist items are ticked, then prints on the chosen printer', async () => {
     const wrapper = open([row({})])
     const print = tid(wrapper, 'print-on-print')
     expect(print.text()).toBe('Print now')
@@ -61,8 +63,14 @@ describe('Print on…', () => {
     await print.trigger('click')
     expect(sendToPrinter).not.toHaveBeenCalled()
 
-    await wrapper.find('[data-tid="print-on-plate"] input').setChecked(true)
+    // Two of three is not enough.
+    await wrapper.find('[data-tid="preprint-plate"] input').setChecked(true)
+    await wrapper.find('[data-tid="preprint-clean"] input').setChecked(true)
+    expect(tid(wrapper, 'print-on-print').attributes('disabled')).toBe('disabled')
+    expect(tid(wrapper, 'print-on-hint').text()).toBe('Print now turns on when all three are ticked.')
+    await wrapper.find('[data-tid="preprint-material"] input').setChecked(true)
     expect(tid(wrapper, 'print-on-print').attributes('disabled')).toBeUndefined()
+    expect(tid(wrapper, 'print-on-hint').text()).toBe('All three are ticked. You are good to go.')
     await tid(wrapper, 'print-on-print').trigger('click')
     expect(sendToPrinter).toHaveBeenCalledWith(expect.objectContaining({ mode: 'print', setup, target: expect.objectContaining({ id: 'h' }) }))
     wrapper.destroy()
@@ -71,7 +79,7 @@ describe('Print on…', () => {
   it('queues on a busy printer without the plate check: its queue waits for a clear plate', async () => {
     sendToPrinter.mockClear()
     const wrapper = open([row({ action: 'queue', status: 'Queue', tone: 'run' })])
-    expect(tid(wrapper, 'print-on-plate').exists()).toBe(false)
+    expect(tid(wrapper, 'print-on-checklist').exists()).toBe(false)
     expect(tid(wrapper, 'print-on-print').text()).toBe('Add to queue')
     await tid(wrapper, 'print-on-print').trigger('click')
     expect(sendToPrinter).toHaveBeenCalledWith(expect.objectContaining({ mode: 'queue' }))
@@ -115,14 +123,56 @@ describe('Print on… (Library v3, page 10): how it reads', () => {
     wrapper.destroy()
   })
 
-  it('names the printer in the plate switch, and Cancel closes', async () => {
-    const wrapper = open([row({})])
-    expect(tid(wrapper, 'print-on-plate').text()).toBe('The plate on Hazel is clear')
-    // Why it matters stays with it: the M1 prints upside down onto its plate.
-    expect(tid(wrapper, 'print-on-plate-why').text()).toContain('upside down')
-    expect(tid(wrapper, 'print-on-plate').find('input').attributes('role')).toBe('switch')
+  it('shows the shared checklist with its exact copy and an unknown material, and Cancel closes without sending', async () => {
+    sendToPrinter.mockClear()
+    // Not the printer Fluidd is on: what it has loaded is unknown here.
+    const wrapper = open([row({ active: false })])
+    const list = tid(wrapper, 'print-on-checklist')
+    expect(list.exists()).toBe(true)
+    expect(tid(wrapper, 'preprint-checklist').exists()).toBe(true)
+    expect(tid(wrapper, 'preprint-count').text()).toBe('0 of 3 checked')
+    expect(tid(wrapper, 'preprint-plate').text()).toContain('Plate clear')
+    expect(tid(wrapper, 'preprint-plate').text()).toContain('Nothing from the last print is left on the plate.')
+    expect(tid(wrapper, 'preprint-material').text()).toContain('Correct material loaded')
+    expect(tid(wrapper, 'preprint-clean').text()).toContain('Plate clean')
+    // What the file is sliced for is known; what is loaded on this printer is not: never blocks.
+    expect(tid(wrapper, 'preprint-material-wants').text()).toContain('PLA · any colour')
+    expect(tid(wrapper, 'preprint-material-match').text()).toContain('Check by eye')
+    // The old single plate switch is gone.
+    expect(tid(wrapper, 'print-on-plate').exists()).toBe(false)
     await tid(wrapper, 'print-on-cancel').trigger('click')
     expect(wrapper.emitted('close')).toHaveLength(1)
+    expect(sendToPrinter).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('starts the checklist over when the default printer changes without a click, and names the printer', async () => {
+    sendToPrinter.mockClear()
+    const hazel = row({ id: 'h', name: 'Hazel', slug: 'hazel', active: false })
+    const walnutOffline = row({ id: 'w', name: 'Walnut', slug: 'walnut', active: false, action: 'none' as any, status: 'Offline', tone: 'off' })
+    const wrapper = open([hazel, walnutOffline], 'w')
+    expect(tid(wrapper, 'print-on-check-title').text()).toBe('Check Hazel, then start')
+    await tid(wrapper, 'preprint-all').trigger('click')
+    expect(tid(wrapper, 'print-on-print').attributes('disabled')).toBeUndefined()
+    // The preferred printer comes online: the default moves to it.
+    wrapper.setRows([hazel, row({ id: 'w', name: 'Walnut', slug: 'walnut', active: false })])
+    await Vue.nextTick()
+    expect(tid(wrapper, 'print-on-check-title').text()).toBe('Check Walnut, then start')
+    expect(tid(wrapper, 'preprint-count').text()).toBe('0 of 3 checked')
+    expect(tid(wrapper, 'print-on-print').attributes('disabled')).toBe('disabled')
+    expect(sendToPrinter).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('starts the checklist over when another printer is chosen', async () => {
+    sendToPrinter.mockClear()
+    const wrapper = open([row({}), row({ id: 'w', name: 'Walnut', slug: 'walnut', active: false })])
+    await tid(wrapper, 'preprint-all').trigger('click')
+    expect(tid(wrapper, 'preprint-count').text()).toBe('3 of 3 checked')
+    await wrapper.findAll('[role="radio"]').at(1).trigger('click')
+    expect(tid(wrapper, 'preprint-count').text()).toBe('0 of 3 checked')
+    expect(tid(wrapper, 'print-on-print').attributes('disabled')).toBe('disabled')
+    expect(sendToPrinter).not.toHaveBeenCalled()
     wrapper.destroy()
   })
 

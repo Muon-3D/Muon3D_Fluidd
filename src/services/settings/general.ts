@@ -160,6 +160,7 @@ const LABELS: Record<string, string> = {
   'uiSettings.editor.textSize': 'Text size',
   'uiSettings.general.sectionsToIgnorePendingConfigurationChanges': 'Changes not to list',
   'uiSettings.general.enableDiagnostics': 'Charts page',
+  'uiSettings.general.autoRecoverOnFault': 'Restart on its own after a fault',
   'uiSettings.dashboard.overviewMacros': 'Quick commands on Overview',
   'uiSettings.general.quickCommands': 'Quick commands on Overview and Control',
   'uiSettings.console.hideLines': 'Console filters',

@@ -27,6 +27,7 @@ import {
   type BridgeHost,
   type ConfirmAnswer,
   type ConfirmRequest,
+  type HostAdapter,
   type HostLibrary,
   type HostLogEntry
 } from './vendor/printer-client/bridge/host'
@@ -49,6 +50,8 @@ export interface SlicerHostOptions {
   /** Asks the network printer at an API address its /server/muon/identity, through Fluidd's own client. */
   fetchIdentity: (apiUrl: string) => Promise<unknown>;
   confirm: (request: ConfirmRequest) => Promise<ConfirmAnswer>;
+  /** Multi-printer send dialog (PrintToPrintersDialog.vue, 0.6.0). Given, the welcome grants `print.many`. */
+  printMany?: HostAdapter['printMany'];
   theme: Theme;
   density?: Density;
   /** Fluidd's look (ui.look, look.ts): the slicer draws itself as a part of the page. */
@@ -129,7 +132,8 @@ export function startSlicerHost (options: SlicerHostOptions): SlicerHost {
     selected,
     reportsProgress: () => !options.remote(),
     status: (key) => createStoreStatusFeed(options.store, () => selected()?.key === key),
-    confirm: options.confirm
+    confirm: options.confirm,
+    printMany: options.printMany
   })
 
   announced = now()
