@@ -24,6 +24,7 @@ export const mutations: MutationTree<ConfigState> = {
    * Inits UI settings from the db
    */
   setInitUiSettings (state, payload: Partial<UiSettings>) {
+    state.uiSettingsLoaded = true
     if (payload) {
       if (payload.theme) {
         // check for legacy theme color

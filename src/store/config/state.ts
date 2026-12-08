@@ -1,6 +1,7 @@
 import type { ConfigState } from './types'
 import { Globals } from '@/globals'
 import { DEFAULT_UI_STYLE } from '@/util/ui-style'
+import { rememberedDark } from '@/services/startup/loader'
 import { defaultConsoleConfig } from '@/services/console/settings'
 import { defaultMaterials } from './default-materials'
 
@@ -12,6 +13,7 @@ export const defaultState = (): ConfigState => {
     discovered: false,
     containerColumnCount: 2,
     personalKey: null,
+    uiSettingsLoaded: false,
     sharedPersonal: null,
     hostConfig: {
       endpoints: [],
@@ -83,7 +85,7 @@ export const defaultState = (): ConfigState => {
         quickCommands: null
       },
       theme: {
-        isDark: true,
+        isDark: rememberedDark(),
         logo: {
           src: 'logo_fluidd.svg'
         },
