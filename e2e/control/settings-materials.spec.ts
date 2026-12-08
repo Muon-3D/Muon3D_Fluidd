@@ -218,9 +218,11 @@ test.describe('Settings › Materials', () => {
     await pane(page).getByTestId('material-pin-PETG').click()
     await expect(pane(page).getByTestId('material-pin-PETG')).toHaveAttribute('aria-pressed', 'false')
     expect(writes(printer, 'uiSettings.general.pinnedMaterials').at(-1)).toEqual(['PLA', 'ABS', 'TPU'])
-    for (const name of ['PETG', 'ASA', 'PC']) await pane(page).getByTestId(`material-pin-${name}`).click()
+    await pane(page).getByTestId('material-pin-PETG').click()
     await expect(pane(page).getByTestId('material-pin-PETG')).toHaveAttribute('aria-pressed', 'true')
+    // ASA, PC and Nylon are Your presets: their pins are in that tab.
     await pane(page).getByTestId('library-tab-yours').click()
+    for (const name of ['ASA', 'PC']) await pane(page).getByTestId(`material-pin-${name}`).click()
     await expect(pane(page).getByTestId('material-pin-Nylon')).toBeDisabled()
     expect(writes(printer, 'uiSettings.general.pinnedMaterials').at(-1)).toEqual(['PLA', 'ABS', 'TPU', 'PETG', 'ASA', 'PC'])
 
