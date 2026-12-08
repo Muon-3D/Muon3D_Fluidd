@@ -83,8 +83,13 @@ describe('the body of POST /wifi/ap/change', () => {
     expect(hotspotChangeBody({ ssid: 'Muon-M1', securityEnabled: true, password: 'secret-pass-1' }, 'Muon-M1')).toEqual({ password: 'secret-pass-1' })
   })
 
-  it('cannot make the hotspot open: that is for the printer', () => {
+  it('cannot make a secured hotspot open: that is for the printer', () => {
     expect(hotspotChangeBody({ ssid: 'Muon-Shop', securityEnabled: false, password: '' })).toBeNull()
+    expect(hotspotChangeBody({ ssid: 'Muon-Shop', securityEnabled: false, password: '' }, 'Muon-M1', true)).toBeNull()
+  })
+
+  it('renames an already-open hotspot without refusing', () => {
+    expect(hotspotChangeBody({ ssid: 'Muon-Shop', securityEnabled: false, password: '' }, 'Muon-M1', false)).toEqual({ ssid: 'Muon-Shop' })
   })
 })
 
