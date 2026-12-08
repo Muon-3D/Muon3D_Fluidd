@@ -5,16 +5,6 @@
     icon="bulb"
     :class="['lt', `lt--${size}`]"
   >
-    <template
-      v-if="known && size !== 'S'"
-      #head
-    >
-      <span
-        class="lt__now"
-        data-tid="lighting-now"
-      >{{ nowText }}</span>
-    </template>
-
     <template v-if="known">
       <button
         type="button"
@@ -317,12 +307,6 @@ export default class LightingTile extends Mixins(OverviewMixin, LightsMixin) {
     return p.colors.length > 1 ? `linear-gradient(135deg,${p.colors.join(',')})` : p.colors[0]
   }
 
-  /** `Aurora · Breathe` for a preset, just the effect for a hand-made look, Off when off. */
-  get nowText (): string {
-    if (!this.shown.on) return 'Off'
-    return this.presetId ? `${this.lightName} · ${this.effect.label}` : this.effect.label
-  }
-
   get orbStyle () {
     const s = this.shown
     if (!s.on) return { background: '#2c2c2e', boxShadow: 'inset 0 0 0 1px rgba(255,255,255,.1)' }
@@ -363,7 +347,6 @@ export default class LightingTile extends Mixins(OverviewMixin, LightsMixin) {
 .lt { gap: 6px; overflow: hidden; }
 .lt--M { padding: 14px; }
 .lt--S { padding: 16px; }
-.lt__now { color: var(--m3d-text-muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lt__muted { color: var(--m3d-text-muted); font-size: 12px; }
 .lt__grow { flex: 1; min-width: 0; text-align: left; }
 .lt__power { position: absolute; top: 6px; right: 6px; width: 44px; height: 44px; border: 0; border-radius: 50%; padding: 0; display: flex; align-items: center; justify-content: center; background: var(--m3d-fill); color: var(--m3d-text-muted); cursor: pointer; z-index: 1; }
