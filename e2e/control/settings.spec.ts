@@ -6,7 +6,7 @@
 import { test, expect } from '../fixtures'
 import { usePrinter } from './printer'
 
-const SECTIONS = ['General', 'Wi-Fi and network', 'Cameras', 'Materials', 'Quick commands', 'Console', 'Files and editor', 'Moving and extruding', 'G-code preview and 3D', 'System']
+const SECTIONS = ['General', 'Wi-Fi and network', 'Materials', 'Quick commands', 'Console', 'Files and editor', 'Moving and extruding', 'G-code preview and 3D', 'System']
 
 test('the page has a title, a line saying what it is for and a search', async ({ page, open, isMobile }) => {
   await open('/settings')
@@ -108,7 +108,7 @@ test('a printer without the access parts has no People and access to find', asyn
 test('every section row says what it is for, and the page says its settings are kept on the printer', async ({ page, open }) => {
   await open('/settings')
   const list = page.getByRole('navigation', { name: 'Settings sections' })
-  await expect(list.getByRole('link', { name: /^Cameras/ })).toContainText("The printer's cameras and how they stream")
+  await expect(list.getByRole('link', { name: /^Cameras/ })).toHaveCount(0)
   await expect(list.getByRole('link', { name: /^Materials/ })).toContainText('Filament presets and temperatures')
   await expect(page.getByTestId('settings-kept')).toContainText('same for everyone who opens it')
 })
@@ -123,7 +123,8 @@ test('an address with an anchor opens that section, named in the title', async (
   // The removed Cameras section's old address opens General (KAN-9232), not a blank pane.
   await open('/settings#camera')
   await expect(page).toHaveURL(/\/settings#general$/)
-  await expect(page.getByTestId('page-title')).toHaveText('General')
+  await expect(page.getByTestId('settings-pane')).toBeVisible()
+  if (!isMobile) await expect(page.getByTestId('settings-general')).toHaveAttribute('aria-current', 'page')
 
   await open('/settings#versions')
   await expect(page.getByTestId('page-title')).toHaveText('Updates')

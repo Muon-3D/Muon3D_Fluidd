@@ -145,7 +145,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import BrowserMixin from '@/mixins/browser'
 import { activeSlug } from '@/services/printer-pages'
@@ -210,8 +210,12 @@ export default class Settings extends Mixins(StateMixin, BrowserMixin) {
     // Settings › Library moved to the account (KAN-532): an old address goes there.
     const moved = MOVED_TO_ACCOUNT[this.$route.hash.replace(/^#/, '')]
     if (moved) this.$router.replace(scopedPath(moved, activeSlug())).catch(() => {})
+    this.redirectRemovedSection()
+  }
 
-    // The Cameras section is gone (KAN-9232): an old `#camera` address opens General.
+  /** The Cameras section is gone (KAN-9232): an old `#camera` address opens General, also from another section of Settings. */
+  @Watch('$route.hash')
+  redirectRemovedSection () {
     const redirect = REMOVED_SECTION_REDIRECTS[this.$route.hash.replace(/^#/, '')]
     if (redirect) this.$router.replace({ path: this.$route.path, query: this.$route.query, hash: `#${redirect}` }).catch(() => {})
   }
