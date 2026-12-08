@@ -63,6 +63,21 @@ describe('active organisation', () => {
     expect(localStorage.getItem(key)).toBeNull()
   })
 
+  it('clears the saved active org on sign-out and on account change', async () => {
+    await loadActiveOrg()
+    expect(orgState.active).toBe(first.id)
+    expect(localStorage.getItem(key)).toBe(first.id)
+
+    announceAccount(SIGNED_OUT)
+    expect(orgState.active).toBeNull()
+    expect(localStorage.getItem(key)).toBeNull()
+
+    announceAccount({ signedIn: true, id: 'account-two', name: 'Two' })
+    localStorage.setItem(key, second.id)
+    announceAccount({ signedIn: true, id: 'account-three', name: 'Three' })
+    expect(localStorage.getItem(key)).toBeNull()
+  })
+
   it('drops in-flight results when the account changes', async () => {
     let finish!: (result: { items: OrgBrief[] }) => void
     vi.mocked(orgApi.listOrgs).mockReturnValueOnce(new Promise(resolve => { finish = resolve }))

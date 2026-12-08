@@ -1,7 +1,7 @@
 import { fleetOwnerEnabled, orgConsoleEnabled } from '@/services/flags'
 import { confirmedAccountId } from '@/services/muon-cloud/account-events'
 import {
-  CloudError, INSECURE_ORIGIN_MESSAGE, cloudApi, cloudBaseUrl, sessionRefused, storedToken
+  CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, orgConsoleRequest, sessionRefused, storedToken
 } from '@/services/muon-cloud/api'
 import type {
   AccountInvite, ApproveWaiting, AuditEntry, Audited, AuditQuery, BulkMembers, BulkResult, CreateOrg,
@@ -63,7 +63,7 @@ async function request<T> (method: string, path: string, body?: unknown, signal?
   const stillMine = () => confirmedAccountId(storedToken()) === account
   const mayRefresh = () => stillMine() && cloudBaseUrl() === origin
   try {
-    return await cloudApi.request<T>(method, path, body, token, true, mayRefresh, undefined, { origin, signal, raw })
+    return await orgConsoleRequest<T>(method, path, body, token, mayRefresh, { signal, raw })
   } catch (error) {
     if (!(error instanceof CloudError)) throw error
     if (error.status === 401 && token === storedToken() && stillMine()) {

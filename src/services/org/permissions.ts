@@ -1,5 +1,7 @@
 import type { Org, Perm, SettingValues } from './types'
 
+// Display hints only: the server enforces these checks, including for waiting, suspended and past-due members.
+
 interface GroupScope {
   groupId: string | null;
   memberGroupIds: readonly string[];

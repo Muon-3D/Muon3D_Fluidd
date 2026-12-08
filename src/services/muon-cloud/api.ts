@@ -269,21 +269,11 @@ const INSECURE_ORIGIN_CALLS: readonly string[] = ['GET /v1/config', 'GET /v1/lin
 // Tokens of a page that may hold a session but not persist it (a printer's
 // secure address, KAN-2198): they last as long as the page.
 const memoryTokens = new Map<string, string>()
-const tokenFallback = new Map<string, { value: string | null, beforeFailedWrite?: string | null }>()
 
 function readTokenStorage (key: string): string | null {
   if (!cloudSessionAllowed()) return null
   if (!cloudTokensPersist()) return memoryTokens.get(key) ?? null
-  const cached = tokenFallback.get(key)
-  try {
-    const value = localStorage.getItem(key)
-    // A failed local write still applies in this tab until persisted storage changes.
-    if (cached && cached.beforeFailedWrite === value) return cached.value
-    tokenFallback.set(key, { value })
-    return value
-  } catch {
-    return cached?.value ?? null
-  }
+  return readStorage(key)
 }
 
 function writeTokenStorage (key: string, value: string | null) {
@@ -295,13 +285,7 @@ function writeTokenStorage (key: string, value: string | null) {
     else memoryTokens.set(key, value)
     return
   }
-  try {
-    if (value === null) localStorage.removeItem(key)
-    else localStorage.setItem(key, value)
-    tokenFallback.set(key, { value })
-  } catch {
-    tokenFallback.set(key, { value, beforeFailedWrite: readStorage(key) })
-  }
+  writeStorage(key, value)
 }
 
 // Migration: an older build stored the pair in localStorage on this origin.
@@ -639,7 +623,6 @@ export async function refreshSession (): Promise<boolean> {
 const CLOUD_REQUEST_TIMEOUT_MS = 12_000
 
 interface PinnedConsoleRequest {
-  origin: string;
   signal?: AbortSignal;
   raw?: boolean;
 }
@@ -667,7 +650,7 @@ async function request<T> (
   if (forwardAbort) signal?.addEventListener('abort', forwardAbort, { once: true })
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null
   try {
-    response = await fetch(`${consoleRequest?.origin ?? cloudBaseUrl()}${path}`, {
+    response = await fetch(`${consoleRequest ? window.location.origin : cloudBaseUrl()}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -722,6 +705,19 @@ async function request<T> (
   return data as T
 }
 
+/**
+ * The organisation client's request, pinned to the serving Control origin:
+ * the caller supplies no origin, no cookies are sent and redirects are
+ * refused. Only `src/services/org/api.ts` calls this, after the org flags
+ * have allowed the serving origin.
+ */
+export async function orgConsoleRequest<T> (
+  method: string, path: string, body: unknown, token: string | null,
+  stillMine: (() => boolean) | undefined, options: { signal?: AbortSignal; raw?: boolean } = {}
+): Promise<T> {
+  return request<T>(method, path, body, token, true, stillMine, CLOUD_REQUEST_TIMEOUT_MS, options)
+}
+
 type MeAnswer = {
   account: CloudAccount;
   endpoint_id: string | null;
@@ -757,7 +753,6 @@ export function forgetSessionId () {
 export const ME_TIMEOUT_MS = 8000
 
 export const cloudApi = {
-  request,
   config: async () => {
     const config = await request<CloudConfig>('GET', '/v1/config')
     rememberRelayUrl(config.relay_url)

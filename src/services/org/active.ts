@@ -34,6 +34,11 @@ onAccountCleared(next => {
   orgState.org = null
   orgState.loading = false
   orgState.error = null
+  try {
+    localStorage.removeItem(ACTIVE_KEY)
+  } catch {
+    // Nothing saved to clear.
+  }
 })
 
 function savedOrg (): string | null {

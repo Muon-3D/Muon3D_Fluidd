@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { announceAccount, confirmToken, identityOf, SIGNED_OUT } from '@/services/muon-cloud/account-events'
-import { setCloudBaseUrl, storeToken } from '@/services/muon-cloud/api'
+import { cloudApi, setCloudBaseUrl, storeToken } from '@/services/muon-cloud/api'
 import { orgApi } from '../api'
 
 const origin = 'https://control.muon3d.com'
@@ -76,27 +76,6 @@ describe('organisation API', () => {
 
     await expect(orgApi.listOrgs()).rejects.toMatchObject({ status: 401 })
     expect(fetchMock).toHaveBeenCalledTimes(1)
-  })
-
-  it('authenticates org requests when localStorage throws', async () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new DOMException('Storage blocked', 'SecurityError') })
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('Storage blocked', 'SecurityError') })
-    const inMemory = 'in-memory-unit-test-credential'
-    storeToken(inMemory)
-    confirmToken(inMemory)
-
-    await orgApi.listOrgs()
-    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization') === `Bearer ${inMemory}`).toBe(true)
-  })
-
-  it('authenticates org requests when localStorage rejects writes', async () => {
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new DOMException('Storage full', 'QuotaExceededError') })
-    const inMemory = 'in-memory-unit-test-credential'
-    storeToken(inMemory)
-    confirmToken(inMemory)
-
-    await orgApi.listOrgs()
-    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('authorization') === `Bearer ${inMemory}`).toBe(true)
   })
 
   function hangUntilAborted () {
@@ -216,10 +195,12 @@ describe('organisation API', () => {
     }
   })
 
-  it('keeps credentials on the console origin', async () => {
+  it('cannot target another origin', async () => {
+    expect('request' in cloudApi).toBe(false)
     setCloudBaseUrl('https://other.example')
     await orgApi.listOrgs()
     expect(fetchMock.mock.calls[0]?.[0]).toBe(origin + '/v1/orgs')
+    expect(fetchMock.mock.calls[0]?.[1]?.credentials).toBe('omit')
     expect(fetchMock.mock.calls[0]?.[1]?.redirect).toBe('error')
 
     fetchMock.mockClear()
