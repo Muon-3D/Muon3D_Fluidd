@@ -900,12 +900,12 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     font-size: 17px;
   }
 
-  /* Every icon action is the same 40 px square, 4 px apart. */
+  /* Every icon action is the same 40 px square; one 8 px gap between all of them (KAN-9263). */
   .app-header__actions {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
 
     :deep(.v-btn.v-btn--fab.v-size--small),
     :deep(.v-btn.v-btn--icon) {
@@ -934,6 +934,17 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
     :deep(.mr-1) {
       margin-right: 0 !important;
+    }
+
+    // The bell's glyph sits further inside its 40 px square than the avatar's initials do, so the same 8 px gap
+    // reads wider on the bell's side. Pull the toggle toward the bell, and give the sign-in pill (whose
+    // edge is its ink) the avatar's 4 px, until the toggle shows 12 px of air on both sides.
+    :deep(.theme-toggle) {
+      margin-left: -6px;
+    }
+
+    :deep(.muon-account__sign-in) {
+      margin-left: 4px;
     }
 
     :deep(> div) {
