@@ -51,8 +51,8 @@ test('the loader is the glass page the app becomes: same background, text and ty
   expect(loading.background).toBe(app.background)
   expect(loading.color).toBe(app.color)
   expect(loading.font).toBe(app.font)
-  // Glass dark: Jack's page grey #191919 (I-857), not the retired #13171a or black.
-  expect(loading.background).toBe('rgb(25, 25, 25)')
+  // Glass dark: Jack's page grey #141414 (I-857, stepped down in I-862), not the retired #13171a or black.
+  expect(loading.background).toBe('rgb(20, 20, 20)')
 })
 
 test('in light mode the loader is glass light from the first frame', async ({ page }) => {

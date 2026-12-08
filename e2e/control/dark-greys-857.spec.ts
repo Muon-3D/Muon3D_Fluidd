@@ -1,16 +1,17 @@
 /**
- * Jack, 7 Dec (I-857): Control's dark look uses three greys: #191919 for the
- * page, #1F1F1F and #303030 for the two levels above it. They are theme
- * tokens, so every page follows. Text must stay readable on each grey.
+ * Jack, 7 Dec (I-857, stepped down in I-862): Control's dark look uses three
+ * greys: #141414 for the page, #1A1A1A and #2A2A2A for the two levels above it
+ * (stepped down one notch from the earlier #191919 / #1F1F1F / #303030). They
+ * are theme tokens, so every page follows. Text must stay readable on each grey.
  * The report gets pictures of Overview and Console with the new greys, and
- * with the old ones put back, for a before-and-after.
+ * with the previous 7 Dec greys put back, for a before-and-after.
  */
 import type { Page, TestInfo } from '@playwright/test'
 import { test, expect } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 
-const NEW = { '--m3d-bg': '#191919', '--m3d-surface': '#1f1f1f', '--m3d-surface-2': '#303030', '--m3d-raised': '#303030' }
-const OLD = { '--m3d-bg': '#000', '--m3d-surface': '#1c1c1e', '--m3d-surface-2': '#2c2c2e', '--m3d-raised': '#2c2c2e', '--m3d-sidebar': 'rgb(28 28 30 / 78%)' }
+const NEW = { '--m3d-bg': '#141414', '--m3d-surface': '#1a1a1a', '--m3d-surface-2': '#2a2a2a', '--m3d-raised': '#2a2a2a' }
+const OLD = { '--m3d-bg': '#191919', '--m3d-surface': '#1f1f1f', '--m3d-surface-2': '#303030', '--m3d-raised': '#303030', '--m3d-sidebar': 'rgb(31 31 31 / 78%)' }
 
 // Read where the dark theme declares them: the themed container, not <html>.
 const token = (page: Page, name: string) => page.locator('.v-application.theme--dark').first().evaluate((el, n) => getComputedStyle(el).getPropertyValue(n).trim().toLowerCase(), name)
@@ -33,10 +34,10 @@ async function shoot (page: Page, info: TestInfo, name: string) {
   // The tokens are declared on .v-application.theme--dark too, so the old values go there as well.
   const css = `html, html[data-m3d-style] .v-application.theme--dark, .v-application.theme--dark { ${Object.entries(OLD).map(([k, v]) => `${k}: ${v} !important;`).join(' ')} }`
   const tag = await page.addStyleTag({ content: css })
-  await expect.poll(() => pageBackground(page)).toBe('rgb(0, 0, 0)')
+  await expect.poll(() => pageBackground(page)).toBe('rgb(25, 25, 25)')
   await info.attach(`${name}-before.png`, { body: await page.screenshot(), contentType: 'image/png' })
   await tag.evaluate(el => el.remove())
-  await expect.poll(() => pageBackground(page)).toBe('rgb(25, 25, 25)')
+  await expect.poll(() => pageBackground(page)).toBe('rgb(20, 20, 20)')
 }
 
 for (const [name, path] of [['overview', '/'], ['console', '/console']] as const) {
@@ -46,10 +47,10 @@ for (const [name, path] of [['overview', '/'], ['console', '/console']] as const
     await expect(page.locator('.v-application.theme--dark')).toBeVisible()
     for (const [k, v] of Object.entries(NEW)) expect(await token(page, k), k).toBe(v)
     // The page itself is the darkest grey.
-    await expect.poll(() => pageBackground(page)).toBe('rgb(25, 25, 25)')
+    await expect.poll(() => pageBackground(page)).toBe('rgb(20, 20, 20)')
     const text = await token(page, '--m3d-text')
     const muted = await token(page, '--m3d-text-muted')
-    for (const grey of ['#191919', '#1f1f1f', '#303030']) {
+    for (const grey of ['#141414', '#1a1a1a', '#2a2a2a']) {
       expect(await contrast(page, text, grey), `text on ${grey}`).toBeGreaterThanOrEqual(7)
       expect(await contrast(page, muted, grey), `muted text on ${grey}`).toBeGreaterThanOrEqual(4.5)
     }
