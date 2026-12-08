@@ -1,6 +1,6 @@
-# @muon3d/printer-client (vendored)
+# @muon3d/printer-client 0.6.0 (vendored)
 
-The parts of `@muon3d/printer-client` that Fluidd's **Slice** page (`src/views/Slice.vue`) uses to host the Muon3D
+The parts of `@muon3d/printer-client` (version 0.6.0) that Fluidd's **Slice** page (`src/views/Slice.vue`) uses to host the Muon3D
 Slicer over `printer-bridge/1`:
 
 - `bridge/host.ts`: `createBridgeHost`, the host's side of the protocol, which keeps its rules (printer keys, the read

@@ -147,7 +147,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { savedName } from '@/services/muon-cloud/directory'
 import { jobName } from '@/services/printers-page/model'
-import { plateCheckNeeded } from '@/services/jobs/plate'
+import { preprintFor } from '@/services/jobs/preprint'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { printerNameParts } from '@/util/printer-name'
 import { presetCommands, presetSummary } from '@/util/temperature-preset'
@@ -429,12 +429,11 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   async printJob (path: string, target = this.paletteTarget()) {
-    const name = jobName(path) ?? path
-    const printer = this.printerName ?? 'The printer'
-    const ok = await this.$confirm(`${printer} heats up, homes and starts printing.`, {
-      title: `Print ${name} on ${this.printerName ?? 'this printer'}?`,
-      buttonTrueText: 'Print now',
-      plateCheck: plateCheckNeeded(this.$store.state.history?.jobs),
+    const preprint = await preprintFor(this, path)
+    const ok = await this.$confirm('', {
+      buttonTrueText: 'Start print',
+      width: 620,
+      preprint,
       plateNotice: plateNoticeFor(this.$store.state)
     })
     if (!ok) return

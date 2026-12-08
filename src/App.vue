@@ -52,6 +52,8 @@
           :kind="connection.banner"
         />
 
+        <recovery-banner />
+
         <bluetooth-fallback-banner />
 
         <upload-progress />
@@ -146,6 +148,9 @@ import {
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import PrinterOpening from './components/muon-cloud/PrinterOpening.vue'
 import ConnectionBanner from './components/layout/ConnectionBanner.vue'
+import RecoveryBanner from './components/layout/RecoveryBanner.vue'
+import { recoveryController } from '@/services/recovery/controller'
+import { hostPower } from '@/services/system/restart'
 import UploadProgress from './components/jobs/UploadProgress.vue'
 import ConnectingScreen from './components/layout/ConnectingScreen.vue'
 import UpdatingScreen from './components/updates/UpdatingScreen.vue'
@@ -159,7 +164,7 @@ import { connectionView, type ConnectionView } from '@/services/connection/view'
 import { cloudState } from '@/services/muon-cloud/state'
 import { accountQuickKey } from '@/services/console/settings'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
-import { activationState } from '@/services/muon-cloud/activate'
+import { activationState, activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { consolePresence } from '@/services/muon-cloud/presence'
 import FrameMixin from '@/mixins/frame'
 import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, PAGE_KEYS, pageLabel, sectionForKey } from '@/router/printerSections'
@@ -189,6 +194,7 @@ import { Globals } from '@/globals'
     SecureAddressBanner: () => import('@/components/layout/SecureAddressBanner.vue'),
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
     ConnectionBanner,
+    RecoveryBanner,
     UploadProgress,
     ConnectingScreen,
     UpdatingScreen,
@@ -427,6 +433,56 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     const r = updateWatch.remembered
     return bannerVisible(r, updateWatch.now, updateWatch.answered) && this.printerFrame && this.socketConnected &&
       this.$route.name !== 'Updating' && updateWatch.printer === (activeSlug() ?? '')
+  }
+
+  get recoveryActive (): boolean {
+    return !this.managedConsoleRoute && !this.foreignPrinterRoute && !this.otherPrinterRoute && this.printerFrame && this.connection.page
+  }
+
+  get recoveryWatchKey (): string {
+    if (!this.recoveryActive) return ''
+    const info = this.$store.getters['server/getInfo'] as { klippy_state?: string, klippy_connected?: boolean, components?: string[], moonraker_version?: string }
+    const msg = this.$store.getters['printer/getKlippyStateMessage'] as string
+    const faults = this.$store.state.printer?.printer?.m1_machine?.faults
+    const held = cloudState.printers.find(p => p.id === cloudState.activePrinterId)
+    return JSON.stringify([
+      this.$store.state.config.apiUrl,
+      cloudState.activePrinterId,
+      held?.role ?? null,
+      this.socketConnected,
+      this.apiConnected,
+      this.socketConnecting,
+      this.authenticated,
+      info?.klippy_state ?? '',
+      !!info?.klippy_connected,
+      info?.components?.length ?? 0,
+      info?.moonraker_version ?? '',
+      msg,
+      this.$store.state.config.uiSettings.general.autoRecoverOnFault !== false,
+      faults ?? null,
+      hostPower.offAt ?? null,
+      updateWatch.remembered?.phase ?? null,
+      !!this.$store.state.version?.busy
+    ])
+  }
+
+  @Watch('recoveryWatchKey')
+  onRecoveryWatchKey (key: string) {
+    if (!key) recoveryController.suspend()
+    else recoveryController.evaluate()
+  }
+
+  reconnectPrinter () {
+    if (this.$socket?.retryPending) {
+      this.$socket.retryNow()
+      return
+    }
+    const printerId = cloudState.activePrinterId
+    if (printerId && this.cloudPrinter) {
+      activateCloudPrinter(printerId).catch(() => {})
+      return
+    }
+    this.$socket?.connect()
   }
 
   @Watch('$store.state.config.apiUrl')
@@ -714,6 +770,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     document.addEventListener('visibilitychange', this.onVisibilitySave)
     this.darkQuery = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
     this.darkQuery?.addEventListener?.('change', this.onSystemDark)
+    recoveryController.attach(this.$store, {
+      reconnect: () => this.reconnectPrinter(),
+      evaluateImmediately: this.recoveryActive
+    })
+    if (!this.recoveryActive) recoveryController.suspend()
 
     // this.onLoadLocale(this.$i18n.locale)
     EventBus.bus.$on('flashMessage', (payload: FlashMessage) => {
@@ -750,6 +811,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     window.removeEventListener('keydown', this.handleKeyDown)
     document.removeEventListener('visibilitychange', this.onVisibilitySave)
     this.darkQuery?.removeEventListener?.('change', this.onSystemDark)
+    recoveryController.detach()
   }
 
   darkQuery: MediaQueryList | null = null

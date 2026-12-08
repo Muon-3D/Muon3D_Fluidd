@@ -103,8 +103,8 @@ test('Print this asks first, then starts the file on the printer', async ({ page
   await openFile(page, 'fan_duct_v3.gcode')
   await expect(page.getByTestId('preview-layer-pill')).toBeVisible()
   await page.getByTestId('preview-print').click()
-  await page.getByTestId('confirm-plate').check()
-  await page.getByRole('button', { name: 'Print now' }).click()
+  await page.getByTestId('preprint-all').click()
+  await page.getByRole('button', { name: 'Start print' }).click()
   await expect.poll(() => printer.called('printer.print.start')).toEqual([{ filename: 'fan_duct_v3.gcode' }])
 })
 

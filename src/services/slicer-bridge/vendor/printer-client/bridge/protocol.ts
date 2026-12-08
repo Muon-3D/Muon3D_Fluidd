@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Vendored from @muon3d/printer-client 0.5.0 (src/bridge/protocol.ts), Copyright 2026 Muon 3D
+// Vendored from @muon3d/printer-client 0.6.0 (src/bridge/protocol.ts), Copyright 2026 Muon 3D
 // Technologies Limited, under the Apache License 2.0 (vendor/printer-client/LICENSE and NOTICE). Changed for
 // Fluidd by tools/vendor-printer-client.cjs: relative imports without ".ts"; Object.hasOwn as hasOwnProperty.call.
 // printer-bridge/1: how a page that frames a printer client (the host: Fluidd, a reference host in the tests) and the
@@ -86,9 +86,19 @@
 // name and raw bytes). The client adds them as a drop on its own page would. It names no printer (null). A host sends
 // it only to a client whose hello listed the feature, so an old client is never sent bytes it would drop; an old host
 // never sends it, and the person adds the models with the client's own Add as before.
+//
+// Many printers (0.6.0, optional the same way): a host that can send a sliced G-code file to one or more printers
+// picked in its own dialog grants `print.many`. Like `library` and `account`, it is account-level: params.printer is
+// null, and its answers, progress and failures name no printer (null), so a switch of the host's selected printer never
+// ends one. The request carries the safe file name, the raw G-code bytes (up to LIMITS.uploadBytes), its lowercase
+// SHA-256 checksum, the intent (`print`, `queue` or `upload`) and a slice summary (`printerModel`, `nozzleMm`,
+// `material`, `seconds`, each nullable). While sending, the host reports per-printer progress (`{ many: { key, name,
+// phase, sent, total } }`), accepted by the client only for a print.many request (UploadStep stays unchanged for
+// files.upload). The answer lists each printer's outcome (up to LIMITS.manyPrinters, strings cut to limits); closing
+// the picker before sending answers `cancelled`. An old host never grants it, so a client refuses to send without it.
 import { CHECKSUM_RE } from '../multipart/build';
 import { unsafeNameReason } from '../multipart/names';
-import { cleanText, type ErrorKind, type PrinterError } from '../errors/kinds';
+import { cleanText, isErrorKind, type ErrorKind, type PrinterError } from '../errors/kinds';
 import { parseBridgeError } from '../errors/parse';
 
 export const BRIDGE_PROTOCOL = 'printer-bridge';
@@ -115,6 +125,7 @@ export const OPS = {
   'library.browse': 'library',
   'account.status': 'account',
   'account.assertion': 'account',
+  'print.many': 'print.many',
 } as const;
 export type BridgeOp = keyof typeof OPS;
 
@@ -125,6 +136,10 @@ export type BridgeOp = keyof typeof OPS;
 export const CAPABILITIES_ACCOUNT = ['library', 'account'] as const;
 export type AccountCapability = (typeof CAPABILITIES_ACCOUNT)[number];
 
+/** The many-printers capability, optional inside version 1 (0.6.0): printing to one or more printers picked in the host. */
+export const CAPABILITIES_MANY = ['print.many'] as const;
+export type ManyCapability = (typeof CAPABILITIES_MANY)[number];
+
 /** The operations of the Library: account-level, so their params.printer is null. */
 export type LibraryOp = { [K in BridgeOp]: (typeof OPS)[K] extends 'library' ? K : never }[BridgeOp];
 export const isLibraryOp = (op: string): op is LibraryOp => Object.prototype.hasOwnProperty.call(OPS, op) && OPS[op as BridgeOp] === 'library';
@@ -133,8 +148,12 @@ export const isLibraryOp = (op: string): op is LibraryOp => Object.prototype.has
 export type AccountOp = { [K in BridgeOp]: (typeof OPS)[K] extends 'account' ? K : never }[BridgeOp];
 export const isAccountOp = (op: string): op is AccountOp => Object.prototype.hasOwnProperty.call(OPS, op) && OPS[op as BridgeOp] === 'account';
 
-/** Every operation that names no printer: the Library's and the account's. */
-export const isAccountLevelOp = (op: string): op is LibraryOp | AccountOp => isLibraryOp(op) || isAccountOp(op);
+/** The many-printers operation (print.many): account-level too, so its params.printer is null. */
+export type ManyOp = { [K in BridgeOp]: (typeof OPS)[K] extends 'print.many' ? K : never }[BridgeOp];
+export const isManyOp = (op: string): op is ManyOp => Object.prototype.hasOwnProperty.call(OPS, op) && OPS[op as BridgeOp] === 'print.many';
+
+/** Every operation that names no printer: the Library's, the account's and print.many. */
+export const isAccountLevelOp = (op: string): op is LibraryOp | AccountOp | ManyOp => isLibraryOp(op) || isAccountOp(op) || isManyOp(op);
 
 /**
  * The services a client may ask an assertion for (account.assertion), by the protocol's name for each; the host maps
@@ -246,6 +265,8 @@ export const LIMITS = {
   promiseSummary: 600,
   /** A Library version's number. */
   versions: 1_000_000,
+  /** Printers in one print.many result (0.6.0). */
+  manyPrinters: 64,
 } as const;
 
 /** A 32-digit hex nonce (16 random bytes). */
@@ -433,9 +454,9 @@ export interface BridgeFailure {
 export interface BridgeProgress {
   v: 1;
   re: number;
-  /** null for a library.save's. */
+  /** null for a library.save's or a print.many's. */
   printer: string | null;
-  progress: UploadStep;
+  progress: UploadStep | { many: ManyProgress };
 }
 export interface BridgeEvent {
   v: 1;
@@ -471,7 +492,8 @@ export type OpRequest =
   | ({ op: 'library.save'; printer: null } & LibrarySave)
   | { op: 'library.get'; printer: null; item: string; version: number | null }
   | { op: 'account.status'; printer: null }
-  | { op: 'account.assertion'; printer: null; audience: AccountAudience };
+  | { op: 'account.assertion'; printer: null; audience: AccountAudience }
+  | ({ op: 'print.many'; printer: null } & ManyPrintParams);
 
 /**
  * What a print.request did. `started` (with `startedPath`): the host's dialog said Print and the printer accepted the
@@ -613,12 +635,65 @@ export interface ModelsOpen {
   files: ModelFile[];
 }
 
+// ---- many printers (0.6.0) -----------------------------------------------------------------------------------------
+
+/** What the person asked print.many to do on each picked printer. */
+export const MANY_INTENTS = ['print', 'queue', 'upload'] as const;
+export type ManyIntent = (typeof MANY_INTENTS)[number];
+
+/** One printer's phase during a print.many send. */
+export const MANY_PHASES = ['waiting', 'uploading', 'starting', 'queueing', 'done', 'failed'] as const;
+export type ManyPhase = (typeof MANY_PHASES)[number];
+
+/** One printer's final outcome in a print.many result. */
+export const MANY_OUTCOMES = ['started', 'queued', 'uploaded', 'failed', 'skipped'] as const;
+export type ManyOutcome = (typeof MANY_OUTCOMES)[number];
+
+/** What the G-code was sliced for, so the host's picker can warn on mismatches. */
+export interface ManySummary {
+  printerModel: string | null;
+  nozzleMm: number | null;
+  material: string | null;
+  seconds: number | null;
+}
+
+/** print.many's params (besides printer: null). */
+export interface ManyPrintParams {
+  name: string;
+  body: Uint8Array | ArrayBuffer;
+  checksum: string;
+  intent: ManyIntent;
+  summary: ManySummary;
+}
+
+/** One printer's progress inside `{ many: ManyProgress }`. */
+export interface ManyProgress {
+  key: string;
+  name: string;
+  phase: ManyPhase;
+  sent: number | null;
+  total: number | null;
+}
+
+/** One printer's outcome in a print.many result. */
+export interface ManyPrinterResult {
+  key: string;
+  name: string;
+  outcome: ManyOutcome;
+  error?: { kind: ErrorKind; message: string };
+}
+
+/** print.many's result: each picked printer's outcome (at most LIMITS.manyPrinters). */
+export interface ManyResult {
+  results: ManyPrinterResult[];
+}
+
 // ---------------------------------------------------------------------------
 // Small readers
 // ---------------------------------------------------------------------------
 
 const record = (value: unknown): Record<string, unknown> | null =>
-  typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof ArrayBuffer) ? (value as Record<string, unknown>) : null;
+  typeof value === 'object' && value !== null && !Array.isArray(value) && !(value instanceof ArrayBuffer) && !ArrayBuffer.isView(value) ? (value as Record<string, unknown>) : null;
 
 const shortString = (value: unknown, max: number = LIMITS.name): value is string => typeof value === 'string' && value.length > 0 && value.length <= max;
 
@@ -1286,7 +1361,7 @@ export function parseRequest(data: unknown): { ok: true; id: number; request: Op
   if (isAccountLevelOp(op)) {
     const refuse = (message: string) => ({ ok: false as const, id, printer: null, error: bad(message) });
     if (params.printer !== undefined && params.printer !== null) return refuse(`${op} is the account's: params.printer must be null`);
-    const read = isLibraryOp(op) ? readLibraryParams(op, params) : readAccountParams(op, params);
+    const read = isLibraryOp(op) ? readLibraryParams(op, params) : isAccountOp(op) ? readAccountParams(op, params) : readManyParams(params);
     return typeof read === 'string' ? refuse(read) : { ok: true, id, request: read };
   }
   if (op === 'printer.get') {
@@ -1300,6 +1375,45 @@ export function parseRequest(data: unknown): { ok: true; id: number; request: Op
   return { ok: true, id, request: read };
 }
 
+/** print.many's params (besides printer), checked; or the reason it is refused. */
+function readManyParams(p: Record<string, unknown>): OpRequest | string {
+  const problem = pathProblem(p.name);
+  if (problem) return problem;
+  if (!(p.body instanceof ArrayBuffer) && !(p.body instanceof Uint8Array)) return 'body must be an ArrayBuffer or Uint8Array';
+  if (p.body.byteLength < 1 || p.body.byteLength > LIMITS.uploadBytes) return `body must be 1 to ${LIMITS.uploadBytes} bytes`;
+  if (typeof p.checksum !== 'string' || !CHECKSUM_RE.test(p.checksum)) return 'checksum must be a SHA-256 in lowercase hex';
+  if (typeof p.intent !== 'string' || !(MANY_INTENTS as readonly string[]).includes(p.intent)) return "intent must be 'print', 'queue' or 'upload'";
+  const s = record(p.summary);
+  if (!s) return 'summary must be an object';
+  let printerModel: string | null = null;
+  if (s.printerModel !== null && s.printerModel !== undefined) {
+    if (typeof s.printerModel !== 'string') return 'summary.printerModel must be a string or null';
+    printerModel = displayText(s.printerModel, LIMITS.text) || null;
+  }
+  let nozzleMm: number | null = null;
+  if (s.nozzleMm !== null && s.nozzleMm !== undefined) {
+    if (typeof s.nozzleMm !== 'number' || !Number.isFinite(s.nozzleMm) || s.nozzleMm <= 0 || s.nozzleMm > 5) return "summary.nozzleMm must be null or a nozzle's diameter in mm";
+    nozzleMm = s.nozzleMm;
+  }
+  let material: string | null = null;
+  if (s.material !== null && s.material !== undefined) {
+    if (typeof s.material !== 'string') return 'summary.material must be a string or null';
+    material = displayText(s.material, LIMITS.materialName) || null;
+  }
+  const secondsRaw = readAmount(s.seconds, 'summary.seconds');
+  if (typeof secondsRaw === 'string') return secondsRaw;
+  const seconds = secondsRaw === null ? null : Math.round(secondsRaw);
+  return {
+    op: 'print.many',
+    printer: null,
+    name: p.name as string,
+    body: p.body,
+    checksum: p.checksum,
+    intent: p.intent as ManyIntent,
+    summary: { printerModel, nozzleMm, material, seconds },
+  };
+}
+
 /** An account request's params (besides printer), checked; or the reason it is refused. */
 function readAccountParams(op: AccountOp, p: Record<string, unknown>): OpRequest | string {
   switch (op) {
@@ -1311,7 +1425,7 @@ function readAccountParams(op: AccountOp, p: Record<string, unknown>): OpRequest
   }
 }
 
-function readOpParams(op: Exclude<BridgeOp, 'printer.get' | LibraryOp | AccountOp>, p: Record<string, unknown>, printer: string): OpRequest | BridgeError | string {
+function readOpParams(op: Exclude<BridgeOp, 'printer.get' | LibraryOp | AccountOp | ManyOp>, p: Record<string, unknown>, printer: string): OpRequest | BridgeError | string {
   switch (op) {
     case 'status.watch': {
       const objects = readObjects(p.objects);
@@ -1395,7 +1509,7 @@ function readMoonrakerParams(p: Record<string, unknown>, printer: string): OpReq
 export type ClientIncoming =
   | { kind: 'result'; re: number; printer: string | null; result: unknown }
   | { kind: 'failure'; re: number; printer: string | null; error: PrinterError }
-  | { kind: 'progress'; re: number; printer: string | null; progress: UploadStep }
+  | { kind: 'progress'; re: number; printer: string | null; progress: UploadStep | { many: ManyProgress } }
   | { kind: 'event'; event: HostEventName; printer: string | null; data: unknown };
 
 /** An upload step from the host, or null. */
@@ -1406,6 +1520,47 @@ export function parseUploadStep(value: unknown): UploadStep | null {
   if (r.step !== 'sending' || !isInt(r.total, 0, LIMITS.uploadBytes)) return null;
   if (r.sent !== null && !isInt(r.sent, 0, r.total)) return null;
   return { step: 'sending', sent: r.sent as number | null, total: r.total };
+}
+
+/** One printer's progress inside a print.many progress message (`progress.many`), or null. */
+export function parseManyProgress(value: unknown): ManyProgress | null {
+  const r = record(value);
+  if (!r) return null;
+  const key = displayText(r.key, LIMITS.name);
+  const name = displayText(r.name, LIMITS.text);
+  if (!key || !name) return null;
+  if (typeof r.phase !== 'string' || !(MANY_PHASES as readonly string[]).includes(r.phase)) return null;
+  const total = r.total === null ? null : isInt(r.total, 0, LIMITS.uploadBytes) ? r.total : undefined;
+  if (total === undefined) return null;
+  const maxSent = total ?? LIMITS.uploadBytes;
+  const sent = r.sent === null ? null : isInt(r.sent, 0, maxSent) ? r.sent : undefined;
+  if (sent === undefined) return null;
+  return { key, name, phase: r.phase as ManyPhase, sent, total };
+}
+
+/** A print.many result (at most LIMITS.manyPrinters printers, strings cut to limits), or null. */
+export function parseManyResult(value: unknown): ManyResult | null {
+  const r = record(value);
+  if (!r || !Array.isArray(r.results) || r.results.length > LIMITS.manyPrinters) return null;
+  const results: ManyPrinterResult[] = [];
+  for (const entry of r.results) {
+    const item = record(entry);
+    if (!item) return null;
+    const key = displayText(item.key, LIMITS.name);
+    const name = displayText(item.name, LIMITS.text);
+    if (!key || !name) return null;
+    if (typeof item.outcome !== 'string' || !(MANY_OUTCOMES as readonly string[]).includes(item.outcome)) return null;
+    const out: ManyPrinterResult = { key, name, outcome: item.outcome as ManyOutcome };
+    if (item.error !== undefined && item.error !== null) {
+      const err = record(item.error);
+      if (!err || typeof err.kind !== 'string' || typeof err.message !== 'string') return null;
+      const message = cleanText(err.message);
+      if (!message) return null;
+      out.error = { kind: isErrorKind(err.kind) ? err.kind : 'protocol', message };
+    }
+    results.push(out);
+  }
+  return { results };
 }
 
 /**
@@ -1426,7 +1581,15 @@ export function parseIncoming(data: unknown): ClientIncoming | null {
   if ('error' in r) return { kind: 'failure', re: r.re, printer, error: parseBridgeError(r.error) };
   if ('progress' in r) {
     const progress = parseUploadStep(r.progress);
-    return progress ? { kind: 'progress', re: r.re, printer, progress } : null;
+    if (progress) return { kind: 'progress', re: r.re, printer, progress };
+    if (printer === null) {
+      const p = record(r.progress);
+      if (p && 'many' in p) {
+        const many = parseManyProgress(p.many);
+        if (many) return { kind: 'progress', re: r.re, printer: null, progress: { many } };
+      }
+    }
+    return null;
   }
   if ('result' in r) return { kind: 'result', re: r.re, printer, result: r.result };
   return null;

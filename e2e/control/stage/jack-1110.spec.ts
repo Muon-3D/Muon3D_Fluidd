@@ -322,8 +322,9 @@ async function expectJackLayout (page: Page) {
   // The printer, job and filament stay on top.
   expect(hotend.y).toBeGreaterThan(stage.y + stage.height - 2)
   expect(hotend.y).toBeGreaterThan(filament.y + filament.height - 2)
-  // One row of their own widgets, filling the row.
+  // One row of their own widgets, equal widths filling the row (KAN-9068).
   for (const b of [bed, position, mode]) expect(Math.abs(hotend.y - b.y)).toBeLessThan(2)
+  for (const b of [bed, position, mode]) expect(Math.abs(hotend.width - b.width)).toBeLessThan(2)
   expect(Math.abs(hotend.x - grid.x)).toBeLessThan(2)
   expect(bed.x).toBeGreaterThan(hotend.x + hotend.width - 2)
   expect(position.x).toBeGreaterThan(bed.x + bed.width - 2)
@@ -333,13 +334,12 @@ async function expectJackLayout (page: Page) {
   expect(graph.y).toBeGreaterThan(hotend.y + hotend.height - 2)
   expect(Math.abs(graph.x - grid.x)).toBeLessThan(2)
   expect(Math.abs(graph.width - grid.width)).toBeLessThan(2)
-  // The Trackpad, Jog on its right with Lighting under it, ending level with the Trackpad; the row above splits at the same column.
+  // The Trackpad, Jog on its right with Lighting under it, ending level with the Trackpad.
   expect(trackpad.y).toBeGreaterThan(graph.y + graph.height - 2)
   expect(jog.x).toBeGreaterThan(trackpad.x + trackpad.width - 2)
   expect(Math.abs(jog.y - trackpad.y)).toBeLessThan(2)
   expect(lighting.y).toBeGreaterThan(jog.y + jog.height - 2)
   expect(Math.abs(lighting.y + lighting.height - (trackpad.y + trackpad.height))).toBeLessThan(2)
-  expect(Math.abs(mode.x - jog.x)).toBeLessThan(2)
   // Quick commands, the full width under all of it.
   expect(macros.y).toBeGreaterThan(trackpad.y + trackpad.height - 2)
   expect(Math.abs(macros.x - grid.x)).toBeLessThan(2)
@@ -370,7 +370,7 @@ test.describe('KAN-2029: the default layout', () => {
     // The widths and heights (columns, rows) of the sizes each tile offers.
     const SIZES: Record<string, Record<string, [number, number]>> = {
       graph: { S: [3, 1], M: [6, 1], L: [12, 1] },
-      mode: { S: [5, 1], M: [6, 1] },
+      mode: { S: [3, 1], M: [6, 1] },
       macros: { S: [3, 1], M: [8, 1], L: [12, 1] }
     }
     // This test is about where tiles go, not the 3D view: with no WebGL the stage draws its fallback at the same size,

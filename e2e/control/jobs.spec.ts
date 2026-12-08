@@ -26,10 +26,9 @@ function recordRpc (page: Page) {
   return (method: string) => sent.filter(m => m.method === method)
 }
 
-/** The print confirm: the plate is ticked clear, then Print now. */
+/** The print confirm: confirm all pre-print checks, then Start print. */
 async function confirmPrint (page: Page) {
-  const plate = page.getByTestId('confirm-plate')
-  if (await plate.count()) await plate.click()
+  await page.getByTestId('preprint-all').click()
   await page.getByTestId('confirm-ok').click()
 }
 
@@ -92,7 +91,7 @@ test('desktop: the picked file has its tile, and Print asks before it starts the
 
   await tile.getByRole('button', { name: 'Print', exact: true }).click()
   // It asks first: nothing has been sent.
-  await expect(page.getByTestId('confirm')).toContainText('Print benchy_0.16mm_PETG')
+  await expect(page.getByTestId('confirm')).toContainText('benchy_0.16mm_PETG')
   expect(rpc('printer.print.start')).toHaveLength(0)
   await confirmPrint(page)
   await expect.poll(() => rpc('printer.print.start').map(m => m.params)).toEqual([{ filename: 'benchy_0.16mm_PETG.gcode' }])

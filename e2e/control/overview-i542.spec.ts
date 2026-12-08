@@ -119,14 +119,16 @@ test.describe('Position tile', () => {
     expect(printer.moves()).toEqual([])
   })
 
-  test('an axis that is not homed says so and has its own Home; homed ones have none', async ({ page, open }) => {
+  test('an axis that is not homed says so, with no per-axis Home buttons (KAN-6008 / I-866)', async ({ page, open }) => {
     const printer = await start(page, {}, undefined, 'xy')
     await open('/')
-    await expect(page.getByTestId('axis-not-homed')).toHaveCount(1)
-    await expect(page.getByTestId('home-x')).toHaveCount(0)
-    await expect(page.getByTestId('home-y')).toHaveCount(0)
-    await page.getByTestId('home-z').click()
-    await expect.poll(() => printer.gcode).toEqual(['G28 Z'])
+    const position = page.locator('[data-tile="position"]')
+    await expect(position.getByTestId('axis-not-homed')).toHaveCount(1)
+    await expect(position.getByTestId('home-x')).toHaveCount(0)
+    await expect(position.getByTestId('home-y')).toHaveCount(0)
+    await expect(position.getByTestId('home-z')).toHaveCount(0)
+    await position.getByTestId('home-all').click()
+    await expect.poll(() => printer.gcode).toEqual(['G28'])
   })
 })
 

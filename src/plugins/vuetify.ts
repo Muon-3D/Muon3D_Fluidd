@@ -32,10 +32,10 @@ export default new Vuetify({
         warning: '#E8B04B',
         error: '#F06B61',
         info: '#80D6D1',
-        'card-heading': '#1A1F22',
-        btncolor: '#212629',
-        drawer: '#1A1F22',
-        appbar: '#1A1F22',
+        'card-heading': '#1A1A1A',
+        btncolor: '#2A2A2A',
+        drawer: '#1A1A1A',
+        appbar: '#1A1A1A',
         logo: '#80D6D1'
       },
       light: {

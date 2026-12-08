@@ -21,17 +21,15 @@ describe('the default layout', () => {
 
   it('has one row of their own widgets under it: Hotend, Bed, Position, Print mode, then Temperatures across (I-542)', () => {
     expect(ids.slice(3, 8)).toEqual(['hotend', 'bed', 'position', 'mode', 'graph'])
-    expect(at('hotend')).toMatchObject({ span: 2, rows: 1 })
-    expect(at('bed')).toMatchObject({ span: 2, rows: 1 })
-    expect(at('position')).toMatchObject({ span: 3, rows: 1 })
-    expect(at('mode')).toMatchObject({ span: 5, rows: 1 })
+    for (const id of ['hotend', 'bed', 'position', 'mode']) expect(at(id)).toMatchObject({ span: 3, rows: 1 })
     expect(at('graph')).toMatchObject({ span: 12, rows: 1 })
     expect(ids).not.toContain('motors')
   })
 
-  it('lines the row up with the columns below: everything splits at column 7 (I-542)', () => {
-    expect(at('hotend').span + at('bed').span + at('position').span).toBe(at('trackpad').span)
-    expect(at('mode').span).toBe(at('jog').span)
+  it('makes the four in that row one width that fills it (Jack, 7 Dec, KAN-9068)', () => {
+    const row = ['hotend', 'bed', 'position', 'mode'].map(id => at(id).span)
+    expect(new Set(row).size).toBe(1)
+    expect(row.reduce((a, b) => a + b, 0)).toBe(12)
     expect(at('trackpad').span + at('jog').span).toBe(12)
   })
 
@@ -69,8 +67,8 @@ describe('the catalogue', () => {
     expect(byId('macros').sizes).toEqual([{ key: 'XS', span: 3, rows: 1 }, { key: 'S', span: 3, rows: 2 }, { key: 'M', span: 8, rows: 1 }, { key: 'L', span: 12, rows: 1 }])
   })
 
-  it('keeps S narrow: at most 5 columns, and 3 unless it is a one-row widget in the I-542 row', () => {
-    for (const w of widgetMeta) for (const z of w.sizes.filter(s => s.key === 'S')) expect(z.span).toBeLessThanOrEqual(5)
+  it('keeps S narrow: 3 columns on every widget', () => {
+    for (const w of widgetMeta) for (const z of w.sizes.filter(s => s.key === 'S')) expect(z.span).toBe(3)
   })
 
   it('offers the 3D printer only at M, 7 by 2, and L, 12 by 2', () => {
@@ -193,7 +191,7 @@ describe('migrating a saved layout', () => {
   it('maps the old Speed / flow tile to Print mode, in the same place', () => {
     const out = readLayout(saved([{ id: 'job', span: 5, rows: 1 }, { id: 'speed', span: 3, rows: 1 }, { id: 'graph', span: 12, rows: 1 }]), defs)!
     expect(out.tiles.map(t => t.id)).toEqual(['job', 'mode', 'graph'])
-    expect(out.tiles[1]).toEqual({ id: 'mode', span: 5, rows: 1 })
+    expect(out.tiles[1]).toEqual({ id: 'mode', span: 3, rows: 1 })
     expect(out.hidden).not.toContain('speed')
     expect(out.hidden).not.toContain('mode')
   })

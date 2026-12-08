@@ -167,12 +167,10 @@ forEachTheme(theme => {
 
   test('L-19 only the Last used badge is uppercase', async ({ page }, testInfo) => {
     await page.goto('/__layout?identity')
-    const step = page.getByText('Layer 02 / 03 · Password', { exact: true })
-    await expect(step).toHaveCSS('text-transform', 'none', { timeout: 5000 })
     const providers = page.getByRole('group', { name: 'Provider availability', exact: true })
     const google = providers.getByRole('button', { name: 'Continue with Google, last used', exact: true })
     const badge = google.getByText('Last used', { exact: true })
-    await expect(badge).toHaveCSS('text-transform', 'uppercase')
+    await expect(badge).toHaveCSS('text-transform', 'uppercase', { timeout: 5000 })
     await expect(badge).toHaveCSS('color', 'rgb(0, 0, 0)')
     const soon = providers.getByRole('button', { name: 'Continue with Microsoft', exact: true }).getByText('Soon', { exact: true })
     await expect(soon).toHaveCSS('text-transform', 'none')

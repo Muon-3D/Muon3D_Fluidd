@@ -1,6 +1,9 @@
-// Shared by the All printers page and its parts. Namespaced under .printers so
-// nothing leaks; the glass tokens are the theme's own.
-.printers {
+// Shared by the All printers page, PrinterTileGrid and the slicer's picker dialog.
+// Namespaced under .printers, .printer-tile-grid and .print-many so nothing leaks;
+// the glass tokens are the theme's own.
+.printers,
+.printer-tile-grid,
+.print-many {
   .caps {
     color: var(--m3d-text-muted);
     font-family: var(--m3d-font-mono);

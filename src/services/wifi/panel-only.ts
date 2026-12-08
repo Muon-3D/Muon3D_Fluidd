@@ -125,11 +125,17 @@ export const panelOnlyMessage = (what: string): string => `${PANEL_ONLY_NOTE}: t
 export interface HotspotForm { ssid: string, securityEnabled: boolean, password: string }
 
 /**
- * The body of POST /wifi/ap/change, or null when that route cannot do it (an
- * open hotspot). The name goes only if it changed; the key only if one was typed.
+ * The body of POST /wifi/ap/change, or null when that route cannot do it
+ * (turning a secured hotspot into an open one). An already-open hotspot can
+ * still be renamed when `originalSecurityEnabled` is false. The name goes only
+ * if it changed; the key only if one was typed.
  */
-export function hotspotChangeBody (form: HotspotForm, originalSsid?: string): { ssid?: string, password?: string } | null {
-  if (!form.securityEnabled) return null
+export function hotspotChangeBody (
+  form: HotspotForm,
+  originalSsid?: string,
+  originalSecurityEnabled = true
+): { ssid?: string, password?: string } | null {
+  if (!form.securityEnabled && originalSecurityEnabled) return null
   const body: { ssid?: string, password?: string } = {}
   if (form.ssid !== originalSsid) body.ssid = form.ssid
   if (form.password) body.password = form.password
