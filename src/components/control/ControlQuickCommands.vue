@@ -189,7 +189,7 @@ export default class ControlQuickCommands extends Mixins(MacroRunMixin) {
         name: m.name,
         label: quickCommandLabel(m.name, m.description),
         icon: quickCommandIcon(m.group, m.name),
-        reason: quickCommandReason({ controlLock: this.controlLock, busy: this.busy, disabledWhilePrinting: m.disabledWhilePrinting }),
+        reason: quickCommandReason({ controlLock: this.controlLock, busy: this.busy, printLocked: this.printLocked, disabledWhilePrinting: m.disabledWhilePrinting }),
         tooltip: this.tooltipOf(m),
         params: m.params,
         macro: m

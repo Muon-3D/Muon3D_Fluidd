@@ -123,7 +123,7 @@
           v-if="busy"
           class="matp__note"
         >
-          Not while printing: the print was sliced for what's loaded.
+          {{ printLocked ? "Not while printing: the print was sliced for what's loaded." : 'Not while the printer is busy.' }}
         </p>
         <p class="matp__title">
           Its colour<span

@@ -313,7 +313,7 @@ export default class M1Parts extends Mixins(ControlMixin) {
    * the own-move window can end or miss while the head is still moving). A real print still lets go.
    */
   get busyHere (): boolean {
-    return this.controlReady && !this.printLocked && this.stageState === 'printing'
+    return this.controlReady && this.busy && !this.printLocked && this.stageState !== 'offline'
   }
 
   /** The part's view and options stay: the printer is idle, or is only running this page's own Home. */

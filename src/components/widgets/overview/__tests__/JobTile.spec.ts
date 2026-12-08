@@ -117,6 +117,7 @@ describe('JobTile', () => {
     const w = mountJob(store)
     expect(w.find('[data-tid="job-pause"]').exists()).toBe(false)
     expect(w.find('[data-tid="job-stop"]').exists()).toBe(false)
+    // No "Printing" state word anywhere; "Printing is…" prose elsewhere on the tile is allowed.
     expect(w.text()).not.toMatch(/Printing(?! is)/)
     expect(w.find('[data-tid="tile-state"]').exists() ? w.find('[data-tid="tile-state"]').text() : '').not.toBe('Printing')
     w.destroy()
