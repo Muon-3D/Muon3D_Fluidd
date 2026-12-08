@@ -93,13 +93,28 @@
           <div class="muon-cloud-dialog__label">
             Or enter the code on the printer's screen
           </div>
-          <v-otp-input
-            v-model="code"
-            length="6"
-            type="number"
+          <v-text-field
+            :value="codeShown"
+            placeholder="000 000"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            outlined
+            dense
+            hide-details
+            class="muon-cloud-dialog__code"
+            data-tid="link-code-input"
             :disabled="busy"
-            @finish="claim(code)"
+            @input="onCodeInput"
+            @keydown.enter="claim(code)"
           />
+          <div
+            v-if="expiryLine"
+            class="text-caption mt-1"
+            :class="{ 'error--text': codeLeft === 0 }"
+            data-tid="link-code-expiry"
+          >
+            {{ expiryLine }}
+          </div>
           <div class="text-caption text--secondary mt-1">
             Scanning the QR code on the screen with your phone opens this page with the code filled in.
           </div>
@@ -193,6 +208,7 @@
 <script lang="ts">
 import { Component, Prop, VModel, Vue, Watch } from 'vue-property-decorator'
 import { cloudApi } from '@/services/muon-cloud/api'
+import { codeExpiryLine, codeSecondsLeft, groupLinkCode, LINK_CODE_LENGTH, normalizeLinkCode } from '@/services/muon-cloud/link-code'
 import { deletionState } from '@/services/muon-cloud/deletion'
 import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { activateCloudPrinter } from '@/services/muon-cloud/activate'
@@ -243,7 +259,40 @@ export default class LinkPrinterDialog extends Vue {
   /** What the printer just asked for a code is doing, as a sentence. */
   shown = ''
   timer: number | null = null
+  /** When the code the printer is showing runs out (Unix seconds), as the printer reports it. Null: it did not say. */
+  codeExpiresAt: number | null = null
+  now = Date.now()
+  clock: number | null = null
   icons = { printer: '$printer3d' }
+
+  get codeShown (): string {
+    return groupLinkCode(this.code)
+  }
+
+  get codeLeft (): number | null {
+    return codeSecondsLeft(this.codeExpiresAt, this.now)
+  }
+
+  get expiryLine (): string | null {
+    return codeExpiryLine(this.codeLeft)
+  }
+
+  /** Accepts the code as the printer shows it, with or without spaces or dashes, and any other marks. */
+  onCodeInput (value: string) {
+    this.code = normalizeLinkCode(value)
+    if (this.code.length === LINK_CODE_LENGTH) this.claim(this.code)
+  }
+
+  startClock () {
+    this.stopClock()
+    this.now = Date.now()
+    this.clock = window.setInterval(() => { this.now = Date.now() }, 1000)
+  }
+
+  stopClock () {
+    if (this.clock !== null) window.clearInterval(this.clock)
+    this.clock = null
+  }
 
   get accountEmail () {
     return cloudState.account?.email ?? ''
@@ -281,8 +330,8 @@ export default class LinkPrinterDialog extends Vue {
 
   created () {
     if (this.deleting) return
-    this.code = (this.initialCode || '').replace(/\D/g, '').slice(0, 6)
-    if (this.code.length === 6) this.claim(this.code)
+    this.code = normalizeLinkCode(this.initialCode)
+    if (this.code.length === LINK_CODE_LENGTH) this.claim(this.code)
     else if (this.initialPrinterId) this.askForCode(this.initialPrinterId, this.initialPrinterId)
     else if (this.initialHost) {
       const lan = discoveryState.found.find(l => l.host === this.initialHost)
@@ -294,6 +343,7 @@ export default class LinkPrinterDialog extends Vue {
 
   beforeDestroy () {
     this.stopPolling()
+    this.stopClock()
   }
 
   @Watch('open')
@@ -320,6 +370,9 @@ export default class LinkPrinterDialog extends Vue {
       // Someone else may have started it, or linked it: say so, and let
       // the list show it too.
       p.lan.link = status
+      // The panel reads the same field: Unix seconds, null when it keeps no expiry.
+      this.codeExpiresAt = status.phase === 'code' && typeof status.expires_at === 'number' ? status.expires_at : null
+      if (this.codeExpiresAt !== null) this.startClock()
       const { note, error } = lanCodeOutcome(p.name, status)
       this.shown = note ?? ''
       this.error = error ?? null
@@ -334,6 +387,8 @@ export default class LinkPrinterDialog extends Vue {
     if (this.deleting) return
     this.error = null
     this.asking = key
+    // The service's start gives no expiry, so no timer is shown for a code asked for that way.
+    this.codeExpiresAt = null
     try {
       await cloudApi.startLink(printerId)
       const shown = name ?? discoveryState.cloud.find(c => c.printerId === printerId)?.name ?? 'The printer'
@@ -346,7 +401,8 @@ export default class LinkPrinterDialog extends Vue {
   }
 
   async claim (code: string) {
-    if (this.deleting || this.busy || code.length !== 6) return
+    code = normalizeLinkCode(code)
+    if (this.deleting || this.busy || code.length !== LINK_CODE_LENGTH) return
     this.error = null
     this.busy = true
     try {
@@ -419,6 +475,13 @@ export default class LinkPrinterDialog extends Vue {
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--m3d-text-muted);
+  }
+
+  &__code ::v-deep input {
+    font-family: var(--m3d-font-mono);
+    font-size: var(--m3d-text-lg, 18px);
+    letter-spacing: 0.2em;
+    text-align: center;
   }
 
   &__scan {

@@ -47,6 +47,8 @@ export interface LanLinkStatus {
     'unsupported' | 'unreachable' | string;
   account?: string;
   code?: string;
+  /** While in the `code` phase: when the code runs out, Unix seconds (the panel reads the same field). Null: none kept. */
+  expires_at?: number | null;
   message?: string;
 }
 
