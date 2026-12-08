@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KAN-9369 · Control frames: Printer not found, New printer</title>
+<style>
+/* Tokens copied from Muon Storyboard v3 (v28, dark theme, Control glass tokens). Dark only: no external assets, so Krona One and Inter fall back to system fonts if not installed. */
+:root{--bg:#000;--surface:#1c1c1e;--surface-2:#2c2c2e;--border:rgb(84 84 88 / 48%);--text:#f5f5f7;--muted:#98989d;--subtle:#636366;--accent:#80d6d1;--on-accent:#000;--orange:#ff9230;
+--k-bg:#000;--k-surface:#1c1c1e;--k-s2:#2c2c2e;--k-text:#f5f5f7;--k-muted:#98989d;--k-subtle:#636366;--k-line:rgb(84 84 88 / 48%);--k-line2:rgb(84 84 88 / 80%);--k-accent:#80d6d1;--k-on:#000;--k-tint:rgb(128 214 209 / 16%);--k-field:rgb(118 118 128 / 24%);--k-warn:#ff9230;--k-red:#ff4245;--k-green:#30d158;--k-scrim:rgb(0 0 0 / 55%);--well:#2c2c2e;
+--k-float:0 0 0 .5px rgb(0 0 0 / 70%),0 18px 44px rgb(0 0 0 / 50%),0 2px 8px rgb(0 0 0 / 30%);
+--sans:Inter,-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,"Segoe UI",Roboto,sans-serif;--mono:"SF Mono",ui-monospace,Menlo,Consolas,monospace;--disp:"Krona One",Inter,system-ui,"Segoe UI",sans-serif;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:13px/1.5 var(--sans);font-variant-numeric:tabular-nums}
+.wrap{max-width:1320px;margin:0 auto;padding:0 20px 72px}
+.sbar{display:flex;align-items:center;gap:12px;min-height:52px;border-bottom:1px solid color-mix(in srgb,var(--accent) 60%,transparent)}
+.sbar .wmk{font:400 13px var(--disp);letter-spacing:.04em}
+.sbar .crumb{color:var(--muted);font-size:12.5px}
+h1{font:400 clamp(21px,4vw,28px)/1.2 var(--disp);margin:26px 0 8px}
+h2{font:600 17px/1.3 var(--sans);margin:0 0 4px}
+.lead{max-width:88ch;color:var(--muted);margin:0 0 14px}
+section{padding-top:44px}
+.sh{padding-bottom:12px;margin-bottom:18px;border-bottom:1px solid var(--border)}
+.sh .sn{font:500 13px var(--sans);color:var(--muted);display:block;margin-bottom:2px}
+.oq{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin:14px 0 0}
+.oq div{background:var(--surface);border-radius:14px;padding:14px 16px;border-top:1px solid color-mix(in srgb,var(--accent) 60%,transparent)}
+.oq b{display:block;font-size:14px;margin-bottom:6px}
+.oq p{margin:0 0 8px;color:var(--muted)}
+.oq .rec{color:var(--text)}.oq .rec i{font:500 11px var(--mono);font-style:normal;color:var(--accent);margin-right:6px}
+.flow{display:flex;flex-wrap:wrap;gap:30px 28px;align-items:flex-start}
+figure{margin:0;display:flex;flex-direction:column;gap:10px;min-width:0;max-width:100%}
+.vp{border-radius:10px;border:1px solid var(--border);overflow:hidden;background:var(--k-bg);max-width:100%;overflow-x:auto}
+.pn .vp{border-radius:30px;box-shadow:0 0 0 5px var(--surface-2),0 0 0 6px var(--border);margin:6px}
+figcaption .fn{font:500 11px var(--mono);color:var(--on-accent);background:var(--accent);border-radius:5px;padding:1px 6px;margin-right:8px}
+figcaption b{font-size:13.5px}
+figcaption p{margin:3px 0 0;color:var(--muted);max-width:92ch}
+.spec{margin-top:26px;background:var(--surface);border-radius:14px;padding:6px 18px 14px;overflow-x:auto}
+.spec h3{font:600 14px var(--sans);margin:16px 0 6px}
+.spec table{border-collapse:collapse;width:100%;font-size:12.5px;min-width:720px}
+.spec th,.spec td{text-align:left;vertical-align:top;padding:7px 12px 7px 0;border-bottom:1px solid var(--border)}
+.spec th{color:var(--muted);font-weight:500}
+.spec td:first-child{font-weight:600;white-space:nowrap}
+.spec q{quotes:none;color:var(--accent)}
+.spec ul{margin:4px 0;padding-left:18px;color:var(--muted)}.spec li{margin:2px 0}.spec li b{color:var(--text);font-weight:600}
+code{font:11.5px var(--mono);color:var(--muted)}
+
+/* ---------- customer register: the v3 components, as in the storyboard ---------- */
+.k{position:relative;background:var(--k-bg);color:var(--k-text);font:14px/1.45 var(--sans);overflow:hidden}
+.kc{height:40px;display:flex;align-items:center;gap:7px;padding:0 16px;background:var(--k-s2);border-bottom:1px solid var(--k-line)}
+.kc>i{width:11px;height:11px;border-radius:50%;background:var(--k-line2)}
+.kc .u{margin-left:16px;width:520px;max-width:70%;height:26px;border-radius:14px;background:var(--k-surface);font:12px/26px var(--mono);color:var(--k-muted);padding:0 14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kc .u b{color:var(--k-text);font-weight:500}
+.ctop{height:56px;display:flex;align-items:center;gap:18px;padding:0 24px;border-bottom:1px solid var(--k-line)}
+.suite{display:inline-flex;align-items:center;gap:10px;white-space:nowrap}
+.suite .sk{font:400 15px var(--disp);letter-spacing:.05em}
+.suite .sk::after{content:"";display:inline-block;width:1px;height:18px;background:var(--k-line2);margin-left:10px;vertical-align:-3px}
+.suite .sp{font:400 15px var(--disp);letter-spacing:.06em;color:var(--k-accent)}
+.suite .sc{color:var(--k-muted);font-size:12px}
+.srch{width:340px;height:36px;border-radius:12px;background:var(--k-s2);display:flex;align-items:center;gap:8px;padding:0 12px;color:var(--k-muted);font-size:13px;white-space:nowrap;min-width:0;flex-shrink:1}
+.srch kbd{margin-left:auto;font:11px var(--mono)}
+.fill1{flex:1}
+.kav{flex:none;width:36px;height:36px;border-radius:50%;background:var(--k-tint);color:var(--k-accent);display:grid;place-items:center;font:600 14px var(--sans)}
+.mo{width:36px;height:36px;border-radius:99px;display:grid;place-items:center;font-size:17px;letter-spacing:1px}
+.kb{height:48px;border-radius:99px;display:inline-flex;align-items:center;justify-content:center;gap:8px;font:600 14px var(--sans);background:var(--k-surface);color:var(--k-text);padding:0 18px;white-space:nowrap}
+.kb.p{background:var(--k-accent);color:var(--k-on)}
+.kb.q{background:transparent;color:var(--k-accent);padding:0 8px}
+.kb.sm{height:34px;font-size:13px;padding:0 13px}
+.kb.m{height:36px;font-size:13px;padding:0 16px}
+.kb.rd{background:transparent;color:var(--k-red);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--k-red) 55%,transparent)}
+.kb.rd.p{background:var(--k-red);color:#000;box-shadow:none}
+.kb svg,.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.kl{color:var(--k-accent);font-weight:500}
+.kh{font:700 26px/32px var(--sans);margin:0;letter-spacing:-.005em}
+.ksub{color:var(--k-muted);margin:0;font-size:15px;line-height:24px}
+.ksub b{color:var(--k-text);font-weight:600}
+.kstep{font:500 11px/16px var(--mono);letter-spacing:.08em;color:var(--k-muted)}
+.chead{display:flex;align-items:center;gap:14px;padding:20px 24px 0}
+.chead h3{margin:0;font:600 20px var(--sans)}
+.seg{display:inline-flex;border-radius:99px;padding:2px;gap:2px}
+.seg span{padding:5px 12px;border-radius:99px;font-size:12.5px;color:var(--k-muted)}
+.seg span.on{background:var(--k-s2);color:var(--k-text);font-weight:600}
+.near{width:32px;height:32px;border-radius:99px;display:grid;place-items:center;background:var(--k-s2);color:var(--k-text)}
+.cstrip{display:flex;gap:8px;padding:14px 24px 4px;flex-wrap:wrap}
+.cstrip span{display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:99px;font-size:13px}
+.cstrip span i{width:7px;height:7px;border-radius:50%;background:var(--c,var(--k-muted))}
+.cstrip span.all{background:var(--k-s2);font-weight:600}
+.cben{display:flex;flex-direction:column;gap:24px;padding:14px 24px 0}
+.bench h4{display:flex;align-items:center;gap:10px;margin:0 0 12px;font:600 14px var(--sans)}
+.bench h4 small{font:500 11px var(--mono);color:var(--k-muted);letter-spacing:.06em}
+.bench h4::after{content:"";flex:1;height:1px;background:var(--k-accent);opacity:.6}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,270px));gap:16px;align-items:start}
+.cw{position:relative}
+.pc{position:relative;border-radius:22px;background:var(--k-surface);display:flex;flex-direction:column}
+.pc .im{position:relative;height:200px;background:var(--k-s2);padding:10px 10px 10px 44px;border-bottom:1px solid var(--k-line);border-radius:22px 22px 0 0}
+.pc .im::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:var(--k-accent);opacity:.6}
+.well{height:100%;background:var(--well);border-radius:22px;display:flex;align-items:center;justify-content:center;overflow:hidden;box-shadow:inset 0 0 0 1px var(--k-line)}
+.well svg{height:86%;width:auto;color:var(--k-muted)}
+.pc.off .well svg{opacity:.35}
+.zg{position:absolute;left:0;top:0;bottom:0;width:44px}
+.zg::before{content:"";position:absolute;left:21.5px;top:1px;bottom:12px;border-left:1px dotted var(--k-line2)}
+.zg i{position:absolute;left:16px;width:5px;height:1px;background:var(--k-line2);top:calc((100% - 34px) * var(--y))}
+.hang{position:absolute;left:21px;top:0;width:2px;background:var(--k-accent)}
+.hang::after{content:"";position:absolute;left:-3px;bottom:-4px;width:8px;height:8px;border-radius:50%;border:2px solid var(--k-accent);background:var(--k-s2)}
+.hang b{position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);font:500 10.5px/14px var(--mono);color:var(--k-accent);background:var(--k-s2)}
+.tmr{position:absolute;right:14px;top:14px;display:flex;flex-direction:column;align-items:flex-end;padding:5px 10px 6px;border-radius:22px;background:var(--k-surface)}
+.tmr b{font:500 15px/19px var(--mono)}.tmr span{font:500 10px/13px var(--mono);color:var(--k-accent)}.tmr em{font-style:normal;color:var(--k-muted)}
+.pc .me{padding:14px 14px 16px;display:flex;flex-direction:column;gap:4px}
+.pc .nm{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.pc .nm b{font:600 15px var(--sans);white-space:nowrap}
+.flr{display:flex;align-items:center;gap:8px;min-width:0}
+.fl{flex:1;min-width:0;color:var(--k-muted);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stp{display:inline-flex;align-items:center;gap:5px;font:600 11px/20px var(--sans);padding:0 8px;border-radius:99px;background:var(--k-s2);color:var(--k-muted);white-space:nowrap}
+.stp::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.stp.pr,.stp.cl{background:var(--k-tint);color:var(--k-accent)}
+.stp.id{color:var(--k-green);background:color-mix(in srgb,var(--k-green) 11%,transparent)}
+.stp.pa{color:var(--k-warn);background:color-mix(in srgb,var(--k-warn) 12%,transparent)}
+.rts{display:inline-flex;gap:3px;flex:none}
+.rts .rt{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:99px;color:var(--k-muted);background:var(--k-s2)}
+.rts .rt .ic{width:13px;height:13px}
+.rts .rt.on{background:var(--k-tint);color:var(--k-accent)}
+.heat{display:flex;flex-direction:column;gap:4px;margin-top:12px}
+.heat i{position:relative;display:block;height:3px;border-radius:2px;background:var(--k-line)}
+.heat i::after{content:"";position:absolute;left:0;top:0;bottom:0;width:calc(var(--t) * 100%);border-radius:2px;background:linear-gradient(90deg,#5ab8ff,#80d6d1 35%,#ffc93c 70%,#ff6b5e);background-size:calc(100% / var(--t)) 100%}
+.heat em{font:500 10.5px var(--mono);font-style:normal;color:var(--k-muted);display:flex;justify-content:space-between}
+.cta{margin-top:10px;width:100%}
+.pc.fresh{box-shadow:0 0 0 1.5px var(--k-accent)}
+.pc.hov{box-shadow:0 0 0 2px var(--k-accent)}
+.was{margin-top:6px;display:flex;gap:8px;align-items:flex-start;padding:8px 10px;border-radius:14px;background:var(--k-s2);font-size:12px;line-height:16px;color:var(--k-muted)}
+.was .ic{width:14px;height:14px;color:var(--k-accent);margin-top:1px}
+.was b{color:var(--k-text);font-weight:600}
+.dots{position:absolute;right:12px;top:12px;z-index:5;width:34px;height:34px;border-radius:99px;display:grid;place-items:center;background:var(--k-surface);font-size:17px;letter-spacing:1px}
+.dots.on{box-shadow:0 0 0 1px var(--k-accent),0 0 0 4px var(--k-tint)}
+.menu{position:absolute;z-index:9;top:52px;right:12px;width:236px;background:var(--k-surface);border-radius:14px;box-shadow:var(--k-float);padding:6px;font-size:13px}
+.menu .r{display:flex;align-items:center;gap:10px;height:32px;padding:0 10px;border-radius:14px;white-space:nowrap}
+.menu .r .ic{width:15px;height:15px;color:var(--k-muted)}
+.menu .r.on{background:var(--k-s2)}
+.menu .r kbd,.menu .r .chv{margin-left:auto;font:500 10.5px var(--mono);color:var(--k-muted)}
+.menu .r.rd,.menu .r.rd .ic{color:var(--k-red)}
+.menu hr{border:0;border-top:1px solid var(--k-line);margin:5px 4px}
+.nosee{margin:18px 24px 22px;font-size:13px}.nosee span{color:var(--k-accent);font-weight:500}
+.toast{position:absolute;left:50%;top:66px;transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:10px;height:44px;padding:0 8px 0 16px;border-radius:18px;background:var(--k-surface);box-shadow:var(--k-float),inset 0 1px 0 color-mix(in srgb,var(--k-accent) 60%,transparent);font-size:13.5px;white-space:nowrap}
+.toast b{font-weight:600}
+/* not-found and set-up pages: one centred column on the 8 px grid */
+.nf{display:flex;flex-direction:column;align-items:center;text-align:center;gap:16px;padding:48px 24px 40px}
+.nf .col{width:440px;max-width:100%;display:flex;flex-direction:column;align-items:center;gap:16px}
+.orb{position:relative;width:104px;height:104px;border-radius:50%;background:var(--well);display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--k-line)}
+.orb svg.m1{height:78%;width:auto;color:var(--k-muted);opacity:.35}
+.orb.live svg.m1{opacity:1}
+.orb .bdg{position:absolute;right:-2px;bottom:-2px;width:34px;height:34px;border-radius:50%;background:var(--k-surface);display:grid;place-items:center;color:var(--k-muted);box-shadow:0 0 0 3px var(--k-bg)}
+.orb .bdg.ac{color:var(--k-accent)}
+.acts{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+.quiet{display:flex;gap:6px 18px;flex-wrap:wrap;justify-content:center;font-size:13px}
+.quiet .rd{color:var(--k-red);font-weight:500}
+.kcard{width:100%;border-radius:22px;padding:6px 16px;background:var(--k-surface);text-align:left}
+.krw{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--k-line);font-size:13.5px;line-height:18px}
+.krw:first-child{border-top:0}
+.krw .di{flex:none;width:32px;height:32px;border-radius:99px;background:var(--k-s2);display:grid;place-items:center;color:var(--k-muted)}
+.krw .di.ok{background:var(--k-tint);color:var(--k-accent)}
+.krw .s{display:block;color:var(--k-muted);font-size:12.5px}
+.krw .e{margin-left:auto;flex:none;color:var(--k-muted);font-size:12.5px}
+.krw .n{flex:none;width:22px;font:500 11px var(--mono);color:var(--k-muted)}
+.ban{width:100%;display:flex;gap:10px;align-items:flex-start;text-align:left;padding:10px 12px;border-radius:14px;background:var(--k-tint);font-size:13px;line-height:18px}
+.ban .ic{color:var(--k-accent);margin-top:1px}
+.ban b{font-weight:600}
+.scrim{position:absolute;inset:0;background:var(--k-scrim);z-index:7}
+.dlg{position:absolute;z-index:8;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;max-width:calc(100% - 32px);background:var(--k-surface);border-radius:22px;box-shadow:var(--k-float);padding:24px;display:flex;flex-direction:column;gap:12px;text-align:left}
+.dlg h3{margin:0;font:700 18px/24px var(--sans)}
+.dlg p{margin:0;color:var(--k-muted);font-size:13.5px;line-height:20px}
+.dlg .acts{justify-content:flex-end;margin-top:6px}
+/* set-up landing: picture left, steps right (the 2.11 first-run split) */
+.su{display:grid;grid-template-columns:42% 1fr;min-height:520px}
+.su .art{position:relative;background:#040506;display:grid;place-items:center;border-right:1px solid var(--k-line)}
+.su .art::before{content:"";position:absolute;left:0;right:0;top:0;height:1px;background:var(--k-accent);opacity:.6}
+.su .art svg{height:62%;width:auto;color:var(--k-accent)}
+.su .art small{position:absolute;left:20px;bottom:16px;font:500 10px var(--mono);color:var(--k-accent);opacity:.7}
+.su .frm{padding:40px 48px;display:flex;flex-direction:column;gap:16px;max-width:560px}
+/* phone */
+.ph{width:300px;background:var(--k-bg);color:var(--k-text);font:15px/1.45 var(--sans);position:relative;overflow:hidden}
+.sbr{height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;font:600 14px var(--sans)}
+.sbr i{width:22px;height:10px;border-radius:3px;border:1.5px solid currentColor;display:block}
+.ph .ctop{height:52px;padding:0 16px;gap:10px}
+.ph .suite .sk,.ph .suite .sp{font-size:12.5px}
+.ph .nf{padding:28px 20px 30px;gap:14px}
+.ph .kh{font-size:22px;line-height:28px}
+.ph .ksub{font-size:14px;line-height:21px}
+.ph .acts{flex-direction:column;width:100%}.ph .acts .kb{width:100%}
+.ph .home{display:block;width:120px;height:5px;margin:6px auto 8px;border-radius:3px;background:currentColor;opacity:.85}
+.ph .cgrid{grid-template-columns:1fr;padding:0}
+.minis{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,270px));gap:18px 16px}
+.minis figure{gap:8px}
+.minis .lbl{font:500 10.5px var(--mono);color:var(--muted)}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<!-- placeholder for the M1 studio still (m1-card-empty-dark.webp in the storyboard): plate on top, the print hangs down -->
+<symbol id="m1" viewBox="0 0 120 150"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="10" width="92" height="130" rx="12"/><path d="M26 26h68" stroke-width="3"/><path d="M26 124h68"/><path d="M60 124V96"/><rect x="48" y="80" width="24" height="16" rx="4"/><path d="M57 80l3-6 3 6"/><path d="M14 46h-4M14 104h-4M106 46h4M106 104h4"/></g></symbol>
+<symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.5 16a5 5 0 0 1 7 0"/><path d="M12 19.2v.01" stroke-width="2.6"/></symbol>
+<symbol id="i-bt" viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></symbol>
+<symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 0 1-.6-8.96A6 6 0 0 1 18 10.5a3.8 3.8 0 0 1-.5 7.5z"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+<symbol id="i-q" viewBox="0 0 24 24"><path d="M9 9a3 3 0 1 1 4.5 2.6c-.9.5-1.5 1.2-1.5 2.4"/><path d="M12 17.5v.01" stroke-width="2.6"/></symbol>
+<symbol id="i-off" viewBox="0 0 24 24"><path d="M12 3.5v8"/><path d="M7 6.5a7.5 7.5 0 1 0 10 0"/></symbol>
+<symbol id="i-new" viewBox="0 0 24 24"><path d="M4 4h16M12 4v3"/><path d="M8 7h8l-1 6H9z"/><path d="M17 17h5M19.5 14.5v5"/></symbol>
+<symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v5h5"/></symbol>
+<symbol id="i-open" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+<symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6"/><path d="M12 7.5v.01" stroke-width="2.6"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
+<symbol id="i-ok" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></symbol>
+</defs>
+</svg>
+
+<div class="wrap">
+<div class="sbar"><span class="wmk">MUON3D</span><span class="crumb">Storyboard v3 · addendum · KAN-9369 (D-283) · draft for Jack, 8 Dec 2026 · not published, no repo touched</span></div>
+
+<h1>Two missing Control frames</h1>
+<p class="lead">Storyboard v3 (v28) has no frame for a printer page Control can’t find, or for a printer that is new or factory reset. These two frames fill that gap. They reuse the v3 card, grid, ⋯ menu, buttons, rows and the “Don’t see your printer?” popup (2.1c) as drawn in the storyboard. The M1 picture here is a line placeholder for the studio still. Frame numbers 2.21 and 2.22 are proposed.</p>
+
+<h2>Open questions for Jack</h2>
+<div class="oq">
+<div><b>1. A saved printer that’s offline: this page, or its normal page?</b>
+<p>Opening a saved printer that is offline could show the usual printer page with the lost-connection banner (2.16g), or the “Can’t reach” page below.</p>
+<p class="rec"><i>Recommend</i>The normal page with the 2.16g banner first. Switch to “Can’t reach Workshop M1” only once Local network, Cloud and Bluetooth have all failed (about 10 s), or when this device has never opened it.</p></div>
+<div><b>2. “No access” and “doesn’t exist”: one message?</b>
+<p>If Control says “you don’t have access”, it confirms the printer exists to anyone who guesses an address.</p>
+<p class="rec"><i>Recommend</i>Yes, one message: “Printer not found”, as GitHub and Google Drive do. The only exception is a locked printer Control can see nearby, which already shows “Locked by its owner” and Ask for access (2.15d).</p></div>
+<div><b>3. Reset, then set up by someone else: what does the old owner see?</b>
+<p>If Newt is reset and a different account sets it up, the old owner could be told its new name, or nothing.</p>
+<p class="rec"><i>Recommend</i>Only “Newt was reset. It’s no longer in your account.” The new name shows (“Newt was reset and is now Heron”) only if you set it up yourself or the new owner shares it with you. Fleet staff still see every past identity.</p></div>
+</div>
+
+<!-- ================= FRAME A ================= -->
+<section id="a">
+<div class="sh"><span class="sn">Frame A · proposed 2.21</span><h2>Printer not found</h2>
+<p class="lead">Someone opens a printer page (a deep link, a bookmark or a saved printer) and Control can’t find or reach it. One layout, three states. The page keeps the normal top bar so the way home is always there.</p></div>
+
+<div class="flow">
+<figure><div class="vp" style="width:900px"><div class="k">
+<div class="kc"><i></i><i></i><i></i><span class="u"><b>control.muon3d.com</b>/printers/workshop-m1</span></div>
+<div class="ctop"><span class="suite"><span class="sk">MUON3D</span><span class="sp">CONTROL</span><span class="sc">▾</span></span><span class="srch"><svg class="ic"><use href="#i-search"/></svg>Search printers, files and actions<kbd>Ctrl K</kbd></span><span class="fill1"></span><span class="kav">J</span></div>
+<div class="nf"><div class="col">
+<span class="orb"><svg class="m1"><use href="#m1"/></svg><span class="bdg"><svg class="ic"><use href="#i-off"/></svg></span></span>
+<h3 class="kh">Can’t reach Workshop M1</h3>
+<p class="ksub">It may be off, or on another network. Last seen 2 h ago.</p>
+<div class="kcard">
+<div class="krw"><span class="di"><svg class="ic"><use href="#i-wifi"/></svg></span><span>Local network<span class="s">Not on this network</span></span><span class="e">No answer</span></div>
+<div class="krw"><span class="di"><svg class="ic"><use href="#i-cloud"/></svg></span><span>Muon3D Cloud<span class="s">Offline since 13:02</span></span><span class="e">No answer</span></div>
+<div class="krw"><span class="di"><svg class="ic"><use href="#i-bt"/></svg></span><span>Bluetooth<span class="s">Not in range of this device</span></span><span class="e kl">Search</span></div>
+</div>
+<div class="acts"><span class="kb m p">Try again</span><span class="kb m">All printers</span></div>
+<div class="quiet"><span class="kl">Don’t see your printer?</span><span class="rd">Forget this printer</span></div>
+</div></div></div></div>
+<figcaption><span class="fn">2.21a</span><b>A saved printer Control can’t reach</b><p>Control knows this printer, so it uses its name and says when it was last seen. The three rows are the routes from the Connection submenu (2.16a), in the order Control tried them. The page retries by itself every 10 s and opens the printer the moment one route answers.</p></figcaption></figure>
+
+<figure><div class="vp" style="width:900px"><div class="k">
+<div class="kc"><i></i><i></i><i></i><span class="u"><b>control.muon3d.com</b>/printers/xyz</span></div>
+<div class="ctop"><span class="suite"><span class="sk">MUON3D</span><span class="sp">CONTROL</span><span class="sc">▾</span></span><span class="srch"><svg class="ic"><use href="#i-search"/></svg>Search printers, files and actions<kbd>Ctrl K</kbd></span><span class="fill1"></span><span class="kb m p">Sign in</span><span class="mo">⋯</span></div>
+<div class="nf"><div class="col">
+<span class="orb"><svg class="m1"><use href="#m1"/></svg><span class="bdg"><svg class="ic"><use href="#i-q"/></svg></span></span>
+<h3 class="kh">Printer not found</h3>
+<p class="ksub">There’s no printer at this address, or it isn’t shared with you. Check the link, or sign in if it’s on your account.</p>
+<div class="acts"><span class="kb m p">All printers</span><span class="kb m">Sign in</span></div>
+<div class="quiet"><span class="kl">Don’t see your printer?</span></div>
+</div></div></div></div>
+<figcaption><span class="fn">2.21b</span><b>Doesn’t exist, or this account can’t open it (signed out)</b><p>The same page for an unknown address (<code>/printers/xyz</code>), a printer on someone else’s account and a share that was removed, so a guessed link never confirms a printer exists. No name, no picture detail, no Forget. Signed out, Sign in is offered because the printer may be on your account.</p></figcaption></figure>
+</div>
+
+<div class="flow" style="margin-top:30px">
+<figure><div class="vp" style="width:560px"><div class="k">
+<div class="ctop"><span class="suite"><span class="sk">MUON3D</span><span class="sp">CONTROL</span><span class="sc">▾</span></span><span class="fill1"></span><span class="kav">J</span></div>
+<div class="nf" style="padding-top:32px"><div class="col">
+<span class="orb"><svg class="m1"><use href="#m1"/></svg><span class="bdg"><svg class="ic"><use href="#i-q"/></svg></span></span>
+<h3 class="kh">Printer not found</h3>
+<p class="ksub">There’s no printer at this address, or it isn’t shared with <b>jack@example.com</b>. If someone shared it, ask them to share it again.</p>
+<div class="acts"><span class="kb m p">All printers</span><span class="kb m">Switch account</span></div>
+<div class="quiet"><span class="kl">Don’t see your printer?</span></div>
+</div></div></div></div>
+<figcaption><span class="fn">2.21c</span><b>The same, signed in</b><p>Names the account, since the usual cause is the wrong account. Sign in becomes Switch account.</p></figcaption></figure>
+
+<figure><div class="vp" style="width:560px"><div class="k" style="min-height:430px">
+<div class="ctop"><span class="suite"><span class="sk">MUON3D</span><span class="sp">CONTROL</span><span class="sc">▾</span></span><span class="fill1"></span><span class="kav">J</span></div>
+<div class="nf" style="padding-top:32px;filter:blur(2px)"><div class="col"><span class="orb"><svg class="m1"><use href="#m1"/></svg></span><h3 class="kh">Can’t reach Workshop M1</h3><p class="ksub">It may be off, or on another network. Last seen 2 h ago.</p></div></div>
+<div class="scrim"></div>
+<div class="dlg" role="dialog" aria-label="Forget Workshop M1?"><h3>Forget Workshop M1?</h3><p>It leaves your printers list on this browser. The printer, its files and its settings aren’t changed. You can add it again when it’s nearby.</p><div class="acts"><span class="kb m">Cancel</span><span class="kb m rd p">Forget</span></div></div>
+</div></div>
+<figcaption><span class="fn">2.21d</span><b>Forget this printer</b><p>A confirm, then back to Printers with the toast “Forgot Workshop M1 · Undo”. For a printer linked to your account the item reads “Remove from Control” and the dialog is the card menu’s existing one.</p></figcaption></figure>
+
+<figure class="pn"><div class="vp"><div class="ph">
+<div class="sbr"><span>9:41</span><i></i></div>
+<div class="ctop"><span class="suite"><span class="sk">MUON3D</span><span class="sp">CONTROL</span><span class="sc">▾</span></span><span class="fill1"></span><span class="kav" style="width:32px;height:32px">J</span></div>
+<div class="nf"><span class="orb" style="width:88px;height:88px"><svg class="m1"><use href="#m1"/></svg><span class="bdg"><svg class="ic"><use href="#i-off"/></svg></span></span>
+<h3 class="kh">Can’t reach Workshop M1</h3>
+<p class="ksub">It may be off, or on another network. Last seen 2 h ago.</p>
+<div class="kcard">
+<div class="krw"><span class="di"><svg class="ic"><use href="#i-wifi"/></svg></span><span>Local network</span><span class="e">No answer</span></div>
+<div class="krw"><span class="di"><svg class="ic"><use href="#i-cloud"/></svg></span><span>Muon3D Cloud</span><span class="e">No answer</span></div>
+<div class="krw"><span class="di"><svg class="ic"><use href="#i-bt"/></svg></span><span>Bluetooth</span><span class="e kl">Search</span></div>
+</div>
+<div class="acts"><span class="kb p">Try again</span><span class="kb">All printers</span></div>
+<div class="quiet"><span class="kl">Don’t see your printer?</span><span class="rd">Forget this printer</span></div>
+</div><i class="home"></i></div></div>
+<figcaption><span class="fn">2.21e</span><b>Phone · saved, can’t reach</b><p>Same order. Buttons go full width.</p></figcaption></figure>
+
+<figure class="pn"><div class="vp"><div class="ph">
+<div class="sbr"><span>9:41</span><i></i></div>
+<div class="ctop"><span class="suite"><span class="sk">MUON3D</span><span class="sp">CONTROL</span><span class="sc">▾</span></span><span class="fill1"></span><span class="mo">⋯</span></div>
+<div class="nf"><span class="orb" style="width:88px;height:88px"><svg class="m1"><use href="#m1"/></svg><span class="bdg"><svg class="ic"><use href="#i-q"/></svg></span></span>
+<h3 class="kh">Printer not found</h3>
+<p class="ksub">There’s no printer at this address, or it isn’t shared with you. Check the link, or sign in if it’s on your account.</p>
+<div class="acts"><span class="kb p">All printers</span><span class="kb">Sign in</span></div>
+<div class="quiet"><span class="kl">Don’t see your printer?</span></div>
+</div><i class="home"></i></div></div>
+<figcaption><span class="fn">2.21f</span><b>Phone · not found</b><p>On iPhone, “Don’t see your printer?” opens the phone version of the popup (2.1g).</p></figcaption></figure>
+</div>
+
+<div class="spec">
+<h3>States</h3>
+<table>
+<tr><th>State</th><th>When</th><th>Title</th><th>Body</th><th>Actions</th></tr>
+<tr><td>Saved, can’t reach</td><td>The printer is saved in this browser or on this account, and no route answers.</td><td><q>Can’t reach {name}</q></td><td><q>It may be off, or on another network. Last seen {time}.</q> Then one row per route with why it failed.</td><td>Try again · All printers · Don’t see your printer? · Forget this printer</td></tr>
+<tr><td>No access</td><td>The printer exists but this account (or a signed-out visitor) can’t open it: someone else’s, or the share was removed.</td><td><q>Printer not found</q></td><td>Signed out: <q>There’s no printer at this address, or it isn’t shared with you. Check the link, or sign in if it’s on your account.</q><br>Signed in: <q>…or it isn’t shared with {email}. If someone shared it, ask them to share it again.</q></td><td>All printers · Sign in (or Switch account) · Don’t see your printer?</td></tr>
+<tr><td>Doesn’t exist</td><td>Unknown address such as <code>/printers/xyz</code>.</td><td colspan="2">Identical to “No access”, on purpose (question 2).</td><td>Same</td></tr>
+<tr><td>Was reset</td><td>A printer you owned or were shared was factory reset.</td><td><q>{name} was reset</q></td><td>See Frame B, 2.22e.</td><td>Set up · Forget</td></tr>
+<tr><td>Any other unknown path</td><td><code>/zzz</code></td><td><q>Page not found</q></td><td><q>There’s nothing at this address.</q></td><td>All printers</td></tr>
+</table>
+<h3>Actions</h3>
+<ul>
+<li><b>Try again</b> (primary when saved): tries Local network, Cloud, then Bluetooth again. The button shows “Trying…” and the rows update. Also runs by itself every 10 s.</li>
+<li><b>All printers</b> (primary when not found): goes to <code>/</code>, the printers grid.</li>
+<li><b>Don’t see your printer?</b>: opens the existing popup (2.1c) over this page, already searching. Same link as under the grid.</li>
+<li><b>Search</b> on the Bluetooth row: opens Chrome’s own chooser (2.16i). Hidden where Web Bluetooth isn’t available.</li>
+<li><b>Forget this printer</b> (red, quiet, saved only): confirm (2.21d), remove it from this browser, go to Printers, toast with Undo. Never shown for a printer that isn’t yours to forget.</li>
+<li><b>Sign in / Switch account</b>: the accounts host, then back to this same address.</li>
+</ul>
+<h3>Reuses</h3>
+<ul>
+<li>Top bar with the MUON3D | CONTROL selector, search and avatar or Sign in (2.1). Buttons <code>.kb</code> primary and plain. Route rows <code>.krw</code> with the route icons and words from the Connection submenu (2.16a). The card’s picture well, dimmed as on an offline card. “Don’t see your printer?” link and popup (2.1, 2.1c to 2.1g). Confirm sheet and undo toast as used by Remove from Control.</li>
+<li>New: only the round picture with a status badge, and the copy.</li>
+<li>The page returns HTTP 404 for “not found” and 200 for “can’t reach”. Replaces <code>views/NotFound.vue</code> (PR #657).</li>
+</ul>
+</div>
+</section>
+
+<!-- ================= FRAME B ================= -->
+<section id="b">
+<div class="sh"><span class="sn">Frame B · proposed 2.22</span><h2>New printer</h2>
+<p class="lead">A printer fresh out of the box, or just factory reset, shows as “New printer” in the grid and on its page. Its one action is Set up, which starts Control’s remote set-up. A reset printer you used to own says so to you, and to nobody else.</p></div>
+
+<div class="flow">
+<figure><div class="vp" style="width:900px"><div class="k">
+<div class="kc"><i></i><i></i><i></i><span class="u"><b>control.muon3d.com</b></span></div>
+<div class="ctop"><span class="suite"><span class="sk">MUON3D</span><span class="sp">CONTROL</span><span class="sc">▾</span></span><span class="srch"><svg class="ic"><use href="#i-search"/></svg>Search printers, files and actions<kbd>Ctrl K</kbd></span><span class="fill1"></span><span class="kav">J</span></div>
+<div class="chead"><h3>Printers</h3><span class="seg"><span class="on">Grid</span><span>List</span></span><span class="near"><svg class="ic"><use href="#i-bt"/></svg></span></div>
+<div class="cstrip"><span class="all">All · 2</span><span style="--c:var(--k-accent)"><i></i>1 printing · done 15:47</span><span style="--c:var(--k-green)"><i></i>1 idle</span><span style="--c:var(--k-accent)"><i></i>1 new</span></div>
+<div class="cben">
+<div class="bench"><h4>New <small>· 1</small></h4><div class="cgrid">
+<div class="cw"><div class="pc fresh hov"><div class="im"><div class="zg"><i style="--y:.25"></i><i style="--y:.5"></i><i style="--y:.75"></i><i style="--y:1"></i></div><div class="well"><svg><use href="#m1"/></svg></div></div>
+<div class="me"><div class="nm"><b>New printer</b><span class="stp cl">New</span></div><div class="flr"><div class="fl">Ready to set up · M1 …4F2K</div><span class="rts"><span class="rt on"><svg class="ic"><use href="#i-bt"/></svg></span></span></div><span class="kb sm p cta">Set up</span></div>
+<span class="dots on">⋯</span></div>
+<div class="menu" role="menu"><div class="r on"><svg class="ic"><use href="#i-new"/></svg><span>Set up</span><kbd>↵</kbd></div><div class="r"><svg class="ic"><use href="#i-info"/></svg><span>Details</span></div><div class="r"><svg class="ic"><use href="#i-bt"/></svg><span>Connection</span><span class="chv">›</span></div></div></div>
+</div></div>
+<div class="bench"><h4>Workshop <small>· 2</small></h4><div class="cgrid">
+<div class="pc"><div class="im"><div class="zg"><i style="--y:.25"></i><i style="--y:.5"></i><i style="--y:.75"></i><i style="--y:1"></i><span class="hang" style="height:calc((100% - 34px) * .64)"><b>64%</b></span></div><div class="well"><svg><use href="#m1"/></svg></div><div class="tmr"><b>0:14:32</b><span>left <em>· done 15:47</em></span></div></div>
+<div class="me"><div class="nm"><b>Workshop M1</b><span class="stp pr">Printing</span></div><div class="flr"><div class="fl">Cable clips ×12.gcode</div><span class="rts"><span class="rt on"><svg class="ic"><use href="#i-wifi"/></svg></span><span class="rt"><svg class="ic"><use href="#i-cloud"/></svg></span><span class="rt"><svg class="ic"><use href="#i-bt"/></svg></span></span></div><div class="heat"><i style="--t:.78"></i><em><span>Nozzle 215°</span><span>Plate 60°</span></em></div></div></div>
+<div class="pc"><div class="im"><div class="zg"><i style="--y:.25"></i><i style="--y:.5"></i><i style="--y:.75"></i><i style="--y:1"></i></div><div class="well"><svg><use href="#m1"/></svg></div></div>
+<div class="me"><div class="nm"><b>Bench M1</b><span class="stp id">Idle</span></div><div class="flr"><div class="fl">Ready</div><span class="rts"><span class="rt on"><svg class="ic"><use href="#i-wifi"/></svg></span><span class="rt"><svg class="ic"><use href="#i-bt"/></svg></span></span></div><div class="heat"><i style="--t:.1"></i><em><span>Nozzle 28°</span><span>Plate 26°</span></em></div></div></div>
+</div></div>
+</div>
+<p class="nosee"><span>Don’t see your printer?</span></p>
+</div></div>
+<figcaption><span class="fn">2.22a</span><b>The grid with a new printer</b><p>The v3 card in a “New” state: name “New printer”, a teal New pill, “Ready to set up” with the last four characters of its serial (also on the label on the printer, so several new ones can be told apart), the route in use, and one primary button, Set up, in place of the heat bars. New printers sit in their own group above the benches with the teal outline already used for a just-found card (2.14). The ⋯ menu has only Set up, Details and Connection: no Share, Rename, Start or Remove until it is set up. A click anywhere on the card also starts set-up.</p></figcaption></figure>
+</div>
+
+<div class="minis" style="margin-top:30px">
+<figure><span class="lbl">Out of the box · what everyone sees</span>
+<div class="pc fresh"><div class="im"><div class="zg"><i style="--y:.25"></i><i style="--y:.5"></i><i style="--y:.75"></i><i style="--y:1"></i></div><div class="well"><svg><use href="#m1"/></svg></div></div>
+<div class="me"><div class="nm"><b>New printer</b><span class="stp cl">New</span></div><div class="flr"><div class="fl">Ready to set up · M1 …4F2K</div><span class="rts"><span class="rt on"><svg class="ic"><use href="#i-bt"/></svg></span></span></div><span class="kb sm p cta">Set up</span></div></div>
+<figcaption><span class="fn">2.22b</span><b>New</b></figcaption></figure>
+
+<figure><span class="lbl">Reset · what its last owner and members see</span>
+<div class="pc fresh"><div class="im"><div class="zg"><i style="--y:.25"></i><i style="--y:.5"></i><i style="--y:.75"></i><i style="--y:1"></i></div><div class="well"><svg><use href="#m1"/></svg></div></div>
+<div class="me"><div class="nm"><b>New printer</b><span class="stp cl">New</span></div><div class="flr"><div class="fl">Ready to set up · M1 …9C7D</div><span class="rts"><span class="rt on"><svg class="ic"><use href="#i-wifi"/></svg></span><span class="rt"><svg class="ic"><use href="#i-bt"/></svg></span></span></div>
+<div class="was"><svg class="ic"><use href="#i-reset"/></svg><span>This was <b>Newt</b>. Reset today, 14:20.</span></div><span class="kb sm p cta">Set up</span></div></div>
+<figcaption><span class="fn">2.22c</span><b>Reset, was yours</b></figcaption></figure>
+
+<figure><span class="lbl">The same reset printer · what anyone else sees</span>
+<div class="pc fresh"><div class="im"><div class="zg"><i style="--y:.25"></i><i style="--y:.5"></i><i style="--y:.75"></i><i style="--y:1"></i></div><div class="well"><svg><use href="#m1"/></svg></div></div>
+<div class="me"><div class="nm"><b>New printer</b><span class="stp cl">New</span></div><div class="flr"><div class="fl">Ready to set up · M1 …9C7D</div><span class="rts"><span class="rt on"><svg class="ic"><use href="#i-wifi"/></svg></span><span class="rt"><svg class="ic"><use href="#i-bt"/></svg></span></span></div><span class="kb sm p cta">Set up</span></div></div>
+<figcaption><span class="fn">2.22d</span><b>Reset, not yours</b><p>No old name, no owner, no history.</p></figcaption></figure>
+
+<figure><span class="lbl">Old saved card · reset but not in reach, or set up by someone else</span>
+<div class="pc off"><div class="im"><div class="zg"><i style="--y:.25"></i><i style="--y:.5"></i><i style="--y:.75"></i><i style="--y:1"></i></div><div class="well"><svg><use href="#m1"/></svg></div></div>
+<div class="me"><div class="nm"><b>Newt</b><span class="stp">Reset</span></div><div class="flr"><div class="fl">Reset on 8 Dec · no longer in your account</div></div><span class="kb sm cta">Forget</span></div></div>
+<figcaption><span class="fn">2.22e</span><b>Was reset</b><p>Its old link, <code>/printers/newt</code>, shows Frame A with “Newt was reset”.</p></figcaption></figure>
+</div>
+
+<div class="flow" style="margin-top:34px">
+<figure><div class="vp" style="width:900px"><div class="k">
+<div class="kc"><i></i><i></i><i></i><span class="u"><b>control.muon3d.com</b>/printers/new/4f2k</span></div>
+<div class="ctop"><span class="suite"><span class="sk">MUON3D</span><span class="sp">CONTROL</span><span class="sc">▾</span></span><span class="fill1"></span><span class="kav">J</span></div>
+<div class="su">
+<div class="art"><svg><use href="#m1"/></svg><small>M1 · serial …4F2K</small></div>
+<div class="frm">
+<span class="kl" style="font-size:12.5px">‹ Printers</span>
+<span class="kstep">NEW PRINTER</span>
+<h3 class="kh">Set up your M1</h3>
+<p class="ksub">About 5 minutes. Stay within about 10 m of the printer.</p>
+<div class="kcard">
+<div class="krw"><span class="di ok"><svg class="ic"><use href="#i-ok"/></svg></span><span>Connected over Bluetooth<span class="s">Found nearby, just now</span></span></div>
+<div class="krw"><span class="n">1</span><span class="di"><svg class="ic"><use href="#i-wifi"/></svg></span><span>Join Wi-Fi<span class="s">Pick the network and type its password</span></span></div>
+<div class="krw"><span class="n">2</span><span class="di"><svg class="ic"><use href="#i-edit"/></svg></span><span>Name it<span class="s">We’ll suggest one. You can change it later</span></span></div>
+<div class="krw"><span class="n">3</span><span class="di"><svg class="ic"><use href="#i-user"/></svg></span><span>Add to your account<span class="s">Optional. Lets you print from anywhere and share it</span></span></div>
+</div>
+<div class="acts" style="justify-content:flex-start"><span class="kb m p">Start set-up</span><span class="kb m q">Not now</span></div>
+<p class="ksub" style="font-size:12.5px;line-height:18px">Anyone nearby can set up a new printer. You can lock it later in Settings.</p>
+</div></div>
+</div></div>
+<figcaption><span class="fn">2.22f</span><b>The page you land on: start of set-up</b><p>A new printer has no printer page yet, so its address opens the first screen of Control’s remote set-up. It shows what Control is already connected over, then the three steps. Start set-up goes to step 1. Not now goes back to Printers and the card stays. If the printer is reachable only over its own hotspot, the first row reads “Join the printer’s hotspot” with the hotspot name instead.</p></figcaption></figure>
+
+<figure><div class="vp" style="width:560px"><div class="k">
+<div class="ctop"><span class="suite"><span class="sk">MUON3D</span><span class="sp">CONTROL</span><span class="sc">▾</span></span><span class="fill1"></span><span class="kav">J</span></div>
+<div class="nf" style="padding-top:30px;align-items:flex-start;text-align:left"><div class="col" style="align-items:flex-start">
+<span class="kstep">NEW PRINTER</span>
+<h3 class="kh">Set up your M1</h3>
+<div class="ban"><svg class="ic"><use href="#i-reset"/></svg><span>This was <b>Newt</b>. It was reset today at 14:20, so its name, Wi-Fi and files were cleared. Only you and people it was shared with can see this.</span></div>
+<p class="ksub">About 5 minutes. Stay within about 10 m of the printer.</p>
+<div class="acts"><span class="kb m p">Start set-up</span><span class="kb m q">Not now</span></div>
+</div></div></div></div>
+<figcaption><span class="fn">2.22g</span><b>The same page for a printer that was yours</b><p>One extra banner. At “Name it” the old name is not offered: the printer gets a new suggested name, here Heron.</p></figcaption></figure>
+</div>
+
+<div class="flow" style="margin-top:30px">
+<figure><div class="vp" style="width:620px"><div class="k" style="min-height:440px">
+<div class="ctop"><span class="suite"><span class="sk">MUON3D</span><span class="sp">CONTROL</span><span class="sc">▾</span></span><span class="fill1"></span><span class="kav">J</span></div>
+<div class="toast"><svg class="ic" style="color:var(--k-accent)"><use href="#i-ok"/></svg><span><b>Newt</b> was reset and is now <b>Heron</b></span><span class="kb sm q">Open</span></div>
+<div class="chead" style="padding-top:64px"><h3>Printers</h3><span class="seg"><span class="on">Grid</span><span>List</span></span></div>
+<div class="cben"><div class="bench"><h4>Workshop <small>· 1</small></h4><div class="cgrid">
+<div class="pc fresh"><div class="im"><div class="zg"><i style="--y:.25"></i><i style="--y:.5"></i><i style="--y:.75"></i><i style="--y:1"></i></div><div class="well"><svg><use href="#m1"/></svg></div></div>
+<div class="me"><div class="nm"><b>Heron</b><span class="stp id">Idle</span></div><div class="flr"><div class="fl">Ready · was Newt</div><span class="rts"><span class="rt on"><svg class="ic"><use href="#i-wifi"/></svg></span><span class="rt"><svg class="ic"><use href="#i-cloud"/></svg></span><span class="rt"><svg class="ic"><use href="#i-bt"/></svg></span></span></div><div class="heat"><i style="--t:.1"></i><em><span>Nozzle 24°</span><span>Plate 23°</span></em></div></div></div>
+</div></div></div>
+</div></div>
+<figcaption><span class="fn">2.22h</span><b>After set-up, for its previous owner</b><p>A toast, once: “Newt was reset and is now Heron”. The card takes Newt’s old place and bench, and says “was Newt” until the next day. Shown only to an account that had Newt and now has Heron (set it up, or was shared it again).</p></figcaption></figure>
+
+<figure class="pn"><div class="vp"><div class="ph">
+<div class="sbr"><span>9:41</span><i></i></div>
+<div class="ctop"><span class="suite"><span class="sk">MUON3D</span><span class="sp">CONTROL</span><span class="sc">▾</span></span><span class="fill1"></span><span class="kav" style="width:32px;height:32px">J</span></div>
+<div style="padding:14px 16px 6px"><div class="bench"><h4>New <small>· 1</small></h4>
+<div class="pc fresh"><div class="im" style="height:170px"><div class="zg"><i style="--y:.25"></i><i style="--y:.5"></i><i style="--y:.75"></i><i style="--y:1"></i></div><div class="well"><svg><use href="#m1"/></svg></div></div>
+<div class="me"><div class="nm"><b>New printer</b><span class="stp cl">New</span></div><div class="flr"><div class="fl">Ready to set up · M1 …9C7D</div><span class="rts"><span class="rt on"><svg class="ic"><use href="#i-wifi"/></svg></span></span></div>
+<div class="was"><svg class="ic"><use href="#i-reset"/></svg><span>This was <b>Newt</b>. Reset today, 14:20.</span></div><span class="kb sm p cta" style="height:40px">Set up</span></div></div>
+</div></div><i class="home"></i></div></div>
+<figcaption><span class="fn">2.22i</span><b>Phone · the card</b><p>One column. Set up is always visible; no hover needed.</p></figcaption></figure>
+
+<figure class="pn"><div class="vp"><div class="ph">
+<div class="sbr"><span>9:41</span><i></i></div>
+<div class="ctop"><span class="kl" style="font-size:13.5px">‹ Printers</span><span class="fill1"></span></div>
+<div class="nf" style="align-items:flex-start;text-align:left;padding-top:20px">
+<span class="kstep">NEW PRINTER</span>
+<h3 class="kh">Set up your M1</h3>
+<p class="ksub">About 5 minutes. Stay within about 10 m.</p>
+<div class="kcard">
+<div class="krw"><span class="di ok"><svg class="ic"><use href="#i-ok"/></svg></span><span>Connected on this network</span></div>
+<div class="krw"><span class="n">1</span><span>Join Wi-Fi</span></div>
+<div class="krw"><span class="n">2</span><span>Name it</span></div>
+<div class="krw"><span class="n">3</span><span>Add to your account<span class="s">Optional</span></span></div>
+</div>
+<div class="acts"><span class="kb p">Start set-up</span><span class="kb q">Not now</span></div>
+</div><i class="home"></i></div></div>
+<figcaption><span class="fn">2.22j</span><b>Phone · start of set-up</b><p>iPhone has no Web Bluetooth, so this page appears there only when the printer is on the same network or its hotspot. Otherwise the card’s button reads “Get the app”.</p></figcaption></figure>
+</div>
+
+<div class="spec">
+<h3>Card states</h3>
+<table>
+<tr><th>State</th><th>Who sees it</th><th>Name</th><th>Pill</th><th>Line</th><th>Button</th></tr>
+<tr><td>New</td><td>Anyone who can reach it (printers are open by default)</td><td><q>New printer</q></td><td><q>New</q> (teal)</td><td><q>Ready to set up · M1 …{last 4 of serial}</q></td><td><q>Set up</q> (primary)</td></tr>
+<tr><td>Reset, was yours</td><td>Only the last owner and the people it was shared with, signed in, or the browser that had it saved</td><td><q>New printer</q></td><td><q>New</q></td><td>As above, plus the note <q>This was {old name}. Reset {when}.</q></td><td><q>Set up</q></td></tr>
+<tr><td>Reset, not yours</td><td>Everyone else</td><td colspan="4">Identical to New. The old name, owner and history are never sent to this browser.</td></tr>
+<tr><td>Was reset</td><td>Last owner and members, while it’s out of reach or after another account set it up</td><td>{old name}</td><td><q>Reset</q> (grey)</td><td><q>Reset on {date} · no longer in your account</q></td><td><q>Forget</q></td></tr>
+<tr><td>Set up again by you</td><td>You</td><td>{new name}</td><td>Idle</td><td><q>Ready · was {old name}</q> for a day, with the toast <q>{old name} was reset and is now {new name}</q></td><td>none (normal card)</td></tr>
+<tr><td>Being set up</td><td>Whoever is in the walkthrough; others nearby</td><td><q>New printer</q></td><td><q>Setting up</q> (amber)</td><td><q>Step 2 of 3 · Name it</q>; for others <q>Someone is setting this up</q></td><td><q>Continue</q>; none for others</td></tr>
+</table>
+<h3>Actions</h3>
+<ul>
+<li><b>Set up</b> (card button, card click, ⋯ › Set up, Enter): opens <code>/printers/new/{id}</code>, the start of remote set-up (2.22f).</li>
+<li><b>Start set-up</b>: step 1, Join Wi-Fi. Then Name it, then Add to your account (Skip is allowed; the printer stays open and saved to this browser). It then appears as a normal card with the teal just-added outline.</li>
+<li><b>Not now</b> and <b>‹ Printers</b>: back to the grid. Nothing is changed on the printer.</li>
+<li><b>⋯ menu on a new card</b>: Set up, Details, Connection ›. Nothing else.</li>
+<li><b>Forget</b> on a “Was reset” card: removes the old card from this browser and account list, with Undo.</li>
+<li><b>Popup link</b>: item 7 of “Don’t see your printer?” (“New or reset? Set it up · Start setup ›”) opens the same page.</li>
+</ul>
+<h3>Rules</h3>
+<ul>
+<li><b>Where it sits.</b> Group “New · n” above the benches, in grid and list (list: State “New”, Job “Ready to set up”, a Set up button at the row end). The status strip gains “n new”. With no saved printers, first run (2.11) lists it with the same Set up button.</li>
+<li><b>What “new” means.</b> The printer reports that it has not been set up: never set up, or factory reset. A reset clears its name, Wi-Fi, files, owner and shares, and it takes a new suggested name at step 2.</li>
+<li><b>No leaks.</b> The “This was Newt” note and the “Newt was reset…” messages are worked out for the signed-in account (or from this browser’s own saved list). Nobody else gets the old name, the old owner or who set it up next. The old owner is never told the new name or the new owner unless they set it up or are shared it (question 3).</li>
+<li><b>Fleet.</b> Staff keep the printer’s certificate and logs across the reset and see every past identity, as in the Fleet timeline (“Factory reset · … · Previous identity”). None of that reaches Control.</li>
+</ul>
+<h3>Reuses</h3>
+<ul>
+<li>The v3 card (picture well, Z gauge, name row, state pill, file line, route icons) with the existing card button slot (the one used by “Set up Wi-Fi on this printer”, 2.15) and the just-found outline (2.14). The pill uses the existing teal style. The note box is the existing card note (as on the shared-with-limits card).</li>
+<li>The ⋯ menu, bench group heading, status strip chips, Grid / List, toast, and the “Don’t see your printer?” link.</li>
+<li>The set-up page uses the first-run split (2.11): picture left, form column right, with step label, heading, row list and buttons from the sign-in and account pages.</li>
+<li>New: the “New”, “Reset” and “Setting up” pill labels, the “New · n” group and the copy.</li>
+</ul>
+</div>
+</section>
+</div>
+</body>
+</html>
