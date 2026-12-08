@@ -138,3 +138,25 @@ export function signInIssue (error: unknown, allowLimit = true): AuthIssue {
   }
   return { kind: 'server' }
 }
+
+let leaving = false
+
+/**
+ * Clears any stored bearer tokens on this origin, then makes the ONE navigation
+ * of an accounts-host sign-out: the console's `/logout`.
+ */
+export async function signOut (go: (url: string) => void = url => window.location.assign(url)): Promise<void> {
+  if (leaving) return
+  leaving = true
+  try {
+    window.localStorage.removeItem('muon.cloud.token')
+    window.localStorage.removeItem('muon.cloud.refresh')
+  } catch {
+    // Storage may be unavailable in restricted contexts.
+  }
+  go('/logout')
+}
+
+export function resetSignOutForTests () {
+  leaving = false
+}

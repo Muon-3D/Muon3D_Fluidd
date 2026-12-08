@@ -25,8 +25,10 @@ interface FakeAccount {
   name: string
   password: string
   twoStep: boolean
-  passkeys: unknown[]
+  passkeys: Array<{ id: string, name: string, created_at: number, last_used_at?: number | null }>
   verified: boolean
+  created_at?: number
+  deletion?: { requested_at: number, scheduled_for: number } | null
 }
 
 export class AccountsFake {
@@ -59,6 +61,25 @@ export class AccountsFake {
   handoffs: string[] = []
   seen: string[] = []
   clientEvents: unknown[] = []
+
+  // Account page state (V3-SPEC §6)
+  printers: Array<Record<string, unknown>> = []
+  sharesByPrinter: Record<string, { shares: Array<Record<string, unknown>>, invites: Array<Record<string, unknown>> }> = {}
+  events: Array<Record<string, unknown>> = []
+  identities: Array<Record<string, unknown>> = []
+  sessions: Array<Record<string, unknown>> = []
+  connectedApps: Array<Record<string, unknown>> = []
+  preferences: Record<string, unknown> = {
+    email_security: true,
+    email_shared_with_you: true,
+    email_access_requests: true,
+    email_news: false,
+    auto_reports: true
+  }
+
+  exports: Array<Record<string, unknown>> = []
+  activity: Record<string, unknown> | null = null
+  loggedOut = 0
 }
 
 const AUTH = '/v1/auth/'
@@ -66,25 +87,53 @@ const AUTH = '/v1/auth/'
 export async function serveAccounts (page: Page, state: AccountsFake) {
   await page.route('/v1/client-events', route => {
     const request = route.request()
-    return route.fulfill(accountsResponse(state, request.method(), '/v1/client-events', request.postDataJSON()))
+    return route.fulfill(accountsResponse(state, request.method(), '/v1/client-events', safeJson(request)))
   })
   await page.route('/v1/auth/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
-    const response = accountsResponse(state, request.method(), path, request.postDataJSON())
+    const response = accountsResponse(state, request.method(), path, safeJson(request))
     if (path === AUTH + 'known' && state.knownDelay) {
       await new Promise(resolve => setTimeout(resolve, state.knownDelay))
     }
     return route.fulfill(response)
   })
   for (const path of ['/v1/me', '/v1/me/passkey-prompt', '/v1/handoff']) {
-    await page.route(path, route => route.fulfill(accountsResponse(state, route.request().method(), path)))
+    await page.route(path, route => {
+      const request = route.request()
+      return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
+    })
   }
+  await page.route('/v1/me/**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
+  })
+  for (const pattern of ['/v1/printers', '/v1/printers/**']) {
+    await page.route(pattern, route => {
+      const request = route.request()
+      const path = new URL(request.url()).pathname
+      return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
+    })
+  }
+  await page.route(url => url.pathname === '/logout', async route => {
+    state.loggedOut++
+    state.signedIn = undefined
+    await route.fulfill({ status: 302, headers: { location: '/signin' } })
+  })
   await page.route(url => url.pathname === '/handoff', async route => {
     state.handoffs.push(route.request().url())
     // Let the test inspect the Accounts page after the handoff request.
     await route.fulfill({ status: 204 })
   })
+}
+
+function safeJson (request: { postDataJSON: () => unknown }): unknown {
+  try {
+    return request.postDataJSON()
+  } catch {
+    return undefined
+  }
 }
 
 function json (status: number, body: unknown, headers: Record<string, string> = {}, contentType = 'application/json') {
@@ -127,9 +176,71 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return json(200, { ok: true })
     case 'GET /v1/me':
       if (state.suspended) return json(403, { error: 'account suspended', staff_suspended: true })
-      return json(200, { account: state.signedIn && accountProfile(state.signedIn), email_verified: state.signedIn?.verified ?? true })
+      return json(200, {
+        account: state.signedIn && accountProfile(state.signedIn),
+        email_verified: state.signedIn?.verified ?? true,
+        ...(state.signedIn
+          ? {
+              sign_in: {
+                password: Boolean(state.signedIn.password),
+                passkeys: state.signedIn.passkeys.length,
+                identities: state.identities.map(i => String(i.provider ?? '')),
+                two_step: state.signedIn.twoStep,
+                recovery_left: state.signedIn.twoStep ? 8 : 0,
+                email_links: true
+              },
+              passkey_prompt: state.passkeyPrompt
+            }
+          : {})
+      })
+    case 'PATCH /v1/me':
+      if (!state.signedIn) return errorResponse(false, 401, 'unauthorized', 'Sign in required')
+      if (typeof data.name === 'string' && data.name.trim()) {
+        state.signedIn.name = data.name.trim()
+      }
+      return json(200, { account: accountProfile(state.signedIn) })
     case 'GET /v1/me/passkey-prompt':
       return json(200, state.passkeyPrompt === 'show' ? { show: true, round: 1 } : { show: false, round: null })
+    case 'GET /v1/me/passkeys':
+      return json(200, { passkeys: state.signedIn?.passkeys ?? [] })
+    case 'GET /v1/me/identities':
+      return json(200, { identities: state.identities })
+    case 'GET /v1/me/events':
+      return json(200, { events: state.events })
+    case 'GET /v1/me/activity':
+      return state.activity ? json(200, state.activity) : errorResponse(false, 404, 'not_found', 'Not found')
+    case 'GET /v1/me/sessions':
+      return json(200, { sessions: state.sessions })
+    case 'POST /v1/me/sessions/sign-out-others': {
+      const before = state.sessions.length
+      state.sessions = state.sessions.filter(s => Boolean(s.current))
+      return json(200, { ok: true, ended: before - state.sessions.length })
+    }
+    case 'GET /v1/me/connected-apps':
+      return json(200, { apps: state.connectedApps })
+    case 'GET /v1/me/preferences':
+      return json(200, { preferences: state.preferences })
+    case 'PUT /v1/me/preferences':
+      state.preferences = { ...state.preferences, ...data }
+      return json(200, { preferences: state.preferences })
+    case 'GET /v1/me/exports':
+      return json(200, { exports: state.exports })
+    case 'POST /v1/me/exports': {
+      const item = { id: `exp-${state.exports.length + 1}`, status: 'pending', created_at: Math.floor(Date.now() / 1000) }
+      state.exports.unshift(item)
+      return json(202, { export: item })
+    }
+    case 'POST /v1/me/delete':
+      if (state.signedIn) {
+        const now = Math.floor(Date.now() / 1000)
+        state.signedIn.deletion = { requested_at: now, scheduled_for: now + 30 * 86_400 }
+      }
+      return json(200, { ok: true, deletion: state.signedIn?.deletion ?? null })
+    case 'DELETE /v1/me/delete':
+      if (state.signedIn) state.signedIn.deletion = null
+      return json(200, { ok: true })
+    case 'GET /v1/printers':
+      return json(200, { printers: state.printers })
     case 'POST /v1/handoff':
       return json(200, { code: 'fixture-handoff', url: '/handoff?code=fixture-handoff', expires_at: 1893456060 })
     case 'POST /v1/client-events':
@@ -142,8 +253,66 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'GET /v1/auth/known':
       return json(200, { accounts: state.known })
     default:
-      return errorResponse(legacy, 404, 'not_found', 'Not found')
+      break
   }
+
+  // Dynamic paths for account actions
+  const passkeyMatch = /^\/v1\/me\/passkeys\/([^/]+)$/.exec(path)
+  if (passkeyMatch && state.signedIn) {
+    const id = decodeURIComponent(passkeyMatch[1])
+    if (method === 'PATCH') {
+      const pk = state.signedIn.passkeys.find(p => p.id === id)
+      if (pk && typeof data.name === 'string') pk.name = data.name
+      return json(200, { ok: true })
+    }
+    if (method === 'DELETE') {
+      state.signedIn.passkeys = state.signedIn.passkeys.filter(p => p.id !== id)
+      return json(200, { ok: true })
+    }
+  }
+
+  const identityMatch = /^\/v1\/me\/identities\/([^/]+)$/.exec(path)
+  if (identityMatch && method === 'DELETE') {
+    const provider = decodeURIComponent(identityMatch[1])
+    state.identities = state.identities.filter(i => i.provider !== provider)
+    return json(200, { ok: true })
+  }
+
+  const sessionMatch = /^\/v1\/me\/(?:sessions|devices)\/([^/]+)$/.exec(path)
+  if (sessionMatch && method === 'DELETE') {
+    const id = decodeURIComponent(sessionMatch[1])
+    state.sessions = state.sessions.filter(s => s.id !== id && s.parent_id !== id)
+    return json(200, { ok: true })
+  }
+
+  const appMatch = /^\/v1\/me\/connected-apps\/([^/]+)$/.exec(path)
+  if (appMatch && method === 'DELETE') {
+    const id = decodeURIComponent(appMatch[1])
+    state.connectedApps = state.connectedApps.filter(a => a.client_id !== id)
+    return json(200, { ok: true })
+  }
+
+  const sharesMatch = /^\/v1\/printers\/([^/]+)\/shares$/.exec(path)
+  if (sharesMatch) {
+    const pid = decodeURIComponent(sharesMatch[1])
+    const bucket = state.sharesByPrinter[pid] ?? { shares: [], invites: [] }
+    if (method === 'GET') return json(200, bucket)
+    if (method === 'POST') {
+      const invite = { id: `inv-${bucket.invites.length + 1}`, email: String(data.email ?? ''), role: String(data.role ?? 'operator') }
+      bucket.invites.push(invite)
+      state.sharesByPrinter[pid] = bucket
+      return json(201, { invite })
+    }
+  }
+
+  const printerMatch = /^\/v1\/printers\/([^/]+)$/.exec(path)
+  if (printerMatch && method === 'DELETE') {
+    const pid = decodeURIComponent(printerMatch[1])
+    state.printers = state.printers.filter(p => p.id !== pid)
+    return json(200, { ok: true })
+  }
+
+  return errorResponse(legacy, 404, 'not_found', 'Not found')
 }
 
 function errorResponse (legacy: boolean, status: number, code: string, title: string, retryAfter?: number) {
@@ -162,7 +331,14 @@ function errorResponse (legacy: boolean, status: number, code: string, title: st
 }
 
 function accountProfile (account: FakeAccount) {
-  return { name: account.name, email: account.email }
+  return {
+    name: account.name,
+    email: account.email,
+    has_password: Boolean(account.password),
+    two_step: account.twoStep,
+    created_at: account.created_at ?? 1_735_689_600,
+    ...(account.deletion ? { deletion: account.deletion } : {})
+  }
 }
 
 function signIn (state: AccountsFake, account: FakeAccount) {

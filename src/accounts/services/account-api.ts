@@ -1,0 +1,326 @@
+/**
+ * Typed HTTP client for the account pages on `accounts.muon3d.com`.
+ *
+ * Uses `apiFetch` (same-origin session cookie plus optional stored bearer
+ * token), keeping the accounts bundle free of Vuetify, Moonraker, and Control's
+ * Vuex store. Only existing console endpoints are required; optional future
+ * endpoints return `null` on 404/405/501 so callers render their empty or
+ * disabled state cleanly.
+ */
+import { ApiOffline, ApiProblem, apiFetch } from './api'
+
+export { ApiOffline, ApiProblem }
+
+export interface AccountDeletion {
+  requested_at: number
+  delete_after: number
+}
+
+export interface AccountProfile {
+  id: string
+  email: string
+  name: string
+  display_name?: string
+  avatar_url?: string | null
+  created_at?: number
+  email_verified?: boolean
+  has_password?: boolean
+  two_step?: boolean
+  password_changed_at?: number | null
+  deletion?: AccountDeletion | null
+  staff_role?: string | null
+}
+
+export interface AccountSignInInfo {
+  password: boolean
+  passkeys: number
+  identities: string[]
+  two_step: boolean
+  recovery_left?: number
+  email_links?: boolean
+}
+
+export interface AccountMe {
+  account: AccountProfile
+  email_verified?: boolean
+  passkey_prompt?: 'show' | 'hidden'
+  staff_roles?: string[]
+  sign_in?: AccountSignInInfo
+  two_step?: { enabled: boolean, recovery_left: number | null, recovery_generated_at: number | null } | null
+  email_pending?: { address: string, expires_at: number } | null
+}
+
+export interface AccountPrinter {
+  id: string
+  name: string
+  model?: string
+  version?: string
+  linked_at?: number
+  last_seen?: number
+  online?: boolean
+  role?: 'operator' | 'viewer'
+  shared?: boolean
+  share_id?: string
+  shared_by?: string | null
+  sharer?: { account_id: string, display_name: string } | null
+  ends_at?: number | null
+  last_used_at?: number | null
+  last_route?: 'lan' | 'cloud' | 'ble' | null
+  share_count?: number | null
+}
+
+export interface AccountPrinterShare {
+  id: string
+  printer_id: string
+  email: string
+  role: 'operator' | 'viewer' | string
+  ends_at?: number | null
+  created_at?: number
+  name?: string
+  avatar_url?: string | null
+}
+
+export interface AccountPrinterInvite {
+  id: string
+  printer_id: string
+  email: string
+  role: string
+  ends_at?: number | null
+  created_at?: number
+}
+
+export interface AccountPasskey {
+  id: string
+  name: string
+  created_at: number
+  last_used_at: number | null
+}
+
+export interface AccountIdentity {
+  provider: string
+  email: string | null
+  label?: string | null
+  created_at: number
+}
+
+export interface AccountSession {
+  id: string
+  device: string
+  endpoint_id?: string | null
+  kind: 'legacy' | 'rotating' | 'browser' | 'app' | string
+  client_id?: string | null
+  created_at: number
+  last_used_at: number | null
+  expires_at?: number
+  current: boolean
+  device_label?: string | null
+  parent_id?: string | null
+  place?: string | null
+}
+
+export interface AccountEventItem {
+  id: string
+  kind: string
+  detail?: Record<string, unknown>
+  at: number | string
+  device?: string | null
+  place?: string | null
+}
+
+export interface AccountConnectedApp {
+  client_id: string
+  name: string | null
+  publisher?: string | null
+  first_party?: boolean
+  verified?: boolean
+  known?: boolean
+  redirect_hosts?: string[]
+  client_uri?: string | null
+  scopes: string[]
+  approved_at?: number | null
+  first_used_at?: number | null
+  last_used_at?: number | null
+  sessions?: number
+  current?: boolean
+}
+
+export interface AccountPreferences {
+  email_access_requests: boolean
+  email_shared_with_you: boolean
+  email_community: boolean
+  email_news: boolean
+  auto_reports?: boolean
+}
+
+export interface AccountExportItem {
+  id: string
+  status: 'queued' | 'building' | 'pending' | 'ready' | 'failed' | 'expired'
+  requested_at?: number | string | null
+  ready_at?: number | string | null
+  expires_at?: number | string | null
+  size_bytes?: number | null
+}
+
+export interface AccountActivityDay {
+  day: string
+  print_seconds: number
+  prints: number
+  by_printer?: Array<{ printer_id: string, print_seconds: number, prints: number }>
+}
+
+export interface AccountActivityResponse {
+  from: string
+  to: string
+  printers: Array<{ id: string, name: string }>
+  days: AccountActivityDay[]
+  totals: {
+    print_seconds: number
+    prints: number
+    active_days: number
+    busiest: { printer_id: string, print_seconds: number } | null
+  }
+}
+
+export interface AccountConfig {
+  pat_control?: boolean
+  passkey_rp_id?: string
+}
+
+export interface ReauthBody {
+  password?: string
+  code?: string
+}
+
+function readBearer (): string | undefined {
+  try {
+    return window.localStorage.getItem('muon.cloud.token') || undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function isReauthRequired (error: unknown): boolean {
+  return error instanceof ApiProblem && error.status === 403 && error.ext.reauth_required === true
+}
+
+export function isMissingEndpoint (error: unknown): boolean {
+  return error instanceof ApiProblem && [404, 405, 501].includes(error.status)
+}
+
+export function isUnauthorized (error: unknown): boolean {
+  return error instanceof ApiProblem && error.status === 401
+}
+
+export function redirectToSignIn (go: (url: string) => void = url => window.location.assign(url)): void {
+  const ret = `${window.location.pathname}${window.location.search}`
+  go(`/signin?client=accounts&return=${encodeURIComponent(ret)}`)
+}
+
+function req<T> (method: string, path: string, body?: unknown): Promise<T> {
+  return apiFetch<T>(path, { method, body, bearer: readBearer() })
+}
+
+async function optionalReq<T> (method: string, path: string): Promise<T | null> {
+  try {
+    return await req<T>(method, path)
+  } catch (error) {
+    if (isMissingEndpoint(error)) return null
+    throw error
+  }
+}
+
+export function normalizeMe (raw: AccountMe): AccountMe {
+  const account: AccountProfile = {
+    ...raw.account,
+    name: raw.account?.name || raw.account?.display_name || '',
+    email_verified: raw.email_verified ?? raw.account?.email_verified ?? true
+  }
+  const left = raw.two_step?.recovery_left
+  const signIn: AccountSignInInfo = {
+    password: raw.sign_in?.password ?? Boolean(account.has_password),
+    passkeys: raw.sign_in?.passkeys ?? 0,
+    identities: raw.sign_in?.identities ?? [],
+    two_step: raw.sign_in?.two_step ?? raw.two_step?.enabled ?? Boolean(account.two_step),
+    recovery_left: raw.sign_in?.recovery_left ?? (typeof left === 'number' ? left : undefined),
+    email_links: raw.sign_in?.email_links
+  }
+  return {
+    ...raw,
+    account,
+    email_verified: account.email_verified,
+    sign_in: signIn
+  }
+}
+
+export const accountsApi = {
+  config: () => optionalReq<AccountConfig>('GET', '/v1/config'),
+  me: async () => normalizeMe(await req<AccountMe>('GET', '/v1/me')),
+  rename: (name: string) => req<{ account: AccountProfile }>('PATCH', '/v1/me', { name }),
+  resendVerification: () => req<{ ok: boolean, already_verified?: boolean }>('POST', '/v1/me/email/verification'),
+
+  printers: async () => (await req<{ printers: AccountPrinter[] }>('GET', '/v1/printers')).printers ?? [],
+  removePrinter: (id: string) => req<{ ok: boolean }>('DELETE', `/v1/printers/${encodeURIComponent(id)}`),
+  shares: async (printerId: string) => (await req<{ shares: AccountPrinterShare[] }>('GET', `/v1/printers/${encodeURIComponent(printerId)}/shares`)).shares ?? [],
+  invites: async (printerId: string) => (await req<{ invites: AccountPrinterInvite[] }>('GET', `/v1/printers/${encodeURIComponent(printerId)}/invites`)).invites ?? [],
+  sendInvite: (printerId: string, email: string, role: string) =>
+    req<{ invite: AccountPrinterInvite }>('POST', `/v1/printers/${encodeURIComponent(printerId)}/invites`, { email, role, ends_at: null }),
+  removeShare: (printerId: string, shareId: string) =>
+    req<{ ok: boolean }>('DELETE', `/v1/printers/${encodeURIComponent(printerId)}/shares/${encodeURIComponent(shareId)}`),
+  withdrawInvite: (printerId: string, inviteId: string) =>
+    req<{ ok: boolean }>('DELETE', `/v1/printers/${encodeURIComponent(printerId)}/invites/${encodeURIComponent(inviteId)}`),
+
+  events: async () => {
+    const res = await optionalReq<{ events?: AccountEventItem[] }>('GET', '/v1/me/events')
+    return res?.events ?? []
+  },
+  activity: (days = 371) => optionalReq<AccountActivityResponse>('GET', `/v1/me/activity?days=${days}`),
+
+  passkeys: async () => (await req<{ passkeys: AccountPasskey[] }>('GET', '/v1/me/passkeys')).passkeys ?? [],
+  passkeyCreateOptions: () => req<{ ceremony_id: string, options: { publicKey: Record<string, unknown> } }>('POST', '/v1/me/passkeys/options'),
+  passkeyCreate: (ceremonyId: string, credential: unknown, name: string, reauth: ReauthBody = {}) =>
+    req<{ id: string, name: string }>('POST', '/v1/me/passkeys', { ceremony_id: ceremonyId, credential, name, ...reauth }),
+  renamePasskey: (id: string, name: string, reauth: ReauthBody = {}) =>
+    req<{ id: string, name: string }>('PATCH', `/v1/me/passkeys/${encodeURIComponent(id)}`, { name, ...reauth }),
+  removePasskey: (id: string, reauth: ReauthBody = {}) =>
+    req<{ ok: boolean, signed_out?: boolean }>('DELETE', `/v1/me/passkeys/${encodeURIComponent(id)}`, reauth),
+
+  identities: async () => (await req<{ identities: AccountIdentity[] }>('GET', '/v1/me/identities')).identities ?? [],
+  unlinkIdentity: (provider: string, reauth: ReauthBody = {}) =>
+    req<{ ok: boolean }>('DELETE', `/v1/me/identities/${encodeURIComponent(provider)}`, reauth),
+
+  changePassword: (newPassword: string, reauth: ReauthBody = {}) =>
+    req<{ ok: boolean }>('PUT', '/v1/me/password', { new_password: newPassword, ...reauth }),
+  totpBegin: (reauth: ReauthBody = {}) => req<{ secret: string, otpauth_url: string }>('POST', '/v1/me/totp', reauth),
+  totpConfirm: (code: string) => req<{ ok: boolean, recovery_codes: string[] }>('POST', '/v1/me/totp/confirm', { code }),
+  totpOff: (code: string) => req<{ ok: boolean }>('DELETE', '/v1/me/totp', { code }),
+  newRecoveryCodes: (reauth: ReauthBody = {}) =>
+    req<{ ok: boolean, recovery_codes: string[] }>('POST', '/v1/me/totp/recovery-codes', reauth),
+
+  sessions: async () => (await req<{ sessions: AccountSession[] }>('GET', '/v1/me/sessions')).sessions ?? [],
+  endDevice: (id: string) => req<{ ok: boolean, ended?: number }>('DELETE', `/v1/me/devices/${encodeURIComponent(id)}`),
+  endSession: (id: string) => req<{ ok: boolean }>('DELETE', `/v1/me/sessions/${encodeURIComponent(id)}`),
+  endOtherSessions: () => req<{ ok: boolean, ended?: number }>('DELETE', '/v1/me/sessions?scope=others'),
+
+  connectedApps: async () => (await req<{ apps: AccountConnectedApp[] }>('GET', '/v1/me/connected-apps')).apps ?? [],
+  disconnectApp: (clientId: string) =>
+    req<{ ok: boolean, client_id: string, sessions_ended: number }>('DELETE', `/v1/me/connected-apps/${encodeURIComponent(clientId)}`),
+
+  preferences: async () => {
+    const raw = await optionalReq<AccountPreferences | { preferences: AccountPreferences }>('GET', '/v1/me/preferences')
+    if (!raw) return null
+    return 'preferences' in raw ? raw.preferences : raw
+  },
+  setPreferences: async (patch: Partial<AccountPreferences>) => {
+    const raw = await req<AccountPreferences | { preferences: AccountPreferences }>('PUT', '/v1/me/preferences', patch)
+    return 'preferences' in raw ? raw.preferences : raw
+  },
+
+  exports: async () => {
+    const raw = await optionalReq<AccountExportItem[] | { exports: AccountExportItem[] }>('GET', '/v1/me/exports')
+    if (!raw) return null
+    return Array.isArray(raw) ? raw : (raw.exports ?? [])
+  },
+  requestExport: (reauth: ReauthBody = {}) => req<AccountExportItem>('POST', '/v1/me/exports', reauth),
+  deleteAccount: (reauth: ReauthBody = {}) => req<{ ok: boolean, delete_after?: number }>('DELETE', '/v1/me', reauth),
+  cancelDeletion: () => req<{ ok: boolean }>('POST', '/v1/me/deletion/cancel')
+}

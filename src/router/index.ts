@@ -8,6 +8,7 @@ import { PRINTER_PAGE_PATHS } from './printerPagePaths'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { accountLinksExternal, accountPageUrl } from '@/services/account/links'
 import Updating from '@/views/Updating.vue'
 import { isStaleChunkError, reloadForNewBuild } from '@/util/stale-build'
 
@@ -440,10 +441,20 @@ const routes: Array<RouteConfig> = [
     }
   },
   // Your account (KAN-532): always top-level, with or without a printer open. Lazy.
+  // When the accounts host cut-over flag is enabled, redirect to accounts.muon3d.com/account
+  // except for Appearance (stays in Control) and email links (handled above).
   {
     path: '/account/:section?',
     name: 'Account (no printer)',
     component: () => import('@/views/Account.vue'),
+    beforeEnter: (to, _from, next) => {
+      const section = (to.params.section || '').toLowerCase()
+      if (accountLinksExternal() && section !== 'appearance') {
+        window.location.replace(accountPageUrl(section))
+        return next(false)
+      }
+      next()
+    },
     meta: {
       printerIndependent: true
     }
