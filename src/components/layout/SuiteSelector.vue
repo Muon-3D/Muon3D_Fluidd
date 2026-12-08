@@ -53,7 +53,7 @@
           tabindex="-1"
           class="suite-menu__row"
           :data-tid="`suite-item-${product.id}`"
-          :aria-current="product.kind === 'current' ? 'page' : undefined"
+          :aria-current="isCurrent(product) ? 'page' : undefined"
           :aria-label="product.kind === 'external' ? product.name + ', opens in a new tab' : product.name"
           :aria-describedby="`suite-description-${product.id}`"
           @click="select(product)"
@@ -72,7 +72,7 @@
             >{{ product.description }}</span>
           </span>
           <frame-icon
-            v-if="product.kind === 'current'"
+            v-if="isCurrent(product)"
             name="check"
             small
             class="suite-menu__check"
@@ -104,7 +104,7 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { isNavigationFailure } from 'vue-router'
-import { appLinkFor, MUON_APP_URL, SUITE_PRODUCTS, type SuiteProduct } from '@/services/suite/products'
+import { appLinkFor, MUON_APP_URL, SUITE_PRODUCTS, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
 
 @Component({
   components: { SuiteQrCode: () => import('@/components/ui/AppQrCode.vue') }
@@ -144,6 +144,18 @@ export default class SuiteSelector extends Vue {
       }
       requestAnimationFrame(measureVisible)
     })
+  }
+
+  // Library is a separate app (opens library.muon3d.com), so it is never the current product here.
+  get activeProductId (): SuiteProductId {
+    const name = this.$route?.name
+    const path = this.$route?.path ?? '/'
+    if (name ? name.startsWith('Slice') : (path === '/slice' || path.startsWith('/slice/'))) return 'slicer'
+    return 'control'
+  }
+
+  isCurrent (product: SuiteProduct): boolean {
+    return product.id === this.activeProductId
   }
 
   get items (): HTMLButtonElement[] {
@@ -343,6 +355,8 @@ export default class SuiteSelector extends Vue {
   margin: 6px 10px 4px;
   font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--m3d-text-muted);
 }
 
@@ -372,6 +386,7 @@ export default class SuiteSelector extends Vue {
   border-radius: var(--m3d-radius-sm);
   background: var(--m3d-surface);
   color: var(--m3d-accent);
+  box-shadow: inset 0 0 0 1px var(--m3d-border);
 }
 
 .suite-menu__copy {
