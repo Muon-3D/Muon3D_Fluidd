@@ -16,7 +16,7 @@
  */
 import * as path from 'path'
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { reachOnLan, routeCounts, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 
@@ -54,7 +54,7 @@ async function choose (page: Page, action: 'Connect over Bluetooth' | 'Connect t
   await page.goto('/')
   await ready(page)
   // Signed in, the app opens the last printer: go to All printers, as a person does.
-  await page.getByRole('link', { name: 'All printers' }).first().click()
+  await goToAllPrinters(page)
   // The card is still connecting on its own at first; a person picks once it has settled.
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
   // The tile itself is a button too; the menu is the real <button> on it.
@@ -197,7 +197,7 @@ test('plain Connect goes cloud before Bluetooth, fails over to Bluetooth, and re
     return m.hearNearby()
   })).toBe(true)
   // Plain Connect: not on this network, so the cloud.
-  await page.getByRole('link', { name: 'All printers' }).first().click()
+  await goToAllPrinters(page)
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
   await page.locator('[data-tid^="printer-tile-"]').first().click()
   await expect.poll(() => lastRoute(page)).toBe('cloud')
