@@ -57,7 +57,9 @@ export default class OverviewStage extends Mixins(OverviewMixin) {
   /** Offline while the printer isn't there, so the live M1 lets go and the picture shows. */
   get stageState (): 'offline' | 'printing' | 'idle' {
     if (!this.socketConnected || !this.klippyReady) return 'offline'
-    return this.printLocked ? 'printing' : 'idle'
+    // The live M1 keeps the person's chosen part and its panel while the printer is only busy (its own Home, a move): it
+    // reads 'printing' for that and holds the part (M1Parts.busyHere). The print UI below is a real print only (KAN-9227).
+    return this.busy ? 'printing' : 'idle'
   }
 
   get badge (): string | null {
