@@ -98,7 +98,7 @@
           class="soft__note"
           data-tid="software-how-long"
         >
-          Writing the update takes 10 to 40 minutes over Wi-Fi while {{ printerName }} keeps working; then it restarts for a few minutes. Not while printing.
+          {{ estimateText }}
         </p>
 
         <div
@@ -239,9 +239,12 @@
       >
         <div class="soft__titles">
           <h3>Channel</h3>
-          <p>Stable. A Beta channel comes here when there is one.</p>
+          <p>{{ channelText }}</p>
         </div>
-        <span class="soft__value">Stable</span>
+        <span
+          class="soft__value"
+          data-tid="software-channel-value"
+        >{{ channelName }}</span>
       </div>
     </section>
 
@@ -405,7 +408,7 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { SocketActions } from '@/api/socketActions'
-import { ACTIVE_PHASES, bannerVisible, commitPending, isStaged, stagedUnverified, versionLabel } from '@/services/updates/model'
+import { ACTIVE_PHASES, bannerVisible, channelLabel, channelOf, commitPending, installEstimate, isStaged, stagedUnverified, versionLabel } from '@/services/updates/model'
 import { currentOutcome, installStarted, poll, updateWatch } from '@/services/updates/watch'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
@@ -416,6 +419,7 @@ import FrameIcon from '@/components/ui/FrameIcon.vue'
 import LockedRow from '@/components/settings/gates/LockedRow.vue'
 import MuonGatesMixin from '@/mixins/muon-gates'
 import { afterPrint, cancelAfterPrint, loadAfterPrint, otaComponent, queueAfterPrint, type QueuedInstall } from '@/services/updates/after-print'
+import { startInstall, type StartResult } from '@/services/updates/start'
 import { historyLine, loadHistory, printerHistory, updateHistory, type HistoryEntry } from '@/services/updates/history'
 import {
   AUTO_INSTALL_PATH, AUTO_OFF_TEXT, AUTO_ON_TEXT, KNOB_TEXT, PRESENCE_PATH, STAGED_TEXT,
@@ -689,9 +693,13 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     if (this.installRefusal) return
     // The printer's own install route: it activates the staged slot and
     // restarts, and keeps its presence gate (a knob press) when that is on.
-    SocketActions.machineUpdateClient(component)
+    const result = await this.begin(component)
+    if (result.kind === 'refused') {
+      this.installRefusal = `Not started. ${result.message}`
+      return
+    }
     installStarted(fromVersion, toVersion)
-    if (this.presence) this.installRefusal = `${KNOB_TEXT}. The printer restarts when you do.`
+    if (this.presence || result.kind === 'knob') this.installRefusal = `${KNOB_TEXT}. The printer restarts when you do.`
     this.$router.push(this.updatingTo).catch(() => undefined)
   }
 
@@ -734,6 +742,26 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   get available (): boolean {
     return !!this.status?.update_available && !!this.status.target_version && this.status.target_version !== this.status.current_version
+  }
+
+  get channelName (): string {
+    return channelLabel(channelOf(this.status)) ?? 'Not reported'
+  }
+
+  get channelText (): string {
+    const c = channelOf(this.status)
+    return c ? `${this.printerName} follows the ${c} channel.` : `${this.printerName} did not say which channel it follows.`
+  }
+
+  get estimateText (): string {
+    return installEstimate(this.status, this.printerName)
+  }
+
+  /** Asks the printer to start (its own route, answer checked); the socket call only for a printer without that route. */
+  async begin (component: string): Promise<StartResult> {
+    const result = await startInstall((url, body, config) => this.$httpClient.post(url, body, config))
+    if (result.kind === 'fallback') SocketActions.machineUpdateClient(component)
+    return result
   }
 
   get installed (): string {
@@ -819,7 +847,11 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     else if (fromVersion !== (this.status?.current_version ?? null) || toVersion !== (this.status?.target_version ?? null)) this.installRefusal = 'Not sent. The available version changed. Check again.'
     else if (!this.available || this.installBlocked) this.installRefusal = `Not sent. ${this.installBlocked || 'The update is no longer available.'}`
     if (this.installRefusal) return
-    SocketActions.machineUpdateClient(component)
+    const result = await this.begin(component)
+    if (result.kind === 'refused') {
+      this.installRefusal = `Not started. ${result.message}`
+      return
+    }
     installStarted(fromVersion, toVersion)
     this.$router.push(this.updatingTo).catch(() => undefined)
   }

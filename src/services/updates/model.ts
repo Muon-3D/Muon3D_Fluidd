@@ -355,3 +355,38 @@ export function updateHeadline (phase: SessionPhase | 'offline' | 'late', progre
       return { title: 'Up to date', text: '' }
   }
 }
+
+/**
+ * The printer's OTA channel (Nexigon property com.muon3d.ota.channel), as Aux reports it
+ * on /server/aux/update/status: top-level `channel`, else `release.channel`. null when the
+ * printer does not say (older MuonOS) or says something other than stable, beta, test or dev: callers show "not reported", never a guess (KAN-9228).
+ */
+export type OtaChannel = 'stable' | 'beta' | 'test' | 'dev'
+const CHANNELS: readonly string[] = ['stable', 'beta', 'test', 'dev']
+
+export function channelOf (status: AuxUpdateStatus | null | undefined): OtaChannel | null {
+  const s = status as { channel?: unknown, release?: { channel?: unknown } | null } | null | undefined
+  const raw = typeof s?.channel === 'string' ? s.channel : typeof s?.release?.channel === 'string' ? s.release.channel : ''
+  const channel = raw.trim().toLowerCase()
+  return CHANNELS.includes(channel) ? channel as OtaChannel : null
+}
+
+/** "Stable", "Beta", "Test"… for a channel name; null stays null. */
+export function channelLabel (channel: string | null): string | null {
+  return channel ? channel.charAt(0).toUpperCase() + channel.slice(1) : null
+}
+
+/** What the "how long" line says: staged = restart only; downloading = progress; else 10 to 40 minutes. */
+export function installEstimate (status: AuxUpdateStatus | null, printerName: string): string {
+  const stage = status?.stage
+  if (status && isStagedForEstimate(status)) return `The update is already written. ${printerName} only needs a restart, a few minutes.`
+  if (stage?.state === 'staging') {
+    const p = typeof stage.progress === 'number' ? ` ${Math.round(Math.max(0, Math.min(100, stage.progress)))}% written.` : ''
+    return `${printerName} is downloading the update in the background while it keeps working.${p} Then it restarts for a few minutes.`
+  }
+  return `Writing the update takes 10 to 40 minutes over Wi-Fi while ${printerName} keeps working; then it restarts for a few minutes. Not while printing.`
+}
+
+function isStagedForEstimate (status: AuxUpdateStatus): boolean {
+  return status.stage?.state === 'staged' && status.install?.phase === 'idle' && !commitPending(status)
+}

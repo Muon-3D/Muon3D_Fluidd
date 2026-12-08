@@ -57,7 +57,7 @@ interface InstallState {
   printerState: string;
 }
 
-function softwareInstall (state: InstallState, confirm: () => Promise<boolean>, statusOver: Record<string, unknown> | null = null, ownRemembered = false) {
+function softwareInstall (state: InstallState, confirm: () => Promise<boolean>, statusOver: Record<string, unknown> | null = null, ownRemembered = false, startAnswer: { status: number, data?: unknown } = { status: 404 }) {
   const status = () => statusOver ?? ({
     update_available: true,
     current_version: '1.0.0',
@@ -73,6 +73,8 @@ function softwareInstall (state: InstallState, confirm: () => Promise<boolean>, 
     stubs: { 'toggle-switch': true, 'router-link': true },
     mocks: {
       $confirm: confirm,
+      // 404 = a printer without /update/start: Control falls back to the socket call.
+      $httpClient: { post: vi.fn().mockResolvedValue(startAnswer) },
       $store: {
         dispatch: vi.fn(),
         getters: { 'version/hasUpdate': () => false },
@@ -313,6 +315,26 @@ describe('Settings in one layout', () => {
     await (wrapper.vm as any).install()
     expect(update).toHaveBeenCalledOnce()
     expect(update).toHaveBeenCalledWith('muonos')
+    wrapper.destroy()
+  })
+
+  it('KAN-9228: starts through the printer own route and does not use the socket when it answers', async () => {
+    const update = vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 200 })
+    await (wrapper.vm as any).install()
+    expect((wrapper.vm as any).$httpClient.post).toHaveBeenCalledWith('/server/aux/update/start', {}, expect.any(Object))
+    expect(update).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('KAN-9228: a refused start says so and does not walk to the Updating page', async () => {
+    const update = vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 409, data: { error: { message: 'Not while printing' } } })
+    await (wrapper.vm as any).install()
+    expect(update).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-tid="software-install-refusal"]').text()).toContain('Not started. Not while printing')
     wrapper.destroy()
   })
 
