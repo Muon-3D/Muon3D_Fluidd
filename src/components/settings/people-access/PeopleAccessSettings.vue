@@ -375,6 +375,10 @@
         <div class="pa-gt">
           Who can get in
         </div>
+        <openness-summary
+          :state="state"
+          :managed="managedSession"
+        />
         <div
           class="pa-list"
           data-tid="pa-entry"
@@ -975,6 +979,7 @@ import M3Dialog from '@/components/ui/M3Dialog.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import ApiKeyDialog from '@/components/settings/auth/ApiKeyDialog.vue'
 import AccessRequestDialog from '@/components/muon-access/AccessRequestDialog.vue'
+import OpennessSummary from '@/components/settings/people-access/OpennessSummary.vue'
 import { connectedEndpointId, sameEndpoint } from '@/services/people-access/identity'
 import {
   currentPrinterAccess,
@@ -1038,7 +1043,7 @@ const PRESET_WORDS: Record<string, string> = { relaxed: 'Relaxed', standard: 'St
  * printer (`muon_access` capabilities) and then the console; every change is
  * the printer's or the console's own call, which refuses what it must.
  */
-@Component({ components: { M3Dialog, ToggleSwitch, ApiKeyDialog, AccessRequestDialog, PhotoFace } })
+@Component({ components: { M3Dialog, ToggleSwitch, ApiKeyDialog, AccessRequestDialog, PhotoFace, OpennessSummary } })
 export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
   client = currentPrinterAccess()
   state: AccessState | null = null
@@ -1085,6 +1090,10 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
    * a switch to another printer, or a reconnect, drops it and reads again, and
    * an answer that arrives for the previous printer is ignored.
    */
+  get managedSession (): boolean {
+    return isManagedApiUrl(this.$store.state.config.apiUrl as string | null)
+  }
+
   get printerKey (): string {
     return `${this.$store.state.config.apiUrl ?? ''}|${this.cloudPrinterId ?? ''}`
   }
