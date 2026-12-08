@@ -1,22 +1,42 @@
 <template>
+  <div
+    v-if="!unknown && background === 'quiet'"
+    class="upbar upbar--background"
+    data-tid="update-background"
+    role="status"
+  >
+    {{ $t('app.version.status.background_in_progress') }}
+  </div>
   <router-link
+    v-else-if="unknown || background === 'waiting'"
+    :to="settings"
+    class="upbar upbar--background"
+    :data-tid="unknown ? 'update-state-unknown' : 'update-background'"
+  >
+    {{ $t(unknown ? 'app.version.status.unknown' : 'app.version.status.ready') }}
+  </router-link>
+  <router-link
+    v-else
     :to="to"
     class="upbar"
     data-tid="update-banner"
   >
-    <span class="upbar__dot" />
+    <span
+      v-if="!failure"
+      class="upbar__dot"
+    />
     <span class="upbar__text">{{ text }}</span>
     <span
       v-if="percent !== null"
       class="upbar__bar"
     ><i :style="{ width: `${percent}%` }" /></span>
-    <span class="upbar__go">{{ stale ? 'Details' : 'See progress' }}</span>
+    <span class="upbar__go">{{ failure || stale ? 'Details' : 'See progress' }}</span>
   </router-link>
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
-import { updateWatch } from '@/services/updates/watch'
+import { Component, Prop, Vue } from 'vue-property-decorator'
+import { currentCommitStateUnknown, currentOutcome, updateWatch } from '@/services/updates/watch'
 import { verifyStale, versionLabel } from '@/services/updates/model'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
@@ -24,7 +44,22 @@ import { activeSlug } from '@/services/printer-pages'
 /** On every page while the printer installs an update: how far it is, and the way to the Updating page. */
 @Component({})
 export default class UpdateBanner extends Vue {
+  @Prop({ type: String, default: null })
+  readonly background!: 'quiet' | 'waiting' | null
+
+  get unknown (): boolean {
+    return currentCommitStateUnknown()
+  }
+
+  get failure (): string | null {
+    const outcome = currentOutcome()
+    if (outcome === 'rolled_back') return 'Previous version restored'
+    if (outcome === 'failed') return 'Update failed'
+    return null
+  }
+
   get percent (): number | null {
+    if (this.failure) return null
     const p = updateWatch.remembered?.phase === 'installing' ? updateWatch.remembered.progress : null
     return typeof p === 'number' ? Math.round(Math.max(0, Math.min(100, p))) : null
   }
@@ -34,6 +69,7 @@ export default class UpdateBanner extends Vue {
   }
 
   get text (): string {
+    if (this.failure) return this.failure
     const r = updateWatch.remembered
     if (this.stale) return "Couldn't confirm the update"
     const to = r?.to ? ` (${versionLabel(r.to).text.split(' · ')[0]})` : ''
@@ -44,6 +80,10 @@ export default class UpdateBanner extends Vue {
 
   get to (): string {
     return scopedPath('/updating', activeSlug())
+  }
+
+  get settings (): string {
+    return scopedPath('/settings', activeSlug()) + '#versions'
   }
 }
 </script>
@@ -69,6 +109,11 @@ export default class UpdateBanner extends Vue {
     border-radius: 50%;
     background: var(--m3d-accent);
     animation: upbar-pulse 1.2s ease-in-out infinite;
+  }
+
+  .upbar--background {
+    padding: 6px 12px;
+    font-size: 13px;
   }
 
   @keyframes upbar-pulse {

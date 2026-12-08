@@ -1,9 +1,7 @@
 /**
  * The printer's own choices about updates (KAN-1925), as Settings › Updates
  * shows them. Jack, 9 Nov: a new version always downloads into the spare
- * slot in the background; with automatic updates on, the printer boots into
- * it and commits it on its next restart, whenever that is. Control never
- * schedules a restart.
+ * slot in the background. Staging does not activate the slot.
  *
  * - `auto_install` (KAN-1925, assumed shape): GET/POST /update/auto_install
  *   `{ "enabled": bool }`, ON on a fresh printer.
@@ -20,9 +18,9 @@ import { commitPending, isStaged, stagedUnverified } from './model'
 export const AUTO_INSTALL_PATH = '/server/aux/update/auto_install'
 export const PRESENCE_PATH = '/server/aux/update/presence'
 
-export const AUTO_ON_TEXT = 'Automatic updates: On. New versions download in the background and install the next time the printer restarts.'
+export const AUTO_ON_TEXT = 'Automatic updates: On. New versions download in the background.'
 export const AUTO_OFF_TEXT = 'Automatic updates: Off. New versions still download in the background. Install them here when you choose.'
-export const STAGED_TEXT = 'Update ready, installs on next restart'
+export const STAGED_TEXT = 'Update ready'
 export const KNOB_TEXT = 'Press the knob on the printer to confirm'
 
 /** What the printer reports beyond /update/status's long-standing fields. */
@@ -65,7 +63,7 @@ export function restartBlocked (i: RestartGuardInput): string {
   if (state === 'printing') return 'Not while printing.'
   if (state === 'paused') return 'Not while a print is paused.'
   if (i.active) return 'An update is already under way.'
-  if (commitPending(i.status)) return 'The printer is still checking the last update.'
+  if (commitPending(i.status)) return i.status?.commit?.state === 'failed' ? 'The last update could not be verified.' : 'The printer is still checking the last update.'
   if (state !== 'ready' && state !== 'standby' && state !== 'complete' && state !== 'cancelled' && state !== 'idle') return 'Wait until the printer is idle.'
   if (i.hot) return 'Wait until the heaters have cooled.'
   if (stagedUnverified(i.status)) return "An update is staged, but it can't be checked from here yet. Install it from the printer's screen."

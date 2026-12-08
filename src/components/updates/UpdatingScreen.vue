@@ -31,7 +31,7 @@
         {{ percent }}<small> %</small>
       </div>
       <div
-        v-if="stage !== 'idle'"
+        v-if="showSteps"
         class="sbar upd__bar"
         :class="{ 'upd__bar--wait': spinning }"
         role="progressbar"
@@ -54,7 +54,7 @@
       </p>
 
       <ol
-        v-if="stage !== 'idle'"
+        v-if="showSteps"
         class="slist upd__steps"
       >
         <li
@@ -156,7 +156,7 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import TonePill from '@/components/printers/TonePill.vue'
-import { updateHeadline, updateSteps, verifyStale, versionLabel, type SessionPhase, type UpdateStep } from '@/services/updates/model'
+import { failureSession, updateHeadline, updateSteps, verifyStale, versionLabel, type SessionPhase, type UpdateStep } from '@/services/updates/model'
 import { currentOutcome, forgetInstall, updateWatch } from '@/services/updates/watch'
 
 type Stage = SessionPhase | 'offline' | 'late'
@@ -228,9 +228,14 @@ export default class UpdatingScreen extends Vue {
     return updateSteps(this.stage)
   }
 
+  get showSteps (): boolean {
+    return this.stage !== 'idle' && (this.tone !== 'bad' || !!this.remembered)
+  }
+
   get errorText (): string {
     if (this.tone !== 'bad') return ''
-    return updateWatch.status?.session?.error?.message ?? ''
+    const failure = failureSession(updateWatch.status)
+    return failure?.phase === this.stage ? failure.error?.message ?? '' : ''
   }
 
   get fromText (): string {
