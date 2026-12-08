@@ -165,6 +165,19 @@
         >
           {{ installRefusal }}
         </p>
+        <div
+          v-if="knob"
+          class="soft__actions"
+        >
+          <button
+            type="button"
+            class="cbtn cbtn--primary"
+            data-tid="software-knob-pressed"
+            @click="knobPressed"
+          >
+            I pressed it
+          </button>
+        </div>
       </template>
     </section>
 
@@ -714,7 +727,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
       return
     }
     if (result.kind === 'knob') {
-      this.installRefusal = `${KNOB_TEXT}. Nothing starts until you do, then ask again.`
+      this.waitForKnob(result.challengeId, { target, component, from: fromVersion, to: toVersion })
       return
     }
     installStarted(fromVersion, toVersion)
@@ -782,10 +795,45 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   /** Asks the printer to start (its own route, answer checked); the socket call only for a printer without that route. */
-  async begin (component: string): Promise<StartResult> {
-    const result = await startInstall((url, body, config) => this.$httpClient.post(url, body, config))
+  async begin (component: string, challengeId?: string): Promise<StartResult> {
+    const result = await startInstall((url, body, config) => this.$httpClient.post(url, body, config), challengeId)
     if (result.kind === 'fallback') SocketActions.machineUpdateClient(component)
     return result
+  }
+
+  /** The knob press the printer asked for before it installs: its challenge, and the install it was asked for. */
+  knob: { id: string, snapshot: InstallSnapshot } | null = null
+
+  waitForKnob (id: string | null, snapshot: InstallSnapshot) {
+    this.knob = id ? { id, snapshot } : null
+    this.installRefusal = id
+      ? `${KNOB_TEXT}, then press "I pressed it" here. Nothing starts until you do.`
+      : `${KNOB_TEXT}. The printer did not give a confirmation to send back, so start it again afterwards.`
+  }
+
+  /** After the press: send the challenge back. The printer opens a new one for every plain ask, so asking again would never get past the knob. */
+  async knobPressed () {
+    const knob = this.knob
+    if (!knob) return
+    const { target, component, from, to } = knob.snapshot
+    if (target !== this.commandTarget || component !== this.otaKey || to !== (this.status?.target_version ?? null)) {
+      this.knob = null
+      this.installRefusal = 'Not sent. The printer or the update changed. Try again.'
+      return
+    }
+    const result = await this.begin(component, knob.id)
+    if (result.kind === 'refused') {
+      this.installRefusal = `Not started. ${result.message}`
+      return
+    }
+    if (result.kind === 'knob') {
+      this.waitForKnob(result.challengeId, knob.snapshot)
+      return
+    }
+    this.knob = null
+    this.installRefusal = ''
+    installStarted(from, to)
+    this.$router.push(this.updatingTo).catch(() => undefined)
   }
 
   get installed (): string {
@@ -877,7 +925,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
       return
     }
     if (result.kind === 'knob') {
-      this.installRefusal = `${KNOB_TEXT}. Nothing starts until you do, then ask again.`
+      this.waitForKnob(result.challengeId, { target, component, from: fromVersion, to: toVersion })
       return
     }
     installStarted(fromVersion, toVersion)

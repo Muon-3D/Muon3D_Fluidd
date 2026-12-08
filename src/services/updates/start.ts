@@ -10,7 +10,7 @@ export const START_PATH = '/server/aux/update/install'
 
 export type StartResult =
   | { kind: 'started' }
-  | { kind: 'knob' }
+  | { kind: 'knob', challengeId: string | null }
   | { kind: 'fallback' }
   | { kind: 'refused', message: string }
 
@@ -23,21 +23,30 @@ function messageOf (data: unknown): string {
   return typeof text === 'string' ? text : ''
 }
 
-function needsConsent (data: unknown): boolean {
+/** The knob challenge the printer opened, or null when this answer is not one. */
+function consentOf (data: unknown): { challengeId: string | null } | null {
   const body = (data && typeof data === 'object' && 'result' in data ? (data as { result: unknown }).result : data) as { consent_required?: unknown, challenge_id?: unknown } | null | undefined
-  return !!body && typeof body === 'object' && (body.consent_required === true || (typeof body.challenge_id === 'string' && body.challenge_id !== ''))
+  if (!body || typeof body !== 'object') return null
+  const id = typeof body.challenge_id === 'string' && body.challenge_id !== '' ? body.challenge_id : null
+  return body.consent_required === true || id ? { challengeId: id } : null
 }
 
-export async function startInstall (post: Post): Promise<StartResult> {
+/**
+ * `challengeId`: the id the printer gave for a knob press, sent back once the person has pressed.
+ * Without it every ask opens a NEW challenge (aux_api update_routes.py _presence_gate, no press is remembered),
+ * so "ask again" would never get past the knob.
+ */
+export async function startInstall (post: Post, challengeId?: string): Promise<StartResult> {
   let r: { status: number, data?: unknown }
   try {
-    r = await post(START_PATH, {}, { validateStatus: () => true })
+    r = await post(START_PATH, challengeId ? { challenge_id: challengeId } : {}, { validateStatus: () => true })
   } catch {
     return { kind: 'refused', message: "The printer didn't answer, so nothing was started. Try again." }
   }
   // A knob press is wanted: directly a 202, through Moonraker a 200 { result: { consent_required, challenge_id } }.
   // Nothing is installed until the request is sent again with the challenge after the press, so this is not "started".
-  if (r.status === 202 || needsConsent(r.data)) return { kind: 'knob' }
+  const consent = consentOf(r.data)
+  if (r.status === 202 || consent) return { kind: 'knob', challengeId: consent?.challengeId ?? null }
   if (r.status >= 200 && r.status < 300) return { kind: 'started' }
   if (r.status === 404 || r.status === 405) return { kind: 'fallback' }
   if (r.status === 401 || r.status === 403) return { kind: 'refused', message: messageOf(r.data) || 'The printer did not accept this from here. Ask the owner, or start it on the printer.' }

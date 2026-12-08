@@ -10,12 +10,18 @@ describe('startInstall (KAN-9228)', () => {
     expect(p).toHaveBeenCalledWith(START_PATH, {}, expect.any(Object))
   })
   it('a 202 waits for the knob', async () => {
-    expect(await startInstall(post(202))).toEqual({ kind: 'knob' })
+    expect(await startInstall(post(202, { consent_required: true, challenge_id: 'c9' }))).toEqual({ kind: 'knob', challengeId: 'c9' })
   })
   it('Moonraker answers a knob request with a 200 and consent_required: not started', async () => {
-    expect(await startInstall(post(200, { result: { consent_required: true, challenge_id: 'c1', expires_in: 120 } }))).toEqual({ kind: 'knob' })
-    expect(await startInstall(post(200, { result: { challenge_id: 'c1' } }))).toEqual({ kind: 'knob' })
+    expect(await startInstall(post(200, { result: { consent_required: true, challenge_id: 'c1', expires_in: 120 } }))).toEqual({ kind: 'knob', challengeId: 'c1' })
+    expect(await startInstall(post(200, { result: { challenge_id: 'c1' } }))).toEqual({ kind: 'knob', challengeId: 'c1' })
     expect(await startInstall(post(200, { result: { ok: true } }))).toEqual({ kind: 'started' })
+  })
+  it('after the press the challenge_id is sent back, and that is the install', async () => {
+    const p = post(200, { result: { state: 'installing' } })
+    expect(await startInstall(p, 'c1')).toEqual({ kind: 'started' })
+    expect(p).toHaveBeenCalledWith(START_PATH, { challenge_id: 'c1' }, expect.any(Object))
+    expect((await startInstall(post(409, { error: { message: 'The confirmation has not been given' } }), 'c1')).kind).toBe('refused')
   })
   it('a printer without the route falls back to the socket call', async () => {
     expect(await startInstall(post(404))).toEqual({ kind: 'fallback' })

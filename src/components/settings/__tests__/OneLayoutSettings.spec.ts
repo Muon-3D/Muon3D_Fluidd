@@ -337,6 +337,22 @@ describe('Settings in one layout', () => {
     expect(update).not.toHaveBeenCalled()
     expect(push).not.toHaveBeenCalled()
     expect(wrapper.find('[data-tid="software-install-refusal"]').text()).toContain('Press the knob')
+    expect((wrapper.vm as any).knob.id).toBe('c1')
+    wrapper.destroy()
+  })
+
+  it('KAN-9228: after the press, "I pressed it" sends the challenge_id back and then goes to Updating', async () => {
+    vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 200, data: { result: { consent_required: true, challenge_id: 'c1' } } })
+    const vm = wrapper.vm as any
+    const push = vi.spyOn(vm.$router, 'push')
+    await vm.install()
+    vm.$httpClient.post.mockResolvedValue({ status: 200, data: { result: {} } })
+    await vm.knobPressed()
+    expect(vm.$httpClient.post).toHaveBeenLastCalledWith('/server/aux/update/install', { challenge_id: 'c1' }, expect.any(Object))
+    expect(push).toHaveBeenCalledOnce()
+    expect(vm.knob).toBeNull()
     wrapper.destroy()
   })
 
