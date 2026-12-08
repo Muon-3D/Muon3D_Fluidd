@@ -291,12 +291,13 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { printerNameParts } from '@/util/printer-name'
 import { couldHaveSecureAddress, setSwitchesAutomatically, switchesAutomatically } from '@/services/secure-origin'
 import {
-  changeOutcome, parsePermissions, permissionsPath, switchOutcome, switchPath, valueLabel,
+  parsePermissions, permissionsPath, valueLabel,
   type PermissionKnob, type PermissionSwitch
 } from '@/services/permissions/api'
 import { PRESETS, currentPreset, planFor, presetLabel, type PresetId } from '@/services/permissions/presets'
 import { keep } from '@/services/gates/state'
-import { allApplied, emptyStaged, pendingChanges, stageKnob, stageSwitch, withStaged, type Change, type Staged } from '@/services/permissions/staging'
+import { emptyStaged, pendingChanges, stageKnob, stageSwitch, withStaged, type Change, type Staged } from '@/services/permissions/staging'
+import { applyChanges, type ApplyResult } from '@/services/permissions/apply'
 import { accessViewer, type AccessViewer } from '@/services/people-access/model'
 import { currentPrinterAccess, type AccessState } from '@/services/muon-access/api'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -415,82 +416,59 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   }
 
   /**
-   * Save sends every staged change. The printer answers each with its own
-   * confirmation on the panel (a 202: press the knob / confirm on screen) and
-   * applies it when someone does; this page then waits, reading the printer's
-   * list, until all of them show or the wait ends. A refusal is said and kept
-   * staged so nothing is lost.
+   * Save sends every staged change as one request (or one per change to a
+   * printer without the batch). The printer asks for a confirmation on its
+   * own screen and applies nothing until someone gives it; this page
+   * re-sends with the printer's challenge every 2 s until that is answered
+   * (see services/permissions/apply). A refusal is said and kept staged so
+   * nothing is lost; a printer that applies at once is simply saved.
    */
   async save () {
     if (this.saving || this.waiting) return
     const changes = this.pending
     if (!changes.length) return
+    const token = ++this.waitToken
     this.saving = 'save'
     this.saveNote = ''
     this.notes = {}
-    const asked: Change[] = []
-    const refused: string[] = []
+    let result: ApplyResult
     try {
-      for (const c of changes) {
-        const r = c.kind === 'knob'
-          ? await this.$httpClient.post(permissionsPath(this.managed), { id: c.id, value: c.value }, { validateStatus: () => true })
-          : await this.$httpClient.post(switchPath(this.managed), { id: c.id, value: c.value }, { validateStatus: () => true })
-        const o = c.kind === 'knob' ? changeOutcome(r.status, r.data) : switchOutcome(r.status, r.data)
-        const label = (c.kind === 'knob' ? this.knobs?.find(k => k.id === c.id)?.label : this.switches.find(s => s.id === c.id)?.label) ?? c.id
-        if (o.kind === 'refused') refused.push(`${label}: ${o.message}`)
-        else asked.push(c)
-      }
+      result = await applyChanges({
+        post: async (path, body) => {
+          const r = await this.$httpClient.post(path, body, { validateStatus: () => true })
+          return { status: r.status, data: r.data }
+        },
+        managed: this.managed,
+        changes,
+        labelOf: c => (c.kind === 'knob' ? this.knobs?.find(k => k.id === c.id)?.label : this.switches.find(s => s.id === c.id)?.label) ?? c.id,
+        onAsk: () => { if (token === this.waitToken) this.waiting = true },
+        cancelled: () => token !== this.waitToken,
+        pollMs: PANEL_POLL_MS,
+        waitMs: PANEL_WAIT_MS
+      })
     } catch {
-      refused.push("The printer didn't answer. Try again.")
+      result = { saved: [], refused: ["The printer didn't answer. Try again."], expired: false, stopped: false }
     }
+    if (token !== this.waitToken) return // Stop waiting, Discard or leaving the page took over
     this.saving = ''
-    await this.load()
-    // Done (or waiting on the panel): drop what the printer now reports; keep what was refused or is unanswered.
-    const open = asked.filter(c => !allApplied(this.knobs ?? [], this.switches, [c]))
-    const keepStaged = emptyStaged()
-    for (const c of [...open, ...changes.filter(c => !asked.includes(c))]) {
-      if (c.kind === 'knob') keepStaged.knobs[c.id] = c.value
-      else keepStaged.switches[c.id] = c.value
-    }
-    this.staged = keepStaged
-    // A printer that applies a change at once (200, no panel step: today's MuonOS) is saved, with nothing to wait for.
-    this.saveNote = refused.length ? refused.join(' ') : open.length ? '' : 'Saved.'
-    if (open.length) this.waitForPanel(open)
-  }
-
-  /** Reads the printer's list until each asked change shows (the panel confirmed it) or the time is up. */
-  async waitForPanel (open: Change[]) {
-    const token = ++this.waitToken
-    this.waiting = true
-    const until = Date.now() + PANEL_WAIT_MS
-    while (this.waiting && token === this.waitToken && Date.now() < until) {
-      await new Promise(resolve => setTimeout(resolve, PANEL_POLL_MS))
-      if (!this.waiting || token !== this.waitToken) return
-      await this.load()
-      if (allApplied(this.knobs ?? [], this.switches, open)) {
-        this.finishWaiting(token, open)
-        return
-      }
-    }
-    if (token === this.waitToken && this.waiting) {
-      this.saveNote = "Nobody confirmed on the printer's screen in time. Nothing changed."
-      this.staged = emptyStaged()
-      this.finishWaiting(token, [])
-    }
-  }
-
-  finishWaiting (token: number, applied: Change[]) {
-    if (token !== this.waitToken) return
     this.waiting = false
-    // What the printer confirmed is no longer staged; the rest stays for another Save.
+    await this.load()
+    // What was saved is no longer staged; a refusal stays for another try; a request that ran out changed nothing.
+    const keep = result.expired ? [] : changes.filter(c => !result.saved.includes(c))
     const next = emptyStaged()
-    for (const [id, value] of Object.entries(this.staged.knobs)) if (!applied.some(c => c.kind === 'knob' && c.id === id)) next.knobs[id] = value
-    for (const [id, value] of Object.entries(this.staged.switches)) if (!applied.some(c => c.kind === 'switch' && c.id === id)) next.switches[id] = value
+    for (const c of keep) {
+      if (c.kind === 'knob') next.knobs[c.id] = c.value
+      else next.switches[c.id] = c.value
+    }
     this.staged = next
+    if (result.refused.length) this.saveNote = result.refused.join(' ')
+    else if (result.expired) this.saveNote = "Nobody confirmed on the printer's screen in time. Nothing changed."
+    else this.saveNote = 'Saved.'
   }
 
   stopWaiting () {
     this.waitToken++
+    this.saving = ''
     this.waiting = false
     this.saveNote = 'Stopped waiting. The printer keeps asking until its screen times out; nothing changes unless it is confirmed there.'
     this.staged = emptyStaged()

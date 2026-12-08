@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest'
+import { applyChanges, consentOf, type Reply } from '../apply'
+import type { Change } from '../staging'
+
+const KNOB: Change = { kind: 'knob', id: 'wifi_change', value: 'owner' }
+const SWITCH: Change = { kind: 'switch', id: 'hotspot_change_confirm', value: true }
+const ASK: Reply = { status: 202, data: { consent_required: true, challenge_id: 'c1', expires_at: 'x', instruction: 'Press the knob' } }
+
+/** Replies in order; the clock moves only when the code sleeps, so waits are instant. */
+function run (replies: Reply[], changes: Change[] = [KNOB], extra: { cancelAfter?: number, waitMs?: number } = {}) {
+  const sent: Array<{ path: string, body: Record<string, unknown> }> = []
+  let t = 0
+  let asked = 0
+  const result = applyChanges({
+    post: async (path, body) => { sent.push({ path, body }); return replies.shift() ?? { status: 500, data: {} } },
+    managed: false,
+    changes,
+    onAsk: () => { asked++ },
+    cancelled: () => extra.cancelAfter !== undefined && sent.length > extra.cancelAfter,
+    sleep: async ms => { t += ms },
+    now: () => t,
+    waitMs: extra.waitMs
+  })
+  return { result, sent, asked: () => asked }
+}
+
+describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
+  it('sends one batch, and a plain 200 with no consent fields is saved at once', async () => {
+    const r = run([{ status: 200, data: { applied: true } }], [KNOB, SWITCH])
+    expect(await r.result).toEqual({ saved: [KNOB, SWITCH], refused: [], expired: false, stopped: false })
+    expect(r.sent).toEqual([{ path: '/server/aux/permissions/apply', body: { changes: [{ kind: 'knob', id: 'wifi_change', value: 'owner' }, { kind: 'switch', id: 'hotspot_change_confirm', value: true }] } }])
+    expect(r.asked()).toBe(0)
+  })
+
+  it('202 asks on the panel; 409 keeps waiting; 200 is applied; each re-send carries the challenge', async () => {
+    const r = run([ASK, { status: 409, data: {} }, { status: 409, data: {} }, { status: 200, data: {} }])
+    expect((await r.result).saved).toEqual([KNOB])
+    expect(r.asked()).toBe(1)
+    expect(r.sent.map(s => s.body.challenge_id)).toEqual([undefined, 'c1', 'c1', 'c1'])
+    expect(r.sent.every(s => s.path === '/server/aux/permissions/apply')).toBe(true)
+  })
+
+  it('Moonraker answers the ask as a 200 with the consent fields in result', async () => {
+    const r = run([{ status: 200, data: { result: { consent_required: true, challenge_id: 'c9' } } }, { status: 200, data: { result: { applied: true } } }])
+    expect((await r.result).saved).toEqual([KNOB])
+    expect(r.asked()).toBe(1)
+    expect(r.sent[1].body.challenge_id).toBe('c9')
+  })
+
+  it('a 200 that still says consent_required keeps waiting', async () => {
+    const r = run([ASK, { status: 200, data: { consent_required: true, challenge_id: 'c1' } }, { status: 200, data: {} }])
+    expect((await r.result).saved).toEqual([KNOB])
+    expect(r.sent).toHaveLength(3)
+  })
+
+  it('403 at the panel is a refusal in the printer\'s words and nothing is saved', async () => {
+    const r = run([ASK, { status: 403, data: { detail: { code: 'refused', message: 'Refused on the printer.' } } }])
+    expect(await r.result).toEqual({ saved: [], refused: ['Refused on the printer.'], expired: false, stopped: false })
+  })
+
+  it.each([410, 404])('%i while waiting means the request ran out', async (status) => {
+    const r = run([ASK, { status, data: {} }])
+    expect(await r.result).toEqual({ saved: [], refused: [], expired: true, stopped: false })
+  })
+
+  it('stops asking when nobody answers within the wait', async () => {
+    const r = run([ASK, ...Array.from({ length: 100 }, () => ({ status: 409, data: {} }))], [KNOB], { waitMs: 10000 })
+    expect((await r.result).expired).toBe(true)
+    expect(r.sent.length).toBeLessThan(10)
+  })
+
+  it('a person who stops waiting ends the loop', async () => {
+    const r = run([ASK, ...Array.from({ length: 10 }, () => ({ status: 409, data: {} }))], [KNOB], { cancelAfter: 2 })
+    expect((await r.result).stopped).toBe(true)
+  })
+
+  it('404 on /apply falls back to the per-change routes, each asking on its own', async () => {
+    const r = run([{ status: 404, data: {} }, { status: 200, data: {} }, ASK, { status: 200, data: {} }], [KNOB, SWITCH])
+    expect(await r.result).toEqual({ saved: [KNOB, SWITCH], refused: [], expired: false, stopped: false })
+    expect(r.sent.map(s => s.path)).toEqual(['/server/aux/permissions/apply', '/server/aux/permissions', '/server/aux/permissions/switch', '/server/aux/permissions/switch'])
+    expect(r.sent[1].body).toEqual({ id: 'wifi_change', value: 'owner' })
+    expect(r.sent[3].body).toEqual({ id: 'hotspot_change_confirm', value: true, challenge_id: 'c1' })
+  })
+
+  it('in the fallback a refusal names the setting and the others still go', async () => {
+    const r = run([{ status: 404, data: {} }, { status: 403, data: { detail: { message: 'Owner only.' } } }, { status: 200, data: {} }], [KNOB, SWITCH])
+    const out = await r.result
+    expect(out.saved).toEqual([SWITCH])
+    expect(out.refused).toEqual(['wifi_change: Owner only.'])
+  })
+
+  it('a managed session uses /muon-link', async () => {
+    const sent: string[] = []
+    await applyChanges({ post: async p => { sent.push(p); return { status: 200, data: {} } }, managed: true, changes: [KNOB] })
+    expect(sent).toEqual(['/muon-link/permissions/apply'])
+  })
+
+  it('consentOf reads a 202 and a body that says so, and nothing else', () => {
+    expect(consentOf(ASK)).toEqual({ challengeId: 'c1' })
+    expect(consentOf({ status: 200, data: { result: { consent_required: true, challenge_id: 'z' } } })).toEqual({ challengeId: 'z' })
+    expect(consentOf({ status: 200, data: { applied: true } })).toBeNull()
+  })
+})
