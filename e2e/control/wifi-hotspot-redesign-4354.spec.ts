@@ -1,6 +1,6 @@
 /**
  * KAN-4354 from the person's side (Jack, 18 Nov): the Wi-Fi networks sit in the same card as the connected
- * one; the hotspot card has a count badge and lists who is on it; bottom-left a small green "N connected"
+ * one; the hotspot card lists who is on it; bottom-left a small green "N connected"
  * tab sits on top of the connection item. Printers stay open: no prompt appears anywhere.
  *
  * The printer's stations answer is faked with page.route. With SHOT_DIR set, the frames are also saved
@@ -47,11 +47,12 @@ test('the Wi-Fi list is inside the connected network\'s card, with signal bars o
   await shot(page, '02-wifi', info.project.name)
 })
 
-test('the hotspot card has a count badge and lists each device, names as plain text', async ({ page, open }, info) => {
+test('the hotspot card lists each device, names as plain text, with no count badge or On pill (KAN-9222)', async ({ page, open }, info) => {
   await page.route(STATIONS, route => route.fulfill({ json: ON }))
   await open('/wifi')
   const card = page.getByTestId('hotspot-card')
-  await expect(card.getByTestId('hotspot-badge')).toHaveText('3 connected')
+  await expect(card.getByTestId('hotspot-badge')).toHaveCount(0)
+  await expect(card.getByTestId('hotspot-state')).toHaveCount(0)
   await expect(card.getByTestId('hotspot-auto-off')).toContainText(/Turns off in \d+ min/)
   const rows = card.getByTestId('hotspot-client')
   await expect(rows).toHaveCount(3)
@@ -66,19 +67,23 @@ test('the hotspot card has a count badge and lists each device, names as plain t
   await shot(page, '03-hson', info.project.name)
 })
 
-test('without a client list the card shows only the count', async ({ page, open }) => {
+test('without a client list the card shows no count (the rail count shows it, KAN-9222)', async ({ page, open }) => {
   await page.route(STATIONS, route => route.fulfill({ json: { up: true, count: 2, auto_off_at: null } }))
   await open('/wifi')
   const card = page.getByTestId('hotspot-card')
-  await expect(card.getByTestId('hotspot-badge')).toHaveText('2 connected')
-  await expect(card.getByTestId('hotspot-devices-count')).toHaveText('2 devices connected')
+  await expect(card.getByTestId('hotspot-badge')).toHaveCount(0)
+  await expect(card.getByTestId('hotspot-devices-count')).toHaveCount(0)
   await expect(card.getByTestId('hotspot-clients')).toHaveCount(0)
+  await expect(tab(page)).toBeVisible()
 })
 
 test('the green "3 connected" tab sits on the connection item, and no prompt appears', async ({ page, open }, info) => {
   await page.route(STATIONS, route => route.fulfill({ json: ON }))
   await open('/')
   await expect(tab(page)).toBeVisible()
+  // The count is a button into the hotspot card, with an accessible name (KAN-9222).
+  expect(await tab(page).evaluate(el => el.tagName)).toBe('BUTTON')
+  await expect(tab(page)).toHaveAttribute('aria-label', "3 devices on the printer's hotspot")
   await expect(tab(page)).toContainText('3')
   await expect(tab(page).getByTestId('hotspot-count-n')).toHaveText('3')
   const colour = await tab(page).evaluate(el => getComputedStyle(el).color)
@@ -87,6 +92,20 @@ test('the green "3 connected" tab sits on the connection item, and no prompt app
   expect(g).toBeGreaterThan(b)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await shot(page, '05-rail', info.project.name)
+})
+
+test('hotspot on: the password is readable and a join code is drawn (KAN-9222)', async ({ page, open }) => {
+  await page.route(STATIONS, route => route.fulfill({ json: ON }))
+  await page.route('**/server/aux/wifi/ap/device/status', route => route.fulfill({ json: { device: 'ap0', device_type: 'wifi', state: 'connected', connection: 'ap0-con' } }))
+  await open('/wifi')
+  const card = page.getByTestId('hotspot-card')
+  // The mock printer's hotspot password, readable in the field and under the code.
+  await expect(card.getByLabel('Password')).toHaveValue('muon-setup')
+  await expect(card.getByTestId('hotspot-password-value')).toHaveText('muon-setup')
+  await expect(card.locator('.hs__qr')).toBeVisible()
+  await expect(card.getByTestId('hotspot-state')).toHaveCount(0)
+  const on = card.getByRole('switch', { name: 'Hotspot on' })
+  await expect(on).toHaveAttribute('aria-checked', 'true')
 })
 
 test('hotspot off: no badge, no tab', async ({ page, open }, info) => {
