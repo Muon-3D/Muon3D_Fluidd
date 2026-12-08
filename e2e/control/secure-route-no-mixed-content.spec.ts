@@ -8,6 +8,9 @@
  * (e2e/fakes/secure-printer.ts), and every request and websocket the page makes after it is connected is recorded.
  * Desktop and phone both run it.
  */
+import { readFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
@@ -32,15 +35,18 @@ function webcam (uid: string, streamUrl: string, snapshotUrl: string) {
   }
 }
 
-async function hostedPage (page: Page) {
+async function hostedPage (page: Page, upstream = `http://localhost:${VITE_PORT}`) {
   await page.route(`${HOSTED}/**`, async route => {
     const url = new URL(route.request().url())
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
-    if (url.pathname !== '/config.json') return route.fulfill({ response })
-    const config = await response.json()
-    config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
-    config.endpoints = [MOCK]
-    return route.fulfill({ response, json: config })
+    if (url.pathname === '/config.json') {
+      const config = JSON.parse(readFileSync(new URL('../../public/config.json', import.meta.url), 'utf8'))
+      config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
+      config.endpoints = [MOCK]
+      return route.fulfill({ json: config })
+    }
+
+    const response = await route.fetch({ url: `${upstream}${url.pathname}${url.search}` }).catch(() => null)
+    return response ? route.fulfill({ response }) : route.abort('failed')
   })
 }
 
@@ -135,6 +141,22 @@ async function startSecure (page: Page, account: Parameters<typeof useAllRoutes>
   await ready(page)
   return { secure, seen }
 }
+
+test('the hosted proxy ends a request if Vite resets the connection', async ({ page }) => {
+  let requests = 0
+  const server = createServer(request => {
+    requests++
+    request.socket.destroy()
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  try {
+    await hostedPage(page, `http://127.0.0.1:${(server.address() as AddressInfo).port}`)
+    await expect(page.goto(`${HOSTED}/`, { timeout: 10_000 })).rejects.toThrow('net::ERR_FAILED')
+    expect(requests).toBe(1)
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()))
+  }
+})
 
 test.describe('The secure-name route never mixes with http or ws', () => {
   test('connected by the secure name, nothing is asked over http:// or ws://, on any page', async ({ page, account }) => {
