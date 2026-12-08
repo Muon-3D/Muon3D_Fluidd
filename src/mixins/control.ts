@@ -29,6 +29,7 @@ import {
 import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
 import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, readNoGo, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
+import { clearPendingLoadedColour, pendingLoadedColour, setPendingLoadedColour } from '@/services/control/loaded-colour'
 import Vue from 'vue'
 import { clearHeld, handState, holdPress, isHeld, noteSent, sentCount } from '@/services/control/hand-queue'
 import { needParts } from '@/services/setup-anim/gate'
@@ -42,24 +43,6 @@ import type { Move } from '@/store/gcodePreview/types'
  * (safe-move's ownMotion), so `busy` is worked out again at both moments.
  */
 const motionClock = Vue.observable({ epoch: 0 })
-
-/**
- * The colour just picked on a [save_variables] printer, held until Klipper
- * reports the updated save_variables back (or the printer changes). Keeps
- * the swatch selection responsive while SAVE_VARIABLE is in flight or held
- * in the socket status cache, while confirmed Moonraker status stays truth.
- */
-const pendingLoadedColour = Vue.observable<{
-  printer: object | null
-  target: string
-  colour: string | null
-  baseline: string | null
-}>({
-  printer: null,
-  target: '',
-  colour: null,
-  baseline: null
-})
 
 /** The control panels on the page now: a press held by one that is taken off the page (a view changes under it) is made by another. */
 interface LivePanel { panelTarget: string, isGone: () => boolean }
@@ -311,7 +294,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   /** Whether the printer can remember the material itself (Klipper's [save_variables]; the M1 has it). */
   get savesMaterial (): boolean {
     const printer = this.$store?.state?.printer?.printer
-    return !!printer && 'save_variables' in printer
+    return !!printer && typeof printer === 'object' && 'save_variables' in printer
   }
 
   /**
@@ -383,10 +366,12 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       printer &&
       pendingLoadedColour.colour &&
       pendingLoadedColour.printer === printer &&
-      pendingLoadedColour.target === this.panelTarget &&
-      confirmed === pendingLoadedColour.baseline
+      pendingLoadedColour.target === this.panelTarget
     ) {
-      return pendingLoadedColour.colour
+      if (confirmed === pendingLoadedColour.baseline) {
+        return pendingLoadedColour.colour
+      }
+      clearPendingLoadedColour()
     }
     return confirmed
   }
@@ -406,15 +391,9 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       const confirmed = this.confirmedLoadedColour
       const printer = this.$store?.state?.printer?.printer
       if (!printer || hex === confirmed) {
-        pendingLoadedColour.printer = null
-        pendingLoadedColour.target = ''
-        pendingLoadedColour.colour = null
-        pendingLoadedColour.baseline = null
+        clearPendingLoadedColour()
       } else {
-        pendingLoadedColour.printer = printer
-        pendingLoadedColour.target = this.panelTarget
-        pendingLoadedColour.baseline = confirmed
-        pendingLoadedColour.colour = hex
+        setPendingLoadedColour(printer, this.panelTarget, hex, confirmed)
       }
       this.sendGcode(saveMaterialColourCommand(hex))
     } else {

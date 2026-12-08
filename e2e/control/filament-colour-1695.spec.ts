@@ -41,4 +41,11 @@ test('Control: clicking a filament colour moves the selected swatch and clears t
   await expect(green).toHaveClass(/matp__colour--on/)
   await expect(red).toHaveAttribute('aria-selected', 'false')
   await expect(red).not.toHaveClass(/matp__colour--on/)
+
+  // Returning to the original baseline colour (ABA) must not resurrect stale Red.
+  printer.report({ save_variables: { variables: { muon_material: 'PLA', muon_material_colour: '2F63C6' } } })
+  await expect(blue).toHaveAttribute('aria-selected', 'true')
+  await expect(blue).toHaveClass(/matp__colour--on/)
+  await expect(red).toHaveAttribute('aria-selected', 'false')
+  await expect(red).not.toHaveClass(/matp__colour--on/)
 })
