@@ -6,7 +6,7 @@
     <m1-live
       class="ov-stage__m1"
       :state="stageState"
-      :shift="busy && jobThumbnail ? 0.12 : 0"
+      :shift="printLocked && jobThumbnail ? 0.12 : 0"
       parts
     />
     <span
@@ -31,7 +31,7 @@
       >{{ chip }}</span>
     </div>
     <div
-      v-if="busy && jobThumbnail"
+      v-if="printLocked && jobThumbnail"
       class="ov-stage__part"
     >
       <img
@@ -57,11 +57,11 @@ export default class OverviewStage extends Mixins(OverviewMixin) {
   /** Offline while the printer isn't there, so the live M1 lets go and the picture shows. */
   get stageState (): 'offline' | 'printing' | 'idle' {
     if (!this.socketConnected || !this.klippyReady) return 'offline'
-    return this.busy ? 'printing' : 'idle'
+    return this.printLocked ? 'printing' : 'idle'
   }
 
   get badge (): string | null {
-    if (this.busy) {
+    if (this.printLocked) {
       if (this.printerPaused) return 'Paused'
       return this.layer && this.layers ? `Live · layer ${this.layer} of ${this.layers}` : 'Printing'
     }
@@ -69,12 +69,12 @@ export default class OverviewStage extends Mixins(OverviewMixin) {
   }
 
   get badgeDot (): string | null {
-    if (this.busy) return null
+    if (this.printLocked) return null
     return this.material ? 'var(--m3d-warning)' : null
   }
 
   get chips (): string[] {
-    if (this.busy || !this.klippyReady) return []
+    if (this.printLocked || !this.klippyReady) return []
     return this.isHomed('XYZ') ? [] : ['Not homed']
   }
 }

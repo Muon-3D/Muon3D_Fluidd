@@ -20,7 +20,7 @@
         v-else
         type="button"
         class="cbtn"
-        :disabled="!controlReady || !busy"
+        :disabled="!controlReady || !printLocked"
         :data-skip="object.name"
         @click="skip(object.name)"
       >

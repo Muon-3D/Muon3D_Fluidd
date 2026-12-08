@@ -110,4 +110,15 @@ describe('JobTile', () => {
     expect(w.text()).toContain('Objects on the plate')
     w.destroy()
   })
+
+  it('busy with something else (homing, a macro) is not a print: no Printing, no Pause or Stop, no live numbers (KAN-9227)', () => {
+    const store = tileStore()
+    Vue.set(store.getters, 'printer/getPrinterState', 'busy')
+    const w = mountJob(store)
+    expect(w.find('[data-tid="job-pause"]').exists()).toBe(false)
+    expect(w.find('[data-tid="job-stop"]').exists()).toBe(false)
+    expect(w.text()).not.toMatch(/Printing(?! is)/)
+    expect(w.find('[data-tid="tile-state"]').exists() ? w.find('[data-tid="tile-state"]').text() : '').not.toBe('Printing')
+    w.destroy()
+  })
 })

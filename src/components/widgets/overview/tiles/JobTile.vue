@@ -7,7 +7,7 @@
     :menu="menu"
     :class="['jt', `jt--${size}`]"
   >
-    <template v-if="busy">
+    <template v-if="printLocked">
       <div class="jt__who">
         <span class="jt__thumb">
           <img
@@ -175,7 +175,7 @@ export default class JobTile extends Mixins(OverviewMixin, DevGuardMixin) {
 
   get stateText (): string {
     if (this.printerPaused) return 'Paused'
-    return this.busy ? 'Printing' : ''
+    return this.printLocked ? 'Printing' : ''
   }
 
   get stateTone (): string { return this.printerPaused ? 'warm' : 'run' }
@@ -205,7 +205,7 @@ export default class JobTile extends Mixins(OverviewMixin, DevGuardMixin) {
 
   get menu (): TileMenuItem[] {
     const items: TileMenuItem[] = []
-    if (this.busy) items.push({ id: 'live', label: 'Live numbers…', action: () => { this.dialog = 'live' } })
+    if (this.printLocked) items.push({ id: 'live', label: 'Live numbers…', action: () => { this.dialog = 'live' } })
     if (this.hasObjects) items.push({ id: 'objects', label: 'Exclude objects…', action: () => { this.dialog = 'objects' } })
     items.push({ id: 'queue', label: `Job queue${this.queue.length ? ` (${this.queue.length})` : ''}`, to: this.pagePath('/jobs') })
     items.push({ id: 'history', label: 'Reprint from history…', to: this.pagePath('/history') })
