@@ -84,6 +84,20 @@ describe('a printer heard over Bluetooth is not offline (KAN-2528)', () => {
     expect(directory({ saved: [saved(BOXWOOD)] }).local[0].health).toBe('offline')
   })
 
+  it.each([null, 'guest@example.test', 'other@example.test'])('keeps a same-named radio sighting separate from a legacy saved printer for %s', email => {
+    const old = { ...saved(BOXWOOD), endpointId: undefined, name: 'Boxwood · 367A' }
+    const d = directory({ email, saved: [old], nearby: [heard(BOXWOOD, 2000)] })
+    expect(d.local[0]).toMatchObject({ endpointId: null, health: 'offline' })
+    expect(d.found).toMatchObject([{ endpointId: BOXWOOD, health: 'nearby' }])
+  })
+
+  it('does not attach an ambiguous Bluetooth name to a legacy saved printer', () => {
+    const old = { ...saved(BOXWOOD), endpointId: undefined, name: 'Boxwood · 367A' }
+    const d = directory({ saved: [old], nearby: [heard(BOXWOOD, 2000), { ...heard('abcd'.repeat(16), 500), deviceId: 'dev-2' }] })
+    expect(d.local[0]).toMatchObject({ endpointId: null, health: 'offline' })
+    expect(d.found.map(e => e.health)).toEqual(['nearby', 'nearby'])
+  })
+
   it('does not bring a previous account\'s printers back (KAN-2249)', () => {
     // No account: only what is saved here and what is heard are listed.
     const d = directory({ account: [], nearby: [heard(BOXWOOD, 1_000)] })

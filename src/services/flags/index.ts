@@ -73,3 +73,15 @@ export function yearSpoolEnabled (): boolean {
 export function firstPaintEnabled (): boolean {
   return import.meta.env.VITE_CONTROL_FIRST_PAINT === 'true'
 }
+
+export function orgConsoleEnabled (
+  location: Pick<Location, 'origin' | 'protocol' | 'hostname'> = window.location
+): boolean {
+  return cloudFeatureEnabled('VITE_CONTROL_ORG', location)
+}
+
+export function fleetOwnerEnabled (
+  location: Pick<Location, 'origin' | 'protocol' | 'hostname'> = window.location
+): boolean {
+  return cloudFeatureEnabled('VITE_CONTROL_FLEET_OWNER', location)
+}

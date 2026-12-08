@@ -16,9 +16,9 @@
  */
 import * as path from 'path'
 import type { Page } from '@playwright/test'
-import { test, expect, ready, goToAllPrinters } from '../fixtures'
-import { MOCK_PORT } from '../ports'
-import { reachOnLan, routeCounts, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
+import { test, expect, ready, goToAllPrinters } from '../../fixtures'
+import { MOCK_PORT } from '../../ports'
+import { reachOnLan, routeCounts, ROUTE_PRINTER, useAllRoutes } from '../../fakes/routes'
 
 // The page's service worker answers its fetches itself, past page.route: a reload could then
 // load the real muon-link-web in place of the fake (relay.e2e.test, "BLE peer sent an invalid endpoint id").

@@ -24,7 +24,7 @@ export default defineConfig({
   outputDir: '../test-results',
   timeout: 90_000,
   expect: { timeout: 15_000 },
-  // CI runs --shard=N/7 (30 Nov, KAN-7507; N/6 from 14 Nov, KAN-2755: shard 1 of 4 reached the 37 min limit), which cuts the test list into seven runs of equal COUNT
+  // CI runs --shard=N/9 (8 Dec, KAN-9202; N/7 from 30 Nov, KAN-7507; N/6 from 14 Nov, KAN-2755), which cuts the test list into nine runs of equal COUNT
   // in file order (skipped tests count too), not equal time: the list is the desktop project then the phone project, each
   // in path order, so shard 4 now holds the end of desktop and the start of phone. Playwright first buckets tests by their worker options
   // (a worker-scoped test.use such as launchOptions puts a whole file in a bucket of its own, and every file with the same
@@ -44,8 +44,13 @@ export default defineConfig({
   // Then six files moved (m1-3d-bench-1124 and overview-parts to zz-last/, files, printers and settings-developer-mode to a-first/,
   // route-flap to heavy/), which moves their desktop and phone copies alike. Estimate from that run's per-file times (no GPU, as on CI;
   // the model reproduced the measured run to within 1.4 min a shard): 28.8, 28.5, 28.8, 28.8, 24.5, 23.6, 22.2 of Playwright time.
+  // 8 Dec (KAN-9202): N/7 had drifted to 32.1, 28.1, 29.6, 21.4, 18.7, 29.8, 31.9 min of Playwright time on develop run 48081232932
+  // and 25.6, 32.2, 36.8, 21.5, 18.1, 29.9, 32.2 on 48059157478 (shard 3 cut at 37 min on PR 631); the per-test model from their blob
+  // reports reproduces both to within 1.5 min a shard. Moved screen-view-ble-6069 and route-hold to zz-last/ and settings-console to
+  // a-first/, and went to N/9. Estimate on the same two runs: 25.5, 21.9, 21.8, 20.6, 20.5, 15.5, 18.8, 25.4, 21.6 and
+  // 21.2, 22.0, 25.5, 25.2, 21.4, 14.9, 18.6, 25.6, 22.0 (N/7 with only the moves: at most 33.2).
   // Re-balance by moving a file between those
-  // folders (keep imports relative), or add a shard (the .github matrix and the 7 in the CI command, twice), when a shard drifts toward 30 min.
+  // folders (keep imports relative), or add a shard (the .github matrix and the 9 in the CI command, twice), when a shard drifts toward 30 min.
   // To list a shard as CI does on Windows, run with E2E_NO_GPU=1 and process.platform spoofed; a plain --list buckets the GPU specs at the end.
   fullyParallel: true,
   workers: process.env.CI ? 2 : 3,
