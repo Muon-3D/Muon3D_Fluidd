@@ -1,3 +1,4 @@
+import Vue from 'vue'
 import { httpClientActions } from '@/api/httpClientActions'
 
 /** What a G-code file's header says about our slicer (KAN-9255). */
@@ -22,6 +23,9 @@ export function parseMuonSlicerHeader (head: string): MuonSlicerInfo | null {
 }
 
 const cache = new Map<string, MuonSlicerInfo | null>()
+const pending = new Set<string>()
+/** Bumped when a read ends, so what read `muonSlicerInfo` is drawn again. */
+const seen = Vue.observable({ reads: 0 })
 
 /**
  * The file's slicer mark, from a small Range read of its head; null when it
@@ -44,4 +48,24 @@ export async function readMuonSlicerInfo (path: string, modified: number): Promi
   } catch {
     return null
   }
+}
+
+/**
+ * The file's slicer mark for a template or computed: what is known now (null
+ * until the read ends, and for a file with none), starting the read the first
+ * time it is asked. The same answer for Jobs' list, its detail and the
+ * pre-print dialog, kept per file and change time, so none of them flickers.
+ */
+export function muonSlicerInfo (path: string, modified: number): MuonSlicerInfo | null {
+  // Read, so a computed that asks is drawn again when a read ends.
+  if (seen.reads < 0) return null
+  const key = `${path}@${modified}`
+  if (!cache.has(key) && !pending.has(key)) {
+    pending.add(key)
+    readMuonSlicerInfo(path, modified).then(() => {
+      pending.delete(key)
+      seen.reads++
+    })
+  }
+  return cache.get(key) ?? null
 }

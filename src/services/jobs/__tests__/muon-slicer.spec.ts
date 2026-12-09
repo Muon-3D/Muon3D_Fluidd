@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { HEADER_BYTES, parseMuonSlicerHeader, readMuonSlicerInfo } from '../muon-slicer'
+import { HEADER_BYTES, muonSlicerInfo, parseMuonSlicerHeader, readMuonSlicerInfo } from '../muon-slicer'
 import { httpClientActions } from '@/api/httpClientActions'
 
 // The lines Muon Slicer writes (muon3d-slicer docs/OUTPUT-FILENAMES.md), then the engine's own.
@@ -21,6 +21,11 @@ describe('our slicer in a G-code header', () => {
   it('reads the version and build', () => {
     expect(parseMuonSlicerHeader(HEADER)).toEqual({ version: '0.1.0 (abc123)' })
     expect(parseMuonSlicerHeader(LINES.join('\r\n'))).toEqual({ version: '0.1.0 (abc123)' })
+  })
+
+  it('still says Muon Slicer when the version is empty', () => {
+    expect(parseMuonSlicerHeader(['; muon_slicer_version =', 'G28'].join(String.fromCharCode(10)))).toEqual({ version: '' })
+    expect(parseMuonSlicerHeader('; muon_slicer_version=')).toEqual({ version: '' })
   })
 
   it('is null for OrcaSlicer, PrusaSlicer and a file with no notes, whatever the printer line says', () => {
@@ -52,5 +57,16 @@ describe('reading a file\'s head', () => {
   it('is null when the printer will not send it', async () => {
     vi.spyOn(httpClientActions, 'serverFilesGet').mockRejectedValue(new Error('404'))
     expect(await readMuonSlicerInfo('gone.gcode', 1)).toBeNull()
+  })
+})
+
+describe('the answer for the page', () => {
+  it('is null at first, then the mark once the read ends, and the same for every asker', async () => {
+    vi.restoreAllMocks()
+    const get = vi.spyOn(httpClientActions, 'serverFilesGet').mockResolvedValue({ data: HEADER } as never)
+    expect(muonSlicerInfo('page.gcode', 5)).toBeNull()
+    await vi.waitFor(() => expect(muonSlicerInfo('page.gcode', 5)).toEqual({ version: '0.1.0 (abc123)' }))
+    expect(muonSlicerInfo('page.gcode', 5)).toEqual({ version: '0.1.0 (abc123)' })
+    expect(get).toHaveBeenCalledTimes(1)
   })
 })

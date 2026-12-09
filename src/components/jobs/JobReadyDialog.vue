@@ -139,6 +139,7 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import JobsMixin, { type JobFile } from '@/mixins/jobs'
 import { EventBus } from '@/eventBus'
 import { isGcodeFile, jobTitle, parentFolder, readyChecks, type ReadyCheck } from '@/services/jobs/model'
+import { muonSlicerInfo } from '@/services/jobs/muon-slicer'
 import { SocketActions } from '@/api/socketActions'
 import type { AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
 import { slicerPresence } from '@/services/slicer-bridge/slicerUrl'
@@ -240,7 +241,7 @@ export default class JobReadyDialog extends Mixins(JobsMixin) {
 
   get checks (): ReadyCheck[] {
     if (!this.job) return []
-    return readyChecks(this.job.file, this.job.filename, this.loadedFilament, this.printerName, this.busy)
+    return readyChecks(this.job.file, this.job.filename, this.loadedFilament, this.printerName, this.busy, muonSlicerInfo(this.job.path, this.job.modified))
   }
 
   get printingTitle (): string {

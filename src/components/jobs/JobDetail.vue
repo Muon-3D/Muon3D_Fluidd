@@ -204,7 +204,7 @@ import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
 import type { JobFile } from '@/mixins/jobs'
 import { readyChecks, type LoadedFilament, type ReadyCheck } from '@/services/jobs/model'
-import { readMuonSlicerInfo, type MuonSlicerInfo } from '@/services/jobs/muon-slicer'
+import { muonSlicerInfo, type MuonSlicerInfo } from '@/services/jobs/muon-slicer'
 import { longDuration } from '@/services/overview/model'
 import GcodePreview from '@/components/widgets/gcode-preview/GcodePreview.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
@@ -249,8 +249,6 @@ export default class JobDetail extends Mixins(BrowserMixin, FilesMixin) {
   playing = false
   timer: number | null = null
   previewError = ''
-  /** What the file's header says of our slicer, once read; null when it has no such notes. */
-  muon: MuonSlicerInfo | null = null
 
   layerValueText (value: number): string {
     return `Layer ${value + 1} of ${this.layerCount}`
@@ -260,13 +258,9 @@ export default class JobDetail extends Mixins(BrowserMixin, FilesMixin) {
     return [{ value: 'model', label: 'Model' }, { value: 'layers', label: 'Layers' }]
   }
 
-  @Watch('job', { immediate: true })
-  async readSlicer () {
-    const job = this.job
-    this.muon = null
-    if (!job) return
-    const info = await readMuonSlicerInfo(job.path, job.modified)
-    if (this.job?.path === job.path) this.muon = info
+  /** What the file's header says of our slicer, once read; null when it has no such notes. */
+  get muon (): MuonSlicerInfo | null {
+    return this.job ? muonSlicerInfo(this.job.path, this.job.modified) : null
   }
 
   @Watch('job')
