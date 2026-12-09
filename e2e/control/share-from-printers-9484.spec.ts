@@ -1,6 +1,6 @@
 /**
  * KAN-9484 PR C, storyboard frame 2.7 (Back in Control, signed in): Share from
- * the printers list, return to intent after sign-in, the "Signed in as" strip and
+ * the printers list, the "Signed in as … Tap Share again" strip (unit-tested) and
  * the Cloud badge on a remote card. The sharing routes are the fake console's
  * (e2e/fakes/console.ts), and one test makes the console answer 404 for them.
  *
@@ -27,15 +27,13 @@ async function chooseShare (page: Page, name: string) {
   await page.getByRole('menuitem', { name: /^Share/ }).click()
 }
 
-/** The drawer open over the list, as frame 2.7 shows it: reached by the kept intent, so the strip is there too. */
+/** The drawer open over the list, as frame 2.7 shows it: opened from the card's Options menu. */
 async function shots (page: Page, info: TestInfo, label: string) {
   for (const theme of ['dark', 'light'] as Theme[]) {
     await useAppearance(page, theme)
-    await page.addInitScript(() => {
-      localStorage.setItem('muon.share-intent', JSON.stringify({ kind: 'share', printerKey: 'cloud:p-ws', name: 'Workshop M1', at: Date.now() }))
-    })
     await page.reload()
     await ready(page)
+    await chooseShare(page, 'Workshop M1')
     await expect(page.locator(`.v-application.theme--${theme}`)).toBeVisible()
     await expect(page.getByTestId('share-owner')).toBeVisible()
     await page.waitForTimeout(350)
@@ -101,45 +99,17 @@ test.describe('signed in', () => {
     await openPrinters(page)
     await expect(page.getByTestId('printer-tile-cloud:p-far').getByTestId('cloud-badge')).toHaveText(/Cloud/)
   })
-
-  test('back from sign-in the drawer reopens on the printer, with "Signed in as" that goes after about a second', async ({ page, account }) => {
-    account.printers = [cloudPrinter('p-ws', 'Workshop M1')]
-    await usePrinter(page)
-    await page.addInitScript(() => {
-      if (!sessionStorage.getItem('e2e-intent-set')) {
-        sessionStorage.setItem('e2e-intent-set', '1')
-        localStorage.setItem('muon.share-intent', JSON.stringify({ kind: 'share', printerKey: 'cloud:p-ws', name: 'Workshop M1', at: Date.now() }))
-      }
-    })
-    // The strip lasts about a second: record it rather than race it.
-    await page.addInitScript(() => {
-      const seen: string[] = []
-      ;(window as unknown as { __toasts: string[] }).__toasts = seen
-      new MutationObserver(() => {
-        const text = document.querySelector('[data-tid="share-toast"]')?.textContent?.trim()
-        if (text && !seen.includes(text)) seen.push(text)
-      }).observe(document, { childList: true, subtree: true, characterData: true })
-    })
-    await openPrinters(page)
-    await expect.poll(() => page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts)).toEqual(['Signed in as Jack'])
-    await expect(page.getByRole('heading', { name: 'Share Workshop M1' })).toBeVisible()
-    await expect(page.getByTestId('share-toast')).toHaveText('', { timeout: 5000 })
-    // Used once: a reload does not reopen it.
-    await page.reload()
-    await ready(page)
-    await expect(page.getByTestId('share-sheet')).toHaveCount(0)
-  })
 })
 
 test.describe('signed out', () => {
-  test('Share asks for an account, keeps the choice, and Sign in opens the sign-in', async ({ page }) => {
+  test('Share asks for an account, and Sign in opens the sign-in without storing the choice', async ({ page }) => {
     await usePrinter(page)
     await openPrinters(page)
     await chooseShare(page, 'Boxwood')
     await expect(page.getByTestId('account-needed-sign-in')).toBeVisible()
     await page.getByTestId('account-needed-sign-in').click()
     await expect(page.getByRole('dialog').filter({ hasText: /Sign in to Muon3D|Taking you to/ })).toBeVisible()
-    const intent = await page.evaluate(() => localStorage.getItem('muon.share-intent'))
-    expect(JSON.parse(intent ?? '{}')).toMatchObject({ kind: 'share', printerKey: expect.stringMatching(/^local:/) })
+    // Nothing is kept across the sign-in: no stored choice to open later.
+    expect(await page.evaluate(() => localStorage.getItem('muon.share-intent'))).toBeNull()
   })
 })

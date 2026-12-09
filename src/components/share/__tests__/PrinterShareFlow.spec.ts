@@ -1,7 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import PrinterShareFlow from '../PrinterShareFlow.vue'
-import { peekShareIntent, clearShareIntent, saveShareIntent } from '@/services/sharing/intent'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 
 const api = vi.hoisted(() => ({
@@ -36,9 +35,8 @@ describe('share from the printers list (frame 2.7, KAN-9484)', () => {
     for (const fn of Object.values(api)) fn.mockReset()
     api.loadSharing.mockResolvedValue({ shares: ok([]), invites: ok([]), links: ok([]) })
     api.invite.mockResolvedValue(ok({}))
-    clearShareIntent()
   })
-  afterEach(() => { clearShareIntent(); vi.useRealTimers() })
+  afterEach(() => { vi.useRealTimers() })
 
   it('signed in: the drawer opens on the printer with the owner row and the empty people copy', async () => {
     const w = make({ account: jack, directory: dir([cloudEntry]) })
@@ -99,91 +97,51 @@ describe('share from the printers list (frame 2.7, KAN-9484)', () => {
     expect(w.find('[data-tid="share-toast"]').text()).toContain('Link Workshop M1 to your account first')
   })
 
-  it('signed out: the account-needed sheet; Sign in keeps the intent and asks the page to sign in', async () => {
+  it('signed out: the account-needed sheet; Sign in asks the page to sign in and stores nothing', async () => {
     const w = make({ account: null, directory: dir([], [localEntry]) })
     ;(w.vm as any).start(localEntry)
     await settle()
-    expect(w.find('[data-tid="account-needed-sign-in"]').exists()).toBe(true)
     await w.find('[data-tid="account-needed-sign-in"]').trigger('click')
     expect(w.emitted('sign-in')).toHaveLength(1)
-    expect(peekShareIntent()).toMatchObject({ printerKey: 'local:w', name: 'Workshop M1' })
+    expect(window.localStorage.getItem('muon.share-intent')).toBeNull()
   })
 
-  it('Not now forgets the intent', async () => {
+  it('after sign-in nothing opens by itself: one "Signed in as … Tap Share again" strip, then it clears', async () => {
+    vi.useFakeTimers()
     const w = make({ account: null, directory: dir([], [localEntry]) })
     ;(w.vm as any).start(localEntry)
-    await settle()
-    ;(w.vm as any).notNow()
-    expect(peekShareIntent()).toBeNull()
-  })
-
-  it('after sign-in the drawer reopens on the same printer, once, with a "Signed in as" strip that clears after 1.2 s', async () => {
-    saveShareIntent('local:w', 'Workshop M1')
-    vi.useFakeTimers()
-    const w = make({ account: jack, directory: dir([cloudEntry], [localEntry]) })
     await vi.advanceTimersByTimeAsync(10)
+    await w.find('[data-tid="account-needed-sign-in"]').trigger('click')
+    await w.setProps({ account: jack, directory: dir([cloudEntry]) })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(w.find('[data-tid="share-sheet"]').exists()).toBe(false)
+    expect(api.loadSharing).not.toHaveBeenCalled()
+    expect(w.find('[data-tid="share-toast"]').text()).toBe('Signed in as Jack E. Tap Share again.')
+    await vi.advanceTimersByTimeAsync(4100)
     await w.vm.$nextTick()
-    expect(w.find('[data-tid="share-sheet"]').exists()).toBe(true)
-    expect(w.find('h2').text()).toBe('Share Workshop M1')
-    expect(w.find('[data-tid="share-toast"]').text()).toBe('Signed in as Jack E')
-    expect(peekShareIntent()).toBeNull()
-    await vi.advanceTimersByTimeAsync(1300)
+    expect(w.find('[data-tid="share-toast"]').text()).toBe('')
+    // Signing out and in again later, with no Share started: no second strip.
+    await w.setProps({ account: null })
+    await w.setProps({ account: jack })
     await w.vm.$nextTick()
     expect(w.find('[data-tid="share-toast"]').text()).toBe('')
   })
 
-  it('waits for the printers to load before using the intent', async () => {
-    saveShareIntent('cloud:p1', 'Workshop M1')
-    const w = make({ account: jack, directory: dir() })
-    await settle()
-    expect(w.find('[data-tid="share-sheet"]').exists()).toBe(false)
-    expect(peekShareIntent()).not.toBeNull()
-    await w.setProps({ directory: dir([cloudEntry]) })
-    await settle()
-    expect(w.find('[data-tid="share-sheet"]').exists()).toBe(true)
-  })
-
-  it('gives up with a plain note, after a wait, when the printer is not on the account', async () => {
-    saveShareIntent('local:w', 'Workshop M1')
-    vi.useFakeTimers()
-    const w = make({ account: jack, directory: dir([], [localEntry]) })
-    await vi.advanceTimersByTimeAsync(1000)
-    expect(peekShareIntent()).not.toBeNull()
-    await vi.advanceTimersByTimeAsync(6000)
-    await w.vm.$nextTick()
-    expect(peekShareIntent()).toBeNull()
-    expect(w.find('[data-tid="share-sheet"]').exists()).toBe(false)
-    await vi.advanceTimersByTimeAsync(1300)
-    await w.vm.$nextTick()
-    expect(w.find('[data-tid="share-toast"]').text()).toContain('Link Workshop M1 to your account first')
-  })
-
-  it('cancelling the sign-in forgets the intent, so a later sign-in opens nothing', async () => {
+  it('a sign-in cancelled, then a later unrelated sign-in: no strip and no drawer', async () => {
     const w = make({ account: null, directory: dir([], [localEntry]) })
     ;(w.vm as any).start(localEntry)
     await settle()
     await w.find('[data-tid="account-needed-sign-in"]').trigger('click')
-    expect(peekShareIntent()).not.toBeNull()
-    ;(w.vm as any).cancelIntent()
-    expect(peekShareIntent()).toBeNull()
-    await w.setProps({ account: jack, directory: dir([cloudEntry]) })
+    ;(w.vm as any).cancelSignIn()
+    await w.setProps({ account: jack })
     await settle()
+    expect(w.find('[data-tid="share-toast"]').text()).toBe('')
     expect(w.find('[data-tid="share-sheet"]').exists()).toBe(false)
   })
 
-  it('signing out while the choice waits clears it and stops the 6 s timer', async () => {
-    saveShareIntent('local:w', 'Workshop M1')
-    vi.useFakeTimers()
-    const w = make({ account: jack, directory: dir([], [localEntry]) })
-    await vi.advanceTimersByTimeAsync(1000)
-    expect(peekShareIntent()).not.toBeNull()
-    expect((w.vm as any).waiting).toBeDefined()
-    await w.setProps({ account: null })
-    expect(peekShareIntent()).toBeNull()
-    expect((w.vm as any).waiting).toBeUndefined()
-    await w.setProps({ account: { id: 'a2', name: 'Sam', email: 's@example.com' }, directory: dir([cloudEntry]) })
-    await vi.advanceTimersByTimeAsync(7000)
-    await w.vm.$nextTick()
+  it('a fresh load with the account (as after a redirect) opens nothing and says nothing', async () => {
+    const w = make({ account: jack, directory: dir([cloudEntry]) })
+    await settle()
     expect(w.find('[data-tid="share-sheet"]').exists()).toBe(false)
     expect(w.find('[data-tid="share-toast"]').text()).toBe('')
   })
@@ -193,12 +151,5 @@ describe('share from the printers list (frame 2.7, KAN-9484)', () => {
     const region = w.find('[role="status"]')
     expect(region.exists()).toBe(true)
     expect(region.text()).toBe('')
-  })
-
-  it('no intent, no drawer and no strip on a plain load', async () => {
-    const w = make({ account: jack, directory: dir([cloudEntry]) })
-    await settle()
-    expect(w.find('[data-tid="share-sheet"]').exists()).toBe(false)
-    expect(w.find('[data-tid="share-toast"]').text()).toBe('')
   })
 })

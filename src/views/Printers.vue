@@ -485,7 +485,6 @@
     <printer-share-flow
       ref="shareFlow"
       :account="account"
-      :directory="directory"
       @sign-in="accountDialog = true"
     />
     <cloud-account-dialog
@@ -1033,10 +1032,10 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return !!entry.cloud && !entry.cloud.shared
   }
 
-  /** The sign-in closed without an account: a share kept for it is not wanted any more. */
+  /** The sign-in closed without an account. */
   onAccountDialog (open: boolean) {
     this.accountDialog = open
-    if (!open && !this.account) (this.$refs.shareFlow as PrinterShareFlow | undefined)?.cancelIntent()
+    if (!open && !this.account) (this.$refs.shareFlow as PrinterShareFlow | undefined)?.cancelSignIn()
   }
 
   /** Share opens the share drawer (frame 2.7); every other action is the mixin's. */
