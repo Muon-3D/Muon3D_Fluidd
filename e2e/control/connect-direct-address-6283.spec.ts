@@ -113,7 +113,7 @@ async function expectConnected (page: Page, seen: string[]) {
 async function expectBadge (page: Page, seen: string[]) {
   await page.getByTestId('view-list').click()
   await expect.poll(async () => {
-    const text = await page.locator('.tile').filter({ hasText: /Boxwood/i }).first().innerText().catch(() => '')
+    const text = await page.locator('tr[data-tid^="printer-tile-"]').filter({ hasText: /Boxwood/i }).first().innerText().catch(() => '')
     if (text.includes('Connected locally') && text.includes('(by address, not encrypted)')) return 'badge'
     const state = await page.evaluate(async () => {
       const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
@@ -179,7 +179,7 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     expect((await lanAsks(page)).some(a => a.url.startsWith('ws://'))).toBe(false)
     await goToAllPrinters(page)
     await page.getByTestId('view-list').click()
-    await expect(page.locator('.tile').filter({ hasText: /Boxwood/i })).not.toContainText('by address')
+    await expect(page.locator('tr[data-tid^="printer-tile-"]').filter({ hasText: /Boxwood/i })).not.toContainText('by address')
   })
 
   test('a browser without Local Network Access: the printer page on this network is the primary button, with Bluetooth; nothing is dialled', async ({ page, context, account }) => {

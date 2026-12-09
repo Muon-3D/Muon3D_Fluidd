@@ -9,7 +9,7 @@ test.use({ serviceWorkers: 'block' })
 
 const ID = PAIRED_BEFORE.id
 const API = `http://localhost:${MOCK_PORT}`
-const tile = (page: Page) => page.locator('article[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
+const tile = (page: Page) => page.locator('tr[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
 
 test.beforeEach(async ({ page }) => {
   await page.route(`${API}/server/muon/identity`, route => {

@@ -69,7 +69,7 @@ async function connectLocally (page: Page) {
   await item(page, 'Connect locally').click()
 }
 
-const tileOf = (page: Page) => page.locator('article[data-tid^="printer-tile-"]').filter({ hasText: ROUTE_PRINTER.name }).first()
+const tileOf = (page: Page) => page.locator('tr[data-tid^="printer-tile-"]').filter({ hasText: ROUTE_PRINTER.name }).first()
 
 async function expectSpinnerThenReady (page: Page, release: () => void) {
   const tile = tileOf(page)
@@ -128,7 +128,7 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await hostedPage(page)
     await page.goto(`${HOSTED}/`)
     await ready(page)
-    const tile = page.locator('.tile').filter({ hasText: ROUTE_PRINTER.name }).first()
+    const tile = page.locator('tr[data-tid^="printer-tile-"]').filter({ hasText: ROUTE_PRINTER.name }).first()
     armed.on = true
     await connectLocally(page)
     await expect(tile.getByTestId('tile-connecting')).toBeVisible()
