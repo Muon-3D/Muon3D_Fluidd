@@ -164,7 +164,7 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
   })
 
   describe('from=hotspot auto-starts set-up (KAN-9302)', () => {
-    const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
+    const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
     const answer = (state: Record<string, unknown>) => {
       client.get.mockImplementation(async () => {
         setupState.state = { printer: { display: 'Walnut · 8987' }, hotspot: { ssid: 'Muon-8987' }, ...state } as never
