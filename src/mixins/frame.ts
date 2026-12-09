@@ -5,6 +5,7 @@ import { slicerPresence } from '@/services/slicer-bridge/slicerUrl'
 import { activeSlug, isForeignSlug } from '@/services/printer-pages'
 import { pageOfRoute, scopedPath } from '@/router/printerPagePaths'
 import {
+  cameraAccessOf,
   isCameraOwner,
   sectionOf,
   sectionPath,
@@ -31,7 +32,7 @@ export default class FrameMixin extends Mixins(StateMixin) {
       diagnostics: this.$store.state.config.uiSettings.general.enableDiagnostics as boolean,
       bedMesh: !!this.$store.getters['mesh/getSupportsBedMesh'],
       // Fails closed: where protection exists and its status hasn't arrived, nobody is the owner yet.
-      owner: isCameraOwner(this.$store.getters['protection/isLocked'] as boolean, this.$store.state.protection),
+      owner: isCameraOwner(this.$store.getters['protection/isLocked'] as boolean, cameraAccessOf(this.$store)),
       foreign: isForeignSlug(this.$route.params.printer)
     }
   }

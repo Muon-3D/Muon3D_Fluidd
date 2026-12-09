@@ -23,7 +23,7 @@ const side: WebcamConfig = {
   source: 'config'
 }
 
-function mountCamera (cameras: WebcamConfig[], cameraId = cameras[0]?.uid, phone = true, locked = false, extra: { manage?: string, protection?: { supported: boolean | null, status: unknown } } = {}): Wrapper<Camera> {
+function mountCamera (cameras: WebcamConfig[], cameraId = cameras[0]?.uid, phone = true, locked = false, extra: { manage?: string, protection?: { loaded?: boolean, has: boolean, status: unknown } } = {}): Wrapper<Camera> {
   return shallowMount(Camera, {
     mocks: {
       $vuetify: { breakpoint: { mobile: false } },
@@ -31,11 +31,12 @@ function mountCamera (cameras: WebcamConfig[], cameraId = cameras[0]?.uid, phone
         dispatch: vi.fn(),
         getters: {
           'webcams/getEnabledWebcams': cameras,
-          'server/componentSupport': () => false,
+          'server/componentSupport': (component: string) => component === 'muon_protection' && !!extra.protection?.has,
+          'server/isMuonPrinter': extra.protection?.loaded === false ? null : true,
           'protection/isLocked': locked,
           'config/getDisplayName': 'M1'
         },
-        state: { printer: { printer: {} }, config: { uiSettings: {} }, protection: extra.protection ?? { supported: false, status: null } }
+        state: { printer: { printer: {} }, config: { uiSettings: {} }, protection: { supported: extra.protection?.has ? true : null, status: extra.protection?.status ?? null } }
       }
     },
     computed: {
@@ -239,20 +240,36 @@ describe('Camera v3 layout', () => {
     const waiting = (w: Wrapper<Camera>) => w.text().includes('Checking access')
 
     it('opens for the owner of a printer without protection, with nothing to wait for', () => {
-      const w = mountCamera([], undefined, false, false, { manage: '1', protection: { supported: false, status: null } })
+      const w = mountCamera([], undefined, false, false, { manage: '1', protection: { has: false, status: null } })
       expect([settings(w), notice(w), waiting(w)]).toEqual([true, false, false])
       w.destroy()
     })
 
+    it('fails closed before server.info has loaded: no settings, no Add, whatever the protection state', () => {
+      const w = mountCamera([], undefined, false, false, { manage: 'add', protection: { loaded: false, has: false, status: null } })
+      expect([settings(w), notice(w), waiting(w)]).toEqual([false, false, true])
+      expect(w.find('[data-tid="camera-add"]').exists()).toBe(false)
+      w.destroy()
+    })
+
+    it('shows no Camera settings link before access is known or to a locked browser, and shows it to an owner', () => {
+      const link = (w: Wrapper<Camera>) => w.find('[data-tid="camera-settings"]').exists()
+      const unknown = mountCamera([front], 'front', false, false, { protection: { loaded: false, has: false, status: null } })
+      const locked = mountCamera([front], 'front', false, true, { protection: { has: true, status: { level: 'protected' } } })
+      const owner = mountCamera([front], 'front', false, false, { protection: { has: false, status: null } })
+      expect([link(unknown), link(locked), link(owner)]).toEqual([false, false, true])
+      unknown.destroy(); locked.destroy(); owner.destroy()
+    })
+
     it('waits while the protection status is still loading', () => {
-      const w = mountCamera([], undefined, false, false, { manage: '1', protection: { supported: true, status: null } })
+      const w = mountCamera([], undefined, false, false, { manage: '1', protection: { has: true, status: null } })
       expect([settings(w), notice(w), waiting(w)]).toEqual([false, false, true])
       w.destroy()
     })
 
     it('fails closed: a status that never arrives shows an error with Retry, never the settings', async () => {
       vi.useFakeTimers()
-      const w = mountCamera([], undefined, false, false, { manage: '1', protection: { supported: true, status: null } })
+      const w = mountCamera([], undefined, false, false, { manage: '1', protection: { has: true, status: null } })
       vi.advanceTimersByTime(3100)
       await w.vm.$nextTick()
       expect(settings(w)).toBe(false)
@@ -265,7 +282,7 @@ describe('Camera v3 layout', () => {
 
     it('offers Retry on the empty page once the status has not come in time, and Retry asks again', async () => {
       vi.useFakeTimers()
-      const w = mountCamera([], undefined, false, false, { protection: { supported: true, status: null } })
+      const w = mountCamera([], undefined, false, false, { protection: { has: true, status: null } })
       expect(w.text()).toContain('Checking who may add a camera')
       expect(w.find('[data-tid="camera-empty-retry"]').exists()).toBe(false)
       vi.advanceTimersByTime(3100)
@@ -278,19 +295,19 @@ describe('Camera v3 layout', () => {
     })
 
     it('shows no Add a camera while protection is on the printer and its status is unknown', () => {
-      const w = mountCamera([], undefined, false, false, { protection: { supported: true, status: null } })
+      const w = mountCamera([], undefined, false, false, { protection: { has: true, status: null } })
       expect(w.find('[data-tid="camera-add"]').exists()).toBe(false)
       w.destroy()
     })
 
     it('shows the protected notice, not the settings, to a locked browser', () => {
-      const w = mountCamera([], undefined, false, true, { manage: '1', protection: { supported: true, status: { level: 'protected' } } })
+      const w = mountCamera([], undefined, false, true, { manage: '1', protection: { has: true, status: { level: 'protected' } } })
       expect([settings(w), notice(w), waiting(w)]).toEqual([false, true, false])
       w.destroy()
     })
 
     it('opens for an owner once the status has arrived', () => {
-      const w = mountCamera([], undefined, false, false, { manage: 'add', protection: { supported: true, status: { level: 'protected' } } })
+      const w = mountCamera([], undefined, false, false, { manage: 'add', protection: { has: true, status: { level: 'protected' } } })
       expect([settings(w), notice(w), waiting(w)]).toEqual([true, false, false])
       w.destroy()
     })

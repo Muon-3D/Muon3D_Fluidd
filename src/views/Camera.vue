@@ -71,6 +71,7 @@
                 </div>
               </dl>
               <router-link
+                v-if="canManage"
                 :to="settingsTo"
                 class="cbtn cbtn--wide"
               >
@@ -208,6 +209,7 @@
           Lights off makes the picture dark
         </p>
         <router-link
+          v-if="canManage"
           :to="settingsTo"
           class="cbtn cbtn--wide"
           data-tid="camera-settings"
@@ -321,6 +323,7 @@ import { jobTitle } from '@/services/jobs/model'
 import { EventBus } from '@/eventBus'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
+import { cameraAccessKnown, cameraAccessOf } from '@/router/printerSections'
 import { cameraFor, liveFacts, snapshotName, snapshotPlan } from '@/services/camera/model'
 import { cameraPage } from '@/services/camera/page-state'
 import { cameraContext, resolveCameraUrl } from '@/services/camera/secure-url'
@@ -427,14 +430,18 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   }
 
   /**
-   * Whether who may change cameras is known: protection isn't on this printer
-   * (no `muon_protection`), or its status has arrived. It fails closed: where
-   * protection exists and its status hasn't arrived (or was unreadable) nobody
-   * is offered Add a camera or the settings, only a way to ask again.
+   * Whether who may change cameras is known: server.info has loaded and either
+   * the printer has no `muon_protection` or its status has arrived. It fails
+   * closed: until then (or if the status was unreadable) nobody is offered Add a
+   * camera or the settings, only a way to ask again.
    */
   get protectionKnown (): boolean {
-    const protection = this.$store.state.protection
-    return protection?.supported !== true || protection?.status != null
+    return cameraAccessKnown(cameraAccessOf(this.$store))
+  }
+
+  /** This browser may change cameras: not locked out, and who may is known. The Camera settings links show only then. */
+  get canManage (): boolean {
+    return this.protectionKnown && !this.locked
   }
 
   /** The status didn't arrive in time: say so, with Retry, rather than wait for ever. */

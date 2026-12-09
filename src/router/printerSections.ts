@@ -8,14 +8,35 @@
  */
 export type SectionId = 'overview' | 'jobs' | 'control' | 'slice' | 'camera' | 'maintenance' | 'settings' | 'console' | 'files'
 
+/** What the camera rules know of access: server.info's component list, whether it lists `muon_protection`, and protection's status. */
+export interface CameraAccess {
+  /** server.info has loaded (the store's component list is empty until it does; `protection.supported` is null until then too, and is never false). */
+  loaded: boolean;
+  hasProtection: boolean;
+  status: unknown;
+}
+
 /**
- * Whether this browser may change the printer's cameras, as the rail asks it. It
- * fails closed: where protection exists on the printer (`supported`) and its
- * status hasn't arrived, nobody is the owner yet. Without protection, everyone is.
+ * Whether who may change the printer's cameras is known. It fails closed:
+ * until server.info has loaded nothing is known; then, a printer without
+ * `muon_protection` has nothing to wait for, and one with it needs its status.
  */
-export function isCameraOwner (locked: boolean, protection: { supported: boolean | null, status: unknown } | undefined): boolean {
-  if (locked) return false
-  return protection?.supported !== true || protection?.status != null
+export function cameraAccessKnown (a: CameraAccess): boolean {
+  return a.loaded && (!a.hasProtection || a.status != null)
+}
+
+/** Whether this browser may change the cameras, as the rail and the camera page ask it: not locked out, and access known. */
+export function isCameraOwner (locked: boolean, access: CameraAccess): boolean {
+  return !locked && cameraAccessKnown(access)
+}
+
+/** The camera rules' view of the store. */
+export function cameraAccessOf (store: { getters: Record<string, any>, state: any }): CameraAccess {
+  return {
+    loaded: store.getters['server/isMuonPrinter'] !== null && store.getters['server/isMuonPrinter'] !== undefined,
+    hasProtection: !!store.getters['server/componentSupport']?.('muon_protection'),
+    status: store.state.protection?.status
+  }
 }
 
 /** What decides whether a section or a page shows. */
