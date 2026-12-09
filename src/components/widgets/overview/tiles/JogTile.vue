@@ -5,9 +5,14 @@
     icon="control"
     :state="pill"
     :tone="pillTone"
-    :menu="menu"
     :class="['jg', `jg--${size}`]"
   >
+    <template
+      v-if="!printLocked"
+      #head
+    >
+      <head-toolbar />
+    </template>
     <p
       v-if="printLocked"
       class="jg__off"
@@ -127,6 +132,16 @@
       data-tid="jog-step"
       @input="step = $event"
     />
+    <button
+      v-if="screwsCommand && !printLocked && size !== 'S'"
+      type="button"
+      class="jg__link"
+      :disabled="!controlReady || busy"
+      data-tid="jog-screws"
+      @click="sendTypedGcode(screwsCommand)"
+    >
+      Bed screws and tilt…
+    </button>
     <p
       v-if="!printLocked && moveHeld"
       class="jg__note"
@@ -155,10 +170,10 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import { X_RIGHT, Y_BACK } from '@/services/machine/orientation'
-import type { TileMenuItem } from '@/services/overview/tiles'
 import { zKeyWords } from '@/services/control/z-keys'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
 import TileShell from './TileShell.vue'
+import HeadToolbar from '@/components/control/HeadToolbar.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
 
 /** The steps a jog takes, mm. */
@@ -168,12 +183,12 @@ export const JOG_STEPS = [0.1, 1, 10, 100]
  * Jog, Jack's pick B (KAN-2119): the cross pad, Plate up and Plate down as
  * labelled keys beside it, and one row of steps under both. Every size draws
  * all three (S tighter, L roomier), and the pad and keys stretch to fill the
- * tile, so nothing is left blank at the bottom. Homing is the Trackpad's one
- * Home control. Every move is ControlMixin's moveBy, so it is refused while
+ * tile, so nothing is left blank at the bottom. Homing, and Motors off, are the three title-bar
+ * icons (the shared HeadToolbar, as on Position and the Trackpad). Every move is ControlMixin's moveBy, so it is refused while
  * printing, before homing, or when the printer is not ready; the pill says
  * "Printing" only for a real print (KAN-2120).
  */
-@Component({ components: { TileShell, SegPicker } })
+@Component({ components: { TileShell, SegPicker, HeadToolbar } })
 export default class JogTile extends Mixins(OverviewMixin) {
   readonly Y_BACK = Y_BACK
   /** Right on the pad is the right of the machine, as the trackpad draws it (M1_VIEW). */
@@ -194,7 +209,8 @@ export default class JogTile extends Mixins(OverviewMixin) {
   get lock (): string {
     if (!this.controlReady) return this.controlLock
     if (this.busy) return this.moveLockReason
-    if (!this.isHomed('XY')) return 'Home first (Home on the Trackpad) to move the head.'
+    if (!this.isHomed('XY')) return 'Home first (Home XY in the title bar) to move the head.'
+    if (!this.isHomed('Z')) return 'Home all in the title bar to move the plate.'
     return ''
   }
 
@@ -202,7 +218,7 @@ export default class JogTile extends Mixins(OverviewMixin) {
     if (!this.controlReady) return ''
     if (this.printLocked) return 'Printing'
     if (this.busy) return 'Busy'
-    return this.isHomed('XYZ') ? '' : 'Home first'
+    return ''
   }
 
   get pillTone (): string {
@@ -215,18 +231,6 @@ export default class JogTile extends Mixins(OverviewMixin) {
 
   get screwsCommand (): string | null {
     return ['BED_SCREWS_ADJUST', 'SCREWS_TILT_CALCULATE'].find(c => c in this.commands) ?? null
-  }
-
-  get menu (): TileMenuItem[] {
-    const items: TileMenuItem[] = [
-      { id: 'extrude', label: 'Extrude and retract…', to: this.pagePath('/control') },
-      ...(this.printLocked ? [] : [{ id: 'motors', label: 'Turn motors off', disabled: !this.controlReady || this.busy, action: () => this.motorsOff() }])
-    ]
-    if (this.screwsCommand && !this.printLocked) {
-      const command = this.screwsCommand
-      items.push({ id: 'screws', label: 'Bed screws and tilt…', disabled: !this.controlReady || this.busy, action: () => { this.sendTypedGcode(command) } })
-    }
-    return items
   }
 }
 </script>
@@ -267,6 +271,8 @@ export default class JogTile extends Mixins(OverviewMixin) {
 .jg--L .jg__zb { font-size: 14px; }
 .jg.jg--L .jg__step.seg { flex-direction: column; align-self: stretch; }
 .jg.jg--L .jg__step.seg button { flex: 1 1 0; height: auto; min-height: 36px; }
+.jg__link { align-self: flex-start; padding: 0; background: none; border: 0; color: var(--m3d-accent); font: inherit; font-size: 13px; cursor: pointer; }
+.jg__link:disabled { opacity: 0.45; cursor: default; }
 .jg__sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 599px) {
   .jg__pad { grid-template-rows: repeat(3, minmax(48px, 1fr)); }

@@ -8,8 +8,26 @@
     data-tid="control-move"
   >
     <template #aside>
+      <!-- KAN-9253: the Trackpad's title bar is Position's three icons (the shared HeadToolbar) and its own Z offset icon; the ⋯ menu is gone. -->
+      <head-toolbar v-if="trackpadOnly && ready && !printLocked" />
+      <button
+        v-if="trackpadOnly && !devOnlyLocked"
+        type="button"
+        class="move__hbtn move__hbtn--icon move__zoff"
+        :class="{ 'move__zoff--on': showZOffset }"
+        :aria-pressed="showZOffset ? 'true' : 'false'"
+        aria-label="Z offset"
+        title="Z offset"
+        data-tid="move-zoffset"
+        @click="showZOffset = !showZOffset"
+      >
+        <frame-icon
+          name="firstLayer"
+          small
+        />
+      </button>
       <span
-        v-if="ready && !printLocked"
+        v-if="ready && !printLocked && !trackpadOnly"
         class="move__hhomes"
         data-tid="move-homes"
       >
@@ -60,7 +78,7 @@
         </button>
       </span>
       <v-menu
-        v-if="!printLocked || !devOnlyLocked"
+        v-if="!trackpadOnly && (!printLocked || !devOnlyLocked)"
         v-model="menu"
         bottom
         left
@@ -470,6 +488,7 @@ import { zKeyWords } from '@/services/control/z-keys'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
 import type { MovePlan } from '@/services/control/safe-move'
 import ControlCard from './ControlCard.vue'
+import HeadToolbar from './HeadToolbar.vue'
 import ControlTrackpad from './ControlTrackpad.vue'
 import ControlPositionReadout from './ControlPositionReadout.vue'
 import DevGuardMixin from '@/mixins/dev-guard'
@@ -537,7 +556,7 @@ const followers = new WeakMap<object, { follow: DragFollow, jog: JogStream }>()
  * hold each move until the last hand move has landed. A drag is streamed
  * through services/control/drag-follow, one planned move at a time.
  */
-@Component({ components: { ControlCard, ControlTrackpad, ControlPositionReadout, ControlZOffset, SegPicker, NumberField } })
+@Component({ components: { ControlCard, HeadToolbar, ControlTrackpad, ControlPositionReadout, ControlZOffset, SegPicker, NumberField } })
 export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
   @Prop({ type: Boolean })
   readonly phone?: boolean
@@ -1447,6 +1466,8 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
     padding: 0;
     font-family: var(--m3d-font-mono);
   }
+
+  .move__zoff--on { background: var(--m3d-accent); color: var(--m3d-on-accent, #00201e); }
 
   .move__zoffset {
     margin-top: 16px;

@@ -253,14 +253,14 @@ test.describe('OV-28 / KAN-2120: your own moves never lock the panel', () => {
 })
 
 test.describe('CT-03: one Home control, a full G28', () => {
-  test('the Overview has one Home, in the Trackpad header, and it sends G28', async ({ page, open }) => {
+  test('the Overview has one Home all, in the Trackpad title bar, and it sends G28', async ({ page, open }) => {
     const printer = await usePrinter(page, PRESETS.idleHomed())
     await open('/')
     await expect(page.locator('[data-cell="jog"]')).toBeVisible()
     // Quick commands also lead with Home all (I-542), so the Trackpad's own is found in the Trackpad.
     const homes = trackpadTile(page).getByRole('button', { name: 'Home all' })
     await expect(homes).toHaveCount(1)
-    const head = await trackpadTile(page).getByTestId('move-homes').boundingBox()
+    const head = await trackpadTile(page).getByTestId('position-title-actions').boundingBox()
     const pad = await trackpadTile(page).getByTestId('move-trackpad').boundingBox()
     expect(head!.y + head!.height).toBeLessThan(pad!.y)
     await homes.click()

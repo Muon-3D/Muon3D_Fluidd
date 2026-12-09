@@ -182,7 +182,7 @@ test('the phone layout: one column, small widgets two to a row, the Add widget s
   await expect(cell(page, 'care')).toBeVisible()
 })
 
-test('Jog at size L has no Home all; Position has Home XY, Home, Motors off and no per-axis Home (KAN-6008 / I-866)', async ({ page, open }) => {
+test('Jog and Position at size L share the title bar: Home XY, Home, Motors off and no per-axis Home (KAN-6008 / I-866, KAN-9253)', async ({ page, open }) => {
   await open('/')
   await edit(page)
   // Put both back at size L through Add widget (works on the desktop grid and on a phone alike).
@@ -195,8 +195,9 @@ test('Jog at size L has no Home all; Position has Home XY, Home, Motors off and 
     await expect(cell(page, id)).toBeVisible()
   }
   await page.getByTestId('edit-done').click()
-  await expect(page.locator('[data-tile="jog"]').getByRole('button', { name: /Home all/i })).toHaveCount(0)
-  await expect(page.locator('[data-tile="jog"]').getByRole('button', { name: /Home X ?Y/i })).toHaveCount(0)
+  const jog = page.locator('[data-tile="jog"]')
+  await expect(jog.getByTestId('position-title-actions').getByRole('button')).toHaveCount(3)
+  for (const axis of ['x', 'y', 'z']) await expect(jog.getByTestId(`home-${axis}`)).toHaveCount(0)
   const position = page.locator('[data-tile="position"]')
   await expect(position.locator('.ot__head button')).toHaveCount(3)
   for (const axis of ['x', 'y', 'z']) await expect(position.getByTestId(`home-${axis}`)).toHaveCount(0)
