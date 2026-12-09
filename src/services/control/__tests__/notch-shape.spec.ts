@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { M1_CUTTER_OUTLINE, M1_NOTCH_OUTLINE, M1_KEEP_OUT_SOURCE } from '../m1-keep-out'
-import { M1_FULL_HEIGHT_SHAPES, M1_KEEP_OUT_SHAPES, M1_NOTCH_Z, leavesOutline, nearOutline, outlinePath, pathNearOutline, pointInOutline, segmentsIntersect, type Outline } from '../notch-shape'
+import { distToSegment, M1_FULL_HEIGHT_SHAPES, M1_KEEP_OUT_SHAPES, M1_NOTCH_Z, leavesOutline, nearOutline, outlinePath, pathNearOutline, pointInOutline, segmentOutlineDistance, segmentsIntersect, touchSet, type Outline } from '../notch-shape'
 import { createHash } from 'node:crypto'
 import { planMove, planXYMove, readNoGo, zNudgeRefusal, type Limits, type NoGoConfig } from '../safe-move'
 
@@ -185,6 +185,90 @@ describe('the planner keeps out of the real outline, and Klipper\'s rectangle st
     ] as const) {
       expect(planMove({ x: x0, y: y0, z: 50 }, { x: x1, y: y1, z: 50 }, bare, LIMITS).ok, `(${x0},${y0}) to (${x1},${y1})`).toBe(ok)
     }
+  })
+
+  it('refuses the second review counterexamples (corner clipped between samples, re-touch, margin drop)', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    for (const [x0, y0, x1, y1] of [
+      [137.634171, -0.003922, 144.657465, 9.726101], // cut 0.0174 mm into the shape
+      [137.678125, -0.000485, 137.483131, 14.998248], // re-touch
+      [94.505, -0.001, 90.435, 14.436] // margin distance drops
+    ] as const) {
+      expect(leavesOutline([x0, y0], [x1, y1], M1_CUTTER_OUTLINE, 2), `leavesOutline (${x0},${y0})`).toBe(false)
+      expect(planMove({ x: x0, y: y0, z: 50 }, { x: x1, y: y1, z: 50 }, bare, LIMITS).ok, `plan (${x0},${y0}) to (${x1},${y1})`).toBe(false)
+    }
+  })
+
+  it('exact geometry: touchSet and segment distance agree with hand cases', () => {
+    // A path through the square's corner region: inside between x 0..10 along y 5; within 1 mm of it either side.
+    expect(touchSet([-5, 5], [15, 5], SQUARE, 0)).toEqual([[0.25, 0.75]])
+    const grown = touchSet([-5, 5], [15, 5], SQUARE, 1)
+    expect(grown).toHaveLength(1)
+    expect(grown[0][0]).toBeCloseTo(0.2, 9)
+    expect(grown[0][1]).toBeCloseTo(0.8, 9)
+    expect(segmentOutlineDistance([20, 0], [20, 10], SQUARE)).toBeCloseTo(10, 9)
+    expect(segmentOutlineDistance([-5, 5], [15, 5], SQUARE)).toBe(0)
+    expect(segmentOutlineDistance([12, 12], [20, 12], SQUARE)).toBeCloseTo(Math.hypot(2, 2), 9)
+  })
+
+  it('property: every planned step stays out of the margin unless it moves strictly outward (independent reference)', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    let seed = 987654321
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296 }
+    const outline = M1_CUTTER_OUTLINE
+    // Reference: per edge, the distance from a moving point to that edge is convex in t, so a ternary search finds its
+    // exact least value over the path without sampling the path.
+    const edgeMin = (a: readonly [number, number], b: readonly [number, number], c: readonly [number, number], d: readonly [number, number]) => {
+      const f = (t: number) => distToSegment([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], c, d)
+      let lo = 0
+      let hi = 1
+      for (let i = 0; i < 200; i++) {
+        const m1 = lo + (hi - lo) / 3
+        const m2 = hi - (hi - lo) / 3
+        if (f(m1) < f(m2)) hi = m2
+        else lo = m1
+      }
+      return Math.min(f(lo), f(hi), f(0), f(1))
+    }
+    const minOverEdges = (a: readonly [number, number], b: readonly [number, number]) => {
+      let m = Infinity
+      for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) m = Math.min(m, edgeMin(a, b, outline[j], outline[i]))
+      return m
+    }
+    const starts: Array<[number, number]> = []
+    for (const v of outline) for (const [dx, dy] of [[0, -0.001], [0.001, 0], [-0.001, 0.001], [0, -1e-5], [1e-5, 1e-5], [0, -0.5], [0.5, -0.2], [0, 1.9], [0, 2.1]] as const) starts.push([v[0] + dx, v[1] + dy])
+    for (let i = 0; i < 600; i++) starts.push([90 + rnd() * 52, -3 + rnd() * 20])
+    const ends: Array<[number, number]> = []
+    for (const v of outline) for (const [dx, dy] of [[0, -0.001], [3, 3], [-3, 4], [0, 15]] as const) ends.push([v[0] + dx, v[1] + dy])
+    for (let i = 0; i < 200; i++) ends.push([80 + rnd() * 80, -3 + rnd() * 50])
+    let planned = 0
+    let outward = 0
+    for (const a of starts) {
+      if (pointInOutline(a, outline)) continue
+      const g0 = minOverEdges(a, a)
+      for (let k = 0; k < 12; k++) {
+        const b = ends[Math.floor(rnd() * ends.length)]
+        if (a[0] === b[0] && a[1] === b[1]) continue
+        const plan = planMove({ x: a[0], y: a[1], z: 50 }, { x: b[0], y: b[1], z: 50 }, bare, LIMITS)
+        if (!plan.ok) continue
+        planned++
+        let at: [number, number] = [a[0], a[1]]
+        for (const st of plan.steps) {
+          if (st.X === undefined || st.Y === undefined) continue
+          const next: [number, number] = [st.X, st.Y]
+          const m = minOverEdges(at, next)
+          const g = minOverEdges(at, at)
+          const clear = m > 2 && !pointInOutline(next, outline)
+          // Within the margin the only way a step is planned is moving strictly outward from where it starts.
+          const out = g <= 2 && m >= g - 1e-9 && minOverEdges(next, next) > 2 && !pointInOutline(next, outline)
+          expect(clear || out, `(${at}) to (${next}) least ${m} start ${g} g0 ${g0}`).toBe(true)
+          if (!clear) outward++
+          at = next
+        }
+      }
+    }
+    expect(planned).toBeGreaterThan(500)
+    expect(outward).toBeGreaterThan(20)
   })
 
   it('refuses the reviewer escapes: a start a hair inside or outside the edge that then runs along it', () => {

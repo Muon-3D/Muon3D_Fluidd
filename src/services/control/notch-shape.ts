@@ -61,16 +61,10 @@ export function nearOutline (p: XY, outline: Outline, pad: number): boolean {
   return false
 }
 
-/** Does the straight path a-b enter the outline, or come within `pad` mm of its edge? */
+/** Does the straight path a-b enter the outline, or come within `pad` mm of its edge? (Exact: see segmentOutlineDistance.) */
 export function pathNearOutline (a: XY, b: XY, outline: Outline, pad: number): boolean {
-  if (nearOutline(a, outline, pad) || nearOutline(b, outline, pad)) return true
-  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
-    const c = outline[i]
-    const d = outline[j]
-    if (segmentsIntersect(a, b, c, d)) return true
-    if (pad > 0 && (distToSegment(c, a, b) <= pad || distToSegment(d, a, b) <= pad)) return true
-  }
-  return false
+  if (pointInOutline(a, outline) || pointInOutline(b, outline)) return true
+  return segmentOutlineDistance(a, b, outline) <= pad
 }
 
 /** An SVG path (`M x y L ... Z`) for an outline, each point mapped by `project` (null when off-screen gives ''). */
@@ -80,21 +74,125 @@ export function outlinePath (outline: Outline, project: (x: number, y: number) =
   return `M${(pts as Array<{ x: number, y: number }>).map(p => `${Math.round(p.x * 10) / 10} ${Math.round(p.y * 10) / 10}`).join('L')}Z`
 }
 
-/** Distance from a point to the outline's edges (0 on an edge). */
-function edgeDistance (p: XY, outline: Outline): number {
+/** Distance between the segments a-b and c-d: 0 when they cross or touch, else the least endpoint-to-segment distance (exact). */
+function segmentToSegment (a: XY, b: XY, c: XY, d: XY): number {
+  if (segmentsIntersect(a, b, c, d)) return 0
+  return Math.min(distToSegment(a, c, d), distToSegment(b, c, d), distToSegment(c, a, b), distToSegment(d, a, b))
+}
+
+/**
+ * The least distance from the straight path a-b to the outline's EDGES, exactly (0 when the path crosses or touches an
+ * edge). A path wholly inside the outline never meets an edge: callers that care test an end with pointInOutline.
+ */
+export function segmentOutlineDistance (a: XY, b: XY, outline: Outline): number {
   let d = Infinity
-  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) d = Math.min(d, distToSegment(p, outline[i], outline[j]))
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) d = Math.min(d, segmentToSegment(a, b, outline[i], outline[j]))
   return d
 }
 
-/** Signed distance to the closed shape: negative inside, 0 on an edge or vertex, positive outside. */
-export function signedDistance (p: XY, outline: Outline): number {
-  const d = edgeDistance(p, outline)
-  return d <= 1e-9 ? 0 : pointInOutline(p, outline) ? -d : d
+/** Distance from a point to the closed shape: 0 inside or on an edge, else the distance to the nearest edge. */
+export function distanceToShape (p: XY, outline: Outline): number {
+  if (pointInOutline(p, outline)) return 0
+  return segmentOutlineDistance(p, p, outline)
 }
 
-/** Sampling step along a path, mm. Distances change by at most this per step, so a touch cannot slip between samples by more than it. */
-const STEP_MM = 0.05
+/** Depth of a point inside the shape: its distance to the nearest edge (0 outside). */
+function depthIn (p: XY, outline: Outline): number {
+  return pointInOutline(p, outline) ? segmentOutlineDistance(p, p, outline) : 0
+}
+
+type Interval = [number, number]
+
+/** The t in [0, 1] with |a + t(b - a) - c| <= r, as an interval or null. */
+function discHit (a: XY, b: XY, c: XY, r: number): Interval | null {
+  const vx = b[0] - a[0]
+  const vy = b[1] - a[1]
+  const wx = a[0] - c[0]
+  const wy = a[1] - c[1]
+  const qa = vx * vx + vy * vy
+  const qb = 2 * (vx * wx + vy * wy)
+  const qc = wx * wx + wy * wy - r * r
+  if (qa === 0) return qc <= 0 ? [0, 1] : null
+  const disc = qb * qb - 4 * qa * qc
+  if (disc < 0) return null
+  const sq = Math.sqrt(disc)
+  return [(-qb - sq) / (2 * qa), (-qb + sq) / (2 * qa)]
+}
+
+/** The t with lo <= k0 + t*k1 <= hi, as an interval, null when empty, or everything when the path is parallel and inside. */
+function slab (k0: number, k1: number, lo: number, hi: number): Interval | null {
+  if (k1 === 0) return k0 >= lo && k0 <= hi ? [-Infinity, Infinity] : null
+  const t0 = (lo - k0) / k1
+  const t1 = (hi - k0) / k1
+  return [Math.min(t0, t1), Math.max(t0, t1)]
+}
+
+/**
+ * The t in [0, 1] at which the path a-b is within `r` of the edge c-d, exactly. A capsule is convex, so the set is one
+ * interval: the hull of the path's overlaps with the edge's rectangle and the two end discs.
+ */
+function capsuleHit (a: XY, b: XY, c: XY, d: XY, r: number): Interval | null {
+  const ex = d[0] - c[0]
+  const ey = d[1] - c[1]
+  const len = Math.hypot(ex, ey)
+  const parts: Interval[] = []
+  const add = (iv: Interval | null) => { if (iv && iv[0] <= iv[1]) parts.push(iv) }
+  add(discHit(a, b, c, r))
+  add(discHit(a, b, d, r))
+  if (len > 0) {
+    const ux = ex / len
+    const uy = ey / len
+    // The path in the edge's frame: x along the edge from c, y across it.
+    const x0 = (a[0] - c[0]) * ux + (a[1] - c[1]) * uy
+    const y0 = -(a[0] - c[0]) * uy + (a[1] - c[1]) * ux
+    const x1 = (b[0] - c[0]) * ux + (b[1] - c[1]) * uy
+    const y1 = -(b[0] - c[0]) * uy + (b[1] - c[1]) * ux
+    const sx = slab(x0, x1 - x0, 0, len)
+    const sy = slab(y0, y1 - y0, -r, r)
+    if (sx && sy) add([Math.max(sx[0], sy[0]), Math.min(sx[1], sy[1])])
+  }
+  if (!parts.length) return null
+  const lo = Math.max(0, Math.min(...parts.map(p => p[0])))
+  const hi = Math.min(1, Math.max(...parts.map(p => p[1])))
+  return lo <= hi ? [lo, hi] : null
+}
+
+/**
+ * The exact set of t in [0, 1] at which the path a-b is inside the closed shape or within `r` of its edge, as sorted
+ * disjoint intervals: the union of every edge's capsule interval, plus the stretches between them that lie inside.
+ */
+export function touchSet (a: XY, b: XY, outline: Outline, r: number): Interval[] {
+  const hits: Interval[] = []
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+    const iv = capsuleHit(a, b, outline[j], outline[i], r)
+    if (iv) hits.push(iv)
+  }
+  hits.sort((x, y) => x[0] - y[0])
+  const merged: Interval[] = []
+  for (const h of hits) {
+    const last = merged[merged.length - 1]
+    if (last && h[0] <= last[1]) last[1] = Math.max(last[1], h[1])
+    else merged.push([h[0], h[1]])
+  }
+  // Between the capsules no edge is within r, so a stretch is wholly inside or wholly outside: test its middle.
+  const set: Interval[] = []
+  const at = (t: number): XY => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+  const gaps: Interval[] = []
+  let from = 0
+  for (const m of merged) {
+    if (m[0] > from) gaps.push([from, m[0]])
+    from = Math.max(from, m[1])
+  }
+  if (from < 1) gaps.push([from, 1])
+  const all: Interval[] = [...merged, ...gaps.filter(g => pointInOutline(at((g[0] + g[1]) / 2), outline))]
+  all.sort((x, y) => x[0] - y[0])
+  for (const iv of all) {
+    const last = set[set.length - 1]
+    if (last && iv[0] <= last[1] + 1e-12) last[1] = Math.max(last[1], iv[1])
+    else set.push([iv[0], iv[1]])
+  }
+  return set
+}
 
 /** A head inside the shape may take a way out whose length inside is at most this many times its depth (distance to the nearest edge). */
 const OUT_FACTOR = 2
@@ -102,42 +200,33 @@ const OUT_FACTOR = 2
 /** Band around an edge, mm, in which a head counts as touching it (inside or on it), whichever side float error puts it. */
 const EPS = 1e-6
 
-/** While within the margin, the signed distance must rise by more than this at every sample: no sliding along an edge. */
-const MIN_GAIN = 1e-5
+/** The distance from the shape must rise by this much (mm) within SLACK of travel: moving strictly away, not sliding along. */
+const GAIN = 1e-4
+
+/** Travel, mm, allowed within the gain band (plus OUT_FACTOR times the depth for a head inside). */
+const SLACK = 0.5
 
 /**
  * Is the straight move a-b only a way AWAY from the outline, for a head that starts inside it, on its edge or within
- * `pad` mm of it? A closed-set test (touching, running along an edge and passing a vertex all count), deliberately not
- * ray casting or edge-crossing counts, which let a move run across the whole shape:
- * - the end must be clear of the outline by more than `pad`;
- * - a head inside or on the edge (signed distance at or below EPS) gets a short way out only: it must be past EPS
- *   within OUT_FACTOR times its depth (plus one step); the band around the edge counts as still inside, so running
- *   along an edge never gets out;
- * - once out, EVERY later sample must be beyond EPS (never back to the edge, never sinking), and while still within
- *   the margin the signed distance must rise by more than MIN_GAIN per sample (strictly moving away); beyond the
- *   margin it must not come back down.
+ * `pad` mm of it? Exact closed-set geometry (no sampling): touching, running along an edge and passing a vertex all
+ * count, so nothing can slip between samples.
+ * - The end must be farther than `pad` from the shape.
+ * - A head outside the shape (g0 = its distance, above EPS): the path must never come nearer than g0 (exact least
+ *   distance from the path to the edges), and the set of the path within g0 + GAIN of the shape must be one stretch
+ *   from the start, no longer than SLACK: the distance rises at once, it does not slide along an edge.
+ * - A head inside the shape or in its EPS band: the set of the path within EPS + GAIN of the shape (or inside it) must
+ *   be one stretch from the start (no re-entry), no longer than OUT_FACTOR times the depth plus SLACK; after it the
+ *   path stays farther than EPS + GAIN from the shape, exactly.
  */
 export function leavesOutline (a: XY, b: XY, outline: Outline, pad: number): boolean {
-  if (signedDistance(b, outline) <= pad) return false
+  if (distanceToShape(b, outline) <= pad) return false
   const length = Math.hypot(b[0] - a[0], b[1] - a[1])
-  const start = signedDistance(a, outline)
-  const n = Math.max(1, Math.ceil(length / STEP_MM))
-  let prev = start
-  let inside = start <= EPS
-  for (let k = 1; k <= n; k++) {
-    const t = k / n
-    const v = signedDistance([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], outline)
-    if (inside) {
-      if (v <= EPS) { prev = v; continue }
-      // Out of the shape and its edge band: it must have been a short way.
-      if (length * t > Math.max(0, -start) * OUT_FACTOR + STEP_MM + 1e-9) return false
-      inside = false
-      prev = v
-      continue
-    }
-    if (v <= EPS) return false
-    if (prev <= pad ? v < prev + MIN_GAIN : v < prev - EPS) return false
-    prev = v
-  }
-  return !inside
+  const g0 = distanceToShape(a, outline)
+  const outside = g0 > EPS
+  const base = outside ? g0 : EPS
+  if (outside && segmentOutlineDistance(a, b, outline) < g0 - 1e-9) return false
+  const set = touchSet(a, b, outline, base + GAIN)
+  if (set.length !== 1 || set[0][0] > 1e-12) return false
+  const allowed = SLACK + (outside ? 0 : OUT_FACTOR * depthIn(a, outline))
+  return set[0][1] < 1 && length * set[0][1] <= allowed
 }
