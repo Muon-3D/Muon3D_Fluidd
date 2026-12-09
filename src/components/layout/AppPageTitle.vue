@@ -50,7 +50,13 @@
           v-if="subtitle"
           class="app-page-header__subtitle"
         >
-          {{ subtitle }}
+          <frame-icon
+            v-if="subtitleRouteIcon"
+            :name="subtitleRouteIcon"
+            small
+            data-tid="subtitle-route-icon"
+            :data-route-icon="subtitleRouteIcon"
+          />{{ subtitle }}
         </p>
       </div>
       <div class="app-page-header__actions">
@@ -140,7 +146,7 @@
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import FrameMixin from '@/mixins/frame'
-import { remoteRouteLabel } from '@/services/muon-ble/link'
+import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { clearHostOff, hostPower } from '@/services/system/restart'
 import BrowserMixin from '@/mixins/browser'
 import { pageMatches, type SectionPage } from '@/router/printerSections'
@@ -170,7 +176,7 @@ import { jobsPage } from '@/services/jobs/page-state'
 import TonePill from '@/components/printers/TonePill.vue'
 import PrinterStatusMixin from '@/mixins/printer-status'
 import { cloudState } from '@/services/muon-cloud/state'
-import { networkRouteLabel } from '@/services/hotspot/model'
+import { networkRouteIcon, networkRouteLabel } from '@/services/hotspot/model'
 import { byAddressSuffix } from '@/services/muon-cloud/direct-address-state'
 import { jobName } from '@/services/printers-page/model'
 import { printerNameParts } from '@/util/printer-name'
@@ -338,7 +344,15 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
     return this.$filters.prettyCase(this.printerState || 'ready')
   }
 
-  /** A line under the title, for a page that says what it holds. */
+  /** The overview subtitle's route icon: the LAN on this network, Wi-Fi only through the printer's hotspot (KAN-9221). */
+  get subtitleRouteIcon (): 'bluetooth' | 'cloud' | 'wifi' | 'lan' | null {
+    if (!this.overviewHome || this.foreignRecord) return null
+    // While a print runs the line names the job, not the route: no route icon.
+    const file = this.$store.state.printer.printer.print_stats?.filename as string | undefined
+    if ((this.printerPrinting || this.printerPaused) && file) return null
+    return cloudState.activePrinterId ? remoteRouteIcon(cloudState.activePrinterId) : networkRouteIcon()
+  }
+
   get subtitle (): string {
     if (this.jobsHome) {
       const files = jobsPage.files
@@ -491,6 +505,9 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
   }
 
   .app-page-header__subtitle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     margin: 0;
     color: var(--m3d-text-muted);
     font-size: 14px;

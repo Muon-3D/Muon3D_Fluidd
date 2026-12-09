@@ -39,7 +39,7 @@
     >
       <header class="netq__head">
         <frame-icon
-          :name="icon || (remote ? 'cloud' : 'wifi')"
+          :name="icon || (remote ? 'cloud' : 'lan')"
           small
         />
         <div>
