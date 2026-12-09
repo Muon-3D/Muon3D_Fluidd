@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type Vue from 'vue'
 import { SocketActions } from '@/api/socketActions'
 import {
+  wantsColourFrom,
   METADATA_WAIT_MS,
   PREPRINT_ITEMS,
   allState,
@@ -243,6 +244,7 @@ describe('preprint model', () => {
         file: 'Spring clip v2.gcode',
         estimate: 'about 45 min',
         wants: 'PETG',
+        wantsColour: null,
         loaded: { loaded: true, name: 'PETG', colour: '#8B8F94' }
       })
     })
@@ -276,6 +278,7 @@ describe('preprint model', () => {
         file: 'part.gcode',
         estimate: null,
         wants: null,
+        wantsColour: null,
         loaded: { loaded: true, name: 'PLA', colour: '#F07B22' }
       })
     })
@@ -314,5 +317,13 @@ describe('preprint model', () => {
       expect(result.estimate).toBe('about 1 h 30 min')
       expect(result.loaded).toEqual({ loaded: false, name: null, colour: null })
     })
+  })
+
+  it('wantsColourFrom reads the first filament colour as #RRGGBB, else null', () => {
+    expect(wantsColourFrom({ filament_colors: ['#e8a53b;#000000'] })).toBe('#E8A53B')
+    expect(wantsColourFrom({ filament_colors: '#E8A53B' })).toBe('#E8A53B')
+    expect(wantsColourFrom({ filament_colors: ['nope'] })).toBeNull()
+    expect(wantsColourFrom({})).toBeNull()
+    expect(wantsColourFrom(undefined)).toBeNull()
   })
 })

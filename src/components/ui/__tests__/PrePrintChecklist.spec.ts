@@ -105,4 +105,22 @@ describe('PrePrintChecklist', () => {
     expect(wrapper.find(`#${descId}`).text()).toBe('Is the right material loaded?')
     wrapper.destroy()
   })
+
+  it('shows a colour dot on Loaded now and on The file wants when there is a colour (2.12a)', () => {
+    const w = renderChecklist({ wantsColour: '#E8A53B' })
+    expect(tid(w, 'preprint-loaded-dot').attributes('style')).toContain('background')
+    expect(tid(w, 'preprint-wants-dot').exists()).toBe(true)
+    w.destroy()
+  })
+
+  it('no dots when no colour is known, and none on Loaded now when nothing is loaded', () => {
+    const none = renderChecklist({ loaded: { loaded: true, name: 'PETG', colour: null } })
+    expect(tid(none, 'preprint-loaded-dot').exists()).toBe(false)
+    expect(tid(none, 'preprint-wants-dot').exists()).toBe(false)
+    none.destroy()
+    const empty = renderChecklist({ loaded: { loaded: false, name: null, colour: '#8B8F94' } })
+    expect(tid(empty, 'preprint-loaded-dot').exists()).toBe(false)
+    expect(tid(empty, 'preprint-material-loaded').text()).toContain('Nothing loaded')
+    empty.destroy()
+  })
 })

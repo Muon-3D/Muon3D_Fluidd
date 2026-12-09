@@ -80,7 +80,15 @@
               data-tid="preprint-material-loaded"
             >
               <span class="pp-chip__label">Loaded now</span>
-              <span class="pp-chip__val">{{ material.left }}</span>
+              <span class="pp-chip__val">
+                <span
+                  v-if="loaded.loaded && loaded.colour"
+                  class="pp-dot"
+                  :style="{ background: loaded.colour }"
+                  data-tid="preprint-loaded-dot"
+                  aria-hidden="true"
+                />{{ material.left }}
+              </span>
             </span>
             <span
               class="pp-match"
@@ -104,7 +112,15 @@
               data-tid="preprint-material-wants"
             >
               <span class="pp-chip__label">The file wants</span>
-              <span class="pp-chip__val">{{ material.right }}</span>
+              <span class="pp-chip__val">
+                <span
+                  v-if="wantsColour"
+                  class="pp-dot"
+                  :style="{ background: wantsColour }"
+                  data-tid="preprint-wants-dot"
+                  aria-hidden="true"
+                />{{ material.right }}
+              </span>
             </span>
           </span>
         </span>
@@ -139,6 +155,10 @@ export default class PrePrintChecklist extends Vue {
 
   @Prop({ type: String, default: null })
   readonly wants!: string | null
+
+  /** The colour the file was sliced for: a swatch beside "The file wants". */
+  @Prop({ type: String, default: null })
+  readonly wantsColour!: string | null
 
   @Prop({
     type: Object,
@@ -362,6 +382,16 @@ export default class PrePrintChecklist extends Vue {
     font-size: 11px;
     font-weight: 500;
     line-height: 1.2;
+  }
+
+  .pp-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px var(--m3d-border-strong);
+    vertical-align: -1px;
   }
 
   .pp-chip__val {
