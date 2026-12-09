@@ -37,6 +37,7 @@ describe('Muon3D account routes', () => {
 
   test.each(['/managed/sign-in', '/onboarding', '/link-printer'])('the retired placeholder %s is gone', (path) => {
     expect(router.resolve(path).route.name).not.toBe('Managed sign in')
-    expect(router.resolve(path).route.matched.every(m => m.meta.printerIndependent !== true)).toBe(true)
+    // They fall to the plain 404 page (KAN-9335), which is not a printer's page.
+    expect(router.resolve(path).route.name).toBe('404')
   })
 })

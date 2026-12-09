@@ -547,7 +547,10 @@ const routes: Array<RouteConfig> = [
   {
     path: '*',
     name: '404',
-    component: NotFound
+    component: NotFound,
+    // Not a printer's page: without this the connection screen read an unknown
+    // path as an unreachable printer (KAN-9335).
+    meta: { printerIndependent: true }
   }
 ]
 

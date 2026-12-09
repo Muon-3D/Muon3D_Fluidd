@@ -13,7 +13,7 @@
           to="/"
           class="mt-5"
         >
-          {{ $t('app.general.btn.return_dashboard') }}
+          All printers
         </app-btn>
       </center>
     </v-col>
