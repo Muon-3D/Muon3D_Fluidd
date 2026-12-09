@@ -44,6 +44,8 @@ export interface ApiFetchOptions {
   body?: unknown
   bearer?: string
   signal?: AbortSignal
+  /** Extra request headers, for example Muon-Poll-Proof. Never Authorization or Content-Type. */
+  headers?: Record<string, string>
 }
 
 const PROBLEM_CORE_KEYS = new Set(['type', 'title', 'status', 'code', 'detail', 'request_id'])
@@ -91,6 +93,7 @@ export async function apiFetch<T = unknown> (
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
+  if (options.headers) Object.assign(headers, options.headers)
   if (options.bearer) {
     headers.Authorization = `Bearer ${options.bearer}`
   }

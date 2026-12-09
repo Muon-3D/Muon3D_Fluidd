@@ -5,8 +5,13 @@ import { CONTROL_URL } from './services/links'
 
 Vue.use(VueRouter)
 
+// A failed chunk load (offline, stale deploy) must not hang navigation: treat it as "no session" so the guard sends the person to sign-in.
 async function pendingSession () {
-  return (await import('./services/session')).getPendingSession()
+  try {
+    return (await import('./services/session')).getPendingSession()
+  } catch {
+    return undefined
+  }
 }
 
 const routes: RouteConfig[] = [
@@ -31,8 +36,8 @@ const routes: RouteConfig[] = [
     component: () => import('./views/Welcome.vue'),
     beforeEnter: async (to, _from, next) => (await pendingSession()) ? next() : next({ path: '/signin', query: to.query })
   },
-  { path: '/link', name: 'Link', component: NotFound },
-  { path: '/link/cancelled', name: 'LinkCancelled', component: NotFound },
+  { path: '/link', name: 'Link', component: () => import('./views/Link.vue') },
+  { path: '/link/cancelled', name: 'LinkCancelled', component: () => import('./views/LinkCancelled.vue') },
   { path: '/legal/:doc', name: 'LegalPage', component: NotFound },
   {
     path: '/sign-in',
