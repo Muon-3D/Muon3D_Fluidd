@@ -26,6 +26,7 @@ import {
   hotendLimitReason,
   type MaterialChoice
 } from '@/services/control/model'
+import { readFilamentRecord } from '@/services/control/filament-record'
 import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
 import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, readNoGo, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
@@ -376,7 +377,17 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return confirmed
   }
 
+  /**
+   * The printer keeps ONE filament record (muon_filament, KAN-9485): Control only reads it, so setting the material
+   * or colour from here (the picker, the slicer's material drawer) is off on such a printer: the old muon_material
+   * variables it would write are ignored by every reader. The one switch for both; flip to false to undo (KAN-9484, cos ruling a).
+   */
+  get hasFilamentRecord (): boolean {
+    return readFilamentRecord(this.$store?.state?.printer?.printer?.save_variables?.variables) !== null
+  }
+
   setLoadedMaterial (choice: MaterialChoice) {
+    if (this.hasFilamentRecord) return
     if (this.savesMaterial) {
       this.sendGcode(saveMaterialCommand(choice.name))
     } else {
@@ -385,6 +396,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   setLoadedColour (colour: string) {
+    if (this.hasFilamentRecord) return
     const hex = normaliseColour(colour)
     if (!hex) return
     if (this.savesMaterial) {

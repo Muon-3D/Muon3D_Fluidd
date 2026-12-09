@@ -224,4 +224,42 @@ describe('material picker (v3 storyboard)', () => {
     expect(red.attributes('aria-selected')).toBe('false')
     cleanup()
   })
+
+  describe('the printer keeps a muon_filament record (KAN-9484, cos ruling a pending)', () => {
+    const record = { muon_filament: { v: 1, loaded: true, material: 'PETG', colour: '#2F63C6', name: null, source: 'user' } }
+
+    it('disables the material rows and colours and says to set it on the printer screen', () => {
+      const { wrapper, cleanup } = setup(null, false, record)
+      expect(wrapper.find('[data-tid="material-on-printer"]').text()).toBe('Set the material on the printer screen.')
+      expect(wrapper.find('[data-tid="material-PLA"]').attributes('disabled')).toBeDefined()
+      expect(wrapper.find('[data-tid="colour-Red"]').attributes('disabled')).toBeDefined()
+      cleanup()
+    })
+
+    it('sends no SAVE_VARIABLE from the picker or from the slicer path (setLoadedMaterial / setLoadedColour)', async () => {
+      const { wrapper, send, dispatch, cleanup } = setup(null, false, record)
+      await wrapper.find('[data-tid="material-PLA"]').trigger('click')
+      const vm = wrapper.vm as unknown as { setLoadedMaterial: (c: unknown) => void, setLoadedColour: (c: string) => void, hasFilamentRecord: boolean }
+      expect(vm.hasFilamentRecord).toBe(true)
+      vm.setLoadedMaterial(choices[0])
+      vm.setLoadedColour('#112233')
+      expect(send).not.toHaveBeenCalled()
+      expect(dispatch).not.toHaveBeenCalled()
+      cleanup()
+    })
+
+    it('a printer without the record is unchanged: the picker writes the material and colour', async () => {
+      const { wrapper, send, cleanup } = setup(null, false, { muon_material: 'PETG' })
+      expect(wrapper.find('[data-tid="material-on-printer"]').exists()).toBe(false)
+      await wrapper.find('[data-tid="material-PLA"]').trigger('click')
+      expect(send).toHaveBeenCalledWith(expect.stringContaining('SAVE_VARIABLE VARIABLE=muon_material'))
+      cleanup()
+    })
+
+    it('a malformed record does not count as present', () => {
+      const { wrapper, cleanup } = setup(null, false, { muon_filament: { v: 1, loaded: true, material: 'PLA; M104' }, muon_material: 'PETG' })
+      expect((wrapper.vm as unknown as { hasFilamentRecord: boolean }).hasFilamentRecord).toBe(false)
+      cleanup()
+    })
+  })
 })
