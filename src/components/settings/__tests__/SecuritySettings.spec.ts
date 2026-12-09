@@ -2,6 +2,7 @@ import Vue from 'vue'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
+import { cloudState } from '@/services/muon-cloud/state'
 import SecuritySettings from '../SecuritySettings.vue'
 
 const access = vi.hoisted(() => ({
@@ -563,6 +564,103 @@ describe('Security settings routes', () => {
       }
     })
 
+    const ONLY_PLATE = { ...LIST, knobs: [{ id: 'plate_clear', value: 'owner', read_only: false }], switches: [] }
+    /** A read of the current printer that answers only when told. */
+    const slowRead = (http: any) => {
+      let release: (r: { status: number, data: unknown }) => void = () => undefined
+      http.get.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+      return (r: { status: number, data: unknown }) => release(r)
+    }
+
+    it('a switch that changes only the cloud printer id drops a late read too (KAN-9350)', async () => {
+      vi.useFakeTimers()
+      const before = cloudState.activePrinterId
+      try {
+        asOwner()
+        const { wrapper, http } = mounted(MANAGED_API_URL)
+        await vi.advanceTimersByTimeAsync(0)
+        const answer = slowRead(http)
+        const reading = (wrapper.vm as any).load()
+        http.get.mockImplementation(async () => ({ status: 200, data: ONLY_PLATE }))
+        cloudState.activePrinterId = 'printer-b'
+        await vi.advanceTimersByTimeAsync(10)
+        answer({ status: 200, data: LIST })
+        expect(await reading).toBe(false)
+        expect((wrapper.vm as any).knobs.map((k: any) => k.id)).toEqual(['plate_clear'])
+      } finally {
+        cloudState.activePrinterId = before
+        vi.useRealTimers()
+      }
+    })
+
+    it('A, B, A: the first read of A, answered after the way back to A, does not land', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper, http } = mounted('http://boxwood.local')
+        await vi.advanceTimersByTimeAsync(0)
+        const answer = slowRead(http)
+        const reading = (wrapper.vm as any).load()
+        const state = (wrapper.vm as any).$store.state
+        state.config.apiUrl = 'http://walnut.local'
+        await vi.advanceTimersByTimeAsync(10)
+        http.get.mockImplementation(async () => ({ status: 200, data: ONLY_PLATE }))
+        state.config.apiUrl = 'http://boxwood.local'
+        await vi.advanceTimersByTimeAsync(10)
+        answer({ status: 200, data: LIST })
+        expect(await reading).toBe(true) // superseded by the newer read, which says what the page now holds
+        expect((wrapper.vm as any).knobs.map((k: any) => k.id)).toEqual(['plate_clear'])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a late access answer from the printer that was switched away from does not make the new one editable', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper } = mounted('http://boxwood.local')
+        await vi.advanceTimersByTimeAsync(0)
+        ;(wrapper.vm as any).access = null
+        // The mocked module answers with access.state as it is when asked: A's read is asked as the owner, B's as a member.
+        const first = { owner: { kind: 'none' }, you: { level: 'admin', role: 'operator', trusted: true, principal: 'p' } }
+        const second = { owner: { kind: 'account', email: 'jack@example.com' }, you: { level: 'member', role: 'operator', trusted: false, principal: 'q' } }
+        access.state = first
+        const reading = (wrapper.vm as any).load()
+        ;(wrapper.vm as any).$store.state.config.apiUrl = 'http://walnut.local'
+        access.state = second
+        await vi.advanceTimersByTimeAsync(10)
+        await reading
+        expect((wrapper.vm as any).access).toEqual(second)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('Stop waiting, then a switch: the quiet check and the hold do not reach the new printer', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper, http } = mounted('http://boxwood.local', (_u: string, body: any) => (body.challenge_id ? { status: 409, data: {} } : { status: 202, data: { consent_required: true, challenge_id: 'c1' } }))
+        await vi.advanceTimersByTimeAsync(0)
+        await stopAfterAsk(wrapper)
+        expect((wrapper.vm as any).held).toBe(true)
+        ;(wrapper.vm as any).$store.state.config.apiUrl = 'http://walnut.local'
+        await vi.advanceTimersByTimeAsync(10)
+        const posts = http.post.mock.calls.length
+        const gets = http.get.mock.calls.length
+        expect((wrapper.vm as any).held).toBe(false)
+        expect((wrapper.vm as any).stopped).toBeNull()
+        expect((wrapper.vm as any).lastAsk).toBeNull()
+        await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
+        expect(http.post.mock.calls.length).toBe(posts) // the quiet check stopped
+        expect(http.get.mock.calls.length).toBe(gets) // the hold's re-read never fires for the new printer
+        expect(wrapper.find('[data-tid="security-save-note"]').exists()).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('offers no Stop while a request is still being sent, shows Sending…, and offers it once the prompt is known', async () => {
       vi.useFakeTimers()
       try {
@@ -626,6 +724,25 @@ describe('Security settings routes', () => {
         await vi.advanceTimersByTimeAsync(65000)
         expect((wrapper.find('[data-tid="security-save"]').element as HTMLButtonElement).disabled).toBe(false)
         expect(http.get.mock.calls.length).toBeGreaterThan(reads) // read again at the end
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('after a switch the new printer reads as not yet asked, and its own read sets it', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper, http } = mounted('http://boxwood.local')
+        await vi.advanceTimersByTimeAsync(0)
+        expect((wrapper.vm as any).loaded).toBe(true)
+        const answer = slowRead(http)
+        ;(wrapper.vm as any).$store.state.config.apiUrl = 'http://walnut.local'
+        await vi.advanceTimersByTimeAsync(0)
+        expect((wrapper.vm as any).loaded).toBe(false)
+        answer({ status: 200, data: LIST })
+        await vi.advanceTimersByTimeAsync(10)
+        expect((wrapper.vm as any).loaded).toBe(true)
       } finally {
         vi.useRealTimers()
       }
