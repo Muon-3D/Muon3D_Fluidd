@@ -6,6 +6,8 @@ export interface HomeCardMenuContext {
   onNetwork?: boolean
   hasConnection?: boolean
   bleLinkOpen?: boolean
+  /** The Bluetooth link was closed (Disconnect, or it dropped) and the browser still remembers the printer: offer Reconnect. */
+  bleReconnect?: boolean
   canLeave?: boolean
   canSave?: boolean
   printerActions?: HomeCardMenuAction[]
@@ -13,7 +15,7 @@ export interface HomeCardMenuContext {
 
 export type HomeCardMenuActionId =
   | 'open' | 'pause' | 'resume' | 'stop' | 'start' | 'share' | 'rename' | 'move'
-  | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
+  | 'details' | 'connection' | 'ble-disconnect' | 'reconnect' | 'remove' | 'leave' | 'save'
   | 'link' | 'ask' | 'connect-local' | 'connect-cloud' | 'connect-bluetooth' | 'retry-bluetooth'
 
 export interface HomeCardMenuAction {
@@ -65,6 +67,8 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
 
   rows.push(...(ctx.printerActions ?? []))
   rows.push({ id: 'details', icon: 'info', label: ctx.onNetwork ? 'Show on network' : 'Details' })
+  // Frame 2.15b′: Reconnect Bluetooth sits between Details and Connection. The wiring is KAN-9363; this only offers the row.
+  if (ctx.kind !== 'found' && ctx.bleReconnect && !ctx.bleLinkOpen) rows.push({ id: 'reconnect', icon: 'bt', label: 'Reconnect Bluetooth' })
   if (ctx.hasConnection) rows.push({ id: 'connection', icon: 'wifi', label: 'Connection', hint: '›' })
   if (ctx.kind !== 'found' && ctx.bleLinkOpen) {
     rows.push({ id: 'ble-disconnect', icon: 'bt', label: 'Disconnect Bluetooth' })
