@@ -556,7 +556,7 @@ import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-
 import { discoverPrinters, discoveryState, lanAddresses, lanFetch, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
 import { jobPicture } from '@/services/printers-page/pictures'
-import { savedUpdates } from '@/services/muon-cloud/directory'
+import { savedUpdates, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
 import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'

@@ -6,7 +6,7 @@ import type { PrinterTile, TileState } from '@/services/printers-page/model'
 function tile (state: TileState): PrinterTile {
   return {
     key: 'local:boxwood',
-    entry: { key: 'local:boxwood', section: 'local', name: 'Boxwood', saved: [], active: null } as PrinterTile['entry'],
+    entry: { key: 'local:boxwood', section: 'local', name: 'Boxwood', saved: [], active: null } as unknown as PrinterTile['entry'],
     name: 'Boxwood',
     suffix: null,
     state,
