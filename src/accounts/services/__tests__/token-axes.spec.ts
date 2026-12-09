@@ -64,3 +64,14 @@ describe('the list', () => {
     expect(lastUsedText({ expires_at: null, last_used_at: null }, NOW)).toBe('Never used')
   })
 })
+
+describe('custom expiry days', () => {
+  it('takes whole days from 1 to the console\'s 365 and nothing else', async () => {
+    const { customDays, customDaysError } = await import('../token-axes')
+    expect(customDays('1')).toBe(1)
+    expect(customDays(' 365 ')).toBe(365)
+    for (const bad of ['', '0', '366', '-3', '1.5', '12a', '1000']) expect(customDays(bad)).toBeNull()
+    expect(customDaysError('45')).toBe('')
+    expect(customDaysError('0')).toContain('from 1 to 365')
+  })
+})

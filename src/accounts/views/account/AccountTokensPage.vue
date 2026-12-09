@@ -58,16 +58,23 @@
               <tr
                 v-for="row in rows"
                 :key="row.id"
-                :class="{ 'tok-row--ended': row.ended }"
+                :class="{ 'tok-row--ended': row.ended, 'tok-row--new': row.isNew }"
                 data-tid="token-row"
               >
                 <td>
                   <span class="tok-name">{{ row.name }}</span>
                   <code class="tok-id">{{ row.id4 }}</code>
                 </td>
-                <td>{{ row.canUse }}</td>
-                <td>{{ row.lastUsed }}</td>
-                <td :class="{ 'tok-soon': row.soon }">
+                <td data-label="Can use">
+                  {{ row.canUse }}
+                </td>
+                <td data-label="Last used">
+                  {{ row.lastUsed }}
+                </td>
+                <td
+                  data-label="Expires"
+                  :class="{ 'tok-soon': row.soon }"
+                >
                   {{ row.expires }}
                 </td>
                 <td class="tok-act">
@@ -152,7 +159,32 @@
             label="Expires"
             @input="days = $event"
           />
-          <span class="tok-note">Ends {{ endDate }}. We email you a week before.</span>
+          <template v-if="days === customValue">
+            <label
+              class="tok-label"
+              for="tok-days"
+            >Days from today</label>
+            <input
+              id="tok-days"
+              v-model="customText"
+              class="tok-input tok-input--short"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              :aria-invalid="customError ? 'true' : undefined"
+              data-tid="tokens-days"
+            >
+            <span
+              v-if="customError"
+              class="tok-error"
+              role="alert"
+              data-tid="tokens-days-error"
+            >{{ customError }}</span>
+          </template>
+          <span
+            v-if="!customError"
+            class="tok-note"
+          >Ends {{ endDate }}. We email you a week before.</span>
         </div>
 
         <fieldset class="tok-field tok-fieldset">
@@ -411,6 +443,9 @@ import {
 } from '../../services/account-api'
 import {
   canCreate,
+  CUSTOM_EXPIRY,
+  customDays,
+  customDaysError,
   DEFAULT_EXPIRY_DAYS,
   endsOn,
   EXPIRY_CHOICES,
@@ -490,15 +525,21 @@ export default defineComponent({
     const graceLine = ref('')
     const graceFieldError = computed(() => graceError(grace.value.trim() === '' ? Number.NaN : Number(grace.value)))
 
+    const newId = ref('')
+    let newTimer: ReturnType<typeof setTimeout> | null = null
+
     const revoking = ref<AccountToken | null>(null)
     const revokingBusy = ref(false)
 
     const choice = computed(() => ({ apps: chosenApps.value, permissions: chosenPermissions.value }))
     const nameError = computed(() => validName(name.value))
-    const ready = computed(() => canCreate(name.value, choice.value))
+    const ready = computed(() => canCreate(name.value, choice.value) && expiryDays.value !== null)
     const strong = computed(() => needsSecondFactor(chosenPermissions.value))
     const summary = computed(() => summaryText(choice.value))
-    const endDate = computed(() => endsOn(Number(days.value)))
+    const customText = ref('')
+    const expiryDays = computed(() => (days.value === CUSTOM_EXPIRY ? customDays(customText.value) : Number(days.value)))
+    const customError = computed(() => (days.value === CUSTOM_EXPIRY ? customDaysError(customText.value) : ''))
+    const endDate = computed(() => endsOn(expiryDays.value ?? 0))
     const groups = computed(() => TOKEN_GROUPS.map(g => ({ name: g, items: TOKEN_PERMISSIONS.filter(p => p.group === g) })))
     const copyKey = computed(() => (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘C' : 'Ctrl+C'))
 
@@ -514,6 +555,7 @@ export default defineComponent({
         lastUsed: lastUsedText(t),
         expires: expires.text,
         soon: expires.soon && t.status === 'active',
+        isNew: t.id === newId.value,
         ended: t.status !== 'active'
       }
     }))
@@ -556,6 +598,7 @@ export default defineComponent({
       name.value = ''
       nameTouched.value = false
       days.value = String(DEFAULT_EXPIRY_DAYS)
+      customText.value = ''
       chosenApps.value = [...DEFAULT_APPS]
       chosenPermissions.value = ['printers:read']
       formError.value = ''
@@ -571,7 +614,7 @@ export default defineComponent({
         const made = await page.withReauth(
           reauth => accountsApi.createToken({
             name: name.value.trim(),
-            expires_in_days: Number(days.value),
+            expires_in_days: expiryDays.value as number,
             apps: [...chosenApps.value],
             permissions: [...chosenPermissions.value]
           }, reauth),
@@ -627,8 +670,17 @@ export default defineComponent({
     }
 
     function closeSheet () {
+      const madeId = fresh.value?.id
       forget()
       sheet.value = null
+      if (madeId) highlight(madeId)
+    }
+
+    /** The row just made or rotated glows for a few seconds, so it is easy to find in the list. */
+    function highlight (id: string) {
+      newId.value = id
+      if (newTimer) clearTimeout(newTimer)
+      newTimer = setTimeout(() => { newId.value = '' }, 6000)
     }
 
     function sheetClose () {
@@ -727,6 +779,7 @@ export default defineComponent({
     onBeforeUnmount(() => {
       // The secret goes with the page.
       forget()
+      if (newTimer) clearTimeout(newTimer)
       window.removeEventListener('beforeunload', onUnload)
     })
 
@@ -742,6 +795,9 @@ export default defineComponent({
       nameTouched,
       nameError,
       days,
+      customText,
+      customError,
+      customValue: CUSTOM_EXPIRY,
       chosenApps,
       chosenPermissions,
       making,
@@ -752,7 +808,7 @@ export default defineComponent({
       endDate,
       groups,
       apps: TOKEN_APPS,
-      expiries: EXPIRY_CHOICES,
+      expiries: [...EXPIRY_CHOICES, { value: CUSTOM_EXPIRY, label: 'Custom' }],
       fresh,
       freshSummary,
       freshExpires,
@@ -821,6 +877,34 @@ export default defineComponent({
 .tok-info { margin: 0; font-size: 13px; color: var(--m3d-text-muted); }
 .tok-info b { color: var(--m3d-text); }
 .tok-table-wrap { overflow-x: auto; }
+.tok-input--short { max-width: 120px; }
+
+/* A token just made or rotated: the soft accent the secret block uses, for a few seconds. */
+.tok-row--new td { background: var(--m3d-accent-soft); }
+
+/* Phone: each token is a card (E04 6.7′): name on top, then label and value lines, actions last. */
+@media (max-width: 640px) {
+  .tok-table, .tok-table tbody, .tok-table tr, .tok-table td { display: block; }
+  .tok-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  .tok-table tbody tr {
+    margin-bottom: 12px;
+    padding: 12px;
+    border: 1px solid var(--m3d-border);
+    border-radius: var(--m3d-radius-md);
+  }
+
+  .tok-table tbody td { padding: 4px 0; border-bottom: 0; }
+
+  .tok-table tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--m3d-text-muted);
+    font: 500 12px / 1.4 var(--m3d-font-sans);
+  }
+
+  .tok-table tbody .tok-act { display: flex; gap: 8px; justify-content: flex-start; padding-top: 8px; }
+}
 
 .tok-form, .tok-fresh { display: flex; flex-direction: column; gap: 14px; }
 .tok-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }

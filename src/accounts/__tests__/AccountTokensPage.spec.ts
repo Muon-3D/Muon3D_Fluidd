@@ -257,4 +257,33 @@ describe('API & tokens page', () => {
     await w.find(tid('tokens-grace')).setValue('0')
     expect(w.find(tid('tokens-rotate-confirm')).attributes('aria-disabled')).toBeUndefined()
   })
+
+  it('takes custom days from 1 to 365 and sends them', async () => {
+    const w = await mountPage()
+    await startMaking(w)
+    const custom = w.findAll('button').wrappers.find(b => b.text().trim() === 'Custom')!
+    await custom.trigger('click')
+    await w.find(tid('tokens-days')).setValue('400')
+    expect(w.find(tid('tokens-days-error')).text()).toContain('from 1 to 365')
+    expect(w.find(tid('tokens-create')).attributes('aria-disabled')).toBe('true')
+    await w.find(tid('tokens-days')).setValue('45')
+    expect(w.find(tid('tokens-days-error')).exists()).toBe(false)
+    await w.find('form').trigger('submit')
+    await settle()
+    expect(api.createToken.mock.calls[0][0].expires_in_days).toBe(45)
+  })
+
+  it('lights the new row after the sheet closes, then lets it go', async () => {
+    const w = await mountPage()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await w.find(tid('token-rotate-t1')).trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    await w.find(tid('tokens-rotate-confirm')).trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    await w.find(tid('tokens-done')).trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.find(tid('token-row')).classes()).toContain('tok-row--new')
+    await vi.advanceTimersByTimeAsync(6100)
+    expect(w.find(tid('token-row')).classes()).not.toContain('tok-row--new')
+  })
 })

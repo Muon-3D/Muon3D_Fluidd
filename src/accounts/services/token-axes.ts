@@ -45,6 +45,9 @@ export const EXPIRY_CHOICES = [
   { value: '365', label: '1 year' }
 ] as const
 
+/** The segment that opens a days box. */
+export const CUSTOM_EXPIRY = 'custom'
+
 export const DEFAULT_EXPIRY_DAYS = 90
 /** The console makes no token without an end, and none that lasts over a year. */
 export const MAX_EXPIRY_DAYS = 365
@@ -95,6 +98,18 @@ export function validName (name: string): string {
   if (!trimmed) return 'Give the token a name.'
   if (trimmed.length > NAME_MAX) return `Keep the name to ${NAME_MAX} characters or fewer.`
   return ''
+}
+
+/** The days a custom expiry means, or `null` when the text is not a whole number from 1 to the console's 365. */
+export function customDays (text: string): number | null {
+  const trimmed = text.trim()
+  if (!/^\d{1,3}$/.test(trimmed)) return null
+  const days = Number(trimmed)
+  return days >= 1 && days <= MAX_EXPIRY_DAYS ? days : null
+}
+
+export function customDaysError (text: string): string {
+  return customDays(text) === null ? `Enter a whole number of days from 1 to ${MAX_EXPIRY_DAYS}.` : ''
 }
 
 export function canCreate (name: string, choice: TokenChoice): boolean {
