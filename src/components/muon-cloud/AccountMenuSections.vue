@@ -317,13 +317,28 @@ export default class AccountMenuSections extends Vue {
   showQr (event: Event) {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
     const width = 150
+    let top: number
+    let left: number
+    let transform: string
     if (box.left - 8 - width >= 8) {
-      this.qrStyle = { top: `${box.top + box.height / 2}px`, left: `${box.left - 8 - width}px`, transform: 'translateY(-50%)' }
+      top = box.top + box.height / 2
+      left = box.left - 8 - width
+      transform = 'translateY(-50%)'
     } else {
-      const left = Math.min(Math.max(8, box.left + (box.width - width) / 2), window.innerWidth - width - 8)
-      this.qrStyle = { top: `${Math.max(8, box.top - 4)}px`, left: `${left}px`, transform: 'translateY(-100%)' }
+      top = Math.max(8, box.top - 4)
+      left = Math.min(Math.max(8, box.left + (box.width - width) / 2), window.innerWidth - width - 8)
+      transform = 'translateY(-100%)'
     }
+    // A filtered or transformed ancestor (the menu panel) makes `fixed` relative to itself, not the
+    // viewport: draw once at 0,0, read where that lands, and take it off the viewport coordinates.
+    this.qrStyle = { top: '0px', left: '0px' }
     this.qr = true
+    this.$nextTick(() => {
+      const card = this.$el.querySelector('.ams__qr') as HTMLElement | null
+      if (!card) return
+      const origin = card.getBoundingClientRect()
+      this.qrStyle = { top: `${top - origin.top}px`, left: `${left - origin.left}px`, transform }
+    })
   }
 
   /** Arrow keys move through the three choices; only the chosen one is a tab stop. */
