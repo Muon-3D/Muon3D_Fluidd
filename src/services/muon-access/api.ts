@@ -74,12 +74,12 @@ function fail (status: number, message?: string): never {
 
 /**
  * Printers (by the address Fluidd talks to) whose image has no `muon/access` at all (KAN-9449). An older image answers
- * 404 to every call here, and that never changes until it is updated and the page reloads: so it is asked once, and
+ * 404 to every call here, and that does not change until it is updated, and this is remembered until the page is reloaded (nothing else clears it): so it is asked once, and
  * every later ask is answered "unavailable" without another request (no 404 line in the console, no retry).
  */
 const noAccessSettings = new Set<string>()
 
-/** Forgets which printers have no access settings (for a test, or after an update). */
+/** Forgets which printers have no access settings (for a test; in the app only a reload does). */
 export function forgetAbsentAccess (): void { noAccessSettings.clear() }
 
 /** Through Fluidd's client: the printer on screen, over the LAN or Iroh. */

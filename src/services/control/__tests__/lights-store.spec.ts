@@ -117,7 +117,7 @@ describe('a namespace the printer does not have (KAN-9449)', () => {
   afterEach(() => { read.mockReset(); forgetAbsentNamespaces() })
 
   function useDatabase () {
-    ;(httpClientActions as any).serverDatabaseItemGet = read
+    (httpClientActions as any).serverDatabaseItemGet = read
     ;(Vue as any).$httpClient = { defaults: { baseURL: 'http://newt.local' } }
   }
 
@@ -145,5 +145,27 @@ describe('a namespace the printer does not have (KAN-9449)', () => {
     await expect(moonrakerTransport.dbRead('muon_lights')).rejects.toThrow('Network Error')
     read.mockResolvedValueOnce({ data: { result: { value: { presets: [] } } } })
     await expect(moonrakerTransport.dbRead('muon_lights')).resolves.toEqual({ presets: [] })
+  })
+
+  it('a write to a namespace that was absent clears the latch, so the next read sees what was written', async () => {
+    useDatabase()
+    const write = vi.fn().mockResolvedValue({})
+    ;(httpClientActions as any).serverDatabaseItemPost = write
+    read.mockRejectedValueOnce(notFound())
+    await expect(moonrakerTransport.dbRead('fluidd')).resolves.toEqual({})
+    await moonrakerTransport.dbWrite('fluidd', 'lights.library', { presets: [{ id: 'p1' }] })
+    read.mockResolvedValueOnce({ data: { result: { value: { lights: { library: { presets: [{ id: 'p1' }] } } } } } })
+    await expect(moonrakerTransport.dbRead('fluidd')).resolves.toEqual({ lights: { library: { presets: [{ id: 'p1' }] } } })
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
+  it('a refused write leaves the latch', async () => {
+    useDatabase()
+    ;(httpClientActions as any).serverDatabaseItemPost = vi.fn().mockRejectedValue(new Error('403'))
+    read.mockRejectedValue(notFound())
+    await moonrakerTransport.dbRead('fluidd')
+    await expect(moonrakerTransport.dbWrite('fluidd', 'k', {})).rejects.toThrow('403')
+    await moonrakerTransport.dbRead('fluidd')
+    expect(read).toHaveBeenCalledTimes(1)
   })
 })
