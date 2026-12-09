@@ -319,8 +319,14 @@ describe('redact', () => {
     it('passcode, pin, printer_id, sk- and xox tokens', () => {
       expect(redact('passcode: 1234')).toBe('passcode: [redacted]')
       expect(redact('pin=1234')).toBe('pin=[redacted]')
-      expect(redact('pin: PA3')).toBe('pin: [redacted]')
-      expect(redact('spin: 3')).toBe('spin: 3')
+      expect(redact('pin: 1234')).toBe('pin: [redacted]')
+      expect(redact('pin_code=87654321')).toBe('pin_code=[redacted]')
+      expect(redact('PIN: 12345678 set')).toBe('PIN: [redacted] set')
+      // Klipper pins are config the faults need: kept.
+      for (const line of ['pin: PA3', 'step_pin: PB13', 'step_pin: ^PC1', 'sensor_pin: !gpio23', 'enable_pin: !PD1', 'pin: 123', 'pin: 123456789', 'pin: PA3,PA4']) {
+        expect(redact(line)).toBe(line)
+      }
+      expect(redact('spin: 3333')).toBe('spin: 3333')
       expect(redact('printer_id: abc')).toBe('printer_id: [redacted]')
       expect(redact('printerid=abc')).toBe('printerid=[redacted]')
       expect(redact('key was sk-abcdefghijklmnop1234 ok')).toBe('key was [redacted] ok')

@@ -16,7 +16,7 @@ export const REDACTED = '[redacted]'
 // (adminpass, dbpass) stay outside the match, which keeps the scan linear.
 const STRONG_WORDS = String.raw`(?:password|passwd|passphrase|passcode|psk|token|secret|(?:api|private|secret|access)[_-]?key|pass|credentials?|cookie|session[_-]?id|bssid|serial(?:[ _-]?number)?|canbus[_-]?uuid|printer[_-]?id)s?(?:[_-]?\d+)?`
 // These count only at a word start or after `_`/`-` (secret_key, x-api-key), so monkey, hotkey and author are left alone.
-const WORD_START_WORDS = String.raw`(?:auth(?:orization|entication)?|ssid|sid|key|session|pwd|pw|pin)s?(?:[_-]?\d+)?`
+const WORD_START_WORDS = String.raw`(?:auth(?:orization|entication)?|ssid|sid|key|session|pwd|pw)s?(?:[_-]?\d+)?`
 // The separator may follow escaped quotes (JSON inside a string: {\"password\":\"x\"}, any depth up to 16). A quoted value
 // may hold escaped quotes, must close with as many backslashes as it opened with, and must be followed by the end of
 // the line, a space or one of `,;})&]`; if not (`"ab"cd`) it is taken as unquoted. An unquoted value takes the rest of
@@ -33,6 +33,8 @@ const SPACED_QUOTED = /(?<![A-Za-z])(password|passwd|passphrase|psk|secret|token
 // `SSID HomeNet`, `wifi-sec.psk hunter2secret`: the next word is a name or a secret, unless it is an ordinary word of
 // Control's own vocabulary ("ssid missing").
 const SPACED_NAME = /(?<![A-Za-z])(ssid|psk)(\s+)([^\s,;&}"'()[\]=:]+)/gi
+// A PIN: the whole word `pin` or `pin_code` with 4 to 8 digits. A Klipper pin (`pin: PA3`, `step_pin: ^PC1`) is kept: it is config the faults need.
+const PIN = /(?<![A-Za-z0-9_-])(pin(?:[_-]?code)?)(\s*[=:]\s*)\d{4,8}(?![\w.])/gi
 // `wpa_passphrase <ssid> <passphrase>`: both words.
 const WPA_PASSPHRASE = /\b(wpa_passphrase)(\s+)("[^"\r\n]*"|'[^'\r\n]*'|\S+)(\s+)("[^"\r\n]*"|'[^'\r\n]*'|\S+)/gi
 // `curl -u user:pass`, `curl --user user:pass`.
@@ -171,6 +173,7 @@ function redactKeyed (line: string): string {
   line = line.replace(USERINFO_PASSWORD, `$1${REDACTED}@`).replace(USERINFO, `$1${REDACTED}@`).replace(APP_URL, `$1${REDACTED}`)
   if (/\bcurl\b/i.test(line)) line = line.replace(CURL_USER, (_whole, lead: string, flag: string, gap: string) => `${lead}${flag}${gap}${REDACTED}`)
   line = line.replace(WPA_PASSPHRASE, (_whole, cmd: string, g1: string, _a: string, g2: string) => `${cmd}${g1}${REDACTED}${g2}${REDACTED}`)
+  line = line.replace(PIN, (_whole, key: string, sep: string) => `${key}${sep}${REDACTED}`)
   line = keyedReplace(line, KEYED, keyedOrSentence)
   line = keyedReplace(line, KEYED_START, keyedOrSentence)
   line = keyedReplace(line, KEYED_CAMEL, keyedValue)
