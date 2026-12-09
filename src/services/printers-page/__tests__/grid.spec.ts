@@ -154,6 +154,22 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
   })
 })
 
+describe('the shared with you chip', () => {
+  const mine = makeTile('p1', 'Bench M1')
+  const theirs = makeTile('p2', 'Studio M1', 'ready', { sharedBy: 'Alex Example' })
+
+  it('shows beside the other chips only when a printer is shared with you', () => {
+    expect(buildStatusStrip([mine]).items.map(i => i.id)).not.toContain('shared')
+    const item = buildStatusStrip([mine, theirs]).items.find(i => i.id === 'shared')
+    expect(item).toMatchObject({ label: '1 shared with you', count: 1 })
+  })
+
+  it('filters to the shared printers', () => {
+    expect(matchesStatusFilter(theirs, 'shared')).toBe(true)
+    expect(matchesStatusFilter(mine, 'shared')).toBe(false)
+  })
+})
+
 describe('bench grouping (V3-SPEC §1.6)', () => {
   it('groups printers into location benches preserving order when locations are known', () => {
     const list = [

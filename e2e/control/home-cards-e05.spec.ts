@@ -159,7 +159,7 @@ test('R-123/R-109 one still per theme, never stretched', async ({ page, account,
   for (const theme of ['light', 'dark'] as const) {
     await useAppearance(page, theme)
     await home(page)
-    await expect(shared.getByTestId('shared-by')).toHaveText('from Mara')
+    await expect(shared.getByTestId('shared-by')).toHaveText('Shared by Mara · can print')
     await expect.poll(() => photoRequests).toBeGreaterThan(0)
     for (const card of await cards(page).all()) {
       const image = card.locator('img')

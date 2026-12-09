@@ -49,6 +49,11 @@
         <h3 :title="tile.name">
           {{ tile.name }}
         </h3>
+        <span
+          v-if="tile.sharedBy"
+          class="hcard__badge"
+          data-tid="shared-badge"
+        >Shared with you</span>
         <tone-pill :tone="pill.tone"
           data-tid="card-state-pill">
           {{ pill.label }}
@@ -86,8 +91,8 @@
         </span>
         <span
           data-tid="shared-by"
-          :title="`from ${tile.sharedBy}`"
-        >from {{ tile.sharedBy }}</span>
+          :title="sharedLine"
+        >{{ sharedLine }}</span>
       </div>
     </div>
     <span
@@ -290,7 +295,7 @@ async function leaveHomePrinter (tile: PrinterTile, confirm: Vue['$confirm']) {
   const shareId = printer && 'share_id' in printer ? printer.share_id : null
   if (!printer || typeof shareId !== 'string') return null
   const owner = tile.sharedBy || 'the owner'
-  const confirmed = await confirm(`You won't see it or be able to print on it until ${owner} shares it again.`, {
+  const confirmed = await confirm(`You stop seeing it. ${owner} can share it with you again.`, {
     title: `Leave ${tile.name}?`, buttonTrueText: 'Leave', danger: true
   })
   if (!confirmed) return null
@@ -460,6 +465,12 @@ export default class HomeCard extends Vue {
     return this.tile.job?.file || this.tile.detail
   }
 
+  /** "Shared by <owner> · can print": the role is the account's on this printer. */
+  get sharedLine () {
+    const viewer = this.tile.entry.cloud?.role === 'viewer'
+    return `Shared by ${this.tile.sharedBy} · can ${viewer ? 'watch' : 'print'}`
+  }
+
   get sharerPhoto () {
     const sharer = this.tile.entry.cloud?.sharer
     return sharer && 'avatar_url' in sharer && typeof sharer.avatar_url === 'string'
@@ -576,6 +587,18 @@ export default class HomeCard extends Vue {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+  }
+
+  .hcard__badge {
+    flex: none;
+    margin-right: auto;
+    padding: 1px 8px;
+    border-radius: var(--m3d-radius-pill);
+    background: var(--m3d-accent-soft);
+    color: var(--m3d-accent);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
   }
 
   .hcard__detail {

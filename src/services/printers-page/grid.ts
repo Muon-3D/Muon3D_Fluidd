@@ -1,7 +1,7 @@
 import { shortDuration } from '@/util/short-duration'
 import type { PrinterTile, TileGroup, TileJob, TileTone } from './model'
 
-export type GridFilter = 'all' | 'printing' | 'finishing' | 'attention' | 'idle' | 'offline'
+export type GridFilter = 'all' | 'printing' | 'finishing' | 'attention' | 'idle' | 'offline' | 'shared'
 
 export interface StripItem {
   id: GridFilter;
@@ -114,6 +114,11 @@ export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
     items.push({ id: 'offline', label: `${offline.length} offline`, count: offline.length, tone: 'off' })
   }
 
+  const shared = tiles.filter(t => !!t.sharedBy)
+  if (shared.length) {
+    items.push({ id: 'shared', label: `${shared.length} shared with you`, count: shared.length, tone: 'all' })
+  }
+
   return { items, finishingKeys }
 }
 
@@ -132,6 +137,7 @@ export function matchesStatusFilter (
     case 'attention': return isNeedsAttention(tile)
     case 'idle': return tile.state === 'ready'
     case 'offline': return tile.state === 'offline' || tile.state === 'unreachable'
+    case 'shared': return !!tile.sharedBy
   }
 }
 
