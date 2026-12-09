@@ -18,7 +18,7 @@
       id="crash-prompt-body"
       class="crash-prompt__body"
     >
-      Control hit an error. Send the error and version to Muon3D?
+      Control hit an error. Send the error, Control version, browser and operating system to Muon3D?
     </p>
     <div class="crash-prompt__actions">
       <button
