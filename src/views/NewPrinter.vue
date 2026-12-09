@@ -119,7 +119,7 @@
         >
           <setup-wifi-steps
             :client="client"
-            auto-start
+            :auto-start="identityMatches"
           >
             <template #done>
               <a
@@ -194,7 +194,15 @@ export default class NewPrinter extends Vue {
 
   /** The walkthrough shows: set-up started here, or the printer is already set up. */
   get showWalk (): boolean {
-    return this.started || (this.complete && !this.mismatch)
+    return this.started || (this.complete && this.identityMatches)
+  }
+
+  /**
+   * The printer answered, and it is the one this link is for. Only then does set-up start by itself
+   * or show a finished printer: an unknown or other printer waits for the person to press Start.
+   */
+  get identityMatches (): boolean {
+    return this.knownSuffix !== '' && !this.mismatch
   }
 
   get printerName (): string {

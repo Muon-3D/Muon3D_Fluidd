@@ -418,12 +418,17 @@ describe('S0 waiting for the printer (KAN-9496)', () => {
   })
 })
 
+const mountAuto = (client: SetupClient, autoStart: boolean) =>
+  shallowMount(SetupWifiSteps, { propsData: { client, overBluetooth: true, autoStart }, stubs: { SetupStepCard, AppBtn: Btn, VBtn: Btn }, mocks: { $t: (k: string) => k } })
+
 describe('autoStart (KAN-9496)', () => {
   it('presses Start once, after the language list, with no click', async () => {
     setupState.state = copy(newState)
     const { client, order } = fakeClient()
-    const wrapper = shallowMount(SetupWifiSteps, { propsData: { client, overBluetooth: true, autoStart: true }, stubs: { SetupStepCard, AppBtn: Btn, VBtn: Btn }, mocks: { $t: (k: string) => k } })
+    const wrapper = mountAuto(client, true)
     await flush(wrapper)
+    await flush(wrapper)
+    expect(order).toEqual(['clock', 'language', 'driver'])
     await flush(wrapper)
     expect(order).toEqual(['clock', 'language', 'driver'])
   })
@@ -434,5 +439,77 @@ describe('autoStart (KAN-9496)', () => {
     const wrapper = mount(client)
     await flush(wrapper)
     expect(order).toEqual([])
+  })
+
+  it('waits for autoStart to turn on (the identity check), then starts once', async () => {
+    setupState.state = copy(newState)
+    const { client, order } = fakeClient()
+    const wrapper = mountAuto(client, false)
+    await flush(wrapper)
+    expect(order).toEqual([])
+    await wrapper.setProps({ autoStart: true })
+    await flush(wrapper)
+    await flush(wrapper)
+    expect(order).toEqual(['clock', 'language', 'driver'])
+  })
+
+  it('claims nothing when autoStart is taken back before the wait ends (a mismatch)', async () => {
+    setupState.state = copy(newState)
+    const { client, order } = fakeClient()
+    client.options.mockImplementation(() => new Promise(() => {}) as never)
+    vi.useFakeTimers()
+    try {
+      const wrapper = mountAuto(client, true)
+      await wrapper.vm.$nextTick()
+      await wrapper.setProps({ autoStart: false })
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(order).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('claims nothing once the page is gone', async () => {
+    setupState.state = copy(newState)
+    const { client, order } = fakeClient()
+    client.options.mockImplementation(() => new Promise(() => {}) as never)
+    vi.useFakeTimers()
+    try {
+      const wrapper = mountAuto(client, true)
+      await wrapper.vm.$nextTick()
+      wrapper.destroy()
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(order).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('S0 and unavailable (KAN-9496)', () => {
+  it('shows the unavailable card for firmware with no set-up, not Connecting', () => {
+    setupState.state = null
+    setupState.unavailable = true
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    expect(tid(wrapper, 'setup-unavailable').exists()).toBe(true)
+    expect(tid(wrapper, 'setup-connecting').exists()).toBe(false)
+    expect(wrapper.text()).toContain("can't be set up from a phone yet")
+  })
+
+  it('adds what to check after 15 s of silence', async () => {
+    setupState.state = null
+    const { client } = fakeClient()
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(client)
+      expect(wrapper.text()).not.toContain('Make sure this device')
+      await vi.advanceTimersByTimeAsync(14000)
+      expect(wrapper.text()).not.toContain('Make sure this device')
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(wrapper.text()).toContain('Make sure this device is still on the same Wi-Fi network as the printer.')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

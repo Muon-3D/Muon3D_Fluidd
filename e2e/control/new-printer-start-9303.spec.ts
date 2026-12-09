@@ -40,6 +40,7 @@ test('?from=hotspot makes row 1 the hotspot, and an uppercase id still opens', a
 
 test('Start set-up goes on to step 1 through the muon-setup service', async ({ page }) => {
   const printer = await setupPrinter(page)
+  await identity(page, '8987')
   await page.goto('/printers/new/8987')
   await ready(page)
   await page.getByTestId('new-printer-start').click()
@@ -62,6 +63,7 @@ test('before the printer answers the walk says it is connecting, not that someon
 
 test('a printer that is already set up shows set-up done and Open, with no Start set-up', async ({ page }) => {
   const printer = await setupPrinter(page)
+  await identity(page, '8987')
   printer.finishAtPanel()
   await page.goto('/printers/new/8987')
   await ready(page)
@@ -72,6 +74,7 @@ test('a printer that is already set up shows set-up done and Open, with no Start
 
 test('finishing set-up leaves an Open button', async ({ page }) => {
   const printer = await setupPrinter(page)
+  await identity(page, '8987')
   await page.goto('/printers/new/8987')
   await ready(page)
   await page.getByTestId('new-printer-start').click()
@@ -97,4 +100,24 @@ test('a link for another printer says so and offers no Start set-up; a bad id is
   await page.goto('/printers/new/hello-world')
   await ready(page)
   await expect(page.getByTestId('new-printer')).toHaveCount(0)
+})
+
+test('another printer answering: Start does not claim it by itself, and the mismatch shows', async ({ page }) => {
+  const printer = await setupPrinter(page)
+  await identity(page, '367a')
+  await page.goto('/printers/new/8987')
+  await ready(page)
+  await expect(page.getByTestId('new-printer-mismatch')).toBeVisible()
+  await page.waitForTimeout(3000)
+  expect(printer.posts.map(p => p.path)).toEqual([])
+})
+
+test('a printer with no set-up (old software) says so instead of connecting forever', async ({ page }) => {
+  await setupPrinter(page)
+  await page.route('**/server/muon/setup', route => route.fulfill({ status: 404, json: { error: { message: 'Not found' } } }))
+  await page.goto('/printers/new/8987')
+  await ready(page)
+  await page.getByTestId('new-printer-start').click()
+  await expect(page.getByTestId('setup-unavailable')).toContainText("can't be set up from a phone yet")
+  await expect(page.getByTestId('setup-connecting')).toHaveCount(0)
 })
