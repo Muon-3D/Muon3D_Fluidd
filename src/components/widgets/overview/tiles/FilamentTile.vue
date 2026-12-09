@@ -51,5 +51,6 @@ export default class FilamentTile extends Mixins(OverviewMixin, FilamentActionsM
 
 <style lang="scss">
 .ft__note { margin-top: 8px; }
+.ft__spool:focus-visible { outline: 2px solid var(--m3d-accent); outline-offset: 2px; border-radius: 4px; }
 .ft__spool { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--m3d-accent); font: inherit; font-size: 13px; cursor: pointer; }
 </style>
