@@ -95,6 +95,23 @@ test('2.10 ⋯ appears on the hovered row and opens the same menu as the card', 
   await expect(more(page)).toBeFocused()
 })
 
+test('2.10 the ⋯ menu keeps the route choices: Connect locally, through Muon3D and over Bluetooth', async ({ page }) => {
+  await list(page)
+  await more(page).click({ force: true })
+  const menu = page.getByTestId('card-menu')
+  await expect(menu).toBeVisible()
+  for (const label of ['Connect locally', 'Connect through Muon3D', 'Connect over Bluetooth']) {
+    await expect(menu.locator('.v-list-item').getByText(label, { exact: true })).toBeVisible()
+  }
+})
+
+test('2.10 a quiet line under the name says how Control reaches the printer and what it is doing', async ({ page }) => {
+  await list(page)
+  const detail = boxwood(page).locator('.tile__detail')
+  await expect(detail).toBeVisible()
+  await expect(detail).toHaveText(/^(Printing|Ready|Connecting)/)
+})
+
 test('2.10 the menu leaves the row alone: clicking ⋯ does not open the printer', async ({ page }) => {
   await list(page)
   await more(page).click({ force: true })
