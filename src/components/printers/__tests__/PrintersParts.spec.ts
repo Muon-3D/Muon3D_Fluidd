@@ -232,6 +232,19 @@ describe('the first run (frame 2.11)', () => {
     expect(none.find('[data-tid="set-up-hint"]').text()).toContain('Muon-')
   })
 
+  it('sends a new printer to its lower-case suffix, whatever case the name carries', () => {
+    const found = mount({ found: [answered('n', 'Muon-m1-367A', '', 'set-up', '367A')] })
+    expect(found.find('[data-tid="set-up-new-printer"]').attributes('href')).toBe('/printers/new/367a')
+  })
+
+  it('shows the Wi-Fi badge for a printer that answered on the network, not for one heard over Bluetooth', () => {
+    const ble = { key: 'b', name: 'Quill', suffix: null, entry: { host: null, nearby: {}, row: { action: 'set-up' } } } as unknown as PrinterTile
+    const w = mount({ found: [answered('w', 'Workshop M1', '192.168.1.42'), ble] })
+    const rows = w.findAll('[data-tid="welcome-found"]')
+    expect(rows.at(0).find('[data-tid="welcome-wifi"]').exists()).toBe(true)
+    expect(rows.at(1).find('[data-tid="welcome-wifi"]').exists()).toBe(false)
+  })
+
   it('has the one-line sign-in note, gone once signed in', async () => {
     const out = mount()
     expect(out.find('[data-tid="welcome-signin-note"]').text()).toContain('Printers on other networks appear when you sign in')

@@ -42,7 +42,6 @@
       <section
         class="welcome__panel"
         data-tid="welcome-discovery"
-        aria-live="polite"
       >
         <div class="welcome__panel-head">
           <span
@@ -50,11 +49,14 @@
             aria-hidden="true"
           ><frame-icon name="radar" /></span>
           <div class="welcome__panel-text">
-            <span class="welcome__panel-title">{{ searching ? 'Looking for M1 printers on this network…' : 'Nothing found on this network yet.' }}</span>
+            <span
+              class="welcome__panel-title"
+              aria-live="polite"
+            >{{ searching ? 'Looking for M1 printers on this network…' : 'Nothing found on this network yet.' }}</span>
             <span
               class="welcome__panel-meta mono"
               data-tid="welcome-mdns"
-            >mDNS · {{ found.length }} found · {{ elapsed }} s<template v-if="network"> · {{ network }}</template></span>
+            ><span aria-live="polite">mDNS · {{ found.length }} found</span> · {{ elapsed }} s<template v-if="network"> · {{ network }}</template></span>
           </div>
           <button
             v-if="!found.length"
@@ -62,7 +64,7 @@
             class="welcome__again"
             data-tid="search-again"
             :disabled="searching || scanning"
-            @click="$emit('scan')"
+            @click="searchAgain"
           >
             Search again
           </button>
@@ -86,7 +88,11 @@
               <span class="welcome__printer-name">{{ tile.name }}</span>
               <span class="welcome__printer-sub">answered {{ ago(tile.key) }}<template v-if="tile.entry.host"> · {{ tile.entry.host }}</template></span>
             </div>
-            <span class="welcome__badge">
+            <span
+              v-if="tile.entry.lan || tile.entry.host"
+              class="welcome__badge"
+              data-tid="welcome-wifi"
+            >
               <frame-icon
                 name="wifi"
                 small
@@ -94,7 +100,7 @@
             </span>
             <button
               type="button"
-              class="welcome__add"
+              class="cbtn cbtn--primary welcome__add"
               data-tid="welcome-add"
               :aria-label="`Add ${tile.name}`"
               @click="$emit('add', tile)"
@@ -116,7 +122,7 @@
           @click="$emit('address')"
         >
           <frame-icon
-            name="search"
+            name="globe"
             small
           />Add by address
         </button>
@@ -261,13 +267,21 @@ export default class PrintersWelcome extends Vue {
   /** Seconds since the search began, for "mDNS · 2 found · 4 s". */
   elapsed = 0
   private now = Date.now()
+  private startedAt = Date.now()
   private firstSeen: Record<string, number> = {}
   private timer: ReturnType<typeof setInterval> | null = null
 
   /** A new printer found: set it up on its own page (#676's route, linked by path). */
   get newPrinterPath (): string | null {
     const tile = this.found.find(t => t.entry.row?.action === 'set-up' && t.suffix)
-    return tile ? `/printers/new/${encodeURIComponent(tile.suffix as string)}` : null
+    return tile ? `/printers/new/${encodeURIComponent((tile.suffix as string).toLowerCase())}` : null
+  }
+
+  /** Search again: the clock starts over, and every source is searched. */
+  searchAgain () {
+    this.startedAt = Date.now()
+    this.elapsed = 0
+    this.$emit('scan')
   }
 
   ago (key: string): string {
@@ -283,10 +297,9 @@ export default class PrintersWelcome extends Vue {
   }
 
   mounted () {
-    const startedAt = Date.now()
     this.timer = setInterval(() => {
       this.now = Date.now()
-      if (this.searching) this.elapsed = Math.floor((this.now - startedAt) / 1000)
+      if (this.searching) this.elapsed = Math.floor((this.now - this.startedAt) / 1000)
     }, 1000)
   }
 
@@ -466,17 +479,10 @@ export default class PrintersWelcome extends Vue {
     font-weight: 600;
   }
 
+  // Colours come from the shared .cbtn--primary (text on teal), not from here.
   .welcome__add {
-    flex: none;
     min-width: 54px;
     height: 36px;
-    padding: 0 16px;
-    border-radius: 999px;
-    background: var(--m3d-accent);
-    color: var(--m3d-on-accent, #000);
-    font-size: 14px;
-    font-weight: 700;
-    cursor: pointer;
   }
 
   .welcome__pills {
