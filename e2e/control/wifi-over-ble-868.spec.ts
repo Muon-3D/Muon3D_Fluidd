@@ -38,7 +38,7 @@ async function openWifiOverBluetooth (
   }
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await page.getByRole('button', { name: 'Use Bluetooth (Nearby)' }).click()
   await setPairingGate(page, true)
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
   await page.getByRole('button', { name: 'Pair over Bluetooth', exact: true }).click()
