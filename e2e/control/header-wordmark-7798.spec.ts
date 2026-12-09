@@ -120,20 +120,20 @@ for (const origin of ['printer-served', 'hosted'] as const) {
           await expect(page.getByTestId('header-brand')).toHaveCount(0)
           // KAN-9262: on a phone (390 px) CONTROL is hidden so the bar fits; MUON3D stands alone.
           if (isMobile) await expect(page.locator('.suite__product')).toBeHidden()
-          else expect(product.size).toBe('19px')
+          else expect(product.size).toBe('16px')
         })
       } else {
-        test('MUON3D and Control share a size, a baseline and a cap height', async ({ page, isMobile }) => {
+        test('MUON3D and Control share a baseline', async ({ page, isMobile }) => {
           const { wordmark, product } = await look(page, false)
           if (isMobile) {
             // No room beside the phone bar's icons: MUON3D stands alone there.
             await expect(page.getByTestId('header-product')).toBeHidden()
           } else {
             await expect(page.getByTestId('header-product')).toHaveText('Control')
-            expect(product.size).toBe(wordmark.size)
+            // KAN-9443: CONTROL is a little smaller than MUON3D (15 vs 18 px), in the same face, on the same baseline.
+            expect(product.size).toBe('15px')
             expect(product.family).toBe(wordmark.family)
             expect(Math.abs(product.bottom - wordmark.bottom)).toBeLessThanOrEqual(1)
-            expect(Math.abs(product.height - wordmark.height)).toBeLessThanOrEqual(1)
           }
         })
       }

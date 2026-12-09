@@ -192,7 +192,7 @@ test.describe('cloud', () => {
       await expect(page.locator('.suite__rule')).toBeHidden()
       return
     }
-    expect(product.size).toBe('19px')
+    expect(product.size).toBe('16px')
     // KAN-9262: CONTROL is caps in the MUON3D display font (Krona One, one weight), in the accent.
     expect(product.weight).toBe('400')
     expect(product.transform).toBe('uppercase')
