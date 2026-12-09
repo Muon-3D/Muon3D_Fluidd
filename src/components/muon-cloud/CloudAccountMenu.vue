@@ -2,7 +2,7 @@
   <div class="muon-account">
     <!-- No Muon3D service reachable (a printer's hotspot has no internet): its sign-in could only fail. -->
     <template v-if="!account && !printerUser && cloudReachable">
-      <!-- Storyboard v3 (2.8): a filled Sign in, then the ... menu (its body is the menu rebuild's). -->
+      <!-- Storyboard v3 (2.8): a filled Sign in; the signed-out ... menu is further down. -->
       <app-btn
         small
         :outlined="!v3"
@@ -14,50 +14,6 @@
       >
         Sign in
       </app-btn>
-      <v-menu
-        v-if="v3"
-        v-model="moreMenu"
-        bottom
-        left
-        offset-y
-        nudge-bottom="8"
-        min-width="320"
-        max-width="352"
-        content-class="muon-account__menu"
-      >
-        <template #activator="{ on, attrs }">
-          <button
-            type="button"
-            class="muon-account__more"
-            :class="{ 'muon-account__more--open': moreMenu }"
-            aria-label="More"
-            data-tid="topbar-more"
-            v-bind="attrs"
-            v-on="on"
-          >
-            <frame-icon name="more" />
-          </button>
-        </template>
-        <div
-          class="acct-menu"
-          role="menu"
-          aria-label="More"
-          data-tid="more-menu"
-        >
-          <button
-            type="button"
-            class="acct-menu__item"
-            role="menuitem"
-            data-tid="account-keys"
-            @click="moreMenu = false; openKeys()"
-          >
-            <frame-icon
-              name="keyboard"
-              small
-            />Keyboard shortcuts<span class="acct-menu__key">?</span>
-          </button>
-        </div>
-      </v-menu>
     </template>
 
     <v-menu
@@ -443,7 +399,6 @@ export default class CloudAccountMenu extends Vue {
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
   menu = false
-  moreMenu = false
   passwordDialog = false
   helpUrl = Globals.DOCS_ROOT
 
@@ -640,23 +595,6 @@ export default class CloudAccountMenu extends Vue {
 
   .muon-account__avatar--open {
     box-shadow: 0 0 0 2px var(--m3d-accent);
-  }
-
-  // The ... trigger: the avatar's 40 px square, quiet until hovered.
-  .muon-account__more {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: 12px;
-    color: var(--m3d-text-muted);
-
-    &:hover,
-    &--open {
-      background: var(--m3d-hover);
-      color: var(--m3d-text);
-    }
   }
 
   .muon-account__initials {

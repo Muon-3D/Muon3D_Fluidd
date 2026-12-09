@@ -60,9 +60,9 @@ test.describe('2.8 signed out', () => {
   test('the ⋯ button opens a menu and closes on Escape', async ({ page }) => {
     await visit(page)
     await page.getByTestId('topbar-more').click()
-    await expect(page.getByTestId('more-menu')).toBeVisible()
+    await expect(page.getByTestId('signed-out-menu')).toBeVisible()
     await page.keyboard.press('Escape')
-    await expect(page.getByTestId('more-menu')).toBeHidden()
+    await expect(page.getByTestId('signed-out-menu')).toBeHidden()
   })
 
   test('Sign in still opens the sign-in dialog', async ({ page }) => {
