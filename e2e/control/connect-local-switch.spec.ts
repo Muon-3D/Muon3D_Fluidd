@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { mdiBluetooth } from '@mdi/js'
-import { test, expect, ready, goToAllPrinters } from '../fixtures'
+import { test, expect, ready, goToAllPrinters, useBluetoothNearby } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { CONSOLE } from '../fakes/console'
 import { PAIRED_BEFORE, pairEvents, useNearbyPrinters } from '../fakes/blePair'
@@ -136,7 +136,7 @@ test('the nearby tile primary action shows the Bluetooth icon and opens its BLE 
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby', exact: true }).click()
+  await useBluetoothNearby(page)
   const primary = page.getByTestId('found-pair-bluetooth')
   await expect(primary.locator('svg path')).toHaveAttribute('d', mdiBluetooth)
   await primary.click()

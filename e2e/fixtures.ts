@@ -121,6 +121,11 @@ export async function ready (page: Page) {
   await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: 60_000 })
 }
 
+/** The first-run welcome's Bluetooth entry (frame 2.11): the one place its label lives for the specs. */
+export async function useBluetoothNearby (page: Page) {
+  await page.getByRole('button', { name: 'Use Bluetooth (Nearby)', exact: true }).click()
+}
+
 /** Go home within the app so the current printer connection and test fakes survive. */
 export async function goToAllPrinters (page: Page) {
   const sheet = page.locator('.printer-switch__sheet.v-dialog--active')

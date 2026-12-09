@@ -18,6 +18,7 @@ import {
 } from '../grid'
 import PrintersStatusStrip from '@/components/printers/PrintersStatusStrip.vue'
 import PrinterTileCard from '@/components/printers/PrinterTileCard.vue'
+import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 
 function makeEntry (key: string, over: Partial<DirectoryEntry> = {}): DirectoryEntry {
   return {
@@ -283,5 +284,20 @@ describe('PrinterTileCard §1.6 card elements', () => {
     expect(w.emitted('open')).toHaveLength(1)
     await w.find('[data-tid="card-action-primary"]').trigger('click')
     expect(w.emitted('quick-action')?.[0]).toEqual(['pause'])
+  })
+})
+
+describe('PrintersWelcome §1.6 empty state', () => {
+  // KAN-9484: the lattice band and "Add your first printer" became the first-run screen (frame 2.11); same intent, new tids.
+  it('renders the art and the ways to add a printer, and Add by address emits address', async () => {
+    const w = shallowMount(PrintersWelcome, {
+      propsData: { signedIn: false },
+      stubs: { 'v-progress-circular': true, 'frame-icon': true }
+    })
+    expect(w.find('[data-tid="welcome-art"]').exists()).toBe(true)
+    expect(w.find('[data-tid="welcome-discovery"]').exists()).toBe(true)
+    expect(w.find('[data-tid="set-up-new-printer"]').text()).toContain('Set up a new printer')
+    await w.find('[data-tid="enter-address"]').trigger('click')
+    expect(w.emitted('address')).toHaveLength(1)
   })
 })

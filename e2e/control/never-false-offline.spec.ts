@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, useBluetoothNearby } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { NOT_PAIRED_HERE, PAIRED_BEFORE, PANEL_CODE, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
 import { MOCK_PORT } from '../ports'
@@ -45,8 +45,8 @@ async function menu (page: Page) {
 }
 
 async function lookNearby (page: Page) {
-  if (await page.getByRole('button', { name: 'Look nearby', exact: true }).isVisible()) {
-    await page.getByRole('button', { name: 'Look nearby', exact: true }).click()
+  if (await page.getByRole('button', { name: 'Use Bluetooth (Nearby)', exact: true }).isVisible()) {
+    await useBluetoothNearby(page)
   } else {
     await page.getByTestId('add-printer').click()
     await page.getByTestId('add-printer-sheet').getByTestId('look-nearby').click()
@@ -194,7 +194,7 @@ test.describe('off-account nearby printers', () => {
     account.printers = []
     await useNearbyPrinters(page, NOT_PAIRED_HERE, { advertise: true })
     await open(page)
-    await page.getByRole('button', { name: 'Look nearby' }).click()
+    await useBluetoothNearby(page)
     await setPairingGate(page, false)
     const printer = page.getByTestId('found-list')
     await expect(printer).toContainText('Sloe')
@@ -209,7 +209,7 @@ test('Pair this browser remembers the admitted printer name and navigates to it'
   await useNearbyPrinters(page, NOT_PAIRED_HERE, { advertise: true })
   await usePrinter(page, PRESETS.idleHomed())
   await open(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await setPairingGate(page, true)
   await page.getByRole('button', { name: 'Pair over Bluetooth', exact: true }).click()
   const sheet = page.getByTestId('ble-sheet')
