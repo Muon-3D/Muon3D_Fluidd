@@ -21,7 +21,7 @@ import contour from '@/assets/banner-contour.svg'
  * edge to edge, fading into the page. The drawing is `src/assets/banner-contour.svg`, used as a mask over the page's
  * own text colour: no colours of its own, nothing in front of it moves or gets harder to read, and it does not animate
  * (so there is no motion to reduce). The bar paints the page colour, so it holds a copy of the drawing (`in-bar`) that
- * lines up with the fixed one behind the page.
+ * lines up with the one at the top of the page at scroll 0.
  */
 @Component({})
 export default class AppBanner extends Vue {
@@ -35,7 +35,8 @@ export default class AppBanner extends Vue {
 
 <style lang="scss" scoped>
   .app-banner {
-    position: fixed;
+    // At the top of the page, not of the window: it scrolls away with the page top (the bar keeps its own copy).
+    position: absolute;
     top: 0;
     right: 0;
     left: 0;
@@ -63,6 +64,11 @@ export default class AppBanner extends Vue {
     height: 220px;
     background: var(--m3d-text);
     opacity: 0.16;
+
+    // Dark ink on the light page shows the same drawing at a lower weight, and keeps the bar's text at 4.5:1 or better.
+    .theme--light & {
+      opacity: 0.04;
+    }
     mask-repeat: no-repeat;
     mask-position: center top;
     mask-size: cover;

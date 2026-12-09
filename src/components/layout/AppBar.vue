@@ -9,7 +9,7 @@
     extension-height="46"
     :height="phone ? $globals.HEADER_HEIGHT_PHONE : $globals.HEADER_HEIGHT"
   >
-    <!-- The page banner continues behind the bar (the bar paints the page colour over the fixed one). -->
+    <!-- The page banner continues behind the bar (the bar paints the page colour over the page's). -->
     <app-banner
       in-bar
     />
@@ -592,7 +592,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   .app-header {
     border-bottom: 1px solid var(--m3d-border) !important;
     background-color: var(--m3d-bg) !important;
-    overflow: hidden;
 
     :deep(.v-toolbar__content) {
       gap: 12px;

@@ -125,6 +125,19 @@ test.describe("CONTROL is exactly MUON3D's size (Jack, 9 Dec)", () => {
 test.describe('the banner behind the top bar (frames 2.8 and 2.9)', () => {
   test.use({ signedIn: true })
 
+  test('is the top of the page: it scrolls away with it, and the bar keeps its own copy', async ({ page }) => {
+    await visit(page)
+    await page.evaluate(() => { document.body.style.minHeight = '3000px' })
+    const tops = () => page.evaluate(() => ({
+      page: document.querySelector('[data-tid="app-banner"]')!.getBoundingClientRect().top,
+      bar: document.querySelector('[data-tid="app-banner-bar"]')!.getBoundingClientRect().top
+    }))
+    expect(await tops()).toEqual({ page: 0, bar: 0 })
+    await page.evaluate(() => window.scrollTo(0, 300))
+    await expect.poll(async () => (await tops()).page).toBeLessThan(-250)
+    expect((await tops()).bar).toBe(0)
+  })
+
   test('is on All printers, the Library and a printer page, behind the bar and not in the way', async ({ page, open }) => {
     for (const path of ['/', '/library', 'settings'] as const) {
       if (path === '/') await visit(page)
