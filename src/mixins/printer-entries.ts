@@ -35,6 +35,7 @@ import {
   type PrinterHealth
 } from '@/services/muon-cloud/directory'
 import { activeSlug, cancelNearbyRetry, noteOpenStarted, slugForInstance } from '@/services/printer-pages'
+import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { scopedPath } from '@/router/printerPagePaths'
 import { bluetoothWhy as whyNoBluetooth, type BluetoothWhy } from '@/services/muon-ble/unavailable'
 import { isPrinter, lookNearby, nearbyState, permittedPrinterFor, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -714,11 +715,16 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         !wantsBluetoothFor(e.cloud.id) && name !== window.location.hostname) {
         const id = e.cloud.id
         let result: InPlaceResult = { ok: false, why: 'unreachable' }
+        let wentStale = false
         // In place, from the click: no address change (KAN-5459).
         await this.run(e.key, async () => {
-          result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
+          const generation = currentOpenGeneration()
+          result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
+          if (!result.ok && result.why === 'stale') wentStale = true
           return result.ok
         })
+        // Another open or a Remove came during the probe: nothing more from this one.
+        if (wentStale) return false
         if (routeMode(id) !== 'auto') return false
         if (result.ok) return true
         let why = localFailure(id, result.ok ? 'failed' : result.why)
@@ -885,18 +891,22 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     try {
       const id = e.cloud?.id ?? e.endpointId
       let result: InPlaceResult = { ok: false, why: 'unreachable' }
+      let wentStale = false
       // Busy: run says "Still opening" itself, and that stays the answer.
       const busy = !!this.busyKey
       if (picked && id && !busy) chooseRouteMode(id, 'lan')
       if (route.kind === 'secure') {
         await this.run(e.key, async () => {
-          result = await connectInPlace({ name: route.name, label: e.name, endpointId: e.endpointId, printerId: id })
+          const generation = currentOpenGeneration()
+          result = await connectInPlace({ name: route.name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
+          if (!result.ok && result.why === 'stale') wentStale = true
           if (result.ok && id) {
             clearRelayChoice(id)
             stopUsingBluetoothFor(id)
           }
           return result.ok
         })
+        if (wentStale) return
         if (result.ok) return true
       }
       if (busy) return

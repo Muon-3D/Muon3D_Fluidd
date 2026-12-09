@@ -226,6 +226,14 @@ describe('connecting in place stops when its page went stale (KAN-9478)', () => 
     expect(activate.local).not.toHaveBeenCalled()
   })
 
+  it('openOnNetwork: another open during the probe means nothing is activated and nothing is said', async () => {
+    const { noteOpenStarted } = await import('@/services/printer-pages/generation')
+    vi.stubGlobal('fetch', vi.fn(async () => { noteOpenStarted(); return new Response('{"result":{}}', { status: 200 }) }))
+    expect(await openOnNetwork({ name: NAME, label: 'Newt', printerId: 'p1' })).toEqual({ opened: false, line: null, ask: false })
+    expect(activate.local).not.toHaveBeenCalled()
+    expect(activate.cloud).not.toHaveBeenCalled()
+  })
+
   it('still current after the probe: activated', async () => {
     vi.stubGlobal('fetch', answers())
     expect(await connectInPlace({ name: NAME, label: 'Newt', printerId: 'p1', isCurrent: () => true })).toEqual({ ok: true })

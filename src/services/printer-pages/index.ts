@@ -338,12 +338,12 @@ export { noteOpenStarted } from './generation'
 let pageRouter: VueRouter | null = null
 const nearbyWatchers: Map<string, () => void> = new Map()
 
-/** Drops the pending late-list retry for `slug`, if any (a printer removed, or one opened since). */
 /** How many late-list retries are pending: one per slug at most (for tests). */
 export function pendingNearbyRetries (): number {
   return nearbyWatchers.size
 }
 
+/** Drops the pending late-list retry for `slug`, if any (a printer removed, or one opened since). */
 export function cancelNearbyRetry (slug: string): void {
   const stop = nearbyWatchers.get(slug)
   if (stop) stop()
@@ -374,36 +374,52 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
 
 /**
  * Retry on the connecting screen: the secure name first for a saved printer held at an http address, waiting for the
- * service's list as the deep link does. False when there is no secure name to try.
+ * service's list as the deep link does. False when there is no secure name to try; 'stale' when another open or a
+ * removal came while it waited: the caller must then do nothing more.
  */
-export async function retryOverSecureName (instance: InstanceConfig | null | undefined): Promise<boolean> {
+export async function retryOverSecureName (instance: InstanceConfig | null | undefined): Promise<boolean | 'stale'> {
   if (!instance?.endpointId || !mayTrySecureName() || !/^http:/i.test(instance.apiUrl)) return false
   const generation = noteOpenStarted()
   const isCurrent = () => generation === currentOpenGeneration()
   await nearbyKnown()
-  if (!isCurrent()) return false
+  if (!isCurrent()) return 'stale'
   return openOverSecureName(instance.endpointId, instance.name, isCurrent)
 }
+
+let reasonOwner = 0
 
 /**
  * On the https page, a printer the service puts beside this browser opens in place over its secure name (KAN-9478).
  * False when it has none, or the name did not answer: `printerPagesState.reason` then says why where the browser can tell.
+ * 'stale' when another open or a removal came while it waited: it then touches nothing, and takes back only a line it set.
  */
-async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean): Promise<boolean> {
+async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean): Promise<boolean | 'stale'> {
+  const owner = ++reasonOwner
+  const current = () => !isCurrent || isCurrent()
+  const say = (line: string | null) => {
+    printerPagesState.reason = line
+    reasonOwner = owner
+  }
   const name = besideSecureName(id)
-  printerPagesState.reason = null
+  if (!current()) return 'stale'
+  say(null)
   if (!id || !name || name === window.location.hostname) return false
   // Dynamic: connect-in-place imports activate, which imports this module.
   const c = await import('@/services/muon-cloud/connect-in-place')
-  printerPagesState.reason = c.permissionLine(await localNetworkPermission())
+  const permission = c.permissionLine(await localNetworkPermission())
+  if (!current()) return 'stale'
+  say(permission)
   const result = await c.connectInPlace({ name, label, endpointId: id, printerId: id, isCurrent })
   if (result.ok) {
-    printerPagesState.reason = null
+    say(null)
     return true
   }
-  // Something else opened (or removed) a printer while this waited: it says nothing.
-  if (result.why === 'stale') return false
-  printerPagesState.reason = c.openFailureLine({ why: result.why, printerId: id, label, secureName: name })
+  if (result.why === 'stale' || !current()) {
+    // Clear only the line this open set; a newer open's own line stays.
+    if (reasonOwner === owner) printerPagesState.reason = null
+    return 'stale'
+  }
+  say(c.openFailureLine({ why: result.why, printerId: id, label, secureName: name }))
   return false
 }
 
@@ -456,6 +472,7 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
         await nearbyKnown()
         if (!isCurrent()) return false
         const opened = await openOverSecureName(target.instance.endpointId, target.instance.name, isCurrent)
+        if (opened === 'stale') return false
         if (!opened && !besideSecureName(target.instance.endpointId)) retryWhenNearbyLands(target.slug, target.instance.endpointId, target.instance.name, generation)
         return opened
       }
@@ -463,8 +480,11 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
     }
     // An account printer beside this browser: its secure name first, Muon3D's relay only if that fails. Never when
     // the person chose the relay or Bluetooth for it.
-    if (mayTrySecureName() && !relayChosen(target.printerId) && !wantsBluetoothFor(target.printerId) &&
-      await openOverSecureName(target.printerId, reachablePrinters().find(p => p.id === target.printerId)?.name ?? target.slug, isCurrent)) return true
+    if (mayTrySecureName() && !relayChosen(target.printerId) && !wantsBluetoothFor(target.printerId)) {
+      const viaName = await openOverSecureName(target.printerId, reachablePrinters().find(p => p.id === target.printerId)?.name ?? target.slug, isCurrent)
+      if (viaName === 'stale') return false
+      if (viaName) return true
+    }
     if (!isCurrent()) return false
     await openers.activateCloudPrinter(target.printerId)
     return true

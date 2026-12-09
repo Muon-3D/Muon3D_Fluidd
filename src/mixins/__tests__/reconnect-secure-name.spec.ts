@@ -13,6 +13,7 @@ vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await o
 vi.mock('@/services/secure-origin/hosted', async (orig) => ({ ...(await orig<object>()), mayTrySecureName: () => true }))
 
 const { default: ReconnectMixin } = await import('../reconnect')
+const { noteOpenStarted } = await import('@/services/printer-pages')
 
 type Fn = (this: unknown, ...a: unknown[]) => unknown
 const methods = (ReconnectMixin as unknown as { options: { methods: Record<string, Fn> } }).options.methods
@@ -49,5 +50,31 @@ describe('Try again (tryNow)', () => {
     await methods.tryNow.call(c)
     expect(inPlace.connect).not.toHaveBeenCalled()
     expect(retryNow).toHaveBeenCalledTimes(1)
+  })
+
+  it('a list open during its wait: no socket retry and no reconnect (nothing falls through)', async () => {
+    discoveryState.cloudChecked = false
+    const { c, retryNow, reconnect } = context()
+    const trying = methods.tryNow.call(c)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    noteOpenStarted()
+    discoveryState.cloud = [{ printerId: NEWT, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: ['192.168.137.44'], secureName: NAME }]
+    discoveryState.cloudChecked = true
+    await trying
+    expect(inPlace.connect).not.toHaveBeenCalled()
+    expect(retryNow).not.toHaveBeenCalled()
+    expect(reconnect).not.toHaveBeenCalled()
+  })
+
+  it('a Remove during the probe: the stale result also stops tryNow', async () => {
+    discoveryState.cloud = [{ printerId: NEWT, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: ['192.168.137.44'], secureName: NAME }]
+    inPlace.connect.mockImplementationOnce(async () => {
+      noteOpenStarted()
+      return { ok: false, why: 'stale' }
+    })
+    const { c, retryNow, reconnect } = context()
+    await methods.tryNow.call(c)
+    expect(retryNow).not.toHaveBeenCalled()
+    expect(reconnect).not.toHaveBeenCalled()
   })
 })

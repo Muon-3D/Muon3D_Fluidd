@@ -26,7 +26,7 @@ import { mdnsHostFromName, openableAddr, savedIsBeside } from './local-route'
 import { connectByAddress, directCandidates, LNA_PREPROMPT } from './direct-address'
 import { rememberByAddress } from './direct-address-state'
 import { slugForMdnsHost } from '@/services/printer-pages/slug'
-import { noteOpenStarted } from '@/services/printer-pages/generation'
+import { currentOpenGeneration, noteOpenStarted } from '@/services/printer-pages/generation'
 import { isPrinter, nearbyState, permittedPrinterFor, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { heardRecently } from '@/services/muon-ble/heard'
 import { reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
@@ -250,8 +250,9 @@ async function openOverBluetooth (printerId: string, label: string, heard: Nearb
  * is no relay: this network, Bluetooth, the question. Never an address of the printer itself.
  */
 export async function openOnNetwork (o: { name: string, label: string, printerId: string }): Promise<OpenOnNetwork> {
-  noteOpenStarted()
-  const done = await connectInPlace({ name: o.name, label: o.label, printerId: o.printerId })
+  const generation = noteOpenStarted()
+  const done = await connectInPlace({ name: o.name, label: o.label, printerId: o.printerId, isCurrent: () => generation === currentOpenGeneration() })
+  if (!done.ok && done.why === 'stale') return { opened: false, line: null, ask: false }
   if (done.ok) {
     chooseRouteMode(o.printerId, 'auto')
     clearRelayChoice(o.printerId)

@@ -68,6 +68,8 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   async tryNow () {
     noteOpenStarted()
     // KAN-9478: a saved printer held at an old http address on the https page: its nearby secure name first.
+    // Opened, or gone stale (another open or a Remove came while it waited): either way nothing more to do. Falling
+    // through would bump the open generation and reconnect a printer the person has left.
     if (await retryOverSecureName(this.activeInstance as never)) return
     if (this.$socket?.retryPending) this.$socket.retryNow()
     else this.reconnect()
