@@ -71,6 +71,7 @@
     <AuthButton
       variant="secondary"
       :loading="busy"
+      :disabled="!clientChecked"
       @click="goOn(fadeOutAndGo)"
     >
       {{ continueLabel }}
