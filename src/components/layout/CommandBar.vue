@@ -61,7 +61,7 @@
             :key="`${command.group}-head`"
             class="command-bar__group"
           >
-            {{ command.group }}
+            {{ groupHeading(command.group) }}
           </div>
           <button
             :key="command.id"
@@ -139,7 +139,9 @@ import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
 import { macroGroupOf } from '@/services/macros/arrange'
 import type { MoonrakerRootFile } from '@/store/files/types'
-import { highlight, rankCommands, type Command, type Segment } from '@/services/command-bar/rank'
+import { GROUPS, V3_GROUPS, highlight, rankCommands, type Command, type CommandGroup, type Segment } from '@/services/command-bar/rank'
+import { controlHomeV3, helpEnabled } from '@/services/flags'
+import { LIBRARY_URL } from '@/services/suite/products'
 import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, visiblePages, visibleSections } from '@/router/printerSections'
 import { accountSections } from '@/services/account/model'
 import { activeSlug, foreignRecordForSlug, knownPrinters, printerHomePath, printerPath, samePageFor } from '@/services/printer-pages'
@@ -232,7 +234,16 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
 
   get results (): Command[] {
     if (this.gcode !== null) return this.gcodeCommands
-    return rankCommands(this.commands, this.query)
+    return rankCommands(this.commands, this.query, 4, this.v3 ? V3_GROUPS : GROUPS)
+  }
+
+  /** The hosted Control (Storyboard v3, frame 2.13) groups the palette by what it is for. */
+  get v3 (): boolean {
+    return controlHomeV3(this.$store.getters['config/getHostConfig'])
+  }
+
+  groupHeading (group: CommandGroup): string {
+    return group === 'Library' ? 'Library ↗' : group
   }
 
   segmentsOf (command: Command): Segment[] {
@@ -277,7 +288,40 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   get commands (): Command[] {
-    return [...this.doCommands, ...this.jobCommands, ...this.macroCommands, ...this.goCommands, ...this.printerCommands]
+    const all = [...this.doCommands, ...this.jobCommands, ...this.macroCommands, ...this.goCommands, ...this.printerCommands]
+    return this.v3 ? this.v3Commands(all) : all
+  }
+
+  /**
+   * Storyboard v3 frame 2.13: Printers, Files on printers, Actions, Help, Library (opens in a new tab).
+   * Go to keeps the printer's own pages. The Library is its own site, so it is one link, not a page here.
+   */
+  v3Commands (all: Command[]): Command[] {
+    const group = (command: Command): CommandGroup => {
+      if (command.id === 'keys') return 'Help'
+      if (command.id === 'go-printers') return 'Printers'
+      if (command.group === 'Jobs') return 'Files on printers'
+      if (command.group === 'Do' || command.group === 'Quick commands') return 'Actions'
+      return command.group
+    }
+    const list: Command[] = all
+      .filter(command => command.id !== 'go-library')
+      .map(command => ({ ...command, group: group(command) }))
+    if (helpEnabled()) {
+      list.push({ id: 'help', group: 'Help', label: 'Help', words: 'support warranty assistant', icon: 'help', run: () => this.go('/help') })
+    }
+    list.push({
+      id: 'library',
+      group: 'Library',
+      label: 'Library',
+      hint: 'opens in a new tab',
+      words: 'models saved prints projects library.muon3d.com',
+      verb: 'Open',
+      icon: 'library',
+      suggested: true,
+      run: () => { window.open(LIBRARY_URL, '_blank', 'noopener') }
+    })
+    return list
   }
 
   get doCommands (): Command[] {
