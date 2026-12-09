@@ -64,6 +64,17 @@
 
         <update-banner v-if="showUpdateBanner" />
 
+        <v-alert
+          v-if="afterPrintWaitText"
+          type="warning"
+          dense
+          tile
+          class="mb-0"
+          data-tid="after-print-knob"
+        >
+          {{ afterPrintWaitText }}
+        </v-alert>
+
         <deletion-notice v-if="deletionCloudView" />
 
         <printer-opening
@@ -159,9 +170,9 @@ import UpdatingScreen from './components/updates/UpdatingScreen.vue'
 import UpdateBanner from './components/updates/UpdateBanner.vue'
 import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent } from '@/services/updates/after-print'
-import { createAfterPrintRunner } from '@/services/updates/after-print-run'
+import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
 import { SocketActions } from '@/api/socketActions'
-import { bannerVisible, offlineScreen } from '@/services/updates/model'
+import { bannerVisible, offlineScreen, type AuxUpdateStatus } from '@/services/updates/model'
 import { printerNameParts } from '@/util/printer-name'
 import { connectionView, type ConnectionView } from '@/services/connection/view'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -430,10 +441,19 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   /** Sends the queued install through the printer's own route, waits for the knob, records it only once it really started (KAN-9342). */
   afterPrintRunner = createAfterPrintRunner({
     post: (url, body, config) => this.$httpClient.post(url, body, config),
+    status: async () => {
+      const r = await this.$httpClient.get('/server/aux/update/status', { validateStatus: () => true })
+      if (r.status !== 200 || !r.data || typeof r.data !== 'object') return null
+      return ('result' in r.data ? (r.data as { result: AuxUpdateStatus }).result : r.data) as AuxUpdateStatus
+    },
     fallback: () => SocketActions.machineUpdateClient(otaComponent(this.$store.state.version.version_info)),
     started: (from, to) => installStarted(from, to),
     notify: (text, type) => EventBus.bus.$emit('flashMessage', { text, type, open: true, timeout: type === 'warning' ? 60000 : 15000 })
   })
+
+  get afterPrintWaitText (): string {
+    return afterPrintWait.text
+  }
 
   get displayName (): string {
     return printerNameParts(this.$store.getters['config/getDisplayName'] as string).name

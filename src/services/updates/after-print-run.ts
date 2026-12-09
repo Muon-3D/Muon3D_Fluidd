@@ -1,5 +1,7 @@
+import Vue from 'vue'
 import { startInstall, type StartResult } from './start'
 import type { QueuedInstall } from './after-print'
+import { ACTIVE_PHASES, sessionOf, type AuxUpdateStatus } from './model'
 
 /**
  * Sending a queued "install after this print" (KAN-9342). It used to send Moonraker's
@@ -11,6 +13,10 @@ import type { QueuedInstall } from './after-print'
  * The printer is often unattended after a print, so a knob request is not a failure: a notice asks someone to
  * press the knob, and the same challenge is sent back every POLL_MS until it is accepted, refused for good, or
  * runs out. Never a tight loop and never forever (MAX_WAIT_MS at the most, even if the printer's expiry is odd).
+ *
+ * KAN-9412: before the user is told an install failed or was cancelled, /update/status is read: a request whose reply
+ * was lost, or a stop() while one was in flight, may have started it. The socket fallback is checked the same way
+ * (it answers nothing). While waiting for the knob a notice stays up (afterPrintWait), not a flash that times out.
  */
 export const POLL_MS = 10 * 1000
 export const MAX_WAIT_MS = 10 * 60 * 1000
@@ -18,8 +24,24 @@ export const DEFAULT_WAIT_MS = 120 * 1000
 
 export const KNOB_NOTICE = 'The printer finished its print and has an update ready. Someone needs to press the knob on the printer so it can install.'
 
+/** The knob notice, shown for as long as a wait lasts; empty otherwise. */
+export const afterPrintWait = Vue.observable({ text: '' })
+
+export const FALLBACK_CHECK_MS = 5 * 1000
+export const FALLBACK_CHECKS = 4
+
+/** True when the printer is installing, or already runs the version this install was for. */
+export function installRunning (status: AuxUpdateStatus | null, queued: QueuedInstall): boolean {
+  if (!status) return false
+  const phase = sessionOf(status)?.phase
+  if (phase && ACTIVE_PHASES.includes(phase)) return true
+  return !!queued.to && status.current_version === queued.to
+}
+
 export interface RunnerDeps {
   post: (url: string, body: unknown, config: { validateStatus: () => boolean }) => Promise<{ status: number, data?: unknown }>;
+  /** The printer's /server/aux/update/status now, or null when it does not answer. */
+  status: () => Promise<AuxUpdateStatus | null>;
   /** The socket call, for a printer without the aux install route. */
   fallback: () => void;
   /** Only after a real start. */
@@ -40,37 +62,76 @@ export function createAfterPrintRunner (deps: RunnerDeps): AfterPrintRunner {
   let timer: ReturnType<typeof setTimeout> | null = null
   let token = 0
   let currentId = ''
+  let current: QueuedInstall | null = null
 
-  /** Ends a wait. If an install was still waiting for the knob, say it will not happen: the earlier notice promised it. */
+  const readStatus = () => deps.status().catch(() => null)
+
+  function finish () {
+    busy = false
+    afterPrintWait.text = ''
+  }
+
+  /** Records the install when the printer is in fact running it; otherwise says `text`. */
+  async function failOrStarted (queued: QueuedInstall, text: string, type: 'error' | 'warning') {
+    if (installRunning(await readStatus(), queued)) deps.started(queued.from, queued.to)
+    else deps.notify(text, type)
+  }
+
+  /** Ends a wait. If an install was still waiting for the knob, it will not happen: unless the printer is running it after all. */
   function stop () {
     const was = busy
+    const queued = current
     token++
     if (timer) clearTimeout(timer)
     timer = null
-    busy = false
-    if (was) deps.notify('The update after the print was cancelled and will not install. Start it again from Software.', 'warning')
+    finish()
+    if (was && queued) {
+      failOrStarted(queued, 'The update after the print was cancelled and will not install. Start it again from Software.', 'warning').catch(() => undefined)
+    }
+  }
+
+  /** The socket call answers nothing: read the status until the printer is installing, and only then record it. */
+  async function confirmFallback (queued: QueuedInstall, mine: number) {
+    deps.fallback()
+    for (let i = 0; i < FALLBACK_CHECKS; i++) {
+      await new Promise<void>(resolve => { timer = setTimeout(resolve, FALLBACK_CHECK_MS) })
+      timer = null
+      if (mine !== token) return
+      if (installRunning(await readStatus(), queued)) {
+        if (mine !== token) return
+        finish()
+        deps.started(queued.from, queued.to)
+        return
+      }
+    }
+    if (mine !== token) return
+    finish()
+    deps.notify('The update after the print was not started: the printer did not begin installing. Start it from Software.', 'error')
   }
 
   function begin (queued: QueuedInstall, result: StartResult, mine: number, deadline: number | null) {
     if (mine !== token) return
     // The socket fallback is only for the first ask. A 404/405 once the printer has asked for a knob press is a failure, not "no route".
     if (result.kind === 'fallback' && deadline !== null) {
-      busy = false
-      deps.notify('The update after the print was not started: the printer stopped answering the install. Start it from Software.', 'error')
+      finish()
+      failOrStarted(queued, 'The update after the print was not started: the printer stopped answering the install. Start it from Software.', 'error').catch(() => undefined)
       return
     }
-    if (result.kind === 'started' || result.kind === 'fallback') {
-      if (result.kind === 'fallback') deps.fallback()
-      busy = false
+    if (result.kind === 'started') {
+      finish()
       deps.started(queued.from, queued.to)
+      return
+    }
+    if (result.kind === 'fallback') {
+      confirmFallback(queued, mine).catch(() => undefined)
       return
     }
     if (result.kind === 'refused') {
       // "Not been accepted at the printer yet" (409) or a dropped connection: the same challenge may still work.
       const notYet = (result.status === 409 && /not been accepted/i.test(result.message)) || result.status === 0
       if (!notYet || deadline === null) {
-        busy = false
-        deps.notify(`The update after the print was not started. ${result.message} Start it from Software.`, 'error')
+        finish()
+        failOrStarted(queued, `The update after the print was not started. ${result.message} Start it from Software.`, 'error').catch(() => undefined)
         return
       }
       schedule(queued, mine, deadline, currentId)
@@ -78,13 +139,13 @@ export function createAfterPrintRunner (deps: RunnerDeps): AfterPrintRunner {
     }
     // knob
     if (!result.challengeId) {
-      busy = false
+      finish()
       deps.notify(`${KNOB_NOTICE} The printer gave nothing to send back, so start it again from Software afterwards.`, 'warning')
       return
     }
     const left = result.expiresAt ? result.expiresAt - now() : 0
     const wait = left > 0 && left <= MAX_WAIT_MS ? left : DEFAULT_WAIT_MS
-    if (deadline === null) deps.notify(`${KNOB_NOTICE} It will install as soon as it is pressed.`, 'warning')
+    afterPrintWait.text = `${KNOB_NOTICE} It will install as soon as it is pressed.`
     currentId = result.challengeId
     schedule(queued, mine, deadline ?? now() + wait, result.challengeId)
   }
@@ -95,17 +156,11 @@ export function createAfterPrintRunner (deps: RunnerDeps): AfterPrintRunner {
       timer = null
       if (mine !== token) return
       if (now() >= deadline) {
-        busy = false
-        deps.notify('The update after the print was not started: nobody pressed the knob in time. Start it from Software.', 'warning')
+        finish()
+        failOrStarted(queued, 'The update after the print was not started: nobody pressed the knob in time. Start it from Software.', 'warning').catch(() => undefined)
         return
       }
-      let next: StartResult
-      try {
-        next = await startInstall(deps.post, id)
-      } catch {
-        next = { kind: 'refused', message: '', status: 0 }
-      }
-      begin(queued, next, mine, deadline)
+      begin(queued, await startInstall(deps.post, id), mine, deadline)
     }, POLL_MS)
   }
 
@@ -118,14 +173,9 @@ export function createAfterPrintRunner (deps: RunnerDeps): AfterPrintRunner {
         return
       }
       busy = true
+      current = queued
       const mine = ++token
-      let first: StartResult
-      try {
-        first = await startInstall(deps.post)
-      } catch {
-        first = { kind: 'refused', message: '', status: 0 }
-      }
-      begin(queued, first, mine, null)
+      begin(queued, await startInstall(deps.post), mine, null)
     }
   }
 }
