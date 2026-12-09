@@ -186,6 +186,41 @@ export interface AccountConfig {
   passkey_rp_id?: string
 }
 
+/** A personal access token as the console lists it (no secret, ever). */
+export interface AccountToken {
+  id: string
+  name: string
+  prefix: string
+  last4?: string | null
+  scope?: 'everything' | 'apps' | 'permissions' | string | null
+  apps?: string[] | 'all' | null
+  permissions?: string[] | null
+  expires_at: number | null
+  created_at: number
+  last_used_at: number | null
+  last_used_client?: string | null
+  last_used_place?: string | null
+  grace_until?: number | null
+  status: 'active' | 'expired' | 'revoked' | string
+}
+
+/** The make call's answer: the token and its secret. The secret is in this answer and nowhere else. */
+export interface CreatedAccountToken extends AccountToken {
+  token: string
+}
+
+export interface CreateAccountTokenBody {
+  name: string
+  expires_in_days: number
+  apps: string[]
+  permissions: string[]
+}
+
+export interface AccountTokenList {
+  tokens: AccountToken[]
+  limit: number | null
+}
+
 export interface ReauthBody {
   password?: string
   code?: string
@@ -298,6 +333,15 @@ export const accountsApi = {
   endDevice: (id: string) => req<{ ok: boolean, ended?: number }>('DELETE', `/v1/me/devices/${encodeURIComponent(id)}`),
   endSession: (id: string) => req<{ ok: boolean }>('DELETE', `/v1/me/sessions/${encodeURIComponent(id)}`),
   endOtherSessions: () => req<{ ok: boolean, ended?: number }>('DELETE', '/v1/me/sessions?scope=others'),
+
+  tokens: async (): Promise<AccountTokenList> => {
+    const res = await req<{ tokens: AccountToken[], limit?: number }>('GET', '/v1/tokens')
+    return { tokens: res.tokens ?? [], limit: res.limit ?? null }
+  },
+  /** The second factor travels inside `reauth`, not beside the body (the console's make route). */
+  createToken: (body: CreateAccountTokenBody, reauth: ReauthBody = {}) =>
+    req<CreatedAccountToken>('POST', '/v1/tokens', Object.keys(reauth).length ? { ...body, reauth } : body),
+  revokeToken: (id: string) => req<{ id: string, revoked: boolean }>('DELETE', `/v1/tokens/${encodeURIComponent(id)}`),
 
   connectedApps: async () => (await req<{ apps: AccountConnectedApp[] }>('GET', '/v1/me/connected-apps')).apps ?? [],
   disconnectApp: (clientId: string) =>
