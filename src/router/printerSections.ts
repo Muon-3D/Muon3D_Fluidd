@@ -8,6 +8,16 @@
  */
 export type SectionId = 'overview' | 'jobs' | 'control' | 'slice' | 'camera' | 'maintenance' | 'settings' | 'console' | 'files'
 
+/**
+ * Whether this browser may change the printer's cameras, as the rail asks it. It
+ * fails closed: where protection exists on the printer (`supported`) and its
+ * status hasn't arrived, nobody is the owner yet. Without protection, everyone is.
+ */
+export function isCameraOwner (locked: boolean, protection: { supported: boolean | null, status: unknown } | undefined): boolean {
+  if (locked) return false
+  return protection?.supported !== true || protection?.status != null
+}
+
 /** What decides whether a section or a page shows. */
 export interface SectionContext {
   slicer: boolean;

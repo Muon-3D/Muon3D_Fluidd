@@ -6,6 +6,7 @@ import { PRINTER_PAGE_PATHS } from '../printerPagePaths'
 import {
   PAGE_KEYS,
   SECTIONS,
+  isCameraOwner,
   sectionForKey,
   sectionOf,
   sectionPath,
@@ -79,6 +80,14 @@ describe("a printer's sections", () => {
     expect(vm.sections.map((s: any) => s.id)).toEqual(['overview', 'jobs', 'slice', 'camera'])
     expect(vm.pagesOf(overview).map((p: any) => p.path)).toEqual(['/'])
     wrapper.destroy()
+  })
+
+  it('counts as owner by the camera rule: not locked, and protection absent or its status known', () => {
+    expect(isCameraOwner(false, { supported: false, status: null })).toBe(true)
+    expect(isCameraOwner(false, undefined)).toBe(true)
+    expect(isCameraOwner(false, { supported: true, status: { level: 'open' } })).toBe(true)
+    expect(isCameraOwner(false, { supported: true, status: null })).toBe(false)
+    expect(isCameraOwner(true, { supported: true, status: { level: 'protected' } })).toBe(false)
   })
 
   it('shows Camera to the owner with no camera, and to anyone else only when there is one (KAN-9232)', () => {

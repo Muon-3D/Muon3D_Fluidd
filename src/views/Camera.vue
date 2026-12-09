@@ -227,6 +227,18 @@
       </span>
       <b>This printer has no camera set up</b>
       <span v-if="locked">Only the printer's owner can add a camera.</span>
+      <span v-else-if="!protectionKnown && !accessFailed">Checking who may add a camera…</span>
+      <template v-else-if="!protectionKnown">
+        <span>Couldn't check who may add a camera.</span>
+        <button
+          type="button"
+          class="cbtn"
+          data-tid="camera-empty-retry"
+          @click="retryAccess"
+        >
+          Retry
+        </button>
+      </template>
       <template v-else>
         <span>Plug a camera in and add it here to watch your prints.</span>
         <router-link
@@ -244,11 +256,12 @@
       max-width="880"
       scrollable
       :fullscreen="isMobileViewport"
-      aria-labelledby="camera-manage-title"
       @input="$event || closeManage()"
     >
       <div
+        ref="manageBox"
         class="camera-manage"
+        :class="{ 'camera-manage--full': isMobileViewport }"
         data-tid="camera-manage"
       >
         <header class="camera-manage__head">
@@ -263,12 +276,28 @@
           </button>
         </header>
         <p
-          v-if="manage !== null && !protectionKnown"
+          v-if="manage !== null && !protectionKnown && !accessFailed"
           role="status"
           class="camera-manage__wait"
         >
           Checking access…
         </p>
+        <div
+          v-else-if="manage !== null && !protectionKnown"
+          role="alert"
+          class="camera-manage__wait"
+          data-tid="camera-access-failed"
+        >
+          Couldn't check access.
+          <button
+            type="button"
+            class="cbtn cbtn--ghost"
+            data-tid="camera-access-retry"
+            @click="retryAccess"
+          >
+            Retry
+          </button>
+        </div>
         <protected-notice v-else-if="locked" />
         <camera-settings
           v-else-if="manage !== null"
@@ -397,9 +426,50 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
     return this.$store.getters['protection/isLocked'] as boolean
   }
 
-  /** Whether protection's status has arrived: until it has, who may change cameras isn't known. */
+  /**
+   * Whether who may change cameras is known: protection isn't on this printer
+   * (no `muon_protection`), or its status has arrived. It fails closed: where
+   * protection exists and its status hasn't arrived (or was unreadable) nobody
+   * is offered Add a camera or the settings, only a way to ask again.
+   */
   get protectionKnown (): boolean {
-    return this.$store.state.protection?.status != null
+    const protection = this.$store.state.protection
+    return protection?.supported !== true || protection?.status != null
+  }
+
+  /** The status didn't arrive in time: say so, with Retry, rather than wait for ever. */
+  accessFailed = false
+  private accessTimer: number | null = null
+
+  watchAccess () {
+    if (this.accessTimer !== null) window.clearTimeout(this.accessTimer)
+    this.accessFailed = false
+    this.accessTimer = window.setTimeout(() => { this.accessFailed = !this.protectionKnown }, 3000)
+  }
+
+  retryAccess () {
+    this.$store.dispatch('protection/init')
+    this.watchAccess()
+  }
+
+  /** Unknown (on this page, or over its settings): start the clock for the error and Retry. */
+  @Watch('protectionKnown', { immediate: true })
+  onProtectionKnown (known: boolean) {
+    if (known) this.accessFailed = false
+    else this.watchAccess()
+  }
+
+  @Watch('manage', { immediate: true })
+  onManage (manage: string | null) {
+    if (manage !== null) this.labelDialog()
+  }
+
+  /** v-dialog puts its role on its own content element, which a label inside it can't reach: name it once it is drawn. */
+  labelDialog () {
+    this.$nextTick(() => {
+      const box = this.$refs.manageBox as HTMLElement | undefined
+      box?.closest('[role="dialog"]')?.setAttribute('aria-labelledby', 'camera-manage-title')
+    })
   }
 
   closeManage () {
@@ -480,6 +550,7 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   }
 
   beforeDestroy () {
+    if (this.accessTimer !== null) window.clearTimeout(this.accessTimer)
     cameraPage.subtitle = ''
     EventBus.bus.$off('camera-snapshot', this.snapshot)
     EventBus.bus.$off('camera-fullscreen', this.fillScreen)
@@ -587,6 +658,11 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
 </script>
 
 <style lang="scss" scoped>
+  .camera-manage--full {
+    max-height: none !important;
+    border-radius: 0 !important;
+  }
+
   .camera-manage {
     display: flex;
     flex-direction: column;
