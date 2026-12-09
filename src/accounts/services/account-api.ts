@@ -341,6 +341,9 @@ export const accountsApi = {
   /** The second factor travels inside `reauth`, not beside the body (the console's make route). */
   createToken: (body: CreateAccountTokenBody, reauth: ReauthBody = {}) =>
     req<CreatedAccountToken>('POST', '/v1/tokens', Object.keys(reauth).length ? { ...body, reauth } : body),
+  /** A new secret for the same token; the old one keeps working for `graceHours` (0 to 168). The answer carries the new secret once. */
+  rotateToken: (id: string, graceHours: number, reauth: ReauthBody = {}) =>
+    req<CreatedAccountToken>('POST', `/v1/tokens/${encodeURIComponent(id)}/rotate`, Object.keys(reauth).length ? { grace_hours: graceHours, reauth } : { grace_hours: graceHours }),
   revokeToken: (id: string) => req<{ id: string, revoked: boolean }>('DELETE', `/v1/tokens/${encodeURIComponent(id)}`),
 
   connectedApps: async () => (await req<{ apps: AccountConnectedApp[] }>('GET', '/v1/me/connected-apps')).apps ?? [],

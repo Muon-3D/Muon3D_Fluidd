@@ -12,6 +12,7 @@ const SECRET = 'mpat_SECRETSECRETSECRETSECRETSECRETSECRETSECRET1'
 const api = vi.hoisted(() => ({
   tokens: vi.fn(),
   createToken: vi.fn(),
+  rotateToken: vi.fn(),
   revokeToken: vi.fn()
 }))
 
@@ -87,6 +88,7 @@ describe('API & tokens page', () => {
     api.tokens.mockResolvedValue({ tokens: [token()], limit: 25 })
     api.createToken.mockResolvedValue({ ...token(), token: SECRET } as CreatedAccountToken)
     api.revokeToken.mockResolvedValue({ id: 't1', revoked: true })
+    api.rotateToken.mockResolvedValue({ ...token(), token: SECRET, grace_until: Math.floor(Date.now() / 1000) + 86_400 } as CreatedAccountToken)
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -227,5 +229,32 @@ describe('API & tokens page', () => {
     await w.find(tid('tokens-revoke-confirm')).trigger('click')
     await settle()
     expect(api.revokeToken).toHaveBeenCalledWith('t1')
+  })
+
+  it('rotates: asks how long the old secret keeps working, then shows the new one once', async () => {
+    const w = await mountPage()
+    await w.find(tid('token-rotate-t1')).trigger('click')
+    await settle()
+    expect(document.body.textContent).toContain('Rotate “ci-laptop”?')
+    await w.find(tid('tokens-rotate-confirm')).trigger('click')
+    await settle()
+    expect(api.rotateToken).toHaveBeenCalledTimes(1)
+    expect(api.rotateToken.mock.calls[0][0]).toBe('t1')
+    expect(api.rotateToken.mock.calls[0][1]).toBe(24)
+    expect(w.find(tid('tokens-secret')).text()).toBe(SECRET)
+    expect(w.find(tid('tokens-old-secret')).text()).toContain('Works until')
+    w.destroy()
+    expect(document.body.innerHTML).not.toContain(SECRET)
+  })
+
+  it('refuses a grace period the console would refuse', async () => {
+    const w = await mountPage()
+    await w.find(tid('token-rotate-t1')).trigger('click')
+    await settle()
+    await w.find(tid('tokens-grace')).setValue('200')
+    expect(w.find(tid('tokens-rotate-confirm')).attributes('aria-disabled')).toBe('true')
+    expect(document.body.textContent).toContain('from 0 to 168')
+    await w.find(tid('tokens-grace')).setValue('0')
+    expect(w.find(tid('tokens-rotate-confirm')).attributes('aria-disabled')).toBeUndefined()
   })
 })

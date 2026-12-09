@@ -50,6 +50,24 @@ export const DEFAULT_EXPIRY_DAYS = 90
 export const MAX_EXPIRY_DAYS = 365
 export const NAME_MAX = 60
 
+/** How long the old secret keeps working after a rotation: the console takes 0 to 168 hours. */
+export const GRACE_DEFAULT_HOURS = 24
+export const GRACE_MAX_HOURS = 168
+
+export function graceError (hours: number): string {
+  return Number.isInteger(hours) && hours >= 0 && hours <= GRACE_MAX_HOURS ? '' : `Enter a whole number of hours from 0 to ${GRACE_MAX_HOURS}.`
+}
+
+/** "Until 14:30 tomorrow" style line for the old secret, from the grace end the console gives in seconds. */
+export function graceEndText (graceUntil: number | null | undefined, now: number = Date.now()): string {
+  if (!graceUntil) return 'Stopped'
+  const end = new Date(graceUntil * 1000)
+  const time = end.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  const days = Math.round((new Date(end).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000)
+  const day = days === 0 ? 'today' : days === 1 ? 'tomorrow' : end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return `Works until ${time} ${day}`
+}
+
 export interface TokenChoice {
   apps: TokenAppId[]
   permissions: string[]

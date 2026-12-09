@@ -72,6 +72,15 @@
                 </td>
                 <td class="tok-act">
                   <AButton
+                    v-if="!row.ended"
+                    size="sm"
+                    write
+                    :data-tid="`token-rotate-${row.id}`"
+                    @click="openRotate(row.token)"
+                  >
+                    Rotate
+                  </AButton>
+                  <AButton
                     size="sm"
                     variant="danger"
                     write
@@ -104,8 +113,8 @@
     <!-- 6.7′ Create, then 6.7″ the token, shown once -->
     <ASheet
       :open="sheet !== null"
-      :title="fresh ? 'Copy your token now' : 'Create a token'"
-      :eyebrow="fresh ? 'New token · Created' : 'New token'"
+      :title="fresh ? (rotatedName ? 'Copy your new secret now' : 'Copy your token now') : 'Create a token'"
+      :eyebrow="fresh ? (rotatedName ? 'Rotated' : 'New token · Created') : 'New token'"
       :width="600"
       :before-close="beforeClose"
       @close="closeSheet"
@@ -252,6 +261,12 @@
           <dd>{{ freshSummary }}</dd>
           <dt>Expires</dt>
           <dd>{{ freshExpires }}</dd>
+          <template v-if="rotatedName">
+            <dt>Old secret</dt>
+            <dd data-tid="tokens-old-secret">
+              {{ graceLine }}
+            </dd>
+          </template>
         </dl>
         <span class="tok-label">Try it</span>
         <pre
@@ -312,6 +327,50 @@
     </ASheet>
 
     <ADialog
+      :open="rotating !== null"
+      eyebrow="Rotate token"
+      :title="rotating ? `Rotate “${rotating.name}”?` : ''"
+      @close="rotating = null"
+    >
+      <p>You get a new secret, shown once. The token keeps its name, what it can do and when it ends.</p>
+      <label
+        class="tok-label"
+        for="tok-grace"
+      >Keep the old secret working for (hours)</label>
+      <input
+        id="tok-grace"
+        v-model="grace"
+        class="tok-input"
+        type="number"
+        min="0"
+        :max="graceMax"
+        inputmode="numeric"
+        data-tid="tokens-grace"
+      >
+      <span
+        class="tok-note"
+        data-tid="tokens-grace-help"
+      >{{ graceFieldError || 'Gives you time to change it in your scripts. 0 stops the old secret now.' }}</span>
+      <template #actions>
+        <AButton
+          data-dialog-cancel
+          @click="rotating = null"
+        >
+          Cancel
+        </AButton>
+        <AButton
+          variant="primary"
+          :loading="rotatingBusy"
+          :disabled="Boolean(graceFieldError)"
+          data-tid="tokens-rotate-confirm"
+          @click="rotate"
+        >
+          Rotate
+        </AButton>
+      </template>
+    </ADialog>
+
+    <ADialog
       :open="revoking !== null"
       eyebrow="Revoke token"
       :title="revoking ? `Revoke “${revoking.name}”?` : ''"
@@ -355,6 +414,10 @@ import {
   DEFAULT_EXPIRY_DAYS,
   endsOn,
   EXPIRY_CHOICES,
+  GRACE_DEFAULT_HOURS,
+  GRACE_MAX_HOURS,
+  graceEndText,
+  graceError,
   expiryText,
   lastUsedText,
   needsSecondFactor,
@@ -418,6 +481,14 @@ export default defineComponent({
     const confirmingClose = ref(false)
     const secretEl = ref<HTMLElement>()
     let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+    const rotating = ref<AccountToken | null>(null)
+    const rotatingBusy = ref(false)
+    const grace = ref(String(GRACE_DEFAULT_HOURS))
+    /** Set while the sheet shows a rotated secret rather than a new token. */
+    const rotatedName = ref('')
+    const graceLine = ref('')
+    const graceFieldError = computed(() => graceError(grace.value.trim() === '' ? Number.NaN : Number(grace.value)))
 
     const revoking = ref<AccountToken | null>(null)
     const revokingBusy = ref(false)
@@ -545,6 +616,8 @@ export default defineComponent({
     /** The secret is gone once the sheet closes: state, selection and timers. */
     function forget () {
       fresh.value = null
+      rotatedName.value = ''
+      graceLine.value = ''
       copied.value = false
       copyFailed.value = false
       confirmingClose.value = false
@@ -587,6 +660,39 @@ export default defineComponent({
       if (!fresh.value) return
       event.preventDefault()
       event.returnValue = ''
+    }
+
+    function openRotate (token: AccountToken) {
+      grace.value = String(GRACE_DEFAULT_HOURS)
+      rotating.value = token
+    }
+
+    async function rotate () {
+      const target = rotating.value
+      if (!target || graceFieldError.value || rotatingBusy.value) return
+      rotatingBusy.value = true
+      try {
+        const hours = Number(grace.value)
+        const made = await page.withReauth(
+          reauth => accountsApi.rotateToken(target.id, hours, reauth),
+          'Confirm it’s you to rotate this token.'
+        )
+        if (!made) return
+        rotating.value = null
+        copied.value = false
+        copyFailed.value = false
+        confirmingClose.value = false
+        rotatedName.value = target.name
+        graceLine.value = graceEndText(made.grace_until)
+        fresh.value = made
+        sheet.value = 'make'
+        await load()
+      } catch (err) {
+        if (isUnauthorized(err)) return redirectToSignIn()
+        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't rotate the token." })
+      } finally {
+        rotatingBusy.value = false
+      }
     }
 
     async function revoke () {
@@ -657,6 +763,15 @@ export default defineComponent({
       copyKey,
       confirmingClose,
       secretEl,
+      rotating,
+      rotatingBusy,
+      grace,
+      graceMax: GRACE_MAX_HOURS,
+      graceFieldError,
+      rotatedName,
+      graceLine,
+      openRotate,
+      rotate,
       revoking,
       revokingBusy,
       load,
