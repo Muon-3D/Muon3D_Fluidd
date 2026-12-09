@@ -18,6 +18,19 @@
         </dd>
       </template>
     </dl>
+    <p
+      class="pa-open__hint"
+      data-tid="pa-openness-hint"
+    >
+      Open by default; locking down is optional.
+      <router-link
+        v-if="owner"
+        :to="securityTo"
+        data-tid="pa-openness-security"
+      >
+        Change in Security
+      </router-link>
+    </p>
   </div>
 </template>
 
@@ -27,6 +40,8 @@ import type { AccessState } from '@/services/muon-access/api'
 import { parsePermissions, permissionsPath } from '@/services/permissions/api'
 import { currentPreset, type PresetState } from '@/services/permissions/presets'
 import { opennessOf, type Openness } from '@/services/people-access/openness'
+import { scopedPath } from '@/router/printerPagePaths'
+import { activeSlug } from '@/services/printer-pages'
 
 /**
  * A read-only line of plain words under "Who can get in": entry, the
@@ -38,6 +53,13 @@ import { opennessOf, type Openness } from '@/services/people-access/openness'
 export default class OpennessSummary extends Vue {
   @Prop({ type: Object, required: true }) readonly state!: AccessState
   @Prop({ type: Boolean, default: false }) readonly managed!: boolean
+
+  /** Only the owner is offered the Security tab's controls (Open, Protected, Locked-down). */
+  @Prop({ type: Boolean, default: false }) readonly owner!: boolean
+
+  get securityTo () {
+    return { path: scopedPath('/settings', activeSlug()), hash: '#security' }
+  }
 
   preset: PresetState | null = null
   token = 0
@@ -71,6 +93,17 @@ export default class OpennessSummary extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  .pa-open__hint {
+    margin: 8px 0 0;
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+
+    a {
+      margin-left: 6px;
+      color: var(--m3d-accent, #3b82f6);
+    }
+  }
+
   .pa-open {
     padding: 12px 14px;
     border-radius: 14px;
