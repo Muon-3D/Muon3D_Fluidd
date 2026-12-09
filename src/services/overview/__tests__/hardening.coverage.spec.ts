@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { firstLayerAllowed, readNudgeEntry } from '../nudges'
-import { HEATER_DEADBAND_C, chartLines, chartWindows, defaultChartWindow, filamentFact, heaterTile, longDuration } from '../model'
+import { HEATER_DEADBAND_C, HEATER_HOT_WARN_C, chartLines, chartWindows, defaultChartWindow, filamentFact, heaterTile, longDuration } from '../model'
 import { historyPath, observedEvents, retainedSamples, sampleAt } from '../timeline'
 
 describe('Overview hardening branches', () => {
@@ -58,5 +58,29 @@ describe('Overview hardening branches', () => {
     expect(heaterTile(217, 215).status).toBe('at temperature')
     expect(heaterTile(212.9, 215).status).toBe('heating')
     expect(heaterTile(217.1, 215).status).toBe('cooling')
+  })
+
+  it('heaterTile: off but hot reads Cooling above HEATER_HOT_WARN_C, with hysteresis (KAN-9460 follow-up)', () => {
+    expect(HEATER_HOT_WARN_C).toBe(50)
+    expect(heaterTile(51, 0).status).toBe('cooling')
+    expect(heaterTile(50, 0).status).toBe('off')
+    expect(heaterTile(49, 0).status).toBe('off')
+    expect(heaterTile(51, 0).target).toBe(0)
+    // Already showing: holds down to 50 - 2, so noise at the line does not flicker.
+    expect(heaterTile(49, 0, 22, true).status).toBe('cooling')
+    expect(heaterTile(48.1, 0, 22, true).status).toBe('cooling')
+    expect(heaterTile(48, 0, 22, true).status).toBe('off')
+    // A heater with a target is judged by the target, hot or not.
+    expect(heaterTile(80, 215).status).toBe('heating')
+  })
+
+  it('heaterTile: a NaN or missing reading is unknown, never a colour (KAN-9475)', () => {
+    expect(heaterTile(NaN, 215).status).toBe('unknown')
+    expect(heaterTile(NaN, 0).status).toBe('unknown')
+    expect(heaterTile(undefined as unknown as number, 215).status).toBe('unknown')
+    expect(heaterTile(NaN, NaN).status).toBe('unknown')
+    // A missing target with a good reading is off (or hot), not NaN.
+    expect(heaterTile(30, NaN)).toMatchObject({ status: 'off', target: 0 })
+    expect(heaterTile(80, undefined as unknown as number).status).toBe('cooling')
   })
 })
