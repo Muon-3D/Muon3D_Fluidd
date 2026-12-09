@@ -208,3 +208,21 @@ forEachTheme(theme => {
     expect(state.loggedOut).toBe(1)
   })
 })
+
+// KAN-9488: a visitor with no session who opens an account page is sent to sign-in, with this page (query and
+// hash) as the return, rather than left on an error card.
+test('a signed-out visit to an account page goes to sign-in with the page as its return', async ({ page }) => {
+  const state = new AccountsFake()
+  state.accounts = []
+  state.signedIn = undefined
+  await serveAccounts(page, state)
+  await page.route('**/vendor/muon3d-scenes/element.js', route => route.abort())
+  // The session has ended: the account service answers 401 to the page's own data.
+  await page.route('**/v1/me/preferences', route => route.fulfill({ status: 401, contentType: 'application/problem+json', body: JSON.stringify({ type: 'about:blank', title: 'Unauthorized', status: 401, code: 'unauthorized' }) }))
+  await page.goto('/account/privacy?export=tok1#delete')
+  await page.waitForURL(/\/signin\?/, { timeout: 12_000 })
+  const url = new URL(page.url())
+  expect(url.pathname).toBe('/signin')
+  expect(url.searchParams.get('client')).toBe('accounts')
+  expect(url.searchParams.get('return')).toBe('/account/privacy?export=tok1#delete')
+})

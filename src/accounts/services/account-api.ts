@@ -204,7 +204,7 @@ export function isUnauthorized (error: unknown): boolean {
 }
 
 export function redirectToSignIn (go: (url: string) => void = url => window.location.assign(url)): void {
-  const ret = `${window.location.pathname}${window.location.search}`
+  const ret = `${window.location.pathname}${window.location.search}${window.location.hash}`
   go(`/signin?client=accounts&return=${encodeURIComponent(ret)}`)
 }
 

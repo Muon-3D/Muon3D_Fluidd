@@ -9,6 +9,7 @@ import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { accountLinksExternal, accountPageUrl } from '@/services/account/links'
+import { carriedQueryAndHash, withQueryAndHash } from '@/services/account/redirect-suffix'
 import Updating from '@/views/Updating.vue'
 import { isStaleChunkError, reloadForNewBuild } from '@/util/stale-build'
 
@@ -449,10 +450,10 @@ const routes: Array<RouteConfig> = [
     component: () => import('@/views/Account.vue'),
     beforeEnter: (to, _from, next) => {
       const section = (to.params.section || '').toLowerCase()
-      const target = accountPageUrl(section)
+      const target = withQueryAndHash(accountPageUrl(section), carriedQueryAndHash(to))
       // Sections the accounts host has no page for stay in Control (their
       // target is a local `/account/...` path, not the accounts host).
-      if (accountLinksExternal() && section !== 'appearance' && /^https?:\/\//.test(target)) {
+      if (accountLinksExternal() && section !== 'appearance' && /^https?:\/\//.test(accountPageUrl(section))) {
         window.location.replace(target)
         return next(false)
       }

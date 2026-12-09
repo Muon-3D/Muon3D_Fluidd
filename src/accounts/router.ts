@@ -1,7 +1,8 @@
 import Vue from 'vue'
 import VueRouter, { type RouteConfig } from 'vue-router'
+import { carriedQueryAndHash } from '@/services/account/redirect-suffix'
 import NotFound from '@/accounts/views/NotFound.vue'
-import { CONTROL_URL } from './services/links'
+import { controlOrigin } from './services/links'
 
 Vue.use(VueRouter)
 
@@ -23,8 +24,10 @@ const routes: RouteConfig[] = [
   {
     path: '/account/appearance',
     name: 'AccountAppearanceRedirect',
-    beforeEnter () {
-      window.location.replace(`${CONTROL_URL}/account/appearance`)
+    beforeEnter (to, _from, next) {
+      // Appearance lives in Control: keep any query and hash, and use this host's Control, not always production.
+      window.location.replace(`${controlOrigin()}/account/appearance${carriedQueryAndHash(to)}`)
+      next(false)
     }
   },
   {

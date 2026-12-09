@@ -646,8 +646,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   // A phone's bar: the signed-out Sign in + ⋯ account items widened the actions
   // past what the wordmark can sit beside, so every item steps down a size
-  // (the wordmark itself keeps its 18px).
-  .app-header--phone {
+  // (the wordmark itself keeps its 18px). Only this signed-out state (2.8); every other
+  // phone header keeps its normal sizing.
+  .app-header--phone:has(.muon-account__sign-in) {
     .app-header__actions {
       gap: 2px;
 

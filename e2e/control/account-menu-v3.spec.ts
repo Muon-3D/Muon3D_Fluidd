@@ -58,6 +58,23 @@ for (const theme of THEMES) {
       await expectNoA11yViolations(page, { include: '[role="menu"][aria-label="Account"]' })
       await attachShot(page, info, `control-menu-signed-out-${theme}`)
     })
+
+    // KAN-9488: the 2.8 phone bar (Sign in and the overflow) fits inside 390 px, nothing clipped or overflowing.
+    test(`2.8 Sign in and the overflow fit inside 390 px on a phone (${theme})`, async ({ page, isMobile }) => {
+      test.skip(!isMobile, 'phone only')
+      await page.goto('/')
+      await ready(page)
+      const width = page.viewportSize()!.width
+      expect(width).toBeLessThanOrEqual(390)
+      for (const tid of ['topbar-sign-in', 'account-more']) {
+        const box = await page.locator(`[data-tid="${tid}"]:visible`).first().boundingBox()
+        expect(box, tid).not.toBeNull()
+        expect(box!.x, `${tid} left edge`).toBeGreaterThanOrEqual(0)
+        expect(box!.x + box!.width, `${tid} right edge`).toBeLessThanOrEqual(width)
+        expect(box!.width, `${tid} is a real target`).toBeGreaterThanOrEqual(28)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+    })
   })
 
   test.describe(`signed in (${theme})`, () => {
