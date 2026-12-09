@@ -6,6 +6,7 @@
  * time. It belongs to the account and the console session it was asked with: a new sign-in
  * (or a refreshed session token) asks again.
  */
+import consola from 'consola'
 import { CloudError, cloudApi, storedToken } from '@/services/muon-cloud/api'
 import { confirmedAccountId, onAccountCleared } from '@/services/muon-cloud/account-events'
 import { LibraryError, MODELS_AUDIENCE, notSignedIn, type AssertionProvider } from './api'
@@ -19,6 +20,12 @@ export interface AssertionAnswer {
   expires_at: number;
 }
 
+/** How long a refusal the console will go on giving is remembered (KAN-9450). */
+export const REFUSED_COOLDOWN_MS = 10 * 60_000
+
+/** The console's reason code for a refusal that asking again does not change: its clients registry lacks the audience. */
+export const INSUFFICIENT_SCOPE = 'insufficient_scope'
+
 export interface AssertionCacheOptions {
   /** Asks the console for a new one. */
   fetch: () => Promise<AssertionAnswer>;
@@ -30,6 +37,14 @@ export interface AssertionCacheOptions {
    */
   account?: () => string | null;
   now?: () => number;
+  /**
+   * Whether a failure is one the console will keep giving (a 403 `insufficient_scope`). It is remembered for
+   * `cooldownMs` for this account and session, answered to every caller without asking, and reported once.
+   */
+  refused?: (error: unknown) => boolean;
+  /** Called once when a refusal is first remembered for an account and session. */
+  onRefused?: (error: unknown) => void;
+  cooldownMs?: number;
 }
 
 /** What the slicer's bridge hands over: the assertion and when it stops working (milliseconds since the epoch). */
@@ -48,6 +63,9 @@ export interface AssertionCache extends AssertionProvider {
 export function createAssertionCache (options: AssertionCacheOptions): AssertionCache {
   const now = options.now ?? Date.now
   let kept: { key: string, assertion: string, expiresAt: number } | null = null
+  let refusal: { key: string, until: number, error: unknown } | null = null
+  let reported: string | null = null
+  const cooldown = options.cooldownMs ?? REFUSED_COOLDOWN_MS
   let asking: { key: string, promise: Promise<ExpiringAssertion> } | null = null
   // Bumped by every clear: an ask that was started before one never keeps its answer.
   let generation = 0
@@ -70,6 +88,7 @@ export function createAssertionCache (options: AssertionCacheOptions): Assertion
     if (kept && kept.key === key && now() < kept.expiresAt - REFRESH_BEFORE_MS) {
       return Promise.resolve({ assertion: kept.assertion, expiresAt: kept.expiresAt })
     }
+    if (refusal && refusal.key === key && now() < refusal.until) return Promise.reject(refusal.error)
     if (asking && asking.key === key) return asking.promise
     const started = generation
     const mine = {
@@ -82,6 +101,15 @@ export function createAssertionCache (options: AssertionCacheOptions): Assertion
         // Asked for an account that has left meanwhile: it is answered to whoever asked, never kept for the next.
         if (generation === started && keyNow() === key) kept = { key, ...got }
         return got
+      }, (error): never => {
+        if (options.refused?.(error) && generation === started && keyNow() === key) {
+          refusal = { key, until: now() + cooldown, error }
+          if (reported !== key) {
+            reported = key
+            options.onRefused?.(error)
+          }
+        }
+        throw error
       }).finally(() => {
         if (asking === mine) asking = null
       })
@@ -99,9 +127,20 @@ export function createAssertionCache (options: AssertionCacheOptions): Assertion
     clear () {
       generation++
       kept = null
+      refusal = null
+      reported = null
       asking = null
     }
   }
+}
+
+/** The console's reason code on a 403 (`{ code }`, `{ error: code }` or `{ error: { code } }`), or undefined. */
+function refusalReason (error: CloudError): string | undefined {
+  if (error.status !== 403) return undefined
+  const body = error.body as { code?: unknown, error?: unknown }
+  const inner = (body?.error as { code?: unknown } | null)?.code
+  const found = [error.code, body?.code, body?.error, inner].find(value => typeof value === 'string' && value)
+  return found as string | undefined
 }
 
 /** The console's refusal as the Library's: a session that has ended is `not-signed-in`. */
@@ -112,7 +151,7 @@ export async function consoleAssertion (audience: string = MODELS_AUDIENCE): Pro
     if (error instanceof CloudError) {
       if (error.status === 401) throw notSignedIn()
       if (error.status === 0) throw new LibraryError('offline', 'The Muon3D service could not be reached.')
-      throw new LibraryError('console', error.message, error.status)
+      throw new LibraryError('console', error.message, error.status, refusalReason(error))
     }
     throw error
   }
@@ -126,7 +165,10 @@ export const modelsAssertion = createAssertionCache({
   fetch: () => consoleAssertion(),
   session: storedToken,
   // Null while the stored token is not the one /me confirmed for the account on screen (account-events.ts).
-  account: () => confirmedAccountId(storedToken())
+  account: () => confirmedAccountId(storedToken()),
+  // A missing `models` client at the console is refused for good: remember it, ask no more, and say so once.
+  refused: error => error instanceof LibraryError && error.status === 403 && error.reason === INSUFFICIENT_SCOPE,
+  onRefused: error => consola.warn('The console will not give the Library an assertion (insufficient_scope); not asking again for 10 minutes.', error instanceof Error ? error.message : '')
 })
 
 onAccountCleared(() => modelsAssertion.clear())

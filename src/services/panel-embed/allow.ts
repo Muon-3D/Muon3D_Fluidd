@@ -168,7 +168,7 @@ export const AUX_METHODS: readonly AuxMethod[] = ['GET', 'POST', 'PUT', 'PATCH',
  * calibration or a hand-written move never goes through here.
  */
 export const GCODE_WORDS: ReadonlySet<string> = new Set([
-  'M106', 'M107', 'M220', 'M221', 'SET_FAN_SPEED', 'SET_LED', 'SAVE_VARIABLE'
+  'M106', 'M107', 'M220', 'M221', 'SET_FAN_SPEED', 'SET_LED', 'SAVE_VARIABLE', 'MUON_SET_FILAMENT', 'MUON_CLEAR_FILAMENT'
 ])
 
 const GCODE_REFUSED = "Control doesn't run that G-code from the screen. Use the screen's own buttons."
@@ -195,11 +195,46 @@ function saveVariableOk (line: string): boolean {
   return /^muon_[a-z0-9_]+$/i.test(name)
 }
 
+/**
+ * MUON_SET_FILAMENT's parameters, the same patterns as Klipper's own client_allow (Muon3D_Klipper #192, ca505c07),
+ * anchored here: MATERIAL "[A-Za-z0-9_+.-]{1,16}", COLOUR "#?[0-9A-Fa-f]{6}", NAME "[A-Za-z0-9 _+.(),/&:-]{0,40}",
+ * SOURCE "user|spool|file". Klipper upper-cases the command word and the parameter names, so they are compared
+ * upper-case; the values are checked exactly as written.
+ */
+const FILAMENT_PARAMS: Record<string, RegExp> = {
+  MATERIAL: /^[A-Za-z0-9_+.-]{1,16}$/,
+  COLOUR: /^#?[0-9A-Fa-f]{6}$/,
+  NAME: /^[A-Za-z0-9 _+.(),/&:-]{0,40}$/,
+  SOURCE: /^(?:user|spool|file)$/
+}
+
+/** MUON_SET_FILAMENT: MATERIAL required, COLOUR/NAME/SOURCE optional, each once, no other key, no free text, no comment. */
+function setFilamentOk (line: string): boolean {
+  const m = /^MUON_SET_FILAMENT((?:\s+[A-Za-z_]+=(?:"[^"]*"|[^\s"';*]+))*)\s*$/i.exec(line.trim())
+  if (!m) return false
+  const seen = new Set<string>()
+  for (const t of m[1].matchAll(/([A-Za-z_]+)=(?:"([^"]*)"|(\S+))/g)) {
+    const key = t[1].toUpperCase()
+    const value = t[2] ?? t[3]
+    if (seen.has(key) || !FILAMENT_PARAMS[key]?.test(value)) return false
+    seen.add(key)
+  }
+  return seen.has('MATERIAL')
+}
+
+/** MUON_CLEAR_FILAMENT takes no argument at all. */
+function clearFilamentOk (line: string): boolean {
+  return /^MUON_CLEAR_FILAMENT$/i.test(line.trim())
+}
+
 /** Why a raw G-code script from the screen is not run, '' when it may: every line's command word must be in GCODE_WORDS. */
 export function gcodeRefusal (script: unknown): string {
   if (typeof script !== 'string' || !script.trim() || script.length > 500) return 'That is not a G-code line Control can run.'
   const lines = script.split(/[\r\n]+/)
   if (lines.length > 8) return GCODE_REFUSED
+  // A filament macro runs alone: one line, nothing chained with it.
+  const live = lines.filter(l => l.split(';')[0].trim())
+  if (live.length > 1 && live.some(l => /^MUON_(SET|CLEAR)_FILAMENT\b/i.test(l.trim()))) return GCODE_REFUSED
   for (const line of lines) {
     const word = gcodeWord(line)
     if (!word) {
@@ -209,6 +244,9 @@ export function gcodeRefusal (script: unknown): string {
     if (!GCODE_WORDS.has(word)) return GCODE_REFUSED
     // The screen's own saved variables only (the material colour and the like), never another.
     if (word === 'SAVE_VARIABLE' && !saveVariableOk(line)) return GCODE_REFUSED
+    // The filament macros: their own parameters only, the patterns Klipper's client_allow checks.
+    if (word === 'MUON_SET_FILAMENT' && !setFilamentOk(line)) return GCODE_REFUSED
+    if (word === 'MUON_CLEAR_FILAMENT' && !clearFilamentOk(line)) return GCODE_REFUSED
   }
   return ''
 }

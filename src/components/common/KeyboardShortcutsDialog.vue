@@ -90,6 +90,7 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import { EventBus } from '@/eventBus'
 import BrowserMixin from '@/mixins/browser'
+import { searchLabel } from '@/services/flags'
 import { SECTIONS } from '@/router/printerSections'
 import { eventTargetIsContentEditable, keyboardEventToKeyboardShortcut } from '@/util/event-helpers'
 
@@ -137,7 +138,7 @@ export default class KeyboardShortcutsDialog extends Mixins(BrowserMixin) {
         title: 'Anywhere',
         rows: [
           { keys: ['?'], what: 'This sheet' },
-          { keys: this.commandKeys, what: 'Search or run a command' },
+          { keys: this.commandKeys, what: searchLabel(this.$store.getters['config/getHostConfig']) },
           { keys: ['G', 'P'], what: 'All printers' },
           { keys: ['G', 'B'], what: 'Your Library' },
           { keys: ['G', 'A'], what: 'Your account' },

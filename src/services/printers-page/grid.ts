@@ -223,7 +223,7 @@ export function cardStatePill (tile: PrinterTile, nowMs: number = Date.now()): {
       const seen = formatLastSeen(tile.entry.cloud?.last_seen, nowMs)
       return { label: seen ? `Offline · ${seen}` : 'Offline', tone: 'off' }
     }
-    case 'unreachable': return { label: 'Offline', tone: 'off' }
+    case 'unreachable': return { label: tile.stalled ? 'Not reachable' : 'Offline', tone: 'off' }
     default: return { label: tile.label, tone: tile.tone }
   }
 }

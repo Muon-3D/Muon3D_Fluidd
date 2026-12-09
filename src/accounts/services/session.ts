@@ -138,3 +138,42 @@ export function signInIssue (error: unknown, allowLimit = true): AuthIssue {
   }
   return { kind: 'server' }
 }
+
+let leaving = false
+
+/**
+ * Clears any stored bearer tokens on this origin, then makes the ONE navigation
+ * of an accounts-host sign-out: a hidden same-origin form POST to the console's
+ * `/logout` (mirroring Control's `signOutCentral`) — the console only ends the
+ * session on POST; a GET merely redirects to `/sign-out`, a page this router
+ * has not got. No `client_id`/`post_logout_redirect_uri`: no accounts client
+ * with a registered post-logout redirect URI is named in the code.
+ */
+export async function signOut (doc: Document = document): Promise<void> {
+  if (leaving) return
+  leaving = true
+  try {
+    window.localStorage.removeItem('muon.cloud.token')
+    window.localStorage.removeItem('muon.cloud.refresh')
+  } catch {
+    // Storage may be unavailable in restricted contexts.
+  }
+  let form: HTMLFormElement | null = null
+  try {
+    form = doc.createElement('form')
+    form.method = 'POST'
+    form.action = '/logout'
+    form.style.display = 'none'
+    doc.body.appendChild(form)
+    form.submit()
+  } catch (error) {
+    // Navigation never started: let a later click try again.
+    leaving = false
+    form?.remove()
+    throw error
+  }
+}
+
+export function resetSignOutForTests () {
+  leaving = false
+}

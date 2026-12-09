@@ -162,14 +162,14 @@
         </nav>
 
         <div
-          v-if="!dirLoaded && loadError"
+          v-if="!dirLoaded && (loadError || listFailed)"
           class="jobs__empty"
           role="alert"
           data-tid="jobs-error"
         >
           <span class="jobs__empty-icon"><frame-icon name="jobs" /></span>
-          <b>Couldn't load the files on {{ printerName }}</b>
-          <span>{{ loadError }}</span>
+          <b>Couldn't load the file list</b>
+          <span>{{ loadError || `${printerName} did not answer.` }}</span>
           <button
             v-if="socketConnected"
             type="button"
@@ -690,8 +690,10 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
     // Pictures that gave up while Jobs was last open get another go.
     retryFailedThumbnails()
     const saved = (this.$store.getters['files/getCurrentPathByRoot'](this.root) as string | undefined) ?? ''
+    // Asks for the folder and watches for it: the listing never leaves the page on the spinner (KAN-9461).
     this.openFolder(saved.startsWith(`${this.root}/`) ? saved.slice(this.root.length + 1) : '')
-    this.loadFiles()
+    // The root's own listing is read too (fileFor, the move targets), so a saved subfolder still asks for it.
+    if (this.dir !== this.root) SocketActions.serverFilesGetDirectory(this.root, this.root)
     this.publish()
     // The store's error action carries the request, so a failed listing shows here.
     if (typeof this.$store.subscribeAction !== 'function') return
@@ -706,7 +708,15 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
 
   retryLoad () {
     this.loadError = ''
-    SocketActions.serverFilesGetDirectory(this.root, this.dir)
+    this.loadFiles()
+  }
+
+  get listPath (): string {
+    return this.dir
+  }
+
+  get wantsListing (): boolean {
+    return true
   }
 
   beforeDestroy () {
@@ -758,7 +768,8 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
     this.path = path
     // A file dropped anywhere on the page lands in the folder that's open.
     this.$store.dispatch('files/updateCurrentPathByRoot', { root: this.root, path: this.dir })
-    SocketActions.serverFilesGetDirectory(this.root, this.dir)
+    this.loadError = ''
+    this.loadFiles()
   }
 
   /** A folder's G-code count, once Fluidd has listed it. */

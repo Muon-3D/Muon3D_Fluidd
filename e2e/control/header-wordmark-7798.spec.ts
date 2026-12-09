@@ -92,7 +92,7 @@ for (const origin of ['printer-served', 'hosted'] as const) {
       }
 
       test('no Printers title in the header on All printers', async ({ page }) => {
-        await expect(page.locator('.app-header').getByText('Printers')).toHaveCount(0)
+        await expect(page.locator('.app-header').getByText('Printers', { exact: true })).toHaveCount(0)
         await expect(page.getByTestId('header-place-printers')).toHaveCount(0)
       })
 

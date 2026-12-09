@@ -15,7 +15,8 @@ const refreshPrinters = (page: Page) => page.evaluate(async () => {
 async function signOut (page: Page) {
   if (await page.getByTestId('tab-more').isVisible()) await page.getByTestId('tab-more').click()
   await page.getByRole('button', { name: 'Account', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click()
+  // On a printer's own page the row reads "Sign out of Muon3D on this page"; elsewhere "Sign out".
+  await page.getByRole('menuitem', { name: 'Sign out', exact: true }).or(page.getByRole('menuitem', { name: 'Sign out of Muon3D on this page', exact: true })).click()
   await expect(page.getByTestId('signed-out-page')).toBeVisible()
 }
 
@@ -107,7 +108,7 @@ test('console sign-out and sign-in as another account show its printers and nonb
   await expect(page.getByRole('heading', { name: 'Console sign-in' })).toBeVisible()
   await page.getByRole('link', { name: 'Sign in as Bob' }).click()
   await onlyBob(page)
-  await page.evaluate(() => (document.querySelector('#app') as any).__vue__.$router.push('/account'))
+  await page.evaluate(() => { void (document.querySelector('#app') as any).__vue__.$router.push('/account') })
   await page.getByTestId('account-nav-profile').click()
   await expect(page.getByTestId('account-profile')).toBeVisible()
   await expect(page.getByTestId('profile-email')).toHaveText('bob@example.test')

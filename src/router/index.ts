@@ -8,6 +8,7 @@ import { PRINTER_PAGE_PATHS } from './printerPagePaths'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { accountLinksExternal, accountPageUrl } from '@/services/account/links'
 import Updating from '@/views/Updating.vue'
 import { isStaleChunkError, reloadForNewBuild } from '@/util/stale-build'
 
@@ -440,10 +441,23 @@ const routes: Array<RouteConfig> = [
     }
   },
   // Your account (KAN-532): always top-level, with or without a printer open. Lazy.
+  // When the accounts host cut-over flag is enabled, redirect to accounts.muon3d.com/account
+  // except for Appearance (stays in Control) and email links (handled above).
   {
     path: '/account/:section?',
     name: 'Account (no printer)',
     component: () => import('@/views/Account.vue'),
+    beforeEnter: (to, _from, next) => {
+      const section = (to.params.section || '').toLowerCase()
+      const target = accountPageUrl(section)
+      // Sections the accounts host has no page for stay in Control (their
+      // target is a local `/account/...` path, not the accounts host).
+      if (accountLinksExternal() && section !== 'appearance' && /^https?:\/\//.test(target)) {
+        window.location.replace(target)
+        return next(false)
+      }
+      next()
+    },
     meta: {
       printerIndependent: true
     }
@@ -482,6 +496,25 @@ const routes: Array<RouteConfig> = [
     path: '/setup',
     name: 'setup',
     component: () => import('@/views/Setup.vue'),
+    meta: {
+      printerIndependent: true
+    }
+  },
+  {
+    // The start of set-up for a printer that is not set up yet (KAN-9303,
+    // frame 2.22f). `id` is the printer's 4-hex identity suffix (Moonraker
+    // /server/muon/identity, as in "Boxwood · 367A"), lowercased, compared
+    // case-insensitively. `?from=hotspot` marks arrival through the printer's
+    // own hotspot (KAN-9302 builds on it).
+    // MuonOS (KAN-9476) greps the built dist for the literal string
+    // `printers/new/:id` to switch its hotspot redirect on: keep the path one
+    // literal that starts with '/printers/new/:id', never built by concatenation
+    // or from split constants. The id must be 4 hex characters; anything else
+    // falls through to the not-found page.
+    path: '/printers/new/:id([0-9a-fA-F]{4})',
+    name: 'new-printer',
+    component: () => import('@/views/NewPrinter.vue'),
+    props: route => ({ id: route.params.id, from: route.query.from }),
     meta: {
       printerIndependent: true
     }
@@ -568,7 +601,12 @@ const router = new VueRouter({
   scrollBehavior: (to, from, savedPosition) => {
     if (savedPosition) return savedPosition
     // Settings' sections are its anchors: one opens at the top, in place of the last.
-    if (to.name === 'Settings' && from.name === 'Settings') return { x: 0, y: 0 }
+    if (to.name === 'Settings' && from.name === 'Settings') {
+      // Materials' two tabs are the same page: switching keeps where it is scrolled to.
+      const tabs = ['#presets', '#presets-yours']
+      if (to.path === from.path && tabs.includes(to.hash) && tabs.includes(from.hash)) return { x: window.scrollX, y: window.scrollY }
+      return { x: 0, y: 0 }
+    }
     if (to.hash) {
       return {
         selector: to.hash,

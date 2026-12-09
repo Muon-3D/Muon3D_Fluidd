@@ -307,7 +307,7 @@ test('the listing fails: the list says why, and Try again brings the files', asy
   const printer = await usePrinter(page, PRESETS.idleHomed())
   printer.state.failOn['server.files.get_directory'] = 'The SD card is not mounted'
   await open('/jobs')
-  await expect(page.getByTestId('jobs-error')).toContainText('Couldn\'t load the files')
+  await expect(page.getByTestId('jobs-error')).toContainText('Couldn\'t load the file list')
   await expect(page.getByTestId('jobs-error')).toContainText('The SD card is not mounted')
   delete printer.state.failOn['server.files.get_directory']
   await page.getByTestId('jobs-retry').click()

@@ -60,6 +60,28 @@ describe('allowlist', () => {
     expect(gcodeWord('  ; only a comment')).toBe('')
   })
 
+  it('runs the two filament macros only with the exact arguments Klipper client_allow takes (KAN-9485)', () => {
+    const ok = [
+      'MUON_SET_FILAMENT MATERIAL=PLA', 'MUON_SET_FILAMENT MATERIAL=PETG-CF COLOUR=E8A53B', 'MUON_SET_FILAMENT MATERIAL=PLA COLOUR="#E8A53B" NAME="Prusa Galaxy (black)" SOURCE=spool',
+      'MUON_SET_FILAMENT MATERIAL=PLA COLOUR=#e8a53b SOURCE=file', 'MUON_SET_FILAMENT MATERIAL=ABCDEFGHIJKLMNOP', 'MUON_SET_FILAMENT MATERIAL=PLA NAME=""', 'MUON_CLEAR_FILAMENT'
+    ]
+    for (const line of ok) expect(gcodeRefusal(line), line).toBe('')
+    const bad = [
+      'MUON_SET_FILAMENT', 'MUON_SET_FILAMENT COLOUR=E8A53B', 'MUON_SET_FILAMENT MATERIAL=ABCDEFGHIJKLMNOPQ', 'MUON_SET_FILAMENT MATERIAL=PLA COLOUR=E8A53', 'MUON_SET_FILAMENT MATERIAL=PLA COLOUR=GGGGGG',
+      'MUON_SET_FILAMENT MATERIAL=PLA COLOUR=##E8A53B', 'MUON_SET_FILAMENT MATERIAL=PLA SOURCE=other', 'MUON_SET_FILAMENT MATERIAL=PLA SOURCE=User', "MUON_SET_FILAMENT MATERIAL=PLA NAME=\"a'b\"",
+      'MUON_SET_FILAMENT MATERIAL=PLA NAME="x"y"', 'MUON_SET_FILAMENT MATERIAL=PLA NAME="x; G1 X5"', 'MUON_SET_FILAMENT MATERIAL=PLA NAME=' + `"${'n'.repeat(41)}"`, 'MUON_SET_FILAMENT MATERIAL="PL A"',
+      'MUON_SET_FILAMENT MATERIAL=PLA MATERIAL=ABS', 'MUON_SET_FILAMENT MATERIAL=PLA material=ABS', 'MUON_SET_FILAMENT MATERIAL=PLA LOADED=0', 'MUON_SET_FILAMENT MATERIAL=PLA COLOR=E8A53B', 'MUON_SET_FILAMENT MATERIAL=PLA E8A53B',
+      'MUON_SET_FILAMENT MATERIAL=PLA ; G1 X5', 'MUON_SET_FILAMENT MATERIAL=PLA\nG1 X5', 'MUON_SET_FILAMENT MATERIAL=PLA\nMUON_SET_FILAMENT MATERIAL=ABS', 'M106 S1\nMUON_SET_FILAMENT MATERIAL=PLA\nG28',
+      'N5 MUON_SET_FILAMENT MATERIAL=PLA', 'MUON_SET_FILAMENT MATERIAL=PLA *71', 'MUON_SET_FILAMENT MATERIAL=PLA\x00',
+      'MUON_SET_FILAMENT_X MATERIAL=PLA', 'MUON_SET_FILAMENTS MATERIAL=PLA', 'MUON_SET_FILAMENT2 MATERIAL=PLA', '_MUON_SET_FILAMENT MATERIAL=PLA', 'MUON_SET MATERIAL=PLA', 'MUON_WRITE_FILAMENT MATERIAL=PLA',
+      'MUON_CLEAR_FILAMENT X=1', 'MUON_CLEAR_FILAMENT MATERIAL=PLA', 'MUON_CLEAR_FILAMENT 1', 'MUON_CLEAR_FILAMENT ; G28', 'MUON_CLEAR_FILAMENT\nG28', 'MUON_CLEAR_FILAMENT_X', 'MUON_CLEAR_FILAMENTS', 'MUON_CLEAR_FILAMENT_'
+    ]
+    for (const line of bad) expect(gcodeRefusal(line), JSON.stringify(line)).not.toBe('')
+    // Klipper upper-cases the command word, so a lower or mixed case word is the same command and is checked the same way.
+    for (const line of ['muon_set_filament MATERIAL=PLA', 'Muon_Set_Filament material=PLA colour=E8A53B', 'muon_clear_filament', 'Muon_Clear_Filament']) expect(gcodeRefusal(line), line).toBe('')
+    for (const line of ['muon_set_filament MATERIAL=PLA SOURCE=other', 'Muon_Set_Filament', 'muon_clear_filament x=1', 'muon_set_filament_x MATERIAL=PLA', 'Muon_Clear_Filaments']) expect(gcodeRefusal(line), line).not.toBe('')
+  })
+
   it('names a refused action in plain words, never a method', () => {
     expect(refusalNote('POST /dev_mode/enter')).toBe("Developer mode is done on the printer itself. Control can't do it for you.")
     expect(refusalNote('server.muon.protection')).toContain('Changing who can use the printer')

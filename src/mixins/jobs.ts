@@ -1,4 +1,4 @@
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import OverviewMixin from './overview'
 import { SocketActions } from '@/api/socketActions'
 import type { AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
@@ -6,6 +6,12 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { jobThumbnailPath, remoteJobThumbnail, thumbnailKey } from '@/services/jobs/thumbnail'
 import { jobFacts, jobTitle, isGcodeFile, printedBefore } from '@/services/jobs/model'
+
+/** How long a file listing may take before the page says it couldn't load it (KAN-9461). The request is extended, so a big folder on a LAN is slow too; the radio is no faster. */
+export const JOBS_LIST_TIMEOUT_MS = 15000
+
+/** A listing that resolves with nothing on a socket still marked open (a route switch purges requests without a close) is asked for once more after this. */
+export const JOBS_LIST_RETRY_MS = 1000
 
 /** A G-code file on the printer, as Jobs shows it. */
 export interface JobFile {
@@ -46,8 +52,108 @@ export default class JobsMixin extends Mixins(OverviewMixin) {
     return 'gcodes'
   }
 
+  /** The folder whose listing this page waits on. */
+  get listPath (): string {
+    return this.root
+  }
+
+  /** Whether this page is showing something that needs the listing now; only then does a socket reopening reload it. */
+  get wantsListing (): boolean {
+    return false
+  }
+
+  /** The listing did not come: no answer in time, or an answer without a directory. Never the spinner (KAN-9461). */
+  listFailed = false
+
+  /** A listing has been asked for and has neither answered nor failed. */
+  listBusy = false
+
+  private listSeq = 0
+  private listTimer: ReturnType<typeof setTimeout> | null = null
+  private listRetry: ReturnType<typeof setTimeout> | null = null
+
+  get listTimeoutMs (): number {
+    return JOBS_LIST_TIMEOUT_MS
+  }
+
+  get listLoaded (): boolean {
+    return !!this.$store.getters['files/getDirectory'](this.listPath)
+  }
+
   loadFiles () {
-    SocketActions.serverFilesGetDirectory(this.root, this.root)
+    return this.listDirectory(this.listPath)
+  }
+
+  /**
+   * Asks for a folder and says so if it does not come. The socket client has no
+   * timeout of its own: a request lost, purged or never sent resolves undefined
+   * (or never), so the answer and a timer decide.
+   */
+  async listDirectory (path: string, retried = false): Promise<void> {
+    const seq = ++this.listSeq
+    this.clearListTimer()
+    this.listFailed = false
+    this.listBusy = true
+    this.listTimer = setTimeout(() => {
+      if (seq !== this.listSeq) return
+      this.listBusy = false
+      if (!this.$store.getters['files/getDirectory'](path)) this.listFailed = true
+    }, this.listTimeoutMs)
+    let result: unknown
+    try {
+      result = await SocketActions.serverFilesGetDirectory(this.root, path)
+    } catch {
+      result = undefined
+    }
+    if (seq !== this.listSeq) return
+    const have = !!this.$store.getters['files/getDirectory'](path)
+    if (have || result !== undefined || !this.socketConnected) {
+      // Answered; or the socket is not open, so the timer (and the reopening) decide.
+      if (have) {
+        this.clearListTimer()
+        this.listBusy = false
+      }
+      return
+    }
+    // The socket is open and the answer was nothing. A route switch purges the request with the socket still
+    // marked open: ask once more shortly before saying it failed.
+    this.clearListTimer()
+    if (!retried) {
+      this.listRetry = setTimeout(() => {
+        this.listRetry = null
+        if (seq === this.listSeq) this.listDirectory(path, true)
+      }, JOBS_LIST_RETRY_MS)
+      return
+    }
+    this.listBusy = false
+    this.listFailed = true
+  }
+
+  /** The directory landing, however late, ends the error and the wait. */
+  @Watch('listLoaded')
+  onListLoaded (loaded: boolean) {
+    if (!loaded) return
+    this.clearListTimer()
+    this.listFailed = false
+    this.listBusy = false
+  }
+
+  private clearListTimer () {
+    if (this.listTimer) clearTimeout(this.listTimer)
+    this.listTimer = null
+    if (this.listRetry) clearTimeout(this.listRetry)
+    this.listRetry = null
+  }
+
+  /** The socket opening (again) with no listing yet: ask once for it. */
+  @Watch('socketConnected')
+  onListSocket (open: boolean) {
+    if (open && this.wantsListing && !this.listLoaded) this.loadFiles()
+  }
+
+  beforeDestroy () {
+    this.listSeq++
+    this.clearListTimer()
   }
 
   get entries (): FileBrowserEntry[] {

@@ -4,6 +4,7 @@ import { currentAccount, onAccountCleared } from '@/services/muon-cloud/account-
 import { orgApi } from './api'
 import type { Org, OrgBrief } from './types'
 
+/** `{ account, org }`: the saved org belongs to the account that chose it and is restored only for that account (KAN-9340). */
 const ACTIVE_KEY = 'muon3d.org.active'
 
 export const orgState = Vue.observable({
@@ -23,7 +24,6 @@ let account = currentAccount().id
 
 onAccountCleared(next => {
   if (next.id === account) return
-  const previous = account
   account = next.id
   listing?.abort()
   details?.abort()
@@ -35,21 +35,32 @@ onAccountCleared(next => {
   orgState.org = null
   orgState.loading = false
   orgState.error = null
-  // After a reload `account` is still the signed-out value the module captured at import, so the first
-  // sign-in is not an account change: keep the saved org. Only a known account that left forgets it.
-  if (previous === null) return
-  try {
-    localStorage.removeItem(ACTIVE_KEY)
-  } catch {
-    // Nothing saved to clear.
-  }
+  // The saved org is left in storage: it names its account, so the same account gets it back on its next
+  // sign-in and nobody else does (a stored session refused before it was announced, or a sign-out in a page that never
+  // loaded this module, left it behind and the next account inherited it).
 })
 
+/** The saved org, only when it was chosen by the account signed in now. An old plain-string value names no account: ignored. */
 function savedOrg (): string | null {
+  const who = currentAccount().id
+  if (!who) return null
   try {
-    return localStorage.getItem(ACTIVE_KEY)
+    const raw = localStorage.getItem(ACTIVE_KEY)
+    if (!raw) return null
+    const saved = JSON.parse(raw) as { account?: unknown, org?: unknown } | null
+    return saved && typeof saved === 'object' && saved.account === who && typeof saved.org === 'string' ? saved.org : null
   } catch {
     return null
+  }
+}
+
+function saveOrg (org: string) {
+  const who = currentAccount().id
+  if (!who) return
+  try {
+    localStorage.setItem(ACTIVE_KEY, JSON.stringify({ account: who, org }))
+  } catch {
+    // The selection still works for this session.
   }
 }
 
@@ -66,11 +77,7 @@ export function setActiveOrg (id: string): Promise<void> {
   orgState.org = null
   orgState.error = null
   orgState.loading = true
-  try {
-    localStorage.setItem(ACTIVE_KEY, id)
-  } catch {
-    // The selection still works for this session.
-  }
+  saveOrg(id)
 
   detailResult = orgApi.getOrg(id, request.signal).then(org => {
     if (details === request) orgState.org = org

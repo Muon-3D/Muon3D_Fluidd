@@ -9,6 +9,11 @@ import {
   printerAccessPath,
   printerGroups,
   roleRows,
+  SHARE_LEVELS,
+  WRITABLE_SHARE_LEVELS,
+  shareLevelLabel,
+  shareLevelOf,
+  shareRoleOf,
   type GroupFacts
 } from '../model'
 
@@ -123,5 +128,27 @@ describe('where each item lives', () => {
     expect(accountRowActions('owner')).toEqual(['people'])
     expect(accountRowActions('operator')).toEqual(['open', 'leave'])
     expect(accountRowActions('viewer')).toEqual(['open', 'leave'])
+  })
+})
+
+describe('share levels (storyboard 2.20, KAN-9365)', () => {
+  it('maps the console roles to the sheet\'s words', () => {
+    expect(shareLevelLabel('viewer')).toBe('Can view')
+    expect(shareLevelLabel('operator')).toBe('Can print')
+    expect(shareLevelLabel('manager')).toBe('Can manage')
+    expect(shareLevelLabel('admin')).toBe('Can manage')
+    expect(shareLevelOf('OPERATOR')).toBe('print')
+  })
+
+  it('reads an unknown or missing role as the least, never as more than it is', () => {
+    for (const role of ['', 'owner', 'whatever', undefined, null]) expect(shareLevelOf(role)).toBe('view')
+  })
+
+  it('writes only the roles the console stores: Can view and Can print', () => {
+    expect(shareRoleOf('view')).toBe('viewer')
+    expect(shareRoleOf('print')).toBe('operator')
+    expect(shareRoleOf('manage')).toBeNull()
+    expect(WRITABLE_SHARE_LEVELS.map(l => l.label)).toEqual(['Can view', 'Can print'])
+    expect(SHARE_LEVELS.map(l => l.label)).toEqual(['Can view', 'Can print', 'Can manage'])
   })
 })

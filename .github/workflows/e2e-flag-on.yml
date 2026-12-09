@@ -8,6 +8,7 @@ name: E2E flag-on
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - 'e2e/accounts/**'
       - 'e2e/year/**'
@@ -58,12 +59,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: e2e-flag-on-${{ github.ref }}
+  group: e2e-flag-on-${{ github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'run-e2e') && 'other-label' || 'run' }}
   cancel-in-progress: true
 
 jobs:
   flag-on:
     name: Playwright flag-on (accounts, year, first paint)
+    if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e')))) }}
     runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
@@ -166,6 +168,7 @@ jobs:
 
   accounts-evidence:
     name: Accounts build evidence
+    if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e')))) }}
     runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:
@@ -281,7 +284,7 @@ jobs:
             }
             if (
               selectors.includes('body.v-application.theme--light') &&
-              /(?:^|;)\s*--m3d-accent-text\s*:\s*#287570(?:\s|;|$)/i.test(body)
+              /(?:^|;)\s*--m3d-accent-text\s*:\s*#226a65(?:\s|;|$)/i.test(body)
             ) {
               lightAccentTextRules.push(`${selector} { ${body} }`)
             }
@@ -293,10 +296,10 @@ jobs:
               `Expected --m3d-on-accent:#000 for both theme--dark (${hasDarkOnAccent}) and theme--light (${hasLightOnAccent})`
             )
           }
-          console.log('--m3d-accent-text:#287570 matching light rules:')
+          console.log('--m3d-accent-text:#226a65 matching light rules:')
           for (const r of lightAccentTextRules) console.log(' ', r)
           if (lightAccentTextRules.length === 0) {
-            throw new Error('Expected --m3d-accent-text:#287570 for body.v-application.theme--light')
+            throw new Error('Expected --m3d-accent-text:#226a65 for body.v-application.theme--light')
           }
 
           const fontFaceRe = /@font-face\s*\{([^}]*)\}/gi

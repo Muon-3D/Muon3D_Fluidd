@@ -4,13 +4,22 @@ import { clientIdOf, parseReturn, safeReturn } from '../return'
 describe('sign-in return', () => {
   const target = '/authorize?client_id=fluidd&state=abc'
 
-  it('accepts only /authorize?', () => {
+  it('accepts only /authorize? and same-origin /account pages', () => {
     expect(parseReturn({ return: target })).toBe(target)
-    for (const value of ['/authorize', '/account', 'https://evil.example', '//evil.example', '/authorize?client_id=fluidd\\bad', '/authorize?client_id=fluidd#x']) {
+    for (const value of ['/account', '/account/security', '/account/printers?view=list', '/account/privacy#delete']) {
+      expect(parseReturn({ return: value })).toBe(value)
+    }
+    for (const value of ['/authorize', 'https://evil.example/account', 'https://evil.example', '//evil.example/account', '/other', '/account-evil', '/account\\evil', '/account/../sign-in', '/authorize?client_id=fluidd\\bad', '/authorize?client_id=fluidd#x']) {
       expect(parseReturn({ return: value })).toBeNull()
     }
     expect(parseReturn({ return: [target, target] })).toBeNull()
     expect(parseReturn({ return: '/authorize?client_id=fluidd&client_id=unknown' })).toBeNull()
+  })
+
+  it('an /account return survives safeReturn with no registered client, an external one does not', () => {
+    expect(safeReturn(parseReturn({ return: '/account/security' }), null)).toBe('/account/security')
+    expect(safeReturn(parseReturn({ return: 'https://evil.example/account' }), 'fluidd')).toBe('/account')
+    expect(clientIdOf({ client: 'accounts', return: '/account/security' })).toBe('accounts')
   })
 
   it('client must match client_id', () => {
