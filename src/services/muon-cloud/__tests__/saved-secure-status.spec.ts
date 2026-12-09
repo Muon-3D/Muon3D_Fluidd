@@ -1,0 +1,77 @@
+/**
+ * KAN-9445: on the https page, saved printers with an https (secure name) address get a light status read; saved
+ * printers with an http address are never fetched from there. One read in flight per printer, none while hidden.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const instances = vi.hoisted(() => ({ list: [] as unknown[] }))
+vi.mock('@/store', () => ({ default: { getters: { get 'config/getInstances' () { return instances.list } } } }))
+vi.mock('../api', () => ({ cloudApi: { nearby: vi.fn(async () => ({ printers: [] })) } }))
+
+const { discoveryState, refreshKnownPrinters, lookForPrinters } = await import('../discovery')
+
+const NEWT = { name: 'Newt', apiUrl: 'https://aaaaaaaaaaaaaaaaaaaa.muonlan.net', socketUrl: 'wss://aaaaaaaaaaaaaaaaaaaa.muonlan.net/websocket', active: false, endpointId: 'a1'.repeat(32) }
+const WALNUT = { name: 'Walnut', apiUrl: 'http://muon-walnut-aaaa.local', socketUrl: 'ws://muon-walnut-aaaa.local/websocket', active: false }
+const OPEN = { ...NEWT, name: 'Cutter', apiUrl: 'https://cccccccccccccccccccc.muonlan.net', endpointId: 'c3'.repeat(32), active: true }
+
+const answer = (state: string) => new Response(JSON.stringify({ result: { status: { webhooks: { state: 'ready' }, print_stats: { state } } } }), { status: 200 })
+
+function hidden (value: 'hidden' | 'visible') {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value })
+}
+
+beforeEach(() => {
+  vi.stubGlobal('location', { ...window.location, protocol: 'https:', hostname: 'control.muon3d.com' })
+  discoveryState.found.splice(0)
+  discoveryState.finishedAt = 0
+  hidden('visible')
+})
+afterEach(() => { vi.unstubAllGlobals(); hidden('visible') })
+
+describe('saved printers on the https page (KAN-9445)', () => {
+  it('reads a saved https entry, never an http one, and the printer open now keeps its socket', async () => {
+    instances.list = [NEWT, WALNUT, OPEN]
+    const urls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: unknown) => { urls.push(String(url)); return answer('printing') }))
+    await refreshKnownPrinters()
+    expect(urls).toHaveLength(1)
+    expect(urls[0]).toMatch(/^https:\/\/aaaaaaaaaaaaaaaaaaaa\.muonlan\.net\/printer\/objects\/query/)
+    expect(urls.some(u => u.startsWith('http:'))).toBe(false)
+    expect(discoveryState.found).toHaveLength(1)
+    expect(discoveryState.found[0]).toMatchObject({ host: 'aaaaaaaaaaaaaaaaaaaa.muonlan.net', endpointId: NEWT.endpointId, health: { state: 'printing' } })
+  })
+
+  it('lookForPrinters reads them too, and an unreachable one leaves the list', async () => {
+    instances.list = [NEWT]
+    vi.stubGlobal('fetch', vi.fn(async () => answer('standby')))
+    await lookForPrinters()
+    expect(discoveryState.found[0].health?.state).toBe('ready')
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('no') }))
+    await refreshKnownPrinters()
+    expect(discoveryState.found).toHaveLength(0)
+  })
+
+  it('keeps one read in flight per printer', async () => {
+    instances.list = [NEWT]
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const fetchMock = vi.fn(async () => { await gate; return answer('standby') })
+    vi.stubGlobal('fetch', fetchMock)
+    const first = refreshKnownPrinters()
+    const second = refreshKnownPrinters()
+    await Promise.resolve()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    release()
+    await Promise.all([first, second])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads nothing while the tab is hidden', async () => {
+    instances.list = [NEWT]
+    const fetchMock = vi.fn(async () => answer('standby'))
+    vi.stubGlobal('fetch', fetchMock)
+    hidden('hidden')
+    await refreshKnownPrinters()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})

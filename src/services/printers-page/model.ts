@@ -7,7 +7,7 @@ import { byAddressSuffix } from '@/services/muon-cloud/direct-address-state'
 import type { ForeignStatus } from '@/services/foreign-printers/types'
 
 /** What a printer is doing, in the words the page uses. */
-export type TileState = 'printing' | 'paused' | 'ready' | 'error' | 'locked' | 'connecting' | 'reconnecting' | 'unreachable' | 'offline' | 'nearby' | 'new'
+export type TileState = 'printing' | 'paused' | 'ready' | 'error' | 'locked' | 'connecting' | 'reconnecting' | 'unreachable' | 'offline' | 'nearby' | 'here' | 'new'
 
 /** The colour a state is shown in: teal running, green ready, amber needs you, red fault, grey off, blue new. */
 export type TileTone = 'run' | 'ok' | 'warn' | 'err' | 'off' | 'info'
@@ -214,7 +214,9 @@ function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): T
     case 'offline': return 'offline'
     case 'nearby': return 'nearby'
     case 'reconnecting': return 'reconnecting'
-    case 'available': return e.section === 'found' ? 'ready' : 'connecting'
+    // A printer the service puts beside this browser, not read yet, is on this network, not still connecting. One with
+    // no sign of being here (an account printer online at the service only) keeps waiting, and ends in Not reachable.
+    case 'available': return e.section === 'found' ? 'ready' : e.detail.startsWith('On this network') ? 'here' : 'connecting'
     default: return 'connecting'
   }
 }
@@ -230,6 +232,7 @@ const TONES: Record<TileState, TileTone> = {
   unreachable: 'off',
   offline: 'off',
   nearby: 'info',
+  here: 'off',
   new: 'info'
 }
 
@@ -346,6 +349,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     case 'locked': label = 'Wants access'; break
     case 'offline': label = 'Offline'; break
     case 'nearby': label = 'Nearby'; break
+    case 'here': label = 'On this network'; break
     case 'reconnecting': label = 'Reconnecting…'; break
     case 'unreachable': label = stalled ? 'Not reachable' : 'Unreachable'; break
     case 'new': label = 'New'; break
@@ -360,6 +364,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     // A route is carrying when Bluetooth is bound, the LAN has an address, or the relay or a local socket is the one Fluidd is on.
     const carrying = viaBluetooth || !!e.host || e.active !== null
     detail = src.routeHold ? src.routeHold.line(e.key, line, carrying, src.now ?? Date.now()) : line
+  } else if (state === 'here') {
+    detail = 'Reading its status'
   } else if (stalled) {
     detail = 'No answer yet. Try again in a moment.'
   } else if (state === 'unreachable') {
