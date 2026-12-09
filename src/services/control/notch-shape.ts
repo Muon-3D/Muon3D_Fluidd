@@ -157,11 +157,8 @@ function capsuleHit (a: XY, b: XY, c: XY, d: XY, r: number): Interval | null {
   return lo <= hi ? [lo, hi] : null
 }
 
-/**
- * The exact set of t in [0, 1] at which the path a-b is inside the closed shape or within `r` of its edge, as sorted
- * disjoint intervals: the union of every edge's capsule interval, plus the stretches between them that lie inside.
- */
-export function touchSet (a: XY, b: XY, outline: Outline, r: number): Interval[] {
+/** The capsule union for radius `r` and the stretches between its pieces, each tagged with whether it lies inside the shape. */
+function capsuleGaps (a: XY, b: XY, outline: Outline, r: number): { merged: Interval[], gaps: Array<{ iv: Interval, inside: boolean }> } {
   const hits: Interval[] = []
   for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
     const iv = capsuleHit(a, b, outline[j], outline[i], r)
@@ -175,17 +172,27 @@ export function touchSet (a: XY, b: XY, outline: Outline, r: number): Interval[]
     else merged.push([h[0], h[1]])
   }
   // Between the capsules no edge is within r, so a stretch is wholly inside or wholly outside: test its middle.
-  const set: Interval[] = []
   const at = (t: number): XY => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
-  const gaps: Interval[] = []
+  const gaps: Array<{ iv: Interval, inside: boolean }> = []
   let from = 0
+  const gap = (lo: number, hi: number) => gaps.push({ iv: [lo, hi], inside: pointInOutline(at((lo + hi) / 2), outline) })
   for (const m of merged) {
-    if (m[0] > from) gaps.push([from, m[0]])
+    if (m[0] > from) gap(from, m[0])
     from = Math.max(from, m[1])
   }
-  if (from < 1) gaps.push([from, 1])
-  const all: Interval[] = [...merged, ...gaps.filter(g => pointInOutline(at((g[0] + g[1]) / 2), outline))]
+  if (from < 1) gap(from, 1)
+  return { merged, gaps }
+}
+
+/**
+ * The exact set of t in [0, 1] at which the path a-b is inside the closed shape or within `r` of its edge, as sorted
+ * disjoint intervals: the union of every edge's capsule interval, plus the stretches between them that lie inside.
+ */
+export function touchSet (a: XY, b: XY, outline: Outline, r: number): Interval[] {
+  const { merged, gaps } = capsuleGaps(a, b, outline, r)
+  const all: Interval[] = [...merged, ...gaps.filter(g => g.inside).map(g => g.iv)]
   all.sort((x, y) => x[0] - y[0])
+  const set: Interval[] = []
   for (const iv of all) {
     const last = set[set.length - 1]
     if (last && iv[0] <= last[1] + 1e-12) last[1] = Math.max(last[1], iv[1])
@@ -194,16 +201,31 @@ export function touchSet (a: XY, b: XY, outline: Outline, r: number): Interval[]
   return set
 }
 
+/**
+ * The stretches of the path that lie inside the shape AND farther than `depth` from every edge: the part of the
+ * path deeper than `depth`. Exact, like touchSet.
+ */
+export function deeperThan (a: XY, b: XY, outline: Outline, depth: number): Interval[] {
+  return capsuleGaps(a, b, outline, depth).gaps.filter(g => g.inside).map(g => g.iv)
+}
+
 /** A head inside the shape may take a way out whose length inside is at most this many times its depth (distance to the nearest edge). */
 const OUT_FACTOR = 2
 
 /** Band around an edge, mm, in which a head counts as touching it (inside or on it), whichever side float error puts it. */
 const EPS = 1e-6
 
+/** Tolerance, mm, on "never deeper than the start": float error only. */
+const DEPTH_TOL = 1e-9
+
 /** The distance from the shape must rise by this much (mm) within SLACK of travel: moving strictly away, not sliding along. */
 const GAIN = 1e-4
 
-/** Travel, mm, allowed within the gain band (plus OUT_FACTOR times the depth for a head inside). */
+/**
+ * Travel, mm, a head may spend within GAIN of the shape while it starts moving away (a grazing exit angle). It is
+ * travel along the edge's own band only: the depth rule below forbids going deeper than the start at all, so this
+ * slack can never cut into the shape.
+ */
 const SLACK = 0.5
 
 /**
@@ -214,9 +236,11 @@ const SLACK = 0.5
  * - A head outside the shape (g0 = its distance, above EPS): the path must never come nearer than g0 (exact least
  *   distance from the path to the edges), and the set of the path within g0 + GAIN of the shape must be one stretch
  *   from the start, no longer than SLACK: the distance rises at once, it does not slide along an edge.
- * - A head inside the shape or in its EPS band: the set of the path within EPS + GAIN of the shape (or inside it) must
- *   be one stretch from the start (no re-entry), no longer than OUT_FACTOR times the depth plus SLACK; after it the
- *   path stays farther than EPS + GAIN from the shape, exactly.
+ * - A head inside the shape or in its EPS band (depth h, 0 on the edge): the path may NEVER be deeper than h (exact:
+ *   no stretch of it inside and farther than h + DEPTH_TOL from every edge), so a head on the edge gets no travel
+ *   inside the shape at all and a deeper one never goes deeper. The set of the path within EPS + GAIN of the shape (or
+ *   inside it) must also be one stretch from the start (no re-entry), no longer than OUT_FACTOR times h plus SLACK;
+ *   after it the path stays farther than EPS + GAIN from the shape.
  */
 export function leavesOutline (a: XY, b: XY, outline: Outline, pad: number): boolean {
   if (distanceToShape(b, outline) <= pad) return false
@@ -225,8 +249,10 @@ export function leavesOutline (a: XY, b: XY, outline: Outline, pad: number): boo
   const outside = g0 > EPS
   const base = outside ? g0 : EPS
   if (outside && segmentOutlineDistance(a, b, outline) < g0 - 1e-9) return false
+  const h = outside ? 0 : depthIn(a, outline)
+  if (!outside && deeperThan(a, b, outline, h + DEPTH_TOL).length > 0) return false
   const set = touchSet(a, b, outline, base + GAIN)
   if (set.length !== 1 || set[0][0] > 1e-12) return false
-  const allowed = SLACK + (outside ? 0 : OUT_FACTOR * depthIn(a, outline))
+  const allowed = SLACK + (outside ? 0 : OUT_FACTOR * h)
   return set[0][1] < 1 && length * set[0][1] <= allowed
 }

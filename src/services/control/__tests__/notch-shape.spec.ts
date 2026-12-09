@@ -143,8 +143,8 @@ describe('the planner keeps out of the real outline, and Klipper\'s rectangle st
   })
 
   it('lets a head that is already in the outcrop area move straight out, and only that', () => {
-    expect(planMove({ x: 113, y: 5, z: 50 }, { x: 113, y: 40, z: 50 }, noGo, LIMITS).ok).toBe(true)
-    expect(planMove({ x: 132, y: 3, z: 10 }, { x: 160, y: 30, z: 10 }, noGo, LIMITS).ok).toBe(true)
+    expect(planMove({ x: 113, y: 8, z: 50 }, { x: 113, y: 40, z: 50 }, noGo, LIMITS).ok).toBe(true)
+    expect(planMove({ x: 132, y: 6, z: 10 }, { x: 160, y: 30, z: 10 }, noGo, LIMITS).ok).toBe(true)
     expect(planMove({ x: 132, y: 3, z: 10 }, { x: 100, y: 3, z: 10 }, noGo, LIMITS).ok).toBe(false)
   })
 
@@ -172,7 +172,7 @@ describe('the planner keeps out of the real outline, and Klipper\'s rectangle st
   it('allows every straight-out move from the edge, a vertex and the margin, for every direction away', () => {
     const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
     // From the outline's top (y ~ 11 at x 113) straight up, and from beside the right end straight right.
-    for (const [x0, y0, x1, y1] of [[113, 5, 113, 40], [113, 11, 113, 40], [113, 12.5, 113, 40], [139, 3, 170, 3], [139, 3, 170, 20]] as const) {
+    for (const [x0, y0, x1, y1] of [[113, 8, 113, 40], [113, 11, 113, 40], [113, 12.5, 113, 40], [139, 3, 170, 3], [139, 3, 170, 20]] as const) {
       expect(planMove({ x: x0, y: y0, z: 50 }, { x: x1, y: y1, z: 50 }, bare, LIMITS).ok, `(${x0},${y0}) to (${x1},${y1})`).toBe(true)
     }
   })
@@ -197,6 +197,87 @@ describe('the planner keeps out of the real outline, and Klipper\'s rectangle st
       expect(leavesOutline([x0, y0], [x1, y1], M1_CUTTER_OUTLINE, 2), `leavesOutline (${x0},${y0})`).toBe(false)
       expect(planMove({ x: x0, y: y0, z: 50 }, { x: x1, y: y1, z: 50 }, bare, LIMITS).ok, `plan (${x0},${y0}) to (${x1},${y1})`).toBe(false)
     }
+  })
+
+  it('refuses a start ON the outline that cuts a corner into the outcrop (third review): no travel inside for an edge start', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    const moves: Array<[number, number, number, number]> = [
+      [94.8, 0, 90, 6], // 0.164 mm deep at the X94.505 corner
+      [94.753, 0, 90.879, 6.016], // 0.150 mm
+      [94.8, -1e-7, 90, 6],
+      [94.8, -9e-7, 90, 6],
+      [94.753, -1e-7, 90.879, 6.016],
+      [94.753, -9e-7, 90.879, 6.016],
+      [137.43608, 0.3846, 128.564, -11.267] // 0.209 mm
+    ]
+    for (const z of [50, 160]) {
+      for (const cfg of [noGo, bare]) {
+        for (const [x0, y0, x1, y1] of moves) {
+          expect(planMove({ x: x0, y: y0, z }, { x: x1, y: y1, z }, cfg, LIMITS).ok, `(${x0},${y0}) to (${x1},${y1}) Z ${z}`).toBe(false)
+        }
+      }
+    }
+  })
+
+  it('a deeper start never goes deeper: moving toward the middle is refused, straight out still goes', () => {
+    expect(leavesOutline([113, 5], [113, 2], M1_CUTTER_OUTLINE, 2)).toBe(false)
+    expect(leavesOutline([113, 8], [113, 40], M1_CUTTER_OUTLINE, 2)).toBe(true)
+    expect(leavesOutline([100, 8], [100, 40], M1_CUTTER_OUTLINE, 2)).toBe(true)
+  })
+
+  it('property: from random points on every edge and vertex (+-1e-6, +-1e-7), no planned step goes deeper than where it started', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    let seed = 24680
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296 }
+    const outline = M1_CUTTER_OUTLINE
+    // Reference depth of a point: its distance to the nearest edge when inside, else 0. The path is sampled every
+    // 0.004 mm and depth is 1-Lipschitz, so the deepest point it misses is at most 0.002 mm deeper than the deepest sample.
+    const depthOf = (p: [number, number]) => {
+      if (!pointInOutline(p, outline)) return 0
+      let d = Infinity
+      for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) d = Math.min(d, distToSegment(p, outline[j], outline[i]))
+      return d
+    }
+    const maxDepth = (a: [number, number], b: [number, number]) => {
+      const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.004))
+      let m = 0
+      for (let k = 0; k <= n; k++) m = Math.max(m, depthOf([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]))
+      return m
+    }
+    const offsets = [0, 1e-6, -1e-6, 1e-7, -1e-7, 9e-7, -9e-7]
+    const pts: Array<[number, number]> = []
+    for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+      const [p, q] = [outline[j], outline[i]]
+      const len = Math.hypot(q[0] - p[0], q[1] - p[1])
+      const nrm = len > 0 ? [-(q[1] - p[1]) / len, (q[0] - p[0]) / len] : [0, 1]
+      for (const off of offsets) {
+        pts.push([q[0] + nrm[0] * off, q[1] + nrm[1] * off])
+        for (let k = 0; k < 3; k++) {
+          const t = rnd()
+          pts.push([p[0] + (q[0] - p[0]) * t + nrm[0] * off, p[1] + (q[1] - p[1]) * t + nrm[1] * off])
+        }
+      }
+    }
+    let planned = 0
+    for (const a of pts) {
+      const h0 = depthOf(a)
+      for (let k = 0; k < 8; k++) {
+        const ang = rnd() * 2 * Math.PI
+        const dist = 0.5 + rnd() * 15
+        const b: [number, number] = [a[0] + Math.cos(ang) * dist, a[1] + Math.sin(ang) * dist]
+        const plan = planMove({ x: a[0], y: a[1], z: 50 }, { x: b[0], y: b[1], z: 50 }, bare, LIMITS)
+        if (!plan.ok) continue
+        planned++
+        let at = a
+        for (const st of plan.steps) {
+          if (st.X === undefined || st.Y === undefined) continue
+          const next: [number, number] = [st.X, st.Y]
+          expect(maxDepth(at, next), `(${at}) to (${next}) start depth ${h0}`).toBeLessThanOrEqual(depthOf(at) + 0.0025)
+          at = next
+        }
+      }
+    }
+    expect(planned).toBeGreaterThan(100)
   })
 
   it('exact geometry: touchSet and segment distance agree with hand cases', () => {

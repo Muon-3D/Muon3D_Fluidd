@@ -346,6 +346,9 @@ export function planMove (
     const v = [to.x, to.y, to.z][i]
     if (v < limits.min[i] || v > limits.max[i]) return { ok: false, reason: 'That spot is outside the machine.' }
   }
+  // The move is sent rounded to 0.001 mm: the keep-out is judged at the point that is actually sent.
+  const tx = round(to.x)
+  const ty = round(to.y)
   if (noGo === null) return { ok: true, steps: [{ X: round(to.x), Y: round(to.y), Z: round(to.z) }], lifted: false }
   if (!known([from.x, from.y, from.z, margin]) || margin < 0) return { ok: false, reason: 'The head position is not known.' }
   const movesXY = round(to.x) !== round(from.x) || round(to.y) !== round(from.y)
@@ -365,26 +368,26 @@ export function planMove (
   if (full.length && movesXY) {
     // Full height, at any Z: a move may not end in the outcrop or cross it. A head already beside it may leave (it is not trapped).
     const start: [number, number] = [from.x, from.y]
-    const end: [number, number] = [to.x, to.y]
+    const end: [number, number] = [tx, ty]
     if (full.some(o => nearOutline(end, o, pad))) return { ok: false, reason: OUTCROP_REFUSAL }
     // Per outline: a head in or beside it may only go away from it (closed-set test); otherwise the path must clear it by the margin.
     const bad = full.some(o => nearOutline(start, o, pad) ? !leavesOutline(start, end, o, pad) : pathNearOutline(start, end, o, pad))
     if (bad) return { ok: false, reason: OUTCROP_REFUSAL }
   }
   if (!zHomed) {
-    const touches = overNotch(noGo, to.x, to.y, pad) || (movesXY && pathCrossesNotch(noGo, [from.x, from.y], [to.x, to.y], pad))
+    const touches = overNotch(noGo, tx, ty, pad) || (movesXY && pathCrossesNotch(noGo, [from.x, from.y], [tx, ty], pad))
     return touches ? { ok: false, reason: 'Home Z first: until the plate height is known, the head stays off the notch.' } : direct
   }
 
   const clear = noGo.traverseZ + margin
-  if (to.z < clear && overNotch(noGo, to.x, to.y, pad)) {
+  if (to.z < clear && overNotch(noGo, tx, ty, pad)) {
     return { ok: false, reason: Number.isFinite(clear) ? `That spot is over the bed notch. Raise Z to ${round(clear)} mm first.` : 'That spot is over the bed notch, and the printer doesn’t say the notch height (no_go_traverse_z), so the head stays off it.' }
   }
   if (!movesXY) return direct
 
   // A combined move changes Z along the way, so judge it at its lowest point.
   const lowest = Math.min(from.z, to.z)
-  const crosses = pathCrossesNotch(noGo, [from.x, from.y], [to.x, to.y], pad)
+  const crosses = pathCrossesNotch(noGo, [from.x, from.y], [tx, ty], pad)
   if (lowest >= clear || !crosses) return direct
 
   const over = Math.max(clear, to.z)
