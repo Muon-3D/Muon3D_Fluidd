@@ -69,8 +69,8 @@ describe('the share sheet (frame 2.20, KAN-9365)', () => {
   it('offers only the levels the console can store when inviting, and Can manage only to someone who already has it', async () => {
     const w = await mountSheet()
     expect(w.find('[data-tid="share-level"]').findAll('option').wrappers.map(o => o.text())).toEqual(['Can view', 'Can print'])
-    expect(w.find('[data-tid="share-level-s1"]').findAll('option').wrappers.map(o => o.text())).toEqual(['Can view', 'Can print', 'Can manage'])
-    expect(w.find('[data-tid="share-level-s2"]').findAll('option').wrappers.map(o => o.text())).toEqual(['Can view', 'Can print'])
+    expect(w.find('[data-tid="share-level-s1"]').findAll('option').wrappers.map(o => o.text())).toEqual(['Can view', 'Can print', 'Can manage', 'Remove access'])
+    expect(w.find('[data-tid="share-level-s2"]').findAll('option').wrappers.map(o => o.text())).toEqual(['Can view', 'Can print', 'Remove access'])
   })
 
   it('invites by email at the chosen level, and clears the box', async () => {
@@ -101,10 +101,19 @@ describe('the share sheet (frame 2.20, KAN-9365)', () => {
     await w.find('[data-tid="share-level-s2"]').setValue('view')
     await settle()
     expect(api.changeLevel).toHaveBeenCalledWith('p1', sam, 'view')
-    await w.find('[data-tid="share-remove-s3"]').trigger('click')
+    await w.find('[data-tid="share-level-s3"]').setValue('remove')
     await settle()
     expect(api.removePerson).toHaveBeenCalledWith('p1', 's3')
     expect(text(w, 'share-message')).toContain("can't use Workshop M1 any more")
+  })
+
+  it('has no separate Remove button: removing a person is an option of their role box', async () => {
+    const w = await mountSheet()
+    expect(w.find('[data-tid="share-remove-s3"]').exists()).toBe(false)
+    const options = w.findAll('[data-tid="share-level-s3"] option').wrappers.map(o => o.text())
+    expect(options[options.length - 1]).toBe('Remove access')
+    expect(w.find('[data-tid="share-level"]').text()).not.toContain('Remove access') // inviting never offers it
+    expect(w.find('[data-tid="share-owner"]').text()).not.toContain('Remove')
   })
 
   it('never turns the link on from the sheet: the switch is off, not clickable, and the reason is shown', async () => {
@@ -160,7 +169,6 @@ describe('the share sheet (frame 2.20, KAN-9365)', () => {
     const w = await mountSheet(full({ links: ok([{ id: 'l1' }] as never) }), { canManage: false })
     expect(w.find('[data-tid="share-invite-form"]').exists()).toBe(false)
     expect(w.find('[data-tid="share-level-s2"]').exists()).toBe(false)
-    expect(w.find('[data-tid="share-remove-s2"]').exists()).toBe(false)
     expect(w.find('[data-tid="share-resend-i1"]').exists()).toBe(false)
     expect(w.find('[data-tid="share-cancel-i1"]').exists()).toBe(false)
     expect(w.find('[data-tid="share-link-switch"]').exists()).toBe(false)

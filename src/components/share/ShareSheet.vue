@@ -68,20 +68,26 @@
           autocomplete="off"
           data-tid="share-email"
         >
-        <select
-          v-model="level"
-          class="sshare__select"
-          aria-label="What they can do"
-          data-tid="share-level"
-        >
-          <option
-            v-for="l in levels"
-            :key="l.id"
-            :value="l.id"
+        <span class="sshare__pick">
+          <select
+            v-model="level"
+            class="sshare__select"
+            aria-label="What they can do"
+            data-tid="share-level"
           >
-            {{ l.label }}
-          </option>
-        </select>
+            <option
+              v-for="l in levels"
+              :key="l.id"
+              :value="l.id"
+            >
+              {{ l.label }}
+            </option>
+          </select>
+          <frame-icon
+            name="chevronDown"
+            class="sshare__chev"
+          />
+        </span>
         <button
           type="submit"
           class="sshare__btn sshare__btn--primary"
@@ -153,41 +159,41 @@
           </span>
           <span class="sshare__who">
             <strong>{{ s.name || s.email }}</strong>
-            <small>{{ s.name ? s.email : '' }}</small>
+            <small v-if="s.name">{{ s.email }}</small>
           </span>
-          <select
+          <span
             v-if="canEditPeople"
-            :key="`${s.id}-${s.role}-${levelRev}`"
-            class="sshare__select sshare__select--bare"
-            :value="levelOf(s.role)"
-            :aria-label="`What ${s.name || s.email} can do`"
-            :disabled="!!busy"
-            :data-tid="`share-level-${s.id}`"
-            @change="onLevel(s, $event)"
+            class="sshare__pick"
           >
-            <option
-              v-for="l in optionsFor(s)"
-              :key="l.id"
-              :value="l.id"
+            <select
+              :key="`${s.id}-${s.role}-${levelRev}`"
+              class="sshare__select sshare__select--bare"
+              :value="levelOf(s.role)"
+              :aria-label="`What ${s.name || s.email} can do`"
+              :disabled="!!busy"
+              :data-tid="`share-level-${s.id}`"
+              @change="onLevel(s, $event)"
             >
-              {{ l.label }}
-            </option>
-          </select>
+              <option
+                v-for="l in optionsFor(s)"
+                :key="l.id"
+                :value="l.id"
+              >
+                {{ l.label }}
+              </option>
+              <option value="remove">
+                Remove access
+              </option>
+            </select>
+            <frame-icon
+              name="chevronDown"
+              class="sshare__chev"
+            />
+          </span>
           <span
             v-else
             class="sshare__role"
           >{{ labelOf(s.role) }}</span>
-          <button
-            v-if="canEditPeople"
-            type="button"
-            class="sshare__text"
-            :disabled="!!busy"
-            :aria-label="`Remove ${s.name || s.email}`"
-            :data-tid="`share-remove-${s.id}`"
-            @click="removePerson(s)"
-          >
-            Remove
-          </button>
         </div>
       </section>
 
@@ -416,8 +422,14 @@ export default class ShareSheet extends Vue {
     return this.act('cancel', () => sharing.cancelInvite(this.printerId, i.id), 'Invite cancelled.')
   }
 
+  /** The role box also carries "Remove access", so a person is taken off from the same place their role is changed. */
   onLevel (s: PrinterShare, event: Event) {
-    return this.changeLevel(s, (event.target as HTMLSelectElement).value as ShareLevel)
+    const value = (event.target as HTMLSelectElement).value
+    if (value === 'remove') {
+      this.levelRev++ // drawn again from what the console says until the removal is done
+      return this.removePerson(s)
+    }
+    return this.changeLevel(s, value as ShareLevel)
   }
 
   async changeLevel (s: PrinterShare, level: ShareLevel) {
@@ -494,14 +506,30 @@ export default class ShareSheet extends Vue {
     color: inherit;
   }
 
+  .sshare__pick { position: relative; display: inline-flex; flex: none; align-items: center; }
+
   .sshare__select {
     height: 36px;
+    padding: 0 22px 0 4px;
+    appearance: none;
     background: transparent;
     color: inherit;
     font-size: 14px;
+    text-align: right;
+    text-align-last: right;
   }
 
-  .sshare__select--bare { max-width: 130px; }
+  .sshare__select option { background: var(--m3d-surface); color: var(--m3d-text); }
+  .sshare__select--bare { max-width: 140px; }
+
+  .sshare__chev {
+    position: absolute;
+    right: 2px;
+    width: 16px;
+    height: 16px;
+    color: var(--m3d-text-muted);
+    pointer-events: none;
+  }
 
   .sshare__btn {
     height: 40px;
@@ -522,6 +550,7 @@ export default class ShareSheet extends Vue {
   }
 
   .sshare__row { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+  .sshare__row + .sshare__row { border-top: 1px solid var(--m3d-border); }
 
   .sshare__avatar {
     display: grid;
