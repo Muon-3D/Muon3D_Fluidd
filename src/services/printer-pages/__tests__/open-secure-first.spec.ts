@@ -13,7 +13,10 @@ import { discoveryState } from '@/services/muon-cloud/discovery'
 const inPlace = vi.hoisted(() => ({ connect: vi.fn() }))
 vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await orig<object>()), connectInPlace: inPlace.connect }))
 
-const { installPrinterPages, openPrinterAt, printerPagesState, slugForInstance } = await import('..')
+const { cancelNearbyRetry, installPrinterPages, noteOpenStarted, openPrinterAt, printerPagesState, slugForInstance } = await import('..')
+
+const router = { afterEach: vi.fn(), currentRoute: { params: {} as Record<string, string> } }
+const onPage = (slug: string | null) => { router.currentRoute.params = slug ? { printer: slug } : {} }
 
 const NEWT = 'ead9ead9'.repeat(8)
 const NAME = 'zjojhyrfupejxhzzjsuw.muonlan.net'
@@ -30,7 +33,8 @@ beforeEach(() => {
   openers.activateLocalPrinter.mockReset().mockResolvedValue(true)
   openers.activateCloudPrinter.mockReset().mockResolvedValue(undefined)
   inPlace.connect.mockReset().mockResolvedValue({ ok: true })
-  installPrinterPages({ afterEach: vi.fn() } as unknown as VueRouter, openers)
+  installPrinterPages(router as unknown as VueRouter, openers)
+  onPage(null)
   store.state.config.instances = [stale({ active: false })]
   store.state.config.apiUrl = ''
   cloudState.printers = []
@@ -68,6 +72,7 @@ describe('openPrinterAt on the https page', () => {
   it('a list that lands after the wait, with a secure name, retries once over it', async () => {
     discoveryState.cloud = []
     discoveryState.cloudChecked = true
+    onPage(slugForInstance(stale()))
     await expect(openPrinterAt(slugForInstance(stale()))).resolves.toBe(false)
     expect(inPlace.connect).not.toHaveBeenCalled()
     beside(NAME)
@@ -77,6 +82,7 @@ describe('openPrinterAt on the https page', () => {
 
   it('still refuses the stale http address when the service has no secure name for it', async () => {
     beside(null)
+    onPage(slugForInstance(stale()))
     await expect(openPrinterAt(slugForInstance(stale()))).resolves.toBe(false)
     expect(inPlace.connect).not.toHaveBeenCalled()
     expect(openers.activateLocalPrinter).not.toHaveBeenCalled()
@@ -107,5 +113,56 @@ describe('openPrinterAt on the https page', () => {
     await openPrinterAt(slug + '')
     // Not active yet either way: the relay is the fall-back.
     expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+  })
+})
+
+describe('the late-list retry is tied to the page that started it', () => {
+  const slug = () => slugForInstance(stale())
+  const late = async () => {
+    discoveryState.cloud = []
+    discoveryState.cloudChecked = true
+    onPage(slug())
+    await expect(openPrinterAt(slug())).resolves.toBe(false)
+  }
+  const land = async () => {
+    beside(NAME)
+    await new Promise(resolve => setTimeout(resolve, 50))
+  }
+
+  it('opens once when the page is still on the printer', async () => {
+    await late()
+    await land()
+    expect(inPlace.connect).toHaveBeenCalledTimes(1)
+  })
+
+  it('does nothing when the person opened another printer since (the page moved)', async () => {
+    await late()
+    onPage('other-1234')
+    await land()
+    expect(inPlace.connect).not.toHaveBeenCalled()
+  })
+
+  it('does nothing when another open started since, even if the page is still on the slug', async () => {
+    await late()
+    noteOpenStarted()
+    await land()
+    expect(inPlace.connect).not.toHaveBeenCalled()
+  })
+
+  it('does nothing after the printer was removed', async () => {
+    await late()
+    cancelNearbyRetry(slug())
+    await land()
+    expect(inPlace.connect).not.toHaveBeenCalled()
+  })
+
+  it('two opens of the same printer leave one watcher and at most one open', async () => {
+    discoveryState.cloud = []
+    discoveryState.cloudChecked = true
+    onPage(slug())
+    await openPrinterAt(slug())
+    await openPrinterAt(slug())
+    await land()
+    expect(inPlace.connect).toHaveBeenCalledTimes(1)
   })
 })

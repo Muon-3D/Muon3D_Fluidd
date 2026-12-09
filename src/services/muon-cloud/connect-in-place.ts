@@ -106,7 +106,7 @@ export function ownPageUrl (printerId: string | null | undefined, viaSecureName 
   const beside = want ? discoveryState.cloud.find(c => c.printerId.toLowerCase() === want) : undefined
   const addr = openableAddr(beside, window.location.hostname)
   const slug = slugForMdnsHost(mdnsHostFromName(beside?.name))
-  // KAN-3935:   // Offered after the name did not resolve, the http address is the way: a new-tab navigation, not a fetch. The secure
+  // KAN-3935: offered after the name did not resolve, the http address is the way: a new-tab navigation, not a fetch. The secure
   // name is for a refusal of the local-network permission, where the name itself resolves.
   const secure = viaSecureName ? secureNameOf({ secure_name: beside?.secureName }) : null
   if (secure) return `https://${secure}/${slug ?? ''}`

@@ -1,0 +1,53 @@
+/**
+ * @vitest-environment-options { "url": "https://control.muon3d.com/" }
+ *
+ * KAN-9478: Try again on the connecting screen goes over the secure name first when the service's nearby list has one.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import store from '@/store'
+import type { InstanceConfig } from '@/store/config/types'
+import { discoveryState } from '@/services/muon-cloud/discovery'
+
+const inPlace = vi.hoisted(() => ({ connect: vi.fn() }))
+vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await orig<object>()), connectInPlace: inPlace.connect }))
+vi.mock('@/services/secure-origin/hosted', async (orig) => ({ ...(await orig<object>()), mayTrySecureName: () => true }))
+
+const { default: ReconnectMixin } = await import('../reconnect')
+
+type Fn = (this: unknown, ...a: unknown[]) => unknown
+const methods = (ReconnectMixin as unknown as { options: { methods: Record<string, Fn> } }).options.methods
+
+const NEWT = 'ead9ead9'.repeat(8)
+const NAME = 'zjojhyrfupejxhzzjsuw.muonlan.net'
+const saved: InstanceConfig = { name: 'Newt ead9', apiUrl: 'http://10.9.9.9', socketUrl: 'ws://10.9.9.9/websocket', active: true, endpointId: NEWT }
+
+function context () {
+  const retryNow = vi.fn()
+  const reconnect = vi.fn()
+  return { retryNow, reconnect, c: { activeInstance: saved, $socket: { retryPending: true, retryNow }, reconnect } }
+}
+
+beforeEach(() => {
+  inPlace.connect.mockReset().mockResolvedValue({ ok: true })
+  discoveryState.cloudChecked = true
+  discoveryState.cloud = []
+  store.state.config.instances = [saved]
+})
+
+describe('Try again (tryNow)', () => {
+  it('goes over the secure name first when the nearby list has one, and does not touch the socket', async () => {
+    discoveryState.cloud = [{ printerId: NEWT, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: ['192.168.137.44'], secureName: NAME }]
+    const { c, retryNow, reconnect } = context()
+    await methods.tryNow.call(c)
+    expect(inPlace.connect).toHaveBeenCalledWith(expect.objectContaining({ name: NAME, endpointId: NEWT }))
+    expect(retryNow).not.toHaveBeenCalled()
+    expect(reconnect).not.toHaveBeenCalled()
+  })
+
+  it('falls back to the socket retry when the list has no secure name for it', async () => {
+    const { c, retryNow } = context()
+    await methods.tryNow.call(c)
+    expect(inPlace.connect).not.toHaveBeenCalled()
+    expect(retryNow).toHaveBeenCalledTimes(1)
+  })
+})

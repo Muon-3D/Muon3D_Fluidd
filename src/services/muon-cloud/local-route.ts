@@ -94,15 +94,41 @@ export function isOpenableAddr (addr: unknown): addr is string {
   }
 }
 
+/** The words of a name, lower case, without separators ("Newt · ead9" gives newt, ead9). */
+function nameWords (name: string): string[] {
+  return name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+}
+
+/** The 4-character hex suffix a printer's name ends in ("Newt EAD9", "Newt · ead9"), when there is a word before it. */
+function hexSuffix (words: string[]): string | null {
+  const last = words[words.length - 1]
+  return words.length > 1 && last && /^[0-9a-f]{4}$/.test(last) ? last : null
+}
+
+/** Whether `part` is a run of whole words inside `whole`: "newt" is in "newt ead9", never in "newton ead9". */
+function holdsWords (whole: string[], part: string[]): boolean {
+  for (let i = 0; i + part.length <= whole.length; i++) {
+    if (part.every((w, j) => whole[i + j] === w)) return true
+  }
+  return false
+}
+
 /**
- * Two names contradict only when both are real names and neither holds the other ("Newt" and "Newt ead9" agree,
- * "Newt ead9" and "Cutter 1a2b" do not). A missing name, an app name or a bare address says nothing.
+ * Two names contradict only when both are real names and they disagree: by the 4-character hex suffix when both have
+ * one (a rename on the printer keeps it), else when neither holds the other as whole words ("Newt" and "Newt ead9"
+ * agree, "Newt ead9" and "Cutter 1a2b" do not, "Newt" and "Newton 1a2b" do not). A missing name, an app name or a
+ * bare address says nothing.
  */
-function namesContradict (saved: string | undefined, nearby: string | undefined, host: string): boolean {
+export function namesContradict (saved: string | undefined, nearby: string | undefined, host: string): boolean {
   const a = (saved ?? '').trim().toLowerCase()
   const b = (nearby ?? '').trim().toLowerCase()
   if (!a || !b || a === host || a === 'muon3d' || a === Globals.APP_NAME.toLowerCase() || /^[\d.:]+$/.test(a) || a.endsWith('.local')) return false
-  return !(a === b || a.includes(b) || b.includes(a))
+  const wa = nameWords(a)
+  const wb = nameWords(b)
+  const sa = hexSuffix(wa)
+  const sb = hexSuffix(wb)
+  if (sa && sb) return sa !== sb
+  return !(holdsWords(wa, wb) || holdsWords(wb, wa))
 }
 
 /**

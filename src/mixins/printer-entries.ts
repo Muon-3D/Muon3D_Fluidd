@@ -34,7 +34,7 @@ import {
   type LocalLive,
   type PrinterHealth
 } from '@/services/muon-cloud/directory'
-import { activeSlug } from '@/services/printer-pages'
+import { activeSlug, cancelNearbyRetry, noteOpenStarted, slugForInstance } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 import { bluetoothWhy as whyNoBluetooth, type BluetoothWhy } from '@/services/muon-ble/unavailable'
 import { isPrinter, lookNearby, nearbyState, permittedPrinterFor, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -570,6 +570,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       return
     }
     const mine = ++runCounter
+    noteOpenStarted()
     this.busyKey = key
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
@@ -605,6 +606,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       releaseBluetoothLink(id).catch(() => {})
     }
     ++runCounter
+    noteOpenStarted()
     this.busyKey = null
   }
 
@@ -1050,6 +1052,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       localSession.instance = null
       await this.$store.dispatch('config/onInitApiConfig', { apiUrl: '', socketUrl: '', authKey: '' })
     }
+    noteOpenStarted()
+    for (const s of e.saved) cancelNearbyRetry(slugForInstance(s))
     for (const s of e.saved) await this.$store.dispatch('config/removeInstance', s)
     if (live) this.$router?.push('/').catch(() => {})
   }

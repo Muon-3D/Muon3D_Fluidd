@@ -328,14 +328,41 @@ export function nearbyKnown (ms = NEARBY_WAIT_MS): Promise<void> {
   })
 }
 
-/** The nearby list landed late with a secure name for a printer the page is stuck on: open it over that, once. */
-function retryWhenNearbyLands (slug: string, id: string | null | undefined, label: string): void {
-  if (!id) return
-  const stop = watcher.$watch(() => besideSecureName(id), name => {
+/**
+ * Counts opens: every `openPrinterAt` and every open the person starts from the list (printer-entries bumps it). A
+ * watcher fires only when nothing has started since it was registered.
+ */
+let openGeneration = 0
+export function noteOpenStarted (): void { openGeneration++ }
+
+let pageRouter: VueRouter | null = null
+const nearbyWatchers: Map<string, () => void> = new Map()
+
+/** Drops the pending late-list retry for `slug`, if any (a printer removed, or one opened since). */
+export function cancelNearbyRetry (slug: string): void {
+  const stop = nearbyWatchers.get(slug)
+  if (stop) stop()
+}
+
+/**
+ * The nearby list landed late with a secure name for a printer the page is stuck on: open it over that, once. One
+ * watcher per slug; it fires only while the page is still on that slug and no other open has started since.
+ */
+function retryWhenNearbyLands (slug: string, id: string | null | undefined, label: string, generation: number): void {
+  cancelNearbyRetry(slug)
+  if (!id || generation !== openGeneration) return
+  let unwatch: (() => void) | null = null
+  const stop = () => {
+    unwatch?.()
+    clearTimeout(timer)
+    if (nearbyWatchers.get(slug) === stop) nearbyWatchers.delete(slug)
+  }
+  nearbyWatchers.set(slug, stop)
+  unwatch = watcher.$watch(() => besideSecureName(id), name => {
     if (!name) return
     stop()
-    clearTimeout(timer)
-    if (!isActiveSlug(slug)) openOverSecureName(id, label).catch(() => {})
+    if (generation !== openGeneration || pageRouter?.currentRoute?.params?.printer !== slug || isActiveSlug(slug)) return
+    openOverSecureName(id, label).catch(() => {})
   })
   const timer = setTimeout(stop, 60_000)
 }
@@ -401,6 +428,7 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
   printerPagesState.missing = null
   if (opening === target.slug) return true
   opening = target.slug
+  const generation = ++openGeneration
   try {
     if (target.kind === 'foreign') return true
     if (!openers) return false
@@ -415,7 +443,7 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
         // list may not have landed yet (a deep link or a reload asks for it at the same time): wait for it.
         await nearbyKnown()
         const opened = await openOverSecureName(target.instance.endpointId, target.instance.name)
-        if (!opened && !besideSecureName(target.instance.endpointId)) retryWhenNearbyLands(target.slug, target.instance.endpointId, target.instance.name)
+        if (!opened && !besideSecureName(target.instance.endpointId)) retryWhenNearbyLands(target.slug, target.instance.endpointId, target.instance.name, generation)
         return opened
       }
       return await openers.activateLocalPrinter(target.instance)
@@ -440,6 +468,7 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
  */
 export function installPrinterPages (router: VueRouter, how: PrinterOpeners): void {
   openers = how
+  pageRouter = router
   setActiveSlugSource(activeSlug)
   setForeignSlugSource(isForeignSlug)
 
