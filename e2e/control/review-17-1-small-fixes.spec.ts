@@ -41,8 +41,7 @@ async function twoLocalPrinters (page: Page) {
   }, [SECOND_URL, SECOND.name, SECOND.id])
 }
 
-const tiles = (page: Page) => page.locator('.tile')
-const tileOf = (page: Page, name: RegExp) => tiles(page).filter({ hasText: name })
+const homeCards = (page: Page) => page.locator('article[data-tid^="home-card-"]')
 
 test.describe('the hotspot badge does not block taps (phone tab bar)', () => {
   test('a tap on the badge reaches what is under it, and the tabs still work', async ({ page, isMobile }) => {
@@ -83,12 +82,13 @@ test.describe('"Through hotspot" is for the printer reached through its own hots
     await ready(page)
     await expect(page.locator('[data-tid="hotspot-count"]')).toBeVisible()
     await goToAllPrinters(page)
-    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
-    await expect(tiles(page).first()).toBeVisible()
-    await expect(tileOf(page, /Boxwood/i)).toContainText('Through hotspot')
-    await expect(tileOf(page, /Sloe/i)).toBeVisible()
-    await expect(tileOf(page, /Sloe/i)).not.toContainText('Through hotspot')
-    await expect(tiles(page).filter({ hasText: 'Through hotspot' })).toHaveCount(1)
+    await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
+    const tiles = homeCards(page)
+    await expect(tiles.first()).toBeVisible()
+    await expect(tiles.filter({ hasText: /Boxwood/i })).toContainText('Through hotspot')
+    await expect(tiles.filter({ hasText: /Sloe/i })).toBeVisible()
+    await expect(tiles.filter({ hasText: /Sloe/i })).not.toContainText('Through hotspot')
+    await expect(tiles.filter({ hasText: 'Through hotspot' })).toHaveCount(1)
   })
 
   test('on this network: no card says Through hotspot', async ({ page }) => {
@@ -98,8 +98,8 @@ test.describe('"Through hotspot" is for the printer reached through its own hots
     await ready(page)
     await expect(page.locator('[data-tid="hotspot-count"]')).toBeVisible()
     await goToAllPrinters(page)
-    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
-    await expect(tileOf(page, /Boxwood/i)).toContainText('Connected locally')
-    await expect(tiles(page).filter({ hasText: 'Through hotspot' })).toHaveCount(0)
+    const cards = homeCards(page)
+    await expect(cards.filter({ hasText: /Boxwood/i })).toContainText('Connected locally')
+    await expect(cards.filter({ hasText: 'Through hotspot' })).toHaveCount(0)
   })
 })

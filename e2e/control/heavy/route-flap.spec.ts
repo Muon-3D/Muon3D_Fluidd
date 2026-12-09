@@ -25,6 +25,7 @@ interface RouteLabel {
 async function printers (page: Page) {
   await goToAllPrinters(page)
   await expect(page.getByText('Connecting...')).toHaveCount(0)
+  await page.getByTestId('view-list').click()
 }
 
 async function menu (page: Page) {

@@ -38,7 +38,7 @@ async function hostedPage (page: Page) {
     const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
-    config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
+    config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
     config.endpoints = [MOCK]
     return route.fulfill({ response, json: config })
   })
@@ -85,6 +85,7 @@ function mixed (urls: string[]): string[] {
 }
 
 async function connectLocally (page: Page) {
+  await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).first().click()
   await page.locator('.v-list-item').getByText('Connect locally', { exact: true }).click()
 }
@@ -211,9 +212,10 @@ test.describe('The by-address route', () => {
     await hostedPage(page)
     await page.goto(`${HOSTED}/`)
     await ready(page)
-    await page.locator('.tile').filter({ hasText: ROUTE_PRINTER.name }).first().click()
+    await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`)), { timeout: 30_000 }).toBe(true)
     await goToAllPrinters(page)
+    await page.getByTestId('view-list').click()
     await expect(page.locator('.tile').filter({ hasText: /Boxwood/i }).first()).toContainText('(by address, not encrypted)', { timeout: 30_000 })
     // A reload (or a deep link) while the secure name still does not resolve reconnects by the same address, with no click.
     await page.reload()
@@ -226,6 +228,7 @@ test.describe('The by-address route', () => {
     await connectLocally(page)
     await expectOnSecureName(page)
     await goToAllPrinters(page)
+    await page.getByTestId('view-list').click()
     const tile = page.locator('.tile').filter({ hasText: /Boxwood/i }).first()
     await expect(tile).toContainText('Connected locally')
     await expect(tile).not.toContainText('not encrypted')

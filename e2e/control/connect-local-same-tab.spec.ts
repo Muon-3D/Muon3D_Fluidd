@@ -98,6 +98,7 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], n
 }
 
 async function optionsOf (page: Page, name: string) {
+  await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: `Options for ${name}`, exact: true }).first().click()
 }
 
@@ -114,7 +115,7 @@ test.describe('Connect locally from the hosted page', () => {
     await item(page, 'Connect locally').click()
     // The in-place attempt: Moonraker on the secure name. The mock cannot serve the rest of a TLS printer origin.
     await expect.poll(() => seen).toContain('/server/info')
-    await expect(page).toHaveURL(`${HOSTED}/`)
+    await expect(page).toHaveURL(`${HOSTED}/?view=list`)
     expect(asked).toEqual([])
     expect(pages).toEqual([])
     expect(context.pages()).toHaveLength(1)
@@ -132,7 +133,7 @@ test.describe('Connect locally from the hosted page', () => {
     await expect(page.getByTestId('route-choice-cloud')).toBeVisible()
     // The muon3d.local choice is now the printer's own page, opened only by a click (KAN-6283): nothing left yet.
     await expect(page.getByTestId('route-choice-open-page')).toBeVisible()
-    await expect(page).toHaveURL(`${HOSTED}/`)
+    await expect(page).toHaveURL(`${HOSTED}/?view=list`)
     expect(asked).toEqual([])
     expect(pages).toEqual([])
   })
@@ -173,7 +174,7 @@ test.describe('Connect locally from the hosted page', () => {
     await optionsOf(page, 'Living Room')
     await expect(page.locator('.v-list-item', { hasText: 'Connect locally' })).toContainText('Needs its secure address')
     await item(page, 'Connect locally').click({ force: true }).catch(() => undefined)
-    await expect(page).toHaveURL(`${HOSTED}/`)
+    await expect(page).toHaveURL(`${HOSTED}/?view=list`)
     expect(asked).toEqual([])
   })
 
@@ -192,7 +193,7 @@ test.describe('Connect locally from the hosted page', () => {
     await expect(item(page, 'Connect through Muon3D')).toHaveCount(0)
     await item(page, 'Connect locally').click()
     await expect.poll(() => seen).toContain('/server/info')
-    await expect(page).toHaveURL(`${HOSTED}/`)
+    await expect(page).toHaveURL(`${HOSTED}/?view=list`)
     expect(asked).toEqual([])
     expect(pages).toEqual([])
   })
@@ -209,7 +210,7 @@ test.describe('Connect locally from the hosted page', () => {
     await expect(entry).toBeVisible()
     await expect(entry).toContainText('Needs its secure address')
     await item(page, 'Connect locally').click({ force: true }).catch(() => undefined)
-    await expect(page).toHaveURL(`${HOSTED}/`)
+    await expect(page).toHaveURL(`${HOSTED}/?view=list`)
     expect(asked).toEqual([])
     expect(pages).toEqual([])
   })
@@ -223,7 +224,7 @@ test.describe('Connect locally from the hosted page', () => {
     await expect(item(page, 'Connect locally')).toBeVisible()
     await expect(page.locator('.v-list-item', { hasText: 'Connect locally' })).toContainText('Not found on this network')
     await item(page, 'Connect locally').click({ force: true }).catch(() => undefined)
-    await expect(page).toHaveURL(`${HOSTED}/`)
+    await expect(page).toHaveURL(`${HOSTED}/?view=list`)
     expect(asked).toEqual([])
   })
 
