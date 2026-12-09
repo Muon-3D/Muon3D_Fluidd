@@ -470,11 +470,11 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
       if (!stop || stop.saveToken !== token || stop.checkToken !== this.waitToken) return
       if (result.stopped) {
         if (stop.ask) {
-          this.keepChecking(stop.ask, stop.checkToken, result.saved, changes)
+          this.keepChecking(stop.ask, stop.checkToken, result, changes)
         } else {
           // Stopped between two requests, or before the printer asked: no prompt of ours to check. Hold until it
           // would have run out, then read the printer.
-          await this.settle({ ...result, expired: true, holdUntil: result.holdUntil ?? Date.now() + 120000 }, changes, stop.checkToken)
+          await this.settle({ ...result, holdUntil: result.holdUntil ?? Date.now() + 120000 }, changes, stop.checkToken)
         }
         return
       }
@@ -509,10 +509,10 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     this.hold(result.holdUntil)
     const read = await this.load()
     if (token !== this.waitToken) return
-    if (result.expired && read) {
+    if ((result.expired || result.stopped) && read) {
       const done = changes.filter(c => !result.saved.includes(c) && this.isApplied(c))
-      result = { ...result, saved: [...result.saved, ...done] }
-      if (changes.every(c => result.saved.includes(c))) result.expired = false
+      result = { ...result, saved: [...result.saved, ...done], unsent: (result.unsent ?? []).filter(c => !done.includes(c)) }
+      if (changes.every(c => result.saved.includes(c))) result = { ...result, expired: false, stopped: false }
     }
     if (!result.expired && !result.refused.length) this.clearHold() // everything is accounted for: nothing is waiting at the printer
     // What was saved is no longer staged (and edits made meanwhile stay). A refusal, or a change nobody confirmed, stays staged.
@@ -521,14 +521,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     for (const [id, v] of Object.entries(this.staged.knobs)) if (!saved('knob', id)) next.knobs[id] = v
     for (const [id, v] of Object.entries(this.staged.switches)) if (!saved('switch', id)) next.switches[id] = v
     this.staged = next
-    let note = saveNoteFor(result)
-    if (result.expired && !read) {
-      note = `${result.saved.length ? `${result.saved.length} saved. ` : ''}Couldn't check the printer, so it isn't known whether the rest was applied. Look at its screen, then reload this page.`
-    } else if (result.expired && checkFailed) {
-      note = `${result.saved.length ? `${result.saved.length} saved. ` : ''}Stopped checking: the printer didn't answer. Your edits are still here; check the printer's screen, then Save again.`
-    } else if (quiet && note === 'Saved.') {
-      note = 'Confirmed on the printer. The change was applied.'
-    }
+    const note = saveNoteFor(result, { total: changes.length, quiet, read, checkFailed })
     this.saveNote = note + (this.held ? ` ${HELD_NOTE}` : '')
   }
 
@@ -556,7 +549,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
    * doing that, quietly, until the prompt runs out (KAN-9435). A printer
    * switch or leaving the page ends it (waitToken moves on).
    */
-  async keepChecking (ask: PendingAsk, token: number, saved: Change[], changes: Change[]) {
+  async keepChecking (ask: PendingAsk, token: number, prior: ApplyResult, changes: Change[]) {
     let outcome: ApplyOutcome
     let checkFailed = false
     try {
@@ -576,7 +569,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     }
     if (token !== this.waitToken || outcome.kind === 'stopped') return
     // What this request settled, plus what an earlier one of the same Save had already applied (a printer without the batch route).
-    const result: ApplyResult = { saved: [...saved], refused: [], expired: false, stopped: false }
+    const result: ApplyResult = { saved: [...prior.saved], refused: [...prior.refused], expired: false, stopped: false, unsent: prior.unsent }
     if (outcome.kind === 'saved') result.saved.push(...ask.covers)
     else if (outcome.kind === 'refused') {
       // A mismatch: its prompt is still up, so the hold stays until then.

@@ -33,6 +33,8 @@ export interface ApplyResult {
   refused: string[];
   expired: boolean;
   stopped: boolean;
+  /** Changes of this Save that were never sent (a stop ended the run before their turn). Still staged. */
+  unsent?: Change[];
   /** A challenge may still be waiting at the printer until then (ms epoch): do not open another. */
   holdUntil?: number;
 }
@@ -111,6 +113,8 @@ const wire = (c: Change) => ({ kind: c.kind, id: c.id, value: c.value })
 /** One request that may ask on the panel: sends it, and waits out the challenge. */
 async function runOne (path: string, body: Record<string, unknown>, o: Required<Pick<ApplyOptions, 'post' | 'pollMs' | 'waitMs' | 'sleep' | 'now'>> & Pick<ApplyOptions, 'onAsk' | 'cancelled' | 'onSlow' | 'onChallenge'>, covers: Change[]): Promise<ApplyOutcome | { kind: 'missing' }> {
   o.onChallenge?.(null) // each request has its own prompt: the one before it is spent
+  // Note: if the person pressed Stop while this first POST was in flight, it may still come back 202. The run then
+  // ends at its first poll (cancelled), the caller learns no prompt of ours is being tracked, and holds instead.
   const reply = await o.post(path, body)
   // No such route (or not for this method): a printer without the batch. A 404 that carries a code
   // (`unknown_permission`) is the printer refusing this setting, not a missing route.
@@ -181,8 +185,8 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
     else if (batch.kind === 'refused') { out.refused.push(batch.message); out.holdUntil = batch.holdUntil } else if (batch.kind === 'expired') { out.expired = true; out.holdUntil = batch.holdUntil } else { out.stopped = true; out.holdUntil = batch.holdUntil }
     return out
   }
-  for (const c of opts.changes) {
-    if (o.cancelled?.()) { out.stopped = true; break }
+  for (const [i, c] of opts.changes.entries()) {
+    if (o.cancelled?.()) { out.stopped = true; out.unsent = opts.changes.slice(i); break }
     const path = c.kind === 'knob' ? permissionsPath(opts.managed) : switchPath(opts.managed)
     const r = await runOne(path, { id: c.id, value: c.value }, o, [c])
     if (r.kind === 'saved') out.saved.push(c)
@@ -191,18 +195,46 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
       if (r.kind === 'expired') out.expired = true
       else out.stopped = true
       out.holdUntil = r.holdUntil
+      if (i + 1 < opts.changes.length) out.unsent = opts.changes.slice(i + 1) // never sent: the run ended at this one
       break
     }
   }
   return out
 }
 
-/** What a Save did, in the printer's words: what was saved, what was refused, what nobody confirmed. */
-export function saveNoteFor (r: ApplyResult): string {
-  if (!r.refused.length && !r.expired) return 'Saved.'
+export interface NoteOptions {
+  /** How many changes the Save asked for, so the note can say "1 of 2 saved". */
+  total?: number;
+  /** The result came from the quiet check after Stop waiting. */
+  quiet?: boolean;
+  /** The settings could not be re-read, so nothing is known about a prompt that ran out. */
+  read?: boolean;
+  /** The quiet check itself failed. */
+  checkFailed?: boolean;
+}
+
+/**
+ * What a Save did, in the printer's words. The one accounting every path uses (normal end, Stop, quiet check,
+ * re-read): it compares what was saved with what was asked for, and says "applied" only when that is all of it.
+ */
+export function saveNoteFor (r: ApplyResult, o: NoteOptions = {}): string {
+  const unsent = r.unsent ?? []
+  if (!r.refused.length && !r.expired && !r.stopped && !unsent.length) return o.quiet ? 'Confirmed on the printer. The change was applied.' : 'Saved.'
   const parts: string[] = []
-  if (r.saved.length) parts.push(`${r.saved.length} saved.`)
+  if (r.saved.length) parts.push(o.total ? `${r.saved.length} of ${o.total} saved.` : `${r.saved.length} saved.`)
   if (r.refused.length) parts.push(r.refused.join(' '))
-  if (r.expired) parts.push(r.saved.length || r.refused.length ? "The rest weren't confirmed in time; nothing else changed." : "Nobody confirmed on the printer's screen in time. Nothing changed.")
+  const settled = r.saved.length || r.refused.length
+  if ((r.expired || r.stopped) && o.read === false) {
+    parts.push("Couldn't check the printer, so it isn't known whether the rest was applied. Look at its screen, then reload this page.")
+  } else if (r.expired && o.checkFailed) {
+    parts.push("Stopped checking: the printer didn't answer. Your edits are still here; check the printer's screen, then Save again.")
+  } else if (r.expired) {
+    parts.push(unsent.length ? "The one waiting wasn't confirmed in time." : settled ? "The rest weren't confirmed in time; nothing else changed." : "Nobody confirmed on the printer's screen in time. Nothing changed.")
+  }
+  if (r.stopped && !r.expired) {
+    parts.push('Stopped before the rest were sent. Save again to send them.')
+  } else if (unsent.length) {
+    parts.push(unsent.length === 1 ? "The other wasn't sent; Save again to send it." : `The other ${unsent.length} weren't sent; Save again to send them.`)
+  }
   return parts.join(' ')
 }

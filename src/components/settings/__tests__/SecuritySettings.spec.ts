@@ -450,7 +450,7 @@ describe('Security settings routes', () => {
         await vi.advanceTimersByTimeAsync(0)
         await wrapper.find('[data-tid="security-stop-waiting"]').trigger('click')
         await vi.advanceTimersByTimeAsync(10000)
-        expect(note(wrapper)).toContain('1 saved.')
+        expect(note(wrapper)).toContain('1 of 2 saved.')
         expect(note(wrapper)).toContain("weren't confirmed")
         expect(note(wrapper)).not.toMatch(/^Nobody confirmed/)
         expect(wrapper.find('[data-tid="security-save-count"]').text()).toContain('1 change not saved') // only the switch stays staged
@@ -609,7 +609,40 @@ describe('Security settings routes', () => {
         await vi.advanceTimersByTimeAsync(30000)
         const withA = http.post.mock.calls.filter((c: any[]) => c[1].challenge_id === 'A').length
         expect(withA).toBe(1) // A was used once, to apply it, and never again
-        expect(note(wrapper)).toContain('1 saved.')
+        expect(note(wrapper)).toContain('1 of 2 saved.')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('two changes, Stop during the first prompt, knob pressed: says 1 of 2 saved, never "applied", and keeps the second staged', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        let pressed = false
+        const { wrapper, http } = mounted('http://boxwood.local', (url: string, body: any) => {
+          if (url.endsWith('/apply')) return { status: 404, data: {} }
+          if (url.endsWith('/switch')) return { status: 200, data: {} }
+          if (!body.challenge_id) return { status: 202, data: { consent_required: true, challenge_id: 'A' } }
+          return pressed ? { status: 200, data: {} } : { status: 409, data: { detail: { code: 'confirmation_pending' } } }
+        })
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-switch="hotspot_change_confirm"] button').trigger('click')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-tid="security-stop-waiting"]').trigger('click')
+        pressed = true
+        http.get.mockImplementation(async () => ({ status: 200, data: { ...LIST, knobs: LIST.knobs.map(k => (k.id === 'wifi_change' ? { ...k, value: 'owner' } : k)) } }))
+        await vi.advanceTimersByTimeAsync(10000)
+        const text = note(wrapper)
+        expect(text).toContain('1 of 2 saved.')
+        expect(text).toContain("The other wasn't sent; Save again to send it.")
+        expect(text).not.toContain('applied')
+        expect(http.post.mock.calls.some((c: any[]) => c[0].endsWith('/switch'))).toBe(false) // the second was never sent
+        expect((wrapper.vm as any).staged.switches).toEqual({ hotspot_change_confirm: true })
+        expect((wrapper.vm as any).staged.knobs).toEqual({})
+        expect((wrapper.find('[data-tid="security-save"]').element as HTMLButtonElement).disabled).toBe(false)
       } finally {
         vi.useRealTimers()
       }
@@ -648,7 +681,7 @@ describe('Security settings routes', () => {
       await wrapper.find('[data-switch="hotspot_change_confirm"] button').trigger('click')
       await wrapper.find('[data-tid="security-save"]').trigger('click')
       await settle()
-      expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('1 saved.')
+      expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('1 of 2 saved.')
       expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Owner only.')
       expect(wrapper.find('[data-tid="security-save-count"]').text()).toContain('1 change not saved')
     })
