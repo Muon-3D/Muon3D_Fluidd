@@ -13,7 +13,7 @@ const routes: RouteConfig[] = [
   // After POST /logout the console sends the browser to `/` (its safe default); land on sign-in, not NotFound.
   { path: '/', redirect: '/signin' },
   { path: '/signin', name: 'SignIn', component: () => import('./views/SignIn.vue') },
-  // TODO(E02-T26): Register SignInFinish here when /signin/finish can complete provider sign-in.
+  { path: '/signin/finish', name: 'SignInFinish', component: () => import('./views/SignInFinish.vue') },
   { path: '/signup', name: 'SignUp', component: () => import('./views/SignUp.vue') },
   {
     path: '/signup/verify',

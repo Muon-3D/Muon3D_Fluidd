@@ -1,7 +1,7 @@
 import { ApiOffline, ApiProblem, apiFetch } from './api'
 import type { ProviderId } from './providers'
 
-export type SignInMethod = 'password' | 'passkey' | 'link' | ProviderId
+export type SignInMethod = 'password' | 'passkey' | 'link' | ProviderId | 'provider'
 
 export interface SignInSession {
   token: string
