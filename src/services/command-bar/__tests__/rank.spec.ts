@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { highlight, rankCommands, score, type Command } from '../rank'
+import { V3_GROUPS, highlight, rankCommands, score, type Command } from '../rank'
 
 const run = () => {}
 const commands: Command[] = [
@@ -49,5 +49,16 @@ describe('the command bar', () => {
       { text: 'PLA', match: true },
       { text: ' on Boxwood', match: false }
     ])
+  })
+  it('ranks by the groups it is given: the hosted order puts Printers first', () => {
+    const list: Command[] = [
+      { id: 'keys', group: 'Help', label: 'Keyboard shortcuts', run, suggested: true },
+      { id: 'library', group: 'Library', label: 'Library', run, suggested: true },
+      { id: 'home', group: 'Actions', label: 'Home all', run, suggested: true },
+      { id: 'printer-a', group: 'Printers', label: 'Boxwood', run, suggested: true },
+      { id: 'job', group: 'Files on printers', label: 'Octopus', run, suggested: true }
+    ]
+    expect(rankCommands(list, '', 4, V3_GROUPS).map(c => c.id)).toEqual(['printer-a', 'job', 'home', 'keys', 'library'])
+    expect(rankCommands(list, '').map(c => c.id)).toEqual(['printer-a'])
   })
 })
