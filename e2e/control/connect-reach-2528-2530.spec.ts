@@ -108,14 +108,14 @@ test.describe('KAN-2528: heard over Bluetooth is not Offline', () => {
     await withAccountPrinters(page, [cloudPrinter(ELM_ID, 'Elm', false)])
     await openPrinters(page)
     await expect(page.getByText('Nearby · Bluetooth').first()).toBeVisible()
-    await expect(page.getByTestId('offline')).toHaveCount(0)
+    await expect(page.getByTestId('strip-offline')).toHaveCount(0)
   })
 
   test('the same printer with no advert stays Offline (control)', async ({ page }) => {
     await withBluetooth(page, null)
     await withAccountPrinters(page, [cloudPrinter(ELM_ID, 'Elm', false)])
     await openPrinters(page)
-    await expect(page.getByTestId('offline')).toBeVisible()
+    await expect(page.getByTestId('strip-offline')).toBeVisible()
     await expect(page.getByText('Nearby · Bluetooth')).toHaveCount(0)
   })
 })

@@ -90,10 +90,6 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
     return this.foundActions(tile.entry)
   }
 
-  offlineActionsFor (tile: PrinterTile) {
-    return this.actionsFor(tile.entry)
-  }
-
   onFoundAction (e: DirectoryEntry, id: string) {
     if (id === 'set-up' || id === 'nearby-info') return this.openFoundEntry(e)
     return this.onAction(e, id)
@@ -113,9 +109,5 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
 
   onFoundCancel (tile: PrinterTile) {
     this.cancelOpen(tile.entry)
-  }
-
-  onOfflineRow (tile: PrinterTile, id: string) {
-    return this.onAction(tile.entry, id)
   }
 }

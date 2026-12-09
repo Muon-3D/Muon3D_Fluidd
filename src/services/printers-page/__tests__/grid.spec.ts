@@ -7,7 +7,6 @@ import {
   cardStatePill,
   finishClockData,
   formatLastSeen,
-  groupPrintersIntoBenches,
   heatFraction,
   matchesStatusFilter,
   NOZZLE_HEAT_MAX,
@@ -72,20 +71,21 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
     makeTile('p7', 'Classroom M1', 'offline')
   ]
 
-  it('computes strip items with finishing-in-minutes, needs attention, idle and offline counts', () => {
-    const strip = buildStatusStrip(tiles)
+  // 2026-12-09 12:00 local; the soonest print has 14 min left, so it finishes at 12:14.
+  const NOW = new Date(2026, 11, 9, 12, 0, 0).getTime()
+
+  it('computes strip items: one printing chip with the clock time, then needs attention, idle and offline', () => {
+    const strip = buildStatusStrip(tiles, NOW)
     expect(strip.items.map(i => [i.id, i.label, i.count])).toEqual([
       ['all', 'All · 7', 7],
-      ['printing', '2 printing', 2],
-      ['finishing', '1 finishing in 14 min', 1],
+      ['printing', '2 printing · done 12:14', 2],
       ['attention', '1 needs attention', 1],
       ['idle', '3 idle', 3],
       ['offline', '1 offline', 1]
     ])
-    expect([...strip.finishingKeys]).toEqual(['p1'])
   })
 
-  it('picks the soonest printing printer when all prints have more than 30 min left', () => {
+  it('has no separate finishing chip, and names the soonest finish among the printing printers', () => {
     const longPrints = [
       makeTile('a', 'Alpha', 'printing', {
         job: { file: 'a.gcode', progress: 10, secondsLeft: 120 * 60, layer: null, layers: null, nozzle: 210, bed: 60 }
@@ -94,32 +94,27 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
         job: { file: 'b.gcode', progress: 40, secondsLeft: 45 * 60, layer: null, layers: null, nozzle: 210, bed: 60 }
       })
     ]
-    const strip = buildStatusStrip(longPrints)
-    expect(strip.items.find(i => i.id === 'finishing')).toMatchObject({
-      label: '1 finishing in 45 min',
-      count: 1
-    })
-    expect([...strip.finishingKeys]).toEqual(['b'])
+    const strip = buildStatusStrip(longPrints, NOW)
+    expect(strip.items.map(i => i.id)).toEqual(['all', 'printing'])
+    expect(strip.items[1].label).toBe('2 printing · done 12:45')
   })
 
-  it('omits the finishing item when no printing printer reports secondsLeft', () => {
+  it('leaves the clock time out when no printing printer reports secondsLeft', () => {
     const noEta = [
       makeTile('a', 'Alpha', 'printing', {
         job: { file: 'a.gcode', progress: 30, secondsLeft: null, layer: null, layers: null, nozzle: 210, bed: 60 }
       })
     ]
     const strip = buildStatusStrip(noEta)
-    expect(strip.items.map(i => i.id)).toEqual(['all', 'printing'])
+    expect(strip.items.map(i => [i.id, i.label])).toEqual([['all', 'All · 1'], ['printing', '1 printing']])
   })
 
   it('filters tiles accurately for each strip category', () => {
-    const strip = buildStatusStrip(tiles)
     const keysFor = (filter: Parameters<typeof matchesStatusFilter>[1]) =>
-      tiles.filter(t => matchesStatusFilter(t, filter, strip.finishingKeys)).map(t => t.key)
+      tiles.filter(t => matchesStatusFilter(t, filter)).map(t => t.key)
 
     expect(keysFor('all')).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'])
     expect(keysFor('printing')).toEqual(['p1', 'p2'])
-    expect(keysFor('finishing')).toEqual(['p1'])
     expect(keysFor('attention')).toEqual(['p3'])
     expect(keysFor('idle')).toEqual(['p4', 'p5', 'p6'])
     expect(keysFor('offline')).toEqual(['p7'])
@@ -140,55 +135,18 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
     expect(mixed.filter(t => matchesStatusFilter(t, 'attention')).map(t => t.key)).toEqual(['p1', 'p2', 'p3'])
   })
 
-  it('deduplicates strip candidate tiles across groups, offline and other', () => {
+  it('deduplicates strip candidate tiles across groups and other', () => {
     const shared = makeTile('p1', 'Workshop M1', 'printing')
     const off = makeTile('p2', 'Classroom M1', 'offline')
     const foreign = makeTile('f1', 'Voron', 'ready')
     const result = stripCandidateTiles(
-      [{ id: 'g1', name: 'Workshop', tiles: [shared], summary: '1 printing', summaryTone: 'run', editable: true }],
-      [off, shared],
+      [
+        { id: 'g1', name: 'Workshop', tiles: [shared], summary: '1 printing', summaryTone: 'run', editable: true },
+        { id: 'g2', name: 'Classroom', tiles: [off, shared], summary: '1 offline', summaryTone: 'off', editable: true }
+      ],
       [foreign]
     )
     expect(result.map(t => t.key)).toEqual(['p1', 'p2', 'f1'])
-  })
-})
-
-describe('bench grouping (V3-SPEC §1.6)', () => {
-  it('groups printers into location benches preserving order when locations are known', () => {
-    const list = [
-      makeTile('a', 'A', 'printing', { location: 'Workshop' }),
-      makeTile('b', 'B', 'ready', { location: 'Classroom' }),
-      makeTile('c', 'C', 'ready', { location: 'Workshop' })
-    ]
-    const benches = groupPrintersIntoBenches(list)
-    expect(benches.map(b => [b.name, b.tiles.map(t => t.key)])).toEqual([
-      ['Workshop', ['a', 'c']],
-      ['Classroom', ['b']]
-    ])
-  })
-
-  it('falls back to groupName when location is absent, and places unlocated printers into Other', () => {
-    const list = [
-      makeTile('a', 'A', 'ready', { groupName: 'Workshop' }),
-      makeTile('b', 'B', 'ready', { groupName: null })
-    ]
-    const benches = groupPrintersIntoBenches(list)
-    expect(benches.map(b => [b.name, b.tiles.map(t => t.key)])).toEqual([
-      ['Workshop', ['a']],
-      ['Other', ['b']]
-    ])
-  })
-
-  it('collapses into one group when no location or group is known', () => {
-    const list = [makeTile('a', 'A', 'ready'), makeTile('b', 'B', 'printing')]
-    const benches = groupPrintersIntoBenches(list, 'Your printers')
-    expect(benches).toHaveLength(1)
-    expect(benches[0].name).toBe('Your printers')
-    expect(benches[0].tiles.map(t => t.key)).toEqual(['a', 'b'])
-  })
-
-  it('returns an empty list when given no printers', () => {
-    expect(groupPrintersIntoBenches([])).toEqual([])
   })
 })
 
@@ -229,15 +187,14 @@ describe('card helpers and view query parsing', () => {
     })
   })
 
-  it('parses and serialises ?view=grid|list|bench', () => {
+  it('parses and serialises ?view=grid|list, and ignores bench (no Bench view any more)', () => {
     expect(parseViewQuery('grid')).toBe('cards')
     expect(parseViewQuery('list')).toBe('list')
-    expect(parseViewQuery('bench')).toBe('bench')
+    expect(parseViewQuery('bench')).toBeNull()
     expect(parseViewQuery('unknown')).toBeNull()
     expect(parseViewQuery(undefined)).toBeNull()
     expect(viewToQuery('cards')).toBe('grid')
     expect(viewToQuery('list')).toBe('list')
-    expect(viewToQuery('bench')).toBe('bench')
   })
 })
 

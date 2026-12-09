@@ -152,9 +152,8 @@ import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
-import type { HomeCardMenuAction, HomeCardMenuActionId, HomeCardMenuContext } from './home-card-menu'
+import { HOME_CARD_ACTIONS, type HomeCardMenuAction, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
-import { connectionKind, routeIcons, type ConnectionKind } from '@/services/printers-page/route-icons'
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
 import { instanceFor, instanceForHost, lanFetch } from '@/services/muon-cloud/discovery'
@@ -173,10 +172,6 @@ const LABELS: Partial<Record<TileState, string>> = {
 const SHARED_ACCESS: Partial<Record<string, string>> = {
   operator: ' · can print', viewer: ' · can view', manager: ' · can manage'
 }
-const ACTIONS: HomeCardMenuActionId[] = [
-  'open', 'pause', 'resume', 'start', 'share', 'rename', 'move',
-  'details', 'connection', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask', 'connect-bluetooth'
-]
 const FOUND_ACTION_ICONS = { link: 'link', ask: 'lock', 'connect-bluetooth': 'bt' } as const
 
 function homeCardPath (entry: DirectoryEntry) {
@@ -220,10 +215,6 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     path: homeCardPath(entry),
     reportedAt: entry.active ? undefined : (status?.reachable ? status : entry.lan?.health?.status)?.updatedAt
   }
-}
-
-function homeConnectionKinds (cards: ReadonlyArray<{ facts: ConnectionFacts }>): ConnectionKind[] {
-  return [...new Set(cards.flatMap(({ facts }) => routeIcons(facts).icons.map(icon => connectionKind(icon.key, facts.shared))))]
 }
 
 type CloudListView = Pick<Printers, 'account' | 'gone' | 'cloudListProblem'>
@@ -354,7 +345,6 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
 export const homeCardActions = {
   homeCardModel,
   cardMenuContext,
-  homeConnectionKinds,
   retryCloudPrinters,
   activate
 }
@@ -397,7 +387,7 @@ export default class HomeCard extends Vue {
   }
 
   get menuListeners () {
-    return Object.fromEntries(ACTIONS.map(action => [action, () => {
+    return Object.fromEntries(HOME_CARD_ACTIONS.map(action => [action, () => {
       if (action === 'connection') this.setMenu(false)
       if (action === 'rename') this.renameOpen = true
       else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true

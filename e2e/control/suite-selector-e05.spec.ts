@@ -95,7 +95,7 @@ test.describe('cloud printer header', () => {
     await selector(page).click()
     await page.getByTestId('suite-item-control').click()
     await expect(page).toHaveURL(/\/$/)
-    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Printers', exact: true })).toBeVisible()
   })
 
   test('the phone printer header keeps its controls visible and tappable', async ({ page, isMobile }) => {
@@ -353,7 +353,7 @@ test.describe('signed in', () => {
     test(`the cloud home shows the full lock-up at ${width} px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 })
       await visit(page)
-      await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Printers', exact: true })).toBeVisible()
       await expect(page.getByTestId('account')).toBeVisible()
       const suite = selector(page)
       await expect(suite.locator('.suite__mark')).toBeVisible()

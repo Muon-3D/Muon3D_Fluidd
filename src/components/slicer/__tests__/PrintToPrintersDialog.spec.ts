@@ -90,10 +90,8 @@ function makeTile (id: string, name: string, entryOverrides: Partial<DirectoryEn
 
 function makePage (tiles: PrinterTile[]): PrintersPage {
   return {
-    printingNow: [],
     groups: [{ id: 'g1', name: 'Printers', tiles, summary: 'All ready', summaryTone: 'ok', editable: false }],
     found: [],
-    offline: [],
     other: [],
     counts: { printers: tiles.length, printing: 0, ready: tiles.length, needsYou: 0, offline: 0, found: 0 },
     welcome: false

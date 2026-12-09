@@ -194,7 +194,7 @@ test.describe('another account, or none, changes only the Muon3D route', () => {
     // Found on this network, not offline, and not behind the account.
     const open = page.getByTestId('found').getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true })
     await expect(open).toBeVisible()
-    await expect(page.getByTestId('offline')).toHaveCount(0)
+    await expect(page.getByTestId('strip-offline')).toHaveCount(0)
     await open.click()
     await expect.poll(async () => (await where(page)).apiUrl).toBe(`http://localhost:${MOCK_PORT}`)
     await expect.poll(() => where(page)).toMatchObject({ socketOpen: true })

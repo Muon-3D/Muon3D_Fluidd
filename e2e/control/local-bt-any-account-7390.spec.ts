@@ -84,7 +84,7 @@ async function nearbyRoutes (page: Page, sighting: string | null) {
     await expect(row.getByText('Offline', { exact: true })).toHaveCount(0)
     await expect(row.getByText('Connect through Muon3D', { exact: true })).toHaveCount(0)
   }
-  await expect(page.getByTestId('offline')).toHaveCount(0)
+  await expect(page.getByTestId('strip-offline')).toHaveCount(0)
 }
 
 async function signOut (page: Page) {
