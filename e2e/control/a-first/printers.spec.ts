@@ -1,6 +1,6 @@
 /**
- * All printers (`/`): every printer in one place. What is printing leads, then
- * groups, then what was found on this network, other printers and offline.
+ * Printers (`/`): every printer in one place, once: in its group (offline ones
+ * too), then what was found on this network and other printers. No "Printing now" section.
  *
  * The page lists printers from three places, and each test lays only the ones
  * it needs over the shared mock, for its own page:
@@ -17,7 +17,7 @@ import { usePrinter } from '../printer'
 
 const FOUND_HOST = '192.168.77.5'
 
-/** Control at All printers, past the splash. */
+/** Control at Printers, past the splash. */
 async function openPrinters (page: Page) {
   await page.goto('/')
   await ready(page)
@@ -110,18 +110,33 @@ async function withNoPrinters (page: Page) {
   })
 }
 
-test('the page is All printers: a title, one muted line, and Boxwood printing now', async ({ page }) => {
+test('the page is Printers: a title, Grid / List and the Bluetooth icon, and Boxwood printing in its group', async ({ page }) => {
   await openPrinters(page)
+  await expect(page.getByTestId('page-title')).toHaveText('Printers')
+  await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('connect-bluetooth')).toHaveAccessibleName('Find nearby printers')
+  for (const gone of ['printers-summary', 'printers-search', 'view-bench', 'printing-now']) {
+    await expect(page.getByTestId(gone)).toHaveCount(0)
+  }
+  await expect(page.getByTestId('scan-printers')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Printing now' })).toHaveCount(0)
+  await expect(page.locator('[data-tid^="group-"]').filter({ hasText: 'Boxwood' })).toHaveCount(1)
   await page.getByTestId('view-list').click()
-  await expect(page.getByTestId('page-title')).toHaveText('All printers')
-  await expect(page.getByTestId('printers-summary')).toContainText('1 printer')
-  await expect(page.getByTestId('printers-summary')).toContainText('1 printing')
-  const now = page.getByTestId('printing-now')
-  await expect(now.getByRole('heading', { name: 'Printing now' })).toBeVisible()
-  await expect(now).toContainText('Boxwood')
+  await expect(page.locator('[data-tid^="group-"]').filter({ hasText: 'Boxwood' })).toHaveCount(1)
 })
 
-test('the header has one primary, Add printer, and no filter row', async ({ page }) => {
+test('the status chips say "N printing · done HH:MM" and filter the printers', async ({ page }) => {
+  await openPrinters(page)
+  const printing = page.getByTestId('strip-printing')
+  await expect(printing).toHaveText(/^1 printing · done \d\d:\d\d$/)
+  await expect(page.getByTestId('strip-finishing')).toHaveCount(0)
+  await printing.click()
+  await expect(printing).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByTestId('printers-none')).toHaveCount(0)
+  await expect(page.getByText('Boxwood').first()).toBeVisible()
+})
+
+test('the header keeps Add printer until Find printer replaces it (KAN-8042), and has no filter row', async ({ page }) => {
   await openPrinters(page)
   await expect(page.getByTestId('add-printer')).toBeVisible()
   await expect(page.getByTestId('add-printer')).toHaveText(/Add printer/)
@@ -182,55 +197,59 @@ test('found on this network: one row with its address', async ({ page }) => {
   await expect(found.getByRole('heading', { name: 'Other printers on your network' })).toBeVisible()
   await expect(found).toContainText('Hazel')
   await expect(found).toContainText(FOUND_HOST)
-  await expect(page.getByTestId('printers-summary')).toContainText('1 found on this network')
+  await expect(found.getByTestId('found-list').locator('> *')).toHaveCount(1)
 })
 
 const pausedBoxwood = { print_stats: { state: 'paused' }, pause_resume: { is_paused: true } }
 
-test.describe('printing now: the card controls', () => {
-  test('Pause sends one pause, to Boxwood, and the found printer printing beside it has no Pause', async ({ page }) => {
+/** Boxwood's card, with its ⋯ menu open. */
+async function openBoxwoodMenu (page: Page) {
+  const card = page.locator('[data-tid^="printer-tile-cloud:"], [data-tid^="printer-tile-local:"]').filter({ hasText: 'Boxwood' })
+  await card.hover()
+  await card.getByRole('button', { name: 'More actions for Boxwood' }).click()
+  await expect(page.getByTestId('card-menu')).toBeVisible()
+}
+
+test.describe('the card menu controls the print', () => {
+  test('Pause sends one pause, to Boxwood, and the found printer printing beside it is not touched', async ({ page }) => {
     const printer = await withBoxwood(page)
     const found = await withFoundPrinter(page, { status: 'printing' })
     await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    const now = page.getByTestId('printing-now')
-    await expect(now.locator('.now')).toHaveCount(2)
-    // Only the printer this page is on can be paused from here; the other opens first.
-    await expect(now.getByTestId('printing-now-pause')).toHaveCount(1)
-    await expect(now.locator('.now').filter({ hasText: 'Boxwood' }).getByTestId('printing-now-pause')).toHaveCount(1)
-    await now.getByTestId('printing-now-pause').click()
+    await openBoxwoodMenu(page)
+    await page.getByTestId('card-menu-pause').click()
     await expect.poll(() => printer.called('printer.print.pause').length).toBe(1)
     expect(printer.called('printer.print.resume')).toHaveLength(0)
     expect(found.requests.filter(r => r.startsWith('POST'))).toEqual([])
   })
 
-  test('a double click on Pause sends one pause', async ({ page }) => {
-    const printer = await withBoxwood(page)
-    await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    await page.getByTestId('printing-now-pause').dblclick()
-    await expect.poll(() => printer.called('printer.print.pause').length).toBe(1)
-    await page.waitForTimeout(1500)
-    expect(printer.called('printer.print.pause')).toHaveLength(1)
-  })
-
-  test('a paused print says so, and Resume sends one resume (and a double click one)', async ({ page }) => {
+  test('a paused print says so, and Resume sends one resume', async ({ page }) => {
     const printer = await withBoxwood(page, pausedBoxwood)
     await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    await expect(page.getByTestId('printing-now')).toContainText('Paused')
-    await page.getByTestId('printing-now-pause').dblclick()
+    const boxwood = page.locator('[data-tid^="printer-tile-cloud:"], [data-tid^="printer-tile-local:"]').filter({ hasText: 'Boxwood' })
+    await expect(boxwood).toContainText('Paused')
+    await openBoxwoodMenu(page)
+    await page.getByTestId('card-menu-resume').dblclick()
     await expect.poll(() => printer.called('printer.print.resume').length).toBe(1)
     await page.waitForTimeout(1500)
     expect(printer.called('printer.print.resume')).toHaveLength(1)
     expect(printer.called('printer.print.pause')).toHaveLength(0)
   })
 
-  test('Stop asks first: nothing is sent until it is confirmed, and Keep printing sends nothing', async ({ page }) => {
+  test('a double click on Pause sends one pause', async ({ page }) => {
     const printer = await withBoxwood(page)
     await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    await page.getByTestId('printing-now-stop').click()
+    await openBoxwoodMenu(page)
+    await page.getByTestId('card-menu-pause').dblclick()
+    await expect.poll(() => printer.called('printer.print.pause').length).toBe(1)
+    await page.waitForTimeout(1500)
+    expect(printer.called('printer.print.pause')).toHaveLength(1)
+  })
+
+  test('Stop print asks first: nothing is sent until it is confirmed, and Keep printing sends nothing', async ({ page }) => {
+    const printer = await withBoxwood(page)
+    await openPrinters(page)
+    await openBoxwoodMenu(page)
+    await page.getByTestId('card-menu-stop').click()
     await expect(page.getByText('Cancel this print?')).toBeVisible()
     expect(printer.called('printer.print.cancel')).toHaveLength(0)
     await page.getByTestId('confirm-cancel').click()
@@ -238,9 +257,17 @@ test.describe('printing now: the card controls', () => {
     expect(printer.called('printer.print.cancel')).toHaveLength(0)
     // Again, and this time confirmed: one cancel.
     await page.waitForTimeout(1500)
-    await page.getByTestId('printing-now-stop').click()
+    await openBoxwoodMenu(page)
+    await page.getByTestId('card-menu-stop').click()
     await page.getByTestId('confirm-ok').click()
     await expect.poll(() => printer.called('printer.print.cancel').length).toBe(1)
+  })
+
+  test('a paused print can be stopped from its card menu too', async ({ page }) => {
+    await withBoxwood(page, pausedBoxwood)
+    await openPrinters(page)
+    await openBoxwoodMenu(page)
+    await expect(page.getByTestId('card-menu-stop')).toBeVisible()
   })
 })
 
@@ -354,42 +381,30 @@ test('Look nearby in the Add sheet starts the Bluetooth chooser', async ({ page 
 test.describe('signed in', () => {
   test.use({ signedIn: true })
 
-  test('an offline printer is last, dimmed, with its reason', async ({ page }) => {
+  test('an offline printer stays in its own place, greyed and marked Offline: there is no Offline section', async ({ page }) => {
     await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)])
     await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    const offline = page.getByTestId('offline')
-    await expect(offline.getByRole('heading', { name: 'Offline' })).toBeVisible()
-    await expect(offline).toContainText('Pine')
-    await expect(offline).toContainText('switched on')
-    const heads = await page.locator('.printers h2').allTextContents()
-    expect(heads.at(-1)?.trim()).toBe('Offline')
-  })
-
-  test('search narrows every section, says so when nothing matches, and clears', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'The phone has no search field (the mockup drops it)')
-    await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)])
-    await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    const find = page.getByRole('searchbox', { name: 'Search printers' })
-    await find.fill('pine')
-    await expect(page.getByTestId('offline')).toBeVisible()
-    await expect(page.getByTestId('printing-now')).toHaveCount(0)
-    await find.fill('zzzz')
-    await expect(page.getByTestId('printers-none')).toContainText('No printer matches')
-    await page.getByRole('button', { name: 'Clear search' }).click()
-    await expect(page.getByTestId('printing-now')).toBeVisible()
-    await expect(page.getByTestId('offline')).toBeVisible()
-  })
-
-  test('search also finds a printer by its state', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'The phone has no search field (the mockup drops it)')
-    await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)])
-    await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    await page.getByRole('searchbox', { name: 'Search printers' }).fill('printing')
-    await expect(page.getByTestId('printing-now')).toBeVisible()
     await expect(page.getByTestId('offline')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: 'Offline' })).toHaveCount(0)
+    const card = page.getByTestId('printer-tile-cloud:p-pine')
+    await expect(card).toBeVisible()
+    await expect(card).toContainText('Offline')
+    // Greyed: the printer's picture is drawn dimmed.
+    await expect(card.locator('.printer-still--offline')).toHaveCount(1)
+    await expect(card.getByTestId('card-detail')).toBeVisible()
+    await expect(page.locator('[data-tid^="group-"]').filter({ has: card })).toHaveCount(1)
+    await expect(page.getByTestId('strip-offline')).toHaveText('1 offline')
+  })
+
+  test('a status chip narrows the printers and clears', async ({ page }) => {
+    await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)])
+    await openPrinters(page)
+    await page.getByTestId('strip-printing').click()
+    await expect(page.getByTestId('printer-tile-cloud:p-pine')).toHaveCount(0)
+    await page.getByTestId('strip-offline').click()
+    await expect(page.getByTestId('printer-tile-cloud:p-pine')).toBeVisible()
+    await page.getByTestId('strip-offline').click()
+    await expect(page.getByTestId('strip-all')).toHaveAttribute('aria-pressed', 'true')
   })
 
   test('your groups are sections: the name, a count and the printers in it', async ({ page }) => {
@@ -431,45 +446,43 @@ test.describe('signed in', () => {
     await expect.poll(() => saved.at(-1)?.groups).toEqual([])
   })
 
-  test('the offline row says when it was last seen, and is dimmed', async ({ page }) => {
-    await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)])
+  test('the offline list row says Offline and where the printer lives', async ({ page }) => {
+    await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)], [{ id: 'g1', name: 'Classroom', printers: ['p-pine'] }])
     await openPrinters(page)
     await page.getByTestId('view-list').click()
-    const offline = page.getByTestId('offline')
-    await expect(page.getByTestId('offline-reason')).toContainText('Last seen 3 days ago')
-    await expect(offline.locator('.row__text')).toHaveCSS('opacity', '0.6')
+    const row = page.getByTestId('group-g1').getByTestId('printer-tile-cloud:p-pine')
+    await expect(row).toContainText('Offline')
+    await expect(row).toHaveClass(/tile--offline/)
+    await expect(page.getByTestId('group-g1')).toContainText('Classroom')
+    await expect(page.getByTestId('offline')).toHaveCount(0)
   })
 
-  test('Grid puts a group printers side by side, and List stacks them in rows', async ({ page, isMobile }) => {
+  test('Grid puts a group printers side by side, and List stacks them as rows', async ({ page, isMobile }) => {
     test.skip(isMobile, 'A phone draws two across in Grid and the same rows in List: covered by the desktop check')
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true), cloudPrinter('p-cedar', 'Cedar', true)], [{ id: 'g1', name: 'Workshop', printers: ['p-elm', 'p-cedar'] }])
     await openPrinters(page)
     const group = page.getByTestId('group-g1')
-    const elm = group.getByTestId('printer-tile-cloud:p-elm')
-    const cedar = group.getByTestId('printer-tile-cloud:p-cedar')
-    // Both tiles are drawn before anything is measured.
-    await expect(elm).toBeVisible()
-    await expect(cedar).toBeVisible()
-    // Both boxes are read in one go, in the same frame. Read one after the other, a section above them
-    // (Printing now, with its picture) that settles in between moves the page and the two no longer compare.
-    const boxes = (prefix: string) => page.evaluate(prefix => ['p-elm', 'p-cedar'].map(id => {
-      const r = document.querySelector(`[data-tid="group-g1"] [data-tid="${prefix}-cloud:${id}"]`)!.getBoundingClientRect()
+    await expect(group.getByTestId('printer-tile-cloud:p-elm')).toBeVisible()
+    await expect(group.getByTestId('printer-tile-cloud:p-cedar')).toBeVisible()
+    // Both boxes are read in one go, in the same frame, so a settling page can't move one between reads.
+    const boxes = (selector: string) => page.evaluate(selector => ['p-elm', 'p-cedar'].map(id => {
+      const r = document.querySelector(selector.replace('{id}', id))!.getBoundingClientRect()
       return { x: r.x, y: r.y, width: r.width, height: r.height }
-    }), prefix)
-    const grid = await boxes('printer-tile')
+    }), selector)
+    const grid = await boxes('[data-tid="group-g1"] [data-tid="printer-tile-cloud:{id}"]')
     expect(Math.abs(grid[0].y - grid[1].y)).toBeLessThan(4)
     expect(grid[1].x).toBeGreaterThan(grid[0].x + grid[0].width - 4)
     await page.getByTestId('view-list').click()
     await expect(page.getByTestId('view-list')).toHaveAttribute('aria-pressed', 'true')
     await expect(group.getByTestId('printer-tile-cloud:p-cedar')).toBeVisible()
-    const rows = await boxes('printer-tile')
+    const rows = await boxes('[data-tid="group-g1"] [data-tid="printer-tile-cloud:{id}"]')
     expect(Math.abs(rows[0].x - rows[1].x)).toBeLessThan(4)
     expect(rows[1].y).toBeGreaterThan(rows[0].y + rows[0].height - 4)
     expect(rows[0].height).toBeLessThan(grid[0].height)
     await page.getByTestId('view-grid').click()
     await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
-    await expect(cedar).toBeVisible()
-    const back = await boxes('printer-tile')
+    await expect(group.getByTestId('printer-tile-cloud:p-cedar')).toBeVisible()
+    const back = await boxes('[data-tid="group-g1"] [data-tid="printer-tile-cloud:{id}"]')
     expect(Math.abs(back[1].y - back[0].y)).toBeLessThan(4)
     expect(back[1].x).toBeGreaterThan(back[0].x + back[0].width - 4)
   })
@@ -498,22 +511,20 @@ test.describe('signed in', () => {
     await expect.poll(() => saved.at(-1)?.groups.find(g => g.id === 'g1')?.printers).toEqual(['p-elm'])
   })
 
-  test('a printing printer keeps its menu and drag in its group while it also leads Printing now', async ({ page }) => {
+  test('a printing printer is in its group once, with its menu, and leads nothing', async ({ page }) => {
     await withBoxwood(page)
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
     await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    await expect(page.getByTestId('printing-now')).toContainText('Boxwood')
-    const options = page.locator('[data-tid^="group-"] button[aria-label="Options for Boxwood"]')
-    await expect(options).toBeVisible()
-    await options.click()
+    await expect(page.getByTestId('printing-now')).toHaveCount(0)
+    await expect(page.locator('[data-tid^="group-"]').filter({ hasText: 'Boxwood' })).toHaveCount(1)
+    await openBoxwoodMenu(page)
     await expect(page.getByRole('menuitem').first()).toBeVisible()
   })
 
   test('with an account there is no Sign in line', async ({ page }) => {
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
     await openPrinters(page)
-    await expect(page.getByTestId('printers-summary')).toBeVisible()
+    await expect(page.getByTestId('page-title')).toBeVisible()
     await expect(page.getByTestId('sign-in')).toHaveCount(0)
   })
 })

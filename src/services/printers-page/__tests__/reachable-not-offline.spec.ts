@@ -28,7 +28,6 @@ const tiles = (p: ReturnType<typeof printersPage>) => [...p.groups.flatMap(g => 
 describe.each([['signed out', false], ['signed in to an account with no printers', true]])('%s, the cloud unreachable', (_n, signedIn) => {
   it('lists a saved printer heard over Bluetooth as Nearby, not Offline', () => {
     const p = page({ saved: [saved], nearby: [advert] }, signedIn)
-    expect(p.offline).toHaveLength(0)
     expect(tiles(p)).toHaveLength(1)
     expect(tiles(p)[0]).toMatchObject({ state: 'nearby', label: 'Nearby' })
     expect(p.counts.offline).toBe(0)
@@ -37,7 +36,6 @@ describe.each([['signed out', false], ['signed in to an account with no printers
   it('shows a saved printer carried over Bluetooth as Ready, via Bluetooth', () => {
     const p = page({ saved: [saved], nearby: [{ ...advert, heardAt: NOW - 90_000 }], viaBluetooth: () => true }, signedIn)
     expect(tiles(p)[0]).toMatchObject({ state: 'ready', detail: 'Via Bluetooth' })
-    expect(p.offline).toHaveLength(0)
   })
 
   it('shows a saved printer found on the LAN as Ready on this network', () => {
@@ -69,7 +67,6 @@ describe('an account printer the console reports offline', () => {
   it('is Ready on this network when the LAN found it and the status read failed', () => {
     const p = page({ account: [account], status: dead, found: [lan] as never }, true)
     expect(tiles(p)[0]).toMatchObject({ state: 'ready', detail: 'On this network' })
-    expect(p.offline).toHaveLength(0)
   })
 
   it('is Nearby when only its advert was heard', () => {
@@ -79,6 +76,6 @@ describe('an account printer the console reports offline', () => {
 
   it('stays Offline with no evidence at all', () => {
     const p = page({ account: [account], status: dead }, true)
-    expect(p.offline.map(t => t.state)).toEqual(['offline'])
+    expect(tiles(p).map(t => t.state)).toEqual(['offline'])
   })
 })

@@ -100,10 +100,8 @@ function makeGroup (id: string, name: string, tiles: PrinterTile[], editable = f
 
 function makePage (over: Partial<PrintersPage> = {}): PrintersPage {
   return {
-    printingNow: [],
     groups: [],
     found: [],
-    offline: [],
     other: [],
     counts: { printers: 0, printing: 0, ready: 0, needsYou: 0, offline: 0, found: 0 },
     welcome: false,
@@ -250,10 +248,9 @@ describe('PrinterTileGrid', () => {
     const offline = makeTile('cloud:pine', 'Pine', 'offline')
     const page = makePage({
       groups: [
-        makeGroup('g1', 'Workshop', [ready, printing], true),
+        makeGroup('g1', 'Workshop', [ready, printing, offline], true),
         makeGroup('g2', 'Empty bench', [], true)
-      ],
-      offline: [offline]
+      ]
     })
     const w = mount(PrinterTileGrid, {
       propsData: {
@@ -262,8 +259,7 @@ describe('PrinterTileGrid', () => {
         selected: ['cloud:walnut'],
         intent: 'print',
         canGroup: true,
-        actionsFor: () => menuActions,
-        offlineActionsFor: () => menuActions
+        actionsFor: () => menuActions
       },
       stubs: STUBS
     })
@@ -298,8 +294,8 @@ describe('PrinterTileGrid', () => {
     await printingBox.trigger('keydown.space')
     expect(w.emitted('toggle')).toHaveLength(2)
 
-    // Offline list row puts aria-disabled only on its checkbox control (never on a roleless div).
-    const offlineRow = w.find('[data-tid="offline-list"] .row')
+    // An offline tile sits in its group and puts aria-disabled only on its checkbox control (never on a roleless div).
+    const offlineRow = w.find('[data-tid="printer-tile-cloud:pine"]')
     expect(offlineRow.attributes('aria-disabled')).toBeUndefined()
     const offlineBox = offlineRow.find('[role="checkbox"]')
     expect(offlineBox.attributes('aria-checked')).toBe('false')
@@ -325,6 +321,31 @@ describe('PrinterTileGrid', () => {
       await pausedBox.trigger('keydown.space')
       expect(w.emitted('toggle')).toEqual([['cloud:boxwood'], ['cloud:elm']])
     }
+  })
+
+  it('shows an offline printer inside its place group, greyed out, labelled Offline and not selectable in pick mode', async () => {
+    const ready = makeTile('cloud:boxwood', 'Boxwood', 'ready')
+    const offline = makeTile('cloud:elm', 'Elm', 'offline')
+    const page = makePage({ groups: [makeGroup('g1', 'Workshop', [ready, offline])] })
+    const w = mount(PrinterTileGrid, {
+      propsData: { page, mode: 'pick', intent: 'print' },
+      stubs: STUBS
+    })
+
+    const group = w.find('[data-tid="group-g1"]')
+    const offlineEl = group.find('[data-tid="printer-tile-cloud:elm"]')
+    expect(offlineEl.exists()).toBe(true)
+    expect(offlineEl.classes()).toContain('tile--offline')
+    expect(offlineEl.classes()).toContain('tile--disabled')
+    expect(offlineEl.find('[data-tid="tile-disabled-reason"]').text()).toBe('Offline')
+    const box = offlineEl.find('[role="checkbox"]')
+    expect(box.attributes('aria-disabled')).toBe('true')
+    await box.trigger('click')
+    await box.trigger('keydown.space')
+    expect(w.emitted('toggle')).toBeUndefined()
+
+    await group.find('[data-tid="printer-tile-cloud:boxwood"] [role="checkbox"]').trigger('click')
+    expect(w.emitted('toggle')).toEqual([['cloud:boxwood']])
   })
 
   it('refuses viewer-role cloud printers in pick mode while keeping operator and undefined roles pickable', async () => {
@@ -461,10 +482,9 @@ describe('PrinterTileGrid', () => {
     })
     const offline = makeTile('cloud:pine', 'Pine', 'offline')
     const page = makePage({
-      groups: [makeGroup('ungrouped', 'Your printers', [locked, nearby])],
+      groups: [makeGroup('ungrouped', 'Your printers', [locked, nearby, offline])],
       found: [foundReady, foundLocked],
-      other: [otherReady, otherPrinting],
-      offline: [offline]
+      other: [otherReady, otherPrinting]
     })
 
     const w = mount(PrinterTileGrid, {
@@ -536,11 +556,11 @@ describe('PrinterTileGrid', () => {
     expect(w.emitted('toggle')).toHaveLength(4)
   })
 
-  it('hides its root wrapper when no groups, found, other or offline items match', () => {
+  it('hides its root wrapper when no groups, found or other items match the status filter', () => {
     const ready = makeTile('cloud:walnut', 'Walnut', 'ready')
     const page = makePage({ groups: [makeGroup('g1', 'Workshop', [ready])] })
     const w = mount(PrinterTileGrid, {
-      propsData: { page, mode: 'open', query: 'does-not-match' },
+      propsData: { page, mode: 'open', filter: 'offline' },
       stubs: STUBS
     })
     expect(w.find('.printer-tile-grid').exists()).toBe(false)
