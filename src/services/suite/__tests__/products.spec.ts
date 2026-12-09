@@ -1,9 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, MUON_APP_URL, SUITE_PRODUCTS } from '../products'
+import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, MUON_APP_URL, SLICER_URL, STORE_URL, staffProducts, SUITE_PRODUCTS } from '../products'
 
 describe('suite products', () => {
-  it('four products in order', () => {
-    expect(SUITE_PRODUCTS.map(product => product.id)).toEqual(['control', 'slicer', 'library', 'app'])
+  it('the products in order', () => {
+    expect(SUITE_PRODUCTS.map(product => product.id)).toEqual(['control', 'slicer', 'library', 'store', 'app'])
+  })
+
+  it('Store and Slicer are external sites', () => {
+    expect(SUITE_PRODUCTS.find(product => product.id === 'store')).toMatchObject({ kind: 'external', href: STORE_URL })
+    expect(STORE_URL).toBe('https://muon3d.com')
+    expect(SUITE_PRODUCTS.find(product => product.id === 'slicer')).toMatchObject({ kind: 'external', href: SLICER_URL })
+    expect(SLICER_URL).toBe('https://slicer.muon3d.com')
+  })
+
+  it('staff products follow the role: admin gets Admin and Fleet, a moderator Admin, anyone else none', () => {
+    expect(staffProducts('admin').map(product => product.id)).toEqual(['admin', 'fleet'])
+    expect(staffProducts('moderator').map(product => product.id)).toEqual(['admin'])
+    expect(staffProducts(null)).toEqual([])
+    expect(staffProducts('admin').every(product => product.staff)).toBe(true)
   })
 
   it('library is external', () => {

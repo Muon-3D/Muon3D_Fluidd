@@ -44,45 +44,55 @@
         >
           Muon3D
         </div>
-        <button
-          v-for="product in products"
-          :key="product.id"
-          ref="items"
-          type="button"
-          role="menuitem"
-          tabindex="-1"
-          class="suite-menu__row"
-          :data-tid="`suite-item-${product.id}`"
-          :aria-current="isCurrent(product) ? 'page' : undefined"
-          :aria-label="product.kind === 'external' ? product.name + ', opens in a new tab' : product.name"
-          :aria-describedby="`suite-description-${product.id}`"
-          @click="select(product)"
-          @mouseenter="product.kind === 'app' && prepareQr($event)"
-          @focus="product.kind === 'app' && prepareQr($event)"
-        >
-          <span class="suite-menu__tile">
-            <!-- FrameIcon calls the existing slicer glyph "slice". -->
-            <frame-icon :name="product.icon === 'slicer' ? 'slice' : product.icon" />
-          </span>
-          <span class="suite-menu__copy">
-            <span class="suite-menu__name">{{ product.name }}</span>
-            <span
-              :id="`suite-description-${product.id}`"
-              class="suite-menu__description"
-            >{{ product.description }}</span>
-          </span>
-          <frame-icon
-            v-if="isCurrent(product)"
-            name="check"
-            small
-            class="suite-menu__check"
-          />
-          <frame-icon
-            v-if="product.kind === 'external'"
-            name="external"
-            class="suite-menu__external"
-          />
-        </button>
+        <template v-for="(product, index) in products">
+          <div
+            v-if="product.staff && !products[index - 1].staff"
+            :key="`${product.id}-heading`"
+            class="suite-menu__heading suite-menu__heading--staff"
+            role="presentation"
+            data-tid="suite-staff-group"
+          >
+            Muon3D staff
+          </div>
+          <button
+            :key="product.id"
+            ref="items"
+            type="button"
+            role="menuitem"
+            tabindex="-1"
+            class="suite-menu__row"
+            :data-tid="`suite-item-${product.id}`"
+            :aria-current="isCurrent(product) ? 'page' : undefined"
+            :aria-label="product.kind === 'external' ? product.name + ', opens in a new tab' : product.name"
+            :aria-describedby="`suite-description-${product.id}`"
+            @click="select(product)"
+            @mouseenter="product.kind === 'app' && prepareQr($event)"
+            @focus="product.kind === 'app' && prepareQr($event)"
+          >
+            <span class="suite-menu__tile">
+              <!-- FrameIcon calls the existing slicer glyph "slice". -->
+              <frame-icon :name="product.icon === 'slicer' ? 'slice' : product.icon" />
+            </span>
+            <span class="suite-menu__copy">
+              <span class="suite-menu__name">{{ product.name }}</span>
+              <span
+                :id="`suite-description-${product.id}`"
+                class="suite-menu__description"
+              >{{ product.description }}</span>
+            </span>
+            <frame-icon
+              v-if="isCurrent(product)"
+              name="check"
+              small
+              class="suite-menu__check"
+            />
+            <frame-icon
+              v-if="product.kind === 'external'"
+              name="external"
+              class="suite-menu__external"
+            />
+          </button>
+        </template>
         <div
           v-if="qrReady"
           class="suite-menu__qr v-menu__content menuable__content__active"
@@ -104,7 +114,9 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { isNavigationFailure } from 'vue-router'
-import { appLinkFor, MUON_APP_URL, SUITE_PRODUCTS, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
+import { appLinkFor, MUON_APP_URL, staffProducts, SUITE_PRODUCTS, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
+import { staffRole } from '@/services/admin/membership'
+import { cloudState } from '@/services/muon-cloud/state'
 
 @Component({
   components: { SuiteQrCode: () => import('@/components/ui/AppQrCode.vue') }
@@ -113,7 +125,6 @@ export default class SuiteSelector extends Vue {
   open = false
   qrReady = false
   qrOnLeft = false
-  readonly products = SUITE_PRODUCTS
   readonly appUrl = MUON_APP_URL
 
   show (index: number) {
@@ -146,11 +157,16 @@ export default class SuiteSelector extends Vue {
     })
   }
 
-  // Library is a separate app (opens library.muon3d.com), so it is never the current product here.
+  // Slicer, Library, Store and Fleet are separate sites, so they are never the current product here.
+  /** The suite, then (staff only) the staff products, as the account menu's "Muon3D staff" group gates them. */
+  get products (): readonly SuiteProduct[] {
+    return [...SUITE_PRODUCTS, ...staffProducts(staffRole(cloudState.account))]
+  }
+
   get activeProductId (): SuiteProductId {
     const name = this.$route?.name
     const path = this.$route?.path ?? '/'
-    if (name ? name.startsWith('Slice') : (path === '/slice' || path.startsWith('/slice/'))) return 'slicer'
+    if (name ? name.startsWith('Admin') : (path === '/admin' || path.startsWith('/admin/'))) return 'admin'
     return 'control'
   }
 
@@ -361,6 +377,12 @@ export default class SuiteSelector extends Vue {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--m3d-text-muted);
+}
+
+.suite-menu__heading--staff {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--m3d-border);
 }
 
 .suite-menu__row {

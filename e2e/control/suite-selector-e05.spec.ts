@@ -233,17 +233,17 @@ test.describe('cloud', () => {
     await centred()
   })
 
-  test('2.1b click opens four products', async ({ page, isMobile }, info) => {
+  test('2.1b click opens the products', async ({ page, isMobile }, info) => {
     if (!isMobile) await page.waitForLoadState('networkidle')
     await selector(page).click()
     await expect(menu(page)).toBeVisible()
     const rows = menu(page).getByRole('menuitem')
     expect(await rows.evaluateAll(items => items.map(item => item.getAttribute('data-tid')))).toEqual(
-      ['control', 'slicer', 'library', 'app'].map(id => `suite-item-${id}`)
+      ['control', 'slicer', 'library', 'store', 'app'].map(id => `suite-item-${id}`)
     )
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
-    await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName(/opens in a new tab$/)
+    for (const id of ['slicer', 'library', 'store']) await expect(page.getByTestId(`suite-item-${id}`)).toHaveAccessibleName(/opens in a new tab$/)
     const { width, scroll, client } = await menu(page).evaluate(el => ({
       width: el.offsetWidth, scroll: el.scrollWidth, client: el.clientWidth
     }))
@@ -253,7 +253,7 @@ test.describe('cloud', () => {
       await document.fonts.ready
       return elements.map(el => ({ text: el.textContent, scroll: el.scrollWidth, client: el.clientWidth }))
     })
-    expect(copy).toHaveLength(8)
+    expect(copy).toHaveLength(10)
     for (const { text, scroll, client } of copy) {
       expect(scroll, `Menu text fits: ${text}`).toBeLessThanOrEqual(client + 1)
     }
@@ -284,12 +284,22 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeHidden()
   })
 
-  test('2.1b Slicer stays in this tab', async ({ page, context }) => {
+  for (const [id, host] of [['slicer', 'slicer.muon3d.com'], ['store', 'muon3d.com']]) {
+    test(`2.1b ${id} opens ${host} in a new tab`, async ({ page, context }) => {
+      await context.route(`https://${host}/**`, route => route.fulfill({ contentType: 'text/html', body: '' }))
+      const current = page.url()
+      await selector(page).click()
+      const popup = page.waitForEvent('popup')
+      await page.getByTestId(`suite-item-${id}`).click()
+      await expect(await popup).toHaveURL(new RegExp(`^https://${host.replace(/\./g, '\\.')}/?$`))
+      await expect(page).toHaveURL(current)
+    })
+  }
+
+  test('2.1b no staff group without a staff account', async ({ page }) => {
     await selector(page).click()
-    await page.getByTestId('suite-item-slicer').click()
-    await expect(page).toHaveURL(/\/slice$/)
-    await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
-    expect(context.pages()).toHaveLength(1)
+    await expect(page.getByTestId('suite-staff-group')).toHaveCount(0)
+    for (const id of ['admin', 'fleet', 'observability']) await expect(page.getByTestId(`suite-item-${id}`)).toHaveCount(0)
   })
 
   test('2.1b keyboard', async ({ page }) => {
@@ -347,14 +357,16 @@ test.describe('cloud', () => {
   })
 })
 
-test('2.1b Slicer stays in this tab from a printer page', async ({ page, context }) => {
-  await serveSlicer(page)
+test('2.1b Slicer opens the Slicer site in a new tab from a printer page', async ({ page, context }) => {
+  await context.route('https://slicer.muon3d.com/**', route => route.fulfill({ contentType: 'text/html', body: '' }))
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await visit(page, `${PRINTER}/jobs`)
+  const current = page.url()
   await selector(page).click()
+  const popup = page.waitForEvent('popup')
   await page.getByTestId('suite-item-slicer').click()
-  await expect(page).toHaveURL(new RegExp(`${PRINTER}/slice$`))
-  expect(context.pages()).toHaveLength(1)
+  await expect(await popup).toHaveURL(/^https:\/\/slicer\.muon3d\.com\/?$/)
+  await expect(page).toHaveURL(current)
 })
 
 test.describe('signed in', () => {
