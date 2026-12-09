@@ -281,7 +281,7 @@ jobs:
             }
             if (
               selectors.includes('body.v-application.theme--light') &&
-              /(?:^|;)\s*--m3d-accent-text\s*:\s*#287570(?:\s|;|$)/i.test(body)
+              /(?:^|;)\s*--m3d-accent-text\s*:\s*#226a65(?:\s|;|$)/i.test(body)
             ) {
               lightAccentTextRules.push(`${selector} { ${body} }`)
             }
@@ -293,10 +293,10 @@ jobs:
               `Expected --m3d-on-accent:#000 for both theme--dark (${hasDarkOnAccent}) and theme--light (${hasLightOnAccent})`
             )
           }
-          console.log('--m3d-accent-text:#287570 matching light rules:')
+          console.log('--m3d-accent-text:#226a65 matching light rules:')
           for (const r of lightAccentTextRules) console.log(' ', r)
           if (lightAccentTextRules.length === 0) {
-            throw new Error('Expected --m3d-accent-text:#287570 for body.v-application.theme--light')
+            throw new Error('Expected --m3d-accent-text:#226a65 for body.v-application.theme--light')
           }
 
           const fontFaceRe = /@font-face\s*\{([^}]*)\}/gi
