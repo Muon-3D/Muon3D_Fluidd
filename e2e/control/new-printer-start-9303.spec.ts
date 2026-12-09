@@ -39,12 +39,52 @@ test('?from=hotspot makes row 1 the hotspot, and an uppercase id still opens', a
 })
 
 test('Start set-up goes on to step 1 through the muon-setup service', async ({ page }) => {
-  await setupPrinter(page)
+  const printer = await setupPrinter(page)
   await page.goto('/printers/new/8987')
   await ready(page)
   await page.getByTestId('new-printer-start').click()
   await expect(page.getByTestId('new-printer-walk')).toBeVisible()
-  await expect(page.getByTestId('setup-start')).toBeVisible()
+  // One Start (KAN-9496): no second "Set up <name>" card; it goes straight to Wi-Fi.
+  await expect(page.locator('.setup-step h1')).toHaveText('Choose Wi-Fi')
+  await expect(page.getByTestId('setup-start')).toHaveCount(0)
+  expect(printer.posts.map(p => p.path)).toEqual(['clock', 'language', 'driver'])
+})
+
+test('before the printer answers the walk says it is connecting, not that someone is setting it up', async ({ page }) => {
+  await setupPrinter(page)
+  await page.route('**/server/muon/setup', route => route.request().method() === 'GET' ? route.abort('connectionrefused') : route.fallback())
+  await page.goto('/printers/new/8987')
+  await ready(page)
+  await page.getByTestId('new-printer-start').click()
+  await expect(page.getByTestId('setup-connecting')).toContainText('Connecting to your printer')
+  await expect(page.getByTestId('new-printer-walk')).not.toContainText('Someone is setting')
+})
+
+test('a printer that is already set up shows set-up done and Open, with no Start set-up', async ({ page }) => {
+  const printer = await setupPrinter(page)
+  printer.finishAtPanel()
+  await page.goto('/printers/new/8987')
+  await ready(page)
+  await expect(page.getByTestId('new-printer-start')).toHaveCount(0)
+  await expect(page.getByTestId('new-printer-walk')).toContainText('is set up')
+  await expect(page.getByTestId('new-printer-open')).toHaveText(/^Open /)
+})
+
+test('finishing set-up leaves an Open button', async ({ page }) => {
+  const printer = await setupPrinter(page)
+  await page.goto('/printers/new/8987')
+  await ready(page)
+  await page.getByTestId('new-printer-start').click()
+  await page.getByTestId('wifi-HomeWiFi').click()
+  await page.getByTestId('wifi-password').fill('correct horse battery staple')
+  await page.getByTestId('wifi-connect').click()
+  await page.getByTestId('join-continue').click()
+  await page.getByTestId('name-field').fill('Workshop')
+  await page.getByTestId('name-save').click()
+  await page.getByTestId('update-later').click()
+  await page.getByTestId('remote-skip').click()
+  printer.finishAtPanel()
+  await expect(page.getByTestId('new-printer-open')).toHaveText('Open Workshop')
 })
 
 test('a link for another printer says so and offers no Start set-up; a bad id is not-found', async ({ page }) => {

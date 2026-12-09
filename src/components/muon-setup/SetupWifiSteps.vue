@@ -1,8 +1,22 @@
 <template>
   <div class="muon-setup-steps">
+    <!-- S0 Connecting: nothing heard from the printer yet (never the S9 card below) -->
+    <setup-step-card
+      v-if="screen === 'S0'"
+      :flat="overBluetooth"
+      title="Connecting to your printer…"
+      data-tid="setup-connecting"
+    >
+      <v-progress-circular
+        indeterminate
+        size="20"
+        width="2"
+      />
+    </setup-step-card>
+
     <!-- S1 Start (05 §3) -->
     <setup-step-card
-      v-if="screen === 'S1'"
+      v-else-if="screen === 'S1'"
       :eyebrow="eyebrow"
       :flat="overBluetooth"
       :title="`Set up ${display}`"
@@ -746,6 +760,15 @@ export default class SetupWifiSteps extends Vue {
   @Prop({ type: Boolean, default: false })
   readonly overBluetooth!: boolean
 
+  /**
+   * The person already pressed Start on the page around this one (the new-printer
+   * start page): press this step's Start for them, once, when it first shows.
+   */
+  @Prop({ type: Boolean, default: false })
+  readonly autoStart!: boolean
+
+  private autoStarted = false
+
   networks: SetupNetwork[] = []
   cable: string | null = null
   scanning = false
@@ -950,15 +973,28 @@ export default class SetupWifiSteps extends Vue {
   @Watch('screen', { immediate: true })
   onScreen (screen: ScreenId, before?: ScreenId) {
     if (screen === 'S3' && before !== 'S3') this.scan(true)
+    if (screen === 'S1' && this.autoStart && !this.autoStarted) {
+      this.autoStarted = true
+      this.startWhenReady()
+    }
   }
 
+  private optionsLoaded: Promise<unknown> = Promise.resolve()
+
   created () {
-    this.client.options()
+    this.optionsLoaded = Promise.resolve(this.client.options())
       .then(o => {
         this.languages = (o.languages ?? []).map(l => l.code)
         this.readyManifest = o.ready_manifest?.items ?? []
       })
       .catch(() => {})
+  }
+
+  /** Start for the person: after the language list has loaded, but never waiting on it for long. */
+  async startWhenReady () {
+    this.busy = true
+    await Promise.race([this.optionsLoaded, new Promise(resolve => setTimeout(resolve, 2000))])
+    await this.start()
   }
 
   countryName (code: string | null): string {

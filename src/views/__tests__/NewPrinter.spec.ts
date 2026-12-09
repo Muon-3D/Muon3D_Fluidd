@@ -34,6 +34,7 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetSetupState()
+    client.get.mockImplementation(async () => null)
     // No answer from a printer unless a test gives one.
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
   })
@@ -160,5 +161,42 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
     wrapper.destroy()
     expect(client.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('an already set-up printer shows the walkthrough (set-up done), not Start set-up', async () => {
+    client.get.mockImplementation(async () => {
+      setupState.state = { state: 'complete', printer: { name: 'Walnut' } } as never
+      return setupState.state as never
+    })
+    const wrapper = mountPage()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(true)
+  })
+
+  it('the done slot is an Open <name> link to the printer', async () => {
+    setupState.state = { state: 'complete', printer: { name: 'Walnut' } } as never
+    const wrapper = mount(NewPrinter, {
+      propsData: { id: '8987' },
+      router: new VueRouter(),
+      mocks: { $t: t },
+      stubs: { SetupWifiSteps: { template: '<div><slot name="done" /></div>' }, FrameIcon: true }
+    })
+    await wrapper.vm.$nextTick()
+    const open = wrapper.find('[data-tid="new-printer-open"]')
+    expect(open.text()).toBe('Open Walnut')
+    expect(open.attributes('href')).toMatch(/\/$/)
+  })
+
+  it('asks the walkthrough to press its own Start, so there is one Start', async () => {
+    const wrapper = mount(NewPrinter, {
+      propsData: { id: '8987' },
+      router: new VueRouter(),
+      mocks: { $t: t },
+      stubs: { SetupWifiSteps: { props: { autoStart: Boolean }, template: '<div :data-auto="String(autoStart)" />' }, FrameIcon: true }
+    })
+    await wrapper.find('[data-tid="new-printer-start"]').trigger('click')
+    expect(wrapper.find('[data-auto]').attributes('data-auto')).toBe('true')
   })
 })

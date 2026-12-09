@@ -406,3 +406,33 @@ describe('copy', () => {
     expect(validPsk('z'.repeat(64))).toBe(false)
   })
 })
+
+describe('S0 waiting for the printer (KAN-9496)', () => {
+  it('says it is connecting, never the printer-screen card', () => {
+    setupState.state = null
+    const { client } = fakeClient()
+    const wrapper = mount(client)
+    expect(tid(wrapper, 'setup-connecting').exists()).toBe(true)
+    expect(wrapper.text()).toContain('Connecting to your printer')
+    expect(wrapper.text()).not.toContain('Someone is setting')
+  })
+})
+
+describe('autoStart (KAN-9496)', () => {
+  it('presses Start once, after the language list, with no click', async () => {
+    setupState.state = copy(newState)
+    const { client, order } = fakeClient()
+    const wrapper = shallowMount(SetupWifiSteps, { propsData: { client, overBluetooth: true, autoStart: true }, stubs: { SetupStepCard, AppBtn: Btn, VBtn: Btn }, mocks: { $t: (k: string) => k } })
+    await flush(wrapper)
+    await flush(wrapper)
+    expect(order).toEqual(['clock', 'language', 'driver'])
+  })
+
+  it('does nothing without autoStart', async () => {
+    setupState.state = copy(newState)
+    const { client, order } = fakeClient()
+    const wrapper = mount(client)
+    await flush(wrapper)
+    expect(order).toEqual([])
+  })
+})
