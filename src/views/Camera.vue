@@ -361,16 +361,16 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
 
   /** The camera settings open over this page (`?manage=1`), so the camera stays behind them. */
   get settingsTo (): RawLocation {
-    return { path: this.pagePath, query: { manage: '1' } }
+    return { path: this.cameraPagePath, query: { manage: '1' } }
   }
 
   /** The same, at the stream types. */
   get addTo (): RawLocation {
-    return { path: this.pagePath, query: { manage: 'add' } }
+    return { path: this.cameraPagePath, query: { manage: 'add' } }
   }
 
   /** This page's own address, camera and all. */
-  get pagePath (): string {
+  get cameraPagePath (): string {
     return this.$route?.path ?? scopedPath('/camera', activeSlug())
   }
 
@@ -386,7 +386,7 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   }
 
   closeManage () {
-    this.$router.replace({ path: this.pagePath, query: {} }).catch(() => {})
+    this.$router.replace({ path: this.cameraPagePath, query: {} }).catch(() => {})
   }
 
   /** An image or video in the stage that couldn't load: the camera's address doesn't answer. */
