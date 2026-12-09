@@ -6,7 +6,11 @@ import type { CloudPrinter } from '@/services/muon-cloud/api'
 import type { ForeignPrinterRecord, ForeignStatus } from '@/services/foreign-printers/types'
 import { hotspotState } from '@/services/hotspot/model'
 import { directAddressState } from '@/services/muon-cloud/direct-address-state'
-import { ConnectingWatch, CONNECTING_LIMIT_MS, groupSummary, heatingTemp, jobName, printersPage, ROUTE_HOLD_MS, RouteLabelHold, type PageSources, type PrinterTile, type TileJob } from '../model'
+import { ConnectingWatch, CONNECTING_LIMIT_MS, groupSummary, heatingTemp, jobName, printersPage, ROUTE_HOLD_MS, RouteLabelHold, type PageSources, type PrintersPage, type PrinterTile, type TileJob } from '../model'
+
+/** Every printing or paused printer on the page, in its own group (there is no Printing now section). */
+const printingNow = (page: PrintersPage): PrinterTile[] =>
+  [...page.groups.flatMap(g => g.tiles), ...page.found].filter(t => t.state === 'printing' || t.state === 'paused')
 
 function entry (key: string, fields: Partial<DirectoryEntry>): DirectoryEntry {
   return {
@@ -52,7 +56,6 @@ describe('the Printers page', () => {
       status: { b: { reachable: false, error: 'reconnecting', filename: 'part.gcode', progress: 0.42, updatedAt: 1 } }
     }))
     expect(page.groups[0].tiles[0]).toMatchObject({ label: 'Reconnecting…', job: { file: 'part.gcode', progress: 42 } })
-    expect(page.offline).toHaveLength(0)
   })
   it('welcomes when nothing is saved, linked or found, signed out', () => {
     expect(printersPage(sources({})).welcome).toBe(true)
@@ -143,7 +146,7 @@ describe('the Printers page', () => {
       }
     }))
 
-    expect(page.printingNow).toEqual([])
+    expect(printingNow(page)).toEqual([])
     expect(page.other[0]).toMatchObject({ state: 'printing', label: '62%', job: { progress: 62, file: 'bracket.gcode' } })
     expect(page.counts).toMatchObject({ printers: 1, printing: 1 })
   })
@@ -191,30 +194,31 @@ describe('the Printers page', () => {
     expect(names(page.groups[0].tiles)).toEqual(['Ash', 'Elm', 'Oak'])
     expect(page.groups[0].tiles[1].state).toBe('offline')
     expect(page.groups[0].tiles[1].label).toBe('Offline')
-    expect(page.offline).toHaveLength(0)
     expect(page.counts.offline).toBe(1)
   })
 
-  it('still lists an offline printer that is in no group under Offline', () => {
+  it('keeps an offline printer in no group in its own place, not in a section of its own', () => {
     const page = printersPage(sources({
       signedIn: true,
       directory: { cloud: [cloudEntry('e', 'muon-elm-7a20', { health: 'offline' })], local: [], found: [] }
     }))
-    expect(names(page.offline)).toEqual(['Elm'])
+    expect(page.groups.map(g => [g.id, names(g.tiles), g.tiles[0].state])).toEqual([['ungrouped', ['Elm'], 'offline']])
+    expect(page).not.toHaveProperty('offline')
+    expect(page).not.toHaveProperty('printingNow')
   })
 
-  it('shows a printing printer in Printing now and keeps it in its group', () => {
+  it('shows a printing printer once, in its group', () => {
     const page = printersPage(sources({
       signedIn: true,
       directory: { cloud: [cloudEntry('b', 'muon-boxwood-367a', { health: 'printing' })], local: [], found: [] },
       groups: [{ id: 'g1', name: 'Workshop', printers: ['b'] }],
       status: { b: { reachable: true, filename: 'prints/ngmi_stamp.gcode', progress: 0.42, printDuration: 600, updatedAt: 1 } }
     }))
-    expect(names(page.printingNow)).toEqual(['Boxwood'])
-    expect(page.printingNow[0].groupName).toBe('Workshop')
-    expect(page.printingNow[0].label).toBe('42%')
-    expect(page.printingNow[0].detail).toBe('ngmi_stamp')
-    expect(page.printingNow[0].job?.secondsLeft).toBeCloseTo(600 / 0.42 - 600)
+    expect(names(printingNow(page))).toEqual(['Boxwood'])
+    expect(printingNow(page)[0].groupName).toBe('Workshop')
+    expect(printingNow(page)[0].label).toBe('42%')
+    expect(printingNow(page)[0].detail).toBe('ngmi_stamp')
+    expect(printingNow(page)[0].job?.secondsLeft).toBeCloseTo(600 / 0.42 - 600)
     expect(names(page.groups[0].tiles)).toEqual(['Boxwood'])
   })
 
@@ -223,8 +227,8 @@ describe('the Printers page', () => {
       directory: { cloud: [], local: [entry('local:a', { name: 'muon-boxwood-367a', health: 'printing', active: 'local' })], found: [] },
       activeJob: { file: 'bracket.gcode', progress: 99, secondsLeft: 60, layer: 27, layers: 63, nozzle: 215, bed: 60 }
     }))
-    expect(page.printingNow[0].job?.layer).toBe(27)
-    expect(page.printingNow[0].label).toBe('99%')
+    expect(printingNow(page)[0].job?.layer).toBe(27)
+    expect(printingNow(page)[0].label).toBe('99%')
   })
 
   it('says "Through hotspot" only on the local printer that is reached through its hotspot, not on every local card', () => {
@@ -240,7 +244,7 @@ describe('the Printers page', () => {
           found: []
         }
       }))
-      const tiles = page.groups.flatMap(g => g.tiles).concat(page.printingNow)
+      const tiles = page.groups.flatMap(g => g.tiles)
       const detail = (name: string) => tiles.find(t => t.name === name)?.detail
       expect(detail('Boxwood')).toBe('Through hotspot')
       expect(detail('Walnut')).toBe('On this network')
@@ -255,7 +259,7 @@ describe('the Printers page', () => {
       const page = printersPage(sources({
         directory: { cloud: [], local: [entry('local:b', { name: 'muon-walnut-8987', active: 'local', host: '192.168.1.40' })], found: [] }
       }))
-      const tile = page.groups.flatMap(g => g.tiles).concat(page.printingNow).find(t => t.name === 'Walnut')
+      const tile = page.groups.flatMap(g => g.tiles).find(t => t.name === 'Walnut')
       expect(tile?.detail).toBe('Connected locally')
     } finally {
       vi.unstubAllGlobals()
@@ -412,8 +416,8 @@ describe('a printer found on this network, printing', () => {
     // connected to it and came back.
     const page = printersPage(sources({ directory: { cloud: [], local: [], found: [walnut] } }))
 
-    expect(names(page.printingNow)).toEqual(['Walnut'])
-    expect(page.printingNow[0].job).toEqual({
+    expect(names(printingNow(page))).toEqual(['Walnut'])
+    expect(printingNow(page)[0].job).toEqual({
       file: 'Harry/tray_v2_PETG.gcode',
       progress: 56,
       secondsLeft: expect.any(Number),
@@ -425,8 +429,8 @@ describe('a printer found on this network, printing', () => {
       bedTarget: 80,
       material: { name: 'PETG', colour: '#2F63C6' }
     })
-    expect(page.printingNow[0].label).toBe('56%')
-    expect(page.printingNow[0].detail).toBe('tray_v2_PETG')
+    expect(printingNow(page)[0].label).toBe('56%')
+    expect(printingNow(page)[0].detail).toBe('tray_v2_PETG')
   })
 
   it('shows a cloud printer that the service cannot reach from what this network says', () => {
@@ -435,7 +439,7 @@ describe('a printer found on this network, printing', () => {
       directory: { cloud: [boxwood], local: [], found: [] },
       status: { b: { reachable: false, error: 'reconnecting', updatedAt: 1 } }
     }))
-    expect(page.printingNow[0].job).toMatchObject({ file: 'Harry/tray_v2_PETG.gcode', progress: 56 })
+    expect(printingNow(page)[0].job).toMatchObject({ file: 'Harry/tray_v2_PETG.gcode', progress: 56 })
   })
 })
 
@@ -484,15 +488,15 @@ describe('heatingTemp', () => {
       directory: { cloud: [cloudEntry('c', 'Cedar', { health: 'printing' })], local: [], found: [] },
       status: { c: { reachable: true, state: 'printing', filename: 'a.gcode', progress: 0.04, extruder: { temperature: 180, target: 220 }, bed: { temperature: 60, target: 60 }, updatedAt: 1 } as never }
     }))
-    expect(page.printingNow[0].job).toMatchObject({ nozzle: 180, nozzleTarget: 220, bed: 60, bedTarget: 60 })
-    expect(heatingTemp(page.printingNow[0].job)).toBe(180)
+    expect(printingNow(page)[0].job).toMatchObject({ nozzle: 180, nozzleTarget: 220, bed: 60, bedTarget: 60 })
+    expect(heatingTemp(printingNow(page)[0].job)).toBe(180)
   })
 })
 
 describe('route line through a Bluetooth to LAN handoff (KAN-4994)', () => {
   const lineOf = (e: DirectoryEntry, routeHold: RouteLabelHold, now: number) => {
     const page = printersPage(sources({ directory: { cloud: [e], local: [], found: [] }, signedIn: true, routeHold, now }))
-    return page.groups.flatMap(g => g.tiles).find(t => t.key === e.key)?.detail ?? page.offline.concat(page.other).find(t => t.key === e.key)?.detail
+    return page.groups.flatMap(g => g.tiles).find(t => t.key === e.key)?.detail ?? page.other.find(t => t.key === e.key)?.detail
   }
   const bluetooth = () => cloudEntry('p1', 'Boxwood', { host: null, route: 'bluetooth' })
   // Bluetooth has gone, the LAN has no address yet, and the cloud record alone would read as remote.
@@ -536,7 +540,7 @@ describe('a held Bluetooth route with no carrying link is never Muon3D (KAN-7832
 describe('a printer connected by its LAN address (KAN-6283)', () => {
   const lineOf = (e: DirectoryEntry) => {
     const page = printersPage(sources({ directory: { cloud: [e], local: [], found: [] }, signedIn: true, now: 0 }))
-    return page.groups.flatMap(g => g.tiles).find(t => t.key === e.key)?.detail ?? page.offline.concat(page.other).find(t => t.key === e.key)?.detail
+    return page.groups.flatMap(g => g.tiles).find(t => t.key === e.key)?.detail ?? page.other.find(t => t.key === e.key)?.detail
   }
   // An account printer opened in place at its address: it is the one Fluidd is on, with no discovered host.
   const direct = () => cloudEntry('p1', 'Boxwood', {
@@ -555,7 +559,7 @@ describe('"Connecting" is bounded when nothing answers (KAN-9445)', () => {
   const stuck = () => cloudEntry('p9', 'Newt', { health: 'connecting', host: null, detail: 'Connecting…' })
   const tileAt = (watch: ConnectingWatch, now: number, fields: Partial<PageSources> = {}, e: DirectoryEntry = stuck()) => {
     const page = printersPage(sources({ directory: { cloud: [e], local: [], found: [] }, signedIn: true, connecting: watch, now, ...fields }))
-    return page.groups.concat().flatMap(g => g.tiles).concat(page.offline, page.other).find(t => t.key === e.key)!
+    return page.groups.concat().flatMap(g => g.tiles).concat(page.other).find(t => t.key === e.key)!
   }
 
   it('reads Connecting at 0 s and 10 s, then Not reachable at 21 s', () => {
@@ -624,7 +628,7 @@ describe('"On this network" is not Connecting (KAN-9445)', () => {
   const beside = () => entry('local:newt', { name: 'Newt', health: 'available', detail: 'On this network', host: null })
   const tileOf = (watch: ConnectingWatch | undefined, now: number) => {
     const page = printersPage(sources({ directory: { cloud: [], local: [beside()], found: [] }, signedIn: true, connecting: watch, now }))
-    return page.groups.flatMap(g => g.tiles).concat(page.offline, page.other).find(t => t.key === 'local:newt')!
+    return page.groups.flatMap(g => g.tiles).concat(page.other).find(t => t.key === 'local:newt')!
   }
 
   it('a saved printer beside this browser, not yet read, shows On this network, not Connecting', () => {
@@ -648,7 +652,7 @@ describe('"On this network" is not Connecting (KAN-9445)', () => {
     const withSaved = entry('local:newt', { name: 'Newt', health: 'available', detail: 'On this network', host: null, saved: [saved] })
     const tile = (e: DirectoryEntry, unread: Record<string, number>) => {
       const page = printersPage(sources({ directory: { cloud: [], local: [e], found: [] }, signedIn: true, unread }))
-      return page.groups.flatMap(g => g.tiles).concat(page.offline, page.other).find(t => t.key === 'local:newt')!
+      return page.groups.flatMap(g => g.tiles).concat(page.other).find(t => t.key === 'local:newt')!
     }
     expect(tile(withSaved, {}).state).toBe('here')
     const failed = tile(withSaved, { 'aaaaaaaaaaaaaaaaaaaa.muonlan.net': 1 })
@@ -663,7 +667,7 @@ describe('"On this network" is not Connecting (KAN-9445)', () => {
     const watch = new ConnectingWatch()
     const at = (now: number) => {
       const page = printersPage(sources({ directory: { cloud: [cloudEntry('p9', 'Newt', { health: 'available', host: null, detail: 'Available through Muon3D' })], local: [], found: [] }, signedIn: true, connecting: watch, now }))
-      return page.groups.flatMap(g => g.tiles).concat(page.offline, page.other)[0]
+      return page.groups.flatMap(g => g.tiles).concat(page.other)[0]
     }
     expect(at(1000).state).toBe('connecting')
     expect(at(1000 + CONNECTING_LIMIT_MS + 1000).state).toBe('unreachable')

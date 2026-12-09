@@ -29,6 +29,23 @@ function mountMenu (state = 'printing', value = true, signedIn = true) {
   })
 }
 
+describe('HomeCardMenu for a viewer share (KAN-9761)', () => {
+  it('renders no Pause or Stop item', async () => {
+    const wrapper = mount(HomeCardMenu, {
+      attachTo: fixture.lastElementChild as HTMLElement,
+      propsData: { name: 'Studio M1', value: true, opener, context: { kind: 'shared', state: 'printing', signedIn: true, viewer: true } }
+    })
+    try {
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find(item('pause')).exists()).toBe(false)
+      expect(wrapper.find(item('stop')).exists()).toBe(false)
+      expect(wrapper.find(item('open')).exists()).toBe(true)
+    } finally {
+      wrapper.destroy()
+    }
+  })
+})
+
 describe('HomeCardMenu', () => {
   it('menu keyboard', async () => {
     const wrapper = mountMenu()
@@ -111,7 +128,7 @@ describe('HomeCardMenu', () => {
   })
 
   it.each([
-    ['printing', 'share'],
+    ['printing', 'stop'],
     ['offline', 'start']
   ])('uses S for type-ahead on a %s printer without an enabled S shortcut', async (state, target) => {
     const wrapper = mountMenu(state)

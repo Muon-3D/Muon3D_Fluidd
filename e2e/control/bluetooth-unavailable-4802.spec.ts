@@ -28,7 +28,8 @@ test('an insecure page says it needs a secure page and links control.muon3d.com 
     Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false })
   })
   await openPrinters(page)
-  const line = page.getByTestId('bluetooth-needs-chrome')
+  await page.getByTestId('connect-bluetooth').click()
+  const line = page.getByTestId('bluetooth-note')
   await expect(line).toContainText('Bluetooth needs a secure page. Open control.muon3d.com to connect over Bluetooth.')
   await expect(line).not.toContainText('Chrome or Edge')
   const link = line.getByTestId('bluetooth-secure-link')
@@ -45,10 +46,11 @@ test('an iPhone browser says iPhone and iPad browsers cannot use Bluetooth, even
     Object.defineProperty(navigator, 'platform', { configurable: true, value: 'iPhone' })
   }, IPHONE_CHROME)
   await openPrinters(page)
-  const line = page.getByTestId('bluetooth-needs-chrome')
+  await page.getByTestId('connect-bluetooth').click()
+  const line = page.getByTestId('bluetooth-note')
   await expect(line).toContainText("iPhone and iPad browsers can't use Bluetooth. Use the Muon app, or join the printer's hotspot.")
   await expect(line).not.toContainText('Chrome or Edge')
-  await expect(page.getByTestId('connect-bluetooth')).toHaveCount(0)
+  await expect(line).toContainText('Get the app')
 })
 
 test('an iPad that claims to be a Mac gets the iPhone and iPad line too', async ({ page }) => {
@@ -58,7 +60,8 @@ test('an iPad that claims to be a Mac gets the iPhone and iPad line too', async 
     Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
   })
   await openPrinters(page)
-  await expect(page.getByTestId('bluetooth-needs-chrome')).toContainText("iPhone and iPad browsers can't use Bluetooth")
+  await page.getByTestId('connect-bluetooth').click()
+  await expect(page.getByTestId('bluetooth-note')).toContainText("iPhone and iPad browsers can't use Bluetooth")
 })
 
 test('negative control: Chrome with Web Bluetooth on a secure page shows no reason and a working button', async ({ page }) => {
@@ -70,6 +73,6 @@ test('negative control: Chrome with Web Bluetooth on a secure page shows no reas
     Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: bt })
   })
   await openPrinters(page)
-  await expect(page.getByTestId('bluetooth-needs-chrome')).toHaveCount(0)
+  await expect(page.getByTestId('bluetooth-note')).toHaveCount(0)
   await expect(page.getByTestId('connect-bluetooth')).toBeVisible()
 })

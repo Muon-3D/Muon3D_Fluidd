@@ -49,7 +49,7 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
   const menu = page.getByTestId('card-menu')
   await expect(menu).toBeVisible()
   await expect(menu.getByRole('menuitem')).toHaveText([
-    /Open/, /Pause/, /Share…/, /Rename/, /Move to bench…/, /Link to my account/, /Connect locally/, /Connect over Bluetooth/, /Show on network/, /Connection/, /Remove from Control/
+    /Open/, /Pause/, /Stop print…/, /Share…/, /Rename/, /Move to bench…/, /Link to my account/, /Connect locally/, /Connect over Bluetooth/, /Show on network/, /Connection/, /Remove from Control/
   ])
   if (!phone(page)) {
     const elapsed = await page.evaluate(() => {
@@ -186,6 +186,7 @@ test('2.18 no connection legend with a LAN printer and a cloud printer', async (
     last_seen: Math.floor(Date.now() / 1000)
   })
   await home(page)
+  await expect(page.locator('.hcard').first()).toBeVisible()
   await expect(page.getByTestId('connection-legend')).toHaveCount(0)
 })
 
@@ -288,7 +289,7 @@ test.describe('printer-served home', () => {
     await page.goto('/')
     await ready(page)
     await expect(page.locator('.hcard')).toHaveCount(0)
-    await expect(page.getByTestId('printing-now')).toBeVisible()
+    await expect(page.getByTestId('printing-now')).toHaveCount(0)
     await expect(page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })).toBeVisible()
   })
 })

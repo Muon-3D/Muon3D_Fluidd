@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { homeCardMenuRows, type HomeCardMenuContext } from '../home-card-menu'
+import { homeCardMenuRows, isViewerShare, type HomeCardMenuContext } from '../home-card-menu'
 
 const context: HomeCardMenuContext = { kind: 'own', state: 'printing', signedIn: true }
 const rowsFor = (overrides: Partial<HomeCardMenuContext> = {}) => homeCardMenuRows({ ...context, ...overrides })
@@ -12,6 +12,9 @@ const connection = { id: 'connection', icon: 'wifi', label: 'Connection', hint: 
 const separator = { id: 'separator' }
 const remove = { id: 'remove', icon: 'trash', label: 'Remove from Control', danger: true }
 
+const stop = { id: 'stop', icon: 'x', label: 'Stop print…', danger: true }
+const stopFor = (state: string) => (state === 'printing' || state === 'paused' ? [stop] : [])
+
 const printActions = [
   ['printing', { id: 'pause', icon: 'pause', label: 'Pause', hint: 'P' }],
   ['paused', { id: 'resume', icon: 'play', label: 'Resume', hint: 'P' }],
@@ -19,11 +22,36 @@ const printActions = [
   ['offline', { id: 'start', icon: 'play', label: 'Start', disabled: true }]
 ] as const
 
+describe('a printer shared to watch only (KAN-9761)', () => {
+  it.each(['printing', 'paused'] as const)('has no Pause, Resume or Stop on a %s viewer share, and keeps Open, Move and Details', state => {
+    const got = ids({ kind: 'shared', state, viewer: true })
+    for (const id of ['pause', 'resume', 'stop']) expect(got).not.toContain(id)
+    expect(got).toEqual(expect.arrayContaining(['open', 'move', 'details']))
+  })
+
+  it.each([
+    ['an operator share', { kind: 'shared', viewer: false }],
+    ['a share with no viewer flag', { kind: 'shared' }],
+    ['an owned printer', { kind: 'own', viewer: false }]
+  ] as const)('keeps Pause and Stop on %s', (_name, overrides) => {
+    expect(ids({ ...overrides, state: 'printing' })).toEqual(expect.arrayContaining(['pause', 'stop']))
+    expect(ids({ ...overrides, state: 'paused' })).toEqual(expect.arrayContaining(['resume', 'stop']))
+  })
+
+  it('reads the role the dashboard gate reads: only "viewer" is a viewer', () => {
+    expect(isViewerShare({ role: 'viewer' })).toBe(true)
+    expect(isViewerShare({ role: 'operator' })).toBe(false)
+    expect(isViewerShare({})).toBe(false)
+    expect(isViewerShare(null)).toBe(false)
+  })
+})
+
 describe('homeCardMenuRows', () => {
   it.each(printActions)('lists the full own %s menu', (state, action) => {
     expect(rowsFor({ state, hasConnection: true })).toStrictEqual([
       open,
       action,
+      ...stopFor(state),
       { id: 'share', icon: 'shared', label: 'Share…' },
       { id: 'rename', icon: 'edit', label: 'Rename', hint: 'F2' },
       move,
@@ -38,6 +66,7 @@ describe('homeCardMenuRows', () => {
     expect(rowsFor({ kind: 'shared', state, ownerName: 'Alex Example', hasConnection: true, canLeave: true })).toStrictEqual([
       open,
       action,
+      ...stopFor(state),
       move,
       details,
       connection,
@@ -47,7 +76,7 @@ describe('homeCardMenuRows', () => {
   })
 
   it('keeps Leave off until enabled', () => {
-    expect(ids({ kind: 'shared' })).toEqual(['open', 'pause', 'move', 'details'])
+    expect(ids({ kind: 'shared' })).toEqual(['open', 'pause', 'stop', 'move', 'details'])
   })
 
   it.each(['printing', 'paused', 'idle', 'offline'] as const)('lists Bluetooth-only %s actions with Start disabled', state => {

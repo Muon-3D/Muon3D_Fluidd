@@ -6,13 +6,15 @@ export interface HomeCardMenuContext {
   onNetwork?: boolean
   hasConnection?: boolean
   bleLinkOpen?: boolean
+  /** A printer shared with this account to watch only (the cloud printer's `role` is `viewer`): no Pause, Resume or Stop. */
+  viewer?: boolean
   canLeave?: boolean
   canSave?: boolean
   printerActions?: HomeCardMenuAction[]
 }
 
 export type HomeCardMenuActionId =
-  | 'open' | 'pause' | 'resume' | 'start' | 'share' | 'rename' | 'move'
+  | 'open' | 'pause' | 'resume' | 'stop' | 'start' | 'share' | 'rename' | 'move'
   | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
   | 'link' | 'ask' | 'connect-local' | 'connect-cloud' | 'connect-bluetooth' | 'retry-bluetooth'
 
@@ -24,6 +26,11 @@ export interface HomeCardMenuAction {
   danger?: boolean
   disabled?: boolean
   note?: string
+}
+
+/** The account's role on this printer is viewer: the same `role` the dashboard's control gate reads (typed-commands `controlAvailable`). */
+export function isViewerShare (cloud: { role?: string } | null | undefined): boolean {
+  return cloud?.role === 'viewer'
 }
 
 export type HomeCardMenuRow = HomeCardMenuAction | { id: 'separator' }
@@ -41,15 +48,23 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
   if (ctx.kind === 'found') {
     if (ctx.canSave) rows.push({ id: 'save', icon: 'download', label: 'Save to this browser' })
   } else {
-    rows.push(ctx.kind === 'bt-only'
-      ? {
-          id: 'start',
-          icon: 'play',
-          label: 'Start a print…',
-          disabled: true,
-          hint: 'Over Bluetooth, start a stored job from its page'
-        }
-      : { ...printActions[ctx.state] })
+    const running = ctx.state === 'printing' || ctx.state === 'paused'
+    if (ctx.kind === 'bt-only') {
+      rows.push({
+        id: 'start',
+        icon: 'play',
+        label: 'Start a print…',
+        disabled: true,
+        hint: 'Over Bluetooth, start a stored job from its page'
+      })
+    } else if (!(ctx.viewer && running)) {
+      // A viewer share can watch a print but not pause, resume or stop it.
+      rows.push({ ...printActions[ctx.state] })
+    }
+    // Stopping is for a print that is running or paused; it asks first (the same "Cancel this print?" as everywhere).
+    if (ctx.kind !== 'bt-only' && !ctx.viewer && running) {
+      rows.push({ id: 'stop', icon: 'x', label: 'Stop print…', danger: true })
+    }
     if (ctx.kind === 'own') {
       rows.push(
         { id: 'share', icon: 'shared', label: 'Share…' },
