@@ -143,6 +143,11 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
     return this.onFoundAction(tile.entry, id)
   }
 
+  /** The first run's Add (frame 2.11): connect to a printer that answered, or set a new one up. */
+  onWelcomeAdd (tile: PrinterTile) {
+    return this.onFoundAction(tile.entry, tile.entry.row?.action === 'open' ? 'connect' : 'set-up')
+  }
+
   connectSteps (tile: PrinterTile): string | null {
     const id = tile.entry.endpointId ?? tile.entry.nearby?.endpointId ?? ''
     if (!id || !wantsBluetoothFor(id)) return null

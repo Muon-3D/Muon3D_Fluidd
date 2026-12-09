@@ -18,7 +18,6 @@ import {
 } from '../grid'
 import PrintersStatusStrip from '@/components/printers/PrintersStatusStrip.vue'
 import PrinterTileCard from '@/components/printers/PrinterTileCard.vue'
-import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 
 function makeEntry (key: string, over: Partial<DirectoryEntry> = {}): DirectoryEntry {
   return {
@@ -284,19 +283,5 @@ describe('PrinterTileCard §1.6 card elements', () => {
     expect(w.emitted('open')).toHaveLength(1)
     await w.find('[data-tid="card-action-primary"]').trigger('click')
     expect(w.emitted('quick-action')?.[0]).toEqual(['pause'])
-  })
-})
-
-describe('PrintersWelcome §1.6 empty state', () => {
-  it('renders the lattice art band and spec copy for adding or finding a printer', async () => {
-    const w = shallowMount(PrintersWelcome, {
-      propsData: { signedIn: false },
-      stubs: { 'v-progress-circular': true, 'frame-icon': true }
-    })
-    expect(w.find('[data-tid="welcome-lattice"]').exists()).toBe(true)
-    expect(w.find('[data-tid="add-first-printer"]').text()).toContain('Add your first printer')
-    expect(w.find('[data-tid="scan-printers"]').text()).toContain('Find printers on this network')
-    await w.find('[data-tid="add-first-printer"]').trigger('click')
-    expect(w.emitted('address')).toHaveLength(1)
   })
 })

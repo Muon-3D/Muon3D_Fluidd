@@ -279,11 +279,11 @@ test.describe('found printers', () => {
 })
 
 test.describe('empty', () => {
-  test('signed out with no printer: the empty state with the three ways in', async ({ page }) => {
+  test('signed out with no printer: the first run with the ways in', async ({ page }) => {
     await withNoPrinters(page)
     await openPrinters(page)
     const welcome = page.getByTestId('printers-welcome')
-    await expect(welcome).toContainText('No printers yet')
+    await expect(welcome).toContainText('Your first print hangs from here.')
     await expect(welcome.getByTestId('enter-address')).toBeVisible()
     await expect(welcome.getByTestId('search-again')).toBeVisible()
     await expect(welcome.getByTestId('sign-in')).toBeVisible()
@@ -298,7 +298,7 @@ test.describe('empty', () => {
       await withAccountPrinters(page, [])
       await openPrinters(page)
       const welcome = page.getByTestId('printers-welcome')
-      await expect(welcome).toContainText('No printers yet')
+      await expect(welcome).toContainText('Your first print hangs from here.')
       await expect(welcome.getByTestId('enter-address')).toBeVisible()
       await expect(welcome.getByTestId('search-again')).toBeVisible()
       await expect(welcome.getByTestId('sign-in')).toHaveCount(0)

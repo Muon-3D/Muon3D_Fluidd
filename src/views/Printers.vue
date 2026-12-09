@@ -13,13 +13,15 @@
       :signed-in="!!account"
       :searching="searching"
       :network="scanNetwork || ''"
+      :found="page.found"
+      :phone="isMobileViewport"
       :bluetooth-search="bluetoothSearch"
       :bluetooth-off="bluetoothOff"
       :bluetooth-why="bluetoothWhy"
       :blocked-by-page="!!blockedByPage"
       :scanning="scanBusy"
-      @rescan="rescan"
       @scan="onScan"
+      @add="onWelcomeAdd"
       @look-nearby="onLookNearby"
       @address="instanceDialogOpen = true"
       @sign-in="accountDialog = true"
@@ -777,9 +779,14 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return discoveryState.cloud.length
   }
 
-  /** Nothing saved, linked or found, signed in or not: the empty state helps find the first printer. */
+  /** Nothing saved or linked, signed in or not: the first run (frame 2.11) shows, with what has answered so far. */
   get showWelcome (): boolean {
-    return this.page.welcome || (!this.page.counts.printers && !this.page.found.length)
+    const { page } = this
+    if (page.welcome) return true
+    if (page.counts.printers) return false
+    // A found printer that is printing, or one the first run cannot add (it is someone else's, say),
+    // keeps the printers page, with its bench of what was found.
+    return !page.printingNow.length && page.found.every(t => t.entry.row?.action === 'open' || t.entry.row?.action === 'set-up')
   }
 
   /** Printing and paused printers lead the page, and stay in their groups too, with their menu and drag. */
