@@ -11,6 +11,8 @@ vi.mock('@/services/flags', () => ({
 }))
 
 const key = 'muon3d.org.active'
+/** What is stored: the org and the account that chose it. */
+const saved = (org: string, account = 'test-account') => JSON.stringify({ account, org })
 const first: OrgBrief = { id: 'org_first', name: 'First', type: 'lab', my_role: { id: 'rol_owner', label: 'Owner' }, console_access: true }
 const second: OrgBrief = { ...first, id: 'org_second', name: 'Second' }
 
@@ -29,7 +31,7 @@ afterEach(() => {
 
 describe('active organisation', () => {
   it('restores saved active org', async () => {
-    localStorage.setItem(key, second.id)
+    localStorage.setItem(key, saved(second.id))
     await Promise.all([loadActiveOrg(), loadActiveOrg()])
     await loadActiveOrg()
     expect(orgApi.listOrgs).toHaveBeenCalledTimes(1)
@@ -40,14 +42,14 @@ describe('active organisation', () => {
   })
 
   it('falls back to first org', async () => {
-    localStorage.setItem(key, 'org_gone')
+    localStorage.setItem(key, saved('org_gone'))
     await loadActiveOrg()
     expect(orgState.active).toBe(first.id)
-    expect(localStorage.getItem(key)).toBe(first.id)
+    expect(localStorage.getItem(key)).toBe(saved(first.id))
     await setActiveOrg(second.id)
     expect(orgState.active).toBe(second.id)
     expect(orgState.org?.id).toBe(second.id)
-    expect(localStorage.getItem(key)).toBe(second.id)
+    expect(localStorage.getItem(key)).toBe(saved(second.id))
     expect(orgApi.listOrgs).toHaveBeenCalledTimes(1)
   })
 
@@ -63,19 +65,52 @@ describe('active organisation', () => {
     expect(localStorage.getItem(key)).toBeNull()
   })
 
-  it('clears the saved active org on sign-out and on account change', async () => {
+  it('forgets the org in memory on sign-out, but keeps the saved choice for its own account', async () => {
     await loadActiveOrg()
     expect(orgState.active).toBe(first.id)
-    expect(localStorage.getItem(key)).toBe(first.id)
-
+    await setActiveOrg(second.id)
     announceAccount(SIGNED_OUT)
     expect(orgState.active).toBeNull()
-    expect(localStorage.getItem(key)).toBeNull()
+    expect(orgState.org).toBeNull()
+    expect(localStorage.getItem(key)).toBe(saved(second.id))
+  })
 
+  it('a different account signing in after sign-out gets no inherited org', async () => {
+    await loadActiveOrg()
+    await setActiveOrg(second.id)
+    announceAccount(SIGNED_OUT)
     announceAccount({ signedIn: true, id: 'account-two', name: 'Two' })
-    localStorage.setItem(key, second.id)
-    announceAccount({ signedIn: true, id: 'account-three', name: 'Three' })
-    expect(localStorage.getItem(key)).toBeNull()
+    await loadActiveOrg()
+    // B's saved org is none: the first org, not A's second.
+    expect(orgState.active).toBe(first.id)
+    expect(localStorage.getItem(key)).toBe(saved(first.id, 'account-two'))
+  })
+
+  it('a different account is not given the previous org when the sign-out was never heard', async () => {
+    localStorage.setItem(key, saved(second.id, 'account-one'))
+    announceAccount({ signedIn: true, id: 'account-two', name: 'Two' })
+    await loadActiveOrg()
+    expect(orgState.active).toBe(first.id)
+  })
+
+  it('the same account signing in again gets its org back', async () => {
+    await loadActiveOrg()
+    await setActiveOrg(second.id)
+    announceAccount(SIGNED_OUT)
+    announceAccount({ signedIn: true, id: 'test-account', name: 'Example' })
+    await loadActiveOrg()
+    expect(orgState.active).toBe(second.id)
+    expect(orgState.org?.id).toBe(second.id)
+  })
+
+  it('ignores an old plain-string value and any malformed one', async () => {
+    for (const raw of [second.id, 'null', '{"account":"test-account"}', '[1]', '{"account":"test-account","org":5}', '{']) {
+      localStorage.setItem(key, raw)
+      announceAccount(SIGNED_OUT)
+      announceAccount({ signedIn: true, id: 'test-account', name: 'Example' })
+      await loadActiveOrg()
+      expect(orgState.active).toBe(first.id)
+    }
   })
 
   it('drops in-flight results when the account changes', async () => {
@@ -92,20 +127,21 @@ describe('active organisation', () => {
   })
 
   it('keeps the saved active org across a reload and the first sign-in as the same account', async () => {
-    localStorage.setItem(key, second.id)
+    localStorage.setItem(key, saved(second.id))
     // A reload: a fresh module that has captured the signed-out state, then the real sign-in.
     vi.resetModules()
     const events = await import('@/services/muon-cloud/account-events')
     events.announceAccount(events.SIGNED_OUT)
     const fresh = await import('../active')
     events.announceAccount({ signedIn: true, id: 'test-account', name: 'Example' })
-    expect(localStorage.getItem(key)).toBe(second.id)
+    expect(localStorage.getItem(key)).toBe(saved(second.id))
     await fresh.loadActiveOrg()
     expect(fresh.orgState.active).toBe(second.id)
-    expect(localStorage.getItem(key)).toBe(second.id)
-    // A real account switch after that still clears it.
+    expect(localStorage.getItem(key)).toBe(saved(second.id))
+    // A real account switch after that forgets it in memory and does not hand it to the next account.
     events.announceAccount({ signedIn: true, id: 'account-two', name: 'Two' })
-    expect(localStorage.getItem(key)).toBeNull()
     expect(fresh.orgState.active).toBeNull()
+    await fresh.loadActiveOrg()
+    expect(fresh.orgState.active).toBe(first.id)
   })
 })
