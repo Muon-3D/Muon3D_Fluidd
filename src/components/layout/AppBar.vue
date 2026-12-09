@@ -949,15 +949,18 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       margin-right: 0 !important;
     }
 
-    // The bell's glyph sits further inside its 40 px square than the avatar's initials do, so the same 8 px gap
-    // reads wider on the bell's side. Pull the toggle toward the bell, and give the sign-in pill (whose
-    // edge is its ink) the avatar's 4 px, until the toggle shows 12 px of air on both sides.
-    :deep(.theme-toggle) {
-      margin-left: -6px;
-    }
+    // On a phone the bar is tight and sets its own gaps (below), so this is for wider bars.
+    @media (min-width: 600px) {
+      // The bell's glyph sits further inside its 40 px square than the avatar's initials do, so the same 8 px gap
+      // reads wider on the bell's side. Pull the toggle toward the bell, and give the sign-in pill (whose
+      // edge is its ink) the avatar's 4 px, until the toggle shows 12 px of air on both sides.
+      :deep(.theme-toggle) {
+        margin-left: -6px;
+      }
 
-    :deep(.muon-account__sign-in) {
-      margin-left: 4px;
+      :deep(.muon-account__sign-in) {
+        margin-left: 4px;
+      }
     }
 
     :deep(> div) {
