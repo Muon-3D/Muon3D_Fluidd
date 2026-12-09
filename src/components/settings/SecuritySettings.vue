@@ -600,6 +600,10 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   @Watch('printerKey')
   onPrinterChange () {
     this.waitToken++ // a Save in flight stops: its next request would go to the other printer
+    this.loadSeq++ // a read in flight for the printer left is dropped, even when the key is back to what it was (A, B, A)
+    this.loaded = false // the new printer has not been read; onMuon loads it once it is known to be one
+    this.lastAsk = null
+    this.stopped = null
     this.saving = ''
     this.waiting = false
     this.slowNote = ''
@@ -615,6 +619,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
 
   beforeDestroy () {
     this.waitToken++
+    this.loadSeq++
     this.waiting = false
     this.clearHold()
   }
