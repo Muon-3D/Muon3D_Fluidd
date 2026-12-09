@@ -79,7 +79,9 @@ export async function useUsb (page: Page, printer: PrinterHandle, init: UsbInit 
         const take = Math.min(item.bytes_total, budget)
         budget -= take
         item.bytes_done = take
-        if (take >= item.bytes_total) { item.state = 'done'; done++ } else if (!active) { item.state = 'copying'; active = true } else item.state = 'pending'
+        if (take >= item.bytes_total) { item.state = 'done'; done++ }
+        else if (!active) { item.state = 'copying'; active = true }
+        else item.state = 'pending'
       }
       job.files_done = done
       job.bytes_done = job.items.reduce((n: number, i: Json) => n + i.bytes_done, 0)

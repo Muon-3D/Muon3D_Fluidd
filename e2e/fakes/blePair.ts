@@ -332,7 +332,7 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     // Chooser calls survive a reload (sessionStorage), so a count taken before one is comparable after.
     const asked: unknown[] = []
     try { for (let i = 0; i < Number(sessionStorage.getItem('e2eChooserAsks') ?? 0); i++) asked.push(null) } catch {}
-    (window as any).__bluetoothAsks = asked
+    ;(window as any).__bluetoothAsks = asked
     const pickedPrinter = (printers as any[]).find(p => p.id === id)
     const device: any = new EventTarget()
     device.id = 'e2e-' + pickedPrinter.advertised
@@ -409,7 +409,7 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     let chosen = !!granted
     try { if (sessionStorage.getItem(keptKey)) chosen = true } catch {}
     const bt: any = new EventTarget()
-    bt.requestDevice = async (options: unknown) => { asked.push(options); try { sessionStorage.setItem('e2eChooserAsks', String(asked.length)) } catch {} chosen = true; try { sessionStorage.setItem(keptKey, '1') } catch {} return device }
+    bt.requestDevice = async (options: unknown) => { asked.push(options); try { sessionStorage.setItem('e2eChooserAsks', String(asked.length)) } catch {}; chosen = true; try { sessionStorage.setItem(keptKey, '1') } catch {} return device }
     bt.getDevices = async () => chosen ? [device] : []
     bt.getAvailability = async () => true
     // The link alone drops (the page's GATT link is cut); the radio stays on and the printer is still heard, but it does
