@@ -15,7 +15,7 @@ const routes: RouteConfig[] = [
   { path: '/welcome', name: 'Welcome', component: NotFound },
   { path: '/link', name: 'Link', component: NotFound },
   { path: '/link/cancelled', name: 'LinkCancelled', component: NotFound },
-  { path: '/legal/:doc', name: 'LegalPage', component: NotFound },
+  { path: '/legal/:doc', name: 'LegalPage', component: () => import('./views/legal/LegalPage.vue') },
   {
     path: '/sign-in',
     redirect: to => ({ path: '/signin', query: to.query, hash: to.hash })
