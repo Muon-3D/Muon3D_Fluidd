@@ -51,17 +51,14 @@
               class="new-printer__row"
               data-tid="new-printer-connection"
             >
-              <span class="new-printer__dot is-ok"><frame-icon
-                name="check"
+              <span
+                class="new-printer__dot"
+                :class="{ 'is-ok': connectionOk }"
+              ><frame-icon
+                :name="connectionOk ? 'check' : 'wifi'"
                 small
               /></span>
-              <span>
-                {{ connectionTitle }}
-                <span
-                  v-if="connectionNote"
-                  class="new-printer__note"
-                >{{ connectionNote }}</span>
-              </span>
+              <span data-tid="new-printer-connection-text">{{ connectionTitle }}</span>
             </li>
             <li
               v-for="(step, i) in steps"
@@ -115,6 +112,15 @@
           >
             {{ btNote || $t('app.muon.new_printer.unreachable') }}
           </p>
+          <button
+            v-if="route?.kind === 'none'"
+            type="button"
+            class="lib-btn"
+            data-tid="new-printer-retry"
+            @click="look"
+          >
+            {{ $t('app.muon.new_printer.try_again') }}
+          </button>
           <p class="new-printer__foot">
             {{ $t('app.muon.new_printer.footer') }}
           </p>
@@ -276,15 +282,22 @@ export default class NewPrinter extends Vue {
     return this.route?.kind === 'bluetooth' && !!this.route.printer?.held
   }
 
-  get connectionTitle (): string {
-    if (this.viaHotspot) return this.$t('app.muon.new_printer.connected.hotspot').toString()
-    if (this.bluetoothLinked) return this.$t('app.muon.new_printer.connected.bluetooth').toString()
-    if (this.route?.kind === 'bluetooth') return this.$t('app.muon.new_printer.connected.found').toString()
-    return this.$t('app.muon.new_printer.connected.network').toString()
+  /** True only when something is really reached or found: a tick is a claim. */
+  get connectionOk (): boolean {
+    if (this.viaHotspot) return true
+    if (this.checking || !this.route) return false
+    return this.route.kind === 'origin' || this.route.kind === 'lan' || (this.route.kind === 'bluetooth' && !!this.route.printer)
   }
 
-  get connectionNote (): string {
-    return ''
+  get connectionTitle (): string {
+    if (this.viaHotspot) return this.$t('app.muon.new_printer.connected.hotspot').toString()
+    if (this.checking || !this.route) return this.$t('app.muon.new_printer.connected.looking', { id: this.serial }).toString()
+    if (this.route.kind === 'none') return this.$t('app.muon.new_printer.connected.not_found').toString()
+    if (this.route.kind === 'bluetooth') {
+      if (!this.route.printer) return this.$t('app.muon.new_printer.connected.choose').toString()
+      return this.$t(this.bluetoothLinked ? 'app.muon.new_printer.connected.bluetooth' : 'app.muon.new_printer.connected.found').toString()
+    }
+    return this.$t('app.muon.new_printer.connected.network').toString()
   }
 
   get steps (): NewPrinterStep[] {
@@ -324,11 +337,18 @@ export default class NewPrinter extends Vue {
     return setupClientFor(this.route)
   }
 
-  async created () {
-    // One look at the printer, to check the link is for it and to find how to reach it: the page's own origin when the
-    // printer served it, else its LAN address or Bluetooth (hosted Control). Any error leaves the suffix unknown, which
-    // allows set-up.
+  created () {
+    return this.look()
+  }
+
+  /** One look at the printer, to check the link is for it and to find how to reach it: the page's own origin when the
+   * printer served it, else its LAN address or Bluetooth (hosted Control). Any error leaves the suffix unknown, which
+   * allows set-up. Also the "Try again" of a printer that was not found. */
+  async look () {
+    this.lookup?.abort()
     const lookup = this.lookup = new AbortController()
+    this.checking = true
+    this.route = null
     try {
       const route = await resolveSetupRoute(this.id, lookup.signal)
       if (!lookup.signal.aborted) {

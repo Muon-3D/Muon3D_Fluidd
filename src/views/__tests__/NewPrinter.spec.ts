@@ -357,6 +357,45 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
       expect(wrapper.find('[data-tid="new-printer-unreachable"]').exists()).toBe(false)
     })
 
+    const row = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-tid="new-printer-connection"]')
+
+    it('while the look is still running the row says it is looking, with no tick', async () => {
+      hosted.route = null
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+      const wrapper = mountPage({ id: '8987' })
+      await wrapper.vm.$nextTick()
+      expect(row(wrapper).text()).toContain('Looking for printer 8987')
+      expect(row(wrapper).text()).not.toContain('Connected')
+      expect(row(wrapper).find('.is-ok').exists()).toBe(false)
+      wrapper.destroy()
+    })
+
+    it('nothing reached: the row says Not found yet with no tick, and Try again looks again', async () => {
+      hosted.route = { kind: 'none' }
+      const wrapper = mountPage({ id: '8987' })
+      await settled(wrapper)
+      expect(row(wrapper).text()).toContain('Not found yet')
+      expect(row(wrapper).text()).not.toContain('Connected')
+      expect(row(wrapper).find('.is-ok').exists()).toBe(false)
+      hosted.route = { kind: 'lan', origin: 'https://abc.muonlan.net', suffix: '8987' }
+      await wrapper.find('[data-tid="new-printer-retry"]').trigger('click')
+      await settled(wrapper)
+      expect(row(wrapper).text()).toContain('Connected on this network')
+      expect(row(wrapper).find('.is-ok').exists()).toBe(true)
+      expect(wrapper.find('[data-tid="new-printer-retry"]').exists()).toBe(false)
+      wrapper.destroy()
+    })
+
+    it('Bluetooth with nothing heard yet: no claim that anything was found, no tick', async () => {
+      hosted.route = { kind: 'bluetooth', printer: null }
+      const wrapper = mountPage({ id: '8987' })
+      await settled(wrapper)
+      expect(row(wrapper).text()).toContain('Pick the printer over Bluetooth when you press Start')
+      expect(row(wrapper).text()).not.toContain('Found nearby')
+      expect(row(wrapper).find('.is-ok').exists()).toBe(false)
+      wrapper.destroy()
+    })
+
     it('nothing reaches the printer: says so and offers no Start (never the relay)', async () => {
       hosted.route = { kind: 'none' }
       const wrapper = mountPage({ id: '8987' })
