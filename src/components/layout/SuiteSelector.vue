@@ -446,8 +446,8 @@ export default class SuiteSelector extends Vue {
   .suite-switcher { margin: 0 auto 0 0; }
   .suite { padding: 0; }
   .suite__mark { font-size: 15px; }
-  // CONTROL in Krona One caps is wide: 9px from 400 px up, and below that, with Sign-in beside it, MUON3D stands alone.
-  .suite__product { font-size: 9px; }
+  // CONTROL in Krona One caps is wide: 11px from 400 px up, and below that, with Sign-in beside it, MUON3D stands alone.
+  .suite__product { font-size: 11px; }
   .suite__rule { height: 11.5px; margin: 0 8px 0 9px; }
   .suite .suite__chevron { opacity: 0.6; }
 }

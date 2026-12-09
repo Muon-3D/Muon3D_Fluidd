@@ -782,7 +782,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     display: flex;
     flex: none;
 
-    // One lock-up: MUON3D and Control share a size, a baseline and so a cap height.
+    // One lock-up: MUON3D and Control share a baseline (CONTROL a little smaller, KAN-9443).
     // The box hugs the text and the bar centres it, in line with the nav and the search.
     align-items: baseline;
     align-self: center;
@@ -804,7 +804,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     color: var(--m3d-accent-text);
     font-family: var(--m3d-font-display);
     text-transform: uppercase;
-    font-size: 18px;
+    font-size: 15px; // KAN-9443: a little smaller than MUON3D (18px), on its baseline
     letter-spacing: normal;
     line-height: 1;
     margin-left: 8px;
