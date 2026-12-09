@@ -221,7 +221,7 @@ test.describe('(b) mid-print there are no move controls', () => {
     const search = async (q: string) => {
       if (!(await page.getByTestId('command-bar').isVisible())) await page.keyboard.press('Control+k')
       await expect(page.getByTestId('command-bar')).toBeVisible()
-      await page.getByRole('textbox', { name: 'Search or run a command' }).fill(q)
+      await page.getByTestId('command-bar').getByRole('textbox').fill(q)
     }
     await search('home')
     await expect(page.getByTestId('command-home')).toBeVisible()

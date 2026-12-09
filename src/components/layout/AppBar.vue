@@ -236,7 +236,7 @@
 </template>
 
 <script lang="ts">
-import { controlHomeV3 } from '@/services/flags'
+import { controlHomeV3, searchLabel } from '@/services/flags'
 import { activeSlug } from '@/services/printer-pages'
 import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
@@ -350,7 +350,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   /** Storyboard v3 (frame 2.1): the box says what it finds. */
   get searchText (): string {
-    return this.v3 ? 'Search printers, files and actions' : 'Search or run a command'
+    return searchLabel(this.$store.getters['config/getHostConfig'])
   }
 
   openCommands () {
@@ -955,8 +955,11 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
       // The bell's glyph sits further inside its 40 px square than the avatar's initials do, so the same 8 px gap
       // reads wider on the bell's side. Pull the toggle toward the bell, and give the sign-in pill (whose
-      // edge is its ink) the avatar's 4 px, until the toggle shows 12 px of air on both sides.
-      :deep(.theme-toggle) {
+      // edge is its ink) the avatar's 4 px, until the toggle shows 12 px of air on both sides. Only when the bell
+      // is there: with no bell (signed out on the hosted home) the toggle follows the search button, whose
+      // glyph is sized like the toggle's neighbours and needs no pull.
+      :deep(.muon-notices__bell + .theme-toggle),
+      :deep(:has(> .muon-notices__bell) + .theme-toggle) {
         margin-left: -6px;
       }
 

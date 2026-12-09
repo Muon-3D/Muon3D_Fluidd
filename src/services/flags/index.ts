@@ -27,6 +27,11 @@ export function controlHomeV3 (
   return true
 }
 
+/** What the search box, its palette and the shortcuts sheet call the command palette (Storyboard v3 frame 2.1). */
+export function searchLabel (hostConfig: HostConfigLike | null | undefined): string {
+  return controlHomeV3(hostConfig) ? 'Search printers, files and actions' : 'Search or run a command'
+}
+
 /**
  * Cloud-only build-time feature flag (SPEC 1.1): true only when
  * `import.meta.env[flag]` is exactly `"true"`, the origin is
