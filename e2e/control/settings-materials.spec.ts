@@ -189,6 +189,25 @@ test.describe('Settings › Materials', () => {
     await expect(pane(page).getByTestId('library-tab-library')).toBeFocused()
   })
 
+  test('switching tabs keeps the scroll position', async ({ page, open }) => {
+    // A short window, so even the short Your presets panel still scrolls.
+    await page.setViewportSize({ width: 1440, height: 420 })
+    await materialsPrinter(page, { presets: [preset('n1', 'Nylon', 260, 70)] })
+    await openMaterials(page, open)
+    await page.evaluate(() => window.scrollTo(0, 60))
+    const before = await page.evaluate(() => Math.round(window.scrollY))
+    expect(before).toBeGreaterThan(0)
+    await pane(page).getByTestId('library-tab-yours').dispatchEvent('click')
+    await expect(pane(page).getByTestId('library-tab-yours')).toHaveAttribute('aria-selected', 'true')
+    await page.waitForTimeout(500)
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThan(2)
+    // Not clicked or focused through Playwright, which would scroll the tab into view itself.
+    await page.evaluate(() => (document.querySelector('#mats-tab-yours') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })))
+    await expect(pane(page).getByTestId('library-tab-library')).toHaveAttribute('aria-selected', 'true')
+    await page.waitForTimeout(500)
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThan(2)
+  })
+
   test('Add a material (from the filament picker): one popup with search, filters, maker ranges, and a hardened-nozzle question for carbon fibre', async ({ page, open }) => {
     const printer = await materialsPrinter(page)
     const picker = await openPicker(page, open)

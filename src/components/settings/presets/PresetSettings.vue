@@ -57,13 +57,15 @@
         aria-label="Material library"
         @keydown.left.prevent="moveTab"
         @keydown.right.prevent="moveTab"
+        @keydown.home.prevent="moveTab"
+        @keydown.end.prevent="moveTab"
       >
         <button
           id="mats-tab-library"
           type="button"
           role="tab"
           class="mats__tab"
-          aria-controls="mats-panel-library"
+          :aria-controls="tab === 'library' ? 'mats-panel-library' : undefined"
           :aria-selected="tab === 'library' ? 'true' : 'false'"
           :tabindex="tab === 'library' ? 0 : -1"
           data-tid="library-tab-library"
@@ -76,7 +78,7 @@
           type="button"
           role="tab"
           class="mats__tab"
-          aria-controls="mats-panel-yours"
+          :aria-controls="tab === 'yours' ? 'presets-yours' : undefined"
           :aria-label="`Your presets, ${ownPresets.length}`"
           :aria-selected="tab === 'yours' ? 'true' : 'false'"
           :tabindex="tab === 'yours' ? 0 : -1"
@@ -88,7 +90,7 @@
       </div>
       <div
         v-if="tab === 'yours'"
-        id="mats-panel-yours"
+        id="presets-yours"
         role="tabpanel"
         aria-labelledby="mats-tab-yours"
         data-tid="materials-yours"
@@ -311,7 +313,7 @@
       :key="editingKey"
       :value="!!editing"
       :preset="editing"
-      @input="editing = $event ? editing : null"
+      @input="onDialogInput"
     />
   </section>
 </template>
@@ -378,11 +380,11 @@ export default class PresetSettings extends Mixins(MaterialLibraryMixin, Browser
     this.$router?.replace({ path: this.$route.path, query: this.$route.query, hash: tab === 'yours' ? '#presets-yours' : '#presets' }).catch(() => {})
   }
 
-  /** Left and right move between the two tabs, focus with them. */
-  moveTab () {
-    const next = this.tab === 'library' ? 'yours' : 'library'
+  /** Left, right, Home and End move between the two tabs, focus with them. */
+  moveTab (event: KeyboardEvent) {
+    const next = event.key === 'Home' ? 'library' : event.key === 'End' ? 'yours' : this.tab === 'library' ? 'yours' : 'library'
     this.setTab(next)
-    this.$nextTick(() => (this.$el.querySelector(`#mats-tab-${next}`) as HTMLElement | null)?.focus())
+    this.$nextTick(() => (this.$el.querySelector(`#mats-tab-${next}`) as HTMLElement | null)?.focus({ preventScroll: true }))
   }
 
   /** A preset made from "Make my own" has arrived: show it. */
@@ -454,6 +456,13 @@ export default class PresetSettings extends Mixins(MaterialLibraryMixin, Browser
     this.awaitingOwn = false
     this.editing = p
     this.editingKey++
+  }
+
+  /** The sheet closed: a "Make my own" that was cancelled stops waiting (after a moment, as a save arrives as the sheet closes). */
+  onDialogInput (open: boolean) {
+    if (open) return
+    this.editing = null
+    window.setTimeout(() => { this.awaitingOwn = false }, 3000)
   }
 
   makeOwn (e: LibraryEntry | null) {
