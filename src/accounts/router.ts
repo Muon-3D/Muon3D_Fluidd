@@ -14,6 +14,8 @@ const routes: RouteConfig[] = [
   { path: '/', redirect: '/signin' },
   { path: '/signin', name: 'SignIn', component: () => import('./views/SignIn.vue') },
   // TODO(E02-T26): Register SignInFinish here when /signin/finish can complete provider sign-in.
+  // KAN-9601: the mailed link (`#token=`) and the six-digit code both land here.
+  { path: '/reset-password', name: 'ResetPassword', component: () => import('./views/ResetPassword.vue') },
   { path: '/signup', name: 'SignUp', component: () => import('./views/SignUp.vue') },
   {
     path: '/signup/verify',

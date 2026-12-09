@@ -123,3 +123,42 @@ it('Back from ?reset=1 forgot returns to choose and no Layer text is rendered', 
     wrapper.destroy()
   }
 })
+
+it('after a reset request it says link and code, and offers the code screen', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true, accounts: [], providers: [] }))))
+  const push = vi.fn()
+  const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
+    mocks: { $route: { query: { reset: '1' } }, $router: { getRoutes: () => [], push } },
+    stubs: ['ArtPanel', 'router-link']
+  })
+  try {
+    expect(wrapper.text()).toContain("We'll email you a link and a 6-digit code.")
+    await wrapper.find('#accounts-reset-email').setValue('me@example.test')
+    await wrapper.find('form').trigger('submit')
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(wrapper.text()).toContain("we've sent a link and a code")
+    const enter = wrapper.findAll('button').wrappers.find(button => button.text().trim() === 'Enter the code instead')
+    expect(enter).toBeDefined()
+    await enter!.trigger('click')
+    expect(push).toHaveBeenCalledWith({ path: '/reset-password' })
+  } finally {
+    wrapper.destroy()
+  }
+})
+
+it('says the password changed when sign-in is reached from the reset', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ accounts: [], providers: [] }))))
+  const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
+    mocks: { $route: { query: { reset: 'done' } }, $router: { getRoutes: () => [] } },
+    stubs: ['ArtPanel', 'router-link']
+  })
+  try {
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(wrapper.text()).toContain('Password changed. Sign in with your new password.')
+  } finally {
+    wrapper.destroy()
+  }
+})
