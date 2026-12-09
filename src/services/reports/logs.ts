@@ -4,7 +4,7 @@
  * buffer holds a snapshot for this printer it goes in as a third entry, `prefault.json`, in the same bundle.
  */
 import { httpClientActions } from '@/api/httpClientActions'
-import { redact } from './redact'
+import { cutAtWord, redact } from './redact'
 import { lastPrefault, prefaultBytes, prefaultJson, type PrefaultSnapshot } from './prefault'
 
 export const KLIPPY_TAIL_BYTES = 2 * 1024 * 1024
@@ -85,14 +85,14 @@ export async function gzip (bytes: Uint8Array): Promise<Uint8Array> {
   return out
 }
 
-/** A log line is cut here before it is redacted: the redaction rules never run over a megabyte-long line. */
+/** A log line is cut here (at a word) before it is redacted: the redaction rules never run over a megabyte-long line. */
 export const LOG_LINE_MAX = 8 * 1024
 
 /** Redacts a log's text line by line. A tail that starts mid-line loses that first partial line. */
 export function redactLog (text: string, partialStart: boolean): string {
   const lines = text.split('\n')
   if (partialStart && lines.length > 1) lines.shift()
-  return lines.map(line => redact(line.length > LOG_LINE_MAX ? line.slice(0, LOG_LINE_MAX) : line)).join('\n')
+  return lines.map(line => redact(cutAtWord(line, LOG_LINE_MAX))).join('\n')
 }
 
 export interface PrinterRef {

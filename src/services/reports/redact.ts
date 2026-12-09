@@ -12,17 +12,29 @@ export const REDACTED = '[redacted]'
 
 // With a real `:` or `=` after it, the value of these is always redacted, whatever letters come before them
 // (mqttpassword:, wifipassword=, adminpass:, dbpass=, privatekey:, secretkey=).
-const STRONG_WORDS = String.raw`password|passwd|passphrase|psk|token|secret|(?:api|private|secret|access)[_-]?key|\w*pass|credentials?|cookie|session[_-]?id|bssid|serial(?:[_-]?number)?|canbus[_-]?uuid`
+// A plural (`tokens`, `api_keys`) and a number after it (`token2=`) count too. `pass` alone: the letters before it
+// (adminpass, dbpass) stay outside the match, which keeps the scan linear.
+const STRONG_WORDS = String.raw`(?:password|passwd|passphrase|psk|token|secret|(?:api|private|secret|access)[_-]?key|pass|credentials?|cookie|session[_-]?id|bssid|serial(?:[ _-]?number)?|canbus[_-]?uuid)s?(?:[_-]?\d+)?`
 // These count only at a word start or after `_`/`-` (secret_key, x-api-key), so monkey, hotkey and author are left alone.
-const WORD_START_WORDS = String.raw`auth(?:orization|entication)?|ssid|sid|key|session`
-// The separator may follow an escaped quote (JSON inside a string: {\"password\":\"x\"}). An unquoted value takes the rest
-// of the line here; `keyedReplace` cuts it where a query string or a JSON object ends it.
-const KEY_VALUE = String.raw`(\\?["']?\s*[=:]\s*)(\\?"[^"]*?\\?"|\\?'[^']*?\\?'|[^\r\n]+)`
+const WORD_START_WORDS = String.raw`(?:auth(?:orization|entication)?|ssid|sid|key|session|pwd|pw)s?(?:[_-]?\d+)?`
+// The separator may follow escaped quotes (JSON inside a string: {\"password\":\"x\"}, any depth). A quoted value may hold
+// escaped quotes and must be followed by the end of the line, a space or one of `,;}&]`; if not (`"ab"cd`) it is taken
+// as unquoted. An unquoted value takes the rest of the line here; `keyedReplace` cuts it where a query string or a
+// JSON object ends it.
+const QUOTED = String.raw`\\*"(?:[^"\\\r\n]|\\.)*?\\*"(?=\s|$|[,;}&\]])|\\*'(?:[^'\\\r\n]|\\.)*?\\*'(?=\s|$|[,;}&\]])`
+const ARRAY = String.raw`\[[^\]\r\n]*\](?=\s*(?:$|[,;}&]))`
+const KEY_VALUE = String.raw`(\\*["']?\s*[=:]\s*)(?:(${QUOTED})|(${ARRAY})|([^\r\n]+))`
 const KEYED = new RegExp(String.raw`(${STRONG_WORDS})${KEY_VALUE}`, 'gi')
 const KEYED_START = new RegExp(String.raw`(?<![A-Za-z])(${WORD_START_WORDS})${KEY_VALUE}`, 'gi')
 const KEYED_CAMEL = new RegExp(String.raw`(?<=[a-z])(Password|Passphrase|Psk|Token|Secret|ApiKey|Key|Ssid|Credentials?|SessionId)${KEY_VALUE}`, 'g')
 // `token abc123`: a space instead of `=` or `:`. Only here the value must look like a secret (see `looksSecret`).
 const SPACED = /(?<![A-Za-z])(password|passwd|passphrase|secret|token|api[ _-]?key|key)(\s+)([^\s,;&}"'()[\]]+)/gi
+// `wifi psk "my pass"`: a quoted value after a key word and a space is always a secret.
+const SPACED_QUOTED = /(?<![A-Za-z])(password|passwd|passphrase|psk|secret|token|api[ _-]?key|key)(\s+)("[^"\r\n]*"|'[^'\r\n]*')/gi
+// `SSID HomeNet`: the next word is a name, unless it is an ordinary word of Control's own vocabulary ("ssid missing").
+const SPACED_SSID = /(?<![A-Za-z])(ssid)(\s+)([^\s,;&}"'()[\]=:]+)/gi
+// `wpa_passphrase <ssid> <passphrase>`: both words.
+const WPA_PASSPHRASE = /\b(wpa_passphrase)(\s+)("[^"\r\n]*"|'[^'\r\n]*'|\S+)(\s+)("[^"\r\n]*"|'[^'\r\n]*'|\S+)/gi
 const HEADER = /\b((?:proxy-)?authorization|set-cookie|cookie)(\s*[=:]\s*)[^\r\n]+/gi
 const USERINFO_PASSWORD = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@:]*:[^\s@]*@/gi
 const USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi
@@ -48,35 +60,46 @@ export function looksSecret (word: string): boolean {
   return /[a-z]/.test(w) && /[A-Z]/.test(w.slice(1))
 }
 
-function keyedValue (key: string, sep: string, value: string): string {
-  const open = /^\\?["']/.exec(value)?.[0] ?? ''
-  const close = open && value.length > open.length ? (/\\?["']$/.exec(value.slice(open.length))?.[0] ?? '') : ''
-  const body = value.slice(open.length, value.length - close.length)
-  if (body.trim() === '' || body === REDACTED) return `${key}${sep}${value}`
-  return `${key}${sep}${open}${REDACTED}${close}`
+type Kind = 'quoted' | 'array' | 'plain'
+
+/** The value of a key replaced by `[redacted]`: a quoted one keeps its quotes, an array and a plain value are replaced whole. */
+function keyedValue (key: string, sep: string, value: string, kind: Kind = 'plain'): string {
+  if (kind === 'quoted') {
+    const open = /^\\*["']/.exec(value)?.[0] ?? ''
+    const close = value.length > open.length ? (/\\*["']$/.exec(value.slice(open.length))?.[0] ?? '') : ''
+    const body = value.slice(open.length, value.length - close.length)
+    if (body.trim() === '' || body === REDACTED) return `${key}${sep}${value}`
+    return `${key}${sep}${open}${REDACTED}${close}`
+  }
+  if (value.trim() === '' || value === REDACTED) return `${key}${sep}${value}`
+  return `${key}${sep}${REDACTED}`
 }
 
 /** Where an unquoted value ends: a query string at `&`, a JSON object at `,` or `}`, a plain line at the next `key=`. */
 function valueEnd (value: string, before: string): number {
-  if (/^\\?["']/.test(value)) return value.length
   const stop = (before === '?' || before === '&') ? /&/ : (before === '{' || before === '"' || before === "'") ? /[,}]/ : null
   const m = stop ? stop.exec(value) : /\s+[A-Za-z_][\w.-]*=(?!=)/.exec(value)
   return m ? m.index : value.length
 }
 
+type Handler = (key: string, sep: string, value: string, before: string, kind: Kind) => string
+
 /**
- * Replaces every `key<sep>value` that `regex` finds. The regex takes the value to the end of the line; this cuts it where
- * its context ends it (see `valueEnd`) and goes on from there, so a second key after it is seen too.
+ * Replaces every `key<sep>value` that `regex` finds. The regex takes an unquoted value to the end of the line; this cuts
+ * it where its context ends it (see `valueEnd`) and goes on from there, so a second key after it is seen too.
  */
-function keyedReplace (line: string, regex: RegExp, handle: (key: string, sep: string, value: string, before: string) => string): string {
+function keyedReplace (line: string, regex: RegExp, handle: Handler): string {
   regex.lastIndex = 0
   let out = ''
   let at = 0
   for (let m = regex.exec(line); m; m = regex.exec(line)) {
-    const [whole, key, sep, value] = m
+    const [whole, key, sep, quoted, array, plain] = m
     const before = m.index > 0 ? line[m.index - 1] : ''
-    const end = valueEnd(value, before)
-    out += line.slice(at, m.index) + handle(key, sep, value.slice(0, end), before)
+    let kind: Kind = 'plain'
+    let value = plain
+    if (quoted !== undefined) { kind = 'quoted'; value = quoted } else if (array !== undefined) { kind = 'array'; value = array }
+    const end = kind === 'plain' ? valueEnd(value, before) : value.length
+    out += line.slice(at, m.index) + handle(key, sep, value.slice(0, end), before, kind)
     at = m.index + whole.length - (value.length - end)
     regex.lastIndex = at
   }
@@ -101,19 +124,35 @@ export function readsAsSentence (value: string): boolean {
 }
 
 /** The sentence exception is for the whole word key, pass or session only: no prefix, nothing like secret_ or x- before it. */
-function keyedOrSentence (key: string, sep: string, value: string, before: string): string {
-  if (/^(?:key|pass|session)$/i.test(key) && !/[A-Za-z0-9_-]/.test(before) && readsAsSentence(value)) return `${key}${sep}${value}`
-  return keyedValue(key, sep, value)
+function keyedOrSentence (key: string, sep: string, value: string, before: string, kind: Kind): string {
+  if (kind === 'plain' && /^(?:key|pass|session)$/i.test(key) && !/[A-Za-z0-9_-]/.test(before) && readsAsSentence(value)) return `${key}${sep}${value}`
+  return keyedValue(key, sep, value, kind)
 }
 
 function redactKeyed (line: string): string {
   line = line.replace(HEADER, (whole, key: string, sep: string) => whole.endsWith(REDACTED) ? whole : `${key}${sep}${REDACTED}`)
   line = line.replace(USERINFO_PASSWORD, `$1${REDACTED}@`).replace(USERINFO, `$1${REDACTED}@`).replace(APP_URL, `$1${REDACTED}`)
+  line = line.replace(WPA_PASSPHRASE, (_whole, cmd: string, g1: string, _a: string, g2: string) => `${cmd}${g1}${REDACTED}${g2}${REDACTED}`)
   line = keyedReplace(line, KEYED, keyedOrSentence)
   line = keyedReplace(line, KEYED_START, keyedOrSentence)
   line = keyedReplace(line, KEYED_CAMEL, keyedValue)
+  line = line.replace(SPACED_QUOTED, (_whole, key: string, gap: string) => `${key}${gap}${REDACTED}`)
+  line = line.replace(SPACED_SSID, (whole, key: string, gap: string, value: string) =>
+    value === REDACTED || SIGNATURE_WORDS.has(value.toLowerCase()) ? whole : `${key}${gap}${REDACTED}`)
   return line.replace(SPACED, (whole, key: string, gap: string, value: string) =>
     value === REDACTED || !looksSecret(value) ? whole : `${key}${gap}${REDACTED}`)
+}
+
+/**
+ * Cuts a long line to `max` characters for redaction, and drops the partial word at the cut (back to the last
+ * whitespace), so half a secret is not left for a rule that needs the whole word.
+ */
+export function cutAtWord (text: string, max: number): string {
+  if (text.length <= max) return text
+  const head = text.slice(0, max)
+  if (/\s/.test(text[max])) return head
+  const space = head.search(/\s\S*$/)
+  return space > 0 ? head.slice(0, space) : head
 }
 
 /** A path segment that looks like an id or a secret: 20 or more characters with a digit or mixed case. */

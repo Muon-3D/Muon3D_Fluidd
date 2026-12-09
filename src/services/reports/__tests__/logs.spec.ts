@@ -65,4 +65,12 @@ describe('logs bundle', () => {
     expect(out.split('\n')[0].length).toBe(LOG_LINE_MAX)
     expect(out.split('\n')[1]).toBe('ok')
   })
+
+  it('drops the partial word at the 8 KB cut before redacting', () => {
+    const line = `${'x '.repeat(4090)}password=hunter2hunter2`
+    const out = redactLog(line, false)
+    expect(out.length).toBeLessThanOrEqual(LOG_LINE_MAX)
+    expect(out).not.toMatch(/password|hunter/)
+    expect(out.endsWith('x')).toBe(true)
+  })
 })

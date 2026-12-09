@@ -229,4 +229,67 @@ describe('redact', () => {
       expect(redact('200 GET /printer/info (127.0.0.1) [_TRUSTED_USER_]')).toBe('200 GET /printer/info ([redacted]) [redacted]')
     })
   })
+
+  describe('round 6', () => {
+    const BS = String.fromCharCode(92)
+    const bs = (text: string) => text.replace(/~/g, BS)
+
+    it('quoted values with escaped quotes are redacted whole', () => {
+      expect(redact(bs('{"password":"p~"Xq9z"}'))).toBe('{"password":"[redacted]"}')
+      expect(redact(bs('token: "abc~"def"'))).toBe('token: "[redacted]"')
+      expect(redact(bs('secret=\'it~\'s a secret\' ok'))).toBe("secret='[redacted]' ok")
+    })
+
+    it('a quote that is not followed by the end, a space or ,;}&] makes the value unquoted', () => {
+      expect(redact('password = "ab"cd ef')).toBe('password = [redacted]')
+      expect(redact('password = "ab"cd ef')).not.toMatch(/cd|ef/)
+      expect(redact('{"password":"ab"cd","x":1}')).toBe('{"password":[redacted],"x":1}')
+    })
+
+    it('double-escaped JSON', () => {
+      expect(redact(bs('{~~~"password~~~":~~~"x1~~~",~~~"a~~~":1}'))).toBe(bs('{~~~"password~~~":~~~"[redacted]~~~",~~~"a~~~":1}'))
+    })
+
+    it('plural keys with an array redact every element', () => {
+      expect(redact('{"tokens": ["a1", "b2"], "n": 1}')).toBe('{"tokens": [redacted], "n": 1}')
+      expect(redact('api_keys=[abc,def]')).toBe('api_keys=[redacted]')
+      expect(redact('passwords: ["x"] ok')).not.toContain('"x"')
+      expect(redact('secrets: [a, b]')).toBe('secrets: [redacted]')
+    })
+
+    it('cheap extras: Serial Number, SSID name, wifi psk, wpa_passphrase, pwd, pw, token2', () => {
+      expect(redact('Serial Number: ABC123')).toBe('Serial Number: [redacted]')
+      expect(redact('SSID HomeNet connected')).toBe('SSID [redacted] connected')
+      expect(redact('ssid missing')).toBe('ssid missing')
+      expect(redact('wifi psk "my pass phrase" set')).toBe('wifi psk [redacted] set')
+      expect(redact('wpa_passphrase HomeNet hunter2hunter2')).toBe('wpa_passphrase [redacted] [redacted]')
+      expect(redact('wpa_passphrase "My Net" "my pass"')).toBe('wpa_passphrase [redacted] [redacted]')
+      expect(redact('pwd: abc')).toBe('pwd: [redacted]')
+      expect(redact('pw=abc')).toBe('pw=[redacted]')
+      expect(redact('token2=abc')).toBe('token2=[redacted]')
+      expect(redact('tokens refreshed')).toBe('tokens refreshed')
+    })
+
+    it('by design leaves hostnames, home paths and username values alone', () => {
+      expect(redact('host muon-walnut.local')).toBe('host muon-walnut.local')
+      expect(redact('cwd /home/harry/printer_data')).toBe('cwd /home/harry/printer_data')
+      expect(redact('username: harry')).toBe('username: harry')
+    })
+
+    it('stays fast on 8 KB worst-case lines (5000 lines)', () => {
+      const lines = [
+        'password: '.repeat(800),
+        'a="'.repeat(2700),
+        `token=${bs('~"')}`.repeat(1300),
+        'key '.repeat(2000),
+        `${'secret = "x" '.repeat(600)}`,
+        'a=1&'.repeat(2000),
+        '[0123456789abcdef:'.repeat(450),
+        'M1-ABCD-EFG '.repeat(680)
+      ].map(l => l.slice(0, 8192))
+      const started = performance.now()
+      for (let i = 0; i < 5000; i++) redact(lines[i % lines.length])
+      expect(performance.now() - started).toBeLessThan(3000)
+    })
+  })
 })

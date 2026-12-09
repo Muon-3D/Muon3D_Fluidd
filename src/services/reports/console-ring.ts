@@ -4,7 +4,7 @@
  * (`install.ts`); with the flag off nothing here ever runs. Nothing leaves the browser from here: `tail()` is read by
  * the report sheet and by a manual report, redacted.
  */
-import { redact } from './redact'
+import { cutAtWord, redact } from './redact'
 
 export const RING_LINES = 50
 export const LINE_CHARS = 500
@@ -32,7 +32,7 @@ function cut (text: string): string {
 /** A generous bound for one argument before redaction (so a long line is not cut through a secret first). */
 const PRE_CUT = 8 * LINE_CHARS
 function wide (text: string): string {
-  return text.length > PRE_CUT ? text.slice(0, PRE_CUT) : text
+  return cutAtWord(text, PRE_CUT)
 }
 
 /** One console argument as text: never a DOM node, objects as JSON redacted, then cut to 500 characters. */
