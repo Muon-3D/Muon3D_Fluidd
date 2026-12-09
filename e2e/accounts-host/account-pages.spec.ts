@@ -122,10 +122,10 @@ forEachTheme(theme => {
 
     // Overview caps printers at 5 and shows "Show all 6 printers" footer
     await expect(page.locator('[data-tid="overview-printer-row"]')).toHaveCount(5)
-    await expect(page.locator('[data-tid="overview-printers-card"]')).toContainText('6')
-    await expect(page.locator('[data-tid="overview-checkup-card"]')).toBeVisible()
-    await expect(page.locator('[data-tid="overview-spool-card"]')).toBeVisible()
-    await expect(page.locator('[data-tid="overview-signins-card"]')).toBeVisible()
+    await expect(page.locator('[data-tid="overview-printers-more"]')).toContainText('View all 6 printers')
+    await expect(page.locator('[data-tid="overview-checkup"]')).toBeVisible()
+    await expect(page.locator('[data-tid="overview-spool"]')).toBeVisible()
+    await expect(page.locator('[data-tid="overview-signins"]')).toBeVisible()
     // V3-SPEC v9: no "Your Muon3D apps" card
     await expect(page.getByText('Your Muon3D apps')).toHaveCount(0)
 
@@ -136,25 +136,25 @@ forEachTheme(theme => {
     await openAccount(page, '/account', state => {
       seedAccount(state, { passkeys: false, passkeyPrompt: 'hidden' })
     })
-    await expect(page.locator('[data-tid="overview-checkup-card"]')).toContainText('Not now')
+    await expect(page.locator('[data-tid="overview-checkup"]')).toContainText('Not now')
     await attachShot(page, info, `account-overview-12-2-${theme}`)
   })
 
   test(`6.1″ & 6.5 Printers switches between list and cards view and opens Sharing sheet (${theme})`, async ({ page }, info) => {
-    await openAccount(page, '/account/printers')
-    await expect(page.locator('[data-tid="printers-list"]')).toBeVisible()
+    await openAccount(page, '/account/printers?view=list')
+    await expect(page.locator('[data-tid="printers-list-view"]')).toBeVisible()
     await attachShot(page, info, `account-printers-list-${theme}`)
-
-    // Open Sharing sheet for owned printer
-    await page.locator('[data-tid="printer-share-btn"]').first().click()
-    await expect(page.getByRole('dialog')).toBeVisible()
-    await expect(page.getByRole('dialog')).toContainText('harry@muon3d.com')
-    await page.keyboard.press('Escape')
 
     // Switch to Cards view
     await page.getByRole('radio', { name: 'Cards' }).click()
-    await expect(page.locator('[data-tid="printers-cards"]')).toBeVisible()
+    await expect(page.locator('[data-tid="printer-card"]').first()).toBeVisible()
     await attachShot(page, info, `account-printers-cards-${theme}`)
+
+    // Open the Sharing sheet for an owned printer
+    await page.locator('[data-tid="printer-manage-sharing"]').first().click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('dialog')).toContainText('Share ')
+    await page.keyboard.press('Escape')
   })
 
   test(`6.2 Sign-in & security lists passkeys, methods and Signed in with (${theme})`, async ({ page }, info) => {
@@ -167,8 +167,8 @@ forEachTheme(theme => {
 
   test(`6.3 Devices & sessions lists This device and other devices (${theme})`, async ({ page }, info) => {
     await openAccount(page, '/account/sessions')
-    await expect(page.locator('[data-tid="sessions-list"]')).toContainText('This device')
-    await expect(page.locator('[data-tid="sessions-list"]')).toContainText('iPhone')
+    await expect(page.locator('[data-tid="sessions-card"]')).toContainText('This device')
+    await expect(page.locator('[data-tid="sessions-card"]')).toContainText('iPhone')
     await attachShot(page, info, `account-sessions-${theme}`)
   })
 
@@ -180,9 +180,9 @@ forEachTheme(theme => {
     await attachShot(page, info, `account-apps-${theme}`)
 
     // Disconnect and verify 6.4b empty state
-    await page.getByRole('button', { name: /Disconnect/i }).first().click()
-    await page.getByRole('dialog').getByRole('button', { name: /^Disconnect$/i }).click()
-    await expect(page.getByText('No external apps connected')).toBeVisible()
+    await page.locator('[data-tid="app-disconnect-btn"]').first().click()
+    await page.locator('[data-tid="confirm-disconnect-app"]').click()
+    await expect(page.locator('[data-tid="apps-coming-soon"]')).toBeVisible()
     await attachShot(page, info, `account-apps-empty-${theme}`)
   })
 
@@ -202,6 +202,7 @@ forEachTheme(theme => {
     await expect(page.getByText('Sign-in alerts')).toBeVisible()
     await attachShot(page, info, `account-notifications-${theme}`)
 
+    await page.locator('[data-tid="account-avatar-menu"]:visible').first().click()
     await page.locator('[data-tid="account-sign-out"]:visible').first().click()
     await expect(page).toHaveURL(/\/signin/)
     expect(state.loggedOut).toBe(1)

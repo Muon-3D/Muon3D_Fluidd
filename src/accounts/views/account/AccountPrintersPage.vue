@@ -696,7 +696,7 @@ export default defineComponent({
 
 .prs-crumb a {
   color: var(--m3d-accent-text);
-  text-decoration: none;
+  text-decoration: underline;
 }
 
 .prs-crumb a:hover {

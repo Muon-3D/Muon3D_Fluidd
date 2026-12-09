@@ -1089,6 +1089,11 @@ export default class CloudAccountMenu extends Vue {
 
   // White on the light accent is 4.29:1 (13px needs 4.5:1): darken the fill
   // only here, where the white text sits, in the light theme.
+  // The accent link is 4.14:1 on the light menu (13px needs 4.5:1).
+  .theme--light .acct-menu__manage {
+    color: color-mix(in srgb, var(--m3d-accent) 80%, #000) !important;
+  }
+
   .theme--light .muon-account__sign-in {
     background-color: color-mix(in srgb, var(--m3d-accent) 80%, #000) !important;
   }

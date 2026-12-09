@@ -68,7 +68,8 @@ export default defineComponent({
 
 .a-pill--idle {
   background: color-mix(in srgb, var(--m3d-success) 11%, transparent);
-  color: var(--m3d-success);
+  /* the plain success green is 3.9:1 on its own tint at 12px; nudged toward the page text it clears 4.5:1 */
+  color: color-mix(in srgb, var(--m3d-success) 72%, var(--m3d-text));
 }
 
 .a-pill--error {

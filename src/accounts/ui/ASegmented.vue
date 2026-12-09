@@ -98,7 +98,8 @@ export default defineComponent({
   border: 0;
   border-radius: var(--m3d-radius-pill);
   background: transparent;
-  color: var(--m3d-text-muted);
+  /* the plain muted grey is 3.96:1 on the track; a step toward the text colour clears 4.5:1 */
+  color: color-mix(in srgb, var(--m3d-text-muted) 70%, var(--m3d-text));
   font: 500 13px / 1 var(--m3d-font-sans);
   cursor: pointer;
 }
