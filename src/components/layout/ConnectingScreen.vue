@@ -9,7 +9,7 @@
         :state="state === 'unreachable' ? 'offline' : 'idle'"
       />
       <h1 class="conn-screen__title">
-        {{ state === 'unreachable' ? `Can't reach ${printerName}` : `Connecting to ${printerName}` }}
+        {{ offline ? offlineText : state === 'unreachable' ? `Can't reach ${printerName}` : `Connecting to ${printerName}` }}
       </h1>
       <p
         v-if="address"
@@ -18,7 +18,7 @@
         {{ address }}
       </p>
       <p
-        v-if="reason"
+        v-if="reason && !offline"
         class="conn-screen__line"
         data-tid="connection-reason"
       >
@@ -35,14 +35,22 @@
       </div>
 
       <p
-        v-if="state === 'connecting' && retryInMs !== null"
+        v-if="state === 'connecting' && retryInMs !== null && !offline"
         class="conn-screen__line"
       >
         No answer yet. Trying again in {{ retryText }}.
       </p>
 
+      <p
+        v-if="offline"
+        class="conn-screen__line"
+        data-tid="connection-offline"
+      >
+        {{ printerName }} is not the problem. It reconnects by itself when the network is back.
+      </p>
+
       <ul
-        v-if="showHelp"
+        v-if="showHelp && !offline"
         class="conn-screen__help"
         data-tid="connection-help"
       >
@@ -83,6 +91,7 @@
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import ReconnectMixin from '@/mixins/reconnect'
 import { retryIn } from '@/services/connection/view'
+import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { activeSlug, printerPagesState } from '@/services/printer-pages'
 
 /** After this long connecting, the screen says what to check. */
@@ -108,6 +117,14 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
   /** Why the secure name did not open it, or that the browser's question is open (KAN-9478). */
   get reason (): string | null {
     return printerPagesState.reason
+  }
+
+  get offline (): boolean {
+    return deviceOffline()
+  }
+
+  get offlineText (): string {
+    return offlineLine()
   }
 
   get retryText (): string {

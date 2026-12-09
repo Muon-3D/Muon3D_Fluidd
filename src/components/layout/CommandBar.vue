@@ -16,8 +16,8 @@
           ref="input"
           v-model="query"
           type="text"
-          placeholder="Search or run a command"
-          aria-label="Search or run a command"
+          :placeholder="searchText"
+          :aria-label="searchText"
           autocomplete="off"
           spellcheck="false"
           @keydown.down.prevent="move(1)"
@@ -140,7 +140,7 @@ import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
 import { macroGroupOf } from '@/services/macros/arrange'
 import type { MoonrakerRootFile } from '@/store/files/types'
 import { GROUPS, V3_GROUPS, highlight, rankCommands, type Command, type CommandGroup, type Segment } from '@/services/command-bar/rank'
-import { controlHomeV3, helpEnabled } from '@/services/flags'
+import { controlHomeV3, helpEnabled, searchLabel } from '@/services/flags'
 import { LIBRARY_URL } from '@/services/suite/products'
 import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, visiblePages, visibleSections } from '@/router/printerSections'
 import { accountSections } from '@/services/account/model'
@@ -203,6 +203,10 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   @Watch('query')
   onQuery () {
     this.selected = 0
+  }
+
+  get searchText (): string {
+    return searchLabel(this.$store.getters['config/getHostConfig'])
   }
 
   get keysOn (): boolean {

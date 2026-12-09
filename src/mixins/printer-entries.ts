@@ -43,7 +43,7 @@ import { scanForPrinters, scanState } from '@/services/scan'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { bleRetryState, retryBluetooth } from '@/services/muon-ble/retry'
 import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
-import { chooseRouteMode, routeMode, type Route } from '@/services/muon-cloud/route-choice'
+import { beginOpen, chooseRouteMode, endOpen, routeMode, type Route } from '@/services/muon-cloud/route-choice'
 import { routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route-menu'
 import type { BleDevice } from '@/services/muon-ble/webBluetooth'
 import { besideAddrs, connectInPlace, localFailure, ownPageUrl, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure } from '@/services/muon-cloud/connect-in-place'
@@ -573,6 +573,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const mine = ++runCounter
     noteOpenStarted()
     this.busyKey = key
+    beginOpen()
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       const outcome = await Promise.race([
@@ -592,6 +593,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // Otherwise activationState holds the reason.
       return error instanceof SwitchSuperseded ? undefined : false
     } finally {
+      endOpen()
       clearTimeout(timer)
       // A run that was taken over leaves the row to the run that took over.
       if (mine === runCounter) this.busyKey = null
@@ -951,14 +953,41 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
   }
 
+  /** An automatic move to the local network, on the hosted page: in place over the secure name, no choice recorded. */
+  async connectLocalInPlaceAuto (e: DirectoryEntry, name: string): Promise<boolean | undefined> {
+    const id = e.cloud?.id ?? e.endpointId
+    let result: InPlaceResult = { ok: false, why: 'unreachable' }
+    const ran = await this.run(e.key, async () => {
+      result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
+      if (result.ok && id) {
+        clearRelayChoice(id)
+        if (routeMode(id) === 'auto') stopUsingBluetoothFor(id)
+      }
+      return result.ok
+    })
+    if (ran === undefined || result.ok) return ran
+    // The secure name did not answer. With a live session still up (the probe fails before anything is torn down)
+    // it stays as it is; with none, Muon3D then Bluetooth carry it, as an automatic open does.
+    if (this.$store.state.socket?.open) return false
+    if (e.cloud?.online) return this.connectCloud(e, undefined, true)
+    if (e.nearby) return this.connectOverBluetooth(e, e.nearby, true)
+    return false
+  }
+
   connectLocal (e: DirectoryEntry, auto = false, picked = true) {
     if (auto && routeMode(idOf(e)) !== 'auto') return false
     // An automatic move never opens a tab or leaves the page: only a person's Connect locally does.
     if (!auto && mayTrySecureName()) {
       return this.connectLocalFromHostedPage(e, this.localRouteFor(e), picked)
     }
-    // An automatic move on the hosted page can't dial a plain local address (the browser blocks it), so Muon3D carries it.
-    if (auto && mayTrySecureName() && e.cloud?.online) return this.connectCloud(e, undefined, true)
+    // An automatic move on the hosted page can't dial a plain local address (the browser blocks it). Where the
+    // printer's secure name is reachable it is opened in place, from Muon3D or from nothing: never through Muon3D,
+    // which would re-open the relay session it may already be on (KAN-9451).
+    if (auto && mayTrySecureName()) {
+      const route = this.localRouteFor(e)
+      if (route.kind === 'secure') return this.connectLocalInPlaceAuto(e, route.name)
+      if (e.cloud?.online) return this.connectCloud(e, undefined, true)
+    }
     const instance = this.localInstance(e)
     if (!instance) {
       // The service found it beside this browser but gave no address to use

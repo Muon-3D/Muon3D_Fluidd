@@ -28,7 +28,7 @@
             alt=""
           >
           <v-progress-circular
-            v-else-if="!job"
+            v-else-if="!job && !(listFailed && !listLoaded) && !listedMissing"
             indeterminate
             size="28"
             width="3"
@@ -40,7 +40,30 @@
           />
         </div>
         <b class="job-ready__title">{{ job ? job.title : titleOf(filename) }}</b>
-        <span class="job-ready__facts">{{ job ? job.facts : 'Reading what the slicer wrote…' }}</span>
+        <template v-if="!job && listFailed && !listLoaded">
+          <span
+            class="job-ready__facts"
+            role="alert"
+            data-tid="job-ready-error"
+          >Couldn't load the file list</span>
+          <button
+            type="button"
+            class="cbtn"
+            data-tid="job-ready-retry"
+            @click="loadFiles"
+          >
+            Try again
+          </button>
+        </template>
+        <span
+          v-else-if="!job && listedMissing"
+          class="job-ready__facts"
+          data-tid="job-ready-empty"
+        >{{ listEmpty ? 'No G-code on the printer yet' : 'This file is not on the printer' }}</span>
+        <span
+          v-else
+          class="job-ready__facts"
+        >{{ job ? job.facts : 'Reading what the slicer wrote…' }}</span>
         <ul
           v-if="checks.length"
           class="job-ready__checks"
@@ -140,7 +163,6 @@ import JobsMixin, { type JobFile } from '@/mixins/jobs'
 import { EventBus } from '@/eventBus'
 import { isGcodeFile, jobTitle, parentFolder, readyChecks, type ReadyCheck } from '@/services/jobs/model'
 import { muonSlicerRead } from '@/services/jobs/muon-slicer'
-import { SocketActions } from '@/api/socketActions'
 import type { AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
 import { slicerPresence } from '@/services/slicer-bridge/slicerUrl'
 import { holdModels, isSlicerModel } from '@/services/slicer-bridge/handover'
@@ -229,8 +251,23 @@ export default class JobReadyDialog extends Mixins(JobsMixin) {
     return folder ? `${this.root}/${folder}` : this.root
   }
 
-  loadFiles () {
-    SocketActions.serverFilesGetDirectory(this.root, this.jobDirectory)
+  get listPath (): string {
+    return this.jobDirectory
+  }
+
+  get wantsListing (): boolean {
+    return this.open && this.mode === 'gcode'
+  }
+
+  /** The folder answered (not still being asked again) and the file is not in it. */
+  get listedMissing (): boolean {
+    return this.listLoaded && !this.listBusy && !this.job
+  }
+
+  /** The folder answered with nothing in it. */
+  get listEmpty (): boolean {
+    const entries = this.$store.getters['files/getDirectory'](this.jobDirectory) as FileBrowserEntry[] | undefined
+    return !!entries && entries.every(e => e.type === 'directory' && e.name === '..')
   }
 
   @Watch('job')

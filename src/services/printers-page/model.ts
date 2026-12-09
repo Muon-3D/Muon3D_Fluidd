@@ -7,7 +7,7 @@ import { byAddressSuffix } from '@/services/muon-cloud/direct-address-state'
 import type { ForeignStatus } from '@/services/foreign-printers/types'
 
 /** What a printer is doing, in the words the page uses. */
-export type TileState = 'printing' | 'paused' | 'ready' | 'error' | 'locked' | 'connecting' | 'reconnecting' | 'unreachable' | 'offline' | 'nearby' | 'new'
+export type TileState = 'printing' | 'paused' | 'ready' | 'error' | 'locked' | 'connecting' | 'reconnecting' | 'unreachable' | 'offline' | 'nearby' | 'here' | 'new'
 
 /** The colour a state is shown in: teal running, green ready, amber needs you, red fault, grey off, blue new. */
 export type TileTone = 'run' | 'ok' | 'warn' | 'err' | 'off' | 'info'
@@ -57,6 +57,8 @@ export interface PrinterTile {
   location?: string | null;
   /** The group it is in, for the printing cards. */
   groupName: string | null;
+  /** "Connecting" ran out with nothing answering: shown "Not reachable" (KAN-9445). */
+  stalled?: boolean;
   /** Who shared it with you, on a printer shared with you (never an address). */
   sharedBy?: string | null;
 }
@@ -97,8 +99,66 @@ export interface PageSources {
   foreign?: DirectoryEntry[];
   /** Keeps a ready tile's route line steady through a route handoff (KAN-4994). Optional: without it each call stands alone. */
   routeHold?: RouteLabelHold;
+  /** Bounds "Connecting" (KAN-9445). Optional: without it a tile may read Connecting for ever. */
+  connecting?: ConnectingWatch;
+  /** Saved printers whose last status read failed on the https page, by host (KAN-9445): they read Not reachable. */
+  unread?: Record<string, number>;
   /** The time, ms, for the hold; defaults to now. */
   now?: number;
+}
+
+/** How long a tile may read "Connecting" with no status row, no LAN record and no socket, ms. */
+export const CONNECTING_LIMIT_MS = 20000
+
+/**
+ * When each printer was first seen "Connecting" with nothing answering, so the state is bounded without a timer
+ * per tile (KAN-9445): past CONNECTING_LIMIT_MS the tile reads "Not reachable". A status row, a LAN record or a
+ * socket clears the mark and the tile is normal at once.
+ */
+export class ConnectingWatch {
+  private since = new Map<string, number>()
+  /** The keys read since the last sweep. */
+  private touched = new Set<string>()
+
+  /** True when `key` has been waiting on nothing for the limit. `waiting` false forgets it. */
+  expired (key: string, waiting: boolean, now: number): boolean {
+    this.touched.add(key)
+    if (!waiting) {
+      this.since.delete(key)
+      return false
+    }
+    const at = this.since.get(key)
+    if (at === undefined) {
+      this.since.set(key, now)
+      return false
+    }
+    return now - at >= CONNECTING_LIMIT_MS
+  }
+
+  /**
+   * Ends a compute: forgets every key not read in it, so a tile that left the page (sign-out, another account, a
+   * group change) and comes back starts a fresh limit instead of showing "Not reachable" at once.
+   */
+  sweep (): void {
+    for (const key of [...this.since.keys()]) if (!this.touched.has(key)) this.since.delete(key)
+    this.touched.clear()
+  }
+
+  /** Forgets everything, as when the signed-in account changes. */
+  reset (): void {
+    this.since.clear()
+    this.touched.clear()
+  }
+
+  /** Ms until the next waiting tile runs out, or null when none is waiting. */
+  nextDue (now: number): number | null {
+    let next: number | null = null
+    for (const at of this.since.values()) {
+      const left = at + CONNECTING_LIMIT_MS - now
+      if (left > 0 && (next === null || left < next)) next = left
+    }
+    return next
+  }
 }
 
 /** How long a route line is held while its replacement is not yet carrying, ms. */
@@ -127,7 +187,27 @@ export class RouteLabelHold {
   }
 }
 
-function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>): TileState {
+/** Whether the last status read of a saved printer of this entry failed (https page). */
+function readFailed (e: DirectoryEntry, unread?: Record<string, number>): boolean {
+  if (!unread) return false
+  return (e.saved ?? []).some(s => {
+    try { return new URL(s.apiUrl).host in unread } catch { return false }
+  })
+}
+
+function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now(), unread?: Record<string, number>): { state: TileState, stalled: boolean } {
+  const state = baseState(e, status)
+  if (e.foreign) return { state, stalled: false }
+  // On this network, but its own status read failed: not reachable from this browser, not still reading.
+  if (state === 'here' && !e.active && readFailed(e, unread)) return { state: 'unreachable', stalled: true }
+  if (!watch) return { state, stalled: false }
+  // Waiting on nothing: no answering status row (none, or one that says unreachable), no LAN record, no socket.
+  // "On this network" with nothing read waits the same way, so an unread printer cannot sit there for ever.
+  const waiting = (state === 'connecting' || state === 'here') && !e.lan && !e.active && !(e.cloud && status[e.cloud.id]?.reachable)
+  return watch.expired(e.key, waiting, now) ? { state: 'unreachable', stalled: true } : { state, stalled: false }
+}
+
+function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): TileState {
   if (e.foreign) {
     const state = e.foreign.status?.state ?? 'connecting'
     return state === 'idle' ? 'ready' : state === 'offline' ? 'offline' : state
@@ -148,7 +228,9 @@ function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>): Til
     case 'offline': return 'offline'
     case 'nearby': return 'nearby'
     case 'reconnecting': return 'reconnecting'
-    case 'available': return e.section === 'found' ? 'ready' : 'connecting'
+    // A printer the service puts beside this browser, not read yet, is on this network, not still connecting. One with
+    // no sign of being here (an account printer online at the service only) keeps waiting, and ends in Not reachable.
+    case 'available': return e.section === 'found' ? 'ready' : e.detail.startsWith('On this network') ? 'here' : 'connecting'
     default: return 'connecting'
   }
 }
@@ -164,6 +246,7 @@ const TONES: Record<TileState, TileTone> = {
   unreachable: 'off',
   offline: 'off',
   nearby: 'info',
+  here: 'off',
   new: 'info'
 }
 
@@ -242,7 +325,8 @@ export function jobName (file: string | null): string | null {
 }
 
 function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null): PrinterTile {
-  const state = stateOf(e, src.status)
+  const now = src.now ?? Date.now()
+  const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread)
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
   const status = statusFor(e, src.status)
   const job = foreign
@@ -279,8 +363,9 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     case 'locked': label = 'Wants access'; break
     case 'offline': label = 'Offline'; break
     case 'nearby': label = 'Nearby'; break
+    case 'here': label = 'On this network'; break
     case 'reconnecting': label = 'Reconnecting…'; break
-    case 'unreachable': label = 'Unreachable'; break
+    case 'unreachable': label = stalled ? 'Not reachable' : 'Unreachable'; break
     case 'new': label = 'New'; break
     default: label = 'Connecting'
   }
@@ -293,6 +378,10 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     // A route is carrying when Bluetooth is bound, the LAN has an address, or the relay or a local socket is the one Fluidd is on.
     const carrying = viaBluetooth || !!e.host || e.active !== null
     detail = src.routeHold ? src.routeHold.line(e.key, line, carrying, src.now ?? Date.now()) : line
+  } else if (state === 'here') {
+    detail = 'Reading its status'
+  } else if (stalled) {
+    detail = 'No answer yet. Try again in a moment.'
   } else if (state === 'unreachable') {
     detail = "Online, but this browser can't reach it"
   } else {
@@ -312,7 +401,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     remote,
     job,
     temps,
-    groupName
+    groupName,
+    stalled
   }
 }
 
@@ -398,6 +488,7 @@ export function printersPage (src: PageSources): PrintersPage {
   // printing now, whoever's it is.
   const printingNow = [...all, ...found].filter(t => t.state === 'printing' || t.state === 'paused')
   const count = (f: (t: PrinterTile) => boolean) => allKnown.filter(f).length
+  src.connecting?.sweep()
 
   return {
     printingNow,

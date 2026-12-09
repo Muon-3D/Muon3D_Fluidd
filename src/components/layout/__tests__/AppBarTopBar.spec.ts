@@ -4,7 +4,8 @@ import AppBar from '../AppBar.vue'
 
 vi.mock('@/services/flags', () => ({
   controlHomeV3: (config?: { hosted?: boolean }) => config?.hosted === true,
-  helpEnabled: () => false
+  helpEnabled: () => false,
+  searchLabel: (config?: { hosted?: boolean }) => config?.hosted === true ? 'Search printers, files and actions' : 'Search or run a command'
 }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, activePrinterId: null, printers: [] } }))

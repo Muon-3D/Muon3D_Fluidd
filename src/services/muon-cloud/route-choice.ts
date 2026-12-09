@@ -186,3 +186,21 @@ export function dropChoices (lanReachable: boolean, cloudUsable = true): DropCho
   choices.push({ id: 'ble', label: 'Try Bluetooth again' })
   return choices
 }
+
+/**
+ * Opens of a printer in flight (a person's, an automatic move, a Bluetooth retry). The one reconnect-on-online
+ * owner (App) leaves the network's return alone while any is running (KAN-9446).
+ */
+let opensInFlight = 0
+
+export function beginOpen () {
+  opensInFlight++
+}
+
+export function endOpen () {
+  opensInFlight = Math.max(0, opensInFlight - 1)
+}
+
+export function openInFlight (): boolean {
+  return opensInFlight > 0
+}

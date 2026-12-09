@@ -171,6 +171,17 @@ test.describe('cloud', () => {
     expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(0.5)
   })
 
+  // Signed out at 380-399 px, Sign-in is shown, so CONTROL and its rule are hidden (below 400 px while Sign-in shows).
+  for (const width of [380, 390, 399]) {
+    test(`the signed-out bar fits at ${width} px with CONTROL hidden beside Sign-in`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await visit(page)
+      await expect(page.getByTestId('topbar-sign-in')).toBeVisible()
+      await expect(selector(page).locator('.suite__product')).toBeHidden()
+      expectFit(await barFit(page), width)
+    })
+  }
+
   // Signed out, Sign-in sits beside CONTROL from 400 px up.
   for (const width of [400, 414, 430]) {
     test(`the signed-out bar fits at ${width} px: no overflow, nothing overlaps the lock-up`, async ({ page }) => {

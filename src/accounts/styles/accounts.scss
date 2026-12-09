@@ -12,7 +12,7 @@ body.v-application.theme--dark {
 }
 
 body.v-application.theme--light {
-  --m3d-accent-text: #287570;
+  --m3d-accent-text: #226a65;
 }
 
 body {
@@ -59,7 +59,8 @@ body {
   line-height: 18px;
 }
 
-.auth-link {
+.auth-link,
+.v-application a.auth-link {
   color: var(--m3d-accent-text);
   font-weight: 500;
   text-decoration: none;

@@ -1,13 +1,15 @@
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activationState } from '@/services/muon-cloud/activate'
+import { discoveryState } from '@/services/muon-cloud/discovery'
 import { bluetoothCarrying, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { loadedRecord } from '@/services/muon-cloud/status'
 import { foreignEntries, type Directory, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import {
   printersPage,
   RouteLabelHold,
+  ConnectingWatch,
   type PrintersPage,
   type PrinterTile,
   type TileJob,
@@ -20,6 +22,7 @@ import { pageBlocksPrinter } from '@/util/page-blocks-printer'
 
 /** Outside reactive data: it is written while the page model is computed. */
 const routeHold = new RouteLabelHold()
+const connectingWatch = new ConnectingWatch()
 
 /**
  * Shared composition of the Printers page model (`printersPage(...)`), live
@@ -66,20 +69,57 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
     }
   }
 
+  /** Bumped when a "Connecting" tile runs out, so the page is computed again (KAN-9445). */
+  connectingTick = 0
+  connectingTimer: number | null = null
+
+  /** Another account, or none: every tile starts its "Connecting" limit afresh. */
+  @Watch('account')
+  onAccountChanged () {
+    connectingWatch.reset()
+    this.connectingTick++
+  }
+
+  /**
+   * A page that mounts starts every "Connecting" limit afresh, and one that
+   * unmounts leaves none behind: the account watch only runs while mounted, so a
+   * sign-out or a switch made away from the page must not leave an old clock
+   * that reads "Not reachable" at once on return (KAN-9445 review). Restarting
+   * the clock is the safe direction: at worst a tile waits 20 s again.
+   */
+  created () {
+    connectingWatch.reset()
+  }
+
+  beforeDestroy () {
+    if (this.connectingTimer !== null) window.clearTimeout(this.connectingTimer)
+    connectingWatch.reset()
+  }
+
   get page (): PrintersPage {
+    // Read so a bump of the tick computes the page again.
+    // eslint-disable-next-line no-void
+    void this.connectingTick
     const directory: Directory = {
       ...this.directory,
       foreign: foreignEntries(liveForeign.records.map(r => ({ record: r, status: liveForeign.status[r.id] ?? null })))
     }
-    return printersPage({
+    const page = printersPage({
       directory,
       groups: this.account && !this.deletionPending ? cloudState.layout.groups : [],
       status: cloudState.status,
       activeJob: this.activeJob,
       activeTemps: this.activeTemps,
       signedIn: !!this.account,
-      routeHold
+      routeHold,
+      connecting: connectingWatch,
+      unread: discoveryState.unread
     })
+    // One timer for the soonest tile to run out, not one per tile.
+    const due = connectingWatch.nextDue(Date.now())
+    if (this.connectingTimer !== null) window.clearTimeout(this.connectingTimer)
+    this.connectingTimer = due === null ? null : window.setTimeout(() => { this.connectingTick++ }, due + 50)
+    return page
   }
 
   get mixedContentBlocked (): boolean {

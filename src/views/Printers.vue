@@ -23,7 +23,18 @@
       @look-nearby="onLookNearby"
       @address="instanceDialogOpen = true"
       @sign-in="accountDialog = true"
-    />
+    >
+      <template #hint>
+        <nearby-empty-hint
+          :secure="pageIsSecure()"
+          :checked="nearbyChecked"
+          :count="nearbyCount"
+          :signed-in="!!account"
+          @sign-in="accountDialog = true"
+          @address="instanceDialogOpen = true"
+        />
+      </template>
+    </printers-welcome>
 
     <template v-else>
       <printers-header
@@ -47,6 +58,15 @@
         :items="statusStrip.items"
       />
       <scan-results />
+
+      <nearby-empty-hint
+        :secure="pageIsSecure()"
+        :checked="nearbyChecked"
+        :count="nearbyCount"
+        :signed-in="!!account"
+        @sign-in="accountDialog = true"
+        @address="instanceDialogOpen = true"
+      />
 
       <p
         v-if="searching && !page.found.length"
@@ -498,7 +518,7 @@ import PrintersPageMixin from '@/mixins/printers-page'
 import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
 import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
-import { discoverPrinters, discoveryState, lanAddresses, lanFetch, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
+import { discoverPrinters, discoveryState, lanAddresses, lanFetch, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
 import { jobPicture } from '@/services/printers-page/pictures'
 import { savedUpdates } from '@/services/muon-cloud/directory'
@@ -532,6 +552,7 @@ import PrintersSection from '@/components/printers/PrintersSection.vue'
 import PrinterBench from '@/components/printers/PrinterBench.vue'
 import BenchPrinter, { type BenchAction } from '@/components/printers/BenchPrinter.vue'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
+import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import ScanResults from '@/components/printers/ScanResults.vue'
 import AddPrinterSheet from '@/components/printers/AddPrinterSheet.vue'
@@ -580,6 +601,7 @@ function readView (): View {
     PrinterBench,
     BenchPrinter,
     PrintersWelcome,
+    NearbyEmptyHint,
     ScanResults,
     PrinterRouteProblem,
     AddPrinterSheet,
@@ -742,6 +764,17 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   clearFilters () {
     this.query = ''
     this.statusFilter = 'all'
+  }
+
+  readonly pageIsSecure = pageIsSecure
+
+  /** The service's nearby list has been read (KAN-9478). */
+  get nearbyChecked (): boolean {
+    return discoveryState.cloudChecked
+  }
+
+  get nearbyCount (): number {
+    return discoveryState.cloud.length
   }
 
   /** Nothing saved, linked or found, signed in or not: the empty state helps find the first printer. */

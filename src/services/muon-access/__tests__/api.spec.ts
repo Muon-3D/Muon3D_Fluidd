@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
-import { AccessRefused, AccessUnavailable, UNREACHED, capabilityRows, currentPrinterAccess, lanPrinterAccess } from '../api'
+import { AccessRefused, AccessUnavailable, UNREACHED, capabilityRows, currentPrinterAccess, forgetAbsentAccess, lanPrinterAccess } from '../api'
 
 function answer (body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status })
@@ -111,6 +111,40 @@ describe('lanPrinterAccess', () => {
     const refusal = await currentPrinterAccess().setEntry('protected').catch(error => error) as AccessRefused
     expect(refusal).toMatchObject({ name: 'AccessRefused', status: 403, message: 'owner only' })
     expect(post).toHaveBeenCalledWith('/server/muon/access/set_entry', { entry: 'protected' })
+  })
+})
+
+describe('a printer image without access settings (KAN-9449)', () => {
+  afterEach(() => forgetAbsentAccess())
+
+  it('is "unavailable" on a 404, and is not asked again', async () => {
+    const get = vi.fn().mockRejectedValue({ response: { status: 404, data: { error: { message: 'Not Found' } } } })
+    Vue.$httpClient = { get, defaults: { baseURL: 'http://newt.local' } } as unknown as typeof Vue.$httpClient
+    await expect(currentPrinterAccess().get()).rejects.toBeInstanceOf(AccessUnavailable)
+    await expect(currentPrinterAccess().capabilities()).rejects.toBeInstanceOf(AccessUnavailable)
+    await expect(currentPrinterAccess().get()).rejects.toBeInstanceOf(AccessUnavailable)
+    expect(get).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks another printer, which may have them', async () => {
+    const old = vi.fn().mockRejectedValue({ response: { status: 404 } })
+    Vue.$httpClient = { get: old, defaults: { baseURL: 'http://newt.local' } } as unknown as typeof Vue.$httpClient
+    await currentPrinterAccess().get().catch(() => undefined)
+    const fresh = vi.fn().mockResolvedValue({ data: { result: { actions: { read: 'allowed' } } } })
+    Vue.$httpClient = { get: fresh, defaults: { baseURL: 'http://other.local' } } as unknown as typeof Vue.$httpClient
+    await expect(currentPrinterAccess().capabilities()).resolves.toEqual({ read: 'allowed' })
+  })
+
+  it('still reports a server error or a dropped connection as it did, and does not remember them', async () => {
+    const failure = new TypeError('socket closed')
+    const get = vi.fn()
+      .mockRejectedValueOnce({ response: { status: 500, data: { error: { message: 'boom' } } } })
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ data: { result: { actions: { read: 'allowed' } } } })
+    Vue.$httpClient = { get, defaults: { baseURL: 'http://newt.local' } } as unknown as typeof Vue.$httpClient
+    await expect(currentPrinterAccess().get()).rejects.toMatchObject({ name: 'AccessRefused', status: 500 })
+    await expect(currentPrinterAccess().get()).rejects.toBe(failure)
+    await expect(currentPrinterAccess().capabilities()).resolves.toEqual({ read: 'allowed' })
   })
 })
 

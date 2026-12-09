@@ -1,4 +1,5 @@
-import Vue from 'vue'
+import type Vue from 'vue'
+import type { CreateElement } from 'vue'
 import { describe, expect, it } from 'vitest'
 import { mount, shallowMount } from '@vue/test-utils'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -6,26 +7,27 @@ import type { PrintersPage, PrinterTile, TileGroup, TileState } from '@/services
 import PrinterTileCard from '../PrinterTileCard.vue'
 import PrinterTileGrid from '../PrinterTileGrid.vue'
 
-const VMenuStub = Vue.extend({
-  render (h) {
+// Plain component options, not Vue.extend: vue/one-component-per-file counts each Vue.extend as a component.
+const VMenuStub = {
+  render (this: Vue, h: CreateElement) {
     return h('div', { class: 'v-menu-stub' }, [
       this.$scopedSlots.activator?.({ on: {}, attrs: {} }),
       this.$slots.default
     ])
   }
-})
+}
 
-const VListItemStub = Vue.extend({
-  render (h) {
+const VListItemStub = {
+  render (this: Vue, h: CreateElement) {
     return h('div', { on: this.$listeners }, this.$slots.default)
   }
-})
+}
 
-const SlotStub = Vue.extend({
-  render (h) {
+const SlotStub = {
+  render (this: Vue, h: CreateElement) {
     return h('div', this.$slots.default)
   }
-})
+}
 
 const STUBS = {
   'printer-stage': true,
@@ -72,6 +74,7 @@ function makeTile (key: string, name: string, state: TileState = 'ready', over: 
     reconnecting: 'Reconnecting…',
     locked: 'Wants access',
     nearby: 'Nearby',
+    here: 'On this network',
     new: 'New'
   }
   return {

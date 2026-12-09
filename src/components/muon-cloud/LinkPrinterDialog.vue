@@ -95,6 +95,7 @@
           </div>
           <v-text-field
             :key="codeKey"
+            ref="codeField"
             :value="codeShown"
             maxlength="7"
             placeholder="000 000"
@@ -104,7 +105,6 @@
             dense
             hide-details
             class="muon-cloud-dialog__code"
-            ref="codeField"
             data-tid="link-code-input"
             :disabled="busy"
             @input="onCodeInput"

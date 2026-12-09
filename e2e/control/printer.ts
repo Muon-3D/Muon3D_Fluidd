@@ -38,6 +38,8 @@ export interface PrinterState {
   answers: Record<string, unknown>
   /** Methods to answer with this result instead of the mock's: method -> result (server.history.list...). */
   answer: Record<string, unknown>
+  /** Methods the printer never answers: method -> true (a request lost on the way). Delete the key and the next one is answered. */
+  dropOn: Record<string, boolean>
   /** When set, server.info reports exactly these Moonraker components (what a page gates on). */
   components?: string[]
   /** Printer objects this printer has beyond the mock's: added to objects.list, so the page subscribes to them (`gcode_macro park_head`). */
@@ -119,7 +121,7 @@ function getDotted (root: Json, key: string): unknown {
 export async function usePrinter (page: Page, status: Json = {}, options: { components?: string[], database?: boolean, ticks?: boolean, apiUrl?: string, onSocketEvent?: (event: 'open' | 'close' | 'send', method?: string) => void } = {}): Promise<PrinterHandle> {
   let held: { pattern: RegExp, until: Promise<void> } | null = null
   const handle: PrinterHandle = {
-    state: { status, failOn: {}, results: {}, answers: {}, answer: {}, components: options.components, refuse: [] },
+    state: { status, failOn: {}, results: {}, answers: {}, answer: {}, dropOn: {}, components: options.components, refuse: [] },
     gcode: [],
     calls: [],
     called: (method: string) => handle.calls.filter(c => c.method === method).map(c => c.params),
@@ -218,6 +220,7 @@ export async function usePrinter (page: Page, status: Json = {}, options: { comp
       if (msg.id !== undefined && msg.method) asked.set(msg.id, msg.method)
       if (msg.method) handle.calls.push({ method: msg.method, params: msg.params ?? {} })
       if (msg.method) options.onSocketEvent?.('send', msg.method)
+      if (msg.method && handle.state.dropOn[msg.method]) return
       const answer = msg.method in handle.state.answers ? handle.state.answers[msg.method] : handle.state.answer[msg.method]
       if (msg.method in handle.state.answers || msg.method in handle.state.answer) {
         const result = typeof answer === 'function' ? (answer as (p: Json) => unknown)(msg.params ?? {}) : answer

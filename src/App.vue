@@ -150,6 +150,8 @@ import { eventTargetIsContentEditable, keyboardEventToKeyboardShortcut } from '.
 import { isManagedConsolePath } from '@/router/managedPath'
 import {
   activeSlug,
+  openPrinterAt,
+  resolveSlug,
   foreignRecordForSlug,
   isActiveSlug,
   isForeignSlug,
@@ -179,6 +181,8 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { accountQuickKey } from '@/services/console/settings'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { activationState, activateCloudPrinter } from '@/services/muon-cloud/activate'
+import { onNetworkBack } from '@/services/connection/network'
+import { openInFlight } from '@/services/muon-cloud/route-choice'
 import { consolePresence } from '@/services/muon-cloud/presence'
 import FrameMixin from '@/mixins/frame'
 import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, PAGE_KEYS, pageLabel, sectionForKey } from '@/router/printerSections'
@@ -790,7 +794,33 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return this.$store.state.config.uiSettings.general.enableKeyboardShortcuts
   }
 
+  stopNetworkWatch: (() => void) | null = null
+
+  /**
+   * The one owner of reconnect-on-online (KAN-9446): reconnect the printer that is open, on the route it is on, as Try
+   * again does. The socket's own backoff restarts too; nothing waits for a click.
+   */
+  onNetworkReturned () {
+    // An open or move already running (a person's, auto mode's, a Bluetooth retry) is the one reconnecting.
+    if (activationState.switching || openInFlight()) return
+    // A printer whose open failed (its "Couldn't open" page is up): open it again, with no click.
+    if (this.foreignPrinterRoute) {
+      const slug = String(this.$route.params.printer)
+      if (activationState.error && !activationState.pairing && resolveSlug(slug)) {
+        activationState.error = null
+        openPrinterAt(slug).catch(() => {})
+      }
+      return
+    }
+    // An open socket is never torn down here (only its HTTP side may be what is missing).
+    if (this.$store.state.socket.open || (this.socketConnected && this.apiConnected)) return
+    if (this.printerIndependentRoute) return
+    activationState.error = null
+    this.reconnectPrinter()
+  }
+
   mounted () {
+    this.stopNetworkWatch = onNetworkBack(() => this.onNetworkReturned())
     this.mountedAt = performance.now()
     // The loader's 6 s hold on 'connecting' needs a tick even when nothing changes.
     setTimeout(() => { if (this.loaderReady) this.dismissLoader() }, 6000)
@@ -836,6 +866,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   beforeDestroy () {
+    this.stopNetworkWatch?.()
     this.afterPrintRunner.stop()
     window.removeEventListener('dragover', this.handleDragOver)
     window.removeEventListener('dragenter', this.handleDragOver)

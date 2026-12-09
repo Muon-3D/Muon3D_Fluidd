@@ -14,6 +14,7 @@ const LABELS: Record<TileState, string> = {
   reconnecting: 'Reconnecting…',
   locked: 'Wants access',
   nearby: 'Nearby',
+  here: 'On this network',
   new: 'New'
 }
 
@@ -67,6 +68,11 @@ const EXPECTED: Record<TileState, Record<PickIntent, { ok: boolean, reason: stri
     upload: { ok: false, reason: 'Unreachable' }
   },
   connecting: {
+    print: { ok: false, reason: 'Connecting…' },
+    queue: { ok: false, reason: 'Connecting…' },
+    upload: { ok: false, reason: 'Connecting…' }
+  },
+  here: {
     print: { ok: false, reason: 'Connecting…' },
     queue: { ok: false, reason: 'Connecting…' },
     upload: { ok: false, reason: 'Connecting…' }
