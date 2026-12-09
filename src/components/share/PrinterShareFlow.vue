@@ -15,9 +15,8 @@
       :can-manage="canManage"
     />
     <div
-      v-if="toast"
       class="pshare__toast"
-      :class="{ 'pshare__toast--phone': $vuetify.breakpoint.xsOnly }"
+      :class="{ 'pshare__toast--phone': $vuetify.breakpoint.xsOnly, 'pshare__toast--empty': !toast }"
       role="status"
       data-tid="share-toast"
     >
@@ -103,16 +102,35 @@ export default class PrinterShareFlow extends Vue {
    * printer to appear; if it never does (it is not on this account) it gives up with
    * a plain note after a few seconds.
    */
+  /** The kept choice is dropped for good: sign-in cancelled, or the account went away. */
+  cancelIntent () {
+    clearShareIntent()
+    clearTimeout(this.waiting)
+    this.waiting = undefined
+    this.pending = null
+  }
+
   @Watch('account', { immediate: true })
+  onAccount (now: unknown, before?: unknown) {
+    // Signed out while waiting: the next account on this browser must not inherit the choice.
+    if (before && !now) this.cancelIntent()
+    this.resume()
+  }
+
+  /** The printers load after the account; only a choice still waiting for its printer cares. */
   @Watch('entries')
-  resume (_new?: unknown, _old?: unknown, giveUp = false) {
+  onEntries () {
+    if (this.waiting) this.resume()
+  }
+
+  resume (giveUp = false) {
     if (!this.account || this.sheetOpen) return
     const intent = peekShareIntent()
     if (!intent) return
     const entry = entryForIntent(this.entries, intent.printerKey, intent.name)
     const step = entry ? shareStepFor(entry, true) : null
     if (step?.kind !== 'sheet' && !giveUp) {
-      if (!this.waiting) this.waiting = setTimeout(() => { this.waiting = undefined; this.resume(null, null, true) }, GIVE_UP_MS)
+      if (!this.waiting) this.waiting = setTimeout(() => { this.waiting = undefined; this.resume(true) }, GIVE_UP_MS)
       return
     }
     clearTimeout(this.waiting)
@@ -156,6 +174,17 @@ const GIVE_UP_MS = 6000
   }
 
   .pshare__toast--phone { top: 64px; }
+
+  /* Always in the page so a screen reader announces its text; nothing shows while it is empty. */
+  .pshare__toast--empty {
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    box-shadow: none;
+    animation: none;
+  }
 
   @keyframes pshare-lift {
     from { opacity: 0; transform: translate(-50%, 8px); }

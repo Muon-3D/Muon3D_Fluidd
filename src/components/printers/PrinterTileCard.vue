@@ -327,7 +327,7 @@
           :data-tid="disabledReason ? 'tile-disabled-reason' : undefined"
         >
           <frame-icon
-            v-if="tile.remote && !disabledReason"
+            v-if="tile.remote && !disabledReason && variant !== 'card'"
             name="cloud"
             small
           />

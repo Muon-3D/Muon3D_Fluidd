@@ -123,7 +123,7 @@ test.describe('signed in', () => {
     await openPrinters(page)
     await expect.poll(() => page.evaluate(() => (window as unknown as { __toasts: string[] }).__toasts)).toEqual(['Signed in as Jack'])
     await expect(page.getByRole('heading', { name: 'Share Workshop M1' })).toBeVisible()
-    await expect(page.getByTestId('share-toast')).toHaveCount(0, { timeout: 5000 })
+    await expect(page.getByTestId('share-toast')).toHaveText('', { timeout: 5000 })
     // Used once: a reload does not reopen it.
     await page.reload()
     await ready(page)

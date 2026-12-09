@@ -129,7 +129,7 @@ describe('share from the printers list (frame 2.7, KAN-9484)', () => {
     expect(peekShareIntent()).toBeNull()
     await vi.advanceTimersByTimeAsync(1300)
     await w.vm.$nextTick()
-    expect(w.find('[data-tid="share-toast"]').exists()).toBe(false)
+    expect(w.find('[data-tid="share-toast"]').text()).toBe('')
   })
 
   it('waits for the printers to load before using the intent', async () => {
@@ -158,10 +158,47 @@ describe('share from the printers list (frame 2.7, KAN-9484)', () => {
     expect(w.find('[data-tid="share-toast"]').text()).toContain('Link Workshop M1 to your account first')
   })
 
+  it('cancelling the sign-in forgets the intent, so a later sign-in opens nothing', async () => {
+    const w = make({ account: null, directory: dir([], [localEntry]) })
+    ;(w.vm as any).start(localEntry)
+    await settle()
+    await w.find('[data-tid="account-needed-sign-in"]').trigger('click')
+    expect(peekShareIntent()).not.toBeNull()
+    ;(w.vm as any).cancelIntent()
+    expect(peekShareIntent()).toBeNull()
+    await w.setProps({ account: jack, directory: dir([cloudEntry]) })
+    await settle()
+    expect(w.find('[data-tid="share-sheet"]').exists()).toBe(false)
+  })
+
+  it('signing out while the choice waits clears it and stops the 6 s timer', async () => {
+    saveShareIntent('local:w', 'Workshop M1')
+    vi.useFakeTimers()
+    const w = make({ account: jack, directory: dir([], [localEntry]) })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(peekShareIntent()).not.toBeNull()
+    expect((w.vm as any).waiting).toBeDefined()
+    await w.setProps({ account: null })
+    expect(peekShareIntent()).toBeNull()
+    expect((w.vm as any).waiting).toBeUndefined()
+    await w.setProps({ account: { id: 'a2', name: 'Sam', email: 's@example.com' }, directory: dir([cloudEntry]) })
+    await vi.advanceTimersByTimeAsync(7000)
+    await w.vm.$nextTick()
+    expect(w.find('[data-tid="share-sheet"]').exists()).toBe(false)
+    expect(w.find('[data-tid="share-toast"]').text()).toBe('')
+  })
+
+  it('the status region stays mounted, empty until it has something to say', async () => {
+    const w = make({ account: jack, directory: dir([cloudEntry]) })
+    const region = w.find('[role="status"]')
+    expect(region.exists()).toBe(true)
+    expect(region.text()).toBe('')
+  })
+
   it('no intent, no drawer and no strip on a plain load', async () => {
     const w = make({ account: jack, directory: dir([cloudEntry]) })
     await settle()
     expect(w.find('[data-tid="share-sheet"]').exists()).toBe(false)
-    expect(w.find('[data-tid="share-toast"]').exists()).toBe(false)
+    expect(w.find('[data-tid="share-toast"]').text()).toBe('')
   })
 })

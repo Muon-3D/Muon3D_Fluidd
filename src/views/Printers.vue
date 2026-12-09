@@ -490,7 +490,8 @@
     />
     <cloud-account-dialog
       v-if="accountDialog"
-      v-model="accountDialog"
+      :value="accountDialog"
+      @input="onAccountDialog"
       @signed-in="onSignedIn"
     />
     <link-printer-dialog
@@ -1030,6 +1031,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     if (entry.section === 'found' || entry.section === 'foreign') return false
     if (!this.account) return true
     return !!entry.cloud && !entry.cloud.shared
+  }
+
+  /** The sign-in closed without an account: a share kept for it is not wanted any more. */
+  onAccountDialog (open: boolean) {
+    this.accountDialog = open
+    if (!open && !this.account) (this.$refs.shareFlow as PrinterShareFlow | undefined)?.cancelIntent()
   }
 
   /** Share opens the share drawer (frame 2.7); every other action is the mixin's. */
