@@ -606,6 +606,7 @@ import { SocketActions } from '@/api/socketActions'
 import { EventBus } from '@/eventBus'
 import type { QueuedJob } from '@/store/jobQueue/types'
 import type { AppDirectory, AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
+import { muonSlicerRead } from '@/services/jobs/muon-slicer'
 import { fileSize, isGcodeFile, isModelFile, jobTitle, parentFolder, queueLabel, readyChecks } from '@/services/jobs/model'
 import { MODEL_ACCEPT } from '@/services/slicer-bridge/handover'
 import { NO_SELECTION, allSelected, clearSelection, clickRow, keepShown, moveCursor, selectAll, someSelected, toggleRow, type Selection } from '@/services/jobs/selection'
@@ -1141,7 +1142,8 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
   get warnings (): string[] {
     const job = this.selectedRow?.job
     if (!job) return []
-    return readyChecks(job.file, job.filename, this.loadedFilament, this.printerName, this.busy)
+    const muon = muonSlicerRead(job.path, job.modified)
+    return readyChecks(job.file, job.filename, this.loadedFilament, this.printerName, this.busy, muon.info, muon.reading)
       .filter(c => !c.ok && !c.text.endsWith('it can go next in the queue'))
       .map(c => c.text)
   }
