@@ -363,11 +363,12 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
 .ht--cooling { --ht-c: var(--ht-cool); --ht-soft: var(--m3d-cool-soft); }
 .ht__body { display: flex; flex-direction: column; gap: 8px; min-width: 0; cursor: text; }
 .ht__row { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.ht__now { flex: 0 1 auto; min-width: 0; }
+.ht__now { flex: 0 0 auto; }
 .ht--heating .ht__now, .ht--cooling .ht__now { color: var(--ht-c); }
-.ht__target { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.ht .ht__target { flex: 1 1 0; min-width: 44px; max-width: 100%; padding: 0 8px; }
+.ht .ht__target input { flex: 1 1 auto; width: 100%; min-width: 0; }
 .ht--hl .ht__target input { background: var(--m3d-accent-soft, rgba(125, 211, 200, 0.28)); border-radius: 6px; }
-.ht__arrow { flex: 0 0 auto; width: 34px; height: 14px; clip-path: polygon(0 33%, 68% 33%, 68% 6%, 100% 50%, 68% 94%, 68% 67%, 0 67%); background: color-mix(in srgb, var(--m3d-text-muted) 30%, transparent); }
+.ht__arrow { flex: 0 1 auto; width: 34px; min-width: 12px; height: 14px; clip-path: polygon(0 33%, 68% 33%, 68% 6%, 100% 50%, 68% 94%, 68% 67%, 0 67%); background: color-mix(in srgb, var(--m3d-text-muted) 30%, transparent); }
 .ht--heating .ht__arrow, .ht--cooling .ht__arrow {
   background:
     linear-gradient(135deg, var(--ht-c) 25%, transparent 25% 50%, var(--ht-c) 50% 75%, transparent 75%) 0 0 / 14px 14px,
