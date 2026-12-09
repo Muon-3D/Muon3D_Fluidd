@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LinkPrinterDialog from '../LinkPrinterDialog.vue'
-import { discoveryState } from '@/services/muon-cloud/discovery'
+import { discoveryState, lanPrinterAt } from '@/services/muon-cloud/discovery'
 
 const showLanCode = vi.fn()
 
@@ -84,5 +84,60 @@ describe('LinkPrinterDialog code countdown', () => {
     const wrapper = await openFor(null)
     expect(wrapper.find('[data-tid="link-code-expiry"]').exists()).toBe(false)
     wrapper.destroy()
+  })
+
+  it('stops the countdown clock when the dialog closes', async () => {
+    const wrapper = await openFor(NOW / 1000 + 120)
+    const clear = vi.spyOn(window, 'clearInterval')
+    await wrapper.setProps({ value: false })
+    expect(clear).toHaveBeenCalled()
+    expect((wrapper.vm as unknown as { clock: number | null }).clock).toBeNull()
+    wrapper.destroy()
+  })
+
+  it('keeps focus and ends at "123 456" while typing the digits, and a letter changes nothing', async () => {
+    const wrapper = mount(LinkPrinterDialog, { propsData: { value: true }, stubs, attachTo: document.body })
+    await vi.advanceTimersByTimeAsync(0)
+    const field = () => wrapper.find('input[data-tid="link-code-input"]').element as HTMLInputElement
+    field().focus()
+    let typed = ''
+    for (const d of '123456') {
+      typed = (field().value.replace(/\D/g, '')) + d
+      field().value = typed
+      field().dispatchEvent(new Event('input'))
+      await wrapper.vm.$nextTick()
+      expect(document.activeElement).toBe(field())
+    }
+    expect(field().value).toBe('123 456')
+    wrapper.destroy()
+  })
+
+  it('a letter leaves the code and the focus alone', async () => {
+    const wrapper = mount(LinkPrinterDialog, { propsData: { value: true }, stubs, attachTo: document.body })
+    await vi.advanceTimersByTimeAsync(0)
+    const field = () => wrapper.find('input[data-tid="link-code-input"]').element as HTMLInputElement
+    field().focus()
+    field().value = '123'
+    field().dispatchEvent(new Event('input'))
+    await wrapper.vm.$nextTick()
+    field().value = '123x'
+    field().dispatchEvent(new Event('input'))
+    await wrapper.vm.$nextTick()
+    await wrapper.vm.$nextTick()
+    expect(field().value).toBe('123')
+    expect(document.activeElement).toBe(field())
+    wrapper.destroy()
+  })
+})
+
+describe('lanPrinterAt', () => {
+  it('a bare host is http, a secure name https', () => {
+    expect(lanPrinterAt('muon-sloe.local').apiUrl).toBe('http://muon-sloe.local')
+    expect(lanPrinterAt('abcdefghijklmnopqrst.muonlan.net').apiUrl).toBe('https://abcdefghijklmnopqrst.muonlan.net')
+  })
+  it('keeps the scheme and port of a full address', () => {
+    const p = lanPrinterAt('https://x.local:7125/')
+    expect(p).toMatchObject({ host: 'x.local:7125', apiUrl: 'https://x.local:7125' })
+    expect(lanPrinterAt('x.local:7125').apiUrl).toBe('http://x.local:7125')
   })
 })

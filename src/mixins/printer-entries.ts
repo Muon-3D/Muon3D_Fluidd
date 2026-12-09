@@ -109,7 +109,10 @@ function localRouteOf (e: DirectoryEntry): LocalRoute {
 export function linkTargetOf (e: DirectoryEntry): { printerId: string, host: string } | null {
   const id = idOf(e)
   const printerId = e.row?.cloudId || (id ? nearbyOf(id)?.printerId : undefined) || e.cloud?.id || ''
-  const live = e.active === 'local' ? (e.saved ?? []).map(s => hostOf(s.apiUrl)).find(Boolean) ?? '' : ''
+  // The address of the open local connection; an https one is kept whole so the dialog does not drop its scheme.
+  const live = e.active === 'local'
+    ? (e.saved ?? []).map(s => /^https:\/\//i.test(s.apiUrl) ? s.apiUrl.replace(/\/+$/, '') : hostOf(s.apiUrl)).find(Boolean) ?? ''
+    : ''
   const host = e.host || live
   if (printerId || host) return { printerId, host: host ?? '' }
   // The route Connect locally would take names where the printer is: its secure name, or the address the page can open.

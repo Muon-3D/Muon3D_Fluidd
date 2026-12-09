@@ -284,9 +284,19 @@ export default class LinkPrinterDialog extends Vue {
 
   /** Accepts the code as the printer shows it, with or without spaces or dashes, and any other marks. */
   onCodeInput (value: string) {
+    const before = this.code
     this.code = normalizeLinkCode(value)
-    // The field keeps what was typed; put back what the code holds (letters and a pasted dash are dropped).
-    if (value !== groupLinkCode(this.code)) this.$nextTick(() => { this.codeKey++ })
+    // A letter, an extra digit or a mark leaves the code as it was, so `:value` does not redraw the field: rebuild it
+    // to show the code, and put the cursor back. A real digit change already redraws through `:value`.
+    if (this.code === before && value !== groupLinkCode(this.code)) {
+      this.codeKey++
+      this.$nextTick(() => {
+        const input = this.$el.querySelector<HTMLInputElement>('input[data-tid="link-code-input"]')
+        if (!input) return
+        input.focus()
+        input.setSelectionRange(input.value.length, input.value.length)
+      })
+    }
     if (this.code.length === LINK_CODE_LENGTH) this.claim(this.code)
   }
 
@@ -343,7 +353,8 @@ export default class LinkPrinterDialog extends Vue {
     else if (this.initialHost) {
       // The host may come from the route Connect locally would take, not the LAN search: ask it directly then.
       const host = this.initialHost
-      const lan = discoveryState.found.find(l => l.host === host) ?? lanPrinterAt(host)
+      const at = lanPrinterAt(host)
+      const lan = discoveryState.found.find(l => l.host === at.host) ?? at
       this.showCode({ key: lan.host, name: lan.name, lan })
     }
     refreshLinkStates().catch(() => {})
@@ -357,7 +368,10 @@ export default class LinkPrinterDialog extends Vue {
 
   @Watch('open')
   onOpen (value: boolean) {
-    if (!value) this.stopPolling()
+    if (!value) {
+      this.stopPolling()
+      this.stopClock()
+    }
   }
 
   rescan () {
