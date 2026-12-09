@@ -93,7 +93,8 @@ export default class ThemeToggle extends Vue {
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 48px;
+    // KAN-9263: as wide as its track, so the header's one gap shows either side of it.
+    width: 44px;
     height: 40px;
     border-radius: 12px;
     color: var(--m3d-text-muted);

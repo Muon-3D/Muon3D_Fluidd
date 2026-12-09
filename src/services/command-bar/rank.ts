@@ -1,7 +1,10 @@
 /** The command bar's groups, in the order they show. */
 export const GROUPS = ['Do', 'Jobs', 'Quick commands', 'Go to', 'Printers'] as const
 
-export type CommandGroup = typeof GROUPS[number]
+/** The hosted Control's groups (Storyboard v3, frame 2.13): printers first, then what you can do. */
+export const V3_GROUPS = ['Printers', 'Files on printers', 'Actions', 'Go to', 'Help', 'Library'] as const
+
+export type CommandGroup = typeof GROUPS[number] | typeof V3_GROUPS[number]
 
 export interface Command {
   id: string;
@@ -57,9 +60,9 @@ export function score (command: Command, query: string): number {
  * The commands that answer `query`, best first within each group, the
  * groups in their order, at most `perGroup` of each.
  */
-export function rankCommands (commands: Command[], query: string, perGroup = 4): Command[] {
+export function rankCommands (commands: Command[], query: string, perGroup = 4, groups: readonly CommandGroup[] = GROUPS): Command[] {
   const out: Command[] = []
-  for (const group of GROUPS) {
+  for (const group of groups) {
     const scored = commands
       .filter(c => c.group === group)
       .map((c, i) => ({ c, s: score(c, query), i }))

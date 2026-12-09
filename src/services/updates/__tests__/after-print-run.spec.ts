@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createAfterPrintRunner, MAX_WAIT_MS, POLL_MS } from '../after-print-run'
+import { afterPrintWait, createAfterPrintRunner, DEFAULT_WAIT_MS, FALLBACK_CHECK_MS, FALLBACK_CHECKS, installRunning, MAX_WAIT_MS, POLL_MS } from '../after-print-run'
+import type { AuxUpdateStatus } from '../model'
 
 const Q = { from: '0.9.3', to: '0.9.4', file: 'a.gcode', at: 1 }
 const knob = (id = 'c1', expires?: number) => ({ status: 200, data: { result: { consent_required: true, challenge_id: id, ...(expires ? { expires_at: expires } : {}) } } })
@@ -11,12 +12,15 @@ function setup (answers: Array<{ status: number, data?: unknown } | Error>) {
     if (a instanceof Error) throw a
     return a
   })
-  const deps = { post, fallback: vi.fn(), started: vi.fn(), notify: vi.fn() }
-  return { ...deps, runner: createAfterPrintRunner(deps) }
+  // What /update/status answers: idle (not installing) until a test says the printer is running it.
+  const state = { status: { state: 'idle', current_version: '0.9.3' } as AuxUpdateStatus | null }
+  const status = vi.fn(async () => state.status)
+  const deps = { post, status, fallback: vi.fn(), started: vi.fn(), notify: vi.fn() }
+  return { ...deps, state, runner: createAfterPrintRunner(deps) }
 }
 
 describe('after-print install (KAN-9342)', () => {
-  beforeEach(() => { vi.useFakeTimers() })
+  beforeEach(() => { vi.useFakeTimers(); afterPrintWait.text = '' })
   afterEach(() => { vi.useRealTimers() })
 
   it('posts to the printer install route and records the install only after a real start', async () => {
@@ -29,14 +33,29 @@ describe('after-print install (KAN-9342)', () => {
 
   it('falls back to the socket call on 404 and records it', async () => {
     const t = setup([{ status: 404 }])
+    t.state.status = { state: 'installing', current_version: '0.9.3', target_version: '0.9.4' }
     await t.runner.run(Q)
     expect(t.fallback).toHaveBeenCalledTimes(1)
+    expect(t.started).not.toHaveBeenCalled() // not before the printer says it is installing
+    await vi.advanceTimersByTimeAsync(FALLBACK_CHECK_MS)
     expect(t.started).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not record the socket fallback when the printer never starts installing', async () => {
+    const t = setup([{ status: 404 }])
+    await t.runner.run(Q)
+    await vi.advanceTimersByTimeAsync(FALLBACK_CHECK_MS * (FALLBACK_CHECKS + 2))
+    expect(t.fallback).toHaveBeenCalledTimes(1)
+    expect(t.status).toHaveBeenCalledTimes(FALLBACK_CHECKS)
+    expect(t.started).not.toHaveBeenCalled()
+    expect(t.notify).toHaveBeenLastCalledWith(expect.stringContaining('did not begin installing'), 'error')
+    expect(t.runner.active).toBe(false)
   })
 
   it('records nothing and says so when the printer refuses', async () => {
     const t = setup([{ status: 403, data: { error: { message: 'No.' } } }])
     await t.runner.run(Q)
+    await vi.advanceTimersByTimeAsync(0)
     expect(t.started).not.toHaveBeenCalled()
     expect(t.fallback).not.toHaveBeenCalled()
     expect(t.notify).toHaveBeenCalledWith(expect.stringContaining('No.'), 'error')
@@ -45,6 +64,7 @@ describe('after-print install (KAN-9342)', () => {
   it('records nothing when the request throws', async () => {
     const t = setup([new Error('offline')])
     await t.runner.run(Q)
+    await vi.advanceTimersByTimeAsync(0)
     expect(t.started).not.toHaveBeenCalled()
     expect(t.notify).toHaveBeenCalledWith(expect.any(String), 'error')
   })
@@ -52,7 +72,7 @@ describe('after-print install (KAN-9342)', () => {
   it('asks for the knob, then re-sends the same challenge paced, and starts after the press', async () => {
     const t = setup([knob('c1'), notYet, { status: 200, data: { result: {} } }])
     await t.runner.run(Q)
-    expect(t.notify).toHaveBeenCalledWith(expect.stringContaining('press the knob'), 'warning')
+    expect(afterPrintWait.text).toContain('press the knob')
     expect(t.started).not.toHaveBeenCalled()
     expect(t.post).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(POLL_MS)
@@ -61,6 +81,7 @@ describe('after-print install (KAN-9342)', () => {
     await vi.advanceTimersByTimeAsync(POLL_MS)
     expect(t.post).toHaveBeenCalledTimes(3)
     expect(t.started).toHaveBeenCalledWith('0.9.3', '0.9.4')
+    expect(afterPrintWait.text).toBe('')
     await vi.advanceTimersByTimeAsync(POLL_MS * 5)
     expect(t.post).toHaveBeenCalledTimes(3)
   })
@@ -110,7 +131,9 @@ describe('after-print install (KAN-9342)', () => {
     await t.runner.run(Q)
     t.notify.mockClear()
     t.runner.stop()
+    await vi.advanceTimersByTimeAsync(0)
     expect(t.notify).toHaveBeenCalledWith(expect.stringContaining('cancelled'), 'warning')
+    expect(afterPrintWait.text).toBe('')
   })
 
   it('tells the user when a second run is ignored while one waits', async () => {
@@ -149,5 +172,81 @@ describe('after-print install (KAN-9342)', () => {
     await vi.advanceTimersByTimeAsync(POLL_MS * 5)
     expect(t.post).toHaveBeenCalledTimes(1)
     expect(t.runner.active).toBe(false)
+  })
+
+  it('keeps the knob notice up for the whole wait, not a timed flash', async () => {
+    const t = setup([knob('c1'), ...Array.from({ length: 30 }, () => notYet)] as never)
+    await t.runner.run(Q)
+    const text = afterPrintWait.text
+    expect(text).toContain('knob')
+    await vi.advanceTimersByTimeAsync(POLL_MS * 6)
+    expect(afterPrintWait.text).toBe(text)
+    expect(t.notify).not.toHaveBeenCalled()
+  })
+
+  it('with no usable expiry the wait is the 2 minute default: 13 posts, then it gives up', async () => {
+    const t = setup([knob('c1'), ...Array.from({ length: 60 }, () => notYet)] as never)
+    await t.runner.run(Q)
+    await vi.advanceTimersByTimeAsync(DEFAULT_WAIT_MS * 2)
+    // the first ask at 0 s, then re-sends at 10 s ... 110 s; at 120 s the wait is over
+    expect(t.post).toHaveBeenCalledTimes(1 + DEFAULT_WAIT_MS / POLL_MS - 1)
+    expect(t.post).toHaveBeenCalledTimes(12)
+    expect(t.notify).toHaveBeenLastCalledWith(expect.stringContaining('nobody pressed'), 'warning')
+  })
+
+  it('stop() during an in-flight post: the printer started anyway, so it is recorded and no cancel is claimed', async () => {
+    let release: (v: { status: number, data?: unknown }) => void = () => undefined
+    const t = setup([])
+    t.post.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    t.state.status = { state: 'installing', current_version: '0.9.3', target_version: '0.9.4' }
+    const running = t.runner.run(Q)
+    t.runner.stop()
+    release({ status: 200, data: { result: {} } })
+    await running
+    await vi.advanceTimersByTimeAsync(0)
+    expect(t.started).toHaveBeenCalledTimes(1)
+    expect(t.notify).not.toHaveBeenCalled()
+  })
+
+  it('a re-send whose reply was lost, then "no such confirmation": the printer is installing, so it is recorded, not failed', async () => {
+    const t = setup([])
+    t.post.mockImplementationOnce(async () => knob('c1'))
+    t.post.mockImplementationOnce(async () => { throw new Error('reply lost') })
+    t.post.mockImplementationOnce(async () => ({ status: 409, data: { error: { message: 'No such confirmation.' } } }))
+    await t.runner.run(Q)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    t.state.status = { state: 'installing', current_version: '0.9.3', target_version: '0.9.4' }
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(t.started).toHaveBeenCalledTimes(1)
+    expect(t.notify).not.toHaveBeenCalled()
+  })
+
+  it('says it failed when the printer is not installing, and when it does not answer at all', async () => {
+    for (const status of [{ state: 'idle', current_version: '0.9.3' }, null]) {
+      const t = setup([{ status: 403, data: { error: { message: 'No.' } } }])
+      t.state.status = status
+      await t.runner.run(Q)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(t.started).not.toHaveBeenCalled()
+      expect(t.notify).toHaveBeenCalledWith(expect.stringContaining('No.'), 'error')
+    }
+  })
+
+  it('the deadline passing records the install if the printer is running it', async () => {
+    const t = setup([knob('c1', Date.now() + 15 * 1000), notYet])
+    await t.runner.run(Q)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    t.state.status = { state: 'idle', current_version: '0.9.4' } // already on the new version
+    await vi.advanceTimersByTimeAsync(POLL_MS * 2)
+    expect(t.started).toHaveBeenCalledTimes(1)
+    expect(t.notify).not.toHaveBeenCalled()
+  })
+
+  it('installRunning: installing phases and the target version count, idle and null do not', () => {
+    expect(installRunning({ state: 'installing' }, Q)).toBe(true)
+    expect(installRunning({ state: 'rebooting' }, Q)).toBe(true)
+    expect(installRunning({ state: 'idle', current_version: '0.9.4' }, Q)).toBe(true)
+    expect(installRunning({ state: 'idle', current_version: '0.9.3' }, Q)).toBe(false)
+    expect(installRunning(null, Q)).toBe(false)
   })
 })
