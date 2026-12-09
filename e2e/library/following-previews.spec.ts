@@ -4,18 +4,9 @@
  * JSON body"), and previews draw: your own prints' and Discover's.
  * KAN-3599: the Library opened from All printers stays without a printer.
  */
-import { test, expect, PRINTER } from '../fixtures'
+import { test, expect } from '../fixtures'
 import { ownItem } from '../fakes/models'
 
-/** Goes to a page by its nav link: the rail on a desktop, the More sheet's row on a phone. */
-async function go (page: import('@playwright/test').Page, isMobile: boolean, name: string, more: string) {
-  if (isMobile) {
-    await page.getByTestId('tab-more').click()
-    await page.getByTestId(more).click()
-  } else {
-    await page.getByRole('link', { name: new RegExp(`^${name}( [A-Z] [A-Z])?$`) }).first().click()
-  }
-}
 const drawn = (img: import('@playwright/test').Locator) => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)
 
 test.describe('signed in', () => {
@@ -55,27 +46,14 @@ test.describe('signed in', () => {
   test.describe('the printer-hosted embedded Library', () => {
     test.use({ printerHosted: true, serviceWorkers: 'block' })
 
-    test('Library from All printers opens at /library with no printer, and the printer pages stay a click away', async ({ page, open, isMobile }) => {
-      await open(`${PRINTER}`)
-      // The Library needs only the mock printer. Reuse an empty discovery result
-      // so opening All printers does not sweep the runner's network.
-      await page.evaluate(async () => {
-        const { discoveryState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'discovery.ts'].join('/'))
-        discoveryState.finishedAt = Date.now()
-      })
-      await go(page, isMobile, 'All printers', 'more-all-printers')
-      await expect(page).toHaveURL(/\/$/)
-      // The cloud suite opens the external Library. These links open the embedded page.
-      await page.getByTestId(isMobile ? 'header-library' : 'header-place-library').click()
+    test('the /library route opens with no printer (no link to it in Control)', async ({ page }) => {
+      // Control no longer links to the embedded page (KAN-9484); the route itself still serves it.
+      await page.goto('/library')
       await expect(page.getByTestId('library-page')).toBeVisible()
       await expect(page).toHaveURL(/\/library$/)
       expect(new URL(page.url()).pathname).not.toContain('boxwood')
       // No printer is open: Print on is not offered a printer by name.
       await expect(page.getByTestId('library-page')).not.toContainText('Boxwood')
-      // From a printer's own page, the Library stays beside that printer.
-      await page.goto(`${PRINTER}/jobs`)
-      await go(page, isMobile, 'Library', 'more-library')
-      await expect(page).toHaveURL(new RegExp(`${PRINTER}/library$`))
     })
   })
 })

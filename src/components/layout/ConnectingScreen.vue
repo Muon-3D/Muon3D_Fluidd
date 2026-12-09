@@ -9,7 +9,7 @@
         :state="state === 'unreachable' ? 'offline' : 'idle'"
       />
       <h1 class="conn-screen__title">
-        {{ state === 'unreachable' ? `Can't reach ${printerName}` : `Connecting to ${printerName}` }}
+        {{ offline ? offlineText : state === 'unreachable' ? `Can't reach ${printerName}` : `Connecting to ${printerName}` }}
       </h1>
       <p
         v-if="address"
@@ -28,14 +28,22 @@
       </div>
 
       <p
-        v-if="state === 'connecting' && retryInMs !== null"
+        v-if="state === 'connecting' && retryInMs !== null && !offline"
         class="conn-screen__line"
       >
         No answer yet. Trying again in {{ retryText }}.
       </p>
 
+      <p
+        v-if="offline"
+        class="conn-screen__line"
+        data-tid="connection-offline"
+      >
+        {{ printerName }} is not the problem. It reconnects by itself when the network is back.
+      </p>
+
       <ul
-        v-if="showHelp"
+        v-if="showHelp && !offline"
         class="conn-screen__help"
         data-tid="connection-help"
       >
@@ -76,6 +84,7 @@
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import ReconnectMixin from '@/mixins/reconnect'
 import { retryIn } from '@/services/connection/view'
+import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { activeSlug } from '@/services/printer-pages'
 
 /** After this long connecting, the screen says what to check. */
@@ -96,6 +105,14 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
 
   get showHelp (): boolean {
     return this.state === 'unreachable' || this.now - this.shownAt >= HELP_AFTER_MS
+  }
+
+  get offline (): boolean {
+    return deviceOffline()
+  }
+
+  get offlineText (): string {
+    return offlineLine()
   }
 
   get retryText (): string {

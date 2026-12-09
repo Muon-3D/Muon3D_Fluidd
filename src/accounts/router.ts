@@ -5,14 +5,32 @@ import { CONTROL_URL } from './services/links'
 
 Vue.use(VueRouter)
 
+async function pendingSession () {
+  return (await import('./services/session')).getPendingSession()
+}
+
 const routes: RouteConfig[] = [
   // After POST /logout the console sends the browser to `/` (its safe default); land on sign-in, not NotFound.
   { path: '/', redirect: '/signin' },
   { path: '/signin', name: 'SignIn', component: () => import('./views/SignIn.vue') },
   // TODO(E02-T26): Register SignInFinish here when /signin/finish can complete provider sign-in.
-  { path: '/signup', name: 'SignUp', component: NotFound },
-  { path: '/signup/verify', name: 'SignUpVerify', component: NotFound },
-  { path: '/welcome', name: 'Welcome', component: NotFound },
+  { path: '/signup', name: 'SignUp', component: () => import('./views/SignUp.vue') },
+  {
+    path: '/signup/verify',
+    name: 'SignUpVerify',
+    component: () => import('./views/SignUpVerify.vue'),
+    // The session lives in page memory only. A reload loses it, so the person signs in again (SPEC 4.2).
+    // The guard loads the session module on demand so it stays out of the initial bundle.
+    beforeEnter: async (to, _from, next) => (await pendingSession())
+      ? next()
+      : next({ path: '/signin', query: { ...to.query, verify: '1' } })
+  },
+  {
+    path: '/welcome',
+    name: 'Welcome',
+    component: () => import('./views/Welcome.vue'),
+    beforeEnter: async (to, _from, next) => (await pendingSession()) ? next() : next({ path: '/signin', query: to.query })
+  },
   { path: '/link', name: 'Link', component: NotFound },
   { path: '/link/cancelled', name: 'LinkCancelled', component: NotFound },
   { path: '/legal/:doc', name: 'LegalPage', component: NotFound },

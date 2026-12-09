@@ -67,6 +67,8 @@ import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activationState } from '@/services/muon-cloud/activate'
 import { discoverPrinters } from '@/services/muon-cloud/discovery'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { networkState, onNetworkBack } from '@/services/connection/network'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import {
   remoteRouteKind,
@@ -82,7 +84,9 @@ import { webBluetooth } from '@/services/muon-ble/webBluetooth'
 import {
   autoMove,
   autoRetryDelay,
+  beginOpen,
   dropChoices,
+  endOpen,
   nextAutoSeen,
   noteRelayLost,
   relayLostAt,
@@ -99,6 +103,10 @@ import {
 export const AUTO_SETTLE_MS = 3_000
 /** How often auto mode looks for a better route than the one it is on. */
 export const AUTO_LOOK_MS = 1_000
+/** A session that dropped is left to reconnect itself this long before auto mode moves it. */
+export const AUTO_DROP_GRACE_MS = 15_000
+/** A failed or ineffective automatic move after a real drop waits at most this long (the next may be sooner). */
+export const AUTO_DROP_RETRY_MAX_MS = 30_000
 /** How often auto mode asks whether the printer answers on this network, when it is not on it. */
 export const AUTO_DISCOVER_MS = 30_000
 
@@ -277,11 +285,13 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const device = bluetoothDeviceFor(id) ?? e?.nearby?.device ?? null
     if (!e || this.retrying) return
     this.retrying = true
+    beginOpen()
     try {
       if (device) await this.connectCloud(e, device)
       else await this.connectOverBluetooth(e)
     } finally {
       this.retrying = false
+      endOpen()
       if (automatic) this.noteAutoRetry(id, !!bluetoothDropped(id))
     }
   }
@@ -425,19 +435,117 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.lastLook = null
   }
 
-  /** The route the open printer's session is on, or null when it is down. */
+  /**
+   * The route the open printer's session is on, or null when it is down. Decided from what the live session is
+   * (its API address), not from a leftover active-printer id restored from storage (KAN-9451): a session on the
+   * printer's own address is the local network whatever id was saved.
+   */
   currentRoute (id: string): Route | null {
-    const socket = this.$store.state.socket
-    const live = !!socket?.open
-    if (cloudState.activePrinterId?.toLowerCase() === id.toLowerCase()) {
-      if (bluetoothDropped(id)) return null
-      if (!live) return null
-      return remoteRouteKind(id)
+    const state = this.$store.state
+    const live = !!state.socket?.open
+    const active = cloudState.activePrinterId?.toLowerCase() === id.toLowerCase()
+    if (active && bluetoothDropped(id)) return null
+    if (!live) return null
+    const apiUrl = state.config?.apiUrl
+    if (apiUrl && !isManagedApiUrl(apiUrl)) return 'lan'
+    return active ? remoteRouteKind(id) : 'lan'
+  }
+
+  /** The route a printer's session was last seen live on, and when: a short drop is not a change of route. */
+  lastLive: { id: string, route: Route, at: number } | null = null
+
+  /**
+   * The route auto mode counts the session as on: the live one, or, for a short while after a drop, the one it
+   * was on. The socket reconnects by itself within that time; re-opening the route over it only tears it down
+   * again (KAN-9451).
+   */
+  routeForAuto (id: string, now: number): Route | null {
+    const route = this.currentRoute(id)
+    if (route) {
+      this.lastLive = { id, route, at: now }
+      this.settleMove(id, route)
+      return route
     }
-    return live ? 'lan' : null
+    const seen = this.lastLive
+    if (seen && seen.id.toLowerCase() === id.toLowerCase() && now - seen.at < AUTO_DROP_GRACE_MS) return seen.route
+    return null
+  }
+
+  /** Per printer: automatic connect tries that failed in a row, and when the next may run (KAN-9446). */
+  moveFailures: Record<string, number> = {}
+  moveNotBefore: Record<string, number> = {}
+  stopNetworkWatch: (() => void) | null = null
+
+  /** The network is back: every backoff starts again, and the next look may try at once. */
+  resetBackoff () {
+    this.moveFailures = {}
+    this.moveNotBefore = {}
+    this.lastMoveTo = {}
+    this.awaitingLive = {}
+    this.retryFailures = {}
+    this.retryNotBefore = {}
+    this.pendingMove = null
+  }
+
+  /** The route the last automatic move per printer aimed at: only repeating the same one backs off. */
+  lastMoveTo: Record<string, Route> = {}
+
+  /**
+   * The wait before the next automatic move after `failures` in a row. A live session that keeps being re-opened
+   * backs off to 10 min; recovery from a real drop (no session) stays quick, 30 s at most.
+   */
+  moveDelay (failures: number, current: Route | null): number {
+    const wait = autoRetryDelay(failures)
+    return current === null ? Math.min(wait, AUTO_DROP_RETRY_MAX_MS) : wait
+  }
+
+  /**
+   * Per printer: a move that reported success but has not been seen live yet. The open returns once HTTP answers; the
+   * socket opens later, or not at all while a login is pending. Only a session seen live on the target is a success.
+   */
+  awaitingLive: Record<string, { to: Route, at: number }> = {}
+
+  /** The session is live on `route`: a move that was waiting for it has worked, or (another route) has not. */
+  settleMove (id: string, route: Route) {
+    const key = id.toLowerCase()
+    const waiting = this.awaitingLive[key]
+    if (!waiting) return
+    Vue.delete(this.awaitingLive, key)
+    this.noteMoveResult(id, route === waiting.to)
+  }
+
+  /** A reported success never seen live within the hold counts as a failure and waits like one. */
+  expireMoves (now: number) {
+    for (const key of Object.keys(this.awaitingLive)) {
+      const waiting = this.awaitingLive[key]
+      if (now - waiting.at < AUTO_DROP_GRACE_MS) continue
+      Vue.delete(this.awaitingLive, key)
+      this.noteMoveResult(key, false)
+    }
+  }
+
+  /** The route's login is pending (it answered, and wants a password): nothing re-opens it meanwhile. */
+  get loginPending (): boolean {
+    const store = this.$store
+    return !!store.state.socket?.apiConnected && !store.getters['auth/getAuthenticated']
+  }
+
+  /** One automatic connect try ended: a failed one waits longer before the next. */
+  noteMoveResult (id: string, ok: boolean) {
+    const key = id.toLowerCase()
+    if (ok) {
+      Vue.delete(this.moveFailures, key)
+      Vue.delete(this.moveNotBefore, key)
+      return
+    }
+    const failures = (this.moveFailures[key] ?? 0) + 1
+    Vue.set(this.moveFailures, key, failures)
+    Vue.set(this.moveNotBefore, key, Date.now() + this.moveDelay(failures, this.currentRoute(id)))
   }
 
   autoTick () {
+    // No network on this device: nothing to probe. The 'online' event starts it again.
+    if (!networkState.online) return
     this.trackHeld()
     const id = this.autoId
     this.autoSeen = nextAutoSeen(this.autoSeen, {
@@ -449,12 +557,13 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const route = id ? this.currentRoute(id) : null
     if (id && this.lastLook?.id === id && this.lastLook.route === 'cloud' && route === null) noteRelayLost(id)
     this.lastLook = id ? { id, route } : null
-    if (!id || this.busyKey || activationState.switching || this.retrying) {
+    if (!id || this.busyKey || activationState.switching || this.retrying || this.loginPending) {
       this.pendingMove = null
       return
     }
     const now = Date.now()
-    const current = this.currentRoute(id)
+    const current = this.routeForAuto(id, now)
+    this.expireMoves(now)
     if (current !== 'lan' && now - this.lastDiscover > AUTO_DISCOVER_MS) {
       this.lastDiscover = now
       discoverPrinters(false, { nearby: false }).catch(() => {})
@@ -472,12 +581,35 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.pendingMove = null
     const e = this.entryFor(id)
     if (!e) return
-    if (to === 'lan') this.connectLocal(e, true)
-    else if (to === 'cloud') this.openAuto(e, 'relay')
+    // One connect probe per backoff step: a failed try holds the next one back.
+    const key = id.toLowerCase()
+    if (now < (this.moveNotBefore[key] ?? 0)) return
+    // A different target than the last one is a fresh start; only the same one repeated backs off.
+    if (this.lastMoveTo[key] !== to) Vue.delete(this.moveFailures, key)
+    this.lastMoveTo[key] = to
+    // Held until it ends; a failure replaces this with the longer wait.
+    Vue.set(this.moveNotBefore, key, now + this.moveDelay((this.moveFailures[key] ?? 0) + 1, this.currentRoute(id)))
+    let attempt: unknown
+    if (to === 'lan') attempt = this.connectLocal(e, true)
+    else if (to === 'cloud') attempt = this.openAuto(e, 'relay')
     else {
       const device = bluetoothDeviceFor(id) ?? e.nearby?.device
-      if (device) this.openAuto(e, device)
+      if (device) attempt = this.openAuto(e, device)
+      else Vue.delete(this.moveNotBefore, key)
     }
+    if (attempt === undefined) return
+    beginOpen()
+    // A move that ends live on another route than the one asked for did not move: it waits like a failure.
+    Promise.resolve(attempt).then(ok => {
+      if (ok !== true) return this.noteMoveResult(id, false)
+      // Opened (HTTP answered): the session is expected on `to`. Hold it as that route while the socket comes up,
+      // and count the move a success only once it is seen live there (or a failure if it never is).
+      const done = Date.now()
+      this.awaitingLive[key] = { to, at: done }
+      this.lastLive = { id, route: to, at: done }
+      const live = this.currentRoute(id)
+      if (live) this.settleMove(id, live)
+    }, () => this.noteMoveResult(id, false)).finally(endOpen)
   }
 
   /** An auto-mode move: the same open as a chosen route, but the choice stays auto. */
@@ -491,11 +623,17 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   mounted () {
     this.autoTimer = setInterval(() => this.autoTick(), AUTO_LOOK_MS)
+    this.stopNetworkWatch = onNetworkBack(() => {
+      this.resetBackoff()
+      // The socket retries itself now: the hold on the route it was on starts again, so nothing re-opens on top of it.
+      if (this.lastLive) this.lastLive = { ...this.lastLive, at: Date.now() }
+    })
     webBluetooth()?.addEventListener('availabilitychanged', this.onAvailability)
   }
 
   beforeDestroy () {
     if (this.autoTimer) clearInterval(this.autoTimer)
+    this.stopNetworkWatch?.()
     webBluetooth()?.removeEventListener('availabilitychanged', this.onAvailability)
   }
 }

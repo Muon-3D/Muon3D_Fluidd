@@ -5,7 +5,20 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothDropped, noteBluetoothDropped, noteBluetoothFellBack, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
 import { autoRetryDelay, chooseRouteMode, noteUserOpen, routeMode } from '@/services/muon-cloud/route-choice'
 import { clearRelayChoice, relayChosen } from '@/services/secure-origin/hosted'
+import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { EID, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
+
+const hosted = vi.hoisted(() => ({ on: false }))
+vi.mock('@/services/secure-origin/hosted', async importOriginal => ({
+  ...await importOriginal<typeof import('@/services/secure-origin/hosted')>(),
+  mayTrySecureName: () => hosted.on
+}))
+
+const inPlace = vi.hoisted(() => vi.fn())
+vi.mock('@/services/muon-cloud/connect-in-place', async importOriginal => ({
+  ...await importOriginal<typeof import('@/services/muon-cloud/connect-in-place')>(),
+  connectInPlace: inPlace
+}))
 
 vi.mock('@/services/muon-cloud/activate', async importOriginal => ({
   ...await importOriginal<typeof import('@/services/muon-cloud/activate')>(),
@@ -14,7 +27,8 @@ vi.mock('@/services/muon-cloud/activate', async importOriginal => ({
 
 const OTHER = '9b1e44a0'.repeat(8)
 
-const store = { state: { socket: { open: false }, config: { apiUrl: '' }, printer: { printer: {} } }, getters: new Proxy({}, { get: () => undefined }), dispatch: () => Promise.resolve() }
+const auth = { on: false }
+const store = { state: { socket: { open: false, apiConnected: false }, config: { apiUrl: '' }, printer: { printer: {} } }, getters: new Proxy({}, { get: (_t, key) => key === 'auth/getAuthenticated' ? auth.on : undefined }), dispatch: () => Promise.resolve() }
 type Options = Parameters<typeof vueMount>[1]
 const mount = (c: typeof BluetoothFallbackBanner, options: Options = {}) =>
   vueMount(c, { ...options, mocks: { $store: store, $filters: { prettyCase: (s: string) => s } } })
@@ -167,5 +181,212 @@ describe('the Bluetooth fallback banner (KAN-1396)', () => {
     expect(relayChosen(EID)).toBe(true)
     clearRelayChoice(EID)
     chooseRouteMode(EID, 'auto')
+  })
+})
+
+// KAN-9446: a dropped network made auto mode probe on every tick.
+describe('auto mode probing while the network is gone (KAN-9446)', () => {
+  const setup = () => {
+    const vm = mount(BluetoothFallbackBanner).vm as any
+    const connectLocal = vi.fn(() => Promise.resolve(false))
+    vm.entryFor = () => ({ cloud: { id: EID, online: true } })
+    vm.availability = () => ({ lan: true, cloud: false, ble: false })
+    vm.connectLocal = connectLocal
+    cloudState.activePrinterId = EID
+    // Settled: the move has been wanted for long enough.
+    const tick = () => {
+      vm.pendingMove = { to: 'lan', since: 0 }
+      vm.autoTick()
+    }
+    return { vm, connectLocal, tick }
+  }
+
+  it('makes one connect probe per backoff step, not one per tick', async () => {
+    const { connectLocal, tick } = setup()
+    tick()
+    await Promise.resolve()
+    tick()
+    tick()
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits out the doubled step after a failure', async () => {
+    const { vm, connectLocal, tick } = setup()
+    tick()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(vm.moveFailures[EID]).toBe(1)
+    expect(vm.moveNotBefore[EID]).toBeGreaterThan(Date.now() + 25_000)
+    tick()
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('pauses entirely while the browser is offline, and starts again from the first step when it is back', async () => {
+    const { vm, connectLocal, tick } = setup()
+    window.dispatchEvent(new Event('offline'))
+    tick()
+    expect(connectLocal).not.toHaveBeenCalled()
+    tick()
+    await Promise.resolve()
+    expect(connectLocal).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('online'))
+    expect(vm.moveFailures).toEqual({})
+    expect(vm.moveNotBefore).toEqual({})
+    tick()
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('resets the backoff when the network returns, even mid-wait', async () => {
+    const { vm, connectLocal, tick } = setup()
+    tick()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(vm.moveFailures[EID]).toBe(1)
+    window.dispatchEvent(new Event('online'))
+    tick()
+    expect(connectLocal).toHaveBeenCalledTimes(2)
+  })
+})
+
+// KAN-9451: the loop Jack saw on control.muon3d.com: "Could not connect to Newt" every few seconds, then recovery.
+// openLocalPrinter writes that line, so the loop re-opened the same LAN route. Run on the real 1 s timer, 10+ s of fake time.
+describe('auto mode never re-opens the route a live session is already on (KAN-9451)', () => {
+  const LAN_URL = 'https://abc.muonlan.net'
+  const entry = { key: 'k', name: 'Newt', cloud: { id: EID, online: true } }
+
+  const setup = (o: { hostedPage: boolean, apiUrl: string, active: string | null, open: boolean, lan?: boolean, cloud?: boolean }) => {
+    vi.useFakeTimers()
+    hosted.on = o.hostedPage
+    store.state.socket.open = o.open
+    store.state.config.apiUrl = o.apiUrl
+    cloudState.activePrinterId = o.active
+    const vm = mount(BluetoothFallbackBanner).vm as any
+    vm.entryFor = () => entry
+    vm.availability = () => ({ lan: o.lan ?? true, cloud: o.cloud ?? false, ble: false })
+    vm.localRouteFor = () => ({ kind: 'secure', name: 'abc.muonlan.net' })
+    const connectCloud = vi.fn(() => Promise.resolve(true))
+    vm.connectCloud = connectCloud
+    return { vm, connectCloud }
+  }
+  const seconds = async (n: number) => {
+    for (let i = 0; i < n; i++) await vi.advanceTimersByTimeAsync(1000)
+  }
+  afterEach(() => {
+    vi.useRealTimers()
+    hosted.on = false
+    store.state.socket.open = false
+    store.state.config.apiUrl = ''
+    store.state.socket.apiConnected = false
+    auth.on = false
+    inPlace.mockReset()
+  })
+
+  it('an in-place LAN session whose socket blips for 5 s while it reconnects itself is never re-activated', async () => {
+    const { vm, connectCloud } = setup({ hostedPage: true, apiUrl: LAN_URL, active: null, open: true })
+    // An in-place session has no active account printer: auto mode looks after the printer it last saw.
+    vm.autoSeen = EID
+    noteUserOpen(EID)
+    const connectLocal = vi.spyOn(vm, 'connectLocal')
+    await seconds(4)
+    store.state.socket.open = false
+    await seconds(5)
+    store.state.socket.open = true
+    await seconds(8)
+    expect(connectLocal).not.toHaveBeenCalled()
+    expect(inPlace).not.toHaveBeenCalled()
+    expect(connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('a stale activePrinterId with a live LAN socket still reads as lan, and nothing is re-activated', async () => {
+    const { vm, connectCloud } = setup({ hostedPage: true, apiUrl: LAN_URL, active: EID, open: true, cloud: true })
+    const connectLocal = vi.spyOn(vm, 'connectLocal')
+    expect(vm.currentRoute(EID)).toBe('lan')
+    await seconds(12)
+    expect(connectLocal).not.toHaveBeenCalled()
+    expect(inPlace).not.toHaveBeenCalled()
+    expect(connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('a live local session (no account session) reads as lan and is left alone', async () => {
+    const { vm, connectCloud } = setup({ hostedPage: false, apiUrl: 'http://192.168.1.20', active: null, open: true })
+    const connectLocal = vi.spyOn(vm, 'connectLocal')
+    expect(vm.currentRoute(EID)).toBe('lan')
+    await seconds(12)
+    expect(connectLocal).not.toHaveBeenCalled()
+    expect(connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('a relay session with the secure name reachable moves to the LAN exactly once, in place, never through Muon3D', async () => {
+    const { vm, connectCloud } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
+    inPlace.mockImplementation(async () => {
+      // What an in-place open does: the session is now on the printer's own name, no account printer is active.
+      store.state.config.apiUrl = LAN_URL
+      cloudState.activePrinterId = null
+      return { ok: true }
+    })
+    expect(vm.currentRoute(EID)).toBe('cloud')
+    await seconds(12)
+    expect(inPlace).toHaveBeenCalledTimes(1)
+    expect(connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('on a page that cannot dial the LAN, auto still moves a Muon3D session to the LAN exactly once', async () => {
+    const { vm } = setup({ hostedPage: false, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
+    vm.connectLocal = vi.fn(() => {
+      store.state.config.apiUrl = 'http://192.168.1.20'
+      cloudState.activePrinterId = null
+      return Promise.resolve(true)
+    })
+    await seconds(12)
+    expect(vm.connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('a real drop (the socket gone and not coming back) is recovered within 30 s', async () => {
+    const { vm } = setup({ hostedPage: false, apiUrl: 'http://192.168.1.20', active: EID, open: true })
+    vm.connectLocal = vi.fn(() => {
+      store.state.socket.open = true
+      return Promise.resolve(true)
+    })
+    await seconds(3)
+    store.state.socket.open = false
+    await seconds(30)
+    expect(vm.connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('HTTP answers but the socket never opens: the move is not a success, and nothing re-opens in 20 s', async () => {
+    const { vm } = setup({ hostedPage: false, apiUrl: 'http://192.168.1.20', active: EID, open: false })
+    // openLocalPrinter returns true once HTTP answers; the socket stays closed.
+    vm.connectLocal = vi.fn(() => Promise.resolve(true))
+    await seconds(20)
+    expect(vm.connectLocal).toHaveBeenCalledTimes(1)
+    // And it waits like a failure afterwards, not like a success.
+    expect(vm.moveFailures[EID]).toBeGreaterThanOrEqual(1)
+  })
+
+  it('a route whose login is pending (HTTP up, not signed in) is never re-opened while the person types', async () => {
+    const { vm } = setup({ hostedPage: false, apiUrl: 'http://192.168.1.20', active: EID, open: false })
+    store.state.socket.apiConnected = true
+    vm.connectLocal = vi.fn(() => Promise.resolve(true))
+    await seconds(20)
+    expect(vm.connectLocal).not.toHaveBeenCalled()
+  })
+
+  it('the network coming back holds the route the session was on, so nothing re-opens on top of the socket retry', async () => {
+    const { vm } = setup({ hostedPage: false, apiUrl: 'http://192.168.1.20', active: EID, open: true })
+    vm.connectLocal = vi.fn(() => Promise.resolve(true))
+    await seconds(2)
+    store.state.socket.open = false
+    window.dispatchEvent(new Event('offline'))
+    await seconds(40)
+    window.dispatchEvent(new Event('online'))
+    await seconds(10)
+    expect(vm.connectLocal).not.toHaveBeenCalled()
+  })
+
+  it('re-opening the same route backs off, but never past the cap after a real drop', async () => {
+    const { vm } = setup({ hostedPage: false, apiUrl: 'http://192.168.1.20', active: EID, open: false })
+    vm.connectLocal = vi.fn(() => Promise.resolve(false))
+    await seconds(60)
+    // Down the whole time: a try, then 30 s later the next (never the 60 s step of a live session's backoff).
+    expect(vm.connectLocal.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(vm.moveNotBefore[EID] - Date.now()).toBeLessThanOrEqual(30_000)
   })
 })
