@@ -215,6 +215,10 @@
         data-tid="security-confirming"
       >
         Confirm on {{ printerName }}'s screen. The settings change when you do.
+        <span
+          v-if="slowNote"
+          data-tid="security-slow-note"
+        >{{ slowNote }}</span>
       </p>
       <span class="sec__actions">
         <button
@@ -229,7 +233,7 @@
           v-if="!waiting"
           type="button"
           class="sec__btn sec__btn--primary"
-          :disabled="saving !== ''"
+          :disabled="saving !== '' || held"
           data-tid="security-save"
           @click="save"
         >{{ saving === 'save' ? 'Saving…' : 'Save' }}</button>
@@ -293,6 +297,7 @@ import { activeSlug } from '@/services/printer-pages'
  */
 const PANEL_WAIT_MS = 90000
 const PANEL_POLL_MS = 2000
+const HELD_NOTE = "Save is off until the printer's prompt is answered or runs out (about two minutes)."
 
 @Component({ components: { CanManageAccess, LockedRow, ToggleSwitch } })
 export default class SecuritySettings extends Mixins(MuonGatesMixin) {
@@ -304,6 +309,10 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   staged: Staged = emptyStaged()
   waiting = false
   waitToken = 0
+  /** A challenge we stopped waiting for may still be live at the printer until then (ms epoch). A second Save would open another and count against its cap. */
+  heldUntil = 0
+  holdTimer: ReturnType<typeof setTimeout> | null = null
+  slowNote = ''
   saveNote = ''
   access: AccessState | null = null
   readonly valueLabel = valueLabel
@@ -368,6 +377,29 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   }
 
   /** Controls are off while a save or a panel confirmation is in flight. */
+  get held (): boolean {
+    return this.heldUntil > 0
+  }
+
+  /** Save stays off until the printer's own prompt is answered or has run out (KAN-9435). */
+  hold (until: number | undefined) {
+    this.clearHold()
+    if (!until || until <= Date.now()) return
+    this.heldUntil = until
+    this.holdTimer = setTimeout(() => {
+      this.heldUntil = 0
+      this.holdTimer = null
+      if (this.saveNote.endsWith(HELD_NOTE)) this.saveNote = ''
+      this.load()
+    }, until - Date.now() + 250)
+  }
+
+  clearHold () {
+    if (this.holdTimer) clearTimeout(this.holdTimer)
+    this.holdTimer = null
+    this.heldUntil = 0
+  }
+
   get locked (): boolean {
     return this.saving !== '' || this.waiting
   }
@@ -398,12 +430,13 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
    * nothing is lost; a printer that applies at once is simply saved.
    */
   async save () {
-    if (this.saving || this.waiting) return
+    if (this.saving || this.waiting || this.held) return
     const changes = this.pending
     if (!changes.length) return
     const token = ++this.waitToken
     this.saving = 'save'
     this.saveNote = ''
+    this.slowNote = ''
     let result: ApplyResult
     try {
       result = await applyChanges({
@@ -416,6 +449,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
         labelOf: c => (c.kind === 'knob' ? this.knobs?.find(k => k.id === c.id)?.label : this.switches.find(s => s.id === c.id)?.label) ?? c.id,
         onAsk: () => { if (token === this.waitToken) this.waiting = true },
         cancelled: () => token !== this.waitToken,
+        onSlow: m => { if (token === this.waitToken) this.slowNote = m },
         pollMs: PANEL_POLL_MS,
         waitMs: PANEL_WAIT_MS
       })
@@ -425,6 +459,8 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     if (token !== this.waitToken) return // Stop waiting, Discard or leaving the page took over
     this.saving = ''
     this.waiting = false
+    this.slowNote = ''
+    this.hold(result.holdUntil)
     await this.load()
     // What was saved is no longer staged. A refusal, or a change nobody confirmed, stays staged so nothing is lost.
     const next = emptyStaged()
@@ -433,7 +469,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
       else next.switches[c.id] = c.value
     }
     this.staged = next
-    this.saveNote = saveNoteFor(result)
+    this.saveNote = saveNoteFor(result) + (this.held ? ` ${HELD_NOTE}` : '')
   }
 
   /** The person stops waiting: nothing is thrown away. Their edits stay staged; the printer may still be confirmed on its screen. */
@@ -441,7 +477,9 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     this.waitToken++
     this.saving = ''
     this.waiting = false
-    this.saveNote = 'Stopped waiting. Your edits are still here. If someone confirms on the printer, it applies them.'
+    this.slowNote = ''
+    this.hold(Date.now() + 120000)
+    this.saveNote = `Stopped waiting. Your edits are still here. If someone confirms on the printer, it applies them. ${HELD_NOTE}`
     this.load()
   }
 
@@ -455,6 +493,8 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     this.waitToken++ // a Save in flight stops: its next request would go to the other printer
     this.saving = ''
     this.waiting = false
+    this.slowNote = ''
+    this.clearHold()
     this.staged = emptyStaged()
     this.saveNote = ''
     this.access = null
@@ -467,6 +507,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   beforeDestroy () {
     this.waitToken++
     this.waiting = false
+    this.clearHold()
   }
 
   get claimedLine (): string {

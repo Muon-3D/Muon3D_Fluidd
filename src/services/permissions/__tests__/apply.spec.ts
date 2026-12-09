@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyChanges, consentOf, saveNoteFor, type Reply } from '../apply'
+import { applyChanges, BUSY_MESSAGE, consentOf, isMismatch409, MISMATCH_MESSAGE, saveNoteFor, type Reply } from '../apply'
 import type { Change } from '../staging'
 
 const KNOB: Change = { kind: 'knob', id: 'wifi_change', value: 'owner' }
@@ -7,7 +7,8 @@ const SWITCH: Change = { kind: 'switch', id: 'hotspot_change_confirm', value: tr
 const ASK: Reply = { status: 202, data: { consent_required: true, challenge_id: 'c1', expires_at: 'x', instruction: 'Press the knob' } }
 
 /** Replies in order; the clock moves only when the code sleeps, so waits are instant. */
-function run (replies: Reply[], changes: Change[] = [KNOB], extra: { cancelAfter?: number, waitMs?: number } = {}) {
+function run (replies: Reply[], changes: Change[] = [KNOB], extra: { cancelAfter?: number, waitMs?: number, onSlow?: (m: string) => void } = {}) {
+  const sleeps: number[] = []
   const sent: Array<{ path: string, body: Record<string, unknown> }> = []
   let t = 0
   let asked = 0
@@ -17,11 +18,12 @@ function run (replies: Reply[], changes: Change[] = [KNOB], extra: { cancelAfter
     changes,
     onAsk: () => { asked++ },
     cancelled: () => extra.cancelAfter !== undefined && sent.length > extra.cancelAfter,
-    sleep: async ms => { t += ms },
+    sleep: async ms => { sleeps.push(ms); t += ms },
+    onSlow: extra.onSlow,
     now: () => t,
     waitMs: extra.waitMs
   })
-  return { result, sent, asked: () => asked }
+  return { result, sent, sleeps, asked: () => asked }
 }
 
 describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
@@ -148,5 +150,73 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
     expect(saveNoteFor({ saved: [], refused: [], expired: false, stopped: false })).toBe('Saved.')
     expect(saveNoteFor({ saved: [KNOB, SWITCH], refused: ['Wi-Fi: Owner only.'], expired: true, stopped: false })).toBe("2 saved. Wi-Fi: Owner only. The rest weren't confirmed in time; nothing else changed.")
     expect(saveNoteFor({ saved: [], refused: [], expired: true, stopped: false })).toBe("Nobody confirmed on the printer's screen in time. Nothing changed.")
+  })
+
+  describe('the printer\'s cap and its two 409s (KAN-9435)', () => {
+    it('a 429 on the first request says a change is already waiting, and sends nothing more', async () => {
+      const r = run([{ status: 429, data: {} }])
+      expect(await r.result).toEqual({ saved: [], refused: [BUSY_MESSAGE], expired: false, stopped: false })
+      expect(BUSY_MESSAGE).toContain('Press it or wait for it to expire')
+      expect(r.sent).toHaveLength(1)
+      expect(r.asked()).toBe(0)
+    })
+
+    it('a 429 on the first request of a per-change route names the setting and does not try the next change', async () => {
+      const r = run([{ status: 404, data: {} }, { status: 429, data: {} }, { status: 200, data: {} }], [KNOB, SWITCH])
+      const out = await r.result
+      expect(out.refused).toEqual([`wifi_change: ${BUSY_MESSAGE}`])
+      expect(out.saved).toEqual([SWITCH]) // the other change is its own request, and the printer said yes
+    })
+
+    it('a 429 while polling backs off, says why, and still applies when the knob is pressed', async () => {
+      const slow: string[] = []
+      const r = run([ASK, { status: 429, data: {} }, { status: 429, data: {} }, { status: 429, data: {} }, { status: 200, data: {} }], [KNOB], { onSlow: m => slow.push(m) })
+      expect((await r.result).saved).toEqual([KNOB])
+      expect(r.sleeps).toEqual([2000, 4000, 8000, 8000]) // doubles, capped at 8 s
+      expect(slow).toHaveLength(3)
+      expect(slow[0]).toContain('slow down')
+    })
+
+    it('after a 429 the pace goes back to normal on the next answer', async () => {
+      const r = run([ASK, { status: 429, data: {} }, { status: 409, data: {} }, { status: 200, data: {} }])
+      await r.result
+      expect(r.sleeps).toEqual([2000, 4000, 2000])
+    })
+
+    it('a 409 that says the body or caller differs ends at once with a correct error, not a 90 s wait', async () => {
+      const r = run([ASK, { status: 409, data: { detail: { code: 'challenge_mismatch', message: 'The request differs from the one that was confirmed.' } } }])
+      expect(await r.result).toEqual({ saved: [], refused: [MISMATCH_MESSAGE], expired: false, stopped: false })
+      expect(r.sent).toHaveLength(2)
+      expect(MISMATCH_MESSAGE).not.toContain('Nobody confirmed')
+    })
+
+    it.each([
+      [{ detail: 'The body does not match the challenge.' }, true],
+      [{ detail: { message: 'Different caller than the one asked.' } }, true],
+      [{ error: { code: 'body_mismatch' } }, true],
+      [{ detail: { code: 'confirmation_pending', message: 'The knob has not been pressed yet.' } }, false],
+      [{ detail: 'Waiting for the knob.' }, false],
+      [{}, false],
+      [null, false]
+    ])('tells the two 409s apart: %j', (data, mismatch) => {
+      expect(isMismatch409(data)).toBe(mismatch)
+    })
+
+    it('a plain 409 (not pressed yet) still keeps waiting', async () => {
+      const r = run([ASK, { status: 409, data: { detail: 'Waiting for the knob.' } }, { status: 200, data: {} }])
+      expect((await r.result).saved).toEqual([KNOB])
+    })
+
+    it('stopping or giving up holds Save until the printer\'s prompt has run out; an answer does not', async () => {
+      const stopped = await run([ASK, { status: 409, data: {} }], [KNOB], { cancelAfter: 1 }).result
+      expect(stopped.stopped).toBe(true)
+      expect(stopped.holdUntil).toBe(120000)
+      const timedOut = await run([ASK, ...Array.from({ length: 100 }, () => ({ status: 409, data: {} }))], [KNOB], { waitMs: 10000 }).result
+      expect(timedOut.expired).toBe(true)
+      expect(timedOut.holdUntil).toBe(120000)
+      for (const reply of [{ status: 410, data: {} }, { status: 403, data: {} }, { status: 200, data: {} }]) {
+        expect((await run([ASK, reply]).result).holdUntil).toBeUndefined()
+      }
+    })
   })
 })

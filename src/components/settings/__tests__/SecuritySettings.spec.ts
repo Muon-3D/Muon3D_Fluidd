@@ -220,6 +220,61 @@ describe('Security settings routes', () => {
       }
     })
 
+    it('a 429 on the first request says a change is already waiting at the printer', async () => {
+      asOwner()
+      const { wrapper } = mounted('http://boxwood.local', () => ({ status: 429, data: {} }))
+      await settle()
+      await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+      await wrapper.find('[data-tid="security-save"]').trigger('click')
+      await settle()
+      expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('already waiting for the knob')
+      expect(wrapper.find('[data-tid="security-save-count"]').text()).toContain('1 change not saved')
+    })
+
+    it('a mismatch 409 ends with its own error, not Nobody confirmed', async () => {
+      asOwner()
+      const replies = [{ status: 202, data: { consent_required: true, challenge_id: 'c1' } }, { status: 409, data: { detail: { message: 'The request differs from the one that was asked.' } } }]
+      vi.useFakeTimers()
+      try {
+        const { wrapper } = mounted('http://boxwood.local', () => replies.shift()!)
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(2100)
+        expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('not the change it asked about')
+        expect(wrapper.find('[data-tid="security-save-note"]').text()).not.toContain('Nobody confirmed')
+        expect((wrapper.find('[data-tid="security-save"]').element as HTMLButtonElement).disabled).toBe(false) // nothing is pending at the printer
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('Stop waiting keeps Save off until the printer\'s prompt has run out, so no second challenge opens', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper, http } = mounted('http://boxwood.local', (_u: string, body: any) => (body.challenge_id ? { status: 409, data: {} } : { status: 202, data: { consent_required: true, challenge_id: 'c1' } }))
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-tid="security-stop-waiting"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        const save = () => wrapper.find('[data-tid="security-save"]').element as HTMLButtonElement
+        expect(save().disabled).toBe(true)
+        expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Save is off')
+        const posts = http.post.mock.calls.length
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(http.post.mock.calls.length).toBe(posts) // no second POST
+        await vi.advanceTimersByTimeAsync(120000)
+        expect(save().disabled).toBe(false)
+        expect(wrapper.find('[data-tid="security-save-note"]').exists()).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('switching printers drops a Save in flight and what was staged, and reads the new printer', async () => {
       vi.useFakeTimers()
       try {
