@@ -75,10 +75,8 @@ export interface TileGroup {
 }
 
 export interface PrintersPage {
-  printingNow: PrinterTile[];
   groups: TileGroup[];
   found: PrinterTile[];
-  offline: PrinterTile[];
   other: PrinterTile[];
   counts: { printers: number, printing: number, ready: number, needsYou: number, offline: number, found: number };
   /** Nothing saved, linked or found: the page welcomes. */
@@ -429,28 +427,21 @@ function group (id: string, name: string, tiles: PrinterTile[], editable: boolea
 }
 
 /**
- * The Printers page from what this browser knows: what is printing now,
- * your groups, what was found on this network and is not yours yet, and
- * what is offline (U6: Found and Offline fill themselves). A printer that
- * is printing shows in Printing now and stays in its group; an offline one
- * stays in its group too, marked Offline (I-133), and one in no group is
- * listed under Offline.
+ * The Printers page from what this browser knows:
+ * your groups, and what was found on this network and is not yours yet. A
+ * printer shows in one place only, its own group, whatever its state: an
+ * offline one stays there greyed and marked Offline (storyboard v3, frame
+ * 2.1), with no separate Offline section and no Printing now section.
  */
 export function printersPage (src: PageSources): PrintersPage {
   const groups: TileGroup[] = []
-  const offline: PrinterTile[] = []
   const all: PrinterTile[] = []
 
-  // I-133: a printer in one of your groups keeps its place there when it goes
-  // offline (greyed, "Offline"); only printers in no group fill Offline.
-  const place = (tiles: PrinterTile[], keepOffline = false) => {
-    const shown: PrinterTile[] = []
-    for (const t of tiles) {
-      all.push(t)
-      if (t.state === 'offline' && !keepOffline) offline.push(t)
-      else shown.push(t)
-    }
-    return shown
+  // A printer keeps its place in its group when it goes offline (greyed,
+  // "Offline", I-133); nothing is moved to a section of its own.
+  const place = (tiles: PrinterTile[]) => {
+    all.push(...tiles)
+    return tiles
   }
 
   const cloud = src.directory.cloud
@@ -460,7 +451,7 @@ export function printersPage (src: PageSources): PrintersPage {
       .map(id => cloud.find(e => e.cloud?.id === id))
       .filter((e): e is DirectoryEntry => !!e && !grouped.has(e.key))
     members.forEach(e => grouped.add(e.key))
-    groups.push(group(g.id, g.name, place(members.map(e => tileFor(e, src, g.name)), true), true))
+    groups.push(group(g.id, g.name, place(members.map(e => tileFor(e, src, g.name))), true))
   }
   // Shared with you (KAN-2257, control-ctx): a printer someone shared with
   // you and you haven't put in one of your groups has its own place, each
@@ -475,7 +466,7 @@ export function printersPage (src: PageSources): PrintersPage {
     groups.push(group('ungrouped', name, place(ungrouped.map(e => tileFor(e, src, null))), false))
   }
   if (shared.length) {
-    groups.push(group('shared', 'Shared with you', place(shared.map(e => tileFor(e, src, null)), true), false))
+    groups.push(group('shared', 'Shared with you', place(shared.map(e => tileFor(e, src, null))), false))
   }
   if (src.directory.local.length) {
     groups.push(group('saved', 'Saved in this browser', place(src.directory.local.map(e => tileFor(e, src, null))), false))
@@ -484,17 +475,12 @@ export function printersPage (src: PageSources): PrintersPage {
   const found = src.directory.found.map(e => tileFor(e, src, null))
   const other = (src.directory.foreign ?? src.foreign ?? []).map(e => tileFor(e, src, null))
   const allKnown = [...all, ...other]
-  // A printer found on this network that is printing leads too: it is
-  // printing now, whoever's it is.
-  const printingNow = [...all, ...found].filter(t => t.state === 'printing' || t.state === 'paused')
   const count = (f: (t: PrinterTile) => boolean) => allKnown.filter(f).length
   src.connecting?.sweep()
 
   return {
-    printingNow,
     groups: groups.filter(g => g.tiles.length || g.editable || g.id === 'ungrouped'),
     found,
-    offline,
     other,
     counts: {
       printers: allKnown.length,

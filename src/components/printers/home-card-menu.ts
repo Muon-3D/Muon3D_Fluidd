@@ -12,7 +12,7 @@ export interface HomeCardMenuContext {
 }
 
 export type HomeCardMenuActionId =
-  | 'open' | 'pause' | 'resume' | 'start' | 'share' | 'rename' | 'move'
+  | 'open' | 'pause' | 'resume' | 'stop' | 'start' | 'share' | 'rename' | 'move'
   | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
   | 'link' | 'ask' | 'connect-local' | 'connect-cloud' | 'connect-bluetooth' | 'retry-bluetooth'
 
@@ -50,6 +50,10 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
           hint: 'Over Bluetooth, start a stored job from its page'
         }
       : { ...printActions[ctx.state] })
+    // Stopping is for a print that is running or paused; it asks first (the same "Cancel this print?" as everywhere).
+    if (ctx.kind !== 'bt-only' && (ctx.state === 'printing' || ctx.state === 'paused')) {
+      rows.push({ id: 'stop', icon: 'x', label: 'Stop print…', danger: true })
+    }
     if (ctx.kind === 'own') {
       rows.push(
         { id: 'share', icon: 'shared', label: 'Share…' },

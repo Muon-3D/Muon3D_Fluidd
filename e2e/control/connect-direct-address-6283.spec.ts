@@ -150,7 +150,7 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await expectConnected(page, seen)
     await expect(page).toHaveURL(new RegExp(`^${HOSTED}/boxwood-367a`))
     await goToAllPrinters(page)
-    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Printers', exact: true })).toBeVisible()
     await expectBadge(page, seen)
     // In place on this page, declared local, over the printer's address and never its hotspot; no tab opened.
     const asks = await lanAsks(page)
@@ -167,7 +167,7 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${IP}/websocket`))).toBe(true)
     await expectConnected(page, seen)
     await goToAllPrinters(page)
-    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Printers', exact: true })).toBeVisible()
     await expectBadge(page, seen)
   })
 
