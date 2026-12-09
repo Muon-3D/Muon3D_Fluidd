@@ -35,7 +35,7 @@ describe('names and suffixes', () => {
 
 describe('readIdentity', () => {
   it('reads the suffix from the given origin, wrapped or bare', async () => {
-    const fetchImpl = vi.fn(async () => answer('8987'))
+    const fetchImpl = vi.fn<[string], Promise<Response>>(async () => answer('8987'))
     expect(await readIdentity('https://x.muonlan.net', { fetchImpl })).toBe('8987')
     expect(fetchImpl.mock.calls[0][0]).toBe('https://x.muonlan.net/server/muon/identity')
     expect(await readIdentity('', { fetchImpl: async () => ({ ok: true, json: async () => ({ suffix: '8987' }) }) as unknown as Response })).toBe('8987')
@@ -66,7 +66,7 @@ describe('readIdentity', () => {
 
 describe('where set-up reaches the printer', () => {
   it('printer-served: the page\'s own origin, with whatever suffix it says', async () => {
-    const fetchImpl = vi.fn(async () => answer('8987'))
+    const fetchImpl = vi.fn<[string], Promise<Response>>(async () => answer('8987'))
     expect(await resolveSetupRoute('8987', undefined, sources({ hosted: () => false, fetchImpl }))).toEqual({ kind: 'origin', suffix: '8987' })
     expect(fetchImpl.mock.calls[0][0]).toBe('/server/muon/identity')
   })
