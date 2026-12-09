@@ -8,11 +8,13 @@ export interface HomeCardMenuContext {
   bleLinkOpen?: boolean
   canLeave?: boolean
   canSave?: boolean
+  printerActions?: HomeCardMenuAction[]
 }
 
 export type HomeCardMenuActionId =
   | 'open' | 'pause' | 'resume' | 'start' | 'share' | 'rename' | 'move'
   | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
+  | 'link' | 'ask' | 'connect-local' | 'connect-cloud' | 'connect-bluetooth' | 'retry-bluetooth'
 
 export interface HomeCardMenuAction {
   id: HomeCardMenuActionId
@@ -57,6 +59,7 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
     rows.push({ id: 'move', icon: 'move', label: 'Move to bench…' })
   }
 
+  rows.push(...(ctx.printerActions ?? []))
   rows.push({ id: 'details', icon: 'info', label: ctx.onNetwork ? 'Show on network' : 'Details' })
   if (ctx.hasConnection) rows.push({ id: 'connection', icon: 'wifi', label: 'Connection', hint: '›' })
   if (ctx.kind !== 'found' && ctx.bleLinkOpen) {

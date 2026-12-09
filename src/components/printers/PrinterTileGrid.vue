@@ -65,8 +65,21 @@
       </template>
 
       <div :class="gridClass">
+        <template v-if="homeCardsOn">
+          <home-card
+            v-for="tile in groupTiles[g.id]"
+            :key="tile.key"
+            v-bind="cardPropsFor(tile)"
+            :draggable="canGroup && !!tile.entry.cloud"
+            @action="$emit('card-action', tile, $event)"
+            @mousedown.native="onTilePress(tile)"
+            @mouseup.native="onTilePressEnd"
+            @dragstart.native="onTileDragStart(tile)"
+            @dragend.native="onTileDragEnd"
+          />
+        </template>
         <printer-tile-card
-          v-for="tile in groupTiles[g.id]"
+          v-for="tile in homeCardsOn ? [] : groupTiles[g.id]"
           :key="tile.key"
           :tile="tile"
           :variant="variant"
@@ -209,8 +222,20 @@
           Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }}…
         </span>
       </template>
+      <div
+        v-if="homeCardsOn && foundCards.length"
+        :class="gridClass"
+      >
+        <home-card
+          v-for="tile in foundCards"
+          :key="tile.key"
+          v-bind="cardPropsFor(tile)"
+          @action="$emit('card-action', tile, $event)"
+        />
+      </div>
       <found-list
-        :tiles="foundShown"
+        v-if="foundRows.length"
+        :tiles="foundRows"
         :actions-for="foundActionsFor"
         :busy-key="openingKey"
         :steps-for="connectSteps"
@@ -259,7 +284,19 @@
       muted
       data-tid="offline"
     >
+      <div
+        v-if="homeCardsOn"
+        :class="gridClass"
+      >
+        <home-card
+          v-for="tile in offlineShown"
+          :key="tile.key"
+          v-bind="cardPropsFor(tile)"
+          @action="$emit('card-action', tile, $event)"
+        />
+      </div>
       <offline-list
+        v-else
         :tiles="offlineShown"
         :actions-for="offlineActionsFor"
         :mode="mode"
@@ -293,7 +330,8 @@ import OfflineList from './OfflineList.vue'
     PrinterTileCard,
     FoundList,
     OtherPrinters,
-    OfflineList
+    OfflineList,
+    HomeCard: () => import('./HomeCard.vue')
   }
 })
 export default class PrinterTileGrid extends Vue {
@@ -371,6 +409,17 @@ export default class PrinterTileGrid extends Vue {
 
   @Prop({ type: String, default: '' })
   readonly mixedContentNote!: string
+
+  /** The found printers drawn as home cards (the page decides which; the rest stay found rows). */
+  @Prop({ type: Array, default: () => [] })
+  readonly foundCards!: PrinterTile[]
+
+  /** v3 home cards instead of tile cards, found "open" rows and offline rows (Control's home only). */
+  @Prop({ type: Boolean, default: false })
+  readonly homeGrid!: boolean
+
+  @Prop({ type: Function, default: () => null })
+  readonly cardPropsFor!: (tile: PrinterTile) => Record<string, unknown> | null
 
   @Prop({ type: Function, default: null })
   readonly pickabilityFor!: ((tile: PrinterTile) => Pickability) | null
@@ -451,6 +500,17 @@ export default class PrinterTileGrid extends Vue {
 
   get foundShown (): PrinterTile[] {
     return this.page.found.filter(t => this.matches(t))
+  }
+
+  get homeCardsOn (): boolean {
+    return this.homeGrid && !this.isPick
+  }
+
+  get foundRows (): PrinterTile[] {
+    // Bluetooth setup and pairing still use the found list's actions and progress.
+    if (!this.homeCardsOn) return this.foundShown
+    const cards = new Set(this.foundCards.map(tile => tile.key))
+    return this.foundShown.filter(tile => !cards.has(tile.key))
   }
 
   get otherShown (): PrinterTile[] {

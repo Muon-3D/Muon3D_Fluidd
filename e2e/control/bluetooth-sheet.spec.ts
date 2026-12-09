@@ -30,13 +30,16 @@ async function setupSheet (page: Page, patch: { phase?: string, code?: string, f
   const fixture = patch.fixture
     ? JSON.parse(readFileSync(new URL(`../../src/services/muon-setup/__tests__/fixtures/${patch.fixture}.json`, import.meta.url), 'utf8'))
     : null
-  await page.evaluate(async ({ p, fixture }) => {
+  await page.evaluate(() => {
     const page = (document.querySelector('.printers') as any).__vue__
     if (!page.setupDialog) {
       page.setupPrinter = { display: 'Hazel · 8987', localName: 'Muon3D-8987', device: {}, advert: null }
       page.setupDialog = true
-      await page.$nextTick()
     }
+  })
+  await expect(page.getByTestId('ble-sheet')).toBeVisible()
+  await page.evaluate(async ({ p, fixture }) => {
+    const page = (document.querySelector('.printers') as any).__vue__
     const find = (vm: any): any => vm.$options.name === 'BluetoothSetupDialog' ? vm : vm.$children.map(find).find(Boolean)
     const sheet = find(page)
     // Whatever the real connection says (there is no radio here) is dropped as late.

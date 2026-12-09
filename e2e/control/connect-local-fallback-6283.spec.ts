@@ -29,7 +29,7 @@ async function hostedPage (page: Page) {
     const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
-    config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
+    config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
     config.endpoints = [`http://localhost:${MOCK_PORT}`]
     return route.fulfill({ response, json: config })
   })
@@ -65,6 +65,7 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], b
 }
 
 async function connectLocally (page: Page) {
+  await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).first().click()
   await item(page, 'Connect locally').click()
 }
@@ -83,13 +84,13 @@ test.describe('Connect locally when the secure name does not answer', () => {
     await expect(page.getByTestId('route-choice-cloud')).toBeVisible()
     await expect(page.getByTestId('route-choice-open-page')).toHaveText(`Open ${ROUTE_PRINTER.name} on this network`)
     // Nothing left this page by itself.
-    await expect(page).toHaveURL(`${HOSTED}/`)
+    await expect(page).toHaveURL(`${HOSTED}/?view=list`)
     expect(pages).toEqual([])
     const opened = context.waitForEvent('page')
     await page.getByTestId('route-choice-open-page').click()
     const popup = await opened
     await popup.waitForURL(`http://${IP}/boxwood-367a`)
-    await expect(page).toHaveURL(`${HOSTED}/`)
+    await expect(page).toHaveURL(`${HOSTED}/?view=list`)
   })
 
   test('Auto: the click tries the secure name first, then carries on without leaving the page or signing in', async ({ page, context, account }) => {
@@ -99,7 +100,7 @@ test.describe('Connect locally when the secure name does not answer', () => {
       return route.abort('namenotresolved')
     })
     await start(page, account, true)
-    await page.locator('.tile').filter({ hasText: ROUTE_PRINTER.name }).first().click()
+    await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
     await expect.poll(() => asked).toContain('/server/info')
     await expect(page.getByRole('heading', { name: /sign-in/i })).toHaveCount(0)
     expect(context.pages()).toHaveLength(1)
@@ -116,7 +117,7 @@ test.describe('Connect locally when the secure name does not answer', () => {
     await expect(page.getByTestId('route-choice-muon-local')).toHaveCount(0)
     await expect(page.getByRole('heading', { name: /sign-in/i })).toHaveCount(0)
     await expect(page.getByTestId('account-dialog')).toHaveCount(0)
-    await expect(page).toHaveURL(`${HOSTED}/`)
+    await expect(page).toHaveURL(`${HOSTED}/?view=list`)
     expect(pages).toEqual([])
   })
 

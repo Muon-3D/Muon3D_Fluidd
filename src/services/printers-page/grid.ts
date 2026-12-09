@@ -228,6 +228,16 @@ export function cardStatePill (tile: PrinterTile, nowMs: number = Date.now()): {
   }
 }
 
+/**
+ * A printer nothing has answered for: "Not reachable" (KAN-9445), unless a status we really read from it carries a
+ * time (ms), when it reads "Offline · last seen <time>". The cloud record's own last_seen says when the service last
+ * heard of the printer, not when it answered, so it is never used here.
+ */
+export function unreachablePill (tile: PrinterTile, reportedAtMs?: number | null, nowMs: number = Date.now()): { label: string, tone: TileTone } {
+  const seen = reportedAtMs ? formatLastSeen(reportedAtMs / 1000, nowMs) : null
+  return { label: seen ? `Offline · ${seen}` : 'Not reachable', tone: 'off' }
+}
+
 /** Normalised 0..1 heat fraction for a 3 px heat stripe (0 when cold/unknown). */
 export function heatFraction (temp: number | null | undefined, maxTemp: number): number {
   if (typeof temp !== 'number' || !Number.isFinite(temp) || temp <= 0) return 0
