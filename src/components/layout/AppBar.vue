@@ -739,8 +739,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   // Signed out, with no STOP beside it: Sign in + the ⋯ menu must stay on screen at a
-  // phone's usual 390-400 px even where the display font renders wider (KAN-7901 2.8).
-  @media (max-width: 400px) {
+  // phone's usual 390-430 px even where the display font renders wider (KAN-7901 2.8).
+  @media (max-width: 440px) {
     .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in):not(:has(.app-header__estop--small)) {
       :deep(.v-toolbar__content) {
         gap: 0;
@@ -754,6 +754,10 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       :deep(.muon-account__sign-in.v-btn.v-size--small) {
         min-width: 0;
         padding-inline: 4px;
+      }
+
+      :deep(.muon-account__more) {
+        width: 30px;
       }
     }
   }
