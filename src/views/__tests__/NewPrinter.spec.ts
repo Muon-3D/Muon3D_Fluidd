@@ -67,9 +67,10 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     expect(text).toContain('Connected on this network')
   })
 
-  it('from=hotspot: row 1 reads Join the printer\'s hotspot with its name', () => {
+  it('from=hotspot: row 1 reads Join the printer\'s hotspot with its name', async () => {
     setupState.state = { hotspot: { ssid: 'Muon-8987' } } as never
     const wrapper = mountPage({ id: '8987', from: 'hotspot' })
+    await new Promise(resolve => setTimeout(resolve))
     const row = wrapper.find('[data-tid="new-printer-step-wifi"]').text()
     expect(row).toContain("Join the printer's hotspot")
     expect(row).toContain('Muon-8987')
@@ -160,5 +161,99 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
     wrapper.destroy()
     expect(client.stop).toHaveBeenCalledTimes(1)
+  })
+
+  describe('from=hotspot auto-starts set-up (KAN-9302)', () => {
+    const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
+    const answer = (state: Record<string, unknown>) => {
+      client.get.mockImplementation(async () => {
+        setupState.state = { printer: { display: 'Walnut · 8987' }, hotspot: { ssid: 'Muon-8987' }, ...state } as never
+        return setupState.state as never
+      })
+    }
+    const hotspot = (id = '8987') => mountPage({ id, from: 'hotspot' })
+
+    beforeEach(() => {
+      window.sessionStorage.clear()
+      client.get.mockImplementation(async () => null)
+    })
+
+    it('shows Starting set-up… and then starts once, with the walkthrough', async () => {
+      answer({ state: 'new', driver: null })
+      const wrapper = hotspot()
+      expect(wrapper.find('[data-tid="new-printer-starting"]').text()).toContain('Starting set-up…')
+      expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+      await flush()
+      expect(client.start).toHaveBeenCalledTimes(1)
+      expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(true)
+      expect(wrapper.find('[data-tid="new-printer-starting"]').exists()).toBe(false)
+    })
+
+    it('does not start without from=hotspot', async () => {
+      answer({ state: 'new', driver: null })
+      mountPage({ id: '8987' })
+      await flush()
+      expect(client.start).not.toHaveBeenCalled()
+    })
+
+    it('does not start for another printer, and shows the mismatch', async () => {
+      answer({ state: 'new', driver: null })
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ result: { suffix: '367A' } }) }))
+      const wrapper = hotspot()
+      await flush()
+      expect(client.start).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(true)
+      expect(wrapper.find('[data-tid="new-printer-starting"]').exists()).toBe(false)
+    })
+
+    it('does not start when set-up is already running (someone else) or complete', async () => {
+      answer({ state: 'in_progress', driver: { client_id: 'someone-else' } })
+      let wrapper = hotspot()
+      await flush()
+      expect(client.start).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(true)
+      window.sessionStorage.clear()
+      answer({ state: 'complete', driver: null })
+      wrapper = hotspot()
+      await flush()
+      expect(client.start).not.toHaveBeenCalled()
+    })
+
+    it('does not start when the printer did not answer', async () => {
+      const wrapper = hotspot()
+      await flush()
+      expect(client.start).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(true)
+    })
+
+    it('is idempotent: a second visit after backing out does not start again', async () => {
+      answer({ state: 'new', driver: null })
+      hotspot()
+      await flush()
+      expect(client.start).toHaveBeenCalledTimes(1)
+      const again = hotspot()
+      await flush()
+      expect(client.start).toHaveBeenCalledTimes(1)
+      expect(again.find('[data-tid="new-printer-start"]').exists()).toBe(true)
+    })
+
+    it('a reload while this tab drives set-up resumes it without a second start request', async () => {
+      window.sessionStorage.setItem('muon.new-printer.auto-started.8987', '1')
+      answer({ state: 'in_progress', driver: { client_id: setupState.local.clientId } })
+      const wrapper = hotspot()
+      await flush()
+      expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(true)
+    })
+
+    it('Not now while starting does not start and goes to Printers', async () => {
+      let release: (v: unknown) => void = () => {}
+      client.get.mockImplementation(() => new Promise(resolve => { release = resolve }) as never)
+      const wrapper = hotspot()
+      await wrapper.find('[data-tid="new-printer-starting-not-now"]').trigger('click')
+      expect(wrapper.vm.$route.path).toBe('/')
+      release(null)
+      await flush()
+      expect(client.start).not.toHaveBeenCalled()
+    })
   })
 })
