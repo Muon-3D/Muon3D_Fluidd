@@ -4,6 +4,7 @@ import { CONSOLE } from '../fakes/console'
 import { NOT_PAIRED_HERE, PAIRED_BEFORE, PANEL_CODE, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
 import { MOCK_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
+import { searchOverBluetoothFromFind } from '../find-printer'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -57,8 +58,7 @@ async function lookNearby (page: Page) {
   if (await page.getByRole('button', { name: 'Look nearby', exact: true }).isVisible()) {
     await page.getByRole('button', { name: 'Look nearby', exact: true }).click()
   } else {
-    await page.getByTestId('add-printer').click()
-    await page.getByTestId('add-printer-sheet').getByTestId('look-nearby').click()
+    await searchOverBluetoothFromFind(page)
   }
 }
 

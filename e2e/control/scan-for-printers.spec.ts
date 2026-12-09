@@ -1,5 +1,5 @@
 /**
- * KAN-5409: one "Scan for printers" button finds the printers on the person's network with no typing.
+ * KAN-5409: one "Scan for printers" button (in Find printer since KAN-8042, frames 2.1c and 2.14; the welcome keeps its own) finds the printers on the person's network with no typing.
  *
  * The console (account printers with their secure names, and the same-network list) and the https probe are
  * mocked; the Bluetooth radio is the fake from e2e/fakes/blePair.ts. No real printer is touched.
@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { OPEN_PRINTER, useNearbyPrinters } from '../fakes/blePair'
+import { scanFromFind } from '../find-printer'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -56,7 +57,7 @@ test.describe('signed in', () => {
     await page.goto('/')
     await ready(page)
 
-    await page.getByTestId('scan-printers').click()
+    await scanFromFind(page)
 
     const secure = page.getByTestId('scan-secure')
     await expect(secure).toHaveCount(1)
@@ -82,7 +83,7 @@ test.describe('signed in', () => {
     await page.goto('/')
     await ready(page)
 
-    await page.getByTestId('scan-printers').click()
+    await scanFromFind(page)
 
     // The chooser (the fake radio) was opened by the click, and its pick is reported with the cloud result.
     await expect(page.getByTestId('scan-secure')).toContainText('Sloe')
@@ -96,7 +97,7 @@ test.describe('signed in', () => {
     await page.route(`${CONSOLE}/**`, route => route.abort('internetdisconnected'))
     await page.route('https://relay.*/**', route => route.abort('internetdisconnected'))
 
-    await page.getByTestId('scan-printers').click()
+    await scanFromFind(page)
 
     await expect(page.getByTestId('scan-cloud-skipped')).toContainText("Couldn't reach the Muon3D service")
     await expect(page.getByTestId('scan-bluetooth-found')).toContainText('Found over Bluetooth')
@@ -119,7 +120,7 @@ test.describe('signed out, a printer beside this browser (KAN-5459)', () => {
     await page.goto('/')
     await ready(page)
 
-    await page.getByTestId('scan-printers').click()
+    await scanFromFind(page)
 
     const secure = page.getByTestId('scan-secure')
     await expect(secure).toHaveCount(1)

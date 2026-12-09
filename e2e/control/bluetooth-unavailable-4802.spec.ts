@@ -27,6 +27,7 @@ test('an insecure page says it needs a secure page and links control.muon3d.com 
   await page.addInitScript(() => {
     Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false })
   })
+  await page.clock.install()
   await openPrinters(page)
   await page.getByTestId('connect-bluetooth').click()
   const line = page.getByTestId('bluetooth-note')
@@ -35,8 +36,12 @@ test('an insecure page says it needs a secure page and links control.muon3d.com 
   const link = line.getByTestId('bluetooth-secure-link')
   await expect(link).toHaveAttribute('href', 'https://control.muon3d.com/')
   await expect(link).toHaveAttribute('target', '_self')
-  await page.getByTestId('add-printer').click()
-  await expect(page.getByTestId('add-printer-sheet').getByTestId('bluetooth-unavailable')).toContainText('Bluetooth needs a secure page')
+  await page.getByTestId('dont-see-printer').click()
+  // The search runs 12 s before it offers the Bluetooth button.
+  await page.clock.runFor(12_000)
+  const search = page.getByTestId('find-printer-dialog').getByTestId('find-search-bt')
+  await expect(search).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.locator('#fp-bt-unavailable')).toContainText('Bluetooth needs a secure page')
 })
 
 test('an iPhone browser says iPhone and iPad browsers cannot use Bluetooth, even on a secure page', async ({ page }) => {

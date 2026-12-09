@@ -32,6 +32,7 @@
       </button>
     </div>
     <button
+      v-if="!hideScan"
       type="button"
       class="btn"
       data-tid="scan-printers"
@@ -107,6 +108,7 @@
       </div>
     </div>
     <button
+      v-if="!hideAdd"
       type="button"
       class="btn btn--primary phead__add"
       data-tid="add-printer"
@@ -147,9 +149,17 @@ export default class PrintersHeader extends Vue {
   @Prop({ type: Boolean })
   readonly bluetoothOff?: boolean
 
-  /** A scan is running (KAN-5409). Scan stays here until #613's Find printer flow takes it (frame 2.14). */
+  /** A scan is running (KAN-5409). */
   @Prop({ type: Boolean })
   readonly scanning?: boolean
+
+  /** Control's own (v3) page scans from Find printer (frames 2.1c, 2.14); a printer-served page keeps this button. */
+  @Prop({ type: Boolean })
+  readonly hideScan?: boolean
+
+  /** Control's own (v3) page adds a printer from Don't see your printer?; a printer-served page keeps the button. */
+  @Prop({ type: Boolean })
+  readonly hideAdd?: boolean
 
   /** Why Bluetooth cannot be used here, said plainly. */
   @Prop({ type: Object, default: null })

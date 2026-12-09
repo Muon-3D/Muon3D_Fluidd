@@ -118,7 +118,8 @@ test('the page is Printers: a title, Grid / List and the Bluetooth icon, and Box
   for (const gone of ['printers-summary', 'printers-search', 'view-bench', 'printing-now']) {
     await expect(page.getByTestId(gone)).toHaveCount(0)
   }
-  await expect(page.getByTestId('scan-printers')).toBeVisible()
+  // Scan moved into Find printer (frames 2.1c, 2.14): it is not a header button any more.
+  await expect(page.getByTestId('scan-printers')).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Printing now' })).toHaveCount(0)
   await expect(page.locator('[data-tid^="group-"]').filter({ hasText: 'Boxwood' })).toHaveCount(1)
   await page.getByTestId('view-list').click()
@@ -136,10 +137,10 @@ test('the status chips say "N printing · done HH:MM" and filter the printers', 
   await expect(page.getByText('Boxwood').first()).toBeVisible()
 })
 
-test('the header keeps Add printer until Find printer replaces it (KAN-8042), and has no filter row', async ({ page }) => {
+test('the header has no Add printer button and no filter row; Don’t see your printer? is the way in', async ({ page }) => {
   await openPrinters(page)
-  await expect(page.getByTestId('add-printer')).toBeVisible()
-  await expect(page.getByTestId('add-printer')).toHaveText(/Add printer/)
+  await expect(page.getByTestId('add-printer')).toHaveCount(0)
+  await expect(page.getByTestId('dont-see-printer')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Needs you' })).toHaveCount(0)
   await expect(page.getByRole('group', { name: 'Show' })).toHaveCount(0)
 })
@@ -152,34 +153,39 @@ test('the printing card has its state and Open on it, and Open goes to the print
   await expect(page).toHaveURL(/\/boxwood-367a/)
 })
 
-test('Add printer opens one sheet with the ways in: this network and an address', async ({ page }) => {
+test('Don’t see your printer? opens Find printer with the ways in: this network, Bluetooth and an address', async ({ page }) => {
   await openPrinters(page)
-  await page.getByTestId('add-printer').click()
-  const sheet = page.getByTestId('add-printer-sheet')
-  await expect(sheet).toBeVisible()
-  await expect(sheet).toContainText('On this network')
-  await expect(sheet).toContainText('By its address')
-  await sheet.getByTestId('enter-address').click()
+  await page.getByTestId('dont-see-printer').click()
+  const find = page.getByTestId('find-printer-dialog')
+  await expect(find).toBeVisible()
+  await expect(find.getByTestId('find-status')).toContainText('Searching nearby and on this network')
+  await expect(find.getByTestId('find-checks')).toContainText('Try its address')
+  await find.getByTestId('find-address').fill('http://[')
+  await find.getByTestId('find-address-connect').click()
+  await expect(find.getByRole('alert')).toContainText("That isn't an address")
+  // The address dialog is reached from Find printer, which gets out of its way.
+  await find.getByTestId('find-other-brand').click()
   await expect(page.getByTestId('add-printer-dialog')).toBeVisible()
-  await expect(sheet).toBeHidden()
+  await expect(find).toBeHidden()
 })
 
-test('the sheet searches the network again: the console is asked again, and it says it is looking', async ({ page }) => {
+test('Find printer asks the console for printers on this network as it opens', async ({ page }) => {
   // Only the printer supplied by the fixture answers the LAN sweep.
   await page.route(/^http:\/\/(?:192\.168\.|10\.)/, route => route.abort())
   const found = await withFoundPrinter(page)
   await openPrinters(page)
   await expect(page.getByTestId('found')).toBeVisible()
-  await page.getByTestId('add-printer').click()
-  const sheet = page.getByTestId('add-printer-sheet')
-  await expect(sheet).toContainText('1 found')
-  // The console furnished the first result. Stop any startup probes to local addresses before asking again.
+  // Stop any startup probes to local addresses, then ask from the popup.
   await page.evaluate(async () => {
     const { abortSweep } = await import(/* @vite-ignore */ '/src/services/muon-cloud/discovery.ts' as string)
     abortSweep()
   })
   const before = found.nearbyAsks()
-  await sheet.getByTestId('search-again').click()
+  await page.getByTestId('dont-see-printer').click()
+  const find = page.getByTestId('find-printer-dialog')
+  await expect(find.getByTestId('find-status')).toContainText('Found')
+  // The printer the console listed is the one printer found, with its Connect.
+  await expect(find.locator('[data-tid^="find-connect-"]')).toHaveCount(1)
   await expect.poll(() => found.nearbyAsks()).toBeGreaterThan(before)
 })
 
@@ -324,6 +330,33 @@ test.describe('found printers', () => {
   })
 })
 
+test('Find printer searches again: Search again asks the console again, and it says it is looking', async ({ page }) => {
+  // Nothing answers, so the search ends with nothing found and offers Search again.
+  await page.route(/^http:\/\/(?:192\.168\.|10\.)/, route => route.abort())
+  let asks = 0
+  await page.route(`${CONSOLE}/v1/links/nearby`, route => {
+    asks++
+    return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ printers: [] }) })
+  })
+  await page.clock.install()
+  await openPrinters(page)
+  await page.getByTestId('dont-see-printer').click()
+  const find = page.getByTestId('find-printer-dialog')
+  await page.clock.runFor(12_000)
+  await expect(find.getByTestId('find-status')).toContainText('Nothing found yet')
+  // Let the asks of the start-up settle, so only the click is counted.
+  let last = -1
+  await expect.poll(() => {
+    const settled = asks === last
+    last = asks
+    return settled
+  }, { intervals: [300] }).toBe(true)
+  const before = asks
+  await find.getByTestId('find-search-again').click()
+  await expect(find.getByTestId('find-status')).toContainText('Searching nearby and on this network')
+  await expect.poll(() => asks).toBeGreaterThan(before)
+})
+
 test.describe('empty', () => {
   test('signed out with no printer: the empty state with the three ways in', async ({ page }) => {
     await withNoPrinters(page)
@@ -352,7 +385,7 @@ test.describe('empty', () => {
   })
 })
 
-test('Look nearby in the Add sheet starts the Bluetooth chooser', async ({ page }) => {
+test('Search over Bluetooth in Find printer starts the Bluetooth chooser', async ({ page }) => {
   await page.addInitScript(() => {
     const asked: unknown[] = []
     ;(window as any).__bluetoothAsks = asked
@@ -370,12 +403,14 @@ test('Look nearby in the Add sheet starts the Bluetooth chooser', async ({ page 
       }
     })
   })
+  await page.clock.install()
   await openPrinters(page)
-  await page.getByTestId('add-printer').click()
-  await page.getByTestId('add-printer-sheet').getByTestId('look-nearby').click()
+  await page.getByTestId('dont-see-printer').click()
+  await page.clock.runFor(12_000)
+  await page.getByTestId('find-printer-dialog').getByTestId('find-search-bt').click()
   await expect.poll(() => page.evaluate(() => (window as any).__bluetoothAsks.length)).toBe(1)
-  // The sheet gets out of the way of the chooser.
-  await expect(page.getByTestId('add-printer-sheet')).toBeHidden()
+  // Unlike the old sheet, Find printer stays open behind the browser's chooser, to list what is found.
+  await expect(page.getByTestId('find-printer-dialog')).toBeVisible()
 })
 
 test.describe('signed in', () => {

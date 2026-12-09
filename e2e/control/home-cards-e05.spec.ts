@@ -175,6 +175,23 @@ test('R-123/R-109 one still per theme, never stretched', async ({ page, account,
   }
 })
 
+test('2.18 route icons sit under the status, nowhere else on the card, and there is no limited badge', async ({ page, account }) => {
+  account.printers.push({
+    id: 'relay-m1', name: 'Relay M1', model: 'M1', state: 'idle', shared: false, online: true, last_seen: Math.floor(Date.now() / 1000)
+  })
+  await home(page)
+  await expect(cards(page)).toHaveCount(2)
+  for (const card of await cards(page).all()) {
+    await expect(card.locator('.hcard__media [data-tid^="route-icon"]')).toHaveCount(0)
+    const icons = card.locator('.hcard__meta [data-tid^="route-icons-"]')
+    await expect(icons).toHaveCount(1)
+    const status = (await card.getByTestId('card-detail').boundingBox())!
+    const routes = (await icons.boundingBox())!
+    expect(routes.y).toBeGreaterThanOrEqual(status.y + status.height - 1)
+    await expect(card.getByText(/limited/i)).toHaveCount(0)
+  }
+})
+
 test('2.18 the page has no connection legend (KAN-9358: the card badges say it)', async ({ page, account }) => {
   account.printers.push({
     id: 'relay-m1',

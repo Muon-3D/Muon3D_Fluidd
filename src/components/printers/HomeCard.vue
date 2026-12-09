@@ -39,12 +39,6 @@
         @description="description = $event"
       />
     </div>
-    <route-icons
-      class="hcard__routes"
-      :facts="facts"
-      :printer-key="tile.key"
-      :disconnected-bluetooth="showBtDisconnected"
-    />
     <div class="hcard__meta">
       <div class="hcard__title">
         <h3 :title="tile.name">
@@ -72,6 +66,12 @@
         />
         <span>{{ detail }}</span>
       </div>
+      <route-icons
+        class="hcard__routes"
+        :facts="facts"
+        :printer-key="tile.key"
+        :disconnected-bluetooth="showBtDisconnected"
+      />
       <div
         v-if="tile.sharedBy"
         class="hcard__shared"
@@ -433,6 +433,8 @@ export default class HomeCard extends Vue {
   @Prop({ type: Boolean }) readonly eager!: boolean
   @Prop({ type: Boolean }) readonly canGroup!: boolean
   @Prop({ type: Boolean }) readonly newlyFound!: boolean
+  /** Frame 2.14: when a found printer answered, such as 'answered in 0.4 s'. */
+  @Prop({ type: String, default: '' }) readonly answered!: string
   @Prop({ type: Boolean }) readonly offline!: boolean
   @Prop({ type: Boolean }) readonly noAccess!: boolean
   @Prop({ type: Number }) readonly reportedAt?: number
@@ -506,6 +508,11 @@ export default class HomeCard extends Vue {
   }
 
   get detail () {
+    const base = this.baseDetail
+    return this.answered && !this.offline && !this.noAccess ? `${base} · ${this.answered}` : base
+  }
+
+  get baseDetail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
     if (!this.busy && this.btReady) return 'Ready'
     if (this.showBtDisconnected) return 'Disconnected'
@@ -600,15 +607,9 @@ export default class HomeCard extends Vue {
     transition: right var(--m3d-motion-fast) var(--m3d-ease-standard);
   }
 
-  .hcard__routes {
-    position: relative;
-    left: 14px;
-    margin-top: -38px;
-    vertical-align: top;
-    pointer-events: none;
-  }
+  /* Frame 2.18: the route icons sit under the status line, not on the picture. */
+  .hcard__routes { position: relative; margin-top: 4px; }
 
-  .hcard__routes :deep(.route-tooltip-anchor) { pointer-events: auto; }
   .hcard__routes :deep(.route-ic) {
     min-width: 24px;
     min-height: 24px;

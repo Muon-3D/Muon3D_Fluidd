@@ -18,7 +18,7 @@ const found = (over: Record<string, unknown> = {}) => ({
 }) as never
 
 describe('the page header', () => {
-  it('is the title, Grid / List, Scan and the Bluetooth icon button, with no summary, search or Bench (Scan stays until #613)', () => {
+  it('is the title, Grid / List, Scan and the Bluetooth icon button, with no summary, search or Bench (Scan is hidden on Control’s own page: it is in Find printer)', () => {
     const w = shallowMount(PrintersHeader, { propsData: { bluetoothSearch: true, showView: true } })
     expect(w.find('h1').text()).toBe('Printers')
     expect(w.findAll('.seg button').wrappers.map(b => b.text())).toEqual(['Grid', 'List'])
@@ -36,6 +36,11 @@ describe('the page header', () => {
     await w.setProps({ scanning: true })
     expect(w.find('[data-tid="scan-printers"]').text()).toBe('Scanning…')
     expect(w.find('[data-tid="scan-printers"]').attributes('disabled')).toBe('disabled')
+  })
+
+  it('hides Scan on Control’s own page, where Find printer has it (frames 2.1c and 2.14)', () => {
+    const w = shallowMount(PrintersHeader, { propsData: { bluetoothSearch: true, hideScan: true } })
+    expect(w.find('[data-tid="scan-printers"]').exists()).toBe(false)
   })
 
   it('has an icon-only Bluetooth button named Find nearby printers, which asks to connect where Web Bluetooth exists (KAN-2470)', async () => {
@@ -138,12 +143,17 @@ describe('the page header', () => {
     expect(w.find('[data-tid="bluetooth-note"]').text()).toContain('Bluetooth needs a secure page')
   })
 
-  it('keeps Add printer until its replacement lands, and sends the view that is picked', async () => {
+  it('keeps Add printer on a printer-served page, and sends the view that is picked', async () => {
     const w = shallowMount(PrintersHeader, { propsData: { showView: true } })
     await w.find('[data-tid="add-printer"]').trigger('click')
     expect(w.emitted('add')).toHaveLength(1)
     await w.find('[data-tid="view-list"]').trigger('click')
     expect(w.emitted('update:view')![0]).toEqual(['list'])
+  })
+
+  it('hides Add printer on Control’s own page, where Don’t see your printer? is the way in', () => {
+    const w = shallowMount(PrintersHeader, { propsData: { hideAdd: true } })
+    expect(w.find('[data-tid="add-printer"]').exists()).toBe(false)
   })
 
   it('leaves the view switch out when there are no printers', () => {
