@@ -112,6 +112,17 @@
         >
           {{ cardPill.label }}
         </tone-pill>
+        <span
+          v-if="variant === 'card' && tile.remote"
+          class="tile__cloud"
+          title="Reached through Muon3D"
+          data-tid="cloud-badge"
+        >
+          <frame-icon
+            name="cloud"
+            small
+          />Cloud
+        </span>
       </div>
       <span
         v-if="tile.sharedBy"
@@ -292,6 +303,17 @@
           >
             {{ tile.label }}
           </tone-pill>
+          <span
+            v-if="variant === 'card' && tile.remote"
+            class="tile__cloud"
+            title="Reached through Muon3D"
+            data-tid="cloud-badge"
+          >
+            <frame-icon
+              name="cloud"
+              small
+            />Cloud
+          </span>
         </div>
         <span
           v-if="tile.sharedBy"
@@ -1095,6 +1117,19 @@ export default class PrinterTileCard extends Vue {
     font-weight: 600;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .tile__cloud {
+    display: inline-flex;
+    flex: none;
+    gap: 4px;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--m3d-fill);
+    color: var(--m3d-text-muted);
+    font-size: 11px;
+    font-weight: 600;
   }
 
   .tile__detail {
