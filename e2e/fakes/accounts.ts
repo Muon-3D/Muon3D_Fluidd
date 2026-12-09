@@ -59,6 +59,8 @@ export class AccountsFake {
   signedIn?: FakeAccount
   awaitingCode?: FakeAccount
   handoffs: string[] = []
+  signUps: unknown[] = []
+  signupAge: 'required' | 'optional' = 'optional'
   seen: string[] = []
   clientEvents: unknown[] = []
 
@@ -98,7 +100,7 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     }
     return route.fulfill(response)
   })
-  for (const path of ['/v1/me', '/v1/me/passkey-prompt', '/v1/handoff']) {
+  for (const path of ['/v1/me', '/v1/me/passkey-prompt', '/v1/handoff', '/v1/config']) {
     await page.route(path, route => {
       const request = route.request()
       return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
@@ -172,6 +174,30 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       }
       return signIn(state, account)
     }
+    case 'POST /v1/auth/sign-up': {
+      if (typeof data.email !== 'string' || typeof data.password !== 'string' || typeof data.name !== 'string') {
+        return errorResponse(true, 400, 'bad_request', 'email, password and name are required')
+      }
+      if (state.accounts.some(account => account.email === data.email)) return errorResponse(true, 409, 'taken', 'an account with this email already exists')
+      const account: FakeAccount = {
+        email: String(data.email), name: String(data.name), password: String(data.password), twoStep: false, passkeys: [], verified: false
+      }
+      state.accounts.push(account)
+      state.signUps.push(data)
+      return signIn(state, account)
+    }
+    case 'GET /v1/config':
+      return json(200, { signup_age: state.signupAge })
+    case 'POST /v1/me/email/verify-code':
+      if (data.code !== '123456') return errorResponse(false, 401, 'code_invalid', 'That code did not work')
+      if (state.signedIn) state.signedIn.verified = true
+      return json(200, { ok: true, email: state.signedIn?.email, email_verified: true })
+    case 'POST /v1/me/email/verify-resend':
+      return json(202, { ok: true, resend_after_s: 60 })
+    case 'POST /v1/me/email/replace-unverified':
+      if (state.accounts.some(account => account.email === data.email)) return errorResponse(false, 409, 'email_taken', 'Taken')
+      if (state.signedIn) state.signedIn.email = String(data.email)
+      return json(200, { ok: true, email: data.email })
     case 'POST /v1/auth/mfa':
       if (!state.awaitingCode || data.mfa_token !== 'fixture-mfa' || !['123456', 'ABCD-1234'].includes(String(data.code))) {
         return errorResponse(true, 401, 'invalid_code', 'wrong code')
