@@ -63,6 +63,7 @@
       </div>
     </div>
     <div
+      v-if="showInert"
       class="ams__row ams__row--quiet"
       data-tid="menu-units"
     >
@@ -74,6 +75,7 @@
       <span class="ams__value">{{ unitsLabel }}</span>
     </div>
     <div
+      v-if="showInert"
       class="ams__row ams__row--quiet"
       data-tid="menu-language"
     >
@@ -85,8 +87,14 @@
       <span class="ams__value">{{ language }}</span>
     </div>
 
-    <div class="acct-menu__rule" />
-    <span class="acct-menu__caps">Printers</span>
+    <div
+      v-if="printerRows.length"
+      class="acct-menu__rule"
+    />
+    <span
+      v-if="printerRows.length"
+      class="acct-menu__caps"
+    >Printers</span>
     <template v-for="row in printerRows">
       <router-link
         v-if="row.state === 'link'"
@@ -149,6 +157,7 @@
       />
     </a>
     <span
+      v-if="showInert"
       class="acct-menu__item ams__off"
       role="menuitem"
       aria-disabled="true"
@@ -216,6 +225,7 @@
       />
     </a>
     <span
+      v-if="showInert"
       class="acct-menu__item ams__off"
       role="menuitem"
       aria-disabled="true"
@@ -227,6 +237,7 @@
       />Send a report
     </span>
     <span
+      v-if="showInert"
       class="acct-menu__item ams__off"
       role="menuitem"
       aria-disabled="true"
@@ -257,7 +268,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import { Globals } from '@/globals'
 import { LIBRARY_URL, MUON_APP_URL, appLinkFor } from '@/services/suite/products'
 import { themeModeOf } from '@/services/settings/general'
-import { THEME_CHOICES, UNITS_LABEL, languageLabel, printerRowStates } from '@/services/account/menu-model'
+import { INERT_ROWS_HIDDEN, THEME_CHOICES, UNITS_LABEL, languageLabel, printerRowStates, printerRowVisible } from '@/services/account/menu-model'
 import type { ThemeMode } from '@/store/config/types'
 
 /**
@@ -274,6 +285,8 @@ export default class AccountMenuSections extends Vue {
   @Prop({ type: String, default: null }) readonly accessTo!: string | null
 
   qr = false
+  /** The rows with no backend yet show only when INERT_ROWS_HIDDEN is off (KAN-9519). */
+  showInert = !INERT_ROWS_HIDDEN
   qrStyle: Record<string, string> = {}
   themeChoices = THEME_CHOICES
   unitsLabel = UNITS_LABEL
@@ -294,10 +307,10 @@ export default class AccountMenuSections extends Vue {
 
   get printerRows () {
     const state = printerRowStates(this.signedIn, !!this.accessTo)
-    return [
-      { id: 'share', label: 'Share printers', icon: 'userPlus', state: state.share, to: this.accessTo ?? '' },
-      { id: 'remote', label: 'Remote access', icon: 'cloud', state: state.remote, to: '' }
-    ]
+    return ([
+      { id: 'share' as const, label: 'Share printers', icon: 'userPlus', state: state.share, to: this.accessTo ?? '' },
+      { id: 'remote' as const, label: 'Remote access', icon: 'cloud', state: state.remote, to: '' }
+    ]).filter(row => printerRowVisible(row.id, row.state))
   }
 
   /** The menu scrolls, so the QR card is fixed beside the row; on a narrow screen it sits above the row instead. */

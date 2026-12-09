@@ -32,3 +32,15 @@ export function printerRowStates (signedIn: boolean, accessBuilt: boolean): { sh
   if (!signedIn) return { share: 'locked', remote: 'locked' }
   return { share: accessBuilt ? 'link' : 'inert', remote: 'inert' }
 }
+
+/**
+ * Rows with no backend yet (KAN-9519 re-enables them): Remote access, Units, Language, Slicer, Send a report
+ * and What's new. Hidden for now: nothing renders. Set to false when their backends exist.
+ */
+export const INERT_ROWS_HIDDEN = true
+
+/** A printers row that has no working target while the inert rows are hidden. */
+export function printerRowVisible (id: 'share' | 'remote', state: PrinterRowState, hidden = INERT_ROWS_HIDDEN): boolean {
+  if (!hidden) return true
+  return id === 'share' && state !== 'inert'
+}

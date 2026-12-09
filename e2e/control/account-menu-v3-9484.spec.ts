@@ -16,7 +16,7 @@ async function visit (page: Page, path = '/') {
 }
 
 test.describe('2.8 the more menu, signed out', () => {
-  test('opens the sign-in card, Theme, Units, Language and the three groups', async ({ page }) => {
+  test('opens the sign-in card, Theme and the three groups', async ({ page }) => {
     await visit(page)
     await expect(page.getByTestId('account')).toHaveCount(0)
     await visible(page, 'topbar-more').click()
@@ -25,36 +25,36 @@ test.describe('2.8 the more menu, signed out', () => {
     await expect(menu.getByTestId('signin-card')).toContainText('Sign in to reach your printers from anywhere and share them')
     await expect(menu.getByTestId('menu-sign-in')).toHaveText('Sign in')
     await expect(menu.getByTestId('menu-create-account')).toHaveText('Create account')
-    await expect(menu.getByTestId('menu-units')).toContainText('°C · mm')
-    await expect(menu.getByTestId('menu-language')).toContainText('Language')
     await expect(menu.getByTestId('menu-theme').getByRole('radio')).toHaveCount(3)
     for (const label of ['Printers', 'Apps', 'Help']) await expect(menu.locator('.acct-menu__caps', { hasText: label })).toBeVisible()
     await expect(menu.getByTestId('account-sign-out')).toHaveCount(0)
     await expect(menu.getByTestId('account-staff-group')).toHaveCount(0)
   })
 
-  test('Share printers and Remote access carry a lock and do nothing', async ({ page }) => {
+  test('Share printers carries a lock and does nothing', async ({ page }) => {
     await visit(page)
     await visible(page, 'topbar-more').click()
-    for (const id of ['menu-share', 'menu-remote']) {
-      const row = page.getByTestId(id)
-      await expect(row).toHaveAttribute('aria-disabled', 'true')
-      await expect(row).toHaveAttribute('data-state', 'locked')
-      await expect(row.getByTestId('menu-lock')).toHaveCount(1)
-    }
+    const row = page.getByTestId('menu-share')
+    await expect(row).toHaveAttribute('aria-disabled', 'true')
+    await expect(row).toHaveAttribute('data-state', 'locked')
+    await expect(row.getByTestId('menu-lock')).toHaveCount(1)
   })
 
-  test('Library is an external link; Slicer says where; Help centre is external', async ({ page }) => {
+  test('the rows with no backend yet are not rendered (KAN-9519)', async ({ page }) => {
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    await expect(page.getByTestId('signed-out-menu')).toBeVisible()
+    for (const id of ['menu-remote', 'menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']) await expect(page.getByTestId(id)).toHaveCount(0)
+  })
+
+  test('Library is an external link; Help centre is external', async ({ page }) => {
     await visit(page)
     await visible(page, 'topbar-more').click()
     const lib = page.getByTestId('menu-library')
     await expect(lib).toHaveAttribute('href', 'https://library.muon3d.com')
     await expect(lib).toHaveAttribute('target', '_blank')
     await expect(lib).toHaveAttribute('rel', /noopener/)
-    await expect(page.getByTestId('menu-slicer')).toContainText('on each printer')
     await expect(page.getByTestId('menu-help')).toHaveAttribute('target', '_blank')
-    await expect(page.getByTestId('menu-report')).toContainText('Send a report')
-    await expect(page.getByTestId('menu-whatsnew')).toContainText("What's new")
     await expect(page.getByTestId('account-keys')).toContainText('?')
   })
 
@@ -117,6 +117,7 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(card).toContainText('@')
     await expect(card.getByTestId('account-open')).toContainText('Manage your MUON3D account')
     await expect(page.getByTestId('menu-lock')).toHaveCount(0)
+    for (const id of ['menu-remote', 'menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']) await expect(page.getByTestId(id)).toHaveCount(0)
     await expect(page.getByTestId('menu-theme').getByRole('radio')).toHaveCount(3)
     await expect(page.getByTestId('menu-library')).toHaveAttribute('href', 'https://library.muon3d.com')
     const menu = page.locator('.acct-menu')

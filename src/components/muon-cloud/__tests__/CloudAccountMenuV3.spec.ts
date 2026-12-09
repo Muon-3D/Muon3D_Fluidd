@@ -3,7 +3,7 @@ import Vue from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CloudAccountMenu from '../CloudAccountMenu.vue'
 import AccountMenuSections from '../AccountMenuSections.vue'
-import { THEME_CHOICES, UNITS_LABEL, languageLabel, printerRowStates } from '@/services/account/menu-model'
+import { INERT_ROWS_HIDDEN, THEME_CHOICES, UNITS_LABEL, languageLabel, printerRowStates, printerRowVisible } from '@/services/account/menu-model'
 import { LIBRARY_URL } from '@/services/suite/products'
 
 const cloud = vi.hoisted(() => ({ state: null as any }))
@@ -59,13 +59,11 @@ describe('signed out menu (frame 2.8)', () => {
     w.destroy()
   })
 
-  it('locks Share printers and Remote access, with no sign-out and no staff group', () => {
+  it('locks Share printers, with no sign-out and no staff group', () => {
     const w = open()
-    for (const id of ['menu-share', 'menu-remote']) {
-      const row = w.find(`[data-tid="${id}"]`)
-      expect(row.attributes('aria-disabled')).toBe('true')
-      expect(row.attributes('data-state')).toBe('locked')
-    }
+    const row = w.find('[data-tid="menu-share"]')
+    expect(row.attributes('aria-disabled')).toBe('true')
+    expect(row.attributes('data-state')).toBe('locked')
     expect(w.find('[data-tid="account-sign-out"]').exists()).toBe(false)
     expect(w.find('[data-tid="account-forget-device"]').exists()).toBe(false)
     expect(w.find('[data-tid="account-staff-group"]').exists()).toBe(false)
@@ -77,11 +75,8 @@ describe('signed out menu (frame 2.8)', () => {
     const lib = w.find('[data-tid="menu-library"]')
     expect(lib.attributes('href')).toBe(LIBRARY_URL)
     expect(lib.attributes('target')).toBe('_blank')
-    expect(w.find('[data-tid="menu-slicer"]').text()).toContain('on each printer')
     expect(w.find('[data-tid="menu-app"]').text()).toContain('QR')
     expect(w.find('[data-tid="menu-help"]').text()).toContain('Help centre')
-    expect(w.find('[data-tid="menu-report"]').text()).toContain('Send a report')
-    expect(w.find('[data-tid="menu-whatsnew"]').text()).toBe("What's new")
     expect(w.find('[data-tid="account-keys"]').text()).toContain('Keyboard shortcuts')
     w.destroy()
   })
@@ -95,7 +90,6 @@ describe('signed in menu (frame 2.9)', () => {
     expect(card.text()).toContain('Sample Person')
     expect(card.text()).toContain('sample@example.test')
     expect(card.find('[data-tid="account-open"]').text()).toContain('Manage your MUON3D account')
-    expect(w.find('[data-tid="menu-remote"]').attributes('data-state')).toBe('inert')
     expect(w.find('[data-tid="menu-lock"]').exists()).toBe(false)
     expect(w.find('[data-tid="account-sign-out"]').text()).toBe('Sign out')
     expect(w.find('[data-tid="account-forget-device"]').text()).toBe('Sign out and forget this device')
@@ -135,6 +129,30 @@ describe('signed in menu (frame 2.9)', () => {
       expect(w.find('[data-tid="account-observability"]').exists()).toBe(false)
       w.destroy()
     }
+  })
+})
+
+describe('rows with no backend yet are hidden (KAN-9519)', () => {
+  const HIDDEN = ['menu-remote', 'menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']
+  it('renders none of them, signed out or in, and no empty section', () => {
+    expect(INERT_ROWS_HIDDEN).toBe(true)
+    for (const signedOut of [true, false]) {
+      if (!signedOut) signIn(null)
+      const w = open()
+      for (const id of HIDDEN) expect(w.find(`[data-tid="${id}"]`).exists(), id).toBe(false)
+      for (const text of ['Remote access', 'Units', 'Language', 'Slicer', 'Send a report', "What's new"]) expect(w.text()).not.toContain(text)
+      for (const id of ['menu-share', 'menu-library', 'menu-app', 'menu-help', 'account-keys']) expect(w.find(`[data-tid="${id}"]`).exists(), id).toBe(true)
+      expect(w.findAll('.acct-menu__caps').wrappers.map(c => c.text()).filter(t => ['Printers', 'Apps', 'Help'].includes(t))).toEqual(['Printers', 'Apps', 'Help'])
+      w.destroy()
+      cloud.state.account = null
+    }
+  })
+  it('can be switched back on', () => {
+    expect(printerRowVisible('remote', 'inert', false)).toBe(true)
+    expect(printerRowVisible('remote', 'locked')).toBe(false)
+    expect(printerRowVisible('share', 'inert')).toBe(false)
+    expect(printerRowVisible('share', 'link')).toBe(true)
+    expect(printerRowVisible('share', 'locked')).toBe(true)
   })
 })
 
