@@ -286,30 +286,9 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
       expect(seen).toEqual([null, null, 'c1', null]) // batch, then change 1 (asks), then change 2 (no prompt yet)
     })
 
-    it('a stop during the first of two per-change prompts leaves the second unsent, and the note says so', async () => {
-      const r = run([{ status: 404, data: {} }, ASK, { status: 409, data: {} }], [KNOB, SWITCH], { cancelAfter: 2 })
-      const out = await r.result
-      expect(out.stopped).toBe(true)
-      expect(out.unsent).toEqual([SWITCH])
-      expect(saveNoteFor({ ...out, saved: [KNOB], stopped: false }, { total: 2 })).toBe("1 of 2 saved. The other wasn't sent; Save again to send it.")
-    })
-
-    it('a stop between two requests says it stopped before the rest were sent, not that nobody confirmed', async () => {
-      const r = run([{ status: 404, data: {} }, { status: 200, data: {} }, { status: 200, data: {} }], [KNOB, SWITCH], { cancelAfter: 1 })
-      const out = await r.result
-      expect(out.saved).toEqual([KNOB])
-      expect(out.unsent).toEqual([SWITCH])
-      const note = saveNoteFor(out, { total: 2 })
-      expect(note).toBe('1 of 2 saved. Stopped before the rest were sent. Save again to send them.')
-      expect(note).not.toContain('Nobody confirmed')
-    })
-
     it('never says applied for a Save that was not all saved', () => {
       const base = { saved: [KNOB], refused: [], expired: false, stopped: false }
       expect(saveNoteFor(base, { total: 1, quiet: true })).toBe('Confirmed on the printer. The change was applied.')
-      expect(saveNoteFor({ ...base, unsent: [SWITCH] }, { total: 2, quiet: true })).not.toContain('applied')
-      expect(saveNoteFor({ ...base, unsent: [SWITCH, SWITCH] }, { total: 3 })).toBe("1 of 3 saved. The other 2 weren't sent; Save again to send them.")
-      expect(saveNoteFor({ ...base, expired: true, unsent: [SWITCH] }, { total: 2 })).toBe("1 of 2 saved. The one waiting wasn't confirmed in time. The other wasn't sent; Save again to send it.")
     })
 
     it('a quiet check ends as expired when the prompt runs out', async () => {

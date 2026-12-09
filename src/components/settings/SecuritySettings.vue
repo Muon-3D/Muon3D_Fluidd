@@ -214,7 +214,12 @@
         class="sec__note--warn"
         data-tid="security-confirming"
       >
-        Confirm on {{ printerName }}'s screen. The settings change when you do.
+        <template v-if="asking">
+          Confirm on {{ printerName }}'s screen. The settings change when you do.
+        </template>
+        <template v-else>
+          Sending…
+        </template>
         <span
           v-if="slowNote"
           data-tid="security-slow-note"
@@ -236,9 +241,9 @@
           :disabled="saving !== '' || held"
           data-tid="security-save"
           @click="save"
-        >{{ saving === 'save' ? 'Saving…' : 'Save' }}</button>
+        >{{ saving === 'save' ? 'Sending…' : 'Save' }}</button>
         <button
-          v-else
+          v-else-if="canStop"
           type="button"
           class="sec__btn"
           data-tid="security-stop-waiting"
@@ -316,7 +321,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   /** The printer's prompt for the request in flight, so Stop waiting can keep checking on it. */
   lastAsk: PendingAsk | null = null
   /** Set by Stop waiting: which Save it stopped, and the token its quiet check runs under. */
-  stopped: { saveToken: number, checkToken: number, ask: PendingAsk | null } | null = null
+  stopped: { saveToken: number, checkToken: number, ask: PendingAsk } | null = null
   saveNote = ''
   access: AccessState | null = null
   readonly valueLabel = valueLabel
@@ -381,6 +386,19 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   }
 
   /** Controls are off while a save or a panel confirmation is in flight. */
+  /** The printer is showing a prompt for the request now being waited on (not while a request is still being sent). */
+  get asking (): boolean {
+    return this.waiting && this.lastAsk !== null
+  }
+
+  /**
+   * Stop waiting is offered only for the batch route, and only once its prompt is known. A request still in flight has no
+   * prompt to follow yet, and the per-change route waits each change out instead (KAN-9435).
+   */
+  get canStop (): boolean {
+    return this.asking && this.lastAsk!.path.endsWith('/apply')
+  }
+
   get held (): boolean {
     return this.heldUntil > 0
   }
@@ -469,13 +487,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
       const stop = this.takeStopped()
       if (!stop || stop.saveToken !== token || stop.checkToken !== this.waitToken) return
       if (result.stopped) {
-        if (stop.ask) {
-          this.keepChecking(stop.ask, stop.checkToken, result, changes)
-        } else {
-          // Stopped between two requests, or before the printer asked: no prompt of ours to check. Hold until it
-          // would have run out, then read the printer.
-          await this.settle({ ...result, holdUntil: result.holdUntil ?? Date.now() + 120000 }, changes, stop.checkToken)
-        }
+        this.keepChecking(stop.ask, stop.checkToken, changes)
         return
       }
       await this.settle(result, changes, stop.checkToken)
@@ -509,10 +521,10 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     this.hold(result.holdUntil)
     const read = await this.load()
     if (token !== this.waitToken) return
-    if ((result.expired || result.stopped) && read) {
+    if (result.expired && read) {
       const done = changes.filter(c => !result.saved.includes(c) && this.isApplied(c))
-      result = { ...result, saved: [...result.saved, ...done], unsent: (result.unsent ?? []).filter(c => !done.includes(c)) }
-      if (changes.every(c => result.saved.includes(c))) result = { ...result, expired: false, stopped: false }
+      result = { ...result, saved: [...result.saved, ...done] }
+      if (changes.every(c => result.saved.includes(c))) result = { ...result, expired: false }
     }
     if (!result.expired && !result.refused.length) this.clearHold() // everything is accounted for: nothing is waiting at the printer
     // What was saved is no longer staged (and edits made meanwhile stay). A refusal, or a change nobody confirmed, stays staged.
@@ -528,6 +540,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   /** The person stops waiting: nothing is thrown away. Their edits stay staged; the printer may still be confirmed on its screen. */
   stopWaiting () {
     const ask = this.lastAsk
+    if (!ask || !this.canStop) return
     const saveToken = this.waitToken
     const token = ++this.waitToken
     this.stopped = { saveToken, checkToken: token, ask }
@@ -535,10 +548,8 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     this.waiting = false
     this.slowNote = ''
     this.lastAsk = null
-    this.hold(ask?.lives ?? Date.now() + 120000)
-    this.saveNote = ask
-      ? `Stopped waiting. Your edits are still here. This page keeps checking quietly: if someone confirms on the printer in time, the change is applied and you will see it here. ${HELD_NOTE}`
-      : `Stopped waiting. Your edits are still here. ${HELD_NOTE}`
+    this.hold(ask.lives)
+    this.saveNote = `Stopped waiting. Your edits are still here. This page keeps checking quietly: if someone confirms on the printer in time, the change is applied and you will see it here. ${HELD_NOTE}`
     this.load()
     // The quiet check starts once the request in flight has answered (save() above), so one challenge is never polled twice.
   }
@@ -549,7 +560,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
    * doing that, quietly, until the prompt runs out (KAN-9435). A printer
    * switch or leaving the page ends it (waitToken moves on).
    */
-  async keepChecking (ask: PendingAsk, token: number, prior: ApplyResult, changes: Change[]) {
+  async keepChecking (ask: PendingAsk, token: number, changes: Change[]) {
     let outcome: ApplyOutcome
     let checkFailed = false
     try {
@@ -568,8 +579,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
       checkFailed = true
     }
     if (token !== this.waitToken || outcome.kind === 'stopped') return
-    // What this request settled, plus what an earlier one of the same Save had already applied (a printer without the batch route).
-    const result: ApplyResult = { saved: [...prior.saved], refused: [...prior.refused], expired: false, stopped: false, unsent: prior.unsent }
+    const result: ApplyResult = { saved: [], refused: [], expired: false, stopped: false }
     if (outcome.kind === 'saved') result.saved.push(...ask.covers)
     else if (outcome.kind === 'refused') {
       // A mismatch: its prompt is still up, so the hold stays until then.

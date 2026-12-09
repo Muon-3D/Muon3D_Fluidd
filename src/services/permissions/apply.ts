@@ -33,8 +33,6 @@ export interface ApplyResult {
   refused: string[];
   expired: boolean;
   stopped: boolean;
-  /** Changes of this Save that were never sent (a stop ended the run before their turn). Still staged. */
-  unsent?: Change[];
   /** A challenge may still be waiting at the printer until then (ms epoch): do not open another. */
   holdUntil?: number;
 }
@@ -185,8 +183,8 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
     else if (batch.kind === 'refused') { out.refused.push(batch.message); out.holdUntil = batch.holdUntil } else if (batch.kind === 'expired') { out.expired = true; out.holdUntil = batch.holdUntil } else { out.stopped = true; out.holdUntil = batch.holdUntil }
     return out
   }
-  for (const [i, c] of opts.changes.entries()) {
-    if (o.cancelled?.()) { out.stopped = true; out.unsent = opts.changes.slice(i); break }
+  for (const c of opts.changes) {
+    if (o.cancelled?.()) { out.stopped = true; break }
     const path = c.kind === 'knob' ? permissionsPath(opts.managed) : switchPath(opts.managed)
     const r = await runOne(path, { id: c.id, value: c.value }, o, [c])
     if (r.kind === 'saved') out.saved.push(c)
@@ -195,7 +193,6 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
       if (r.kind === 'expired') out.expired = true
       else out.stopped = true
       out.holdUntil = r.holdUntil
-      if (i + 1 < opts.changes.length) out.unsent = opts.changes.slice(i + 1) // never sent: the run ended at this one
       break
     }
   }
@@ -218,23 +215,17 @@ export interface NoteOptions {
  * re-read): it compares what was saved with what was asked for, and says "applied" only when that is all of it.
  */
 export function saveNoteFor (r: ApplyResult, o: NoteOptions = {}): string {
-  const unsent = r.unsent ?? []
-  if (!r.refused.length && !r.expired && !r.stopped && !unsent.length) return o.quiet ? 'Confirmed on the printer. The change was applied.' : 'Saved.'
+  if (!r.refused.length && !r.expired) return o.quiet ? 'Confirmed on the printer. The change was applied.' : 'Saved.'
   const parts: string[] = []
   if (r.saved.length) parts.push(o.total ? `${r.saved.length} of ${o.total} saved.` : `${r.saved.length} saved.`)
   if (r.refused.length) parts.push(r.refused.join(' '))
   const settled = r.saved.length || r.refused.length
-  if ((r.expired || r.stopped) && o.read === false) {
+  if (r.expired && o.read === false) {
     parts.push("Couldn't check the printer, so it isn't known whether the rest was applied. Look at its screen, then reload this page.")
   } else if (r.expired && o.checkFailed) {
     parts.push("Stopped checking: the printer didn't answer. Your edits are still here; check the printer's screen, then Save again.")
   } else if (r.expired) {
-    parts.push(unsent.length ? "The one waiting wasn't confirmed in time." : settled ? "The rest weren't confirmed in time; nothing else changed." : "Nobody confirmed on the printer's screen in time. Nothing changed.")
-  }
-  if (r.stopped && !r.expired) {
-    parts.push('Stopped before the rest were sent. Save again to send them.')
-  } else if (unsent.length) {
-    parts.push(unsent.length === 1 ? "The other wasn't sent; Save again to send it." : `The other ${unsent.length} weren't sent; Save again to send them.`)
+    parts.push(settled ? "The rest weren't confirmed in time; nothing else changed." : "Nobody confirmed on the printer's screen in time. Nothing changed.")
   }
   return parts.join(' ')
 }
