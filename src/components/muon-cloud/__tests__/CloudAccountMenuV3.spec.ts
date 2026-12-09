@@ -22,6 +22,7 @@ vi.mock('../CloudAccountDialog.vue', () => ({ default: { template: '<div />' } }
 vi.mock('../LinkPrinterDialog.vue', () => ({ default: { template: '<div />' } }))
 
 const dispatch = vi.fn()
+const routerPush = vi.fn()
 
 function open (opts: { mode?: string } = {}) {
   return mount(CloudAccountMenu, {
@@ -31,7 +32,7 @@ function open (opts: { mode?: string } = {}) {
         getters: { 'config/getDisplayName': 'M1', 'config/getInstances': [], 'auth/getCurrentUser': null },
         dispatch
       },
-      $router: { push: vi.fn() }
+      $router: { push: routerPush }
     },
     stubs: {
       'v-menu': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /><slot /></div>' },
@@ -45,7 +46,7 @@ function open (opts: { mode?: string } = {}) {
 
 const signIn = (staff_role?: unknown) => { cloud.state.account = { id: 'a', name: 'Sample Person', email: 'sample@example.test', created_at: 1, staff_role } }
 
-afterEach(() => { cloud.state.account = null; dispatch.mockClear(); Vue.config.silent = false })
+afterEach(() => { cloud.state.account = null; dispatch.mockClear(); routerPush.mockClear(); Vue.config.silent = false })
 
 describe('signed out menu (frame 2.8)', () => {
   it('offers a more button and the sign-in card with both ways in', () => {
@@ -64,6 +65,11 @@ describe('signed out menu (frame 2.8)', () => {
     const row = w.find('[data-tid="menu-share"]')
     expect(row.attributes('aria-disabled')).toBe('true')
     expect(row.attributes('data-state')).toBe('locked')
+    expect(row.classes()).toEqual(expect.arrayContaining(['acct-menu__item', 'ams__off']))
+    expect(row.element.tagName).not.toBe('A')
+    row.trigger('click')
+    expect(w.emitted()).toEqual({})
+    expect(routerPush).not.toHaveBeenCalled()
     expect(w.find('[data-tid="account-sign-out"]').exists()).toBe(false)
     expect(w.find('[data-tid="account-forget-device"]').exists()).toBe(false)
     expect(w.find('[data-tid="account-staff-group"]').exists()).toBe(false)
@@ -90,6 +96,11 @@ describe('signed in menu (frame 2.9)', () => {
     expect(card.text()).toContain('Sample Person')
     expect(card.text()).toContain('sample@example.test')
     expect(card.find('[data-tid="account-open"]').text()).toContain('Manage your MUON3D account')
+    const manage = card.find('[data-tid="account-open"]')
+    expect(manage.element.tagName).toBe('A')
+    expect(manage.attributes('href')).toBe('https://accounts.muon3d.com/account')
+    expect(manage.attributes('target')).toBe('_blank')
+    expect(manage.attributes('rel')).toContain('noopener')
     expect(w.find('[data-tid="menu-lock"]').exists()).toBe(false)
     expect(w.find('[data-tid="account-sign-out"]').text()).toBe('Sign out')
     expect(w.find('[data-tid="account-forget-device"]').text()).toBe('Sign out and forget this device')

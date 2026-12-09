@@ -14,7 +14,7 @@ vi.mock('@/services/muon-cloud/activate', () => ({ activationState: { switching:
 
 describe('Sign out and forget this device', () => {
   beforeEach(() => { vi.useFakeTimers(); Object.values(h).forEach(f => f.mockClear()) })
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => { vi.useRealTimers() })
 
   it('ends this browser session, then signs out', async () => {
     h.sessions.mockResolvedValue({ sessions: [{ id: 'a', current: false }, { id: 'b', current: true }] })

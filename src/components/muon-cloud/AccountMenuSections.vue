@@ -402,12 +402,17 @@ export default class AccountMenuSections extends Vue {
     color: var(--m3d-surface);
   }
 
-  .ams__off {
+  /* Locked row: out-specify the global .acct-menu__item hover/focus rules. */
+  .acct-menu__item.ams__off {
     cursor: default;
     opacity: 0.6;
 
-    &:hover {
+    &:hover,
+    &:focus,
+    &:focus-visible,
+    &:active {
       background: transparent;
+      cursor: default;
     }
   }
 

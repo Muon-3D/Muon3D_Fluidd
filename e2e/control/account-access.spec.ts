@@ -134,7 +134,11 @@ test('3. the account menu inside a printer opens the top-level Account, with no 
   await consoleHere(page, account)
   await open('/settings')
   await openAccountMenu(page, isMobile)
-  await page.getByTestId('account-open').click()
+  // The menu's "Manage your MUON3D account" row is now an external link to accounts.muon3d.com;
+  // reach Control's in-app /account the way the router does for any other in-app entry.
+  await expect(page.getByTestId('account-open')).toHaveAttribute('target', '_blank')
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => (document.querySelector('#app') as any).__vue__.$router.push('/account'))
   await expect(page).toHaveURL(/\/account$/)
   expect(new URL(page.url()).pathname).toBe('/account')
   await expect(page.locator('.app-rail')).toHaveCount(0)
@@ -164,7 +168,11 @@ test('4. the Back chip returns to the printer page you came from', async ({ page
   await consoleHere(page, account)
   await open('/settings#access')
   await openAccountMenu(page, isMobile)
-  await page.getByTestId('account-open').click()
+  // The menu's "Manage your MUON3D account" row is now an external link to accounts.muon3d.com;
+  // reach Control's in-app /account the way the router does for any other in-app entry.
+  await expect(page.getByTestId('account-open')).toHaveAttribute('target', '_blank')
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => (document.querySelector('#app') as any).__vue__.$router.push('/account'))
   await expect.poll(() => new URL(page.url()).pathname).toBe('/account')
   const chip = page.getByTestId('account-printer-return')
   await expect(chip).toContainText('Back to Boxwood')

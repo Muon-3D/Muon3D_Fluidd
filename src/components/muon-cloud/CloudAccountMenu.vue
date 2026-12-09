@@ -206,15 +206,17 @@
               <b>{{ account.name }}</b>
               <span>{{ account.email }}</span>
             </span>
-            <router-link
-              :to="accountTo('')"
+            <a
+              :href="accountsAccountUrl"
+              target="_blank"
+              rel="noopener"
               class="acct-card__manage"
               role="menuitem"
               data-tid="account-open"
-              @click.native="menu = false"
+              @click="menu = false"
             >
               Manage your MUON3D account
-            </router-link>
+            </a>
           </div>
           <sign-in-card
             v-else
@@ -351,6 +353,7 @@
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudBaseUrl } from '@/services/muon-cloud/api'
+import { ACCOUNTS_ORIGIN } from '@/services/muon-cloud/accounts'
 import { FLEET_URL, staffMenuItems, staffRole } from '@/services/admin/membership'
 import { reachState, watchCloudReachable } from '@/services/muon-cloud/reachable'
 import { deletionState } from '@/services/muon-cloud/deletion'
@@ -405,6 +408,10 @@ export default class CloudAccountMenu extends Vue {
     } catch {
       return 'control.muon3d.com'
     }
+  }
+
+  get accountsAccountUrl (): string {
+    return `${ACCOUNTS_ORIGIN}/account`
   }
 
   consoleUrl (path: string): string {
