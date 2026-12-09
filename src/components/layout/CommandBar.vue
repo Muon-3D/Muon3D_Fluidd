@@ -306,7 +306,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     }
     const list: Command[] = all
       .filter(command => command.id !== 'go-library')
-      .map(command => ({ ...command, group: group(command) }))
+      .map(command => ({ ...command, group: group(command), suggested: command.suggested || command.id === 'keys' }))
     if (helpEnabled()) {
       list.push({ id: 'help', group: 'Help', label: 'Help', words: 'support warranty assistant', icon: 'help', run: () => this.go('/help') })
     }
