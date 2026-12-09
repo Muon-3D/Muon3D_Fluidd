@@ -24,6 +24,11 @@ import {
   type PresetBox
 } from './lights'
 
+/** Database namespaces a printer (by address) answered 404 for. */
+const absentNamespaces = new Set<string>()
+/** Forgets them (a test, or a printer switch). */
+export const forgetAbsentNamespaces = (): void => absentNamespaces.clear()
+
 /** Today's I/O: G-code over the printer's socket (not echoed to the console), the library over Moonraker's HTTP database. */
 export const moonrakerTransport: LightsTransport = {
   // A refused script resolves to undefined (the socket reports the error itself): that is a refusal here.
@@ -32,7 +37,21 @@ export const moonrakerTransport: LightsTransport = {
     if (answer === undefined) throw new Error('The printer did not take the script')
   },
   dbRead: async namespace => {
-    const response = await httpClientActions.serverDatabaseItemGet<Record<string, unknown>>(namespace)
+    // KAN-9449: Moonraker answers 404 "Namespace ... not found" for a namespace nothing has written, which is the
+    // normal state of an older image (and of a new printer). That is "no library yet", not an error: empty, and
+    // not asked again on this page.
+    const absentKey = `${String(Vue.$httpClient?.defaults?.baseURL ?? '')}|${namespace}`
+    if (absentNamespaces.has(absentKey)) return {}
+    let response
+    try {
+      response = await httpClientActions.serverDatabaseItemGet<Record<string, unknown>>(namespace)
+    } catch (error) {
+      if ((error as { response?: { status?: number } } | null)?.response?.status === 404) {
+        absentNamespaces.add(absentKey)
+        return {}
+      }
+      throw error
+    }
     const value = response.data?.result?.value
     return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
   },

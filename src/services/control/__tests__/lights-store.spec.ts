@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { CHANGE_REFUSED, LightsStore, moonrakerTransport, SAVE_REFUSED, SAVE_UNREACHED } from '../lights-store'
-import { BUILTIN_PRESETS, LED_MODE_CAPABILITIES, type LightsBackend, type LightsLibrary } from '../lights'
+import Vue from 'vue'
+import { httpClientActions } from '@/api/httpClientActions'
+import { CHANGE_REFUSED, LightsStore, forgetAbsentNamespaces, moonrakerTransport, SAVE_REFUSED, SAVE_UNREACHED } from '../lights-store'
+import { BUILTIN_PRESETS, LED_MODE_CAPABILITIES, LedModeBackend, type LightsBackend, type LightsLibrary } from '../lights'
 
 const socket = vi.hoisted(() => ({ printerGcodeScript: vi.fn() }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: socket }))
@@ -106,5 +108,42 @@ describe('the printer transport', () => {
   it('negative control: a script that ran is not a failure', async () => {
     socket.printerGcodeScript.mockResolvedValueOnce({ result: 'ok' })
     await expect(moonrakerTransport.gcode('LED_MODE MODE=off')).resolves.toBeUndefined()
+  })
+})
+
+describe('a namespace the printer does not have (KAN-9449)', () => {
+  const notFound = () => Object.assign(new Error('Request failed with status code 404'), { response: { status: 404, data: { error: { message: 'Namespace muon_lights not found' } } } })
+  const read = vi.fn()
+  afterEach(() => { read.mockReset(); forgetAbsentNamespaces() })
+
+  function useDatabase () {
+    ;(httpClientActions as any).serverDatabaseItemGet = read
+    ;(Vue as any).$httpClient = { defaults: { baseURL: 'http://newt.local' } }
+  }
+
+  it('reads as empty, and is not asked again', async () => {
+    useDatabase()
+    read.mockRejectedValue(notFound())
+    await expect(moonrakerTransport.dbRead('muon_lights')).resolves.toEqual({})
+    await expect(moonrakerTransport.dbRead('muon_lights')).resolves.toEqual({})
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives the lights their default library and a ready screen', async () => {
+    useDatabase()
+    read.mockRejectedValue(notFound())
+    const store = new LightsStore(new LedModeBackend(moonrakerTransport))
+    await store.ensureLibrary()
+    expect(store.state.libraryState).toBe('ready')
+    expect(store.presets.length).toBeGreaterThan(0)
+  })
+
+  it('negative control: a server error or a dropped connection still fails, and is asked again', async () => {
+    useDatabase()
+    read.mockRejectedValueOnce(Object.assign(new Error('500'), { response: { status: 500 } })).mockRejectedValueOnce(new Error('Network Error'))
+    await expect(moonrakerTransport.dbRead('muon_lights')).rejects.toThrow('500')
+    await expect(moonrakerTransport.dbRead('muon_lights')).rejects.toThrow('Network Error')
+    read.mockResolvedValueOnce({ data: { result: { value: { presets: [] } } } })
+    await expect(moonrakerTransport.dbRead('muon_lights')).resolves.toEqual({ presets: [] })
   })
 })
