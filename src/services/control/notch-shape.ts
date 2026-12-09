@@ -80,11 +80,57 @@ export function outlinePath (outline: Outline, project: (x: number, y: number) =
   return `M${(pts as Array<{ x: number, y: number }>).map(p => `${Math.round(p.x * 10) / 10} ${Math.round(p.y * 10) / 10}`).join('L')}Z`
 }
 
-/** How many edges of the outline the straight path a-b crosses (a path that only leaves a shape it starts in crosses one). */
-export function edgesCrossed (a: XY, b: XY, outline: Outline): number {
-  let n = 0
-  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
-    if (segmentsIntersect(a, b, outline[i], outline[j])) n++
+/** Distance from a point to the outline's edges (0 on an edge). */
+function edgeDistance (p: XY, outline: Outline): number {
+  let d = Infinity
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) d = Math.min(d, distToSegment(p, outline[i], outline[j]))
+  return d
+}
+
+/** Signed distance to the closed shape: negative inside, 0 on an edge or vertex, positive outside. */
+export function signedDistance (p: XY, outline: Outline): number {
+  const d = edgeDistance(p, outline)
+  return d <= 1e-9 ? 0 : pointInOutline(p, outline) ? -d : d
+}
+
+/** Sampling step along a path, mm. Distances change by at most this per step, so a touch cannot slip between samples by more than it. */
+const STEP_MM = 0.05
+
+/** A head inside the shape may take a way out whose length inside is at most this many times its depth (distance to the nearest edge). */
+const OUT_FACTOR = 2
+
+/**
+ * Is the straight move a-b only a way AWAY from the outline, for a head that starts inside it, on its edge or within
+ * `pad` mm of it? A closed-set test (touching, running along an edge and passing a vertex all count), deliberately not
+ * ray casting or edge-crossing counts, which let a move run across the whole shape:
+ * - the end must be clear of the outline by more than `pad`;
+ * - from the edge or outside, the signed distance never decreases and the closed shape is never touched again;
+ * - from inside, the way out must reach the open air within OUT_FACTOR times the head's depth (a short way out, not a
+ *   run across the shape), and after that the signed distance never decreases and the shape is never touched again.
+ */
+export function leavesOutline (a: XY, b: XY, outline: Outline, pad: number): boolean {
+  if (signedDistance(b, outline) <= pad) return false
+  const eps = 1e-6
+  const length = Math.hypot(b[0] - a[0], b[1] - a[1])
+  const start = signedDistance(a, outline)
+  const n = Math.max(1, Math.ceil(length / STEP_MM))
+  let prev = start
+  let outside = start >= -eps
+  for (let k = 1; k <= n; k++) {
+    const t = k / n
+    const v = signedDistance([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], outline)
+    if (!outside) {
+      if (v < -eps) { prev = v; continue }
+      // Out of the shape's interior: it must have been a short way.
+      if (length * t > -start * OUT_FACTOR + STEP_MM) return false
+      outside = true
+      prev = v
+      continue
+    }
+    if (v < prev - eps) return false
+    if (start >= -eps && v <= eps) return false
+    if (start < -eps && v <= eps && prev > eps) return false
+    prev = v
   }
-  return n
+  return outside
 }

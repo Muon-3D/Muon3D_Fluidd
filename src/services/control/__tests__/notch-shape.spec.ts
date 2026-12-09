@@ -142,9 +142,59 @@ describe('the planner keeps out of the real outline, and Klipper\'s rectangle st
     expect(planMove({ x: 150, y: 3, z: 10 }, { x: 132, y: 3, z: 10 }, noGo, LIMITS, 0, true, false).ok).toBe(false)
   })
 
-  it('lets a head that is already in the outcrop area move out, not across', () => {
+  it('lets a head that is already in the outcrop area move straight out, and only that', () => {
+    expect(planMove({ x: 113, y: 5, z: 50 }, { x: 113, y: 40, z: 50 }, noGo, LIMITS).ok).toBe(true)
     expect(planMove({ x: 132, y: 3, z: 10 }, { x: 160, y: 30, z: 10 }, noGo, LIMITS).ok).toBe(true)
     expect(planMove({ x: 132, y: 3, z: 10 }, { x: 100, y: 3, z: 10 }, noGo, LIMITS).ok).toBe(false)
+  })
+
+  it('refuses a move that starts in, on or beside the outcrop and runs ACROSS it (edge, vertex and collinear cases along y=0)', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    const moves: Array<[number, number, number, number]> = [
+      [96, 1, 145, 1], // inside, across the whole outcrop
+      [93, 0, 140, 0], // collinear with the y=0 edge, ends on vertices
+      [100, 0, 145, 0], // starts on the edge, along it
+      [94.505, 0, 137.679, 0], // vertex to vertex
+      [137.679, 0, 94.505, 0],
+      [100, 0, 100, 5], // from the edge into the shape
+      [96, 1, 96, 6], // deeper in
+      [92.5, 0.5, 140, 0.5] // starts in the margin, across
+    ]
+    for (const z of [1, 50, 160]) {
+      for (const noGoCfg of [noGo, bare]) {
+        for (const [x0, y0, x1, y1] of moves) {
+          expect(planMove({ x: x0, y: y0, z }, { x: x1, y: y1, z }, noGoCfg, LIMITS).ok, `(${x0},${y0}) to (${x1},${y1}) Z ${z}`).toBe(false)
+        }
+      }
+    }
+  })
+
+  it('allows every straight-out move from the edge, a vertex and the margin, for every direction away', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    // From the outline's top (y ~ 11 at x 113) straight up, and from beside the right end straight right.
+    for (const [x0, y0, x1, y1] of [[113, 5, 113, 40], [113, 11, 113, 40], [113, 12.5, 113, 40], [139, 3, 170, 3], [139, 3, 170, 20]] as const) {
+      expect(planMove({ x: x0, y: y0, z: 50 }, { x: x1, y: y1, z: 50 }, bare, LIMITS).ok, `(${x0},${y0}) to (${x1},${y1})`).toBe(true)
+    }
+  })
+
+  it('treats ordinary outside-to-outside moves by whether they cross: refused when they cross, allowed when they clear', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    for (const [x0, y0, x1, y1, ok] of [
+      [150, 3, 80, 3, false], [150, 5, 90, 5, false], [150, 0.5, 90, 0.5, false], [150, 10, 100, 10, false], [90, 20, 150, 0, false],
+      [150, 30, 80, 30, true], [150, 14, 80, 14, true], [150, 20, 90, 12.9, true], [60, 5, 60, 80, true]
+    ] as const) {
+      expect(planMove({ x: x0, y: y0, z: 50 }, { x: x1, y: y1, z: 50 }, bare, LIMITS).ok, `(${x0},${y0}) to (${x1},${y1})`).toBe(ok)
+    }
+  })
+
+  it('property: along y=0 no start on or in the outcrop may run across a long span of it', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    for (let x0 = 94.5; x0 <= 137; x0 += 1.5) {
+      for (const y of [0, 0.5, 1]) {
+        if (x0 <= 117) expect(planMove({ x: x0, y, z: 50 }, { x: 150, y, z: 50 }, bare, LIMITS).ok, `(${x0},${y}) to the right`).toBe(false)
+        if (x0 >= 115) expect(planMove({ x: x0, y, z: 50 }, { x: 90, y, z: 50 }, bare, LIMITS).ok, `(${x0},${y}) to the left`).toBe(false)
+      }
+    }
   })
 
   it('refuses a trackpad drag step (planXYMove) onto the outcrop at any Z', () => {

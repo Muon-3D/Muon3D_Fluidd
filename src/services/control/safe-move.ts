@@ -25,7 +25,7 @@
  * which send moves directly, are no longer mounted by any page.)
  */
 import Vue from 'vue'
-import { edgesCrossed, nearOutline, pathNearOutline, pointInOutline, type Outline } from './notch-shape'
+import { leavesOutline, nearOutline, pathNearOutline, type Outline } from './notch-shape'
 
 export interface NoGoRegion {
   min: [number, number]
@@ -120,7 +120,8 @@ export function readNoGo (bedMesh: Record<string, unknown> | undefined | null, s
   const tolerance = Number(bedMesh.no_go_boundary_tolerance ?? 0)
   const rawZ = bedMesh.no_go_traverse_z
   const z = rawZ === null || rawZ === undefined || (typeof rawZ === 'string' && rawZ.trim() === '') ? NaN : Number(rawZ)
-  const traverseZ = Number.isFinite(z) && z > 0 ? z : Infinity
+  // Never below the slicer's notch ceiling (when the outlines are given): Klipper's value can only raise it.
+  const traverseZ = Number.isFinite(z) && z > 0 ? (Number.isFinite(notchZ) ? Math.max(z, notchZ) : z) : Infinity
   if (!Number.isFinite(tolerance) || tolerance < 0) return 'invalid'
   return { regions, tolerance, traverseZ, ...(shapes.length ? { shapes } : {}), ...(fullHeight.length ? { fullHeight } : {}) }
 }
@@ -365,9 +366,9 @@ export function planMove (
     // Full height, at any Z: a move may not end in the outcrop or cross it. A head already beside it may leave (it is not trapped).
     const start: [number, number] = [from.x, from.y]
     const end: [number, number] = [to.x, to.y]
-    const startIn = full.some(o => nearOutline(start, o, pad))
     if (full.some(o => nearOutline(end, o, pad))) return { ok: false, reason: OUTCROP_REFUSAL }
-    const bad = startIn ? full.some(o => edgesCrossed(start, end, o) > (pointInOutline(start, o) ? 1 : 0)) : full.some(o => pathNearOutline(start, end, o, pad))
+    // Per outline: a head in or beside it may only go away from it (closed-set test); otherwise the path must clear it by the margin.
+    const bad = full.some(o => nearOutline(start, o, pad) ? !leavesOutline(start, end, o, pad) : pathNearOutline(start, end, o, pad))
     if (bad) return { ok: false, reason: OUTCROP_REFUSAL }
   }
   if (!zHomed) {
