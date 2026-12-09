@@ -278,8 +278,12 @@ export default class SuiteSelector extends Vue {
   white-space: nowrap;
 }
 
+.suite {
+  --suite-mark-size: 18px;
+}
+
 .suite__mark {
-  font: 18px/1 var(--m3d-font-display);
+  font: var(--suite-mark-size)/1 var(--m3d-font-display);
 }
 
 .suite__rule {
@@ -293,7 +297,8 @@ export default class SuiteSelector extends Vue {
 .suite__product {
   // KAN-9262: CONTROL in caps, in the MUON3D brand font, accent teal.
   color: var(--m3d-accent-text);
-  font: 16px/1 var(--m3d-font-display);
+  // Exactly MUON3D's size (--suite-mark-size): the same face at the same size has the same cap height (Jack, 9 Dec).
+  font: var(--suite-mark-size)/1 var(--m3d-font-display);
   text-transform: uppercase;
 }
 
@@ -445,9 +450,8 @@ export default class SuiteSelector extends Vue {
 @media (max-width: 599px) {
   .suite-switcher { margin: 0 auto 0 0; }
   .suite { padding: 0; }
-  .suite__mark { font-size: 15px; }
-  // CONTROL in Krona One caps is wide: 11px from 400 px up, and below that, with Sign-in beside it, MUON3D stands alone.
-  .suite__product { font-size: 11px; }
+  .suite { --suite-mark-size: 15px; }
+  // CONTROL is MUON3D's size. In Krona One caps it is wide, so below 380 px (and below 400 px with Sign-in beside it) MUON3D stands alone.
   .suite__rule { height: 11.5px; margin: 0 8px 0 9px; }
   .suite .suite__chevron { opacity: 0.6; }
 }

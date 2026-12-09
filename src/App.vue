@@ -10,6 +10,8 @@
     }"
     :style="showRail ? { '--muon-rail-width': `${railWidth}px` } : undefined"
   >
+    <app-banner v-if="!managedConsoleRoute" />
+
     <app-rail v-if="showRail" />
 
     <app-bar v-if="!managedConsoleRoute" />
@@ -1078,8 +1080,9 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     color: var(--m3d-text);
   }
 
+  // The shell paints the page colour, so the banner behind the bar shows through the content area.
   .muon-main {
-    background: var(--m3d-bg);
+    background: transparent;
   }
 
   .muon-content {

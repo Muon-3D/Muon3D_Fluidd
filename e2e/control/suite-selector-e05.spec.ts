@@ -203,14 +203,15 @@ test.describe('cloud', () => {
       await expect(page.locator('.suite__rule')).toBeHidden()
       return
     }
-    expect(product.size).toBe('16px')
+    // Jack, 9 Dec: CONTROL is exactly MUON3D's size.
+    expect(product.size).toBe(mark.size)
     // KAN-9262: CONTROL is caps in the MUON3D display font (Krona One, one weight), in the accent.
     expect(product.weight).toBe('400')
     expect(product.transform).toBe('uppercase')
     expect(product.family).toMatch(/^["']?Krona One["']?(?:,|$)/)
     expect(product.family).toBe(mark.family)
     expect(Math.abs(mark.baseline - product.baseline)).toBeLessThanOrEqual(1)
-    expect(Math.abs(mark.capHeight - product.capHeight)).toBeLessThanOrEqual(1)
+    expect(Math.abs(mark.capHeight - product.capHeight)).toBeLessThanOrEqual(0.5)
     expect(Math.abs(ruleHeight - 0.77 * parseFloat(mark.size))).toBeLessThanOrEqual(1)
     expect(Math.abs(before - 11)).toBeLessThanOrEqual(1)
     expect(Math.abs(after - 10)).toBeLessThanOrEqual(1)
@@ -335,7 +336,7 @@ test.describe('cloud', () => {
       await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
       for (const width of [390, 375, 360, 320]) {
         await page.setViewportSize({ width, height: 844 })
-        for (const id of ['command-bar-open', 'notices-bell', 'theme-toggle', 'topbar-sign-in']) {
+        for (const id of ['command-bar-open', 'topbar-more', 'topbar-sign-in']) {
           await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 })
         }
       }

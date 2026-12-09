@@ -1,16 +1,64 @@
 <template>
   <div class="muon-account">
     <!-- No Muon3D service reachable (a printer's hotspot has no internet): its sign-in could only fail. -->
-    <app-btn
-      v-if="!account && !printerUser && cloudReachable"
-      small
-      outlined
-      class="muon-account__sign-in"
-      data-tid="topbar-sign-in"
-      @click="dialog = true"
-    >
-      Sign in
-    </app-btn>
+    <template v-if="!account && !printerUser && cloudReachable">
+      <!-- Storyboard v3 (2.8): a filled Sign in, then the ... menu (its body is the menu rebuild's). -->
+      <app-btn
+        small
+        :outlined="!v3"
+        :color="v3 ? 'primary' : undefined"
+        class="muon-account__sign-in"
+        :class="{ 'muon-account__sign-in--filled': v3 }"
+        data-tid="topbar-sign-in"
+        @click="dialog = true"
+      >
+        Sign in
+      </app-btn>
+      <v-menu
+        v-if="v3"
+        v-model="moreMenu"
+        bottom
+        left
+        offset-y
+        nudge-bottom="8"
+        min-width="320"
+        max-width="352"
+        content-class="muon-account__menu"
+      >
+        <template #activator="{ on, attrs }">
+          <button
+            type="button"
+            class="muon-account__more"
+            :class="{ 'muon-account__more--open': moreMenu }"
+            aria-label="More"
+            data-tid="topbar-more"
+            v-bind="attrs"
+            v-on="on"
+          >
+            <frame-icon name="more" />
+          </button>
+        </template>
+        <div
+          class="acct-menu"
+          role="menu"
+          aria-label="More"
+          data-tid="more-menu"
+        >
+          <button
+            type="button"
+            class="acct-menu__item"
+            role="menuitem"
+            data-tid="account-keys"
+            @click="moreMenu = false; openKeys()"
+          >
+            <frame-icon
+              name="keyboard"
+              small
+            />Keyboard shortcuts<span class="acct-menu__key">?</span>
+          </button>
+        </div>
+      </v-menu>
+    </template>
 
     <v-menu
       v-else-if="account || printerUser"
@@ -351,6 +399,7 @@
 
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
+import { controlHomeV3 } from '@/services/flags'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudBaseUrl } from '@/services/muon-cloud/api'
 import { ACCOUNTS_ORIGIN } from '@/services/muon-cloud/accounts'
@@ -394,8 +443,14 @@ export default class CloudAccountMenu extends Vue {
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
   menu = false
+  moreMenu = false
   passwordDialog = false
   helpUrl = Globals.DOCS_ROOT
+
+  /** Storyboard v3: Control's own (hosted) pages. */
+  get v3 (): boolean {
+    return controlHomeV3(this.$store.getters['config/getHostConfig'])
+  }
 
   /** Not the console's page: passkeys, its cookie and the Library's CORS don't reach here. */
   get printerPage (): boolean {
@@ -585,6 +640,23 @@ export default class CloudAccountMenu extends Vue {
 
   .muon-account__avatar--open {
     box-shadow: 0 0 0 2px var(--m3d-accent);
+  }
+
+  // The ... trigger: the avatar's 40 px square, quiet until hovered.
+  .muon-account__more {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    color: var(--m3d-text-muted);
+
+    &:hover,
+    &--open {
+      background: var(--m3d-hover);
+      color: var(--m3d-text);
+    }
   }
 
   .muon-account__initials {

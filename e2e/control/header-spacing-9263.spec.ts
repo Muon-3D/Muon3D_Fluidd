@@ -6,30 +6,17 @@
  * has notices, and the toggle is pulled 6 px toward it. Without the bell the toggle is the first item in the actions
  * (on desktop the search box is outside them), Sign-in is its only neighbour, and nothing pulls it.
  * - signed in: the bell is on the left (asserted);
- * - signed out with no printer in config.json (`endpoints: []`): no bell (asserted), the one deterministic case;
  * - signed out with a printer known: the bell comes and goes with the printer's notices, so whichever shows is measured.
+ * Control's own pages (hosted) have no toggle and no bell: header-chrome-9484a.spec.ts.
  */
-import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 
-/** No printer known to Control: no mock printer in config.json, so no bell when signed out. */
-async function withNoPrinters (page: Page) {
-  await page.route('**/config.json', async route => {
-    const response = await route.fetch()
-    const config = await response.json()
-    config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
-    config.endpoints = []
-    await route.fulfill({ response, json: config })
-  })
-}
-
+// Only a printer's own origin has the light/dark toggle in the bar now: Control's own pages moved it into the menu
+// (KAN-9484), so these cases are served by the printer.
 const cases = [
-  { name: 'printer-served, signed out', printerHosted: true, signedIn: false, noPrinters: false, bell: null },
-  { name: 'printer-served, signed in', printerHosted: true, signedIn: true, noPrinters: false, bell: true },
-  { name: 'hosted with a printer, signed out', printerHosted: false, signedIn: false, noPrinters: false, bell: null },
-  { name: 'hosted with a printer, signed in', printerHosted: false, signedIn: true, noPrinters: false, bell: true },
-  { name: 'hosted, signed out, no printer', printerHosted: false, signedIn: false, noPrinters: true, bell: false }
+  { name: 'printer-served, signed out', printerHosted: true, signedIn: false, bell: null },
+  { name: 'printer-served, signed in', printerHosted: true, signedIn: true, bell: true }
 ]
 
 for (const c of cases) {
@@ -38,8 +25,7 @@ for (const c of cases) {
 
     test('the theme toggle has the same visible space either side', async ({ page, isMobile }) => {
       test.skip(isMobile, 'the phone bar squeezes its gaps to fit')
-      if (c.noPrinters) await withNoPrinters(page)
-      else if (c.printerHosted) await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      if (c.printerHosted) await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
       await page.goto('/')
       await ready(page)
       await expect(page.getByTestId('theme-toggle')).toBeVisible()
@@ -74,16 +60,15 @@ for (const c of cases) {
       const why = JSON.stringify(sides)
       expect(sides.overflow, why).toBeLessThanOrEqual(0)
       expect(sides.after, why).not.toBeNull()
-      expect(sides.after!, why).toBeGreaterThanOrEqual(6)
+      // One 12 px gap: 8 px between items plus the 4 px inset of the avatar or Sign-in (at 1280 px).
+      expect(sides.after!, why).toBeCloseTo(12, 0)
       if (c.bell ?? (sides.left ?? '').includes('muon-notices__bell')) {
         expect(sides.first, why).toBe(false)
         expect(Math.abs(sides.before! - sides.after!), why).toBeLessThanOrEqual(1)
       } else {
-        // Nothing to the toggle's left inside the actions (the box is outside them), and no pull on the toggle.
         // Nothing to the toggle's left inside the actions (the search box is outside them), and no pull on it.
         expect(sides.first, why).toBe(true)
         expect(sides.before, why).toBeNull()
-        await expect(page.getByTestId('theme-toggle')).toHaveCSS('margin-left', '0px')
         await expect(page.getByTestId('theme-toggle')).toHaveCSS('margin-left', '0px')
       }
       if (!c.signedIn) expect(sides.signInMargin, why).toBe('4px')
