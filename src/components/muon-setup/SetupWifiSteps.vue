@@ -1,8 +1,50 @@
 <template>
   <div class="muon-setup-steps">
+    <!-- The printer answered, but its software has no set-up (a 404): say so, as /setup does. -->
+    <setup-step-card
+      v-if="unavailable"
+      :flat="overBluetooth"
+      title="This printer can't be set up from a phone yet."
+      data-tid="setup-unavailable"
+    >
+      <p class="muon-setup-steps__muted">
+        Its software is older than phone setup. Finish setting it up on its screen, or open its page.
+      </p>
+      <a
+        class="muon-setup-steps__link"
+        :href="printerPageUrl"
+        data-tid="setup-unavailable-open"
+      >Open the printer's page</a>
+    </setup-step-card>
+
+    <!-- S0 Connecting: nothing heard from the printer yet (never the S9 card below) -->
+    <setup-step-card
+      v-else-if="screen === 'S0'"
+      :flat="overBluetooth"
+      title="Connecting to your printer…"
+      :sub="waitedLong ? waitedHint : ''"
+      data-tid="setup-connecting"
+    >
+      <v-progress-circular
+        indeterminate
+        size="20"
+        width="2"
+      />
+      <p
+        v-if="waitedLong"
+        class="muon-setup-steps__muted"
+        data-tid="setup-connecting-hint-open"
+      >
+        <a
+          class="muon-setup-steps__link"
+          :href="printerPageUrl"
+        >Open the printer's page</a>
+      </p>
+    </setup-step-card>
+
     <!-- S1 Start (05 §3) -->
     <setup-step-card
-      v-if="screen === 'S1'"
+      v-else-if="screen === 'S1'"
       :eyebrow="eyebrow"
       :flat="overBluetooth"
       :title="`Set up ${display}`"
@@ -728,6 +770,9 @@ const READY_TITLES: Record<string, string> = {
   load_filament: 'Load filament'
 }
 
+/** The printer has been silent this long: the Connecting card adds what to check. */
+const CONNECTING_HINT_AFTER_MS = 15000
+
 const JOIN_PHASES = ['saving', 'associating', 'authenticating', 'dhcp', 'internet_check', 'update_check']
 
 /**
@@ -745,6 +790,36 @@ export default class SetupWifiSteps extends Vue {
 
   @Prop({ type: Boolean, default: false })
   readonly overBluetooth!: boolean
+
+  /**
+   * The person already pressed Start on the page around this one (the new-printer
+   * start page): press this step's Start for them, once, when it first shows.
+   */
+  @Prop({ type: Boolean, default: false })
+  readonly autoStart!: boolean
+
+  private autoStarted = false
+  private gone = false
+  private cancelAutoWait: (() => void) | null = null
+  private hintTimer: ReturnType<typeof setTimeout> | null = null
+  /** The printer has stayed silent for a while: say what to check. */
+  waitedLong = false
+
+  get unavailable (): boolean {
+    return setupState.unavailable && !this.state
+  }
+
+  get waitedHint (): string {
+    const ssid = this.state?.hotspot?.ssid
+    return ssid
+      ? `Make sure this device is still on the Wi-Fi network ${ssid}.`
+      : 'Make sure this device is still on the same Wi-Fi network as the printer.'
+  }
+
+  /** The printer's own page: a plain link that loads Control fresh, as /setup's "Open" does. */
+  get printerPageUrl (): string {
+    return new URL(import.meta.env.BASE_URL || '/', window.location.href).href
+  }
 
   networks: SetupNetwork[] = []
   cable: string | null = null
@@ -950,15 +1025,63 @@ export default class SetupWifiSteps extends Vue {
   @Watch('screen', { immediate: true })
   onScreen (screen: ScreenId, before?: ScreenId) {
     if (screen === 'S3' && before !== 'S3') this.scan(true)
+    this.maybeAutoStart()
   }
 
+  /** The page around this one may say "start" only once it knows this is the right printer. */
+  @Watch('autoStart')
+  onAutoStart (on: boolean) {
+    if (on) this.maybeAutoStart()
+    else this.cancelAutoWait?.()
+  }
+
+  maybeAutoStart () {
+    if (this.screen === 'S1' && this.autoStart && !this.autoStarted) {
+      this.autoStarted = true
+      this.startWhenReady()
+    }
+  }
+
+  beforeDestroy () {
+    this.gone = true
+    this.cancelAutoWait?.()
+    if (this.hintTimer !== null) clearTimeout(this.hintTimer)
+  }
+
+  private optionsLoaded: Promise<unknown> = Promise.resolve()
+
   created () {
-    this.client.options()
+    this.hintTimer = setTimeout(() => { this.waitedLong = true }, CONNECTING_HINT_AFTER_MS)
+    this.optionsLoaded = Promise.resolve(this.client.options())
       .then(o => {
         this.languages = (o.languages ?? []).map(l => l.code)
         this.readyManifest = o.ready_manifest?.items ?? []
       })
       .catch(() => {})
+  }
+
+  /** Start for the person: after the language list has loaded, but never waiting on it for long. */
+  async startWhenReady () {
+    this.busy = true
+    // The immediate `screen` watcher runs before created(): let it set `optionsLoaded` first.
+    await Promise.resolve()
+    let timer: ReturnType<typeof setTimeout> | null = null
+    await Promise.race([
+      this.optionsLoaded,
+      new Promise<void>(resolve => {
+        timer = setTimeout(resolve, 2000)
+        this.cancelAutoWait = () => { if (timer !== null) clearTimeout(timer); resolve() }
+      })
+    ])
+    if (timer !== null) clearTimeout(timer)
+    this.cancelAutoWait = null
+    // Gone, or the page around this one took its "start" back (a mismatch): claim nothing.
+    if (this.gone || !this.autoStart) {
+      this.busy = false
+      this.autoStarted = false
+      return
+    }
+    await this.start()
   }
 
   countryName (code: string | null): string {

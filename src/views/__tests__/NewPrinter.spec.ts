@@ -34,6 +34,7 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetSetupState()
+    client.get.mockImplementation(async () => null)
     // No answer from a printer unless a test gives one.
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
   })
@@ -160,5 +161,84 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
     wrapper.destroy()
     expect(client.stop).toHaveBeenCalledTimes(1)
+  })
+
+  const identityOk = (suffix: string) => vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ result: { suffix } }) }))
+  const settled = async (wrapper: ReturnType<typeof mountPage>) => {
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    await wrapper.vm.$nextTick()
+  }
+  const completeState = () => client.get.mockImplementation(async () => {
+    setupState.state = { state: 'complete', printer: { name: 'Walnut' } } as never
+    return setupState.state as never
+  })
+
+  it('an already set-up printer, once the identity matches, shows the walkthrough (set-up done), not Start set-up', async () => {
+    identityOk('8987')
+    completeState()
+    const wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(true)
+  })
+
+  it('a set-up printer does not show its done card before the identity matches, or for another printer', async () => {
+    completeState()
+    let wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(false)
+    identityOk('367a')
+    wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(true)
+  })
+
+  it('the done slot is an Open <name> link to the printer', async () => {
+    setupState.state = { state: 'complete', printer: { name: 'Walnut' } } as never
+    identityOk('8987')
+    const wrapper = mount(NewPrinter, {
+      propsData: { id: '8987' },
+      router: new VueRouter(),
+      mocks: { $t: t },
+      stubs: { SetupWifiSteps: { template: '<div><slot name="done" /></div>' }, FrameIcon: true }
+    })
+    await settled(wrapper as never)
+    const open = wrapper.find('[data-tid="new-printer-open"]')
+    expect(open.text()).toBe('Open Walnut')
+    expect(open.attributes('href')).toMatch(/\/$/)
+  })
+
+  describe('auto-start of the walkthrough Start is gated on the identity check', () => {
+    const mountStub = () => mount(NewPrinter, {
+      propsData: { id: '8987' },
+      router: new VueRouter(),
+      mocks: { $t: t },
+      stubs: { SetupWifiSteps: { props: { autoStart: Boolean }, template: '<div :data-auto="String(autoStart)" />' }, FrameIcon: true }
+    })
+    const auto = async (wrapper: ReturnType<typeof mountStub>) => {
+      await wrapper.find('[data-tid="new-printer-start"]').trigger('click')
+      await settled(wrapper as never)
+      return wrapper.find('[data-auto]').attributes('data-auto')
+    }
+
+    it('is on when the identity matches', async () => {
+      identityOk('8987')
+      expect(await auto(mountStub())).toBe('true')
+    })
+
+    it('is off for an unknown identity (no answer): the person presses the walkthrough Start', async () => {
+      expect(await auto(mountStub())).toBe('false')
+    })
+
+    it('is off, and the mismatch shows, when the identity is another printer', async () => {
+      identityOk('367a')
+      const wrapper = mountStub()
+      await settled(wrapper as never)
+      // Start is gone for a mismatch; the walk, if it were open, would not auto-start.
+      expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(true)
+      expect(wrapper.find('[data-auto]').exists()).toBe(false)
+    })
   })
 })

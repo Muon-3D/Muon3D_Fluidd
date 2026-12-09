@@ -9,7 +9,7 @@
 
     <main class="new-printer__body">
       <div
-        v-if="!started"
+        v-if="!showWalk"
         class="new-printer__art"
         data-tid="new-printer-art"
       >
@@ -34,7 +34,7 @@
           {{ $t('app.muon.new_printer.mismatch', { link: serial, printer: knownSuffix.toUpperCase() }) }}
         </p>
 
-        <template v-if="!started">
+        <template v-if="!showWalk">
           <span class="new-printer__eyebrow">{{ $t('app.muon.new_printer.eyebrow') }}</span>
           <h1 class="new-printer__title">
             {{ $t('app.muon.new_printer.title') }}
@@ -111,13 +111,24 @@
           </p>
         </template>
 
-        <!-- Step 1 onward: the same walkthrough /setup runs, on the same service. -->
+        <!-- Step 1 onward (and the done state of a printer that is already set up): the same walkthrough /setup runs, on the same service. -->
         <div
           v-else
           class="new-printer__walk"
           data-tid="new-printer-walk"
         >
-          <setup-wifi-steps :client="client" />
+          <setup-wifi-steps
+            :client="client"
+            :auto-start="identityMatches"
+          >
+            <template #done>
+              <a
+                class="lib-btn lib-btn--pri new-printer__open"
+                :href="printerUrl"
+                data-tid="new-printer-open"
+              >{{ $t('app.muon.setup.open', { name: printerName }) }}</a>
+            </template>
+          </setup-wifi-steps>
         </div>
       </div>
     </main>
@@ -175,6 +186,33 @@ export default class NewPrinter extends Vue {
   readonly from!: string | string[]
 
   started = false
+
+  /** The printer says its set-up is complete: nothing to start, only the way on. */
+  get complete (): boolean {
+    return setupState.state?.state === 'complete'
+  }
+
+  /** The walkthrough shows: set-up started here, or the printer is already set up. */
+  get showWalk (): boolean {
+    return this.started || (this.complete && this.identityMatches)
+  }
+
+  /**
+   * The printer answered, and it is the one this link is for. Only then does set-up start by itself
+   * or show a finished printer: an unknown or other printer waits for the person to press Start.
+   */
+  get identityMatches (): boolean {
+    return this.knownSuffix !== '' && !this.mismatch
+  }
+
+  get printerName (): string {
+    return setupState.state?.printer?.name ?? this.serial
+  }
+
+  /** The printer's own page: a plain link that loads Control fresh, as /setup's "Open" does. */
+  get printerUrl (): string {
+    return new URL(import.meta.env.BASE_URL || '/', window.location.href).href
+  }
 
   get viaHotspot (): boolean {
     return (Array.isArray(this.from) ? this.from[0] : this.from) === 'hotspot'
@@ -260,6 +298,8 @@ export default class NewPrinter extends Vue {
   }
 
   async created () {
+    // A look at the set-up state, so a printer that is already set up shows that and not "Start set-up".
+    Promise.resolve(this.client.get()).catch(() => null)
     // One look at the printer's identity, to check the link is for it. Any
     // error, timeout or missing field leaves the suffix unknown, which allows
     // set-up (hosted, or not on the printer's network).
@@ -425,6 +465,13 @@ export default class NewPrinter extends Vue {
 
 .new-printer__walk {
   align-self: stretch;
+}
+
+.new-printer__open {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
 }
 
 @media (max-width: 899px) {
