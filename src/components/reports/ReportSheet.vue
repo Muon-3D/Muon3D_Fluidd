@@ -231,7 +231,7 @@ import ReportChecklist, { type ChecklistRow } from './ReportChecklist.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import { ReportError, sendReport, signedIn, MAX_NOTE_CHARS } from '@/services/reports/api'
 import { tail } from '@/services/reports/console-ring'
-import { clientEnv, controlVersion, platformString } from '@/services/reports/env'
+import { clientEnv, controlVersion, platformString, printerFirmware } from '@/services/reports/env'
 import { formatBytes, logsSize, type PrinterRef } from '@/services/reports/logs'
 import { lastPrefault, PREFAULT_WINDOW_MS } from '@/services/reports/prefault'
 import { signatureOf } from '@/services/reports/signature'
@@ -311,6 +311,18 @@ export default class ReportSheet extends Vue {
       { tid: 'report-row-error', label: 'Error details', value: this.made ? humanPart(this.made.signature) : 'None (sent from the menu)' },
       { tid: 'report-row-lines', label: 'The last 50 console lines', lines: true }
     ]
+    // Everything the request carries is listed here: the stack trace of the error, the graphics card, the printer's
+    // firmware, the page the person is on, and (signed in) the printer id linked to the account.
+    if (this.made) rows.splice(3, 0, { tid: 'report-row-trace', label: 'Error stack trace', value: 'Redacted, up to 8 frames' })
+    const gpu = clientEnv().gpu
+    if (gpu) rows.push({ tid: 'report-row-gpu', label: 'Graphics', value: gpu })
+    const firmware = printerFirmware()
+    if (firmware) rows.push({ tid: 'report-row-firmware', label: 'Printer firmware', value: firmware })
+    const route = this.routeTemplate()
+    if (route) rows.push({ tid: 'report-row-route', label: 'Current page', value: route })
+    if (signedIn() && this.printer?.id) {
+      rows.push({ tid: 'report-row-printer', label: 'Printer and account', value: `This printer’s id (${this.printer.id}), linked to ${this.account || 'your account'}` })
+    }
     // The pre-fault buffer travels in the logs bundle, so it is named only while the logs are on.
     if (this.snapshot && this.includeLogs) {
       rows.push({ tid: 'report-row-prefault', label: 'Printer events', value: `Last ${Math.round(PREFAULT_WINDOW_MS / 1000)} s before the fault` })
