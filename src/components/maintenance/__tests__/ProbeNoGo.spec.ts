@@ -13,16 +13,17 @@ vi.mock('@/eventBus', () => ({ EventBus: bus }))
 const M1_BED_MESH = { no_go_region_1_min: [75, 0], no_go_region_1_max: [125, 34], no_go_boundary_tolerance: 10, no_go_traverse_z: 6 }
 
 /** ProbeCard on a printer whose head is at real Z `toolZ`, G-code Z `gcodeZ`. */
-function show ({ toolZ = 1, gcodeZ = toolZ, homed = true, settings = { printer: {}, bed_mesh: M1_BED_MESH } as Record<string, unknown> } = {}) {
+function show ({ toolZ = 1, gcodeZ = toolZ, homed = true, head = [20, 150] as [number, number], muon = true, settings = { printer: {}, bed_mesh: M1_BED_MESH } as Record<string, unknown> } = {}) {
   const store = panelStore()
   store.getters['printer/getHomedAxes'] = () => homed
   Vue.set(store.state.printer.printer, 'gcode', { commands: { PROBE_ACCURACY: {} } })
   store.getters['server/componentSupport'] = () => false
+  store.getters['server/isMuonPrinter'] = muon
   store.getters['printer/getProbe'] = { name: 'probe', last_query: false }
   store.getters['printer/getPrinterSettings'] = () => ({ z_offset: 0 })
   const p = store.state.printer.printer
-  p.toolhead.position = [20, 150, toolZ, 0]
-  Vue.set(p.gcode_move, 'gcode_position', [20, 150, gcodeZ, 0])
+  p.toolhead.position = [head[0], head[1], toolZ, 0]
+  Vue.set(p.gcode_move, 'gcode_position', [head[0], head[1], gcodeZ, 0])
   p.configfile.settings = settings
   p.bed_mesh = { profile_name: '' }
   const wrapper = mount(ProbeCard, {
@@ -65,5 +66,62 @@ it('does nothing while the printer config has not loaded', async () => {
   await s.vm.checkAccuracy()
   expect(socket.printerGcodeScript).not.toHaveBeenCalled()
   expect(bus.$emit).toHaveBeenCalledWith(expect.stringContaining('could not be read'), { type: 'warning' })
+  s.wrapper.destroy()
+})
+
+// KAN-9639: the probe move goes through the same keep-out planner as every hand move.
+const OUTCROP_TEXT = /outcrop/
+const withMesh = (min: number[], max: number[]) => ({ printer: {}, bed_mesh: { ...M1_BED_MESH, mesh_min: min, mesh_max: max } })
+// Only the outlines apply on an M1 whose printer.cfg has no no_go keys.
+const OUTLINES_ONLY = (min: number[], max: number[]) => ({ printer: {}, bed_mesh: { mesh_min: min, mesh_max: max } })
+
+it('refuses a probe check whose target is in the outcrop, and sends nothing', async () => {
+  const s = show({ settings: withMesh([100, 2], [110, 6]) })
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  expect(bus.$emit).toHaveBeenCalledWith(expect.stringMatching(OUTCROP_TEXT), { type: 'warning' })
+  s.wrapper.destroy()
+})
+
+it('refuses a probe check whose target is inside the outcrop margin', async () => {
+  // The outcrop's edge near y 1 is x 137.2; the target (139, 1) is outside it but within the 2 mm margin.
+  const s = show({ settings: OUTLINES_ONLY([138, 0], [140, 2]) })
+  expect(s.vm.middle).toEqual([139, 1])
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  expect(bus.$emit).toHaveBeenCalledWith(expect.stringMatching(OUTCROP_TEXT), { type: 'warning' })
+  s.wrapper.destroy()
+})
+
+it('refuses a probe check whose path crosses the outcrop, and sends nothing', async () => {
+  // Head right of the outcrop at y 5, target left of it at the same y: the straight path crosses it.
+  const s = show({ head: [150, 5], toolZ: 50, settings: withMesh([60, 3], [70, 7]) })
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  expect(bus.$emit).toHaveBeenCalledWith(expect.stringMatching(OUTCROP_TEXT), { type: 'warning' })
+  s.wrapper.destroy()
+})
+
+it('refuses on an M1 with no no_go keys too: the outlines still apply', async () => {
+  const s = show({ settings: OUTLINES_ONLY([100, 2], [110, 6]) })
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  expect(bus.$emit).toHaveBeenCalledWith(expect.stringMatching(OUTCROP_TEXT), { type: 'warning' })
+  s.wrapper.destroy()
+})
+
+it('sends the probe check when the target and path are clear', async () => {
+  const s = show({ head: [20, 150], settings: withMesh([90, 60], [110, 100]) })
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).toHaveBeenCalledTimes(1)
+  expect(script()).toMatch(/PROBE_ACCURACY$/)
+  s.wrapper.destroy()
+})
+
+it('behaves as before on a printer with no regions and no outlines', async () => {
+  const s = show({ muon: false, settings: { printer: {}, bed_mesh: { mesh_min: [100, 2], mesh_max: [110, 6] } } })
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).toHaveBeenCalledTimes(1)
+  expect(script().split('\n')).toEqual(['G90', expect.stringMatching(/^G1 X\d+ Y\d+ F6000$/), 'PROBE_ACCURACY'])
   s.wrapper.destroy()
 })

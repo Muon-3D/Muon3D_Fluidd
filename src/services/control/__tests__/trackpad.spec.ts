@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aspectOf, bedFrom, bedToPixel, inNoGo, nudgeTarget, pixelToBed, regionRect } from '../trackpad'
+import { aspectOf, bedFrom, bedToPixel, nudgeTarget, pixelToBed, regionRect } from '../trackpad'
 import { readNoGo } from '../safe-move'
 import { Y_BACK, Y_TOWARD_FRONT } from '@/services/machine/orientation'
 
@@ -63,13 +63,6 @@ it('refuses to map a pick before the trackpad is laid out', () => {
 })
 
 describe('targets', () => {
-  it('knows a target inside the notch, but not one in its tolerance band', () => {
-    expect(inNoGo({ x: 100, y: 10 }, m1)).toBe(true)
-    expect(inNoGo({ x: 130, y: 10 }, m1)).toBe(false)
-    expect(inNoGo({ x: 100, y: 10 }, null)).toBe(false)
-    expect(inNoGo({ x: 100, y: 10 }, 'invalid')).toBe(false)
-  })
-
   it('nudges a target with the arrow keys, up being the back, and keeps it on the bed', () => {
     expect(nudgeTarget({ x: 100, y: 100 }, 10, 0, bed, Y_BACK)).toEqual({ x: 110, y: 100 })
     expect(nudgeTarget({ x: 100, y: 100 }, 0, 1, bed, Y_BACK)).toEqual({ x: 100, y: 100 + Y_BACK })

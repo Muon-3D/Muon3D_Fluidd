@@ -2,7 +2,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import MaintenanceMixin from './maintenance'
 import type { ConsoleEntry } from '@/store/console/types'
 import { bedMiddle, parseProbeAccuracy, probeAccuracyScript, probeVerdict, type ProbeAccuracy } from '@/services/maintenance/model'
-import { meshSpan, readNoGo } from '@/services/control/safe-move'
+import { meshSpan, planMove, readNoGo } from '@/services/control/safe-move'
 import { M1_FULL_HEIGHT_SHAPES, M1_KEEP_OUT_SHAPES, M1_NOTCH_Z } from '@/services/control/notch-shape'
 import { EventBus } from '@/eventBus'
 import { plateCheckNeeded } from '@/services/jobs/plate'
@@ -57,6 +57,11 @@ export default class ProbeAccuracyMixin extends Mixins(MaintenanceMixin) {
     return bedMiddle(mesh?.mesh_min, mesh?.mesh_max, this.axisMin, this.axisMax)
   }
 
+  /** A refused probe move: the same warning other refused moves show, and nothing is sent. */
+  refuseProbe (reason: string) {
+    EventBus.$emit(reason, { type: 'warning' })
+  }
+
   async checkAccuracy () {
     if (!this.canCheck) return
     const target = this.maintenanceTarget
@@ -95,10 +100,20 @@ export default class ProbeAccuracyMixin extends Mixins(MaintenanceMixin) {
       if (!Number.isFinite(toolZ) || !Number.isFinite(gcodeZ)) return
       const clear = noGo.traverseZ + meshSpan(printer.bed_mesh)
       if (toolZ < clear) lift = Math.round((clear - (toolZ - gcodeZ)) * 1000) / 1000
+      // The same keep-out check every hand move goes through (notch, outcrop and their margins): the lift, then the
+      // travel to the middle at the crossing height. A refused move sends nothing and the check does not start.
+      const head = (printer.toolhead?.position as number[] | undefined) ?? []
+      const gcodeHead = (printer.gcode_move?.gcode_position as number[] | undefined) ?? []
+      const offset = [0, 1].map(i => Number(head[i]) - Number(gcodeHead[i]))
+      if (!offset.every(Number.isFinite)) return this.refuseProbe('The head position is not known.')
+      const limits = { min: this.axisMin.slice(0, 3) as [number, number, number], max: this.axisMax.slice(0, 3) as [number, number, number] }
+      const plan = planMove(
+        { x: Number(head[0]), y: Number(head[1]), z: toolZ },
+        { x: this.middle[0] + offset[0], y: this.middle[1] + offset[1], z: Math.max(toolZ, clear) },
+        noGo, limits, meshSpan(printer.bed_mesh), true, true
+      )
+      if (!plan.ok) return this.refuseProbe(plan.reason)
     }
-    // Known gap (KAN-9225 review): the script lifts to the crossing height and travels to the bed middle without asking
-    // the planner about the full-height outcrop (x 94-138, y 0-11), so the path is judged only against the notch. Route it
-    // through planMove with the head's real limits when this check is next touched.
     this.sendGcode(probeAccuracyScript(this.allHomed, this.middle, lift), this.$waits.onProbeAccuracy)
   }
 }

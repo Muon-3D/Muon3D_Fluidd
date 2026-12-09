@@ -12,7 +12,7 @@
  * planner, only when "Move here" is pressed.
  */
 import { colFraction, rowFraction, xAtCol, yAtRow } from '@/services/machine/orientation'
-import type { NoGoConfig, NoGoRegion } from './safe-move'
+import type { NoGoRegion } from './safe-move'
 
 export interface Bed {
   min: [number, number]
@@ -77,12 +77,6 @@ export function regionRect (r: NoGoRegion, bed: Bed, box: Box, pad = 0): Rect {
     width: Math.abs(b.x - a.x),
     height: Math.abs(b.y - a.y)
   }
-}
-
-/** Is a bed point inside any region (not counting the tolerance band)? */
-export function inNoGo (p: Point, noGo: NoGoConfig | null | 'invalid'): boolean {
-  if (!noGo || noGo === 'invalid') return false
-  return noGo.regions.some(r => p.x >= r.min[0] && p.x <= r.max[0] && p.y >= r.min[1] && p.y <= r.max[1])
 }
 
 /**
