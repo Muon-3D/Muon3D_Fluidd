@@ -19,7 +19,14 @@
           :offline="offline || noAccess"
           aria-hidden="true"
         />
-        <b :title="tile.name">{{ tile.name }}</b>
+        <span class="hrow__id">
+          <b :title="tile.name">{{ tile.name }}</b>
+          <span
+            class="tile__detail"
+            data-tid="card-detail"
+            :title="routeDetail"
+          >{{ routeDetail }}</span>
+        </span>
       </a>
     </td>
     <td class="hrow__state">
@@ -243,6 +250,13 @@ export default class HomeListRow extends Vue {
     return this.printing ? this.tile.job?.progress ?? null : null
   }
 
+  /** The line under the name: the card row's own text (how Control reaches the printer, what it is doing), from the same tile fields. */
+  get routeDetail () {
+    if (this.busy) return 'Connecting…'
+    if (this.tile.state === 'printing') return this.tile.label === 'Printing' ? 'Printing' : `Printing · ${this.tile.label}`
+    return this.tile.state === 'ready' ? `Ready · ${this.tile.detail}` : this.tile.detail
+  }
+
   get connecting () {
     return this.busy || (!this.offline && !this.noAccess && ['connecting', 'reconnecting'].includes(this.tile.state))
   }
@@ -313,6 +327,21 @@ export default class HomeListRow extends Vue {
     b { font: 600 15px var(--m3d-font-title); }
     &:focus-visible { outline: 2px solid var(--m3d-focus-ring); outline-offset: 2px; }
     .printer-still { flex: none; width: 44px; }
+  }
+
+  .hrow__id {
+    display: grid;
+    min-width: 0;
+  }
+
+  .tile__detail {
+    max-width: 220px;
+    overflow: hidden;
+    color: var(--m3d-text-muted);
+    font-size: 12px;
+    font-weight: 400;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .hrow__job {

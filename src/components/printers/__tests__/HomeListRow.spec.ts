@@ -55,6 +55,17 @@ describe('HomeListRow (frame 2.10)', () => {
     expect(w.findAll('button').wrappers.map(b => b.text())).not.toContain('Start')
   })
 
+  it('the line under the name is the card row own route detail, with the same test hook', () => {
+    const ready = mountRow(tile('ready', { detail: 'Connected locally' })).find('.tile__detail')
+    expect(ready.text()).toBe('Ready · Connected locally')
+    expect(ready.attributes('data-tid')).toBe('card-detail')
+    expect(mountRow(tile('ready', { detail: '(by address, not encrypted)' })).find('.tile__detail').text())
+      .toBe('Ready · (by address, not encrypted)')
+    expect(mountRow(tile('printing', { label: '43%', job: printingJob })).find('.tile__detail').text()).toBe('Printing · 43%')
+    expect(mountRow(tile('offline')).find('.tile__detail').text()).toBe('Last seen 2 h ago')
+    expect(mountRow(tile('ready'), { busy: true }).find('.tile__detail').text()).toBe('Connecting…')
+  })
+
   it('an offline row says Offline and when it was last seen, and shows no time left', () => {
     const w = mountRow(tile('offline', { job: printingJob }))
     expect(w.find('.tone-pill').text()).toBe('Offline')
