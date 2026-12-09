@@ -7,7 +7,6 @@
  * (or a refreshed session token) asks again.
  */
 import { CloudError, cloudApi, storedToken } from '@/services/muon-cloud/api'
-import Vue from 'vue'
 import { confirmedAccountId, onAccountCleared } from '@/services/muon-cloud/account-events'
 import { LibraryError, MODELS_AUDIENCE, notSignedIn, type AssertionProvider } from './api'
 
@@ -31,12 +30,6 @@ export interface AssertionCacheOptions {
    */
   account?: () => string | null;
   now?: () => number;
-  /**
-   * What the console's answer is about, besides the account: the printer on screen. A 403 from the console (an assertion
-   * asked for a printer no account is linked to, KAN-9450) is final for that account, session and scope: it is kept,
-   * and the next ask is refused the same way without a request. Another printer is asked afresh.
-   */
-  scope?: () => string | null;
 }
 
 /** What the slicer's bridge hands over: the assertion and when it stops working (milliseconds since the epoch). */
@@ -58,8 +51,6 @@ export function createAssertionCache (options: AssertionCacheOptions): Assertion
   let asking: { key: string, promise: Promise<ExpiringAssertion> } | null = null
   // Bumped by every clear: an ask that was started before one never keeps its answer.
   let generation = 0
-  // Console refusals (403) kept for the session, by account, session and scope.
-  const refused = new Map<string, LibraryError>()
 
   /** The account and the session together, or null when either is missing. */
   const keyNow = (): string | null => {
@@ -79,10 +70,6 @@ export function createAssertionCache (options: AssertionCacheOptions): Assertion
     if (kept && kept.key === key && now() < kept.expiresAt - REFRESH_BEFORE_MS) {
       return Promise.resolve({ assertion: kept.assertion, expiresAt: kept.expiresAt })
     }
-    const refusedKey = `${key}
-${options.scope?.() ?? ''}`
-    const known = refused.get(refusedKey)
-    if (known) return Promise.reject(known)
     if (asking && asking.key === key) return asking.promise
     const started = generation
     const mine = {
@@ -95,9 +82,6 @@ ${options.scope?.() ?? ''}`
         // Asked for an account that has left meanwhile: it is answered to whoever asked, never kept for the next.
         if (generation === started && keyNow() === key) kept = { key, ...got }
         return got
-      }, error => {
-        if (error instanceof LibraryError && error.code === 'console' && error.status === 403 && generation === started) refused.set(refusedKey, error)
-        throw error
       }).finally(() => {
         if (asking === mine) asking = null
       })
@@ -114,7 +98,6 @@ ${options.scope?.() ?? ''}`
     },
     clear () {
       generation++
-      refused.clear()
       kept = null
       asking = null
     }
@@ -128,10 +111,6 @@ export async function consoleAssertion (audience: string = MODELS_AUDIENCE): Pro
   } catch (error) {
     if (error instanceof CloudError) {
       if (error.status === 401) throw notSignedIn()
-      // The console refused an assertion for this printer: no account is linked to it. An answer, not a failure: quiet
-      // here (no console error), and the cache does not ask again for this printer. A deletion in grace is the exception
-      // and keeps its own handling.
-      if (error.status === 403 && !error.deletionPending) throw new LibraryError('console', 'This printer is not linked to an account.', 403)
       if (error.status === 0) throw new LibraryError('offline', 'The Muon3D service could not be reached.')
       throw new LibraryError('console', error.message, error.status)
     }
@@ -147,9 +126,7 @@ export const modelsAssertion = createAssertionCache({
   fetch: () => consoleAssertion(),
   session: storedToken,
   // Null while the stored token is not the one /me confirmed for the account on screen (account-events.ts).
-  account: () => confirmedAccountId(storedToken()),
-  // The printer on screen, by the address Fluidd talks to.
-  scope: () => String(Vue.$httpClient?.defaults?.baseURL ?? '') || null
+  account: () => confirmedAccountId(storedToken())
 })
 
 onAccountCleared(() => modelsAssertion.clear())

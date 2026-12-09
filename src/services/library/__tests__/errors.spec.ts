@@ -78,13 +78,6 @@ describe('the Library\'s error codes', () => {
     expect(consoleError.assertion).toHaveBeenLastCalledWith('https://models.example')
   })
 
-  it('a console 403 (a printer no account is linked to, KAN-9450) is a quiet "not linked"; a 500 keeps its own message', async () => {
-    consoleError.assertion.mockRejectedValueOnce(new consoleError.CloudError('Forbidden', 403))
-    await expect(consoleAssertion('https://models.example')).rejects.toMatchObject({ code: 'console', status: 403, message: 'This printer is not linked to an account.' })
-    consoleError.assertion.mockRejectedValueOnce(new consoleError.CloudError('The Muon3D service answered 500.', 500))
-    await expect(consoleAssertion('https://models.example')).rejects.toMatchObject({ code: 'console', status: 500, message: 'The Muon3D service answered 500.' })
-  })
-
   it('is a LibraryError', () => {
     expect(libraryErrorFrom(404, null)).toBeInstanceOf(LibraryError)
   })
