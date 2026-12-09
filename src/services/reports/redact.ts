@@ -14,39 +14,44 @@ export const REDACTED = '[redacted]'
 // (mqttpassword:, wifipassword=, adminpass:, dbpass=, privatekey:, secretkey=).
 // A plural (`tokens`, `api_keys`) and a number after it (`token2=`) count too. `pass` alone: the letters before it
 // (adminpass, dbpass) stay outside the match, which keeps the scan linear.
-const STRONG_WORDS = String.raw`(?:password|passwd|passphrase|psk|token|secret|(?:api|private|secret|access)[_-]?key|pass|credentials?|cookie|session[_-]?id|bssid|serial(?:[ _-]?number)?|canbus[_-]?uuid)s?(?:[_-]?\d+)?`
+const STRONG_WORDS = String.raw`(?:password|passwd|passphrase|passcode|psk|token|secret|(?:api|private|secret|access)[_-]?key|pass|credentials?|cookie|session[_-]?id|bssid|serial(?:[ _-]?number)?|canbus[_-]?uuid|printer[_-]?id)s?(?:[_-]?\d+)?`
 // These count only at a word start or after `_`/`-` (secret_key, x-api-key), so monkey, hotkey and author are left alone.
-const WORD_START_WORDS = String.raw`(?:auth(?:orization|entication)?|ssid|sid|key|session|pwd|pw)s?(?:[_-]?\d+)?`
-// The separator may follow escaped quotes (JSON inside a string: {\"password\":\"x\"}, any depth). A quoted value may hold
-// escaped quotes and must be followed by the end of the line, a space or one of `,;}&]`; if not (`"ab"cd`) it is taken
-// as unquoted. An unquoted value takes the rest of the line here; `keyedReplace` cuts it where a query string or a
-// JSON object ends it.
-const QUOTED = String.raw`\\*"(?:[^"\\\r\n]|\\.)*?\\*"(?=\s|$|[,;}&\]])|\\*'(?:[^'\\\r\n]|\\.)*?\\*'(?=\s|$|[,;}&\]])`
-const ARRAY = String.raw`\[[^\]\r\n]*\](?=\s*(?:$|[,;}&]))`
-const KEY_VALUE = String.raw`(\\*["']?\s*[=:]\s*)(?:(${QUOTED})|(${ARRAY})|([^\r\n]+))`
-const KEYED = new RegExp(String.raw`(${STRONG_WORDS})${KEY_VALUE}`, 'gi')
-const KEYED_START = new RegExp(String.raw`(?<![A-Za-z])(${WORD_START_WORDS})${KEY_VALUE}`, 'gi')
-const KEYED_CAMEL = new RegExp(String.raw`(?<=[a-z])(Password|Passphrase|Psk|Token|Secret|ApiKey|Key|Ssid|Credentials?|SessionId)${KEY_VALUE}`, 'g')
+const WORD_START_WORDS = String.raw`(?:auth(?:orization|entication)?|ssid|sid|key|session|pwd|pw|pin)s?(?:[_-]?\d+)?`
+// The separator may follow escaped quotes (JSON inside a string: {\"password\":\"x\"}, any depth up to 16). A quoted value
+// may hold escaped quotes, must close with as many backslashes as it opened with, and must be followed by the end of
+// the line, a space or one of `,;})&]`; if not (`"ab"cd`) it is taken as unquoted. An unquoted value takes the rest of
+// the line here; `keyedReplace` cuts it where a query string or a JSON object ends it.
+const QUOTED = String.raw`(?<bs>\\{0,16})"(?:[^"\\\r\n]|\\.)*?\k<bs>"(?=\s|$|[,;})&\]])|(?<bq>\\{0,16})'(?:[^'\\\r\n]|\\.)*?\k<bq>'(?=\s|$|[,;})&\]])`
+const KEY_VALUE = String.raw`(?<sep>\\{0,16}["']?\s*[=:]\s*)(?:(?<quoted>${QUOTED})|(?<plain>[^\r\n]+))`
+const KEYED = new RegExp(String.raw`(?<key>${STRONG_WORDS})${KEY_VALUE}`, 'gi')
+const KEYED_START = new RegExp(String.raw`(?<![A-Za-z])(?<key>${WORD_START_WORDS})${KEY_VALUE}`, 'gi')
+const KEYED_CAMEL = new RegExp(String.raw`(?<=[a-z])(?<key>Password|Passphrase|Psk|Token|Secret|ApiKey|Key|Ssid|Credentials?|SessionId)${KEY_VALUE}`, 'g')
 // `token abc123`: a space instead of `=` or `:`. Only here the value must look like a secret (see `looksSecret`).
 const SPACED = /(?<![A-Za-z])(password|passwd|passphrase|secret|token|api[ _-]?key|key)(\s+)([^\s,;&}"'()[\]]+)/gi
 // `wifi psk "my pass"`: a quoted value after a key word and a space is always a secret.
 const SPACED_QUOTED = /(?<![A-Za-z])(password|passwd|passphrase|psk|secret|token|api[ _-]?key|key)(\s+)("[^"\r\n]*"|'[^'\r\n]*')/gi
-// `SSID HomeNet`: the next word is a name, unless it is an ordinary word of Control's own vocabulary ("ssid missing").
-const SPACED_SSID = /(?<![A-Za-z])(ssid)(\s+)([^\s,;&}"'()[\]=:]+)/gi
+// `SSID HomeNet`, `wifi-sec.psk hunter2secret`: the next word is a name or a secret, unless it is an ordinary word of
+// Control's own vocabulary ("ssid missing").
+const SPACED_NAME = /(?<![A-Za-z])(ssid|psk)(\s+)([^\s,;&}"'()[\]=:]+)/gi
 // `wpa_passphrase <ssid> <passphrase>`: both words.
 const WPA_PASSPHRASE = /\b(wpa_passphrase)(\s+)("[^"\r\n]*"|'[^'\r\n]*'|\S+)(\s+)("[^"\r\n]*"|'[^'\r\n]*'|\S+)/gi
+// `curl -u user:pass`, `curl --user user:pass`.
+const CURL_USER = /(\s)(-u|--user)([\s=]+)("[^"\r\n]*"|'[^'\r\n]*'|\S+)/g
 const HEADER = /\b((?:proxy-)?authorization|set-cookie|cookie)(\s*[=:]\s*)[^\r\n]+/gi
-const USERINFO_PASSWORD = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@:]*:[^\s@]*@/gi
-const USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi
-const APP_URL = /\b(?!(?:https?|wss?|file):)([a-z][a-z0-9+.-]*:\/\/)[^\s]+/gi
+// Every quantifier that can run along a long line is bounded, so no rule is quadratic on a hostile line.
+const USERINFO_PASSWORD = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/?#@:]{0,256}:[^\s@]{0,512}@/gi
+const USERINFO = /\b([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/?#@]{0,256}@/gi
+const APP_URL = /\b(?!(?:https?|wss?|file):)([a-z][a-z0-9+.-]{0,31}:\/\/)[^\s]+/gi
 const WEB_URL = /\bhttps?:\/\/[^\s"'<>)]+/gi
 const MAC = /\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b/gi
 // Moonraker's access log: `200 GET /server/info (1.2.3.4) [user]`. The user in brackets at the end goes.
-const ACCESS_USER = /(\(\s*[^)\s]+\)\s+)\[(?!redacted\])[^\]\r\n]+\](?=\s|$)/g
+const ACCESS_USER = /(\(\s{0,8}[^)\s]{1,64}\)\s{1,8})\[(?!redacted\])[^\]\r\n]{1,256}\](?=\s|$)/g
 const HEX_KEY = /\b[0-9a-f]{32,}\b/gi
 const LONG_KEY = /[A-Za-z0-9+/_-]{40,}={0,2}/g
+// OpenAI-style and Slack tokens.
+const VENDOR_TOKEN = /\b(?:sk-[A-Za-z0-9_-]{16,}|xox[bpoa]-[A-Za-z0-9-]{10,})/g
 const BRACKET_IPV6 = /\[([0-9a-fA-F:]+(?:%\w+)?)\](?::\d+)?/g
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g
+const EMAIL = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){1,8}/g
 const SERIAL = /M1-[A-Z0-9]{4}-[A-Z0-9]{3}/g
 const EDGE = /[()[\]"',;<>]/
 
@@ -75,30 +80,62 @@ function keyedValue (key: string, sep: string, value: string, kind: Kind = 'plai
   return `${key}${sep}${REDACTED}`
 }
 
-/** Where an unquoted value ends: a query string at `&`, a JSON object at `,` or `}`, a plain line at the next `key=`. */
+/** Where an unquoted value ends: a query value at `&` or a space, a JSON object at `,` or `}`, a plain line at the next `key=`. */
 function valueEnd (value: string, before: string): number {
-  const stop = (before === '?' || before === '&') ? /&/ : (before === '{' || before === '"' || before === "'") ? /[,}]/ : null
-  const m = stop ? stop.exec(value) : /\s+[A-Za-z_][\w.-]*=(?!=)/.exec(value)
+  const stop = (before === '?' || before === '&') ? /[&\s]/ : (before === '{' || before === '"' || before === "'") ? /[,}]/ : null
+  const m = stop ? stop.exec(value) : /\s{1,64}[A-Za-z_][\w.-]*=(?!=)/.exec(value)
   return m ? m.index : value.length
 }
+
+/** The index just after the `]` that matches the `[` at the start of `value`, or -1 when the line ends first. Strings are skipped. */
+function arrayEnd (value: string): number {
+  let depth = 0
+  let quote = ''
+  for (let i = 0; i < value.length; i++) {
+    const c = value[i]
+    if (quote) {
+      if (c === '\\') i++
+      else if (c === quote) quote = ''
+    } else if (c === '"' || c === "'") quote = c
+    else if (c === '[') depth++
+    else if (c === ']' && --depth === 0) return i + 1
+  }
+  return -1
+}
+
+/** A plural key (`tokens`, `api_keys`, `credentials`), not `pass`. */
+const isPlural = (key: string): boolean => /[^sS]s$/.test(key) && !/pass$/i.test(key)
 
 type Handler = (key: string, sep: string, value: string, before: string, kind: Kind) => string
 
 /**
  * Replaces every `key<sep>value` that `regex` finds. The regex takes an unquoted value to the end of the line; this cuts
- * it where its context ends it (see `valueEnd`) and goes on from there, so a second key after it is seen too.
+ * it where its context ends it (see `valueEnd`) and goes on from there, so a second key after it is seen too. A plural
+ * key whose value starts with `[` is cut at the matching `]` (nested arrays too), or at the end of the line if it is
+ * not closed there.
  */
 function keyedReplace (line: string, regex: RegExp, handle: Handler): string {
   regex.lastIndex = 0
   let out = ''
   let at = 0
   for (let m = regex.exec(line); m; m = regex.exec(line)) {
-    const [whole, key, sep, quoted, array, plain] = m
+    const { key, sep, quoted, plain } = m.groups as { key: string, sep: string, quoted?: string, plain?: string }
+    const whole = m[0]
     const before = m.index > 0 ? line[m.index - 1] : ''
     let kind: Kind = 'plain'
-    let value = plain
-    if (quoted !== undefined) { kind = 'quoted'; value = quoted } else if (array !== undefined) { kind = 'array'; value = array }
-    const end = kind === 'plain' ? valueEnd(value, before) : value.length
+    let value = plain ?? ''
+    let end: number
+    if (quoted !== undefined) {
+      kind = 'quoted'
+      value = quoted
+      end = value.length
+    } else if (value[0] === '[' && isPlural(key)) {
+      kind = 'array'
+      const close = arrayEnd(value)
+      end = close < 0 ? value.length : close
+    } else {
+      end = valueEnd(value, before)
+    }
     out += line.slice(at, m.index) + handle(key, sep, value.slice(0, end), before, kind)
     at = m.index + whole.length - (value.length - end)
     regex.lastIndex = at
@@ -132,12 +169,13 @@ function keyedOrSentence (key: string, sep: string, value: string, before: strin
 function redactKeyed (line: string): string {
   line = line.replace(HEADER, (whole, key: string, sep: string) => whole.endsWith(REDACTED) ? whole : `${key}${sep}${REDACTED}`)
   line = line.replace(USERINFO_PASSWORD, `$1${REDACTED}@`).replace(USERINFO, `$1${REDACTED}@`).replace(APP_URL, `$1${REDACTED}`)
+  if (/\bcurl\b/i.test(line)) line = line.replace(CURL_USER, (_whole, lead: string, flag: string, gap: string) => `${lead}${flag}${gap}${REDACTED}`)
   line = line.replace(WPA_PASSPHRASE, (_whole, cmd: string, g1: string, _a: string, g2: string) => `${cmd}${g1}${REDACTED}${g2}${REDACTED}`)
   line = keyedReplace(line, KEYED, keyedOrSentence)
   line = keyedReplace(line, KEYED_START, keyedOrSentence)
   line = keyedReplace(line, KEYED_CAMEL, keyedValue)
   line = line.replace(SPACED_QUOTED, (_whole, key: string, gap: string) => `${key}${gap}${REDACTED}`)
-  line = line.replace(SPACED_SSID, (whole, key: string, gap: string, value: string) =>
+  line = line.replace(SPACED_NAME, (whole, key: string, gap: string, value: string) =>
     value === REDACTED || SIGNATURE_WORDS.has(value.toLowerCase()) ? whole : `${key}${gap}${REDACTED}`)
   return line.replace(SPACED, (whole, key: string, gap: string, value: string) =>
     value === REDACTED || !looksSecret(value) ? whole : `${key}${gap}${REDACTED}`)
@@ -177,7 +215,7 @@ function redactUrlPaths (line: string): string {
 }
 
 function redactUnlabelled (line: string): string {
-  return line.replace(HEX_KEY, REDACTED).replace(LONG_KEY, (run) => /\d/.test(run) || (/[a-z]/.test(run) && /[A-Z]/.test(run)) ? REDACTED : run)
+  return line.replace(VENDOR_TOKEN, REDACTED).replace(HEX_KEY, REDACTED).replace(LONG_KEY, (run) => /\d/.test(run) || (/[a-z]/.test(run) && /[A-Z]/.test(run)) ? REDACTED : run)
 }
 
 function isIpv4 (run: string): boolean {

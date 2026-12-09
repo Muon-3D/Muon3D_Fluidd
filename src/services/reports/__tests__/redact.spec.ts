@@ -87,7 +87,7 @@ describe('redact', () => {
     it('hides an unquoted value to the end of the line or the next , ; & }', () => {
       expect(redact('password=my secret phrase')).toBe('password=[redacted]')
       expect(redact('password=my secret phrase, user ok')).toBe('password=[redacted]')
-      expect(redact('a=1&token=abc def&b=2')).toBe('a=1&token=[redacted]&b=2')
+      expect(redact('a=1&token=abc def&b=2')).toBe('a=1&token=[redacted] def&b=2')
       expect(redact('{password: my phrase}')).toBe('{password: [redacted]}')
     })
 
@@ -276,20 +276,99 @@ describe('redact', () => {
       expect(redact('username: harry')).toBe('username: harry')
     })
 
-    it('stays fast on 8 KB worst-case lines (5000 lines)', () => {
-      const lines = [
-        'password: '.repeat(800),
-        'a="'.repeat(2700),
-        `token=${bs('~"')}`.repeat(1300),
-        'key '.repeat(2000),
-        `${'secret = "x" '.repeat(600)}`,
-        'a=1&'.repeat(2000),
-        '[0123456789abcdef:'.repeat(450),
-        'M1-ABCD-EFG '.repeat(680)
-      ].map(l => l.slice(0, 8192))
+    // Worst-case timing lives in the next describe (per line, so a slow CI machine cannot fail it by load).
+  })
+
+  describe('round 7', () => {
+    const BS = String.fromCharCode(92)
+    const bs = (text: string) => text.replace(/~/g, BS)
+
+    it('a quoted value closes with as many backslashes as it opened with', () => {
+      expect(redact(bs('password: "abc~" def ghi"'))).toBe('password: "[redacted]"')
+      expect(redact(bs('{"password":"he said ~"hi there~" ok"}'))).toBe('{"password":"[redacted]"}')
+      expect(redact(bs('{~"password~":~"x y z~"}'))).toBe(bs('{~"password~":~"[redacted]~"}'))
+      expect(redact(bs('{~~~"password~~~":~~~"x y z~~~",~~~"a~~~":1}'))).toBe(bs('{~~~"password~~~":~~~"[redacted]~~~",~~~"a~~~":1}'))
+    })
+
+    it('a plural key with an array redacts to the matching bracket, or to the end of the line', () => {
+      expect(redact('{"api_keys": ["k1","k2"] extra}')).toBe('{"api_keys": [redacted] extra}')
+      expect(redact('tokens: [[a],[b, "]"]] tail')).toBe('tokens: [redacted] tail')
+      expect(redact('tokens: [')).toBe('tokens: [redacted]')
+      expect(redact('secrets: ["a", "b"')).toBe('secrets: [redacted]')
+      expect(redact('passwords=[x1] ok')).toBe('passwords=[redacted] ok')
+    })
+
+    it('curl -u and --user', () => {
+      expect(redact('curl -u admin:hunter2 https://x.test/api')).toBe('curl -u [redacted] https://x.test/api')
+      expect(redact('curl --user "a:b c" https://x.test')).toBe('curl --user [redacted] https://x.test')
+      expect(redact('curl --user=admin:pw https://x.test')).toBe('curl --user=[redacted] https://x.test')
+      expect(redact('ls -u admin')).toBe('ls -u admin')
+    })
+
+    it('psk with a space', () => {
+      expect(redact('wifi-sec.psk hunter2secret')).toBe('wifi-sec.psk [redacted]')
+      expect(redact('wifi psk my-pass-word')).toBe('wifi psk [redacted]')
+      expect(redact('psk missing')).toBe('psk missing')
+    })
+
+    it('allows ) after a closing quote and ends a query value at whitespace', () => {
+      expect(redact('login(password: "abc def") ok')).toBe('login(password: "[redacted]") ok')
+      expect(redact('GET /x?token=abc def')).toBe('GET /x?token=[redacted] def')
+    })
+
+    it('passcode, pin, printer_id, sk- and xox tokens', () => {
+      expect(redact('passcode: 1234')).toBe('passcode: [redacted]')
+      expect(redact('pin=1234')).toBe('pin=[redacted]')
+      expect(redact('pin: PA3')).toBe('pin: [redacted]')
+      expect(redact('spin: 3')).toBe('spin: 3')
+      expect(redact('printer_id: abc')).toBe('printer_id: [redacted]')
+      expect(redact('printerid=abc')).toBe('printerid=[redacted]')
+      expect(redact('key was sk-abcdefghijklmnop1234 ok')).toBe('key was [redacted] ok')
+      expect(redact('hook xoxb-1234567890-abcdefghij ok')).toBe('hook [redacted] ok')
+    })
+  })
+
+  describe('worst-case lines', () => {
+    const BS = String.fromCharCode(92)
+    const lines: Array<[string, string]> = [
+      ['password repeated', 'password: '.repeat(800)],
+      ['open quotes', 'a="'.repeat(2700)],
+      ['escaped quotes', `token=${BS}"`.repeat(1300)],
+      ['key words', 'key '.repeat(2000)],
+      ['quoted pairs', 'secret = "x" '.repeat(600)],
+      ['query', 'a=1&'.repeat(2000)],
+      ['ipv6-ish', '[0123456789abcdef:'.repeat(450)],
+      ['serials', 'M1-ABCD-EFG '.repeat(680)],
+      ['one long word', 'a'.repeat(8192)],
+      ['scheme-ish', 'a'.repeat(8190) + '://'],
+      ['schemes', 'x://'.repeat(2000)],
+      ['userinfo', `a://${'u'.repeat(4000)}:${'p'.repeat(4000)}`],
+      ['parens', '('.repeat(8192)],
+      ['access-log parens', '(a) '.repeat(2000)],
+      ['backslashes', BS.repeat(8000) + '"'],
+      ['backslash keys', `password=${BS.repeat(40)}"`.repeat(200)],
+      ['spaces', 'password: ' + ' '.repeat(8000)],
+      ['spaces then key', 'password: x' + ' '.repeat(8000) + 'a'],
+      ['emails', 'a@'.repeat(4000)],
+      ['email local part', 'a'.repeat(8000) + '@b.c'],
+      ['domain dots', 'a@' + 'b.'.repeat(4000)],
+      ['numbers', '1.'.repeat(4000)],
+      ['hex', '0'.repeat(8191) + 'z'],
+      ['brackets', '['.repeat(8192)],
+      ['arrays', 'tokens: ' + '['.repeat(4000) + ']'.repeat(100)]
+    ]
+
+    it.each(lines)('%s: one line in well under a second', (_name, line) => {
+      const capped = line.slice(0, 8192)
       const started = performance.now()
-      for (let i = 0; i < 5000; i++) redact(lines[i % lines.length])
-      expect(performance.now() - started).toBeLessThan(3000)
+      redact(capped)
+      expect(performance.now() - started).toBeLessThan(1500)
+    })
+
+    it('5000 lines in under 10 seconds', () => {
+      const started = performance.now()
+      for (let i = 0; i < 5000; i++) redact(lines[i % lines.length][1].slice(0, 8192))
+      expect(performance.now() - started).toBeLessThan(10_000)
     })
   })
 })
