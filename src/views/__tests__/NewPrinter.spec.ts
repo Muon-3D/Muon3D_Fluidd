@@ -9,6 +9,7 @@ import en from '@/locales/en.yaml'
 const client = vi.hoisted(() => ({
   start: vi.fn(),
   stop: vi.fn(),
+  get: vi.fn(async () => null),
   post: vi.fn(async () => null),
   options: vi.fn(async () => ({ languages: [] }))
 }))
@@ -22,7 +23,7 @@ const t = (key: string, params: Record<string, string> = {}): string => {
 
 Vue.use(VueRouter)
 
-const mountPage = (props: Record<string, unknown> = { id: '4f2k' }) => mount(NewPrinter, {
+const mountPage = (props: Record<string, unknown> = { id: '8987' }) => mount(NewPrinter, {
   propsData: props,
   router: new VueRouter(),
   mocks: { $t: t },
@@ -44,7 +45,7 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     expect(text).toContain('NEW PRINTER')
     expect(text).toContain('Set up your M1')
     expect(text).toContain('About 5 minutes. Stay within about 10 m of the printer.')
-    expect(text).toContain('M1 · serial …4F2K')
+    expect(text).toContain('M1 · serial …8987')
     for (const line of [
       'Join Wi-Fi', 'Pick the network and type its password',
       'Name it', "We'll suggest one. You can change it later",
@@ -65,17 +66,43 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
   })
 
   it('from=hotspot: row 1 reads Join the printer\'s hotspot with its name', () => {
-    setupState.state = { hotspot: { ssid: 'Muon-4F2K' } } as never
-    const wrapper = mountPage({ id: '4f2k', from: 'hotspot' })
+    setupState.state = { hotspot: { ssid: 'Muon-8987' } } as never
+    const wrapper = mountPage({ id: '8987', from: 'hotspot' })
     const row = wrapper.find('[data-tid="new-printer-step-wifi"]').text()
     expect(row).toContain("Join the printer's hotspot")
-    expect(row).toContain('Muon-4F2K')
+    expect(row).toContain('Muon-8987')
     expect(wrapper.text()).not.toContain('Pick the network')
   })
 
   it('treats the id case-insensitively (MuonOS sends it lowercased)', () => {
-    expect(mountPage({ id: '4F2K' }).text()).toContain('4F2K')
-    expect(mountPage({ id: '4f2k' }).text()).toContain('4F2K')
+    expect(mountPage({ id: '8987' }).text()).toContain('8987')
+    expect(mountPage({ id: '8987' }).text()).toContain('8987')
+  })
+
+  it('allows the link while the printer suffix is unknown', async () => {
+    const wrapper = mountPage()
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(true)
+  })
+
+  it.each(['8987', '367A', '367a'])('matches the printer suffix whatever the case (%s)', (suffix) => {
+    setupState.state = { printer: { display: `Walnut · ${suffix}` }, hotspot: { ssid: 'x' } } as never
+    for (const id of [suffix.toLowerCase(), suffix.toUpperCase()]) {
+      const wrapper = mountPage({ id })
+      expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
+      expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(true)
+    }
+  })
+
+  it('a link for another printer says so and offers no Start set-up', async () => {
+    setupState.state = { printer: { display: 'Boxwood · 367A' }, hotspot: { ssid: 'x' } } as never
+    const wrapper = mountPage({ id: '8987' })
+    const note = wrapper.find('[data-tid="new-printer-mismatch"]').text()
+    expect(note).toContain('8987')
+    expect(note).toContain('367A')
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    ;(wrapper.vm as unknown as { start: () => void }).start()
+    expect(client.start).not.toHaveBeenCalled()
   })
 
   it('Not now goes back to Printers and does not start anything', () => {

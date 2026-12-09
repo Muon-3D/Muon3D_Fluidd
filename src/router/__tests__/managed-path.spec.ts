@@ -12,11 +12,11 @@ describe('managed console route classification', () => {
 })
 
 describe('the new-printer start page (KAN-9303)', () => {
-  it.each(['/printers/new/4f2k', '/printers/new/4F2K', '/printers/new/4f2k/'])('hides the Fluidd shell on %s', (path) => {
+  it.each(['/printers/new/367a', '/printers/new/367A', '/printers/new/367a/'])('hides the Fluidd shell on %s', (path) => {
     expect(isManagedConsolePath(path)).toBe(true)
   })
 
-  it.each(['/printers', '/printers/new', '/printers/new/', '/printers/newt'])('keeps the shell on %s', (path) => {
+  it.each(['/printers', '/printers/new', '/printers/new/', '/printers/newt', '/printers/new/a/b', '/printers/new/hello-world', '/printers/new/367a/b'])('keeps the shell on %s', (path) => {
     expect(isManagedConsolePath(path)).toBe(false)
   })
 })

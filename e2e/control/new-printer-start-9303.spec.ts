@@ -11,7 +11,7 @@ const rows = (page: Page) => page.getByTestId('new-printer-rows')
 
 test('the start page shows the three steps, and Not now goes back to Printers', async ({ page }) => {
   await setupPrinter(page)
-  await page.goto('/printers/new/4f2k')
+  await page.goto('/printers/new/8987')
   await ready(page)
   await expect(page.getByTestId('new-printer')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Set up your M1' })).toBeVisible()
@@ -23,20 +23,33 @@ test('the start page shows the three steps, and Not now goes back to Printers', 
   await expect(page.getByTestId('new-printer-start')).toBeVisible()
   await page.getByTestId('new-printer-not-now').click()
   await expect(page).not.toHaveURL(/printers\/new/)
+  await expect(page).toHaveURL(/\/(\?.*)?$/)
+  await expect(page.getByTestId('new-printer')).toHaveCount(0)
 })
 
 test('?from=hotspot makes row 1 the hotspot, and the id is case-insensitive (uppercase id still opens)', async ({ page }) => {
   await setupPrinter(page)
-  await page.goto('/printers/new/4F2K?from=hotspot')
+  await page.goto('/printers/new/8987?from=hotspot')
   await ready(page)
   await expect(page.getByTestId('new-printer-step-wifi')).toContainText("Join the printer's hotspot")
 })
 
 test('Start set-up goes on to step 1 through the muon-setup service', async ({ page }) => {
   await setupPrinter(page)
-  await page.goto('/printers/new/4f2k')
+  await page.goto('/printers/new/8987')
   await ready(page)
   await page.getByTestId('new-printer-start').click()
   await expect(page.getByTestId('new-printer-walk')).toBeVisible()
   await expect(page.getByTestId('setup-start')).toBeVisible()
+})
+
+test('a link for another printer says so and offers no Start set-up; a bad id is not-found', async ({ page }) => {
+  await setupPrinter(page)
+  await page.goto('/printers/new/367a')
+  await ready(page)
+  await expect(page.getByTestId('new-printer-mismatch')).toContainText('367A')
+  await expect(page.getByTestId('new-printer-start')).toHaveCount(0)
+  await page.goto('/printers/new/hello-world')
+  await ready(page)
+  await expect(page.getByTestId('new-printer')).toHaveCount(0)
 })

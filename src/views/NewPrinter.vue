@@ -25,6 +25,15 @@
           ‹ {{ $t('app.muon.new_printer.back') }}
         </router-link>
 
+        <p
+          v-if="mismatch"
+          class="new-printer__mismatch"
+          role="alert"
+          data-tid="new-printer-mismatch"
+        >
+          {{ $t('app.muon.new_printer.mismatch', { link: serial, printer: knownSuffix.toUpperCase() }) }}
+        </p>
+
         <template v-if="!started">
           <span class="new-printer__eyebrow">{{ $t('app.muon.new_printer.eyebrow') }}</span>
           <h1 class="new-printer__title">
@@ -81,6 +90,7 @@
 
           <div class="new-printer__actions">
             <button
+              v-if="!mismatch"
               type="button"
               class="lib-btn lib-btn--pri"
               data-tid="new-printer-start"
@@ -142,7 +152,7 @@ interface NewPrinterStep {
  * `/printers/new/<identity suffix, lowercased>?from=hotspot`, where the suffix is
  * the 4-hex `suffix` from /server/muon/identity (the frames' "serial last 4").
  * `id` is matched
- * case-insensitively (4F2K and 4f2k are the same printer) and `from=hotspot`
+ * case-insensitively (367A and 367a are the same printer) and `from=hotspot`
  * is kept exactly as it is.
  *
  * `from=hotspot` says the page was opened through the printer's own hotspot
@@ -172,8 +182,22 @@ export default class NewPrinter extends Vue {
     return this.id.trim().toUpperCase()
   }
 
+  /**
+   * The printer's own identity suffix, once its set-up state has answered
+   * ("Walnut · 8987", "Boxwood · 367A"). Empty until it is known.
+   */
+  get knownSuffix (): string {
+    const display = setupState.state?.printer?.display ?? ''
+    return /([0-9a-f]{4})\s*$/i.exec(display)?.[1] ?? ''
+  }
+
+  /** The link is for another printer than the one that answered. */
+  get mismatch (): boolean {
+    return this.knownSuffix !== '' && this.knownSuffix.toLowerCase() !== this.id.trim().toLowerCase()
+  }
+
   get hotspotSsid (): string {
-    return setupState.state?.hotspot.ssid ?? 'Muon-…'
+    return setupState.state?.hotspot?.ssid ?? 'Muon-…'
   }
 
   get connectionTitle (): string {
@@ -230,7 +254,14 @@ export default class NewPrinter extends Vue {
     return setupClient()
   }
 
+  async created () {
+    // One look at the printer's identity, to check the link is for it. No
+    // answer (hosted, or not on its network) leaves the link allowed.
+    try { await this.client.get() } catch { /* unknown: allow */ }
+  }
+
   start () {
+    if (this.mismatch) return
     this.started = true
     this.client.start()
   }
@@ -354,6 +385,13 @@ export default class NewPrinter extends Vue {
   display: block;
   color: var(--m3d-text-muted);
   font-size: var(--m3d-text-sm);
+}
+
+.new-printer__mismatch {
+  margin: 8px 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--m3d-line, rgba(127, 127, 127, 0.3));
 }
 
 .new-printer__actions {

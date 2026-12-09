@@ -494,8 +494,10 @@ const routes: Array<RouteConfig> = [
     // own hotspot (KAN-9302 builds on it).
     // MuonOS (KAN-9476) greps the built dist for the literal string
     // `printers/new/:id` to switch its hotspot redirect on: keep the path one
-    // literal, never built by concatenation or from split constants.
-    path: '/printers/new/:id',
+    // literal that starts with '/printers/new/:id', never built by concatenation
+    // or from split constants. The id must be 4 hex characters; anything else
+    // falls through to the not-found page.
+    path: '/printers/new/:id([0-9a-fA-F]{4})',
     name: 'new-printer',
     component: () => import('@/views/NewPrinter.vue'),
     props: route => ({ id: route.params.id, from: route.query.from }),

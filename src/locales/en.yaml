@@ -1190,6 +1190,7 @@ app:
         account: Add to your account
         account_note: Optional
         account_more: '. Lets you print from anywhere and share it'
+      mismatch: This link is for printer …{link}, but this is …{printer}.
       start: Start set-up
       not_now: Not now
       footer: Anyone nearby can set up a new printer. You can lock it later in Settings.

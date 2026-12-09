@@ -32,13 +32,13 @@ describe('Muon3D account routes', () => {
   })
 
   test.each([
-    ['/printers/new/4f2k', undefined],
-    ['/printers/new/4f2k?from=hotspot', 'hotspot']
+    ['/printers/new/367a', undefined],
+    ['/printers/new/367a?from=hotspot', 'hotspot']
   ])('%s resolves to the lazy new-printer start page with no printer connection (KAN-9303)', (path, from) => {
     const route = router.resolve(path).route
 
     expect(route.name).toBe('new-printer')
-    expect(route.params.id).toBe('4f2k')
+    expect(route.params.id).toBe('367a')
     expect(route.query.from).toBe(from)
     expect(route.matched[0].meta.printerIndependent).toBe(true)
     const component = route.matched[0].components.default as { cid?: number } & (() => unknown)
@@ -47,8 +47,13 @@ describe('Muon3D account routes', () => {
   })
 
   it("keeps the literal path '/printers/new/:id', which MuonOS greps the build for (KAN-9476)", () => {
-    const route = router.resolve('/printers/new/4f2k').route
-    expect(route.matched[0].path).toBe('/printers/new/:id')
+    const route = router.resolve('/printers/new/367a').route
+    expect(route.matched[0].path.startsWith('/printers/new/:id')).toBe(true)
+  })
+
+  test.each(['/printers/new/zz', '/printers/new/hello-world', '/printers/new/12345', '/printers/new/367a/extra'])('%s is the not-found page, not set-up (KAN-9303)', (path) => {
+    expect(router.resolve(path).route.name).not.toBe('new-printer')
+    expect(router.resolve(path).route.name).toBe('404')
   })
 
   it('sends the old fleet address to Printers, which holds the fleet now', () => {
