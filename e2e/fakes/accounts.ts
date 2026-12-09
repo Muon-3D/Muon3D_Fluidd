@@ -217,8 +217,11 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'POST /v1/auth/magic-link/info':
       if (data.token === 'good') {
         return json(200, {
-          masked_email: 't•••@example.test', client_id: 'fluidd', client_name: 'Muon3D Control',
-          requested_at: new Date(Date.now() - 120_000).toISOString(), requested_from: { label: 'Chrome on Windows', place: 'London' }
+          masked_email: 't•••@example.test',
+          client_id: 'fluidd',
+          client_name: 'Muon3D Control',
+          requested_at: new Date(Date.now() - 120_000).toISOString(),
+          requested_from: { label: 'Chrome on Windows', place: 'London' }
         })
       }
       return linkProblem(data.token === 'expired' ? 'link_expired' : data.token === 'used' ? 'link_used' : 'link_unknown', data.token === 'unknown' ? null : 't•••@example.test')
