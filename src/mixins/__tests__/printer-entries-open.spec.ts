@@ -21,7 +21,8 @@ const entry = (active: DirectoryEntry['active']): DirectoryEntry => ({
   cloud: { id: 'f1f6', online: true } as DirectoryEntry['cloud']
 })
 
-const component = (socket: { open: boolean, ready: boolean }) => ({
+// Not named `component`: vue/one-component-per-file reads a call to that name as a component registration.
+const fakeVm = (socket: { open: boolean, ready: boolean }) => ({
   $store: { state: { socket } },
   afterOpen: vi.fn(),
   connectCloud: vi.fn(),
@@ -30,7 +31,7 @@ const component = (socket: { open: boolean, ready: boolean }) => ({
 
 describe('opening an account printer (KAN-1279)', () => {
   it('Auto prefers a LAN answer over an online cloud printer', () => {
-    const c = component({ open: false, ready: false })
+    const c = fakeVm({ open: false, ready: false })
     const e = entry(null)
     e.lan = { host: '192.0.2.1' } as DirectoryEntry['lan']
     openCloudEntry.call(c, e)
@@ -38,20 +39,20 @@ describe('opening an account printer (KAN-1279)', () => {
     expect(c.connectCloud).not.toHaveBeenCalled()
   })
   it('connects when the entry is marked active but its socket is not ready', () => {
-    const c = component({ open: false, ready: false })
+    const c = fakeVm({ open: false, ready: false })
     openCloudEntry.call(c, entry('cloud'))
     expect(c.afterOpen).not.toHaveBeenCalled()
     expect(c.connectCloud).toHaveBeenCalledOnce()
   })
 
   it('connects when the socket is open but has not had its first data', () => {
-    const c = component({ open: true, ready: false })
+    const c = fakeVm({ open: true, ready: false })
     openCloudEntry.call(c, entry('cloud'))
     expect(c.connectCloud).toHaveBeenCalledOnce()
   })
 
   it('just goes to the printer when it is really connected', () => {
-    const c = component({ open: true, ready: true })
+    const c = fakeVm({ open: true, ready: true })
     openCloudEntry.call(c, entry('cloud'))
     expect(c.afterOpen).toHaveBeenCalledOnce()
     expect(c.connectCloud).not.toHaveBeenCalled()
