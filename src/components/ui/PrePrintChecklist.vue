@@ -119,7 +119,7 @@
                   :style="{ background: wantsColour }"
                   data-tid="preprint-wants-dot"
                   aria-hidden="true"
-                />{{ material.right }}
+                />{{ wantsText }}
               </span>
             </span>
           </span>
@@ -181,6 +181,11 @@ export default class PrePrintChecklist extends Vue {
     if (this.all === true) return 'true'
     if (this.all === 'mixed') return 'mixed'
     return 'false'
+  }
+
+  /** With a colour dot, the "· any colour" tail would contradict it: the dot says the colour. */
+  get wantsText (): string {
+    return this.wantsColour ? this.material.right.replace(/ · any colour$/, '') : this.material.right
   }
 
   get material (): MaterialWords {

@@ -110,6 +110,7 @@ describe('PrePrintChecklist', () => {
     const w = renderChecklist({ wantsColour: '#E8A53B' })
     expect(tid(w, 'preprint-loaded-dot').attributes('style')).toContain('background')
     expect(tid(w, 'preprint-wants-dot').exists()).toBe(true)
+    expect(tid(w, 'preprint-material-wants').text()).not.toContain('any colour')
     w.destroy()
   })
 

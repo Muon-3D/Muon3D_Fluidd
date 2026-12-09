@@ -1,7 +1,6 @@
 /** The printer's one filament record: Muon3D_Klipper core/M1/macros/filament.cfg (KAN-9485), a save_variables entry. Control only reads it. */
 export const FILAMENT_RECORD_VARIABLE = 'muon_filament'
 
-/** The macros' own allowlist for MATERIAL: 1 to 16 characters from A-Z, 0-9, _ + . - (upper case when written; read leniently). */
 /** "#RRGGBB" (any case, hash optional) as "#RRGGBB" upper case, else null. Same rule as model.ts normaliseColour; kept here so the two files do not import each other. */
 function hexColour (value: unknown): string | null {
   if (typeof value !== 'string') return null
@@ -9,6 +8,7 @@ function hexColour (value: unknown): string | null {
   return /^[0-9a-f]{6}$/i.test(hex) ? `#${hex.toUpperCase()}` : null
 }
 
+/** The macros' own allowlist for MATERIAL: 1 to 16 characters from A-Z, 0-9, _ + . - (upper case when written; read leniently). */
 const MATERIAL_ALLOWLIST = /^[A-Za-z0-9_+.-]{1,16}$/
 
 export interface FilamentRecord {
