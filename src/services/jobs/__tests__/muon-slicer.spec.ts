@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { HEADER_BYTES, muonSlicerInfo, parseMuonSlicerHeader, readMuonSlicerInfo } from '../muon-slicer'
+import { HEADER_BYTES, muonSlicerInfo, muonSlicerRead, parseMuonSlicerHeader, readMuonSlicerInfo } from '../muon-slicer'
 import { httpClientActions } from '@/api/httpClientActions'
 
 // The lines Muon Slicer writes (muon3d-slicer docs/OUTPUT-FILENAMES.md), then the engine's own.
@@ -68,5 +68,19 @@ describe('the answer for the page', () => {
     await vi.waitFor(() => expect(muonSlicerInfo('page.gcode', 5)).toEqual({ version: '0.1.0 (abc123)' }))
     expect(muonSlicerInfo('page.gcode', 5)).toEqual({ version: '0.1.0 (abc123)' })
     expect(get).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a read that fails', () => {
+  it('is asked once, not again on every recompute, until the file changes', async () => {
+    vi.restoreAllMocks()
+    const get = vi.spyOn(httpClientActions, 'serverFilesGet').mockRejectedValue(new Error('404'))
+    expect(muonSlicerRead('bad.gcode', 1)).toEqual({ info: null, reading: true })
+    await vi.waitFor(() => expect(muonSlicerRead('bad.gcode', 1).reading).toBe(false))
+    for (let i = 0; i < 5; i++) expect(muonSlicerRead('bad.gcode', 1)).toEqual({ info: null, reading: false })
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(get).toHaveBeenCalledTimes(1)
+    muonSlicerRead('bad.gcode', 2)
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2))
   })
 })

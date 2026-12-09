@@ -23,6 +23,14 @@ export function parseMuonSlicerHeader (head: string): MuonSlicerInfo | null {
 }
 
 const cache = new Map<string, MuonSlicerInfo | null>()
+/** How many files' answers are kept: the oldest go first, so a long session doesn't grow it. */
+const KEPT = 200
+
+function keep (key: string, info: MuonSlicerInfo | null) {
+  cache.delete(key)
+  cache.set(key, info)
+  if (cache.size > KEPT) cache.delete(cache.keys().next().value as string)
+}
 const pending = new Set<string>()
 /** Bumped when a read ends, so what read `muonSlicerInfo` is drawn again. */
 const seen = Vue.observable({ reads: 0 })
@@ -43,9 +51,11 @@ export async function readMuonSlicerInfo (path: string, modified: number): Promi
     })
     // A server that ignores Range sends the whole file: only its head counts.
     const info = parseMuonSlicerHeader(String(response.data ?? '').slice(0, HEADER_BYTES))
-    cache.set(key, info)
+    keep(key, info)
     return info
   } catch {
+    // Remembered as none, so a file the printer won't send is not asked again until it changes.
+    keep(key, null)
     return null
   }
 }
@@ -53,12 +63,13 @@ export async function readMuonSlicerInfo (path: string, modified: number): Promi
 /**
  * The file's slicer mark for a template or computed: what is known now (null
  * until the read ends, and for a file with none), starting the read the first
- * time it is asked. The same answer for Jobs' list, its detail and the
- * pre-print dialog, kept per file and change time, so none of them flickers.
+ * time it is asked; `reading` says the read hasn't ended, so a caller shows no
+ * warning yet. The same answer for Jobs' list, its detail and the pre-print
+ * dialog, kept per file and change time, so none of them flickers.
  */
-export function muonSlicerInfo (path: string, modified: number): MuonSlicerInfo | null {
+export function muonSlicerRead (path: string, modified: number): { info: MuonSlicerInfo | null, reading: boolean } {
   // Read, so a computed that asks is drawn again when a read ends.
-  if (seen.reads < 0) return null
+  if (seen.reads < 0) return { info: null, reading: false }
   const key = `${path}@${modified}`
   if (!cache.has(key) && !pending.has(key)) {
     pending.add(key)
@@ -67,5 +78,9 @@ export function muonSlicerInfo (path: string, modified: number): MuonSlicerInfo 
       seen.reads++
     })
   }
-  return cache.get(key) ?? null
+  return { info: cache.get(key) ?? null, reading: !cache.has(key) }
+}
+
+export function muonSlicerInfo (path: string, modified: number): MuonSlicerInfo | null {
+  return muonSlicerRead(path, modified).info
 }

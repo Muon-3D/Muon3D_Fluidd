@@ -88,11 +88,13 @@ export interface LoadedFilament {
  * for, whether that material is the one loaded, and whether the printer is
  * free. Nothing here stops it; it says so before anything moves.
  */
-export function readyChecks (meta: Partial<KlipperFileMeta> | undefined, filename: string, filament: LoadedFilament, printerName: string, busy: boolean, muon: MuonSlicerInfo | null = null): ReadyCheck[] {
+export function readyChecks (meta: Partial<KlipperFileMeta> | undefined, filename: string, filament: LoadedFilament, printerName: string, busy: boolean, muon: MuonSlicerInfo | null = null, reading = false): ReadyCheck[] {
   const checks: ReadyCheck[] = []
   if (muon) {
     // Our own slicer says so in the file's header; the file name and the metadata's slicer name (which can read OrcaSlicer) don't matter.
     checks.push({ ok: true, text: MUON_SLICER_LABEL })
+  } else if (reading) {
+    // The file's header isn't read yet: its slicer is unknown, so no warning about the metadata's name.
   } else if (/muon3d|\bm1\b/i.test(filename) || /muon3d/i.test(meta?.slicer ?? '')) {
     checks.push({ ok: true, text: 'Sliced for the Muon3D M1' })
   } else if (meta?.slicer) {
