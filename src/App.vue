@@ -181,7 +181,7 @@ import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { activationState, activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { consolePresence } from '@/services/muon-cloud/presence'
 import FrameMixin from '@/mixins/frame'
-import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, PAGE_KEYS, pageLabel, sectionForKey } from '@/router/printerSections'
+import { ACCOUNT_KEY, ALL_PRINTERS_KEY, PAGE_KEYS, pageLabel, sectionForKey } from '@/router/printerSections'
 import { pageOfRoute, scopedPath } from '@/router/printerPagePaths'
 import { GoKeys } from '@/util/go-keys'
 import { isGcodeFile, isModelFile } from '@/services/jobs/model'
@@ -1024,9 +1024,6 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     let to: string | null = null
     if (step.key === ALL_PRINTERS_KEY) {
       to = '/'
-    } else if (step.key === LIBRARY_KEY) {
-      // The router sends it under a printer only from that printer's own pages.
-      to = '/library'
     } else if (step.key === ACCOUNT_KEY) {
       to = scopedPath('/account', activeSlug())
     } else if (activeSlug() || this.foreignPrinterRoute) {

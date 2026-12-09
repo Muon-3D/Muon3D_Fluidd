@@ -1,4 +1,5 @@
 import type { Component } from 'vue'
+import { LIBRARY_URL } from '@/services/suite/products'
 import StageTile from './tiles/StageTile.vue'
 import JobTile from './tiles/JobTile.vue'
 import FilamentTile from './tiles/FilamentTile.vue'
@@ -65,7 +66,7 @@ const drawn: Record<string, Drawn> = {
   console: embed('console', () => import('@/components/widgets/console/ConsoleCard.vue')),
   system: embed('system', () => import('@/components/widgets/system/SystemOverviewCard.vue')),
   care: { component: LinkTile, props: { tile: 'care', title: 'Care', icon: 'maintenance', note: 'Maintenance tasks and when they are due.', action: 'Open Maintenance', page: '/maintenance' } },
-  library: { component: LinkTile, props: { tile: 'library', title: 'Print next', icon: 'library', note: 'Pick the next print from your Library.', action: 'Open Library', page: '/library' } }
+  library: { component: LinkTile, props: { tile: 'library', title: 'Print next', icon: 'library', note: 'Pick the next print from your Library.', action: 'Open Library', href: LIBRARY_URL } }
 }
 
 /** Top-row tiles take a full row each on a phone so all four match width without squeezing (KAN-9068). */
