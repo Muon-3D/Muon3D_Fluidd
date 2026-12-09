@@ -208,6 +208,8 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return json(202, { ok: true, request_id: 'req-' + state.linkRequests.length, poll_proof: 'proof-' + state.linkRequests.length })
     case 'POST /v1/auth/magic-link/code': {
       const account = state.accounts.find(candidate => candidate.email === state.linkEmail)
+      // The console's plain refusal for a request that is no longer live (expired, spent or replaced).
+      if (data.code === '888888') return errorResponse(false, 401, 'console.auth.bad_credentials', 'That sign-in link has expired or was already used')
       if (data.code === '999999') return errorResponse(false, 401, 'magic_code_burned', 'Burned')
       if (data.code !== '123456' || !account) return errorResponse(false, 401, 'code_invalid', 'Wrong')
       return signIn(state, account)

@@ -160,10 +160,14 @@ export default defineComponent({
         issue.value = { kind: 'warning', text: 'This sign-in was cancelled from the email.' }
         stopPolling()
       } else if (state === 'expired') {
-        waiting.value = false
-        issue.value = { kind: 'warning', text: 'This code has expired.' }
-        stopPolling()
+        markExpired()
       }
+    }
+
+    function markExpired () {
+      waiting.value = false
+      issue.value = { kind: 'warning', text: 'This code has expired.' }
+      stopPolling()
     }
 
     function schedule () {
@@ -216,11 +220,16 @@ export default defineComponent({
         if (error instanceof ApiProblem && error.status === 429) {
           emit('limit', error.retryAfterS ?? 60)
         } else if (error instanceof ApiProblem && error.status === 401) {
+          // The console says why for a live request (KAN-9554, muon-link-cloud#251): key on `code`, not the status.
           if (error.code === 'magic_code_burned') {
             reject("That code can't be used any more. Send a new one.")
             waiting.value = false
-          } else {
+            stopPolling()
+          } else if (error.code === 'code_invalid') {
             reject("That code didn't work. Check it and try again.")
+          } else {
+            // The one plain refusal: the request is no longer live (expired, spent or replaced).
+            markExpired()
           }
         } else {
           issue.value = signInIssue(error, false)
