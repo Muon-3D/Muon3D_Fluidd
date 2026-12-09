@@ -7,9 +7,12 @@ body.v-application.theme--light {
   --m3d-on-accent: #000;
 }
 
-// The accounts page has no Vuetify theme, so say what the light primary is; muon3d.scss derives --m3d-accent-text from it.
+body.v-application.theme--dark {
+  --m3d-accent-text: var(--m3d-accent);
+}
+
 body.v-application.theme--light {
-  --m3d-accent-light: #2e8580;
+  --m3d-accent-text: #287570;
 }
 
 body {

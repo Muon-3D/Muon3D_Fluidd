@@ -743,16 +743,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  @media (max-width: 320px) {
-    // The account controls leave too little room for the full lock-up at 320 px.
-    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .muon-account__avatar, .app-header__estop--small) {
-      :deep(.suite__rule),
-      :deep(.suite__product) {
-        display: none;
-      }
-    }
-  }
-
   @media (max-width: 420px) {
     .app-header--suite.app-header--phone.app-header--printer {
       :deep(.v-toolbar__content) {

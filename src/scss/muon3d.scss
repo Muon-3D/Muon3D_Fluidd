@@ -75,7 +75,7 @@
   --m3d-accent: var(--v-primary-base, #80d6d1);
   --m3d-accent-soft: color-mix(in srgb, var(--m3d-accent) 14%, transparent);
   --m3d-accent-line: color-mix(in srgb, var(--m3d-accent) 45%, transparent);
-  // The accent as text on the page: the accent itself on dark; on light it is darkened (4.5:1 and up, hover included).
+  // The accent as text on the page: the accent itself on dark; on light it is darkened. That is 4.5:1 and up for the default accent; a custom accent is darkened by the same amount, so its contrast follows its own lightness.
   --m3d-accent-text: var(--m3d-accent);
 }
 
@@ -107,8 +107,8 @@
 }
 
 .v-application.theme--light {
-  /* Accent as text on light: the chosen accent, darkened. A page without a Vuetify theme gives --m3d-accent-light. */
-  --m3d-accent-text: color-mix(in srgb, var(--m3d-accent-light, var(--m3d-accent)) 78%, black);
+  /* Accent as text on light: the chosen accent, darkened (the accounts pages set their own in accounts.scss). */
+  --m3d-accent-text: color-mix(in srgb, var(--m3d-accent) 78%, black);
   --m3d-bg: #f1f3f4;
   --m3d-surface: #ffffff;
   --m3d-surface-2: #f6f8f9;

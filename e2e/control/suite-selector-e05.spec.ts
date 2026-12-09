@@ -24,6 +24,31 @@ async function serveSlicer (page: Page) {
   }))
 }
 
+/** The bar fits at this width: no page or bar overflow, nothing overlapping the lock-up, every control in view. */
+async function barFit (page: Page) {
+  await page.evaluate(() => document.fonts.ready)
+  return page.evaluate(() => {
+    const bar = document.querySelector('.app-header')!
+    const lock = document.querySelector('.suite')!.getBoundingClientRect()
+    const next = [...document.querySelectorAll('.app-header__actions > *')]
+      .map(el => el.getBoundingClientRect())
+      .filter(r => r.width > 0)
+    return {
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      bar: bar.scrollWidth - bar.clientWidth,
+      gap: Math.min(...next.map(r => r.left)) - lock.right,
+      right: Math.max(...next.map(r => r.right))
+    }
+  })
+}
+
+function expectFit (fit: Awaited<ReturnType<typeof barFit>>, width: number) {
+  expect(fit.overflow).toBeLessThanOrEqual(0)
+  expect(fit.bar).toBeLessThanOrEqual(0)
+  expect(fit.gap).toBeGreaterThanOrEqual(0)
+  expect(fit.right).toBeLessThanOrEqual(width)
+}
+
 async function lockup (page: Page) {
   return selector(page).evaluate(async button => {
     await document.fonts.ready
@@ -145,6 +170,17 @@ test.describe('cloud', () => {
     expect(Math.abs(after.width - before.width)).toBeLessThanOrEqual(0.5)
     expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(0.5)
   })
+
+  // Signed out, Sign-in sits beside CONTROL from 400 px up.
+  for (const width of [400, 414, 430]) {
+    test(`the signed-out bar fits at ${width} px: no overflow, nothing overlaps the lock-up`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await visit(page)
+      await expect(page.getByTestId('topbar-sign-in')).toBeVisible()
+      await expect(selector(page).locator('.suite__product')).toBeVisible()
+      expectFit(await barFit(page), width)
+    })
+  }
 
   test('2.1 the lock-up', async ({ page, isMobile }) => {
     const { mark, product, ruleHeight, before, after } = await lockup(page)
@@ -336,26 +372,7 @@ test.describe('signed in', () => {
       await expect(page.getByTestId('account')).toBeVisible()
       // Below 380 px the bar has no room for CONTROL's wide caps: it is hidden with its rule, and MUON3D stands alone.
       await expect(selector(page).locator('.suite__product')).toBeVisible({ visible: width >= 380 })
-      await page.evaluate(() => document.fonts.ready)
-      const fit = await page.evaluate(() => {
-        const bar = document.querySelector('.app-header')!
-        const lock = document.querySelector('.suite')!.getBoundingClientRect()
-        const next = [...document.querySelectorAll('.app-header__actions > *')]
-          .map(el => el.getBoundingClientRect())
-          .filter(r => r.width > 0)
-        const actions = document.querySelector('.app-header__actions')!.getBoundingClientRect()
-        return {
-          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          bar: bar.scrollWidth - bar.clientWidth,
-          gap: Math.min(...next.map(r => r.left)) - lock.right,
-          actionsLeft: actions.left - lock.right,
-          right: Math.max(...next.map(r => r.right))
-        }
-      })
-      expect(fit.overflow).toBeLessThanOrEqual(0)
-      expect(fit.bar).toBeLessThanOrEqual(0)
-      expect(fit.gap).toBeGreaterThanOrEqual(0)
-      expect(fit.right).toBeLessThanOrEqual(width)
+      expectFit(await barFit(page), width)
     })
   }
 
