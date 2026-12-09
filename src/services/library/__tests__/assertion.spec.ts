@@ -126,3 +126,36 @@ describe('the assertion cache keyed by account', () => {
     expect(fetch).toHaveBeenCalledTimes(3)
   })
 })
+
+describe('a console refusal (403) for a printer no account is linked to (KAN-9450)', () => {
+  const refusal = () => new LibraryError('console', 'This printer is not linked to an account.', 403)
+
+  it('is kept: not asked again for the same printer, but asked afresh for another', async () => {
+    let printer: string | null = 'newt'
+    const fetch = vi.fn(async (): Promise<AssertionAnswer> => { if (printer === 'newt') throw refusal(); return { assertion: 'ok', expires_at: 9_999_999_999 } })
+    const assertions = createAssertionCache({ fetch, session: () => 's', scope: () => printer })
+    await expect(assertions.get()).rejects.toMatchObject({ status: 403 })
+    await expect(assertions.get()).rejects.toMatchObject({ status: 403 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+    printer = 'linked-one'
+    expect(await assertions.get()).toBe('ok')
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('is forgotten when the account leaves', async () => {
+    const fetch = vi.fn(async (): Promise<AssertionAnswer> => { throw refusal() })
+    const assertions = createAssertionCache({ fetch, session: () => 's' })
+    await assertions.get().catch(() => undefined)
+    assertions.clear()
+    await assertions.get().catch(() => undefined)
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('negative control: a 500 is reported and asked again', async () => {
+    const fetch = vi.fn(async (): Promise<AssertionAnswer> => { throw new LibraryError('console', 'down', 500) })
+    const assertions = createAssertionCache({ fetch, session: () => 's' })
+    await expect(assertions.get()).rejects.toMatchObject({ status: 500 })
+    await expect(assertions.get()).rejects.toMatchObject({ status: 500 })
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+})
