@@ -89,6 +89,10 @@
           :title="`from ${tile.sharedBy}`"
         >from {{ tile.sharedBy }}</span>
       </div>
+      <shared-with-row
+        :printer-id="tile.entry.cloud?.id"
+        :owner="ownsCloudPrinter"
+      />
     </div>
     <span
       v-if="secondsLeft !== null"
@@ -147,6 +151,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
+import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
 import type { HomeCardMenuAction, HomeCardMenuActionId, HomeCardMenuContext } from './home-card-menu'
@@ -376,6 +381,7 @@ let nextDescriptionId = 0
     HomeCardMenu,
     PrinterStill,
     RouteIcons,
+    SharedWithRow,
     TimerPill,
     TonePill,
     RenamePrinterDialog: () => import('./RenamePrinterDialog.vue'),
@@ -438,6 +444,12 @@ export default class HomeCard extends Vue {
 
   get progress () {
     return this.printing ? this.tile.job?.progress ?? null : null
+  }
+
+  /** A printer this signed-in account linked (not a share to it): only its owner sees who it is shared with. */
+  get ownsCloudPrinter () {
+    const cloud = this.tile.entry.cloud
+    return this.menuContext.signedIn && !!cloud && !cloud.shared && !this.tile.sharedBy
   }
 
   get connecting () {
