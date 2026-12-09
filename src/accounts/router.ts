@@ -2,6 +2,7 @@ import Vue from 'vue'
 import VueRouter, { type RouteConfig } from 'vue-router'
 import NotFound from '@/accounts/views/NotFound.vue'
 import { CONTROL_URL } from './services/links'
+import { getPendingSession } from './services/session'
 
 Vue.use(VueRouter)
 
@@ -10,9 +11,22 @@ const routes: RouteConfig[] = [
   { path: '/', redirect: '/signin' },
   { path: '/signin', name: 'SignIn', component: () => import('./views/SignIn.vue') },
   // TODO(E02-T26): Register SignInFinish here when /signin/finish can complete provider sign-in.
-  { path: '/signup', name: 'SignUp', component: NotFound },
-  { path: '/signup/verify', name: 'SignUpVerify', component: NotFound },
-  { path: '/welcome', name: 'Welcome', component: NotFound },
+  { path: '/signup', name: 'SignUp', component: () => import('./views/SignUp.vue') },
+  {
+    path: '/signup/verify',
+    name: 'SignUpVerify',
+    component: () => import('./views/SignUpVerify.vue'),
+    // The session lives in page memory only. A reload loses it, so the person signs in again (SPEC 4.2).
+    beforeEnter: (to, _from, next) => getPendingSession()
+      ? next()
+      : next({ path: '/signin', query: { ...to.query, verify: '1' } })
+  },
+  {
+    path: '/welcome',
+    name: 'Welcome',
+    component: () => import('./views/Welcome.vue'),
+    beforeEnter: (to, _from, next) => getPendingSession() ? next() : next({ path: '/signin', query: to.query })
+  },
   { path: '/link', name: 'Link', component: NotFound },
   { path: '/link/cancelled', name: 'LinkCancelled', component: NotFound },
   { path: '/legal/:doc', name: 'LegalPage', component: NotFound },

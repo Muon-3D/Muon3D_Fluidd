@@ -59,7 +59,8 @@ body {
   line-height: 18px;
 }
 
-.auth-link {
+.auth-link,
+.v-application a.auth-link {
   color: var(--m3d-accent-text);
   font-weight: 500;
   text-decoration: none;

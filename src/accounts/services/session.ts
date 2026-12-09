@@ -35,6 +35,16 @@ export function getPendingSession () {
   return pending
 }
 
+/** Sign-up keeps the new session in page memory only, exactly as finishSignIn does. */
+export function keepPendingSession (session: SignInSession, method: SignInMethod) {
+  pending = { token: session.token, account: { email: session.account.email, name: session.account.name }, method }
+  return pending
+}
+
+export function updatePendingEmail (email: string) {
+  if (pending) pending.account.email = email
+}
+
 function isActive (session: PendingSession, options: HandoffOptions) {
   if (pending !== session) return false
   if (options.active?.() !== false) return true
