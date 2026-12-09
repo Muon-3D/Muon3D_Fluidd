@@ -452,7 +452,6 @@ export default class SuiteSelector extends Vue {
   .suite .suite__chevron { opacity: 0.6; }
 }
 
-
 @mixin suite-reduced-motion {
   .suite:active { transform: none; }
   .suite__chevron { transition-property: opacity; }
