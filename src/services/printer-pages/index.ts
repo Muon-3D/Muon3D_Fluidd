@@ -404,8 +404,9 @@ async function openOverSecureName (id: string | null | undefined, label: string,
   if (!current()) return 'stale'
   say(null)
   if (!id || !name || name === window.location.hostname) return false
-  // Dynamic: connect-in-place imports activate, which imports this module.
-  const c = await import('@/services/muon-cloud/connect-in-place')
+  // Handed in (main.ts): connect-in-place imports activate, which imports init, which imports this module.
+  const c = openers?.secure
+  if (!c) return false
   const permission = c.permissionLine(await localNetworkPermission())
   if (!current()) return 'stale'
   say(permission)
@@ -431,6 +432,15 @@ function hostnameOf (url: string): string | null {
 export interface PrinterOpeners {
   activateLocalPrinter: (instance: InstanceConfig) => Promise<boolean>
   activateCloudPrinter: (printerId: string) => Promise<void>
+  /** `services/muon-cloud/connect-in-place`: opening over a printer's secure name (KAN-9478). */
+  secure?: SecureNameOpener
+}
+
+export interface SecureNameOpener {
+  connectInPlace: (o: { name: string, label: string, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean }) =>
+    Promise<{ ok: true } | { ok: false, why: string }>
+  permissionLine: (permission: string) => string | null
+  openFailureLine: (o: { why: string, printerId: string | null | undefined, label: string, secureName: string }) => string | null
 }
 
 // Handed in rather than imported: activate.ts imports init.ts, which imports

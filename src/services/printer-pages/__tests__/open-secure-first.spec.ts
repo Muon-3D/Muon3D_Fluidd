@@ -24,7 +24,12 @@ const onPage = (slug: string | null) => { router.currentRoute.params = slug ? { 
 
 const NEWT = 'ead9ead9'.repeat(8)
 const NAME = 'zjojhyrfupejxhzzjsuw.muonlan.net'
-const openers = { activateLocalPrinter: vi.fn(), activateCloudPrinter: vi.fn() }
+const real = await import('@/services/muon-cloud/connect-in-place')
+const openers = {
+  activateLocalPrinter: vi.fn(),
+  activateCloudPrinter: vi.fn(),
+  secure: { connectInPlace: inPlace.connect, permissionLine: real.permissionLine, openFailureLine: real.openFailureLine }
+}
 
 const stale = (extra: Partial<InstanceConfig> = {}): InstanceConfig =>
   ({ name: 'Newt ead9', apiUrl: 'http://10.9.9.9', socketUrl: 'ws://10.9.9.9/websocket', active: true, endpointId: NEWT, ...extra })

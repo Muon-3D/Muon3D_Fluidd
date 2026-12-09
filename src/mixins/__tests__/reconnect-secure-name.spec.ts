@@ -13,7 +13,8 @@ vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await o
 vi.mock('@/services/secure-origin/hosted', async (orig) => ({ ...(await orig<object>()), mayTrySecureName: () => true }))
 
 const { default: ReconnectMixin } = await import('../reconnect')
-const { noteOpenStarted } = await import('@/services/printer-pages')
+const { installPrinterPages, noteOpenStarted } = await import('@/services/printer-pages')
+const real = await import('@/services/muon-cloud/connect-in-place')
 
 type Fn = (this: unknown, ...a: unknown[]) => unknown
 const methods = (ReconnectMixin as unknown as { options: { methods: Record<string, Fn> } }).options.methods
@@ -29,6 +30,11 @@ function context () {
 }
 
 beforeEach(() => {
+  installPrinterPages({ afterEach: vi.fn() } as never, {
+    activateLocalPrinter: vi.fn(),
+    activateCloudPrinter: vi.fn(),
+    secure: { connectInPlace: inPlace.connect, permissionLine: real.permissionLine, openFailureLine: real.openFailureLine }
+  })
   inPlace.connect.mockReset().mockResolvedValue({ ok: true })
   discoveryState.cloudChecked = true
   discoveryState.cloud = []
