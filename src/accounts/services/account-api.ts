@@ -214,6 +214,8 @@ export interface CreateAccountTokenBody {
   expires_in_days: number
   apps: string[]
   permissions: string[]
+  /** Only these printers. Left out: every printer (read-only tokens), or the printers owned now (a token that writes). */
+  printer_ids?: string[]
 }
 
 export interface AccountTokenList {

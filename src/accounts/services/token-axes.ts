@@ -45,6 +45,33 @@ export const EXPIRY_CHOICES = [
   { value: '365', label: '1 year' }
 ] as const
 
+/** Permissions a printer list narrows. Control tokens are not offered one: the console does not make them yet. */
+const PRINTER_SCOPED = ['printers:read', 'files:read', 'files:write']
+
+/** The console takes at most this many printers on one token. */
+export const MAX_TOKEN_PRINTERS = 100
+
+export function printerPickerApplies (permissions: readonly string[]): boolean {
+  return !permissions.includes('printers:control') && permissions.some(p => PRINTER_SCOPED.includes(p))
+}
+
+/**
+ * Why the printer choice cannot be sent, or ''. "Some printers" needs at least one, up to the cap; "all" with a write
+ * permission is the printers owned now, which the console only takes up to the cap (`printer_ids_required`).
+ */
+export function printerChoiceError (mode: 'all' | 'some', chosen: number, owned: number, permissions: readonly string[]): string {
+  if (!printerPickerApplies(permissions)) return ''
+  if (mode === 'some') {
+    if (chosen < 1) return 'Pick at least one printer.'
+    if (chosen > MAX_TOKEN_PRINTERS) return `A token can name up to ${MAX_TOKEN_PRINTERS} printers.`
+    return ''
+  }
+  if (permissions.includes('files:write') && owned > MAX_TOKEN_PRINTERS) {
+    return `Name the printers this token may use: you have more than ${MAX_TOKEN_PRINTERS}.`
+  }
+  return ''
+}
+
 /** The segment that opens a days box. */
 export const CUSTOM_EXPIRY = 'custom'
 

@@ -206,6 +206,62 @@
           </label>
         </fieldset>
 
+        <fieldset
+          v-if="showPrinters"
+          class="tok-field tok-fieldset"
+          data-tid="tokens-printers"
+        >
+          <legend class="tok-label">
+            Which printers
+          </legend>
+          <label class="tok-check">
+            <input
+              v-model="printerMode"
+              type="radio"
+              value="all"
+              data-tid="tokens-printers-all"
+            >
+            <span>All my printers ({{ ownedPrinters.length }})</span>
+          </label>
+          <label class="tok-check">
+            <input
+              v-model="printerMode"
+              type="radio"
+              value="some"
+              data-tid="tokens-printers-some"
+            >
+            <span>Only some</span>
+          </label>
+          <div
+            v-if="printerMode === 'some'"
+            class="tok-group"
+          >
+            <label
+              v-for="printer in ownedPrinters"
+              :key="printer.id"
+              class="tok-check"
+            >
+              <input
+                v-model="chosenPrinters"
+                type="checkbox"
+                :value="printer.id"
+                :data-tid="`tokens-printer-${printer.id}`"
+              >
+              <span>{{ printer.name }}</span>
+            </label>
+          </div>
+          <span
+            v-if="printerError"
+            class="tok-error"
+            role="alert"
+            data-tid="tokens-printers-error"
+          >{{ printerError }}</span>
+          <span
+            v-else-if="printerMode === 'all' && writesFiles"
+            class="tok-note"
+          >Printers you link later are not included.</span>
+        </fieldset>
+
         <fieldset class="tok-field tok-fieldset">
           <legend class="tok-label">
             What it can do
@@ -455,7 +511,10 @@ import {
   graceError,
   expiryText,
   lastUsedText,
+  MAX_TOKEN_PRINTERS,
   needsSecondFactor,
+  printerChoiceError,
+  printerPickerApplies,
   summaryText,
   TOKEN_APPS,
   TOKEN_GROUPS,
@@ -484,6 +543,8 @@ function failure (err: unknown): string {
       const minutes = err.retryAfterS ? Math.max(1, Math.ceil(err.retryAfterS / 60)) : null
       return `You've made a lot of tokens in the last hour. Try again${minutes ? ` in ${minutes} minute${minutes === 1 ? '' : 's'}` : ' later'}.`
     }
+    if (err.code === 'printer_ids_required') return `Name the printers this token may use: you have more than ${MAX_TOKEN_PRINTERS}.`
+    if (err.code === 'unknown_printer') return 'One of those printers is not on your account any more. Reopen the list and pick again.'
     if (err.code === 'scope_exceeds_session') return 'Your current sign-in can\'t give a token one of those permissions. Sign in again and try once more.'
     return err.title || err.detail || "Couldn't make the token."
   }
@@ -533,9 +594,17 @@ export default defineComponent({
 
     const choice = computed(() => ({ apps: chosenApps.value, permissions: chosenPermissions.value }))
     const nameError = computed(() => validName(name.value))
-    const ready = computed(() => canCreate(name.value, choice.value) && expiryDays.value !== null)
+    const ready = computed(() => canCreate(name.value, choice.value) && expiryDays.value !== null && !printerError.value)
     const strong = computed(() => needsSecondFactor(chosenPermissions.value))
     const summary = computed(() => summaryText(choice.value))
+    const printerMode = ref<'all' | 'some'>('all')
+    const chosenPrinters = ref<string[]>([])
+    const ownedPrinters = computed(() => page.printers.value)
+    const showPrinters = computed(() => ownedPrinters.value.length > 0 && printerPickerApplies(chosenPermissions.value))
+    const writesFiles = computed(() => chosenPermissions.value.includes('files:write'))
+    const printerError = computed(() => (showPrinters.value
+      ? printerChoiceError(printerMode.value, chosenPrinters.value.length, ownedPrinters.value.length, chosenPermissions.value)
+      : ''))
     const customText = ref('')
     const expiryDays = computed(() => (days.value === CUSTOM_EXPIRY ? customDays(customText.value) : Number(days.value)))
     const customError = computed(() => (days.value === CUSTOM_EXPIRY ? customDaysError(customText.value) : ''))
@@ -601,7 +670,10 @@ export default defineComponent({
       customText.value = ''
       chosenApps.value = [...DEFAULT_APPS]
       chosenPermissions.value = ['printers:read']
+      printerMode.value = 'all'
+      chosenPrinters.value = []
       formError.value = ''
+      page.refreshPrinters().catch(() => {})
       sheet.value = 'make'
     }
 
@@ -616,7 +688,8 @@ export default defineComponent({
             name: name.value.trim(),
             expires_in_days: expiryDays.value as number,
             apps: [...chosenApps.value],
-            permissions: [...chosenPermissions.value]
+            permissions: [...chosenPermissions.value],
+            ...(showPrinters.value && printerMode.value === 'some' ? { printer_ids: [...chosenPrinters.value] } : {})
           }, reauth),
           'Confirm it’s you to make a token.'
         )
@@ -795,6 +868,12 @@ export default defineComponent({
       nameTouched,
       nameError,
       days,
+      printerMode,
+      chosenPrinters,
+      ownedPrinters,
+      showPrinters,
+      writesFiles,
+      printerError,
       customText,
       customError,
       customValue: CUSTOM_EXPIRY,

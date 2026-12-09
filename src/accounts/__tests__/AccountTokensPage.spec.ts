@@ -38,10 +38,10 @@ function token (over: Partial<AccountToken> = {}): AccountToken {
   }
 }
 
-function ctx (withReauth?: AccountPageState['withReauth']): AccountPageState {
+function ctx (withReauth?: AccountPageState['withReauth'], printers: Array<{ id: string, name: string }> = []): AccountPageState {
   return {
     me: ref(null),
-    printers: ref([]),
+    printers: ref(printers),
     printersLoaded: ref(true),
     loading: ref(false),
     online: ref(true),
@@ -285,5 +285,49 @@ describe('API & tokens page', () => {
     expect(w.find(tid('token-row')).classes()).toContain('tok-row--new')
     await vi.advanceTimersByTimeAsync(6100)
     expect(w.find(tid('token-row')).classes()).not.toContain('tok-row--new')
+  })
+
+  describe('which printers', () => {
+    const owned = [{ id: 'p1', name: 'Studio M1' }, { id: 'p2', name: 'Garage M1' }]
+
+    it('offers nothing when there are no printers, or when the token controls printers', async () => {
+      const none = await mountPage(ctx(undefined, []))
+      await startMaking(none)
+      expect(none.find(tid('tokens-printers')).exists()).toBe(false)
+
+      const w = await mountPage(ctx(undefined, owned))
+      await startMaking(w)
+      expect(w.find(tid('tokens-printers')).text()).toContain('All my printers (2)')
+      await w.find(tid('tokens-perm-printers:control')).setChecked(true)
+      expect(w.find(tid('tokens-printers')).exists()).toBe(false)
+    })
+
+    it('sends no list for "all", and only the chosen ones for "only some"', async () => {
+      const w = await mountPage(ctx(undefined, owned))
+      await startMaking(w)
+      await w.find('form').trigger('submit')
+      await settle()
+      expect(api.createToken.mock.calls[0][0]).not.toHaveProperty('printer_ids')
+
+      await w.find(tid('tokens-done')).trigger('click')
+      await startMaking(w)
+      await w.find(tid('tokens-printers-some')).setChecked(true)
+      expect(w.find(tid('tokens-printers-error')).text()).toBe('Pick at least one printer.')
+      expect(w.find(tid('tokens-create')).attributes('aria-disabled')).toBe('true')
+      await w.find(tid('tokens-printer-p2')).setChecked(true)
+      await w.find('form').trigger('submit')
+      await settle()
+      expect(api.createToken.mock.calls[1][0].printer_ids).toEqual(['p2'])
+    })
+
+    it('says so when a writing token would name more printers than the console takes', async () => {
+      const many = Array.from({ length: 101 }, (_, i) => ({ id: `p${i}`, name: `M1 ${i}` }))
+      const w = await mountPage(ctx(undefined, many))
+      await startMaking(w)
+      expect(w.find(tid('tokens-printers-error')).exists()).toBe(false)
+      await w.find(tid('tokens-perm-files:write')).setChecked(true)
+      expect(w.find(tid('tokens-printers-error')).text()).toContain('more than 100')
+      expect(w.find(tid('tokens-create')).attributes('aria-disabled')).toBe('true')
+    })
   })
 })
