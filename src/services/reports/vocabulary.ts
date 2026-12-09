@@ -1,7 +1,8 @@
 /**
  * The words an automatic crash signature may keep (E07 SPEC 5.1.2). Control's own error strings, plus the words of common
  * JavaScript engine and browser errors. Any other word (a printer name, a user name, a file name) becomes a placeholder,
- * so nothing a person typed can reach the console in a crash event nobody looked at.
+ * so nothing a person typed can reach the console in a crash event nobody looked at. Match lowercase, with apostrophes
+ * removed (didn't becomes didnt).
  */
 export const SIGNATURE_WORDS: ReadonlySet<string> = new Set(
   `
@@ -33,5 +34,7 @@ export const SIGNATURE_WORDS: ReadonlySet<string> = new Set(
     typeerror unauthorized unavailable uncaught uncertain undefined understand unexpected unhandled unknown
     unreadable unsupported up upload url use valid value version waiting was webgl websocket went were while with
     within worker writes wrong xhr you your zero
+    a when attempting networkerror loading chunk limit variable evaluating klipper resizeobserver
+    quotaexceedederror didnt isnt doesnt test tests
   `.split(/\s+/).filter(Boolean)
 )

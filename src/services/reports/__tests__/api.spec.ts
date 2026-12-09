@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { putBundle, uploadUrl } from '../api'
+import { putBundle, sendReport, uploadUrl } from '../api'
 
 vi.mock('@/services/flags', () => ({ cloudFeatureEnabled: () => true }))
 
@@ -27,5 +27,14 @@ describe('bundle upload address', () => {
     fetchMock.mockClear()
     expect(await putBundle({ url: 'https://evil.test/x', token: 't' }, new Uint8Array(1))).toBe(false)
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('files the report as the sheet showed it: signed out means no account attached, whatever the state is now', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ number: 'R-1' }), { status: 201 }))
+    const sent = await sendReport({ area: 'Menu', note: '', includeLogs: false, signedIn: false })
+    expect(sent.number).toBe('R-1')
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(JSON.parse(String(init.body)).attach_account).toBe(false)
+    expect((init.headers as Record<string, string>).authorization).toBeUndefined()
   })
 })

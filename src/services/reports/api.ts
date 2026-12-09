@@ -26,6 +26,8 @@ export interface ReportInput {
   consoleTail?: string[];
   /** The route's template, `/:printer/preview`: never the address with the printer's name in it. */
   route?: string;
+  /** Whether the sheet showed "Sending as ...": what it listed is what is sent. Default: the state now. */
+  signedIn?: boolean;
 }
 
 export interface ReportSent {
@@ -159,7 +161,7 @@ async function post (body: ManualBody, token: string | null, signal?: AbortSigna
  * request) and uploaded once the console has answered with a number. A logs failure never fails the report.
  */
 export async function sendReport (input: ReportInput, signal?: AbortSignal): Promise<ReportSent> {
-  const wantsAccount = signedIn()
+  const wantsAccount = input.signedIn ?? signedIn()
   let logsFailed = false
   let gz: Uint8Array | null = null
   if (input.includeLogs && input.printer) {

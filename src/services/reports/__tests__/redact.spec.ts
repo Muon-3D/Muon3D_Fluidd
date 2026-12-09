@@ -123,8 +123,8 @@ describe('redact', () => {
       expect(redact('list [1, 2] and [a:b] ok')).toBe('list [1, 2] and [a:b] ok')
     })
 
-    it('does not hide monkey, author, bypass or hotkey', () => {
-      for (const line of ['monkey=1', 'author: bob', 'bypass: yes', 'hotkey=F5', 'keyboard: us']) expect(redact(line)).toBe(line)
+    it('does not hide monkey, author or hotkey', () => {
+      for (const line of ['monkey=1', 'author: bob', 'hotkey=F5', 'keyboard: us']) expect(redact(line)).toBe(line)
     })
 
     it('still hides secret_key, x-api-key and camelCase keys', () => {
@@ -137,7 +137,7 @@ describe('redact', () => {
 
   describe('round 3', () => {
     it('leaves everyday sentences with key, pass, token, password and session readable', () => {
-      for (const line of ['Missing key: extruder', 'Pass: 3 of 5 tests', 'token refreshed successfully', 'password incorrect for user', 'session expired', 'session: started ok', 'key frame dropped']) {
+      for (const line of ['Pass: 3 of 5 tests', 'Missing key: not found in the list', 'token refreshed successfully', 'password incorrect for user', 'session expired', 'key frame dropped']) {
         expect(redact(line)).toBe(line)
       }
     })
@@ -158,6 +158,33 @@ describe('redact', () => {
       expect(redact('sessionId: abc')).toBe('sessionId: [redacted]')
       expect(redact('sid=xyz')).toBe('sid=[redacted]')
       expect(redact('cookie jar full')).toBe('cookie jar full')
+    })
+  })
+
+  describe('round 4: a real separator always redacts', () => {
+    it.each([
+      ['mqttpassword: hunter', 'mqttpassword: [redacted]'],
+      ['wifipassword=hunter', 'wifipassword=[redacted]'],
+      ['adminpass: hunter', 'adminpass: [redacted]'],
+      ['dbpass=hunter', 'dbpass=[redacted]'],
+      ['privatekey: abcdefgh', 'privatekey: [redacted]'],
+      ['secretkey=abcdefg', 'secretkey=[redacted]'],
+      ['key = mypassword', 'key = [redacted]'],
+      ['pass: abc12', 'pass: [redacted]'],
+      ['KEY=lowercase', 'KEY=[redacted]'],
+      ['key: Bob', 'key: [redacted]'],
+      ['session: abcdefgh', 'session: [redacted]'],
+      ['Missing key: extruder', 'Missing key: [redacted]'],
+      ['bypass: yes', 'bypass: [redacted]']
+    ])('%s', (input, expected) => {
+      expect(redact(input)).toBe(expected)
+    })
+
+    it('a sentence of 3 or more vocabulary words after key, pass or session stays readable', () => {
+      expect(redact('session: started and then failed')).toBe('session: started and then failed')
+      expect(redact('key: not found in the list')).toBe('key: not found in the list')
+      // But never after a strong word.
+      expect(redact('password: not found in the list')).toBe('password: [redacted]')
     })
   })
 })

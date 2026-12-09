@@ -290,7 +290,7 @@ export default class ReportSheet extends Vue {
 
   get made (): { signature: string, error: string } | null {
     if (this.payload.signature && this.payload.error) return { signature: this.payload.signature, error: this.payload.error }
-    if (this.payload.err !== undefined) return signatureOf(this.area, this.payload.err)
+    if (this.payload.err != null) return signatureOf(this.area, this.payload.err)
     return null
   }
 
@@ -418,7 +418,8 @@ export default class ReportSheet extends Vue {
         printer: this.printer,
         includeLogs: this.includeLogs && !!this.printer,
         consoleTail: this.lines,
-        route: this.routeTemplate()
+        route: this.routeTemplate(),
+        signedIn: this.signed
       }, this.abort.signal)
       this.number = sent.number
       this.logsFailed = sent.logsFailed

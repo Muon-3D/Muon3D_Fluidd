@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoSignature, recoveryReport, signatureOf, topFrameFile } from '../signature'
+import { autoSignature, errorKind, recoveryReport, signatureOf, topFrameFile } from '../signature'
 
 const webgl = Object.assign(new Error('WebGL: CONTEXT_LOST_WEBGL'), {
   stack: 'Error: WebGL: CONTEXT_LOST_WEBGL\n    at PrintPreview.render (http://localhost/src/components/preview.ts:418:11)'
@@ -91,6 +91,29 @@ describe('signature privacy, round 2', () => {
       expect(error).not.toMatch(/Secret|printer_data|My /)
       expect(error).toContain('<file> for read')
       expect(recoveryReport('x', 'bad /srv/files/gcodes/Bob\u2019s Part.3mf now').error).not.toMatch(/Bob|Part/)
+    })
+  })
+
+  describe('automatic signature, round 4', () => {
+    const named = (name: string, message = 'bad') => Object.assign(new Error(message), { name })
+
+    it('keeps an error name only if it ends in Error or Exception or is one of Control\u2019s own', () => {
+      expect(errorKind('TypeError')).toBe('TypeError')
+      expect(errorKind('QuotaExceededError')).toBe('QuotaExceededError')
+      expect(errorKind('DOMException')).toBe('DOMException')
+      expect(errorKind('ApiProblem')).toBe('ApiProblem')
+      expect(errorKind('Walnut')).toBe('Error')
+      expect(errorKind('harry')).toBe('Error')
+      expect(errorKind('Bob Marley')).toBe('Error')
+      expect(autoSignature('App', named('Walnut'))).toMatch(/^App: Error: /)
+    })
+
+    it('knows the added vocabulary and strips apostrophes before matching', () => {
+      const sig = (m: string) => autoSignature('App', new Error(m))
+      expect(sig('ResizeObserver loop limit exceeded')).toBe('App: Error: resizeobserver loop limit exceeded @ unknown')
+      expect(sig('Loading chunk 12 failed when evaluating a variable')).toBe('App: Error: loading chunk N failed when evaluating a variable @ unknown')
+      expect(sig('Klipper didn\u2019t answer')).toBe('App: Error: klipper didnt answer @ unknown')
+      expect(sig('NetworkError when attempting to fetch resource.')).toBe('App: Error: networkerror when attempting to fetch resource @ unknown')
     })
   })
 })

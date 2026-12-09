@@ -6,18 +6,20 @@
  * words, IPv6 addresses, a URL's query string, emails, printer serials `M1-XXXX-XXX` and IPv4 addresses. Each match
  * becomes `[redacted]`.
  */
+import { SIGNATURE_WORDS } from './vocabulary'
+
 export const REDACTED = '[redacted]'
 
-// A key word counts at a word start, or after `_` or `-` (secret_key, x-api-key, wifi_psk), or in camelCase (apiKey): not
-// inside monkey, hotkey, bypass or author. The plain words key, pass and session are everyday English, so they are
-// redacted only when what follows looks like a secret (see `looksSecret`); the rest always are.
-const KEY_WORDS = String.raw`password|passwd|passphrase|psk|token|secret|api[_-]?key|ssid|credentials?|auth(?:orization|entication)?|cookie|session[_-]?id|sid|(?<=[_-])(?:key|pass)`
-const WEAK_WORDS = String.raw`key|pass|session`
+// With a real `:` or `=` after it, the value of these is always redacted, whatever letters come before them
+// (mqttpassword:, wifipassword=, adminpass:, dbpass=, privatekey:, secretkey=).
+const STRONG_WORDS = String.raw`password|passwd|passphrase|psk|token|secret|(?:api|private|secret|access)[_-]?key|\w*pass|credentials?|cookie|session[_-]?id`
+// These count only at a word start or after `_`/`-` (secret_key, x-api-key), so monkey, hotkey and author are left alone.
+const WORD_START_WORDS = String.raw`auth(?:orization|entication)?|ssid|sid|key|session`
 const KEY_VALUE = String.raw`(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^,;&}\r\n]+)`
-const KEYED = new RegExp(String.raw`(?<![A-Za-z])(${KEY_WORDS})${KEY_VALUE}`, 'gi')
-const KEYED_WEAK = new RegExp(String.raw`(?<![A-Za-z_-])(${WEAK_WORDS})${KEY_VALUE}`, 'gi')
+const KEYED = new RegExp(String.raw`(${STRONG_WORDS})${KEY_VALUE}`, 'gi')
+const KEYED_START = new RegExp(String.raw`(?<![A-Za-z])(${WORD_START_WORDS})${KEY_VALUE}`, 'gi')
 const KEYED_CAMEL = new RegExp(String.raw`(?<=[a-z])(Password|Passphrase|Psk|Token|Secret|ApiKey|Key|Ssid|Credentials?|SessionId)${KEY_VALUE}`, 'g')
-// `token abc123`: a space instead of `=` or `:`. Only a value that looks like a secret is redacted.
+// `token abc123`: a space instead of `=` or `:`. Only here the value must look like a secret (see `looksSecret`).
 const SPACED = /(?<![A-Za-z])(password|passwd|passphrase|secret|token|api[ _-]?key|key)(\s+)([^\s,;&}"'()[\]]+)/gi
 const HEADER = /\b((?:proxy-)?authorization|set-cookie|cookie)(\s*[=:]\s*)[^\r\n]+/gi
 const USERINFO_PASSWORD = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@:]*:[^\s@]*@/gi
@@ -49,12 +51,27 @@ function keyedValue (whole: string, key: string, sep: string, value: string): st
   return `${key}${sep}${quote}${REDACTED}${closed ? quote : ''}`
 }
 
+/**
+ * Whether a value reads as a plain sentence: 3 or more space-separated words, each a number or a word of Control's own
+ * vocabulary ("Pass: 3 of 5 tests"). Only the everyday key words key, pass and session may be shown for one.
+ */
+export function readsAsSentence (value: string): boolean {
+  const words = value.trim().split(/\s+/).filter(Boolean)
+  return words.length >= 3 && words.every(w => {
+    const core = w.replace(/['’]/g, '').replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '')
+    return /^\d+$/.test(core) || SIGNATURE_WORDS.has(core.toLowerCase())
+  })
+}
+
+function keyedOrSentence (whole: string, key: string, sep: string, value: string): string {
+  if (/^(?:key|pass|session)$/i.test(key) && readsAsSentence(value)) return whole
+  return keyedValue(whole, key, sep, value)
+}
+
 function redactKeyed (line: string): string {
   line = line.replace(HEADER, (whole, key: string, sep: string) => whole.endsWith(REDACTED) ? whole : `${key}${sep}${REDACTED}`)
   line = line.replace(USERINFO_PASSWORD, `$1${REDACTED}@`).replace(USERINFO, `$1${REDACTED}@`).replace(APP_URL, `$1${REDACTED}`)
-  line = line.replace(KEYED, keyedValue).replace(KEYED_CAMEL, keyedValue)
-  line = line.replace(KEYED_WEAK, (whole, key: string, sep: string, value: string) =>
-    looksSecret(value.trim().split(/\s+/)[0]) ? keyedValue(whole, key, sep, value) : whole)
+  line = line.replace(KEYED, keyedOrSentence).replace(KEYED_START, keyedOrSentence).replace(KEYED_CAMEL, keyedValue)
   return line.replace(SPACED, (whole, key: string, gap: string, value: string) =>
     value === REDACTED || !looksSecret(value) ? whole : `${key}${gap}${REDACTED}`)
 }
