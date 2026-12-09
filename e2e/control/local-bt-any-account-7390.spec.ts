@@ -90,7 +90,7 @@ async function nearbyRoutes (page: Page, sighting: string | null) {
 async function signOut (page: Page) {
   if (await page.getByTestId('tab-more').isVisible()) await page.getByTestId('tab-more').click()
   await page.getByRole('button', { name: 'Account', exact: true }).click()
-  await page.getByRole('menuitem', { name: /^Sign out/ }).click()
+  await page.getByRole('menuitem', { name: 'Sign out', exact: true }).or(page.getByRole('menuitem', { name: 'Sign out of Muon3D on this page', exact: true })).click()
   await expect(page.getByTestId('signed-out-page')).toBeVisible()
   await page.getByRole('link', { name: 'Muon3D home' }).click()
   await expect(page.getByTestId('sign-in')).toBeVisible()
