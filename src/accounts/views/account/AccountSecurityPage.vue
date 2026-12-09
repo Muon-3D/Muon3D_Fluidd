@@ -142,7 +142,6 @@
             </AButton>
           </ARow>
 
-          <!-- PUT /v1/me/sign-in-options does not exist yet on console: disabled state -->
           <ARow
             title="Emailed sign-in links"
             :help="emailLinksLine"
@@ -150,8 +149,10 @@
             <ASwitch
               :value="emailLinksOn"
               label="Emailed sign-in links"
-              disabled
+              write
+              :pending="emailLinksBusy"
               data-tid="email-links-switch"
+              @input="setEmailLinks"
             />
           </ARow>
         </ACard>
@@ -559,8 +560,33 @@ export default defineComponent({
     })
 
     const emailLinksLine = computed(() => emailLinksOn.value
-      ? 'On · links work once, for 15 minutes (changing this option is coming soon)'
-      : 'Off · links work once, for 15 minutes (changing this option is coming soon)')
+      ? 'On · links work once, for 15 minutes'
+      : 'Off · sign in with a passkey or password')
+    const emailLinksBusy = ref(false)
+
+    async function setEmailLinks (next: boolean) {
+      if (emailLinksBusy.value) return
+      if (!next && ways.value === 0) {
+        showToast({ kind: 'error', text: 'Add a passkey or a password first.' })
+        return
+      }
+      emailLinksBusy.value = true
+      try {
+        const res = await page.withReauth(reauth => accountsApi.setEmailLinks(next, reauth), 'Confirm it’s you to change emailed sign-in links.')
+        if (!res) return
+        showToast({ kind: 'success', text: `Emailed sign-in links turned ${next ? 'on' : 'off'}.` })
+        await page.refreshMe()
+      } catch (err) {
+        if (isLastWayIn(err)) {
+          showToast({ kind: 'error', text: 'Add a passkey or a password first.' })
+          await page.refreshMe()
+        } else {
+          showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't change emailed sign-in links." })
+        }
+      } finally {
+        emailLinksBusy.value = false
+      }
+    }
 
     const twoStepLine = computed(() => {
       if (!twoStepOn.value) return 'Off'
@@ -854,6 +880,8 @@ export default defineComponent({
       twoStepOn,
       emailLinksOn,
       emailLinksLine,
+      emailLinksBusy,
+      setEmailLinks,
       passwordLine,
       twoStepLine,
       providerRows,

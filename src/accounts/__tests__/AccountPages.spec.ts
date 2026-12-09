@@ -91,6 +91,9 @@ function mountInShell (Page: unknown, ctx: AccountPageState) {
 function stubFetch () {
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
     const url = String(input)
+    if (url.includes('/v1/me/sign-in-options')) {
+      return new Response(JSON.stringify({ ok: true, email_links: false }))
+    }
     if (url.includes('/v1/me/events')) {
       return new Response(JSON.stringify({
         events: [{ id: 'e1', kind: 'sign_in', device: 'Chrome on Mac', detail: { client: 'control', method: 'passkey' }, at: 1_796_000_000 }]
@@ -276,5 +279,21 @@ describe('accounts.muon3d.com Account pages', () => {
         expect(text, `hardcoded hex colour in ${file}`).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
       }
     }
+  })
+
+  it('turns emailed sign-in links off through the console and reloads the account', async () => {
+    stubFetch()
+    const ctx = createMockContext()
+    const security = mountInShell(AccountSecurityPage, ctx)
+    await flush()
+    await security.find('[data-tid="email-links-switch"]').trigger('click')
+    await flush()
+    const calls = (fetch as unknown as { mock: { calls: Array<[string, RequestInit]> } }).mock.calls
+    const put = calls.find(([url]) => String(url).includes('/v1/me/sign-in-options'))
+    expect(put).toBeDefined()
+    expect(put![1].method).toBe('PUT')
+    expect(JSON.parse(String(put![1].body))).toEqual({ email_links: false })
+    expect(ctx.refreshMe).toHaveBeenCalled()
+    security.destroy()
   })
 })

@@ -283,6 +283,9 @@ export const accountsApi = {
     req<{ ok: boolean }>('POST', '/v1/me/reauth/passkey', { ceremony_id: ceremonyId, credential }),
 
   identities: async () => (await req<{ identities: AccountIdentity[] }>('GET', '/v1/me/identities')).identities ?? [],
+  /** Emailed sign-in links on or off. 409 `last_sign_in_method` when turning them off would leave no way in. */
+  setEmailLinks: (emailLinks: boolean, reauth: ReauthBody = {}) =>
+    req<{ ok: boolean, email_links: boolean }>('PUT', '/v1/me/sign-in-options', { email_links: emailLinks, ...reauth }),
   unlinkIdentity: (provider: string, reauth: ReauthBody = {}) =>
     req<{ ok: boolean }>('DELETE', `/v1/me/identities/${encodeURIComponent(provider)}`, reauth),
 
