@@ -44,9 +44,7 @@
             v-for="tile in tiles"
             :key="tile.key"
             v-bind="cardPropsFor(tile)"
-            :route-actions="actionsFor(tile.entry)"
             @action="$emit('card-action', tile, $event)"
-            @route-action="$emit('action', tile.entry, $event)"
           />
         </tbody>
       </table>
@@ -68,7 +66,6 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeListRow from './HomeListRow.vue'
-import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile } from '@/services/printers-page/model'
 
 /**
@@ -81,8 +78,6 @@ export default class HomeList extends Vue {
   @Prop({ type: Array, required: true }) readonly tiles!: PrinterTile[]
   @Prop({ type: Function, required: true }) readonly cardPropsFor!: (tile: PrinterTile) => Record<string, unknown> | null
   /** Signed out: say where printers on other networks appear. */
-  /** The printer's menu choices (Connect locally, over Muon3D, over Bluetooth), run by the page as they always were. */
-  @Prop({ type: Function, default: () => [] }) readonly actionsFor!: (entry: DirectoryEntry) => CardAction[]
   @Prop({ type: Boolean }) readonly showSignIn!: boolean
 }
 </script>

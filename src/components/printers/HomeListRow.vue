@@ -1,7 +1,7 @@
 <template>
   <tr
     class="hrow"
-    :class="{ 'hrow--menu': menuOpen }"
+    :class="{ 'hrow--menu': menuOpen, 'hrow--offline': offline || noAccess, 'tile--offline': offline || noAccess }"
     :data-tid="`printer-tile-${tile.key}`"
     @click="onRowClick"
   >
@@ -104,7 +104,7 @@
         :value="menuOpen"
         :opener="opener"
         :name="tile.name"
-        :context="context"
+        :context="menuContext"
         @input="menuOpen = $event"
         v-on="menuListeners"
       />
@@ -144,8 +144,7 @@ import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
-import { HOME_CARD_ACTIONS, type HomeCardMenuAction, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
-import type { CardAction } from '@/services/muon-cloud/directory'
+import { HOME_CARD_ACTIONS, type HomeCardMenuContext } from './home-card-menu'
 import type { ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { heatFraction, NOZZLE_HEAT_MAX, PLATE_HEAT_MAX } from '@/services/printers-page/grid'
@@ -154,12 +153,6 @@ import type { PrinterTile, TileState } from '@/services/printers-page/model'
 const LABELS: Partial<Record<TileState, string>> = {
   printing: 'Printing', paused: 'Paused', ready: 'Idle', error: 'Needs attention'
 }
-
-/** The route actions the printer's own menu offered before (Connect locally, over Muon3D, over Bluetooth), kept in the row's menu. */
-const ROUTE_ICONS: Record<string, string> = {
-  'connect-local': 'wifi', 'connect-cloud': 'cloud', 'connect-bluetooth': 'bt', 'retry-bluetooth': 'bt', link: 'link', ask: 'lock'
-}
-const ROW_ACTIONS: HomeCardMenuActionId[] = [...HOME_CARD_ACTIONS, 'connect-local', 'connect-cloud', 'retry-bluetooth']
 
 /** One printer as a row of the home list (storyboard v3, frame 2.10): the same facts and the same ⋯ menu as its card. */
 @Component({
@@ -183,8 +176,6 @@ export default class HomeListRow extends Vue {
   @Prop({ type: Boolean }) readonly offline!: boolean
   @Prop({ type: Boolean }) readonly noAccess!: boolean
   @Prop({ type: Number }) readonly reportedAt?: number
-  /** What the printer's menu offers for it (the page's `actionsFor`): the route choices go into this row's ⋯ menu and run as they always did. */
-  @Prop({ type: Array, default: () => [] }) readonly routeActions!: CardAction[]
   /** Passed by the page for every card; a row has no use for them. */
   @Prop({ type: Boolean }) readonly eager!: boolean
   @Prop({ type: Boolean }) readonly newlyFound!: boolean
@@ -199,25 +190,8 @@ export default class HomeListRow extends Vue {
     this.opener = this.$refs.more as HTMLButtonElement
   }
 
-  get routeRows (): HomeCardMenuAction[] {
-    return this.routeActions
-      .filter(action => action.id in ROUTE_ICONS)
-      .map(({ id, label, hint, disabled }) => ({ id: id as HomeCardMenuActionId, label, hint, disabled, icon: ROUTE_ICONS[id] }))
-  }
-
-  /** The card's menu, with the route choices in place of its own Bluetooth, link and ask rows. */
-  get context (): HomeCardMenuContext {
-    const own = (this.menuContext.printerActions ?? []).filter(action => !this.routeRows.some(row => row.id === action.id))
-    return { ...this.menuContext, printerActions: [...own, ...this.routeRows] }
-  }
-
   get menuListeners () {
-    return Object.fromEntries(ROW_ACTIONS.map(action => [action, () => {
-      if (this.routeRows.some(row => row.id === action)) {
-        this.menuOpen = false
-        this.$emit('route-action', action)
-        return
-      }
+    return Object.fromEntries(HOME_CARD_ACTIONS.map(action => [action, () => {
       if (action === 'connection') this.menuOpen = false
       if (action === 'rename') this.renameOpen = true
       else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
@@ -316,6 +290,8 @@ export default class HomeListRow extends Vue {
       white-space: nowrap;
     }
   }
+
+  .hrow--offline td:not(.hrow__more) { opacity: 0.6; }
 
   .hrow__link {
     display: flex;

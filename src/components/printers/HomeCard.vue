@@ -149,7 +149,7 @@ import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
-import type { HomeCardMenuAction, HomeCardMenuActionId, HomeCardMenuContext } from './home-card-menu'
+import { HOME_CARD_ACTIONS, type HomeCardMenuAction, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
@@ -164,11 +164,6 @@ import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileTone } from '@/services/printers-page/model'
 import { cardStatePill, unreachablePill } from '@/services/printers-page/grid'
 
-const ACTIONS: HomeCardMenuActionId[] = [
-  'open', 'pause', 'resume', 'stop', 'start', 'share', 'rename', 'move',
-  'details', 'connection', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
-  'connect-local', 'connect-cloud', 'connect-bluetooth', 'retry-bluetooth'
-]
 /** The printer's own actions the menu keeps (#631's link flow and the route rows), with their menu glyphs. */
 const PRINTER_ACTION_ICONS = {
   link: 'link',
@@ -412,7 +407,7 @@ export default class HomeCard extends Vue {
   }
 
   get menuListeners () {
-    return Object.fromEntries(ACTIONS.map(action => [action, () => {
+    return Object.fromEntries(HOME_CARD_ACTIONS.map(action => [action, () => {
       if (action === 'connection') this.setMenu(false)
       if (action === 'rename') this.renameOpen = true
       else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true

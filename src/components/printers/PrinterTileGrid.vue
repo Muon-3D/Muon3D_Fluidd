@@ -9,10 +9,8 @@
       v-if="homeListOn"
       :tiles="listTiles"
       :card-props-for="cardPropsFor"
-      :actions-for="actionsFor"
       :show-sign-in="showGhost && filter === 'all'"
       @card-action="(tile, action) => $emit('card-action', tile, action)"
-      @action="(entry, id) => $emit('action', entry, id)"
       @sign-in="$emit('sign-in')"
     />
 

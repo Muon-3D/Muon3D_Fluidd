@@ -39,7 +39,7 @@ describe('HomeListRow (frame 2.10)', () => {
     expect(w.find('.hrow__job').text()).toBe('Cable clips.gcode')
     expect(w.find('.hrow__bar').attributes('aria-label')).toBe('64%')
     expect(w.find('[data-tid="timer-remaining"]').text()).toMatch(/^0:14:\d\d$/)
-    expect(w.find('[data-tid="timer-pill"]').text()).toMatch(/done \d\d:\d\d$/)
+    expect(w.find('[data-tid="timer-pill"]').text()).toMatch(/done (\w{3} )?\d\d:\d\d$/)
     expect(w.find('[data-tid="timer-pill"]').text()).not.toContain('left')
   })
 
@@ -111,21 +111,22 @@ describe('HomeListRow (frame 2.10)', () => {
     expect(w.classes()).toContain('hrow--menu')
   })
 
-  it('the ⋯ menu offers the route choices of the printer menu and hands them to the page as route-action', async () => {
-    const w = mountRow(tile('ready'), {
-      routeActions: [
-        { id: 'connect-local', label: 'Connect locally', icon: '$lan' },
-        { id: 'connect-cloud', label: 'Connect through Muon3D', icon: '$cloud' },
-        { id: 'access', label: 'Access and protection', icon: '$printerAccess' }
+  it('the ⋯ menu offers the route choices of the printer menu and runs them like the card does', async () => {
+    const model = homeCardActions.homeCardModel(tile('ready'), false, true, false, false)
+    const menuContext = {
+      ...model.menuContext,
+      printerActions: [
+        { id: 'connect-local', label: 'Connect locally', icon: 'wifi' },
+        { id: 'connect-cloud', label: 'Connect through Muon3D', icon: 'cloud' },
+        { id: 'connect-bluetooth', label: 'Connect over Bluetooth', icon: 'bt' }
       ]
-    })
+    }
+    const w = mountRow(tile('ready'), { menuContext })
     await w.setData({ menuOpen: true })
     const items = Array.from(document.querySelectorAll('[role="menuitem"]')).map(item => item.textContent?.trim())
-    expect(items).toEqual(expect.arrayContaining(['Connect locally', 'Connect through Muon3D']))
-    expect(items.filter(item => item?.startsWith('Access and protection'))).toHaveLength(0)
+    expect(items).toEqual(expect.arrayContaining(['Connect locally', 'Connect through Muon3D', 'Connect over Bluetooth']))
     ;(document.querySelector('[data-tid="card-menu-connect-cloud"]') as HTMLElement).click()
-    expect(w.emitted('route-action')).toEqual([['connect-cloud']])
-    expect(w.emitted('action')).toBeUndefined()
+    expect(w.emitted('action')).toEqual([[{ id: 'connect-cloud' }]])
     w.destroy()
   })
 

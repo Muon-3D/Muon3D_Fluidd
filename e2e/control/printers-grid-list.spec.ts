@@ -69,7 +69,7 @@ async function withFoundPrinter (page: Page, { linked = false } = {}) {
   })
 }
 
-test('the default Grid has the printing printer with its timer pill, and List has it as a row in its group', async ({ page }) => {
+test('the default Grid has the printing printer with its timer pill, and List has it as a row of the table (frame 2.10: no group sections)', async ({ page }) => {
   await openPrinters(page)
   await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
   const printing = page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
@@ -77,7 +77,8 @@ test('the default Grid has the printing printer with its timer pill, and List ha
   await expect(printing).toContainText('Printing')
   await expect(printing.getByTestId('timer-pill')).toBeVisible()
   await page.getByTestId('view-list').click()
-  await expect(page.getByTestId('group-saved')).toContainText('Boxwood')
+  await expect(page.getByTestId('home-list')).toContainText('Boxwood')
+  await expect(page.getByTestId('group-saved')).toHaveCount(0)
 })
 
 test('the view is kept across a reload, and Grid and List are as they were', async ({ page }) => {
