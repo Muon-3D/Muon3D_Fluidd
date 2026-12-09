@@ -30,4 +30,12 @@ describe('console ring', () => {
     expect(textOf(document.body)).toBe('[DOM node]')
     expect(textOf({ a: 'y'.repeat(900) }).length).toBe(500)
   })
+
+  it('redacts before the 500-character cut, so a secret at the cut is not left half-shown', () => {
+    pushLine('log', `${'x'.repeat(440)} password=hunter2hunter2hunter2hunter2`)
+    const line = tail().at(-1)!
+    expect(line).not.toContain('hunter2')
+    expect(line).toContain('password=[redacted]')
+    expect(textOf(`${'y'.repeat(480)} token=abc`)).not.toContain('abc')
+  })
 })

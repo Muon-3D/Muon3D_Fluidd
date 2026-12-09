@@ -26,6 +26,10 @@ export interface ReportInput {
   consoleTail?: string[];
   /** The route's template, `/:printer/preview`: never the address with the printer's name in it. */
   route?: string;
+  /** Whether the sheet showed "Sending as ...": what it listed is what is sent. Default: the state now. */
+  signedIn?: boolean;
+  /** The account id the sheet showed. If the signed-in account is another one by the time of sending, nothing is attached. */
+  accountId?: string | null;
 }
 
 export interface ReportSent {
@@ -66,6 +70,9 @@ export interface ManualBody {
 
 const cut = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text)
 
+/** What a report from the menu (no error) says in place of one. */
+export const NO_ERROR = { name: 'Error', message: 'Report sent without an error' }
+
 export function signedIn (): boolean {
   return cloudSessionAllowed() && currentAccount().signedIn && storedToken() !== null
 }
@@ -86,7 +93,7 @@ export function reportEnv (route?: string): Record<string, string> {
 export function buildManual (input: ReportInput, attachAccount: boolean, bundleBytes?: number): ManualBody {
   const made = input.signature && input.error
     ? { signature: input.signature, error: input.error }
-    : signatureOf(input.area, input.err ?? { name: 'Error', message: 'Report sent without an error' })
+    : signatureOf(input.area, input.err ?? NO_ERROR)
   const note = input.note.trim()
   const body: ManualBody = {
     kind: 'manual',
@@ -156,7 +163,8 @@ async function post (body: ManualBody, token: string | null, signal?: AbortSigna
  * request) and uploaded once the console has answered with a number. A logs failure never fails the report.
  */
 export async function sendReport (input: ReportInput, signal?: AbortSignal): Promise<ReportSent> {
-  const wantsAccount = signedIn()
+  let wantsAccount = input.signedIn ?? signedIn()
+  if (wantsAccount && input.accountId !== undefined && currentAccount().id !== input.accountId) wantsAccount = false
   let logsFailed = false
   let gz: Uint8Array | null = null
   if (input.includeLogs && input.printer) {
@@ -192,10 +200,30 @@ export async function sendReport (input: ReportInput, signal?: AbortSignal): Pro
   return { number: answer.number, logsFailed }
 }
 
-async function putBundle (upload: { url: string, token: string }, gz: Uint8Array, signal?: AbortSignal): Promise<boolean> {
+/**
+ * The console's upload address resolved against its own base, or null: it must stay on the console's origin and under
+ * `/v1/` once the URL parser has resolved dot segments (so `/v1/%2e%2e/x` is refused).
+ */
+export function uploadUrl (url: unknown): string | null {
+  if (typeof url !== 'string' || !url.startsWith('/v1/') || /[\s\\]/.test(url)) return null
+  try {
+    const base = new URL(cloudBaseUrl())
+    const resolved = new URL(url, base)
+    return resolved.origin === base.origin && resolved.pathname.startsWith('/v1/') ? resolved.href : null
+  } catch {
+    return null
+  }
+}
+
+export async function putBundle (upload: { url: string, token: string }, gz: Uint8Array, signal?: AbortSignal): Promise<boolean> {
+  const target = uploadUrl(upload.url)
+  if (!target) {
+    console.warn('[reports] E_LOGS_UPLOAD_URL')
+    return false
+  }
   const t = withTimeout(PUT_TIMEOUT_MS, signal)
   try {
-    const response = await fetch(`${cloudBaseUrl()}${upload.url}`, {
+    const response = await fetch(target, {
       method: 'PUT',
       headers: { 'content-type': 'application/gzip', 'x-muon-upload-token': upload.token },
       body: gz,
