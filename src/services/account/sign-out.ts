@@ -25,6 +25,20 @@ export async function beginSignOut (router?: VueRouter): Promise<void> {
 }
 
 /**
+ * "Sign out and forget this device" (storyboard v3, frame 2.9): signs out, and first ends this
+ * browser's own listed session on Account > Your devices, so the device is no longer remembered.
+ * Best effort: the sign-out goes ahead whether or not the console answers.
+ */
+export async function forgetThisDevice (router?: VueRouter): Promise<void> {
+  try {
+    const { sessions } = await accountApi.sessions()
+    const current = sessions.find(s => s.current)
+    if (current) await accountApi.endSession(current.id)
+  } catch { /* the sign-out below ends this session either way */ }
+  await signOutNow('browser', { router })
+}
+
+/**
  * Signs this browser out now, remembering why for the signed-out page.
  * Where the console serves Fluidd, its `/logout` takes the page away and
  * brings it back; on a printer's own page the page goes there itself.

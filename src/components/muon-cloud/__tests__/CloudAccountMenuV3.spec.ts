@@ -1,0 +1,172 @@
+import { mount } from '@vue/test-utils'
+import Vue from 'vue'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import CloudAccountMenu from '../CloudAccountMenu.vue'
+import AccountMenuSections from '../AccountMenuSections.vue'
+import { THEME_CHOICES, UNITS_LABEL, languageLabel, printerRowStates } from '@/services/account/menu-model'
+import { LIBRARY_URL } from '@/services/suite/products'
+import { OBSERVABILITY_URL } from '@/services/admin/membership'
+
+const cloud = vi.hoisted(() => ({ state: null as any }))
+vi.mock('@/services/muon-cloud/state', async () => {
+  const V = (await import('vue')).default
+  cloud.state = V.observable({ account: null, printers: [], activePrinterId: null })
+  return { cloudState: cloud.state }
+})
+vi.mock('@/services/muon-cloud/centralLogin', () => ({ centralLoginEnabled: () => true, consoleServesPage: () => true }))
+vi.mock('@/services/muon-cloud/reachable', () => ({ reachState: { reachable: true }, watchCloudReachable: () => () => {} }))
+vi.mock('@/services/account/state', () => ({ accountState: { approvals: [] }, loadApprovals: async () => {} }))
+vi.mock('@/services/account/sign-out', () => ({ beginSignOut: vi.fn(), forgetThisDevice: vi.fn() }))
+vi.mock('@/components/layout/AppUserMenu.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/components/settings/auth/UserPasswordDialog.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('../CloudAccountDialog.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('../LinkPrinterDialog.vue', () => ({ default: { template: '<div />' } }))
+
+const dispatch = vi.fn()
+
+function open (opts: { mode?: string } = {}) {
+  return mount(CloudAccountMenu, {
+    mocks: {
+      $store: {
+        state: { config: { apiUrl: 'http://x', uiSettings: { theme: { isDark: true, mode: opts.mode ?? 'dark' }, general: { locale: 'en' } } }, socket: { open: false } },
+        getters: { 'config/getDisplayName': 'M1', 'config/getInstances': [], 'auth/getCurrentUser': null },
+        dispatch
+      },
+      $router: { push: vi.fn() }
+    },
+    stubs: {
+      'v-menu': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /><slot /></div>' },
+      'router-link': { template: '<a><slot /></a>' },
+      'frame-icon': true,
+      AppBtn: { template: '<button @click="$emit(\'click\')"><slot /></button>' },
+      'photo-face': true
+    }
+  })
+}
+
+const signIn = (staff_role?: unknown) => { cloud.state.account = { id: 'a', name: 'Sample Person', email: 'sample@example.test', created_at: 1, staff_role } }
+
+afterEach(() => { cloud.state.account = null; dispatch.mockClear(); Vue.config.silent = false })
+
+describe('signed out menu (frame 2.8)', () => {
+  it('offers a more button and the sign-in card with both ways in', () => {
+    const w = open()
+    expect(w.find('[data-tid="topbar-more"]').exists()).toBe(true)
+    const card = w.find('[data-tid="signin-card"]')
+    expect(card.text()).toContain('Sign in to reach your printers from anywhere and share them')
+    expect(card.find('[data-tid="menu-sign-in"]').text()).toBe('Sign in')
+    expect(card.find('[data-tid="menu-create-account"]').text()).toBe('Create account')
+    expect(w.find('[data-tid="account"]').exists()).toBe(false)
+    w.destroy()
+  })
+
+  it('locks Share printers and Remote access, with no sign-out and no staff group', () => {
+    const w = open()
+    for (const id of ['menu-share', 'menu-remote']) {
+      const row = w.find(`[data-tid="${id}"]`)
+      expect(row.attributes('aria-disabled')).toBe('true')
+      expect(row.attributes('data-state')).toBe('locked')
+    }
+    expect(w.find('[data-tid="account-sign-out"]').exists()).toBe(false)
+    expect(w.find('[data-tid="account-forget-device"]').exists()).toBe(false)
+    expect(w.find('[data-tid="account-staff-group"]').exists()).toBe(false)
+    w.destroy()
+  })
+
+  it('carries Library as an external link, Slicer and the app, and the Help group', () => {
+    const w = open()
+    const lib = w.find('[data-tid="menu-library"]')
+    expect(lib.attributes('href')).toBe(LIBRARY_URL)
+    expect(lib.attributes('target')).toBe('_blank')
+    expect(w.find('[data-tid="menu-slicer"]').text()).toContain('on each printer')
+    expect(w.find('[data-tid="menu-app"]').text()).toContain('QR')
+    expect(w.find('[data-tid="menu-help"]').text()).toContain('Help centre')
+    expect(w.find('[data-tid="menu-report"]').text()).toContain('Send a report')
+    expect(w.find('[data-tid="menu-whatsnew"]').text()).toContain("What's new")
+    expect(w.find('[data-tid="account-keys"]').text()).toContain('Keyboard shortcuts')
+    w.destroy()
+  })
+})
+
+describe('signed in menu (frame 2.9)', () => {
+  it('shows the header card, no lock on the Printers rows, and both sign-out rows', () => {
+    signIn(null)
+    const w = open()
+    const card = w.find('[data-tid="account-card"]')
+    expect(card.text()).toContain('Sample Person')
+    expect(card.text()).toContain('sample@example.test')
+    expect(card.find('[data-tid="account-open"]').text()).toContain('Manage your MUON3D account')
+    expect(w.find('[data-tid="menu-remote"]').attributes('data-state')).toBe('inert')
+    expect(w.find('[data-tid="menu-lock"]').exists()).toBe(false)
+    expect(w.find('[data-tid="account-sign-out"]').text()).toBe('Sign out')
+    expect(w.find('[data-tid="account-forget-device"]').text()).toBe('Sign out and forget this device')
+    expect(w.find('[data-tid="menu-library"]').attributes('href')).toBe(LIBRARY_URL)
+    w.destroy()
+  })
+
+  it('has no in-app Library row any more', () => {
+    signIn(null)
+    const w = open()
+    expect(w.find('[data-tid="account-library"]').exists()).toBe(false)
+    expect(w.html()).not.toMatch(/(to|href)="\/library/)
+    w.destroy()
+  })
+
+  it('gives an admin Admin, Fleet and Observability on the same gate', () => {
+    signIn('admin')
+    const w = open()
+    expect(w.find('[data-tid="account-staff-group"]').text()).toBe('Muon3D staff')
+    expect(w.find('[data-tid="account-admin"]').exists()).toBe(true)
+    expect(w.find('[data-tid="account-fleet"]').exists()).toBe(true)
+    expect(w.find('[data-tid="account-observability"]').attributes('href')).toBe(OBSERVABILITY_URL)
+    w.destroy()
+  })
+
+  it('gives a moderator Admin only, and anyone else no group', () => {
+    signIn('moderator')
+    let w = open()
+    expect(w.find('[data-tid="account-admin"]').exists()).toBe(true)
+    expect(w.find('[data-tid="account-observability"]').exists()).toBe(false)
+    w.destroy()
+    for (const bad of [undefined, null, 'staff', true]) {
+      signIn(bad)
+      w = open()
+      expect(w.find('[data-tid="account-staff-group"]').exists()).toBe(false)
+      expect(w.find('[data-tid="account-observability"]').exists()).toBe(false)
+      w.destroy()
+    }
+  })
+})
+
+describe('the Theme pill', () => {
+  it('has Light, Dark and Auto, and marks the saved mode', () => {
+    expect(THEME_CHOICES.map(c => c.label)).toEqual(['Light', 'Dark', 'Auto'])
+    const w = open({ mode: 'auto' })
+    expect(w.find('[data-tid="menu-theme-auto"]').attributes('aria-checked')).toBe('true')
+    expect(w.find('[data-tid="menu-theme-dark"]').attributes('aria-checked')).toBe('false')
+    w.destroy()
+  })
+
+  it('saves the choice through the same appearance action as Account > Appearance', async () => {
+    const w = open()
+    await w.find('[data-tid="menu-theme-light"]').trigger('click')
+    expect(dispatch).toHaveBeenCalledWith('config/setAppearance', { mode: 'light' })
+    w.destroy()
+  })
+})
+
+describe('menu model', () => {
+  it('states Units and Language', () => {
+    expect(UNITS_LABEL).toBe('°C · mm')
+    expect(languageLabel('en')).toBe('English')
+    expect(languageLabel('default')).toBe('Same as this device')
+  })
+  it('locks the Printers rows only when signed out', () => {
+    expect(printerRowStates(false, true)).toEqual({ share: 'locked', remote: 'locked' })
+    expect(printerRowStates(true, true)).toEqual({ share: 'link', remote: 'inert' })
+    expect(printerRowStates(true, false).share).toBe('inert')
+  })
+  it('keeps the sections component importable on its own', () => {
+    expect(AccountMenuSections).toBeTruthy()
+  })
+})

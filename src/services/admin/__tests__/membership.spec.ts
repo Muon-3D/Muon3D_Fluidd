@@ -15,7 +15,7 @@ describe('staffRole fails closed', () => {
 })
 
 describe('staffMenuItems', () => {
-  it('an admin gets Admin and Fleet, Grafana hidden', () => expect(staffMenuItems('admin')).toEqual(['admin', 'fleet']))
+  it('an admin gets Admin, Fleet and Observability, Grafana hidden', () => expect(staffMenuItems('admin')).toEqual(['admin', 'fleet', 'observability']))
   it('a moderator gets Admin only', () => expect(staffMenuItems('moderator')).toEqual(['admin']))
   it('nobody gets nothing', () => expect(staffMenuItems(null)).toEqual([]))
 })
