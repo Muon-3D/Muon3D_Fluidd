@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ShareSheet from '../ShareSheet.vue'
 import type { Sharing } from '@/services/sharing/api'
+import * as sharedWith from '@/services/sharing/shared-with'
 import type { PrinterInvite, PrinterShare } from '@/services/account/api'
 
 const api = vi.hoisted(() => ({
@@ -88,6 +89,24 @@ describe('the share sheet (frame 2.20, KAN-9365)', () => {
     expect((w.find('[data-tid="share-email"]').element as HTMLInputElement).value).toBe('')
     expect(api.loadSharing).toHaveBeenCalledTimes(2) // read again
     expect(w.emitted('changed')).toHaveLength(1)
+  })
+
+  it('tells the owner card to read who the printer is shared with again after an invite and after a removal, and not after a failure', async () => {
+    const forget = vi.spyOn(sharedWith, 'forgetSharedWith')
+    const w = await mountSheet()
+    await w.find('[data-tid="share-email"]').setValue('new@example.com')
+    await w.find('[data-tid="share-invite-form"]').trigger('submit')
+    await settle()
+    expect(forget).toHaveBeenCalledTimes(1)
+    expect(forget).toHaveBeenLastCalledWith('p1')
+    await w.find('[data-tid="share-remove-s3"]').trigger('click')
+    await settle()
+    expect(forget).toHaveBeenCalledTimes(2)
+    api.removePerson.mockResolvedValue({ ok: false, unsupported: false, message: 'No.' })
+    await w.find('[data-tid="share-remove-s2"]').trigger('click')
+    await settle()
+    expect(forget).toHaveBeenCalledTimes(2)
+    forget.mockRestore()
   })
 
   it('resends, cancels, changes a role and removes a person', async () => {

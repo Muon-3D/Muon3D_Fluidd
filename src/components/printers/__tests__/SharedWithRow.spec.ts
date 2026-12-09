@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SharedWithRow from '../SharedWithRow.vue'
+import { cloudState } from '@/services/muon-cloud/state'
 import { forgetSharedWith } from '@/services/sharing/shared-with'
 import * as sharing from '@/services/sharing/api'
 import type { PrinterShare } from '@/services/account/api'
@@ -17,8 +18,11 @@ function listing (value: ReturnType<typeof sharing.loadShares>) {
 }
 const answer = (shares: PrinterShare[]) => Promise.resolve({ ok: true as const, value: shares })
 
+const mounted: Array<{ destroy: () => void }> = []
+
 async function row (propsData: { printerId?: string, owner?: boolean } = {}) {
   const wrapper = mount(SharedWithRow, { propsData: { printerId: 'p1', owner: true, ...propsData } })
+  mounted.push(wrapper)
   await flushPromises()
   return wrapper
 }
@@ -27,6 +31,12 @@ describe('SharedWithRow', () => {
   beforeEach(() => {
     forgetSharedWith()
     vi.restoreAllMocks()
+    cloudState.account = { id: 'acct-1' } as typeof cloudState.account
+  })
+
+  afterEach(() => {
+    // A row left alive would read again when a later test clears the cache.
+    for (const wrapper of mounted.splice(0)) wrapper.destroy()
   })
 
   it('draws nothing when nobody is shared with', async () => {
@@ -43,6 +53,7 @@ describe('SharedWithRow', () => {
     expect(avatars).toHaveLength(1)
     expect(avatars.at(0).text()).toBe('S')
     expect(avatars.at(0).attributes('title')).toBe('Sam Example')
+    expect(wrapper.find('[data-tid="shared-with-names"]').text()).toBe('Sam Example')
     expect(wrapper.find('[data-tid="shared-with-more"]').exists()).toBe(false)
   })
 
@@ -60,6 +71,7 @@ describe('SharedWithRow', () => {
     expect(wrapper.find('[data-tid="shared-with-label"]').text()).toBe('Shared with 7')
     expect(wrapper.findAll('[data-tid="shared-with-avatar"]')).toHaveLength(4)
     expect(wrapper.find('[data-tid="shared-with-more"]').text()).toBe('+3')
+    expect(wrapper.find('[data-tid="shared-with-names"]').text()).toBe('person1@example.test, person2@example.test, person3@example.test, person4@example.test and 3 more')
   })
 
   it('does not count a share that is not accepted yet', async () => {
@@ -84,6 +96,24 @@ describe('SharedWithRow', () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
+  it('asks nothing when signed out', async () => {
+    cloudState.account = null
+    const spy = listing(answer(people(2)))
+    const wrapper = await row()
+    expect(wrapper.find('[data-tid="shared-with"]').exists()).toBe(false)
+    expect(spy).not.toHaveBeenCalled()
+  })
+
+  it('reads again after the people changed (an invite or a removal)', async () => {
+    const spy = listing(answer(people(2)))
+    const wrapper = await row()
+    expect(wrapper.find('[data-tid="shared-with-label"]').text()).toBe('Shared with 2')
+    spy.mockReturnValue(answer(people(1)))
+    forgetSharedWith('p1')
+    await flushPromises()
+    expect(wrapper.find('[data-tid="shared-with-label"]').text()).toBe('Shared with 1')
+  })
+
   it('asks nothing for a printer with no account id', async () => {
     const spy = listing(answer(people(2)))
     await row({ printerId: '' })
@@ -94,6 +124,7 @@ describe('SharedWithRow', () => {
     let finish: (value: Awaited<ReturnType<typeof answer>>) => void = () => {}
     listing(new Promise(resolve => { finish = resolve }))
     const wrapper = mount(SharedWithRow, { propsData: { printerId: 'p1', owner: true } })
+    mounted.push(wrapper)
     expect(wrapper.find('[data-tid="shared-with"]').exists()).toBe(false)
     finish({ ok: true, value: people(2) })
     await flushPromises()

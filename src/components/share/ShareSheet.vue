@@ -272,6 +272,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import { SHARE_LEVELS, WRITABLE_SHARE_LEVELS, shareLevelLabel, shareLevelOf, type ShareLevel, type ShareLevelInfo } from '@/services/people-access/model'
 import * as sharing from '@/services/sharing/api'
+import { forgetSharedWith } from '@/services/sharing/shared-with'
 import type { Result, Sharing } from '@/services/sharing/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
 import type { InviteLink, PrinterInvite, PrinterShare } from '@/services/account/api'
@@ -397,6 +398,8 @@ export default class ShareSheet extends Vue {
       return false
     }
     this.message = done
+    // The owner's card reads who the printer is shared with again, rather than showing the old count for a minute.
+    forgetSharedWith(this.printerId)
     await this.load()
     this.$emit('changed')
     return true

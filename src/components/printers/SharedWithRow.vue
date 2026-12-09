@@ -4,14 +4,12 @@
     class="shared-with"
     data-tid="shared-with"
   >
-    <span
-      class="shared-with__stack"
-      aria-hidden="true"
-    >
+    <span class="shared-with__stack">
       <span
         v-for="person in shared.people"
         :key="person.id"
         class="shared-with__avatar"
+        aria-hidden="true"
         :title="person.label"
         data-tid="shared-with-avatar"
       >
@@ -25,16 +23,22 @@
       <span
         v-if="shared.more > 0"
         class="shared-with__avatar shared-with__avatar--more"
+        aria-hidden="true"
         data-tid="shared-with-more"
       >+{{ shared.more }}</span>
     </span>
     <span data-tid="shared-with-label">Shared with {{ shared.count }}</span>
+    <span
+      class="sr-only"
+      data-tid="shared-with-names"
+    >{{ names }}</span>
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { sharedWith, type SharedWith } from '@/services/sharing/shared-with'
+import { cloudState } from '@/services/muon-cloud/state'
+import { sharedWith, sharedWithChanges, type SharedWith } from '@/services/sharing/shared-with'
 
 /**
  * "Shared with N" under an owner's printer card (storyboard v3 frames 2.16, 2.18, 2.20). Nothing is drawn until the
@@ -50,14 +54,33 @@ export default class SharedWithRow extends Vue {
 
   shared: SharedWith | null = null
 
+  get accountId (): string {
+    return cloudState.account?.id ?? ''
+  }
+
+  get changes (): number {
+    return sharedWithChanges.rev
+  }
+
+  /** The names the avatars stand for, for a screen reader. */
+  get names (): string {
+    if (!this.shared) return ''
+    const named = this.shared.people.map(person => person.label).join(', ')
+    return this.shared.more > 0 ? `${named} and ${this.shared.more} more` : named
+  }
+
   @Watch('printerId', { immediate: true })
   @Watch('owner')
+  @Watch('accountId')
+  @Watch('changes')
   async load () {
     const id = this.printerId
+    const account = this.accountId
     this.shared = null
-    if (!id || !this.owner) return
-    const people = await sharedWith(id)
-    if (id === this.printerId && this.owner) this.shared = people
+    if (!id || !account || !this.owner) return
+    const people = await sharedWith(account, id)
+    // Still the same printer, account and read: a sign-out or a change meanwhile starts its own.
+    if (id === this.printerId && account === this.accountId && this.owner) this.shared = people
   }
 }
 </script>
