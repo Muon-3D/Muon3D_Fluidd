@@ -6,7 +6,7 @@ import {
 import type {
   AccountInvite, ApproveWaiting, AuditEntry, Audited, AuditQuery, BulkMembers, BulkResult, CreateOrg,
   CreateRole, CreateRule, Domain, EmailInvite, EmailInviteResult, Group, GroupQuery, Invite, InvitePreview,
-  Items, Key, LinkInvite, Member, MemberQuery, Networking, Org, OrgBrief, OrgPrinter, OrgSummary, Page,
+  Items, Key, LinkInvite, Member, MemberQuery, Networking, Org, OrgList, OrgPrinter, OrgSummary, Page,
   Policy, PrintRules, Role, Rule, RuleMatch, RuleTest, SavedView, SearchResults, SetSetting, SettingsTarget,
   SettingsView, UpdateInvite, UpdateMember, UpdateNetworking, UpdateRole, UpdateRule, WaitingItem, Write
 } from './types'
@@ -89,7 +89,9 @@ type AuditExportQuery = Omit<AuditQuery, 'limit' | 'cursor'>
 export const orgApi = {
   // Not served yet: muon-link-cloud ORG_ROUTES is empty on main (8 Dec); routes land with E08-T02 onward.
   // 5.3 Organisations // not served yet
-  listOrgs: (signal?: AbortSignal) => request<Items<OrgBrief>>('GET', orgsPath, undefined, signal),
+  listOrgs: (signal?: AbortSignal) => request<OrgList>('GET', orgsPath, undefined, signal),
+  // The saved default org (last used), kept on the account so every device opens the same one (KAN-9602).
+  setDefaultOrg: (org: string) => request<{ ok: boolean, org_id: string }>('PUT', '/v1/me/active-org', { org_id: org }),
   createOrg: (body: CreateOrg) => request<Write<Org>>('POST', orgsPath, body),
   getOrg: (org: string, signal?: AbortSignal) => request<Org>('GET', orgPath(org), undefined, signal),
   updateOrg: (org: string, body: Partial<Pick<Org, 'name' | 'time_zone'>>) =>

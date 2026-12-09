@@ -279,6 +279,9 @@ export default defineComponent({
       { value: 'auto', label: 'Auto' }
     ]
 
+    // Organisations only shows once the account is in one (KAN-9602).
+    const navItems = computed(() => ACCOUNT_NAV_ITEMS.filter(item =>
+      item.id !== 'organisations' || (state.me.value?.orgs?.length ?? 0) > 0))
     const accountName = computed(() => state.me.value?.account.name || '')
     const accountEmail = computed(() => state.me.value?.account.email || '')
     const avatarUrl = computed(() => state.me.value?.account.avatar_url || '')
@@ -370,7 +373,7 @@ export default defineComponent({
     return {
       state,
       phoneNav,
-      navItems: ACCOUNT_NAV_ITEMS,
+      navItems,
       helpUrl: HELP_URL,
       controlUrl: CONTROL_URL,
       themeMode,

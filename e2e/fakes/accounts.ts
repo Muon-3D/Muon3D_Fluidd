@@ -71,6 +71,9 @@ export class AccountsFake {
   identities: Array<Record<string, unknown>> = []
   sessions: Array<Record<string, unknown>> = []
   connectedApps: Array<Record<string, unknown>> = []
+  /** KAN-9602: the account's organisations (`GET /v1/orgs`, and `orgs` on `GET /v1/me`) and the saved default. `null` answers 404, as a console from before it. */
+  orgs: Array<Record<string, unknown>> | null = []
+  defaultOrg: string | null = null
   preferences: Record<string, unknown> = {
     email_security: true,
     email_shared_with_you: true,
@@ -111,7 +114,7 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     const path = new URL(request.url()).pathname
     return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
   })
-  for (const pattern of ['/v1/printers', '/v1/printers/**']) {
+  for (const pattern of ['/v1/printers', '/v1/printers/**', '/v1/orgs']) {
     await page.route(pattern, route => {
       const request = route.request()
       const path = new URL(request.url()).pathname
@@ -221,10 +224,22 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
                 recovery_left: state.signedIn.twoStep ? 8 : 0,
                 email_links: true
               },
-              passkey_prompt: state.passkeyPrompt
+              passkey_prompt: state.passkeyPrompt,
+              ...(state.orgs?.length ? { orgs: state.orgs } : {})
             }
           : {})
       })
+    case 'GET /v1/orgs':
+      if (!state.signedIn) return errorResponse(false, 401, 'unauthorized', 'Sign in required')
+      if (!state.orgs) return errorResponse(false, 404, 'not_found', 'Not found')
+      return json(200, { items: state.orgs, default_org: state.defaultOrg })
+    case 'PUT /v1/me/active-org': {
+      if (!state.signedIn) return errorResponse(false, 401, 'unauthorized', 'Sign in required')
+      const known = state.orgs?.some(o => o.id === data.org_id)
+      if (!known) return errorResponse(false, 403, 'not_member', 'You are not a member of that organisation.')
+      state.defaultOrg = String(data.org_id)
+      return json(200, { ok: true, org_id: state.defaultOrg })
+    }
     case 'PATCH /v1/me':
       if (!state.signedIn) return errorResponse(false, 401, 'unauthorized', 'Sign in required')
       if (typeof data.name === 'string' && data.name.trim()) {

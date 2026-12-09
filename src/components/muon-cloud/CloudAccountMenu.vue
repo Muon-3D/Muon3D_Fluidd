@@ -283,6 +283,8 @@
             </div>
           </div>
 
+          <org-switcher v-if="account" />
+
           <div class="acct-menu__rule" />
 
           <!-- 1 & 2. Theme, Units, Language -->
@@ -799,6 +801,7 @@ import { accountState, loadApprovals } from '@/services/account/state'
 import { EventBus } from '@/eventBus'
 import { Globals, SupportedLocales } from '@/globals'
 import CloudAccountDialog from './CloudAccountDialog.vue'
+import OrgSwitcher from './OrgSwitcher.vue'
 import LinkPrinterDialog from './LinkPrinterDialog.vue'
 import PhotoFace from '@/components/account/profile/PhotoFace.vue'
 import AppQrCode from '@/components/ui/AppQrCode.vue'
@@ -821,7 +824,7 @@ const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
  * On a printer's own page (KAN-532 §2.1) the account's settings open on the
  * console/accounts host and the printer's own login sits under "This printer".
  */
-@Component({ components: { CloudAccountDialog, LinkPrinterDialog, AppUserMenu, UserPasswordDialog, PhotoFace, AppQrCode } })
+@Component({ components: { OrgSwitcher, CloudAccountDialog, LinkPrinterDialog, AppUserMenu, UserPasswordDialog, PhotoFace, AppQrCode } })
 export default class CloudAccountMenu extends Vue {
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'

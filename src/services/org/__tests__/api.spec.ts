@@ -116,6 +116,7 @@ describe('organisation API', () => {
     const cases: Record<keyof typeof orgApi, [string, string, () => Promise<unknown>]> = {
       listOrgs: ['GET', '/v1/orgs', () => orgApi.listOrgs()],
       createOrg: ['POST', '/v1/orgs', () => orgApi.createOrg({ name: 'Workshop', type: 'lab', time_zone: 'Europe/London' })],
+      setDefaultOrg: ['PUT', '/v1/me/active-org', () => orgApi.setDefaultOrg(org)],
       getOrg: ['GET', root, () => orgApi.getOrg(org)],
       updateOrg: ['PATCH', root, () => orgApi.updateOrg(org, { name: 'Workshop' })],
       deleteOrg: ['DELETE', root, () => orgApi.deleteOrg(org, { confirm_name: 'Workshop' })],

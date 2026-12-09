@@ -46,6 +46,9 @@ export interface ConsoleState {
   sessions?: Array<Record<string, unknown> & { id: string, current: boolean }>;
   /** Answer matching requests with a status ("PATCH /v1/me"): the console failing. */
   failOn?: (request: string) => number | null;
+  /** KAN-9602: the account's organisations (`GET /v1/orgs`) and the saved default (`PUT /v1/me/active-org`); absent answers 404, as a console from before them. */
+  orgs?: Array<Record<string, unknown> & { id: string, name: string }>;
+  defaultOrg?: string | null;
   /** Every request that changes something (not a GET), with its body: `DELETE /v1/printers/p1/shares/s1`. */
   changes: Array<{ call: string, body: unknown }>;
 }
@@ -109,6 +112,20 @@ export async function answerConsole (route: Route, state: ConsoleState) {
   if (owned && request.method() === 'DELETE') {
     state.printers = state.printers.filter(p => p.id !== decodeURIComponent(owned[1]))
     return json(route, { ok: true })
+  }
+  if (state.orgs) {
+    if (url.pathname === '/v1/orgs' && request.method() === 'GET') return json(route, { items: state.orgs, default_org: state.defaultOrg ?? null })
+    const one = url.pathname.match(/^\/v1\/orgs\/([^/]+)$/)
+    if (one && request.method() === 'GET') {
+      const found = state.orgs.find(o => o.id === decodeURIComponent(one[1]))
+      return found ? json(route, found) : json(route, { code: 'unknown_org', title: 'No such organisation.' }, 404)
+    }
+    if (url.pathname === '/v1/me/active-org' && request.method() === 'PUT') {
+      const body = request.postDataJSON() as { org_id?: string }
+      if (!state.orgs.some(o => o.id === body.org_id)) return json(route, { code: 'not_member', title: 'You are not a member of that organisation.' }, 403)
+      state.defaultOrg = body.org_id
+      return json(route, { ok: true, org_id: body.org_id })
+    }
   }
   if (state.identity && url.pathname === '/v1/me/community-identity') {
     if (request.method() === 'PATCH') {

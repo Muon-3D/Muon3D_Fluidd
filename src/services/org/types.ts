@@ -12,7 +12,13 @@ export interface Org {
   counts: { printers: number, people: number, waiting: number, invites: number, groups: number },
   capabilities: { printer_sink: boolean, google_workspace: boolean, microsoft_tenant: boolean, sso: false, self_hosted_link: false, billing: false }
 }
-export interface OrgBrief { id: string, name: string, type: OrgType, my_role: RoleRef, console_access: boolean }
+export interface OrgBrief {
+  id: string, name: string, type: OrgType, my_role: RoleRef, console_access: boolean,
+  // KAN-9602: set by GET /v1/orgs once the console serves it; absent from older responses.
+  status?: 'active' | 'suspended', joined_at?: string, member_count?: number
+}
+/** GET /v1/orgs: the caller's memberships and the saved default (last used), `null` when none is saved. */
+export interface OrgList { items: OrgBrief[], default_org?: string | null }
 // Organisation membership on GET /v1/me (section 5.3).
 export interface MeOrgMembership {
   id: string;

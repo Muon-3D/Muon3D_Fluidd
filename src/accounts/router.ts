@@ -56,6 +56,7 @@ const routes: RouteConfig[] = [
       { path: 'devices', redirect: '/account/sessions' },
       { path: 'apps', name: 'AccountApps', component: () => import('./views/account/AccountAppsPage.vue') },
       { path: 'printers', name: 'AccountPrinters', component: () => import('./views/account/AccountPrintersPage.vue') },
+      { path: 'organisations', name: 'AccountOrganisations', component: () => import('./views/account/AccountOrganisationsPage.vue') },
       { path: 'privacy', name: 'AccountPrivacy', component: () => import('./views/account/AccountPrivacyPage.vue') },
       { path: 'data', redirect: '/account/privacy' },
       { path: 'delete', redirect: '/account/privacy#delete' },

@@ -40,8 +40,25 @@ export interface AccountSignInInfo {
   email_links?: boolean
 }
 
+/** One organisation the account belongs to (GET /v1/orgs, and `orgs` on GET /v1/me). KAN-9602. */
+export interface AccountOrg {
+  id: string
+  name: string
+  my_role: { id?: string, label: string }
+  status?: 'active' | 'suspended'
+  /** ISO time string or epoch seconds. */
+  joined_at?: string | number
+  member_count?: number
+}
+
+export interface AccountOrgList {
+  items: AccountOrg[]
+  default_org: string | null
+}
+
 export interface AccountMe {
   account: AccountProfile
+  orgs?: AccountOrg[]
   email_verified?: boolean
   passkey_prompt?: 'show' | 'hidden'
   staff_roles?: string[]
@@ -249,6 +266,13 @@ export const accountsApi = {
   me: async () => normalizeMe(await req<AccountMe>('GET', '/v1/me')),
   rename: (name: string) => req<{ account: AccountProfile }>('PATCH', '/v1/me', { name }),
   resendVerification: () => req<{ ok: boolean, already_verified?: boolean }>('POST', '/v1/me/email/verification'),
+
+  // Organisations (KAN-9602): null until the console serves the route, so the page shows its empty state.
+  orgs: async (): Promise<AccountOrgList | null> => {
+    const raw = await optionalReq<Partial<AccountOrgList>>('GET', '/v1/orgs')
+    return raw ? { items: raw.items ?? [], default_org: raw.default_org ?? null } : null
+  },
+  setDefaultOrg: (org: string) => req<{ ok: boolean, org_id: string }>('PUT', '/v1/me/active-org', { org_id: org }),
 
   printers: async () => (await req<{ printers: AccountPrinter[] }>('GET', '/v1/printers')).printers ?? [],
   removePrinter: (id: string) => req<{ ok: boolean }>('DELETE', `/v1/printers/${encodeURIComponent(id)}`),
