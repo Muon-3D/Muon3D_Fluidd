@@ -234,7 +234,7 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import ReportChecklist, { type ChecklistRow } from './ReportChecklist.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
-import { ReportError, sendReport, signedIn, MAX_NOTE_CHARS } from '@/services/reports/api'
+import { NO_ERROR, ReportError, sendReport, signedIn, MAX_NOTE_CHARS } from '@/services/reports/api'
 import { tail } from '@/services/reports/console-ring'
 import { clientEnv, controlChannel, controlVersion, platformString, printerFirmware } from '@/services/reports/env'
 import { formatBytes, logsSize, type PrinterRef } from '@/services/reports/logs'
@@ -294,6 +294,10 @@ export default class ReportSheet extends Vue {
     return null
   }
 
+  get sentError (): { signature: string, error: string } {
+    return this.made ?? signatureOf(this.area, NO_ERROR)
+  }
+
   get accountText (): string | null {
     return accountLine(this.signed, this.account)
   }
@@ -322,9 +326,10 @@ export default class ReportSheet extends Vue {
       {
         tid: 'report-row-error',
         label: errorRowLabel(this.payload),
-        value: this.made ? humanPart(this.made.signature) : 'None (sent from the menu)',
+        // What is sent: the error's own text, or for a menu report the fixed line that stands in for one.
+        value: humanPart(this.sentError.signature),
         // The exact text that is sent, redacted: View shows it.
-        detail: this.made?.error
+        detail: this.sentError.error
       },
       { tid: 'report-row-lines', label: 'The last 50 console lines', lines: true }
     ]

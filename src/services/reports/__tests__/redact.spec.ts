@@ -134,4 +134,30 @@ describe('redact', () => {
       expect(redact('accessToken: abc')).toBe('accessToken: [redacted]')
     })
   })
+
+  describe('round 3', () => {
+    it('leaves everyday sentences with key, pass, token, password and session readable', () => {
+      for (const line of ['Missing key: extruder', 'Pass: 3 of 5 tests', 'token refreshed successfully', 'password incorrect for user', 'session expired', 'session: started ok', 'key frame dropped']) {
+        expect(redact(line)).toBe(line)
+      }
+    })
+
+    it('still hides a spaced value that looks like a secret', () => {
+      expect(redact('token abc123def')).toBe('token [redacted]')
+      expect(redact('password Sw0rdfish')).toBe('password [redacted]')
+      expect(redact('secret SuperSecretValueXY')).toBe('secret [redacted]')
+      expect(redact('key 1234567')).toBe('key [redacted]')
+      expect(redact('Pass: xK3-9fLq2')).toBe('Pass: [redacted]')
+      expect(redact('Key: aGVsbG8gd29ybGQ=')).toBe('Key: [redacted]')
+    })
+
+    it('hides Basic credentials like Bearer, and session ids', () => {
+      expect(redact('sent Basic dXNlcjpwYXNz now')).toBe('sent Basic [redacted] now')
+      expect(redact('Basic setup finished')).toBe('Basic setup finished')
+      expect(redact('session_id=abc123')).toBe('session_id=[redacted]')
+      expect(redact('sessionId: abc')).toBe('sessionId: [redacted]')
+      expect(redact('sid=xyz')).toBe('sid=[redacted]')
+      expect(redact('cookie jar full')).toBe('cookie jar full')
+    })
+  })
 })

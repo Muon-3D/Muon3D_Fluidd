@@ -4,6 +4,7 @@
  * chunk's content hash is dropped.
  */
 import { redact } from './redact'
+import { SIGNATURE_WORDS } from './vocabulary'
 
 export const MAX_ERROR_CHARS = 2000
 export const MAX_SIGNATURE_CHARS = 256
@@ -42,12 +43,16 @@ export function topFrameFile (stack: string): string {
   return 'unknown'
 }
 
+const EXTENSIONS = String.raw`gcode|g|stl|3mf|cfg|step|stp|obj|ufp|bgcode|txt|log|json|zip`
+// A path under /home or a gcodes folder, taken through to the file extension even when a name has spaces in it.
+const SPACED_PATH = new RegExp(String.raw`(?:/home/|(?:/[^\s/]+)*/gcodes/|[A-Za-z]:\\Users\\)[^\r\n]*?\.(?:${EXTENSIONS})\b`, 'gi')
 const FILE_NAME = /\S+\.(?:gcode|g|stl|3mf|cfg|step|stp|obj|ufp|bgcode|txt|log|json|zip)\b/gi
 const PATH_SHAPE = /(?:[A-Za-z]:)?(?:[\\/][^\s"'`\\/]+){2,}/g
 
 /** The message without anything a person typed or named: quoted text, file names and paths are placeholders. */
 function scrubbed (message: string, quoted = true): string {
   return (quoted ? message.replace(/"[^"]*"|'[^']*'|`[^`]*`|\u201c[^\u201d]*\u201d|\u2018[^\u2019]*\u2019|\u00ab[^\u00bb]*\u00bb/g, '"..."') : message)
+    .replace(SPACED_PATH, '<file>')
     .replace(FILE_NAME, '<file>')
     .replace(PATH_SHAPE, '<path>')
 }
@@ -58,19 +63,25 @@ function humanMessage (message: string): string {
   return clean.slice(0, 80).replace(/\d/g, 'N').trim() || 'Error'
 }
 
+/** What replaces a word that is not in the vocabulary. */
+const PLACEHOLDER = '*'
+
 /**
  * The signature of an automatic crash event, the one thing sent without a person looking at it: the error's name and a
- * normalised message. Only plain lowercase words and numbers (as `N`) are kept, so a name a person typed ("Bob's
- * Workshop", benchy_final) cannot get in.
+ * normalised message. A word is kept only if it is in the fixed vocabulary of Control's own error strings and common
+ * engine errors (`SIGNATURE_WORDS`); numbers become `N`; any other word (a printer or user name, a file name) becomes
+ * `*`, so nothing a person typed can get in.
  */
 export function autoSignature (area: string, err: unknown): string {
   const { name, message, stack } = partsOf(err)
   const known = KNOWN.find(([pattern]) => pattern.test(message))
   const words = known
     ? known[1]
-    : redact(message).split(/\s+/)
-      .map(w => /^[a-z]+$/.test(w) ? w : /^\d+$/.test(w) ? 'N' : '')
-      .filter(Boolean).join(' ').slice(0, 80)
+    : message.split(/\s+/).filter(Boolean).map((token) => {
+      const core = token.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '')
+      if (/^\d+$/.test(core)) return 'N'
+      return /^[A-Za-z]+$/.test(core) && SIGNATURE_WORDS.has(core.toLowerCase()) ? core.toLowerCase() : PLACEHOLDER
+    }).filter((w, i, all) => w !== PLACEHOLDER || all[i - 1] !== PLACEHOLDER).join(' ').slice(0, 80)
   const kind = /^[A-Za-z]{1,40}$/.test(name) ? name : 'Error'
   const area_ = /^[A-Za-z0-9 ._-]{1,40}$/.test(area) ? area : 'App'
   return `${area_}: ${kind}${words ? `: ${words}` : ''} @ ${topFrameFile(stack)}`.slice(0, MAX_SIGNATURE_CHARS)

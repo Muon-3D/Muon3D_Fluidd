@@ -75,7 +75,7 @@ test('11.4 send a report yourself opens the sheet', async ({ page }) => {
   await page.getByTestId('privacy-send-report').click()
   await expect(page.getByTestId('report-sheet')).toBeVisible()
   await expect(page.getByTestId('report-lead')).toHaveText('It goes to Muon support and helps us fix the problem. You’ll get a report number.')
-  await expect(page.getByTestId('report-row-error')).toContainText('None (sent from the menu)')
+  await expect(page.getByTestId('report-row-error')).toContainText('Report sent without an error')
 })
 
 test.describe('signed in', () => {

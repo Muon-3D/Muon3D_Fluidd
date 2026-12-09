@@ -60,13 +60,37 @@ describe('signature privacy, round 2', () => {
     expect(sig).not.toMatch(/Bob|Secret|Nom/)
   })
 
-  it('an automatic event keeps the error name and plain lowercase words and numbers only', () => {
+  it('an automatic event keeps the error name and words of the fixed vocabulary only', () => {
     const err = Object.assign(new TypeError("Cannot open Bob's Workshop benchy_final 212 layers"), { stack: 'Error\n    at f (http://localhost/src/a.ts:1:1)' })
-    expect(autoSignature('App', err)).toBe('App: TypeError: open N layers @ a.ts')
+    expect(autoSignature('App', err)).toBe('App: TypeError: cannot open * N * @ a.ts')
     expect(autoSignature('App', err)).not.toMatch(/Bob|Workshop|benchy/)
   })
 
   it('an automatic event still names a known failure', () => {
     expect(autoSignature('PrintPreview', webgl)).toBe('PrintPreview: Error: WebGL context lost @ preview.ts')
+  })
+
+  describe('automatic signature vocabulary', () => {
+    const sig = (message: string) => autoSignature('App', new Error(message))
+
+    it('keeps the words of Control\u2019s own errors and the common engine words', () => {
+      expect(sig('Cannot read properties of undefined (reading \'x\')')).toBe('App: Error: cannot read properties of undefined reading * @ unknown')
+      expect(sig('Failed to fetch')).toBe('App: Error: failed to fetch @ unknown')
+      expect(sig('Network request failed after 30 seconds')).toBe('App: Error: network request failed after N seconds @ unknown')
+    })
+
+    it('drops printer and user names, even lowercase ones', () => {
+      expect(sig('Printer walnut not found')).toBe('App: Error: printer * not found @ unknown')
+      expect(sig('walnut started printing benchy.gcode')).toBe('App: Error: * started printing * @ unknown')
+      expect(sig('user harry failed')).toBe('App: Error: * * failed @ unknown'.replace('* * failed', '* failed'))
+      for (const m of ['Printer walnut not found', 'walnut started printing x', 'user harry failed']) expect(sig(m)).not.toMatch(/walnut|harry/)
+    })
+
+    it('a recovery error text loses a path with spaces up to the file extension', () => {
+      const { error } = recoveryReport('klippy_error', 'Unable to open /home/pi/printer_data/gcodes/My Secret Part v2.gcode for read')
+      expect(error).not.toMatch(/Secret|printer_data|My /)
+      expect(error).toContain('<file> for read')
+      expect(recoveryReport('x', 'bad /srv/files/gcodes/Bob\u2019s Part.3mf now').error).not.toMatch(/Bob|Part/)
+    })
   })
 })
