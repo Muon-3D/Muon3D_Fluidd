@@ -7,6 +7,7 @@ import type { Store } from 'vuex'
 import type { RootState } from '@/store/types'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
+import { isNetworkError, noteNetworkAnswer, noteNetworkError } from '@/services/connection/network'
 
 const createHttpClient = (store: Store<RootState>) => {
   // Create a base instance with sane defaults.
@@ -75,6 +76,7 @@ const createHttpClient = (store: Store<RootState>) => {
   }
 
   const responseInterceptor = (response: AxiosResponse) => {
+    noteNetworkAnswer()
     switch (response.status) {
       case 200:
       // We can reasonably assume that successfull moonraker responses
@@ -99,10 +101,14 @@ const createHttpClient = (store: Store<RootState>) => {
     // Check if its a network / server error.
     if (!error.response || error.code === 'ERR_NETWORK') {
     // Network / Server Error.
+      if (isNetworkError(error)) noteNetworkError()
       if (error.message) message = error.message
       consola.debug(message || 'Network error')
       return Promise.reject(error)
     }
+
+    // Any answer, even a refusal, means the network is there.
+    noteNetworkAnswer()
 
     // All other errors. muon-link answers a refusal as {"error": "<why>"}.
     if (typeof error.response.data === 'object') {

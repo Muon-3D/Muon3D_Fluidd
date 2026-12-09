@@ -55,6 +55,8 @@ export class WebSocketClient {
   store: any | null = null
   pingTimeout: any
   deadTimeout: any
+  /** When the last frame of any kind (result, notify, anything) came in on the open connection. */
+  private lastFrameAt = 0
   cache: CachedParams | null = null
   private readonly openedConnections = new WeakSet<object>()
   private transportReconnect: (() => Promise<PrinterSocket>) | null = null
@@ -94,6 +96,8 @@ export class WebSocketClient {
    * long means the path is gone.
    */
   pong () {
+    this.lastFrameAt = Date.now()
+    this.probing = false
     if (
       !this.store.state.socket.disconnecting && // We arent about to disonnect and..
       !this.store.state.files.download // We're not in the middle of a download.
@@ -117,12 +121,28 @@ export class WebSocketClient {
     const pingAfter = overBluetooth ? Globals.SOCKET_PING_INTERVAL_BLUETOOTH : Globals.SOCKET_PING_INTERVAL
     const deadAfter = overBluetooth ? Globals.SOCKET_DEAD_AFTER_BLUETOOTH : Globals.SOCKET_DEAD_AFTER
     this.pingTimeout = setTimeout(() => {
-      if (this.quietIsExpected()) return
-      consola.debug(`${this.logPrefix} No message for ${pingAfter} ms`)
-      if (this.store) this.store.commit('socket/setSocketStalled', true)
+      if (!connection || this.connection !== connection || this.quietIsExpected()) return
+      // A quiet printer is not a dead one: ask it something cheap before saying anything (KAN-9451). Its
+      // answer is a frame, and any frame re-arms these clocks. Marked stalled only if the next interval
+      // passes with no answer either.
+      this.probe(connection)
+      this.pingTimeout = setTimeout(() => {
+        if (this.connection !== connection || this.quietIsExpected()) return
+        consola.debug(`${this.logPrefix} No message for ${pingAfter * 2} ms`)
+        if (this.store) this.store.commit('socket/setSocketStalled', true)
+      }, pingAfter)
     }, pingAfter)
-    this.deadTimeout = setTimeout(() => {
+    // At least twice the ping interval plus slack, whatever the globals say (KAN-9451).
+    const deadAfterMs = Math.max(deadAfter, 2 * pingAfter + 5000)
+    const checkDead = () => {
       if (!connection || this.connection !== connection) return
+      // A frame the page has not got to yet (a busy main thread runs this timer ahead of the queued message
+      // event) is life: wait out what is left of the silence rather than replace a live connection (KAN-9451).
+      const left = deadAfterMs - (Date.now() - this.lastFrameAt)
+      if (left > 50) {
+        this.deadTimeout = setTimeout(checkDead, left)
+        return
+      }
       // Quiet was expected (a download, a restart Fluidd asked for): look
       // again later rather than stop looking, or a socket that dies in the
       // meantime is never replaced.
@@ -130,9 +150,22 @@ export class WebSocketClient {
         this.armSilenceTimers()
         return
       }
-      consola.debug(`${this.logPrefix} No message for ${deadAfter} ms, replacing the connection`)
+      consola.debug(`${this.logPrefix} No message for ${deadAfterMs} ms, replacing the connection`)
       this.giveUp(connection)
-    }, deadAfter)
+    }
+    this.deadTimeout = setTimeout(checkDead, deadAfterMs)
+  }
+
+  /** One keepalive request in flight at a time; its answer (or any frame) ends it. */
+  private probing = false
+
+  private probe (connection: PrinterSocket) {
+    if (this.probing || this.connection !== connection) return
+    this.probing = true
+    const asked = this.emit('server.info')
+    // Nothing was sent (not open yet): nothing is in flight.
+    if (!asked) { this.probing = false; return }
+    asked.then(() => { if (this.connection === connection) this.probing = false })
   }
 
   private quietIsExpected () {
@@ -261,6 +294,7 @@ export class WebSocketClient {
 
     this.openedConnections.add(connection as object)
     this.reconnectCount = 0
+    this.lastFrameAt = Date.now()
     this.armSilenceTimers()
     if (this.store) {
       this.store.dispatch('socket/onSocketConnecting', false)
@@ -278,6 +312,7 @@ export class WebSocketClient {
     if (this.connection !== connection) return
 
     consola.debug(`${this.logPrefix} Connection closed:`, event)
+    this.probing = false
     clearTimeout(this.pingTimeout)
     clearTimeout(this.deadTimeout)
     this.purgeRequests()
@@ -305,6 +340,9 @@ export class WebSocketClient {
   private onConnectionMessage (connection: PrinterSocket, message: SocketMessageEvent) {
     if (this.connection !== connection) return
 
+    // Any frame at all is life, even one that is dropped or fails to parse below (KAN-9451).
+    this.pong()
+
     // Parse the data packet.
     const d: SocketResponse = JSON.parse(message.data)
 
@@ -324,8 +362,6 @@ export class WebSocketClient {
     if (this.store && request && request.wait && request.wait.length) {
       this.store.commit('wait/setRemoveWait', request.wait)
     }
-
-    this.pong()
 
     if (d.error) {
       if (request) {

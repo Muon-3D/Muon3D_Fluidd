@@ -4,6 +4,7 @@ import { currentPrinterAccess } from '@/services/muon-access/api'
 import { parsePermissions, permissionsPath } from '@/services/permissions/api'
 import { refreshDevMode } from '@/services/dev-mode/state'
 import { activeSlug } from '@/services/printer-pages'
+import { deviceOffline } from '@/services/connection/network'
 import { gateState, keep } from './state'
 
 export { MUON_COMPONENTS, muonFromComponents } from './components'
@@ -57,9 +58,16 @@ export async function refreshCanManageAccess (): Promise<void> {
  * shared devModeState is one global that keeps another printer's value, so
  * it is neither read nor cleared here.
  */
+let devAskFailedIn = -1
+
 export async function refreshGateDevMode (): Promise<void> {
   const key = activeSlug()
   if (key === null || gateState.checking.dev) return
+  // No network: the printer cannot answer, and asking again only repeats the failure (KAN-9446).
+  if (deviceOffline()) return
+  // Asked once per connection: a failed ask is not repeated until a reset (a socket close or printer switch)
+  // starts the next one, however often the pages ask again (KAN-9446).
+  if (devAskFailedIn === gateState.epoch) return
   const epoch = gateState.epoch
   gateState.checking.dev = true
   try {
@@ -67,6 +75,7 @@ export async function refreshGateDevMode (): Promise<void> {
     // another printer's value and a late reply from it.
     const enabled = await refreshDevMode()
     if (stale(epoch, key)) return
+    if (enabled === null) devAskFailedIn = epoch
     keep('dev', key, enabled)
   } finally {
     if (gateState.epoch === epoch) {

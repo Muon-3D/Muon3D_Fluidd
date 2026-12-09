@@ -7,6 +7,12 @@ import { autoRetryDelay, chooseRouteMode, noteUserOpen, routeMode } from '@/serv
 import { clearRelayChoice, relayChosen } from '@/services/secure-origin/hosted'
 import { EID, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 
+const hosted = vi.hoisted(() => ({ on: false }))
+vi.mock('@/services/secure-origin/hosted', async importOriginal => ({
+  ...await importOriginal<typeof import('@/services/secure-origin/hosted')>(),
+  mayTrySecureName: () => hosted.on
+}))
+
 vi.mock('@/services/muon-cloud/activate', async importOriginal => ({
   ...await importOriginal<typeof import('@/services/muon-cloud/activate')>(),
   activateCloudPrinter: vi.fn(async () => {})
@@ -167,5 +173,119 @@ describe('the Bluetooth fallback banner (KAN-1396)', () => {
     expect(relayChosen(EID)).toBe(true)
     clearRelayChoice(EID)
     chooseRouteMode(EID, 'auto')
+  })
+})
+
+// KAN-9446: a dropped network made auto mode probe on every tick.
+describe('auto mode probing while the network is gone (KAN-9446)', () => {
+  const setup = () => {
+    const vm = mount(BluetoothFallbackBanner).vm as any
+    const connectLocal = vi.fn(() => Promise.resolve(false))
+    vm.entryFor = () => ({ cloud: { id: EID, online: true } })
+    vm.availability = () => ({ lan: true, cloud: false, ble: false })
+    vm.connectLocal = connectLocal
+    cloudState.activePrinterId = EID
+    // Settled: the move has been wanted for long enough.
+    const tick = () => {
+      vm.pendingMove = { to: 'lan', since: 0 }
+      vm.autoTick()
+    }
+    return { vm, connectLocal, tick }
+  }
+
+  it('makes one connect probe per backoff step, not one per tick', async () => {
+    const { connectLocal, tick } = setup()
+    tick()
+    await Promise.resolve()
+    tick()
+    tick()
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits out the doubled step after a failure', async () => {
+    const { vm, connectLocal, tick } = setup()
+    tick()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(vm.moveFailures[EID]).toBe(1)
+    expect(vm.moveNotBefore[EID]).toBeGreaterThan(Date.now() + 25_000)
+    tick()
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('pauses entirely while the browser is offline, and starts again from the first step when it is back', async () => {
+    const { vm, connectLocal, tick } = setup()
+    window.dispatchEvent(new Event('offline'))
+    tick()
+    expect(connectLocal).not.toHaveBeenCalled()
+    tick()
+    await Promise.resolve()
+    expect(connectLocal).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('online'))
+    expect(vm.moveFailures).toEqual({})
+    expect(vm.moveNotBefore).toEqual({})
+    tick()
+    expect(connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('resets the backoff when the network returns, even mid-wait', async () => {
+    const { vm, connectLocal, tick } = setup()
+    tick()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(vm.moveFailures[EID]).toBe(1)
+    window.dispatchEvent(new Event('online'))
+    tick()
+    expect(connectLocal).toHaveBeenCalledTimes(2)
+  })
+})
+
+// KAN-9451: on the hosted page, auto's "move to LAN" from a live Muon3D session re-opened Muon3D every few seconds.
+describe('auto mode never re-opens the route a live session is already on (KAN-9451)', () => {
+  const live = (hostedPage: boolean) => {
+    hosted.on = hostedPage
+    store.state.socket.open = true
+    cloudState.activePrinterId = EID
+    const vm = mount(BluetoothFallbackBanner).vm as any
+    const connectLocal = vi.fn(() => Promise.resolve(true))
+    const connectCloud = vi.fn(() => Promise.resolve(true))
+    vm.entryFor = () => ({ cloud: { id: EID, online: true } })
+    vm.availability = () => ({ lan: true, cloud: true, ble: false })
+    vm.connectLocal = connectLocal
+    vm.connectCloud = connectCloud
+    return { vm, connectLocal, connectCloud }
+  }
+  const tenSeconds = async (vm: any) => {
+    for (let i = 0; i < 10; i++) {
+      vm.pendingMove = vm.pendingMove ? { ...vm.pendingMove, since: 0 } : null
+      vm.autoTick()
+      vm.pendingMove = vm.pendingMove ? { ...vm.pendingMove, since: 0 } : null
+      await Promise.resolve()
+      await Promise.resolve()
+    }
+  }
+  afterEach(() => {
+    hosted.on = false
+    store.state.socket.open = false
+  })
+
+  it('a live Muon3D session on the hosted page, with the LAN in sight, is left alone', async () => {
+    const { vm, connectLocal, connectCloud } = live(true)
+    expect(vm.currentRoute(EID)).toBe('cloud')
+    await tenSeconds(vm)
+    expect(connectLocal).not.toHaveBeenCalled()
+    expect(connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('a live local session (no account session) reads as lan and is left alone', async () => {
+    cloudState.activePrinterId = null
+    store.state.socket.open = true
+    const vm = mount(BluetoothFallbackBanner).vm as any
+    expect(vm.currentRoute(EID)).toBe('lan')
+    expect(vm.autoMoveTarget ?? null).toBeNull()
+  })
+
+  it('on a page that can dial the LAN, auto still moves a Muon3D session to the LAN exactly once', async () => {
+    const { vm, connectLocal } = live(false)
+    await tenSeconds(vm)
+    expect(connectLocal).toHaveBeenCalledTimes(1)
   })
 })

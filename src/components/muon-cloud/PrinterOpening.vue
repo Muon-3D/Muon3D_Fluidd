@@ -34,9 +34,19 @@
         $alertCircle
       </v-icon>
       <h2 class="printer-opening__title">
-        {{ presence === 'offline' ? 'Offline' : `Couldn't open ${name}` }}
+        {{ offline ? offlineText : presence === 'offline' ? 'Offline' : `Couldn't open ${name}` }}
       </h2>
-      <p class="printer-opening__text">
+      <p
+        v-if="offline"
+        class="printer-opening__text"
+        data-tid="printer-opening-offline"
+      >
+        It reconnects by itself when the network is back.
+      </p>
+      <p
+        v-else
+        class="printer-opening__text"
+      >
         {{ error }}
       </p>
       <div class="printer-opening__actions">
@@ -87,6 +97,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { deviceOffline, offlineLine, onNetworkBack } from '@/services/connection/network'
 import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
@@ -124,6 +135,28 @@ export default class PrinterOpening extends Vue {
 
   get error (): string | null {
     return activationState.switching ? null : activationState.error
+  }
+
+  /** No network on this device: say that, never that the printer could not be opened. */
+  get offline (): boolean {
+    return deviceOffline()
+  }
+
+  get offlineText (): string {
+    return offlineLine()
+  }
+
+  stopNetworkWatch: (() => void) | null = null
+
+  /** The network is back: open it again with no click (KAN-9446). */
+  mounted () {
+    this.stopNetworkWatch = onNetworkBack(() => {
+      if (this.error && !this.pairingOffer && !this.missing) this.retry()
+    })
+  }
+
+  beforeDestroy () {
+    this.stopNetworkWatch?.()
   }
 
   get fallbackUrl (): string | null {

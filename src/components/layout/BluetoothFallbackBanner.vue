@@ -67,6 +67,8 @@ import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activationState } from '@/services/muon-cloud/activate'
 import { discoverPrinters } from '@/services/muon-cloud/discovery'
+import { mayTrySecureName } from '@/services/secure-origin/hosted'
+import { networkState, onNetworkBack } from '@/services/connection/network'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import {
   remoteRouteKind,
@@ -437,7 +439,36 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     return live ? 'lan' : null
   }
 
+  /** Per printer: automatic connect tries that failed in a row, and when the next may run (KAN-9446). */
+  moveFailures: Record<string, number> = {}
+  moveNotBefore: Record<string, number> = {}
+  stopNetworkWatch: (() => void) | null = null
+
+  /** The network is back: every backoff starts again, and the next look may try at once. */
+  resetBackoff () {
+    this.moveFailures = {}
+    this.moveNotBefore = {}
+    this.retryFailures = {}
+    this.retryNotBefore = {}
+    this.pendingMove = null
+  }
+
+  /** One automatic connect try ended: a failed one waits longer before the next. */
+  noteMoveResult (id: string, ok: boolean) {
+    const key = id.toLowerCase()
+    if (ok) {
+      Vue.delete(this.moveFailures, key)
+      Vue.delete(this.moveNotBefore, key)
+      return
+    }
+    const failures = (this.moveFailures[key] ?? 0) + 1
+    Vue.set(this.moveFailures, key, failures)
+    Vue.set(this.moveNotBefore, key, Date.now() + autoRetryDelay(failures))
+  }
+
   autoTick () {
+    // No network on this device: nothing to probe. The 'online' event starts it again.
+    if (!networkState.online) return
     this.trackHeld()
     const id = this.autoId
     this.autoSeen = nextAutoSeen(this.autoSeen, {
@@ -464,6 +495,13 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       this.pendingMove = null
       return
     }
+    // On the hosted page a move to 'lan' for a printer the account holds online can only go through Muon3D
+    // (connectLocal says so): from a session that is already on Muon3D that re-opens the same route, every few
+    // seconds, and each re-open tears the live session down and reads as "Could not connect" (KAN-9451).
+    if (to === 'lan' && current === 'cloud' && mayTrySecureName() && this.entryFor(id)?.cloud?.online) {
+      this.pendingMove = null
+      return
+    }
     if (this.pendingMove?.to !== to) {
       this.pendingMove = { to, since: now }
       return
@@ -472,12 +510,25 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.pendingMove = null
     const e = this.entryFor(id)
     if (!e) return
-    if (to === 'lan') this.connectLocal(e, true)
-    else if (to === 'cloud') this.openAuto(e, 'relay')
+    // One connect probe per backoff step: a failed try holds the next one back.
+    const key = id.toLowerCase()
+    if (now < (this.moveNotBefore[key] ?? 0)) return
+    // Held until it ends; a failure replaces this with the longer wait.
+    Vue.set(this.moveNotBefore, key, now + autoRetryDelay((this.moveFailures[key] ?? 0) + 1))
+    let attempt: unknown
+    if (to === 'lan') attempt = this.connectLocal(e, true)
+    else if (to === 'cloud') attempt = this.openAuto(e, 'relay')
     else {
       const device = bluetoothDeviceFor(id) ?? e.nearby?.device
-      if (device) this.openAuto(e, device)
+      if (device) attempt = this.openAuto(e, device)
+      else Vue.delete(this.moveNotBefore, key)
     }
+    if (attempt === undefined) return
+    // A move that ends live on another route than the one asked for did not move: it waits like a failure.
+    Promise.resolve(attempt).then(ok => {
+      const now = this.currentRoute(id)
+      this.noteMoveResult(id, ok === true && (now === to || now === null))
+    }, () => this.noteMoveResult(id, false))
   }
 
   /** An auto-mode move: the same open as a chosen route, but the choice stays auto. */
@@ -491,11 +542,13 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   mounted () {
     this.autoTimer = setInterval(() => this.autoTick(), AUTO_LOOK_MS)
+    this.stopNetworkWatch = onNetworkBack(() => this.resetBackoff())
     webBluetooth()?.addEventListener('availabilitychanged', this.onAvailability)
   }
 
   beforeDestroy () {
     if (this.autoTimer) clearInterval(this.autoTimer)
+    this.stopNetworkWatch?.()
     webBluetooth()?.removeEventListener('availabilitychanged', this.onAvailability)
   }
 }

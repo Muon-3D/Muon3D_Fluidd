@@ -168,6 +168,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { accountQuickKey } from '@/services/console/settings'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { activationState, activateCloudPrinter } from '@/services/muon-cloud/activate'
+import { onNetworkBack } from '@/services/connection/network'
 import { consolePresence } from '@/services/muon-cloud/presence'
 import FrameMixin from '@/mixins/frame'
 import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, PAGE_KEYS, pageLabel, sectionForKey } from '@/router/printerSections'
@@ -770,7 +771,21 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return this.$store.state.config.uiSettings.general.enableKeyboardShortcuts
   }
 
+  stopNetworkWatch: (() => void) | null = null
+
+  /**
+   * The network is back (KAN-9446): reconnect the printer that is open, on the route it is on, as Try
+   * again does. The socket's own backoff restarts too; nothing waits for a click.
+   */
+  onNetworkReturned () {
+    if (this.socketConnected && this.apiConnected) return
+    if (this.foreignPrinterRoute || this.printerIndependentRoute) return
+    activationState.error = null
+    this.reconnectPrinter()
+  }
+
   mounted () {
+    this.stopNetworkWatch = onNetworkBack(() => this.onNetworkReturned())
     this.mountedAt = performance.now()
     // The loader's 6 s hold on 'connecting' needs a tick even when nothing changes.
     setTimeout(() => { if (this.loaderReady) this.dismissLoader() }, 6000)
@@ -816,6 +831,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   beforeDestroy () {
+    this.stopNetworkWatch?.()
     this.afterPrintRunner.stop()
     window.removeEventListener('dragover', this.handleDragOver)
     window.removeEventListener('dragenter', this.handleDragOver)

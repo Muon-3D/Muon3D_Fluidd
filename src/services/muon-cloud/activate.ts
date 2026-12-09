@@ -25,6 +25,7 @@ import { carriedByBluetooth } from '@/services/muon-ble/carried'
 import { releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { permittedPrinterFor } from '@/services/muon-ble/nearby'
 import { pairableRefusal, type PairableRefusal } from '@/services/muon-ble/refusal'
+import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { onApprovalWatch, type ApprovalWatch } from './approval'
 
 export { MANAGED_API_URL, MANAGED_SOCKET_URL }
@@ -415,7 +416,8 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       }
       const connected = config.apiConnected === true
       if (!connected) {
-        activationState.error = `Could not connect to ${name}.`
+        // A dropped network is not the printer's doing (KAN-9446).
+        activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${name}.`
         localSession.instance = null
       }
       return connected
