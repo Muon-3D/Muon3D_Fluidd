@@ -4,7 +4,6 @@
     title="Print job"
     :state="stateText"
     :tone="stateTone"
-    :menu="menu"
     :class="['jt', `jt--${size}`]"
   >
     <template v-if="printLocked">
@@ -53,6 +52,25 @@
         </div>
       </div>
       <first-layer-nudges v-if="size !== 'S' && !devOnlyLocked" />
+      <div class="jt__more">
+        <button
+          type="button"
+          class="jt__link jt__linkbtn"
+          data-tid="job-live"
+          @click="dialog = 'live'"
+        >
+          Live numbers
+        </button>
+        <button
+          v-if="hasObjects"
+          type="button"
+          class="jt__link jt__linkbtn"
+          data-tid="job-objects"
+          @click="dialog = 'objects'"
+        >
+          Exclude objects
+        </button>
+      </div>
       <div class="jt__actions">
         <button
           type="button"
@@ -156,7 +174,7 @@ import DevGuardMixin from '@/mixins/dev-guard'
 import { Component, Mixins } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
 import { SocketActions } from '@/api/socketActions'
-import { spanText, type TileMenuItem } from '@/services/overview/tiles'
+import { spanText } from '@/services/overview/tiles'
 import type { HistoryItem } from '@/store/history/types'
 import TileShell from './TileShell.vue'
 import TileDialog from './TileDialog.vue'
@@ -166,8 +184,9 @@ import FirstLayerNudges from '@/components/overview/FirstLayerNudges.vue'
 /**
  * The print running now, with nothing wasted under it: the part and its
  * facts, how far, the three times, and Pause and Stop. Idle, it offers the
- * last jobs to print again. Live numbers, the plate objects, the queue and
- * history are behind the three dots.
+ * last jobs to print again. Live numbers and Exclude objects are text links above Pause and Stop, at
+ * every size (the objects list mounts only here); the queue and history are
+ * on the Jobs pages.
  */
 @Component({ components: { TileShell, TileDialog, ObjectsList, FirstLayerNudges } })
 export default class JobTile extends Mixins(OverviewMixin, DevGuardMixin) {
@@ -202,16 +221,6 @@ export default class JobTile extends Mixins(OverviewMixin, DevGuardMixin) {
   }
 
   get hasObjects (): boolean { return !!this.$store.state.printer.printer.exclude_object?.objects?.length }
-
-  get menu (): TileMenuItem[] {
-    const items: TileMenuItem[] = []
-    if (this.printLocked) items.push({ id: 'live', label: 'Live numbers…', action: () => { this.dialog = 'live' } })
-    if (this.hasObjects) items.push({ id: 'objects', label: 'Exclude objects…', action: () => { this.dialog = 'objects' } })
-    items.push({ id: 'queue', label: `Job queue${this.queue.length ? ` (${this.queue.length})` : ''}`, to: this.pagePath('/jobs') })
-    items.push({ id: 'history', label: 'Reprint from history…', to: this.pagePath('/history') })
-    if (this.$store.getters['server/componentSupport']?.('timelapse')) items.push({ id: 'timelapse', label: 'Timelapse…', to: this.pagePath('/timelapse') })
-    return items
-  }
 
   get liveFacts (): Array<{ label: string, value: string }> {
     const facts = [{ label: 'Progress', value: `${this.progress.toFixed(3)}%` }]
@@ -274,6 +283,9 @@ export default class JobTile extends Mixins(OverviewMixin, DevGuardMixin) {
 .jt__recent > * + * { border-top: 1px solid var(--m3d-border); }
 .jt__job { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
 .jt__job .jt__text { flex: 1 1 auto; }
+.jt__more { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.jt__linkbtn:focus-visible { outline: 2px solid var(--m3d-accent); outline-offset: 2px; border-radius: 4px; }
+.jt__linkbtn { padding: 0; background: none; border: 0; font: inherit; cursor: pointer; }
 .jt__link { color: var(--m3d-accent) !important; font-size: 13px; text-decoration: none; }
 .jt__facts { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; margin: 0; }
 .jt__facts dt { color: var(--m3d-text-muted); font-size: 13px; }

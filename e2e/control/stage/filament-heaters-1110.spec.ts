@@ -84,11 +84,11 @@ for (const where of [{ name: 'Overview', path: '/', card: '[data-tile="filament"
   })
 }
 
-test('Overview: ⋯ Set material and colour opens the same panel', async ({ page, open }) => {
+test('Overview: the Filament tile has no three-dots menu; the row opens the material panel (KAN-9253)', async ({ page, open }) => {
   const printer = await usePrinter(page, idle())
   await open('/')
-  await page.getByRole('button', { name: 'More for Filament' }).click()
-  await page.getByRole('menuitem', { name: /Set material and colour/ }).click()
+  await expect(page.getByRole('button', { name: 'More for Filament' })).toHaveCount(0)
+  await page.getByTestId('filament-row').click()
   await isThePanel(page, printer, false)
 })
 
@@ -172,15 +172,6 @@ test('Quick commands: the link says "All commands", with no number', async ({ pa
   const all = page.getByTestId('quick-all')
   if (await all.count()) await expect(all).toHaveText('All commands')
   await expect(page.getByTestId('control-quick')).not.toContainText(/All \d+/)
-})
-
-test('Overview ⋯ Filament sensors opens Health with "Switches and sensors" open', async ({ page, open }) => {
-  await usePrinter(page, withSensor())
-  await open('/')
-  await page.getByRole('button', { name: 'More for Filament' }).click()
-  await page.getByRole('menuitem', { name: /Filament sensors/ }).click()
-  await expect(page).toHaveURL(/\/maintenance\?sensors=open/)
-  await expect(page.getByRole('button', { name: /Switches and sensors/ })).toHaveAttribute('aria-expanded', 'true')
 })
 
 test('Control: the sensor sits beside Load and Unload, and its link opens "Switches and sensors"', async ({ page, open }) => {

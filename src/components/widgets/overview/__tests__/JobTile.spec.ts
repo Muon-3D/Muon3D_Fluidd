@@ -99,14 +99,14 @@ describe('JobTile', () => {
     w.destroy()
   })
 
-  it('keeps the Pro depth in the three dots: live numbers, the queue, history', async () => {
+  it('has no three-dots menu; live numbers and exclude objects are links on the tile', async () => {
     const store = tileStore({ printing: true })
     Vue.set(store.state.printer.printer, 'exclude_object', { objects: [{ name: 'A' }, { name: 'B' }], excluded_objects: [] })
     const w = mountJob(store)
-    await w.find('[data-tid="tile-more"]').trigger('click')
-    const ids = w.findAll('[data-menu]').wrappers.map(i => i.attributes('data-menu'))
-    expect(ids).toEqual(expect.arrayContaining(['live', 'objects', 'queue', 'history']))
-    await w.find('[data-menu="objects"]').trigger('click')
+    expect(w.find('[data-tid="tile-more"]').exists()).toBe(false)
+    await w.find('[data-tid="job-live"]').trigger('click')
+    expect(w.text()).toContain('Live numbers')
+    await w.find('[data-tid="job-objects"]').trigger('click')
     expect(w.text()).toContain('Objects on the plate')
     w.destroy()
   })
@@ -120,6 +120,30 @@ describe('JobTile', () => {
     // No "Printing" state word anywhere; "Printing is…" prose elsewhere on the tile is allowed.
     expect(w.text()).not.toMatch(/Printing(?! is)/)
     expect(w.find('[data-tid="tile-state"]').exists() ? w.find('[data-tid="tile-state"]').text() : '').not.toBe('Printing')
+    expect(w.find('[data-tid="job-live"]').exists()).toBe(false)
+    expect(w.find('[data-tid="job-objects"]').exists()).toBe(false)
     w.destroy()
+  })
+
+  it('shows Live numbers and Exclude objects at size S too (the objects list mounts only here)', () => {
+    const store = tileStore({ printing: true })
+    Vue.set(store.state.printer.printer, 'exclude_object', { objects: [{ name: 'A' }], excluded_objects: [] })
+    const w = mount(JobTile, { ...tileMount(store), propsData: { size: 'S' } })
+    expect(w.find('[data-tid="job-live"]').exists()).toBe(true)
+    expect(w.find('[data-tid="job-objects"]').exists()).toBe(true)
+    w.destroy()
+  })
+
+  it('hides Exclude objects when the plate has no objects, and both links when not printing', () => {
+    const none = mountJob(tileStore({ printing: true }))
+    expect(none.find('[data-tid="job-live"]').exists()).toBe(true)
+    expect(none.find('[data-tid="job-objects"]').exists()).toBe(false)
+    none.destroy()
+    const store = tileStore()
+    Vue.set(store.state.printer.printer, 'exclude_object', { objects: [{ name: 'A' }], excluded_objects: [] })
+    const idle = mountJob(store)
+    expect(idle.find('[data-tid="job-objects"]').exists()).toBe(false)
+    expect(idle.find('[data-tid="job-live"]').exists()).toBe(false)
+    idle.destroy()
   })
 })

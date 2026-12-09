@@ -31,16 +31,12 @@ test('Overview: a press on the filament row opens the material panel', async ({ 
   await isThePanel(page, printer)
 })
 
-for (const item of [/Set material and colour/, /Load or unload/]) {
-  test(`Overview: ⋯ ${item.source.replace(/\\/g, '')} opens the same panel, on Overview`, async ({ page, open }) => {
-    const printer = await usePrinter(page, PRESETS.idleHomed())
-    await open('/')
-    await page.getByRole('button', { name: 'More for Filament' }).click()
-    await page.getByRole('menuitem', { name: item }).click()
-    await expect(page).not.toHaveURL(/\/control/)
-    await isThePanel(page, printer)
-  })
-}
+test('Overview: the Filament tile has no three-dots menu (KAN-9253)', async ({ page, open }) => {
+  await usePrinter(page, PRESETS.idleHomed())
+  await open('/')
+  await expect(page.locator('[data-tile="filament"]')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'More for Filament' })).toHaveCount(0)
+})
 
 test('Control: the filament row opens the same panel', async ({ page, open }) => {
   const printer = await usePrinter(page, PRESETS.idleHomed())
