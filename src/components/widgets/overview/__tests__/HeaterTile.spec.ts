@@ -249,4 +249,45 @@ describe('HeaterTile', () => {
       bed.destroy()
     })
   })
+
+  describe('off but hot, and no reading (KAN-9460 follow-up, KAN-9475)', () => {
+    const at = (temperature: number, target: number) => {
+      const store = tileStore()
+      Vue.set(store.getters, 'printer/getHeaters', [{ name: 'extruder', temperature, target, power: 0, maxTemp: 265 }, { name: 'heater_bed', temperature: 30, target: 0, power: 0, maxTemp: 110 }])
+      return mountHeater(store, 'hotend')
+    }
+    it('off at 51 °C shows blue Cooling', () => {
+      const w = at(51, 0)
+      expect(w.classes()).toContain('ht--cooling')
+      expect(w.find('[data-tid="tile-state"]').text()).toBe('Cooling')
+      w.destroy()
+    })
+    it.each([50, 49])('off at %s °C shows Off, uncoloured', t => {
+      const w = at(t, 0)
+      expect(w.classes().some(c => /^ht--(heating|cooling)$/.test(c))).toBe(false)
+      expect(w.find('[data-tid="tile-state"]').text()).toBe('Off')
+      w.destroy()
+    })
+    it('holds Cooling down to 48 on the way down, then Off', async () => {
+      const store = tileStore()
+      const heaters = [{ name: 'extruder', temperature: 52, target: 0, power: 0, maxTemp: 265 }]
+      Vue.set(store.getters, 'printer/getHeaters', heaters)
+      const w = mountHeater(store, 'hotend')
+      expect(w.classes()).toContain('ht--cooling')
+      for (const [t, cooling] of [[49, true], [48.5, true], [48, false]] as const) {
+        heaters[0].temperature = t
+        Vue.set(store.getters, 'printer/getHeaters', [{ ...heaters[0] }])
+        await w.vm.$nextTick()
+        expect(w.classes().includes('ht--cooling')).toBe(cooling)
+      }
+      w.destroy()
+    })
+    it.each([215, 0])('a NaN reading (target %s) shows a dash, no colour and a neutral label', t => {
+      const w = at(NaN, t)
+      expect(w.find('[data-tid="heater-value"]').text()).toBe('—')
+      expect(w.classes().some(c => /^ht--(heating|cooling)$/.test(c))).toBe(false)
+      expect(w.find('[data-tid="tile-state"]').text()).toBe('No reading')
+      w.destroy()
+    })
+  })
 })

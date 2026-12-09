@@ -4,7 +4,7 @@ import { colourName } from '@/services/control/model'
 export interface HeaterTile {
   temperature: number;
   target: number;
-  status: 'off' | 'heating' | 'cooling' | 'at temperature';
+  status: 'off' | 'heating' | 'cooling' | 'at temperature' | 'unknown';
   /** 0 to 1, how far it has come from cold to its target, for the bar under it. */
   progress: number;
 }
@@ -12,8 +12,19 @@ export interface HeaterTile {
 /** Within this many °C of its target a heater is at temperature: the deadband that keeps sensor noise from flickering Heating/Cooling (KAN-9460). */
 export const HEATER_DEADBAND_C = 2
 
-export function heaterTile (temperature: number, target: number, ambient = 22): HeaterTile {
-  if (!target) return { temperature, target: 0, status: 'off', progress: 0 }
+/**
+ * A heater that is off but hotter than this still reads "Cooling" (and doubles as a hot warning), until it falls back to it (KAN-9460, Jack's ruling).
+ * Once showing, it holds down to HEATER_HOT_WARN_C - HEATER_DEADBAND_C (`wasHot`), so noise around the line does not flicker.
+ */
+export const HEATER_HOT_WARN_C = 50
+
+/** `wasHot`: the tile was already showing the off-but-hot warning on the last reading (hysteresis). A missing or NaN reading is 'unknown': no colour, no number (KAN-9475). */
+export function heaterTile (temperature: number, target: number, ambient = 22, wasHot = false): HeaterTile {
+  if (!Number.isFinite(temperature)) return { temperature, target: Number.isFinite(target) ? target : 0, status: 'unknown', progress: 0 }
+  if (!Number.isFinite(target) || !target) {
+    const hot = temperature > HEATER_HOT_WARN_C || (wasHot && temperature > HEATER_HOT_WARN_C - HEATER_DEADBAND_C)
+    return { temperature, target: 0, status: hot ? 'cooling' : 'off', progress: 0 }
+  }
   const progress = Math.min(1, Math.max(0, (temperature - ambient) / Math.max(1, target - ambient)))
   if (Math.abs(temperature - target) <= HEATER_DEADBAND_C) return { temperature, target, status: 'at temperature', progress: 1 }
   return { temperature, target, status: temperature < target ? 'heating' : 'cooling', progress }

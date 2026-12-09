@@ -32,7 +32,7 @@
               <number-field
                 :key="context"
                 class="ht__target"
-                :value="Math.round(heater.target)"
+                :value="Number.isFinite(heater.target) ? Math.round(heater.target) : null"
                 unit="°"
                 :label="`${name} target`"
                 :min="0"
@@ -208,7 +208,7 @@
 <script lang="ts">
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
-import { heaterTile, type HeaterTile as HeaterReading } from '@/services/overview/model'
+import { heaterTile, HEATER_HOT_WARN_C, HEATER_DEADBAND_C, type HeaterTile as HeaterReading } from '@/services/overview/model'
 import FilamentActionsMixin from '@/mixins/filament-actions'
 import type { Heater } from '@/store/printer/types'
 import TileShell from './TileShell.vue'
@@ -246,18 +246,31 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
 
   get locked (): boolean { return !this.heater || this.disconnected }
   get maxTemp (): number { return this.heater?.maxTemp || 300 }
-  get reading (): HeaterReading | null { return this.heater ? heaterTile(this.heater.temperature, this.heater.target) : null }
+  get reading (): HeaterReading | null { return this.heater ? heaterTile(this.heater.temperature, this.heater.target, 22, this.hotShown) : null }
+
+  /** The off-but-hot "Cooling" warning is showing: it holds down to HEATER_HOT_WARN_C - HEATER_DEADBAND_C so noise at the line does not flicker it. */
+  hotShown = false
+
+  @Watch('heater.temperature', { immediate: true })
+  @Watch('heater.target')
+  trackHot () {
+    const t = this.heater?.temperature
+    if (!this.heater || !Number.isFinite(t) || this.heater.target) { this.hotShown = false; return }
+    if ((t as number) > HEATER_HOT_WARN_C) this.hotShown = true
+    else if ((t as number) <= HEATER_HOT_WARN_C - HEATER_DEADBAND_C) this.hotShown = false
+  }
 
   get status (): { label: string, tone: string } {
     const r = this.reading
     if (!r) return { label: '', tone: 'off' }
     if (r.status === 'at temperature') return { label: 'At temperature', tone: 'ok' }
     if (r.status === 'off') return { label: 'Off', tone: 'off' }
+    if (r.status === 'unknown') return { label: 'No reading', tone: 'off' }
     return { label: r.status === 'heating' ? 'Heating' : 'Cooling', tone: 'warm' }
   }
 
   get valueText (): string {
-    return this.heater && !this.disconnected ? `${this.heater.temperature.toFixed(1)}°` : '—'
+    return this.heater && !this.disconnected && Number.isFinite(this.heater.temperature) ? `${this.heater.temperature.toFixed(1)}°` : '—'
   }
 
   /** 'heating' or 'cooling' only outside the deadband (HEATER_DEADBAND_C), so sensor noise never flickers the colour. */
@@ -359,14 +372,14 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
 /* KAN-9460: one row in the tile, current -> [target box]; red while heating, blue while cooling (outside the deadband). */
 /* Heating is --m3d-danger, cooling --m3d-cool (theme tokens). */
 .ht { --ht-hot: var(--m3d-danger); --ht-cool: var(--m3d-cool); --ht-soft: transparent; --ht-c: var(--m3d-text-muted); }
-.ht--heating { --ht-c: var(--ht-hot); --ht-soft: color-mix(in srgb, var(--m3d-danger) 28%, transparent); }
+.ht--heating { --ht-c: var(--ht-hot); --ht-soft: var(--m3d-danger-soft); }
 .ht--cooling { --ht-c: var(--ht-cool); --ht-soft: var(--m3d-cool-soft); }
 .ht__body { display: flex; flex-direction: column; gap: 8px; min-width: 0; cursor: text; }
 .ht__row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ht__now { flex: 0 0 auto; }
 .ht--heating .ht__now, .ht--cooling .ht__now { color: var(--ht-c); }
-.ht .ht__target { flex: 1 1 0; min-width: 44px; max-width: 100%; padding: 0 8px; }
-.ht .ht__target input { flex: 1 1 auto; width: 100%; min-width: 0; }
+.ht .ht__body .ht__target { flex: 1 1 0; min-width: 44px; max-width: 100%; padding: 0 8px; }
+.ht .ht__body .ht__target input { flex: 1 1 auto; width: 100%; min-width: 0; }
 .ht--hl .ht__target input { background: var(--m3d-accent-soft, rgba(125, 211, 200, 0.28)); border-radius: 6px; }
 .ht__arrow { flex: 0 1 auto; width: 34px; min-width: 12px; height: 14px; clip-path: polygon(0 33%, 68% 33%, 68% 6%, 100% 50%, 68% 94%, 68% 67%, 0 67%); background: color-mix(in srgb, var(--m3d-text-muted) 30%, transparent); }
 .ht--heating .ht__arrow, .ht--cooling .ht__arrow {
