@@ -127,6 +127,8 @@ export interface PrinterDisplayRow {
   pill: PrinterPillKind
   subLine: string
   note: string
+  /** Seconds left while printing or paused, else null. The page counts it down. */
+  leftSeconds: number | null
   connIcon: 'users' | 'cloud-off' | 'wifi' | 'bluetooth' | 'cloud'
   connLabel: string
   connTitle: string
@@ -139,17 +141,66 @@ export interface PrinterDisplayRow {
   controlHref: string
 }
 
+/**
+ * The shaped answer of `GET /v1/printers/:id/job` (muon-link-cloud printer_reads.rs).
+ * Today that route is for tokens only, so the accounts site cannot read it with a
+ * session; the model is ready for the day the console lets a session through.
+ */
+export interface PrinterJob {
+  state: 'standby' | 'printing' | 'paused' | 'complete' | 'cancelled' | 'error' | 'unknown' | string
+  filename?: string | null
+  progress?: number | null
+  print_duration?: number | null
+  total_duration?: number | null
+  /** When the read was made, epoch seconds. */
+  read_at?: number | null
+}
+
+/** "folder/part.gcode" becomes "part"; null becomes "A print" (E04 SPEC 3.3.1). */
+export function jobName (filename: string | null | undefined): string {
+  const base = (filename || '').split(/[\\/]/).pop() || ''
+  const name = base.replace(/\.(gcode|gco|g)$/i, '').trim()
+  return name || 'A print'
+}
+
+/** Seconds left from progress and print time, or null when the numbers cannot say (SPEC 3.3.1). */
+export function jobLeftSeconds (job: PrinterJob | null | undefined): number | null {
+  const progress = job?.progress ?? 0
+  const printed = job?.print_duration ?? 0
+  if (!job || progress < 0.02 || printed <= 0) return null
+  return Math.max(0, Math.round(printed * (1 - progress) / progress))
+}
+
+/** `h:mm:ss`, for the count-down beside the state pill. */
+export function clockText (seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const r = s % 60
+  return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
+}
+
+function doneClock (leftSeconds: number, now: number): string {
+  const d = new Date(now + leftSeconds * 1000)
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
 export function printerControlUrl (printer: Pick<AccountPrinter, 'id' | 'name'>): string {
   return `${CONTROL_URL}/${slugForCloudPrinter({ id: printer.id, name: printer.name })}`
 }
 
-export function formatPrinterRow (printer: AccountPrinter, now: number = Date.now()): PrinterDisplayRow {
+export function formatPrinterRow (printer: AccountPrinter, now: number = Date.now(), job: PrinterJob | null = null): PrinterDisplayRow {
   const shared = Boolean(printer.shared)
   const online = printer.online !== false
   const role: 'operator' | 'viewer' = printer.role === 'viewer' ? 'viewer' : 'operator'
   const sharedBy = printer.sharer?.display_name || printer.shared_by || 'Someone'
 
-  let pill: PrinterPillKind = online ? 'idle' : 'offline'
+  // E04 SPEC 3.3.1: the first matching row wins.
+  const jobState = online ? (job?.state ?? 'unknown') : 'unknown'
+  const left = online && (jobState === 'printing' || jobState === 'paused') ? jobLeftSeconds(job) : null
+  const pct = Math.round((job?.progress ?? 0) * 100)
+  const name = jobName(job?.filename)
+  let pill: PrinterPillKind = 'idle'
   let subLine = 'Ready'
   let note = ''
 
@@ -161,9 +212,18 @@ export function formatPrinterRow (printer: AccountPrinter, now: number = Date.no
     pill = 'offline'
     subLine = 'Not answering'
     note = printer.last_seen ? `seen ${shortAgo(printer.last_seen, now).toLowerCase()}` : ''
+  } else if (jobState === 'printing') {
+    pill = 'printing'
+    subLine = left === null ? `${name} · ${pct}%` : `${name} · ${pct}% · done ${doneClock(left, now)}`
+  } else if (jobState === 'paused') {
+    pill = 'paused'
+    subLine = `${name} · ${pct}% · paused`
   } else if (shared) {
-    pill = 'idle'
+    pill = jobState === 'error' ? 'error' : 'idle'
     subLine = role === 'viewer' ? `Shared by ${sharedBy} · can watch` : `Shared by ${sharedBy} · can print`
+  } else if (jobState === 'error') {
+    pill = 'error'
+    subLine = `${name} · stopped with an error`
   }
 
   let connIcon: PrinterDisplayRow['connIcon'] = 'cloud'
@@ -199,7 +259,7 @@ export function formatPrinterRow (printer: AccountPrinter, now: number = Date.no
   }
 
   const lastUsedTs = printer.last_used_at ?? null
-  const lastUsedText = lastUsedTs ? shortAgo(lastUsedTs, now) : 'Not yet'
+  const lastUsedText = pill === 'printing' ? 'Now' : lastUsedTs ? shortAgo(lastUsedTs, now) : 'Not yet'
   const sinceText = shared
     ? `Shared by ${sharedBy}`
     : printer.linked_at
@@ -224,6 +284,7 @@ export function formatPrinterRow (printer: AccountPrinter, now: number = Date.no
     pill,
     subLine,
     note,
+    leftSeconds: left,
     connIcon,
     connLabel,
     connTitle,
@@ -401,7 +462,7 @@ export function formatActivityEvent (
   event: AccountEventItem,
   printerName: (id: string) => string = id => id,
   now: number = Date.now()
-): FormattedActivity {
+): FormattedActivity | null {
   const d = event.detail ?? {}
   const device = event.device || str(d.device)
   const place = event.place || str(d.place)
@@ -424,8 +485,6 @@ export function formatActivityEvent (
       return { id: event.id, icon: 'key-round', sentence: `Added a passkey: ${str(d.name) || 'Passkey'}`, detail: device, timeText }
     case 'passkey_removed':
       return { id: event.id, icon: 'key-round', sentence: `Removed a passkey: ${str(d.name) || 'Passkey'}`, detail: device, timeText }
-    case 'passkey_renamed':
-      return { id: event.id, icon: 'key-round', sentence: `Renamed a passkey: ${str(d.name) || 'Passkey'}`, detail: device, timeText }
     case 'password_changed':
     case 'password_reset':
       return { id: event.id, icon: 'lock', sentence: 'Changed your password', detail: device, timeText }
@@ -437,6 +496,10 @@ export function formatActivityEvent (
       return { id: event.id, icon: 'link', sentence: `Linked ${providerDisplayName(str(d.provider))}`, detail: str(d.account), timeText }
     case 'identity_unlinked':
       return { id: event.id, icon: 'link', sentence: `Unlinked ${providerDisplayName(str(d.provider))}`, detail: str(d.account), timeText }
+    case 'email_links_on':
+      return { id: event.id, icon: 'mail', sentence: 'Turned on emailed sign-in links', detail: device, timeText }
+    case 'email_links_off':
+      return { id: event.id, icon: 'mail', sentence: 'Turned off emailed sign-in links', detail: device, timeText }
     case 'printer_linked':
       return { id: event.id, icon: 'printer', sentence: `${pName} added to your account`, detail: 'Linked at the printer', timeText }
     case 'printer_unlinked':
@@ -450,6 +513,18 @@ export function formatActivityEvent (
       return { id: event.id, icon: 'log-out', sentence: 'Signed out everywhere else', detail: typeof d.ended === 'number' ? `${d.ended} devices` : '', timeText }
     case 'device_signed_out':
       return { id: event.id, icon: 'log-out', sentence: `Signed out ${str(d.device) || 'a device'}`, detail: '', timeText }
+    case 'token_created':
+      return { id: event.id, icon: 'code-xml', sentence: `Created a token: ${str(d.name) || 'Token'}`, detail: str(d.summary), timeText }
+    case 'token_rotated':
+      return { id: event.id, icon: 'rotate-cw', sentence: `Rotated a token: ${str(d.name) || 'Token'}`, detail: str(d.summary), timeText }
+    case 'token_revoked':
+      return { id: event.id, icon: 'code-xml', sentence: `Revoked a token: ${str(d.name) || 'Token'}`, detail: '', timeText }
+    case 'remembered_forgotten':
+      return { id: event.id, icon: 'log-out', sentence: `Forgot this account on ${str(d.label) || str(d.device) || 'a device'}`, detail: '', timeText }
+    case 'export_requested':
+      return { id: event.id, icon: 'download', sentence: 'Asked for a copy of your data', detail: '', timeText }
+    case 'export_downloaded':
+      return { id: event.id, icon: 'download', sentence: 'Downloaded your data', detail: '', timeText }
     case 'app_disconnected':
       return { id: event.id, icon: 'blocks', sentence: `Disconnected ${str(d.app) || 'an app'}`, detail: '', timeText }
     case 'deletion_requested':
@@ -457,7 +532,8 @@ export function formatActivityEvent (
     case 'deletion_cancelled':
       return { id: event.id, icon: 'trash-2', sentence: 'Kept your account', detail: '', timeText }
     default:
-      return { id: event.id, icon: 'info', sentence: event.kind.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()), detail: devicePlace, timeText }
+      // E04 SPEC 3.7: kinds this page does not know are skipped, never shown raw.
+      return null
   }
 }
 

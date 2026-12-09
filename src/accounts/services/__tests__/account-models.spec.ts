@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkup,
+  clockText,
   extractRecentSignIns,
+  formatActivityEvent,
+  jobLeftSeconds,
+  jobName,
   filterExternalApps,
   formatPrinterRow,
   groupSessionsToDevices,
@@ -132,5 +136,109 @@ describe('account-models', () => {
       { id: '3', kind: 'sign_in', device: 'Muon3D app on iPhone', at: 100 }
     ])
     expect(out.map(e => e.id)).toEqual(['1', '3'])
+  })
+
+  describe('Printers card state table (E04 3.3.1), one case per row', () => {
+    const NOW = 1_796_000_000_000
+    const sec = Math.floor(NOW / 1000)
+    const base = { id: 'p', name: 'Boxwood', online: true, shared: false, shared_by: 'Sam', role: 'operator' as const, last_seen: sec - 3 * 3600 }
+    const job = (state: string, progress = 0.5) => ({ state, filename: 'parts/bracket v2.gcode', progress, print_duration: 600, read_at: sec })
+
+    it('row 1: shared and offline', () => {
+      const r = formatPrinterRow({ ...base, shared: true, online: false }, NOW, job('printing'))
+      expect([r.pill, r.subLine, r.note]).toEqual(['offline', 'Shared by Sam · not answering', 'seen 3 h ago'])
+      expect(r.leftSeconds).toBeNull()
+    })
+
+    it('row 2: offline', () => {
+      const r = formatPrinterRow({ ...base, online: false }, NOW, job('printing'))
+      expect([r.pill, r.subLine]).toEqual(['offline', 'Not answering'])
+    })
+
+    it('row 3: printing, owned or shared, with the time left and a done-at clock', () => {
+      const r = formatPrinterRow(base, NOW, job('printing'))
+      expect(r.pill).toBe('printing')
+      expect(r.subLine).toMatch(/^bracket v2 · 50% · done \d\d:\d\d$/)
+      expect(r.leftSeconds).toBe(600)
+      expect(r.lastUsedText).toBe('Now')
+      expect(formatPrinterRow({ ...base, shared: true }, NOW, job('printing')).pill).toBe('printing')
+    })
+
+    it('row 4: paused, owned or shared', () => {
+      const r = formatPrinterRow(base, NOW, job('paused'))
+      expect([r.pill, r.subLine, r.leftSeconds]).toEqual(['paused', 'bracket v2 · 50% · paused', 600])
+      expect(formatPrinterRow({ ...base, shared: true }, NOW, job('paused')).pill).toBe('paused')
+    })
+
+    it('row 5: shared and online reads "can print" or "can watch", with Needs attention on error', () => {
+      expect(formatPrinterRow({ ...base, shared: true }, NOW, job('standby')).subLine).toBe('Shared by Sam · can print')
+      expect(formatPrinterRow({ ...base, shared: true, role: 'viewer' }, NOW, null).subLine).toBe('Shared by Sam · can watch')
+      const err = formatPrinterRow({ ...base, shared: true }, NOW, job('error'))
+      expect([err.pill, err.subLine]).toEqual(['error', 'Shared by Sam · can print'])
+    })
+
+    it('row 6: online and the job state is error', () => {
+      const r = formatPrinterRow(base, NOW, job('error'))
+      expect([r.pill, r.subLine]).toEqual(['error', 'bracket v2 · stopped with an error'])
+    })
+
+    it('row 7: standby, complete, cancelled, unknown, or a failed read is Idle and Ready', () => {
+      for (const state of ['standby', 'complete', 'cancelled', 'unknown']) {
+        const r = formatPrinterRow(base, NOW, job(state))
+        expect([r.pill, r.subLine]).toEqual(['idle', 'Ready'])
+      }
+      expect(formatPrinterRow(base, NOW, null).subLine).toBe('Ready')
+    })
+
+    it('shows the pill only when progress is under 2 percent or there is no print time', () => {
+      expect(jobLeftSeconds({ state: 'printing', progress: 0.01, print_duration: 600 })).toBeNull()
+      expect(jobLeftSeconds({ state: 'printing', progress: 0.5, print_duration: 0 })).toBeNull()
+      expect(jobLeftSeconds({ state: 'printing', progress: 0.25, print_duration: 100 })).toBe(300)
+    })
+
+    it('names the job without folders or the gcode extension', () => {
+      expect(jobName('a/b\\c.gcode')).toBe('c')
+      expect(jobName('plate.G')).toBe('plate')
+      expect(jobName(null)).toBe('A print')
+      expect(clockText(3725)).toBe('1:02:05')
+    })
+  })
+
+  describe('Connection badge table (E04 3.3.2)', () => {
+    const base = { id: 'p', name: 'Boxwood', online: true, shared: false, shared_by: 'Sam' }
+    it.each([
+      [{ shared: true, online: false }, 'Shared with you', 'users'],
+      [{ shared: true }, 'Shared with you', 'users'],
+      [{ online: false }, 'Cloud · offline', 'cloud-off'],
+      [{ last_route: 'lan' as const }, 'Wi-Fi', 'wifi'],
+      [{ last_route: 'ble' as const }, 'Bluetooth', 'bluetooth'],
+      [{ last_route: 'cloud' as const }, 'Cloud', 'cloud'],
+      [{ last_route: null }, 'Cloud', 'cloud']
+    ])('%j', (extra, label, icon) => {
+      const r = formatPrinterRow({ ...base, ...extra })
+      expect([r.connLabel, r.connIcon]).toEqual([label, icon])
+    })
+  })
+
+  describe('Recent activity sentences (E04 3.7)', () => {
+    const at = 1_796_000_000
+    const f = (kind: string, detail: Record<string, unknown> = {}, device: string | null = 'Chrome on Windows') =>
+      formatActivityEvent({ id: 'x', kind, at, device, detail }, id => id, at * 1000)
+
+    it('words the known kinds as the table says', () => {
+      expect(f('sign_in', { client: 'control', method: 'passkey' })?.sentence).toBe('Signed in to Muon3D Control with a passkey')
+      expect(f('email_links_on')?.sentence).toBe('Turned on emailed sign-in links')
+      expect(f('token_created', { name: 'CI' })?.sentence).toBe('Created a token: CI')
+      expect(f('token_rotated', { name: 'CI' })?.icon).toBe('rotate-cw')
+      expect(f('token_revoked', { name: 'CI' })?.sentence).toBe('Revoked a token: CI')
+      expect(f('export_requested')?.sentence).toBe('Asked for a copy of your data')
+      expect(f('export_downloaded')?.sentence).toBe('Downloaded your data')
+      expect(f('remembered_forgotten', { label: 'Safari' })?.sentence).toBe('Forgot this account on Safari')
+      expect(f('signed_out_everywhere', { ended: 3 })?.detail).toBe('3 devices')
+    })
+
+    it('skips kinds it does not know', () => {
+      expect(f('something_new')).toBeNull()
+    })
   })
 })

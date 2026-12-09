@@ -140,6 +140,46 @@ forEachTheme(theme => {
     await attachShot(page, info, `account-overview-12-2-${theme}`)
   })
 
+  test(`6.1 Overview: Recent activity expands in place, the spool shows its day, and the phone order holds (${theme})`, async ({ page }, info) => {
+    await openAccount(page, '/account', state => {
+      state.events = Array.from({ length: 26 }, (_, i) => ({
+        id: `ev-${i}`, kind: i % 2 ? 'password_changed' : 'sign_in', device: 'Chrome on macOS', place: null,
+        detail: { client: 'control', method: 'passkey' }, at: NOW - 600 - i * 3600
+      }))
+    })
+    const rows = page.locator('[data-tid="activity-row"]')
+    await expect(rows).toHaveCount(5)
+    await expect(page.locator('[data-tid="overview-signins"]')).toContainText('Chrome on macOS')
+    await page.locator('[data-tid="activity-toggle"]').click()
+    await expect(rows).toHaveCount(25)
+    await page.locator('[data-tid="activity-more"]').click()
+    await expect(rows).toHaveCount(26)
+    await page.locator('[data-tid="activity-toggle"]').click()
+    await expect(rows).toHaveCount(5)
+
+    // The spool names the day it shows and keeps the arrow keys.
+    await expect(page.locator('[data-tid="spool-announce"]')).toContainText('3 prints')
+    await page.getByRole('group', { name: /Days on the spool/ }).focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(page.locator('[data-tid="spool-announce"]')).not.toBeEmpty()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[data-tid="spool-announce"]')).toContainText('3 prints')
+
+    // Phone: Printers, Security check-up, Printing activity, Recent sign-ins, Recent activity (E04 3.1).
+    if ((page.viewportSize()?.width ?? 1440) < 900) {
+      const order = await page.evaluate(() => ['overview-printers', 'overview-checkup', 'overview-spool', 'overview-signins', 'overview-activity']
+        .map(id => document.querySelector(`[data-tid="${id}"]`)!.getBoundingClientRect().top))
+      expect([...order].sort((a, b) => a - b)).toEqual(order)
+    }
+    await attachShot(page, info, `account-overview-activity-${theme}`)
+  })
+
+  test(`6.1 Overview: an account with no printing activity says what to expect (${theme})`, async ({ page }) => {
+    await openAccount(page, '/account', state => { state.activity = null })
+    await expect(page.locator('[data-tid="overview-spool"]')).toContainText('Activity appears as your printers report it')
+    await expect(page.locator('[data-tid="overview-spool"]')).toContainText("Control sends each day's printing time")
+  })
+
   test(`6.1″ & 6.5 Printers switches between list and cards view and opens Sharing sheet (${theme})`, async ({ page }, info) => {
     await openAccount(page, '/account/printers?view=list')
     await expect(page.locator('[data-tid="printers-list-view"]')).toBeVisible()
