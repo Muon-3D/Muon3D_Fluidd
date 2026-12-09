@@ -62,7 +62,7 @@ export const actions: ActionTree<SocketState, RootState> = {
     // Whatever the reason, the head position held now is from the old connection.
     headStatus.fresh = false
     clearPendingLoadedColour()
-    const modules = ['server', 'power', 'webcams', 'jobQueue', 'charts', 'wait', 'gcodePreview']
+    const modules = ['server', 'protection', 'power', 'webcams', 'jobQueue', 'charts', 'wait', 'gcodePreview']
 
     if (event.wasClean) {
       // Fluidd closed it, to switch printers or to stop. The next init resets

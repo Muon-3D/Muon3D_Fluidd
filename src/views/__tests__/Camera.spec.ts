@@ -4,6 +4,9 @@ import Camera, { redactCameraUrl } from '../Camera.vue'
 import { cameraPage } from '@/services/camera/page-state'
 import type { WebcamConfig } from '@/store/webcams/types'
 
+const infoRequests = vi.hoisted(() => vi.fn())
+vi.mock('@/api/socketActions', () => ({ SocketActions: { serverInfo: infoRequests } }))
+
 const front: WebcamConfig = {
   uid: 'front',
   name: 'Front camera',
@@ -290,6 +293,18 @@ describe('Camera v3 layout', () => {
       expect(w.find('[data-tid="camera-add"]').exists()).toBe(false)
       await w.get('[data-tid="camera-empty-retry"]').trigger('click')
       expect((w.vm.$store.dispatch as any).mock.calls.map((c: unknown[]) => c[0])).toContain('protection/init')
+      vi.useRealTimers()
+      w.destroy()
+    })
+
+    it('Retry asks for server.info while it has not loaded, and never for protection the printer may lack', async () => {
+      vi.useFakeTimers()
+      const w = mountCamera([], undefined, false, false, { protection: { loaded: false, has: false, status: null } })
+      vi.advanceTimersByTime(3100)
+      await w.vm.$nextTick()
+      await w.get('[data-tid="camera-empty-retry"]').trigger('click')
+      expect(infoRequests).toHaveBeenCalledTimes(1)
+      expect((w.vm.$store.dispatch as any).mock.calls.map((c: unknown[]) => c[0])).not.toContain('protection/init')
       vi.useRealTimers()
       w.destroy()
     })

@@ -323,6 +323,7 @@ import { jobTitle } from '@/services/jobs/model'
 import { EventBus } from '@/eventBus'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
+import { SocketActions } from '@/api/socketActions'
 import { cameraAccessKnown, cameraAccessOf } from '@/router/printerSections'
 import { cameraFor, liveFacts, snapshotName, snapshotPlan } from '@/services/camera/model'
 import { cameraPage } from '@/services/camera/page-state'
@@ -455,7 +456,10 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   }
 
   retryAccess () {
-    this.$store.dispatch('protection/init')
+    const access = cameraAccessOf(this.$store)
+    // Before server.info has loaded, ask for that; protection's status only where the printer has the component.
+    if (!access.loaded) SocketActions.serverInfo()
+    else if (access.hasProtection) this.$store.dispatch('protection/init')
     this.watchAccess()
   }
 
