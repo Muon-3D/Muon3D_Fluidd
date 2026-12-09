@@ -13,7 +13,11 @@ import { discoveryState } from '@/services/muon-cloud/discovery'
 const inPlace = vi.hoisted(() => ({ connect: vi.fn() }))
 vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await orig<object>()), connectInPlace: inPlace.connect }))
 
-const { cancelNearbyRetry, installPrinterPages, noteOpenStarted, openPrinterAt, printerPagesState, slugForInstance } = await import('..')
+const { installPrinterPages, noteOpenStarted, openPrinterAt, pendingNearbyRetries, printerPagesState, slugForInstance } = await import('..')
+const { default: PrinterEntriesMixin } = await import('@/mixins/printer-entries')
+
+type Fn = (this: unknown, ...a: unknown[]) => unknown
+const methods = (PrinterEntriesMixin as unknown as { options: { methods: Record<string, Fn> } }).options.methods
 
 const router = { afterEach: vi.fn(), currentRoute: { params: {} as Record<string, string> } }
 const onPage = (slug: string | null) => { router.currentRoute.params = slug ? { printer: slug } : {} }
@@ -149,9 +153,9 @@ describe('the late-list retry is tied to the page that started it', () => {
     expect(inPlace.connect).not.toHaveBeenCalled()
   })
 
-  it('does nothing after the printer was removed', async () => {
+  it('does nothing after the printer was removed through the real remove()', async () => {
     await late()
-    cancelNearbyRetry(slug())
+    await removeThroughMixin()
     await land()
     expect(inPlace.connect).not.toHaveBeenCalled()
   })
@@ -162,7 +166,104 @@ describe('the late-list retry is tied to the page that started it', () => {
     onPage(slug())
     await openPrinterAt(slug())
     await openPrinterAt(slug())
+    expect(pendingNearbyRetries()).toBe(1)
     await land()
     expect(inPlace.connect).toHaveBeenCalledTimes(1)
+    expect(pendingNearbyRetries()).toBe(0)
+  })
+})
+
+/** The real remove() of the printer-entries mixin, for the saved entry. */
+async function removeThroughMixin () {
+  const dispatch = vi.fn().mockResolvedValue(undefined)
+  const entry = { saved: [stale({ active: false })], active: undefined }
+  await methods.remove.call({ $store: { dispatch, state: { config: { apiUrl: '' } } }, $router: { push: vi.fn(() => Promise.resolve()) } }, entry)
+  return dispatch
+}
+
+/** The list opening another printer: the real run() of the mixin. */
+async function listOpen () {
+  await methods.run.call({ busyKey: null, afterOpen: vi.fn(), notice: '' }, 'cloud:other', async () => true)
+}
+
+describe('an open that is waiting does not undo what the person did in the meantime', () => {
+  const slug = () => slugForInstance(stale())
+  const start = () => {
+    discoveryState.cloud = []
+    discoveryState.cloudChecked = false
+    onPage(slug())
+    return openPrinterAt(slug())
+  }
+  const listLands = () => {
+    beside(NAME)
+    discoveryState.cloudChecked = true
+  }
+
+  it('a list open during the nearby wait wins: nothing connects', async () => {
+    const opened = start()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    await listOpen()
+    listLands()
+    await expect(opened).resolves.toBe(false)
+    expect(inPlace.connect).not.toHaveBeenCalled()
+    expect(openers.activateLocalPrinter).not.toHaveBeenCalled()
+  })
+
+  it('a Remove during the nearby wait wins: nothing connects', async () => {
+    const opened = start()
+    await new Promise(resolve => setTimeout(resolve, 20))
+    await removeThroughMixin()
+    listLands()
+    await expect(opened).resolves.toBe(false)
+    expect(inPlace.connect).not.toHaveBeenCalled()
+    expect(openers.activateLocalPrinter).not.toHaveBeenCalled()
+  })
+
+  /** A connect whose probe is still running; it activates only if its page is still current, as the real one does. */
+  function slowProbe () {
+    let release: () => void = () => {}
+    const gate = new Promise<void>(resolve => { release = resolve })
+    inPlace.connect.mockImplementationOnce(async (o: { isCurrent?: () => boolean }) => {
+      await gate
+      if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
+      await openers.activateLocalPrinter()
+      return { ok: true }
+    })
+    return release
+  }
+
+  it('a list open during the probe wins: the stale printer is never activated', async () => {
+    beside(NAME)
+    onPage(slug())
+    const release = slowProbe()
+    const opened = openPrinterAt(slug())
+    await new Promise(resolve => setTimeout(resolve, 20))
+    await listOpen()
+    release()
+    await expect(opened).resolves.toBe(false)
+    expect(openers.activateLocalPrinter).not.toHaveBeenCalled()
+    expect(printerPagesState.reason).toBeNull()
+  })
+
+  it('a Remove during the probe wins: the removed printer is never activated', async () => {
+    beside(NAME)
+    onPage(slug())
+    const release = slowProbe()
+    const opened = openPrinterAt(slug())
+    await new Promise(resolve => setTimeout(resolve, 20))
+    await removeThroughMixin()
+    release()
+    await expect(opened).resolves.toBe(false)
+    expect(openers.activateLocalPrinter).not.toHaveBeenCalled()
+  })
+
+  it('with nothing in between, the probe goes on to activate once', async () => {
+    beside(NAME)
+    onPage(slug())
+    const release = slowProbe()
+    const opened = openPrinterAt(slug())
+    release()
+    await expect(opened).resolves.toBe(true)
+    expect(openers.activateLocalPrinter).toHaveBeenCalledTimes(1)
   })
 })

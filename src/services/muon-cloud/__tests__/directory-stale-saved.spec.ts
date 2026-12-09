@@ -109,6 +109,15 @@ describe('a saved printer does not hide what the service finds beside this brows
     expect(savedIsBeside(inst('http://192.168.137.44', { name: 'Newt · 1a2b' }), near)).toBe(false)
   })
 
+  it('only one name with a suffix: the words without it are compared', () => {
+    const near = beside(NEWT, 'Newt EAD9', false, ['192.168.137.44'], null)
+    expect(savedIsBeside(inst('http://192.168.137.44', { name: 'Newt' }), near)).toBe(true)
+    expect(savedIsBeside(inst('http://192.168.137.44', { name: 'Cutter' }), near)).toBe(false)
+    const plain = beside(NEWT, 'Newt', false, ['192.168.137.44'], null)
+    expect(savedIsBeside(inst('http://192.168.137.44', { name: 'Newt ead9' }), plain)).toBe(true)
+    expect(savedIsBeside(inst('http://192.168.137.44', { name: 'Cutter 1a2b' }), plain)).toBe(false)
+  })
+
   it('compares whole names or whole words, never a substring', () => {
     const near = beside(NEWT, 'Newton ead9', false, ['192.168.137.44'], null)
     expect(savedIsBeside(inst('http://192.168.137.44', { name: 'Newt' }), near)).toBe(false)

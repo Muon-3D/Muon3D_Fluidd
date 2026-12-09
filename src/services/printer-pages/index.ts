@@ -13,6 +13,7 @@
  * (from a saved IP, say) is corrected to the printer's real one.
  */
 import Vue from 'vue'
+import { currentOpenGeneration, noteOpenStarted } from './generation'
 import type VueRouter from 'vue-router'
 import type { Route } from 'vue-router'
 import store from '@/store'
@@ -332,13 +333,17 @@ export function nearbyKnown (ms = NEARBY_WAIT_MS): Promise<void> {
  * Counts opens: every `openPrinterAt` and every open the person starts from the list (printer-entries bumps it). A
  * watcher fires only when nothing has started since it was registered.
  */
-let openGeneration = 0
-export function noteOpenStarted (): void { openGeneration++ }
+export { noteOpenStarted } from './generation'
 
 let pageRouter: VueRouter | null = null
 const nearbyWatchers: Map<string, () => void> = new Map()
 
 /** Drops the pending late-list retry for `slug`, if any (a printer removed, or one opened since). */
+/** How many late-list retries are pending: one per slug at most (for tests). */
+export function pendingNearbyRetries (): number {
+  return nearbyWatchers.size
+}
+
 export function cancelNearbyRetry (slug: string): void {
   const stop = nearbyWatchers.get(slug)
   if (stop) stop()
@@ -350,7 +355,7 @@ export function cancelNearbyRetry (slug: string): void {
  */
 function retryWhenNearbyLands (slug: string, id: string | null | undefined, label: string, generation: number): void {
   cancelNearbyRetry(slug)
-  if (!id || generation !== openGeneration) return
+  if (!id || generation !== currentOpenGeneration()) return
   let unwatch: (() => void) | null = null
   const stop = () => {
     unwatch?.()
@@ -361,8 +366,8 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
   unwatch = watcher.$watch(() => besideSecureName(id), name => {
     if (!name) return
     stop()
-    if (generation !== openGeneration || pageRouter?.currentRoute?.params?.printer !== slug || isActiveSlug(slug)) return
-    openOverSecureName(id, label).catch(() => {})
+    if (generation !== currentOpenGeneration() || pageRouter?.currentRoute?.params?.printer !== slug || isActiveSlug(slug)) return
+    openOverSecureName(id, label, () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug).catch(() => {})
   })
   const timer = setTimeout(stop, 60_000)
 }
@@ -373,26 +378,31 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
  */
 export async function retryOverSecureName (instance: InstanceConfig | null | undefined): Promise<boolean> {
   if (!instance?.endpointId || !mayTrySecureName() || !/^http:/i.test(instance.apiUrl)) return false
+  const generation = noteOpenStarted()
+  const isCurrent = () => generation === currentOpenGeneration()
   await nearbyKnown()
-  return openOverSecureName(instance.endpointId, instance.name)
+  if (!isCurrent()) return false
+  return openOverSecureName(instance.endpointId, instance.name, isCurrent)
 }
 
 /**
  * On the https page, a printer the service puts beside this browser opens in place over its secure name (KAN-9478).
  * False when it has none, or the name did not answer: `printerPagesState.reason` then says why where the browser can tell.
  */
-async function openOverSecureName (id: string | null | undefined, label: string): Promise<boolean> {
+async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean): Promise<boolean> {
   const name = besideSecureName(id)
   printerPagesState.reason = null
   if (!id || !name || name === window.location.hostname) return false
   // Dynamic: connect-in-place imports activate, which imports this module.
   const c = await import('@/services/muon-cloud/connect-in-place')
   printerPagesState.reason = c.permissionLine(await localNetworkPermission())
-  const result = await c.connectInPlace({ name, label, endpointId: id, printerId: id })
+  const result = await c.connectInPlace({ name, label, endpointId: id, printerId: id, isCurrent })
   if (result.ok) {
     printerPagesState.reason = null
     return true
   }
+  // Something else opened (or removed) a printer while this waited: it says nothing.
+  if (result.why === 'stale') return false
   printerPagesState.reason = c.openFailureLine({ why: result.why, printerId: id, label, secureName: name })
   return false
 }
@@ -428,7 +438,9 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
   printerPagesState.missing = null
   if (opening === target.slug) return true
   opening = target.slug
-  const generation = ++openGeneration
+  const generation = noteOpenStarted()
+  const routeAtStart = pageRouter?.currentRoute?.params?.printer
+  const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === routeAtStart
   try {
     if (target.kind === 'foreign') return true
     if (!openers) return false
@@ -442,7 +454,8 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
         // KAN-9478: the service puts it beside this browser with a secure name: that is its fresher address. The
         // list may not have landed yet (a deep link or a reload asks for it at the same time): wait for it.
         await nearbyKnown()
-        const opened = await openOverSecureName(target.instance.endpointId, target.instance.name)
+        if (!isCurrent()) return false
+        const opened = await openOverSecureName(target.instance.endpointId, target.instance.name, isCurrent)
         if (!opened && !besideSecureName(target.instance.endpointId)) retryWhenNearbyLands(target.slug, target.instance.endpointId, target.instance.name, generation)
         return opened
       }
@@ -451,7 +464,8 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
     // An account printer beside this browser: its secure name first, Muon3D's relay only if that fails. Never when
     // the person chose the relay or Bluetooth for it.
     if (mayTrySecureName() && !relayChosen(target.printerId) && !wantsBluetoothFor(target.printerId) &&
-      await openOverSecureName(target.printerId, reachablePrinters().find(p => p.id === target.printerId)?.name ?? target.slug)) return true
+      await openOverSecureName(target.printerId, reachablePrinters().find(p => p.id === target.printerId)?.name ?? target.slug, isCurrent)) return true
+    if (!isCurrent()) return false
     await openers.activateCloudPrinter(target.printerId)
     return true
   } finally {

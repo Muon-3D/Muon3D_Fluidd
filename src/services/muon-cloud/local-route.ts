@@ -115,7 +115,8 @@ function holdsWords (whole: string[], part: string[]): boolean {
 
 /**
  * Two names contradict only when both are real names and they disagree: by the 4-character hex suffix when both have
- * one (a rename on the printer keeps it), else when neither holds the other as whole words ("Newt" and "Newt ead9"
+ * one (a rename on the printer keeps it), else when neither holds the other as whole words (the suffix left out when
+ * only one has it) ("Newt" and "Newt ead9"
  * agree, "Newt ead9" and "Cutter 1a2b" do not, "Newt" and "Newton 1a2b" do not). A missing name, an app name or a
  * bare address says nothing.
  */
@@ -123,11 +124,14 @@ export function namesContradict (saved: string | undefined, nearby: string | und
   const a = (saved ?? '').trim().toLowerCase()
   const b = (nearby ?? '').trim().toLowerCase()
   if (!a || !b || a === host || a === 'muon3d' || a === Globals.APP_NAME.toLowerCase() || /^[\d.:]+$/.test(a) || a.endsWith('.local')) return false
-  const wa = nameWords(a)
-  const wb = nameWords(b)
+  let wa = nameWords(a)
+  let wb = nameWords(b)
   const sa = hexSuffix(wa)
   const sb = hexSuffix(wb)
   if (sa && sb) return sa !== sb
+  // Only one has a suffix: compare the words without it.
+  if (sa) wa = wa.slice(0, -1)
+  if (sb) wb = wb.slice(0, -1)
   return !(holdsWords(wa, wb) || holdsWords(wb, wa))
 }
 

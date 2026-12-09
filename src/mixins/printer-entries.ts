@@ -1045,6 +1045,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    * connects, so asking for another connection first left it for good. The session it holds is dropped, then it goes.
    */
   async remove (e: DirectoryEntry) {
+    noteOpenStarted()
     const live = e.saved.some(s => s.active || s.apiUrl === this.$store.state.config.apiUrl) || (e.active === 'local')
     if (live) {
       cancelActivation()
@@ -1052,7 +1053,6 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       localSession.instance = null
       await this.$store.dispatch('config/onInitApiConfig', { apiUrl: '', socketUrl: '', authKey: '' })
     }
-    noteOpenStarted()
     for (const s of e.saved) cancelNearbyRetry(slugForInstance(s))
     for (const s of e.saved) await this.$store.dispatch('config/removeInstance', s)
     if (live) this.$router?.push('/').catch(() => {})

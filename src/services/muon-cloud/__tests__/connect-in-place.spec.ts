@@ -218,6 +218,21 @@ describe('muon3d.local', () => {
   })
 })
 
+describe('connecting in place stops when its page went stale (KAN-9478)', () => {
+  it('another open during the probe: nothing is activated', async () => {
+    let current = true
+    vi.stubGlobal('fetch', vi.fn(async () => { current = false; return new Response('{"result":{}}', { status: 200 }) }))
+    expect(await connectInPlace({ name: NAME, label: 'Newt', printerId: 'p1', isCurrent: () => current })).toEqual({ ok: false, why: 'stale' })
+    expect(activate.local).not.toHaveBeenCalled()
+  })
+
+  it('still current after the probe: activated', async () => {
+    vi.stubGlobal('fetch', answers())
+    expect(await connectInPlace({ name: NAME, label: 'Newt', printerId: 'p1', isCurrent: () => true })).toEqual({ ok: true })
+    expect(activate.local).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('moveSavedTo (KAN-9478)', () => {
   const PRINTER = 'ead9ead9'.repeat(8)
   const secure = { name: 'Newt ead9', apiUrl: `https://${NAME}`, socketUrl: `wss://${NAME}/websocket`, active: false }

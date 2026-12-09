@@ -5,7 +5,7 @@ import { activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { cloudState } from '@/services/muon-cloud/state'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { activeSlug, retryOverSecureName } from '@/services/printer-pages'
+import { activeSlug, noteOpenStarted, retryOverSecureName } from '@/services/printer-pages'
 import { printerNameParts } from '@/util/printer-name'
 
 /**
@@ -66,6 +66,7 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   }
 
   async tryNow () {
+    noteOpenStarted()
     // KAN-9478: a saved printer held at an old http address on the https page: its nearby secure name first.
     if (await retryOverSecureName(this.activeInstance as never)) return
     if (this.$socket?.retryPending) this.$socket.retryNow()
@@ -73,6 +74,7 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   }
 
   async reconnect () {
+    noteOpenStarted()
     const printerId = cloudState.activePrinterId
     if (printerId && this.viaCloud) {
       await activateCloudPrinter(printerId).catch(() => {})
