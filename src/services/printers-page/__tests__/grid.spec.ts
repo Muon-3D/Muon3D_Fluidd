@@ -4,6 +4,7 @@ import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileState } from '../model'
 import {
   buildStatusStrip,
+  showStatusStrip,
   cardStatePill,
   unreachablePill,
   finishClockData,
@@ -56,6 +57,47 @@ function makeTile (key: string, name: string, state: TileState = 'ready', over: 
     ...over
   }
 }
+
+describe('the strip counts a new printer (KAN-9303, frame 2.22a)', () => {
+  it('leaves it out of All, adds "n new", and filters to it', () => {
+    const tiles = [makeTile('a', 'Workshop', 'ready'), makeTile('b', 'New printer', 'new', { setupId: '4f2a' })]
+    const strip = buildStatusStrip(tiles)
+    expect(strip.items.map(i => i.label)).toEqual(['All · 1', '1 idle', '1 new'])
+    expect(strip.items.at(-1)).toMatchObject({ id: 'new', count: 1, tone: 'info' })
+    expect(matchesStatusFilter(tiles[1], 'new')).toBe(true)
+    expect(matchesStatusFilter(tiles[0], 'new')).toBe(false)
+  })
+
+  it('counts and filters only New cards: a found row with no serial is not "new"', () => {
+    const card = makeTile('n', 'New printer', 'new', { setupId: '4f2a' })
+    const row = makeTile('r', 'Muon M1', 'new')
+    const strip = buildStatusStrip([card, row])
+    expect(strip.items.find(i => i.id === 'new')).toMatchObject({ label: '1 new', count: 1 })
+    expect(matchesStatusFilter(card, 'new')).toBe(true)
+    expect(matchesStatusFilter(row, 'new')).toBe(false)
+    expect(stripCandidateTiles([], [], [card, row])).toEqual([card])
+  })
+
+  it('is hidden with nothing saved and only New cards nearby, back once one printer is saved, and kept for other found printers', () => {
+    const card = makeTile('n', 'New printer', 'new', { setupId: '4f2a' })
+    const found = makeTile('f', 'Rowan', 'nearby')
+    expect(showStatusStrip(0, true, [card])).toBe(false)
+    expect(showStatusStrip(0, true, [card, card])).toBe(false)
+    expect(showStatusStrip(1, false, [card, makeTile('a', 'Workshop', 'ready')])).toBe(true)
+    expect(buildStatusStrip([card, makeTile('a', 'Workshop', 'ready')]).items.map(i => i.label)).toContain('1 new')
+    expect(showStatusStrip(0, true, [found])).toBe(true) // a found, non-new printer keeps the strip (frame 2.14)
+    expect(showStatusStrip(0, true, [card, found])).toBe(true)
+    expect(showStatusStrip(0, true, [])).toBe(true) // nothing answered yet: unchanged
+    expect(showStatusStrip(0, false, [])).toBe(false)
+  })
+
+  it('has no new item without one, and takes new found printers as strip candidates', () => {
+    expect(buildStatusStrip([makeTile('a', 'Workshop', 'ready')]).items.map(i => i.id)).toEqual(['all', 'idle'])
+    const fresh = makeTile('n', 'New printer', 'new', { setupId: '4f2a' })
+    const nearby = makeTile('m', 'Rowan', 'nearby')
+    expect(stripCandidateTiles([], [], [fresh, nearby, fresh])).toEqual([fresh])
+  })
+})
 
 describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
   const tiles: PrinterTile[] = [

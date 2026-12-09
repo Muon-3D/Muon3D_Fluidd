@@ -32,6 +32,73 @@ function tile (state: TileState): PrinterTile {
   }
 }
 
+describe('home card for a new printer (KAN-9303, frames 2.22a/b/i)', () => {
+  const fresh = (): PrinterTile => ({ ...tile('new'), key: 'found:r', name: 'New printer', tone: 'info', label: 'New', detail: 'Ready to set up · M1 …4F2A', setupId: '4f2a' })
+
+  it('gets the new menu, and opens set-up at /printers/new/<last4 lowercased>', async () => {
+    const printer = fresh()
+    const model = homeCardActions.homeCardModel(printer, false, true, false, false)
+    expect(model.menuContext.kind).toBe('new')
+    expect(model.path).toBe('/printers/new/4f2a')
+    const push = vi.fn(async () => {})
+    const openCardEntry = vi.fn()
+    const view = { $router: { push }, openCardEntry } as unknown as Parameters<typeof homeCardActions.activate>[0]
+    await homeCardActions.activate(view, printer, { id: 'set-up' })
+    await homeCardActions.activate(view, printer, { id: 'open' }) // a click anywhere on the card, or Enter
+    expect(push.mock.calls).toEqual([['/printers/new/4f2a'], ['/printers/new/4f2a']])
+    expect(openCardEntry).not.toHaveBeenCalled()
+  })
+
+  it.each(['details', 'connection'] as const)('sends the %s row of a new printer to the start of set-up, not the legacy dialog', async id => {
+    const push = vi.fn(async () => {})
+    const openCardEntry = vi.fn()
+    const openAccess = vi.fn()
+    const view = { $router: { push }, openCardEntry, openAccess } as unknown as Parameters<typeof homeCardActions.activate>[0]
+    await homeCardActions.activate(view, fresh(), { id })
+    expect(push).toHaveBeenCalledWith('/printers/new/4f2a')
+    expect(openCardEntry).not.toHaveBeenCalled()
+    expect(openAccess).not.toHaveBeenCalled()
+  })
+
+  it('shows the teal New pill, the ready line, one Set up button and no heat bars', () => {
+    const printer = { ...fresh(), job: { nozzle: 28, bed: 26 } as PrinterTile['job'] }
+    const model = homeCardActions.homeCardModel(printer, false, true, false, false)
+    const wrapper = mount(HomeCard, {
+      propsData: { ...model, href: '/printers/new/4f2a', busy: false, canGroup: false },
+      stubs: { PrinterStill: true, RouteIcons: true, HomeCardMenu: true, TimerPill: true, FrameIcon: true }
+    })
+    expect(wrapper.classes()).toContain('hcard--new')
+    expect(wrapper.classes()).toContain('hcard--found') // the teal outline of a just-found card
+    expect(wrapper.find('.tone-pill').text()).toBe('New')
+    expect(wrapper.find('.hcard__detail').text()).toBe('Ready to set up · M1 …4F2A')
+    expect(wrapper.findAll('.hcard__setup')).toHaveLength(1)
+    expect(wrapper.find('.hcard__setup').text()).toBe('Set up')
+    expect(wrapper.find('.hcard__heat').exists()).toBe(false)
+    wrapper.find('.hcard__setup').trigger('click')
+    expect(wrapper.emitted('action')).toEqual([[{ id: 'set-up' }]])
+  })
+
+  it('says Connecting, not New, while busy', () => {
+    const model = homeCardActions.homeCardModel(fresh(), false, true, false, false)
+    const wrapper = mount(HomeCard, { propsData: { ...model, href: '/x', busy: true, canGroup: false }, stubs: { PrinterStill: true, RouteIcons: true, HomeCardMenu: true, TimerPill: true, FrameIcon: true } })
+    expect(wrapper.find('.tone-pill').text()).toBe('Connecting')
+  })
+
+  it('is an ordinary found row, not a New card, without a setupId', () => {
+    const rest = { ...fresh(), setupId: undefined }
+    const model = homeCardActions.homeCardModel(rest as PrinterTile, false, true, false, false)
+    expect(model.menuContext.kind).not.toBe('new')
+    expect(model.path).not.toContain('/printers/new/')
+  })
+
+  it('leaves an ordinary card without a Set up button', () => {
+    const model = homeCardActions.homeCardModel(tile('ready'), true, true, false, false)
+    const wrapper = mount(HomeCard, { propsData: { ...model, href: '/x', busy: false, canGroup: false }, stubs: { PrinterStill: true, RouteIcons: true, HomeCardMenu: true, TimerPill: true } })
+    expect(wrapper.find('.hcard__setup').exists()).toBe(false)
+    expect(wrapper.classes()).not.toContain('hcard--new')
+  })
+})
+
 describe('home card Start print', () => {
   it('uses the same route-aware open as Open, with Jobs as its destination', async () => {
     const printer = tile('ready')

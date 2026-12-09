@@ -22,6 +22,21 @@ const printActions = [
   ['offline', { id: 'start', icon: 'play', label: 'Start', disabled: true }]
 ] as const
 
+describe('homeCardMenuRows for a new printer (KAN-9303, frame 2.22a)', () => {
+  it('has only Set up, Details and Connection', () => {
+    expect(rowsFor({ kind: 'new', state: 'idle', hasConnection: true })).toStrictEqual([
+      { id: 'set-up', icon: 'open', label: 'Set up', hint: '↵' },
+      details,
+      connection
+    ])
+  })
+
+  it('never offers Share, Rename, Start, Move or Remove, and drops Connection without one', () => {
+    const rows = ids({ kind: 'new', state: 'idle', canSave: true, bleLinkOpen: true, canLeave: true })
+    expect(rows).toEqual(['set-up', 'details'])
+  })
+})
+
 describe('homeCardMenuRows', () => {
   it.each(printActions)('lists the full own %s menu', (state, action) => {
     expect(rowsFor({ state, hasConnection: true })).toStrictEqual([

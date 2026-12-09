@@ -189,6 +189,7 @@ describe('the found list', () => {
   it('offers Set it up for a printer that is new, and nothing for one with no action', () => {
     const fresh = shallowMount(FoundList, { propsData: { tiles: [found({ state: 'new', label: 'New', tone: 'info' })], actionsFor: () => [] } })
     expect(fresh.find('[data-tid="found-set-up"]').exists()).toBe(true)
+    expect(fresh.find('[data-tid="found-set-up"]').text()).toContain('Set it up') // no setupId here: a found row, not a New card
     const none = shallowMount(FoundList, { propsData: { tiles: [found()], actionsFor: () => [] } })
     expect(none.find('.btn--primary').exists()).toBe(false)
   })

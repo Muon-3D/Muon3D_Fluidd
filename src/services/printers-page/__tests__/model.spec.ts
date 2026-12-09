@@ -6,7 +6,7 @@ import type { CloudPrinter } from '@/services/muon-cloud/api'
 import type { ForeignPrinterRecord, ForeignStatus } from '@/services/foreign-printers/types'
 import { hotspotState } from '@/services/hotspot/model'
 import { directAddressState } from '@/services/muon-cloud/direct-address-state'
-import { ConnectingWatch, CONNECTING_LIMIT_MS, groupSummary, heatingTemp, jobName, printersPage, ROUTE_HOLD_MS, RouteLabelHold, type PageSources, type PrintersPage, type PrinterTile, type TileJob } from '../model'
+import { ConnectingWatch, CONNECTING_LIMIT_MS, groupSummary, heatingTemp, jobName, isNewCard, newPrinterSuffix, printersPage, ROUTE_HOLD_MS, RouteLabelHold, type PageSources, type PrintersPage, type PrinterTile, type TileJob } from '../model'
 
 /** Every printing or paused printer on the page, in its own group (there is no Printing now section). */
 const printingNow = (page: PrintersPage): PrinterTile[] =>
@@ -350,6 +350,53 @@ describe('the Printers page', () => {
     })
     const page = printersPage(sources({ directory: { cloud: [], local: [], found: [found] } }))
     expect(page.found[0]).toMatchObject({ state: 'new', label: 'New', tone: 'info' })
+  })
+
+  it('shows a new printer as "New printer", ready to set up, with its last four characters (frame 2.22a)', () => {
+    const found = entry('found:r', {
+      section: 'found',
+      name: 'walnut-4f2a',
+      health: 'available',
+      nearby: { localName: 'walnut-4f2a', display: 'Walnut · 4F2A' } as DirectoryEntry['nearby'],
+      row: { key: 'r', name: 'walnut-4f2a', host: null, meta: '', status: '', linked: false, canLink: false, action: 'set-up' }
+    })
+    const [tile] = printersPage(sources({ directory: { cloud: [], local: [], found: [found] } })).found
+    expect(tile).toMatchObject({ name: 'New printer', suffix: null, detail: 'Ready to set up · M1 …4F2A', setupId: '4f2a' })
+  })
+
+  it('reads the serial tail only in the advertised-name shape the set-up route accepts', () => {
+    expect(newPrinterSuffix('walnut-8987')).toBe('8987')
+    expect(newPrinterSuffix('muon-walnut-8987')).toBe('8987')
+    expect(newPrinterSuffix('walnut-4F2A')).toBe('4F2A')
+    expect(newPrinterSuffix('walnut-4f2k')).toBeNull() // not hex
+    expect(newPrinterSuffix('Walnut · 4F2A')).toBeNull()
+    expect(newPrinterSuffix('')).toBeNull()
+    expect(newPrinterSuffix(undefined)).toBeNull()
+  })
+
+  it.each([['a non-hex name', 'walnut-4f2k'], ['no name', ''], ['a name with no serial', 'Muon M1']])('does not make a New card of a printer with %s: it stays a found row with its Set it up button', (_label, name) => {
+    const found = entry('found:r', {
+      section: 'found',
+      name,
+      health: 'available',
+      row: { key: 'r', name: name || 'Printer', host: null, meta: '', status: '', linked: false, canLink: false, action: 'set-up' }
+    })
+    const [tile] = printersPage(sources({ directory: { cloud: [], local: [], found: [found] } })).found
+    expect(tile.state).toBe('new')
+    expect(tile.setupId).toBeUndefined()
+    expect(isNewCard(tile)).toBe(false)
+  })
+
+  it('leaves a printer that was already set up as it was', () => {
+    const found = entry('found:s', {
+      section: 'found',
+      name: 'Rowan',
+      health: 'available',
+      row: { key: 's', name: 'Rowan', host: null, meta: '', status: '', linked: false, canLink: false, action: 'nearby-info' }
+    })
+    const [tile] = printersPage(sources({ directory: { cloud: [], local: [], found: [found] } })).found
+    expect(tile.state).not.toBe('new')
+    expect(tile.setupId).toBeUndefined()
   })
 })
 

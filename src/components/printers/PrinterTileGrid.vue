@@ -4,6 +4,23 @@
     class="printer-tile-grid"
     :class="{ 'printer-tile-grid--phone': mobile }"
   >
+    <!-- A printer nobody has set up (frame 2.22a): its own group above the benches. -->
+    <printers-section
+      v-if="newCards.length"
+      title="New"
+      :count="newCards.length"
+      data-tid="new-printers"
+    >
+      <div :class="gridClass">
+        <home-card
+          v-for="tile in newCards"
+          :key="tile.key"
+          v-bind="cardPropsFor(tile)"
+          @action="$emit('card-action', tile, $event)"
+        />
+      </div>
+    </printers-section>
+
     <printers-section
       v-for="(g, gIndex) in shownGroups"
       :key="g.id"
@@ -204,9 +221,9 @@
 
     <!-- Found nearby, not yours yet: hidden when nothing is found. -->
     <printers-section
-      v-if="foundShown.length"
+      v-if="foundShown.length > newCards.length || (searching && newCards.length > 0)"
       :title="discovery ? 'Found on this network' : 'Other printers on your network'"
-      :count="foundShown.length"
+      :count="foundShown.length - newCards.length || null"
       data-tid="found"
     >
       <template #actions>
@@ -293,7 +310,7 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
-import { type PrintersPage, type PrinterTile, type TileGroup } from '@/services/printers-page/model'
+import { isNewCard, type PrintersPage, type PrinterTile, type TileGroup } from '@/services/printers-page/model'
 import { matchesStatusFilter, type GridFilter } from '@/services/printers-page/grid'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
 import PrintersSection from './PrintersSection.vue'
@@ -479,10 +496,15 @@ export default class PrinterTileGrid extends Vue {
     return this.homeGrid && !this.isPick
   }
 
+  /** Printers nobody has set up: "New · n", above the benches. */
+  get newCards (): PrinterTile[] {
+    return this.homeCardsOn ? this.foundShown.filter(isNewCard) : []
+  }
+
   get foundRows (): PrinterTile[] {
     // Bluetooth setup and pairing still use the found list's actions and progress.
     if (!this.homeCardsOn) return this.foundShown
-    const cards = new Set(this.foundCards.map(tile => tile.key))
+    const cards = new Set([...this.foundCards, ...this.newCards].map(tile => tile.key))
     return this.foundShown.filter(tile => !cards.has(tile.key))
   }
 
