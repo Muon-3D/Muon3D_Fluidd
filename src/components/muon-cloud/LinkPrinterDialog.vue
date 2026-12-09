@@ -104,6 +104,7 @@
             dense
             hide-details
             class="muon-cloud-dialog__code"
+            ref="codeField"
             data-tid="link-code-input"
             :disabled="busy"
             @input="onCodeInput"
@@ -291,7 +292,10 @@ export default class LinkPrinterDialog extends Vue {
     if (this.code === before && value !== groupLinkCode(this.code)) {
       this.codeKey++
       this.$nextTick(() => {
-        const input = this.$el.querySelector<HTMLInputElement>('input[data-tid="link-code-input"]')
+        // The dialog's content is moved to the app root, so look the field up by its ref, not under this.$el.
+        const field = this.$refs.codeField as Vue | Vue[] | undefined
+        const el = (Array.isArray(field) ? field[0] : field)?.$el as HTMLElement | undefined
+        const input = el instanceof HTMLInputElement ? el : el?.querySelector<HTMLInputElement>('input') ?? null
         if (!input) return
         input.focus()
         input.setSelectionRange(input.value.length, input.value.length)
