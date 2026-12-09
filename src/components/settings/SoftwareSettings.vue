@@ -561,7 +561,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   /** Install… opens: everything but "printing", which offers "after this print" instead. */
   get askBlocked (): string {
-    if (this.printerBusy && this.available && this.commandControlAvailable && this.klippyConnected && !this.active) return ''
+    if (this.printerJobRunning && this.available && this.commandControlAvailable && this.klippyConnected && !this.active) return ''
     return this.installBlocked
   }
 
@@ -570,9 +570,9 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   get whenOptions (): Array<{ value: When, label: string, line: string, why: string }> {
-    const busy = this.printerBusy
+    const busy = this.printerJobRunning
     return [
-      { value: 'now', label: 'Install now', line: 'Starts writing the update now.', why: busy ? 'Not while printing.' : '' },
+      { value: 'now', label: 'Install now', line: 'Starts writing the update now.', why: busy ? 'Not while printing.' : this.printerBusyOnly ? 'Not while the printer is busy.' : '' },
       { value: 'after', label: 'Install after this print', line: this.printFile ? `When ${this.printFile.replace(/\.gcode$/i, '')} ends.` : 'When the print ends.', why: busy ? '' : 'Nothing is printing.' }
     ]
   }
@@ -585,7 +585,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     this.installRefusal = this.askBlocked
     if (!this.canAskInstall) return
     this.pending = this.snapshot()
-    this.when = this.printerBusy ? 'after' : 'now'
+    this.when = this.printerJobRunning ? 'after' : 'now'
     this.installDialog = true
   }
 
@@ -603,7 +603,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     this.installRefusal = ''
     if (pending.target !== this.commandTarget) this.installRefusal = 'Not kept. The selected printer or account changed. Try again.'
     else if (pending.to !== (this.status?.target_version ?? null)) this.installRefusal = 'Not kept. The available version changed. Check again.'
-    else if (!this.printerBusy) this.installRefusal = 'The print has ended: install it now instead.'
+    else if (!this.printerJobRunning) this.installRefusal = 'The print has ended: install it now instead.'
     else if (this.askBlocked) this.installRefusal = `Not kept. ${this.askBlocked}`
     if (this.installRefusal) return
     queueAfterPrint(this.watchedPrinter, { from: pending.from, to: pending.to, file: this.printFile, at: Date.now() })
@@ -912,6 +912,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   get installBlocked (): string {
     if (!this.commandControlAvailable) return 'Connect to a printer you can control first.'
     if (!this.klippyConnected) return 'Klipper is not connected.'
+    if (this.printerBusyOnly) return 'Not while the printer is busy.'
     if (this.printerBusy) return 'Not while printing.'
     if (this.active) return 'An update is already under way.'
     if (commitPending(this.status as never)) return 'The printer is still checking the last update.'
@@ -990,6 +991,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   get otherUpdateBlocked (): string {
     if (!this.commandControlAvailable) return 'Connect to a printer you can control first.'
     if (!this.klippyConnected) return 'Klipper is not connected.'
+    if (this.printerBusyOnly) return 'Not while the printer is busy.'
     if (this.printerBusy) return 'Not while printing.'
     return ''
   }

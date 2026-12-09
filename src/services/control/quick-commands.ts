@@ -77,12 +77,14 @@ export interface QuickCommandState {
   /** Control's lock reason: '' when Control is ready. */
   controlLock: string
   busy: boolean
+  /** A real print is running or paused (not just busy with homing or a macro). */
+  printLocked?: boolean
   disabledWhilePrinting: boolean
 }
 
 /** Why a quick command can't run now, or ''. */
 export function quickCommandReason (s: QuickCommandState): string {
   if (s.controlLock) return s.controlLock
-  if (s.disabledWhilePrinting && s.busy) return 'Not while the printer is printing.'
+  if (s.disabledWhilePrinting && s.busy) return s.printLocked === false ? 'Not while the printer is busy.' : 'Not while the printer is printing.'
   return ''
 }

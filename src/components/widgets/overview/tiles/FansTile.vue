@@ -64,7 +64,7 @@
           {{ devOnlyLocked ? 'Pick Quiet, Normal or Turbo in Print mode.' : 'The fans here are run by the printer itself.' }}
         </p>
         <p
-          v-else-if="busy"
+          v-else-if="printLocked"
           class="ot__note"
         >
           The print sets the part fan as it goes. A change here lasts until its next fan command.

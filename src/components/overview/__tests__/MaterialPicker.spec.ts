@@ -12,7 +12,8 @@ function setup (
   pins: string[] | null = null,
   busy = false,
   variables: Record<string, unknown> = { muon_material: 'PLA' },
-  panelTarget = 'printer-a'
+  panelTarget = 'printer-a',
+  printerState = ''
 ) {
   const general = Vue.observable({ pinnedMaterials: pins })
   const printer = Vue.observable({ save_variables: { variables }, printing: busy, paused: false })
@@ -24,7 +25,7 @@ function setup (
     mocks: {
       $store: {
         state: { printer: { printer }, config: { uiSettings: { general } } },
-        getters: { 'spoolman/getActiveSpool': null },
+        getters: { 'spoolman/getActiveSpool': null, 'printer/getPrinterState': printerState },
         dispatch
       }
     },
@@ -104,6 +105,16 @@ describe('material picker (v3 storyboard)', () => {
     expect(vm.open).toBe(false)
     expect(wrapper.findComponent({ name: 'AddMaterialDialog' }).exists()).toBe(true)
     cleanup()
+  })
+
+  it('says busy, not printing, while the printer only homes or runs a macro (KAN-9227)', () => {
+    const homing = setup(null, false, undefined, undefined, 'busy')
+    expect(homing.wrapper.find('.matp__note').text()).toBe('Not while the printer is busy.')
+    expect(homing.wrapper.find('[data-tid="material-PETG"]').attributes('disabled')).toBe('disabled')
+    homing.cleanup()
+    const printing = setup(null, true)
+    expect(printing.wrapper.find('.matp__note').text()).toContain('Not while printing')
+    printing.cleanup()
   })
 
   it('choosing sends the material and is refused while printing', async () => {

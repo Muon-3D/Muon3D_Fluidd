@@ -48,5 +48,8 @@ describe('quickCommandIcon and quickCommandReason', () => {
     expect(quickCommandReason({ controlLock: 'Klipper is not ready', busy: false, disabledWhilePrinting: false })).toBe('Klipper is not ready')
     expect(quickCommandReason({ controlLock: '', busy: true, disabledWhilePrinting: true })).toBe('Not while the printer is printing.')
     expect(quickCommandReason({ controlLock: '', busy: true, disabledWhilePrinting: false })).toBe('')
+    // Homing or a macro is busy, not printing (KAN-9227).
+    expect(quickCommandReason({ controlLock: '', busy: true, printLocked: false, disabledWhilePrinting: true })).toBe('Not while the printer is busy.')
+    expect(quickCommandReason({ controlLock: '', busy: true, printLocked: true, disabledWhilePrinting: true })).toBe('Not while the printer is printing.')
   })
 })
