@@ -8,6 +8,7 @@ import { foreignEntries, type Directory, type DirectoryEntry } from '@/services/
 import {
   printersPage,
   RouteLabelHold,
+  ConnectingWatch,
   type PrintersPage,
   type PrinterTile,
   type TileJob,
@@ -20,6 +21,7 @@ import { pageBlocksPrinter } from '@/util/page-blocks-printer'
 
 /** Outside reactive data: it is written while the page model is computed. */
 const routeHold = new RouteLabelHold()
+const connectingWatch = new ConnectingWatch()
 
 /**
  * Shared composition of the Printers page model (`printersPage(...)`), live
@@ -66,20 +68,37 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
     }
   }
 
+  /** Bumped when a "Connecting" tile runs out, so the page is computed again (KAN-9445). */
+  connectingTick = 0
+  connectingTimer: number | null = null
+
+  beforeDestroy () {
+    if (this.connectingTimer !== null) window.clearTimeout(this.connectingTimer)
+  }
+
   get page (): PrintersPage {
+    // Read so a bump of the tick computes the page again.
+    // eslint-disable-next-line no-void
+    void this.connectingTick
     const directory: Directory = {
       ...this.directory,
       foreign: foreignEntries(liveForeign.records.map(r => ({ record: r, status: liveForeign.status[r.id] ?? null })))
     }
-    return printersPage({
+    const page = printersPage({
       directory,
       groups: this.account && !this.deletionPending ? cloudState.layout.groups : [],
       status: cloudState.status,
       activeJob: this.activeJob,
       activeTemps: this.activeTemps,
       signedIn: !!this.account,
-      routeHold
+      routeHold,
+      connecting: connectingWatch
     })
+    // One timer for the soonest tile to run out, not one per tile.
+    const due = connectingWatch.nextDue(Date.now())
+    if (this.connectingTimer !== null) window.clearTimeout(this.connectingTimer)
+    this.connectingTimer = due === null ? null : window.setTimeout(() => { this.connectingTick++ }, due + 50)
+    return page
   }
 
   get mixedContentBlocked (): boolean {

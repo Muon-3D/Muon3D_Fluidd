@@ -57,6 +57,8 @@ export interface PrinterTile {
   location?: string | null;
   /** The group it is in, for the printing cards. */
   groupName: string | null;
+  /** "Connecting" ran out with nothing answering: shown "Not reachable" (KAN-9445). */
+  stalled?: boolean;
   /** Who shared it with you, on a printer shared with you (never an address). */
   sharedBy?: string | null;
 }
@@ -97,8 +99,46 @@ export interface PageSources {
   foreign?: DirectoryEntry[];
   /** Keeps a ready tile's route line steady through a route handoff (KAN-4994). Optional: without it each call stands alone. */
   routeHold?: RouteLabelHold;
+  /** Bounds "Connecting" (KAN-9445). Optional: without it a tile may read Connecting for ever. */
+  connecting?: ConnectingWatch;
   /** The time, ms, for the hold; defaults to now. */
   now?: number;
+}
+
+/** How long a tile may read "Connecting" with no status row, no LAN record and no socket, ms. */
+export const CONNECTING_LIMIT_MS = 20000
+
+/**
+ * When each printer was first seen "Connecting" with nothing answering, so the state is bounded without a timer
+ * per tile (KAN-9445): past CONNECTING_LIMIT_MS the tile reads "Not reachable". A status row, a LAN record or a
+ * socket clears the mark and the tile is normal at once.
+ */
+export class ConnectingWatch {
+  private since = new Map<string, number>()
+
+  /** True when `key` has been waiting on nothing for the limit. `waiting` false forgets it. */
+  expired (key: string, waiting: boolean, now: number): boolean {
+    if (!waiting) {
+      this.since.delete(key)
+      return false
+    }
+    const at = this.since.get(key)
+    if (at === undefined) {
+      this.since.set(key, now)
+      return false
+    }
+    return now - at >= CONNECTING_LIMIT_MS
+  }
+
+  /** Ms until the next waiting tile runs out, or null when none is waiting. */
+  nextDue (now: number): number | null {
+    let next: number | null = null
+    for (const at of this.since.values()) {
+      const left = at + CONNECTING_LIMIT_MS - now
+      if (left > 0 && (next === null || left < next)) next = left
+    }
+    return next
+  }
 }
 
 /** How long a route line is held while its replacement is not yet carrying, ms. */
@@ -127,7 +167,15 @@ export class RouteLabelHold {
   }
 }
 
-function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>): TileState {
+function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now()): { state: TileState, stalled: boolean } {
+  const state = baseState(e, status)
+  if (!watch || e.foreign) return { state, stalled: false }
+  // Waiting on nothing: no answering status row (none, or one that says unreachable), no LAN record, no socket.
+  const waiting = state === 'connecting' && !e.lan && !e.active && !(e.cloud && status[e.cloud.id]?.reachable)
+  return watch.expired(e.key, waiting, now) ? { state: 'unreachable', stalled: true } : { state, stalled: false }
+}
+
+function baseState (e: DirectoryEntry, status: Record<string, PrinterStatus>): TileState {
   if (e.foreign) {
     const state = e.foreign.status?.state ?? 'connecting'
     return state === 'idle' ? 'ready' : state === 'offline' ? 'offline' : state
@@ -242,7 +290,8 @@ export function jobName (file: string | null): string | null {
 }
 
 function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null): PrinterTile {
-  const state = stateOf(e, src.status)
+  const now = src.now ?? Date.now()
+  const { state, stalled } = stateOf(e, src.status, src.connecting, now)
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
   const status = statusFor(e, src.status)
   const job = foreign
@@ -280,7 +329,7 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     case 'offline': label = 'Offline'; break
     case 'nearby': label = 'Nearby'; break
     case 'reconnecting': label = 'Reconnecting…'; break
-    case 'unreachable': label = 'Unreachable'; break
+    case 'unreachable': label = stalled ? 'Not reachable' : 'Unreachable'; break
     case 'new': label = 'New'; break
     default: label = 'Connecting'
   }
@@ -293,6 +342,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     // A route is carrying when Bluetooth is bound, the LAN has an address, or the relay or a local socket is the one Fluidd is on.
     const carrying = viaBluetooth || !!e.host || e.active !== null
     detail = src.routeHold ? src.routeHold.line(e.key, line, carrying, src.now ?? Date.now()) : line
+  } else if (stalled) {
+    detail = 'No answer yet. Try again in a moment.'
   } else if (state === 'unreachable') {
     detail = "Online, but this browser can't reach it"
   } else {
@@ -312,7 +363,8 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     remote,
     job,
     temps,
-    groupName
+    groupName,
+    stalled
   }
 }
 
