@@ -20,7 +20,7 @@ class Host extends Mixins(JobsMixin) {
   get wantsListing () { return true }
 }
 
-function mountHost (socket = { connected: true }) {
+function mountHost (socket: { connected: boolean } = { connected: true }) {
   const files = { namespaced: true, state: filesState(), getters, mutations, actions }
   const store = new Vuex.Store({
     modules: {
@@ -96,7 +96,7 @@ describe('the file list never spins forever (KAN-9461)', () => {
     // Not open: the failure is the timer's, not an instant one.
     expect(vm.listFailed).toBe(false)
     ask.mockClear()
-    store.state.socket.connected = true
+    Object.assign((store.state as any).socket, { connected: true })
     await vm.$nextTick()
     expect(ask).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(JOBS_LIST_TIMEOUT_MS * 3)
@@ -107,7 +107,7 @@ describe('the file list never spins forever (KAN-9461)', () => {
     const ask = vi.spyOn(SocketActions, 'serverFilesGetDirectory').mockResolvedValue(undefined)
     const { vm, store } = mountHost({ connected: false })
     await store.dispatch('files/onServerFilesGetDirectory', { ...emptyListing, __request__: { params: { root: 'gcodes', path: 'gcodes' } } })
-    store.state.socket.connected = true
+    Object.assign((store.state as any).socket, { connected: true })
     await vm.$nextTick()
     expect(ask).not.toHaveBeenCalled()
   })
