@@ -79,8 +79,20 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
     this.connectingTick++
   }
 
+  /**
+   * A page that mounts starts every "Connecting" limit afresh, and one that
+   * unmounts leaves none behind: the account watch only runs while mounted, so a
+   * sign-out or a switch made away from the page must not leave an old clock
+   * that reads "Not reachable" at once on return (KAN-9445 review). Restarting
+   * the clock is the safe direction: at worst a tile waits 20 s again.
+   */
+  created () {
+    connectingWatch.reset()
+  }
+
   beforeDestroy () {
     if (this.connectingTimer !== null) window.clearTimeout(this.connectingTimer)
+    connectingWatch.reset()
   }
 
   get page (): PrintersPage {
