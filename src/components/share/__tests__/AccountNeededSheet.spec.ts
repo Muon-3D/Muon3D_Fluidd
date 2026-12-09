@@ -35,8 +35,19 @@ describe('the account-needed sheet (frame 2.2, KAN-9366)', () => {
     const w = sheet()
     await w.find('[data-tid="account-needed-close"]').trigger('click')
     await w.find('.sacct__scrim').trigger('click')
-    await w.find('[role="dialog"]').trigger('keydown.esc')
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) // from anywhere, not only inside the sheet
     expect(w.emitted('not-now')).toHaveLength(3)
+    w.destroy()
+  })
+
+  it('moves focus to Sign in when it opens', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    const w = mount(AccountNeededSheet as any, { attachTo: host, propsData: { value: true, printerName: 'W' }, stubs })
+    await w.vm.$nextTick()
+    expect(document.activeElement).toBe(w.find('[data-tid="account-needed-sign-in"]').element)
+    w.destroy()
+    host.remove()
   })
 
   it('shows no route line without one, and nothing while closed', () => {
@@ -64,7 +75,8 @@ describe('the locked printer card (frame 2.15d, KAN-9365)', () => {
     expect(w.emitted('ask')).toHaveLength(1)
     await w.setProps({ asked: true })
     expect(w.find('[data-tid="locked-ask"]').text()).toContain('Asked')
-    await w.setProps({ busy: true })
+    expect((w.find('[data-tid="locked-ask"]').element as HTMLButtonElement).disabled).toBe(true) // asked: off
+    await w.setProps({ asked: false, busy: true })
     expect((w.find('[data-tid="locked-ask"]').element as HTMLButtonElement).disabled).toBe(true)
   })
 })

@@ -13,7 +13,7 @@
       role="dialog"
       aria-modal="true"
       :aria-labelledby="titleId"
-      @keydown.esc.stop="notNow"
+      tabindex="-1"
     >
       <div
         class="sacct__band"
@@ -70,6 +70,7 @@
       </p>
       <div class="sacct__actions">
         <button
+          ref="signIn"
           type="button"
           class="sacct__btn sacct__btn--primary"
           data-tid="account-needed-sign-in"
@@ -99,7 +100,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator'
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import PrinterStill from '@/components/printers/PrinterStill.vue'
 
@@ -121,6 +122,25 @@ export default class AccountNeededSheet extends Vue {
 
   readonly titleId = `account-needed-${++nextId}`
 
+  @Watch('value', { immediate: true })
+  onOpen (open: boolean) {
+    if (!open) {
+      document.removeEventListener('keydown', this.onKey)
+      return
+    }
+    // Escape works from anywhere while open, and focus goes to the main choice.
+    document.addEventListener('keydown', this.onKey)
+    this.$nextTick(() => (this.$refs.signIn as HTMLElement | undefined)?.focus())
+  }
+
+  onKey (event: KeyboardEvent) {
+    if (event.key === 'Escape') this.notNow()
+  }
+
+  beforeDestroy () {
+    document.removeEventListener('keydown', this.onKey)
+  }
+
   notNow () {
     this.$emit('not-now')
     this.$emit('input', false)
@@ -130,7 +150,7 @@ export default class AccountNeededSheet extends Vue {
 
 <style lang="scss" scoped>
   .sacct { position: fixed; z-index: 300; inset: 0; }
-  .sacct__scrim { position: absolute; inset: 0; background: rgb(0 0 0 / 38%); }
+  .sacct__scrim { position: absolute; inset: 0; background: var(--m3d-overlay); }
 
   .sacct__panel {
     position: absolute;
@@ -199,6 +219,6 @@ export default class AccountNeededSheet extends Vue {
     font-weight: 600;
   }
 
-  .sacct__btn--primary { background: var(--m3d-accent); color: var(--m3d-on-accent, #fff); }
+  .sacct__btn--primary { background: var(--m3d-accent); color: var(--m3d-bg); }
   .sacct__btn--text { background: none; color: var(--m3d-accent); }
 </style>

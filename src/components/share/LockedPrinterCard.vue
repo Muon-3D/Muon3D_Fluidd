@@ -29,7 +29,7 @@
       <button
         type="button"
         class="lcard__ask"
-        :disabled="busy"
+        :disabled="busy || asked"
         data-tid="locked-ask"
         @click="$emit('ask')"
       >
@@ -114,7 +114,7 @@ export default class LockedPrinterCard extends Vue {
     height: 40px;
     border-radius: var(--m3d-radius-pill);
     background: var(--m3d-accent);
-    color: var(--m3d-on-accent, #fff);
+    color: var(--m3d-bg);
     font-weight: 600;
   }
 

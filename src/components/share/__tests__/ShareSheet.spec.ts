@@ -107,17 +107,27 @@ describe('the share sheet (frame 2.20, KAN-9365)', () => {
     expect(text(w, 'share-message')).toContain("can't use Workshop M1 any more")
   })
 
-  it('turns the link on, and off again', async () => {
+  it('never turns the link on from the sheet: the switch is off, not clickable, and the reason is shown', async () => {
     const w = await mountSheet()
-    await w.find('[data-tid="share-link-switch"]').trigger('click')
+    const sw = w.find('[data-tid="share-link-switch"]')
+    expect(sw.attributes('aria-checked')).toBe('false')
+    expect((sw.element as HTMLButtonElement).disabled).toBe(true)
+    expect(text(w, 'share-link-state')).toBe('Anyone with the link · off')
+    expect(text(w, 'share-link-why')).toBe('A link can be forwarded to anyone, so printers are shared with named people only.')
+    await sw.trigger('click')
     await settle()
-    expect(api.linkOn).toHaveBeenCalledWith('p1')
+    expect(api.linkOn).not.toHaveBeenCalled()
+    expect(api.linkOff).not.toHaveBeenCalled()
+  })
+
+  it('shows a link made elsewhere as on, and can turn it off', async () => {
     const link = { id: 'l1' }
     const on = await mountSheet(full({ links: ok([link] as never) }))
     expect(text(on, 'share-link-state')).toBe('Anyone with the link · on')
     await on.find('[data-tid="share-link-switch"]').trigger('click')
     await settle()
     expect(api.linkOff).toHaveBeenCalledWith('p1', [link])
+    expect(api.linkOn).not.toHaveBeenCalled()
   })
 
   it('says what the console said when a change fails, and changes nothing on screen', async () => {
@@ -146,21 +156,49 @@ describe('the share sheet (frame 2.20, KAN-9365)', () => {
     expect(w.text()).not.toContain('People ·')
   })
 
-  it('without permission to manage, shows the people and takes the controls away', async () => {
-    const w = await mountSheet(full(), { canManage: false })
+  it('without permission to manage, shows the rows and takes every control away', async () => {
+    const w = await mountSheet(full({ links: ok([{ id: 'l1' }] as never) }), { canManage: false })
     expect(w.find('[data-tid="share-invite-form"]').exists()).toBe(false)
     expect(w.find('[data-tid="share-level-s2"]').exists()).toBe(false)
     expect(w.find('[data-tid="share-remove-s2"]').exists()).toBe(false)
+    expect(w.find('[data-tid="share-resend-i1"]').exists()).toBe(false)
+    expect(w.find('[data-tid="share-cancel-i1"]').exists()).toBe(false)
+    expect(w.find('[data-tid="share-link-switch"]').exists()).toBe(false)
+    expect(text(w, 'share-invite-i1')).toContain('workshop@example.com') // the rows stay
     expect(w.text()).toContain('Can print')
   })
 
-  it('says no one else yet, and closes with the button, the scrim and Escape', async () => {
+  it('says no one else yet, and closes with the button, the scrim and Escape from anywhere', async () => {
     const w = await mountSheet(full({ shares: ok([]), invites: ok([]) }))
     expect(text(w, 'share-no-people')).toBe('No one else yet.')
     await w.find('[data-tid="share-close"]').trigger('click')
     await w.find('.sshare__scrim').trigger('click')
-    await w.find('[role="dialog"]').trigger('keydown.esc')
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     expect(w.emitted('input')).toEqual([[false], [false], [false]])
+    w.destroy()
+  })
+
+  it('moves focus into the sheet when it opens, and stops listening for Escape once closed', async () => {
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    api.loadSharing.mockResolvedValue(full())
+    const w = mount(ShareSheet as any, { attachTo: host, propsData: { value: true, printerId: 'p1', printerName: 'W' }, stubs: { FrameIcon: true } })
+    await settle()
+    expect(document.activeElement).toBe(w.find('[data-tid="share-email"]').element)
+    await w.setProps({ value: false })
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(w.emitted('input')).toBeUndefined()
+    w.destroy()
+    host.remove()
+  })
+
+  it('puts a role box back to what the console says when the change fails', async () => {
+    api.changeLevel.mockResolvedValue({ ok: false, unsupported: false, message: 'Not allowed.' })
+    const w = await mountSheet()
+    await w.find('[data-tid="share-level-s2"]').setValue('view')
+    await settle()
+    expect(text(w, 'share-problem')).toBe('Not allowed.')
+    expect((w.find('[data-tid="share-level-s2"]').element as HTMLSelectElement).value).toBe('print')
   })
 
   it('renders nothing while closed, and reads when opened', async () => {

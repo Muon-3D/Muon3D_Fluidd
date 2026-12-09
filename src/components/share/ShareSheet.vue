@@ -13,7 +13,7 @@
       role="dialog"
       aria-modal="true"
       :aria-labelledby="titleId"
-      @keydown.esc.stop="close"
+      tabindex="-1"
     >
       <header class="sshare__head">
         <div>
@@ -59,6 +59,7 @@
         @submit.prevent="sendInvite"
       >
         <input
+          ref="emailInput"
           v-model="email"
           type="email"
           class="sshare__email"
@@ -156,6 +157,7 @@
           </span>
           <select
             v-if="canEditPeople"
+            :key="`${s.id}-${s.role}-${levelRev}`"
             class="sshare__select sshare__select--bare"
             :value="levelOf(s.role)"
             :aria-label="`What ${s.name || s.email} can do`"
@@ -205,6 +207,7 @@
             <small>{{ labelOf(i.role) }} · invited {{ ago(i.created_at) }}</small>
           </span>
           <button
+            v-if="canEditPeople"
             type="button"
             class="sshare__text sshare__text--accent"
             :disabled="!!busy"
@@ -214,6 +217,7 @@
             Resend
           </button>
           <button
+            v-if="canEditPeople"
             type="button"
             class="sshare__text"
             :disabled="!!busy"
@@ -226,22 +230,29 @@
       </section>
 
       <section
-        v-if="links"
+        v-if="links && canEditPeople"
         class="sshare__link"
       >
+        <!-- Printers are shared with named people only (KAN-9365): the switch is never turned on from here. It can turn an existing link off. -->
         <button
           type="button"
           role="switch"
           class="sshare__switch"
           :aria-checked="linkIsOn ? 'true' : 'false'"
+          :aria-disabled="linkIsOn ? undefined : 'true'"
+          :aria-describedby="`${titleId}-link-why`"
           aria-label="Anyone with the link"
-          :disabled="!!busy"
+          :disabled="!linkIsOn || !!busy"
           data-tid="share-link-switch"
-          @click="toggleLink"
+          @click="turnLinkOff"
         />
         <div>
           <strong data-tid="share-link-state">Anyone with the link · {{ linkIsOn ? 'on' : 'off' }}</strong>
-          <p class="sshare__note">
+          <p
+            :id="`${titleId}-link-why`"
+            class="sshare__note"
+            data-tid="share-link-why"
+          >
             A link can be forwarded to anyone, so printers are shared with named people only.
           </p>
         </div>
@@ -293,6 +304,8 @@ export default class ShareSheet extends Vue {
   message = ''
   problem = ''
   generation = 0
+  /** Bumped when a role change fails, so the box is drawn again from what the console still says. */
+  levelRev = 0
 
   get levels (): readonly ShareLevelInfo[] { return WRITABLE_SHARE_LEVELS }
   get legend (): readonly ShareLevelInfo[] { return SHARE_LEVELS }
@@ -306,11 +319,34 @@ export default class ShareSheet extends Vue {
 
   @Watch('value', { immediate: true })
   onOpen (open: boolean) {
-    if (!open) return
+    if (!open) {
+      document.removeEventListener('keydown', this.onKey)
+      return
+    }
     this.email = ''
     this.message = ''
     this.problem = ''
     this.load()
+    // Escape works from anywhere while open, and focus goes into the sheet.
+    document.addEventListener('keydown', this.onKey)
+    this.$nextTick(() => this.focusIn())
+  }
+
+  /** The email box when there is one (it appears once the people are read), else the sheet itself; never steals focus from a control the person chose. */
+  focusIn () {
+    const panel = this.$el?.querySelector?.('.sshare__panel') as HTMLElement | null
+    const input = this.$refs.emailInput as HTMLElement | undefined
+    const now = document.activeElement
+    if (!panel || (now && now !== document.body && now !== panel && panel.contains(now))) return
+    ;(input ?? panel).focus()
+  }
+
+  onKey (event: KeyboardEvent) {
+    if (event.key === 'Escape') this.close()
+  }
+
+  beforeDestroy () {
+    document.removeEventListener('keydown', this.onKey)
   }
 
   @Watch('printerId')
@@ -325,6 +361,7 @@ export default class ShareSheet extends Vue {
     if (generation !== this.generation) return
     this.sharing = loaded
     this.loading = false
+    this.$nextTick(() => this.value && this.focusIn())
   }
 
   close () { this.$emit('input', false) }
@@ -387,17 +424,17 @@ export default class ShareSheet extends Vue {
     if (level === shareLevelOf(s.role)) return
     const label = SHARE_LEVELS.find(l => l.id === level)!.label.toLowerCase()
     const ok = await this.act('level', () => sharing.changeLevel(this.printerId, s, level), `${s.name || s.email}: ${label} now.`)
-    if (!ok) this.$forceUpdate() // the box goes back to what the console still says
+    if (!ok) this.levelRev++ // the box goes back to what the console still says
   }
 
   removePerson (s: PrinterShare) {
     return this.act('remove', () => sharing.removePerson(this.printerId, s.id), `${s.name || s.email} can't use ${this.printerName} any more.`)
   }
 
-  toggleLink () {
-    return this.linkIsOn
-      ? this.act('link', () => sharing.linkOff(this.printerId, this.links ?? []), 'The link is off. Nobody can use it now.')
-      : this.act('link', () => sharing.linkOn(this.printerId), 'The link is on. Each person who uses it needs your OK.')
+  /** A link made elsewhere can be turned off here. Nothing here turns one on. */
+  turnLinkOff () {
+    if (!this.linkIsOn) return
+    return this.act('link', () => sharing.linkOff(this.printerId, this.links ?? []), 'The link is off. Nobody can use it now.')
   }
 }
 </script>
@@ -412,7 +449,7 @@ export default class ShareSheet extends Vue {
   .sshare__scrim {
     position: absolute;
     inset: 0;
-    background: rgb(0 0 0 / 38%);
+    background: var(--m3d-overlay);
   }
 
   .sshare__panel {
@@ -473,13 +510,13 @@ export default class ShareSheet extends Vue {
     font-weight: 600;
   }
 
-  .sshare__btn--primary { background: var(--m3d-accent); color: var(--m3d-on-accent, #fff); }
+  .sshare__btn--primary { background: var(--m3d-accent); color: var(--m3d-bg); }
   .sshare__btn:disabled { opacity: 0.5; }
 
   .sshare__group {
     margin: 14px 0 4px;
     padding-bottom: 4px;
-    border-bottom: 1px solid var(--m3d-border, rgb(128 128 128 / 25%));
+    border-bottom: 1px solid var(--m3d-border);
     color: var(--m3d-text-muted);
     font: 500 11px var(--m3d-font-mono);
   }
@@ -523,7 +560,7 @@ export default class ShareSheet extends Vue {
     margin-top: 2px;
     border-radius: 11px;
     background: var(--m3d-surface-2);
-    box-shadow: inset 0 0 0 1px var(--m3d-border, rgb(128 128 128 / 40%));
+    box-shadow: inset 0 0 0 1px var(--m3d-border-strong);
   }
 
   .sshare__switch::after {
@@ -539,7 +576,8 @@ export default class ShareSheet extends Vue {
   }
 
   .sshare__switch[aria-checked='true'] { background: var(--m3d-accent); }
-  .sshare__switch[aria-checked='true']::after { background: #fff; transform: translateX(16px); }
+  .sshare__switch[aria-checked='true']::after { background: var(--m3d-bg); transform: translateX(16px); }
+  .sshare__switch:disabled { cursor: default; }
 
   .sshare__legend { margin-top: 18px; color: var(--m3d-text-muted); font-size: 13px; line-height: 1.5; }
   .sshare__legend strong { color: var(--m3d-text); }
