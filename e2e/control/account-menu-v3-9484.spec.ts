@@ -84,6 +84,18 @@ test.describe('2.8 the more menu, signed out', () => {
     await page.getByTestId('menu-app').hover()
     await expect(page.getByTestId('menu-app-qr')).toContainText('Scan to get the Muon app')
   })
+
+  test('at 320px the QR card stays on screen', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'a phone has no hover')
+    await page.setViewportSize({ width: 320, height: 800 })
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    await page.getByTestId('menu-app').hover()
+    const box = (await page.getByTestId('menu-app-qr').boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(320)
+  })
 })
 
 test.describe('2.9 the avatar menu, signed in', () => {
@@ -113,11 +125,12 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(page.getByTestId('account-library')).toHaveCount(0)
   })
 
-  test('an admin sees Admin, Fleet and Observability', async ({ page, account }) => {
+  test('an admin sees Admin and Fleet, and no Observability row (no URL yet)', async ({ page, account }) => {
     account.staffRole = 'admin'
     await openMenu(page)
     await expect(page.getByTestId('account-staff-group')).toHaveText('Muon3D staff')
-    for (const id of ['account-admin', 'account-fleet', 'account-observability']) await expect(page.getByTestId(id)).toBeVisible()
+    for (const id of ['account-admin', 'account-fleet']) await expect(page.getByTestId(id)).toBeVisible()
+    await expect(page.getByTestId('account-observability')).toHaveCount(0)
   })
 
   test('a moderator sees Admin only; anyone else sees no staff group', async ({ page, account }) => {

@@ -5,7 +5,6 @@ import CloudAccountMenu from '../CloudAccountMenu.vue'
 import AccountMenuSections from '../AccountMenuSections.vue'
 import { THEME_CHOICES, UNITS_LABEL, languageLabel, printerRowStates } from '@/services/account/menu-model'
 import { LIBRARY_URL } from '@/services/suite/products'
-import { OBSERVABILITY_URL } from '@/services/admin/membership'
 
 const cloud = vi.hoisted(() => ({ state: null as any }))
 vi.mock('@/services/muon-cloud/state', async () => {
@@ -82,7 +81,7 @@ describe('signed out menu (frame 2.8)', () => {
     expect(w.find('[data-tid="menu-app"]').text()).toContain('QR')
     expect(w.find('[data-tid="menu-help"]').text()).toContain('Help centre')
     expect(w.find('[data-tid="menu-report"]').text()).toContain('Send a report')
-    expect(w.find('[data-tid="menu-whatsnew"]').text()).toContain("What's new")
+    expect(w.find('[data-tid="menu-whatsnew"]').text()).toBe("What's new")
     expect(w.find('[data-tid="account-keys"]').text()).toContain('Keyboard shortcuts')
     w.destroy()
   })
@@ -112,13 +111,14 @@ describe('signed in menu (frame 2.9)', () => {
     w.destroy()
   })
 
-  it('gives an admin Admin, Fleet and Observability on the same gate', () => {
+  it('gives an admin Admin and Fleet, and no Observability row while it has no URL', () => {
     signIn('admin')
     const w = open()
     expect(w.find('[data-tid="account-staff-group"]').text()).toBe('Muon3D staff')
     expect(w.find('[data-tid="account-admin"]').exists()).toBe(true)
     expect(w.find('[data-tid="account-fleet"]').exists()).toBe(true)
-    expect(w.find('[data-tid="account-observability"]').attributes('href')).toBe(OBSERVABILITY_URL)
+    expect(w.find('[data-tid="account-observability"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('Observability')
     w.destroy()
   })
 
@@ -144,6 +144,16 @@ describe('the Theme pill', () => {
     const w = open({ mode: 'auto' })
     expect(w.find('[data-tid="menu-theme-auto"]').attributes('aria-checked')).toBe('true')
     expect(w.find('[data-tid="menu-theme-dark"]').attributes('aria-checked')).toBe('false')
+    w.destroy()
+  })
+
+  it('is one tab stop, and the arrow keys move the choice', async () => {
+    const w = open({ mode: 'dark' })
+    expect(w.findAll('[role="radio"]').wrappers.map(r => r.attributes('tabindex'))).toEqual(['-1', '0', '-1'])
+    await w.find('[data-tid="menu-theme-dark"]').trigger('keydown', { key: 'ArrowRight' })
+    expect(dispatch).toHaveBeenCalledWith('config/setAppearance', { mode: 'auto' })
+    await w.find('[data-tid="menu-theme-dark"]').trigger('keydown', { key: 'ArrowLeft' })
+    expect(dispatch).toHaveBeenCalledWith('config/setAppearance', { mode: 'light' })
     w.destroy()
   })
 

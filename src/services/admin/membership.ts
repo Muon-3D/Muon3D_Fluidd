@@ -22,16 +22,17 @@ export const GRAFANA_ITEM_VISIBLE = false
 
 export const FLEET_URL = 'https://fleet.muon3d.com'
 
-/** Muon's own observability system (ADR decision 9; Grafana was superseded). */
-export const OBSERVABILITY_URL = 'https://observability.muon3d.com'
+/** Muon's own observability system (ADR decision 9). No URL yet (KAN-7213 provides it), so the row stays hidden. */
+export const OBSERVABILITY_URL: string | null = null
 
 export type StaffMenuItem = 'admin' | 'fleet' | 'observability' | 'grafana'
 
-/** The items of the "Muon3D staff" group this role may see. An admin gets Admin, Fleet and Observability (the same gate as Fleet); a moderator gets Admin only (no Fleet, no Grafana). */
-export function staffMenuItems (role: StaffRole | null): StaffMenuItem[] {
+/** The items of the "Muon3D staff" group this role may see. An admin gets Admin and Fleet, and Observability once it has a URL (the same gate as Fleet); a moderator gets Admin only (no Fleet, no Grafana). */
+export function staffMenuItems (role: StaffRole | null, observabilityUrl: string | null = OBSERVABILITY_URL): StaffMenuItem[] {
   if (!role) return []
   const items: StaffMenuItem[] = ['admin']
-  if (role === 'admin') items.push('fleet', 'observability')
+  if (role === 'admin') items.push('fleet')
+  if (role === 'admin' && observabilityUrl) items.push('observability')
   if (role === 'admin' && GRAFANA_ITEM_VISIBLE) items.push('grafana')
   return items
 }

@@ -264,25 +264,6 @@
                 class="acct-menu__out"
               />
             </a>
-            <a
-              v-if="staffItems.includes('observability')"
-              :href="observabilityUrl"
-              target="_blank"
-              rel="noopener"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-observability"
-              @click="menu = false"
-            >
-              <frame-icon
-                name="pulse"
-                small
-              />Observability<frame-icon
-                name="external"
-                small
-                class="acct-menu__out"
-              />
-            </a>
           </template>
           <template v-if="account">
             <div class="acct-menu__rule" />
@@ -363,10 +344,6 @@
       v-model="dialog"
       :initial-mode="dialogMode"
     />
-    <link-printer-dialog
-      v-if="linkDialog"
-      v-model="linkDialog"
-    />
   </div>
 </template>
 
@@ -374,7 +351,7 @@
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudBaseUrl } from '@/services/muon-cloud/api'
-import { FLEET_URL, OBSERVABILITY_URL, staffMenuItems, staffRole } from '@/services/admin/membership'
+import { FLEET_URL, staffMenuItems, staffRole } from '@/services/admin/membership'
 import { reachState, watchCloudReachable } from '@/services/muon-cloud/reachable'
 import { deletionState } from '@/services/muon-cloud/deletion'
 import type { InstanceConfig } from '@/store/config/types'
@@ -390,7 +367,6 @@ import { Globals } from '@/globals'
 import CloudAccountDialog from './CloudAccountDialog.vue'
 import AccountMenuSections from './AccountMenuSections.vue'
 import SignInCard from './SignInCard.vue'
-import LinkPrinterDialog from './LinkPrinterDialog.vue'
 import PhotoFace from '@/components/account/profile/PhotoFace.vue'
 import { forgetOwnAvatar, loadOwnAvatar, ownAvatar } from '@/services/account/avatar'
 import AppUserMenu from '@/components/layout/AppUserMenu.vue'
@@ -410,11 +386,10 @@ const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
  * printer's login is "This printer": who can use it, its password, and
  * locking it in this browser.
  */
-@Component({ components: { CloudAccountDialog, LinkPrinterDialog, AccountMenuSections, SignInCard, AppUserMenu, UserPasswordDialog, PhotoFace } })
+@Component({ components: { CloudAccountDialog, AccountMenuSections, SignInCard, AppUserMenu, UserPasswordDialog, PhotoFace } })
 export default class CloudAccountMenu extends Vue {
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
-  linkDialog = false
   menu = false
   passwordDialog = false
   helpUrl = Globals.DOCS_ROOT
@@ -531,7 +506,6 @@ export default class CloudAccountMenu extends Vue {
   }
 
   readonly fleetUrl = FLEET_URL
-  readonly observabilityUrl = OBSERVABILITY_URL
 
   get staffItems () {
     return staffMenuItems(staffRole(this.account))

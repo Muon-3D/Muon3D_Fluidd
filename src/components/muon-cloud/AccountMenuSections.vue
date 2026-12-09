@@ -14,7 +14,7 @@
         aria-label="Theme"
       >
         <button
-          v-for="choice in themeChoices"
+          v-for="(choice, index) in themeChoices"
           :key="choice.value"
           type="button"
           role="radio"
@@ -23,8 +23,10 @@
           :aria-checked="mode === choice.value ? 'true' : 'false'"
           :aria-label="choice.label"
           :title="choice.label"
+          :tabindex="mode === choice.value ? 0 : -1"
           :data-tid="`menu-theme-${choice.value}`"
           @click="setMode(choice.value)"
+          @keydown="onPillKey($event, index)"
         >
           <svg
             v-if="choice.value === 'light'"
@@ -233,10 +235,7 @@
       <frame-icon
         name="bolt"
         small
-      />What's new<span
-        class="ams__dot"
-        aria-label="New"
-      />
+      />What's new
     </span>
     <button
       type="button"
@@ -301,11 +300,28 @@ export default class AccountMenuSections extends Vue {
     ]
   }
 
-  /** The menu scrolls, so the QR card is fixed beside the row instead of clipped inside it. */
+  /** The menu scrolls, so the QR card is fixed beside the row; on a narrow screen it sits above the row instead. */
   showQr (event: Event) {
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    this.qrStyle = { top: `${box.top + box.height / 2}px`, right: `${window.innerWidth - box.left + 8}px` }
+    const width = 150
+    if (box.left - 8 - width >= 8) {
+      this.qrStyle = { top: `${box.top + box.height / 2}px`, left: `${box.left - 8 - width}px`, transform: 'translateY(-50%)' }
+    } else {
+      const left = Math.min(Math.max(8, box.left + (box.width - width) / 2), window.innerWidth - width - 8)
+      this.qrStyle = { top: `${Math.max(8, box.top - 4)}px`, left: `${left}px`, transform: 'translateY(-100%)' }
+    }
     this.qr = true
+  }
+
+  /** Arrow keys move through the three choices; only the chosen one is a tab stop. */
+  onPillKey (event: KeyboardEvent, index: number) {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
+    if (!step) return
+    event.preventDefault()
+    const next = (index + step + this.themeChoices.length) % this.themeChoices.length
+    this.setMode(this.themeChoices[next].value)
+    const buttons = (event.currentTarget as HTMLElement).parentElement!.querySelectorAll<HTMLElement>('[role="radio"]')
+    this.$nextTick(() => buttons[next]?.focus())
   }
 
   setMode (mode: ThemeMode) {
@@ -382,14 +398,6 @@ export default class AccountMenuSections extends Vue {
     }
   }
 
-  .ams__dot {
-    width: 8px;
-    height: 8px;
-    margin-left: auto;
-    border-radius: 50%;
-    background: var(--m3d-accent);
-  }
-
   .ams__app {
     position: relative;
   }
@@ -403,7 +411,6 @@ export default class AccountMenuSections extends Vue {
     gap: 6px;
     width: 150px;
     padding: 8px;
-    transform: translateY(-50%);
     border-radius: 12px;
     background: var(--m3d-surface);
     box-shadow: var(--m3d-shadow-float, 0 8px 24px rgb(0 0 0 / 45%)), 0 0 0 1px var(--m3d-border-strong);

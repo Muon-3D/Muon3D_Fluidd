@@ -24,17 +24,28 @@ export async function beginSignOut (router?: VueRouter): Promise<void> {
   await signOutNow('browser', { router })
 }
 
+/** How long forgetting the device may take before the sign-out goes ahead regardless. */
+const FORGET_TIMEOUT_MS = 4000
+
 /**
  * "Sign out and forget this device" (storyboard v3, frame 2.9): signs out, and first ends this
  * browser's own listed session on Account > Your devices, so the device is no longer remembered.
  * Best effort: the sign-out goes ahead whether or not the console answers.
  */
-export async function forgetThisDevice (router?: VueRouter): Promise<void> {
-  try {
+export async function forgetThisDevice (router?: VueRouter, timeoutMs = FORGET_TIMEOUT_MS): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const endSession = (async () => {
     const { sessions } = await accountApi.sessions()
     const current = sessions.find(s => s.current)
     if (current) await accountApi.endSession(current.id)
-  } catch { /* the sign-out below ends this session either way */ }
+  })().catch(() => { /* the sign-out below ends this session either way */ })
+  // A console that never answers must not hold the sign-out back.
+  const gave = new Promise<void>(resolve => { timer = setTimeout(resolve, timeoutMs) })
+  try {
+    await Promise.race([endSession, gave])
+  } finally {
+    clearTimeout(timer)
+  }
   await signOutNow('browser', { router })
 }
 
