@@ -7,9 +7,8 @@ name: E2E flag-on
 
 on:
   workflow_dispatch:
-  # PRs run only with the run-e2e label (see e2e.yml), and only when these paths change.
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - 'e2e/accounts/**'
       - 'e2e/year/**'
@@ -66,7 +65,7 @@ concurrency:
 jobs:
   flag-on:
     name: Playwright flag-on (accounts, year, first paint)
-    if: ${{ github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e')) }}
+    if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e')))) }}
     runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
@@ -169,7 +168,7 @@ jobs:
 
   accounts-evidence:
     name: Accounts build evidence
-    if: ${{ github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e')) }}
+    if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e')))) }}
     runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:

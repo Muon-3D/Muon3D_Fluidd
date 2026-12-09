@@ -4,12 +4,11 @@
 name: E2E
 
 on:
-  # PRs run the nine shards only when they carry the run-e2e label (cos/Jack, 9 Dec: 47 PR runs were
-  # queued, mostly for PRs not yet reviewed). A lead adds run-e2e right after a fresh review MERGE; a
-  # merge still needs this check green at the head. develop pushes run as before. BUILD and lint run
-  # on every push (build.yml), unchanged.
+  # PRs run E2E only when they carry the run-e2e label (cos/Jack, 9 Dec: 47 PR runs were queued, mostly for
+  # PRs not yet reviewed). A lead adds run-e2e right after a fresh review MERGE; a merge still needs this check
+  # green at the head. Drafts still skip (#699). develop pushes run as before; BUILD and lint run on every push.
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
   push:
     branches: [develop]
 
@@ -22,9 +21,35 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Cheap gate (PRs only): the nine shards below start only after the type check passes, so a
+  # PR that does not compile no longer spends nine runners. Skipped on develop pushes (the
+  # shards still run there exactly as before) and on draft PRs.
+  gate:
+    name: Type check (E2E gate)
+    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_OPTIONS: --experimental-websocket
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run type check
+        run: npm run type-check
+
   e2e:
     name: Playwright shard ${{ matrix.shard }}/9
-    if: ${{ github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e')) }}
+    needs: [gate]
+    # Draft PRs skip. On a develop push the gate is skipped, which counts as fine here.
+    if: ${{ !cancelled() && needs.gate.result != 'failure' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
     runs-on: ubuntu-latest
     # 40, not 30 (Jack, 13 Nov, D-117): a shard of about 410 tests on 2 workers ran 26-30 min and was
     # cancelled at 30 with no test failing, costing a rerun on most PRs. A green run costs no more.
@@ -110,8 +135,8 @@ jobs:
   merge-reports:
     name: Playwright (desktop + phone)
     needs: [e2e]
-    # Without run-e2e this is skipped too, so an unlabelled PR shows the check as skipped, not green.
-    if: ${{ always() && (github.event_name != 'pull_request' || (github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))) }}
+    # Draft PRs skip (reported as skipped); otherwise always run so a failed shard fails this check.
+    if: ${{ always() && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
