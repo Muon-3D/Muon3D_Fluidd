@@ -75,7 +75,7 @@
           <ul class="privacy__list privacy__list--muted">
             <li>Your account ID or email</li>
             <li>File names or G-code</li>
-            <li>Your IP address: the server does not store it</li>
+            <li>Your IP address is not stored</li>
           </ul>
         </div>
       </div>
@@ -92,7 +92,7 @@
       <div class="privacy__row">
         <div class="privacy__text">
           <span class="privacy__label">Send a report yourself</span>
-          <span class="privacy__sub">From any error card, or Help › Send a report. You see the list first and can add printer logs and a note.</span>
+          <span class="privacy__sub">From the recovery banner, or here. You see the list first and can add printer logs and a note.</span>
         </div>
         <button
           type="button"

@@ -31,7 +31,7 @@ test("11.4 privacy setting with what's sent open", async ({ page }) => {
   await expect(panel).toContainText('The time, to the minute')
   await expect(panel).toContainText('Your account ID or email')
   await expect(panel).toContainText('File names or G-code')
-  await expect(panel).toContainText('Your IP address: the server does not store it')
+  await expect(panel).toContainText('Your IP address is not stored')
   await disclosure.click()
   await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
   await expect(panel).toBeHidden()
