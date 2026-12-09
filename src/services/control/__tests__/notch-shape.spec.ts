@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { M1_CUTTER_OUTLINE, M1_NOTCH_OUTLINE, M1_KEEP_OUT_SOURCE } from '../m1-keep-out'
-import { M1_FULL_HEIGHT_SHAPES, M1_KEEP_OUT_SHAPES, M1_NOTCH_Z, nearOutline, outlinePath, pathNearOutline, pointInOutline, segmentsIntersect, type Outline } from '../notch-shape'
+import { M1_FULL_HEIGHT_SHAPES, M1_KEEP_OUT_SHAPES, M1_NOTCH_Z, leavesOutline, nearOutline, outlinePath, pathNearOutline, pointInOutline, segmentsIntersect, type Outline } from '../notch-shape'
 import { createHash } from 'node:crypto'
 import { planMove, planXYMove, readNoGo, zNudgeRefusal, type Limits, type NoGoConfig } from '../safe-move'
 
@@ -184,6 +184,41 @@ describe('the planner keeps out of the real outline, and Klipper\'s rectangle st
       [150, 30, 80, 30, true], [150, 14, 80, 14, true], [150, 20, 90, 12.9, true], [60, 5, 60, 80, true]
     ] as const) {
       expect(planMove({ x: x0, y: y0, z: 50 }, { x: x1, y: y1, z: 50 }, bare, LIMITS).ok, `(${x0},${y0}) to (${x1},${y1})`).toBe(ok)
+    }
+  })
+
+  it('refuses the reviewer escapes: a start a hair inside or outside the edge that then runs along it', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    for (const [x0, y0, x1, y1] of [[100, 1.0000001e-6, 145, 5e-7], [135.332, 2.981, 107.020, 31.238], [100, -1e-6, 145, 0], [100, 2e-6, 145, 2e-6], [100, 1e-9, 145, -1e-9]] as const) {
+      expect(planMove({ x: x0, y: y0, z: 50 }, { x: x1, y: y1, z: 50 }, bare, LIMITS).ok, `(${x0},${y0}) to (${x1},${y1})`).toBe(false)
+      expect(leavesOutline([x0, y0], [x1, y1], M1_CUTTER_OUTLINE, 2), `leavesOutline (${x0},${y0})`).toBe(false)
+    }
+  })
+
+  it('property: random starts within 2e-6 of a long edge, moving along it, are refused', () => {
+    let seed = 12345
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296 }
+    for (const outline of [M1_CUTTER_OUTLINE, M1_NOTCH_OUTLINE]) {
+      for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+        const [p, q] = [outline[j], outline[i]]
+        const len = Math.hypot(q[0] - p[0], q[1] - p[1])
+        if (len < 10) continue
+        const u = [(q[0] - p[0]) / len, (q[1] - p[1]) / len]
+        const nrm = [-u[1], u[0]]
+        for (let k = 0; k < 40; k++) {
+          const along = rnd() * len * 0.6
+          const off = (rnd() * 2 - 1) * 2e-6
+          for (const dir of [1, -1]) {
+            const s0 = dir === 1 ? along : len - along
+            const sx = p[0] + u[0] * s0 + nrm[0] * off
+            const sy = p[1] + u[1] * s0 + nrm[1] * off
+            const e = dir === 1 ? len + 3 : -3
+            const ex = p[0] + u[0] * e + nrm[0] * off
+            const ey = p[1] + u[1] * e + nrm[1] * off
+            expect(leavesOutline([sx, sy], [ex, ey], outline, 2), `edge ${j}-${i} start ${s0.toFixed(3)} off ${off} dir ${dir}`).toBe(false)
+          }
+        }
+      }
     }
   })
 

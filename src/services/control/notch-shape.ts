@@ -99,38 +99,45 @@ const STEP_MM = 0.05
 /** A head inside the shape may take a way out whose length inside is at most this many times its depth (distance to the nearest edge). */
 const OUT_FACTOR = 2
 
+/** Band around an edge, mm, in which a head counts as touching it (inside or on it), whichever side float error puts it. */
+const EPS = 1e-6
+
+/** While within the margin, the signed distance must rise by more than this at every sample: no sliding along an edge. */
+const MIN_GAIN = 1e-5
+
 /**
  * Is the straight move a-b only a way AWAY from the outline, for a head that starts inside it, on its edge or within
  * `pad` mm of it? A closed-set test (touching, running along an edge and passing a vertex all count), deliberately not
  * ray casting or edge-crossing counts, which let a move run across the whole shape:
  * - the end must be clear of the outline by more than `pad`;
- * - from the edge or outside, the signed distance never decreases and the closed shape is never touched again;
- * - from inside, the way out must reach the open air within OUT_FACTOR times the head's depth (a short way out, not a
- *   run across the shape), and after that the signed distance never decreases and the shape is never touched again.
+ * - a head inside or on the edge (signed distance at or below EPS) gets a short way out only: it must be past EPS
+ *   within OUT_FACTOR times its depth (plus one step); the band around the edge counts as still inside, so running
+ *   along an edge never gets out;
+ * - once out, EVERY later sample must be beyond EPS (never back to the edge, never sinking), and while still within
+ *   the margin the signed distance must rise by more than MIN_GAIN per sample (strictly moving away); beyond the
+ *   margin it must not come back down.
  */
 export function leavesOutline (a: XY, b: XY, outline: Outline, pad: number): boolean {
   if (signedDistance(b, outline) <= pad) return false
-  const eps = 1e-6
   const length = Math.hypot(b[0] - a[0], b[1] - a[1])
   const start = signedDistance(a, outline)
   const n = Math.max(1, Math.ceil(length / STEP_MM))
   let prev = start
-  let outside = start >= -eps
+  let inside = start <= EPS
   for (let k = 1; k <= n; k++) {
     const t = k / n
     const v = signedDistance([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], outline)
-    if (!outside) {
-      if (v < -eps) { prev = v; continue }
-      // Out of the shape's interior: it must have been a short way.
-      if (length * t > -start * OUT_FACTOR + STEP_MM) return false
-      outside = true
+    if (inside) {
+      if (v <= EPS) { prev = v; continue }
+      // Out of the shape and its edge band: it must have been a short way.
+      if (length * t > Math.max(0, -start) * OUT_FACTOR + STEP_MM + 1e-9) return false
+      inside = false
       prev = v
       continue
     }
-    if (v < prev - eps) return false
-    if (start >= -eps && v <= eps) return false
-    if (start < -eps && v <= eps && prev > eps) return false
+    if (v <= EPS) return false
+    if (prev <= pad ? v < prev + MIN_GAIN : v < prev - EPS) return false
     prev = v
   }
-  return outside
+  return !inside
 }

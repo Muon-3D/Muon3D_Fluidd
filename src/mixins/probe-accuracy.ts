@@ -96,6 +96,9 @@ export default class ProbeAccuracyMixin extends Mixins(MaintenanceMixin) {
       const clear = noGo.traverseZ + meshSpan(printer.bed_mesh)
       if (toolZ < clear) lift = Math.round((clear - (toolZ - gcodeZ)) * 1000) / 1000
     }
+    // Known gap (KAN-9225 review): the script lifts to the crossing height and travels to the bed middle without asking
+    // the planner about the full-height outcrop (x 94-138, y 0-11), so the path is judged only against the notch. Route it
+    // through planMove with the head's real limits when this check is next touched.
     this.sendGcode(probeAccuracyScript(this.allHomed, this.middle, lift), this.$waits.onProbeAccuracy)
   }
 }
