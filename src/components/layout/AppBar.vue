@@ -714,22 +714,28 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   @media (320px < width < 360px) {
     .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .muon-account__avatar, .app-header__estop--small) {
-      // Keep both names visible between the full-size and compact breakpoints.
+      // MUON3D shrinks between the full-size and compact breakpoints; CONTROL is hidden here (below), as its Krona One caps are too wide.
       --suite-narrow-mark-size: calc(12vw - 28.2px);
 
       :deep(.suite__mark) {
         font-size: var(--suite-narrow-mark-size);
       }
+    }
+  }
 
+  @media (max-width: 379px) {
+    // KAN-9262: CONTROL in Krona One caps is wide: signed in, the avatar, bell and toggle leave it no room below 380 px.
+    .app-header--suite.app-header--phone:not(.app-header--printer) {
+      :deep(.suite__rule),
       :deep(.suite__product) {
-        font-size: calc(var(--suite-narrow-mark-size) + 1px);
+        display: none;
       }
     }
   }
 
-  @media (max-width: 320px) {
-    // The account controls leave too little room for the full lock-up at 320 px.
-    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .muon-account__avatar, .app-header__estop--small) {
+  @media (max-width: 399px) {
+    // KAN-9262: CONTROL in Krona One caps is wide. With Sign-in beside it the lock-up is MUON3D alone; the avatar is smaller, so signed in it fits.
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in) {
       :deep(.suite__rule),
       :deep(.suite__product) {
         display: none;
@@ -794,8 +800,10 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   .app-header__product {
-    color: var(--m3d-text-muted);
+    // KAN-9262: CONTROL in caps, in the MUON3D brand font, accent teal.
+    color: var(--m3d-accent-text);
     font-family: var(--m3d-font-display);
+    text-transform: uppercase;
     font-size: 18px;
     letter-spacing: normal;
     line-height: 1;

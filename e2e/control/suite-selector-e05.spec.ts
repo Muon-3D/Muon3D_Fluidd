@@ -24,6 +24,31 @@ async function serveSlicer (page: Page) {
   }))
 }
 
+/** The bar fits at this width: no page or bar overflow, nothing overlapping the lock-up, every control in view. */
+async function barFit (page: Page) {
+  await page.evaluate(() => document.fonts.ready)
+  return page.evaluate(() => {
+    const bar = document.querySelector('.app-header')!
+    const lock = document.querySelector('.suite')!.getBoundingClientRect()
+    const next = [...document.querySelectorAll('.app-header__actions > *')]
+      .map(el => el.getBoundingClientRect())
+      .filter(r => r.width > 0)
+    return {
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      bar: bar.scrollWidth - bar.clientWidth,
+      gap: Math.min(...next.map(r => r.left)) - lock.right,
+      right: Math.max(...next.map(r => r.right))
+    }
+  })
+}
+
+function expectFit (fit: Awaited<ReturnType<typeof barFit>>, width: number) {
+  expect(fit.overflow).toBeLessThanOrEqual(0)
+  expect(fit.bar).toBeLessThanOrEqual(0)
+  expect(fit.gap).toBeGreaterThanOrEqual(0)
+  expect(fit.right).toBeLessThanOrEqual(width)
+}
+
 async function lockup (page: Page) {
   return selector(page).evaluate(async button => {
     await document.fonts.ready
@@ -40,6 +65,9 @@ async function lockup (page: Page) {
       return {
         size: style.fontSize,
         weight: style.fontWeight,
+        family: style.fontFamily,
+        transform: style.textTransform,
+        colour: style.color,
         spacing: style.letterSpacing,
         left: text.left,
         right: text.right,
@@ -143,17 +171,38 @@ test.describe('cloud', () => {
     expect(Math.abs(after.height - before.height)).toBeLessThanOrEqual(0.5)
   })
 
+  // Signed out, Sign-in sits beside CONTROL from 400 px up.
+  for (const width of [400, 414, 430]) {
+    test(`the signed-out bar fits at ${width} px: no overflow, nothing overlaps the lock-up`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await visit(page)
+      await expect(page.getByTestId('topbar-sign-in')).toBeVisible()
+      await expect(selector(page).locator('.suite__product')).toBeVisible()
+      expectFit(await barFit(page), width)
+    })
+  }
+
   test('2.1 the lock-up', async ({ page, isMobile }) => {
     const { mark, product, ruleHeight, before, after } = await lockup(page)
     expect(mark.size).toBe(isMobile ? '15px' : '18px')
     expect(['0px', 'normal']).toContain(mark.spacing)
-    expect(product.size).toBe(isMobile ? '16px' : '19px')
-    expect(product.weight).toBe('600')
+    if (isMobile) {
+      // Below 400 px CONTROL (wide Krona One caps) is hidden with its rule, so the bar fits; MUON3D stands alone.
+      await expect(page.locator('.suite__product')).toBeHidden()
+      await expect(page.locator('.suite__rule')).toBeHidden()
+      return
+    }
+    expect(product.size).toBe('19px')
+    // KAN-9262: CONTROL is caps in the MUON3D display font (Krona One, one weight), in the accent.
+    expect(product.weight).toBe('400')
+    expect(product.transform).toBe('uppercase')
+    expect(product.family).toMatch(/^["']?Krona One["']?(?:,|$)/)
+    expect(product.family).toBe(mark.family)
     expect(Math.abs(mark.baseline - product.baseline)).toBeLessThanOrEqual(1)
     expect(Math.abs(mark.capHeight - product.capHeight)).toBeLessThanOrEqual(1)
     expect(Math.abs(ruleHeight - 0.77 * parseFloat(mark.size))).toBeLessThanOrEqual(1)
-    expect(Math.abs(before - (isMobile ? 9 : 11))).toBeLessThanOrEqual(1)
-    expect(Math.abs(after - (isMobile ? 8 : 10))).toBeLessThanOrEqual(1)
+    expect(Math.abs(before - 11)).toBeLessThanOrEqual(1)
+    expect(Math.abs(after - 10)).toBeLessThanOrEqual(1)
   })
 
   test('R-145 the chevron is centred', async ({ page, isMobile }) => {
@@ -273,7 +322,7 @@ test.describe('cloud', () => {
     if (isMobile) {
       await expect(chevron(page)).toHaveCSS('opacity', '0.6')
       await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
-      for (const width of [360, 320]) {
+      for (const width of [390, 375, 360, 320]) {
         await page.setViewportSize({ width, height: 844 })
         for (const id of ['command-bar-open', 'notices-bell', 'theme-toggle', 'topbar-sign-in']) {
           await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 })
@@ -300,7 +349,7 @@ test('2.1b Slicer stays in this tab from a printer page', async ({ page, context
 test.describe('signed in', () => {
   test.use({ signedIn: true })
 
-  for (const width of [360, 384]) {
+  for (const width of [384, 399]) {
     test(`the cloud home shows the full lock-up at ${width} px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 })
       await visit(page)
@@ -312,6 +361,18 @@ test.describe('signed in', () => {
       await expect(product).toHaveText('Control')
       await expect.soft(product).toBeVisible()
       await expect.soft(suite.locator('.suite__rule')).toBeVisible()
+    })
+  }
+
+  // KAN-9262: CONTROL is Krona One caps, much wider than the Inter it was sized for.
+  for (const width of [320, 340, 359, 360, 380, 399]) {
+    test(`the signed-in bar fits at ${width} px: no overflow, nothing overlaps the lock-up`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await visit(page)
+      await expect(page.getByTestId('account')).toBeVisible()
+      // Below 380 px the bar has no room for CONTROL's wide caps: it is hidden with its rule, and MUON3D stands alone.
+      await expect(selector(page).locator('.suite__product')).toBeVisible({ visible: width >= 380 })
+      expectFit(await barFit(page), width)
     })
   }
 
@@ -354,6 +415,17 @@ test.describe('themes', () => {
       expect(background).not.toBe('')
       backgrounds.push(background)
       await expect(selector(page)).toBeVisible()
+      // CONTROL follows the chosen accent: as is on dark, darkened for contrast on light.
+      const { product, ink } = await page.evaluate(() => {
+        const probe = document.createElement('span')
+        probe.style.color = 'var(--m3d-accent)'
+        document.body.append(probe)
+        const ink = getComputedStyle(probe).color
+        probe.remove()
+        return { product: getComputedStyle(document.querySelector('.suite__product')!).color, ink }
+      })
+      if (theme === 'dark') expect(product).toBe(ink)
+      else expect(product).not.toBe(ink)
       await capture(theme, '2.1')
       if (!isMobile) {
         await selector(page).hover()
@@ -362,6 +434,8 @@ test.describe('themes', () => {
       }
       await selector(page).click()
       await expect(menu(page)).toBeVisible()
+      // The menu fades in: check its contrast only once it is fully opaque.
+      await expect(menu(page)).toHaveCSS('opacity', '1')
       await capture(theme, '2.1b')
       await expectNoA11yViolations(page, { include: '.suite-switcher' })
     }

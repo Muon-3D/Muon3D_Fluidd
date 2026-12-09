@@ -291,7 +291,10 @@ export default class SuiteSelector extends Vue {
 }
 
 .suite__product {
-  font: 600 19px/1 var(--m3d-font-sans);
+  // KAN-9262: CONTROL in caps, in the MUON3D brand font, accent teal.
+  color: var(--m3d-accent-text);
+  font: 19px/1 var(--m3d-font-display);
+  text-transform: uppercase;
 }
 
 .suite__chevron {
@@ -443,7 +446,8 @@ export default class SuiteSelector extends Vue {
   .suite-switcher { margin: 0 auto 0 0; }
   .suite { padding: 0; }
   .suite__mark { font-size: 15px; }
-  .suite__product { font-size: 16px; }
+  // CONTROL in Krona One caps is wide: 11px from 400 px up, and below that, with Sign-in beside it, MUON3D stands alone.
+  .suite__product { font-size: 11px; }
   .suite__rule { height: 11.5px; margin: 0 8px 0 9px; }
   .suite .suite__chevron { opacity: 0.6; }
 }
