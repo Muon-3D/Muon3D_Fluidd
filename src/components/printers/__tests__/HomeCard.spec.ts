@@ -1,8 +1,19 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as routeChoice from '@/services/muon-cloud/route-choice'
 import { homeCardActions } from '../HomeCard.vue'
 import { homeCardMenuRows, type HomeCardMenuAction } from '../home-card-menu'
 import type { PrinterTile, TileState } from '@/services/printers-page/model'
+
+const lanFetchMock = vi.hoisted(() => vi.fn())
+const cloudFetchMock = vi.hoisted(() => vi.fn())
+vi.mock('@/services/muon-cloud/discovery', async importOriginal => ({
+  ...await importOriginal<typeof import('@/services/muon-cloud/discovery')>(),
+  lanFetch: lanFetchMock
+}))
+vi.mock('@/services/muon-cloud/state', async importOriginal => ({
+  ...await importOriginal<typeof import('@/services/muon-cloud/state')>(),
+  cloudPrinterConnection: vi.fn(async () => ({ fetch: cloudFetchMock }))
+}))
 
 function tile (state: TileState): PrinterTile {
   return {
@@ -71,5 +82,80 @@ describe('home card Details, Connection and Share', () => {
     const view = { openAccess } as unknown as Parameters<typeof homeCardActions.activate>[0]
     await homeCardActions.activate(view, printer, { id: 'details' })
     expect(openAccess).toHaveBeenCalledWith(printer.entry)
+  })
+})
+
+describe('home card Stop print', () => {
+  type View = Parameters<typeof homeCardActions.activate>[0]
+  const run = async (view: Record<string, unknown>, printer: PrinterTile) => {
+    await homeCardActions.activate({ control: (action: () => unknown) => action(), ...view } as unknown as View, printer, { id: 'stop' })
+  }
+
+  it('on the printer Control is on, runs the same cancel (with its own confirm) once', async () => {
+    const printer = tile('printing')
+    printer.entry = { ...printer.entry, active: 'local' } as PrinterTile['entry']
+    const cancelPrint = vi.fn()
+    await run({ cancelPrint }, printer)
+    expect(cancelPrint).toHaveBeenCalledTimes(1)
+  })
+
+  it('on another printer asks "Cancel this print?" first and sends nothing when the answer is Keep printing', async () => {
+    const printer = tile('printing')
+    const cancelPrint = vi.fn()
+    const $confirm = vi.fn(async () => false)
+    await run({ cancelPrint, $confirm }, printer)
+    expect($confirm).toHaveBeenCalledTimes(1)
+    expect($confirm.mock.calls[0][1]).toMatchObject({ title: 'Cancel this print?', buttonFalseText: 'Keep printing', danger: true })
+    expect(cancelPrint).not.toHaveBeenCalled()
+  })
+})
+
+describe('home card Stop print on a printer this page is not connected to', () => {
+  type View = Parameters<typeof homeCardActions.activate>[0]
+  const stop = async (printer: PrinterTile, answer: boolean) => {
+    const $confirm = vi.fn(async () => answer)
+    const view = { control: (action: () => unknown) => action(), cancelPrint: vi.fn(), $confirm, notice: null } as unknown as View & { notice: string | null }
+    await homeCardActions.activate(view, printer, { id: 'stop' })
+    return { view, $confirm }
+  }
+  const lanTile = () => {
+    const printer = tile('printing')
+    printer.entry = { ...printer.entry, lan: { apiUrl: 'http://192.168.1.20' } } as unknown as PrinterTile['entry']
+    return printer
+  }
+  const cloudTile = () => {
+    const printer = tile('printing')
+    printer.remote = true
+    printer.entry = { ...printer.entry, section: 'cloud', cloud: { id: 'p-oak' } } as unknown as PrinterTile['entry']
+    return printer
+  }
+
+  beforeEach(() => {
+    lanFetchMock.mockReset().mockResolvedValue({ ok: true })
+    cloudFetchMock.mockReset().mockResolvedValue({ ok: true })
+  })
+
+  it('a LAN printer: one POST to /printer/print/cancel when confirmed, none when not', async () => {
+    await stop(lanTile(), false)
+    expect(lanFetchMock).not.toHaveBeenCalled()
+    await stop(lanTile(), true)
+    expect(lanFetchMock).toHaveBeenCalledTimes(1)
+    expect(lanFetchMock).toHaveBeenCalledWith('http://192.168.1.20/printer/print/cancel', { method: 'POST' })
+    expect(cloudFetchMock).not.toHaveBeenCalled()
+  })
+
+  it('a cloud-only printer: one POST to /printer/print/cancel when confirmed, none when not', async () => {
+    await stop(cloudTile(), false)
+    expect(cloudFetchMock).not.toHaveBeenCalled()
+    await stop(cloudTile(), true)
+    expect(cloudFetchMock).toHaveBeenCalledTimes(1)
+    expect(cloudFetchMock).toHaveBeenCalledWith('/printer/print/cancel', { method: 'POST' })
+    expect(lanFetchMock).not.toHaveBeenCalled()
+  })
+
+  it('says so when the route fails, instead of failing silently', async () => {
+    lanFetchMock.mockResolvedValue({ ok: false })
+    const { view } = await stop(lanTile(), true)
+    expect((view as unknown as { notice: string }).notice).toBe('Could not stop Boxwood.')
   })
 })

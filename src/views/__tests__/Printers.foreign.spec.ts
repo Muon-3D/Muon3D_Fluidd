@@ -57,7 +57,7 @@ describe('Printers foreign cards', () => {
       vuetify: new Vuetify(),
       attachTo: app,
       computed: {
-        page: () => ({ welcome: false, other: [tile], offline: [], groups: [], found: [], cloud: [], local: [], printingNow: [], counts: { printers: 1, printing: 0, ready: 0, needsYou: 0, offline: 0, found: 0 } }),
+        page: () => ({ welcome: false, other: [tile], groups: [], found: [], cloud: [], local: [], counts: { printers: 1, printing: 0, ready: 0, needsYou: 0, offline: 0, found: 0 } }),
         isMobileViewport: () => false
       },
       mocks: { $confirm: confirm, $store: store },
