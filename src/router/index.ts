@@ -601,7 +601,12 @@ const router = new VueRouter({
   scrollBehavior: (to, from, savedPosition) => {
     if (savedPosition) return savedPosition
     // Settings' sections are its anchors: one opens at the top, in place of the last.
-    if (to.name === 'Settings' && from.name === 'Settings') return { x: 0, y: 0 }
+    if (to.name === 'Settings' && from.name === 'Settings') {
+      // Materials' two tabs are the same page: switching keeps where it is scrolled to.
+      const tabs = ['#presets', '#presets-yours']
+      if (to.path === from.path && tabs.includes(to.hash) && tabs.includes(from.hash)) return { x: window.scrollX, y: window.scrollY }
+      return { x: 0, y: 0 }
+    }
     if (to.hash) {
       return {
         selector: to.hash,

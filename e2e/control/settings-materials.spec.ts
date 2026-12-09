@@ -70,7 +70,9 @@ test.describe('Settings › Materials', () => {
       await expect(onPrinter.getByTestId(`material-row-${name}`)).toContainText(name)
       await expect(onPrinter.getByTestId(`material-pin-${name}`)).toHaveAttribute('aria-pressed', 'true')
     }
-    await expect(pane(page).getByTestId('materials-pins-note')).toContainText('Pinned materials (4 of 6)')
+    await expect(pane(page).getByTestId('materials-pins-note')).toHaveCount(0)
+    await expect(pane(page).getByText('Pinned materials (')).toHaveCount(0)
+    await pane(page).getByTestId('library-tab-yours').click()
     await expect(pane(page).getByTestId('materials-yours')).toContainText('None yet')
     const sheet = await openSheet(page, 'PLA')
     await expect(sheet.getByTestId('preset-delete')).toHaveCount(0)
@@ -81,6 +83,7 @@ test.describe('Settings › Materials', () => {
   test('your own presets come first, marked as yours, and can be deleted', async ({ page, open }) => {
     const printer = await materialsPrinter(page, { presets: [{ ...preset('n1', 'Nylon', 260, 70) }] })
     await openMaterials(page, open)
+    await pane(page).getByTestId('library-tab-yours').click()
     const yours = pane(page).getByTestId('materials-yours')
     await expect(yours.getByTestId('material-row-Nylon')).toContainText('Yours')
     await expect(yours.getByTestId('material-row-Nylon')).toContainText('260° · 70°')
@@ -146,7 +149,7 @@ test.describe('Settings › Materials', () => {
     await expect(sheet.getByTestId('preset-name')).toHaveValue('')
   })
 
-  test('the library pages inline: Next and Previous, no pop-up, and a new search starts at page one', async ({ page, open }) => {
+  test('the library pages inline: < and > icons beside the page text, no pop-up, and a new search starts at page one', async ({ page, open }) => {
     await materialsPrinter(page)
     await openMaterials(page, open)
     const library = page.getByTestId('material-library')
@@ -164,10 +167,45 @@ test.describe('Settings › Materials', () => {
     await library.getByTestId('library-prev').click()
     await expect(rows.first()).toHaveAttribute('data-tid', first!)
     await library.getByTestId('library-next').click()
+    const pages = Number((await library.getByTestId('library-page').innerText()).match(/of (\d+)/)![1])
+    for (let i = 2; i < pages; i++) await library.getByTestId('library-next').click()
+    await expect(library.getByTestId('library-next')).toBeDisabled()
+    await library.getByTestId('library-prev').click()
+    await library.getByTestId('library-next').click()
     await library.getByTestId('library-search').fill('polylite pla')
     await expect(library.getByTestId('library-pager')).toHaveCount(0)
     await library.getByTestId('library-search').fill('')
     await expect(library.getByTestId('library-page')).toContainText('Page 1 of ')
+  })
+
+  test('#presets-yours opens on Your presets, and the tabs move with the arrow keys', async ({ page, open }) => {
+    await materialsPrinter(page, { presets: [preset('n1', 'Nylon', 260, 70)] })
+    await open(`${PRINTER}/settings#presets-yours`)
+    await expect(pane(page).getByTestId('library-tab-yours')).toHaveAttribute('aria-selected', 'true')
+    await expect(row(page, 'Nylon')).toBeVisible()
+    await pane(page).getByTestId('library-tab-yours').focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(pane(page).getByTestId('library-tab-library')).toHaveAttribute('aria-selected', 'true')
+    await expect(pane(page).getByTestId('library-tab-library')).toBeFocused()
+  })
+
+  test('switching tabs keeps the scroll position', async ({ page, open }) => {
+    // A short window, so even the short Your presets panel still scrolls.
+    await page.setViewportSize({ width: 1440, height: 420 })
+    await materialsPrinter(page, { presets: [preset('n1', 'Nylon', 260, 70)] })
+    await openMaterials(page, open)
+    await page.evaluate(() => window.scrollTo(0, 60))
+    const before = await page.evaluate(() => Math.round(window.scrollY))
+    expect(before).toBeGreaterThan(0)
+    await pane(page).getByTestId('library-tab-yours').dispatchEvent('click')
+    await expect(pane(page).getByTestId('library-tab-yours')).toHaveAttribute('aria-selected', 'true')
+    await page.waitForTimeout(500)
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThan(2)
+    // Not clicked or focused through Playwright, which would scroll the tab into view itself.
+    await page.evaluate(() => (document.querySelector('#mats-tab-yours') as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })))
+    await expect(pane(page).getByTestId('library-tab-library')).toHaveAttribute('aria-selected', 'true')
+    await page.waitForTimeout(500)
+    expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThan(2)
   })
 
   test('Add a material (from the filament picker): one popup with search, filters, maker ranges, and a hardened-nozzle question for carbon fibre', async ({ page, open }) => {
@@ -203,6 +241,9 @@ test.describe('Settings › Materials', () => {
     await sheet.getByTestId('preset-name').fill('PLA slow first layer')
     await sheet.getByTestId('preset-save').click()
     await expect(sheet).toHaveCount(0)
+    // Saving switches to Your presets, so the new one is seen, and the address keeps the tab.
+    await expect(pane(page).getByTestId('library-tab-yours')).toHaveAttribute('aria-selected', 'true')
+    await expect(page).toHaveURL(/#presets-yours$/)
     await expect(pane(page).getByTestId('materials-yours').getByTestId('material-row-PLA slow first layer')).toContainText('Yours · from Polymaker PolyTerra PLA')
     const saved = writes(printer, 'uiSettings.dashboard.tempPresets').at(-1) as Array<Record<string, unknown>>
     expect(saved.find(p => p.name === 'PLA slow first layer')).toMatchObject({ origin: 'own', source: 'Polymaker PolyTerra PLA' })
@@ -214,8 +255,11 @@ test.describe('Settings › Materials', () => {
     await pane(page).getByTestId('material-pin-PETG').click()
     await expect(pane(page).getByTestId('material-pin-PETG')).toHaveAttribute('aria-pressed', 'false')
     expect(writes(printer, 'uiSettings.general.pinnedMaterials').at(-1)).toEqual(['PLA', 'ABS', 'TPU'])
-    for (const name of ['PETG', 'ASA', 'PC']) await pane(page).getByTestId(`material-pin-${name}`).click()
-    await expect(pane(page).getByTestId('materials-pins-note')).toContainText('(6 of 6)')
+    await pane(page).getByTestId('material-pin-PETG').click()
+    await expect(pane(page).getByTestId('material-pin-PETG')).toHaveAttribute('aria-pressed', 'true')
+    // ASA, PC and Nylon are Your presets: their pins are in that tab.
+    await pane(page).getByTestId('library-tab-yours').click()
+    for (const name of ['ASA', 'PC']) await pane(page).getByTestId(`material-pin-${name}`).click()
     await expect(pane(page).getByTestId('material-pin-Nylon')).toBeDisabled()
     expect(writes(printer, 'uiSettings.general.pinnedMaterials').at(-1)).toEqual(['PLA', 'ABS', 'TPU', 'PETG', 'ASA', 'PC'])
 
@@ -335,6 +379,7 @@ test.describe('the filament picker', () => {
     await expect(popup).toBeVisible()
     await popup.getByTestId('add-material-see-all').click()
     await expect(page).toHaveURL(/settings#presets/)
+    await pane(page).getByTestId('library-tab-yours').click()
     await expect(row(page, 'Nylon')).toBeVisible()
   })
 
