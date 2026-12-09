@@ -148,6 +148,7 @@ export default defineComponent({
     return {
       appUrl: appLink(),
       busy,
+      clientChecked,
       continueLabel,
       goOn,
       heading,
