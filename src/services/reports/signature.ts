@@ -47,15 +47,33 @@ const PATH_SHAPE = /(?:[A-Za-z]:)?(?:[\\/][^\s"'`\\/]+){2,}/g
 
 /** The message without anything a person typed or named: quoted text, file names and paths are placeholders. */
 function scrubbed (message: string, quoted = true): string {
-  return (quoted ? message.replace(/"[^"]*"|'[^']*'|`[^`]*`/g, '"..."') : message)
+  return (quoted ? message.replace(/"[^"]*"|'[^']*'|`[^`]*`|\u201c[^\u201d]*\u201d|\u2018[^\u2019]*\u2019|\u00ab[^\u00bb]*\u00bb/g, '"..."') : message)
     .replace(FILE_NAME, '<file>')
     .replace(PATH_SHAPE, '<path>')
 }
 
 function humanMessage (message: string): string {
-  const clean = scrubbed(redact(message))
+  const clean = redact(scrubbed(message))
   for (const [pattern, text] of KNOWN) if (pattern.test(clean)) return text
   return clean.slice(0, 80).replace(/\d/g, 'N').trim() || 'Error'
+}
+
+/**
+ * The signature of an automatic crash event, the one thing sent without a person looking at it: the error's name and a
+ * normalised message. Only plain lowercase words and numbers (as `N`) are kept, so a name a person typed ("Bob's
+ * Workshop", benchy_final) cannot get in.
+ */
+export function autoSignature (area: string, err: unknown): string {
+  const { name, message, stack } = partsOf(err)
+  const known = KNOWN.find(([pattern]) => pattern.test(message))
+  const words = known
+    ? known[1]
+    : redact(message).split(/\s+/)
+      .map(w => /^[a-z]+$/.test(w) ? w : /^\d+$/.test(w) ? 'N' : '')
+      .filter(Boolean).join(' ').slice(0, 80)
+  const kind = /^[A-Za-z]{1,40}$/.test(name) ? name : 'Error'
+  const area_ = /^[A-Za-z0-9 ._-]{1,40}$/.test(area) ? area : 'App'
+  return `${area_}: ${kind}${words ? `: ${words}` : ''} @ ${topFrameFile(stack)}`.slice(0, MAX_SIGNATURE_CHARS)
 }
 
 export function signatureOf (area: string, err: unknown): { signature: string, error: string } {
@@ -76,6 +94,7 @@ export function recoveryReport (kind: string, message: string): { signature: str
   const short = scrubbed(clean, false).slice(0, 60).replace(/\d/g, 'N').trim() || 'no message'
   return {
     signature: `Recovery: ${kind} @ ${short}`.slice(0, MAX_SIGNATURE_CHARS),
-    error: `Klipper recovery incident: ${kind}${clean ? `\n${clean}` : ''}`.slice(0, MAX_ERROR_CHARS)
+    // G-code file and folder names in Klipper's message are replaced here, as in the signature: View shows this text.
+    error: `Klipper recovery incident: ${kind}${clean ? `\n${scrubbed(clean, false)}` : ''}`.slice(0, MAX_ERROR_CHARS)
   }
 }

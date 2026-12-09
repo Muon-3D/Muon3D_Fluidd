@@ -26,11 +26,31 @@
         >
           {{ expanded ? 'Hide' : 'View' }}
         </button>
-        <span
-          v-else
-          class="report-checklist__value"
-          :title="row.value"
-        >{{ row.value }}</span>
+        <template v-else>
+          <span
+            class="report-checklist__value"
+            :title="row.value"
+          >{{ row.value }}</span>
+          <button
+            v-if="row.detail"
+            type="button"
+            class="report-checklist__view report-checklist__view--inline"
+            :aria-expanded="openDetail === row.tid ? 'true' : 'false'"
+            :aria-controls="`${row.tid}-text`"
+            :data-tid="`report-view-${row.tid.replace('report-row-', '')}`"
+            @click="openDetail = openDetail === row.tid ? null : row.tid"
+          >
+            {{ openDetail === row.tid ? 'Hide' : 'View' }}
+          </button>
+        </template>
+        <pre
+          v-if="row.detail && openDetail === row.tid"
+          :id="`${row.tid}-text`"
+          class="report-checklist__lines report-checklist__detail"
+          tabindex="0"
+          :aria-label="`${row.label} that will be sent`"
+          :data-tid="`${row.tid}-text`"
+        >{{ row.detail }}</pre>
       </li>
     </ul>
     <pre
@@ -53,6 +73,8 @@ export interface ChecklistRow {
   value?: string;
   /** The row whose button shows the console lines. */
   lines?: boolean;
+  /** The exact text behind the row: a View button shows it. */
+  detail?: string;
 }
 
 /** "What we'll send" (11.2): one tick, one label and one value per thing that leaves the browser. */
@@ -66,6 +88,8 @@ export default class ReportChecklist extends Vue {
 
   @Prop({ type: Boolean })
   readonly expanded!: boolean
+
+  openDetail: string | null = null
 }
 </script>
 
@@ -85,6 +109,7 @@ export default class ReportChecklist extends Vue {
 
   &__row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     min-height: 40px;
@@ -132,6 +157,10 @@ export default class ReportChecklist extends Vue {
     cursor: pointer;
   }
 
+  &__view--inline {
+    margin-left: 0;
+  }
+
   &__lines {
     max-height: 220px;
     margin: 0;
@@ -145,6 +174,11 @@ export default class ReportChecklist extends Vue {
     line-height: 1.45;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+
+  &__detail {
+    flex: 1 0 100%;
+    margin: 4px 0 10px;
   }
 }
 </style>

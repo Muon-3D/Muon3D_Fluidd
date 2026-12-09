@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { recoveryReport, signatureOf, topFrameFile } from '../signature'
+import { autoSignature, recoveryReport, signatureOf, topFrameFile } from '../signature'
 
 const webgl = Object.assign(new Error('WebGL: CONTEXT_LOST_WEBGL'), {
   stack: 'Error: WebGL: CONTEXT_LOST_WEBGL\n    at PrintPreview.render (http://localhost/src/components/preview.ts:418:11)'
@@ -51,5 +51,22 @@ describe('signature privacy', () => {
 
   it('does the same for a recovery message', () => {
     expect(recoveryReport('klippy_error', 'Unable to open secret_part.gcode').signature).not.toMatch(/secret|gcode/)
+  })
+})
+
+describe('signature privacy, round 2', () => {
+  it('scrubs curly and guillemet quotes', () => {
+    const sig = signatureOf('A', new Error('bad \u201cBob\u2019s Part\u201d and \u2018Secret One\u2019 and \u00abLe Nom\u00bb')).signature
+    expect(sig).not.toMatch(/Bob|Secret|Nom/)
+  })
+
+  it('an automatic event keeps the error name and plain lowercase words and numbers only', () => {
+    const err = Object.assign(new TypeError("Cannot open Bob's Workshop benchy_final 212 layers"), { stack: 'Error\n    at f (http://localhost/src/a.ts:1:1)' })
+    expect(autoSignature('App', err)).toBe('App: TypeError: open N layers @ a.ts')
+    expect(autoSignature('App', err)).not.toMatch(/Bob|Workshop|benchy/)
+  })
+
+  it('an automatic event still names a known failure', () => {
+    expect(autoSignature('PrintPreview', webgl)).toBe('PrintPreview: Error: WebGL context lost @ preview.ts')
   })
 })

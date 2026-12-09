@@ -78,12 +78,17 @@
                 class="report-sheet__logs-sub"
                 data-tid="report-logs-size"
               >{{ printer.name }} · {{ sizeText }}</span>
+              <span
+                id="report-logs-note"
+                class="report-sheet__logs-sub"
+                data-tid="report-logs-note"
+              >The Klipper log lists the names of the G-code files you printed.</span>
             </div>
             <toggle-switch
               ref="logsSwitch"
               v-model="includeLogs"
               aria-labelledby="report-logs-label"
-              aria-describedby="report-logs-sub"
+              aria-describedby="report-logs-sub report-logs-note"
               :disabled="sending"
               data-tid="report-include-logs"
             />
@@ -111,8 +116,8 @@
 
           <p class="report-sheet__fine">
             Nothing else is sent.
-            <template v-if="account">
-              <br>Sending as {{ account }}, so support can reply.
+            <template v-if="accountText">
+              <br>{{ accountText }}
             </template>
           </p>
 
@@ -231,11 +236,11 @@ import ReportChecklist, { type ChecklistRow } from './ReportChecklist.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import { ReportError, sendReport, signedIn, MAX_NOTE_CHARS } from '@/services/reports/api'
 import { tail } from '@/services/reports/console-ring'
-import { clientEnv, controlVersion, platformString, printerFirmware } from '@/services/reports/env'
+import { clientEnv, controlChannel, controlVersion, platformString, printerFirmware } from '@/services/reports/env'
 import { formatBytes, logsSize, type PrinterRef } from '@/services/reports/logs'
 import { lastPrefault, PREFAULT_WINDOW_MS } from '@/services/reports/prefault'
 import { signatureOf } from '@/services/reports/signature'
-import { humanPart, leadText, type SendReportPayload } from '@/services/reports/types'
+import { accountLine, errorRowLabel, humanPart, isRecovery, leadText, type SendReportPayload } from '@/services/reports/types'
 import { currentAccount } from '@/services/muon-cloud/account-events'
 
 interface Failure {
@@ -270,7 +275,8 @@ export default class ReportSheet extends Vue {
   copyLabel = 'Copy'
   /** The console lines as they were when the sheet opened: what View shows is what is sent. */
   lines: string[] = tail()
-  account = signedIn() ? (currentAccount().name ?? '') : ''
+  signed = signedIn()
+  account = this.signed ? (currentAccount().name ?? '') : ''
   private abort: AbortController | null = null
   private copyTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -286,6 +292,10 @@ export default class ReportSheet extends Vue {
     if (this.payload.signature && this.payload.error) return { signature: this.payload.signature, error: this.payload.error }
     if (this.payload.err !== undefined) return signatureOf(this.area, this.payload.err)
     return null
+  }
+
+  get accountText (): string | null {
+    return accountLine(this.signed, this.account)
   }
 
   get lead (): string {
@@ -308,19 +318,27 @@ export default class ReportSheet extends Vue {
     const rows: ChecklistRow[] = [
       { tid: 'report-row-version', label: 'App version', value: `Control ${controlVersion()}` },
       { tid: 'report-row-browser', label: 'Browser', value: platformString(clientEnv()) },
-      { tid: 'report-row-error', label: 'Error details', value: this.made ? humanPart(this.made.signature) : 'None (sent from the menu)' },
+      { tid: 'report-row-channel', label: 'Channel', value: controlChannel() },
+      {
+        tid: 'report-row-error',
+        label: errorRowLabel(this.payload),
+        value: this.made ? humanPart(this.made.signature) : 'None (sent from the menu)',
+        // The exact text that is sent, redacted: View shows it.
+        detail: this.made?.error
+      },
       { tid: 'report-row-lines', label: 'The last 50 console lines', lines: true }
     ]
     // Everything the request carries is listed here: the stack trace of the error, the graphics card, the printer's
     // firmware, the page the person is on, and (signed in) the printer id linked to the account.
-    if (this.made) rows.splice(3, 0, { tid: 'report-row-trace', label: 'Error stack trace', value: 'Redacted, up to 8 frames' })
+    // A recovery incident carries Klipper's message, not a stack trace.
+    if (this.made && !isRecovery(this.payload)) rows.splice(4, 0, { tid: 'report-row-trace', label: 'Error stack trace', value: 'Redacted, up to 8 frames' })
     const gpu = clientEnv().gpu
     if (gpu) rows.push({ tid: 'report-row-gpu', label: 'Graphics', value: gpu })
     const firmware = printerFirmware()
     if (firmware) rows.push({ tid: 'report-row-firmware', label: 'Printer firmware', value: firmware })
     const route = this.routeTemplate()
     if (route) rows.push({ tid: 'report-row-route', label: 'Current page', value: route })
-    if (signedIn() && this.printer?.id) {
+    if (this.signed && this.printer?.id) {
       rows.push({ tid: 'report-row-printer', label: 'Printer and account', value: `This printer’s id (${this.printer.id}), linked to ${this.account || 'your account'}` })
     }
     // The pre-fault buffer travels in the logs bundle, so it is named only while the logs are on.

@@ -26,12 +26,12 @@ describe('redact', () => {
   })
 
   it('removes a URL query and keeps the path', () => {
-    expect(redact('GET https://x.test/p?token=abc ok')).toBe('GET https://x.test/p?[redacted] ok')
+    expect(redact('GET https://x.test/p?token=abc')).toBe('GET https://x.test/p?[redacted]')
     expect(redact('GET https://x.test/p?a=1&b=2 ok')).toBe('GET https://x.test/p?[redacted] ok')
   })
 
   it('replaces the Wi-Fi name after ssid=', () => {
-    expect(redact('join ssid=HomeNet now')).toBe('join ssid=[redacted] now')
+    expect(redact('join ssid=Home Net now')).toBe('join ssid=[redacted]')
   })
 
   it('replaces a printer serial', () => {
@@ -40,7 +40,7 @@ describe('redact', () => {
 
   it('replaces the value after password, token and secret keys', () => {
     expect(redact('{"password":"x"}')).toBe('{"password":"[redacted]"}')
-    expect(redact('secret=hunter2 token: abc')).toBe('secret=[redacted] token: [redacted]')
+    expect(redact('secret=hunter2; token: abc')).toBe('secret=[redacted]; token: [redacted]')
   })
 
   it.each([
@@ -81,5 +81,57 @@ describe('redact', () => {
   it('does not redact twice', () => {
     const once = redact('password=abc jack@example.test')
     expect(redact(once)).toBe(once)
+  })
+
+  describe('round 2', () => {
+    it('hides an unquoted value to the end of the line or the next , ; & }', () => {
+      expect(redact('password=my secret phrase')).toBe('password=[redacted]')
+      expect(redact('password=my secret phrase, user ok')).toBe('password=[redacted], user ok')
+      expect(redact('a=1&token=abc def&b=2')).toBe('a=1&token=[redacted]&b=2')
+      expect(redact('{password: my phrase}')).toBe('{password: [redacted]}')
+    })
+
+    it('hides tokens in the path of a web URL', () => {
+      expect(redact('POST https://api.telegram.org/bot123456:ABC-def_ghi/sendMessage')).toBe('POST https://api.telegram.org/bot[redacted]/sendMessage')
+      expect(redact('https://discord.com/api/webhooks/1234567890/aB-cD_eF1234')).toBe('https://discord.com/api/webhooks/[redacted]')
+      expect(redact('https://hooks.slack.com/services/T000/B000/XXXXabc')).toBe('https://hooks.slack.com/services/[redacted]')
+      expect(redact('GET https://x.test/v1/AbCdEfGhIjKlMnOpQrSt/info')).toBe('GET https://x.test/v1/[redacted]/info')
+      expect(redact('GET https://x.test/v1/abcdefghijklmnopqrstuvw/info')).toBe('GET https://x.test/v1/abcdefghijklmnopqrstuvw/info')
+      expect(redact('GET https://x.test/assets/M1Live-3fa2c1d9.js')).toBe('GET https://x.test/assets/M1Live-3fa2c1d9.js')
+    })
+
+    it('hides unlabelled keys', () => {
+      expect(redact('id 0123456789abcdef0123456789abcdef done')).toBe('id [redacted] done')
+      expect(redact('got dGhpcyBpcyBhIHNlY3JldCBrZXkgZm9yIHRlc3RpbmcgcHVycG9zZXM= ok')).toBe('got [redacted] ok')
+      expect(redact('call do_the_long_function_name_in_this_code_base_now ok')).toContain('do_the_long')
+    })
+
+    it('treats whitespace as a separator after key words', () => {
+      expect(redact('token abc123def')).toBe('token [redacted]')
+      expect(redact('api key sk12345678')).toBe('api key [redacted]')
+      expect(redact('password hunter2')).toBe('password [redacted]')
+      expect(redact('the token expired')).toBe('the token expired')
+    })
+
+    it('hides a userinfo password that contains a slash', () => {
+      expect(redact('open https://bob:pa/ss@host.test/x')).toBe('open https://[redacted]@host.test/x')
+    })
+
+    it('hides an IPv6 address in brackets, with or without a port', () => {
+      expect(redact('at [fe80::1]:7125 up')).toBe('at [redacted] up')
+      expect(redact('at http://[2001:db8::5]:7125/x up')).toBe('at http://[redacted]/x up')
+      expect(redact('list [1, 2] and [a:b] ok')).toBe('list [1, 2] and [a:b] ok')
+    })
+
+    it('does not hide monkey, author, bypass or hotkey', () => {
+      for (const line of ['monkey=1', 'author: bob', 'bypass: yes', 'hotkey=F5', 'keyboard: us']) expect(redact(line)).toBe(line)
+    })
+
+    it('still hides secret_key, x-api-key and camelCase keys', () => {
+      expect(redact('secret_key=abc')).toBe('secret_key=[redacted]')
+      expect(redact('x-api-key: abc')).toBe('x-api-key: [redacted]')
+      expect(redact('apiKey=abc')).toBe('apiKey=[redacted]')
+      expect(redact('accessToken: abc')).toBe('accessToken: [redacted]')
+    })
   })
 })

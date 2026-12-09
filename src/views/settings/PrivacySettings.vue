@@ -20,7 +20,7 @@
           <span
             id="privacy-auto-sub"
             class="privacy__sub"
-          >When something breaks, Control sends what broke and which version. Nothing that identifies you.</span>
+          >When something breaks, Control sends what broke, the Control version, your browser and operating system, and whether this is the stable or beta channel. Nothing that identifies you.</span>
         </div>
         <toggle-switch
           :value="auto"
@@ -61,7 +61,7 @@
           </h2>
           <ul class="privacy__list">
             <li>The error, and where in Control it happened</li>
-            <li>Control version, browser and operating system</li>
+            <li>Control version, browser, operating system and release channel</li>
             <li>The time, to the minute</li>
           </ul>
         </div>
@@ -75,7 +75,7 @@
           <ul class="privacy__list privacy__list--muted">
             <li>Your account ID or email</li>
             <li>File names or G-code</li>
-            <li>Your IP address is not stored</li>
+            <li>Your IP address is not stored with the report</li>
           </ul>
         </div>
       </div>

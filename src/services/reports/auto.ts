@@ -10,7 +10,7 @@ import { cloudBaseUrl } from '@/services/muon-cloud/api'
 import { controlChannel, controlVersion, platformString } from './env'
 import { faultFromCrash } from './prefault'
 import { autoReportsOn } from './privacy'
-import { signatureOf } from './signature'
+import { autoSignature } from './signature'
 
 export const MAX_AUTO_PER_PAGE = 5
 
@@ -48,7 +48,7 @@ function warnOnce () {
 export function crashEvent (area: string, err: unknown): CrashEvent {
   return {
     kind: 'crash',
-    signature: signatureOf(area, err).signature,
+    signature: autoSignature(area, err),
     version: controlVersion().slice(0, 64),
     platform: platformString().slice(0, 64),
     surface: 'control',

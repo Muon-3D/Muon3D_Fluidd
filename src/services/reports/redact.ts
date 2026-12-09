@@ -8,23 +8,65 @@
  */
 export const REDACTED = '[redacted]'
 
-const KEYED = /(\w*(?:password|passwd|pass(?:phrase)?|psk|token|secret|key|apikey|ssid|credentials?|auth\w*|cookie))(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&,;"'})]+)/gi
+// A key word counts at a word start, or after `_` or `-` (secret_key, x-api-key, wifi_psk), or in camelCase (apiKey): not
+// inside monkey, hotkey, bypass or author.
+const KEY_WORDS = String.raw`password|passwd|pass(?:phrase)?|psk|token|secret|api[_-]?key|key|ssid|credentials?|auth(?:orization|entication)?|cookie`
+const KEY_VALUE = String.raw`(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^,;&}\r\n]+)`
+const KEYED = new RegExp(String.raw`(?<![A-Za-z])(${KEY_WORDS})${KEY_VALUE}`, 'gi')
+const KEYED_CAMEL = new RegExp(String.raw`(?<=[a-z])(Password|Passphrase|Psk|Token|Secret|ApiKey|Key|Ssid|Credentials?)${KEY_VALUE}`, 'g')
+// `token abc123`: a space instead of `=` or `:`. A short plain word after it ("token expired") is left alone.
+const SPACED = /(?<![A-Za-z])(password|passwd|passphrase|secret|token|api[ _-]?key|key)(\s+)([^\s,;&}"'()[\]]+)/gi
 const HEADER = /\b((?:proxy-)?authorization|set-cookie|cookie)(\s*[=:]\s*)[^\r\n]+/gi
+const USERINFO_PASSWORD = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@:]*:[^\s@]*@/gi
 const USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi
 const APP_URL = /\b(?!(?:https?|wss?|file):)([a-z][a-z0-9+.-]*:\/\/)[^\s]+/gi
+const WEB_URL = /\bhttps?:\/\/[^\s"'<>)]+/gi
+const HEX_KEY = /\b[0-9a-f]{32,}\b/gi
+const LONG_KEY = /[A-Za-z0-9+/_-]{40,}={0,2}/g
+const BRACKET_IPV6 = /\[([0-9a-fA-F:]+(?:%\w+)?)\](?::\d+)?/g
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g
 const SERIAL = /M1-[A-Z0-9]{4}-[A-Z0-9]{3}/g
 const EDGE = /[()[\]"',;<>]/
 
+function keyedValue (whole: string, key: string, sep: string, value: string): string {
+  const quote = value[0] === '"' || value[0] === "'" ? value[0] : ''
+  const closed = quote !== '' && value.length > 1 && value.endsWith(quote)
+  const body = quote ? value.slice(1, closed ? -1 : undefined) : value
+  if (body.trim() === '' || body === REDACTED) return whole
+  return `${key}${sep}${quote}${REDACTED}${closed ? quote : ''}`
+}
+
 function redactKeyed (line: string): string {
   line = line.replace(HEADER, (whole, key: string, sep: string) => whole.endsWith(REDACTED) ? whole : `${key}${sep}${REDACTED}`)
-  line = line.replace(USERINFO, `$1${REDACTED}@`).replace(APP_URL, `$1${REDACTED}`)
-  return line.replace(KEYED, (whole, key: string, sep: string, value: string) => {
-    const quote = value[0] === '"' || value[0] === "'" ? value[0] : ''
-    const body = quote ? value.slice(1, value.endsWith(quote) && value.length > 1 ? -1 : undefined) : value
-    if (body === '' || body === REDACTED) return whole
-    return `${key}${sep}${quote}${REDACTED}${quote && value.endsWith(quote) && value.length > 1 ? quote : ''}`
+  line = line.replace(USERINFO_PASSWORD, `$1${REDACTED}@`).replace(USERINFO, `$1${REDACTED}@`).replace(APP_URL, `$1${REDACTED}`)
+  line = line.replace(KEYED, keyedValue).replace(KEYED_CAMEL, keyedValue)
+  return line.replace(SPACED, (whole, key: string, gap: string, value: string) =>
+    value === REDACTED || /^[a-z]{1,7}$/.test(value) ? whole : `${key}${gap}${REDACTED}`)
+}
+
+/** A path segment that looks like an id or a secret: 20 or more characters with a digit or mixed case. */
+function secretSegment (seg: string): boolean {
+  return seg.length >= 20 && /^[\w.%~-]+$/.test(seg) && (/\d/.test(seg) || (/[a-z]/.test(seg) && /[A-Z]/.test(seg)))
+}
+
+/** Tokens that sit in the path of a web URL: Telegram bots, Discord and Slack webhooks, long id-like segments. */
+function redactUrlPaths (line: string): string {
+  return line.replace(WEB_URL, (url) => {
+    const cut = url.search(/[?#]/)
+    let path = cut < 0 ? url : url.slice(0, cut)
+    const rest = cut < 0 ? '' : url.slice(cut)
+    path = path
+      .replace(/\/bot\d+:[\w-]+/gi, `/bot${REDACTED}`)
+      .replace(/\/api\/webhooks\/\d+\/[\w-]+/gi, `/api/webhooks/${REDACTED}`)
+      .replace(/(hooks\.slack\.com\/services\/)[^\s?#]+/gi, `$1${REDACTED}`)
+    const m = /^([a-z]+:\/\/[^/]*)(.*)$/i.exec(path)
+    if (m) path = m[1] + m[2].split('/').map(seg => secretSegment(seg) ? REDACTED : seg).join('/')
+    return path + rest
   })
+}
+
+function redactUnlabelled (line: string): string {
+  return line.replace(HEX_KEY, REDACTED).replace(LONG_KEY, (run) => /\d/.test(run) || (/[a-z]/.test(run) && /[A-Z]/.test(run)) ? REDACTED : run)
 }
 
 function isIpv4 (run: string): boolean {
@@ -62,7 +104,7 @@ function redactTokens (line: string): string {
     const post = word.slice(end)
     const hostPort = /^(.*):(\d+)$/.exec(core)
     const secret = bearer || isJwt(core) || looksLikeIpv6(core.replace(/\.+$/, '')) ||
-      (!!hostPort && (looksLikeIpv6(hostPort[1]) || isIpv4(hostPort[1])))
+      (!!hostPort && (looksLikeIpv6(hostPort[1].replace(/^\[|\]$/g, '')) || isIpv4(hostPort[1])))
     let next = core
     if (secret) next = REDACTED
     else if (core.includes('://') && core.includes('?')) next = `${core.slice(0, core.indexOf('?'))}?${REDACTED}`
@@ -84,7 +126,10 @@ function redactIpv4 (line: string): string {
 /** One line (or any text) with what must not leave the browser replaced by `[redacted]`. */
 export function redact (line: string): string {
   let out = redactKeyed(line)
+  out = redactUrlPaths(out)
+  out = out.replace(BRACKET_IPV6, (whole, addr: string) => looksLikeIpv6(addr) ? REDACTED : whole)
   out = redactTokens(out)
+  out = redactUnlabelled(out)
   out = out.replace(EMAIL, REDACTED)
   out = out.replace(SERIAL, REDACTED)
   return redactIpv4(out)

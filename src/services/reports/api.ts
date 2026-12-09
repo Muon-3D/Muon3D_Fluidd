@@ -192,7 +192,16 @@ export async function sendReport (input: ReportInput, signal?: AbortSignal): Pro
   return { number: answer.number, logsFailed }
 }
 
-async function putBundle (upload: { url: string, token: string }, gz: Uint8Array, signal?: AbortSignal): Promise<boolean> {
+/** The console's upload address is a path under `/v1/` on its own origin: anything else is not followed. */
+export function isUploadPath (url: unknown): url is string {
+  return typeof url === 'string' && url.startsWith('/v1/') && !url.includes('//') && !url.includes('..') && !/[\s\\]/.test(url)
+}
+
+export async function putBundle (upload: { url: string, token: string }, gz: Uint8Array, signal?: AbortSignal): Promise<boolean> {
+  if (!isUploadPath(upload.url)) {
+    console.warn('[reports] E_LOGS_UPLOAD_URL')
+    return false
+  }
   const t = withTimeout(PUT_TIMEOUT_MS, signal)
   try {
     const response = await fetch(`${cloudBaseUrl()}${upload.url}`, {
