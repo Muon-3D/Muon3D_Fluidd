@@ -42,8 +42,18 @@ export function topFrameFile (stack: string): string {
   return 'unknown'
 }
 
+const FILE_NAME = /\S+\.(?:gcode|g|stl|3mf|cfg|step|stp|obj|ufp|bgcode|txt|log|json|zip)\b/gi
+const PATH_SHAPE = /(?:[A-Za-z]:)?(?:[\\/][^\s"'`\\/]+){2,}/g
+
+/** The message without anything a person typed or named: quoted text, file names and paths are placeholders. */
+function scrubbed (message: string, quoted = true): string {
+  return (quoted ? message.replace(/"[^"]*"|'[^']*'|`[^`]*`/g, '"..."') : message)
+    .replace(FILE_NAME, '<file>')
+    .replace(PATH_SHAPE, '<path>')
+}
+
 function humanMessage (message: string): string {
-  const clean = redact(message)
+  const clean = scrubbed(redact(message))
   for (const [pattern, text] of KNOWN) if (pattern.test(clean)) return text
   return clean.slice(0, 80).replace(/\d/g, 'N').trim() || 'Error'
 }
@@ -63,7 +73,7 @@ export function signatureOf (area: string, err: unknown): { signature: string, e
  */
 export function recoveryReport (kind: string, message: string): { signature: string, error: string } {
   const clean = redact(message).replace(/\s+/g, ' ').trim()
-  const short = clean.slice(0, 60).replace(/\d/g, 'N').trim() || 'no message'
+  const short = scrubbed(clean, false).slice(0, 60).replace(/\d/g, 'N').trim() || 'no message'
   return {
     signature: `Recovery: ${kind} @ ${short}`.slice(0, MAX_SIGNATURE_CHARS),
     error: `Klipper recovery incident: ${kind}${clean ? `\n${clean}` : ''}`.slice(0, MAX_ERROR_CHARS)

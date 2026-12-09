@@ -57,15 +57,15 @@ export function crashEvent (area: string, err: unknown): CrashEvent {
 }
 
 /**
- * Reports a failure. The pre-fault buffer is frozen first, whatever the switch says: it is for a report the person may
- * still send by hand. With the switch off the crash is queued for the prompt instead. Returns whether an event was sent.
+ * Reports a failure. For a new signature (under the per-load cap) the pre-fault buffer is frozen first, whatever the
+ * switch says: it is for a report the person may still send by hand. With the switch off the crash is queued for the prompt instead. Returns whether an event was sent.
  */
 export function reportAuto (area: string, err: unknown): boolean {
   if (!cloudFeatureEnabled('VITE_CONTROL_REPORTS')) return false
   try {
-    faultFromCrash(signatureOf(area, err).signature)
     const event = crashEvent(area, err)
     if (sent.has(event.signature) || sent.size >= MAX_AUTO_PER_PAGE) return false
+    faultFromCrash(event.signature)
     sent.add(event.signature)
     if (!autoReportsOn()) {
       crashPrompt.queue = [...crashPrompt.queue, event]
@@ -83,14 +83,9 @@ export function reportAuto (area: string, err: unknown): boolean {
 export function sendCrashEvent (event: CrashEvent): void {
   const url = `${cloudBaseUrl()}/v1/reports`
   const body = JSON.stringify(event)
-  let queued = false
-  try {
-    queued = typeof navigator.sendBeacon === 'function' && navigator.sendBeacon(url, new Blob([body], { type: 'application/json' }))
-  } catch { /* fall back below */ }
-  if (!queued) {
-    fetch(url, { method: 'POST', body, headers: { 'content-type': 'application/json' }, keepalive: true, credentials: 'omit' })
-      .catch(warnOnce)
-  }
+  // Never sendBeacon: it always carries cookies. keepalive lets the request outlive the page; no credentials.
+  fetch(url, { method: 'POST', body, headers: { 'content-type': 'application/json' }, keepalive: true, credentials: 'omit' })
+    .catch(warnOnce)
 }
 
 /** The answer to the prompt for the crash at the head of the queue: Send posts that one event; Not now sends nothing. */

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  compactStatus, currentPrefault, freezePrefault, installPrefaultForTest, lastPrefault, prefaultBytes, prefaultJson,
+  compactStatus, currentPrefault, faultFromCrash, freezePrefault, installPrefaultForTest, lastPrefault, prefaultBytes, prefaultJson,
   PREFAULT_MAX_BYTES, PREFAULT_MAX_ENTRIES, PREFAULT_WINDOW_MS, recordPrefault, resetPrefault
 } from '../prefault'
 
@@ -90,5 +90,21 @@ describe('pre-fault buffer', () => {
     expect(kept.print_stats).toEqual({ state: 'printing', layer_current_layer: 4, layer_total_layer: 9 })
     expect(kept).not.toHaveProperty('gcode_move')
     expect(compactStatus({ gcode_move: {} })).toBeNull()
+  })
+})
+
+describe('pre-fault snapshots', () => {
+  beforeEach(() => installPrefaultForTest(() => 'http://printer-a'))
+  afterEach(resetPrefault)
+
+  it('a client crash does not replace the printer-fault snapshot', () => {
+    freezePrefault('klippy_error_mcu', 1_000)
+    faultFromCrash('App: boom @ a.ts')
+    expect(lastPrefault()!.reason).toBe('klippy_error_mcu')
+  })
+
+  it('a client crash is kept when there was no printer fault', () => {
+    faultFromCrash('App: boom @ a.ts')
+    expect(lastPrefault()!.reason).toBe('client_crash')
   })
 })

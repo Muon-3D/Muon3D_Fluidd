@@ -98,8 +98,18 @@ export interface PrinterRef {
   apiUrl: string;
 }
 
-async function tailOf (path: string, bytes: number, signal: AbortSignal): Promise<Uint8Array> {
+const trimSlash = (url: string | undefined): string => (url ?? '').replace(/\/+$/, '')
+
+/** The printer's API address, or an error when it is not the printer Control is connected to (its credentials go there). */
+function printerBase (printer: PrinterRef): string {
+  const base = trimSlash(printer.apiUrl)
+  if (!base || base !== trimSlash(httpClientActions.defaults.baseURL)) throw new Error('E_LOGS_PRINTER')
+  return base
+}
+
+async function tailOf (printer: PrinterRef, path: string, bytes: number, signal: AbortSignal): Promise<Uint8Array> {
   const response = await httpClientActions.get<ArrayBuffer>(`/server/files/logs/${path}`, {
+    baseURL: printerBase(printer),
     headers: { Range: `bytes=-${bytes}` },
     responseType: 'arraybuffer',
     signal,
@@ -135,8 +145,8 @@ export async function buildBundle (printer: PrinterRef, signal?: AbortSignal): P
   let logsFailed = false
   try {
     const [klippy, moonraker] = await Promise.all([
-      tailOf('klippy.log', KLIPPY_TAIL_BYTES, controller.signal),
-      tailOf('moonraker.log', MOONRAKER_TAIL_BYTES, controller.signal)
+      tailOf(printer, 'klippy.log', KLIPPY_TAIL_BYTES, controller.signal),
+      tailOf(printer, 'moonraker.log', MOONRAKER_TAIL_BYTES, controller.signal)
     ])
     entries.push({ name: 'klippy.log', data: klippy }, { name: 'moonraker.log', data: moonraker })
   } catch {
@@ -166,7 +176,7 @@ interface ListedFile {
  */
 export async function logsSize (printer: PrinterRef, snap: PrefaultSnapshot | null = lastPrefault(printer.apiUrl)): Promise<number | null> {
   try {
-    const response = await httpClientActions.get<{ result?: ListedFile[] }>('/server/files/list?root=logs', { timeout: 8000 })
+    const response = await httpClientActions.get<{ result?: ListedFile[] }>('/server/files/list?root=logs', { baseURL: printerBase(printer), timeout: 8000 })
     const files = response.data?.result ?? []
     const size = (name: string, cap: number) => Math.min(files.find(f => f.path === name)?.size ?? 0, cap)
     const total = size('klippy.log', KLIPPY_TAIL_BYTES) + size('moonraker.log', MOONRAKER_TAIL_BYTES)

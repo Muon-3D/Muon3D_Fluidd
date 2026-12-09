@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { answerCrashPrompt, crashEvent, crashPrompt, reportAuto, resetAuto } from '../auto'
+import { faultFromCrash } from '../prefault'
 import { AUTO_REPORTS_KEY } from '../privacy'
 
 vi.mock('@/services/flags', () => ({ cloudFeatureEnabled: () => true }))
@@ -10,24 +11,27 @@ vi.mock('@/services/account/client', () => ({ accountRequest: vi.fn(() => Promis
 const boom = (n: number) => Object.assign(new Error(`thing ${'a'.repeat(n)} broke`), { stack: 'Error\n    at f (http://localhost/src/a.ts:1:1)' })
 
 describe('automatic reports', () => {
-  let beacon: ReturnType<typeof vi.fn>
+  let fetchMock: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     resetAuto()
     localStorage.clear()
     localStorage.setItem('muon.cloud.url', 'https://console.test')
     vi.stubEnv('VITE_CONTROL_CHANNEL', '')
-    beacon = vi.fn<unknown[], unknown>(() => true)
+    fetchMock = vi.fn<unknown[], unknown>(() => Promise.resolve(new Response(null, { status: 202 })))
+    vi.stubGlobal('fetch', fetchMock)
+    const beacon = vi.fn(() => true)
     Object.defineProperty(navigator, 'sendBeacon', { value: beacon, configurable: true })
   })
-  afterEach(() => { vi.unstubAllEnvs() })
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
-  it('sends exactly the crash fields when on', async () => {
+  it('sends exactly the crash fields when on', () => {
     localStorage.setItem(AUTO_REPORTS_KEY, 'on')
     expect(reportAuto('App', boom(1))).toBe(true)
-    const [url, blob] = beacon.mock.calls[0] as [string, Blob]
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('https://console.test/v1/reports')
-    const body = JSON.parse(await new Promise<string>(resolve => { const r = new FileReader(); r.onload = () => resolve(String(r.result)); r.readAsText(blob) }))
+    expect(navigator.sendBeacon).not.toHaveBeenCalled()
+    const body = JSON.parse(String(init.body))
     expect(Object.keys(body).sort()).toEqual(['channel', 'kind', 'platform', 'signature', 'surface', 'version'])
     expect(body).toMatchObject({ kind: 'crash', surface: 'control', channel: 'stable' })
   })
@@ -37,13 +41,13 @@ describe('automatic reports', () => {
     expect(reportAuto('App', boom(1))).toBe(true)
     expect(reportAuto('App', boom(1))).toBe(false)
     for (let i = 0; i < 10; i++) reportAuto(`Area${i}`, boom(1))
-    expect(beacon).toHaveBeenCalledTimes(5)
+    expect(fetchMock).toHaveBeenCalledTimes(5)
   })
 
   it('off: sends nothing and asks once per signature', () => {
     expect(reportAuto('App', boom(1))).toBe(false)
     expect(reportAuto('App', boom(1))).toBe(false)
-    expect(beacon).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(crashPrompt.queue).toHaveLength(1)
   })
 
@@ -51,11 +55,30 @@ describe('automatic reports', () => {
     reportAuto('A', boom(1))
     reportAuto('B', boom(1))
     answerCrashPrompt(false)
-    expect(beacon).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
     expect(crashPrompt.queue).toHaveLength(1)
     answerCrashPrompt(true)
-    expect(beacon).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(crashPrompt.queue).toHaveLength(0)
+  })
+
+  it('posts with fetch, keepalive and no credentials, never sendBeacon', () => {
+    localStorage.setItem(AUTO_REPORTS_KEY, 'on')
+    reportAuto('App', boom(1))
+    const init = fetchMock.mock.calls[0][1] as RequestInit
+    expect(init.credentials).toBe('omit')
+    expect(init.keepalive).toBe(true)
+    expect(navigator.sendBeacon).not.toHaveBeenCalled()
+  })
+
+  it('freezes the pre-fault buffer only for a new signature under the cap', () => {
+    const freeze = vi.mocked(faultFromCrash)
+    freeze.mockClear()
+    reportAuto('App', boom(1))
+    reportAuto('App', boom(1))
+    expect(freeze).toHaveBeenCalledTimes(1)
+    for (let i = 0; i < 10; i++) reportAuto(`Area${i}`, boom(1))
+    expect(freeze).toHaveBeenCalledTimes(5)
   })
 
   it('crashEvent keeps to the console limits', () => {

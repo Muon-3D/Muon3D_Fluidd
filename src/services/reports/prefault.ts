@@ -59,6 +59,7 @@ let head = 0
 let buffer: Stored[] = []
 let totalBytes = 0
 let snapshot: PrefaultSnapshot | null = null
+let crashSnapshot: PrefaultSnapshot | null = null
 let scopeOf: () => string | null = () => null
 let removers: Array<() => void> = []
 
@@ -121,25 +122,38 @@ export function currentPrefault (now: number = Date.now()): PrefaultEntry[] {
   return out
 }
 
-/** Copies the buffer and keeps the copy as the last snapshot. The live buffer carries on; the copy never changes. */
-export function freezePrefault (reason: string, now: number = Date.now()): PrefaultSnapshot | null {
-  if (!installed) return null
+function capture (reason: string, now: number): PrefaultSnapshot {
   recordPrefault('fault', { reason }, now)
-  snapshot = Object.freeze({
+  return Object.freeze({
     reason: cut(reason),
     at: now,
     windowMs: PREFAULT_WINDOW_MS,
     entries: currentPrefault(now).map(e => Object.freeze({ ...e })),
     scope: scopeOf()
   }) as PrefaultSnapshot
+}
+
+/**
+ * Copies the buffer and keeps the copy as the printer-fault snapshot (a Klipper recovery incident). The live buffer
+ * carries on; the copy never changes, and a client crash never replaces it.
+ */
+export function freezePrefault (reason: string, now: number = Date.now()): PrefaultSnapshot | null {
+  if (!installed) return null
+  snapshot = capture(reason, now)
   return snapshot
 }
 
-/** The last snapshot, if it belongs to the printer in context (or there is no printer to compare). */
+/**
+ * The snapshot a manual report carries, if it belongs to the printer in context (or there is no printer to compare):
+ * the printer-fault snapshot first, else the one a client crash froze.
+ */
 export function lastPrefault (scope: string | null = scopeOf()): PrefaultSnapshot | null {
-  if (!snapshot) return null
-  if (scope !== null && snapshot.scope !== null && snapshot.scope !== scope) return null
-  return snapshot
+  for (const snap of [snapshot, crashSnapshot]) {
+    if (!snap) continue
+    if (scope !== null && snap.scope !== null && snap.scope !== scope) continue
+    return snap
+  }
+  return null
 }
 
 /** The snapshot as the bundle's `prefault.json`. */
@@ -158,10 +172,11 @@ export function prefaultBytes (snap: PrefaultSnapshot): number {
   return new TextEncoder().encode(prefaultJson(snap)).length
 }
 
-/** A client crash the auto-report path caught: recorded, and the buffer frozen. */
+/** A client crash the auto-report path caught: recorded, and the buffer frozen apart from the printer-fault snapshot. */
 export function faultFromCrash (message: string): void {
+  if (!installed) return
   recordPrefault('client_error', { message })
-  freezePrefault('client_crash')
+  crashSnapshot = capture('client_crash', Date.now())
 }
 
 // ---- what the printer tells us ----------------------------------------------------------------------------------
@@ -281,6 +296,7 @@ export function resetPrefault (): void {
   buffer = []
   totalBytes = 0
   snapshot = null
+  crashSnapshot = null
   scopeOf = () => null
 }
 

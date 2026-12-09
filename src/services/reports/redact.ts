@@ -1,17 +1,24 @@
 /**
  * Client-side redaction for reports (E07 SPEC 5.1.3 and 1.7). Same rules and the same order as the console's
- * `redact` (muon-link-cloud `reports.rs`), so a line looks alike on both sides: the value after `password`, `token`,
- * `secret` and `ssid` keys, bearer and JWT-looking words, IPv6 addresses, a URL's query string, emails, printer
- * serials `M1-XXXX-XXX` and IPv4 addresses. Each match becomes `[redacted]`.
+ * `redact` (muon-link-cloud `reports.rs`), so a line looks alike on both sides: the value after keys such as `password`,
+ * `token`, `secret`, `key`, `psk`, `ssid`, `credential` and `auth*`, the rest of an `Authorization`, `Cookie` or
+ * `Set-Cookie` line, URL userinfo and the tokens in a non-web URL (`tgram://123:ABC/`), bearer and JWT-looking
+ * words, IPv6 addresses, a URL's query string, emails, printer serials `M1-XXXX-XXX` and IPv4 addresses. Each match
+ * becomes `[redacted]`.
  */
 export const REDACTED = '[redacted]'
 
-const KEYED = /(password|token|secret|ssid)(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&,;"'})]+)/gi
+const KEYED = /(\w*(?:password|passwd|pass(?:phrase)?|psk|token|secret|key|apikey|ssid|credentials?|auth\w*|cookie))(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&,;"'})]+)/gi
+const HEADER = /\b((?:proxy-)?authorization|set-cookie|cookie)(\s*[=:]\s*)[^\r\n]+/gi
+const USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi
+const APP_URL = /\b(?!(?:https?|wss?|file):)([a-z][a-z0-9+.-]*:\/\/)[^\s]+/gi
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g
 const SERIAL = /M1-[A-Z0-9]{4}-[A-Z0-9]{3}/g
 const EDGE = /[()[\]"',;<>]/
 
 function redactKeyed (line: string): string {
+  line = line.replace(HEADER, (whole, key: string, sep: string) => whole.endsWith(REDACTED) ? whole : `${key}${sep}${REDACTED}`)
+  line = line.replace(USERINFO, `$1${REDACTED}@`).replace(APP_URL, `$1${REDACTED}`)
   return line.replace(KEYED, (whole, key: string, sep: string, value: string) => {
     const quote = value[0] === '"' || value[0] === "'" ? value[0] : ''
     const body = quote ? value.slice(1, value.endsWith(quote) && value.length > 1 ? -1 : undefined) : value

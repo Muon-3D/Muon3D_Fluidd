@@ -37,3 +37,19 @@ describe('signatureOf', () => {
       .toBe("Recovery: klippy_error_mcu @ MCU 'mcu' shutdown: Timer too close")
   })
 })
+
+describe('signature privacy', () => {
+  const sigOf = (message: string) => signatureOf('A', new Error(message)).signature
+
+  it('replaces quoted text, file names and paths with placeholders', () => {
+    expect(sigOf('Cannot open "My Secret Part v2.gcode" now')).not.toMatch(/Secret|gcode/)
+    expect(sigOf('Cannot open benchy_final.gcode now')).toBe('A: Cannot open <file> now @ unknown')
+    expect(sigOf('Failed to load /home/jack/printer_data/gcodes/x.3mf')).toBe('A: Failed to load <file> @ unknown')
+    expect(sigOf(String.raw`read C:\Users\jack\part ok`)).toContain('<path>')
+    expect(sigOf("name 'Jack's printer' invalid")).not.toContain('Jack')
+  })
+
+  it('does the same for a recovery message', () => {
+    expect(recoveryReport('klippy_error', 'Unable to open secret_part.gcode').signature).not.toMatch(/secret|gcode/)
+  })
+})

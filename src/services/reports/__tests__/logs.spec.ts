@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest'
-import { formatBytes, gzip, redactLog, tar } from '../logs'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { httpClientActions } from '@/api/httpClientActions'
+import { buildBundle, formatBytes, gzip, logsSize, redactLog, tar } from '../logs'
+
+vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { defaults: { baseURL: '' }, get: vi.fn() } }))
+
+const printer = { id: 'p1', name: 'Boxwood', apiUrl: 'http://printer-a:7125' }
 
 describe('logs bundle', () => {
   it('writes a tar with a valid header checksum and padded data', () => {
@@ -31,5 +36,27 @@ describe('logs bundle', () => {
   it('formats sizes', () => {
     expect(formatBytes(2 * 1024 * 1024 + 100)).toBe('2 MB')
     expect(formatBytes(300 * 1024)).toBe('300 KB')
+  })
+
+  describe('which printer is asked', () => {
+    beforeEach(() => { vi.mocked(httpClientActions.get).mockReset() })
+
+    it('fetches from the printer given, with its address as baseURL', async () => {
+      httpClientActions.defaults.baseURL = 'http://printer-a:7125/'
+      const get = vi.mocked(httpClientActions.get).mockResolvedValue({ status: 200, data: new TextEncoder().encode('ok').buffer })
+      const bundle = await buildBundle(printer)
+      expect(bundle?.logsFailed).toBe(false)
+      expect(get).toHaveBeenCalledTimes(2)
+      for (const call of get.mock.calls) expect(call[1]).toMatchObject({ baseURL: 'http://printer-a:7125' })
+    })
+
+    it('refuses when it is not the printer Control is connected to', async () => {
+      httpClientActions.defaults.baseURL = 'http://printer-b:7125'
+      const get = vi.spyOn(httpClientActions, 'get')
+      const bundle = await buildBundle(printer)
+      expect(get).not.toHaveBeenCalled()
+      expect(bundle?.logsFailed).toBe(true)
+      expect(await logsSize(printer, null)).toBeNull()
+    })
   })
 })
