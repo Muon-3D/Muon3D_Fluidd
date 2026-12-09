@@ -7,7 +7,7 @@ const SWITCH: Change = { kind: 'switch', id: 'hotspot_change_confirm', value: tr
 const ASK: Reply = { status: 202, data: { consent_required: true, challenge_id: 'c1', expires_at: 'x', instruction: 'Press the knob' } }
 
 /** Replies in order; the clock moves only when the code sleeps, so waits are instant. */
-function run (replies: Reply[], changes: Change[] = [KNOB], extra: { cancelAfter?: number, waitMs?: number, onSlow?: (m: string) => void, onChallenge?: (a: PendingAsk) => void } = {}) {
+function run (replies: Reply[], changes: Change[] = [KNOB], extra: { cancelAfter?: number, waitMs?: number, onSlow?: (m: string) => void, onChallenge?: (a: PendingAsk | null) => void } = {}) {
   const sleeps: number[] = []
   const sent: Array<{ path: string, body: Record<string, unknown> }> = []
   let t = 0
@@ -227,7 +227,7 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
     it('hands over the printer\'s prompt, and a quiet check applies it after Stop waiting', async () => {
       let ask: PendingAsk | undefined
       const sent: Array<Record<string, unknown>> = []
-      const r = run([ASK, { status: 409, data: {} }], [KNOB], { cancelAfter: 1, onChallenge: a => { ask = a } })
+      const r = run([ASK, { status: 409, data: {} }], [KNOB], { cancelAfter: 1, onChallenge: a => { if (a) ask = a } })
       expect((await r.result).stopped).toBe(true)
       expect(ask).toMatchObject({ path: '/server/aux/permissions/apply', challengeId: 'c1', lives: 120000, covers: [KNOB] })
       const replies: Reply[] = [{ status: 409, data: { detail: { code: 'confirmation_pending' } } }, { status: 200, data: {} }]
@@ -240,7 +240,7 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
     it("uses the printer's own expires_at (epoch SECONDS, or an ISO string) when it is plausible, else 120 s", async () => {
       let ask: PendingAsk | undefined
       const lives = async (expires_at: unknown) => {
-        await run([{ status: 202, data: { consent_required: true, challenge_id: 'c1', expires_at } }, { status: 409, data: {} }], [KNOB], { cancelAfter: 1, onChallenge: a => { ask = a } }).result
+        await run([{ status: 202, data: { consent_required: true, challenge_id: 'c1', expires_at } }, { status: 409, data: {} }], [KNOB], { cancelAfter: 1, onChallenge: a => { if (a) ask = a } }).result
         return ask?.lives
       }
       expect(await lives(60)).toBe(60000) // 60 s after the epoch the test clock starts at
@@ -252,6 +252,38 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
       expect(consentOf({ status: 202, data: { consent_required: true, challenge_id: 'c1', expires_at: 60 } })).toEqual({ challengeId: 'c1', expiresAt: 60000 })
       expect(expiryMs(1780000000)).toBe(1780000000000)
       expect(expiryMs(1780000000000)).toBe(1780000000000)
+    })
+
+    it('a 404 with a code on the batch route is the printer refusing, not a missing route; a bare 404 or a 405 still falls back', async () => {
+      const refused = run([{ status: 404, data: { detail: { code: 'unknown_permission', message: 'No such setting.' } } }, { status: 200, data: {} }])
+      const out = await refused.result
+      expect(out.refused).toEqual(['No such setting.'])
+      expect(refused.sent).toHaveLength(1) // no per-change retry
+      for (const status of [404, 405]) {
+        const r = run([{ status, data: {} }, { status: 200, data: {} }])
+        expect((await r.result).saved).toEqual([KNOB])
+        expect(r.sent).toHaveLength(2)
+      }
+    })
+
+    it('waits as long as the prompt lives, so a press at 100 s is not lost', async () => {
+      const polls = Array.from({ length: 49 }, () => ({ status: 409, data: {} }))
+      const r = run([ASK, ...polls, { status: 200, data: {} }])
+      expect((await r.result).saved).toEqual([KNOB])
+    })
+
+    it('gives up when the prompt has run out, with the hold at its end', async () => {
+      const r = run([ASK, ...Array.from({ length: 200 }, () => ({ status: 409, data: {} }))])
+      const out = await r.result
+      expect(out.expired).toBe(true)
+      expect(out.holdUntil).toBe(120000)
+    })
+
+    it('tells the caller each request starts with no prompt, so a stop between two requests checks nothing stale', async () => {
+      const seen: Array<string | null> = []
+      const r = run([{ status: 404, data: {} }, ASK, { status: 200, data: {} }, { status: 200, data: {} }], [KNOB, SWITCH], { onChallenge: a => seen.push(a ? a.challengeId : null) })
+      await r.result
+      expect(seen).toEqual([null, null, 'c1', null]) // batch, then change 1 (asks), then change 2 (no prompt yet)
     })
 
     it('a quiet check ends as expired when the prompt runs out', async () => {

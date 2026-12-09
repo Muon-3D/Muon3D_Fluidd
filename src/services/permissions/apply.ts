@@ -62,7 +62,7 @@ export interface ApplyOptions {
   /** The printer is asking on its screen: show "confirm on the printer". */
   onAsk?: () => void;
   /** The printer's prompt for the request now being waited on (for a quiet resume after Stop waiting). */
-  onChallenge?: (ask: PendingAsk) => void;
+  onChallenge?: (ask: PendingAsk | null) => void;
   /** Said by the person: stop waiting. */
   cancelled?: () => boolean;
   /** The printer's wording for a change, for a refusal. */
@@ -110,9 +110,11 @@ const wire = (c: Change) => ({ kind: c.kind, id: c.id, value: c.value })
 
 /** One request that may ask on the panel: sends it, and waits out the challenge. */
 async function runOne (path: string, body: Record<string, unknown>, o: Required<Pick<ApplyOptions, 'post' | 'pollMs' | 'waitMs' | 'sleep' | 'now'>> & Pick<ApplyOptions, 'onAsk' | 'cancelled' | 'onSlow' | 'onChallenge'>, covers: Change[]): Promise<ApplyOutcome | { kind: 'missing' }> {
+  o.onChallenge?.(null) // each request has its own prompt: the one before it is spent
   const reply = await o.post(path, body)
-  // No such route (or not for this method): a printer without the batch, or one that answers 403/405 for it.
-  if (reply.status === 404 || reply.status === 405) return { kind: 'missing' }
+  // No such route (or not for this method): a printer without the batch. A 404 that carries a code
+  // (`unknown_permission`) is the printer refusing this setting, not a missing route.
+  if (reply.status === 405 || (reply.status === 404 && !refusal(unwrap(reply.data)).code)) return { kind: 'missing' }
   if (reply.status === 429) return { kind: 'refused', message: BUSY_MESSAGE }
   const ask = consentOf(reply)
   if (ask && !ask.challengeId) return { kind: 'refused', message: 'The printer asked to confirm but did not say how. Nothing changed.' }
@@ -125,7 +127,8 @@ async function runOne (path: string, body: Record<string, unknown>, o: Required<
   // The printer's own expiry when it gives one and it is plausible against our clock; else the contract's 120 s.
   const lives = ask.expiresAt && ask.expiresAt >= started + MIN_REMAINING_MS && ask.expiresAt <= started + 2 * CHALLENGE_LIFE_MS ? ask.expiresAt : started + CHALLENGE_LIFE_MS
   o.onChallenge?.({ path, body, challengeId: ask.challengeId, lives, covers })
-  return pollChallenge(path, body, ask.challengeId, o, started + o.waitMs, lives)
+  // Wait as long as the prompt lives, so a press in its last seconds is not lost (a caller may cap it with waitMs).
+  return pollChallenge(path, body, ask.challengeId, o, Math.min(started + o.waitMs, lives), lives)
 }
 
 /** Waits out one challenge: re-sends the same body with its id until it is applied, refused, ran out, or `until`. */
@@ -162,7 +165,7 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
   const o = {
     post: opts.post,
     pollMs: opts.pollMs ?? 2000,
-    waitMs: opts.waitMs ?? 90000,
+    waitMs: opts.waitMs ?? Infinity,
     sleep: opts.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))),
     now: opts.now ?? Date.now,
     onAsk: opts.onAsk,

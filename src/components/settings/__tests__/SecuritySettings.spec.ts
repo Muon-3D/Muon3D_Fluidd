@@ -210,7 +210,7 @@ describe('Security settings routes', () => {
         await vi.advanceTimersByTimeAsync(0)
         await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
         await wrapper.find('[data-tid="security-save"]').trigger('click')
-        await vi.advanceTimersByTimeAsync(95000)
+        await vi.advanceTimersByTimeAsync(125000)
         expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Nobody confirmed')
         // Nothing changed on the printer, and the edit stays staged for another try.
         expect((wrapper.find('[data-knob="wifi_change"] select').element as HTMLSelectElement).value).toBe('owner')
@@ -417,7 +417,10 @@ describe('Security settings routes', () => {
         await wrapper.find('[data-tid="security-stop-waiting"]').trigger('click')
         await vi.advanceTimersByTimeAsync(10000)
         expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Stopped checking')
+        expect((wrapper.find('[data-tid="security-save"]').element as HTMLButtonElement).disabled).toBe(true) // held to the end of the prompt
+        await vi.advanceTimersByTimeAsync(125000)
         expect((wrapper.find('[data-tid="security-save"]').element as HTMLButtonElement).disabled).toBe(false)
+        expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Stopped checking') // and the explanation stays
       } finally {
         vi.useRealTimers()
       }
@@ -558,6 +561,55 @@ describe('Security settings routes', () => {
         late({ status: 200, data: LIST })
         expect(await reading).toBe(false)
         expect((wrapper.vm as any).knobs.map((k: any) => k.id)).toEqual(['plate_clear'])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('the setting rows are off while a prompt may still be live, and back when it has run out', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper } = mounted('http://boxwood.local', (_u: string, body: any) => (body.challenge_id ? { status: 409, data: {} } : { status: 202, data: { consent_required: true, challenge_id: 'c1' } }))
+        await vi.advanceTimersByTimeAsync(0)
+        await stopAfterAsk(wrapper)
+        await vi.advanceTimersByTimeAsync(0)
+        const select = () => wrapper.find('[data-knob="plate_clear"] select').element as HTMLSelectElement
+        const toggle = () => wrapper.find('[data-switch="hotspot_change_confirm"] button')
+        expect(select().disabled).toBe(true)
+        expect(note(wrapper)).toContain('and so are these settings')
+        await wrapper.find('[data-knob="plate_clear"] select').setValue('owner') // a disabled control cannot be re-staged
+        expect((wrapper.vm as any).staged.knobs.plate_clear).toBeUndefined()
+        expect(toggle().exists()).toBe(true)
+        await vi.advanceTimersByTimeAsync(125000)
+        expect(select().disabled).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("without the batch route, a stop during the second change does not re-poll the first one's spent prompt", async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        let release: (r: { status: number, data: unknown }) => void = () => {}
+        const { wrapper, http } = mounted('http://boxwood.local', (url: string, body: any) => {
+          if (url.endsWith('/apply')) return { status: 404, data: {} }
+          if (url.endsWith('/switch')) return new Promise(resolve => { release = resolve }) // the second change's first request, in flight
+          return body.challenge_id ? { status: 200, data: {} } : { status: 202, data: { consent_required: true, challenge_id: 'A' } }
+        })
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-switch="hotspot_change_confirm"] button').trigger('click')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(2100) // the first change is confirmed (200); the second request is out
+        await vi.advanceTimersByTimeAsync(0)
+        if (wrapper.find('[data-tid="security-stop-waiting"]').exists()) await wrapper.find('[data-tid="security-stop-waiting"]').trigger('click') // shown only while a prompt is being waited on
+        release({ status: 202, data: { consent_required: true, challenge_id: 'B' } })
+        await vi.advanceTimersByTimeAsync(30000)
+        const withA = http.post.mock.calls.filter((c: any[]) => c[1].challenge_id === 'A').length
+        expect(withA).toBe(1) // A was used once, to apply it, and never again
+        expect(note(wrapper)).toContain('1 saved.')
       } finally {
         vi.useRealTimers()
       }
