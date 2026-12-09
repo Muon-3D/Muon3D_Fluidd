@@ -34,7 +34,26 @@
           {{ $t('app.muon.new_printer.mismatch', { link: serial, printer: knownSuffix.toUpperCase() }) }}
         </p>
 
-        <template v-if="!started">
+        <div
+          v-if="autoStarting"
+          class="new-printer__starting"
+          role="status"
+          data-tid="new-printer-starting"
+        >
+          <p class="new-printer__starting-text">
+            {{ $t('app.muon.new_printer.starting') }}
+          </p>
+          <button
+            type="button"
+            class="lib-btn"
+            data-tid="new-printer-starting-not-now"
+            @click="notNow"
+          >
+            {{ $t('app.muon.new_printer.not_now') }}
+          </button>
+        </div>
+
+        <template v-else-if="!started">
           <span class="new-printer__eyebrow">{{ $t('app.muon.new_printer.eyebrow') }}</span>
           <h1 class="new-printer__title">
             {{ $t('app.muon.new_printer.title') }}
@@ -176,6 +195,9 @@ export default class NewPrinter extends Vue {
 
   started = false
 
+  /** Arrived from the hotspot: set-up is starting by itself ("Starting set-up…"). */
+  autoStarting = false
+
   get viaHotspot (): boolean {
     return (Array.isArray(this.from) ? this.from[0] : this.from) === 'hotspot'
   }
@@ -260,6 +282,18 @@ export default class NewPrinter extends Vue {
   }
 
   async created () {
+    if (this.viaHotspot && !this.autoStartDone()) this.autoStarting = true
+    await this.lookUpIdentity()
+    // From the hotspot, set-up starts by itself (KAN-9302), once the printer's
+    // own state has answered.
+    if (this.viaHotspot) {
+      let answered: unknown = null
+      try { answered = await this.client.get() } catch { /* unknown: do not start */ }
+      this.autoStart(!!answered)
+    }
+  }
+
+  private async lookUpIdentity () {
     // One look at the printer's identity, to check the link is for it. Any
     // error, timeout or missing field leaves the suffix unknown, which allows
     // set-up (hosted, or not on the printer's network).
@@ -276,6 +310,43 @@ export default class NewPrinter extends Vue {
     } catch { /* unknown: allow */ } finally {
       clearTimeout(timer)
     }
+  }
+
+  private get autoStartKey (): string {
+    return `muon.new-printer.auto-started.${this.id.trim().toLowerCase()}`
+  }
+
+  private autoStartDone (): boolean {
+    try { return window.sessionStorage.getItem(this.autoStartKey) !== null } catch { return false }
+  }
+
+  /**
+   * KAN-9302: the hotspot's captive page sends the phone here, and set-up
+   * starts as if Start set-up were pressed. Once only: never for a link for
+   * another printer, a printer that is set up, or set-up another person is
+   * already running; a reload while this tab drives set-up resumes it
+   * without a second start, and a tab that backed out with Not now is not
+   * started again.
+   */
+  private autoStart (answered: boolean) {
+    this.autoStarting = false
+    const state = setupState.state
+    if (!answered || !state || this.mismatch) return
+    if (state.state !== 'complete' && state.driver?.client_id === setupState.local.clientId) {
+      this.started = true
+      this.client.start()
+      return
+    }
+    if (state.state !== 'new' || state.driver || this.autoStartDone()) return
+    try { window.sessionStorage.setItem(this.autoStartKey, '1') } catch { /* no storage: still once per page load */ }
+    this.start()
+  }
+
+  /** Not now, while set-up is starting: no start, and Printers. */
+  notNow () {
+    this.autoStarting = false
+    try { window.sessionStorage.setItem(this.autoStartKey, '1') } catch { /* nothing to keep */ }
+    this.$router.push('/').catch(() => { /* already there */ })
   }
 
   start () {
@@ -421,6 +492,24 @@ export default class NewPrinter extends Vue {
     display: inline-flex;
     align-items: center;
   }
+}
+
+.new-printer__starting {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+  align-self: stretch;
+  margin: 8px 0;
+
+  .lib-btn {
+    min-height: 44px;
+  }
+}
+
+.new-printer__starting-text {
+  margin: 0;
+  font-size: 18px;
 }
 
 .new-printer__walk {

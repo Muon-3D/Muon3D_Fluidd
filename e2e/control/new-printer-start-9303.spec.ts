@@ -30,14 +30,6 @@ test('the start page shows the three steps, and Not now goes back to Printers', 
   await expect(page.getByTestId('new-printer')).toHaveCount(0)
 })
 
-test('?from=hotspot makes row 1 the hotspot, and an uppercase id still opens', async ({ page }) => {
-  await setupPrinter(page)
-  await identity(page, '8a7f')
-  await page.goto('/printers/new/8A7F?from=hotspot')
-  await ready(page)
-  await expect(page.getByTestId('new-printer-step-wifi')).toContainText("Join the printer's hotspot")
-})
-
 test('Start set-up goes on to step 1 through the muon-setup service', async ({ page }) => {
   await setupPrinter(page)
   await page.goto('/printers/new/8987')
@@ -57,4 +49,49 @@ test('a link for another printer says so and offers no Start set-up; a bad id is
   await page.goto('/printers/new/hello-world')
   await ready(page)
   await expect(page.getByTestId('new-printer')).toHaveCount(0)
+})
+
+// KAN-9302: arriving from the printer's hotspot starts set-up by itself.
+test('?from=hotspot starts set-up once, as if Start set-up was pressed, and survives a reload', async ({ page }) => {
+  const printer = await setupPrinter(page)
+  await page.goto('/printers/new/8987?from=hotspot')
+  await ready(page)
+  await expect(page.getByTestId('new-printer-walk')).toBeVisible()
+  await expect(page.getByTestId('setup-start')).toBeVisible()
+  // Once the owner goes on, this tab is the printer's driver; a reload resumes with no start button first.
+  await page.getByTestId('setup-start').click()
+  await expect.poll(() => printer.state.driver?.client_id).toBeTruthy()
+  await page.reload()
+  await ready(page)
+  await expect(page.getByTestId('new-printer-walk')).toBeVisible()
+  await expect(page.getByTestId('new-printer-start')).toHaveCount(0)
+})
+
+test('?from=hotspot does not start when another printer, already running, or already set up', async ({ page }) => {
+  const printer = await setupPrinter(page)
+  await identity(page, '8987')
+  await page.goto('/printers/new/367a?from=hotspot')
+  await ready(page)
+  await expect(page.getByTestId('new-printer-mismatch')).toBeVisible()
+  await expect(page.getByTestId('new-printer-walk')).toHaveCount(0)
+  printer.state.state = 'in_progress'
+  printer.state.driver = { kind: 'panel', client_id: 'the-panel', since: 1, renewed: 1, lapsed: false }
+  await page.goto('/printers/new/8987?from=hotspot')
+  await ready(page)
+  await expect(page.getByTestId('new-printer-step-wifi')).toContainText("Join the printer's hotspot")
+  await expect(page.getByTestId('new-printer-walk')).toHaveCount(0)
+  expect(printer.posts.filter(p => p.path === 'driver')).toHaveLength(0)
+})
+
+test('?from=hotspot: Not now while it starts leaves for Printers without starting', async ({ page }) => {
+  const printer = await setupPrinter(page)
+  await page.route('**/server/muon/setup', async route => {
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    await route.fallback()
+  })
+  await page.goto('/printers/new/8987?from=hotspot')
+  await expect(page.getByTestId('new-printer-starting')).toContainText('Starting set-up')
+  await page.getByTestId('new-printer-starting-not-now').click()
+  await expect(page).not.toHaveURL(/printers\/new/)
+  expect(printer.posts.filter(p => p.path === 'driver')).toHaveLength(0)
 })

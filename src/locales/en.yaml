@@ -1193,6 +1193,7 @@ app:
       hotspot_name_unknown: Muon-…
       mismatch: This link is for printer …{link}, but this is …{printer}.
       start: Start set-up
+      starting: Starting set-up…
       not_now: Not now
       footer: Anyone nearby can set up a new printer. You can lock it later in Settings.
     setup:
