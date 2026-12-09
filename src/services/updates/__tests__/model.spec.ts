@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { BOXWOOD_STAGED } from './fixtures/boxwood-staged'
-import { DEFAULT_BUDGET_MS, PREPARING_GRACE_MS, UNSEEN_GRACE_MS, bannerVisible, expired, lost, offlineScreen, outcome, commitPending, isStaged, stagedUnverified, remember, sessionOf, updateHeadline, updateSteps, versionLabel, type AuxUpdateStatus } from '../model'
+import { channelSourceOf, channelLabel, channelOf, installEstimate, DEFAULT_BUDGET_MS, PREPARING_GRACE_MS, UNSEEN_GRACE_MS, bannerVisible, expired, lost, offlineScreen, outcome, commitPending, isStaged, stagedUnverified, remember, sessionOf, updateHeadline, updateSteps, versionLabel, type AuxUpdateStatus } from '../model'
 
 const FROM = '20261006141553-d0044d8'
 const TO = '20261012093000-abc1234'
@@ -321,5 +321,31 @@ describe('a verifying that never ends (bugs 2 and 10)', () => {
     expect(verifyStale(later, 1000 + VERIFY_STALE_MS + 1)).toBe(true)
     expect(updateHeadline('verifying', null, '0.9.4', true).title).toBe("Couldn't confirm the update")
     expect(updateHeadline('verifying', null, '0.9.4').title).toBe('Verifying update')
+  })
+})
+
+describe('channel and estimate (KAN-9228)', () => {
+  it('reads the printer channel from status.channel, then release.channel, else null', () => {
+    expect(channelOf({ state: 'idle', channel: 'Test' } as AuxUpdateStatus)).toBe('test')
+    expect(channelOf({ state: 'idle', release: { flavour: 'x', channel: 'beta' } } as unknown as AuxUpdateStatus)).toBe('beta')
+    expect(channelOf({ state: 'idle' } as AuxUpdateStatus)).toBeNull()
+    expect(channelOf({ state: 'idle', channel: '  ' } as AuxUpdateStatus)).toBeNull()
+    expect(channelOf({ state: 'idle', channel: 'nightly' } as AuxUpdateStatus)).toBeNull()
+    expect(channelOf(null)).toBeNull()
+    // present, null and absent for the channel and its source (MuonOS #635 contract)
+    expect(channelOf({ state: 'idle', channel: null, release: { channel: null } } as unknown as AuxUpdateStatus)).toBeNull()
+    expect(channelSourceOf({ state: 'idle', channel_source: 'legacy' } as unknown as AuxUpdateStatus)).toBe('legacy')
+    expect(channelSourceOf({ state: 'idle', channel_source: 'protected' } as unknown as AuxUpdateStatus)).toBe('protected')
+    expect(channelSourceOf({ state: 'idle', channel_source: null } as unknown as AuxUpdateStatus)).toBeNull()
+    expect(channelSourceOf({ state: 'idle' } as AuxUpdateStatus)).toBeNull()
+    expect(channelOf({ state: 'idle', channel: 'beta', channel_source: 'legacy' } as unknown as AuxUpdateStatus)).toBe('beta')
+    expect(channelLabel('test')).toBe('Test')
+    expect(channelLabel(null)).toBeNull()
+  })
+  it('estimates: staged is a restart, staging shows progress, else 10 to 40 minutes', () => {
+    const staged = { state: 'idle', update_available: true, stage: { state: 'staged' }, install: { phase: 'idle' } } as AuxUpdateStatus
+    expect(installEstimate(staged, 'Newt')).toMatch(/only needs a restart/)
+    expect(installEstimate({ state: 'idle', stage: { state: 'staging', progress: 42 } } as AuxUpdateStatus, 'Newt')).toMatch(/42% written/)
+    expect(installEstimate({ state: 'idle' } as AuxUpdateStatus, 'Newt')).toMatch(/10 to 40 minutes/)
   })
 })

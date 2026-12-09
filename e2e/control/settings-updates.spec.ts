@@ -147,7 +147,7 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
 
   test('with an update ready: what is ready, what you have, what is new, how long, and one Install', async ({ page, open }) => {
     await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
-    await printerChoices(page, READY)
+    await printerChoices(page, { ...READY, channel: 'test' })
     await open('/settings#versions')
     await expect(page.getByTestId('software-state')).toHaveText('Update ready')
     await expect(page.getByTestId('software-hero-title')).toHaveText('MuonOS 6 November 2026')
@@ -156,9 +156,9 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     await expect(page.getByTestId('software-how-long')).toContainText('10 to 40 minutes')
     await expect(hero(page).getByTestId('software-install')).toHaveCount(1)
     await expect(page.getByTestId('software-install')).toHaveText('Install…')
-    // How updates arrive: automatic updates stay on by default (#327), Stable only, no channel picker.
+    // How updates arrive: automatic updates stay on by default (#327), the channel is the one the printer reports, no channel picker.
     await expect(autoSwitch(page)).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByTestId('software-channel')).toContainText('Stable')
+    await expect(page.getByTestId('software-channel')).toContainText('Test')
     await expect(page.getByTestId('software-channel').getByRole('radio')).toHaveCount(0)
     await expect(page.getByTestId('software-settings')).not.toContainText('Beta gets')
     await expect(page.getByTestId('software-history')).toBeVisible()

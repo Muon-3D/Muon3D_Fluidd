@@ -57,7 +57,7 @@ interface InstallState {
   printerState: string;
 }
 
-function softwareInstall (state: InstallState, confirm: () => Promise<boolean>, statusOver: Record<string, unknown> | null = null, ownRemembered = false) {
+function softwareInstall (state: InstallState, confirm: () => Promise<boolean>, statusOver: Record<string, unknown> | null = null, ownRemembered = false, startAnswer: { status: number, data?: unknown } = { status: 404 }) {
   const status = () => statusOver ?? ({
     update_available: true,
     current_version: '1.0.0',
@@ -73,6 +73,8 @@ function softwareInstall (state: InstallState, confirm: () => Promise<boolean>, 
     stubs: { 'toggle-switch': true, 'router-link': true },
     mocks: {
       $confirm: confirm,
+      // 404 = a printer without /update/install: Control falls back to the socket call.
+      $httpClient: { post: vi.fn().mockResolvedValue(startAnswer) },
       $store: {
         dispatch: vi.fn(),
         getters: { 'version/hasUpdate': () => false },
@@ -313,6 +315,123 @@ describe('Settings in one layout', () => {
     await (wrapper.vm as any).install()
     expect(update).toHaveBeenCalledOnce()
     expect(update).toHaveBeenCalledWith('muonos')
+    wrapper.destroy()
+  })
+
+  it('KAN-9228: starts through the printer own route and does not use the socket when it answers', async () => {
+    const update = vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 200 })
+    await (wrapper.vm as any).install()
+    expect((wrapper.vm as any).$httpClient.post).toHaveBeenCalledWith('/server/aux/update/install', {}, expect.any(Object))
+    expect(update).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('KAN-9228: a knob request is not an install: shows the knob text and stays on the page', async () => {
+    const update = vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 200, data: { result: { consent_required: true, challenge_id: 'c1' } } })
+    const push = vi.spyOn((wrapper.vm as any).$router, 'push')
+    await (wrapper.vm as any).install()
+    expect(update).not.toHaveBeenCalled()
+    expect(push).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-tid="software-install-refusal"]').text()).toContain('Press the knob')
+    expect((wrapper.vm as any).knob.id).toBe('c1')
+    wrapper.destroy()
+  })
+
+  it('KAN-9228: after the press, "I pressed it" sends the challenge_id back and then goes to Updating', async () => {
+    vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 200, data: { result: { consent_required: true, challenge_id: 'c1' } } })
+    const vm = wrapper.vm as any
+    const push = vi.spyOn(vm.$router, 'push')
+    await vm.install()
+    vm.$httpClient.post.mockResolvedValue({ status: 200, data: { result: {} } })
+    await vm.knobPressed()
+    expect(vm.$httpClient.post).toHaveBeenLastCalledWith('/server/aux/update/install', { challenge_id: 'c1' }, expect.any(Object))
+    expect(push).toHaveBeenCalledOnce()
+    expect(vm.knob).toBeNull()
+    wrapper.destroy()
+  })
+
+  async function knobWaiting (consent: Record<string, unknown> = { consent_required: true, challenge_id: 'c1' }) {
+    vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 200, data: { result: consent } })
+    const vm = wrapper.vm as any
+    await vm.install()
+    return { wrapper, vm }
+  }
+
+  it('KAN-9228: "I pressed it" stays only for "not been accepted" (409) and a dropped connection', async () => {
+    const { wrapper, vm } = await knobWaiting()
+    vm.$httpClient.post.mockResolvedValue({ status: 409, data: { error: { message: 'Confirmation c1 has not been accepted at the printer yet.' } } })
+    await vm.knobPressed()
+    expect(vm.knob).not.toBeNull()
+    vm.$httpClient.post.mockRejectedValue(new Error('offline'))
+    await vm.knobPressed()
+    expect(vm.knob).not.toBeNull()
+    wrapper.destroy()
+  })
+
+  it.each([
+    [403, 'Refused at the printer'],
+    [409, 'Refusing to start an update while the printer is printing'],
+    [409, 'No such confirmation for an install; ask again.'],
+    [429, 'Too many confirmations'],
+    [503, 'Consent unavailable']
+  ])('KAN-9228: a %i (%s) ends the knob prompt', async (status, message) => {
+    const { wrapper, vm } = await knobWaiting()
+    vm.$httpClient.post.mockResolvedValue({ status, data: { error: { message } } })
+    await vm.knobPressed()
+    expect(vm.knob).toBeNull()
+    expect(wrapper.find('[data-tid="software-install-refusal"]').text()).toContain('Press Install again')
+    wrapper.destroy()
+  })
+
+  it('KAN-9228: "I pressed it" sends once while a request is in flight', async () => {
+    const { wrapper, vm } = await knobWaiting()
+    let release: (v: unknown) => void = () => undefined
+    vm.$httpClient.post.mockReset()
+    vm.$httpClient.post.mockReturnValue(new Promise(resolve => { release = resolve }))
+    const first = vm.knobPressed()
+    await vm.knobPressed()
+    expect(vm.$httpClient.post).toHaveBeenCalledOnce()
+    expect(vm.knobBusy).toBe(true)
+    release({ status: 200, data: {} })
+    await first
+    expect(vm.knobBusy).toBe(false)
+    wrapper.destroy()
+  })
+
+  it('KAN-9228: the knob prompt drops at expires_at, and a clock far off falls back to 2 minutes', async () => {
+    vi.useFakeTimers()
+    try {
+      const soon = await knobWaiting({ consent_required: true, challenge_id: 'c1', expires_at: Date.now() + 30_000 })
+      expect(soon.vm.knob).not.toBeNull()
+      vi.advanceTimersByTime(31_000)
+      expect(soon.vm.knob).toBeNull()
+      soon.wrapper.destroy()
+      const skewed = await knobWaiting({ consent_required: true, challenge_id: 'c2', expires_at: Date.now() - 3_600_000 })
+      vi.advanceTimersByTime(60_000)
+      expect(skewed.vm.knob).not.toBeNull()
+      vi.advanceTimersByTime(61_000)
+      expect(skewed.vm.knob).toBeNull()
+      skewed.wrapper.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('KAN-9228: a refused start says so and does not walk to the Updating page', async () => {
+    const update = vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a|account-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true), null, false, { status: 409, data: { error: { message: 'Not while printing' } } })
+    await (wrapper.vm as any).install()
+    expect(update).not.toHaveBeenCalled()
+    expect(wrapper.find('[data-tid="software-install-refusal"]').text()).toContain('Not started. Not while printing')
     wrapper.destroy()
   })
 
