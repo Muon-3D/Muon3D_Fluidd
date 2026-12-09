@@ -48,7 +48,7 @@ import { besideAddrs, connectInPlace, localFailure, ownPageUrl, LOCAL_ACCESS_BLO
 import { chooseRelay, clearRelayChoice, mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { connectByAddress, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
-import { isOpenableAddr, localRoute, mdnsHostFromName, type LocalRoute } from '@/services/muon-cloud/local-route'
+import { isOpenableAddr, localRoute, mdnsHostFromName, NOT_ON_NETWORK, type LocalRoute } from '@/services/muon-cloud/local-route'
 import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/muon-access/api'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { printerName } from '@/services/secure-origin'
@@ -99,6 +99,27 @@ function localRouteOf (e: DirectoryEntry): LocalRoute {
     nearbyChecked: discoveryState.cloudChecked,
     blockedByPage: !!discoveryState.blockedByPage
   })
+}
+
+/**
+ * Where Link to my account can reach the printer (I-880): the same resolution as Connect locally. The LAN probe's
+ * host, else the service's nearby entry, else the address of the local connection open now, else any route Connect
+ * locally can use. Null only when all of those fail.
+ */
+export function linkTargetOf (e: DirectoryEntry): { printerId: string, host: string } | null {
+  const id = idOf(e)
+  const printerId = e.row?.cloudId || (id ? nearbyOf(id)?.printerId : undefined) || e.cloud?.id || ''
+  // The address of the open local connection; an https one is kept whole so the dialog does not drop its scheme.
+  const live = e.active === 'local'
+    ? (e.saved ?? []).map(s => /^https:\/\//i.test(s.apiUrl) ? s.apiUrl.replace(/\/+$/, '') : hostOf(s.apiUrl)).find(Boolean) ?? ''
+    : ''
+  const host = e.host || live
+  if (printerId || host) return { printerId, host: host ?? '' }
+  // The route Connect locally would take names where the printer is: its secure name, or the address the page can open.
+  const route = localRouteOf(e)
+  if (route.kind === 'secure') return { printerId: '', host: route.name }
+  if (route.kind === 'page') return { printerId: '', host: route.host }
+  return route.kind === 'none' ? null : { printerId: '', host: '' }
 }
 
 /** The line under Connect locally: where it goes, or why it cannot. */
@@ -469,7 +490,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (ask) {
       actions.push(ask)
     } else if (e.linkedTo !== 'mine') {
-      actions.push({ id: 'link', label: 'Link to my account', icon: '$linkPrinter', disabled: !e.host, hint: e.host ? undefined : 'Not found on this network' })
+      const target = linkTargetOf(e)
+      actions.push({ id: 'link', label: 'Link to my account', icon: '$linkPrinter', disabled: !target, hint: target ? undefined : NOT_ON_NETWORK })
     }
     // Any route anyone can reach the printer by (KAN-2487): the account only decides the Muon3D one.
     actions.push(...routeActionsOf(e))
@@ -1001,10 +1023,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       this.accountDialog = true
       return
     }
-    const nearbyId = e.row?.cloudId ??
-      discoveryState.cloud.find(c => c.printerId === e.endpointId)?.printerId ?? ''
+    const target = linkTargetOf(e)
+    const nearbyId = target?.printerId ?? ''
     this.linkPrinterId = nearbyId
-    this.linkHost = nearbyId ? '' : (e.host ?? '')
+    this.linkHost = nearbyId ? '' : (target?.host ?? '')
     this.linkDialog = true
   }
 

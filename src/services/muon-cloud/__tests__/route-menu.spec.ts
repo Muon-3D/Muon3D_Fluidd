@@ -25,8 +25,9 @@ describe('route menu: the routes you are not on (KAN-2487)', () => {
   it('on Bluetooth: Muon3D and Locally', () => {
     expect(ids(facts({ live: 'ble' }))).toEqual(['connect-local', 'connect-cloud'])
   })
-  it('on the local network: Muon3D and Bluetooth', () => {
-    expect(ids(facts({ live: 'lan' }))).toEqual(['connect-cloud', 'connect-bluetooth'])
+  it('on the local network: Locally stays listed as the current route, then Muon3D and Bluetooth (I-881)', () => {
+    expect(ids(facts({ live: 'lan' }))).toEqual(['connect-local', 'connect-cloud', 'connect-bluetooth'])
+    expect(item(facts({ live: 'lan' }), 'connect-local')).toMatchObject({ label: 'Connected locally', disabled: true, hint: undefined })
   })
   it('on Muon3D: Locally and Bluetooth', () => {
     expect(ids(facts({ live: 'cloud' }))).toEqual(['connect-local', 'connect-bluetooth'])
@@ -34,8 +35,8 @@ describe('route menu: the routes you are not on (KAN-2487)', () => {
   it('not open: all three, so the main menu lists every route', () => {
     expect(ids(facts())).toEqual(['connect-local', 'connect-cloud', 'connect-bluetooth'])
   })
-  it('never offers the route it is already on', () => {
-    for (const live of ['lan', 'cloud', 'ble'] as const) {
+  it('never offers Muon3D or Bluetooth when it is already on that route', () => {
+    for (const live of ['cloud', 'ble'] as const) {
       expect(routeMenuItems(facts({ live })).map(i => i.route)).not.toContain(live)
     }
   })

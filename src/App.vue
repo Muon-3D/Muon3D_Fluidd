@@ -60,6 +60,8 @@
 
         <secure-address-banner />
 
+        <link-offer-banner />
+
         <update-banner v-if="showUpdateBanner" />
 
         <deletion-notice v-if="deletionCloudView" />
@@ -192,6 +194,7 @@ import { Globals } from '@/globals'
     DeletionBanner: () => import('@/components/account/DeletionBanner.vue'),
     BluetoothFallbackBanner: () => import('@/components/layout/BluetoothFallbackBanner.vue'),
     SecureAddressBanner: () => import('@/components/layout/SecureAddressBanner.vue'),
+    LinkOfferBanner: () => import('@/components/layout/LinkOfferBanner.vue'),
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
     ConnectionBanner,
     RecoveryBanner,

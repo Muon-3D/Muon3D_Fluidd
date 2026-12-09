@@ -5,8 +5,9 @@ import type { Route, RouteMode } from './route-choice'
 /**
  * Which ways in a printer's menus offer (KAN-2487, Jack 13 Nov).
  *
- * An explicit route omits itself while connected; Auto offers every route,
- * including its current transport, so the person can hold it explicitly.
+ * An explicit route omits itself while connected, except Connect locally, which
+ * stays listed as the current route, checked and not clickable (I-881); Auto offers
+ * every route, including its current transport, so the person can hold it explicitly.
  * Unavailable routes stay listed, greyed, with one line saying why.
  * Nothing here depends on who owns the printer: the account
  * only decides whether the Muon3D route is open to it.
@@ -50,16 +51,15 @@ export function bluetoothReason (ble: RouteMenuFacts['ble']): string | null {
 export function routeMenuItems (f: RouteMenuFacts): RouteMenuItem[] {
   const items: RouteMenuItem[] = []
   const held = f.mode === f.live ? f.live : null
-  if (held !== 'lan') {
-    items.push({
-      id: 'connect-local',
-      route: 'lan',
-      label: 'Connect locally',
-      icon: '$lan',
-      hint: f.local.hint || undefined,
-      disabled: !f.local.usable
-    })
-  }
+  // Held on the local route it stays in the list, as the current route, so the list does not change shape (I-881).
+  items.push({
+    id: 'connect-local',
+    route: 'lan',
+    label: held === 'lan' ? 'Connected locally' : 'Connect locally',
+    icon: held === 'lan' ? '$check' : '$lan',
+    hint: held === 'lan' ? undefined : f.local.hint || undefined,
+    disabled: held === 'lan' || !f.local.usable
+  })
   // A printer that is not on this account has no Muon3D route to offer: hide it rather than grey it out (Jack, 17 Nov).
   if (held !== 'cloud' && f.cloud.listed) {
     const reason = !f.cloud.online ? OFFLINE_IN_MUON3D : undefined

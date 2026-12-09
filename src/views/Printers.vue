@@ -992,7 +992,9 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     const actions = this.foundActions(e)
     const primary = actions.find(a => a.id === 'ask') ?? actions.find(a => a.id === 'link') ?? actions.find(a => a.id === 'connect')
     const routes = actions.filter(a => a.id === 'connect-local' || a.id === 'connect-bluetooth')
-    return primary ? [{ ...primary, label: primary.id === 'ask' ? 'Ask its owner' : 'Add' }, ...routes] : routes
+    // I-879 (b): a found printer that can be linked says Link, not Add.
+    const label = primary?.id === 'ask' ? 'Ask its owner' : primary?.id === 'link' ? 'Link' : 'Add'
+    return primary ? [{ ...primary, label }, ...routes] : routes
   }
 
   onDragOverNew () {

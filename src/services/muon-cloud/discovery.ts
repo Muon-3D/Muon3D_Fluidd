@@ -48,6 +48,8 @@ export interface LanLinkStatus {
     'unsupported' | 'unreachable' | string;
   account?: string;
   code?: string;
+  /** While in the `code` phase: when the code runs out, Unix seconds (the panel reads the same field). Null: none kept. */
+  expires_at?: number | null;
   message?: string;
 }
 
@@ -400,6 +402,24 @@ async function getJson (url: string, init: RequestInit = {}, timeout = PROBE_TIM
 
 function apiUrlFor (host: string) {
   return `http://${host}`
+}
+
+/**
+ * A printer at `host` that the LAN search did not list, for asking it for a code directly (KAN-9191): the address
+ * Connect locally would use, or its own secure name (served over HTTPS). Its name is filled in once it answers.
+ */
+export function lanPrinterAt (target: string): LanPrinter {
+  // A full address keeps its scheme and port; a bare host (with or without a port) is http, or https for a secure name.
+  const full = /^https?:\/\//i.test(target)
+  const host = full ? new URL(target).host : target
+  const secure = /\.muonlan\.net(:\d+)?$/i.test(host)
+  return {
+    host,
+    apiUrl: full ? new URL(target).origin : secure ? `https://${host}` : apiUrlFor(host),
+    name: host,
+    endpointId: null,
+    link: { phase: 'connecting' }
+  }
 }
 
 /**

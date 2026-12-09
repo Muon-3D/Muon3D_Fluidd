@@ -254,8 +254,8 @@ test.describe('signed in', () => {
     await expect(larch.getByTestId('bench-action-connect-local')).toBeEnabled()
     await expect(larch.getByTestId('bench-action-connect-bluetooth')).toBeEnabled()
     await expect(larch.locator('svg.pdraw')).toHaveClass(/pdraw--dim/)
-    // Not linked to anyone: Add, and it opens the link dialog for that printer.
-    await expect(larch.getByTestId('bench-action-link')).toHaveText('Add')
+    // Not linked to anyone: Link (I-879), and it opens the link dialog for that printer.
+    await expect(larch.getByTestId('bench-action-link')).toHaveText('Link')
     await larch.getByTestId('bench-action-link').click()
     await expect(page.getByRole('dialog')).toContainText('Link a printer to your account')
   })
