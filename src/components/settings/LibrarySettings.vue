@@ -163,12 +163,6 @@
             <b>{{ part.text }}</b>
           </div>
         </div>
-        <router-link
-          to="/library"
-          class="lib-set__link"
-        >
-          Open your Library
-        </router-link>
       </section>
 
       <div class="acct-gt">
@@ -430,14 +424,6 @@ export default class LibrarySettings extends Vue {
 
   .lib-set__bar--full {
     background: var(--m3d-warning) !important;
-  }
-
-  .lib-set__link {
-    align-self: flex-start;
-    margin-top: 12px;
-    color: var(--m3d-accent) !important;
-    font-size: 13px;
-    text-decoration: none;
   }
 
   .lib-set__off-head {

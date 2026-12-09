@@ -85,23 +85,6 @@
                 class="acct-menu__out"
               />
             </a>
-            <a
-              :href="consoleUrl('/library')"
-              target="_blank"
-              rel="noopener"
-              class="acct-menu__item"
-              role="menuitem"
-              @click="menu = false"
-            >
-              <frame-icon
-                name="library"
-                small
-              />Your Library<frame-icon
-                name="external"
-                small
-                class="acct-menu__out"
-              />
-            </a>
             <button
               type="button"
               class="acct-menu__item"
