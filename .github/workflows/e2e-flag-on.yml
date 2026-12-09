@@ -8,6 +8,7 @@ name: E2E flag-on
 on:
   workflow_dispatch:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - 'e2e/accounts/**'
       - 'e2e/year/**'
@@ -64,6 +65,7 @@ concurrency:
 jobs:
   flag-on:
     name: Playwright flag-on (accounts, year, first paint)
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 45
     env:
@@ -166,6 +168,7 @@ jobs:
 
   accounts-evidence:
     name: Accounts build evidence
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
     runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:
