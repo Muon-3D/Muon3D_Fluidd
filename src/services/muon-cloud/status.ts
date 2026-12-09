@@ -8,7 +8,7 @@
  * printer found on the network used to show only a word ("Printing") until
  * it was opened (14 Oct 2026).
  *
- * Imports nothing, so both callers can use it without a cycle.
+ * Imports only the pure filament-record reader (no store, no network), so both callers can use it without a cycle.
  */
 
 import { readFilamentRecord } from '@/services/control/filament-record'

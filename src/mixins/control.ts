@@ -392,7 +392,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    */
   setFilament (change: { material?: string, colour?: string | null }, source: 'user' | 'file' = 'user'): boolean {
     const record = readFilamentRecord(this.$store?.state?.printer?.printer?.save_variables?.variables)
-    const material = change.material ?? this.loadedMaterial?.name ?? record?.material ?? null
+    const material = change.material ?? this.loadedMaterial?.name ?? (record?.loaded ? record.material : null)
     if (!material) {
       EventBus.$emit('Pick a material first.', { type: 'error', timeout: 6000 })
       return false

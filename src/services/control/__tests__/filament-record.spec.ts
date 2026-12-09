@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MUON_CLEAR_FILAMENT, muonSetFilamentCommand, readFilamentRecord } from '../filament-record'
+import { muonSetFilamentCommand, readFilamentRecord } from '../filament-record'
 import { savedMaterialColour, savedMaterialName } from '../model'
 
 const rec = (over: Record<string, unknown> = {}) => ({ muon_filament: { v: 1, loaded: true, material: 'PLA', colour: '#E8A53B', name: 'Sunrise', brand: null, remaining_g: null, source: 'user', ...over } })
@@ -68,8 +68,5 @@ describe('muonSetFilamentCommand: the same patterns as the panel allowlist (PR #
     ['bad source', { material: 'PLA', source: 'cloud' as unknown as 'user' }]
   ])('refuses %s', (_n, over) => {
     expect(muonSetFilamentCommand({ source: 'user', ...over })).toBeNull()
-  })
-  it('clear takes no argument', () => {
-    expect(MUON_CLEAR_FILAMENT).toBe('MUON_CLEAR_FILAMENT')
   })
 })

@@ -70,6 +70,3 @@ export function muonSetFilamentCommand (args: { material: string, colour?: strin
   parts.push(`SOURCE=${args.source}`)
   return `MUON_SET_FILAMENT ${parts.join(' ')}`
 }
-
-/** MUON_CLEAR_FILAMENT: loaded=false, the material, colour and name are kept. It takes no argument. */
-export const MUON_CLEAR_FILAMENT = 'MUON_CLEAR_FILAMENT'

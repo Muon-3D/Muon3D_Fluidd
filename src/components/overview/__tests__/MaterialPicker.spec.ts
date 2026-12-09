@@ -244,6 +244,14 @@ describe('material picker (v3 storyboard)', () => {
       cleanup()
     })
 
+    it('after an unload (loaded=false) a colour-only change sends nothing and says to pick a material', () => {
+      const unloaded = { muon_filament: { v: 1, loaded: false, material: 'PETG', colour: '#2F63C6', name: null, source: 'user' } }
+      const { wrapper, send, cleanup } = setup(null, false, unloaded)
+      ;(wrapper.vm as unknown as { setLoadedColour: (c: string) => void }).setLoadedColour('#112233')
+      expect(send).not.toHaveBeenCalled()
+      cleanup()
+    })
+
     it('invalid input sends nothing', () => {
       const { wrapper, send, cleanup } = setup(null, false, record)
       const vm = wrapper.vm as unknown as { setLoadedMaterial: (c: unknown) => void }

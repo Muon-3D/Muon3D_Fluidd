@@ -84,9 +84,10 @@
                 <span
                   v-if="loaded.loaded && loaded.colour"
                   class="pp-dot"
+                  role="img"
+                  :aria-label="colourLabel(loaded.colour)"
                   :style="{ background: loaded.colour }"
                   data-tid="preprint-loaded-dot"
-                  aria-hidden="true"
                 />{{ material.left }}
               </span>
             </span>
@@ -114,11 +115,12 @@
               <span class="pp-chip__label">The file wants</span>
               <span class="pp-chip__val">
                 <span
-                  v-if="wantsColour"
+                  v-if="wantsColour && wants"
                   class="pp-dot"
+                  role="img"
+                  :aria-label="colourLabel(wantsColour)"
                   :style="{ background: wantsColour }"
                   data-tid="preprint-wants-dot"
-                  aria-hidden="true"
                 />{{ wantsText }}
               </span>
             </span>
@@ -140,6 +142,7 @@ import {
   type PreprintKey,
   type PreprintLoaded
 } from '@/services/jobs/preprint'
+import { colourName } from '@/services/control/model'
 
 let instanceCount = 0
 
@@ -185,7 +188,13 @@ export default class PrePrintChecklist extends Vue {
 
   /** With a colour dot, the "· any colour" tail would contradict it: the dot says the colour. */
   get wantsText (): string {
-    return this.wantsColour ? this.material.right.replace(/ · any colour$/, '') : this.material.right
+    return this.wantsColour && this.wants ? this.material.right.replace(/ · any colour$/, '') : this.material.right
+  }
+
+  /** A colour for a screen reader: its name from the list, else the hex. */
+  colourLabel (colour: string): string {
+    const name = colourName(colour)
+    return name && name !== 'Custom colour' ? name : colour
   }
 
   get material (): MaterialWords {
