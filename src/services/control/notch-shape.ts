@@ -209,50 +209,126 @@ export function deeperThan (a: XY, b: XY, outline: Outline, depth: number): Inte
   return capsuleGaps(a, b, outline, depth).gaps.filter(g => g.inside).map(g => g.iv)
 }
 
-/** A head inside the shape may take a way out whose length inside is at most this many times its depth (distance to the nearest edge). */
-const OUT_FACTOR = 2
+/** Float tolerance, mm, on distances and depths along a path (the geometry itself is exact). */
+const DELTA = 1e-9
 
-/** Band around an edge, mm, in which a head counts as touching it (inside or on it), whichever side float error puts it. */
-const EPS = 1e-6
+/** Travel, mm, a path may spend at its start's own level before it must be moving away (a grazing exit angle: DELTA / sin(angle)). */
+const LEVEL_TRAVEL = 1e-6
 
-/** Tolerance, mm, on "never deeper than the start": float error only. */
-const DEPTH_TOL = 1e-9
+/** Signed distance to the closed shape: negative (minus the depth) inside, 0 on an edge, positive outside. */
+function signedAt (p: XY, outline: Outline): number {
+  return pointInOutline(p, outline) ? -depthIn(p, outline) : distanceToShape(p, outline)
+}
 
-/** The distance from the shape must rise by this much (mm) within SLACK of travel: moving strictly away, not sliding along. */
-const GAIN = 1e-4
+type Quad = { lo: number, hi: number, A: number, B: number, C: number }
 
 /**
- * Travel, mm, a head may spend within GAIN of the shape while it starts moving away (a grazing exit angle). It is
- * travel along the edge's own band only: the depth rule below forbids going deeper than the start at all, so this
- * slack can never cut into the shape.
+ * Each edge's squared distance to the moving point a + t(b - a) is piecewise quadratic in t (the end discs and the
+ * middle strip). These are those pieces over [0, tMax], with the t at which the regime changes.
  */
-const SLACK = 0.5
+function quadPieces (a: XY, b: XY, c: XY, d: XY, tMax: number): Quad[] {
+  const vx = b[0] - a[0]
+  const vy = b[1] - a[1]
+  const ex = d[0] - c[0]
+  const ey = d[1] - c[1]
+  const len = Math.hypot(ex, ey)
+  const cuts = [0, tMax]
+  let x0 = 0
+  let xv = 0
+  let y0 = 0
+  let yv = 0
+  if (len > 0) {
+    const ux = ex / len
+    const uy = ey / len
+    x0 = (a[0] - c[0]) * ux + (a[1] - c[1]) * uy
+    xv = vx * ux + vy * uy
+    y0 = -(a[0] - c[0]) * uy + (a[1] - c[1]) * ux
+    yv = -vx * uy + vy * ux
+    if (xv !== 0) for (const edge of [0, len]) { const t = (edge - x0) / xv; if (t > 0 && t < tMax) cuts.push(t) }
+  }
+  cuts.sort((p, q) => p - q)
+  const out: Quad[] = []
+  for (let k = 1; k < cuts.length; k++) {
+    const lo = cuts[k - 1]
+    const hi = cuts[k]
+    if (hi <= lo) continue
+    const mid = (lo + hi) / 2
+    const x = x0 + xv * mid
+    if (len > 0 && x >= 0 && x <= len) out.push({ lo, hi, A: yv * yv, B: 2 * y0 * yv, C: y0 * y0 })
+    else {
+      const e = len > 0 && x > len ? d : c
+      const wx = a[0] - e[0]
+      const wy = a[1] - e[1]
+      out.push({ lo, hi, A: vx * vx + vy * vy, B: 2 * (vx * wx + vy * wy), C: wx * wx + wy * wy })
+    }
+  }
+  return out
+}
+
+/**
+ * The t in [0, tMax] where the shape's distance along the path can change direction: where a piece's squared distance
+ * is least, where two edges are equally near (the nearest edge changes) and where the regime changes. Between two
+ * consecutive such times the distance is monotone, so its values at these times say whether it is non-decreasing.
+ */
+function criticalTimes (a: XY, b: XY, outline: Outline, tMax: number): number[] {
+  const pieces: Quad[] = []
+  for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) pieces.push(...quadPieces(a, b, outline[j], outline[i], tMax))
+  const ts = new Set<number>([0, tMax])
+  for (const p of pieces) {
+    ts.add(p.lo)
+    ts.add(p.hi)
+    if (p.A > 0) { const t = -p.B / (2 * p.A); if (t > p.lo && t < p.hi) ts.add(t) }
+  }
+  for (let i = 0; i < pieces.length; i++) {
+    for (let j = i + 1; j < pieces.length; j++) {
+      const lo = Math.max(pieces[i].lo, pieces[j].lo)
+      const hi = Math.min(pieces[i].hi, pieces[j].hi)
+      if (hi <= lo) continue
+      const A = pieces[i].A - pieces[j].A
+      const B = pieces[i].B - pieces[j].B
+      const C = pieces[i].C - pieces[j].C
+      const roots: number[] = []
+      if (Math.abs(A) < 1e-18) { if (B !== 0) roots.push(-C / B) } else {
+        const disc = B * B - 4 * A * C
+        if (disc >= 0) { const sq = Math.sqrt(disc); roots.push((-B - sq) / (2 * A), (-B + sq) / (2 * A)) }
+      }
+      for (const t of roots) if (t > lo && t < hi) ts.add(t)
+    }
+  }
+  return [...ts].sort((p, q) => p - q)
+}
 
 /**
  * Is the straight move a-b only a way AWAY from the outline, for a head that starts inside it, on its edge or within
- * `pad` mm of it? Exact closed-set geometry (no sampling): touching, running along an edge and passing a vertex all
- * count, so nothing can slip between samples.
- * - The end must be farther than `pad` from the shape.
- * - A head outside the shape (g0 = its distance, above EPS): the path must never come nearer than g0 (exact least
- *   distance from the path to the edges), and the set of the path within g0 + GAIN of the shape must be one stretch
- *   from the start, no longer than SLACK: the distance rises at once, it does not slide along an edge.
- * - A head inside the shape or in its EPS band (depth h, 0 on the edge): the path may NEVER be deeper than h (exact:
- *   no stretch of it inside and farther than h + DEPTH_TOL from every edge), so a head on the edge gets no travel
- *   inside the shape at all and a deeper one never goes deeper. The set of the path within EPS + GAIN of the shape (or
- *   inside it) must also be one stretch from the start (no re-entry), no longer than OUT_FACTOR times h plus SLACK;
- *   after it the path stays farther than EPS + GAIN from the shape.
+ * `pad` mm of it? Exact closed-set geometry (touchSet, capsule intervals, critical times; no sampling).
+ *
+ * THE INVARIANT, for every start whose distance to the shape is <= pad (signed: negative inside):
+ *  1. the end is farther than `pad` from the shape;
+ *  2. the touch set at radius `pad` (inside the shape, or within `pad` of an edge) is ONE interval [0, t_exit] that
+ *     starts at the start: after t_exit the path stays beyond `pad`, it can never skim back into the margin;
+ *  3. along [0, t_exit] the signed distance is non-decreasing (checked exactly at every time it can change
+ *     direction): never deeper than the start, never nearer, and no dip after a rise;
+ *  4. it moves strictly away: it spends at most LEVEL_TRAVEL of travel at its start's own level, so it cannot slide
+ *     along an edge or hold a distance.
  */
 export function leavesOutline (a: XY, b: XY, outline: Outline, pad: number): boolean {
   if (distanceToShape(b, outline) <= pad) return false
   const length = Math.hypot(b[0] - a[0], b[1] - a[1])
-  const g0 = distanceToShape(a, outline)
-  const outside = g0 > EPS
-  const base = outside ? g0 : EPS
-  if (outside && segmentOutlineDistance(a, b, outline) < g0 - 1e-9) return false
-  const h = outside ? 0 : depthIn(a, outline)
-  if (!outside && deeperThan(a, b, outline, h + DEPTH_TOL).length > 0) return false
-  const set = touchSet(a, b, outline, base + GAIN)
-  if (set.length !== 1 || set[0][0] > 1e-12) return false
-  const allowed = SLACK + (outside ? 0 : OUT_FACTOR * h)
-  return set[0][1] < 1 && length * set[0][1] <= allowed
+  const single = (set: Interval[]) => set.length === 1 && set[0][0] <= 1e-12
+  // 2. one touch interval from the start, ending before the path does.
+  const touch = touchSet(a, b, outline, pad)
+  if (!single(touch) || touch[0][1] >= 1) return false
+  const tExit = touch[0][1]
+  // 3. the signed distance never decreases between the times it can change direction.
+  const at = (t: number): XY => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+  let prev = signedAt(a, outline)
+  for (const t of criticalTimes(a, b, outline, tExit)) {
+    const v = signedAt(at(t), outline)
+    if (v < prev - DELTA) return false
+    prev = Math.max(prev, v)
+  }
+  // 4. strictly away: the stretch at the start's own level is short.
+  const s0 = signedAt(a, outline)
+  const level = s0 < -DELTA ? deeperThan(a, b, outline, -s0 - DELTA) : touchSet(a, b, outline, Math.max(s0, 0) + DELTA)
+  return single(level) && length * level[0][1] <= LEVEL_TRAVEL
 }

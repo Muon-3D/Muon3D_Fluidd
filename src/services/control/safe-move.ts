@@ -369,10 +369,13 @@ export function planMove (
     // Full height, at any Z: a move may not end in the outcrop or cross it. A head already beside it may leave (it is not trapped).
     const start: [number, number] = [from.x, from.y]
     const end: [number, number] = [tx, ty]
-    if (full.some(o => nearOutline(end, o, pad))) return { ok: false, reason: OUTCROP_REFUSAL }
+    // A head already in or beside the outcrop that has no way out is told to home: homing is how it gets out.
+    const stuck = full.some(o => nearOutline(start, o, pad))
+    const refusal = { ok: false as const, reason: stuck ? `${OUTCROP_REFUSAL} If the head is stuck there, Home X and Y first.` : OUTCROP_REFUSAL }
+    if (full.some(o => nearOutline(end, o, pad))) return refusal
     // Per outline: a head in or beside it may only go away from it (closed-set test); otherwise the path must clear it by the margin.
     const bad = full.some(o => nearOutline(start, o, pad) ? !leavesOutline(start, end, o, pad) : pathNearOutline(start, end, o, pad))
-    if (bad) return { ok: false, reason: OUTCROP_REFUSAL }
+    if (bad) return refusal
   }
   if (!zHomed) {
     const touches = overNotch(noGo, tx, ty, pad) || (movesXY && pathCrossesNotch(noGo, [from.x, from.y], [tx, ty], pad))

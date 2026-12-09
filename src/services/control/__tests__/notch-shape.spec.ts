@@ -219,6 +219,96 @@ describe('the planner keeps out of the real outline, and Klipper\'s rectangle st
     }
   })
 
+  it('refuses a head that leaves and then skims back into the margin (fourth review)', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    const moves: Array<[number, number, number, number]> = [
+      [102.409, 7.695, 140.495, 19.921], // 14.2 mm inside the margin, passes 0.00015 mm from vertex 112.515,10.939
+      [127.117, 7.299, 88.472, 17.622], // 0.0003 mm from 113.448,10.95
+      [125.945, 7.359, 66.939, 24.319], // 0.0014 mm
+      [102.3255, 8.188, 140, 20.6] // starts 0.5 mm out, dips back to 0.576 mm
+    ]
+    for (const z of [1, 50]) {
+      for (const cfg of [noGo, bare]) {
+        for (const [x0, y0, x1, y1] of moves) {
+          expect(planMove({ x: x0, y: y0, z }, { x: x1, y: y1, z }, cfg, LIMITS).ok, `(${x0},${y0}) to (${x1},${y1}) Z ${z}`).toBe(false)
+        }
+      }
+      expect(leavesOutline([102.409, 7.695], [140.495, 19.921], M1_CUTTER_OUTLINE, 2)).toBe(false)
+    }
+  })
+
+  it('tells a head with no way out to Home first', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    for (const [x, y] of [[113, 5], [96, -0.3]] as const) {
+      const plan = planMove({ x, y, z: 50 }, { x: x + 5, y: y + 0.5, z: 50 }, bare, LIMITS)
+      expect(plan.ok).toBe(false)
+      if (!plan.ok) expect(plan.reason).toMatch(/Home X and Y first/)
+    }
+    // A head that was never near it is not told to home.
+    const far = planMove({ x: 150, y: 3, z: 50 }, { x: 132, y: 3, z: 50 }, bare, LIMITS)
+    if (!far.ok) expect(far.reason).not.toMatch(/Home X and Y first/)
+  })
+
+  it('property: from inside, on the edge and in the margin, a planned path never falls back into the margin after leaving it, nor below its start (exact reference)', () => {
+    const bare = readNoGo({}, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) as NoGoConfig
+    let seed = 1357911
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296 }
+    const outline = M1_CUTTER_OUTLINE
+    const edgeDist = (p: [number, number]) => { let d = Infinity; for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) d = Math.min(d, distToSegment(p, outline[j], outline[i])); return d }
+    // Per edge the distance to a moving point is convex in t, so a ternary search gives its exact least value on a path.
+    const pathMin = (a: [number, number], b: [number, number]) => {
+      let m = Infinity
+      for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+        const f = (t: number) => distToSegment([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], outline[j], outline[i])
+        let lo = 0
+        let hi = 1
+        for (let k = 0; k < 120; k++) { const m1 = lo + (hi - lo) / 3; const m2 = hi - (hi - lo) / 3; if (f(m1) < f(m2)) hi = m2; else lo = m1 }
+        m = Math.min(m, f(lo), f(hi), f(0), f(1))
+      }
+      return m
+    }
+    const lerp = (a: [number, number], b: [number, number], t: [number][0]): [number, number] => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+    const starts: Array<[number, number]> = []
+    for (let i = 0; i < 700; i++) starts.push([92 + rnd() * 48, -1 + rnd() * 14])
+    for (let i = 0, j = outline.length - 1; i < outline.length; j = i++) {
+      const [p, q] = [outline[j], outline[i]]
+      for (const t of [0, 0.3, 0.7]) for (const off of [0, 1e-7, -1e-7, 0.001, -0.001]) starts.push([p[0] + (q[0] - p[0]) * t + off, p[1] + (q[1] - p[1]) * t - off])
+    }
+    let planned = 0
+    for (const a of starts) {
+      const inside = pointInOutline(a, outline)
+      const g0 = inside ? 0 : edgeDist(a)
+      if (g0 > 2 + 1e-9) continue
+      const h0 = inside ? edgeDist(a) : 0
+      for (let k = 0; k < 10; k++) {
+        const ang = rnd() * 2 * Math.PI
+        const dist = 3 + rnd() * 45
+        const b: [number, number] = [a[0] + Math.cos(ang) * dist, a[1] + Math.sin(ang) * dist]
+        const plan = planMove({ x: a[0], y: a[1], z: 50 }, { x: b[0], y: b[1], z: 50 }, bare, LIMITS)
+        if (!plan.ok) continue
+        planned++
+        let at = a
+        for (const st of plan.steps) {
+          if (st.X === undefined || st.Y === undefined) continue
+          const next: [number, number] = [st.X, st.Y]
+          // Never below the start's distance (outside/margin start: exact; inside start: never deeper, by a fine sample).
+          if (!inside) expect(pathMin(at, next), `(${at}) to (${next}) fell below its start ${g0}`).toBeGreaterThanOrEqual(g0 - 1e-6)
+          else {
+            const n = Math.ceil(Math.hypot(next[0] - at[0], next[1] - at[1]) / 0.004)
+            for (let q = 0; q <= n; q++) { const pt = lerp(at, next, q / n); if (pointInOutline(pt, outline)) expect(edgeDist(pt)).toBeLessThanOrEqual(h0 + 0.0025) }
+          }
+          // After the path first exceeds the margin (by 1 um), it never comes back to it: exact on the rest of the path.
+          const n2 = Math.ceil(Math.hypot(next[0] - at[0], next[1] - at[1]) / 0.002)
+          let ts = -1
+          for (let q = 0; q <= n2; q++) { const pt = lerp(at, next, q / n2); if (!pointInOutline(pt, outline) && edgeDist(pt) > 2.001) { ts = q / n2; break } }
+          if (ts >= 0) expect(pathMin(lerp(at, next, ts), next), `(${at}) to (${next}) skims back after leaving`).toBeGreaterThan(2 - 1e-6)
+          at = next
+        }
+      }
+    }
+    expect(planned).toBeGreaterThan(100)
+  })
+
   it('a deeper start never goes deeper: moving toward the middle is refused, straight out still goes', () => {
     expect(leavesOutline([113, 5], [113, 2], M1_CUTTER_OUTLINE, 2)).toBe(false)
     expect(leavesOutline([113, 8], [113, 40], M1_CUTTER_OUTLINE, 2)).toBe(true)
