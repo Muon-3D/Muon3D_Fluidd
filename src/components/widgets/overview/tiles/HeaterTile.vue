@@ -7,65 +7,32 @@
     :tone="status.tone"
     :open="open"
     :locked="locked"
-    :class="{ ht: true, [`ht--${size}`]: true, 'ht--disconnected': disconnected }"
+    :class="{ ht: true, [`ht--${size}`]: true, 'ht--disconnected': disconnected, 'ht--heating': thermalState === 'heating', 'ht--cooling': thermalState === 'cooling', 'ht--hl': targetHighlighted }"
     @toggle="toggle"
   >
-    <span
-      class="ot__value"
-      data-tid="heater-value"
-    >{{ valueText }}<small v-if="targetText">/ {{ targetText }}</small></span>
-    <span
-      v-if="heater && !disconnected"
-      class="ot__bar"
-    ><i :style="{ width: `${Math.round(barFraction * 100)}%` }" /></span>
-    <heater-sparkline
-      v-if="size !== 'S' && heater && !disconnected"
-      class="ht__spark"
-      :series="seriesKey"
-      fill
-    />
-    <span
-      v-if="size === 'M' && heater && !disconnected"
-      class="hp__presets ht__inline"
-      role="group"
-      :aria-label="`${name} presets`"
-      data-tid="heater-inline-presets"
-    >
-      <button
-        v-for="m in presetChoices"
-        :key="m.name"
-        type="button"
-        class="hp__preset"
-        :class="{ 'hp__preset--on': Math.round(heater.target) === m.temp }"
-        :disabled="!controlReady"
-        @click.stop="setHeater(heater, m.temp)"
-      >
-        {{ m.name }} {{ m.temp }}
-      </button>
-      <button
-        type="button"
-        class="hp__preset"
-        :disabled="!controlReady"
-        @click.stop="setHeater(heater, 0)"
-      >
-        Off
-      </button>
-    </span>
-
-    <template #popover>
+    <template #after>
       <div
-        :key="panelTarget"
-        class="hp"
-        :class="{ 'hp--hl': targetHighlighted }"
+        class="ht__body"
+        data-tid="heater-body"
+        @click="onBodyClick"
         @focusin="targetHighlighted = false"
       >
-        <div class="hp__card hp__card--read">
-          <div class="hp__top">
-            <span class="hp__now">{{ nowText }}<small>now</small></span>
+        <div class="ht__row">
+          <span
+            class="ot__value ht__now"
+            data-tid="heater-value"
+          >{{ valueText }}</span>
+          <template v-if="heater && !disconnected">
+            <span
+              class="ht__arrow"
+              aria-hidden="true"
+              data-tid="heater-arrow"
+            />
             <template v-for="context in [panelTarget]">
               <number-field
                 :key="context"
-                :value="heater ? Math.round(heater.target) : null"
+                class="ht__target"
+                :value="Math.round(heater.target)"
                 unit="°"
                 :label="`${name} target`"
                 :min="0"
@@ -74,7 +41,54 @@
                 @change="commitTarget(context, $event)"
               />
             </template>
-          </div>
+          </template>
+        </div>
+        <span
+          v-if="heater && !disconnected"
+          class="ot__bar"
+        ><i :style="{ width: `${Math.round(barFraction * 100)}%` }" /></span>
+        <heater-sparkline
+          v-if="size !== 'S' && heater && !disconnected"
+          class="ht__spark"
+          :series="seriesKey"
+          fill
+        />
+        <span
+          v-if="size === 'M' && heater && !disconnected"
+          class="hp__presets ht__inline"
+          role="group"
+          :aria-label="`${name} presets`"
+          data-tid="heater-inline-presets"
+        >
+          <button
+            v-for="m in presetChoices"
+            :key="m.name"
+            type="button"
+            class="hp__preset"
+            :class="{ 'hp__preset--on': Math.round(heater.target) === m.temp }"
+            :disabled="!controlReady"
+            @click.stop="setHeater(heater, m.temp)"
+          >
+            {{ m.name }} {{ m.temp }}
+          </button>
+          <button
+            type="button"
+            class="hp__preset"
+            :disabled="!controlReady"
+            @click.stop="setHeater(heater, 0)"
+          >
+            Off
+          </button>
+        </span>
+      </div>
+    </template>
+
+    <template #popover>
+      <div
+        :key="panelTarget"
+        class="hp"
+      >
+        <div class="ot__rows hp__card">
           <div
             class="hp__presets"
             role="group"
@@ -103,8 +117,6 @@
               Off
             </button>
           </div>
-        </div>
-        <div class="ot__rows hp__card">
           <button
             type="button"
             class="ot__row"
@@ -248,8 +260,12 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
     return this.heater && !this.disconnected ? `${this.heater.temperature.toFixed(1)}°` : '—'
   }
 
-  get nowText (): string { return this.heater ? `${this.heater.temperature.toFixed(1)}°` : '—' }
-  get targetText (): string { return this.heater && !this.disconnected && this.heater.target ? `${Math.round(this.heater.target)}°` : '' }
+  /** 'heating' or 'cooling' only outside the deadband (HEATER_DEADBAND_C), so sensor noise never flickers the colour. */
+  get thermalState (): 'heating' | 'cooling' | '' {
+    if (this.disconnected || !this.reading) return ''
+    return this.reading.status === 'heating' || this.reading.status === 'cooling' ? this.reading.status : ''
+  }
+
   get barFraction (): number { return this.reading?.progress ?? 0 }
 
   /** The materials that say a temperature for this heater. */
@@ -270,6 +286,21 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
   toggleGraph () {
     const selected = (this.$store.getters['charts/getSelectedLegends'] ?? {}) as Record<string, boolean>
     this.$store.dispatch('charts/saveSelectedLegends', { ...selected, [this.seriesKey]: !this.onGraph })
+  }
+
+  /** A press anywhere on the tile body (not on a control) opens the popup and puts the cursor in the target box (KAN-9460). */
+  onBodyClick (event: MouseEvent) {
+    if ((event.target as HTMLElement).closest('button, input, a, label')) return
+    if (this.locked) return
+    if (!this.open) this.open = true
+    else if (this.shouldAutofocusTarget()) this.$nextTick(() => this.focusInline())
+  }
+
+  focusInline () {
+    const input = this.$el.querySelector<HTMLInputElement>('.ht__target input')
+    if (!input) return
+    input.focus()
+    input.select()
   }
 
   toggle () { if (!this.locked) this.open = !this.open }
@@ -303,7 +334,7 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
     this.targetHighlighted = false
     if (!open) return
     this.$nextTick(() => {
-      const input = this.$el.querySelector<HTMLInputElement>('.hp .numfield input')
+      const input = this.$el.querySelector<HTMLInputElement>('.ht__target input')
       if (!input) return
       if (this.shouldAutofocusTarget()) {
         input.focus()
@@ -325,19 +356,31 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
 .ht__spark { display: block; margin-top: 6px; }
 @media (max-width: 599px) { .ht .ot__state { display: none; } }
 .ht--disconnected { outline: 1px solid var(--m3d-danger); outline-offset: -1px; }
-.hp__top { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-.hp__top .numfield { min-width: 0; flex: 0 1 auto; max-width: 100%; }
-.hp--hl .numfield input { background: var(--m3d-accent-soft, rgba(125, 211, 200, 0.28)); border-radius: 6px; }
-.hp__now { min-width: 0; font-family: var(--m3d-font-rounded); font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.hp__now { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@media (max-width: 1100px) { .hp__card--read { gap: 6px; padding: 8px 10px; } .hp__now { font-size: 22px; } .hp__now small { display: none; } }
-.hp__now small { margin-left: 6px; color: var(--m3d-text-muted); font-size: 12px; font-weight: 500; }
+/* KAN-9460: one row in the tile, current -> [target box]; red while heating, blue while cooling (outside the deadband). */
+.ht { --ht-hot: var(--m3d-danger); --ht-cool: #5aa9ff; --ht-c: var(--m3d-text-muted); }
+.theme--light .ht { --ht-cool: #1f6fd1; }
+.ht--heating { --ht-c: var(--ht-hot); }
+.ht--cooling { --ht-c: var(--ht-cool); }
+.ht__body { display: flex; flex-direction: column; gap: 8px; min-width: 0; cursor: text; }
+.ht__row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ht__now { flex: 0 1 auto; min-width: 0; }
+.ht--heating .ht__now, .ht--cooling .ht__now { color: var(--ht-c); }
+.ht__target { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.ht--hl .ht__target input { background: var(--m3d-accent-soft, rgba(125, 211, 200, 0.28)); border-radius: 6px; }
+.ht__arrow { flex: 0 0 auto; width: 34px; height: 14px; clip-path: polygon(0 33%, 68% 33%, 68% 6%, 100% 50%, 68% 94%, 68% 67%, 0 67%); background: color-mix(in srgb, var(--m3d-text-muted) 30%, transparent); }
+.ht--heating .ht__arrow, .ht--cooling .ht__arrow {
+  background:
+    linear-gradient(135deg, var(--ht-c) 25%, transparent 25% 50%, var(--ht-c) 50% 75%, transparent 75%) 0 0 / 14px 14px,
+    color-mix(in srgb, var(--ht-c) 28%, transparent);
+  animation: ht-stripes 0.9s linear infinite;
+}
+.ht--cooling .ht__arrow { animation-direction: reverse; }
+@keyframes ht-stripes { to { background-position: 14px 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { .ht--heating .ht__arrow, .ht--cooling .ht__arrow { animation: none; } }
 .ht__inline { margin-top: 8px; }
 .hp__presets { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; border-radius: 16px; background: var(--m3d-surface-2); }
 .hp__preset { flex: 1 1 auto; min-height: 32px; padding: 0 10px; border-radius: 12px; color: var(--m3d-text-muted); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .hp__preset:disabled { opacity: 0.45; cursor: default; }
-.hp__card--read .hp__presets { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-.hp__card--read .hp__preset { flex: 0 0 auto; }
 .hp__preset--on { background: var(--m3d-accent); color: var(--m3d-on-accent, #00201e); }
 /* KAN-9252: the popup over the tile is no bigger than the tile (current and target, the presets), and the options sit in their own card under it. On a phone it is anchored to the tile and scrolls with the page. */
 .ht .ot__pop { scroll-margin-bottom: 96px; width: 100%; max-width: 100%; padding: 0; gap: 8px; box-sizing: border-box; background: none; box-shadow: none; border-radius: 0; }
