@@ -15,7 +15,14 @@ const MANAGED_CONSOLE_PATHS = new Set<string>([
   '/account/reset-password'
 ])
 
+// The new-printer start page (KAN-9303, frame 2.22f): /printers/new/{id}. A
+// new printer has no printer page yet, so it draws its own header, not the
+// printer shell. `new` is a fixed word here, never a printer slug.
+const NEW_PRINTER_PREFIX = '/printers/new/'
+
 export function isManagedConsolePath (path: string): boolean {
+  const trimmed = path.replace(/\/+$/, '')
+  if (trimmed.startsWith(NEW_PRINTER_PREFIX) && trimmed.length > NEW_PRINTER_PREFIX.length) return true
   // Vue Router accepts a trailing slash on these routes. The shell must use
   // the same classification or it draws the printer watermark over sign-in.
   return MANAGED_CONSOLE_PATHS.has(path.replace(/\/+$/, '') || '/')

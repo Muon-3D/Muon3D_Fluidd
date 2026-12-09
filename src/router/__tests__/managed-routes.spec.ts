@@ -31,6 +31,26 @@ describe('Muon3D account routes', () => {
     expect(typeof (loaded as Promise<unknown>).then).toBe('function')
   })
 
+  test.each([
+    ['/printers/new/4f2k', undefined],
+    ['/printers/new/4f2k?from=hotspot', 'hotspot']
+  ])('%s resolves to the lazy new-printer start page with no printer connection (KAN-9303)', (path, from) => {
+    const route = router.resolve(path).route
+
+    expect(route.name).toBe('new-printer')
+    expect(route.params.id).toBe('4f2k')
+    expect(route.query.from).toBe(from)
+    expect(route.matched[0].meta.printerIndependent).toBe(true)
+    const component = route.matched[0].components.default as { cid?: number } & (() => unknown)
+    expect(component.cid).toBeUndefined()
+    expect(typeof (component() as Promise<unknown>).then).toBe('function')
+  })
+
+  it("keeps the literal path '/printers/new/:id', which MuonOS greps the build for (KAN-9476)", () => {
+    const route = router.resolve('/printers/new/4f2k').route
+    expect(route.matched[0].path).toBe('/printers/new/:id')
+  })
+
   it('sends the old fleet address to Printers, which holds the fleet now', () => {
     expect(router.resolve('/fleet').route.name).toBe('Printers')
   })

@@ -487,6 +487,23 @@ const routes: Array<RouteConfig> = [
     }
   },
   {
+    // The start of set-up for a printer that is not set up yet (KAN-9303,
+    // frame 2.22f). `id` is the printer's 4-hex identity suffix (Moonraker
+    // /server/muon/identity, as in "Boxwood · 367A"), lowercased, compared
+    // case-insensitively. `?from=hotspot` marks arrival through the printer's
+    // own hotspot (KAN-9302 builds on it).
+    // MuonOS (KAN-9476) greps the built dist for the literal string
+    // `printers/new/:id` to switch its hotspot redirect on: keep the path one
+    // literal, never built by concatenation or from split constants.
+    path: '/printers/new/:id',
+    name: 'new-printer',
+    component: () => import('@/views/NewPrinter.vue'),
+    props: route => ({ id: route.params.id, from: route.query.from }),
+    meta: {
+      printerIndependent: true
+    }
+  },
+  {
     // The slicer works with no printer too (export only).
     path: '/slice',
     name: 'Slice (no printer)',
