@@ -192,12 +192,10 @@ test.describe('Connect locally by address when the secure name is blocked', () =
     // The first button is the printer's page, the second Bluetooth.
     await expect(page.getByTestId('route-problem').locator('button').first()).toHaveAttribute('data-tid', 'route-choice-open-page')
     expect(await lanAsks(page)).toEqual([])
-    // KAN-3935: the printer serves its own page on its secure name, which an https tab can load; an http address never does.
-    await context.route(`https://${SECURE}/**`, route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>printer</title>' }))
     const opened = context.waitForEvent('page')
     await page.getByTestId('route-choice-open-page').click()
     const popup = await opened
-    await popup.waitForURL(`https://${SECURE}/boxwood-367a`)
+    await popup.waitForURL(`http://${IP}/boxwood-367a`)
     await expect(page).toHaveURL(`${HOSTED}/`)
   })
 

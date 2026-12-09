@@ -35,9 +35,11 @@ beforeEach(() => {
   store.state.config.apiUrl = ''
   cloudState.printers = []
   printerPagesState.reason = null
+  discoveryState.cloudChecked = true
 })
 afterEach(() => {
   discoveryState.cloud = []
+  discoveryState.cloudChecked = true
   store.state.config.instances = []
   localStorage.clear()
 })
@@ -51,11 +53,36 @@ describe('openPrinterAt on the https page', () => {
     expect(openers.activateLocalPrinter).not.toHaveBeenCalled()
   })
 
+  it('waits for the nearby list of the service before it decides (a slow service)', async () => {
+    discoveryState.cloud = []
+    discoveryState.cloudChecked = false
+    const opened = openPrinterAt(slugForInstance(stale()))
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(inPlace.connect).not.toHaveBeenCalled()
+    beside(NAME)
+    discoveryState.cloudChecked = true
+    await expect(opened).resolves.toBe(true)
+    expect(inPlace.connect).toHaveBeenCalledWith(expect.objectContaining({ name: NAME }))
+  })
+
+  it('a list that lands after the wait, with a secure name, retries once over it', async () => {
+    discoveryState.cloud = []
+    discoveryState.cloudChecked = true
+    await expect(openPrinterAt(slugForInstance(stale()))).resolves.toBe(false)
+    expect(inPlace.connect).not.toHaveBeenCalled()
+    beside(NAME)
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(inPlace.connect).toHaveBeenCalledTimes(1)
+  })
+
   it('still refuses the stale http address when the service has no secure name for it', async () => {
     beside(null)
     await expect(openPrinterAt(slugForInstance(stale()))).resolves.toBe(false)
     expect(inPlace.connect).not.toHaveBeenCalled()
     expect(openers.activateLocalPrinter).not.toHaveBeenCalled()
+    // The page is waiting for a name that may still land: let it, so no watcher outlives the test.
+    beside(NAME)
+    await new Promise(resolve => setTimeout(resolve, 50))
   })
 
   it('says why when the name did not answer although the service puts the printer beside this browser', async () => {

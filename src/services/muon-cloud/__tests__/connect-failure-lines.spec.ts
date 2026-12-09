@@ -56,7 +56,7 @@ describe('moveSavedTo', () => {
     discoveryState.cloud = [{ printerId: ID, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: ['192.168.137.44'], secureName: NAME }]
     store.state.config.instances = [
       { name: 'a', apiUrl: 'http://10.9.9.9', socketUrl: 'ws://10.9.9.9/websocket', active: true, endpointId: ID },
-      { name: 'b', apiUrl: 'http://192.168.137.44', socketUrl: 'ws://192.168.137.44/websocket', active: false },
+      { name: 'Muon3D', apiUrl: 'http://192.168.137.44', socketUrl: 'ws://192.168.137.44/websocket', active: false },
       { name: 'c', apiUrl: 'http://10.1.1.1', socketUrl: 'ws://10.1.1.1/websocket', active: false, endpointId: 'other' }
     ]
     moveSavedTo({ name: 'Newt', apiUrl: `https://${NAME}`, socketUrl: `wss://${NAME}/websocket`, active: true }, ID)
@@ -68,9 +68,10 @@ describe('moveSavedTo', () => {
 })
 
 describe('ownPageUrl (KAN-3935)', () => {
-  it('is the printer page on its secure name when the service gives one, else the http address as before', () => {
+  it('is the http address when the name did not resolve, and the secure name only for a refused permission', () => {
     discoveryState.cloud = [{ printerId: ID, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: ['192.168.137.44'], secureName: NAME }]
-    expect(ownPageUrl(ID)).toBe(`https://${NAME}/newt-ead9`)
+    expect(ownPageUrl(ID)).toBe('http://192.168.137.44/newt-ead9')
+    expect(ownPageUrl(ID, true)).toBe(`https://${NAME}/newt-ead9`)
     discoveryState.cloud = [{ printerId: ID, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: ['192.168.137.44'], secureName: null }]
     expect(ownPageUrl(ID)).toBe('http://192.168.137.44/newt-ead9')
   })

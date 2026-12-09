@@ -314,6 +314,42 @@ function besideSecureName (id: string | null | undefined): string | null {
   return secureNameOf({ secure_name: beside?.secureName })
 }
 
+/** The longest a deep link waits for the service's nearby list before it decides (KAN-9478). */
+export const NEARBY_WAIT_MS = 5000
+const watcher = new Vue()
+
+/** Resolves once the service's nearby list has been read, or after `ms`: a slow service never holds the page for good. */
+export function nearbyKnown (ms = NEARBY_WAIT_MS): Promise<void> {
+  if (discoveryState.cloudChecked) return Promise.resolve()
+  return new Promise(resolve => {
+    const done = () => { stop(); clearTimeout(timer); resolve() }
+    const stop = watcher.$watch(() => discoveryState.cloudChecked, checked => { if (checked) done() })
+    const timer = setTimeout(done, ms)
+  })
+}
+
+/** The nearby list landed late with a secure name for a printer the page is stuck on: open it over that, once. */
+function retryWhenNearbyLands (slug: string, id: string | null | undefined, label: string): void {
+  if (!id) return
+  const stop = watcher.$watch(() => besideSecureName(id), name => {
+    if (!name) return
+    stop()
+    clearTimeout(timer)
+    if (!isActiveSlug(slug)) openOverSecureName(id, label).catch(() => {})
+  })
+  const timer = setTimeout(stop, 60_000)
+}
+
+/**
+ * Retry on the connecting screen: the secure name first for a saved printer held at an http address, waiting for the
+ * service's list as the deep link does. False when there is no secure name to try.
+ */
+export async function retryOverSecureName (instance: InstanceConfig | null | undefined): Promise<boolean> {
+  if (!instance?.endpointId || !mayTrySecureName() || !/^http:/i.test(instance.apiUrl)) return false
+  await nearbyKnown()
+  return openOverSecureName(instance.endpointId, instance.name)
+}
+
 /**
  * On the https page, a printer the service puts beside this browser opens in place over its secure name (KAN-9478).
  * False when it has none, or the name did not answer: `printerPagesState.reason` then says why where the browser can tell.
@@ -375,8 +411,12 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
       // connected this printer by this very address (its secure name did not resolve), so a reload or a deep link
       // reconnects the same way.
       if (location.protocol === 'https:' && /^http:/i.test(target.instance.apiUrl) && !connectedByAddress(target.instance.endpointId, hostnameOf(target.instance.apiUrl))) {
-        // KAN-9478: the service puts it beside this browser with a secure name: that is its fresher address.
-        return await openOverSecureName(target.instance.endpointId, target.instance.name)
+        // KAN-9478: the service puts it beside this browser with a secure name: that is its fresher address. The
+        // list may not have landed yet (a deep link or a reload asks for it at the same time): wait for it.
+        await nearbyKnown()
+        const opened = await openOverSecureName(target.instance.endpointId, target.instance.name)
+        if (!opened && !besideSecureName(target.instance.endpointId)) retryWhenNearbyLands(target.slug, target.instance.endpointId, target.instance.name)
+        return opened
       }
       return await openers.activateLocalPrinter(target.instance)
     }

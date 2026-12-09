@@ -75,4 +75,31 @@ describe('a saved printer does not hide what the service finds beside this brows
     expect(savedIsBeside(inst('http://muon-newt-ead9.local'), CUTTER_NEAR)).toBe(false)
     expect(savedIsBeside(inst('http://10.9.9.9', { endpointId: CUTTER }), NEWT_NEAR)).toBe(false)
   })
+
+  it('DHCP reuse: Newt saved at the address Cutter has now stays Newt; Cutter keeps its own row', () => {
+    const d = dir([inst('http://192.168.137.101', { name: 'Newt ead9' })])
+    const newt = d.local.find(e => e.name === 'Newt ead9')
+    expect(newt?.saved).toHaveLength(1)
+    expect(newt?.saved[0].apiUrl).toBe('http://192.168.137.101')
+    expect(newt?.endpointId).not.toBe(CUTTER)
+    const cutter = [...d.cloud, ...d.local, ...d.found].filter(e => e.endpointId === CUTTER)
+    expect(cutter).toHaveLength(1)
+    expect(cutter[0].section).toBe('found')
+  })
+
+  it('DHCP reuse with Newt not beside the browser: its entry is no printer beside it, and Cutter and Bradawl still list', () => {
+    const d = dir([inst('http://192.168.137.101', { name: 'Newt ead9' })], { cloudNearby: [CUTTER_NEAR, BRADAWL_NEAR] })
+    expect(d.local).toHaveLength(1)
+    expect(d.local[0].endpointId).toBeNull()
+    expect(d.local[0].beside).toBeUndefined()
+    expect(d.found.map(e => e.endpointId).sort()).toEqual([BRADAWL, CUTTER].sort())
+  })
+
+  it('a name that contradicts the nearby printer blocks an address match; a missing or agreeing name does not', () => {
+    expect(savedIsBeside(inst('http://192.168.137.101', { name: 'Newt ead9' }), CUTTER_NEAR)).toBe(false)
+    expect(savedIsBeside(inst('http://muon-cutter-1a2b.local', { name: 'Newt ead9' }), CUTTER_NEAR)).toBe(false)
+    expect(savedIsBeside(inst('http://192.168.137.101', { name: 'Muon3D' }), CUTTER_NEAR)).toBe(true)
+    expect(savedIsBeside(inst('http://192.168.137.101', { name: '' }), CUTTER_NEAR)).toBe(true)
+    expect(savedIsBeside(inst('http://192.168.137.101', { name: 'Cutter' }), CUTTER_NEAR)).toBe(true)
+  })
 })

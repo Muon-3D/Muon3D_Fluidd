@@ -759,7 +759,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // primary choice is the printer's own page on this network, opened only by this click, in a new tab.
     const onNetwork = why === 'rebinding' || (why === 'blocked' && !!besideAddrs(idOf(e)).length)
     if (onNetwork) {
-      this.routeProblemUrl = ownPageUrl(idOf(e))
+      this.routeProblemUrl = ownPageUrl(idOf(e), why === 'blocked')
       choices.push({ id: 'open-page', label: `Open ${e.name} on this network` })
     }
     const bluetooth = why === 'elsewhere' ? !!e.nearby : !!(e.nearby || idOf(e))

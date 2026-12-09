@@ -62,7 +62,7 @@ describe('Connect locally for a nearby printer that is not on the account', () =
     await methods.connectLocalFromHostedPage.call(c, found, (methods.localRouteFor as Fn).call(c, found), false)
     expect(c.askMuonLocal).toBe(false)
     expect(c.routeProblem?.choices[0]).toMatchObject({ id: 'open-page' })
-    expect(c.routeProblemUrl).toBe(`https://${NAME}/sloe-b26d`)
+    expect(c.routeProblemUrl).toBe('http://192.168.1.20/sloe-b26d')
   })
 
   it('without a secure name from the console there is no local route from this page', () => {

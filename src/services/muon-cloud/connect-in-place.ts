@@ -101,14 +101,14 @@ export function localFailure (printerId: string | null | undefined, why: string,
  * Where the person can open the printer's own page themselves: its address on this network and the printer's own
  * route (`/<slug>`, KAN-5313), else muon3d.local. Only an address the service lists beside this browser is used.
  */
-export function ownPageUrl (printerId: string | null | undefined): string {
+export function ownPageUrl (printerId: string | null | undefined, viaSecureName = false): string {
   const want = printerId?.toLowerCase()
   const beside = want ? discoveryState.cloud.find(c => c.printerId.toLowerCase() === want) : undefined
   const addr = openableAddr(beside, window.location.hostname)
   const slug = slugForMdnsHost(mdnsHostFromName(beside?.name))
-  // KAN-3935: an http address never loads in a tab opened from the https site. The printer serves its own page on its
-  // secure name, which does (KAN-9478).
-  const secure = secureNameOf({ secure_name: beside?.secureName })
+  // KAN-3935:   // Offered after the name did not resolve, the http address is the way: a new-tab navigation, not a fetch. The secure
+  // name is for a refusal of the local-network permission, where the name itself resolves.
+  const secure = viaSecureName ? secureNameOf({ secure_name: beside?.secureName }) : null
   if (secure) return `https://${secure}/${slug ?? ''}`
   return `http://${addr ?? 'muon3d.local'}/${addr && slug ? slug : ''}`
 }

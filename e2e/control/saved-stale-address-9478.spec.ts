@@ -49,7 +49,7 @@ async function hostedPage (page: Page) {
   })
 }
 
-async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], path: string) {
+async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], path: string, nearbyDelayMs = 0) {
   await lna(page, 'granted', NEWT.ip)
   await useAllRoutes(page, account)
   // Every http address on the private networks is refused, and counted: the https page must not ask for one.
@@ -59,18 +59,22 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], p
     return route.abort('connectionrefused')
   })
   await securePrinter(page, { host: NEWT.secure, endpointId: NEWT.id, name: NEWT.name, webcams: [], address: NEWT.ip })
-  await page.route(`${CONSOLE}/v1/links/nearby`, route => route.fulfill({
-    status: 200,
-    contentType: 'application/json',
-    headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' },
-    body: JSON.stringify({
-      printers: [
-        { printer_id: NEWT.id, name: NEWT.name, model: 'M1', linked: false, local_addrs: [NEWT.ip], secure_name: NEWT.secure },
-        { printer_id: CUTTER.id, name: CUTTER.name, model: 'M1', linked: false, local_addrs: [CUTTER.ip], secure_name: CUTTER.secure },
-        { printer_id: BRADAWL.id, name: BRADAWL.name, model: 'M1', linked: true, local_addrs: [BRADAWL.ip], secure_name: BRADAWL.secure }
-      ]
+  await page.route(`${CONSOLE}/v1/links/nearby`, async route => {
+    // A slow service: the answer comes after the page has started to open the printer.
+    if (nearbyDelayMs) await new Promise(resolve => setTimeout(resolve, nearbyDelayMs))
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' },
+      body: JSON.stringify({
+        printers: [
+          { printer_id: NEWT.id, name: NEWT.name, model: 'M1', linked: false, local_addrs: [NEWT.ip], secure_name: NEWT.secure },
+          { printer_id: CUTTER.id, name: CUTTER.name, model: 'M1', linked: false, local_addrs: [CUTTER.ip], secure_name: CUTTER.secure },
+          { printer_id: BRADAWL.id, name: BRADAWL.name, model: 'M1', linked: true, local_addrs: [BRADAWL.ip], secure_name: BRADAWL.secure }
+        ]
+      })
     })
-  }))
+  })
   // Jack's old state: Newt saved at an old http address, the active instance, and it never connects.
   await page.addInitScript(([id, name, stale]) => {
     localStorage.setItem('appInstances', JSON.stringify([{
@@ -100,6 +104,12 @@ test.describe('A saved printer with a stale address (KAN-9478)', () => {
     await expect(page.getByText("Can't reach", { exact: false })).toHaveCount(0)
     expect(httpAsks).toEqual([])
     expect(await savedUrls(page)).toEqual([`https://${NEWT.secure}`])
+  })
+
+  test('a slow service (nearby list after 3 s): the deep link still connects over the secure name', async ({ page, account }) => {
+    const httpAsks = await start(page, account, '/newt-ead9', 3000)
+    await onSecureName(page)
+    expect(httpAsks).toEqual([])
   })
 
   test('from the list, Open uses the secure name, and Cutter and Bradawl are listed beside it', async ({ page, account }) => {

@@ -18,6 +18,7 @@
  *    caller says where it is going before leaving the page;
  * 4. else nothing, and an honest reason.
  */
+import { Globals } from '@/globals'
 import { isOwnHotspot, nearbyHost, type CloudNearbyPrinter } from './discovery'
 
 /** Said when the printer is not on this browser's network, as far as anyone knows. */
@@ -94,15 +95,28 @@ export function isOpenableAddr (addr: unknown): addr is string {
 }
 
 /**
+ * Two names contradict only when both are real names and neither holds the other ("Newt" and "Newt ead9" agree,
+ * "Newt ead9" and "Cutter 1a2b" do not). A missing name, an app name or a bare address says nothing.
+ */
+function namesContradict (saved: string | undefined, nearby: string | undefined, host: string): boolean {
+  const a = (saved ?? '').trim().toLowerCase()
+  const b = (nearby ?? '').trim().toLowerCase()
+  if (!a || !b || a === host || a === 'muon3d' || a === Globals.APP_NAME.toLowerCase() || /^[\d.:]+$/.test(a) || a.endsWith('.local')) return false
+  return !(a === b || a.includes(b) || b.includes(a))
+}
+
+/**
  * Whether a saved printer is the one the service lists beside this browser. By EndpointId when the saved entry has
  * one (any older entry may not); else by an address it was saved at that the service lists, or by its `.local` name
  * (`muon-<name>-<suffix>.local`, saved or implied by the nearby entry's name). Never by display name alone.
  */
-export function savedIsBeside (s: { apiUrl: string, endpointId?: string, mdnsHost?: string }, beside: CloudNearbyPrinter): boolean {
+export function savedIsBeside (s: { apiUrl: string, endpointId?: string, mdnsHost?: string, name?: string }, beside: CloudNearbyPrinter): boolean {
   if (s.endpointId) return s.endpointId.toLowerCase() === beside.printerId.toLowerCase()
   let host = ''
   try { host = new URL(s.apiUrl).hostname.toLowerCase() } catch { return false }
   if (!host) return false
+  // DHCP hands an address on to another printer: a name that contradicts the nearby printer's says it is not this one.
+  if (namesContradict(s.name, beside.name, host)) return false
   if (beside.localAddrs.some(a => typeof a === 'string' && a.toLowerCase() === host)) return true
   const named = mdnsHostFromName(beside.name)
   return !!named && (host === named || s.mdnsHost?.toLowerCase() === named)
