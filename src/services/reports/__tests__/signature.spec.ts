@@ -117,3 +117,11 @@ describe('signature privacy, round 2', () => {
     })
   })
 })
+
+describe('manual signature apostrophes', () => {
+  it('strips apostrophes inside words first, so they cannot pair into a quote', () => {
+    const sig = signatureOf('A', new Error("Bob's printer failed and Jack's Secret Thing broke")).signature
+    expect(sig).toBe('A: Bobs printer failed and Jacks Secret Thing broke @ unknown')
+    expect(signatureOf('A', new Error("can't open 'My Part'")).signature).toBe('A: cant open "..." @ unknown')
+  })
+})

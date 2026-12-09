@@ -1,10 +1,10 @@
 /**
  * Client-side redaction for reports (E07 SPEC 5.1.3 and 1.7). Same rules and the same order as the console's
  * `redact` (muon-link-cloud `reports.rs`), so a line looks alike on both sides: the value after keys such as `password`,
- * `token`, `secret`, `key`, `psk`, `ssid`, `credential` and `auth*`, the rest of an `Authorization`, `Cookie` or
- * `Set-Cookie` line, URL userinfo and the tokens in a non-web URL (`tgram://123:ABC/`), bearer and JWT-looking
- * words, IPv6 addresses, a URL's query string, emails, printer serials `M1-XXXX-XXX` and IPv4 addresses. Each match
- * becomes `[redacted]`.
+ * `token`, `secret`, `key`, `psk`, `ssid`, `serial`, `credential` and `auth*`, the rest of an `Authorization`, `Cookie`
+ * or `Set-Cookie` line, URL userinfo and the tokens in a non-web URL (`tgram://123:ABC/`), bearer and JWT-looking
+ * words, IPv6 addresses, MAC addresses, a URL's query string, emails, printer serials `M1-XXXX-XXX` and IPv4 addresses.
+ * Each match becomes `[redacted]`.
  */
 import { SIGNATURE_WORDS } from './vocabulary'
 
@@ -12,10 +12,12 @@ export const REDACTED = '[redacted]'
 
 // With a real `:` or `=` after it, the value of these is always redacted, whatever letters come before them
 // (mqttpassword:, wifipassword=, adminpass:, dbpass=, privatekey:, secretkey=).
-const STRONG_WORDS = String.raw`password|passwd|passphrase|psk|token|secret|(?:api|private|secret|access)[_-]?key|\w*pass|credentials?|cookie|session[_-]?id`
+const STRONG_WORDS = String.raw`password|passwd|passphrase|psk|token|secret|(?:api|private|secret|access)[_-]?key|\w*pass|credentials?|cookie|session[_-]?id|bssid|serial(?:[_-]?number)?|canbus[_-]?uuid`
 // These count only at a word start or after `_`/`-` (secret_key, x-api-key), so monkey, hotkey and author are left alone.
 const WORD_START_WORDS = String.raw`auth(?:orization|entication)?|ssid|sid|key|session`
-const KEY_VALUE = String.raw`(["']?\s*[=:]\s*)("[^"]*"|'[^']*'|[^,;&}\r\n]+)`
+// The separator may follow an escaped quote (JSON inside a string: {\"password\":\"x\"}). An unquoted value takes the rest
+// of the line here; `keyedReplace` cuts it where a query string or a JSON object ends it.
+const KEY_VALUE = String.raw`(\\?["']?\s*[=:]\s*)(\\?"[^"]*?\\?"|\\?'[^']*?\\?'|[^\r\n]+)`
 const KEYED = new RegExp(String.raw`(${STRONG_WORDS})${KEY_VALUE}`, 'gi')
 const KEYED_START = new RegExp(String.raw`(?<![A-Za-z])(${WORD_START_WORDS})${KEY_VALUE}`, 'gi')
 const KEYED_CAMEL = new RegExp(String.raw`(?<=[a-z])(Password|Passphrase|Psk|Token|Secret|ApiKey|Key|Ssid|Credentials?|SessionId)${KEY_VALUE}`, 'g')
@@ -26,6 +28,9 @@ const USERINFO_PASSWORD = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@:]*:[^\s@]*@/gi
 const USERINFO = /\b([a-z][a-z0-9+.-]*:\/\/)[^\s/?#@]*@/gi
 const APP_URL = /\b(?!(?:https?|wss?|file):)([a-z][a-z0-9+.-]*:\/\/)[^\s]+/gi
 const WEB_URL = /\bhttps?:\/\/[^\s"'<>)]+/gi
+const MAC = /\b[0-9a-f]{2}(?:[:-][0-9a-f]{2}){5}\b/gi
+// Moonraker's access log: `200 GET /server/info (1.2.3.4) [user]`. The user in brackets at the end goes.
+const ACCESS_USER = /(\(\s*[^)\s]+\)\s+)\[(?!redacted\])[^\]\r\n]+\](?=\s|$)/g
 const HEX_KEY = /\b[0-9a-f]{32,}\b/gi
 const LONG_KEY = /[A-Za-z0-9+/_-]{40,}={0,2}/g
 const BRACKET_IPV6 = /\[([0-9a-fA-F:]+(?:%\w+)?)\](?::\d+)?/g
@@ -43,35 +48,70 @@ export function looksSecret (word: string): boolean {
   return /[a-z]/.test(w) && /[A-Z]/.test(w.slice(1))
 }
 
-function keyedValue (whole: string, key: string, sep: string, value: string): string {
-  const quote = value[0] === '"' || value[0] === "'" ? value[0] : ''
-  const closed = quote !== '' && value.length > 1 && value.endsWith(quote)
-  const body = quote ? value.slice(1, closed ? -1 : undefined) : value
-  if (body.trim() === '' || body === REDACTED) return whole
-  return `${key}${sep}${quote}${REDACTED}${closed ? quote : ''}`
+function keyedValue (key: string, sep: string, value: string): string {
+  const open = /^\\?["']/.exec(value)?.[0] ?? ''
+  const close = open && value.length > open.length ? (/\\?["']$/.exec(value.slice(open.length))?.[0] ?? '') : ''
+  const body = value.slice(open.length, value.length - close.length)
+  if (body.trim() === '' || body === REDACTED) return `${key}${sep}${value}`
+  return `${key}${sep}${open}${REDACTED}${close}`
+}
+
+/** Where an unquoted value ends: a query string at `&`, a JSON object at `,` or `}`, a plain line at the next `key=`. */
+function valueEnd (value: string, before: string): number {
+  if (/^\\?["']/.test(value)) return value.length
+  const stop = (before === '?' || before === '&') ? /&/ : (before === '{' || before === '"' || before === "'") ? /[,}]/ : null
+  const m = stop ? stop.exec(value) : /\s+[A-Za-z_][\w.-]*=(?!=)/.exec(value)
+  return m ? m.index : value.length
+}
+
+/**
+ * Replaces every `key<sep>value` that `regex` finds. The regex takes the value to the end of the line; this cuts it where
+ * its context ends it (see `valueEnd`) and goes on from there, so a second key after it is seen too.
+ */
+function keyedReplace (line: string, regex: RegExp, handle: (key: string, sep: string, value: string, before: string) => string): string {
+  regex.lastIndex = 0
+  let out = ''
+  let at = 0
+  for (let m = regex.exec(line); m; m = regex.exec(line)) {
+    const [whole, key, sep, value] = m
+    const before = m.index > 0 ? line[m.index - 1] : ''
+    const end = valueEnd(value, before)
+    out += line.slice(at, m.index) + handle(key, sep, value.slice(0, end), before)
+    at = m.index + whole.length - (value.length - end)
+    regex.lastIndex = at
+  }
+  return out + line.slice(at)
 }
 
 /**
  * Whether a value reads as a plain sentence: 3 or more space-separated words, each a number or a word of Control's own
- * vocabulary ("Pass: 3 of 5 tests"). Only the everyday key words key, pass and session may be shown for one.
+ * vocabulary, at least one of them not a number ("Pass: 3 of 5 tests"). A row of numbers never is.
  */
 export function readsAsSentence (value: string): boolean {
   const words = value.trim().split(/\s+/).filter(Boolean)
-  return words.length >= 3 && words.every(w => {
+  let vocabulary = 0
+  const plain = words.length >= 3 && words.every(w => {
     const core = w.replace(/['’]/g, '').replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '')
-    return /^\d+$/.test(core) || SIGNATURE_WORDS.has(core.toLowerCase())
+    if (/^\d+$/.test(core)) return true
+    if (!SIGNATURE_WORDS.has(core.toLowerCase())) return false
+    vocabulary++
+    return true
   })
+  return plain && vocabulary > 0
 }
 
-function keyedOrSentence (whole: string, key: string, sep: string, value: string): string {
-  if (/^(?:key|pass|session)$/i.test(key) && readsAsSentence(value)) return whole
-  return keyedValue(whole, key, sep, value)
+/** The sentence exception is for the whole word key, pass or session only: no prefix, nothing like secret_ or x- before it. */
+function keyedOrSentence (key: string, sep: string, value: string, before: string): string {
+  if (/^(?:key|pass|session)$/i.test(key) && !/[A-Za-z0-9_-]/.test(before) && readsAsSentence(value)) return `${key}${sep}${value}`
+  return keyedValue(key, sep, value)
 }
 
 function redactKeyed (line: string): string {
   line = line.replace(HEADER, (whole, key: string, sep: string) => whole.endsWith(REDACTED) ? whole : `${key}${sep}${REDACTED}`)
   line = line.replace(USERINFO_PASSWORD, `$1${REDACTED}@`).replace(USERINFO, `$1${REDACTED}@`).replace(APP_URL, `$1${REDACTED}`)
-  line = line.replace(KEYED, keyedOrSentence).replace(KEYED_START, keyedOrSentence).replace(KEYED_CAMEL, keyedValue)
+  line = keyedReplace(line, KEYED, keyedOrSentence)
+  line = keyedReplace(line, KEYED_START, keyedOrSentence)
+  line = keyedReplace(line, KEYED_CAMEL, keyedValue)
   return line.replace(SPACED, (whole, key: string, gap: string, value: string) =>
     value === REDACTED || !looksSecret(value) ? whole : `${key}${gap}${REDACTED}`)
 }
@@ -160,9 +200,11 @@ function redactIpv4 (line: string): string {
 
 /** One line (or any text) with what must not leave the browser replaced by `[redacted]`. */
 export function redact (line: string): string {
-  let out = redactKeyed(line)
+  let out = line.replace(ACCESS_USER, `$1${REDACTED}`)
+  out = redactKeyed(out)
   out = redactUrlPaths(out)
   out = out.replace(BRACKET_IPV6, (whole, addr: string) => looksLikeIpv6(addr) ? REDACTED : whole)
+  out = out.replace(MAC, REDACTED)
   out = redactTokens(out)
   out = redactUnlabelled(out)
   out = out.replace(EMAIL, REDACTED)

@@ -82,7 +82,7 @@
                 id="report-logs-note"
                 class="report-sheet__logs-sub"
                 data-tid="report-logs-note"
-              >The Klipper log lists the names of the G-code files you printed.</span>
+              >The Klipper and Moonraker logs list G-code file names.</span>
             </div>
             <toggle-switch
               ref="logsSwitch"
@@ -276,6 +276,8 @@ export default class ReportSheet extends Vue {
   /** The console lines as they were when the sheet opened: what View shows is what is sent. */
   lines: string[] = tail()
   signed = signedIn()
+  /** The account the sheet showed ("Sending as"): a report is attached to that one only. */
+  accountId: string | null = this.signed ? currentAccount().id : null
   account = this.signed ? (currentAccount().name ?? '') : ''
   private abort: AbortController | null = null
   private copyTimer: ReturnType<typeof setTimeout> | null = null
@@ -419,7 +421,8 @@ export default class ReportSheet extends Vue {
         includeLogs: this.includeLogs && !!this.printer,
         consoleTail: this.lines,
         route: this.routeTemplate(),
-        signedIn: this.signed
+        signedIn: this.signed,
+        accountId: this.accountId
       }, this.abort.signal)
       this.number = sent.number
       this.logsFailed = sent.logsFailed

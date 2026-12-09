@@ -57,8 +57,13 @@ function scrubbed (message: string, quoted = true): string {
     .replace(PATH_SHAPE, '<path>')
 }
 
+/** Apostrophes inside a word (Bob's, didn't) go first, so they cannot pair up into a quote that swallows the words between. */
+function withoutApostrophes (message: string): string {
+  return message.replace(/(?<=[A-Za-z])['’](?=[A-Za-z])/g, '')
+}
+
 function humanMessage (message: string): string {
-  const clean = redact(scrubbed(message))
+  const clean = redact(scrubbed(withoutApostrophes(message)))
   for (const [pattern, text] of KNOWN) if (pattern.test(clean)) return text
   return clean.slice(0, 80).replace(/\d/g, 'N').trim() || 'Error'
 }

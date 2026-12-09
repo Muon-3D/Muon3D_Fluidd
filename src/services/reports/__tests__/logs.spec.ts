@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { httpClientActions } from '@/api/httpClientActions'
-import { buildBundle, formatBytes, gzip, logsSize, redactLog, tar } from '../logs'
+import { buildBundle, formatBytes, gzip, LOG_LINE_MAX, logsSize, redactLog, tar } from '../logs'
 
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { defaults: { baseURL: '' }, get: vi.fn() } }))
 
@@ -58,5 +58,11 @@ describe('logs bundle', () => {
       expect(bundle?.logsFailed).toBe(true)
       expect(await logsSize(printer, null)).toBeNull()
     })
+  })
+
+  it('cuts a log line at 8 KB before redacting it', () => {
+    const out = redactLog(`${'x'.repeat(20_000)} password=hunter2\nok`, false)
+    expect(out.split('\n')[0].length).toBe(LOG_LINE_MAX)
+    expect(out.split('\n')[1]).toBe('ok')
   })
 })

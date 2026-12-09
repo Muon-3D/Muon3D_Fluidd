@@ -40,7 +40,7 @@ describe('redact', () => {
 
   it('replaces the value after password, token and secret keys', () => {
     expect(redact('{"password":"x"}')).toBe('{"password":"[redacted]"}')
-    expect(redact('secret=hunter2; token: abc')).toBe('secret=[redacted]; token: [redacted]')
+    expect(redact('secret=hunter2 token: abc')).toBe('secret=[redacted]')
   })
 
   it.each([
@@ -86,7 +86,7 @@ describe('redact', () => {
   describe('round 2', () => {
     it('hides an unquoted value to the end of the line or the next , ; & }', () => {
       expect(redact('password=my secret phrase')).toBe('password=[redacted]')
-      expect(redact('password=my secret phrase, user ok')).toBe('password=[redacted], user ok')
+      expect(redact('password=my secret phrase, user ok')).toBe('password=[redacted]')
       expect(redact('a=1&token=abc def&b=2')).toBe('a=1&token=[redacted]&b=2')
       expect(redact('{password: my phrase}')).toBe('{password: [redacted]}')
     })
@@ -185,6 +185,48 @@ describe('redact', () => {
       expect(redact('key: not found in the list')).toBe('key: not found in the list')
       // But never after a strong word.
       expect(redact('password: not found in the list')).toBe('password: [redacted]')
+    })
+  })
+
+  describe('round 5', () => {
+    it('hides bssid and MAC addresses', () => {
+      expect(redact('bssid: b8:27:eb:12:34:56')).toBe('bssid: [redacted]')
+      expect(redact('mac_address: B8-27-EB-12-34-56 up')).toBe('mac_address: [redacted] up')
+      expect(redact('seen aa:bb:cc:dd:ee:ff on wlan0')).toBe('seen [redacted] on wlan0')
+      expect(redact('wifi_bssid=aabbcc')).toBe('wifi_bssid=[redacted]')
+    })
+
+    it('the sentence exception is only for the whole word, and needs a word that is not a number', () => {
+      expect(redact('encryption_key: muon printer password 2024')).toBe('encryption_key: [redacted]')
+      expect(redact('x-key: not found in the list')).toBe('x-key: [redacted]')
+      expect(redact('pass: 1234 5678 9012 3456')).toBe('pass: [redacted]')
+      expect(redact('key: 1 2 3')).toBe('key: [redacted]')
+      expect(redact('Pass: 3 of 5 tests')).toBe('Pass: 3 of 5 tests')
+    })
+
+    it('an unquoted value runs to the end of the line, to the next key=, or to the end of its query or JSON', () => {
+      expect(redact('password: abc,def')).toBe('password: [redacted]')
+      expect(redact('password: &abc')).toBe('password: [redacted]')
+      expect(redact('secret=hunter2 token: abc')).toBe('secret=[redacted]')
+      expect(redact('password=hunter2 user=bob mode=fast')).toBe('password=[redacted] user=bob mode=fast')
+      expect(redact('GET /x?token=abc&b=2&password=zz')).toBe('GET /x?token=[redacted]&b=2&password=[redacted]')
+      expect(redact('{"password": 12345, "name": "x"}')).toBe('{"password": [redacted], "name": "x"}')
+    })
+
+    it('hides the value of an escaped JSON key', () => {
+      expect(redact(String.raw`{\"password\":\"hunter2\",\"a\":1}`)).toBe(String.raw`{\"password\":\"[redacted]\",\"a\":1}`)
+      expect(redact(String.raw`body "{\"token\": \"abc def\"}" sent`)).not.toMatch(/abc/)
+    })
+
+    it('hides serial, serial_number and canbus_uuid', () => {
+      expect(redact('serial: 12345ABC')).toBe('serial: [redacted]')
+      expect(redact('serial_number=XYZ')).toBe('serial_number=[redacted]')
+      expect(redact('canbus_uuid: 0123abcd4567')).toBe('canbus_uuid: [redacted]')
+    })
+
+    it('hides the user at the end of a Moonraker access-log line', () => {
+      expect(redact('200 GET /server/info (192.168.1.5) [alice] Host: x')).toBe('200 GET /server/info ([redacted]) [redacted] Host: x')
+      expect(redact('200 GET /printer/info (127.0.0.1) [_TRUSTED_USER_]')).toBe('200 GET /printer/info ([redacted]) [redacted]')
     })
   })
 })

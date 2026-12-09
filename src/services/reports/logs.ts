@@ -85,11 +85,14 @@ export async function gzip (bytes: Uint8Array): Promise<Uint8Array> {
   return out
 }
 
+/** A log line is cut here before it is redacted: the redaction rules never run over a megabyte-long line. */
+export const LOG_LINE_MAX = 8 * 1024
+
 /** Redacts a log's text line by line. A tail that starts mid-line loses that first partial line. */
 export function redactLog (text: string, partialStart: boolean): string {
   const lines = text.split('\n')
   if (partialStart && lines.length > 1) lines.shift()
-  return lines.map(redact).join('\n')
+  return lines.map(line => redact(line.length > LOG_LINE_MAX ? line.slice(0, LOG_LINE_MAX) : line)).join('\n')
 }
 
 export interface PrinterRef {

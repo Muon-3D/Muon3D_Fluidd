@@ -28,6 +28,8 @@ export interface ReportInput {
   route?: string;
   /** Whether the sheet showed "Sending as ...": what it listed is what is sent. Default: the state now. */
   signedIn?: boolean;
+  /** The account id the sheet showed. If the signed-in account is another one by the time of sending, nothing is attached. */
+  accountId?: string | null;
 }
 
 export interface ReportSent {
@@ -161,7 +163,8 @@ async function post (body: ManualBody, token: string | null, signal?: AbortSigna
  * request) and uploaded once the console has answered with a number. A logs failure never fails the report.
  */
 export async function sendReport (input: ReportInput, signal?: AbortSignal): Promise<ReportSent> {
-  const wantsAccount = input.signedIn ?? signedIn()
+  let wantsAccount = input.signedIn ?? signedIn()
+  if (wantsAccount && input.accountId !== undefined && currentAccount().id !== input.accountId) wantsAccount = false
   let logsFailed = false
   let gz: Uint8Array | null = null
   if (input.includeLogs && input.printer) {

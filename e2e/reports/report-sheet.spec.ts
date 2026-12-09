@@ -80,7 +80,7 @@ test('11.2 send a report sheet lists exactly what is sent', async ({ page, open 
   )
   expect(listed.slice(0, 6)).toEqual(['report-row-version', 'report-row-browser', 'report-row-channel', 'report-row-error', 'report-row-trace', 'report-row-lines'])
   await expect(row('report-row-channel')).toContainText(/stable|beta/)
-  await expect(page.getByTestId('report-logs-note')).toContainText('G-code files')
+  await expect(page.getByTestId('report-logs-note')).toContainText('Klipper and Moonraker logs list G-code file names')
   await page.getByTestId('report-view-error').click()
   await expect(page.getByTestId('report-row-error-text')).toContainText('CONTEXT_LOST_WEBGL')
   await expect(page.getByTestId('report-logs-row')).toContainText('Include printer logs')
