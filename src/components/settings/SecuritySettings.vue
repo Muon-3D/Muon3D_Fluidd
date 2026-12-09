@@ -469,7 +469,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
       const stop = this.takeStopped()
       if (!stop || stop.saveToken !== token || stop.checkToken !== this.waitToken) return
       if (result.stopped) {
-        if (stop.ask) this.keepChecking(stop.ask, stop.checkToken)
+        if (stop.ask) this.keepChecking(stop.ask, stop.checkToken, result.saved, changes)
         return
       }
       await this.settle(result, changes, stop.checkToken)
@@ -492,27 +492,37 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
       : this.switches.find(s => s.id === c.id)?.value === c.value
   }
 
-  /** What a Save did, in the printer's words. A request that ran out may have been applied a moment before: the printer says. */
-  async settle (result: ApplyResult, changes: Change[], token: number) {
+  /**
+   * What a Save did, in the printer's words. A request that ran out may have been applied a moment before: the printer says,
+   * so the settings are re-read first; if that read fails nothing is claimed either way.
+   */
+  async settle (result: ApplyResult, changes: Change[], token: number, quiet = false, checkFailed = false) {
     this.saving = ''
     this.waiting = false
     this.slowNote = ''
     this.hold(result.holdUntil)
-    await this.load()
+    const read = await this.load()
     if (token !== this.waitToken) return
-    if (result.expired) {
+    if (result.expired && read) {
       const done = changes.filter(c => !result.saved.includes(c) && this.isApplied(c))
       result = { ...result, saved: [...result.saved, ...done] }
       if (changes.every(c => result.saved.includes(c))) result.expired = false
     }
-    // What was saved is no longer staged. A refusal, or a change nobody confirmed, stays staged so nothing is lost.
+    // What was saved is no longer staged (and edits made meanwhile stay). A refusal, or a change nobody confirmed, stays staged.
     const next = emptyStaged()
-    for (const c of changes.filter(c => !result.saved.includes(c))) {
-      if (c.kind === 'knob') next.knobs[c.id] = c.value
-      else next.switches[c.id] = c.value
-    }
+    const saved = (kind: Change['kind'], id: string) => result.saved.some(c => c.kind === kind && c.id === id)
+    for (const [id, v] of Object.entries(this.staged.knobs)) if (!saved('knob', id)) next.knobs[id] = v
+    for (const [id, v] of Object.entries(this.staged.switches)) if (!saved('switch', id)) next.switches[id] = v
     this.staged = next
-    this.saveNote = saveNoteFor(result) + (this.held ? ` ${HELD_NOTE}` : '')
+    let note = saveNoteFor(result)
+    if (result.expired && !read) {
+      note = `${result.saved.length ? `${result.saved.length} saved. ` : ''}Couldn't check the printer, so it isn't known whether the rest was applied. Look at its screen, then reload this page.`
+    } else if (result.expired && checkFailed) {
+      note = `${result.saved.length ? `${result.saved.length} saved. ` : ''}Stopped checking: the printer didn't answer. Your edits are still here; check the printer's screen, then Save again.`
+    } else if (quiet && note === 'Saved.') {
+      note = 'Confirmed on the printer. The change was applied.'
+    }
+    this.saveNote = note + (this.held ? ` ${HELD_NOTE}` : '')
   }
 
   /** The person stops waiting: nothing is thrown away. Their edits stay staged; the printer may still be confirmed on its screen. */
@@ -539,8 +549,9 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
    * doing that, quietly, until the prompt runs out (KAN-9435). A printer
    * switch or leaving the page ends it (waitToken moves on).
    */
-  async keepChecking (ask: PendingAsk, token: number) {
+  async keepChecking (ask: PendingAsk, token: number, saved: Change[], changes: Change[]) {
     let outcome: ApplyOutcome
+    let checkFailed = false
     try {
       outcome = await pollChallenge(ask.path, ask.body, ask.challengeId, {
         post: async (path, body) => {
@@ -553,30 +564,19 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
         cancelled: () => token !== this.waitToken
       }, ask.lives, ask.lives)
     } catch {
-      if (token === this.waitToken) {
-        this.clearHold()
-        this.saveNote = "Stopped checking: the printer didn't answer. Your edits are still here; check the printer's screen, then Save again."
-      }
-      return
+      outcome = { kind: 'expired' }
+      checkFailed = true
     }
     if (token !== this.waitToken || outcome.kind === 'stopped') return
-    this.clearHold()
-    await this.load()
-    if (token !== this.waitToken) return
-    // Ran out (404/410): the knob may have been pressed and the change applied a moment ago. The printer says.
-    if (outcome.kind === 'expired' && ask.covers.length && ask.covers.every(c => this.isApplied(c))) outcome = { kind: 'saved' }
-    if (outcome.kind === 'saved') {
-      const next = emptyStaged()
-      const covered = (kind: Change['kind'], id: string) => ask.covers.some(a => a.kind === kind && a.id === id)
-      for (const [id, v] of Object.entries(this.staged.knobs)) if (!covered('knob', id)) next.knobs[id] = v
-      for (const [id, v] of Object.entries(this.staged.switches)) if (!covered('switch', id)) next.switches[id] = v
-      this.staged = next
-      this.saveNote = 'Confirmed on the printer. The change was applied.'
-    } else if (outcome.kind === 'refused') {
-      this.saveNote = outcome.message
-    } else {
-      this.saveNote = "Nobody confirmed on the printer's screen in time. Nothing changed."
-    }
+    // What this request settled, plus what an earlier one of the same Save had already applied (a printer without the batch route).
+    const result: ApplyResult = { saved: [...saved], refused: [], expired: false, stopped: false }
+    if (outcome.kind === 'saved') result.saved.push(...ask.covers)
+    else if (outcome.kind === 'refused') {
+      // A mismatch: its prompt is still up, so the hold stays until then.
+      result.refused.push(outcome.message)
+      result.holdUntil = outcome.holdUntil
+    } else result.expired = true
+    await this.settle(result, changes, token, true, checkFailed)
   }
 
   /** Which printer these answers belong to; a switch drops everything read, staged or being saved. */
@@ -642,10 +642,14 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     return k.value === k.defaultValue ? base : `${base} Now set to ${valueLabel(k.value)}.`
   }
 
-  async load () {
-    if (this.access === null) currentPrinterAccess().get().then(a => { this.access = a }).catch(() => { /* no access settings: nobody is shown as owner */ })
+  /** Reads the printer's settings. False when they could not be read, or when the printer was switched meanwhile (a late answer from A must not land in B's view). */
+  async load (): Promise<boolean> {
+    const printer = this.printerKey
+    const mine = () => printer === this.printerKey
+    if (this.access === null) currentPrinterAccess().get().then(a => { if (mine()) this.access = a }).catch(() => { /* no access settings: nobody is shown as owner */ })
     try {
       const r = await this.$httpClient.get(permissionsPath(this.managed), { validateStatus: () => true })
+      if (!mine()) return false
       const list = r.status >= 200 && r.status < 300 ? parsePermissions(r.data) : null
       this.knobs = list ? list.knobs : null
       this.switches = list ? list.switches : []
@@ -653,10 +657,13 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
       // The rest of Control hides what a non-owner may not do from these same values.
       const key = activeSlug()
       if (key !== null && list) keep('perms', key, Object.fromEntries(list.knobs.map(k => [k.id, k.value])))
+      return !!list
     } catch {
+      if (!mine()) return false
       this.knobs = null
+      return false
     } finally {
-      this.loaded = true
+      if (mine()) this.loaded = true
     }
   }
 

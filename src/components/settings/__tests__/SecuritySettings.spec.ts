@@ -423,6 +423,146 @@ describe('Security settings routes', () => {
       }
     })
 
+    const stopAfterAsk = async (wrapper: any) => {
+      await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+      await wrapper.find('[data-tid="security-save"]').trigger('click')
+      await vi.advanceTimersByTimeAsync(0)
+      await wrapper.find('[data-tid="security-stop-waiting"]').trigger('click')
+    }
+    const note = (wrapper: any) => wrapper.find('[data-tid="security-save-note"]').text()
+
+    it('without the batch route, a change already saved is kept in the note when Stop waiting ends the next one (KAN-9435)', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper } = mounted('http://boxwood.local', (url: string, body: any) => {
+          if (url.endsWith('/apply')) return { status: 404, data: {} }
+          if (url.endsWith('/switch')) return body.challenge_id ? { status: 404, data: {} } : { status: 202, data: { consent_required: true, challenge_id: 'c2' } }
+          return { status: 200, data: {} } // the knob saved at once
+        })
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-switch="hotspot_change_confirm"] button').trigger('click')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-tid="security-stop-waiting"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(10000)
+        expect(note(wrapper)).toContain('1 saved.')
+        expect(note(wrapper)).toContain("weren't confirmed")
+        expect(note(wrapper)).not.toMatch(/^Nobody confirmed/)
+        expect(wrapper.find('[data-tid="security-save-count"]').text()).toContain('1 change not saved') // only the switch stays staged
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('Stop while a re-send is in flight and it answers 409: that answer is adopted, then one quiet poller carries on', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        let release: (r: { status: number, data: unknown }) => void = () => {}
+        let pressed = false
+        let posts = 0
+        const { wrapper, http } = mounted('http://boxwood.local', (_u: string, body: any) => {
+          posts++
+          if (!body.challenge_id) return { status: 202, data: { consent_required: true, challenge_id: 'c1' } }
+          if (posts === 2) return new Promise(resolve => { release = resolve })
+          return pressed ? { status: 200, data: {} } : { status: 409, data: { detail: { code: 'confirmation_pending' } } }
+        })
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(2100)
+        await wrapper.find('[data-tid="security-stop-waiting"]').trigger('click')
+        release({ status: 409, data: { detail: { code: 'confirmation_pending' } } })
+        await vi.advanceTimersByTimeAsync(4100)
+        const before = http.post.mock.calls.length
+        expect(before).toBe(3) // the open, the one in flight, one quiet poller
+        await vi.advanceTimersByTimeAsync(4000)
+        expect(http.post.mock.calls.length - before).toBeLessThanOrEqual(2) // one poller: about one every 2 s, not two
+        pressed = true
+        http.get.mockImplementation(async () => ({ status: 200, data: APPLIED }))
+        await vi.advanceTimersByTimeAsync(4000)
+        expect(note(wrapper)).toContain('The change was applied')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a mismatch found by the quiet check keeps Save off until the printer\'s prompt has run out', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper } = mounted('http://boxwood.local', (_u: string, body: any) => (body.challenge_id ? { status: 409, data: { detail: { code: 'confirmation_mismatch', message: 'x' } } } : { status: 202, data: { consent_required: true, challenge_id: 'c1' } }))
+        await vi.advanceTimersByTimeAsync(0)
+        await stopAfterAsk(wrapper)
+        await vi.advanceTimersByTimeAsync(10000)
+        expect(note(wrapper)).toContain('not the change it asked about')
+        expect((wrapper.find('[data-tid="security-save"]').element as HTMLButtonElement).disabled).toBe(true)
+        await vi.advanceTimersByTimeAsync(125000)
+        expect((wrapper.find('[data-tid="security-save"]').element as HTMLButtonElement).disabled).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('says it could not check the printer, not "nothing changed", when the re-read fails', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper, http } = mounted('http://boxwood.local', (_u: string, body: any) => (body.challenge_id ? { status: 404, data: {} } : { status: 202, data: { consent_required: true, challenge_id: 'c1' } }))
+        await vi.advanceTimersByTimeAsync(0)
+        await stopAfterAsk(wrapper)
+        http.get.mockImplementation(async () => { throw new Error('offline') })
+        await vi.advanceTimersByTimeAsync(10000)
+        expect(note(wrapper)).toContain("Couldn't check the printer")
+        expect(note(wrapper)).not.toContain('Nothing changed')
+        expect((wrapper.vm as any).staged.knobs).toEqual({ wifi_change: 'owner' }) // still staged
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a quiet check that errors re-reads the settings before it lets go: applied is reported', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        let first = true
+        const { wrapper, http } = mounted('http://boxwood.local', (_u: string, body: any) => {
+          if (!body.challenge_id) return { status: 202, data: { consent_required: true, challenge_id: 'c1' } }
+          if (first) { first = false; return { status: 409, data: {} } }
+          throw new Error('offline')
+        })
+        await vi.advanceTimersByTimeAsync(0)
+        await stopAfterAsk(wrapper)
+        http.get.mockImplementation(async () => ({ status: 200, data: APPLIED }))
+        await vi.advanceTimersByTimeAsync(10000)
+        expect(note(wrapper)).toContain('The change was applied')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('a late read from the printer that was switched away from does not land in the new one', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper, http } = mounted('http://boxwood.local')
+        await vi.advanceTimersByTimeAsync(0)
+        let late: (r: { status: number, data: unknown }) => void = () => {}
+        http.get.mockImplementationOnce(() => new Promise(resolve => { late = resolve }))
+        const reading = (wrapper.vm as any).load()
+        http.get.mockImplementation(async () => ({ status: 200, data: { ...LIST, knobs: [{ id: 'plate_clear', value: 'owner', read_only: false }], switches: [] } }))
+        ;(wrapper.vm as any).$store.state.config.apiUrl = 'http://walnut.local'
+        await vi.advanceTimersByTimeAsync(10)
+        late({ status: 200, data: LIST })
+        expect(await reading).toBe(false)
+        expect((wrapper.vm as any).knobs.map((k: any) => k.id)).toEqual(['plate_clear'])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('switching printers drops a Save in flight and what was staged, and reads the new printer', async () => {
       vi.useFakeTimers()
       try {

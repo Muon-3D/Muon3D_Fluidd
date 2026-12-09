@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyChanges, BUSY_MESSAGE, consentOf, isMismatch409, MISMATCH_MESSAGE, pollChallenge, saveNoteFor, type PendingAsk, type Reply } from '../apply'
+import { applyChanges, BUSY_MESSAGE, consentOf, expiryMs, isMismatch409, MISMATCH_MESSAGE, pollChallenge, saveNoteFor, type PendingAsk, type Reply } from '../apply'
 import type { Change } from '../staging'
 
 const KNOB: Change = { kind: 'knob', id: 'wifi_change', value: 'owner' }
@@ -237,16 +237,21 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
       expect(sent[0]).toEqual({ changes: [{ kind: 'knob', id: 'wifi_change', value: 'owner' }], challenge_id: 'c1' })
     })
 
-    it('uses the printer\'s own expires_at for the hold when it is plausible, else 120 s', async () => {
+    it("uses the printer's own expires_at (epoch SECONDS, or an ISO string) when it is plausible, else 120 s", async () => {
       let ask: PendingAsk | undefined
-      const ONE = { status: 202, data: { consent_required: true, challenge_id: 'c1', expires_at: 60000 } }
-      await run([ONE, { status: 409, data: {} }], [KNOB], { cancelAfter: 1, onChallenge: a => { ask = a } }).result
-      expect(ask?.lives).toBe(60000)
-      for (const expires_at of [-5, 'not a date', 99999999999]) {
+      const lives = async (expires_at: unknown) => {
         await run([{ status: 202, data: { consent_required: true, challenge_id: 'c1', expires_at } }, { status: 409, data: {} }], [KNOB], { cancelAfter: 1, onChallenge: a => { ask = a } }).result
-        expect(ask?.lives).toBe(120000)
+        return ask?.lives
       }
-      expect(consentOf(ONE)).toEqual({ challengeId: 'c1', expiresAt: 60000 })
+      expect(await lives(60)).toBe(60000) // 60 s after the epoch the test clock starts at
+      expect(await lives(new Date(90000).toISOString())).toBe(90000)
+      expect(await lives('60')).toBe(60000)
+      expect(await lives(60000000000000)).toBe(120000) // out of range (far future)
+      expect(await lives(5)).toBe(120000) // under the floor: about to run out
+      for (const bad of [-5, 'not a date', null, undefined, {}]) expect(await lives(bad)).toBe(120000)
+      expect(consentOf({ status: 202, data: { consent_required: true, challenge_id: 'c1', expires_at: 60 } })).toEqual({ challengeId: 'c1', expiresAt: 60000 })
+      expect(expiryMs(1780000000)).toBe(1780000000000)
+      expect(expiryMs(1780000000000)).toBe(1780000000000)
     })
 
     it('a quiet check ends as expired when the prompt runs out', async () => {

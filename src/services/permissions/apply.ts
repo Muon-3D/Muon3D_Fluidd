@@ -52,6 +52,8 @@ export const BUSY_MESSAGE = 'A change is already waiting for the knob at the pri
 export const MISMATCH_MESSAGE = 'The printer says this is not the change it asked about, so nothing was applied. Save again.'
 const CHALLENGE_LIFE_MS = 120000
 const BACKOFF_MAX_MS = 8000
+/** The printer's own expiry is used only when it leaves at least this long (a clock far off would be wrong either way) and at most twice the contract's life. */
+const MIN_REMAINING_MS = 10000
 
 export interface ApplyOptions {
   post: Post;
@@ -78,12 +80,19 @@ const unwrap = (data: unknown): Record<string, unknown> => {
   return (d.result && typeof d.result === 'object' ? d.result : d) as Record<string, unknown>
 }
 
+/** The printer's `expires_at`: epoch SECONDS (MuonOS `time.time() + ttl`), or an ISO string. Milliseconds are tolerated. NaN when it is neither. */
+export function expiryMs (v: unknown): number {
+  if (typeof v === 'number') return v < 1e12 ? v * 1000 : v
+  if (typeof v === 'string' && v.trim()) return /^\d+(\.\d+)?$/.test(v.trim()) ? expiryMs(Number(v)) : Date.parse(v)
+  return NaN
+}
+
 /** A consent step is asked for: a 202, or a body that says so (Moonraker's 200). */
 export function consentOf (reply: Reply): { challengeId: string, expiresAt?: number } | null {
   const body = unwrap(reply.data)
   if (reply.status !== 202 && body.consent_required !== true) return null
   const id = body.challenge_id
-  const at = typeof body.expires_at === 'string' || typeof body.expires_at === 'number' ? new Date(body.expires_at).getTime() : NaN
+  const at = expiryMs(body.expires_at)
   return { challengeId: typeof id === 'string' || typeof id === 'number' ? String(id) : '', ...(Number.isFinite(at) ? { expiresAt: at } : {}) }
 }
 
@@ -114,7 +123,7 @@ async function runOne (path: string, body: Record<string, unknown>, o: Required<
   o.onAsk?.()
   const started = o.now()
   // The printer's own expiry when it gives one and it is plausible against our clock; else the contract's 120 s.
-  const lives = ask.expiresAt && ask.expiresAt > started && ask.expiresAt <= started + 2 * CHALLENGE_LIFE_MS ? ask.expiresAt : started + CHALLENGE_LIFE_MS
+  const lives = ask.expiresAt && ask.expiresAt >= started + MIN_REMAINING_MS && ask.expiresAt <= started + 2 * CHALLENGE_LIFE_MS ? ask.expiresAt : started + CHALLENGE_LIFE_MS
   o.onChallenge?.({ path, body, challengeId: ask.challengeId, lives, covers })
   return pollChallenge(path, body, ask.challengeId, o, started + o.waitMs, lives)
 }
