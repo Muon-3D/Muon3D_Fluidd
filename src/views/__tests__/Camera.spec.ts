@@ -23,7 +23,7 @@ const side: WebcamConfig = {
   source: 'config'
 }
 
-function mountCamera (cameras: WebcamConfig[], cameraId = cameras[0]?.uid, phone = true): Wrapper<Camera> {
+function mountCamera (cameras: WebcamConfig[], cameraId = cameras[0]?.uid, phone = true, locked = false): Wrapper<Camera> {
   return shallowMount(Camera, {
     mocks: {
       $vuetify: { breakpoint: { mobile: false } },
@@ -31,7 +31,7 @@ function mountCamera (cameras: WebcamConfig[], cameraId = cameras[0]?.uid, phone
         getters: {
           'webcams/getEnabledWebcams': cameras,
           'server/componentSupport': () => false,
-          'protection/isLocked': false,
+          'protection/isLocked': locked,
           'config/getDisplayName': 'M1'
         },
         state: { printer: { printer: {} }, config: { uiSettings: {} } }
@@ -224,6 +224,16 @@ describe('Camera v3 layout', () => {
     const empty = wrapper.get('[data-tid="camera-empty"]')
     expect(empty.text()).toContain('This printer has no camera set up')
     expect(empty.get('router-link-stub').attributes('to')).toBe('{"path":"/camera","query":{"manage":"add"}}')
+    expect(empty.text()).not.toContain('built-in')
+    wrapper.destroy()
+  })
+
+  it('offers no way to add a camera to a browser that is not the owner', () => {
+    const wrapper = mountCamera([], undefined, false, true)
+    const empty = wrapper.get('[data-tid="camera-empty"]')
+    expect(empty.find('router-link-stub').exists()).toBe(false)
+    expect(empty.text()).not.toContain('add it here')
+    expect(empty.text()).toContain('owner')
     wrapper.destroy()
   })
 })

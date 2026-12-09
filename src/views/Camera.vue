@@ -226,26 +226,29 @@
         <frame-icon name="camera" />
       </span>
       <b>This printer has no camera set up</b>
-      <span>Plug a camera in and add it here to watch your prints. The M1's built-in camera needs no set-up.</span>
-      <router-link
-        :to="addTo"
-        class="cbtn cbtn--primary"
-        data-tid="camera-add"
-      >
-        Add a camera
-      </router-link>
+      <span v-if="locked">Only the printer's owner can add a camera.</span>
+      <template v-else>
+        <span>Plug a camera in and add it here to watch your prints.</span>
+        <router-link
+          :to="addTo"
+          class="cbtn cbtn--primary"
+          data-tid="camera-add"
+        >
+          Add a camera
+        </router-link>
+      </template>
     </div>
 
     <v-dialog
       :value="manage !== null"
       max-width="880"
       scrollable
+      :fullscreen="isMobileViewport"
+      aria-labelledby="camera-manage-title"
       @input="$event || closeManage()"
     >
       <div
         class="camera-manage"
-        role="dialog"
-        aria-labelledby="camera-manage-title"
         data-tid="camera-manage"
       >
         <header class="camera-manage__head">
@@ -259,7 +262,14 @@
             Done
           </button>
         </header>
-        <protected-notice v-if="locked" />
+        <p
+          v-if="manage !== null && !protectionKnown"
+          role="status"
+          class="camera-manage__wait"
+        >
+          Checking access…
+        </p>
+        <protected-notice v-else-if="locked" />
         <camera-settings
           v-else-if="manage !== null"
           :key="manage"
@@ -385,6 +395,11 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   /** Protection on and this browser has no identity: the owner changes cameras, at the printer or signed in. */
   get locked (): boolean {
     return this.$store.getters['protection/isLocked'] as boolean
+  }
+
+  /** Whether protection's status has arrived: until it has, who may change cameras isn't known. */
+  get protectionKnown (): boolean {
+    return this.$store.state.protection?.status != null
   }
 
   closeManage () {
