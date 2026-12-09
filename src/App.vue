@@ -159,6 +159,7 @@ import UpdatingScreen from './components/updates/UpdatingScreen.vue'
 import UpdateBanner from './components/updates/UpdateBanner.vue'
 import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent } from '@/services/updates/after-print'
+import { createAfterPrintRunner } from '@/services/updates/after-print-run'
 import { SocketActions } from '@/api/socketActions'
 import { bannerVisible, offlineScreen } from '@/services/updates/model'
 import { printerNameParts } from '@/util/printer-name'
@@ -394,6 +395,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     if (connected && this.printerFrame) {
       this.watchPrinterUpdates()
     } else if (!connected && this.wasConnected) {
+      this.afterPrintRunner.stop()
       printerLost()
     }
   }
@@ -422,9 +424,16 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     if (due === 'drop') cancelAfterPrint()
     if (due !== 'install' || !this.socketConnected || !this.klippyConnected) return
     cancelAfterPrint()
-    SocketActions.machineUpdateClient(otaComponent(this.$store.state.version.version_info))
-    installStarted(queued.from, queued.to)
+    this.afterPrintRunner.run(queued).catch(() => undefined)
   }
+
+  /** Sends the queued install through the printer's own route, waits for the knob, records it only once it really started (KAN-9342). */
+  afterPrintRunner = createAfterPrintRunner({
+    post: (url, body, config) => this.$httpClient.post(url, body, config),
+    fallback: () => SocketActions.machineUpdateClient(otaComponent(this.$store.state.version.version_info)),
+    started: (from, to) => installStarted(from, to),
+    notify: (text, type) => EventBus.bus.$emit('flashMessage', { text, type, open: true, timeout: type === 'warning' ? 60000 : 15000 })
+  })
 
   get displayName (): string {
     return printerNameParts(this.$store.getters['config/getDisplayName'] as string).name
@@ -807,6 +816,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   beforeDestroy () {
+    this.afterPrintRunner.stop()
     window.removeEventListener('dragover', this.handleDragOver)
     window.removeEventListener('dragenter', this.handleDragOver)
     window.removeEventListener('dragleave', this.handleDragLeave)
