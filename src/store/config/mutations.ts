@@ -15,9 +15,13 @@ import { migrateLegacyAnimations } from '@/services/m1-3d/device-settings'
 export const mutations: MutationTree<ConfigState> = {
   /**
    * Reset state
+   *
+   * The host config is the deploy's config.json, not session state: it survives the reset, so the blacklist
+   * (and with it controlHomeV3 and ownEndpoint) is not blank while appInit loads the rest again (KAN-9452).
    */
   setReset (state) {
-    Object.assign(state, defaultState())
+    const hostConfig = state.hostConfig
+    Object.assign(state, defaultState(), { hostConfig })
   },
 
   /**
