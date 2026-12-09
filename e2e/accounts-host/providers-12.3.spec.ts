@@ -51,7 +51,14 @@ test.describe('12.3 provider sign-in', () => {
       oauthStarts++
       return route.fulfill({ status: 303, headers: { Location: '/signin' } })
     })
+    // The fake mirrors the console: the providers response lists Google as enabled.
+    const providers = page.waitForResponse(response => new URL(response.url()).pathname === '/v1/auth/providers')
     await page.goto('/signin?client=fluidd')
+    const listed = (await (await providers).json()).providers
+    expect(listed).toContainEqual(expect.objectContaining({ id: 'google', enabled: true }))
+    for (const id of ['apple', 'github', 'microsoft']) {
+      expect(listed).toContainEqual(expect.objectContaining({ id, enabled: false, state: 'coming_soon' }))
+    }
     await expect(button(page, 'Continue with Google')).toBeEnabled()
     for (const provider of ['Apple', 'GitHub', 'Microsoft']) {
       const box = button(page, `Continue with ${provider}`)
@@ -61,6 +68,7 @@ test.describe('12.3 provider sign-in', () => {
       await box.dispatchEvent('click')
     }
     await expect(title(page, 'Sign in')).toBeVisible()
+    await expect(page).toHaveURL(/\/signin\?client=fluidd$/)
     expect(oauthStarts).toBe(0)
   })
 

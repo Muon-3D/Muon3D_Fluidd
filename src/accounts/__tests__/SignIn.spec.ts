@@ -145,3 +145,25 @@ it('with the finish route registered, only providers the console enables are cli
     wrapper.destroy()
   }
 })
+
+it('without the SignInFinish route every provider tile is unavailable, even ones the console enables', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => new Response(JSON.stringify(path === '/v1/auth/providers'
+    ? { providers: ['google', 'apple', 'github', 'microsoft'].map(id => ({ id, enabled: true, flow: 'redirect' })) }
+    : { accounts: [] }))))
+  const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
+    mocks: { $route: { query: {} }, $router: { getRoutes: () => [{ name: 'SignIn' }] } },
+    stubs: ['ArtPanel', 'router-link']
+  })
+  try {
+    await vi.waitFor(() => expect(wrapper.find('#accounts-signin-email').exists()).toBe(true))
+    await new Promise(resolve => setTimeout(resolve, 20))
+    for (const name of ['Google', 'Apple', 'GitHub', 'Microsoft']) {
+      const box = wrapper.find(`[aria-label="Continue with ${name}"]`)
+      expect(box.element.tagName).toBe('SPAN')
+      expect(box.attributes('aria-disabled')).toBe('true')
+    }
+  } finally {
+    wrapper.destroy()
+  }
+})
