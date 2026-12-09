@@ -280,7 +280,7 @@ import {
 import { PRESETS, currentPreset, planFor, presetLabel, type PresetId } from '@/services/permissions/presets'
 import { keep } from '@/services/gates/state'
 import { emptyStaged, pendingChanges, stageKnob, stageSwitch, withStaged, type Change, type Staged } from '@/services/permissions/staging'
-import { applyChanges, saveNoteFor, type ApplyResult } from '@/services/permissions/apply'
+import { applyChanges, pollChallenge, saveNoteFor, type ApplyResult, type PendingAsk } from '@/services/permissions/apply'
 import { accessViewer, type AccessViewer } from '@/services/people-access/model'
 import { currentPrinterAccess, type AccessState } from '@/services/muon-access/api'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -313,6 +313,8 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   heldUntil = 0
   holdTimer: ReturnType<typeof setTimeout> | null = null
   slowNote = ''
+  /** The printer's prompt for the request in flight, so Stop waiting can keep checking on it. */
+  lastAsk: PendingAsk | null = null
   saveNote = ''
   access: AccessState | null = null
   readonly valueLabel = valueLabel
@@ -418,7 +420,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
 
   discard () {
     this.staged = emptyStaged()
-    this.saveNote = ''
+    if (!this.held) this.saveNote = ''
   }
 
   /**
@@ -437,6 +439,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     this.saving = 'save'
     this.saveNote = ''
     this.slowNote = ''
+    this.lastAsk = null
     let result: ApplyResult
     try {
       result = await applyChanges({
@@ -448,6 +451,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
         changes,
         labelOf: c => (c.kind === 'knob' ? this.knobs?.find(k => k.id === c.id)?.label : this.switches.find(s => s.id === c.id)?.label) ?? c.id,
         onAsk: () => { if (token === this.waitToken) this.waiting = true },
+        onChallenge: ask => { if (token === this.waitToken) this.lastAsk = ask },
         cancelled: () => token !== this.waitToken,
         onSlow: m => { if (token === this.waitToken) this.slowNote = m },
         pollMs: PANEL_POLL_MS,
@@ -474,13 +478,58 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
 
   /** The person stops waiting: nothing is thrown away. Their edits stay staged; the printer may still be confirmed on its screen. */
   stopWaiting () {
-    this.waitToken++
+    const ask = this.lastAsk
+    const token = ++this.waitToken
     this.saving = ''
     this.waiting = false
     this.slowNote = ''
-    this.hold(Date.now() + 120000)
-    this.saveNote = `Stopped waiting. Your edits are still here. If someone confirms on the printer, it applies them. ${HELD_NOTE}`
+    this.lastAsk = null
+    this.hold(ask?.lives ?? Date.now() + 120000)
+    this.saveNote = ask
+      ? `Stopped waiting. Your edits are still here. This page keeps checking quietly: if someone confirms on the printer in time, the change is applied and you will see it here. ${HELD_NOTE}`
+      : `Stopped waiting. Your edits are still here. ${HELD_NOTE}`
     this.load()
+    if (ask) this.keepChecking(ask, token)
+  }
+
+  /**
+   * A knob press only accepts the prompt: the change applies when this page
+   * sends the same body with its challenge_id. So after Stop waiting we keep
+   * doing that, quietly, until the prompt runs out (KAN-9435). A printer
+   * switch or leaving the page ends it (waitToken moves on).
+   */
+  async keepChecking (ask: PendingAsk, token: number) {
+    let outcome
+    try {
+      outcome = await pollChallenge(ask.path, ask.body, ask.challengeId, {
+        post: async (path, body) => {
+          const r = await this.$httpClient.post(path, body, { validateStatus: () => true })
+          return { status: r.status, data: r.data }
+        },
+        pollMs: PANEL_POLL_MS,
+        sleep: ms => new Promise<void>(resolve => setTimeout(resolve, ms)),
+        now: Date.now,
+        cancelled: () => token !== this.waitToken
+      }, ask.lives, ask.lives)
+    } catch {
+      return
+    }
+    if (token !== this.waitToken || outcome.kind === 'stopped') return
+    this.clearHold()
+    await this.load()
+    if (token !== this.waitToken) return
+    if (outcome.kind === 'saved') {
+      const next = emptyStaged()
+      const covered = (kind: Change['kind'], id: string) => ask.covers.some(a => a.kind === kind && a.id === id)
+      for (const [id, v] of Object.entries(this.staged.knobs)) if (!covered('knob', id)) next.knobs[id] = v
+      for (const [id, v] of Object.entries(this.staged.switches)) if (!covered('switch', id)) next.switches[id] = v
+      this.staged = next
+      this.saveNote = 'Confirmed on the printer. The change was applied.'
+    } else if (outcome.kind === 'refused') {
+      this.saveNote = outcome.message
+    } else {
+      this.saveNote = "Nobody confirmed on the printer's screen in time. Nothing changed."
+    }
   }
 
   /** Which printer these answers belong to; a switch drops everything read, staged or being saved. */

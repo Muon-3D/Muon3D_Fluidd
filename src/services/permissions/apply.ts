@@ -22,7 +22,7 @@ export type Post = (path: string, body: Record<string, unknown>) => Promise<Repl
 
 export type ApplyOutcome =
   | { kind: 'saved' }
-  | { kind: 'refused', message: string }
+  | { kind: 'refused', message: string, holdUntil?: number }
   | { kind: 'expired', holdUntil?: number }
   | { kind: 'stopped', holdUntil?: number }
 
@@ -33,6 +33,17 @@ export interface ApplyResult {
   stopped: boolean;
   /** A challenge may still be waiting at the printer until then (ms epoch): do not open another. */
   holdUntil?: number;
+}
+
+/** A prompt the printer is showing for this request: kept so a person who stops waiting can still have it applied. */
+export interface PendingAsk {
+  path: string;
+  body: Record<string, unknown>;
+  challengeId: string;
+  /** When the printer's prompt runs out (ms epoch). */
+  lives: number;
+  /** The changes this one request carries. */
+  covers: Change[];
 }
 
 export const BUSY_MESSAGE = 'A change is already waiting for the knob at the printer. Press it or wait for it to expire.'
@@ -46,6 +57,8 @@ export interface ApplyOptions {
   changes: Change[];
   /** The printer is asking on its screen: show "confirm on the printer". */
   onAsk?: () => void;
+  /** The printer's prompt for the request now being waited on (for a quiet resume after Stop waiting). */
+  onChallenge?: (ask: PendingAsk) => void;
   /** Said by the person: stop waiting. */
   cancelled?: () => boolean;
   /** The printer's wording for a change, for a refusal. */
@@ -71,9 +84,11 @@ export function consentOf (reply: Reply): { challengeId: string } | null {
   return { challengeId: typeof id === 'string' || typeof id === 'number' ? String(id) : '' }
 }
 
-/** A 409 that is not "the knob has not been pressed yet": the body or caller differs. */
+/** A 409 that is not "the knob has not been pressed yet": the body or caller differs. MuonOS says `confirmation_mismatch` / `confirmation_pending`; wording is the fallback. */
 export function isMismatch409 (data: unknown): boolean {
   const { message, code } = refusal(unwrap(data))
+  if (code === 'confirmation_mismatch') return true
+  if (code === 'confirmation_pending') return false
   const detail = (data && typeof data === 'object' ? (data as Record<string, unknown>).detail : null)
   const text = `${code} ${message} ${typeof detail === 'string' ? detail : ''}`
   return /mismatch|differ|does not match|doesn't match|different (caller|change|body)|not the same|bound to/i.test(text)
@@ -82,8 +97,8 @@ export function isMismatch409 (data: unknown): boolean {
 const wire = (c: Change) => ({ kind: c.kind, id: c.id, value: c.value })
 
 /** One request that may ask on the panel: sends it, and waits out the challenge. */
-async function runOne (path: string, body: Record<string, unknown>, o: Required<Pick<ApplyOptions, 'post' | 'pollMs' | 'waitMs' | 'sleep' | 'now'>> & Pick<ApplyOptions, 'onAsk' | 'cancelled' | 'onSlow'>): Promise<ApplyOutcome | { kind: 'missing' }> {
-  let reply = await o.post(path, body)
+async function runOne (path: string, body: Record<string, unknown>, o: Required<Pick<ApplyOptions, 'post' | 'pollMs' | 'waitMs' | 'sleep' | 'now'>> & Pick<ApplyOptions, 'onAsk' | 'cancelled' | 'onSlow' | 'onChallenge'>, covers: Change[]): Promise<ApplyOutcome | { kind: 'missing' }> {
+  const reply = await o.post(path, body)
   // No such route (or not for this method): a printer without the batch, or one that answers 403/405 for it.
   if (reply.status === 404 || reply.status === 405) return { kind: 'missing' }
   if (reply.status === 429) return { kind: 'refused', message: BUSY_MESSAGE }
@@ -95,13 +110,19 @@ async function runOne (path: string, body: Record<string, unknown>, o: Required<
   }
   o.onAsk?.()
   const started = o.now()
-  const until = started + o.waitMs
   const lives = started + CHALLENGE_LIFE_MS
+  o.onChallenge?.({ path, body, challengeId: ask.challengeId, lives, covers })
+  return pollChallenge(path, body, ask.challengeId, o, started + o.waitMs, lives)
+}
+
+/** Waits out one challenge: re-sends the same body with its id until it is applied, refused, ran out, or `until`. */
+export async function pollChallenge (path: string, body: Record<string, unknown>, challengeId: string, o: Required<Pick<ApplyOptions, 'post' | 'pollMs' | 'sleep' | 'now'>> & Pick<ApplyOptions, 'cancelled' | 'onSlow'>, until: number, lives: number): Promise<ApplyOutcome> {
+  let reply: Reply
   let delay = o.pollMs
   while (o.now() < until) {
     await o.sleep(delay)
     if (o.cancelled?.()) return { kind: 'stopped', holdUntil: lives }
-    reply = await o.post(path, { ...body, challenge_id: ask.challengeId })
+    reply = await o.post(path, { ...body, challenge_id: challengeId })
     if (reply.status === 429) {
       delay = Math.min(Math.max(delay * 2, o.pollMs), Math.max(BACKOFF_MAX_MS, o.pollMs))
       o.onSlow?.('The printer asked us to slow down, so this is checking less often. Still waiting for the knob.')
@@ -109,7 +130,7 @@ async function runOne (path: string, body: Record<string, unknown>, o: Required<
     }
     delay = o.pollMs
     if (reply.status === 409) {
-      if (isMismatch409(reply.data)) return { kind: 'refused', message: MISMATCH_MESSAGE }
+      if (isMismatch409(reply.data)) return { kind: 'refused', message: MISMATCH_MESSAGE, holdUntil: lives } // the printer's prompt is still up
       continue // not pressed yet
     }
     if (reply.status === 410 || reply.status === 404) return { kind: 'expired' }
@@ -133,24 +154,23 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
     now: opts.now ?? Date.now,
     onAsk: opts.onAsk,
     cancelled: opts.cancelled,
-    onSlow: opts.onSlow
+    onSlow: opts.onSlow,
+    onChallenge: opts.onChallenge
   }
   const out: ApplyResult = { saved: [], refused: [], expired: false, stopped: false }
   const labelOf = opts.labelOf ?? ((c: Change) => c.id)
-  const batch = await runOne(`${permissionsPath(opts.managed)}/apply`, { changes: opts.changes.map(wire) }, o)
+  const batch = await runOne(`${permissionsPath(opts.managed)}/apply`, { changes: opts.changes.map(wire) }, o, opts.changes)
   if (batch.kind !== 'missing') {
     if (batch.kind === 'saved') out.saved = [...opts.changes]
-    else if (batch.kind === 'refused') out.refused.push(batch.message)
-    else if (batch.kind === 'expired') { out.expired = true; out.holdUntil = batch.holdUntil } else { out.stopped = true; out.holdUntil = batch.holdUntil }
+    else if (batch.kind === 'refused') { out.refused.push(batch.message); out.holdUntil = batch.holdUntil } else if (batch.kind === 'expired') { out.expired = true; out.holdUntil = batch.holdUntil } else { out.stopped = true; out.holdUntil = batch.holdUntil }
     return out
   }
   for (const c of opts.changes) {
     if (o.cancelled?.()) { out.stopped = true; break }
     const path = c.kind === 'knob' ? permissionsPath(opts.managed) : switchPath(opts.managed)
-    const r = await runOne(path, { id: c.id, value: c.value }, o)
+    const r = await runOne(path, { id: c.id, value: c.value }, o, [c])
     if (r.kind === 'saved') out.saved.push(c)
-    else if (r.kind === 'refused') out.refused.push(`${labelOf(c)}: ${r.message}`)
-    else if (r.kind === 'missing') out.refused.push(`${labelOf(c)}: The printer didn't take that change.`)
+    else if (r.kind === 'refused') { out.refused.push(`${labelOf(c)}: ${r.message}`); out.holdUntil = Math.max(out.holdUntil ?? 0, r.holdUntil ?? 0) || undefined } else if (r.kind === 'missing') out.refused.push(`${labelOf(c)}: The printer didn't take that change.`)
     else {
       if (r.kind === 'expired') out.expired = true
       else out.stopped = true

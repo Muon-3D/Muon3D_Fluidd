@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyChanges, BUSY_MESSAGE, consentOf, isMismatch409, MISMATCH_MESSAGE, saveNoteFor, type Reply } from '../apply'
+import { applyChanges, BUSY_MESSAGE, consentOf, isMismatch409, MISMATCH_MESSAGE, pollChallenge, saveNoteFor, type PendingAsk, type Reply } from '../apply'
 import type { Change } from '../staging'
 
 const KNOB: Change = { kind: 'knob', id: 'wifi_change', value: 'owner' }
@@ -7,7 +7,7 @@ const SWITCH: Change = { kind: 'switch', id: 'hotspot_change_confirm', value: tr
 const ASK: Reply = { status: 202, data: { consent_required: true, challenge_id: 'c1', expires_at: 'x', instruction: 'Press the knob' } }
 
 /** Replies in order; the clock moves only when the code sleeps, so waits are instant. */
-function run (replies: Reply[], changes: Change[] = [KNOB], extra: { cancelAfter?: number, waitMs?: number, onSlow?: (m: string) => void } = {}) {
+function run (replies: Reply[], changes: Change[] = [KNOB], extra: { cancelAfter?: number, waitMs?: number, onSlow?: (m: string) => void, onChallenge?: (a: PendingAsk) => void } = {}) {
   const sleeps: number[] = []
   const sent: Array<{ path: string, body: Record<string, unknown> }> = []
   let t = 0
@@ -20,6 +20,7 @@ function run (replies: Reply[], changes: Change[] = [KNOB], extra: { cancelAfter
     cancelled: () => extra.cancelAfter !== undefined && sent.length > extra.cancelAfter,
     sleep: async ms => { sleeps.push(ms); t += ms },
     onSlow: extra.onSlow,
+    onChallenge: extra.onChallenge,
     now: () => t,
     waitMs: extra.waitMs
   })
@@ -185,12 +186,16 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
 
     it('a 409 that says the body or caller differs ends at once with a correct error, not a 90 s wait', async () => {
       const r = run([ASK, { status: 409, data: { detail: { code: 'challenge_mismatch', message: 'The request differs from the one that was confirmed.' } } }])
-      expect(await r.result).toEqual({ saved: [], refused: [MISMATCH_MESSAGE], expired: false, stopped: false })
+      expect(await r.result).toEqual({ saved: [], refused: [MISMATCH_MESSAGE], expired: false, stopped: false, holdUntil: 120000 }) // the printer's prompt is still up
       expect(r.sent).toHaveLength(2)
       expect(MISMATCH_MESSAGE).not.toContain('Nobody confirmed')
     })
 
     it.each([
+      [{ detail: { code: 'confirmation_mismatch', message: 'This confirmation was opened by a different caller.' } }, true],
+      [{ detail: { code: 'confirmation_mismatch', message: 'This confirmation was opened for a different change; ask again.' } }, true],
+      [{ detail: { code: 'confirmation_mismatch', message: 'anything at all' } }, true],
+      [{ detail: { code: 'confirmation_pending', message: 'A different change is waiting on the knob.' } }, false],
       [{ detail: 'The body does not match the challenge.' }, true],
       [{ detail: { message: 'Different caller than the one asked.' } }, true],
       [{ error: { code: 'body_mismatch' } }, true],
@@ -217,6 +222,25 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
       for (const reply of [{ status: 410, data: {} }, { status: 403, data: {} }, { status: 200, data: {} }]) {
         expect((await run([ASK, reply]).result).holdUntil).toBeUndefined()
       }
+    })
+
+    it('hands over the printer\'s prompt, and a quiet check applies it after Stop waiting', async () => {
+      let ask: PendingAsk | undefined
+      const sent: Array<Record<string, unknown>> = []
+      const r = run([ASK, { status: 409, data: {} }], [KNOB], { cancelAfter: 1, onChallenge: a => { ask = a } })
+      expect((await r.result).stopped).toBe(true)
+      expect(ask).toMatchObject({ path: '/server/aux/permissions/apply', challengeId: 'c1', lives: 120000, covers: [KNOB] })
+      const replies: Reply[] = [{ status: 409, data: { detail: { code: 'confirmation_pending' } } }, { status: 200, data: {} }]
+      let t = 10000
+      const out = await pollChallenge(ask!.path, ask!.body, ask!.challengeId, { post: async (_p, b) => { sent.push(b); return replies.shift()! }, pollMs: 2000, sleep: async ms => { t += ms }, now: () => t }, ask!.lives, ask!.lives)
+      expect(out).toEqual({ kind: 'saved' })
+      expect(sent[0]).toEqual({ changes: [{ kind: 'knob', id: 'wifi_change', value: 'owner' }], challenge_id: 'c1' })
+    })
+
+    it('a quiet check ends as expired when the prompt runs out', async () => {
+      let t = 0
+      const out = await pollChallenge('/p', { a: 1 }, 'c1', { post: async () => ({ status: 409, data: {} }), pollMs: 2000, sleep: async ms => { t += ms }, now: () => t }, 10000, 10000)
+      expect(out).toEqual({ kind: 'expired', holdUntil: 10000 })
     })
   })
 })

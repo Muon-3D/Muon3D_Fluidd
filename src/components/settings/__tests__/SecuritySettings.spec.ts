@@ -243,17 +243,18 @@ describe('Security settings routes', () => {
         await vi.advanceTimersByTimeAsync(2100)
         expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('not the change it asked about')
         expect(wrapper.find('[data-tid="security-save-note"]').text()).not.toContain('Nobody confirmed')
-        expect((wrapper.find('[data-tid="security-save"]').element as HTMLButtonElement).disabled).toBe(false) // nothing is pending at the printer
+        expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Save is off') // the printer's prompt is still up
       } finally {
         vi.useRealTimers()
       }
     })
 
-    it('Stop waiting keeps Save off until the printer\'s prompt has run out, so no second challenge opens', async () => {
+    it('Stop waiting keeps Save off, keeps checking quietly, and applies the change when the knob is pressed', async () => {
       vi.useFakeTimers()
       try {
         asOwner()
-        const { wrapper, http } = mounted('http://boxwood.local', (_u: string, body: any) => (body.challenge_id ? { status: 409, data: {} } : { status: 202, data: { consent_required: true, challenge_id: 'c1' } }))
+        let pressed = false
+        const { wrapper, http } = mounted('http://boxwood.local', (_u: string, body: any) => (body.challenge_id ? (pressed ? { status: 200, data: { applied: true } } : { status: 409, data: { detail: { code: 'confirmation_pending' } } }) : { status: 202, data: { consent_required: true, challenge_id: 'c1' } }))
         await vi.advanceTimersByTimeAsync(0)
         await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
         await wrapper.find('[data-tid="security-save"]').trigger('click')
@@ -262,14 +263,54 @@ describe('Security settings routes', () => {
         await vi.advanceTimersByTimeAsync(0)
         const save = () => wrapper.find('[data-tid="security-save"]').element as HTMLButtonElement
         expect(save().disabled).toBe(true)
-        expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Save is off')
-        const posts = http.post.mock.calls.length
+        expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('keeps checking quietly')
+        const opens = () => http.post.mock.calls.filter((c: any[]) => !c[1].challenge_id).length
+        expect(opens()).toBe(1)
         await wrapper.find('[data-tid="security-save"]').trigger('click')
-        await vi.advanceTimersByTimeAsync(5000)
-        expect(http.post.mock.calls.length).toBe(posts) // no second POST
-        await vi.advanceTimersByTimeAsync(120000)
-        expect(save().disabled).toBe(false)
-        expect(wrapper.find('[data-tid="security-save-note"]').exists()).toBe(false)
+        await vi.advanceTimersByTimeAsync(10000)
+        expect(opens()).toBe(1) // no second challenge
+        pressed = true
+        await vi.advanceTimersByTimeAsync(4000)
+        expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('The change was applied')
+        expect(save()).toBeUndefined()
+        expect(opens()).toBe(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('Stop waiting, then nobody confirms: Save comes back when the prompt has run out', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper } = mounted('http://boxwood.local', (_u: string, body: any) => (body.challenge_id ? { status: 409, data: {} } : { status: 202, data: { consent_required: true, challenge_id: 'c1' } }))
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-tid="security-stop-waiting"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(125000)
+        expect((wrapper.find('[data-tid="security-save"]').element as HTMLButtonElement).disabled).toBe(false)
+        expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Nobody confirmed')
+        expect(wrapper.find('[data-tid="security-save-count"]').text()).toContain('1 change not saved')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('Discard after Stop waiting keeps the note that says why Save is off', async () => {
+      vi.useFakeTimers()
+      try {
+        asOwner()
+        const { wrapper } = mounted('http://boxwood.local', (_u: string, body: any) => (body.challenge_id ? { status: 409, data: {} } : { status: 202, data: { consent_required: true, challenge_id: 'c1' } }))
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-tid="security-stop-waiting"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-tid="security-discard"]').trigger('click')
+        expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Save is off')
       } finally {
         vi.useRealTimers()
       }
