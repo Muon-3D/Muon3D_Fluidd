@@ -357,10 +357,10 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
 @media (max-width: 599px) { .ht .ot__state { display: none; } }
 .ht--disconnected { outline: 1px solid var(--m3d-danger); outline-offset: -1px; }
 /* KAN-9460: one row in the tile, current -> [target box]; red while heating, blue while cooling (outside the deadband). */
-.ht { --ht-hot: var(--m3d-danger); --ht-cool: #5aa9ff; --ht-c: var(--m3d-text-muted); }
-.theme--light .ht { --ht-cool: #1f6fd1; }
-.ht--heating { --ht-c: var(--ht-hot); }
-.ht--cooling { --ht-c: var(--ht-cool); }
+/* Heating is --m3d-danger, cooling --m3d-cool (theme tokens). */
+.ht { --ht-hot: var(--m3d-danger); --ht-cool: var(--m3d-cool); --ht-soft: transparent; --ht-c: var(--m3d-text-muted); }
+.ht--heating { --ht-c: var(--ht-hot); --ht-soft: color-mix(in srgb, var(--m3d-danger) 28%, transparent); }
+.ht--cooling { --ht-c: var(--ht-cool); --ht-soft: var(--m3d-cool-soft); }
 .ht__body { display: flex; flex-direction: column; gap: 8px; min-width: 0; cursor: text; }
 .ht__row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ht__now { flex: 0 1 auto; min-width: 0; }
@@ -371,7 +371,7 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
 .ht--heating .ht__arrow, .ht--cooling .ht__arrow {
   background:
     linear-gradient(135deg, var(--ht-c) 25%, transparent 25% 50%, var(--ht-c) 50% 75%, transparent 75%) 0 0 / 14px 14px,
-    color-mix(in srgb, var(--ht-c) 28%, transparent);
+    var(--ht-soft);
   animation: ht-stripes 0.9s linear infinite;
 }
 .ht--cooling .ht__arrow { animation-direction: reverse; }
