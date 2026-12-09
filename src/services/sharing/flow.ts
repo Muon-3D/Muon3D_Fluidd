@@ -5,19 +5,18 @@
  *  - signed out: the account-needed sheet (nothing is kept across the sign-in);
  *  - signed in and the printer is on the account: the share drawer, with
  *    `canManage` only for the account that linked it (a shared printer is read-only);
- *  - signed in and the printer is not on the account: a plain note, nothing opens.
  */
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 
 export type ShareStep =
   | { kind: 'account-needed', name: string }
   | { kind: 'sheet', printerId: string, name: string, canManage: boolean }
-  | { kind: 'not-on-account', name: string }
 
-export function shareStepFor (entry: DirectoryEntry, signedIn: boolean): ShareStep {
+/** Null for a printer that is not on the account: the list offers no Share there (frame 2.7 shares the account's own printers). */
+export function shareStepFor (entry: DirectoryEntry, signedIn: boolean): ShareStep | null {
   if (!signedIn) return { kind: 'account-needed', name: entry.name }
   const cloud = entry.cloud
-  if (!cloud) return { kind: 'not-on-account', name: entry.name }
+  if (!cloud) return null
   return { kind: 'sheet', printerId: cloud.id, name: cloud.name || entry.name, canManage: !cloud.shared && cloud.role !== 'viewer' }
 }
 

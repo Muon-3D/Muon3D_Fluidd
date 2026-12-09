@@ -61,6 +61,7 @@ export default class PrinterShareFlow extends Vue {
 
   start (entry: DirectoryEntry) {
     const step = shareStepFor(entry, !!this.account)
+    if (!step) return
     if (step.kind === 'account-needed') {
       this.pending = { name: step.name }
       this.needOpen = true
@@ -69,8 +70,6 @@ export default class PrinterShareFlow extends Vue {
       this.printerName = step.name
       this.canManage = step.canManage
       this.sheetOpen = true
-    } else {
-      this.say(`Link ${step.name} to your account first, then you can share it.`)
     }
   }
 
@@ -136,7 +135,11 @@ export default class PrinterShareFlow extends Vue {
 
   .pshare__toast--phone { top: 64px; }
 
-  .pshare__toast { width: max-content; max-width: calc(100vw - 32px); }
+  .pshare__toast {
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    overflow-wrap: anywhere;
+  }
 
   /* Always in the page so a screen reader announces its text; nothing shows while it is empty. */
   .pshare__toast--empty {

@@ -110,6 +110,6 @@ test.describe('signed out', () => {
     await page.getByTestId('account-needed-sign-in').click()
     await expect(page.getByRole('dialog').filter({ hasText: /Sign in to Muon3D|Taking you to/ })).toBeVisible()
     // Nothing is kept across the sign-in: no stored choice to open later.
-    expect(await page.evaluate(() => localStorage.getItem('muon.share-intent'))).toBeNull()
+    expect(await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)].filter(k => /share|intent/i.test(k)))).toEqual([])
   })
 })

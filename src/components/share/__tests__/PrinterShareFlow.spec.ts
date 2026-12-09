@@ -89,12 +89,12 @@ describe('share from the printers list (frame 2.7, KAN-9484)', () => {
     expect(w.find('[role="alert"]').exists()).toBe(false)
   })
 
-  it('signed in but the printer is only on this network: a note, no drawer', async () => {
+  it('signed in but the printer is only on this network: nothing opens and nothing is said', async () => {
     const w = make({ account: jack, directory: dir([], [localEntry]) })
     ;(w.vm as any).start(localEntry)
     await settle()
     expect(w.find('[data-tid="share-sheet"]').exists()).toBe(false)
-    expect(w.find('[data-tid="share-toast"]').text()).toContain('Link Workshop M1 to your account first')
+    expect(w.find('[data-tid="share-toast"]').text()).toBe('')
   })
 
   it('signed out: the account-needed sheet; Sign in asks the page to sign in and stores nothing', async () => {

@@ -18,8 +18,8 @@ describe('shareStepFor (frame 2.7)', () => {
   it('opens it read-only for a viewer role', () => {
     expect(shareStepFor(entry({ cloud: { id: 'p1', name: 'x', role: 'viewer' } }), true)).toMatchObject({ canManage: false })
   })
-  it('says the printer is not on the account when it is only on this network', () => {
-    expect(shareStepFor(entry({ cloud: undefined, section: 'local' }), true)).toEqual({ kind: 'not-on-account', name: 'Workshop M1' })
+  it('offers nothing for a printer that is not on the account', () => {
+    expect(shareStepFor(entry({ cloud: undefined, section: 'local' }), true)).toBeNull()
   })
   it('names who signed in', () => {
     expect(signedInAsText({ name: 'Jack E', email: 'j@example.com' })).toBe('Signed in as Jack E')
