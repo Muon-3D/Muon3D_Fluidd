@@ -387,6 +387,8 @@ test.describe('themes', () => {
       }
       await selector(page).click()
       await expect(menu(page)).toBeVisible()
+      // The menu fades in: check its contrast only once it is fully opaque.
+      await expect(menu(page)).toHaveCSS('opacity', '1')
       await capture(theme, '2.1b')
       await expectNoA11yViolations(page, { include: '.suite-switcher' })
     }
