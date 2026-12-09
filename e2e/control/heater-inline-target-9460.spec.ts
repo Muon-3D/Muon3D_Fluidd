@@ -44,7 +44,7 @@ for (const [kind, key] of [['hotend', 'extruder'], ['bed', 'heater_bed']] as con
     if (!await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) await expect(box).toBeFocused()
     await box.fill(kind === 'bed' ? '70' : '230')
     await box.press('Enter')
-    await expect.poll(() => printer.gcode.join('|')).toContain('SET_HEATER_TEMPERATURE')
+    await expect.poll(() => printer.gcode.join('|')).toContain(`SET_HEATER_TEMPERATURE HEATER=${key} TARGET=${kind === 'bed' ? 70 : 230}`)
   })
 }
 
@@ -56,4 +56,20 @@ test('the heating arrow is static under prefers-reduced-motion', async ({ page, 
   const arrow = page.locator('[data-tile="hotend"]').getByTestId('heater-arrow')
   await expect(arrow).toBeVisible()
   await expect.poll(() => arrow.evaluate(el => getComputedStyle(el).animationName)).toBe('none')
+})
+
+test('the heater tiles do not overflow at 320 px', async ({ page, open }) => {
+  await page.setViewportSize({ width: 320, height: 800 })
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await open('/')
+  for (const kind of ['hotend', 'bed'] as const) {
+    const over = await tileOf(page, kind).evaluate(el => {
+      const tile = el.getBoundingClientRect()
+      return Array.from(el.querySelectorAll<HTMLElement>('.ht__row, .ht__row > *, .ht__body')).filter(n => {
+        const r = n.getBoundingClientRect()
+        return r.width > 0 && (r.right > tile.right + 1 || n.scrollWidth > n.clientWidth + 1)
+      }).map(n => n.className)
+    })
+    expect(over, kind).toEqual([])
+  }
 })
