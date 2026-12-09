@@ -13,7 +13,7 @@
 import { Component, Vue } from 'vue-property-decorator'
 import PrinterConnectionPage from '@/components/connection/PrinterConnectionPage.vue'
 import { connectionSourceFor, type ConnectionSource } from '@/components/connection/connection-source'
-import type { ConnMode } from '@/components/connection/connection-rows'
+import type { ConnMode, ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
 
 /**
  * Settings › Printers › name › Connection (KAN-9362), at /<printer>/connection
@@ -34,7 +34,7 @@ export default class PrinterConnection extends Vue {
     return `/${this.slug}/settings`
   }
 
-  onAction ({ route, kind }: { route: 'lan' | 'cloud' | 'ble', kind: 'connect' | 'sign-in' | 'link' | 'pair' }) {
+  onAction ({ route, kind }: { route: ConnRoute, kind: RowActionKind }) {
     this.source?.onAction?.(route, kind)
   }
 

@@ -26,10 +26,9 @@ type SourceFor = (slug: string) => ConnectionSource | null
 
 const state = Vue.observable({ sourceFor: null as SourceFor | null })
 
-/** Registered once by the wiring. Returns a function that takes it back (for tests). */
-export function provideConnectionSource (sourceFor: SourceFor | null): () => void {
+/** Registered once by the wiring; null takes it back (tests). */
+export function provideConnectionSource (sourceFor: SourceFor | null): void {
   state.sourceFor = sourceFor
-  return () => { if (state.sourceFor === sourceFor) state.sourceFor = null }
 }
 
 /** The printer's name and facts, or null while nothing provides them. */
