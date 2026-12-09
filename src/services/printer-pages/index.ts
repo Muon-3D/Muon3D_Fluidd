@@ -21,7 +21,9 @@ import { httpClientActions } from '@/api/httpClientActions'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { connectedByAddress } from '@/services/muon-cloud/direct-address-state'
-import { discoveryState, instanceFor, mdnsHostFor } from '@/services/muon-cloud/discovery'
+import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor } from '@/services/muon-cloud/discovery'
+import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
+import { wantsBluetoothFor } from '@/services/muon-ble/link'
 import { setActiveSlugSource, setForeignSlugSource } from '@/router/printerSlugSource'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
 import type { ForeignPrinterRecord } from '@/services/foreign-printers/types'
@@ -67,7 +69,9 @@ export const printerPagesState = Vue.observable({
    */
   aliases: {} as Record<string, string>,
   /** An address whose printer Fluidd could not find, to say so. */
-  missing: null as string | null
+  missing: null as string | null,
+  /** Why the last local open failed or is waiting, in one line, for the connecting screen (KAN-9478). */
+  reason: null as string | null
 })
 
 const addressKey = (apiUrl: string) => apiUrl.replace(/\/+$/, '').toLowerCase()
@@ -303,6 +307,33 @@ export function preferSavedPrinterFor (pathname: string, storageKey: string): vo
 
 let opening: string | null = null
 
+/** The secure name the service gives a printer it puts beside this browser, or null. Matched by id only. */
+function besideSecureName (id: string | null | undefined): string | null {
+  const want = id?.toLowerCase()
+  const beside = want ? discoveryState.cloud.find(c => c.printerId.toLowerCase() === want) : undefined
+  return secureNameOf({ secure_name: beside?.secureName })
+}
+
+/**
+ * On the https page, a printer the service puts beside this browser opens in place over its secure name (KAN-9478).
+ * False when it has none, or the name did not answer: `printerPagesState.reason` then says why where the browser can tell.
+ */
+async function openOverSecureName (id: string | null | undefined, label: string): Promise<boolean> {
+  const name = besideSecureName(id)
+  printerPagesState.reason = null
+  if (!id || !name || name === window.location.hostname) return false
+  // Dynamic: connect-in-place imports activate, which imports this module.
+  const c = await import('@/services/muon-cloud/connect-in-place')
+  printerPagesState.reason = c.permissionLine(await localNetworkPermission())
+  const result = await c.connectInPlace({ name, label, endpointId: id, printerId: id })
+  if (result.ok) {
+    printerPagesState.reason = null
+    return true
+  }
+  printerPagesState.reason = c.openFailureLine({ why: result.why, printerId: id, label, secureName: name })
+  return false
+}
+
 function hostnameOf (url: string): string | null {
   try { return new URL(url).hostname } catch { return null }
 }
@@ -343,9 +374,16 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
       // the person, from the printer's tile, which tries the secure name first. The one exception: this browser
       // connected this printer by this very address (its secure name did not resolve), so a reload or a deep link
       // reconnects the same way.
-      if (location.protocol === 'https:' && /^http:/i.test(target.instance.apiUrl) && !connectedByAddress(target.instance.endpointId, hostnameOf(target.instance.apiUrl))) return false
+      if (location.protocol === 'https:' && /^http:/i.test(target.instance.apiUrl) && !connectedByAddress(target.instance.endpointId, hostnameOf(target.instance.apiUrl))) {
+        // KAN-9478: the service puts it beside this browser with a secure name: that is its fresher address.
+        return await openOverSecureName(target.instance.endpointId, target.instance.name)
+      }
       return await openers.activateLocalPrinter(target.instance)
     }
+    // An account printer beside this browser: its secure name first, Muon3D's relay only if that fails. Never when
+    // the person chose the relay or Bluetooth for it.
+    if (mayTrySecureName() && !relayChosen(target.printerId) && !wantsBluetoothFor(target.printerId) &&
+      await openOverSecureName(target.printerId, reachablePrinters().find(p => p.id === target.printerId)?.name ?? target.slug)) return true
     await openers.activateCloudPrinter(target.printerId)
     return true
   } finally {

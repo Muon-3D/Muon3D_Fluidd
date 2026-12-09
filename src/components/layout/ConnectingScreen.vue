@@ -17,6 +17,13 @@
       >
         {{ address }}
       </p>
+      <p
+        v-if="reason"
+        class="conn-screen__line"
+        data-tid="connection-reason"
+      >
+        {{ reason }}
+      </p>
 
       <div
         v-if="state === 'connecting'"
@@ -76,7 +83,7 @@
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import ReconnectMixin from '@/mixins/reconnect'
 import { retryIn } from '@/services/connection/view'
-import { activeSlug } from '@/services/printer-pages'
+import { activeSlug, printerPagesState } from '@/services/printer-pages'
 
 /** After this long connecting, the screen says what to check. */
 const HELP_AFTER_MS = 8000
@@ -96,6 +103,11 @@ export default class ConnectingScreen extends Mixins(ReconnectMixin) {
 
   get showHelp (): boolean {
     return this.state === 'unreachable' || this.now - this.shownAt >= HELP_AFTER_MS
+  }
+
+  /** Why the secure name did not open it, or that the browser's question is open (KAN-9478). */
+  get reason (): string | null {
+    return printerPagesState.reason
   }
 
   get retryText (): string {

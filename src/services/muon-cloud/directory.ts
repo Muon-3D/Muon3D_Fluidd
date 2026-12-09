@@ -16,6 +16,7 @@
  */
 import type { InstanceConfig } from '@/store/config/types'
 import { Globals } from '@/globals'
+import { savedIsBeside } from './local-route'
 import { isPrinter, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { heardRecently } from '@/services/muon-ble/heard'
 import type { CloudPrinter } from './api'
@@ -84,6 +85,11 @@ export interface DirectoryEntry {
   lan?: LanPrinter;
   /** Heard over Bluetooth. */
   nearby?: NearbyPrinter;
+  /**
+   * The service's nearby entry for the same EndpointId (never matched by name). It is the fresher address: a saved or
+   * account entry keeps the row, and carries this one's secure name and local addresses (KAN-9478).
+   */
+  beside?: CloudNearbyPrinter;
   /** The transport Fluidd is really using for it, when that is Bluetooth (I-133). */
   route?: 'bluetooth';
   /** Discovery only: the row the welcome page would show, with its action. */
@@ -294,6 +300,11 @@ export function printerDirectory (src: DirectorySources): Directory {
     return !!endpointId && (src.cloudNearby.some(c => c.printerId.toLowerCase() === endpointId.toLowerCase()) || (!!name && knownReachable(name, now)))
   }
 
+  const besideFor = (endpointId: string | null | undefined) => {
+    const want = endpointId?.toLowerCase()
+    return want ? src.cloudNearby.find(c => c.printerId.toLowerCase() === want) : undefined
+  }
+
   const nearbyFor = (endpointId: string | null) => {
     if (!endpointId) return undefined
     const p = src.nearby.find(n => !claimedNearby.has(n) && isPrinter(n, endpointId))
@@ -347,7 +358,8 @@ export function printerDirectory (src: DirectorySources): Directory {
       saved,
       lan,
       route,
-      nearby
+      nearby,
+      beside: besideFor(c.id)
     }
   })
 
@@ -358,8 +370,11 @@ export function printerDirectory (src: DirectorySources): Directory {
     // A saved printer that never recorded its id (an Open printer added by address) is still one printer: the service
     // that sees it beside this browser names it, and its name says which (KAN-5989).
     const named = namedOnly(s)
-    const heardAs = !s.endpointId && !lan?.endpointId && named
-      ? src.cloudNearby.find(c => sameExactName(c.name, named))
+    // Older entries (an address, or a .local name, with no EndpointId) are matched by that address or .local name
+    // (savedIsBeside), or, as before, by the exact name they were given (KAN-9478).
+    const heardAs = !s.endpointId && !lan?.endpointId
+      ? src.cloudNearby.find(c => savedIsBeside(s, c)) ??
+        (named ? src.cloudNearby.find(c => sameExactName(c.name, named)) : undefined)
       : undefined
     const endpointId = s.endpointId ?? lan?.endpointId ?? heardAs?.printerId ?? null
     // Saved twice (an address and a name, or two addresses): one entry.
@@ -370,6 +385,7 @@ export function printerDirectory (src: DirectorySources): Directory {
     if (same) {
       same.saved.push(s)
       if (!same.endpointId && endpointId) same.endpointId = endpointId
+      same.beside ??= besideFor(same.endpointId)
       if (s.apiUrl === activeLocal) same.active = 'local'
       continue
     }
@@ -410,7 +426,8 @@ export function printerDirectory (src: DirectorySources): Directory {
       linkedTo: lan ? linkedFrom(lan, src.email) : cloudLinkedTo(src.cloudNearby, endpointId),
       saved: [s],
       lan,
-      nearby
+      nearby,
+      beside: besideFor(endpointId)
     })
   }
   // An entry whose active saved address was not the first one.

@@ -1,3 +1,4 @@
+import Vue from 'vue'
 import { Component, Mixins } from 'vue-property-decorator'
 import consola from 'consola'
 import type { InstanceConfig } from '@/store/config/types'
@@ -85,7 +86,7 @@ function printerSaidAddr (e: DirectoryEntry): string | null {
 /** How Connect locally would reach this printer from this page (KAN-2529). */
 function localRouteOf (e: DirectoryEntry): LocalRoute {
   const id = e.cloud?.id ?? e.endpointId
-  const nearby = id ? nearbyOf(id) : undefined
+  const nearby = (id ? nearbyOf(id) : undefined) ?? e.beside
   return localRoute({
     hosted: mayTrySecureName(),
     host: e.host,
@@ -502,9 +503,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       id: 'remove',
       label: 'Remove',
       icon: '$printerRemove',
-      danger: true,
-      disabled: !!e.active,
-      hint: e.active ? 'Connect to another printer first' : undefined
+      danger: true
     })
     return actions
   }
@@ -708,7 +707,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // An automatic move, not a choice: it records no held route.
       if (e.health === 'nearby' && e.nearby && e.cloud) return this.connectOverBluetooth(e, e.nearby, true)
       // On the hosted page, the printer's own secure address is the way in on this network.
-      const name = secureNameOf(e.cloud)
+      const name = secureNameOf(e.cloud) ?? secureNameOf({ secure_name: (e.beside ?? (e.cloud ? nearbyOf(e.cloud.id) : undefined))?.secureName })
       if (e.cloud && name && mayTrySecureName() && !relayChosen(e.cloud.id) &&
         !wantsBluetoothFor(e.cloud.id) && name !== window.location.hostname) {
         const id = e.cloud.id
@@ -1039,8 +1038,20 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (open) this.openFoundEntry(open)
   }
 
-  remove (e: DirectoryEntry) {
-    for (const s of e.saved) this.$store.dispatch('config/removeInstance', s)
+  /**
+   * Remove always works, connected or not (KAN-9478): a stale saved printer is the active instance and never
+   * connects, so asking for another connection first left it for good. The session it holds is dropped, then it goes.
+   */
+  async remove (e: DirectoryEntry) {
+    const live = e.saved.some(s => s.active || s.apiUrl === this.$store.state.config.apiUrl) || (e.active === 'local')
+    if (live) {
+      cancelActivation()
+      Vue.$socket?.close()
+      localSession.instance = null
+      await this.$store.dispatch('config/onInitApiConfig', { apiUrl: '', socketUrl: '', authKey: '' })
+    }
+    for (const s of e.saved) await this.$store.dispatch('config/removeInstance', s)
+    if (live) this.$router?.push('/').catch(() => {})
   }
 
   askForAccess (e: DirectoryEntry) {

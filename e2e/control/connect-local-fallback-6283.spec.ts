@@ -12,7 +12,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
-import { lna, type LnaMode } from '../fakes/lna'
+import { allowDirectHttp, lna, type LnaMode } from '../fakes/lna'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 
@@ -62,6 +62,7 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], b
   await hostedPage(page)
   await page.goto(`${HOSTED}/`)
   await ready(page)
+  await allowDirectHttp(page)
 }
 
 async function connectLocally (page: Page) {
@@ -85,10 +86,12 @@ test.describe('Connect locally when the secure name does not answer', () => {
     // Nothing left this page by itself.
     await expect(page).toHaveURL(`${HOSTED}/`)
     expect(pages).toEqual([])
+    // KAN-3935: the printer serves its own page on its secure name, which an https tab can load; an http address never does.
+    await context.route(`https://${SECURE}/**`, route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>printer</title>' }))
     const opened = context.waitForEvent('page')
     await page.getByTestId('route-choice-open-page').click()
     const popup = await opened
-    await popup.waitForURL(`http://${IP}/boxwood-367a`)
+    await popup.waitForURL(`https://${SECURE}/boxwood-367a`)
     await expect(page).toHaveURL(`${HOSTED}/`)
   })
 
