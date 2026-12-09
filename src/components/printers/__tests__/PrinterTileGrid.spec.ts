@@ -1,11 +1,12 @@
 import type Vue from 'vue'
 import type { CreateElement } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount, shallowMount } from '@vue/test-utils'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrintersPage, PrinterTile, TileGroup, TileState } from '@/services/printers-page/model'
 import PrinterTileCard from '../PrinterTileCard.vue'
 import PrinterTileGrid from '../PrinterTileGrid.vue'
+import { homeCardActions } from '../HomeCard.vue'
 
 // Plain component options, not Vue.extend: vue/one-component-per-file counts each Vue.extend as a component.
 const VMenuStub = {
@@ -554,6 +555,26 @@ describe('PrinterTileGrid', () => {
     expect(bambuBox.attributes('aria-disabled')).toBe('true')
     await bambuBox.trigger('click')
     expect(w.emitted('toggle')).toHaveLength(4)
+  })
+
+  it('draws the home as one table in group order, with no group sections (frame 2.10)', async () => {
+    const elm = makeTile('cloud:elm', 'Elm', 'ready', { groupName: 'Workshop' })
+    const pine = makeTile('cloud:pine', 'Pine', 'offline', { groupName: 'Classroom' })
+    const page = makePage({ groups: [makeGroup('g1', 'Workshop', [elm]), makeGroup('g2', 'Classroom', [pine])] })
+    const cardPropsFor = (tile: PrinterTile) => {
+      const model = homeCardActions.homeCardModel(tile, false, true, false, false)
+      return { ...model, busy: false, canGroup: false, href: `/${tile.key}` }
+    }
+    const w = mount(PrinterTileGrid, {
+      propsData: { page, mode: 'open', variant: 'row', homeGrid: true, showGhost: true, cardPropsFor },
+      stubs: STUBS
+    })
+    await vi.waitFor(() => expect(w.find('[data-tid="home-list"]').exists()).toBe(true))
+    await vi.waitFor(() => expect(w.findAll('tbody tr')).toHaveLength(2))
+    expect(w.findAll('tbody tr').wrappers.map(row => row.attributes('data-tid'))).toEqual(['printer-tile-cloud:elm', 'printer-tile-cloud:pine'])
+    expect(w.find('[data-tid="group-g1"]').exists()).toBe(false)
+    expect(w.find('[data-tid="home-list-sign-in"]').exists()).toBe(true)
+    expect(w.find('[data-tid="printer-ghost-card"]').exists()).toBe(false)
   })
 
   it('hides its root wrapper when no groups, found or other items match the status filter', () => {

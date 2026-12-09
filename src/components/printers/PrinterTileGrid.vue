@@ -4,8 +4,20 @@
     class="printer-tile-grid"
     :class="{ 'printer-tile-grid--phone': mobile }"
   >
+    <!-- The home as a list (storyboard v3, frame 2.10): one table, no group sections; the Bench column names the place. -->
+    <home-list
+      v-if="homeListOn"
+      :tiles="listTiles"
+      :card-props-for="cardPropsFor"
+      :actions-for="actionsFor"
+      :show-sign-in="showGhost && filter === 'all'"
+      @card-action="(tile, action) => $emit('card-action', tile, action)"
+      @action="(entry, id) => $emit('action', entry, id)"
+      @sign-in="$emit('sign-in')"
+    />
+
     <printers-section
-      v-for="(g, gIndex) in shownGroups"
+      v-for="(g, gIndex) in sectionGroups"
       :key="g.id"
       :count="groupTiles[g.id].length"
       :note="groupNote(g)"
@@ -301,7 +313,8 @@ import OtherPrinters from './OtherPrinters.vue'
     PrinterTileCard,
     FoundList,
     OtherPrinters,
-    HomeCard: () => import('./HomeCard.vue')
+    HomeCard: () => import('./HomeCard.vue'),
+    HomeList: () => import('./HomeList.vue')
   }
 })
 export default class PrinterTileGrid extends Vue {
@@ -375,7 +388,7 @@ export default class PrinterTileGrid extends Vue {
   @Prop({ type: Array, default: () => [] })
   readonly foundCards!: PrinterTile[]
 
-  /** v3 home cards instead of tile cards, found "open" rows (Control's home only). */
+  /** v3 home cards and list rows instead of tile cards, found "open" rows (Control's home only). */
   @Prop({ type: Boolean, default: false })
   readonly homeGrid!: boolean
 
@@ -460,7 +473,21 @@ export default class PrinterTileGrid extends Vue {
   }
 
   get homeCardsOn (): boolean {
-    return this.homeGrid && !this.isPick
+    return this.homeGrid && !this.isPick && this.variant === 'card'
+  }
+
+  get homeListOn (): boolean {
+    return this.homeGrid && !this.isPick && this.variant === 'row'
+  }
+
+  /** The groups drawn as sections: the list has none, it shows every printer in one table. */
+  get sectionGroups (): TileGroup[] {
+    return this.homeListOn ? [] : this.shownGroups
+  }
+
+  /** Every shown saved printer once, in group order. */
+  get listTiles (): PrinterTile[] {
+    return this.shownGroups.flatMap(g => this.groupTiles[g.id])
   }
 
   get foundRows (): PrinterTile[] {

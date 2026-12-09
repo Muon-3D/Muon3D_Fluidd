@@ -30,6 +30,14 @@ describe('TimerPill', () => {
     pill.destroy()
   })
 
+  it('plain: digits and the finish time, no "left" and no pill', () => {
+    const pill = mount(TimerPill, { propsData: { secondsLeft: 780, plain: true } })
+    expect(pill.find('[data-tid="timer-remaining"]').text()).toBe('0:13:00')
+    expect(pill.text()).toBe('0:13:00done 15:47')
+    expect(pill.classes()).toContain('timer-pill--plain')
+    pill.destroy()
+  })
+
   it('paused freezes', async () => {
     const pill = mount(TimerPill, { propsData: { secondsLeft: 62, paused: true } })
     await vi.advanceTimersByTimeAsync(5000)

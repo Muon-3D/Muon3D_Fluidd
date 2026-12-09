@@ -121,7 +121,7 @@
         :page="page"
         :variant="tileVariant"
         :filter="statusFilter"
-        :show-ghost="!account && view === 'cards'"
+        :show-ghost="!account"
         :found-cards="foundCards"
         :home-grid="homeGrid && !!homeCards"
         :card-props-for="cardPropsFor"
@@ -194,7 +194,7 @@
       </div>
 
       <button
-        v-if="canGroup"
+        v-if="canGroup && !(homeGrid && view === 'list')"
         type="button"
         class="new-group"
         data-tid="new-group"
@@ -549,7 +549,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   get homeGrid () {
-    return this.v3 && this.view === 'cards'
+    return this.v3
   }
 
   @Watch('homeGrid', { immediate: true })
