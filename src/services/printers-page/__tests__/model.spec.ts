@@ -6,7 +6,7 @@ import type { CloudPrinter } from '@/services/muon-cloud/api'
 import type { ForeignPrinterRecord, ForeignStatus } from '@/services/foreign-printers/types'
 import { hotspotState } from '@/services/hotspot/model'
 import { directAddressState } from '@/services/muon-cloud/direct-address-state'
-import { groupSummary, heatingTemp, jobName, printersPage, ROUTE_HOLD_MS, RouteLabelHold, type PageSources, type PrinterTile, type TileJob } from '../model'
+import { ConnectingWatch, CONNECTING_LIMIT_MS, groupSummary, heatingTemp, jobName, printersPage, ROUTE_HOLD_MS, RouteLabelHold, type PageSources, type PrinterTile, type TileJob } from '../model'
 
 function entry (key: string, fields: Partial<DirectoryEntry>): DirectoryEntry {
   return {
@@ -548,5 +548,74 @@ describe('a printer connected by its LAN address (KAN-6283)', () => {
     expect(lineOf(direct())).toBe('Connected locally (by address, not encrypted)')
     directAddressState.host = null
     expect(lineOf(direct())).toBe('Connected locally')
+  })
+})
+
+describe('"Connecting" is bounded when nothing answers (KAN-9445)', () => {
+  const stuck = () => cloudEntry('p9', 'Newt', { health: 'connecting', host: null, detail: 'Connecting…' })
+  const tileAt = (watch: ConnectingWatch, now: number, fields: Partial<PageSources> = {}, e: DirectoryEntry = stuck()) => {
+    const page = printersPage(sources({ directory: { cloud: [e], local: [], found: [] }, signedIn: true, connecting: watch, now, ...fields }))
+    return page.groups.concat().flatMap(g => g.tiles).concat(page.offline, page.other).find(t => t.key === e.key)!
+  }
+
+  it('reads Connecting at 0 s and 10 s, then Not reachable at 21 s', () => {
+    const watch = new ConnectingWatch()
+    expect(tileAt(watch, 0).label).toBe('Connecting')
+    const mid = tileAt(watch, 10000)
+    expect(mid.state).toBe('connecting')
+    expect(mid.label).toBe('Connecting')
+    const late = tileAt(watch, 21000)
+    expect(late.state).toBe('unreachable')
+    expect(late.label).toBe('Not reachable')
+    expect(CONNECTING_LIMIT_MS).toBeLessThanOrEqual(21000)
+  })
+
+  it('goes back to normal at once when a status row arrives', () => {
+    const watch = new ConnectingWatch()
+    tileAt(watch, 0)
+    expect(tileAt(watch, 21000).label).toBe('Not reachable')
+    const back = tileAt(watch, 22000, { status: { p9: { reachable: true, state: 'idle' } as any } }, cloudEntry('p9', 'Newt', { health: 'online' }))
+    expect(back.state).toBe('ready')
+    // The clock starts again if it goes quiet again.
+    expect(tileAt(watch, 23000).label).toBe('Connecting')
+  })
+
+  it('starts a fresh limit when a tile leaves the page and comes back, and after a reset', () => {
+    const watch = new ConnectingWatch()
+    tileAt(watch, 0)
+    expect(tileAt(watch, 21000).label).toBe('Not reachable')
+    // A compute without the tile (sign-out, another account's list).
+    printersPage(sources({ signedIn: true, connecting: watch, now: 22000 }))
+    const back = tileAt(watch, 30000)
+    expect(back.label).toBe('Connecting')
+    expect(tileAt(watch, 49000).label).toBe('Connecting')
+    expect(tileAt(watch, 50500).label).toBe('Not reachable')
+    watch.reset()
+    expect(tileAt(watch, 51000).label).toBe('Connecting')
+  })
+
+  it('bounds a tile whose status row says it is not reachable', () => {
+    const watch = new ConnectingWatch()
+    const status = { p9: { reachable: false, error: 'offline' } as any }
+    tileAt(watch, 0, { status })
+    expect(tileAt(watch, 21000, { status }).label).toBe('Not reachable')
+  })
+
+  it('never bounds a tile with a LAN record', () => {
+    const watch = new ConnectingWatch()
+    const lan = { host: '10.0.0.5', apiUrl: 'http://10.0.0.5', endpointId: 'p9', name: 'Newt', link: { phase: 'linked', account: null }, health: null } as any
+    const onLan = cloudEntry('p9', 'Newt', { health: 'connecting', host: '10.0.0.5', lan })
+    tileAt(watch, 0, {}, onLan)
+    expect(tileAt(watch, 60000, {}, onLan).state).toBe('connecting')
+  })
+
+  it('does not bound a tile with an open socket, and reports when the next one is due', () => {
+    const watch = new ConnectingWatch()
+    const opening = cloudEntry('p9', 'Newt', { health: 'connecting', active: 'cloud' })
+    tileAt(watch, 0, {}, opening)
+    expect(tileAt(watch, 60000, {}, opening).state).toBe('connecting')
+    const w2 = new ConnectingWatch()
+    tileAt(w2, 1000)
+    expect(w2.nextDue(6000)).toBe(CONNECTING_LIMIT_MS - 5000)
   })
 })
