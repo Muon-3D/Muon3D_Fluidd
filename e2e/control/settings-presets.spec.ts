@@ -48,6 +48,8 @@ async function printerWith (page: Page, values: Values, { owner = true as boolea
     const name = new URL(route.request().url()).pathname.split('/').pop() ?? ''
     if (name === 'capabilities' && owner === 'unknown') return route.fulfill({ status: 500, json: { error: { code: 500, message: 'Unavailable' } } })
     if (name === 'capabilities') return route.fulfill({ json: { result: { actions: { protection: owner ? 'allowed' : 'refused' } } } })
+    // Who is asking: the owner of an unclaimed printer (an admin, no owner on it). Edits wait for Save.
+    if (name === 'get' && owner === true) return route.fulfill({ json: { result: { owner: { kind: 'none' }, entry: 'open', you: { level: 'admin', role: 'operator', trusted: true, principal: 'e2e' }, ways: {}, privateUploads: false, dataMode: 'shared', levelsPreset: 'standard' } } })
     return route.fulfill({ status: 404, json: { error: { code: 404, message: 'Not Found' } } })
   })
   const kept = { ...values }
@@ -64,6 +66,11 @@ async function printerWith (page: Page, values: Values, { owner = true as boolea
 
 const current = (page: Page) => page.getByTestId('security-preset-current')
 const choice = (page: Page, id: string) => page.getByTestId(`security-preset-${id}`)
+/** A preset or a value is staged until Save: save, and wait for the printer to have applied it. */
+async function save (page: Page) {
+  await page.getByTestId('security-save').click()
+  await expect(page.getByTestId('security-save-note')).toHaveText('Saved.')
+}
 
 test('each preset sets the settings it names, and shows as the current one', async ({ page, open }) => {
   const { posts, kept } = await printerWith(page, { ...OPEN, hotspot_change: 'owner' })
@@ -75,12 +82,15 @@ test('each preset sets the settings it names, and shows as the current one', asy
   await choice(page, 'open').click()
   await expect(current(page)).toHaveText('Open')
   await expect(choice(page, 'open')).toHaveAttribute('aria-pressed', 'true')
+  expect(posts).toEqual([])
+  await save(page)
   expect(posts).toEqual([{ id: 'hotspot_change', value: 'anyone' }])
   expect(kept).toEqual(OPEN)
 
   posts.length = 0
   await choice(page, 'protected').click()
   await expect(current(page)).toHaveText('Protected')
+  await save(page)
   expect(posts.map(p => `${p.id}=${p.value}`).sort()).toEqual([
     'dev_mode=owner', 'hotspot_change=owner', 'hotspot_toggle=owner_and_shared', 'plate_clear=owner_and_shared',
     'update_install=owner_and_shared', 'usb_print=owner', 'wifi_change=owner_and_shared'
@@ -90,6 +100,7 @@ test('each preset sets the settings it names, and shows as the current one', asy
   posts.length = 0
   await choice(page, 'locked-down').click()
   await expect(current(page)).toHaveText('Locked-down')
+  await save(page)
   expect(Object.values(kept).every(v => v === 'owner')).toBe(true)
   // The row that is only confirmed at the printer is never sent.
   expect(posts.some(p => p.id === 'dev_mode_first_entry')).toBe(false)

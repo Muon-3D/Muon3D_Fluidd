@@ -34,7 +34,7 @@
           {{ presetBlurb }}
         </p>
       </div>
-      <can-manage-access>
+      <can-manage-access v-if="mayEdit">
         <span
           class="sec__seg"
           role="group"
@@ -46,19 +46,12 @@
             type="button"
             :class="{ 'sec__seg--on': presetNow === p.id }"
             :aria-pressed="presetNow === p.id ? 'true' : 'false'"
-            :disabled="saving !== ''"
+            :disabled="locked"
             :data-tid="`security-preset-${p.id}`"
-            @click="applyPreset(p.id)"
+            @click="stagePreset(p.id)"
           >{{ p.label }}</button>
         </span>
       </can-manage-access>
-      <p
-        v-if="presetNote"
-        class="sec__note sec__note--warn"
-        data-tid="security-preset-note"
-      >
-        {{ presetNote }}
-      </p>
     </div>
 
     <div
@@ -108,12 +101,12 @@
           {{ defaultLine(k) }}
         </p>
       </div>
-      <can-manage-access v-if="!k.readOnly">
+      <can-manage-access v-if="!k.readOnly && mayEdit">
         <select
           class="sec__select"
           :value="k.value"
           :aria-label="k.label"
-          :disabled="saving !== ''"
+          :disabled="locked"
           data-tid="security-value"
           @change="onSelect(k, $event)"
         >
@@ -127,28 +120,21 @@
         </select>
       </can-manage-access>
       <locked-row
-        v-if="k.readOnly || canManageAccess !== true"
+        v-if="k.readOnly || !mayEdit"
         lock="muon"
         :label="valueLabel(k.value)"
         :reason-text="reasonFor(k)"
       />
-      <p
-        v-if="notes[k.id]"
-        class="sec__note sec__note--warn"
-        data-tid="security-note"
-      >
-        {{ notes[k.id] }}
-      </p>
     </div>
 
     <div
-      v-if="switches.length"
+      v-if="shownSwitches.length"
       class="sec__block"
       data-tid="security-switches"
     >
       <h3>Switches</h3>
       <div
-        v-for="sw in switches"
+        v-for="sw in shownSwitches"
         :key="sw.id"
         class="sec__row"
         data-tid="security-switch-row"
@@ -167,27 +153,20 @@
             {{ sw.defaultValue ? 'On by default.' : 'Off by default.' }}
           </p>
         </div>
-        <can-manage-access v-if="!sw.readOnly">
+        <can-manage-access v-if="!sw.readOnly && mayEdit">
           <toggle-switch
             :value="sw.value"
             :label="sw.label"
-            :disabled="saving !== ''"
+            :disabled="locked"
             @input="onSwitch(sw, $event)"
           />
         </can-manage-access>
         <locked-row
-          v-if="sw.readOnly || canManageAccess !== true"
+          v-if="sw.readOnly || !mayEdit"
           lock="muon"
           :label="sw.value ? 'On' : 'Off'"
           :reason-text="switchReason(sw)"
         />
-        <p
-          v-if="notes[`switch:${sw.id}`]"
-          class="sec__note sec__note--warn"
-          data-tid="security-note"
-        >
-          {{ notes[`switch:${sw.id}`] }}
-        </p>
       </div>
     </div>
 
@@ -219,6 +198,58 @@
       </div>
     </div>
 
+    <div
+      v-if="mayEdit && (pending.length || waiting)"
+      class="sec__save"
+      data-tid="security-save-bar"
+    >
+      <p
+        v-if="!waiting"
+        data-tid="security-save-count"
+      >
+        {{ pending.length }} {{ pending.length === 1 ? 'change' : 'changes' }} not saved. {{ printerName }} may ask you to confirm on its screen.
+      </p>
+      <p
+        v-else
+        class="sec__note--warn"
+        data-tid="security-confirming"
+      >
+        Confirm on {{ printerName }}'s screen. The settings change when you do.
+      </p>
+      <span class="sec__actions">
+        <button
+          v-if="!waiting"
+          type="button"
+          class="sec__btn"
+          :disabled="saving !== ''"
+          data-tid="security-discard"
+          @click="discard"
+        >Discard</button>
+        <button
+          v-if="!waiting"
+          type="button"
+          class="sec__btn sec__btn--primary"
+          :disabled="saving !== ''"
+          data-tid="security-save"
+          @click="save"
+        >{{ saving === 'save' ? 'Saving…' : 'Save' }}</button>
+        <button
+          v-else
+          type="button"
+          class="sec__btn"
+          data-tid="security-stop-waiting"
+          @click="stopWaiting"
+        >Stop waiting</button>
+      </span>
+    </div>
+    <p
+      v-if="saveNote"
+      class="sec__note sec__note--warn"
+      data-tid="security-save-note"
+    >
+      {{ saveNote }}
+    </p>
+
     <p
       v-if="knobs !== null"
       class="sec__note"
@@ -239,11 +270,16 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { printerNameParts } from '@/util/printer-name'
 import { couldHaveSecureAddress, setSwitchesAutomatically, switchesAutomatically } from '@/services/secure-origin'
 import {
-  changeOutcome, outcomeNote, parsePermissions, permissionsPath, switchOutcome, switchPath, valueLabel,
+  parsePermissions, permissionsPath, valueLabel,
   type PermissionKnob, type PermissionSwitch
 } from '@/services/permissions/api'
 import { PRESETS, currentPreset, planFor, presetLabel, type PresetId } from '@/services/permissions/presets'
 import { keep } from '@/services/gates/state'
+import { emptyStaged, pendingChanges, stageKnob, stageSwitch, withStaged, type Change, type Staged } from '@/services/permissions/staging'
+import { applyChanges, saveNoteFor, type ApplyResult } from '@/services/permissions/apply'
+import { accessViewer, type AccessViewer } from '@/services/people-access/model'
+import { currentPrinterAccess, type AccessState } from '@/services/muon-access/api'
+import { cloudState } from '@/services/muon-cloud/state'
 import { activeSlug } from '@/services/printer-pages'
 
 /**
@@ -255,6 +291,9 @@ import { activeSlug } from '@/services/printer-pages'
  * this page only shows it and asks. Over a managed session the same routes
  * are under /muon-link/.
  */
+const PANEL_WAIT_MS = 90000
+const PANEL_POLL_MS = 2000
+
 @Component({ components: { CanManageAccess, LockedRow, ToggleSwitch } })
 export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   knobs: PermissionKnob[] | null = null
@@ -262,10 +301,13 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   claimed: boolean | null = null
   loaded = false
   saving = ''
-  notes: Record<string, string> = {}
+  staged: Staged = emptyStaged()
+  waiting = false
+  waitToken = 0
+  saveNote = ''
+  access: AccessState | null = null
   readonly valueLabel = valueLabel
   readonly presets = PRESETS
-  presetNote = ''
   /** This browser's choice, not the printer's: it means nothing on a page the console serves. */
   printerPage = couldHaveSecureAddress()
   autoSwitch = switchesAutomatically()
@@ -289,7 +331,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
 
   /** Which preset the printer's settings are, worked out from them each time. */
   get presetNow () {
-    return currentPreset(this.knobs)
+    return currentPreset(this.shownKnobs.length ? this.shownKnobs : this.knobs)
   }
 
   get presetWords (): string {
@@ -302,33 +344,129 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   }
 
   /**
-   * Sets every setting the preset names that differs, one after another, then
-   * reads the printer's list again: what it kept is what shows. A setting the
-   * printer needs a knob press for, or refuses, is said below.
+   * A preset stages every setting it names that differs; nothing is sent
+   * until Save. What shows is the staged choice over what the printer reports.
    */
-  async applyPreset (id: PresetId) {
-    if (this.saving || !this.knobs) return
-    const plan = planFor(id, this.knobs)
-    this.presetNote = ''
-    if (!plan.length) return
-    this.saving = 'preset'
-    const notes: string[] = []
+  stagePreset (id: PresetId) {
+    if (this.locked || !this.knobs) return
+    this.saveNote = ''
+    for (const change of planFor(id, this.knobs)) this.staged = stageKnob(this.staged, this.knobs, change.id, change.value)
+  }
+
+  /** Only the printer's owner changes these (hide, don't grey: others see the lock line). A printer with no owner counts its admin. */
+  get viewer (): AccessViewer | null {
+    if (!this.access) return null
+    const printer = { owner: this.access.owner, level: this.access.you.level, role: this.access.you.role }
+    const record = this.managed ? cloudState.printers.find(p => p.id === cloudState.activePrinterId) ?? null : null
+    const cloud = record ? { shared: !!(record as { shared?: boolean }).shared, role: (record as { role?: string }).role } : null
+    return accessViewer(printer, cloud as never, cloudState.account?.email ?? null)
+  }
+
+  /** The printer lets this browser manage access AND it is the owner: a clear yes from both, else nothing to edit. */
+  get mayEdit (): boolean {
+    return this.canManageAccess === true && this.viewer === 'owner'
+  }
+
+  /** Controls are off while a save or a panel confirmation is in flight. */
+  get locked (): boolean {
+    return this.saving !== '' || this.waiting
+  }
+
+  get shownKnobs (): PermissionKnob[] {
+    return withStaged(this.knobs ?? [], this.staged)
+  }
+
+  get shownSwitches (): PermissionSwitch[] {
+    return this.switches.map(s => (s.id in this.staged.switches ? { ...s, value: this.staged.switches[s.id] } : s))
+  }
+
+  get pending (): Change[] {
+    return pendingChanges(this.knobs ?? [], this.switches, this.staged)
+  }
+
+  discard () {
+    this.staged = emptyStaged()
+    this.saveNote = ''
+  }
+
+  /**
+   * Save sends every staged change as one request (or one per change to a
+   * printer without the batch). The printer asks for a confirmation on its
+   * own screen and applies nothing until someone gives it; this page
+   * re-sends with the printer's challenge every 2 s until that is answered
+   * (see services/permissions/apply). A refusal is said and kept staged so
+   * nothing is lost; a printer that applies at once is simply saved.
+   */
+  async save () {
+    if (this.saving || this.waiting) return
+    const changes = this.pending
+    if (!changes.length) return
+    const token = ++this.waitToken
+    this.saving = 'save'
+    this.saveNote = ''
+    let result: ApplyResult
     try {
-      for (const change of plan) {
-        const r = await this.$httpClient.post(permissionsPath(this.managed), change, { validateStatus: () => true })
-        const o = changeOutcome(r.status, r.data)
-        if (o.kind === 'knob' || o.kind === 'refused') {
-          const label = this.knobs.find(k => k.id === change.id)?.label ?? change.id
-          notes.push(`${label}: ${outcomeNote(o)}`)
-        }
-      }
+      result = await applyChanges({
+        post: async (path, body) => {
+          const r = await this.$httpClient.post(path, body, { validateStatus: () => true })
+          return { status: r.status, data: r.data }
+        },
+        managed: this.managed,
+        changes,
+        labelOf: c => (c.kind === 'knob' ? this.knobs?.find(k => k.id === c.id)?.label : this.switches.find(s => s.id === c.id)?.label) ?? c.id,
+        onAsk: () => { if (token === this.waitToken) this.waiting = true },
+        cancelled: () => token !== this.waitToken,
+        pollMs: PANEL_POLL_MS,
+        waitMs: PANEL_WAIT_MS
+      })
     } catch {
-      notes.push("The printer didn't answer. Try again.")
-    } finally {
-      this.saving = ''
-      await this.load()
-      this.presetNote = notes.join(' ')
+      result = { saved: [], refused: ["The printer didn't answer. Try again."], expired: false, stopped: false }
     }
+    if (token !== this.waitToken) return // Stop waiting, Discard or leaving the page took over
+    this.saving = ''
+    this.waiting = false
+    await this.load()
+    // What was saved is no longer staged. A refusal, or a change nobody confirmed, stays staged so nothing is lost.
+    const next = emptyStaged()
+    for (const c of changes.filter(c => !result.saved.includes(c))) {
+      if (c.kind === 'knob') next.knobs[c.id] = c.value
+      else next.switches[c.id] = c.value
+    }
+    this.staged = next
+    this.saveNote = saveNoteFor(result)
+  }
+
+  /** The person stops waiting: nothing is thrown away. Their edits stay staged; the printer may still be confirmed on its screen. */
+  stopWaiting () {
+    this.waitToken++
+    this.saving = ''
+    this.waiting = false
+    this.saveNote = 'Stopped waiting. Your edits are still here. If someone confirms on the printer, it applies them.'
+    this.load()
+  }
+
+  /** Which printer these answers belong to; a switch drops everything read, staged or being saved. */
+  get printerKey (): string {
+    return `${this.$store.state.config.apiUrl ?? ''}|${cloudState.activePrinterId ?? ''}`
+  }
+
+  @Watch('printerKey')
+  onPrinterChange () {
+    this.waitToken++ // a Save in flight stops: its next request would go to the other printer
+    this.saving = ''
+    this.waiting = false
+    this.staged = emptyStaged()
+    this.saveNote = ''
+    this.access = null
+    this.knobs = null
+    this.switches = []
+    this.claimed = null
+    if (this.isMuonPrinter === true) this.load()
+  }
+
+  beforeDestroy () {
+    this.waitToken++
+    this.waiting = false
   }
 
   get claimedLine (): string {
@@ -355,7 +493,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
 
   /** The settings a session may change or look at, in the printer's order; the fixed ones are under "Confirmed at the printer". */
   get rows (): PermissionKnob[] {
-    return (this.knobs || []).filter(k => !k.fixed)
+    return this.shownKnobs.filter(k => !k.fixed)
   }
 
   get fixedRows (): PermissionKnob[] {
@@ -368,6 +506,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   }
 
   async load () {
+    if (this.access === null) currentPrinterAccess().get().then(a => { this.access = a }).catch(() => { /* no access settings: nobody is shown as owner */ })
     try {
       const r = await this.$httpClient.get(permissionsPath(this.managed), { validateStatus: () => true })
       const list = r.status >= 200 && r.status < 300 ? parsePermissions(r.data) : null
@@ -387,66 +526,25 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   reasonFor (k: PermissionKnob): string {
     if (k.generic) return 'Shown as the printer reports it. Change it at the printer.'
     if (k.readOnly) return "You can't change this one."
-    if (this.canManageAccess === false) return "Only the printer's owner can change this."
+    if (this.canManageAccess === false || (this.viewer !== null && this.viewer !== 'owner')) return "Only the printer's owner can change this."
     return 'Checking whether you can change this…'
   }
 
   switchReason (sw: PermissionSwitch): string {
-    if (sw.readOnly || this.canManageAccess === false) return "Only the printer's owner can change this."
+    if (sw.readOnly || this.canManageAccess === false || (this.viewer !== null && this.viewer !== 'owner')) return "Only the printer's owner can change this."
     return 'Checking whether you can change this…'
   }
 
   onSelect (k: PermissionKnob, e: Event) {
-    this.change(k, (e.target as HTMLSelectElement).value)
+    if (this.locked || !this.mayEdit || !this.knobs) return
+    this.saveNote = ''
+    this.staged = stageKnob(this.staged, this.knobs, k.id, (e.target as HTMLSelectElement).value)
   }
 
-  async change (k: PermissionKnob, value: string) {
-    if (this.saving || value === k.value) return
-    this.saving = k.id
-    this.$set(this.notes, k.id, '')
-    try {
-      const r = await this.$httpClient.post(permissionsPath(this.managed), { id: k.id, value }, { validateStatus: () => true })
-      const o = changeOutcome(r.status, r.data)
-      if (o.kind === 'applied' && o.knob?.id === k.id) {
-        const kept = { ...o.knob, defaultValue: k.defaultValue }
-        this.knobs = (this.knobs ?? []).map(x => (x.id === k.id ? kept : x))
-      } else if (o.kind === 'applied') {
-        // Taken, but the answer doesn't say what it is now: the printer's list is the truth.
-        await this.load()
-      } else {
-        this.$set(this.notes, k.id, outcomeNote(o))
-      }
-    } catch {
-      this.$set(this.notes, k.id, "The printer didn't answer. Try again.")
-    } finally {
-      this.saving = ''
-      // A refused change leaves the select showing what the printer kept.
-      this.knobs = this.knobs ? [...this.knobs] : null
-    }
-  }
-
-  async onSwitch (sw: PermissionSwitch, value: boolean) {
-    if (this.saving || value === sw.value) return
-    const key = `switch:${sw.id}`
-    this.saving = key
-    this.$set(this.notes, key, '')
-    try {
-      const r = await this.$httpClient.post(switchPath(this.managed), { id: sw.id, value }, { validateStatus: () => true })
-      const o = switchOutcome(r.status, r.data)
-      if (o.kind === 'switch' && o.value?.id === sw.id) {
-        const kept = o.value
-        this.switches = this.switches.map(x => (x.id === sw.id ? { ...kept, defaultValue: kept.defaultValue ?? x.defaultValue } : x))
-      } else if (o.kind === 'switch') {
-        await this.load()
-      } else {
-        this.$set(this.notes, key, outcomeNote(o))
-      }
-    } catch {
-      this.$set(this.notes, key, "The printer didn't answer. Try again.")
-    } finally {
-      this.saving = ''
-      this.switches = [...this.switches]
-    }
+  onSwitch (sw: PermissionSwitch, value: boolean) {
+    if (this.locked || !this.mayEdit) return
+    this.saveNote = ''
+    this.staged = stageSwitch(this.staged, this.switches, sw.id, value)
   }
 }
 </script>
@@ -590,6 +688,50 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     margin: 0;
     color: var(--m3d-text-muted);
     font-size: 14px;
+  }
+
+  .sec__save {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--m3d-surface-2);
+
+    p {
+      margin: 0;
+      flex: 1 1 220px;
+      font-size: 14px;
+    }
+  }
+
+  .sec__actions {
+    display: inline-flex;
+    gap: 8px;
+  }
+
+  .sec__btn {
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid var(--m3d-border-strong);
+    border-radius: 12px;
+    background: transparent;
+    color: var(--m3d-text);
+    font-size: 14px;
+    cursor: pointer;
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+  }
+
+  .sec__btn--primary {
+    border-color: transparent;
+    background: var(--m3d-accent, #3b82f6);
+    color: var(--m3d-on-accent, #fff);
   }
 
   .sec__note--warn {
