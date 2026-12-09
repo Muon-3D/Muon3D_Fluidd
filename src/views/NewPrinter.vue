@@ -90,10 +90,11 @@
 
           <div class="new-printer__actions">
             <button
-              v-if="!mismatch"
+              v-if="!mismatch && route?.kind !== 'none'"
               type="button"
               class="lib-btn lib-btn--pri"
               data-tid="new-printer-start"
+              :disabled="checking"
               @click="start"
             >
               {{ $t('app.muon.new_printer.start') }}
@@ -106,6 +107,14 @@
               {{ $t('app.muon.new_printer.not_now') }}
             </router-link>
           </div>
+          <p
+            v-if="route?.kind === 'none' || btNote"
+            class="new-printer__mismatch"
+            role="alert"
+            data-tid="new-printer-unreachable"
+          >
+            {{ btNote || $t('app.muon.new_printer.unreachable') }}
+          </p>
           <p class="new-printer__foot">
             {{ $t('app.muon.new_printer.footer') }}
           </p>
@@ -132,6 +141,14 @@
         </div>
       </div>
     </main>
+
+    <!-- Hosted Control, reaching the printer over Bluetooth: the same sheet as everywhere (it checks the code on the printer's screen). -->
+    <bluetooth-setup-dialog
+      v-if="btPrinter"
+      v-model="btOpen"
+      :printer="btPrinter"
+      @finished="onBluetoothFinished"
+    />
   </div>
 </template>
 
@@ -139,11 +156,11 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
-import { setupClient, type SetupClient } from '@/services/muon-setup/client'
+import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
+import type { SetupClient } from '@/services/muon-setup/client'
+import { resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
 import { setupState } from '@/services/muon-setup/state'
-
-/** The identity look is short: a printer that does not answer is not in the way. */
-const IDENTITY_TIMEOUT_MS = 3000
+import { lookNearby, type NearbyPrinter } from '@/services/muon-ble/nearby'
 
 interface NewPrinterStep {
   id: 'wifi' | 'name' | 'account';
@@ -173,7 +190,7 @@ interface NewPrinterStep {
  * (KAN-9302): the first row then reads "Join the printer's hotspot".
  */
 @Component({
-  components: { FrameIcon, SetupWifiSteps },
+  components: { FrameIcon, SetupWifiSteps, BluetoothSetupDialog },
   metaInfo () {
     return { title: this.$t('app.muon.new_printer.title').toString() }
   }
@@ -186,6 +203,19 @@ export default class NewPrinter extends Vue {
   readonly from!: string | string[]
 
   started = false
+
+  /** How set-up reaches this printer (KAN-9493): null until the look at it settles. */
+  route: SetupRoute | null = null
+
+  /** The look at the printer is still going: Start waits for it, so it cannot vanish a moment after load. */
+  checking = true
+
+  /** Hosted Control over Bluetooth: the printer the sheet is for, and whether it is open. */
+  btPrinter: NearbyPrinter | null = null
+  btOpen = false
+  btNote = ''
+
+  private lookup: AbortController | null = null
 
   /** The printer says its set-up is complete: nothing to start, only the way on. */
   get complete (): boolean {
@@ -228,10 +258,8 @@ export default class NewPrinter extends Vue {
    * (the same 4 hex as in "Boxwood · 367A"). Empty while unknown: not
    * asked yet, no answer, an error, a timeout or no such field.
    */
-  identitySuffix = ''
-
   get knownSuffix (): string {
-    return this.identitySuffix
+    return this.route && 'suffix' in this.route ? this.route.suffix : ''
   }
 
   /** The link is for another printer than the one that answered. */
@@ -243,21 +271,20 @@ export default class NewPrinter extends Vue {
     return setupState.state?.hotspot?.ssid ?? this.$t('app.muon.new_printer.hotspot_name_unknown').toString()
   }
 
+  /** "Connected over Bluetooth" only with a real Bluetooth link (a page that merely could use it is not connected). */
+  get bluetoothLinked (): boolean {
+    return this.route?.kind === 'bluetooth' && !!this.route.printer?.held
+  }
+
   get connectionTitle (): string {
     if (this.viaHotspot) return this.$t('app.muon.new_printer.connected.hotspot').toString()
-    return this.hasBluetooth
-      ? this.$t('app.muon.new_printer.connected.bluetooth').toString()
-      : this.$t('app.muon.new_printer.connected.network').toString()
+    if (this.bluetoothLinked) return this.$t('app.muon.new_printer.connected.bluetooth').toString()
+    if (this.route?.kind === 'bluetooth') return this.$t('app.muon.new_printer.connected.found').toString()
+    return this.$t('app.muon.new_printer.connected.network').toString()
   }
 
   get connectionNote (): string {
-    if (this.viaHotspot) return ''
-    return this.hasBluetooth ? this.$t('app.muon.new_printer.connected.found').toString() : ''
-  }
-
-  /** iPhone has no Web Bluetooth: there the printer is on this network or its hotspot. */
-  get hasBluetooth (): boolean {
-    return typeof navigator !== 'undefined' && 'bluetooth' in navigator
+    return ''
   }
 
   get steps (): NewPrinterStep[] {
@@ -294,34 +321,57 @@ export default class NewPrinter extends Vue {
   }
 
   get client (): SetupClient {
-    return setupClient()
+    return setupClientFor(this.route)
   }
 
   async created () {
-    // A look at the set-up state, so a printer that is already set up shows that and not "Start set-up".
-    Promise.resolve(this.client.get()).catch(() => null)
-    // One look at the printer's identity, to check the link is for it. Any
-    // error, timeout or missing field leaves the suffix unknown, which allows
-    // set-up (hosted, or not on the printer's network).
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), IDENTITY_TIMEOUT_MS)
+    // One look at the printer, to check the link is for it and to find how to reach it: the page's own origin when the
+    // printer served it, else its LAN address or Bluetooth (hosted Control). Any error leaves the suffix unknown, which
+    // allows set-up.
+    const lookup = this.lookup = new AbortController()
     try {
-      const response = await window.fetch('/server/muon/identity', {
-        credentials: 'omit', cache: 'no-store', signal: controller.signal
-      })
-      if (!response.ok) return
-      const body = await response.json()
-      const suffix = (body?.result ?? body)?.suffix
-      if (typeof suffix === 'string' && /^[0-9a-fA-F]{4}$/.test(suffix.trim())) this.identitySuffix = suffix.trim()
-    } catch { /* unknown: allow */ } finally {
-      clearTimeout(timer)
+      const route = await resolveSetupRoute(this.id, lookup.signal)
+      if (!lookup.signal.aborted) {
+        this.route = route
+        // A look at the set-up state, so a printer that is already set up shows that and not "Start set-up".
+        // After the route settles, so it asks the printer the route found, not the page's own origin on hosted Control.
+        if (route.kind === 'origin' || route.kind === 'lan') Promise.resolve(this.client.get()).catch(() => null)
+      }
+    } catch {
+      if (!lookup.signal.aborted) this.route = { kind: 'origin', suffix: '' }
+    } finally {
+      if (!lookup.signal.aborted) this.checking = false
     }
   }
 
-  start () {
-    if (this.mismatch) return
+  async start () {
+    if (this.checking || this.mismatch || !this.route || this.route.kind === 'none') return
+    if (this.route.kind === 'bluetooth') return this.startBluetooth(this.route.printer)
     this.started = true
     this.client.start()
+  }
+
+  /** From the click (the browser's chooser needs one): the printer heard already, or the one the person picks. */
+  async startBluetooth (heard: NearbyPrinter | null) {
+    this.btNote = ''
+    const printer = heard ?? await lookNearby()
+    if (!printer) return
+    const named = suffixOf(printer.localName) || suffixOf(printer.display)
+    if (!sameSuffix(named, this.id)) {
+      this.btNote = this.$t('app.muon.new_printer.mismatch', { link: this.serial, printer: named.toUpperCase() || '?' }).toString()
+      return
+    }
+    this.btPrinter = printer
+    this.btOpen = true
+  }
+
+  onBluetoothFinished () {
+    this.btOpen = false
+    this.$router.push('/').catch(() => undefined)
+  }
+
+  beforeDestroy () {
+    this.lookup?.abort()
   }
 
   destroyed () {

@@ -1192,6 +1192,7 @@ app:
         account_more: '. Lets you print from anywhere and share it'
       hotspot_name_unknown: Muon-…
       mismatch: This link is for printer …{link}, but this is …{printer}.
+      unreachable: Can't reach this printer from here. Bring this device next to it with Bluetooth on, or join the printer's own Wi-Fi.
       start: Start set-up
       not_now: Not now
       footer: Anyone nearby can set up a new printer. You can lock it later in Settings.
