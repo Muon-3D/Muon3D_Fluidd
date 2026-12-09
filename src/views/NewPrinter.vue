@@ -131,6 +131,9 @@ import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import { setupClient, type SetupClient } from '@/services/muon-setup/client'
 import { setupState } from '@/services/muon-setup/state'
 
+/** The identity look is short: a printer that does not answer is not in the way. */
+const IDENTITY_TIMEOUT_MS = 3000
+
 interface NewPrinterStep {
   id: 'wifi' | 'name' | 'account';
   icon: string;
@@ -183,12 +186,14 @@ export default class NewPrinter extends Vue {
   }
 
   /**
-   * The printer's own identity suffix, once its set-up state has answered
-   * ("Walnut · 8987", "Boxwood · 367A"). Empty until it is known.
+   * The printer's own identity suffix, from Moonraker /server/muon/identity
+   * (the same 4 hex as in "Boxwood · 367A"). Empty while unknown: not
+   * asked yet, no answer, an error, a timeout or no such field.
    */
+  identitySuffix = ''
+
   get knownSuffix (): string {
-    const display = setupState.state?.printer?.display ?? ''
-    return /([0-9a-f]{4})\s*$/i.exec(display)?.[1] ?? ''
+    return this.identitySuffix
   }
 
   /** The link is for another printer than the one that answered. */
@@ -197,7 +202,7 @@ export default class NewPrinter extends Vue {
   }
 
   get hotspotSsid (): string {
-    return setupState.state?.hotspot?.ssid ?? 'Muon-…'
+    return setupState.state?.hotspot?.ssid ?? this.$t('app.muon.new_printer.hotspot_name_unknown').toString()
   }
 
   get connectionTitle (): string {
@@ -255,9 +260,22 @@ export default class NewPrinter extends Vue {
   }
 
   async created () {
-    // One look at the printer's identity, to check the link is for it. No
-    // answer (hosted, or not on its network) leaves the link allowed.
-    try { await this.client.get() } catch { /* unknown: allow */ }
+    // One look at the printer's identity, to check the link is for it. Any
+    // error, timeout or missing field leaves the suffix unknown, which allows
+    // set-up (hosted, or not on the printer's network).
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), IDENTITY_TIMEOUT_MS)
+    try {
+      const response = await window.fetch('/server/muon/identity', {
+        credentials: 'omit', cache: 'no-store', signal: controller.signal
+      })
+      if (!response.ok) return
+      const body = await response.json()
+      const suffix = (body?.result ?? body)?.suffix
+      if (typeof suffix === 'string' && /^[0-9a-fA-F]{4}$/.test(suffix.trim())) this.identitySuffix = suffix.trim()
+    } catch { /* unknown: allow */ } finally {
+      clearTimeout(timer)
+    }
   }
 
   start () {

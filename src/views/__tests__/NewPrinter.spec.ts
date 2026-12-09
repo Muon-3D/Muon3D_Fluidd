@@ -34,6 +34,8 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     resetSetupState()
+    // No answer from a printer unless a test gives one.
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
   })
 
   afterEach(() => {
@@ -74,35 +76,73 @@ describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
     expect(wrapper.text()).not.toContain('Pick the network')
   })
 
-  it('treats the id case-insensitively (MuonOS sends it lowercased)', () => {
-    expect(mountPage({ id: '8987' }).text()).toContain('8987')
-    expect(mountPage({ id: '8987' }).text()).toContain('8987')
-  })
-
-  it('allows the link while the printer suffix is unknown', async () => {
-    const wrapper = mountPage()
-    expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
-    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(true)
-  })
-
-  it.each(['8987', '367A', '367a'])('matches the printer suffix whatever the case (%s)', (suffix) => {
-    setupState.state = { printer: { display: `Walnut · ${suffix}` }, hotspot: { ssid: 'x' } } as never
-    for (const id of [suffix.toLowerCase(), suffix.toUpperCase()]) {
-      const wrapper = mountPage({ id })
-      expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(false)
-      expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(true)
+  describe('the printer identity check', () => {
+    const identity = (body: unknown, ok = true) => vi.fn().mockResolvedValue({ ok, json: async () => body })
+    const settle = async (wrapper: ReturnType<typeof mountPage>) => {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      await wrapper.vm.$nextTick()
     }
-  })
+    const mismatch = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-tid="new-printer-mismatch"]').exists()
+    const canStart = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-tid="new-printer-start"]').exists()
 
-  it('a link for another printer says so and offers no Start set-up', async () => {
-    setupState.state = { printer: { display: 'Boxwood · 367A' }, hotspot: { ssid: 'x' } } as never
-    const wrapper = mountPage({ id: '8987' })
-    const note = wrapper.find('[data-tid="new-printer-mismatch"]').text()
-    expect(note).toContain('8987')
-    expect(note).toContain('367A')
-    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
-    ;(wrapper.vm as unknown as { start: () => void }).start()
-    expect(client.start).not.toHaveBeenCalled()
+    it('asks /server/muon/identity exactly once, on load', async () => {
+      const fetch = identity({ result: { suffix: '8987' } })
+      vi.stubGlobal('fetch', fetch)
+      const wrapper = mountPage({ id: '8987' })
+      await settle(wrapper)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(fetch.mock.calls[0][0]).toBe('/server/muon/identity')
+    })
+
+    it('matches whatever the case: lowercase link, uppercase printer', async () => {
+      vi.stubGlobal('fetch', identity({ result: { suffix: '8A7F' } }))
+      const wrapper = mountPage({ id: '8a7f' })
+      await settle(wrapper)
+      expect(mismatch(wrapper)).toBe(false)
+      expect(canStart(wrapper)).toBe(true)
+    })
+
+    it('matches whatever the case: uppercase link, lowercase printer', async () => {
+      vi.stubGlobal('fetch', identity({ result: { suffix: '8a7f' } }))
+      const wrapper = mountPage({ id: '8A7F' })
+      await settle(wrapper)
+      expect(mismatch(wrapper)).toBe(false)
+      expect(canStart(wrapper)).toBe(true)
+    })
+
+    it('a link for another printer says so and offers no Start set-up', async () => {
+      vi.stubGlobal('fetch', identity({ result: { suffix: '367a' } }))
+      const wrapper = mountPage({ id: '8987' })
+      await settle(wrapper)
+      const note = wrapper.find('[data-tid="new-printer-mismatch"]').text()
+      expect(note).toContain('8987')
+      expect(note).toContain('367A')
+      expect(canStart(wrapper)).toBe(false)
+      ;(wrapper.vm as unknown as { start: () => void }).start()
+      expect(client.start).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['a network error', () => vi.fn(async () => { throw new TypeError('Failed to fetch') })],
+      ['an error status', () => identity({}, false)],
+      ['no suffix field', () => identity({ result: { name: 'Walnut' } })],
+      ['a bad suffix', () => identity({ result: { suffix: 'nope' } })]
+    ])('%s leaves the suffix unknown and allows set-up', async (_name, make) => {
+      vi.stubGlobal('fetch', make())
+      const wrapper = mountPage({ id: '8987' })
+      await settle(wrapper)
+      expect(mismatch(wrapper)).toBe(false)
+      expect(canStart(wrapper)).toBe(true)
+    })
+
+    it('a renamed printer is no mismatch: the display name is not read', async () => {
+      vi.stubGlobal('fetch', identity({ result: { suffix: '8987', name: 'Lab 2024' } }))
+      setupState.state = { printer: { display: 'Lab 2024' }, hotspot: { ssid: 'x' } } as never
+      const wrapper = mountPage({ id: '8987' })
+      await settle(wrapper)
+      expect(mismatch(wrapper)).toBe(false)
+      expect(canStart(wrapper)).toBe(true)
+    })
   })
 
   it('Not now goes back to Printers and does not start anything', () => {

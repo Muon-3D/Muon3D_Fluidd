@@ -7,6 +7,9 @@ import type { Page } from '@playwright/test'
 import { expect, ready, test } from '../fixtures'
 import { setupPrinter } from './setup-printer'
 
+const identity = (page: Page, suffix: string) =>
+  page.route('**/server/muon/identity', route => route.fulfill({ json: { result: { suffix } } }))
+
 const rows = (page: Page) => page.getByTestId('new-printer-rows')
 
 test('the start page shows the three steps, and Not now goes back to Printers', async ({ page }) => {
@@ -27,9 +30,10 @@ test('the start page shows the three steps, and Not now goes back to Printers', 
   await expect(page.getByTestId('new-printer')).toHaveCount(0)
 })
 
-test('?from=hotspot makes row 1 the hotspot, and the id is case-insensitive (uppercase id still opens)', async ({ page }) => {
+test('?from=hotspot makes row 1 the hotspot, and an uppercase id still opens', async ({ page }) => {
   await setupPrinter(page)
-  await page.goto('/printers/new/8987?from=hotspot')
+  await identity(page, '8a7f')
+  await page.goto('/printers/new/8A7F?from=hotspot')
   await ready(page)
   await expect(page.getByTestId('new-printer-step-wifi')).toContainText("Join the printer's hotspot")
 })
@@ -45,6 +49,7 @@ test('Start set-up goes on to step 1 through the muon-setup service', async ({ p
 
 test('a link for another printer says so and offers no Start set-up; a bad id is not-found', async ({ page }) => {
   await setupPrinter(page)
+  await identity(page, '8987')
   await page.goto('/printers/new/367a')
   await ready(page)
   await expect(page.getByTestId('new-printer-mismatch')).toContainText('367A')

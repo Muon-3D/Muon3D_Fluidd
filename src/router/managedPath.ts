@@ -25,5 +25,5 @@ export function isManagedConsolePath (path: string): boolean {
   if (NEW_PRINTER_PATH.test(trimmed)) return true
   // Vue Router accepts a trailing slash on these routes. The shell must use
   // the same classification or it draws the printer watermark over sign-in.
-  return MANAGED_CONSOLE_PATHS.has(path.replace(/\/+$/, '') || '/')
+  return MANAGED_CONSOLE_PATHS.has(trimmed || '/')
 }
