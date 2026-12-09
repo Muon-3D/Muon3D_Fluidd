@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mailAppFor } from '../mail-apps'
 import { ageError, firstName, strengthHints, strengthScore, validEmail, validName } from '../signup'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals() })
 
 it.each([
   ['', 0], ['short', 0], ['sevenxx', 0],

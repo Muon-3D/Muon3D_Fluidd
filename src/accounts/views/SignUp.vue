@@ -193,6 +193,7 @@
 </template>
 
 <script lang="ts">
+import type { Dictionary } from 'vue-router/types/router'
 import { computed, defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import AuthButton from '../components/AuthButton.vue'
 import AuthField from '../components/AuthField.vue'

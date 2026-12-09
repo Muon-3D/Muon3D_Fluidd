@@ -175,6 +175,9 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return signIn(state, account)
     }
     case 'POST /v1/auth/sign-up': {
+      if (typeof data.email !== 'string' || typeof data.password !== 'string' || typeof data.name !== 'string') {
+        return errorResponse(true, 400, 'bad_request', 'email, password and name are required')
+      }
       if (state.accounts.some(account => account.email === data.email)) return errorResponse(true, 409, 'taken', 'an account with this email already exists')
       const account: FakeAccount = {
         email: String(data.email), name: String(data.name), password: String(data.password), twoStep: false, passkeys: [], verified: false
