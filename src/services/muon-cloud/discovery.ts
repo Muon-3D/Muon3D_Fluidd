@@ -814,30 +814,52 @@ export async function refreshKnownPrinters () {
 
 /** Saved printers being read now, by address: one request in flight for each. */
 const securePending = new Map<string, Promise<void>>()
+/** The hosts whose `found` record `refreshSavedSecure` added: only these it ever forgets. */
+const secureAdded = new Set<string>()
+
+/** The hosts of the saved printers `refreshSavedSecure` reads: https, and not the one open now. */
+function savedSecure (): Map<string, { origin: string, saved: InstanceConfig }> {
+  const instances: InstanceConfig[] = store.getters['config/getInstances'] ?? []
+  const out = new Map<string, { origin: string, saved: InstanceConfig }>()
+  for (const saved of instances) {
+    if (saved.active || !/^https:\/\//i.test(saved.apiUrl)) continue
+    try {
+      const url = new URL(saved.apiUrl)
+      out.set(url.host, { origin: url.origin, saved })
+    } catch { /* not an address */ }
+  }
+  return out
+}
+
+/** Forgets what `refreshSavedSecure` kept for hosts it no longer reads (removed, or now open), and their unread marks. */
+function dropSecure (keep: Map<string, unknown>) {
+  for (const host of [...secureAdded]) {
+    if (keep.has(host)) continue
+    forget(host)
+    secureAdded.delete(host)
+  }
+  for (const host of Object.keys(discoveryState.unread)) {
+    if (!keep.has(host)) Vue.delete(discoveryState.unread, host)
+  }
+}
 
 /**
  * The https page's look at the printers saved here (KAN-9445). Saved printers with an https address (their secure
  * name, `<id>.muonlan.net`) can be fetched from this page, so each gets one light status read, and the answer lands
  * in `discoveryState.found` where the tiles read it: a reachable printer shows what it is doing, one that does not
- * answer leaves the list. A saved printer with an http address is never fetched from here, and the printer open
- * now keeps the status its own socket gives it. Nothing runs while the tab is hidden; a printer already being read
- * is not read again.
+ * answer is marked unread (it reads Not reachable). A saved printer with an http address is never fetched from here,
+ * and the printer open now keeps the status its own socket gives it. Nothing runs while the tab is hidden, or unless
+ * the browser has already granted local network access (the list never raises that prompt itself); a printer already
+ * being read is not read again. Records it added for a printer no longer saved are forgotten before each round, and
+ * a read that lands after its printer was removed is dropped.
  */
-export function refreshSavedSecure (): Promise<void> {
-  if (!pageIsSecure() || document.visibilityState === 'hidden') return Promise.resolve()
-  const instances: InstanceConfig[] = store.getters['config/getInstances'] ?? []
+export async function refreshSavedSecure (): Promise<void> {
+  if (!pageIsSecure() || document.visibilityState === 'hidden') return
+  const granted = (await localNetworkPermission()) === 'granted'
+  const targets = granted ? savedSecure() : new Map()
+  dropSecure(targets)
   const reads: Promise<void>[] = []
-  for (const saved of instances) {
-    if (saved.active || !/^https:\/\//i.test(saved.apiUrl)) continue
-    let origin: string
-    let host: string
-    try {
-      const url = new URL(saved.apiUrl)
-      origin = url.origin
-      host = url.host
-    } catch {
-      continue
-    }
+  for (const [host, { origin, saved }] of targets) {
     const pending = securePending.get(host)
     if (pending) {
       reads.push(pending)
@@ -845,8 +867,10 @@ export function refreshSavedSecure (): Promise<void> {
     }
     const read = (async () => {
       const health = await printerHealth(origin)
+      // Removed (or opened) while the read was out: its answer is of no use now.
+      if (!savedSecure().has(host)) return
       if (!health) {
-        forget(host)
+        if (secureAdded.delete(host)) forget(host)
         Vue.set(discoveryState.unread, host, Date.now())
         return
       }
@@ -856,6 +880,7 @@ export function refreshSavedSecure (): Promise<void> {
         discoveryState.found.splice(i, 1, { ...discoveryState.found[i], health })
         return
       }
+      secureAdded.add(host)
       remember({
         host,
         apiUrl: origin,
@@ -869,7 +894,7 @@ export function refreshSavedSecure (): Promise<void> {
     securePending.set(host, read)
     reads.push(read)
   }
-  return Promise.all(reads).then(() => {})
+  await Promise.all(reads)
 }
 
 /**

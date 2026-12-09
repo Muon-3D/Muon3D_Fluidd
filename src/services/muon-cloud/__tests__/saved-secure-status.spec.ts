@@ -16,6 +16,8 @@ const OPEN = { ...NEWT, name: 'Cutter', apiUrl: 'https://cccccccccccccccccccc.mu
 
 const answer = (state: string) => new Response(JSON.stringify({ result: { status: { webhooks: { state: 'ready' }, print_stats: { state } } } }), { status: 200 })
 
+let permission: string = 'granted'
+
 function hidden (value: 'hidden' | 'visible') {
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => value })
 }
@@ -26,6 +28,8 @@ beforeEach(() => {
   discoveryState.finishedAt = 0
   for (const k of Object.keys(discoveryState.unread)) delete discoveryState.unread[k]
   hidden('visible')
+  permission = 'granted'
+  Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state: permission }) } })
 })
 afterEach(() => { vi.unstubAllGlobals(); hidden('visible') })
 
@@ -66,7 +70,7 @@ describe('saved printers on the https page (KAN-9445)', () => {
     vi.stubGlobal('fetch', fetchMock)
     const first = refreshKnownPrinters()
     const second = refreshKnownPrinters()
-    await Promise.resolve()
+    await new Promise(resolve => setTimeout(resolve, 0))
     expect(fetchMock).toHaveBeenCalledTimes(1)
     release()
     await Promise.all([first, second])
@@ -80,5 +84,69 @@ describe('saved printers on the https page (KAN-9445)', () => {
     hidden('hidden')
     await refreshKnownPrinters()
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('reads nothing unless local network access is already granted, so the list never raises the prompt', async () => {
+    instances.list = [NEWT]
+    const fetchMock = vi.fn(async () => answer('standby'))
+    vi.stubGlobal('fetch', fetchMock)
+    for (const state of ['prompt', 'denied']) {
+      permission = state
+      await refreshKnownPrinters()
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(discoveryState.unread).toEqual({})
+    expect(discoveryState.found).toHaveLength(0)
+  })
+
+  it('a printer removed before the next round leaves no found record and no unread mark', async () => {
+    instances.list = [NEWT]
+    vi.stubGlobal('fetch', vi.fn(async () => answer('standby')))
+    await refreshKnownPrinters()
+    expect(discoveryState.found).toHaveLength(1)
+    instances.list = []
+    await refreshKnownPrinters()
+    expect(discoveryState.found).toHaveLength(0)
+    // Also its unread mark, when its last read failed.
+    instances.list = [NEWT]
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('no') }))
+    await refreshKnownPrinters()
+    expect(Object.keys(discoveryState.unread)).toHaveLength(1)
+    instances.list = []
+    await refreshKnownPrinters()
+    expect(discoveryState.unread).toEqual({})
+  })
+
+  it('a printer removed while its read is out gets no record and no mark when the read lands', async () => {
+    instances.list = [NEWT]
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    vi.stubGlobal('fetch', vi.fn(async () => { await gate; return answer('standby') }))
+    const round = refreshKnownPrinters()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    instances.list = []
+    release()
+    await round
+    expect(discoveryState.found).toHaveLength(0)
+    expect(discoveryState.unread).toEqual({})
+    // The same when the read fails.
+    instances.list = [NEWT]
+    let fail!: () => void
+    const failGate = new Promise<void>(resolve => { fail = resolve })
+    vi.stubGlobal('fetch', vi.fn(async () => { await failGate; throw new TypeError('no') }))
+    const second = refreshKnownPrinters()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    instances.list = []
+    fail()
+    await second
+    expect(discoveryState.unread).toEqual({})
+  })
+
+  it('never forgets a record another path added', async () => {
+    instances.list = [WALNUT]
+    discoveryState.found.push({ host: '10.0.0.9', apiUrl: 'http://10.0.0.9', name: 'Other', endpointId: null, link: { phase: 'unsupported' } })
+    vi.stubGlobal('fetch', vi.fn(async () => answer('standby')))
+    await refreshKnownPrinters()
+    expect(discoveryState.found.map(p => p.host)).toEqual(['10.0.0.9'])
   })
 })

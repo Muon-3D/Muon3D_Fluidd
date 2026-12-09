@@ -9,6 +9,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
+import { lna } from '../fakes/lna'
 import { VITE_PORT } from '../ports'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
@@ -66,6 +67,7 @@ async function seed (page: Page, refuse: string[] = []) {
       name: p.name, apiUrl: `https://${p.secure}.muonlan.net`, socketUrl: `wss://${p.secure}.muonlan.net/websocket`, active: false, endpointId: p.id
     }))))
   }, PRINTERS)
+  await lna(page, 'granted')
   await hostedPage(page)
   await page.goto(`${HOSTED}/`)
   await ready(page)
@@ -86,11 +88,11 @@ test.describe('Saved secure-name printers get a status read on the https page (K
     }
   })
 
-  test('one printer refuses its status read: it reads Not reachable within 20 s, never On this network for ever', async ({ page }) => {
+  test('one printer refuses its status read: it reads Not reachable within 8 s (before the 20 s Connecting limit), never On this network for ever', async ({ page }) => {
     await seed(page, ['Cutter'])
     await expect(tile(page, 'Newt')).toContainText('Ready', { timeout: 15_000 })
     await expect(tile(page, 'Bradawl')).toContainText('Paused', { timeout: 15_000 })
-    await expect(tile(page, 'Cutter')).toContainText('Not reachable', { timeout: 20_000 })
+    await expect(tile(page, 'Cutter')).toContainText('Not reachable', { timeout: 8_000 })
     await expect(tile(page, 'Cutter')).not.toContainText('On this network')
   })
 })
