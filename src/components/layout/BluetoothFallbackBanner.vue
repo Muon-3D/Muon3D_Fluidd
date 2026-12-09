@@ -463,6 +463,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const route = this.currentRoute(id)
     if (route) {
       this.lastLive = { id, route, at: now }
+      this.settleMove(id, route)
       return route
     }
     const seen = this.lastLive
@@ -480,6 +481,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     this.moveFailures = {}
     this.moveNotBefore = {}
     this.lastMoveTo = {}
+    this.awaitingLive = {}
     this.retryFailures = {}
     this.retryNotBefore = {}
     this.pendingMove = null
@@ -495,6 +497,37 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   moveDelay (failures: number, current: Route | null): number {
     const wait = autoRetryDelay(failures)
     return current === null ? Math.min(wait, AUTO_DROP_RETRY_MAX_MS) : wait
+  }
+
+  /**
+   * Per printer: a move that reported success but has not been seen live yet. The open returns once HTTP answers; the
+   * socket opens later, or not at all while a login is pending. Only a session seen live on the target is a success.
+   */
+  awaitingLive: Record<string, { to: Route, at: number }> = {}
+
+  /** The session is live on `route`: a move that was waiting for it has worked, or (another route) has not. */
+  settleMove (id: string, route: Route) {
+    const key = id.toLowerCase()
+    const waiting = this.awaitingLive[key]
+    if (!waiting) return
+    Vue.delete(this.awaitingLive, key)
+    this.noteMoveResult(id, route === waiting.to)
+  }
+
+  /** A reported success never seen live within the hold counts as a failure and waits like one. */
+  expireMoves (now: number) {
+    for (const key of Object.keys(this.awaitingLive)) {
+      const waiting = this.awaitingLive[key]
+      if (now - waiting.at < AUTO_DROP_GRACE_MS) continue
+      Vue.delete(this.awaitingLive, key)
+      this.noteMoveResult(key, false)
+    }
+  }
+
+  /** The route's login is pending (it answered, and wants a password): nothing re-opens it meanwhile. */
+  get loginPending (): boolean {
+    const store = this.$store
+    return !!store.state.socket?.apiConnected && !store.getters['auth/getAuthenticated']
   }
 
   /** One automatic connect try ended: a failed one waits longer before the next. */
@@ -524,12 +557,13 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     const route = id ? this.currentRoute(id) : null
     if (id && this.lastLook?.id === id && this.lastLook.route === 'cloud' && route === null) noteRelayLost(id)
     this.lastLook = id ? { id, route } : null
-    if (!id || this.busyKey || activationState.switching || this.retrying) {
+    if (!id || this.busyKey || activationState.switching || this.retrying || this.loginPending) {
       this.pendingMove = null
       return
     }
     const now = Date.now()
     const current = this.routeForAuto(id, now)
+    this.expireMoves(now)
     if (current !== 'lan' && now - this.lastDiscover > AUTO_DISCOVER_MS) {
       this.lastDiscover = now
       discoverPrinters(false, { nearby: false }).catch(() => {})
@@ -567,8 +601,14 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     beginOpen()
     // A move that ends live on another route than the one asked for did not move: it waits like a failure.
     Promise.resolve(attempt).then(ok => {
-      const now = this.currentRoute(id)
-      this.noteMoveResult(id, ok === true && (now === to || now === null))
+      if (ok !== true) return this.noteMoveResult(id, false)
+      // Opened (HTTP answered): the session is expected on `to`. Hold it as that route while the socket comes up,
+      // and count the move a success only once it is seen live there (or a failure if it never is).
+      const done = Date.now()
+      this.awaitingLive[key] = { to, at: done }
+      this.lastLive = { id, route: to, at: done }
+      const live = this.currentRoute(id)
+      if (live) this.settleMove(id, live)
     }, () => this.noteMoveResult(id, false)).finally(endOpen)
   }
 
@@ -583,7 +623,11 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   mounted () {
     this.autoTimer = setInterval(() => this.autoTick(), AUTO_LOOK_MS)
-    this.stopNetworkWatch = onNetworkBack(() => this.resetBackoff())
+    this.stopNetworkWatch = onNetworkBack(() => {
+      this.resetBackoff()
+      // The socket retries itself now: the hold on the route it was on starts again, so nothing re-opens on top of it.
+      if (this.lastLive) this.lastLive = { ...this.lastLive, at: Date.now() }
+    })
     webBluetooth()?.addEventListener('availabilitychanged', this.onAvailability)
   }
 

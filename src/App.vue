@@ -792,7 +792,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       }
       return
     }
-    if (this.socketConnected && this.apiConnected) return
+    // An open socket is never torn down here (only its HTTP side may be what is missing).
+    if (this.$store.state.socket.open || (this.socketConnected && this.apiConnected)) return
     if (this.printerIndependentRoute) return
     activationState.error = null
     this.reconnectPrinter()

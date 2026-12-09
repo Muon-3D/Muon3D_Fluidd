@@ -27,7 +27,8 @@ vi.mock('@/services/muon-cloud/activate', async importOriginal => ({
 
 const OTHER = '9b1e44a0'.repeat(8)
 
-const store = { state: { socket: { open: false }, config: { apiUrl: '' }, printer: { printer: {} } }, getters: new Proxy({}, { get: () => undefined }), dispatch: () => Promise.resolve() }
+const auth = { on: false }
+const store = { state: { socket: { open: false, apiConnected: false }, config: { apiUrl: '' }, printer: { printer: {} } }, getters: new Proxy({}, { get: (_t, key) => key === 'auth/getAuthenticated' ? auth.on : undefined }), dispatch: () => Promise.resolve() }
 type Options = Parameters<typeof vueMount>[1]
 const mount = (c: typeof BluetoothFallbackBanner, options: Options = {}) =>
   vueMount(c, { ...options, mocks: { $store: store, $filters: { prettyCase: (s: string) => s } } })
@@ -273,6 +274,8 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     hosted.on = false
     store.state.socket.open = false
     store.state.config.apiUrl = ''
+    store.state.socket.apiConnected = false
+    auth.on = false
     inPlace.mockReset()
   })
 
@@ -346,6 +349,36 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     store.state.socket.open = false
     await seconds(30)
     expect(vm.connectLocal).toHaveBeenCalledTimes(1)
+  })
+
+  it('HTTP answers but the socket never opens: the move is not a success, and nothing re-opens in 20 s', async () => {
+    const { vm } = setup({ hostedPage: false, apiUrl: 'http://192.168.1.20', active: EID, open: false })
+    // openLocalPrinter returns true once HTTP answers; the socket stays closed.
+    vm.connectLocal = vi.fn(() => Promise.resolve(true))
+    await seconds(20)
+    expect(vm.connectLocal).toHaveBeenCalledTimes(1)
+    // And it waits like a failure afterwards, not like a success.
+    expect(vm.moveFailures[EID]).toBeGreaterThanOrEqual(1)
+  })
+
+  it('a route whose login is pending (HTTP up, not signed in) is never re-opened while the person types', async () => {
+    const { vm } = setup({ hostedPage: false, apiUrl: 'http://192.168.1.20', active: EID, open: false })
+    store.state.socket.apiConnected = true
+    vm.connectLocal = vi.fn(() => Promise.resolve(true))
+    await seconds(20)
+    expect(vm.connectLocal).not.toHaveBeenCalled()
+  })
+
+  it('the network coming back holds the route the session was on, so nothing re-opens on top of the socket retry', async () => {
+    const { vm } = setup({ hostedPage: false, apiUrl: 'http://192.168.1.20', active: EID, open: true })
+    vm.connectLocal = vi.fn(() => Promise.resolve(true))
+    await seconds(2)
+    store.state.socket.open = false
+    window.dispatchEvent(new Event('offline'))
+    await seconds(40)
+    window.dispatchEvent(new Event('online'))
+    await seconds(10)
+    expect(vm.connectLocal).not.toHaveBeenCalled()
   })
 
   it('re-opening the same route backs off, but never past the cap after a real drop', async () => {
