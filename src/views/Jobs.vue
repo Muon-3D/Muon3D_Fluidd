@@ -692,6 +692,8 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
     const saved = (this.$store.getters['files/getCurrentPathByRoot'](this.root) as string | undefined) ?? ''
     // Asks for the folder and watches for it: the listing never leaves the page on the spinner (KAN-9461).
     this.openFolder(saved.startsWith(`${this.root}/`) ? saved.slice(this.root.length + 1) : '')
+    // The root's own listing is read too (fileFor, the move targets), so a saved subfolder still asks for it.
+    if (this.dir !== this.root) SocketActions.serverFilesGetDirectory(this.root, this.root)
     this.publish()
     // The store's error action carries the request, so a failed listing shows here.
     if (typeof this.$store.subscribeAction !== 'function') return

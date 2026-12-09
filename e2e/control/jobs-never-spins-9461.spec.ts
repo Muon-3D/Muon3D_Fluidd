@@ -37,7 +37,7 @@ test('a listing the printer never answers ends in "Couldn\'t load the file list"
   printer.state.dropOn['server.files.get_directory'] = true
   await open('/jobs')
   await expect(page.getByTestId('jobs-loading')).toBeVisible()
-  await page.clock.fastForward(9000)
+  await page.clock.fastForward(16000)
   await expect(page.getByTestId('jobs-error')).toContainText("Couldn't load the file list")
   await expect(page.getByTestId('jobs-loading')).toHaveCount(0)
   delete printer.state.dropOn['server.files.get_directory']

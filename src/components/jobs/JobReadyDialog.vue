@@ -28,7 +28,7 @@
             alt=""
           >
           <v-progress-circular
-            v-else-if="!job && !listFailed && !listedMissing"
+            v-else-if="!job && !(listFailed && !listLoaded) && !listedMissing"
             indeterminate
             size="28"
             width="3"
@@ -40,7 +40,7 @@
           />
         </div>
         <b class="job-ready__title">{{ job ? job.title : titleOf(filename) }}</b>
-        <template v-if="!job && listFailed">
+        <template v-if="!job && listFailed && !listLoaded">
           <span
             class="job-ready__facts"
             role="alert"

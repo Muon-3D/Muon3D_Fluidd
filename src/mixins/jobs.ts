@@ -3,14 +3,15 @@ import OverviewMixin from './overview'
 import { SocketActions } from '@/api/socketActions'
 import type { AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
 import { cloudState } from '@/services/muon-cloud/state'
-import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { jobThumbnailPath, remoteJobThumbnail, thumbnailKey } from '@/services/jobs/thumbnail'
 import { jobFacts, jobTitle, isGcodeFile, printedBefore } from '@/services/jobs/model'
 
-/** How long a file listing may take before the page says it couldn't load it (KAN-9461): the radio is slower than a network. */
-export const JOBS_LIST_TIMEOUT_MS = 8000
-export const JOBS_LIST_TIMEOUT_BLUETOOTH_MS = 15000
+/** How long a file listing may take before the page says it couldn't load it (KAN-9461). The request is extended, so a big folder on a LAN is slow too; the radio is no faster. */
+export const JOBS_LIST_TIMEOUT_MS = 15000
+
+/** A listing that resolves with nothing on a socket still marked open (a route switch purges requests without a close) is asked for once more after this. */
+export const JOBS_LIST_RETRY_MS = 1000
 
 /** A G-code file on the printer, as Jobs shows it. */
 export interface JobFile {
@@ -69,10 +70,10 @@ export default class JobsMixin extends Mixins(OverviewMixin) {
 
   private listSeq = 0
   private listTimer: ReturnType<typeof setTimeout> | null = null
+  private listRetry: ReturnType<typeof setTimeout> | null = null
 
   get listTimeoutMs (): number {
-    const id = cloudState.activePrinterId
-    return id && bluetoothCarrying(id) ? JOBS_LIST_TIMEOUT_BLUETOOTH_MS : JOBS_LIST_TIMEOUT_MS
+    return JOBS_LIST_TIMEOUT_MS
   }
 
   get listLoaded (): boolean {
@@ -88,7 +89,7 @@ export default class JobsMixin extends Mixins(OverviewMixin) {
    * timeout of its own: a request lost, purged or never sent resolves undefined
    * (or never), so the answer and a timer decide.
    */
-  async listDirectory (path: string): Promise<void> {
+  async listDirectory (path: string, retried = false): Promise<void> {
     const seq = ++this.listSeq
     this.clearListTimer()
     this.listFailed = false
@@ -114,15 +115,34 @@ export default class JobsMixin extends Mixins(OverviewMixin) {
       }
       return
     }
-    // The socket is open and the answer was nothing: it will not come.
+    // The socket is open and the answer was nothing. A route switch purges the request with the socket still
+    // marked open: ask once more shortly before saying it failed.
     this.clearListTimer()
+    if (!retried) {
+      this.listRetry = setTimeout(() => {
+        this.listRetry = null
+        if (seq === this.listSeq) this.listDirectory(path, true)
+      }, JOBS_LIST_RETRY_MS)
+      return
+    }
     this.listBusy = false
     this.listFailed = true
+  }
+
+  /** The directory landing, however late, ends the error and the wait. */
+  @Watch('listLoaded')
+  onListLoaded (loaded: boolean) {
+    if (!loaded) return
+    this.clearListTimer()
+    this.listFailed = false
+    this.listBusy = false
   }
 
   private clearListTimer () {
     if (this.listTimer) clearTimeout(this.listTimer)
     this.listTimer = null
+    if (this.listRetry) clearTimeout(this.listRetry)
+    this.listRetry = null
   }
 
   /** The socket opening (again) with no listing yet: ask once for it. */
