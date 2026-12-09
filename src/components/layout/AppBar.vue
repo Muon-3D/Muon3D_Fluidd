@@ -645,8 +645,34 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   .app-header--phone :deep(.v-toolbar__content) {
-    gap: 8px;
-    padding: 0 12px 0 16px;
+    gap: 6px;
+    padding: 0 8px 0 10px;
+  }
+
+  // A phone's bar: the signed-out Sign in + ⋯ account items widened the actions
+  // past what the wordmark can sit beside, so every item steps down a size
+  // (the wordmark itself keeps its 18px).
+  .app-header--phone {
+    .app-header__actions {
+      gap: 2px;
+
+      :deep(.v-btn.v-btn--fab.v-size--small),
+      :deep(.v-btn.v-btn--icon) {
+        width: 36px !important;
+        min-width: 36px !important;
+        height: 36px !important;
+      }
+
+      :deep(.muon-account__more) {
+        width: 32px;
+        height: 32px;
+      }
+    }
+
+    .app-header__icon {
+      width: 36px;
+      height: 36px;
+    }
   }
 
   .app-header--suite.app-header--phone {
@@ -713,6 +739,30 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       .app-header__estop--small {
         gap: 4px;
         padding-inline: 4px;
+      }
+    }
+  }
+
+  // Signed out, with no STOP beside it: Sign in + the ⋯ menu must stay on screen at a
+  // phone's usual 390-430 px even where the display font renders wider (KAN-7901 2.8).
+  @media (max-width: 440px) {
+    .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in):not(:has(.app-header__estop--small)) {
+      :deep(.v-toolbar__content) {
+        gap: 0;
+        padding-inline: 4px;
+      }
+
+      .app-header__actions {
+        gap: 0;
+      }
+
+      :deep(.muon-account__sign-in.v-btn.v-size--small) {
+        min-width: 0;
+        padding-inline: 4px;
+      }
+
+      :deep(.muon-account__more) {
+        width: 30px;
       }
     }
   }
