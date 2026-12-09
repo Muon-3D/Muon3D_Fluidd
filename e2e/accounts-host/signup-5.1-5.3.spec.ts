@@ -118,6 +118,23 @@ function signUpCases () {
     expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe('/account')
   })
 
+  test('5.1 to 5.3 an OAuth return path is carried through to the handoff', async ({ page }) => {
+    const target = '/authorize?client_id=fluidd&state=fixture-state'
+    const state = await open(page, '?client=fluidd&return=' + encodeURIComponent(target))
+    await createAccount(page)
+    await expect(field(page, 'Password')).toHaveCount(0)
+    await typeCode(page, '123456')
+    await expect(title(page, 'Welcome, Nova')).toBeVisible()
+    await button(page, 'Continue to Muon3D Control').click()
+    await expect.poll(() => state.handoffs.length).toBe(1)
+    expect(new URL(state.handoffs[0]).searchParams.get('next')).toBe(target)
+  })
+
+  test('5.1 the strength hint is announced with the password field', async ({ page }) => {
+    await open(page)
+    await expect(field(page, 'Password')).toHaveAccessibleDescription(/Use at least 8 characters/)
+  })
+
   test('5.2 Change goes back with the fields filled and replaces the unverified address', async ({ page }) => {
     await open(page)
     await createAccount(page)

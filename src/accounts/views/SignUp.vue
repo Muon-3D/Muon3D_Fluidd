@@ -51,6 +51,7 @@
           v-model="name"
           label="Name"
           autocomplete="name"
+          maxlength="64"
           :error="errors.name"
           :disabled="busy"
         />
@@ -80,7 +81,7 @@
         </p>
       </template>
       <AuthField
-        v-if="ageRequired"
+        v-if="ageRequired && !replacing"
         id="accounts-signup-age"
         v-model="age"
         label="Age"
@@ -213,7 +214,7 @@ import {
   type AuthIssue, type SignInSession
 } from '../services/session'
 import {
-  MIN_PASSWORD, ageError, getSignupDraft, setSignupDraft, validEmail, validName
+  MIN_PASSWORD, ageError, getSignupDraft, setSignupDraft, setVerifyNotice, validEmail, validName
 } from '../services/signup'
 
 const offlineCopy = "You're offline. Check your connection and try again."
@@ -258,14 +259,15 @@ export default defineComponent({
     const configuredProviders = ref<Provider[]>()
     const canFinishProviderSignIn = vm.$router.getRoutes().some(route => route.name === 'SignInFinish')
     const clientChecked = ref(!returnTo)
-    let registeredClient: string | null = null
+    const registeredClient = ref<string | null>(null)
+    let clientLookup: Promise<void> | undefined
     let mounted = true
     let version = 0
 
     const providers = computed(() =>
       canFinishProviderSignIn && clientChecked.value ? configuredProviders.value : unavailableProviders
     )
-    const nextPath = computed(() => safeReturn(returnTo, registeredClient))
+    const nextPath = computed(() => safeReturn(returnTo, registeredClient.value))
     const validReturn = computed(() => nextPath.value === '/account' ? undefined : nextPath.value)
     const forwardQuery = computed(() => {
       const result: Dictionary<string> = {}
@@ -287,7 +289,7 @@ export default defineComponent({
         if (mounted && config?.signup_age === 'required') ageRequired.value = true
       }).catch(() => {})
       if (clientId) {
-        getClient(clientId).then(client => { registeredClient = client?.id ?? null }).catch(() => {}).finally(() => {
+        clientLookup = getClient(clientId).then(client => { registeredClient.value = client?.id ?? null }).catch(() => {}).finally(() => {
           clientChecked.value = true
         })
       }
@@ -312,7 +314,7 @@ export default defineComponent({
         if (!validEmail(email.value)) errors.email = 'Enter an email address like you@example.com.'
         if (!replacing.value && password.value.length < MIN_PASSWORD) errors.password = 'Use at least ' + MIN_PASSWORD + ' characters.'
       }
-      if (ageRequired.value) errors.age = ageError(age.value)
+      if (ageRequired.value && !replacing.value) errors.age = ageError(age.value)
       if (!replacing.value && !agreed.value) errors.terms = termsError
       return !Object.values(errors).some(Boolean)
     }
@@ -374,6 +376,8 @@ export default defineComponent({
     async function submit (go: (url: string) => void) {
       if (busy.value || limited.value || !validate()) return
       busy.value = true
+      // The return path is only trusted once its client is known, so wait for the lookup before forwarding it.
+      await clientLookup
       issue.value = null
       notice.value = null
       const started = ++version
@@ -393,7 +397,20 @@ export default defineComponent({
           vm.$router.replace({ path: '/signin', query: { ...forwardQuery.value, error: 'link_required', provider: pendingProvider.value ?? '' } })
           return
         }
-        if (error.status === 409 && !pendingProvider.value && error.code !== 'not_unverified') {
+        if (error.status === 409 && replacing.value && error.code === 'not_unverified') {
+          // SPEC 7.17: the address can no longer be changed here; back to 5.2 with the notice.
+          setVerifyNotice("The email on this account can't be changed here. Send a new code to confirm it.")
+          setSignupDraft(null)
+          vm.$router.push({ path: '/signup/verify', query: forwardQuery.value })
+          return
+        }
+        if (error.status === 409 && !pendingProvider.value && !replacing.value &&
+            getPendingSession()?.account.email.toLowerCase() === email.value.trim().toLowerCase()) {
+          // Back from verify, then Create again with the same details: our own new account. Carry on to verify.
+          vm.$router.push({ path: '/signup/verify', query: forwardQuery.value })
+          return
+        }
+        if (error.status === 409 && !pendingProvider.value) {
           errors.email = "There's already an account with this email."
           emailTaken.value = true
           return

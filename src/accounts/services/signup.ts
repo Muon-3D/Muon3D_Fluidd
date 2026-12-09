@@ -1,5 +1,6 @@
 export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 export const MIN_PASSWORD = 8
+export const MAX_NAME = 64
 export const MIN_AGE = 13
 export const MAX_AGE = 120
 
@@ -10,7 +11,7 @@ export function validEmail (value: string): boolean {
 
 export function validName (value: string): boolean {
   const length = value.trim().length
-  return length >= 1 && length <= 80
+  return length >= 1 && length <= MAX_NAME
 }
 
 /** '' when the age is fine, else the SPEC 7.16 message. */
@@ -66,3 +67,16 @@ export function setSignupDraft (next: SignupDraft | null) {
 }
 
 window.addEventListener('pagehide', () => { draft = null })
+
+let verifyNotice = ''
+
+/** A one-shot info line for the verify screen (SPEC 7.17 not_unverified). */
+export function setVerifyNotice (text: string) {
+  verifyNotice = text
+}
+
+export function takeVerifyNotice (): string {
+  const text = verifyNotice
+  verifyNotice = ''
+  return text
+}

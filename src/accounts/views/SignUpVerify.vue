@@ -106,7 +106,7 @@ import StepLabel from '../components/StepLabel.vue'
 import { ApiProblem, apiFetch } from '../services/api'
 import { mailAppFor } from '../services/mail-apps'
 import { getPendingSession, signInIssue, type AuthIssue } from '../services/session'
-import { getSignupDraft, setSignupDraft } from '../services/signup'
+import { getSignupDraft, setSignupDraft, takeVerifyNotice } from '../services/signup'
 
 const RESEND_WAIT_S = 60
 const offlineCopy = "You're offline. Check your connection and try again."
@@ -131,7 +131,8 @@ export default defineComponent({
     const busy = ref(false)
     const resending = ref(false)
     const resent = ref(false)
-    const issue = ref<Issue | null>(null)
+    const notice = takeVerifyNotice()
+    const issue = ref<Issue | null>(notice ? { kind: 'info', text: notice } : null)
     const limits = ref(0)
     const waiting = ref(true)
     const resendAfter = ref(RESEND_WAIT_S)
@@ -212,11 +213,7 @@ export default defineComponent({
         startWait(result?.resend_after_s ?? RESEND_WAIT_S)
       } catch (error) {
         if (!mounted) return
-        if (error instanceof ApiProblem && error.status === 409 && error.code === 'not_unverified') {
-          issue.value = { kind: 'info', text: "The email on this account can't be changed here. Send a new code to confirm it." }
-        } else {
-          fail(error)
-        }
+        fail(error)
       } finally {
         resending.value = false
       }

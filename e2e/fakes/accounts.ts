@@ -60,7 +60,7 @@ export class AccountsFake {
   awaitingCode?: FakeAccount
   handoffs: string[] = []
   signUps: unknown[] = []
-  signupAge: 'required' | 'none' = 'none'
+  signupAge: 'required' | 'optional' = 'optional'
   seen: string[] = []
   clientEvents: unknown[] = []
 

@@ -2,8 +2,8 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
-import { clearPendingSession, getPendingSession } from '../services/session'
-import { getSignupDraft, setSignupDraft } from '../services/signup'
+import { clearPendingSession, getPendingSession, keepPendingSession } from '../services/session'
+import { getSignupDraft, setSignupDraft, takeVerifyNotice } from '../services/signup'
 import SignUp from '../views/SignUp.vue'
 
 interface Call { path: string, method?: string, body?: Record<string, unknown>, auth?: string }
@@ -142,5 +142,82 @@ it('sends a bad ticket back to sign-in with provider_failed', async () => {
   await wrapper.find('form').trigger('submit')
   await flush()
   expect(replace).toHaveBeenCalledWith({ path: '/signin', query: { client: 'fluidd', error: 'provider_failed', provider: 'apple' } })
+  wrapper.destroy()
+})
+
+const query = { client: 'fluidd', return: '/authorize?client_id=fluidd&state=s' }
+const signUpAnswer = (call: Call) => call.path === '/v1/auth/sign-up'
+  ? ok({ token: 'tok', account: { name: 'J', email: 'j@example.com' } })
+  : call.path === '/v1/auth/clients/fluidd' ? ok({ id: 'fluidd', name: 'Muon3D Control', first_party: true }) : ok({ providers: [] })
+
+it('carries a registered client and its return path through to verify', async () => {
+  respond = signUpAnswer
+  const { wrapper, push } = mountSignUp(query)
+  await fill(wrapper, { name: 'J', email: 'j@example.com', password: 'a long enough one', agree: true })
+  await wrapper.find('form').trigger('submit')
+  await flush()
+  expect(push).toHaveBeenCalledWith({ path: '/signup/verify', query })
+  wrapper.destroy()
+})
+
+it('drops a return path whose client is not registered', async () => {
+  respond = call => call.path === '/v1/auth/clients/fluidd' ? ok({}, 404) : signUpAnswer(call)
+  const { wrapper, push } = mountSignUp(query)
+  await fill(wrapper, { name: 'J', email: 'j@example.com', password: 'a long enough one', agree: true })
+  await wrapper.find('form').trigger('submit')
+  await flush()
+  expect(push).toHaveBeenCalledWith({ path: '/signup/verify', query: { client: 'fluidd' } })
+  wrapper.destroy()
+})
+
+it('drops a return path that is not an /authorize path', async () => {
+  respond = signUpAnswer
+  const { wrapper, push } = mountSignUp({ client: 'fluidd', return: 'https://evil.example/x' })
+  await fill(wrapper, { name: 'J', email: 'j@example.com', password: 'a long enough one', agree: true })
+  await wrapper.find('form').trigger('submit')
+  await flush()
+  expect(push).toHaveBeenCalledWith({ path: '/signup/verify', query: { client: 'fluidd' } })
+  wrapper.destroy()
+})
+
+it('a not_unverified answer to replace-unverified goes back to verify with the notice', async () => {
+  keepPendingSession({ token: 'tok', account: { name: 'J', email: 'j@example.com' } }, 'password')
+  setSignupDraft({ name: 'J', email: 'j@example.com', age: '', replaceEmail: true })
+  respond = call => call.path === '/v1/me/email/replace-unverified'
+    ? ok({ type: 'x', title: 't', status: 409, code: 'not_unverified', detail: 'd' }, 409)
+    : ok({ providers: [] })
+  vi.stubGlobal('fetch', vi.fn(async (path: string, init: RequestInit = {}) => {
+    const call: Call = { path, method: init.method }
+    calls.push(call)
+    const answer = respond(call)
+    return path === '/v1/me/email/replace-unverified'
+      ? new Response(await answer.text(), { status: 409, headers: { 'Content-Type': 'application/problem+json' } })
+      : answer
+  }))
+  const { wrapper, push } = mountSignUp()
+  await wrapper.find('#accounts-signup-email').setValue('other@example.com')
+  await wrapper.find('form').trigger('submit')
+  await flush()
+  expect(push).toHaveBeenCalledWith({ path: '/signup/verify', query: {} })
+  expect(takeVerifyNotice()).toBe("The email on this account can't be changed here. Send a new code to confirm it.")
+  wrapper.destroy()
+})
+
+it('treats a 409 on its own just-created account as continue to verify', async () => {
+  keepPendingSession({ token: 'tok', account: { name: 'J', email: 'j@example.com' } }, 'password')
+  respond = call => call.path === '/v1/auth/sign-up' ? ok({ error: 'taken' }, 409) : ok({ providers: [] })
+  const { wrapper, push } = mountSignUp()
+  await fill(wrapper, { name: 'J', email: 'J@example.com', password: 'a long enough one', agree: true })
+  await wrapper.find('form').trigger('submit')
+  await flush()
+  expect(push).toHaveBeenCalledWith({ path: '/signup/verify', query: {} })
+  wrapper.destroy()
+})
+
+it('rejects a name over 64 characters', async () => {
+  const { wrapper } = mountSignUp()
+  await fill(wrapper, { name: 'x'.repeat(65) })
+  await wrapper.find('form').trigger('submit')
+  expect(wrapper.text()).toContain('Enter your name.')
   wrapper.destroy()
 })
