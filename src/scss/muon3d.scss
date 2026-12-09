@@ -107,7 +107,8 @@
 }
 
 .v-application.theme--light {
-  --m3d-accent-text: color-mix(in srgb, var(--m3d-accent) 78%, black);
+  /* Accent as text on light: the chosen accent, darkened. A page without a Vuetify theme gives --m3d-accent-light. */
+  --m3d-accent-text: color-mix(in srgb, var(--m3d-accent-light, var(--m3d-accent)) 78%, black);
   --m3d-bg: #f1f3f4;
   --m3d-surface: #ffffff;
   --m3d-surface-2: #f6f8f9;

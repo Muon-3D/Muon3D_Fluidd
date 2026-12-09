@@ -714,15 +714,21 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   @media (320px < width < 360px) {
     .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in, .muon-account__avatar, .app-header__estop--small) {
-      // Keep both names visible between the full-size and compact breakpoints.
+      // MUON3D shrinks between the full-size and compact breakpoints; CONTROL is hidden here (below), as its Krona One caps are too wide.
       --suite-narrow-mark-size: calc(12vw - 28.2px);
 
       :deep(.suite__mark) {
         font-size: var(--suite-narrow-mark-size);
       }
+    }
+  }
 
+  @media (max-width: 379px) {
+    // KAN-9262: CONTROL in Krona One caps is wide: signed in, the avatar, bell and toggle leave it no room below 380 px.
+    .app-header--suite.app-header--phone:not(.app-header--printer) {
+      :deep(.suite__rule),
       :deep(.suite__product) {
-        font-size: calc(var(--suite-narrow-mark-size) + 1px);
+        display: none;
       }
     }
   }

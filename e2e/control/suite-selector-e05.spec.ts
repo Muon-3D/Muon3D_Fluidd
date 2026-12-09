@@ -163,8 +163,7 @@ test.describe('cloud', () => {
     expect(product.family).toMatch(/^["']?Krona One["']?(?:,|$)/)
     expect(product.family).toBe(mark.family)
     expect(Math.abs(mark.baseline - product.baseline)).toBeLessThanOrEqual(1)
-    // The phone sets CONTROL smaller so the bar still fits the sign-in beside it; its caps are shorter than MUON3D's.
-    if (!isMobile) expect(Math.abs(mark.capHeight - product.capHeight)).toBeLessThanOrEqual(1)
+    expect(Math.abs(mark.capHeight - product.capHeight)).toBeLessThanOrEqual(1)
     expect(Math.abs(ruleHeight - 0.77 * parseFloat(mark.size))).toBeLessThanOrEqual(1)
     expect(Math.abs(before - 11)).toBeLessThanOrEqual(1)
     expect(Math.abs(after - 10)).toBeLessThanOrEqual(1)
@@ -314,7 +313,7 @@ test('2.1b Slicer stays in this tab from a printer page', async ({ page, context
 test.describe('signed in', () => {
   test.use({ signedIn: true })
 
-  for (const width of [360, 384]) {
+  for (const width of [384, 399]) {
     test(`the cloud home shows the full lock-up at ${width} px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 })
       await visit(page)
@@ -326,6 +325,37 @@ test.describe('signed in', () => {
       await expect(product).toHaveText('Control')
       await expect.soft(product).toBeVisible()
       await expect.soft(suite.locator('.suite__rule')).toBeVisible()
+    })
+  }
+
+  // KAN-9262: CONTROL is Krona One caps, much wider than the Inter it was sized for.
+  for (const width of [320, 340, 359, 360, 380, 399]) {
+    test(`the signed-in bar fits at ${width} px: no overflow, nothing overlaps the lock-up`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 })
+      await visit(page)
+      await expect(page.getByTestId('account')).toBeVisible()
+      // Below 380 px the bar has no room for CONTROL's wide caps: it is hidden with its rule, and MUON3D stands alone.
+      await expect(selector(page).locator('.suite__product')).toBeVisible({ visible: width >= 380 })
+      await page.evaluate(() => document.fonts.ready)
+      const fit = await page.evaluate(() => {
+        const bar = document.querySelector('.app-header')!
+        const lock = document.querySelector('.suite')!.getBoundingClientRect()
+        const next = [...document.querySelectorAll('.app-header__actions > *')]
+          .map(el => el.getBoundingClientRect())
+          .filter(r => r.width > 0)
+        const actions = document.querySelector('.app-header__actions')!.getBoundingClientRect()
+        return {
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          bar: bar.scrollWidth - bar.clientWidth,
+          gap: Math.min(...next.map(r => r.left)) - lock.right,
+          actionsLeft: actions.left - lock.right,
+          right: Math.max(...next.map(r => r.right))
+        }
+      })
+      expect(fit.overflow).toBeLessThanOrEqual(0)
+      expect(fit.bar).toBeLessThanOrEqual(0)
+      expect(fit.gap).toBeGreaterThanOrEqual(0)
+      expect(fit.right).toBeLessThanOrEqual(width)
     })
   }
 
