@@ -19,7 +19,7 @@
       aria-hidden="true"
     >
       <printer-still
-        :offline="offline || noAccess"
+        :offline="(offline && !btReady) || noAccess || showBtDisconnected"
         :eager="eager"
       />
       <div
@@ -43,14 +43,17 @@
       class="hcard__routes"
       :facts="facts"
       :printer-key="tile.key"
+      :disconnected-bluetooth="showBtDisconnected"
     />
     <div class="hcard__meta">
       <div class="hcard__title">
         <h3 :title="tile.name">
           {{ tile.name }}
         </h3>
-        <tone-pill :tone="pill.tone"
-          data-tid="card-state-pill">
+        <tone-pill
+          :tone="pill.tone"
+          data-tid="card-state-pill"
+        >
           {{ pill.label }}
         </tone-pill>
       </div>
@@ -163,10 +166,11 @@ import type Printers from '@/views/Printers.vue'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileTone } from '@/services/printers-page/model'
 import { cardStatePill, unreachablePill } from '@/services/printers-page/grid'
+import { routeIcons } from '@/services/printers-page/route-icons'
 
 const ACTIONS: HomeCardMenuActionId[] = [
   'open', 'pause', 'resume', 'stop', 'start', 'share', 'rename', 'move',
-  'details', 'connection', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
+  'details', 'connection', 'ble-disconnect', 'reconnect', 'remove', 'leave', 'save', 'link', 'ask',
   'connect-local', 'connect-cloud', 'connect-bluetooth', 'retry-bluetooth'
 ]
 /** The printer's own actions the menu keeps (#631's link flow and the route rows), with their menu glyphs. */
@@ -189,6 +193,32 @@ function homeCardPath (entry: DirectoryEntry) {
   return entry.cloud ? printerPath(slugForCloudPrinter(entry.cloud)) : '/'
 }
 
+/**
+ * Bluetooth was disconnected (frame 2.15b): this browser remembers the printer, nothing is carrying or holding a link,
+ * and no other route reaches it. A printer only found nearby (not saved) is never "disconnected".
+ */
+export function bluetoothDisconnected (entry: DirectoryEntry, facts: ConnectionFacts): boolean {
+  return entry.section !== 'found' && facts.bluetoothPaired && !facts.bluetoothLinkUp && !facts.bluetoothCarrying &&
+    routeIcons(facts).icons.length === 0
+}
+
+/**
+ * Frame 2.15b as the card shows it: connecting, no access and an unreachable printer all say more, so they win.
+ * (The card's own `busy` override stays in the component.)
+ */
+export function bluetoothDisconnectedShown (tile: PrinterTile, facts: ConnectionFacts, noAccess: boolean, connecting: boolean): boolean {
+  return bluetoothDisconnected(tile.entry, facts) && !connecting && !noAccess && tile.state !== 'unreachable'
+}
+
+/** Frame 2.15a: ready, and an open Bluetooth link is the only route. It beats the offline flag. */
+export function bluetoothReady (tile: PrinterTile, facts: ConnectionFacts): boolean {
+  const icons = routeIcons(facts).icons
+  return tile.state === 'ready' && icons.length === 1 && icons[0].key === 'ble' && icons[0].state === 'in-use'
+}
+
+/** TODO(KAN-9363): flip to true once Reconnect Bluetooth is wired; until then the menu does not offer a row that does nothing. */
+const RECONNECT_WIRED = false
+
 function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, eager: boolean, newlyFound: boolean) {
   const entry = tile.entry
   const status = entry.cloud && cloudState.status[entry.cloud.id]
@@ -196,9 +226,12 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
   const noAccess = !!entry.cloud && entry.active !== 'local' && status?.error === 'refused'
   const facts = buildConnectionFacts(entry, { signedIn, status })
   if (offline) Object.assign(facts, { active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false })
+  // Frame 2.15b: a "Not connected" card cannot start a print, so its menu reads as offline too. This ignores `busy` (Connecting is brief).
+  const connecting = !offline && !noAccess && ['connecting', 'reconnecting'].includes(tile.state)
+  const btShown = bluetoothDisconnectedShown(tile, facts, noAccess, connecting)
   const menuContext: HomeCardMenuContext = {
     kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
-    state: offline || noAccess
+    state: (offline && !bluetoothReady(tile, facts)) || noAccess || btShown
       ? 'offline'
       : tile.state === 'printing' || tile.state === 'paused' ? tile.state : tile.state === 'ready' ? 'idle' : 'offline',
     signedIn,
@@ -206,6 +239,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     onNetwork: facts.onThisNetwork,
     hasConnection: true,
     bleLinkOpen: facts.bluetoothLinkUp,
+    bleReconnect: RECONNECT_WIRED && bluetoothDisconnected(entry, facts),
     canLeave: !!entry.cloud && 'share_id' in entry.cloud && !!entry.cloud.share_id,
     canSave: entry.row?.action === 'open'
   }
@@ -363,7 +397,10 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
       return
     case 'save': return view.openFoundEntry(entry)
     case 'ble-disconnect':
-      if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
+      return entry.endpointId ? releaseBluetoothLink(entry.endpointId) : undefined
+    // TODO(KAN-9363): reopen the link without a new search or chooser. The card emits `reconnect`; nothing acts on it yet.
+    case 'reconnect':
+      break
   }
 }
 
@@ -434,7 +471,7 @@ export default class HomeCard extends Vue {
   }
 
   get printing () {
-    return !this.offline && !this.noAccess && (this.tile.state === 'printing' || this.tile.state === 'paused')
+    return !this.offline && !this.noAccess && !this.showBtDisconnected && (this.tile.state === 'printing' || this.tile.state === 'paused')
   }
 
   get secondsLeft () {
@@ -449,16 +486,29 @@ export default class HomeCard extends Vue {
     return this.busy || (!this.offline && !this.noAccess && ['connecting', 'reconnecting'].includes(this.tile.state))
   }
 
+  get showBtDisconnected (): boolean {
+    return bluetoothDisconnectedShown(this.tile, this.facts, this.noAccess, this.connecting)
+  }
+
+  /** Frame 2.15a: ready, and Bluetooth is the only route (an open link beats the offline flag). */
+  get btReady (): boolean {
+    return bluetoothReady(this.tile, this.facts)
+  }
+
   get pill (): { label: string, tone: TileTone } {
     if (this.noAccess) return { label: 'No access', tone: 'warn' }
     if (this.busy) return { label: 'Connecting', tone: 'run' }
     if (this.tile.state === 'unreachable') return unreachablePill(this.tile, this.reportedAt)
+    if (this.showBtDisconnected) return { label: 'Not connected', tone: 'off' }
+    if (this.btReady) return { label: 'Ready', tone: 'ok' }
     if (this.offline && this.tile.state !== 'offline') return cardStatePill({ ...this.tile, state: 'offline' })
     return cardStatePill(this.tile)
   }
 
   get detail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
+    if (!this.busy && this.btReady) return 'Ready'
+    if (this.showBtDisconnected) return 'Disconnected'
     if (this.offline) return this.tile.detail
     // The route is the route icons' to say; only the hotspot is told here, as it is not one of the icons.
     if (this.tile.state === 'ready') return /hotspot/i.test(this.tile.detail) ? `Ready · ${this.tile.detail}` : 'Ready'
