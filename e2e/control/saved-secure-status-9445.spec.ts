@@ -34,49 +34,63 @@ async function hostedPage (page: Page) {
   })
 }
 
-test.describe('Saved secure-name printers get a status read on the https page (KAN-9445)', () => {
-  test('three saved printers, none open: every tile shows its real state within 15 s, none on Connecting', async ({ page }) => {
-    const asked: Record<string, number> = {}
-    await page.route(`${CONSOLE}/v1/printers`, route => route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify({ printers: [] }) }))
-    await page.route(`${CONSOLE}/v1/fleet/layout`, route => route.request().method() === 'OPTIONS'
-      ? route.fulfill({ status: 204, headers: CORS })
-      : route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify({ layout: { groups: [] } }) }))
-    // The service puts all three beside this browser, which is what made their tiles read "On this network".
-    await page.route(`${CONSOLE}/v1/links/nearby`, route => route.fulfill({
+async function seed (page: Page, refuse: string[] = []) {
+  const asked: Record<string, number> = {}
+  await page.route(`${CONSOLE}/v1/printers`, route => route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify({ printers: [] }) }))
+  await page.route(`${CONSOLE}/v1/fleet/layout`, route => route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers: CORS })
+    : route.fulfill({ status: 200, contentType: 'application/json', headers: CORS, body: JSON.stringify({ layout: { groups: [] } }) }))
+  // The service puts all three beside this browser, which is what made their tiles read "On this network".
+  await page.route(`${CONSOLE}/v1/links/nearby`, route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    headers: CORS,
+    body: JSON.stringify({ printers: PRINTERS.map(p => ({ printer_id: p.id, name: p.name, model: 'M1', linked: true, local_addrs: [], secure_name: `${p.secure}.muonlan.net` })) })
+  }))
+  await page.route(/^https:\/\/[a-z]{20}\.muonlan\.net\/.*/, route => {
+    const url = new URL(route.request().url())
+    const printer = PRINTERS.find(p => url.hostname.startsWith(p.secure))
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
+    if (!printer || !url.pathname.startsWith('/printer/objects/query')) return route.fulfill({ status: 404, headers: CORS })
+    if (refuse.includes(printer.name)) return route.abort('connectionrefused')
+    asked[printer.name] = (asked[printer.name] ?? 0) + 1
+    return route.fulfill({
       status: 200,
       contentType: 'application/json',
       headers: CORS,
-      body: JSON.stringify({ printers: PRINTERS.map(p => ({ printer_id: p.id, name: p.name, model: 'M1', linked: true, local_addrs: [], secure_name: `${p.secure}.muonlan.net` })) })
-    }))
-    await page.route(/^https:\/\/[a-z]{20}\.muonlan\.net\/.*/, route => {
-      const url = new URL(route.request().url())
-      const printer = PRINTERS.find(p => url.hostname.startsWith(p.secure))
-      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
-      if (!printer || !url.pathname.startsWith('/printer/objects/query')) return route.fulfill({ status: 404, headers: CORS })
-      asked[printer.name] = (asked[printer.name] ?? 0) + 1
-      return route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        headers: CORS,
-        body: JSON.stringify({ result: { status: { webhooks: { state: 'ready' }, print_stats: { state: printer.job, filename: printer.job === 'standby' ? '' : 'part.gcode' } } } })
-      })
+      body: JSON.stringify({ result: { status: { webhooks: { state: 'ready' }, print_stats: { state: printer.job, filename: printer.job === 'standby' ? '' : 'part.gcode' } } } })
     })
-    await page.addInitScript(list => {
-      localStorage.setItem('appInstances', JSON.stringify(list.map(p => ({
-        name: p.name, apiUrl: `https://${p.secure}.muonlan.net`, socketUrl: `wss://${p.secure}.muonlan.net/websocket`, active: false, endpointId: p.id
-      }))))
-    }, PRINTERS)
-    await hostedPage(page)
-    await page.goto(`${HOSTED}/`)
-    await ready(page)
+  })
+  await page.addInitScript(list => {
+    localStorage.setItem('appInstances', JSON.stringify(list.map(p => ({
+      name: p.name, apiUrl: `https://${p.secure}.muonlan.net`, socketUrl: `wss://${p.secure}.muonlan.net/websocket`, active: false, endpointId: p.id
+    }))))
+  }, PRINTERS)
+  await hostedPage(page)
+  await page.goto(`${HOSTED}/`)
+  await ready(page)
+  return asked
+}
 
-    const tile = (name: string) => page.locator('.tile').filter({ hasText: name }).first()
-    await expect(tile('Newt')).toContainText('Ready', { timeout: 15_000 })
-    await expect(tile('Bradawl')).toContainText('Paused', { timeout: 15_000 })
-    await expect(tile('Cutter')).toContainText(/Printing|\d+%/, { timeout: 15_000 })
+const tile = (page: Page, name: string) => page.locator('.tile').filter({ hasText: name }).first()
+
+test.describe('Saved secure-name printers get a status read on the https page (KAN-9445)', () => {
+  test('three saved printers, none open: every tile shows its real state within 15 s, none on Connecting', async ({ page }) => {
+    const asked = await seed(page)
+    await expect(tile(page, 'Newt')).toContainText('Ready', { timeout: 15_000 })
+    await expect(tile(page, 'Bradawl')).toContainText('Paused', { timeout: 15_000 })
+    await expect(tile(page, 'Cutter')).toContainText(/Printing|\d+%/, { timeout: 15_000 })
     for (const p of PRINTERS) {
-      await expect(tile(p.name)).not.toContainText('Connecting')
+      await expect(tile(page, p.name)).not.toContainText('Connecting')
       expect(asked[p.name]).toBeGreaterThan(0)
     }
+  })
+
+  test('one printer refuses its status read: it reads Not reachable within 20 s, never On this network for ever', async ({ page }) => {
+    await seed(page, ['Cutter'])
+    await expect(tile(page, 'Newt')).toContainText('Ready', { timeout: 15_000 })
+    await expect(tile(page, 'Bradawl')).toContainText('Paused', { timeout: 15_000 })
+    await expect(tile(page, 'Cutter')).toContainText('Not reachable', { timeout: 20_000 })
+    await expect(tile(page, 'Cutter')).not.toContainText('On this network')
   })
 })

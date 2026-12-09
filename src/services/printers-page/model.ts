@@ -101,6 +101,8 @@ export interface PageSources {
   routeHold?: RouteLabelHold;
   /** Bounds "Connecting" (KAN-9445). Optional: without it a tile may read Connecting for ever. */
   connecting?: ConnectingWatch;
+  /** Saved printers whose last status read failed on the https page, by host (KAN-9445): they read Not reachable. */
+  unread?: Record<string, number>;
   /** The time, ms, for the hold; defaults to now. */
   now?: number;
 }
@@ -185,11 +187,23 @@ export class RouteLabelHold {
   }
 }
 
-function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now()): { state: TileState, stalled: boolean } {
+/** Whether the last status read of a saved printer of this entry failed (https page). */
+function readFailed (e: DirectoryEntry, unread?: Record<string, number>): boolean {
+  if (!unread) return false
+  return (e.saved ?? []).some(s => {
+    try { return new URL(s.apiUrl).host in unread } catch { return false }
+  })
+}
+
+function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now(), unread?: Record<string, number>): { state: TileState, stalled: boolean } {
   const state = baseState(e, status)
-  if (!watch || e.foreign) return { state, stalled: false }
+  if (e.foreign) return { state, stalled: false }
+  // On this network, but its own status read failed: not reachable from this browser, not still reading.
+  if (state === 'here' && !e.active && readFailed(e, unread)) return { state: 'unreachable', stalled: true }
+  if (!watch) return { state, stalled: false }
   // Waiting on nothing: no answering status row (none, or one that says unreachable), no LAN record, no socket.
-  const waiting = state === 'connecting' && !e.lan && !e.active && !(e.cloud && status[e.cloud.id]?.reachable)
+  // "On this network" with nothing read waits the same way, so an unread printer cannot sit there for ever.
+  const waiting = (state === 'connecting' || state === 'here') && !e.lan && !e.active && !(e.cloud && status[e.cloud.id]?.reachable)
   return watch.expired(e.key, waiting, now) ? { state: 'unreachable', stalled: true } : { state, stalled: false }
 }
 
@@ -312,7 +326,7 @@ export function jobName (file: string | null): string | null {
 
 function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null): PrinterTile {
   const now = src.now ?? Date.now()
-  const { state, stalled } = stateOf(e, src.status, src.connecting, now)
+  const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread)
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
   const status = statusFor(e, src.status)
   const job = foreign

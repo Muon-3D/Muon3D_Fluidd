@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.stubGlobal('location', { ...window.location, protocol: 'https:', hostname: 'control.muon3d.com' })
   discoveryState.found.splice(0)
   discoveryState.finishedAt = 0
+  for (const k of Object.keys(discoveryState.unread)) delete discoveryState.unread[k]
   hidden('visible')
 })
 afterEach(() => { vi.unstubAllGlobals(); hidden('visible') })
@@ -46,9 +47,15 @@ describe('saved printers on the https page (KAN-9445)', () => {
     vi.stubGlobal('fetch', vi.fn(async () => answer('standby')))
     await lookForPrinters()
     expect(discoveryState.found[0].health?.state).toBe('ready')
+    expect(discoveryState.unread).toEqual({})
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('no') }))
     await refreshKnownPrinters()
     expect(discoveryState.found).toHaveLength(0)
+    expect(Object.keys(discoveryState.unread)).toEqual(['aaaaaaaaaaaaaaaaaaaa.muonlan.net'])
+    vi.stubGlobal('fetch', vi.fn(async () => answer('standby')))
+    await refreshKnownPrinters()
+    expect(discoveryState.unread).toEqual({})
+    expect(discoveryState.found).toHaveLength(1)
   })
 
   it('keeps one read in flight per printer', async () => {

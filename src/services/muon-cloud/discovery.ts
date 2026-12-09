@@ -158,7 +158,9 @@ export const discoveryState = Vue.observable({
    * address (`pageBlocksLanIpv4`), with the page's own printer by IP address
    * as the way round it.
    */
-  blockedByPage: null as { ownUrl: string | null } | null
+  blockedByPage: null as { ownUrl: string | null } | null,
+  /** Saved printers whose last status read failed on the https page (KAN-9445): host, and when. A success clears it. */
+  unread: {} as Record<string, number>
 })
 
 /** Letters and digits only, lower case: "Boxwood · 367A" and "Muon-boxwood-367a" both contain "boxwood367a". */
@@ -845,8 +847,10 @@ export function refreshSavedSecure (): Promise<void> {
       const health = await printerHealth(origin)
       if (!health) {
         forget(host)
+        Vue.set(discoveryState.unread, host, Date.now())
         return
       }
+      Vue.delete(discoveryState.unread, host)
       const i = discoveryState.found.findIndex(p => lanAddresses(p).includes(host))
       if (i >= 0) {
         discoveryState.found.splice(i, 1, { ...discoveryState.found[i], health })
