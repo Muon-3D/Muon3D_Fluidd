@@ -553,6 +553,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   // -- opening ---------------------------------------------------------------
 
   /** After a printer opened from here. The switcher closes; the Printers page goes to the printer. */
+  afterOpen (key?: string): void
   afterOpen () {
     this.$emit('click')
   }
@@ -580,7 +581,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           timer = setTimeout(() => reject(new RunTimeout()), RUN_TIMEOUT_MS)
         })
       ])
-      if (outcome) this.afterOpen()
+      if (outcome && mine === runCounter) this.afterOpen(key)
       return outcome
     } catch (error) {
       if (error instanceof RunTimeout) {
@@ -700,7 +701,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // open and ready the page is empty, and going to it again did nothing.
       const socket = this.$store.state.socket
       if (e.active && socket.open && socket.ready) {
-        this.afterOpen()
+        this.afterOpen(e.key)
         return
       }
       if (e.cloud) chooseRouteMode(e.cloud.id, 'auto')
@@ -976,7 +977,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
 
   openLocalEntry (e: DirectoryEntry) {
     if (e.active) {
-      this.afterOpen()
+      this.afterOpen(e.key)
       return
     }
     return this.connectLocal(e, false, false)

@@ -31,7 +31,7 @@ async function hostedPage (page: Page) {
     const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
     if (url.pathname !== '/config.json') return route.fulfill({ response })
     const config = await response.json()
-    config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
+    config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
     config.endpoints = [MOCK]
     return route.fulfill({ response, json: config })
   })
@@ -64,16 +64,17 @@ const item = (page: Page, name: string) => page.locator('.v-list-item').getByTex
 
 /** Connect locally from the printer's menu: a picked route, held, so nothing else is tried behind it. */
 async function connectLocally (page: Page) {
+  await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: `Options for ${ROUTE_PRINTER.name}`, exact: true }).first().click()
   await item(page, 'Connect locally').click()
 }
 
-const tileOf = (page: Page) => page.locator('.tile').filter({ hasText: ROUTE_PRINTER.name }).first()
+const tileOf = (page: Page) => page.locator('article[data-tid^="home-card-"]').filter({ hasText: ROUTE_PRINTER.name }).first()
 
 async function expectSpinnerThenReady (page: Page, release: () => void) {
   const tile = tileOf(page)
   armed.on = true
-  await tile.click()
+  await tile.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).click()
   await expect(tile.getByTestId('tile-connecting')).toBeVisible()
   release()
   await expect(tile.getByTestId('tile-connecting')).toHaveCount(0)
@@ -127,7 +128,7 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await hostedPage(page)
     await page.goto(`${HOSTED}/`)
     await ready(page)
-    const tile = tileOf(page)
+    const tile = page.locator('.tile').filter({ hasText: ROUTE_PRINTER.name }).first()
     armed.on = true
     await connectLocally(page)
     await expect(tile.getByTestId('tile-connecting')).toBeVisible()
