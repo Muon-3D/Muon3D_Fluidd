@@ -226,7 +226,7 @@
         <frame-icon name="camera" />
       </span>
       <b>This printer has no camera set up</b>
-      <span>Plug one in, then add it here to watch your prints. The M1's own camera needs no set-up.</span>
+      <span>Plug a camera in and add it here to watch your prints. The M1's built-in camera needs no set-up.</span>
       <router-link
         :to="addTo"
         class="cbtn cbtn--primary"
@@ -244,10 +244,12 @@
     >
       <div
         class="camera-manage"
+        role="dialog"
+        aria-labelledby="camera-manage-title"
         data-tid="camera-manage"
       >
         <header class="camera-manage__head">
-          <b>Camera settings</b>
+          <b id="camera-manage-title">Camera settings</b>
           <button
             type="button"
             class="cbtn cbtn--ghost"
@@ -376,7 +378,7 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
 
   /** What the settings are open on: 'add' (the stream types), '1' (the list), or null when closed. */
   get manage (): string | null {
-    const value = this.$route?.query.manage
+    const value = this.$route?.query?.manage
     return value === 'add' || value === '1' ? value : null
   }
 
