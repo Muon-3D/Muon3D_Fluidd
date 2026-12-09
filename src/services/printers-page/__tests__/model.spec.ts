@@ -619,3 +619,58 @@ describe('"Connecting" is bounded when nothing answers (KAN-9445)', () => {
     expect(w2.nextDue(6000)).toBe(CONNECTING_LIMIT_MS - 5000)
   })
 })
+
+describe('"On this network" is not Connecting (KAN-9445)', () => {
+  const beside = () => entry('local:newt', { name: 'Newt', health: 'available', detail: 'On this network', host: null })
+  const tileOf = (watch: ConnectingWatch | undefined, now: number) => {
+    const page = printersPage(sources({ directory: { cloud: [], local: [beside()], found: [] }, signedIn: true, connecting: watch, now }))
+    return page.groups.flatMap(g => g.tiles).concat(page.offline, page.other).find(t => t.key === 'local:newt')!
+  }
+
+  it('a saved printer beside this browser, not yet read, shows On this network, not Connecting', () => {
+    const tile = tileOf(undefined, 0)
+    expect(tile.state).toBe('here')
+    expect(tile.label).toBe('On this network')
+    expect(tile.state).not.toBe('connecting')
+  })
+
+  it('and one that is never read ends in Not reachable after the limit, like Connecting', () => {
+    const watch = new ConnectingWatch()
+    expect(tileOf(watch, 1000).state).toBe('here')
+    expect(tileOf(watch, 1000 + CONNECTING_LIMIT_MS - 1000).state).toBe('here')
+    const late = tileOf(watch, 1000 + CONNECTING_LIMIT_MS + 5000)
+    expect(late.state).toBe('unreachable')
+    expect(late.label).toBe('Not reachable')
+  })
+
+  it('a failed status read gives Not reachable at once, and a later success gives the real state', () => {
+    const saved = { name: 'Newt', apiUrl: 'https://aaaaaaaaaaaaaaaaaaaa.muonlan.net', socketUrl: 'wss://aaaaaaaaaaaaaaaaaaaa.muonlan.net/websocket', active: false }
+    const withSaved = entry('local:newt', { name: 'Newt', health: 'available', detail: 'On this network', host: null, saved: [saved] })
+    const tile = (e: DirectoryEntry, unread: Record<string, number>) => {
+      const page = printersPage(sources({ directory: { cloud: [], local: [e], found: [] }, signedIn: true, unread }))
+      return page.groups.flatMap(g => g.tiles).concat(page.offline, page.other).find(t => t.key === 'local:newt')!
+    }
+    expect(tile(withSaved, {}).state).toBe('here')
+    const failed = tile(withSaved, { 'aaaaaaaaaaaaaaaaaaaa.muonlan.net': 1 })
+    expect(failed.state).toBe('unreachable')
+    expect(failed.label).toBe('Not reachable')
+    // The next read answers: the entry is read (a LAN record), so its real state shows, whatever the old mark said.
+    const read = entry('local:newt', { name: 'Newt', health: 'online', detail: 'Ready', host: 'aaaaaaaaaaaaaaaaaaaa.muonlan.net', saved: [saved] })
+    expect(tile(read, {}).state).toBe('ready')
+  })
+
+  it('an account printer online at the service only (no sign of being here) still waits, then ends in Not reachable', () => {
+    const watch = new ConnectingWatch()
+    const at = (now: number) => {
+      const page = printersPage(sources({ directory: { cloud: [cloudEntry('p9', 'Newt', { health: 'available', host: null, detail: 'Available through Muon3D' })], local: [], found: [] }, signedIn: true, connecting: watch, now }))
+      return page.groups.flatMap(g => g.tiles).concat(page.offline, page.other)[0]
+    }
+    expect(at(1000).state).toBe('connecting')
+    expect(at(1000 + CONNECTING_LIMIT_MS + 1000).state).toBe('unreachable')
+  })
+
+  it('a found printer still reads Ready', () => {
+    const page = printersPage(sources({ directory: { cloud: [], local: [], found: [entry('found:n', { section: 'found', name: 'N', health: 'available' })] } }))
+    expect(page.found.map(t => t.state)).toEqual(['ready'])
+  })
+})
