@@ -69,7 +69,8 @@ describe('after-print install (KAN-9342)', () => {
     const t = setup([knob('c1', Date.now() + 35 * 1000), notYet, notYet, notYet, notYet, notYet])
     await t.runner.run(Q)
     await vi.advanceTimersByTimeAsync(5 * 60 * 1000)
-    expect(t.post.mock.calls.length).toBeLessThanOrEqual(4)
+    // first ask at 0 s, re-sends at 10, 20 and 30 s; at 40 s the 35 s expiry has passed and it gives up.
+    expect(t.post).toHaveBeenCalledTimes(4)
     expect(t.started).not.toHaveBeenCalled()
     expect(t.notify).toHaveBeenLastCalledWith(expect.stringContaining('nobody pressed'), 'warning')
   })
@@ -83,6 +84,42 @@ describe('after-print install (KAN-9342)', () => {
       expect(t.post.mock.calls.length).toBeLessThanOrEqual(Math.floor(MAX_WAIT_MS / POLL_MS) + 1)
       expect(t.notify).toHaveBeenLastCalledWith(expect.stringContaining('nobody pressed'), 'warning')
     }
+  })
+
+  it.each([
+    ['404', { status: 404 }],
+    ['405', { status: 405 }],
+    ['403', { status: 403, data: { error: { message: 'Not allowed.' } } }],
+    ['409 unknown or expired', { status: 409, data: { error: { message: 'Confirmation c1 is unknown or has expired.' } } }]
+  ])('a %s during the wait ends it with an error, never the socket fallback or a start', async (_n, answer) => {
+    const t = setup([knob('c1'), answer])
+    await t.runner.run(Q)
+    await vi.advanceTimersByTimeAsync(POLL_MS)
+    expect(t.fallback).not.toHaveBeenCalled()
+    expect(t.started).not.toHaveBeenCalled()
+    expect(t.notify).toHaveBeenLastCalledWith(expect.any(String), 'error')
+    expect(t.runner.active).toBe(false)
+    await vi.advanceTimersByTimeAsync(POLL_MS * 5)
+    expect(t.post).toHaveBeenCalledTimes(2)
+  })
+
+  it('says so when stop() cancels a waiting install, and stays quiet when nothing waits', async () => {
+    const t = setup([knob('c1')])
+    t.runner.stop()
+    expect(t.notify).not.toHaveBeenCalled()
+    await t.runner.run(Q)
+    t.notify.mockClear()
+    t.runner.stop()
+    expect(t.notify).toHaveBeenCalledWith(expect.stringContaining('cancelled'), 'warning')
+  })
+
+  it('tells the user when a second run is ignored while one waits', async () => {
+    const t = setup([knob('c1')])
+    await t.runner.run(Q)
+    t.notify.mockClear()
+    await t.runner.run(Q)
+    expect(t.notify).toHaveBeenCalledWith(expect.stringContaining('already waiting'), 'warning')
+    expect(t.post).toHaveBeenCalledTimes(1)
   })
 
   it('stops on a refusal that is not "not yet"', async () => {
