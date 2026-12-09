@@ -165,7 +165,7 @@ export class WebSocketClient {
     const asked = this.emit('server.info')
     // Nothing was sent (not open yet): nothing is in flight.
     if (!asked) { this.probing = false; return }
-    asked.then(() => { if (this.connection === connection) this.probing = false })
+    asked.then(() => { if (this.connection === connection) this.probing = false }).catch(() => { this.probing = false })
   }
 
   private quietIsExpected () {

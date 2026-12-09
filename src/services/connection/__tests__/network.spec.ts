@@ -4,7 +4,6 @@ import { noteCloudReached } from '@/services/muon-cloud/outage'
 
 afterEach(() => {
   window.dispatchEvent(new Event('online'))
-  networkState.errors = 0
   noteCloudReached()
 })
 
@@ -22,17 +21,46 @@ describe('network state (KAN-9446)', () => {
     expect(fn).toHaveBeenCalledTimes(1)
   })
 
-  it('the first answer after network errors is the network coming back, once', () => {
+  it('a printer request error followed by an answer is NOT the network returning', () => {
     const fn = vi.fn()
     const stop = onNetworkBack(fn)
+    noteNetworkError()
+    noteNetworkError()
+    noteNetworkAnswer()
     noteNetworkAnswer()
     expect(fn).not.toHaveBeenCalled()
+    expect(deviceOffline()).toBe(false)
+    stop()
+  })
+
+  it('a real offline then online fires exactly once, however many answers follow', () => {
+    const fn = vi.fn()
+    const stop = onNetworkBack(fn)
+    window.dispatchEvent(new Event('offline'))
     noteNetworkError()
-    noteNetworkError()
+    noteNetworkAnswer()
+    expect(fn).not.toHaveBeenCalled()
+    window.dispatchEvent(new Event('online'))
     noteNetworkAnswer()
     noteNetworkAnswer()
     expect(fn).toHaveBeenCalledTimes(1)
     stop()
+  })
+
+  it('the first answer after the device was offline counts when no online event came', () => {
+    const fn = vi.fn()
+    const stop = onNetworkBack(fn)
+    window.dispatchEvent(new Event('offline'))
+    networkState.online = true
+    noteNetworkAnswer()
+    noteNetworkAnswer()
+    expect(fn).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('a failing printer on a network with the browser online is not "the device is offline"', () => {
+    noteNetworkError()
+    expect(deviceOffline()).toBe(false)
   })
 
   it('knows a network error from a printer that answered', () => {

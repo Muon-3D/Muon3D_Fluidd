@@ -151,6 +151,18 @@ describe('the silence watchdog (KAN-9451)', () => {
   })
 })
 
+describe('a keepalive probe that is rejected', () => {
+  it('ends the probe, so the next quiet interval can ask again', async () => {
+    const socket = adopt()
+    socket.result()
+    const emit = vi.fn(() => Promise.reject(new Error('refused')))
+    ;(client as any).emit = emit
+    await vi.advanceTimersByTimeAsync(11_000)
+    expect(emit).toHaveBeenCalledTimes(1)
+    expect((client as any).probing).toBe(false)
+  })
+})
+
 describe('a WebSocket the browser will not construct (KAN-9446)', () => {
   it('is a failed try with a backoff, never an open socket', async () => {
     vi.stubGlobal('WebSocket', class { constructor () { throw new Error('SecurityError') } })

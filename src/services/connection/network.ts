@@ -9,10 +9,11 @@ import { mayTrySecureName } from '@/services/secure-origin/hosted'
  */
 export const networkState = Vue.observable({
   /** navigator.onLine, kept by the window's online and offline events. */
-  online: typeof navigator === 'undefined' || navigator.onLine !== false,
-  /** Requests that failed with no answer at all since the last one that got one. */
-  errors: 0
+  online: typeof navigator === 'undefined' || navigator.onLine !== false
 })
+
+/** The device itself was out of reach (no network, or the hosted origin gone) and has not been heard since. */
+let wasOffline = false
 
 type Listener = () => void
 const listeners = new Set<Listener>()
@@ -39,21 +40,32 @@ export function isNetworkError (error: unknown): boolean {
   return !!e.isAxiosError && !e.response && e.code !== 'ECONNABORTED' && e.code !== 'ERR_CANCELED'
 }
 
+/**
+ * A printer request failed with no answer. That alone is never "the network went": a LAN-only network
+ * answers nothing for a printer that is off. It only matters when the device itself is out of reach.
+ */
 export function noteNetworkError (): void {
-  networkState.errors++
+  if (deviceOffline()) wasOffline = true
 }
 
-/** A request got an answer. After network errors that is the network coming back. */
+/**
+ * A request got an answer. That is "network returned" only for the first answer after the device itself was
+ * offline; never after a single failed printer request (that reset the backoff on every open).
+ */
 export function noteNetworkAnswer (): void {
-  if (networkState.errors === 0) return
-  networkState.errors = 0
+  if (!wasOffline || deviceOffline()) return
+  wasOffline = false
   fire()
 }
 
-/** No network on this device: the browser says so, or the service itself is out of reach too after network errors. */
+/**
+ * No network on this device: the browser says so, or (on the hosted page) the hosted origin itself is out of
+ * reach. A printer that fails on a LAN-only network is not the device being offline.
+ */
 export function deviceOffline (): boolean {
   if (!networkState.online) return true
-  return networkState.errors > 0 && cloudUnreachable()
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true
+  return mayTrySecureName() && cloudUnreachable()
 }
 
 /** What to say instead of blaming the printer. */
@@ -64,8 +76,11 @@ export function offlineLine (): string {
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => {
     networkState.online = true
-    networkState.errors = 0
+    wasOffline = false
     fire()
   })
-  window.addEventListener('offline', () => { networkState.online = false })
+  window.addEventListener('offline', () => {
+    networkState.online = false
+    wasOffline = true
+  })
 }

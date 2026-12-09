@@ -97,7 +97,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
-import { deviceOffline, offlineLine, onNetworkBack } from '@/services/connection/network'
+import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
@@ -144,19 +144,6 @@ export default class PrinterOpening extends Vue {
 
   get offlineText (): string {
     return offlineLine()
-  }
-
-  stopNetworkWatch: (() => void) | null = null
-
-  /** The network is back: open it again with no click (KAN-9446). */
-  mounted () {
-    this.stopNetworkWatch = onNetworkBack(() => {
-      if (this.error && !this.pairingOffer && !this.missing) this.retry()
-    })
-  }
-
-  beforeDestroy () {
-    this.stopNetworkWatch?.()
   }
 
   get fallbackUrl (): string | null {
