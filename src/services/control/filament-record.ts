@@ -47,3 +47,29 @@ export function readFilamentRecord (variables: unknown): FilamentRecord | null {
   const source = rec.source === 'user' || rec.source === 'spool' || rec.source === 'file' ? rec.source : null
   return { loaded: rec.loaded, material, colour, name, source }
 }
+
+/**
+ * The G-code that sets the loaded filament on a printer that keeps the record: MUON_SET_FILAMENT, the printer's one
+ * writer (it validates again). Null when an argument fails the same patterns as the panel's G-code allowlist
+ * (src/services/panel-embed/allow.ts, PR #693; Klipper's own client_allow), so nothing invalid is ever sent.
+ * COLOUR is quoted: an unquoted # starts a G-code comment. NAME only when given.
+ */
+export function muonSetFilamentCommand (args: { material: string, colour?: string | null, name?: string | null, source: 'user' | 'file' | 'spool' }): string | null {
+  if (!MATERIAL_ALLOWLIST.test(args.material)) return null
+  const parts = [`MATERIAL=${args.material}`]
+  if (args.colour) {
+    const hex = hexColour(args.colour)
+    if (!hex) return null
+    parts.push(`COLOUR="${hex}"`)
+  }
+  if (args.name) {
+    if (!/^[A-Za-z0-9 _+.(),/&:-]{1,40}$/.test(args.name)) return null
+    parts.push(`NAME="${args.name}"`)
+  }
+  if (!/^(?:user|spool|file)$/.test(args.source)) return null
+  parts.push(`SOURCE=${args.source}`)
+  return `MUON_SET_FILAMENT ${parts.join(' ')}`
+}
+
+/** MUON_CLEAR_FILAMENT: loaded=false, the material, colour and name are kept. It takes no argument. */
+export const MUON_CLEAR_FILAMENT = 'MUON_CLEAR_FILAMENT'

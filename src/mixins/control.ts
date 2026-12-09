@@ -26,7 +26,7 @@ import {
   hotendLimitReason,
   type MaterialChoice
 } from '@/services/control/model'
-import { readFilamentRecord } from '@/services/control/filament-record'
+import { muonSetFilamentCommand, readFilamentRecord } from '@/services/control/filament-record'
 import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
 import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, readNoGo, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
@@ -378,16 +378,40 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   /**
-   * The printer keeps ONE filament record (muon_filament, KAN-9485): Control only reads it, so setting the material
-   * or colour from here (the picker, the slicer's material drawer) is off on such a printer: the old muon_material
-   * variables it would write are ignored by every reader. The one switch for both; flip to false to undo (KAN-9484, cos ruling a).
+   * The printer keeps ONE filament record (muon_filament, KAN-9485). On such a printer the material and colour are set by
+   * MUON_SET_FILAMENT, the printer's own single writer, and never by SAVE_VARIABLE (Jack, option b). The one switch for both
+   * the picker and the slicer's material drawer; printers without the record keep the old SAVE_VARIABLE writes.
    */
   get hasFilamentRecord (): boolean {
     return readFilamentRecord(this.$store?.state?.printer?.printer?.save_variables?.variables) !== null
   }
 
+  /**
+   * Sets the loaded filament through MUON_SET_FILAMENT: what is not given stays as the printer has it. Nothing is sent, and
+   * the person is told, when the material is unknown or any argument fails the allowlist's checks. True if it was sent.
+   */
+  setFilament (change: { material?: string, colour?: string | null }, source: 'user' | 'file' = 'user'): boolean {
+    const record = readFilamentRecord(this.$store?.state?.printer?.printer?.save_variables?.variables)
+    const material = change.material ?? this.loadedMaterial?.name ?? record?.material ?? null
+    if (!material) {
+      EventBus.$emit('Pick a material first.', { type: 'error', timeout: 6000 })
+      return false
+    }
+    const colour = change.colour !== undefined ? change.colour : this.loadedColour
+    const command = muonSetFilamentCommand({ material, colour, source })
+    if (!command) {
+      EventBus.$emit('That material or colour cannot be set: use up to 16 letters, digits, _ + . - and a six-digit colour.', { type: 'error', timeout: 8000 })
+      return false
+    }
+    this.sendGcode(command)
+    return true
+  }
+
   setLoadedMaterial (choice: MaterialChoice) {
-    if (this.hasFilamentRecord) return
+    if (this.hasFilamentRecord) {
+      this.setFilament({ material: choice.name })
+      return
+    }
     if (this.savesMaterial) {
       this.sendGcode(saveMaterialCommand(choice.name))
     } else {
@@ -396,7 +420,6 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   }
 
   setLoadedColour (colour: string) {
-    if (this.hasFilamentRecord) return
     const hex = normaliseColour(colour)
     if (!hex) return
     if (this.savesMaterial) {
@@ -407,7 +430,11 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       } else {
         setPendingLoadedColour(printer, this.panelTarget, hex, confirmed)
       }
-      this.sendGcode(saveMaterialColourCommand(hex))
+      if (this.hasFilamentRecord) {
+        if (!this.setFilament({ colour: hex })) clearPendingLoadedColour()
+      } else {
+        this.sendGcode(saveMaterialColourCommand(hex))
+      }
     } else {
       this.$store.dispatch('config/saveByPath', { path: 'uiSettings.general.loadedMaterialColour', value: hex, server: true })
     }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { readFilamentRecord } from '../filament-record'
+import { MUON_CLEAR_FILAMENT, muonSetFilamentCommand, readFilamentRecord } from '../filament-record'
 import { savedMaterialColour, savedMaterialName } from '../model'
 
 const rec = (over: Record<string, unknown> = {}) => ({ muon_filament: { v: 1, loaded: true, material: 'PLA', colour: '#E8A53B', name: 'Sunrise', brand: null, remaining_g: null, source: 'user', ...over } })
@@ -49,5 +49,27 @@ describe('the record feeds savedMaterialName and savedMaterialColour', () => {
     expect(savedMaterialColour({ muon_material: '"PLA"', muon_material_colour: 'E8A53B' })).toBe('#E8A53B')
     const bad = { ...rec({ material: 'PLA; M104' }), muon_material: '"ABS"' }
     expect(savedMaterialName(bad)).toBe('ABS')
+  })
+})
+
+describe('muonSetFilamentCommand: the same patterns as the panel allowlist (PR #693) (KAN-9484)', () => {
+  it('builds the quoted-colour line, NAME only when given', () => {
+    expect(muonSetFilamentCommand({ material: 'PLA', colour: '#e8a53b', source: 'user' })).toBe('MUON_SET_FILAMENT MATERIAL=PLA COLOUR="#E8A53B" SOURCE=user')
+    expect(muonSetFilamentCommand({ material: 'PETG-CF', colour: null, name: 'Sunrise (matte)', source: 'file' })).toBe('MUON_SET_FILAMENT MATERIAL=PETG-CF NAME="Sunrise (matte)" SOURCE=file')
+  })
+  it.each([
+    ['17-character material', { material: 'A'.repeat(17) }],
+    ['empty material', { material: '' }],
+    ['material with a quote', { material: 'PLA"' }],
+    ['material with a semicolon', { material: 'PLA;M104' }],
+    ['colour not hex', { material: 'PLA', colour: 'red' }],
+    ['name with a quote', { material: 'PLA', name: 'a"b' }],
+    ['name over 40', { material: 'PLA', name: 'x'.repeat(41) }],
+    ['bad source', { material: 'PLA', source: 'cloud' as unknown as 'user' }]
+  ])('refuses %s', (_n, over) => {
+    expect(muonSetFilamentCommand({ source: 'user', ...over })).toBeNull()
+  })
+  it('clear takes no argument', () => {
+    expect(MUON_CLEAR_FILAMENT).toBe('MUON_CLEAR_FILAMENT')
   })
 })

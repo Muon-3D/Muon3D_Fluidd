@@ -90,7 +90,7 @@
             class="matp__row"
             :class="{ 'matp__row--on': loadedMaterial && loadedMaterial.name === m.name }"
             :aria-selected="loadedMaterial && loadedMaterial.name === m.name ? 'true' : 'false'"
-            :disabled="busy || hasFilamentRecord"
+            :disabled="busy"
             :data-tid="`material-${m.name}`"
             @click="choose(m)"
           >
@@ -109,7 +109,6 @@
           <button
             type="button"
             class="matp__row matp__add"
-            :disabled="hasFilamentRecord"
             data-tid="material-picker-add"
             @click="startAdding"
           >
@@ -120,13 +119,6 @@
             <b>Add</b>
           </button>
         </div>
-        <p
-          v-if="hasFilamentRecord"
-          class="matp__note"
-          data-tid="material-on-printer"
-        >
-          Set the material on the printer screen.
-        </p>
         <p
           v-if="busy"
           class="matp__note"
@@ -156,7 +148,6 @@
             :title="c.name"
             :aria-label="c.name"
             :aria-selected="isSelectedColour(c.colour) ? 'true' : 'false'"
-            :disabled="hasFilamentRecord"
             :data-tid="`colour-${c.name}`"
             @click="chooseColour(c.colour)"
           />
@@ -175,7 +166,6 @@
               type="color"
               class="matp__colour-input"
               aria-label="Another colour"
-              :disabled="hasFilamentRecord"
               :value="loadedColour || '#888888'"
               data-tid="colour-other"
               @change="onOtherColour"
