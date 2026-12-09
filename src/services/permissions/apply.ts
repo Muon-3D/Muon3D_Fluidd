@@ -8,10 +8,12 @@ import type { Change } from './staging'
  * (through Moonraker it may be a 200 `{result: {consent_required, ...}}`).
  * A remote change needs a free slot at the printer: one waiting prompt per caller and
  * two overall. A 429 on the first request means the slot is taken (nothing was asked);
- * a 429 while polling means slow down. A 409 is "not pressed yet" or, when the printer
- * says so in its message, "the body or caller differs" (KAN-9435). Control then sends the same body plus `challenge_id` about every 2 s:
- *   409 not pressed yet (so does 429), keep waiting · 200 applied · 403 refused at the
- *   panel · 410 or 404 the request ran out.
+ * a 429 while polling means slow down (back off, keep waiting). Control then sends the
+ * same body plus `challenge_id` about every 2 s:
+ *   409 `confirmation_pending` (not pressed yet) keep waiting · 409 `confirmation_mismatch`
+ *   (body or caller differs) refused, the prompt is still up · 200 applied · 403 refused at
+ *   the panel · 410 or 404 the request ran out (or was applied a moment ago: the caller
+ *   re-reads the printer to tell, KAN-9435).
  * `POST <permissions>/apply {changes:[{kind,id,value}]}` takes every change of
  * one Save under one challenge; a printer without it (404) is sent the
  * per-change routes instead. A plain 200 with no consent fields is saved
@@ -77,11 +79,12 @@ const unwrap = (data: unknown): Record<string, unknown> => {
 }
 
 /** A consent step is asked for: a 202, or a body that says so (Moonraker's 200). */
-export function consentOf (reply: Reply): { challengeId: string } | null {
+export function consentOf (reply: Reply): { challengeId: string, expiresAt?: number } | null {
   const body = unwrap(reply.data)
   if (reply.status !== 202 && body.consent_required !== true) return null
   const id = body.challenge_id
-  return { challengeId: typeof id === 'string' || typeof id === 'number' ? String(id) : '' }
+  const at = typeof body.expires_at === 'string' || typeof body.expires_at === 'number' ? new Date(body.expires_at).getTime() : NaN
+  return { challengeId: typeof id === 'string' || typeof id === 'number' ? String(id) : '', ...(Number.isFinite(at) ? { expiresAt: at } : {}) }
 }
 
 /** A 409 that is not "the knob has not been pressed yet": the body or caller differs. MuonOS says `confirmation_mismatch` / `confirmation_pending`; wording is the fallback. */
@@ -110,7 +113,8 @@ async function runOne (path: string, body: Record<string, unknown>, o: Required<
   }
   o.onAsk?.()
   const started = o.now()
-  const lives = started + CHALLENGE_LIFE_MS
+  // The printer's own expiry when it gives one and it is plausible against our clock; else the contract's 120 s.
+  const lives = ask.expiresAt && ask.expiresAt > started && ask.expiresAt <= started + 2 * CHALLENGE_LIFE_MS ? ask.expiresAt : started + CHALLENGE_LIFE_MS
   o.onChallenge?.({ path, body, challengeId: ask.challengeId, lives, covers })
   return pollChallenge(path, body, ask.challengeId, o, started + o.waitMs, lives)
 }

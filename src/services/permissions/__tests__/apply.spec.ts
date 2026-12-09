@@ -185,7 +185,7 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
     })
 
     it('a 409 that says the body or caller differs ends at once with a correct error, not a 90 s wait', async () => {
-      const r = run([ASK, { status: 409, data: { detail: { code: 'challenge_mismatch', message: 'The request differs from the one that was confirmed.' } } }])
+      const r = run([ASK, { status: 409, data: { detail: { code: 'confirmation_mismatch', message: 'Try again.' } } }])
       expect(await r.result).toEqual({ saved: [], refused: [MISMATCH_MESSAGE], expired: false, stopped: false, holdUntil: 120000 }) // the printer's prompt is still up
       expect(r.sent).toHaveLength(2)
       expect(MISMATCH_MESSAGE).not.toContain('Nobody confirmed')
@@ -235,6 +235,18 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
       const out = await pollChallenge(ask!.path, ask!.body, ask!.challengeId, { post: async (_p, b) => { sent.push(b); return replies.shift()! }, pollMs: 2000, sleep: async ms => { t += ms }, now: () => t }, ask!.lives, ask!.lives)
       expect(out).toEqual({ kind: 'saved' })
       expect(sent[0]).toEqual({ changes: [{ kind: 'knob', id: 'wifi_change', value: 'owner' }], challenge_id: 'c1' })
+    })
+
+    it('uses the printer\'s own expires_at for the hold when it is plausible, else 120 s', async () => {
+      let ask: PendingAsk | undefined
+      const ONE = { status: 202, data: { consent_required: true, challenge_id: 'c1', expires_at: 60000 } }
+      await run([ONE, { status: 409, data: {} }], [KNOB], { cancelAfter: 1, onChallenge: a => { ask = a } }).result
+      expect(ask?.lives).toBe(60000)
+      for (const expires_at of [-5, 'not a date', 99999999999]) {
+        await run([{ status: 202, data: { consent_required: true, challenge_id: 'c1', expires_at } }, { status: 409, data: {} }], [KNOB], { cancelAfter: 1, onChallenge: a => { ask = a } }).result
+        expect(ask?.lives).toBe(120000)
+      }
+      expect(consentOf(ONE)).toEqual({ challengeId: 'c1', expiresAt: 60000 })
     })
 
     it('a quiet check ends as expired when the prompt runs out', async () => {

@@ -280,7 +280,7 @@ import {
 import { PRESETS, currentPreset, planFor, presetLabel, type PresetId } from '@/services/permissions/presets'
 import { keep } from '@/services/gates/state'
 import { emptyStaged, pendingChanges, stageKnob, stageSwitch, withStaged, type Change, type Staged } from '@/services/permissions/staging'
-import { applyChanges, pollChallenge, saveNoteFor, type ApplyResult, type PendingAsk } from '@/services/permissions/apply'
+import { applyChanges, pollChallenge, saveNoteFor, type ApplyOutcome, type ApplyResult, type PendingAsk } from '@/services/permissions/apply'
 import { accessViewer, type AccessViewer } from '@/services/people-access/model'
 import { currentPrinterAccess, type AccessState } from '@/services/muon-access/api'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -315,6 +315,8 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   slowNote = ''
   /** The printer's prompt for the request in flight, so Stop waiting can keep checking on it. */
   lastAsk: PendingAsk | null = null
+  /** Set by Stop waiting: which Save it stopped, and the token its quiet check runs under. */
+  stopped: { saveToken: number, checkToken: number, ask: PendingAsk | null } | null = null
   saveNote = ''
   access: AccessState | null = null
   readonly valueLabel = valueLabel
@@ -440,6 +442,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     this.saveNote = ''
     this.slowNote = ''
     this.lastAsk = null
+    this.stopped = null
     let result: ApplyResult
     try {
       result = await applyChanges({
@@ -460,12 +463,48 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     } catch {
       result = { saved: [], refused: ["The printer didn't answer. Try again."], expired: false, stopped: false }
     }
-    if (token !== this.waitToken) return // Stop waiting, Discard or leaving the page took over
+    if (token !== this.waitToken) {
+      // A printer switch or leaving the page took over: drop it. Stop waiting did not drop what the printer had already
+      // answered: a request in flight when the person stopped may have applied the change (KAN-9435).
+      const stop = this.takeStopped()
+      if (!stop || stop.saveToken !== token || stop.checkToken !== this.waitToken) return
+      if (result.stopped) {
+        if (stop.ask) this.keepChecking(stop.ask, stop.checkToken)
+        return
+      }
+      await this.settle(result, changes, stop.checkToken)
+      return
+    }
+    await this.settle(result, changes, token)
+  }
+
+  /** What Stop waiting recorded, once (read through a method so the compiler does not assume it is still null after an await). */
+  takeStopped () {
+    const stop = this.stopped
+    this.stopped = null
+    return stop
+  }
+
+  /** Whether the printer now shows this change's value (read after a load). */
+  isApplied (c: Change): boolean {
+    return c.kind === 'knob'
+      ? this.knobs?.find(k => k.id === c.id)?.value === c.value
+      : this.switches.find(s => s.id === c.id)?.value === c.value
+  }
+
+  /** What a Save did, in the printer's words. A request that ran out may have been applied a moment before: the printer says. */
+  async settle (result: ApplyResult, changes: Change[], token: number) {
     this.saving = ''
     this.waiting = false
     this.slowNote = ''
     this.hold(result.holdUntil)
     await this.load()
+    if (token !== this.waitToken) return
+    if (result.expired) {
+      const done = changes.filter(c => !result.saved.includes(c) && this.isApplied(c))
+      result = { ...result, saved: [...result.saved, ...done] }
+      if (changes.every(c => result.saved.includes(c))) result.expired = false
+    }
     // What was saved is no longer staged. A refusal, or a change nobody confirmed, stays staged so nothing is lost.
     const next = emptyStaged()
     for (const c of changes.filter(c => !result.saved.includes(c))) {
@@ -479,7 +518,9 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   /** The person stops waiting: nothing is thrown away. Their edits stay staged; the printer may still be confirmed on its screen. */
   stopWaiting () {
     const ask = this.lastAsk
+    const saveToken = this.waitToken
     const token = ++this.waitToken
+    this.stopped = { saveToken, checkToken: token, ask }
     this.saving = ''
     this.waiting = false
     this.slowNote = ''
@@ -489,7 +530,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
       ? `Stopped waiting. Your edits are still here. This page keeps checking quietly: if someone confirms on the printer in time, the change is applied and you will see it here. ${HELD_NOTE}`
       : `Stopped waiting. Your edits are still here. ${HELD_NOTE}`
     this.load()
-    if (ask) this.keepChecking(ask, token)
+    // The quiet check starts once the request in flight has answered (save() above), so one challenge is never polled twice.
   }
 
   /**
@@ -499,7 +540,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
    * switch or leaving the page ends it (waitToken moves on).
    */
   async keepChecking (ask: PendingAsk, token: number) {
-    let outcome
+    let outcome: ApplyOutcome
     try {
       outcome = await pollChallenge(ask.path, ask.body, ask.challengeId, {
         post: async (path, body) => {
@@ -512,12 +553,18 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
         cancelled: () => token !== this.waitToken
       }, ask.lives, ask.lives)
     } catch {
+      if (token === this.waitToken) {
+        this.clearHold()
+        this.saveNote = "Stopped checking: the printer didn't answer. Your edits are still here; check the printer's screen, then Save again."
+      }
       return
     }
     if (token !== this.waitToken || outcome.kind === 'stopped') return
     this.clearHold()
     await this.load()
     if (token !== this.waitToken) return
+    // Ran out (404/410): the knob may have been pressed and the change applied a moment ago. The printer says.
+    if (outcome.kind === 'expired' && ask.covers.length && ask.covers.every(c => this.isApplied(c))) outcome = { kind: 'saved' }
     if (outcome.kind === 'saved') {
       const next = emptyStaged()
       const covered = (kind: Change['kind'], id: string) => ask.covers.some(a => a.kind === kind && a.id === id)
