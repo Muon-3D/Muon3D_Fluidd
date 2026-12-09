@@ -129,7 +129,7 @@ test('Your data holds Delete account', async ({ page, account }) => {
   await expect(page).toHaveURL(/\/account\/delete$/)
 })
 
-test('3. the account menu inside a printer opens the top-level Account, with no printer frame', async ({ page, open, account, isMobile }) => {
+test('3. the in-app /account route inside a printer opens the top-level Account, with no printer frame', async ({ page, open, account, isMobile }) => {
   // Where the console serves Control; on a printer's own address the menu opens the console's Account, as today.
   await consoleHere(page, account)
   await open('/settings')
@@ -138,7 +138,7 @@ test('3. the account menu inside a printer opens the top-level Account, with no 
   // reach Control's in-app /account the way the router does for any other in-app entry.
   await expect(page.getByTestId('account-open')).toHaveAttribute('target', '_blank')
   await page.keyboard.press('Escape')
-  await page.evaluate(() => (document.querySelector('#app') as any).__vue__.$router.push('/account'))
+  await page.evaluate(() => { void (document.querySelector('#app') as any).__vue__.$router.push('/account') })
   await expect(page).toHaveURL(/\/account$/)
   expect(new URL(page.url()).pathname).toBe('/account')
   await expect(page.locator('.app-rail')).toHaveCount(0)
@@ -172,7 +172,7 @@ test('4. the Back chip returns to the printer page you came from', async ({ page
   // reach Control's in-app /account the way the router does for any other in-app entry.
   await expect(page.getByTestId('account-open')).toHaveAttribute('target', '_blank')
   await page.keyboard.press('Escape')
-  await page.evaluate(() => (document.querySelector('#app') as any).__vue__.$router.push('/account'))
+  await page.evaluate(() => { void (document.querySelector('#app') as any).__vue__.$router.push('/account') })
   await expect.poll(() => new URL(page.url()).pathname).toBe('/account')
   const chip = page.getByTestId('account-printer-return')
   await expect(chip).toContainText('Back to Boxwood')
