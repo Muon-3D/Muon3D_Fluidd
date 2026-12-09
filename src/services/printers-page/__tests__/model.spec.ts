@@ -580,6 +580,35 @@ describe('"Connecting" is bounded when nothing answers (KAN-9445)', () => {
     expect(tileAt(watch, 23000).label).toBe('Connecting')
   })
 
+  it('starts a fresh limit when a tile leaves the page and comes back, and after a reset', () => {
+    const watch = new ConnectingWatch()
+    tileAt(watch, 0)
+    expect(tileAt(watch, 21000).label).toBe('Not reachable')
+    // A compute without the tile (sign-out, another account's list).
+    printersPage(sources({ signedIn: true, connecting: watch, now: 22000 }))
+    const back = tileAt(watch, 30000)
+    expect(back.label).toBe('Connecting')
+    expect(tileAt(watch, 49000).label).toBe('Connecting')
+    expect(tileAt(watch, 50500).label).toBe('Not reachable')
+    watch.reset()
+    expect(tileAt(watch, 51000).label).toBe('Connecting')
+  })
+
+  it('bounds a tile whose status row says it is not reachable', () => {
+    const watch = new ConnectingWatch()
+    const status = { p9: { reachable: false, error: 'offline' } as any }
+    tileAt(watch, 0, { status })
+    expect(tileAt(watch, 21000, { status }).label).toBe('Not reachable')
+  })
+
+  it('never bounds a tile with a LAN record', () => {
+    const watch = new ConnectingWatch()
+    const lan = { host: '10.0.0.5', apiUrl: 'http://10.0.0.5', endpointId: 'p9', name: 'Newt', link: { phase: 'linked', account: null }, health: null } as any
+    const onLan = cloudEntry('p9', 'Newt', { health: 'connecting', host: '10.0.0.5', lan })
+    tileAt(watch, 0, {}, onLan)
+    expect(tileAt(watch, 60000, {}, onLan).state).toBe('connecting')
+  })
+
   it('does not bound a tile with an open socket, and reports when the next one is due', () => {
     const watch = new ConnectingWatch()
     const opening = cloudEntry('p9', 'Newt', { health: 'connecting', active: 'cloud' })

@@ -1,4 +1,4 @@
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activationState } from '@/services/muon-cloud/activate'
@@ -71,6 +71,13 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
   /** Bumped when a "Connecting" tile runs out, so the page is computed again (KAN-9445). */
   connectingTick = 0
   connectingTimer: number | null = null
+
+  /** Another account, or none: every tile starts its "Connecting" limit afresh. */
+  @Watch('account')
+  onAccountChanged () {
+    connectingWatch.reset()
+    this.connectingTick++
+  }
 
   beforeDestroy () {
     if (this.connectingTimer !== null) window.clearTimeout(this.connectingTimer)

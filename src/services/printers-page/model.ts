@@ -115,9 +115,12 @@ export const CONNECTING_LIMIT_MS = 20000
  */
 export class ConnectingWatch {
   private since = new Map<string, number>()
+  /** The keys read since the last sweep. */
+  private touched = new Set<string>()
 
   /** True when `key` has been waiting on nothing for the limit. `waiting` false forgets it. */
   expired (key: string, waiting: boolean, now: number): boolean {
+    this.touched.add(key)
     if (!waiting) {
       this.since.delete(key)
       return false
@@ -128,6 +131,21 @@ export class ConnectingWatch {
       return false
     }
     return now - at >= CONNECTING_LIMIT_MS
+  }
+
+  /**
+   * Ends a compute: forgets every key not read in it, so a tile that left the page (sign-out, another account, a
+   * group change) and comes back starts a fresh limit instead of showing "Not reachable" at once.
+   */
+  sweep (): void {
+    for (const key of [...this.since.keys()]) if (!this.touched.has(key)) this.since.delete(key)
+    this.touched.clear()
+  }
+
+  /** Forgets everything, as when the signed-in account changes. */
+  reset (): void {
+    this.since.clear()
+    this.touched.clear()
   }
 
   /** Ms until the next waiting tile runs out, or null when none is waiting. */
@@ -450,6 +468,7 @@ export function printersPage (src: PageSources): PrintersPage {
   // printing now, whoever's it is.
   const printingNow = [...all, ...found].filter(t => t.state === 'printing' || t.state === 'paused')
   const count = (f: (t: PrinterTile) => boolean) => allKnown.filter(f).length
+  src.connecting?.sweep()
 
   return {
     printingNow,
