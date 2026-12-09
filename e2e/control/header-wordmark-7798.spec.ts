@@ -120,7 +120,7 @@ for (const origin of ['printer-served', 'hosted'] as const) {
           await expect(page.getByTestId('header-brand')).toHaveCount(0)
           // KAN-9262: on a phone (390 px) CONTROL is hidden so the bar fits; MUON3D stands alone.
           if (isMobile) await expect(page.locator('.suite__product')).toBeHidden()
-          else expect(product.size).toBe('19px')
+          else expect(product.size).toBe('16px')
         })
       } else {
         test('MUON3D and Control share a size, a baseline and a cap height', async ({ page, isMobile }) => {
