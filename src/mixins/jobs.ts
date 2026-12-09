@@ -1,11 +1,16 @@
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import OverviewMixin from './overview'
 import { SocketActions } from '@/api/socketActions'
 import type { AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
 import { cloudState } from '@/services/muon-cloud/state'
+import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { jobThumbnailPath, remoteJobThumbnail, thumbnailKey } from '@/services/jobs/thumbnail'
 import { jobFacts, jobTitle, isGcodeFile, printedBefore } from '@/services/jobs/model'
+
+/** How long a file listing may take before the page says it couldn't load it (KAN-9461): the radio is slower than a network. */
+export const JOBS_LIST_TIMEOUT_MS = 8000
+export const JOBS_LIST_TIMEOUT_BLUETOOTH_MS = 15000
 
 /** A G-code file on the printer, as Jobs shows it. */
 export interface JobFile {
@@ -46,8 +51,89 @@ export default class JobsMixin extends Mixins(OverviewMixin) {
     return 'gcodes'
   }
 
+  /** The folder whose listing this page waits on. */
+  get listPath (): string {
+    return this.root
+  }
+
+  /** Whether this page is showing something that needs the listing now; only then does a socket reopening reload it. */
+  get wantsListing (): boolean {
+    return false
+  }
+
+  /** The listing did not come: no answer in time, or an answer without a directory. Never the spinner (KAN-9461). */
+  listFailed = false
+
+  /** A listing has been asked for and has neither answered nor failed. */
+  listBusy = false
+
+  private listSeq = 0
+  private listTimer: ReturnType<typeof setTimeout> | null = null
+
+  get listTimeoutMs (): number {
+    const id = cloudState.activePrinterId
+    return id && bluetoothCarrying(id) ? JOBS_LIST_TIMEOUT_BLUETOOTH_MS : JOBS_LIST_TIMEOUT_MS
+  }
+
+  get listLoaded (): boolean {
+    return !!this.$store.getters['files/getDirectory'](this.listPath)
+  }
+
   loadFiles () {
-    SocketActions.serverFilesGetDirectory(this.root, this.root)
+    return this.listDirectory(this.listPath)
+  }
+
+  /**
+   * Asks for a folder and says so if it does not come. The socket client has no
+   * timeout of its own: a request lost, purged or never sent resolves undefined
+   * (or never), so the answer and a timer decide.
+   */
+  async listDirectory (path: string): Promise<void> {
+    const seq = ++this.listSeq
+    this.clearListTimer()
+    this.listFailed = false
+    this.listBusy = true
+    this.listTimer = setTimeout(() => {
+      if (seq !== this.listSeq) return
+      this.listBusy = false
+      if (!this.$store.getters['files/getDirectory'](path)) this.listFailed = true
+    }, this.listTimeoutMs)
+    let result: unknown
+    try {
+      result = await SocketActions.serverFilesGetDirectory(this.root, path)
+    } catch {
+      result = undefined
+    }
+    if (seq !== this.listSeq) return
+    const have = !!this.$store.getters['files/getDirectory'](path)
+    if (have || result !== undefined || !this.socketConnected) {
+      // Answered; or the socket is not open, so the timer (and the reopening) decide.
+      if (have) {
+        this.clearListTimer()
+        this.listBusy = false
+      }
+      return
+    }
+    // The socket is open and the answer was nothing: it will not come.
+    this.clearListTimer()
+    this.listBusy = false
+    this.listFailed = true
+  }
+
+  private clearListTimer () {
+    if (this.listTimer) clearTimeout(this.listTimer)
+    this.listTimer = null
+  }
+
+  /** The socket opening (again) with no listing yet: ask once for it. */
+  @Watch('socketConnected')
+  onListSocket (open: boolean) {
+    if (open && this.wantsListing && !this.listLoaded) this.loadFiles()
+  }
+
+  beforeDestroy () {
+    this.listSeq++
+    this.clearListTimer()
   }
 
   get entries (): FileBrowserEntry[] {
