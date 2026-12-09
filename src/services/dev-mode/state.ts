@@ -2,6 +2,7 @@ import Vue from 'vue'
 import consola from 'consola'
 import { useAuxApi } from '@/aux_api/useAuxApi'
 import { httpClientActions } from '@/api/httpClientActions'
+import { gateState } from '@/services/gates/state'
 import type { DevModeStatus } from '@/aux_api/models/dev-mode-status'
 
 /**
@@ -42,6 +43,8 @@ export const devModeState: DevModeState = Vue.observable({
   checking: false
 })
 
+let loggedFailureEpoch = -1
+
 type Status = DevModeStatus & { otp_record_armed?: boolean }
 
 /**
@@ -75,7 +78,13 @@ export async function refreshDevMode (): Promise<boolean | null> {
         return enabled
       }
     } catch (e) {
-      consola.error('Failed to get developer mode status:', e)
+      // Once per connection (a reset starts a new one): a dropped network made this a line per try.
+      if (loggedFailureEpoch !== gateState.epoch) {
+        loggedFailureEpoch = gateState.epoch
+        consola.error('Failed to get developer mode status:', e)
+      } else {
+        consola.debug('Failed to get developer mode status:', e)
+      }
     }
   } finally {
     devModeState.checking = false

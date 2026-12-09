@@ -50,7 +50,9 @@ for (const route of ['LAN', 'cloud'] as const) {
         if (fault === 'clean close') await printer.dropSocket()
         else printer.stallSocket()
         expect(await page.evaluate(async port => (await fetch(`http://localhost:${port}/server/info`)).ok, MOCK_PORT)).toBe(true)
-        await expect(page.getByTestId(fault === 'clean close' ? 'connection-reconnecting' : 'connection-quiet')).toBeVisible()
+        // A stall is probed once before it is called quiet (KAN-9451): quiet shows after two ping intervals (~20 s), not one.
+        await expect(page.getByTestId(fault === 'clean close' ? 'connection-reconnecting' : 'connection-quiet'))
+          .toBeVisible({ timeout: fault === 'clean close' ? undefined : 25_000 })
         await expect(page.getByRole('heading', { name: section, exact: true })).toBeVisible()
         await expect.poll(() => printer.socketOpens, { timeout: 40_000 }).toBe(connections + 1)
         await expect.poll(() => printer.called('printer.objects.subscribe').length).toBeGreaterThan(subscriptions)

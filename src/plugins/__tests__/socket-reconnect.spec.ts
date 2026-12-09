@@ -213,7 +213,7 @@ describe('WebSocketClient reconnecting', () => {
     socket.message()
     const connectingBefore = store.dispatch.mock.calls.filter(c => c[0] === 'socket/onSocketConnecting' && c[1] === true).length
 
-    await vi.advanceTimersByTimeAsync(10_500)
+    await vi.advanceTimersByTimeAsync(20_500)
     expect(store.state.socket.stalled).toBe(true)
     expect(store.state.socket.open).toBe(true)
     expect(store.dispatch.mock.calls.filter(c => c[0] === 'socket/onSocketConnecting' && c[1] === true))
