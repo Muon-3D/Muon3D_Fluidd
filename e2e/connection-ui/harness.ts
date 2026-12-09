@@ -1,7 +1,8 @@
 /**
  * A page that draws the connection components alone (KAN-9361, 9362, 9364), so
- * Playwright can photograph each against its storyboard frame. Not part of the
- * app: only vite's e2e server serves it, at /e2e/connection-ui/harness.html.
+ * Playwright can photograph each state of our build. It never reads the storyboard
+ * frames. Not part of the app: only vite's e2e server serves it, at
+ * /e2e/connection-ui/harness.html.
  *
  *   ?c=submenu|page|banner|notice  &state=2.16a  &theme=dark|light
  */
