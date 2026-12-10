@@ -80,6 +80,8 @@ interface WasmEndpoint {
 
 interface WasmModule {
   default: (input?: unknown) => Promise<unknown>;
+  /** KAN-9628: `connectWebTransport` is in muon-link-web builds from the WebTransport route on; absent from older ones. */
+  PrinterSession?: { connectWebTransport?: (url: string, certHashesB64: string[], printerId: string) => Promise<WasmPrinter> };
   MuonEndpoint: { create (relayUrl: string, secret: Uint8Array | null | undefined): Promise<WasmEndpoint> };
 }
 
@@ -87,7 +89,7 @@ let modulePromise: Promise<WasmModule> | null = null
 let endpointPromise: Promise<WasmEndpoint> | null = null
 let endpointRelay = ''
 
-function loadWasm (): Promise<WasmModule> {
+export function loadWasm (): Promise<WasmModule> {
   if (!modulePromise) {
     modulePromise = (async () => {
       try {
@@ -362,11 +364,20 @@ export class IrohPrinter implements ManagedIrohRelay {
 
   get closed () { return this.ended }
 
-  constructor (printer: WasmPrinter) {
+  /** False for a session on this network over WebTransport: no radio carries it, so no Bluetooth state applies (KAN-9628). */
+  private readonly radio: boolean
+
+  constructor (printer: WasmPrinter, options: { radio?: boolean } = {}) {
     this.printer = printer
+    this.radio = options.radio !== false
+  }
+
+  private carryingBluetooth (): boolean {
+    return this.radio && bluetoothCarrying(this.printer.printerId())
   }
 
   private assertRoute () {
+    if (!this.radio) return
     const dropped = bluetoothDropped(this.printer.printerId())
     if (dropped) throw new Error(`Bluetooth dropped: ${dropped} Reconnect, or choose how to connect.`)
   }
@@ -377,7 +388,7 @@ export class IrohPrinter implements ManagedIrohRelay {
     if (signal?.aborted) throw abortError(signal)
     const method = (init?.method ?? 'GET').toUpperCase()
     const upload = method === 'POST' && path.split('?')[0] === '/server/files/upload'
-    if (upload && bluetoothCarrying(this.printer.printerId())) assertBluetoothUploadSize(init?.body)
+    if (upload && this.carryingBluetooth()) assertBluetoothUploadSize(init?.body)
     const headers: string[] = []
     const source = new Headers(init?.headers ?? {})
     source.forEach((value, name) => {
@@ -409,7 +420,7 @@ export class IrohPrinter implements ManagedIrohRelay {
     }
     // Aborted while the body was read: nothing is sent.
     if (signal?.aborted) throw abortError(signal)
-    const overBluetooth = upload && bluetoothCarrying(this.printer.printerId())
+    const overBluetooth = upload && this.carryingBluetooth()
     if (overBluetooth) assertBluetoothUploadSize(init?.body, body.length)
     if (overBluetooth) {
       const size = bluetoothUploadFileSize(init?.body, body.length)
@@ -482,6 +493,27 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
     link.closed.then(closeOnce, closeOnce)
   }
   return printer
+}
+
+/**
+ * Whether this page can open a printer over WebTransport (KAN-9628): the browser has it and the vendored muon-link-web
+ * has `PrinterSession.connectWebTransport`. A build without that function (the one vendored before the route) says no,
+ * and the route is skipped.
+ */
+export async function webTransportAvailable (): Promise<boolean> {
+  if (typeof window === 'undefined' || !('WebTransport' in window)) return false
+  try {
+    return typeof (await loadWasm()).PrinterSession?.connectWebTransport === 'function'
+  } catch {
+    return false
+  }
+}
+
+/** One WebTransport session to a printer, in the adapter the relay path uses. Rejects "wt: ..." when it cannot be set up. */
+export async function dialWebTransport (url: string, certHashes: string[], printerId: string): Promise<ManagedIrohRelay> {
+  const session = (await loadWasm()).PrinterSession
+  if (typeof session?.connectWebTransport !== 'function') throw new Error('wt: unsupported')
+  return new IrohPrinter(await session.connectWebTransport(url, certHashes, printerId), { radio: false })
 }
 
 /** Fluidd's `ManagedIrohEndpoint`: dials the printer the handoff names. */

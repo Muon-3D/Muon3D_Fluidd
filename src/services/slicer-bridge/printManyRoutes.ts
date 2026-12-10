@@ -12,7 +12,7 @@
  */
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { activationState } from '@/services/muon-cloud/activate'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { cloudPrinterConnection, cloudState } from '@/services/muon-cloud/state'
 import { browserEndpoint } from '@/services/muon-cloud/iroh'
 import { relayUrlForBluetooth } from '@/services/muon-cloud/relay'
@@ -74,7 +74,7 @@ function isEntrySelected (
     return entryId !== null && entryId === activeCloud
   }
   const currentApi = normalizeApiUrl(getApiUrl?.())
-  if (!currentApi || isManagedApiUrl(currentApi)) return false
+  if (!currentApi || isTransportApiUrl(currentApi)) return false
   if (entry.saved.some(s => normalizeApiUrl(s.apiUrl) === currentApi)) return true
   if (entry.lan?.apiUrl && normalizeApiUrl(entry.lan.apiUrl) === currentApi) return true
   return false

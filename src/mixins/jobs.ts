@@ -3,7 +3,8 @@ import OverviewMixin from './overview'
 import { SocketActions } from '@/api/socketActions'
 import type { AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
 import { cloudState } from '@/services/muon-cloud/state'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isTransportApiUrl } from '@/services/muon-cloud/origin'
+import { localSession } from '@/services/muon-cloud/local-session'
 import { jobThumbnailPath, remoteJobThumbnail, thumbnailKey } from '@/services/jobs/thumbnail'
 import { jobFacts, jobTitle, isGcodeFile, printedBefore } from '@/services/jobs/model'
 
@@ -204,7 +205,7 @@ export default class JobsMixin extends Mixins(OverviewMixin) {
     const path = jobThumbnailPath(f, f.path)
     if (!path) return ''
     const apiUrl = this.$store.state.config.apiUrl as string
-    if (!isManagedApiUrl(apiUrl)) return `${apiUrl}${path}?date=${f.modified || Date.now()}`
+    if (!isTransportApiUrl(apiUrl)) return `${apiUrl}${path}?date=${f.modified || Date.now()}`
     return remoteJobThumbnail(
       this.remotePrinterKey,
       path,
@@ -216,12 +217,12 @@ export default class JobsMixin extends Mixins(OverviewMixin) {
   /** The remote read's key for a file's picture, or '' when it has none or is read by address. */
   jobPictureKey (f: AppFileWithMeta): string {
     const path = jobThumbnailPath(f, f.path)
-    if (!path || !isManagedApiUrl(this.$store.state.config.apiUrl as string)) return ''
+    if (!path || !isTransportApiUrl(this.$store.state.config.apiUrl as string)) return ''
     return thumbnailKey(this.remotePrinterKey, path, f.modified)
   }
 
   get remotePrinterKey (): string {
-    return `${cloudState.account?.id ?? ''}|${cloudState.activePrinterId ?? ''}`
+    return `${cloudState.account?.id ?? ''}|${cloudState.activePrinterId ?? localSession.instance?.endpointId ?? ''}`
   }
 
   get folders (): number {

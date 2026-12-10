@@ -57,7 +57,7 @@ const newDevices = vi.hoisted(() => ({ get: vi.fn(async (): Promise<boolean | nu
 vi.mock('@/services/muon-access/newDevices', () => ({ currentPrinterNewDevices: () => newDevices }))
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: cloud, refreshPrinters: async () => {} }))
 vi.mock('@/services/muon-cloud/api', () => ({ cloudApi: { unlinkPrinter } }))
-vi.mock('@/services/muon-cloud/origin', () => ({ isManagedApiUrl: () => false }))
+vi.mock('@/services/muon-cloud/origin', () => ({ isManagedApiUrl: () => false, isWebTransportApiUrl: () => false }))
 vi.mock('@/services/muon-ble/link', () => ({ remoteRouteLabel: () => 'Through Muon3D' }))
 vi.mock('@/services/account/api', () => ({ accountApi: api }))
 vi.mock('@/services/account/client', () => ({ isMissing: () => false }))

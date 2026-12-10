@@ -19,7 +19,8 @@ import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { httpClientActions } from '@/api/httpClientActions'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
+import { localSession } from '@/services/muon-cloud/local-session'
 import { connectedByAddress } from '@/services/muon-cloud/direct-address-state'
 import { discoveryState, instanceFor, mdnsHostFor } from '@/services/muon-cloud/discovery'
 import { setActiveSlugSource, setForeignSlugSource } from '@/router/printerSlugSource'
@@ -84,7 +85,7 @@ export function slugForInstance (instance: InstanceConfig): string {
 }
 
 function savedInstances (): InstanceConfig[] {
-  return (store.state.config.instances as InstanceConfig[]).filter(i => !isManagedApiUrl(i.apiUrl))
+  return (store.state.config.instances as InstanceConfig[]).filter(i => !isTransportApiUrl(i.apiUrl))
 }
 
 /** Every printer this browser knows: saved ones, then account ones. */
@@ -161,8 +162,8 @@ export function pickTarget (matches: PrinterTarget[], https: boolean): PrinterTa
 export function activeSlug (): string | null {
   const apiUrl: string = store.state.config.apiUrl
   if (!apiUrl) return null
-  if (isManagedApiUrl(apiUrl)) {
-    const id = cloudState.activePrinterId
+  if (isTransportApiUrl(apiUrl)) {
+    const id = isWebTransportApiUrl(apiUrl) ? localSession.instance?.endpointId : cloudState.activePrinterId
     if (!id) return null
     const printer = reachablePrinters().find(p => p.id === id)
     return printer ? slugForCloudPrinter(printer) : null
@@ -213,6 +214,7 @@ export function samePageFor (route: Pick<Route, 'params' | 'fullPath'>, slug: st
 /** Which printer Fluidd is on: its address, and for a cloud one its id. */
 function printerOnNow (): string {
   const apiUrl: string = store.state.config.apiUrl ?? ''
+  if (isWebTransportApiUrl(apiUrl)) return `wt:${localSession.instance?.endpointId ?? ''}`
   return isManagedApiUrl(apiUrl) ? `cloud:${cloudState.activePrinterId}` : addressKey(apiUrl)
 }
 
@@ -239,7 +241,7 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
     // Learning a name must not change what printer that route identifies,
     // but the printer's own address is another name for it while it is open,
     // so a link to /boxwood-367a doesn't try to open it again.
-    if (isManagedApiUrl(apiUrl)) {
+    if (isTransportApiUrl(apiUrl)) {
       const active = activeSlug()
       if (active && active !== slug) Vue.set(printerPagesState.aliases, slug, active)
       return active
@@ -292,7 +294,7 @@ export function preferSavedPrinterFor (pathname: string, storageKey: string): vo
     if (!raw) return
     const instances: InstanceConfig[] = JSON.parse(raw)
     const targets: PrinterTarget[] = instances
-      .filter(i => !isManagedApiUrl(i.apiUrl))
+      .filter(i => !isTransportApiUrl(i.apiUrl))
       .map(instance => ({ kind: 'local', slug: slugForInstance(instance), instance }))
     const target = resolveSlug(slug, targets)
     if (target?.kind !== 'local') return
@@ -415,7 +417,7 @@ const SHARED_HOSTS = new Set(['muon3d.local'])
  * is on, at an address of its own. Its `/` opens that printer (U2).
  */
 export function isPrintersOwnPage (apiUrl: string, location: Pick<Location, 'origin' | 'hostname'> = window.location): boolean {
-  if (!apiUrl || isManagedApiUrl(apiUrl) || SHARED_HOSTS.has(location.hostname.toLowerCase())) return false
+  if (!apiUrl || isTransportApiUrl(apiUrl) || SHARED_HOSTS.has(location.hostname.toLowerCase())) return false
   try {
     return new URL(apiUrl).origin === location.origin
   } catch {

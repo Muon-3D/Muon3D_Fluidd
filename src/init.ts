@@ -15,7 +15,7 @@ import sleep from './util/sleep'
 import { setAuxApiBasePath } from './aux_api/useAuxApi'
 import { resetSetupState } from './services/muon-setup/state'
 import { resetGates } from './services/gates/state'
-import { isManagedApiUrl } from './services/muon-cloud/origin'
+import { isManagedApiUrl, isTransportApiUrl } from './services/muon-cloud/origin'
 import { activeSlug, correctAddress, isActiveSlug, learnActiveIdentity } from './services/printer-pages'
 import { configureModelsTransport } from './services/library/transport'
 import { ownEndpoint } from './util/own-endpoint'
@@ -95,7 +95,7 @@ export const startingPrinter = async (
   own: string | null,
   answers: (apiUrl: string, timeout: number) => Promise<boolean> = answersWithin
 ): Promise<InstanceConfig | ApiConfig> => {
-  if (!own || isManagedApiUrl(active.apiUrl)) return active
+  if (!own || isTransportApiUrl(active.apiUrl)) return active
   const ownApi = Vue.$filters.getApiUrls(own)
   if (ownApi.apiUrl.replace(/\/+$/, '') === active.apiUrl.replace(/\/+$/, '')) return active
   const [lastAnswers, ownAnswers] = await Promise.all([
@@ -235,7 +235,7 @@ const getMoorakerDatabase = async (apiConfig: ApiConfig, namespace: string) => {
       // A printer on the network gets a time limit. One that is not there
       // used to hold the first paint for the operating system's own timeout.
       // A cloud printer's requests travel over Iroh, which has its own.
-      const options = isManagedApiUrl(apiConfig.apiUrl) ? {} : { timeout: STARTUP_REQUEST_TIMEOUT_MS }
+      const options = isTransportApiUrl(apiConfig.apiUrl) ? {} : { timeout: STARTUP_REQUEST_TIMEOUT_MS }
       const response = await httpClientActions.serverDatabaseItemGet(namespace, options)
 
       result.data = response.data.result.value
