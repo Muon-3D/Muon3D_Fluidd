@@ -65,7 +65,8 @@
           "maintenance",
           "overview",
           "settings",
-          "tools"
+          "tools",
+          "workshop"
         ],
         "page-root": [
           "all commands",
@@ -182,7 +183,8 @@
           "maintenance",
           "overview",
           "settings",
-          "tools"
+          "tools",
+          "workshop"
         ],
         "page-root": [
           "all commands",

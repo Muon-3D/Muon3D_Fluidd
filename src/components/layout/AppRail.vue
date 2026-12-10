@@ -104,9 +104,14 @@
               />
             </span>
             <span
-              v-if="!compact && routeDetail"
+              v-if="!compact && wifiLine"
               class="app-rail__route-detail"
-            >{{ routeDetail }}</span>
+              data-tid="rail-wifi"
+            ><frame-icon
+              :name="wifiLine.icon"
+              small
+              :data-wifi-icon="wifiLine.icon"
+            />{{ wifiLine.text }}</span>
           </span>
         </network-quick-menu>
       </div>
@@ -121,8 +126,9 @@ import BrowserMixin from '@/mixins/browser'
 import { ALL_PRINTERS_KEY, type Section } from '@/router/printerSections'
 import { cloudState } from '@/services/muon-cloud/state'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
-import { networkRouteLabel } from '@/services/hotspot/model'
-import { hostOf } from '@/services/muon-cloud/directory'
+import { networkRouteIcon, networkRouteLabel } from '@/services/hotspot/model'
+import { railWifiLine, wifiCurrentState, type RailWifiLine } from '@/services/wifi/current'
+import { startWifiCurrentPoll } from '@/services/wifi/current-poller'
 import { probeSlicer } from '@/services/slicer-bridge/slicerUrl'
 import AppRailLink from './AppRailLink.vue'
 import NetworkQuickMenu from './NetworkQuickMenu.vue'
@@ -167,9 +173,28 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
     return !!cloudState.activePrinterId
   }
 
-  /** The transport's own icon: Bluetooth while that is the route, the cloud through Muon3D, Wi-Fi on this network (KAN-7833). */
-  get routeIcon (): 'bluetooth' | 'cloud' | 'wifi' {
-    return this.remote ? remoteRouteIcon(cloudState.activePrinterId) : 'wifi'
+  /** The transport's own icon: Bluetooth while that is the route, the cloud through Muon3D, the LAN on this network — Wi-Fi only through the printer's own hotspot (KAN-7833, KAN-9221). */
+  get routeIcon (): 'bluetooth' | 'cloud' | 'wifi' | 'lan' {
+    return this.remote ? remoteRouteIcon(cloudState.activePrinterId) : networkRouteIcon()
+  }
+
+  /** The shared current-network poll (KAN-9221), running while the rail is up. */
+  private stopWifiPoll: (() => void) | null = null
+
+  mounted () {
+    this.stopWifiPoll = startWifiCurrentPoll()
+  }
+
+  beforeDestroy () {
+    this.stopWifiPoll?.()
+    this.stopWifiPoll = null
+  }
+
+  /** Under the route: the printer's Wi-Fi network, or nothing when it is not known (KAN-9221). */
+  get wifiLine (): RailWifiLine | null {
+    // Reading both fields makes the line follow the shared poll.
+    const { ssid, known } = wifiCurrentState
+    return railWifiLine(this.remote, { ssid, known })
   }
 
   get routeTitle (): string {
@@ -180,10 +205,10 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
     return this.remote && this.routeTitle === 'Not connected'
   }
 
+  /** What the quick menu's head and a compact rail's title say under the route. The printer's address lives in Networking information (KAN-9221). */
   get routeDetail (): string {
     if (this.remote) return 'Some settings are locked away from home'
-    const apiUrl: string = this.$store.state.config.apiUrl || ''
-    return apiUrl ? hostOf(apiUrl) : ''
+    return this.wifiLine?.text ?? ''
   }
 }
 </script>
@@ -307,6 +332,9 @@ export default class AppRail extends Mixins(FrameMixin, BrowserMixin) {
   }
 
   .app-rail__route-detail {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     overflow: hidden;
     color: var(--m3d-text-subtle);
     font-family: var(--m3d-font-mono);

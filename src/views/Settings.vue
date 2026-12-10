@@ -112,7 +112,7 @@
         data-tid="settings-pane"
       >
         <wifi-page v-if="ownPage === 'network'" />
-        <system-page v-else-if="ownPage === 'system'" />
+        <system-page v-else-if="ownPage === 'system' || shows('networking')" />
         <router-view v-else-if="authenticated && socketConnected" />
         <template v-if="!inChild && !ownPage && current">
           <general-settings v-if="shows('general')" />

@@ -5,7 +5,8 @@ export type ConnectionKind = 'wifi' | 'bt' | 'cloud' | 'shared' | 'self'
 
 export const CONNECTION_COPY = {
   wifi: {
-    icon: 'wifi',
+    // A local connection wears the LAN glyph, not Wi-Fi (KAN-9221).
+    icon: 'lan',
     label: 'Wi-Fi · this network',
     description: 'Direct on this network. Everything works: camera, uploads and every control.'
   },
