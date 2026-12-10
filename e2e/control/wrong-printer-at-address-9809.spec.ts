@@ -70,3 +70,31 @@ test('a click on Newt where Smew now answers stops with a plain line; Smew, save
   await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true })
   await expect(page.getByText(DIFFERENT)).toHaveCount(0)
 })
+
+// cos, 10 Dec: a printer image with no /server/muon/identity (404: an older Moonraker such as Otter, Bradawl or Cutter) still
+// opens exactly as before. Only a printer that says it is another one is stopped.
+for (const status of [404, 401] as const) {
+  test(`a printer whose identity read answers ${status} still opens, with no mismatch line`, async ({ page }) => {
+    // The first read is Control's check before it opens the printer; the page's own later reads get a plain 404.
+    let asked = 0
+    await page.route(`${B}/server/muon/identity`, r => r.fulfill({ status: asked++ === 0 ? status : 404, json: { error: { message: 'no' } }, headers: { 'access-control-allow-origin': '*' } }))
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false, apiUrl: A })
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false, apiUrl: B })
+    await page.goto('/')
+    await ready(page)
+    await page.evaluate(async ([apiUrl, newt]) => {
+      const m = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'discovery.ts'].join('/'))
+      for (let n = 0; n < 300 && m.discoveryState.scanning; n++) await new Promise(resolve => setTimeout(resolve, 100))
+      m.discoveryState.found = [{ host: new URL(apiUrl).host, aliases: [new URL(apiUrl).host], apiUrl, name: newt.name, endpointId: newt.id, link: { phase: 'unlinked' } }]
+      m.discoveryState.finishedAt = Date.now()
+      const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+      store.state.config.instances.push({ name: newt.name, apiUrl, socketUrl: apiUrl.replace(/^http/, 'ws') + '/websocket', active: false, endpointId: newt.id })
+      localStorage.setItem('appInstances', JSON.stringify(store.state.config.instances))
+    }, [B, NEWT])
+    await goToAllPrinters(page)
+    await page.getByTestId('view-grid').click()
+    await page.getByRole('link', { name: `Open ${NEWT.name}`, exact: true }).click()
+    await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true })
+    await expect(page.getByText(DIFFERENT)).toHaveCount(0)
+  })
+}

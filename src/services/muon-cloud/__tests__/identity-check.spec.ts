@@ -152,4 +152,34 @@ describe('activateLocalPrinter on a printer that is not the one asked for', () =
     delete bare.endpointId
     expect(await activateLocalPrinter(bare)).toBe(true)
   })
+  // cos, 10 Dec: only a real mismatch stops an open. A printer image with no identity route (older Moonraker), one that
+  // wants a login for it, or one that does not answer in time opens exactly as before.
+  it.each([
+    ['404, an image with no identity route', async () => ({ ok: false, status: 404, json: async () => ({}) }) as unknown as Response],
+    ['401, a printer that wants a login', async () => ({ ok: false, status: 401, json: async () => ({}) }) as unknown as Response],
+    ['an answer that is not JSON', async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('bad json') } }) as unknown as Response],
+    ['a network failure', async () => { throw new TypeError('Failed to fetch') }],
+    ['an answer with no endpoint_id', async () => ({ ok: true, status: 200, json: async () => ({ result: { name: 'old', display: 'Old EAD9' } }) }) as unknown as Response]
+  ])('still opens when the identity read is %s', async (_n, reply) => {
+    init.appInit.mockResolvedValue({ apiConfig: { apiUrl: 'http://192.168.137.5', socketUrl: 'ws://192.168.137.5/websocket' }, apiConnected: true, apiAuthenticated: true })
+    vi.stubGlobal('location', { protocol: 'https:', host: 'control.muon3d.com', hostname: 'control.muon3d.com' })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).endsWith('/server/muon/identity') ? reply() : ({ ok: false, status: 0, type: 'opaque' }) as Response)))
+    expect(await activateLocalPrinter(newtAt('192.168.137.5'), NEWT)).toBe(true)
+    expect(activationState.mismatch).toBeNull()
+    expect(activationState.error).toBeNull()
+    expect(init.appInit).toHaveBeenCalled()
+  })
+
+  it('reads the identity without credentials, so an Open or guest printer never asks for a sign-in', async () => {
+    init.appInit.mockResolvedValue({ apiConfig: { apiUrl: 'http://192.168.137.5', socketUrl: 'ws://192.168.137.5/websocket' }, apiConnected: true, apiAuthenticated: true })
+    vi.stubGlobal('location', { protocol: 'https:', host: 'control.muon3d.com', hostname: 'control.muon3d.com' })
+    const fetch = vi.fn(async (url: string) => (String(url).endsWith('/server/muon/identity')
+      ? { ok: true, status: 200, json: async () => ({ result: { endpoint_id: NEWT } }) } as unknown as Response
+      : { ok: false, status: 0, type: 'opaque' } as Response))
+    vi.stubGlobal('fetch', fetch)
+    await activateLocalPrinter(newtAt('192.168.137.5'), NEWT)
+    const call = fetch.mock.calls.find(c => String(c[0]).endsWith('/server/muon/identity')) as unknown as [string, RequestInit]
+    expect(call[1]).toMatchObject({ credentials: 'omit', redirect: 'error' })
+    expect(call[1].headers).toBeUndefined()
+  })
 })
