@@ -1,6 +1,6 @@
 /// <reference types="vitest" />
 
-import { defineConfig, searchForWorkspaceRoot } from 'vite'
+import { defineConfig, searchForWorkspaceRoot, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue2'
 import { VitePWA } from 'vite-plugin-pwa'
 import Components from 'unplugin-vue-components/vite'
@@ -12,7 +12,7 @@ import checker from 'vite-plugin-checker'
 import version from './vite.config.inject-version'
 import startup, { offlineSet } from './vite.config.startup'
 import dns from 'dns/promises'
-import { realpathSync } from 'fs'
+import { cpSync, realpathSync } from 'fs'
 import { muonLinkWeb } from './tools/muon-link-web'
 
 // Fix for incorrect typings on vite-plugin-monaco-editor
@@ -26,6 +26,29 @@ const isObjectWithDefaultFunction = (module: unknown): module is { default: type
 const monacoEditorPlugin = isObjectWithDefaultFunction(monacoEditorPluginModule)
   ? monacoEditorPluginModule.default
   : monacoEditorPluginModule
+
+// The banner's scene (KAN-9889) is loaded at run time from /vendor/muon3d-scenes/, outside the bundle graph, so the
+// build copies the pinned release beside the app: the scene code and the contours stills, not the other families.
+function copyScenes (): Plugin {
+  let outDir = path.resolve(__dirname, 'dist')
+  return {
+    name: 'muon3d-copy-scenes',
+    apply: 'build',
+    configResolved (config) {
+      outDir = path.resolve(config.root, config.build.outDir)
+    },
+    closeBundle () {
+      const from = path.join(__dirname, 'vendor/muon3d-scenes')
+      cpSync(from, path.join(outDir, 'vendor/muon3d-scenes'), {
+        recursive: true,
+        filter: src => {
+          const rel = path.relative(from, src).replace(/\\/g, '/')
+          return !rel.startsWith('stills/') || rel === 'stills' || rel.startsWith('stills/contours')
+        }
+      })
+    }
+  }
+}
 
 const MDNS_NAME = 'muon-m1-serialnumberhere.local'
 
@@ -48,6 +71,7 @@ export default defineConfig(async ({ command, mode }) => {
   return {
   plugins: [
     muonLinkWeb(),
+    copyScenes(),
     VitePWA({
       srcDir: 'src',
       filename: 'sw.ts',

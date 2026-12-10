@@ -29,6 +29,7 @@
       class="muon-main"
       :style="customBackgroundImageStyle"
     >
+      <control-banner v-if="!managedConsoleRoute" />
       <!-- <pre>authenticated {{ authenticated }}, socketConnected {{ socketConnected }}, apiConnected {{ apiConnected }}</pre> -->
       <v-container
         fluid
@@ -207,6 +208,7 @@ import { Globals } from '@/globals'
     }
   },
   components: {
+    ControlBanner: () => import('@/components/layout/ControlBanner.vue'),
     DeletionBanner: () => import('@/components/account/DeletionBanner.vue'),
     BluetoothFallbackBanner: () => import('@/components/layout/BluetoothFallbackBanner.vue'),
     SecureAddressBanner: () => import('@/components/layout/SecureAddressBanner.vue'),
@@ -1074,6 +1076,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
 <style lang="scss" scoped>
   .muon-shell {
+    --muon-banner-height: 96px;
     background: var(--m3d-bg);
     color: var(--m3d-text);
   }
@@ -1092,8 +1095,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     display: flex;
     flex-direction: column;
     max-width: none;
-    height: calc(100vh - var(--muon-header-height, 64px));
-    height: calc(100dvh - var(--muon-header-height, 64px));
+    height: calc(100vh - var(--muon-header-height, 64px) - var(--muon-banner-height, 0px));
+    height: calc(100dvh - var(--muon-header-height, 64px) - var(--muon-banner-height, 0px));
     padding: 0;
   }
 
@@ -1119,6 +1122,12 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   .muon-main {
     transition: none !important;
+  }
+
+  @media (max-width: 599px) {
+    .muon-shell {
+      --muon-banner-height: 72px;
+    }
   }
 
   // Room for the tab bar, so the last card can scroll clear of it.
