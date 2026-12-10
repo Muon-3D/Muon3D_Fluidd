@@ -38,7 +38,8 @@ import {
   learnActiveIdentity,
   openPrinterAt,
   ownPageHome,
-  preferSavedPrinterFor
+  preferSavedPrinterFor,
+  printerPagesState
 } from './services/printer-pages'
 import type { InitConfig } from './store/config/types'
 
@@ -166,6 +167,9 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
   // The cookie check and appInit run independently: even a stalled console
   // must not hold up mounting the app. initCloud adopts its result later.
   const sessionCheck = checkCentralSession()
+  // KAN-9701: the saved browser-only printers are read in step with appInit, so a database that does not answer
+  // (the first read gives up after 0.3 s, then keeps trying in the background) adds almost nothing to the mount.
+  const savedPrinters = import('./services/foreign-printers/load').then(load => load.startFirstRead()).catch(() => ({ status: 'slow' as const }))
   prefetchFirstPages()
   appInit()
     .then(async (config: InitConfig) => {
@@ -175,11 +179,16 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
           const { loadForeign } = await import('./services/foreign-printers/live')
           await loadForeign()
         } else {
-          const [{ listForeign }, { setForeignRecords }] = await Promise.all([
-            import('./services/foreign-printers/store'),
-            import('./services/foreign-printers/registry')
-          ])
-          setForeignRecords(await listForeign())
+          // KAN-9701: an IndexedDB that never answers must not hold up the mount. The first read waits about 1 s;
+          // then the app mounts with the saved browser-only printers marked as loading (not as none), and they
+          // are merged in when the database answers.
+          const { loadForeignRecords } = await import('./services/foreign-printers/load')
+          await loadForeignRecords(() => {
+            import('./services/foreign-printers/live').then(live => live.connectLate()).catch(() => {})
+            // An address that named one of them was waiting for it.
+            const wanted = router.currentRoute?.params?.printer
+            if (wanted && printerPagesState.missing === wanted) openPrinterAt(wanted).catch(() => {})
+          }, undefined, savedPrinters)
         }
       } catch (e) {
         consola.debug('Could not load browser-only printers', e)

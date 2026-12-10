@@ -3,7 +3,23 @@
     class="printer-opening"
     data-tid="printer-opening"
   >
-    <template v-if="missing">
+    <template v-if="unreadable">
+      <h2 class="printer-opening__title">
+        Couldn't read this browser's saved printers
+      </h2>
+      <p class="printer-opening__text">
+        {{ slug }} may be one of them. Your browser's storage did not answer.
+      </p>
+      <v-btn
+        color="primary"
+        data-tid="printer-opening-read-again"
+        @click="readAgain"
+      >
+        Try again
+      </v-btn>
+    </template>
+
+    <template v-else-if="missing">
       <v-icon
         x-large
         class="mb-4 printer-opening__icon"
@@ -102,6 +118,7 @@ import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
 import { startPairing } from '@/services/muon-ble/pairing'
+import { foreignRegistry } from '@/services/foreign-printers/registry'
 import { openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
 
 /**
@@ -130,7 +147,17 @@ export default class PrinterOpening extends Vue {
 
   /** Only once the account's printers are known: one of them may be it. */
   get missing (): boolean {
-    return printerPagesState.missing === this.slug && (cloudState.ready || !cloudState.account)
+    // Not while the saved browser-only printers are still being read: one of them may be it (KAN-9701).
+    return printerPagesState.missing === this.slug && (cloudState.ready || !cloudState.account) && !foreignRegistry.loading
+  }
+
+  /** The saved browser-only printers could not be read: not "not found" (KAN-9701). */
+  get unreadable (): boolean {
+    return foreignRegistry.unreadable && printerPagesState.missing === this.slug
+  }
+
+  readAgain () {
+    import('@/services/foreign-printers/load').then(load => load.retryForeignRecords()).catch(() => {})
   }
 
   get error (): string | null {
