@@ -142,7 +142,6 @@
             </AButton>
           </ARow>
 
-          <!-- PUT /v1/me/sign-in-options does not exist yet on console: disabled state -->
           <ARow
             title="Emailed sign-in links"
             :help="emailLinksLine"
@@ -150,8 +149,10 @@
             <ASwitch
               :value="emailLinksOn"
               label="Emailed sign-in links"
-              disabled
+              write
+              :pending="emailLinksBusy"
               data-tid="email-links-switch"
+              @input="setEmailLinks"
             />
           </ARow>
         </ACard>
@@ -473,6 +474,7 @@ import { computed, defineComponent, onMounted, ref, watch } from 'vue'
 import { cancelledPasskey, createPasskey, deviceLabel, passkeysSupported } from '@/services/account/webauthn'
 import AuthField from '../../components/AuthField.vue'
 import ProviderMark from '../../components/ProviderMark.vue'
+import { isLastWayIn, linkErrorText, ONLY_WAY_IN } from '../../services/link-errors'
 import { getProviders, providerIds, providerNames, startProvider, type Provider, type ProviderId } from '../../services/providers'
 import {
   accountsApi,
@@ -558,8 +560,33 @@ export default defineComponent({
     })
 
     const emailLinksLine = computed(() => emailLinksOn.value
-      ? 'On · links work once, for 15 minutes (changing this option is coming soon)'
-      : 'Off · links work once, for 15 minutes (changing this option is coming soon)')
+      ? 'On · links work once, for 15 minutes'
+      : 'Off · sign in with a passkey or password')
+    const emailLinksBusy = ref(false)
+
+    async function setEmailLinks (next: boolean) {
+      if (emailLinksBusy.value) return
+      if (!next && ways.value === 0) {
+        showToast({ kind: 'error', text: 'Add a passkey or a password first.' })
+        return
+      }
+      emailLinksBusy.value = true
+      try {
+        const res = await page.withReauth(reauth => accountsApi.setEmailLinks(next, reauth), 'Confirm it’s you to change emailed sign-in links.')
+        if (!res) return
+        showToast({ kind: 'success', text: `Emailed sign-in links turned ${next ? 'on' : 'off'}.` })
+        await page.refreshMe()
+      } catch (err) {
+        if (isLastWayIn(err)) {
+          showToast({ kind: 'error', text: 'Add a passkey or a password first.' })
+          await page.refreshMe()
+        } else {
+          showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't change emailed sign-in links." })
+        }
+      } finally {
+        emailLinksBusy.value = false
+      }
+    }
 
     const twoStepLine = computed(() => {
       if (!twoStepOn.value) return 'Off'
@@ -665,6 +692,12 @@ export default defineComponent({
         showToast({ kind: 'success', text: 'Passkey removed.' })
         await Promise.all([load(), page.refreshMe()])
       } catch (err) {
+        if (isLastWayIn(err)) {
+          removeTarget.value = null
+          showToast({ kind: 'error', text: ONLY_WAY_IN })
+          await Promise.all([load(), page.refreshMe()])
+          return
+        }
         showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't remove passkey." })
       } finally {
         removingPasskey.value = false
@@ -793,6 +826,12 @@ export default defineComponent({
         showToast({ kind: 'success', text: `${target.name} unlinked.` })
         await Promise.all([load(), page.refreshMe()])
       } catch (err) {
+        if (isLastWayIn(err)) {
+          unlinkTarget.value = null
+          showToast({ kind: 'error', text: ONLY_WAY_IN })
+          await Promise.all([load(), page.refreshMe()])
+          return
+        }
         showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't unlink provider." })
       } finally {
         unlinking.value = false
@@ -804,7 +843,9 @@ export default defineComponent({
       const linked = params.get('linked')
       const linkError = params.get('link_error')
       if (!linked && !linkError) return
+      let pending: string | null = null
       try {
+        pending = window.sessionStorage.getItem('muon3d.account.link.pending')
         window.sessionStorage.removeItem('muon3d.account.link.pending')
       } catch {
         // Ignore storage errors.
@@ -813,13 +854,11 @@ export default defineComponent({
         const label = providerNames[linked as ProviderId] ?? linked
         showToast({ kind: 'success', text: `${label} linked.` })
       } else if (linkError) {
-        const msg = linkError === 'already_linked'
-          ? 'That account is already linked to another Muon3D account.'
-          : "Couldn't link that provider. Try again."
-        showToast({ kind: 'error', text: msg })
+        showToast({ kind: 'error', text: linkErrorText(linkError, pending || params.get('provider')) })
       }
       params.delete('linked')
       params.delete('link_error')
+      params.delete('provider')
       const clean = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}${window.location.hash}`
       window.history.replaceState(null, '', clean)
     }
@@ -841,6 +880,8 @@ export default defineComponent({
       twoStepOn,
       emailLinksOn,
       emailLinksLine,
+      emailLinksBusy,
+      setEmailLinks,
       passwordLine,
       twoStepLine,
       providerRows,
