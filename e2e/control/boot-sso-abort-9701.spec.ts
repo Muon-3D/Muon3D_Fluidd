@@ -4,7 +4,7 @@
  * once per tab, not again on a reload.
  *
  * The bar is relative, not an absolute 2 s: on the vite dev server (CI runs it, loaded, in 9 shards) even a normal
- * boot takes 0.9-1.8 s locally (develop base median 1585 ms desktop, 1738 ms phone), so an absolute 2 s fails on
+ * boot takes 0.9-1.8 s locally and 2.2-4.4 s and more in CI (run 48563325841) (develop base median 1585 ms desktop, 1738 ms phone), so an absolute 2 s fails on
  * runner noise. The order matters too: a second boot in the same test is about 0.5-0.8 s slower than the first
  * even when both are normal (4-run phone trace: first normal boot 0.9-1.8 s, second 1.70-1.76 s), so a hung boot
  * measured after one baseline looks slower than it is. Hence A-B-A: warm-up (discarded), normal boot, the aborted
@@ -20,6 +20,10 @@ import { VITE_PORT } from '../ports'
 const ORIGIN = `http://localhost:${VITE_PORT}`
 /** While off, /authorize behaves normally (the baseline boot). */
 const blocking = { on: true }
+/** Hard ceiling for the aborted or never-answered boot, in ms (the bug was 60 s and more). */
+const HUNG_CAP_MS = 15_000
+/** A normal boot is only measured, so it may take as long as CI's dev server needs. */
+const NORMAL_WAIT_MS = 30_000
 
 /** `/authorize` the way the pane treats it: the request is aborted (or never answered). */
 async function authorizeBehaves (page: Page, how: 'abort' | 'hang') {
@@ -40,22 +44,22 @@ for (const how of ['abort', 'hang'] as const) {
     const seen = await authorizeBehaves(page, how)
 
     // Warm-up (discarded): the cold dev-server compile is not part of the timing. Then a normal boot (baseline 1), the aborted or never-answered boot, and a normal boot again (baseline 2).
-    const bootMs = async () => {
+    const bootMs = async (limit: number) => {
       await page.evaluate(() => sessionStorage.clear())
       const started = Date.now()
       await page.goto('/', { waitUntil: 'commit' })
-      await expect(page.getByRole('main').first()).toBeVisible({ timeout: 5000 })
-      await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: 5000 })
+      await expect(page.getByRole('main').first()).toBeVisible({ timeout: limit })
+      await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: limit })
       return Date.now() - started
     }
     blocking.on = false
     await page.goto('/')
     await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: 60_000 })
-    const baseline1 = await bootMs()
+    const baseline1 = await bootMs(NORMAL_WAIT_MS)
     blocking.on = true
     seen.length = 0
 
-    const hung = await bootMs()
+    const hung = await bootMs(HUNG_CAP_MS)
 
     // Signed out, honestly: no token, no code in the address.
     expect(page.url()).not.toMatch(/code=|token/)
@@ -73,9 +77,9 @@ for (const how of ['abort', 'hang'] as const) {
 
     // A-B-A: a second normal boot after the hung one; the hung boot is judged against the mean of both.
     blocking.on = false
-    const baseline2 = await bootMs()
+    const baseline2 = await bootMs(NORMAL_WAIT_MS)
     expect(hung).toBeLessThanOrEqual((baseline1 + baseline2) / 2 + 1000)
-    expect(hung).toBeLessThan(5000)
+    expect(hung).toBeLessThan(HUNG_CAP_MS)
   })
 }
 
