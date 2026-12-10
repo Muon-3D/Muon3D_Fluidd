@@ -70,7 +70,23 @@
         v-if="welcomeOpenable.length"
         #found-list
       >
+        <printers-section
+          v-if="homeGrid && homeCards"
+          title="Other printers on your network"
+          :count="welcomeOpenable.length"
+          data-tid="found"
+        >
+          <div :class="`printers__grid printers__grid--${tileVariant}`">
+            <home-card
+              v-for="tile in welcomeOpenable"
+              :key="tile.key"
+              v-bind="cardPropsFor(tile)"
+              @action="onCardAction(tile, $event)"
+            />
+          </div>
+        </printers-section>
         <printer-bench
+          v-else
           bench-id="found"
           kind="door"
           title="Other printers on your network"
@@ -675,6 +691,7 @@ function readView (): View {
     PrintersSection,
     PrinterBench,
     BenchPrinter,
+    HomeCard: () => import('@/components/printers/HomeCard.vue'),
     PrintersWelcome,
     NearbyEmptyHint,
     ScanResults,

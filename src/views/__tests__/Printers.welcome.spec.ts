@@ -50,7 +50,7 @@ describe('Printers: when the first run shows', () => {
 
 describe('Printers: the found list inside the first run', () => {
   const tile = (key: string, name: string, action: string) => ({ key, name, suffix: null, label: 'Ready', tone: 'ok', state: 'ready', detail: 'Ready', entry: { key, name, host: `${key}.local`, row: { action } } })
-  const render = () => {
+  const render = (cards = false) => {
     const localVue = createLocalVue()
     localVue.use(VueRouter)
     const app = document.createElement('div')
@@ -74,8 +74,10 @@ describe('Printers: the found list inside the first run', () => {
           counts: { printers: 0, printing: 0, ready: 0, needsYou: 0, offline: 0, found: 2 }
         }),
         account: () => null,
-        isMobileViewport: () => true
+        isMobileViewport: () => true,
+        ...(cards ? { homeGrid: () => true } : {})
       },
+      data: () => (cards ? { homeCards: { homeCardModel: (t: { key: string }) => ({ tile: t, path: `/printer/${t.key}` }), cardMenuContext: () => null } } : {}),
       mocks: { $store: store },
       stubs: {
         'router-link': true,
@@ -83,6 +85,8 @@ describe('Printers: the found list inside the first run', () => {
         'scan-results': true,
         'nearby-empty-hint': true,
         'printer-bench': { template: '<div><slot /></div>' },
+        'printers-section': { template: '<section><slot /></section>' },
+        'home-card': { props: ['tile'], template: '<a data-tid="home-card" :aria-label="`Open ` + tile.name">{{ tile.name }}</a>' },
         'bench-printer': { props: ['tile'], template: '<span data-tid="bench-row">{{ tile.name }}</span>' }
       }
     })
@@ -98,6 +102,18 @@ describe('Printers: the found list inside the first run', () => {
     expect(rows.at(0).text()).toBe('Boxwood')
     expect(list.at(0).text()).not.toContain('Larch')
     // Both finds still answer in the first run's own rows with Add.
+    expect(w.findAll('[data-tid="welcome-found"]')).toHaveLength(2)
+    w.destroy()
+  })
+
+  it('with the home cards on, lists the find that opens as a card that links to the printer, still once', () => {
+    const w = render(true)
+    const list = w.findAll('[data-tid="found"]')
+    expect(list).toHaveLength(1)
+    const cards = list.at(0).findAll('[data-tid="home-card"]')
+    expect(cards).toHaveLength(1)
+    expect(cards.at(0).attributes('aria-label')).toBe('Open Boxwood')
+    expect(list.at(0).findAll('[data-tid="bench-row"]')).toHaveLength(0)
     expect(w.findAll('[data-tid="welcome-found"]')).toHaveLength(2)
     w.destroy()
   })
