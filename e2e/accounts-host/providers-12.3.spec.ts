@@ -133,13 +133,13 @@ test.describe('12.3 provider sign-in', () => {
     expect(state.seen).not.toContain('POST /v1/auth/oauth/finish')
   })
 
-  test('12.3 finish still waiting after 10 s shows Try again and a way out', async ({ page }) => {
+  test('12.3 finish still waiting after 10 s offers only a way out, never a Try again that cannot work', async ({ page }) => {
     const state = await install(page, state => { state.finishDelay = 12_500 })
     await page.goto(`/signin/finish#t=${ticket}&provider=google`)
     await expect(title(page, 'Signing you in…')).toBeVisible()
     await expect(page.getByRole('status')).toHaveCount(0)
     await expect(page.getByRole('status')).toContainText('taking longer than usual', { timeout: 14_000 })
-    await expect(button(page, 'Try again')).toBeVisible()
+    await expect(button(page, 'Try again')).toHaveCount(0)
     await expect(button(page, 'Sign in another way')).toBeVisible()
     await button(page, 'Sign in another way').click()
     await expect(title(page, 'Sign in')).toBeVisible()
