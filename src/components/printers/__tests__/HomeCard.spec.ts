@@ -73,3 +73,24 @@ describe('home card Details, Connection and Share', () => {
     expect(openAccess).toHaveBeenCalledWith(printer.entry)
   })
 })
+
+describe('home card Share (frame 2.7)', () => {
+  it('an account printer opens the share drawer, not the access panel', async () => {
+    const printer = tile('ready')
+    printer.entry = { ...printer.entry, section: 'cloud', cloud: { id: 'p1', name: 'x' } } as unknown as PrinterTile['entry']
+    const startShare = vi.fn()
+    const openCardEntry = vi.fn()
+    const view = { account: { id: 'a1' }, startShare, openCardEntry } as unknown as Parameters<typeof homeCardActions.activate>[0]
+    await homeCardActions.activate(view, printer, { id: 'share' })
+    expect(startShare).toHaveBeenCalledWith(printer.entry)
+    expect(openCardEntry).not.toHaveBeenCalled()
+  })
+
+  it('signed out it asks the share flow, which shows the account-needed sheet', async () => {
+    const printer = tile('ready')
+    const startShare = vi.fn()
+    const view = { account: null, startShare } as unknown as Parameters<typeof homeCardActions.activate>[0]
+    await homeCardActions.activate(view, printer, { id: 'share' })
+    expect(startShare).toHaveBeenCalledWith(printer.entry)
+  })
+})
