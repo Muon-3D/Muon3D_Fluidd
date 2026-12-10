@@ -121,7 +121,7 @@ describe('home card for a printer shared with you (frame 2.16)', () => {
     const printer = tile('ready')
     printer.sharedBy = 'Alex Example'
     printer.entry = { ...printer.entry, cloud: { id: 'p1', share_id: 's1' } } as unknown as PrinterTile['entry']
-    const confirm = vi.fn(async () => true)
+    const confirm = vi.fn(async (..._args: unknown[]) => true)
     const view = { $confirm: confirm, notice: null } as unknown as Parameters<typeof homeCardActions.activate>[0]
     await homeCardActions.activate(view, printer, { id: 'leave' })
     expect(confirm.mock.calls[0][0]).toBe('You stop seeing it. Alex Example can share it with you again.')
