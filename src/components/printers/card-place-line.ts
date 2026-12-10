@@ -1,0 +1,22 @@
+import type { PrinterTile } from '@/services/printers-page/model'
+
+/** The few connection facts the line reads; `ConnectionFacts` satisfies it. */
+export interface PlaceLineFacts {
+  onThisNetwork: boolean;
+}
+
+/** The place a printer lives: its own location when known, else the group (bench) it is in. */
+export function placeOf (tile: Pick<PrinterTile, 'location' | 'groupName'>): string | null {
+  return (tile.location ?? tile.groupName ?? '').trim() || null
+}
+
+/**
+ * The detail line under a card's status (frame 2.18). Read-only: it reads what the tile and the connection facts
+ * already hold and starts nothing. Null when there is nothing more to say.
+ */
+export function placeLine (tile: Pick<PrinterTile, 'state' | 'location' | 'groupName'>, facts: PlaceLineFacts): string | null {
+  if (tile.state === 'nearby' && !facts.onThisNetwork) return 'Nearby · not on this network'
+  const place = placeOf(tile)
+  if (tile.state === 'ready' && place) return `Ready · at the ${place}`
+  return null
+}
