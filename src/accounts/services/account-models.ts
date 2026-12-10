@@ -428,6 +428,8 @@ export function formatActivityEvent (
       return { id: event.id, icon: 'key-round', sentence: `Added a passkey: ${str(d.name) || 'Passkey'}`, detail: device, timeText }
     case 'passkey_removed':
       return { id: event.id, icon: 'key-round', sentence: `Removed a passkey: ${str(d.name) || 'Passkey'}`, detail: device, timeText }
+    case 'passkey_renamed':
+      return { id: event.id, icon: 'key-round', sentence: `Renamed a passkey: ${str(d.name) || 'Passkey'}`, detail: device, timeText }
     case 'password_changed':
     case 'password_reset':
       return { id: event.id, icon: 'lock', sentence: 'Changed your password', detail: device, timeText }
