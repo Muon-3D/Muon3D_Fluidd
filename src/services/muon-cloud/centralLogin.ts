@@ -102,7 +102,13 @@ export function authorizeUrl (base: string, params: { redirectUri: string, chall
  */
 export function safeReturnTo (value: string): string {
   const path = value.startsWith('#/') ? value.slice(1) : value
-  return /^\/[^\s\\]*$/.test(path) && !path.startsWith('//') ? path : '/'
+  // eslint-disable-next-line no-control-regex
+  return /^\/[^\s\\\u0000-\u001f\u007f]*$/.test(path) && !path.startsWith('//') ? path : '/'
+}
+
+/** `safeReturnTo` for a value from a query string: anything but one string is `/`. */
+export function safeReturnToQuery (value: unknown): string {
+  return typeof value === 'string' ? safeReturnTo(value) : '/'
 }
 
 /** Where this page is now, to come back to: its path, query and fragment. */

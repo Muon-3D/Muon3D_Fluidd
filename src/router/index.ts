@@ -11,7 +11,7 @@ import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { ADMIN_URL, accountsEmailLinkUrl, accountsSectionRedirectUrl } from '@/services/account/links'
 import { accountsOrigin, accountsSignInEnabled } from '@/services/muon-cloud/accounts'
-import { safeContinue, startCentralSignIn } from '@/services/muon-cloud/centralLogin'
+import { safeContinue, safeReturnToQuery, startCentralSignIn } from '@/services/muon-cloud/centralLogin'
 import Updating from '@/views/Updating.vue'
 import { isStaleChunkError, reloadForNewBuild } from '@/util/stale-build'
 
@@ -510,7 +510,7 @@ const routes: Array<RouteConfig> = [
         window.location.replace(`${accountsOrigin()}${target}`)
       } else {
         try {
-          await startCentralSignIn({ silent: false, returnTo: '/' })
+          await startCentralSignIn({ silent: false, returnTo: safeReturnToQuery(to.query.returnTo) })
         } catch {
           return next()
         }
