@@ -54,11 +54,16 @@ describe('PrintConfirmDialog', () => {
 
     const print = text(wrapper, 'slicer-confirm-print')
     expect(print.attributes('disabled')).toBe('disabled')
+    // The disabled Print points at the line that says why.
+    expect(tid(wrapper, 'preprint-hint').text()).toBe('Print now turns on when all three are ticked.')
+    expect(print.attributes('aria-describedby')).toBe(tid(wrapper, 'preprint-hint').attributes('id'))
     ;(wrapper.vm as any).answer({ choice: 'print', plateClear: true })
     expect(wrapper.emitted('answer')).toBeUndefined()
 
     await tid(wrapper, 'preprint-all').trigger('click')
     expect(print.attributes('disabled')).toBeUndefined()
+    expect(print.attributes('aria-describedby')).toBeUndefined()
+    expect(tid(wrapper, 'preprint-hint').text()).toBe('All three are ticked. You are good to go.')
     await print.trigger('click')
     expect(wrapper.emitted('answer')).toEqual([[{ choice: 'print', plateClear: true }]])
     wrapper.destroy()
@@ -70,6 +75,7 @@ describe('PrintConfirmDialog', () => {
     expect(text(wrapper, 'slicer-confirm-more').text()).toBe('and 1 more after it')
     expect(text(wrapper, 'slicer-confirm-print').text()).toBe('Add to the queue')
     expect(tid(wrapper, 'preprint-checklist').exists()).toBe(false)
+    expect(tid(wrapper, 'preprint-hint').exists()).toBe(false)
     expect(text(wrapper, 'slicer-confirm-print').attributes('disabled')).toBeUndefined()
     await text(wrapper, 'slicer-confirm-print').trigger('click')
     expect(wrapper.emitted('answer')).toEqual([[{ choice: 'print', plateClear: false }]])
