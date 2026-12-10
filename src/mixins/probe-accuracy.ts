@@ -2,7 +2,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import MaintenanceMixin from './maintenance'
 import type { ConsoleEntry } from '@/store/console/types'
 import { bedMiddle, parseProbeAccuracy, probeAccuracyScript, probeVerdict, type ProbeAccuracy } from '@/services/maintenance/model'
-import { meshSpan, readNoGo } from '@/services/control/safe-move'
+import { meshSpan, planMove, readNoGo } from '@/services/control/safe-move'
 import { M1_FULL_HEIGHT_SHAPES, M1_KEEP_OUT_SHAPES, M1_NOTCH_Z } from '@/services/control/notch-shape'
 import { EventBus } from '@/eventBus'
 import { plateCheckNeeded } from '@/services/jobs/plate'
@@ -57,6 +57,11 @@ export default class ProbeAccuracyMixin extends Mixins(MaintenanceMixin) {
     return bedMiddle(mesh?.mesh_min, mesh?.mesh_max, this.axisMin, this.axisMax)
   }
 
+  /** A refused probe move: the same warning other refused moves show, and nothing is sent. */
+  refuseProbe (reason: string) {
+    EventBus.$emit(reason, { type: 'warning' })
+  }
+
   async checkAccuracy () {
     if (!this.canCheck) return
     const target = this.maintenanceTarget
@@ -75,6 +80,7 @@ export default class ProbeAccuracyMixin extends Mixins(MaintenanceMixin) {
       return
     }
     let lift: number | undefined
+    let middle = this.middle
     if (noGo && !Number.isFinite(noGo.traverseZ)) {
       // A notch with no height (no_go_traverse_z missing or not above 0): there is no safe height to cross it at.
       EventBus.$emit('The printer’s notch height (no_go_traverse_z) could not be read, so the probe check will not move the head. Check [bed_mesh] in printer.cfg.', { type: 'warning' })
@@ -87,18 +93,29 @@ export default class ProbeAccuracyMixin extends Mixins(MaintenanceMixin) {
         EventBus.$emit('Home the printer first: the way to the middle of the bed passes the notch.', { type: 'warning' })
         return
       }
-      // Lift only if the head is below the crossing height (never lower it onto
-      // whatever is on the plate), sent in G-code coordinates.
+      // The moves sent are built FROM the planner's step, so what is checked and what is sent cannot drift apart.
       const printer = this.$store.state.printer.printer
-      const toolZ = Number(printer.toolhead?.position?.[2])
-      const gcodeZ = Number(printer.gcode_move?.gcode_position?.[2])
-      if (!Number.isFinite(toolZ) || !Number.isFinite(gcodeZ)) return
+      const head = (printer.toolhead?.position as number[] | undefined) ?? []
+      const gcodeHead = (printer.gcode_move?.gcode_position as number[] | undefined) ?? []
+      const toolZ = Number(head[2])
+      const offset = [0, 1, 2].map(i => Number(head[i]) - Number(gcodeHead[i]))
+      if (!Number.isFinite(Number(head[0])) || !Number.isFinite(Number(head[1])) || !Number.isFinite(toolZ) || !offset.every(Number.isFinite)) return this.refuseProbe('The head position is not known.')
       const clear = noGo.traverseZ + meshSpan(printer.bed_mesh)
-      if (toolZ < clear) lift = Math.round((clear - (toolZ - gcodeZ)) * 1000) / 1000
+      const limits = { min: this.axisMin.slice(0, 3) as [number, number, number], max: this.axisMax.slice(0, 3) as [number, number, number] }
+      // The target is at the crossing height or the head's own height, whichever is higher: never lowered onto the plate.
+      const plan = planMove(
+        { x: Number(head[0]), y: Number(head[1]), z: toolZ },
+        { x: this.middle[0] + offset[0], y: this.middle[1] + offset[1], z: Math.max(toolZ, clear) },
+        noGo, limits, meshSpan(printer.bed_mesh), true, true
+      )
+      if (!plan.ok) return this.refuseProbe(plan.reason)
+      const step = plan.steps[0]
+      if (plan.steps.length !== 1 || plan.lifted || step.X === undefined || step.Y === undefined || step.Z === undefined) return this.refuseProbe('The way to the middle of the bed could not be planned safely, so the probe check will not move the head.')
+      const round = (v: number) => Math.round(v * 1000) / 1000
+      // Sent in G-code coordinates: a lift to the planned height (only when the head is below it), then across at that height.
+      if (step.Z > toolZ) lift = round(step.Z - offset[2])
+      middle = [round(step.X - offset[0]), round(step.Y - offset[1])]
     }
-    // Known gap (KAN-9225 review): the script lifts to the crossing height and travels to the bed middle without asking
-    // the planner about the full-height outcrop (x 94-138, y 0-11), so the path is judged only against the notch. Route it
-    // through planMove with the head's real limits when this check is next touched.
-    this.sendGcode(probeAccuracyScript(this.allHomed, this.middle, lift), this.$waits.onProbeAccuracy)
+    this.sendGcode(probeAccuracyScript(this.allHomed, middle, lift), this.$waits.onProbeAccuracy)
   }
 }
