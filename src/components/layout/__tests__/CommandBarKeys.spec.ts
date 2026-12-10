@@ -178,7 +178,9 @@ describe('palette keyboard (Storyboard v3 frame 2.13)', () => {
     await new Promise(resolve => setTimeout(resolve))
     expect(dispatch).toHaveBeenCalledWith('config/setAppearance', { mode: 'dark' })
     const add = await opened('add')
-    expect(add.wrapper.find('[data-tid=command-add-printer]').exists()).toBe(true)
+    // In v3 Control the palette's Add a printer is replaced by Don’t see your printer? (frames 2.1/2.1c, R-134).
+    expect(add.wrapper.find('[data-tid=command-find-printer]').exists()).toBe(true)
+    expect(add.wrapper.find('[data-tid=command-add-printer]').exists()).toBe(false)
   })
 
   it('says so when nothing matches, and the older palette keeps its own footer', async () => {

@@ -49,7 +49,7 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
   const menu = page.getByTestId('card-menu')
   await expect(menu).toBeVisible()
   await expect(menu.getByRole('menuitem')).toHaveText([
-    /Open/, /Pause/, /Share…/, /Rename/, /Move to bench…/, /Link to my account/, /Connect locally/, /Connect over Bluetooth/, /Show on network/, /Connection/, /Remove from Control/
+    /Open/, /Pause/, /Stop print…/, /Share…/, /Rename/, /Move to bench…/, /Link to my account/, /Connect locally/, /Connect over Bluetooth/, /Show on network/, /Connection/, /Remove from Control/
   ])
   if (!phone(page)) {
     const elapsed = await page.evaluate(() => {
@@ -175,6 +175,23 @@ test('R-123/R-109 one still per theme, never stretched', async ({ page, account,
   }
 })
 
+test('2.18 route icons sit under the status, nowhere else on the card, and there is no limited badge', async ({ page, account }) => {
+  account.printers.push({
+    id: 'relay-m1', name: 'Relay M1', model: 'M1', state: 'idle', shared: false, online: true, last_seen: Math.floor(Date.now() / 1000)
+  })
+  await home(page)
+  await expect(cards(page)).toHaveCount(2)
+  for (const card of await cards(page).all()) {
+    await expect(card.locator('.hcard__media [data-tid^="route-icon"]')).toHaveCount(0)
+    const icons = card.locator('.hcard__meta [data-tid^="route-icons-"]')
+    await expect(icons).toHaveCount(1)
+    const status = (await card.getByTestId('card-detail').boundingBox())!
+    const routes = (await icons.boundingBox())!
+    expect(routes.y).toBeGreaterThanOrEqual(status.y + status.height - 1)
+    await expect(card.getByText(/limited/i)).toHaveCount(0)
+  }
+})
+
 test('2.18 no connection legend with a LAN printer and a cloud printer', async ({ page, account }) => {
   account.printers.push({
     id: 'relay-m1',
@@ -186,6 +203,7 @@ test('2.18 no connection legend with a LAN printer and a cloud printer', async (
     last_seen: Math.floor(Date.now() / 1000)
   })
   await home(page)
+  await expect(page.locator('.hcard').first()).toBeVisible()
   await expect(page.getByTestId('connection-legend')).toHaveCount(0)
 })
 
@@ -288,7 +306,7 @@ test.describe('printer-served home', () => {
     await page.goto('/')
     await ready(page)
     await expect(page.locator('.hcard')).toHaveCount(0)
-    await expect(page.getByTestId('printing-now')).toBeVisible()
+    await expect(page.getByTestId('printing-now')).toHaveCount(0)
     await expect(page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })).toBeVisible()
   })
 })

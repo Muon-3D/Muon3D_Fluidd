@@ -1,7 +1,7 @@
 import { shortDuration } from '@/util/short-duration'
-import type { PrinterTile, TileGroup, TileJob, TileTone } from './model'
+import { isNewCard, type PrinterTile, type TileGroup, type TileJob, type TileTone } from './model'
 
-export type GridFilter = 'all' | 'printing' | 'finishing' | 'attention' | 'idle' | 'offline'
+export type GridFilter = 'all' | 'printing' | 'attention' | 'idle' | 'offline' | 'new'
 
 export interface StripItem {
   id: GridFilter;
@@ -12,14 +12,6 @@ export interface StripItem {
 
 export interface StatusStripModel {
   items: StripItem[];
-  finishingKeys: Set<string>;
-}
-
-export interface BenchGroup {
-  id: string;
-  name: string;
-  tiles: PrinterTile[];
-  editable: boolean;
 }
 
 export interface FinishClockData {
@@ -29,14 +21,11 @@ export interface FinishClockData {
   title: string;
 }
 
-/** Printers with <= 30 min left count as finishing soon when multiple prints run. */
-export const FINISHING_SOON_SEC = 30 * 60
-
 export const NOZZLE_HEAT_MAX = 300
 export const PLATE_HEAT_MAX = 120
 
 /** "14 min" or "2 h 5 min", used by the top strip and finish-clock tooltip. */
-export function formatFinishMinutes (seconds: number): string {
+function formatFinishMinutes (seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60))
   if (minutes < 60) return `${minutes} min`
   const hours = Math.floor(minutes / 60)
@@ -62,42 +51,33 @@ export function isNeedsAttention (tile: Pick<PrinterTile, 'state'>): boolean {
   return tile.state === 'error' || tile.state === 'paused' || tile.state === 'locked'
 }
 
+/** The clock time a print finishes, "15:47", from the seconds left. */
+export function formatDoneClock (secondsLeft: number, nowMs: number = Date.now()): string {
+  return new Date(nowMs + secondsLeft * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+}
+
 /**
- * Top strip items above the printer grid (V3-SPEC §1.6):
- * e.g. "All · 7", "2 printing", "1 finishing in 14 min", "1 needs attention", "3 idle", "1 offline".
+ * Top strip items above the printer grid and list (storyboard v3, frame 2.1):
+ * "All · 3", "1 printing · done 15:47", "1 idle", "1 offline". The printing chip
+ * says when the first print finishes; there is no separate "finishing" chip.
  */
-export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
+export function buildStatusStrip (tiles: PrinterTile[], nowMs: number = Date.now()): StatusStripModel {
   const printing = tiles.filter(t => t.state === 'printing')
   const timed = printing.filter(t => t.job?.secondsLeft != null && t.job.secondsLeft > 0)
-  const soon = timed.filter(t => (t.job!.secondsLeft!) <= FINISHING_SOON_SEC)
-  let finishing: PrinterTile[] = []
-  if (soon.length) {
-    finishing = soon
-  } else if (timed.length) {
-    const minSec = Math.min(...timed.map(t => t.job!.secondsLeft!))
-    finishing = timed.filter(t => t.job!.secondsLeft === minSec)
-  }
-  const finishingKeys = new Set(finishing.map(t => t.key))
-
   const attention = tiles.filter(isNeedsAttention)
   const idle = tiles.filter(t => t.state === 'ready')
   const offline = tiles.filter(t => t.state === 'offline' || t.state === 'unreachable')
+  // A printer nobody has set up is not yet one of yours: "All" leaves it out and "n new" counts it (frame 2.22a).
+  const fresh = tiles.filter(isNewCard)
+  const mine = tiles.length - fresh.length
 
   const items: StripItem[] = [
-    { id: 'all', label: `All · ${tiles.length}`, count: tiles.length, tone: 'all' }
+    { id: 'all', label: `All · ${mine}`, count: mine, tone: 'all' }
   ]
 
   if (printing.length) {
-    items.push({ id: 'printing', label: `${printing.length} printing`, count: printing.length, tone: 'run' })
-  }
-  if (finishing.length) {
-    const minSec = Math.min(...finishing.map(t => t.job!.secondsLeft!))
-    items.push({
-      id: 'finishing',
-      label: `${finishing.length} finishing in ${formatFinishMinutes(minSec)}`,
-      count: finishing.length,
-      tone: 'run'
-    })
+    const done = timed.length ? ` · done ${formatDoneClock(Math.min(...timed.map(t => t.job!.secondsLeft!)), nowMs)}` : ''
+    items.push({ id: 'printing', label: `${printing.length} printing${done}`, count: printing.length, tone: 'run' })
   }
   if (attention.length) {
     items.push({
@@ -113,87 +93,39 @@ export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
   if (offline.length) {
     items.push({ id: 'offline', label: `${offline.length} offline`, count: offline.length, tone: 'off' })
   }
+  if (fresh.length) {
+    items.push({ id: 'new', label: `${fresh.length} new`, count: fresh.length, tone: 'info' })
+  }
 
-  return { items, finishingKeys }
+  return { items }
 }
 
 /** True when a tile matches the active status strip filter. */
-export function matchesStatusFilter (
-  tile: PrinterTile,
-  filter: GridFilter,
-  finishingKeys?: ReadonlySet<string>
-): boolean {
+export function matchesStatusFilter (tile: PrinterTile, filter: GridFilter): boolean {
   switch (filter) {
     case 'all': return true
     case 'printing': return tile.state === 'printing'
-    case 'finishing':
-      if (finishingKeys) return finishingKeys.has(tile.key)
-      return tile.state === 'printing' && tile.job?.secondsLeft != null && tile.job.secondsLeft > 0
     case 'attention': return isNeedsAttention(tile)
     case 'idle': return tile.state === 'ready'
     case 'offline': return tile.state === 'offline' || tile.state === 'unreachable'
+    case 'new': return isNewCard(tile)
   }
 }
 
 /**
- * Group printers into benches by location when a location is known, else into one group.
- * Location is read from `tile.location` (when available) or `tile.groupName`.
+ * Whether the status strip is shown. With nothing saved it still shows for printers that have answered (frame 2.14),
+ * but not when the only printers nearby are New cards: they speak for themselves (cos call, KAN-9303).
  */
-export function groupPrintersIntoBenches (
-  tiles: PrinterTile[],
-  fallbackName = 'Printers'
-): BenchGroup[] {
-  if (!tiles.length) return []
-
-  const locationOf = (tile: PrinterTile): string | null => {
-    const raw = (tile.location ?? tile.groupName ?? '').trim()
-    return raw || null
-  }
-
-  const located = new Map<string, PrinterTile[]>()
-  const unlocated: PrinterTile[] = []
-
-  for (const tile of tiles) {
-    const loc = locationOf(tile)
-    if (loc) {
-      const list = located.get(loc)
-      if (list) list.push(tile)
-      else located.set(loc, [tile])
-    } else {
-      unlocated.push(tile)
-    }
-  }
-
-  if (!located.size) {
-    return [{ id: 'all', name: fallbackName, tiles: unlocated, editable: false }]
-  }
-
-  const benches: BenchGroup[] = []
-  let index = 0
-  for (const [name, list] of located.entries()) {
-    benches.push({
-      id: `bench-${++index}`,
-      name,
-      tiles: list,
-      editable: false
-    })
-  }
-  if (unlocated.length) {
-    benches.push({
-      id: 'bench-other',
-      name: 'Other',
-      tiles: unlocated,
-      editable: false
-    })
-  }
-  return benches
+export function showStatusStrip (savedCount: number, discoveryFirst: boolean, tiles: PrinterTile[]): boolean {
+  if (savedCount === 0 && tiles.length > 0 && tiles.every(isNewCard)) return false
+  return savedCount > 0 || discoveryFirst
 }
 
 /** Collects every unique printer tile shown across a PrintersPage's sections for strip counting. */
 export function stripCandidateTiles (
   groups: TileGroup[],
-  offline: PrinterTile[],
-  other: PrinterTile[]
+  other: PrinterTile[],
+  found: PrinterTile[] = []
 ): PrinterTile[] {
   const seen = new Set<string>()
   const out: PrinterTile[] = []
@@ -206,8 +138,8 @@ export function stripCandidateTiles (
   for (const g of groups) {
     for (const tile of g.tiles) add(tile)
   }
-  for (const tile of offline) add(tile)
   for (const tile of other) add(tile)
+  for (const tile of found) if (isNewCard(tile)) add(tile)
   return out
 }
 
@@ -259,18 +191,17 @@ export function finishClockData (job: TileJob | null | undefined): FinishClockDa
   }
 }
 
-export type PrintersViewMode = 'cards' | 'list' | 'bench'
+export type PrintersViewMode = 'cards' | 'list'
 
-/** Parse `?view=grid|list|bench` into the page's view mode (or null if absent/invalid). */
+/** Parse `?view=grid|list` into the page's view mode (or null if absent/invalid). */
 export function parseViewQuery (raw: unknown): PrintersViewMode | null {
   const value = Array.isArray(raw) ? raw[0] : raw
   if (value === 'grid' || value === 'cards') return 'cards'
   if (value === 'list') return 'list'
-  if (value === 'bench') return 'bench'
   return null
 }
 
 /** Serialise the page's view mode into the `?view=` query value. */
-export function viewToQuery (view: PrintersViewMode): 'grid' | 'list' | 'bench' {
+export function viewToQuery (view: PrintersViewMode): 'grid' | 'list' {
   return view === 'cards' ? 'grid' : view
 }

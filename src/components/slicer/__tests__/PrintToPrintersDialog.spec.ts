@@ -90,10 +90,8 @@ function makeTile (id: string, name: string, entryOverrides: Partial<DirectoryEn
 
 function makePage (tiles: PrinterTile[]): PrintersPage {
   return {
-    printingNow: [],
     groups: [{ id: 'g1', name: 'Printers', tiles, summary: 'All ready', summaryTone: 'ok', editable: false }],
     found: [],
-    offline: [],
     other: [],
     counts: { printers: tiles.length, printing: 0, ready: tiles.length, needsYou: 0, offline: 0, found: 0 },
     welcome: false
@@ -256,6 +254,38 @@ describe('PrintToPrintersDialog', () => {
     walnutShouldFail = false
     await wrapper.find('[data-tid="result-retry"]').trigger('click')
     await vi.waitFor(() => expect(vm.rows[1].result?.outcome).toBe('started'))
+
+    wrapper.destroy()
+  })
+
+  it('never selects or sends to an offline printer (it stays in its group, labelled Offline)', async () => {
+    const ready = makeTile('1', 'Boxwood')
+    const offline = { ...makeTile('2', 'Walnut'), state: 'offline' as const, tone: 'off' as const, label: 'Offline' }
+    const resolved: string[] = []
+    const sendDeps: SendDeps = {
+      resolveRoute: (entry) => {
+        resolved.push(entry.key)
+        return makeRoute()
+      }
+    }
+    const pageState = Vue.observable({ page: makePage([ready, offline]) })
+    const wrapper = mountDialog({ sendDeps, pageState })
+    const vm = wrapper.vm as any
+
+    expect(vm.pickabilityFor(offline)).toEqual({ ok: false, reason: 'Offline' })
+    vm.toggleKey(offline.key)
+    expect(vm.selectedKeys).toEqual([])
+
+    // Select all ready skips it too.
+    vm.toggleSelectAllReady()
+    expect(vm.selectedKeys).toEqual([ready.key])
+
+    // Even if it was forced into the selection, sending skips it.
+    vm.selectedKeys = [offline.key, ready.key]
+    vm.plateClear = true
+    await vm.startSend()
+    await vi.waitFor(() => expect(vm.stage).toBe('results'))
+    expect(resolved).toEqual([ready.key])
 
     wrapper.destroy()
   })

@@ -44,8 +44,9 @@ async function foundPrinterOfAnotherAccount (page: Page, entry: 'open' | 'protec
 async function foundTile (page: Page) {
   await page.goto('/')
   await ready(page)
-  await page.getByTestId('view-bench').click()
-  const tile = page.getByTestId('found').locator('[data-tid^="printer-tile-"]').first()
+  // The list view shows found printers as rows with their actions in the open.
+  await page.getByTestId('view-list').click()
+  const tile = page.getByTestId('found').getByTestId('found-list').locator('> *').first()
   await expect(tile).toContainText('Larch', { timeout: 30_000 })
   return tile
 }
@@ -56,14 +57,14 @@ test.describe('signed in', () => {
   test('an Open printer linked to another account offers no Ask for access', async ({ page }) => {
     await foundPrinterOfAnotherAccount(page, 'open')
     const tile = await foundTile(page)
-    await expect(tile.getByTestId('bench-action-ask')).toHaveCount(0)
+    await expect(tile.getByTestId('found-ask')).toHaveCount(0)
     await expect(page.getByText('Ask for access')).toHaveCount(0)
   })
 
   test('control: a protected printer linked to another account keeps Ask its owner', async ({ page }) => {
     await foundPrinterOfAnotherAccount(page, 'protected')
     const tile = await foundTile(page)
-    await expect(tile.getByTestId('bench-action-ask')).toHaveText('Ask its owner')
+    await expect(tile.getByTestId('found-ask')).toHaveText('Ask for access')
   })
 })
 
