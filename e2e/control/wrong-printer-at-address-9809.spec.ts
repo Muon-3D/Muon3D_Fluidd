@@ -75,9 +75,16 @@ test('a click on Newt where Smew now answers stops with a plain line; Smew, save
 // opens exactly as before. Only a printer that says it is another one is stopped.
 for (const status of [404, 401] as const) {
   test(`a printer whose identity read answers ${status} still opens, with no mismatch line`, async ({ page }) => {
-    // The first read is Control's check before it opens the printer; the page's own later reads get a plain 404.
+    // Control's check is the one raw `fetch` read of the printer's identity before it opens it: that read gets `status`.
+    // The page's own later reads (its client, XHR) get a plain 404: a 401 given to those would be the printer asking for
+    // a sign-in, which is the page's usual behaviour and not what this proves. Which read comes first on a busy runner is
+    // not ours to rely on, so the answer follows the kind of request, not the order.
     let asked = 0
-    await page.route(`${B}/server/muon/identity`, r => r.fulfill({ status: asked++ === 0 ? status : 404, json: { error: { message: 'no' } }, headers: { 'access-control-allow-origin': '*' } }))
+    await page.route(`${B}/server/muon/identity`, r => {
+      const isCheck = r.request().resourceType() === 'fetch' && r.request().method() === 'GET' && asked === 0
+      if (r.request().method() === 'GET') asked++
+      return r.fulfill({ status: isCheck ? status : 404, json: { error: { message: 'no' } }, headers: { 'access-control-allow-origin': '*' } })
+    })
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false, apiUrl: A })
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false, apiUrl: B })
     await page.goto('/')
@@ -94,7 +101,10 @@ for (const status of [404, 401] as const) {
     await goToAllPrinters(page)
     await page.getByTestId('view-grid').click()
     await page.getByRole('link', { name: `Open ${NEWT.name}`, exact: true }).click()
-    await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true })
+    // On a failure say where the page ended up, so a CI log alone shows it.
+    await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true }).catch(async error => {
+      throw new Error(`${error.message}\nwhere: ${JSON.stringify(await where(page))}\nreads asked: ${asked}\npage: ${(await page.locator('body').innerText()).slice(0, 600)}`)
+    })
     await expect(page.getByText(DIFFERENT)).toHaveCount(0)
   })
 }
