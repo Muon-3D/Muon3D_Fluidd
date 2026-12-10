@@ -167,6 +167,9 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
   // The cookie check and appInit run independently: even a stalled console
   // must not hold up mounting the app. initCloud adopts its result later.
   const sessionCheck = checkCentralSession()
+  // KAN-9701: the saved browser-only printers are read in step with appInit, so a database that does not answer
+  // (the first read gives up after 0.3 s, then keeps trying in the background) adds almost nothing to the mount.
+  const savedPrinters = import('./services/foreign-printers/load').then(load => load.startFirstRead()).catch(() => null)
   prefetchFirstPages()
   appInit()
     .then(async (config: InitConfig) => {
@@ -185,7 +188,7 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
             // An address that named one of them was waiting for it.
             const wanted = router.currentRoute?.params?.printer
             if (wanted && printerPagesState.missing === wanted) openPrinterAt(wanted).catch(() => {})
-          })
+          }, undefined, savedPrinters)
         }
       } catch (e) {
         consola.debug('Could not load browser-only printers', e)
