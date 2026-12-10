@@ -122,7 +122,10 @@ test('the page is Printers: a title, Grid / List and the Bluetooth icon, and Box
   await expect(page.getByRole('heading', { name: 'Printing now' })).toHaveCount(0)
   await expect(page.locator('[data-tid^="group-"]').filter({ hasText: 'Boxwood' })).toHaveCount(1)
   await page.getByTestId('view-list').click()
-  await expect(page.locator('[data-tid^="group-"]').filter({ hasText: 'Boxwood' })).toHaveCount(1)
+  // The list is one table with no group sections (frame 2.10): the Bench column names the place.
+  await expect(page.getByTestId('home-list')).toBeVisible()
+  await expect(page.locator('[data-tid^="group-"]')).toHaveCount(0)
+  await expect(page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })).toHaveCount(1)
 })
 
 test('the status chips say "N printing · done HH:MM" and filter the printers', async ({ page }) => {
@@ -450,10 +453,12 @@ test.describe('signed in', () => {
     await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)], [{ id: 'g1', name: 'Classroom', printers: ['p-pine'] }])
     await openPrinters(page)
     await page.getByTestId('view-list').click()
-    const row = page.getByTestId('group-g1').getByTestId('printer-tile-cloud:p-pine')
+    const row = page.getByTestId('printer-tile-cloud:p-pine')
     await expect(row).toContainText('Offline')
     await expect(row).toHaveClass(/tile--offline/)
-    await expect(page.getByTestId('group-g1')).toContainText('Classroom')
+    await expect(row.locator('.hrow__job')).toHaveCSS('opacity', '0.6')
+    await expect(row).toContainText('Classroom')
+    await expect(page.locator('[data-tid^="group-"]')).toHaveCount(0)
     await expect(page.getByTestId('offline')).toHaveCount(0)
   })
 
@@ -474,8 +479,9 @@ test.describe('signed in', () => {
     expect(grid[1].x).toBeGreaterThan(grid[0].x + grid[0].width - 4)
     await page.getByTestId('view-list').click()
     await expect(page.getByTestId('view-list')).toHaveAttribute('aria-pressed', 'true')
-    await expect(group.getByTestId('printer-tile-cloud:p-cedar')).toBeVisible()
-    const rows = await boxes('[data-tid="group-g1"] [data-tid="printer-tile-cloud:{id}"]')
+    await expect(page.getByTestId('home-list').getByTestId('printer-tile-cloud:p-cedar')).toBeVisible()
+    await expect(page.getByTestId('group-g1')).toHaveCount(0)
+    const rows = await boxes('[data-tid="home-list"] [data-tid="printer-tile-cloud:{id}"]')
     expect(Math.abs(rows[0].x - rows[1].x)).toBeLessThan(4)
     expect(rows[1].y).toBeGreaterThan(rows[0].y + rows[0].height - 4)
     expect(rows[0].height).toBeLessThan(grid[0].height)

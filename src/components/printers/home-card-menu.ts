@@ -16,6 +16,13 @@ export type HomeCardMenuActionId =
   | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
   | 'link' | 'ask' | 'connect-local' | 'connect-cloud' | 'connect-bluetooth' | 'retry-bluetooth'
 
+/** Every action the menu can emit: the cards and the list rows listen for these. */
+export const HOME_CARD_ACTIONS: HomeCardMenuActionId[] = [
+  'open', 'pause', 'resume', 'stop', 'start', 'share', 'rename', 'move',
+  'details', 'connection', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
+  'connect-local', 'connect-cloud', 'connect-bluetooth', 'retry-bluetooth'
+]
+
 export interface HomeCardMenuAction {
   id: HomeCardMenuActionId
   icon: string

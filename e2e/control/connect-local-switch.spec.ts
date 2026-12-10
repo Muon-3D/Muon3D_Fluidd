@@ -90,7 +90,7 @@ test.describe('Connect locally', () => {
         await expect(page).toHaveURL(/\/boxwood-367a$/)
         await goToAllPrinters(page)
         await page.getByTestId('view-list').click()
-        await expect(page.locator('.tile').filter({ hasText: /Boxwood/i })).toContainText('Connected locally')
+        await expect(page.locator('tr[data-tid^="printer-tile-"]').filter({ hasText: /Boxwood/i })).toContainText('Connected locally')
       })
     }
   })
