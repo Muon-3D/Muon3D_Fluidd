@@ -210,7 +210,7 @@ export default defineComponent({
       codeError.value = ''
       issue.value = null
       try {
-        const answer = await redeemCode(current.value.requestId, code)
+        const answer = await redeemCode(current.value.requestId, code, current.value.pollProof)
         if (!mounted) return
         stopPolling()
         if (answer.kind === 'mfa') emit('mfa', answer.token)

@@ -26,6 +26,17 @@ it('turns a 403 with an mfa_token into an mfa answer and rethrows other failures
   await expect(redeemCode('r1', '000000')).rejects.toMatchObject({ status: 401, code: 'code_invalid' })
 })
 
+it('sends the poll proof with the code, so the console may say why it failed', async () => {
+  const fetchMock = stub(403, { error: 'two-step', mfa_required: true, mfa_token: 'm1' })
+  await redeemCode('r1', '123456', 'p1')
+  const init = (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1]
+  expect((init.headers as Record<string, string>)['Muon-Poll-Proof']).toBe('p1')
+  expect((init.headers as Record<string, string>)['Content-Type']).toBe('application/json')
+  await redeemCode('r1', '123456')
+  const bare = (fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1]
+  expect((bare.headers as Record<string, string>)['Muon-Poll-Proof']).toBeUndefined()
+})
+
 it('sends the poll proof as a header and the request id in the query', async () => {
   const fetchMock = stub(200, { state: 'used' })
   expect(await linkStatus({ requestId: 'a b', pollProof: 'p1' })).toBe('used')
