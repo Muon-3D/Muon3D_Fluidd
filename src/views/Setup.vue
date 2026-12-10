@@ -56,7 +56,7 @@
       <!-- S0: no footer until the printer answers. -->
       <setup-step-card
         v-else-if="screen === 'S0'"
-        :title="$t('app.muon.setup.connecting.title').toString()"
+        :title="$t(preparing ? 'app.muon.setup.connecting.preparing' : 'app.muon.setup.connecting.title').toString()"
         :sub="waitedLong ? $t('app.muon.setup.connecting.stay_on_wifi', { ssid: hotspotSsid }).toString() : ''"
         data-tid="setup-connecting"
       >
@@ -151,6 +151,11 @@ export default class Setup extends Vue {
 
   get unavailable (): boolean {
     return setupState.unavailable
+  }
+
+  /** The printer says `pending`: it is preparing, which is not an error. */
+  get preparing (): boolean {
+    return setupState.pendingSince !== null && !setupState.state
   }
 
   get screen (): ScreenId {

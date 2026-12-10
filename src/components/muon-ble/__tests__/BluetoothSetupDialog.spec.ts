@@ -203,8 +203,8 @@ describe('setup over Bluetooth from the hosted page', () => {
       const sessions: Array<ReturnType<typeof session>> = []
       const connector = vi.fn(async (): Promise<BleSetupResult> => {
         const s = session()
-        s.result.ok && ((s.result.session as any).state = { ...copy(newState), state: sessions.length % 2 ? 'unknown' : 'pending' })
-        ;(s.result as any).session.transport.fetch = vi.fn(async () => new Response(JSON.stringify({ result: { state: 'pending' } }), { status: 200 }))
+        s.result.ok && ((s.result.session as any).state = { ...copy(newState), state: 'unknown' })
+        ;(s.result as any).session.transport.fetch = vi.fn(async () => new Response(JSON.stringify({ result: { state: 'unknown' } }), { status: 200 }))
         sessions.push(s)
         return s.result
       })
@@ -231,6 +231,39 @@ describe('setup over Bluetooth from the hosted page', () => {
       expect(tid(wrapper, 'setup-ble-lost').exists()).toBe(false)
       expect(tid(wrapper, 'setup-ble-failed').exists()).toBe(true)
       wrapper.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps redialling for 11 minutes while pending, never failing early; closing the dialog aborts the connect', async () => {
+    vi.useFakeTimers()
+    try {
+      const signals: AbortSignal[] = []
+      const sessions: Array<ReturnType<typeof session>> = []
+      const connector = vi.fn(async (_printer: unknown, opts?: { signal?: AbortSignal }): Promise<BleSetupResult> => {
+        if (opts?.signal) signals.push(opts.signal)
+        const s = session()
+        ;(s.result as any).session.state = { ...copy(newState), state: 'pending' }
+        ;(s.result as any).session.transport.fetch = vi.fn(async () => new Response(JSON.stringify({ result: { state: 'pending' } }), { status: 200 }))
+        sessions.push(s)
+        return s.result
+      })
+      const wrapper = mount(connector as never)
+      await vi.advanceTimersByTimeAsync(0)
+      await (wrapper.vm as any).theyMatch()
+      for (let t = 0; t < 11 * 60; t += 5) {
+        sessions[sessions.length - 1].drop()
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(tid(wrapper, 'setup-ble-lost').exists()).toBe(false)
+        expect(tid(wrapper, 'setup-ble-failed').exists()).toBe(false)
+      }
+      expect(connector.mock.calls.length).toBeGreaterThan(10)
+      // Closing the dialog aborts the attempt in hand, so a waiting connect releases the link.
+      const last = signals[signals.length - 1]
+      expect(last.aborted).toBe(false)
+      wrapper.destroy()
+      expect(last.aborted).toBe(true)
     } finally {
       vi.useRealTimers()
     }

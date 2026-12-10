@@ -7,7 +7,7 @@
  * state through the main socket.
  */
 import Vue from 'vue'
-import { isUndecidedState } from './types'
+import { isPendingState, isUndecidedState, settleDeadline } from './types'
 import type { Security, SetupState, StepId } from './types'
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting'
@@ -103,6 +103,8 @@ export const setupState = Vue.observable({
    * is never held; the page asks again until it settles (KAN-1504).
    */
   undecidedSince: null as number | null,
+  /** When `pending` was first seen in the current undecided stretch: the printer is preparing, not failing. */
+  pendingSince: null as number | null,
   lostWrite: null as LostWrite | null,
   local: {
     clientId: typeof restoredLocal.clientId === 'string' ? restoredLocal.clientId : newClientId(),
@@ -144,7 +146,9 @@ export const applyState = (next: SetupState | null | undefined, opts: { fromGet?
   // `pending`, `unknown` or an unrecognised phase: not a state to hold or to
   // draw a screen from. The caller asks again; `undecidedSince` times it out.
   if (isUndecidedState(next)) {
-    setupState.undecidedSince ??= Date.now()
+    const now = Date.now()
+    setupState.undecidedSince ??= now
+    if (isPendingState(next)) setupState.pendingSince ??= now
     return false
   }
   if (!next || typeof next !== 'object' || typeof next.rev !== 'number') return false
@@ -153,6 +157,7 @@ export const applyState = (next: SetupState | null | undefined, opts: { fromGet?
   setupState.state = next
   setupState.unavailable = false
   setupState.undecidedSince = null
+  setupState.pendingSince = null
 
   // A lost write is settled by the next state: it arrived, or the page says
   // "That didn't reach Walnut".
@@ -169,6 +174,7 @@ export const resetSetupState = () => {
   setupState.lostWrite = null
   setupState.unavailable = false
   setupState.undecidedSince = null
+  setupState.pendingSince = null
 }
 
 export const setConnection = (status: ConnectionStatus, now = Date.now()) => {
@@ -207,3 +213,8 @@ export const clearDraft = () => {
     storage()?.removeItem(DRAFT_KEY)
   } catch { /* nothing to clear */ }
 }
+
+/** Whether the undecided stretch has outlasted its cap (pending 12 min, others 30 s). */
+export const undecidedExpired = (now = Date.now()): boolean =>
+  setupState.undecidedSince !== null &&
+  now >= settleDeadline(setupState.undecidedSince, setupState.pendingSince)

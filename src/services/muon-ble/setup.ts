@@ -20,8 +20,7 @@ import { browserEndpoint, IrohPrinter } from '@/services/muon-cloud/iroh'
 import { cloudState } from '@/services/muon-cloud/state'
 import { registerEndpointBusy } from '@/services/muon-cloud/endpoint-hooks'
 import { SETUP_PATH, type SetupTransport } from '@/services/muon-setup/client'
-import { SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS, isUndecidedState } from '@/services/muon-setup/types'
-import { SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS, isUndecidedState } from '@/services/muon-setup/types'
+import { PENDING_TIMEOUT_MS, SETTLE_TIMEOUT_MS, isPendingState, isUndecidedState, settleIntervalFor } from '@/services/muon-setup/types'
 import type { SetupState } from '@/services/muon-setup/types'
 import { openBleLink, takesBleLinks, type BleCapableEndpoint, type BleLinkHandle } from './link'
 import type { NearbyPrinter } from './nearby'
@@ -71,6 +70,8 @@ export interface ConnectForSetupOptions {
   log?: (line: string) => void;
   /** For tests: waits between reads while the state is undecided. */
   sleep?: (ms: number) => Promise<void>;
+  /** Aborted by the dialog on close or unmount: ends the wait and releases the link at once. */
+  signal?: AbortSignal;
 }
 
 const ENDPOINT_START_MS = 15_000
@@ -167,9 +168,28 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
     let state = await parse(answer)
     // `pending` (a migration is being decided), `unknown` (Aux is down) or a
     // value from the future: ask again, for a bounded time (KAN-1504).
-    const sleep = options.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)))
-    for (let waited = 0; answer.ok && isUndecidedState(state) && waited < SETTLE_TIMEOUT_MS; waited += SETTLE_INTERVAL_MS) {
-      await sleep(SETTLE_INTERVAL_MS)
+    // `pending` may last 12 minutes, anything else 30 s; `pending` arriving
+    // during an `unknown` stretch switches to the longer cap. Time is counted
+    // from the waits asked for, so a test's fake sleep needs no clock.
+    const signal = options.signal
+    const sleep = options.sleep ?? ((ms: number) => new Promise<void>(resolve => {
+      const timer = setTimeout(resolve, ms)
+      signal?.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+    }))
+    let waited = 0
+    let pendingFrom: number | null = null
+    for (;;) {
+      if (!answer.ok || !isUndecidedState(state)) break
+      if (isPendingState(state)) pendingFrom ??= waited
+      if (waited >= (pendingFrom !== null ? pendingFrom + PENDING_TIMEOUT_MS : SETTLE_TIMEOUT_MS)) break
+      const interval = settleIntervalFor(waited)
+      await sleep(interval)
+      waited += interval
+      // The dialog closed or hung up meanwhile: release the link now.
+      if (signal?.aborted) {
+        await hangUp()
+        return { ok: false, reason: 'unreachable', message: `Setting up ${name} was cancelled.` }
+      }
       answer = await transport.fetch(SETUP_PATH)
       if (answer.status === 401 || answer.status === 403) {
         await hangUp()

@@ -74,7 +74,7 @@ describe('setup state that is not decided yet (KAN-1504)', () => {
   })
 
   it('a state that never settles ends in the existing unavailable path, not a wrong screen', async () => {
-    answers = [{ state: 'pending' }]
+    answers = [{ state: 'unknown' }]
     make().start()
     await vi.advanceTimersByTimeAsync(SETTLE_TIMEOUT_MS + SETTLE_INTERVAL_MS * 2)
     expect(setupState.unavailable).toBe(true)
@@ -90,5 +90,66 @@ describe('setup state that is not decided yet (KAN-1504)', () => {
     expect(setupState.state).toBeNull()
     expect(applyState(copy(newState))).toBe(true)
     expect(setupState.undecidedSince).toBeNull()
+  })
+
+  it('pending for 11 minutes is "preparing", never an error, then complete', async () => {
+    answers = [{ state: 'pending' }]
+    make().start()
+    await vi.advanceTimersByTimeAsync(11 * 60 * 1000)
+    expect(setupState.unavailable).toBe(false)
+    expect(setupState.pendingSince).not.toBeNull()
+    expect(setupState.state).toBeNull()
+    answers = [copy(completeState)]
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(setupState.state?.state).toBe('complete')
+    expect(setupState.unavailable).toBe(false)
+    expect(setupState.pendingSince).toBeNull()
+  })
+
+  it('pending for over 12 minutes ends in the existing unavailable path', async () => {
+    answers = [{ state: 'pending' }]
+    make().start()
+    await vi.advanceTimersByTimeAsync(12 * 60 * 1000 + 10000)
+    expect(setupState.unavailable).toBe(true)
+  })
+
+  it('unknown for 31 s ends in the error path; pending arriving in the window switches to the long cap', async () => {
+    answers = [{ state: 'unknown' }]
+    make().start()
+    await vi.advanceTimersByTimeAsync(SETTLE_TIMEOUT_MS + 1000)
+    expect(setupState.unavailable).toBe(true)
+    client.stop()
+    resetSetupState()
+    answers = [{ state: 'unknown' }]
+    make().start()
+    await vi.advanceTimersByTimeAsync(20000)
+    answers = [{ state: 'pending' }]
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(setupState.unavailable).toBe(false)
+  })
+
+  it('unknown while a settled state is held keeps it and never goes unavailable; writes refuse after the cap', async () => {
+    answers = [copy(newState)]
+    make().start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(setupState.state?.state).toBe('new')
+    answers = [{ state: 'unknown' }]
+    await vi.advanceTimersByTimeAsync(SETTLE_TIMEOUT_MS * 3)
+    expect(setupState.state?.state).toBe('new')
+    expect(setupState.unavailable).toBe(false)
+    await expect(client.post('driver', {})).rejects.toMatchObject({ status: 503 })
+    answers = [copy(completeState)]
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(setupState.state?.state).toBe('complete')
+  })
+
+  it('stop() cancels the retry timer', async () => {
+    answers = [{ state: 'pending' }]
+    const c = make()
+    c.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
+    c.stop()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

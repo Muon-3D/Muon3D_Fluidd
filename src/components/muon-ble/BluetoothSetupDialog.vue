@@ -270,7 +270,7 @@ import type { NearbyPrinter } from '@/services/muon-ble/nearby'
 import { afterSetupRefusal } from '@/services/muon-ble/setupOffer'
 import { createSetupClient, type SetupClient } from '@/services/muon-setup/client'
 import { applyState, resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
-import { SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS } from '@/services/muon-setup/types'
+import { PENDING_TIMEOUT_MS, SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS } from '@/services/muon-setup/types'
 
 type Phase = 'connecting' | 'compare' | 'mismatch' | 'failed' | 'hotspot' | 'setup' | 'lost'
 
@@ -307,9 +307,12 @@ export default class BluetoothSetupDialog extends Vue {
   private session: BleSetupSession | null = null
   /** Bumped by every attempt, so a late answer from an earlier one is dropped. */
   private attempt = 0
-  /** When the link first dropped while the printer's state was still undecided (KAN-1504). */
-  private undecidedDropAt: number | null = null
+  /** When the printer's state was first undecided in this dialog, kept across redials (KAN-1504). */
+  private undecidedFrom: number | null = null
   private redialTimer: ReturnType<typeof setTimeout> | null = null
+  /** Cancels a connect that is still waiting for the printer to decide. */
+  private abort: AbortController | null = null
+  private pendingSeen = false
 
   get printerName (): string {
     return this.printer.display || this.printer.localName || 'Printer'
@@ -354,7 +357,9 @@ export default class BluetoothSetupDialog extends Vue {
     this.updateRestart = false
     this.phase = 'connecting'
     this.failure = null
-    const result = await this.connector(this.printer)
+    const abort = new AbortController()
+    this.abort = abort
+    const result = await this.connector(this.printer, { signal: abort.signal })
     if (attempt !== this.attempt) {
       if (result.ok) result.session.close()
       return
@@ -372,7 +377,14 @@ export default class BluetoothSetupDialog extends Vue {
     resetSetupState()
     setLocal({ droveSetup: false, changingWifi: false, joinRev: null })
     applyState(session.state, { fromGet: true })
-    if (setupState.undecidedSince === null) this.undecidedDropAt = null
+    if (setupState.undecidedSince === null) {
+      this.undecidedFrom = null
+      this.pendingSeen = false
+    } else {
+      // Kept from the first undecided answer: a redial never restarts the cap.
+      this.undecidedFrom ??= Date.now()
+      if (setupState.pendingSince !== null) this.pendingSeen = true
+    }
     const client = createSetupClient({ transport: session.transport, overBluetooth: true })
     this.client = client
     // Reads only, every 2 s: they carry the code to the printer's screen.
@@ -409,11 +421,13 @@ export default class BluetoothSetupDialog extends Vue {
       return
     }
     // `pending` or `unknown` is not "lost": the printer has not decided yet.
-    // Dial again every SETTLE_INTERVAL_MS, and after SETTLE_TIMEOUT_MS take the
+    // Dial again every SETTLE_INTERVAL_MS, and after 30 s (12 min for pending) take the
     // ordinary "couldn't reach" path.
     if (setupState.undecidedSince !== null) {
-      this.undecidedDropAt ??= Date.now()
-      if (Date.now() - this.undecidedDropAt < SETTLE_TIMEOUT_MS) {
+      this.undecidedFrom ??= Date.now()
+      if (setupState.pendingSince !== null) this.pendingSeen = true
+      const cap = this.pendingSeen ? PENDING_TIMEOUT_MS : SETTLE_TIMEOUT_MS
+      if (Date.now() - this.undecidedFrom < cap) {
         this.redialTimer = setTimeout(() => { this.redialTimer = null; this.connect() }, SETTLE_INTERVAL_MS)
         return
       }
@@ -426,6 +440,8 @@ export default class BluetoothSetupDialog extends Vue {
 
   async hangUp () {
     this.attempt++
+    this.abort?.abort()
+    this.abort = null
     if (this.redialTimer !== null) clearTimeout(this.redialTimer)
     this.redialTimer = null
     this.client?.stop()
