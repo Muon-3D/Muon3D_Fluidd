@@ -14,11 +14,22 @@ interface StoredSecret {
 
 type StoredKey = { id: 'main', key: CryptoKey }
 
+/** KAN-9701: a read waits this long for the database before it counts it as not answering. */
+export const DB_OPEN_TIMEOUT_MS = 1000
+/** Writes, and the reads a person waits on (credentials), wait longer: a slow device must not fail every add. */
+export const DB_WRITE_TIMEOUT_MS = 10000
+
 let database: Promise<IDBDatabase> | null = null
 
-function openDatabase (): Promise<IDBDatabase> {
+/**
+ * The one open of the database, kept alive however long it takes: callers wait on it for as long as they choose
+ * (`openDatabase`), and one that answers late is still used. A blocked or failed open is dropped, so the next
+ * caller starts a new one. Every connection closes on versionchange so this tab never blocks another's upgrade.
+ */
+function connect (): Promise<IDBDatabase> {
   if (database) return database
-  database = new Promise((resolve, reject) => {
+  const opening: Promise<IDBDatabase> = new Promise<IDBDatabase>((resolve, reject) => {
+    const drop = () => { if (database === opening) database = null }
     const request = indexedDB.open(DB_NAME, DB_VERSION)
     request.onupgradeneeded = () => {
       const db = request.result
@@ -26,10 +37,34 @@ function openDatabase (): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains('secrets')) db.createObjectStore('secrets', { keyPath: 'ref' })
       if (!db.objectStoreNames.contains('keys')) db.createObjectStore('keys', { keyPath: 'id' })
     }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(request.error)
+    request.onblocked = () => { drop(); reject(new Error('The browser-only printers database is blocked by another tab')) }
+    request.onsuccess = () => {
+      const db = request.result
+      db.onversionchange = () => { db.close(); drop() }
+      // This open was given up on (blocked): do not keep a connection nobody uses.
+      if (database !== opening) { db.close(); reject(new Error('The browser-only printers database open was dropped')); return }
+      resolve(db)
+    }
+    request.onerror = () => { drop(); reject(request.error ?? new Error('Could not open the browser-only printers database')) }
   })
-  return database
+  database = opening
+  opening.catch(() => {})
+  return opening
+}
+
+/** Rejects if `work` has not settled in `ms`; `work` itself is left to finish. */
+function within<T> (work: Promise<T>, ms: number, what: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms)
+    work.then(
+      value => { clearTimeout(timer); resolve(value) },
+      error => { clearTimeout(timer); reject(error) }
+    )
+  })
+}
+
+function openDatabase (timeoutMs: number = DB_WRITE_TIMEOUT_MS): Promise<IDBDatabase> {
+  return within(connect(), timeoutMs, 'Opening the browser-only printers database')
 }
 
 function requestValue<T> (request: IDBRequest<T>): Promise<T> {
@@ -64,9 +99,24 @@ function transactionDone (tx: IDBTransaction): Promise<void> {
 const hasCredentials = (credentials: ForeignCredentials | null): credentials is ForeignCredentials =>
   !!credentials && Object.values(credentials).some(Boolean)
 
+/**
+ * The saved browser-only printers, or null when the database did not answer (in time, or at all): a database that
+ * answers with nothing is [], which is not the same.
+ */
+export async function readForeign (timeoutMs: number = DB_OPEN_TIMEOUT_MS): Promise<ForeignPrinterRecord[] | null> {
+  try {
+    return await within((async () => {
+      const db = await connect()
+      return await requestValue(db.transaction('printers', 'readonly').objectStore('printers').getAll()) as ForeignPrinterRecord[]
+    })(), timeoutMs, 'Reading the browser-only printers')
+  } catch {
+    return null
+  }
+}
+
+/** The saved browser-only printers; none when the database does not answer (see `readForeign`). */
 export async function listForeign (): Promise<ForeignPrinterRecord[]> {
-  const db = await openDatabase()
-  return await requestValue(db.transaction('printers', 'readonly').objectStore('printers').getAll()) as ForeignPrinterRecord[]
+  return (await readForeign()) ?? []
 }
 
 export async function saveForeign (

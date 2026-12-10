@@ -102,6 +102,7 @@ import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
 import { startPairing } from '@/services/muon-ble/pairing'
+import { foreignRegistry } from '@/services/foreign-printers/registry'
 import { openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
 
 /**
@@ -130,7 +131,8 @@ export default class PrinterOpening extends Vue {
 
   /** Only once the account's printers are known: one of them may be it. */
   get missing (): boolean {
-    return printerPagesState.missing === this.slug && (cloudState.ready || !cloudState.account)
+    // Not while the saved browser-only printers are still being read: one of them may be it (KAN-9701).
+    return printerPagesState.missing === this.slug && (cloudState.ready || !cloudState.account) && !foreignRegistry.loading
   }
 
   get error (): string | null {

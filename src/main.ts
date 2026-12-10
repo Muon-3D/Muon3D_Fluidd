@@ -38,7 +38,8 @@ import {
   learnActiveIdentity,
   openPrinterAt,
   ownPageHome,
-  preferSavedPrinterFor
+  preferSavedPrinterFor,
+  printerPagesState
 } from './services/printer-pages'
 import type { InitConfig } from './store/config/types'
 
@@ -175,11 +176,16 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
           const { loadForeign } = await import('./services/foreign-printers/live')
           await loadForeign()
         } else {
-          const [{ listForeign }, { setForeignRecords }] = await Promise.all([
-            import('./services/foreign-printers/store'),
-            import('./services/foreign-printers/registry')
-          ])
-          setForeignRecords(await listForeign())
+          // KAN-9701: an IndexedDB that never answers must not hold up the mount. The first read waits about 1 s;
+          // then the app mounts with the saved browser-only printers marked as loading (not as none), and they
+          // are merged in when the database answers.
+          const { loadForeignRecords } = await import('./services/foreign-printers/load')
+          await loadForeignRecords(() => {
+            import('./services/foreign-printers/live').then(live => live.ensureForeignStatus()).catch(() => {})
+            // An address that named one of them was waiting for it.
+            const wanted = router.currentRoute?.params?.printer
+            if (wanted && printerPagesState.missing === wanted) openPrinterAt(wanted).catch(() => {})
+          })
         }
       } catch (e) {
         consola.debug('Could not load browser-only printers', e)

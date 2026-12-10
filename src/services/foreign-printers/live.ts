@@ -1,7 +1,7 @@
 import Vue from 'vue'
 import { createAdapter } from './adapters'
-import { foreignRegistry, setForeignRecords } from './registry'
-import { forgetForeign, getCredentials, listForeign } from './store'
+import { foreignRegistry, noteForeignForgotten, setForeignRecords } from './registry'
+import { forgetForeign, getCredentials, readForeign } from './store'
 import type { ForeignAdapter, ForeignPrinterRecord, ForeignStatus } from './types'
 
 const emptyStatus = (): ForeignStatus => ({
@@ -104,8 +104,17 @@ export async function loadForeign (): Promise<void> {
     Object.keys(demoStatuses).forEach(id => Vue.set(liveForeign.status, id, demoStatuses[id]))
     return
   }
-  useRecords(await listForeign())
+  // A database that does not answer leaves the records as they are (the start-up loader keeps trying and merges
+  // them in), never "none".
+  const read = await readForeign()
+  if (read) useRecords(read)
+  ensureForeignStatus()
+}
+
+/** A status for every record that has none yet: after the records are read late, and on a first load. */
+export function ensureForeignStatus (): void {
   for (const record of liveForeign.records) {
+    if (liveForeign.status[record.id]) continue
     if (record.via === 'm1') {
       Vue.set(liveForeign.status, record.id, { ...emptyStatus(), state: 'offline', message: 'Needs an M1 bridge' })
     } else {
@@ -117,7 +126,8 @@ export async function loadForeign (): Promise<void> {
 export async function refreshForeign (): Promise<void> {
   if (demo) return
   loaded = true
-  const records = await listForeign()
+  const records = await readForeign()
+  if (!records) return // not answering: keep what is shown
   const known = new Set(records.map(record => record.id))
   Object.keys(liveForeign.status).filter(id => !known.has(id)).forEach(id => Vue.delete(liveForeign.status, id))
   useRecords(records)
@@ -163,6 +173,7 @@ export async function forget (id: string): Promise<void> {
   if (!demo) await forgetForeign(id)
   const index = liveForeign.records.findIndex(item => item.id === id)
   if (index >= 0) liveForeign.records.splice(index, 1)
+  noteForeignForgotten(id)
   const registryIndex = foreignRegistry.records.findIndex(item => item.id === id)
   if (registryIndex >= 0) foreignRegistry.records.splice(registryIndex, 1)
   Vue.delete(liveForeign.status, id)
