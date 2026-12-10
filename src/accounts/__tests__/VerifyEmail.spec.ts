@@ -11,6 +11,7 @@ let respond: () => Response
 
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 const bad = () => new Response(JSON.stringify({ title: 'x', status: 400, code: 'bad_request', detail: 'x' }), { status: 400, headers: { 'Content-Type': 'application/problem+json' } })
+const problem = (status: number, code: string) => () => new Response(JSON.stringify({ title: 'x', status, code, detail: 'x' }), { status, headers: { 'Content-Type': 'application/problem+json' } })
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
 beforeEach(() => {
@@ -37,10 +38,10 @@ function mountPage () {
   return { wrapper, push }
 }
 
-it('reads the token from the fragment or the older query', () => {
-  expect(emailTokenFromLocation(`#token=${TOKEN}`, '')).toBe(TOKEN)
-  expect(emailTokenFromLocation('', `?token=${TOKEN}`)).toBe(TOKEN)
-  expect(emailTokenFromLocation('#token=!', '')).toBe('')
+it('reads the token from the fragment only', () => {
+  expect(emailTokenFromLocation(`#token=${TOKEN}`)).toBe(TOKEN)
+  expect(emailTokenFromLocation(`?token=${TOKEN}`)).toBe('')
+  expect(emailTokenFromLocation('#token=!')).toBe('')
 })
 
 it('confirms the address, posts the token once and clears the address bar', async () => {
@@ -57,7 +58,7 @@ it('confirms the address, posts the token once and clears the address bar', asyn
 
 it('sends a finished address change to sign-in, since every session ended', async () => {
   respond = () => ok({ ok: true, email: 'a@b.co', signed_out: true })
-  window.history.replaceState(null, '', `/verify-email?token=${TOKEN}`)
+  window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
   const { wrapper, push } = mountPage()
   await flush()
   await wrapper.find('button').trigger('click')
@@ -78,4 +79,60 @@ it('says the link is spent without calling the server when there is no token, an
   await flush()
   expect(spent.wrapper.find('[data-tid="verify-email-invalid"]').exists()).toBe(true)
   spent.wrapper.destroy()
+})
+
+it('ignores a token in the query string and does not call the server', async () => {
+  window.history.replaceState(null, '', `/verify-email?token=${TOKEN}`)
+  const { wrapper } = mountPage()
+  await flush()
+  expect(calls).toHaveLength(0)
+  expect(wrapper.find('[data-tid="verify-email-invalid"]').exists()).toBe(true)
+  wrapper.destroy()
+})
+
+it('says the address is taken on a 409, offers no retry and does not resend', async () => {
+  respond = problem(409, 'conflict')
+  window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
+  const { wrapper, push } = mountPage()
+  await flush()
+  expect(wrapper.find('[data-tid="verify-email-taken"]').text()).toContain('already in use by another MUON3D account')
+  expect(wrapper.text()).not.toContain('Retry')
+  expect(wrapper.text()).not.toContain("didn't work")
+  await wrapper.find('button').trigger('click')
+  expect(calls).toHaveLength(1)
+  expect(push).toHaveBeenCalledWith({ path: '/signin' })
+  wrapper.destroy()
+})
+
+it('on a 5xx says it is our side and Retry reuses the same token', async () => {
+  respond = problem(503, 'unavailable')
+  window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
+  const { wrapper } = mountPage()
+  await flush()
+  expect(wrapper.find('[data-tid="verify-email-server"]').exists()).toBe(true)
+  expect(wrapper.text()).toContain('Something went wrong on our side')
+  expect(wrapper.text()).not.toContain("didn't work")
+  respond = () => ok({ ok: true, email: 'a@b.co' })
+  await wrapper.find('button').trigger('click')
+  await flush()
+  expect(calls).toEqual([
+    { path: '/v1/auth/email/verify', body: { token: TOKEN } },
+    { path: '/v1/auth/email/verify', body: { token: TOKEN } }
+  ])
+  expect(wrapper.find('[data-tid="verify-email-done"]').text()).toContain('a@b.co')
+  wrapper.destroy()
+})
+
+it('when offline offers Try again and keeps the token for it', async () => {
+  respond = () => { throw new TypeError('Failed to fetch') }
+  window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
+  const { wrapper } = mountPage()
+  await flush()
+  expect(wrapper.text()).toContain("You're offline")
+  respond = () => ok({ ok: true, email: 'a@b.co' })
+  await wrapper.find('button').trigger('click')
+  await flush()
+  expect(calls[calls.length - 1]).toEqual({ path: '/v1/auth/email/verify', body: { token: TOKEN } })
+  expect(wrapper.find('[data-tid="verify-email-done"]').exists()).toBe(true)
+  wrapper.destroy()
 })

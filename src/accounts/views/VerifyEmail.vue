@@ -38,6 +38,30 @@
       </AuthButton>
     </template>
 
+    <template v-else-if="screen === 'server'">
+      <p
+        class="auth-text"
+        data-tid="verify-email-server"
+      >
+        We couldn't confirm your address just now. Your link has not been used up. Try again in a moment.
+      </p>
+      <AuthButton @click="retry">
+        Retry
+      </AuthButton>
+    </template>
+
+    <template v-else-if="screen === 'taken'">
+      <p
+        class="auth-text"
+        data-tid="verify-email-taken"
+      >
+        That address is already in use by another MUON3D account, so it can't be confirmed here.
+      </p>
+      <AuthButton @click="next">
+        Sign in
+      </AuthButton>
+    </template>
+
     <template v-else>
       <p
         class="auth-text"
@@ -59,13 +83,15 @@ import AuthLayout from '../components/AuthLayout.vue'
 import { ApiOffline, ApiProblem } from '../services/api'
 import { emailTokenFromLocation, verifyEmailToken } from '../services/verify-email'
 
-type Screen = 'working' | 'done' | 'invalid' | 'offline'
+type Screen = 'working' | 'done' | 'invalid' | 'offline' | 'server' | 'taken'
 
 const headings: Record<Screen, string> = {
   working: 'Confirming your email',
   done: 'Your email is confirmed',
   invalid: "That link didn't work",
-  offline: "You're offline"
+  offline: "You're offline",
+  server: 'Something went wrong on our side',
+  taken: 'That address is already in use'
 }
 const offlineCopy = "You're offline. Check your connection and try again."
 
@@ -74,7 +100,7 @@ export default defineComponent({
   components: { AuthButton, AuthLayout },
   setup () {
     const vm = getCurrentInstance()!.proxy
-    let token = emailTokenFromLocation(window.location.hash, window.location.search)
+    let token = emailTokenFromLocation(window.location.hash)
     // Out of the address bar, the history and any screenshot, at once.
     if (window.location.hash || window.location.search) {
       window.history.replaceState(null, '', window.location.pathname)
@@ -103,9 +129,19 @@ export default defineComponent({
         if (error instanceof ApiOffline) {
           screen.value = 'offline'
         } else {
-          // A spent, expired or unknown link: the console answers 4xx. Anything else reads the same to the person.
-          if (error instanceof ApiProblem) token = ''
-          screen.value = 'invalid'
+          const status = error instanceof ApiProblem ? error.status : 0
+          if (status >= 500 || status === 0) {
+            // Our side, or an unreadable answer: the link may still be good, so keep the token for a retry.
+            screen.value = 'server'
+          } else if (status === 409) {
+            // The console used the token, and another account now uses that address.
+            token = ''
+            screen.value = 'taken'
+          } else {
+            // 400/401/410: a spent, expired or unknown link.
+            token = ''
+            screen.value = 'invalid'
+          }
         }
       }
     }
@@ -120,7 +156,7 @@ export default defineComponent({
     })
 
     function next () {
-      vm.$router.push(signedOut.value || screen.value === 'invalid' ? { path: '/signin' } : { path: '/account/security' })
+      vm.$router.push(signedOut.value || screen.value === 'invalid' || screen.value === 'taken' ? { path: '/signin' } : { path: '/account/security' })
     }
 
     return { confirmed, headings, next, offlineCopy, retry: run, screen, signedOut }

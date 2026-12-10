@@ -4,6 +4,18 @@
  */
 import { apiFetch } from './api'
 
+/** The token in a mail link: the URL fragment only (`#token=�`). A query string is never read, since it reaches servers and logs. */
+export function emailTokenFromLocation (hash: string): string {
+  const match = /(?:^|&)token=([0-9a-zA-Z_-]{16,256})(?:&|$)/.exec(hash.replace(/^#/, ''))
+  return match ? match[1] : ''
+}
+
+/**
+ * Confirming an address from the mailed link on the accounts site (KAN-9663). Same console endpoint Control's
+ * /account/verify-email uses. The token is read once, taken out of the address bar, and never stored.
+ */
+import { apiFetch } from './api'
+
 /** The token in a mail link: `#token=…` (preferred) or Control's older `?token=…`. */
 export function emailTokenFromLocation (hash: string, search: string): string {
   for (const part of [hash.replace(/^#/, ''), search.replace(/^\?/, '')]) {
