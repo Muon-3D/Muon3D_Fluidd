@@ -36,9 +36,9 @@ function signUpCases () {
     await page.route('**/vendor/muon3d-scenes/element.js', route => route.abort())
   })
 
-  test('5.1 shows the step label, a 2 × 2 provider grid, the fields, the terms box and Sign in', async ({ page }) => {
+  test('5.1 shows no step label, a 2 × 2 provider grid, the fields, the terms box and Sign in', async ({ page }) => {
     await open(page)
-    await expect(page.getByText('Step 1 of 3: Account')).toBeAttached()
+    await expect(page.getByText(/Step \d of 3|Layer 0\d/)).toHaveCount(0)
     const boxes = await Promise.all(['Google', 'GitHub', 'Microsoft', 'Apple'].map(async provider =>
       (await page.getByRole('group', { name: 'Sign-up providers' }).getByRole('button', { name: `Continue with ${provider}`, exact: true }).boundingBox())!
     ))
@@ -101,7 +101,7 @@ function signUpCases () {
   test('5.1 to 5.3 creates the account, verifies the code and hands off to the account page', async ({ page }) => {
     const state = await open(page)
     await createAccount(page)
-    await expect(page.getByText('Step 2 of 3: Verify')).toBeAttached()
+    await expect(page.getByText(/Step \d of 3|Layer 0\d/)).toHaveCount(0)
     await expect(page.getByText('new@example.test')).toBeVisible()
     await expect(button(page, 'Send a new code')).toHaveCount(0)
     await expect(page.getByText('Resend in')).toBeVisible()
