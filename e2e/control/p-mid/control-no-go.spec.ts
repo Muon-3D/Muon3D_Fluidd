@@ -10,6 +10,7 @@
  */
 import { test, expect } from '../../fixtures'
 import { usePrinter, PRESETS } from '../printer'
+import { shapeBox } from '../shape-box'
 
 async function chooseStep (page: import('@playwright/test').Page, mm: string) {
   const move = page.getByTestId('control-move')
@@ -62,12 +63,13 @@ test('the slicer notch outline is drawn at its real size and labelled "notch", w
   await expect(page.getByTestId('trackpad-notch-label')).toHaveText('notch')
   await expect(page.getByTestId('trackpad-outcrop')).toHaveCount(1)
   await expect(pad.getByText(/no-go/i)).toHaveCount(0)
-  const [p, n] = [await pad.boundingBox(), await notch.boundingBox()]
+  // The outline's own geometry, not Playwright's boundingBox(), which a stroked path inflates by about 2 px a side (see shape-box.ts).
+  const [p, n] = [await pad.boundingBox(), await shapeBox(notch)]
   if (!p || !n) throw new Error('no trackpad')
   // 200 mm bed, the slicer's outline (KAN-9225): x 80.5–119.5 on the Y=0 edge, 27.084 mm deep. Not Klipper's 75–125 x 34 rectangle.
-  expect(Math.abs((n.x - p.x) / p.width * 200 - 80.5)).toBeLessThan(3)
-  expect(Math.abs(n.width / p.width * 200 - 39)).toBeLessThan(3)
-  expect(Math.abs(n.height / p.height * 200 - 27.084)).toBeLessThan(3)
+  expect(Math.abs((n.x - p.x) / p.width * 200 - 80.5)).toBeLessThan(1)
+  expect(Math.abs(n.width / p.width * 200 - 39)).toBeLessThan(1)
+  expect(Math.abs(n.height / p.height * 200 - 27.084)).toBeLessThan(1)
   await expect(page.locator('.tpad__band')).toHaveCount(0)
   if (process.env.SHOTS) await pad.screenshot({ path: `${process.env.SHOTS}/trackpad-${test.info().project.name}.png` })
 })
@@ -108,9 +110,12 @@ test('the notch is read live from the printer: another size and height are drawn
   // The drawn notch is the slicer's outline whatever the printer's rectangle says; the rectangle is only the planner's clamp, below.
   const notch = page.getByTestId('trackpad-notch')
   await expect(page.getByTestId('trackpad-notch-label')).toHaveText('notch')
-  const [p, n] = [await pad.boundingBox(), await notch.boundingBox()]
+  // The outline's own geometry, not Playwright's boundingBox(), which a stroked path inflates by about 2 px a side (see shape-box.ts).
+  const [p, n] = [await pad.boundingBox(), await shapeBox(notch)]
   if (!p || !n) throw new Error('no trackpad')
-  expect(Math.abs((n.x - p.x) / p.width * 200 - 80.5)).toBeLessThan(3)
+  expect(Math.abs((n.x - p.x) / p.width * 200 - 80.5)).toBeLessThan(1)
+  expect(Math.abs(n.width / p.width * 200 - 39)).toBeLessThan(1)
+  expect(Math.abs(n.height / p.height * 200 - 27.084)).toBeLessThan(1)
   // Z 2 is within this notch's height (3): a jog that ends inside it is refused.
   await chooseStep(page, '50 mm')
   await page.getByRole('button', { name: 'Head right (X+)' }).click()

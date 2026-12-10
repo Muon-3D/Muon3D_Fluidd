@@ -11,6 +11,7 @@
 import { test, expect } from '../../fixtures'
 import type { Page } from '@playwright/test'
 import { usePrinter, PRESETS, type PrinterHandle } from '../printer'
+import { shapeBox } from '../shape-box'
 
 type Json = Record<string, any>
 
@@ -88,13 +89,14 @@ test.describe('Movement', () => {
     await expect(page.getByTestId('control-move').getByText('Homed', { exact: true })).toBeVisible()
     const box = await padBox(page)
     expect(Math.abs(box.width / box.height - 1)).toBeLessThan(0.02)
-    const notch = await page.getByTestId('trackpad-notch').boundingBox()
+    // The outline's own geometry, not Playwright's boundingBox(), which a stroked path inflates by about 2 px a side (see shape-box.ts).
+    const notch = await shapeBox(page.getByTestId('trackpad-notch'))
     if (!notch) throw new Error('no notch drawn')
     // The slicer's outline, x 80.5–119.5 on the Y=0 edge (the top, the back, as the jog keys say: Y− is up), 27.084 mm deep.
-    expect(Math.abs((notch.x - box.x) / box.width * BED - 80.5)).toBeLessThan(3)
-    expect(Math.abs(notch.width / box.width * BED - 39)).toBeLessThan(3)
-    expect(Math.abs(notch.y - box.y)).toBeLessThan(3)
-    expect(Math.abs(notch.height / box.height * BED - 27.084)).toBeLessThan(3)
+    expect(Math.abs((notch.x - box.x) / box.width * BED - 80.5)).toBeLessThan(1)
+    expect(Math.abs(notch.width / box.width * BED - 39)).toBeLessThan(1)
+    expect(Math.abs(notch.y - box.y)).toBeLessThan(1)
+    expect(Math.abs(notch.height / box.height * BED - 27.084)).toBeLessThan(1)
     await expect(page.getByRole('button', { name: 'Head back (Y−)' })).toBeVisible()
   })
 
