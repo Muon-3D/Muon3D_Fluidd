@@ -38,7 +38,8 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
-import { sharedWith, sharedWithChanges, type SharedWith } from '@/services/sharing/shared-with'
+import { sharedWith, type SharedWith } from '@/services/sharing/shared-with'
+import { sharedWithChanges } from '@/services/sharing/shared-with-cache'
 
 /**
  * "Shared with N" under an owner's printer card (storyboard v3 frames 2.16, 2.18, 2.20). Nothing is drawn until the

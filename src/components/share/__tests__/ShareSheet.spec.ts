@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import ShareSheet from '../ShareSheet.vue'
 import type { Sharing } from '@/services/sharing/api'
-import * as sharedWith from '@/services/sharing/shared-with'
+import * as sharedWith from '@/services/sharing/shared-with-cache'
 import type { PrinterInvite, PrinterShare } from '@/services/account/api'
 
 const api = vi.hoisted(() => ({

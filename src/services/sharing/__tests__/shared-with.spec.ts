@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as sharing from '../api'
-import { forgetSharedWith, sharedWith } from '../shared-with'
+import { sharedWith } from '../shared-with'
+import { forgetSharedWith } from '../shared-with-cache'
 import type { PrinterShare } from '@/services/account/api'
 
 const share = (id: string, email: string): PrinterShare => ({ id, printer_id: 'p1', email, role: 'operator', ends_at: null, created_at: 1 })

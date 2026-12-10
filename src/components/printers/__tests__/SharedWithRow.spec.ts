@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import SharedWithRow from '../SharedWithRow.vue'
 import { cloudState } from '@/services/muon-cloud/state'
-import { forgetSharedWith } from '@/services/sharing/shared-with'
+import { forgetSharedWith } from '@/services/sharing/shared-with-cache'
 import * as sharing from '@/services/sharing/api'
 import type { PrinterShare } from '@/services/account/api'
 
