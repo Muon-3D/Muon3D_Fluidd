@@ -12,8 +12,9 @@
  *    current document stays visible. Explicit sign-in still navigates.
  * 2. Back at the redirect URI, the `code` is exchanged at `POST /token` with
  *    the verifier. `state` must be the one this tab sent, and `iss` (RFC 9207)
- *    an accepted issuer: either console name for legacy sign-in (KAN-414),
- *    or the accounts issuer and configured console during the cut-over.
+ *    an accepted issuer: either console name for legacy sign-in (KAN-414), plus the accounts issuer when
+ *    that console is a production one (KAN-9845), or the accounts issuer and configured console during the
+ *    cut-over.
  * 3. Signing out is a form post to `/logout`, which ends the browser session
  *    and every session issued from it, and loads each surface's front-channel
  *    logout page. Fluidd's is `auth/logout.html`.
@@ -203,6 +204,15 @@ export async function checkCentralSession (): Promise<void> {
  * replaced, but only while it is still the stored one, so a sign-out or
  * another sign-in in the meantime is never overwritten.
  */
+/**
+ * The issuer check of the legacy path (a printer's own Control, app.muon3d.com, accounts sign-in off): either
+ * console name, plus the accounts issuer when the console is a production one, because the console's issuer
+ * moves to accounts (KAN-9808, KAN-9845). A staging or local console never vouches for accounts.
+ */
+function legacyIssuerOk (iss: string, consoleUrl: string): boolean {
+  return sameConsole(iss, consoleUrl) || (iss === ACCOUNTS_ORIGIN && CONSOLE_ORIGINS.includes(consoleUrl.replace(/\/$/, '')))
+}
+
 async function silentSignIn (failedRefresh: string | null): Promise<boolean> {
   const revision = ++signInRevision
   const controller = new AbortController()
@@ -233,7 +243,7 @@ async function silentSignIn (failedRefresh: string | null): Promise<boolean> {
     if (`${url.origin}${url.pathname}` !== callback || url.hash) return false
     const query = url.searchParams
     if (query.getAll('state').length !== 1 || query.get('state') !== state) return false
-    if (query.getAll('iss').length !== 1 || !sameConsole(query.get('iss')!, base)) return false
+    if (query.getAll('iss').length !== 1 || !legacyIssuerOk(query.get('iss')!, base)) return false
     // login_required and every other OAuth error leave sign-in to the user.
     if (query.has('error') || query.getAll('code').length !== 1 || !query.get('code')) return false
     const tokens = await cloudApi.exchangeCode(query.get('code')!, callback, verifier, controller.signal)
@@ -324,7 +334,7 @@ export function takeCallback (location: Pick<Location, 'search'> = window.locati
   // accountsOrigin() only differs from ACCOUNTS_ORIGIN in the flag-on e2e harness.
   const issuerOk = iss !== null && (throughAccounts
     ? iss === ACCOUNTS_ORIGIN || iss === consoleUrl || iss === accountsOrigin()
-    : sameConsole(iss, consoleUrl))
+    : legacyIssuerOk(iss, consoleUrl))
   if (!issuerOk) {
     return { outcome: 'error', message: 'That sign-in came from the wrong place. Sign in again.', returnTo }
   }

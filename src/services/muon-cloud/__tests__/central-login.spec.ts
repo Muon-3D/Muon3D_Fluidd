@@ -192,6 +192,43 @@ describe('the return from /authorize', () => {
     })
   })
 
+  describe('on the legacy path (accounts sign-in off), after the issuer moves to accounts (KAN-9845)', () => {
+    const accounts = 'https://accounts.muon3d.com'
+
+    it('accepts the accounts issuer from a production console, by either name', async () => {
+      for (const console of [CONSOLE, 'https://app.muon3d.com', `${CONSOLE}/`]) {
+        const pending = await begin(false)
+        const search = new URLSearchParams({ code: 'c0de', state: pending.state, iss: accounts })
+        expect(takeCallback({ search: `?${search}` }, console), console)
+          .toEqual({ outcome: 'code', code: 'c0de', verifier: pending.verifier, returnTo: '/boxwood-367a/jobs' })
+      }
+    })
+
+    it('still accepts either console name', async () => {
+      for (const issuer of [CONSOLE, 'https://app.muon3d.com']) {
+        const pending = await begin(false)
+        const search = new URLSearchParams({ code: 'c0de', state: pending.state, iss: issuer })
+        expect(takeCallback({ search: `?${search}` }, CONSOLE).outcome, issuer).toBe('code')
+      }
+    })
+
+    it('refuses an unknown issuer, a near miss of accounts, and accounts for a console that is not production', async () => {
+      for (const [issuer, console] of [
+        ['https://evil.example', CONSOLE],
+        [`${accounts}/`, CONSOLE],
+        ['https://accounts.muon3d.com.evil.example', CONSOLE],
+        ['http://accounts.muon3d.com', CONSOLE],
+        [accounts, 'https://staging-app.muon3d.com'],
+        [accounts, 'http://localhost:8090']
+      ]) {
+        const pending = await begin(false)
+        const search = new URLSearchParams({ code: 'c0de', state: pending.state, iss: issuer })
+        expect(takeCallback({ search: `?${search}` }, console), `${issuer} via ${console}`)
+          .toMatchObject({ outcome: 'error', message: 'That sign-in came from the wrong place. Sign in again.' })
+      }
+    })
+  })
+
   it('refuses a state it did not send, and a code from another issuer', async () => {
     let pending = await begin(false)
     expect(takeCallback({ search: '?code=c0de&state=forged' }, CONSOLE).outcome).toBe('error')
