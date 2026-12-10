@@ -45,14 +45,31 @@
       >
         {{ buttonLabel }}
       </button>
+      <!-- KAN-7224: only with VITE_CONTROL_REPORTS on. One report per incident from here. -->
+      <span
+        v-if="showReport && sentNumber"
+        class="recovery-bar__sent"
+        data-tid="recovery-report-sent"
+      >Report sent · <span class="recovery-bar__sent-number">{{ sentNumber }}</span></span>
+      <button
+        v-else-if="showReport"
+        type="button"
+        class="cbtn recovery-bar__btn"
+        data-tid="recovery-report"
+        @click="onReport"
+      >
+        Send a report
+      </button>
     </div>
   </div>
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
+import { Component, Vue, Watch } from 'vue-property-decorator'
 import { recoveryController, recoveryState } from '@/services/recovery/controller'
 import { bannerText, canRunAction, VIEWER_NOTE, type RecoveryPhase } from '@/services/recovery/model'
+import { cloudFeatureEnabled } from '@/services/flags'
+import { EventBus } from '@/eventBus'
 
 /**
  * Top banner across every printer page of Control showing automatic recovery
@@ -64,6 +81,44 @@ import { bannerText, canRunAction, VIEWER_NOTE, type RecoveryPhase } from '@/ser
 export default class RecoveryBanner extends Vue {
   busy = false
   readonly viewerNote = VIEWER_NOTE
+  /** Send a report (KAN-7224, VITE_CONTROL_REPORTS). Off, nothing of it is drawn or listened for. */
+  readonly reportsOn = cloudFeatureEnabled('VITE_CONTROL_REPORTS')
+  /** The number of the report filed from this incident. */
+  sentNumber = ''
+
+  created () {
+    if (this.reportsOn) EventBus.bus.$on('report-sent', this.onReportSent)
+  }
+
+  beforeDestroy () {
+    if (this.reportsOn) EventBus.bus.$off('report-sent', this.onReportSent)
+  }
+
+  get incidentKey (): string {
+    const incident = recoveryState.incident
+    return incident ? `${incident.kind}|${incident.fingerprint}` : ''
+  }
+
+  @Watch('incidentKey')
+  onIncidentChange () {
+    this.sentNumber = ''
+  }
+
+  get showReport (): boolean {
+    return this.reportsOn && this.isDanger && !!recoveryState.incident
+  }
+
+  /** Opens the report sheet with this incident's signature and error: `Recovery: <kind> @ <short message>`. */
+  async onReport () {
+    const incident = recoveryState.incident
+    if (!incident) return
+    const { recoveryReport } = await import('@/services/reports/signature')
+    EventBus.bus.$emit('send-report', { source: 'error-card', area: 'Recovery', ...recoveryReport(incident.kind, incident.message) })
+  }
+
+  onReportSent (done: { number: string, area?: string }) {
+    if (done.area === 'Recovery') this.sentNumber = done.number
+  }
 
   get phase (): RecoveryPhase {
     return recoveryState.phase
@@ -180,6 +235,18 @@ export default class RecoveryBanner extends Vue {
     border-top-color: var(--m3d-accent, #3cc5b5);
     border-radius: 50%;
     animation: recovery-spin 0.9s linear infinite;
+  }
+
+  .recovery-bar__sent {
+    flex: 0 1 auto;
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+  }
+
+  .recovery-bar__sent-number {
+    font-family: var(--m3d-font-mono);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
   }
 
   @keyframes recovery-spin {

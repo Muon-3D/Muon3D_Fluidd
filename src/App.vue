@@ -117,7 +117,8 @@
         <bluetooth-pair-dialog />
         <approval-wait-host />
       </template>
-      <!-- Crash prompt (KAN-7224): only with VITE_CONTROL_REPORTS on. -->
+      <!-- Send a report (KAN-7224): only with VITE_CONTROL_REPORTS on. -->
+      <report-sheet-host v-if="reportsEnabled" />
       <crash-prompt v-if="reportsEnabled" />
     </v-main>
 
@@ -224,6 +225,7 @@ import { Globals } from '@/globals'
     BluetoothPairDialog: () => import('@/components/muon-ble/BluetoothPairDialog.vue'),
     ApprovalWaitHost: () => import('@/components/muon-cloud/ApprovalWaitHost.vue'),
     CrashPrompt: () => import('@/components/reports/CrashPrompt.vue'),
+    ReportSheetHost: () => import('@/components/reports/ReportSheetHost.vue'),
     JobReadyDialog,
     SetupPartsDialog: () => import('@/components/setup/SetupPartsDialog.vue'),
     SpoolSelectionDialog,
