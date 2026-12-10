@@ -117,6 +117,9 @@
         <bluetooth-pair-dialog />
         <approval-wait-host />
       </template>
+      <!-- Send a report (KAN-7224): only with VITE_CONTROL_REPORTS on. -->
+      <report-sheet-host v-if="reportsEnabled" />
+      <crash-prompt v-if="reportsEnabled" />
     </v-main>
 
     <!-- Not under a full page (Slice): the app reaches the bottom edge; every other page keeps the licences. -->
@@ -191,7 +194,7 @@ import { GoKeys } from '@/util/go-keys'
 import { isGcodeFile, isModelFile } from '@/services/jobs/model'
 import JobReadyDialog from './components/jobs/JobReadyDialog.vue'
 import { loaderCanGo, rememberTheme, removeLoader, startupState } from '@/services/startup/loader'
-import { firstPaintEnabled } from '@/services/flags'
+import { cloudFeatureEnabled, firstPaintEnabled } from '@/services/flags'
 import { firstPaintState, reportStartup } from '@/services/startup/first-paint/state'
 import { ENTRY_MARK, type StartupFacts } from '@/services/startup/first-paint/progress'
 import { saveSnapshotStatus } from '@/services/startup/snapshot'
@@ -221,6 +224,8 @@ import { Globals } from '@/globals'
     PrinterOpening,
     BluetoothPairDialog: () => import('@/components/muon-ble/BluetoothPairDialog.vue'),
     ApprovalWaitHost: () => import('@/components/muon-cloud/ApprovalWaitHost.vue'),
+    CrashPrompt: () => import('@/components/reports/CrashPrompt.vue'),
+    ReportSheetHost: () => import('@/components/reports/ReportSheetHost.vue'),
     JobReadyDialog,
     SetupPartsDialog: () => import('@/components/setup/SetupPartsDialog.vue'),
     SpoolSelectionDialog,
@@ -230,6 +235,8 @@ import { Globals } from '@/globals'
   }
 })
 export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, BrowserMixin) {
+  readonly reportsEnabled = cloudFeatureEnabled('VITE_CONTROL_REPORTS')
+
   get deletionPending (): boolean {
     return deletionState.deleteAfter !== null
   }
