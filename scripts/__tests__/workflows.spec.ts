@@ -231,4 +231,92 @@ describe('GitHub workflows', () => {
     expect(control).toBeGreaterThanOrEqual(0)
     expect(accounts).toBeGreaterThan(control)
   })
+
+  describe('artifact storage (KAN-9872)', () => {
+    interface ArtifactStep {
+      name?: string
+      if?: string
+      uses?: string
+      'continue-on-error'?: boolean
+      with?: { name?: string, 'retention-days'?: number | string, script?: string }
+    }
+    interface ArtifactJob { permissions?: Record<string, string>, steps?: ArtifactStep[] }
+    interface ArtifactDoc { permissions?: Record<string, string>, jobs: Record<string, ArtifactJob> }
+
+    const readDoc = (file: string) => load(readFileSync(join(process.cwd(), '.github/workflows', file), 'utf8')) as ArtifactDoc
+    const uploads = (file: string) => Object.entries(readDoc(file).jobs).flatMap(([job, def]) =>
+      (def.steps ?? [])
+        .filter(step => step.uses?.startsWith('actions/upload-artifact@'))
+        .map(step => ({ job, step, key: `${file}:${job}:${step.name}` }))
+    )
+    const e2eUploads = [...uploads('e2e.yml'), ...uploads('e2e-flag-on.yml')]
+    const isReportOrTrace = (name = '') => /^(blob-report|playwright-)/.test(name)
+
+    // Explicit allowlist: only report and trace uploads that nothing downloads.
+    const CONTINUE_ON_ERROR_ALLOWED = [
+      'e2e-flag-on.yml:accounts-shard:Upload traces',
+      'e2e-flag-on.yml:flag-on-other:Upload traces',
+      'e2e.yml:e2e:Upload traces',
+      'e2e.yml:merge-reports:Delete blob reports',
+      'e2e.yml:merge-reports:Upload HTML report'
+    ]
+
+    it('every e2e upload expires after one day', () => {
+      expect(e2eUploads.length).toBeGreaterThan(0)
+      for (const { key, step } of e2eUploads) {
+        expect(step.with?.['retention-days'], key).toBe(1)
+      }
+    })
+
+    it('playwright reports and traces upload only when the run failed', () => {
+      const failureOnly = e2eUploads.filter(({ step }) => /^playwright-/.test(step.with?.name ?? ''))
+      expect(failureOnly.map(u => u.key).sort()).toEqual([
+        'e2e-flag-on.yml:accounts-shard:Upload traces',
+        'e2e-flag-on.yml:flag-on-other:Upload traces',
+        'e2e.yml:e2e:Upload traces',
+        'e2e.yml:merge-reports:Upload HTML report'
+      ])
+      for (const { key, step } of failureOnly) {
+        expect(step.if, key).toMatch(/failure\(\)|needs\.e2e\.result != 'success'/)
+        expect(step.if, key).not.toMatch(/always\(\)/)
+      }
+    })
+
+    it('continue-on-error appears only on the allowlisted steps', () => {
+      const found = Object.entries({ e2e: 'e2e.yml', flag: 'e2e-flag-on.yml' }).flatMap(([, file]) =>
+        Object.entries(readDoc(file).jobs).flatMap(([job, def]) =>
+          (def.steps ?? []).filter(step => step['continue-on-error'] !== undefined).map(step => `${file}:${job}:${step.name}`)))
+      expect(found.sort()).toEqual([...CONTINUE_ON_ERROR_ALLOWED].sort())
+    })
+
+    it('no blob-report, build output or evidence upload tolerates failure', () => {
+      for (const file of readdirSync(join(process.cwd(), '.github/workflows')).filter(f => f.endsWith('.yml'))) {
+        for (const { key, step } of uploads(file)) {
+          const name = step.with?.name ?? ''
+          if (name.startsWith('blob-report') || name.startsWith('fluidd-') || name.startsWith('accounts-evidence') || name.startsWith('screens-')) {
+            expect(step['continue-on-error'], key).toBeUndefined()
+          }
+        }
+      }
+      expect(isReportOrTrace('blob-report-1')).toBe(true)
+    })
+
+    it('merge-reports deletes blob artifacts with a scoped permission, pinned action', () => {
+      const doc = readDoc('e2e.yml')
+      const job = doc.jobs['merge-reports']
+      const steps = job.steps ?? []
+      const del = steps.find(step => step.name === 'Delete blob reports')
+      expect(doc.permissions).toEqual({ contents: 'read' })
+      expect(job.permissions?.actions).toBe('write')
+      for (const [name, def] of Object.entries(doc.jobs)) {
+        if (name !== 'merge-reports') expect(def.permissions?.actions, name).toBeUndefined()
+      }
+      expect(del?.if).toBe('always()')
+      expect(del?.['continue-on-error']).toBe(true)
+      expect(del?.uses).toMatch(/^actions\/github-script@[0-9a-f]{40}( |$)/)
+      expect(del?.with?.script).toContain('deleteArtifact')
+      expect(del?.with?.script).toContain("startsWith('blob-report')")
+      expect(steps.indexOf(del as ArtifactStep)).toBeGreaterThan(steps.findIndex(step => step.name === 'Merge into one HTML report'))
+    })
+  })
 })
