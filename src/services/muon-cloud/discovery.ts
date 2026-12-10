@@ -35,7 +35,7 @@ import Vue from 'vue'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudApi } from './api'
-import { fetchWithSession, originOf, registerSessionPrinter, setEndpointResolver } from './printer-session'
+import { fetchWithSession, lanFetchNoSession, originOf, registerSessionPrinter, setEndpointResolver } from './printer-session'
 import { onAccountCleared } from './account-events'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 
@@ -436,24 +436,7 @@ setEndpointResolver(origin => store.state?.config?.instances?.find((i: InstanceC
  * unparsable URL gets nothing added.
  */
 export function lanFetch (url: string, init: RequestInit = {}): Promise<Response> {
-  return fetchWithSession(url, init, plainLanFetch)
-}
-
-/** `lanFetch` without the printer session: for the probe of the session endpoint itself. */
-function plainLanFetch (url: string, init: RequestInit = {}): Promise<Response> {
-  const local = location.protocol === 'https:' && isPlainHttp(url) ? { targetAddressSpace: 'local' } : {}
-  return fetch(url, { ...init, ...local } as RequestInit)
-}
-
-/** The fetch that never carries a session (the session module's own probe and claim post). */
-export const lanFetchNoSession = plainLanFetch
-
-function isPlainHttp (url: string): boolean {
-  try {
-    return new URL(url).protocol === 'http:'
-  } catch {
-    return false
-  }
+  return fetchWithSession(url, init, lanFetchNoSession)
 }
 
 async function getJson (url: string, init: RequestInit = {}, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal): Promise<any> {

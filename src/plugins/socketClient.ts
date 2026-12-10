@@ -18,8 +18,7 @@ import {
   type PrinterSocket
 } from '@/services/managed-transport'
 import axios from 'axios'
-import { lanFetchNoSession } from '@/services/muon-cloud/discovery'
-import { forgetPrinterSession, mayHaveSession, originOf, printerSessionFor, registerSessionPrinter, socketUrlWithTicket } from '@/services/muon-cloud/printer-session'
+import { forgetPrinterSession, lanFetchNoSession, mayHaveSession, originOf, printerSessionFor, registerSessionPrinter, socketUrlWithTicket } from '@/services/muon-cloud/printer-session'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'

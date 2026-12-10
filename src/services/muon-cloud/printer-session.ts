@@ -55,6 +55,17 @@ export async function fetchLanClaim (endpointId: string): Promise<string | null>
   return typeof answer?.claim === 'string' && answer.claim ? answer.claim : null
 }
 
+/**
+ * `fetch` for a LAN address as `lanFetch` (discovery.ts) sends it, without a printer session: the probe, the claim post,
+ * the ticket call. On an HTTPS page a plain-http request declares itself local (Chromium's Local Network Access).
+ */
+export function lanFetchNoSession (url: string, init: RequestInit = {}): Promise<Response> {
+  let plainHttp = false
+  try { plainHttp = new URL(url).protocol === 'http:' } catch { /* relative or unparsable: nothing added */ }
+  const local = location.protocol === 'https:' && plainHttp ? { targetAddressSpace: 'local' } : {}
+  return fetch(url, { ...init, ...local } as RequestInit)
+}
+
 export function originOf (url: string): string | null {
   try {
     const u = new URL(url)
