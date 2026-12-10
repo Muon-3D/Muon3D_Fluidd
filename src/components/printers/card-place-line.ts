@@ -5,9 +5,12 @@ export interface PlaceLineFacts {
   onThisNetwork: boolean;
 }
 
-/** The place a printer lives: its own location when known, else the group (bench) it is in. */
-export function placeOf (tile: Pick<PrinterTile, 'location' | 'groupName'>): string | null {
-  return (tile.location ?? tile.groupName ?? '').trim() || null
+/**
+ * The place a printer lives: its own location, when one is set. The group name is not used: it is free text the user
+ * typed, already shown as the heading above the card, and reads badly after "at the".
+ */
+export function placeOf (tile: Pick<PrinterTile, 'location'>): string | null {
+  return (tile.location ?? '').trim() || null
 }
 
 /**

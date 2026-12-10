@@ -12,9 +12,9 @@ describe('placeLine (frame 2.18)', () => {
   it('says nothing for a nearby printer that is on this network', () => {
     expect(placeLine(tile('nearby'), { onThisNetwork: true })).toBeNull()
   })
-  it('says where a ready printer is, from its location or its group', () => {
+  it('says where a ready printer is, from its location, never its group name', () => {
     expect(placeLine(tile('ready', { location: 'Workshop' }), { onThisNetwork: true })).toBe('Ready · at the Workshop')
-    expect(placeLine(tile('ready', { groupName: 'Classroom' }), { onThisNetwork: false })).toBe('Ready · at the Classroom')
+    expect(placeLine(tile('ready', { groupName: 'Classroom' }), { onThisNetwork: false })).toBeNull()
     expect(placeLine(tile('ready', { location: 'Lab', groupName: 'Classroom' }), { onThisNetwork: true })).toBe('Ready · at the Lab')
   })
   it('says nothing when there is no place, or the printer is not ready', () => {
