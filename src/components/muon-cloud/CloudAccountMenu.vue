@@ -587,9 +587,11 @@ export default class CloudAccountMenu extends Vue {
     height: 40px;
     border-radius: 50%;
     color: var(--m3d-text-muted);
+    transition: color 0.12s ease;
 
+    // A bare glyph at rest (frames 2.8/2.9): the 40px box stays as the hit area and focus ring only.
     &:hover {
-      background: var(--m3d-hover);
+      color: var(--m3d-text);
     }
   }
 
@@ -627,7 +629,7 @@ export default class CloudAccountMenu extends Vue {
 <style lang="scss">
   // Global: the menu mounts outside the header.
   .muon-account__menu {
-    border-radius: 12px !important;
+    border-radius: var(--m3d-radius-float, 14px) !important;
     background: var(--m3d-surface) !important;
     box-shadow: var(--m3d-shadow-float, 0 8px 24px rgb(0 0 0 / 45%)), 0 0 0 1px var(--m3d-border-strong) !important;
   }
@@ -689,7 +691,7 @@ export default class CloudAccountMenu extends Vue {
     flex-direction: column;
     margin-bottom: 6px;
     overflow: hidden;
-    border-radius: 10px;
+    border-radius: 16px;
     background: var(--m3d-surface-2);
   }
 
@@ -737,7 +739,7 @@ export default class CloudAccountMenu extends Vue {
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-height: 40px;
+    min-height: 32px;
     padding: 0 12px;
     border: 0;
     border-radius: 8px;
@@ -758,6 +760,13 @@ export default class CloudAccountMenu extends Vue {
     &:focus-visible {
       background: var(--m3d-surface-2);
       outline: none;
+    }
+  }
+
+  // Frame rows are on a 32px pitch; phones keep the 40px touch target.
+  @media (pointer: coarse), (max-width: 599px) {
+    .acct-menu__item {
+      min-height: 40px;
     }
   }
 
@@ -792,11 +801,9 @@ export default class CloudAccountMenu extends Vue {
 
   .acct-menu__caps {
     padding: 8px 12px 4px;
-    color: var(--m3d-text-subtle);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    color: var(--m3d-text-muted);
+    font-size: 12px;
+    font-weight: 500;
   }
 
   .acct-menu__note {
