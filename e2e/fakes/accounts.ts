@@ -94,6 +94,13 @@ export class AccountsFake {
   exports: Array<Record<string, unknown>> = []
   activity: Record<string, unknown> | null = null
   loggedOut = 0
+  /**
+   * Answer like the real console (KAN-9877): its `/v1` routes read `Authorization: Bearer` and nothing else, the
+   * `__Host-muon3d_session` browser cookie is never a bearer token, and `GET /handoff` is a 303 to `next` that
+   * sets that cookie. Off by default, so the other specs keep their cookie-less fixture.
+   */
+  consoleAuth = false
+  cookieSession = false
 }
 
 const AUTH = '/v1/auth/'
@@ -118,12 +125,16 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
   for (const path of ['/v1/me', '/v1/me/passkey-prompt', '/v1/handoff', '/v1/config']) {
     await page.route(path, route => {
       const request = route.request()
+      const refused = bearerRefusal(state, request, path)
+      if (refused) return route.fulfill(refused)
       return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
     })
   }
   await page.route('/v1/me/**', route => {
     const request = route.request()
     const url = new URL(request.url())
+    const refused = bearerRefusal(state, request, url.pathname)
+    if (refused) return route.fulfill(refused)
     if (url.pathname === '/v1/me/activity-log') {
       state.seen.push(`GET ${url.pathname}${url.search}`)
       return route.fulfill(activityLogResponse(state, url.searchParams))
@@ -134,6 +145,8 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     await page.route(pattern, route => {
       const request = route.request()
       const path = new URL(request.url()).pathname
+      const refused = bearerRefusal(state, request, path)
+      if (refused) return route.fulfill(refused)
       return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
     })
   }
@@ -150,6 +163,13 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
   })
   await page.route(url => url.pathname === '/handoff', async route => {
     state.handoffs.push(route.request().url())
+    if (state.consoleAuth) {
+      // The real console spends the code, sets its cookie and 303s to `next` (a path, else `/`).
+      const next = new URL(route.request().url()).searchParams.get('next') ?? '/'
+      state.cookieSession = true
+      await route.fulfill({ status: 303, headers: { location: next.startsWith('/') && !next.startsWith('//') ? next : '/' } })
+      return
+    }
     // Let the test inspect the Accounts page after the handoff request.
     await route.fulfill({ status: 204 })
   })
@@ -167,6 +187,13 @@ export function activityLogResponse (state: AccountsFake, params: URLSearchParam
   const items = all.slice(from, from + limit)
   const next = from + limit < all.length ? String(from + limit) : null
   return json(200, { items, next_cursor: next })
+}
+
+/** `consoleAuth`: a `/v1` call with no `Authorization: Bearer` is a 401, whatever cookie the browser holds. */
+function bearerRefusal (state: AccountsFake, request: { headers: () => Record<string, string> }, path: string) {
+  if (!state.consoleAuth || /^Bearer\s+\S/.test(request.headers().authorization ?? '')) return undefined
+  state.seen.push(`401 ${path}`)
+  return errorResponse(path === '/v1/me' || path === '/v1/handoff', 401, 'missing_token', 'sign in first')
 }
 
 function safeJson (request: { postDataJSON: () => unknown }): unknown {
