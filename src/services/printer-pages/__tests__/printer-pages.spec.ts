@@ -471,6 +471,23 @@ describe('an identity learned at an address two printers share (KAN-9809)', () =
     expect(store.state.config.instances.map((i: InstanceConfig) => [i.name, i.endpointId])).toEqual([['Newt', NEWT_ID], ['Smew', SMEW_ID]])
   })
 
+  it('names the open printer by the active entry, and keeps a learned slug off the other printer saved there', () => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [
+      instance(AT, { name: 'Newt', endpointId: NEWT_ID, mdnsHost: 'muon-newt-ead9.local' }),
+      instance(AT, { name: 'Smew', endpointId: SMEW_ID, mdnsHost: 'muon-smew-9f8e.local', active: true })
+    ]
+    printerPagesState.learned = { [AT]: 'smew-9f8e' }
+    try {
+      expect(activeSlug()).toBe('smew-9f8e')
+      expect(isActiveSlug('newt-ead9')).toBe(false)
+      expect(slugForInstance(store.state.config.instances[0])).toBe('newt-ead9')
+      expect(slugForInstance(store.state.config.instances[1])).toBe('smew-9f8e')
+    } finally {
+      printerPagesState.learned = {}
+    }
+  })
+
   it('is not written onto a saved entry that already names another printer', async () => {
     store.state.config.apiUrl = AT
     store.state.config.instances = [instance(AT, { name: 'Newt', endpointId: NEWT_ID })]

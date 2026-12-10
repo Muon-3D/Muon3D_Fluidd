@@ -44,6 +44,11 @@ export interface PrintManyRouteOptions {
   remote: () => boolean;
   /** Fluidd's current local API URL (`$store.state.config.apiUrl`), checked when no cloud printer is active. */
   apiUrl?: () => string | null | undefined;
+  /**
+   * The EndpointId of the saved printer Fluidd is on, when known (KAN-9809). Two printers can share one address (two
+   * laptop hotspots), so a printer whose own id differs is not the open one even at the open address.
+   */
+  endpointId?: () => string | null | undefined;
 }
 
 export interface PrintManySendDeps extends SendDeps {
@@ -64,7 +69,8 @@ function normalizeApiUrl (url: string | null | undefined): string {
 function isEntrySelected (
   entry: DirectoryEntry,
   isRemote: () => boolean,
-  getApiUrl?: () => string | null | undefined
+  getApiUrl?: () => string | null | undefined,
+  getEndpointId?: () => string | null | undefined
 ): boolean {
   if (activationState.switching !== null) return false
   if (isRemote()) {
@@ -75,6 +81,10 @@ function isEntrySelected (
   }
   const currentApi = normalizeApiUrl(getApiUrl?.())
   if (!currentApi || isManagedApiUrl(currentApi)) return false
+  // Another printer at the open printer's address is not the open one: an upload to it would go to the open printer.
+  const openId = getEndpointId?.()?.toLowerCase() || null
+  const ownId = (entry.cloud?.id ?? entry.endpointId ?? entry.nearby?.endpointId)?.toLowerCase() ?? null
+  if (openId && ownId && openId !== ownId) return false
   if (entry.saved.some(s => normalizeApiUrl(s.apiUrl) === currentApi)) return true
   if (entry.lan?.apiUrl && normalizeApiUrl(entry.lan.apiUrl) === currentApi) return true
   return false
@@ -84,7 +94,7 @@ function isEntrySelected (
 export function createPrintManySendDeps (options: PrintManyRouteOptions): PrintManySendDeps {
   const bleSessions = new Map<string, CachedBleSession>()
 
-  const isSelected = (entry: DirectoryEntry): boolean => isEntrySelected(entry, options.remote, options.apiUrl)
+  const isSelected = (entry: DirectoryEntry): boolean => isEntrySelected(entry, options.remote, options.apiUrl, options.endpointId)
 
   const chosenRouteFor = (entry: DirectoryEntry): PrintRouteKind | null => {
     const id = entry.cloud?.id ?? entry.endpointId ?? entry.nearby?.endpointId

@@ -228,6 +228,24 @@ describe('createPrintManySendDeps', () => {
     expect(cloudStateMock.cloudPrinterConnection).toHaveBeenCalledWith(ID_A)
   })
 
+  it('does not treat another printer saved at the open address as the open one (KAN-9809)', () => {
+    const at = 'http://192.168.137.5'
+    const deps = createPrintManySendDeps({
+      http: makeHttp(),
+      remote: () => false,
+      apiUrl: () => at,
+      endpointId: () => ID_A.toUpperCase()
+    })
+    const saved = [{ name: 'x', apiUrl: at, socketUrl: 'ws://192.168.137.5/websocket', active: false }]
+    const open = makeEntry({ key: 'local:a', endpointId: ID_A, saved })
+    const other = makeEntry({ key: 'local:b', endpointId: ID_B, saved })
+    expect(deps.routeDeps!.isSelected!(open)).toBe(true)
+    expect(deps.routeDeps!.isSelected!(other)).toBe(false)
+    // Without the open printer's id (an old entry) the address decides, as before.
+    const old = createPrintManySendDeps({ http: makeHttp(), remote: () => false, apiUrl: () => at })
+    expect(old.routeDeps!.isSelected!(other)).toBe(true)
+  })
+
   it('selectedRoute refuses with RouteError(offline) when Fluidd selection changes before a request', async () => {
     let currentApi = 'http://192.168.1.10'
     let remote = false

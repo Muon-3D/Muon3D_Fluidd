@@ -79,14 +79,24 @@ const addressKey = (apiUrl: string) => apiUrl.replace(/\/+$/, '').toLowerCase()
 
 /** The slug of a saved printer: learned, else from its .local name, its account entry, or its address. */
 export function slugForInstance (instance: InstanceConfig): string {
+  // A slug learned at an address is the open printer's: another printer saved at the same address (KAN-9809) keeps its own.
   const learned = printerPagesState.learned[addressKey(instance.apiUrl)]
-  if (learned) return learned
+  if (learned && ownsAddress(instance)) return learned
   const fromName = slugForMdnsHost(instance.mdnsHost)
   if (fromName) return fromName
   const account = instance.endpointId ? cloudState.printers.find(p => p.id === instance.endpointId) : undefined
   if (account) return slugForCloudPrinter(account)
   return slugForAddress(instance.name, instance.apiUrl)
 }
+
+/** Whether `instance` is the one saved entry at its address that the learned slug belongs to: the open one, or the only one. */
+function ownsAddress (instance: InstanceConfig): boolean {
+  const here = (store.state.config.instances as InstanceConfig[]).filter(i => addressKey(i.apiUrl) === addressKey(instance.apiUrl))
+  return here.length < 2 || openAmong(here) === instance
+}
+
+/** The open printer among entries saved at one address: the active one, else the first. */
+const openAmong = (here: InstanceConfig[]): InstanceConfig | undefined => here.find(i => i.active) ?? here[0]
 
 function savedInstances (): InstanceConfig[] {
   return (store.state.config.instances as InstanceConfig[]).filter(i => !isManagedApiUrl(i.apiUrl))
@@ -172,7 +182,7 @@ export function activeSlug (): string | null {
     const printer = reachablePrinters().find(p => p.id === id)
     return printer ? slugForCloudPrinter(printer) : null
   }
-  const instance = savedInstances().find(i => addressKey(i.apiUrl) === addressKey(apiUrl))
+  const instance = openAmong(savedInstances().filter(i => addressKey(i.apiUrl) === addressKey(apiUrl)))
   return instance ? slugForInstance(instance) : printerPagesState.learned[addressKey(apiUrl)] ?? slugForAddress('', apiUrl)
 }
 
