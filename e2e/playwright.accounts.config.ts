@@ -14,7 +14,8 @@ const ACCOUNTS_HOST_PORT = Number(process.env.E2E_ACCOUNTS_HOST_PORT || 8093)
 const ACCOUNTS_HOST_URL = `http://localhost:${ACCOUNTS_HOST_PORT}`
 
 export default defineConfig({
-  globalTimeout: 20 * 60_000,
+  // 454 tests take 18.7-19.1 min on a normal runner and ran out of 20 min on a slow one (KAN-9832); 2 shards will follow.
+  globalTimeout: 30 * 60_000,
   outputDir: '../test-results-accounts',
   timeout: 240_000,
   expect: { timeout: 15_000 },
