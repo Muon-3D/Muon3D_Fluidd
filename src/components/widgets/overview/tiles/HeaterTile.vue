@@ -9,12 +9,12 @@
     :locked="locked"
     :class="{ ht: true, [`ht--${size}`]: true, 'ht--disconnected': disconnected, 'ht--heating': thermalState === 'heating', 'ht--cooling': thermalState === 'cooling', 'ht--hl': targetHighlighted }"
     @toggle="toggle"
+    @click.native="onBodyClick"
   >
     <template #after>
       <div
         class="ht__body"
         data-tid="heater-body"
-        @click="onBodyClick"
         @focusin="targetHighlighted = false"
       >
         <div class="ht__row">
@@ -288,9 +288,9 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
     this.$store.dispatch('charts/saveSelectedLegends', { ...selected, [this.seriesKey]: !this.onGraph })
   }
 
-  /** A press anywhere on the tile body (not on a control) opens the popup and puts the cursor in the target box (KAN-9460). */
+  /** A press anywhere on the card, padding and bottom bar included (not on a control or the target box) opens the popup and puts the cursor in the target box (KAN-9460). */
   onBodyClick (event: MouseEvent) {
-    if ((event.target as HTMLElement).closest('button, input, a, label')) return
+    if ((event.target as HTMLElement).closest('button, input, a, label, .ot__pop')) return
     if (this.locked) return
     if (!this.open) this.open = true
     else if (this.shouldAutofocusTarget()) this.$nextTick(() => this.focusInline())
@@ -353,15 +353,16 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
 .ht .ot__state { margin-right: 0; }
 .ht--S .ot__state { display: none; }
 .ht .ot__value { color: var(--m3d-text); font-weight: 700; }
+.ht .ot__bar { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--m3d-text-muted) 45%, transparent); background: color-mix(in srgb, var(--m3d-text-muted) 22%, transparent); } /* KAN-9746: an empty track stays visible at 0 */
 .ht__spark { display: block; margin-top: 6px; }
 @media (max-width: 599px) { .ht .ot__state { display: none; } }
 .ht--disconnected { outline: 1px solid var(--m3d-danger); outline-offset: -1px; }
-/* KAN-9460: one row in the tile, current -> [target box]; red while heating, blue while cooling (outside the deadband). */
-/* Heating is --m3d-danger, cooling --m3d-cool (theme tokens). */
-.ht { --ht-hot: var(--m3d-danger); --ht-cool: var(--m3d-cool); --ht-soft: transparent; --ht-c: var(--m3d-text-muted); }
-.ht--heating { --ht-c: var(--ht-hot); --ht-soft: color-mix(in srgb, var(--m3d-danger) 28%, transparent); }
+/* KAN-9460: one row in the tile, current -> [target box]; orange while heating, soft blue while cooling (outside the deadband). */
+/* Heating is --m3d-heat, cooling --m3d-cool (heater tokens, KAN-9745). */
+.ht { --ht-hot: var(--m3d-heat); --ht-cool: var(--m3d-cool); --ht-soft: transparent; --ht-c: var(--m3d-text-muted); cursor: pointer; }
+.ht--heating { --ht-c: var(--ht-hot); --ht-soft: var(--m3d-heat-soft); }
 .ht--cooling { --ht-c: var(--ht-cool); --ht-soft: var(--m3d-cool-soft); }
-.ht__body { display: flex; flex-direction: column; gap: 8px; min-width: 0; cursor: text; }
+.ht__body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ht__row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ht__now { flex: 0 0 auto; }
 .ht--heating .ht__now, .ht--cooling .ht__now { color: var(--ht-c); }
@@ -375,8 +376,8 @@ export default class HeaterTile extends Mixins(OverviewMixin, FilamentActionsMix
     var(--ht-soft);
   animation: ht-stripes 0.9s linear infinite;
 }
-.ht--cooling .ht__arrow { animation-direction: reverse; }
-@keyframes ht-stripes { to { background-position: 14px 0, 0 0; } }
+/* KAN-9747: stripes travel left to right, heating and cooling alike. */
+@keyframes ht-stripes { from { background-position: 0 0, 0 0; } to { background-position: 14px 0, 0 0; } }
 @media (prefers-reduced-motion: reduce) { .ht--heating .ht__arrow, .ht--cooling .ht__arrow { animation: none; } }
 .ht__inline { margin-top: 8px; }
 .hp__presets { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; border-radius: 16px; background: var(--m3d-surface-2); }
