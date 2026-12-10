@@ -49,6 +49,21 @@ jobs:
 
       - run: npm run build:accounts
 
+      # KAN-9641: a browser still on the previous build asks for its hashed /assets files, which each deploy
+      # replaces. The server script is not in this repository, so the recent ones travel inside the tarball:
+      # the store saved by the last deploy is restored here, carried into dist-accounts/assets without overwriting
+      # anything, and saved again (this build added, older than 3 deploys or 7 days dropped) after the deploy.
+      - name: Restore the asset store
+        uses: actions/cache/restore@v4
+        with:
+          path: .asset-store
+          key: accounts-assets-${{ github.run_id }}
+          restore-keys: |
+            accounts-assets-
+
+      - name: Carry recent hashed assets
+        run: bash scripts/carry-assets.sh dist-accounts .asset-store "${GITHUB_RUN_ID}"
+
       - name: Mark the release and pack it
         run: |
           set -euo pipefail
@@ -60,6 +75,7 @@ jobs:
           ls -l "${RUNNER_TEMP}/site.tgz"
 
       - name: Deploy over SSH
+        id: deploy
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
@@ -74,6 +90,13 @@ jobs:
           ssh -T -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
               -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$kh" \
               deploy@187.6.167.136 "deploy accounts ${GITHUB_SHA}" < "${RUNNER_TEMP}/site.tgz"
+
+      - name: Save the asset store
+        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .asset-store
+          key: accounts-assets-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Verify the live release
         run: |

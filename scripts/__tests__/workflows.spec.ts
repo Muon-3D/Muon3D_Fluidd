@@ -120,6 +120,45 @@ describe('GitHub workflows', () => {
     expect(steps.find(step => step.name === 'Summary')?.run).toContain('rollback accounts')
   })
 
+  describe.each([
+    ['deploy-control.yml', 'control', 'dist'],
+    ['deploy-accounts.yml', 'accounts', 'dist-accounts']
+  ])('%s carries recent hashed assets (KAN-9641)', (file, prefix, dist) => {
+    const steps = readWorkflow(file).jobs?.deploy?.steps ?? []
+    const index = (name: string) => steps.findIndex(step => step.name === name)
+    const script = readFileSync(join(process.cwd(), 'scripts/carry-assets.sh'), 'utf8')
+
+    it('restores the store by run id with a prefix fallback, and saves it after the deploy', () => {
+      const restore = steps[index('Restore the asset store')] as WorkflowStep & { uses?: string, with?: Record<string, string> }
+      expect(restore.uses).toMatch(/^actions\/cache\/restore@v4$/)
+      expect(restore.with?.key).toBe(`${prefix}-assets-\${{ github.run_id }}`)
+      expect(restore.with?.['restore-keys']?.trim()).toBe(`${prefix}-assets-`)
+
+      const save = steps[index('Save the asset store')] as WorkflowStep & { uses?: string, with?: Record<string, string> }
+      expect(save.uses).toBe('actions/cache/save@v4')
+      expect(save.with?.path).toBe(restore.with?.path)
+      expect(index('Save the asset store')).toBeGreaterThan(index('Deploy over SSH'))
+    })
+
+    it('carries before the release is packed, so the tarball and the symlink check see the old files', () => {
+      expect(index('Carry recent hashed assets')).toBeGreaterThan(index('Restore the asset store'))
+      expect(index('Carry recent hashed assets')).toBeLessThan(index('Mark the release and pack it'))
+      expect(steps[index('Carry recent hashed assets')].run).toContain(`scripts/carry-assets.sh ${dist} `)
+      expect(steps[index('Mark the release and pack it')].run).toMatch(new RegExp(`find ${dist} -type l`))
+    })
+
+    it('the carry script never overwrites, prunes by deploy count and age, and logs the counts', () => {
+      expect(script).toContain('cp -n')
+      const plainCopies = script.split(/\r?\n/).filter(line => /^\s*cp\s/.test(line) && !line.includes('cp -n'))
+      expect(plainCopies).toEqual(['cp "${work}/manifest.kept" "$manifest"'])
+      expect(script).toMatch(/KEEP_DEPLOYS:-3/)
+      expect(script).toMatch(/MAX_AGE_SECONDS:-604800/)
+      expect(script).toContain('rm -f')
+      expect(script).toMatch(/carried \$\{carried\}, new \$\{new_count\}, pruned \$\{pruned\}/)
+      expect(script).toContain('find "${store}/files" -type l -delete')
+    })
+  })
+
   it('no workflow echoes a secret', () => {
     const files = readdirSync(join(process.cwd(), '.github/workflows')).filter(file => /\.ya?ml$/.test(file))
     let scriptsScanned = 0

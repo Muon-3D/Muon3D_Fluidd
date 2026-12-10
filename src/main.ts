@@ -1,5 +1,6 @@
 // A return from accounts is taken off the address before anything else runs (KAN-7197).
 import './services/muon-cloud/early-callback'
+import { clearAssetReloadGuardAfterStable } from '@/util/asset-recovery'
 
 // Styles
 import '@/scss/global.scss'
@@ -141,6 +142,9 @@ const mountApp = () => {
     vuetify,
     render: (h) => h(App)
   }).$mount('#app')
+
+  // KAN-9641: mounted, so the asset-reload guard may clear (after a quiet spell, so it can never loop).
+  clearAssetReloadGuardAfterStable()
 
   // The printer pages' chunks fetch ahead once the first frame is drawn.
   router.onReady(() => afterFirstPaint(() => prefetchRoutes()))

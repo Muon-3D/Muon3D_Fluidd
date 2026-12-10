@@ -7,17 +7,94 @@ import type { Plugin } from 'vite'
  * inline bootstrap loads them after a frame: first the CSS, then the entry.
  * Progress marks line up with loader.ts's setLoaderProgress.
  */
+/**
+ * KAN-9641: a tab that had the old build open asks for hashed files the deploy no longer serves. The recovery
+ * is plain ES5 text, shared by the inline bootstrap (the entry itself may be what 404s, so no app code can run)
+ * and, through window.muonAssetRecovery, by the router's chunk-error handlers; tests evaluate this same text.
+ *
+ * One guarded recovery: refresh the service workers (short timeout), then reload on a cache-busting `_r` query
+ * that is stripped again once the page is up. A sessionStorage stamp allows one reload per 60 s per tab; if
+ * storage is unusable, or in dev, nothing reloads, so it can never loop. muonAssetRecovery returns false at once
+ * when it will not reload, else a promise (true once the reload has been issued).
+ */
+export const assetRecoverySource = `
+var MUON_ASSET_KEY = 'muon.assetReload'
+var MUON_ASSET_WINDOW_MS = 60000
+function muonAssetRecovery (env) {
+  if (env.dev) return false
+  var now = env.now()
+  try {
+    var storage = env.getStorage()
+    var last = Number(storage.getItem(MUON_ASSET_KEY))
+    if (last && Math.abs(now - last) < MUON_ASSET_WINDOW_MS) return false
+    storage.setItem(MUON_ASSET_KEY, String(now))
+    if (storage.getItem(MUON_ASSET_KEY) !== String(now)) return false
+  } catch (e) {
+    return false
+  }
+  var update = new Promise(function (resolve) {
+    try {
+      var sw = env.serviceWorker
+      if (!sw || !sw.getRegistrations) return resolve()
+      sw.getRegistrations().then(function (regs) {
+        return Promise.all(regs.map(function (reg) {
+          try { return Promise.resolve(reg.update()).catch(function () {}) } catch (e) { return null }
+        }))
+      }).then(resolve, resolve)
+    } catch (e) { resolve() }
+  })
+  var timeout = new Promise(function (resolve) { setTimeout(resolve, env.timeoutMs || 3000) })
+  return Promise.race([update, timeout]).then(function () {
+    try {
+      var url = new URL(env.location.href)
+      url.searchParams.set('_r', String(now))
+      env.history.replaceState(env.history.state, '', url.pathname + url.search + url.hash)
+      env.location.reload()
+      return true
+    } catch (e) {
+      return false
+    }
+  })
+}
+function muonStripCacheBust (env) {
+  try {
+    var url = new URL(env.location.href)
+    if (!url.searchParams.has('_r')) return false
+    url.searchParams.delete('_r')
+    env.history.replaceState(env.history.state, '', url.pathname + url.search + url.hash)
+    return true
+  } catch (e) {
+    return false
+  }
+}
+function muonClearAssetGuard (env) {
+  try { env.getStorage().removeItem(MUON_ASSET_KEY) } catch (e) {}
+}
+`
+
 const bootstrap = (entry: string, styles: string[]) => `<script>
 (function () {
+  ${assetRecoverySource}
+  var realEnv = function () {
+    return { dev: false, now: function () { return Date.now() }, getStorage: function () { return window.sessionStorage }, serviceWorker: navigator.serviceWorker, location: window.location, history: window.history, timeoutMs: 3000 }
+  }
+  window.muonAssetRecovery = function () { return muonAssetRecovery(realEnv()) }
+  window.muonClearAssetGuard = function () { muonClearAssetGuard(realEnv()) }
+  muonStripCacheBust(realEnv())
   var ENTRY = ${JSON.stringify(entry)}
   var CSS = ${JSON.stringify(styles)}
   function progress (p) {
     var l = document.getElementById('muon-loader')
     if (l) l.style.setProperty('--muon-loader-progress', p)
   }
-  function fail () {
+  function showError () {
     var e = document.querySelector('#muon-loader .muon-loader__error')
     if (e) e.hidden = false
+  }
+  function fail () {
+    var r = window.muonAssetRecovery()
+    if (r) { r.then(function (ok) { if (!ok) showError() }); return }
+    showError()
   }
   function boot () {
     import(ENTRY).catch(fail)
