@@ -229,6 +229,8 @@ export default defineConfig(async ({ command, mode }) => {
 
   server: {
     hmr: !testing && !e2e,
+    // Playwright writes traces under test-results-*/ in the repo; on Windows the watcher can hit a locked file and end vite.
+    ...(e2e ? { watch: { ignored: ['**/test-results*/**'] } } : {}),
     // A worktree's node_modules can be a junction to another checkout's; vite
     // serves only from the workspace, so under e2e it must also allow where
     // node_modules really is (fonts and the like load from there).
