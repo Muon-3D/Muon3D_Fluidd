@@ -68,7 +68,6 @@
             v-for="row in visibleRows"
             :key="row.id"
             class="pr-row"
-            :class="{ 'pr-row--off': !row.online }"
             data-tid="overview-printer-row"
           >
             <span
@@ -97,25 +96,24 @@
                 :title="row.name"
               >{{ row.name }}</a>
               <span
+                v-if="row.shareLine"
                 class="pr-sub"
-                :title="row.subLine"
-              >{{ row.subLine }}</span>
+                :title="row.shareLine"
+              >{{ row.shareLine }}</span>
             </span>
             <span class="pr-state-col">
-              <AStatePill :kind="row.pill" />
               <span
-                v-if="row.leftSeconds !== null"
-                class="pr-timer"
-                data-tid="overview-printer-timer"
-              >{{ clockText(row.leftSeconds) }} <small>left</small></span>
-              <span
-                v-else-if="row.note"
-                class="pr-note"
-              >{{ row.note }}</span>
+                class="pr-status"
+                data-tid="overview-printer-status"
+              >Status in Control</span>
+              <a
+                :href="row.controlHref"
+                class="pr-open"
+                data-tid="overview-printer-open"
+              >Open in Control</a>
             </span>
             <span
               class="pr-conn"
-              :class="{ 'pr-conn--off': !row.online }"
               :title="row.connTitle"
             >
               <AIcon
@@ -661,13 +659,11 @@ import { CONTROL_URL, FIND_PRINTER_URL } from '../../services/links'
 import { accountsApi, ApiProblem, type AccountActivityResponse, type AccountEventItem } from '../../services/account-api'
 import {
   checkup,
-  clockText,
   extractRecentSignIns,
   formatActivityEvent,
   formatPrinterRow,
   mapActivityToSpool,
-  sortPrinterRows,
-  type PrinterJob
+  sortPrinterRows
 } from '../../services/account-models'
 import AButton from '../../ui/AButton.vue'
 import ACard from '../../ui/ACard.vue'
@@ -675,7 +671,6 @@ import AEmpty from '../../ui/AEmpty.vue'
 import AErrorCard from '../../ui/AErrorCard.vue'
 import AIcon from '../../ui/AIcon.vue'
 import AMenu from '../../ui/AMenu.vue'
-import AStatePill from '../../ui/AStatePill.vue'
 import { showToast } from '../../ui/toast'
 import { useAccountPage } from './page-state'
 
@@ -701,7 +696,7 @@ function arcPath (r: number, startDeg: number, sweepDeg: number): string {
 
 export default defineComponent({
   name: 'AccountOverviewPage',
-  components: { AButton, ACard, AEmpty, AErrorCard, AIcon, AMenu, AStatePill },
+  components: { AButton, ACard, AEmpty, AErrorCard, AIcon, AMenu },
   setup () {
     const page = useAccountPage()
     const route = useRoute()
@@ -720,14 +715,17 @@ export default defineComponent({
     const selectedIndex = ref<number | null>(null)
     const showAllActivity = ref(false)
     const checkupBusy = ref(false)
-    // GET /v1/printers/:id/job answers tokens only today (server gap), so this stays empty
-    // and every online row reads "Ready"; the rows already render a job when it is filled.
-    const jobs = ref<Record<string, PrinterJob>>({})
-
     const printersReady = computed(() => page.printersLoaded.value)
     const meReady = computed(() => Boolean(page.me.value))
 
-    const allRows = computed(() => sortPrinterRows(page.printers.value.map(p => formatPrinterRow(p, Date.now(), jobs.value[p.id] ?? null))))
+    // No live state here: the browser cannot read a print job, so the connection badge
+    // never says "offline" either. Control shows the real status.
+    const allRows = computed(() => sortPrinterRows(page.printers.value.map(p => {
+      const row = formatPrinterRow(p)
+      return row.connKind === 'offline'
+        ? { ...row, connIcon: 'cloud' as const, connLabel: 'Cloud', connTitle: 'Through the Muon3D relay, from anywhere' }
+        : row
+    })))
     const visibleRows = computed(() => allRows.value.slice(0, 5))
 
     const footerMeta = computed(() => {
@@ -977,7 +975,6 @@ export default defineComponent({
       visibleRows,
       printersReady,
       meReady,
-      clockText,
       signInState,
       activityState,
       spoolState,
@@ -1135,10 +1132,6 @@ export default defineComponent({
   object-fit: contain;
 }
 
-.pr-row--off .pr-thumb__img {
-  opacity: 0.38;
-}
-
 .pr-thumb__img--light {
   display: none;
 }
@@ -1189,14 +1182,21 @@ export default defineComponent({
   box-shadow: 0 0 0 3px var(--m3d-focus-ring);
 }
 
-.pr-timer {
-  color: var(--m3d-text);
-  font: 500 13px / 1 var(--m3d-font-mono);
+.pr-status {
+  color: var(--m3d-text-muted);
+  font-size: 13px;
 }
 
-.pr-timer small {
-  color: var(--m3d-text-muted);
-  font: 400 11px / 1 var(--m3d-font-sans);
+.pr-open {
+  position: relative;
+  z-index: 1;
+  color: var(--m3d-accent-text);
+  font: 600 12px / 1.3 var(--m3d-font-sans);
+  text-decoration: none;
+}
+
+.pr-open:hover {
+  text-decoration: underline;
 }
 
 .act-more {
@@ -1266,11 +1266,6 @@ export default defineComponent({
   to { opacity: 1; }
 }
 
-.pr-note {
-  color: var(--m3d-text-muted);
-  font-size: 12px;
-}
-
 .pr-conn {
   display: inline-flex;
   align-items: center;
@@ -1282,10 +1277,6 @@ export default defineComponent({
 
 .pr-conn ::v-deep .a-icon {
   color: var(--m3d-accent);
-}
-
-.pr-conn--off ::v-deep .a-icon {
-  color: var(--m3d-text-muted);
 }
 
 .pr-conn span {

@@ -123,6 +123,13 @@ forEachTheme(theme => {
     // Overview caps printers at 5 and shows "Show all 6 printers" footer
     await expect(page.locator('[data-tid="overview-printer-row"]')).toHaveCount(5)
     await expect(page.locator('[data-tid="overview-printers-more"]')).toContainText('View all 6 printers')
+    // Jack: never a false state. The rows say "Status in Control" and link to the printer there.
+    const printersCard = page.locator('[data-tid="overview-printers"]')
+    await expect(printersCard.locator('[data-tid="overview-printer-status"]')).toHaveCount(5)
+    await expect(printersCard.getByText('Ready')).toHaveCount(0)
+    await expect(printersCard.getByText(/Printing|Paused|Idle|Offline|Not answering/)).toHaveCount(0)
+    await expect(printersCard.locator('[data-tid="overview-printer-open"]').first())
+      .toHaveAttribute('href', /^https:\/\/control\.muon3d\.com\/[a-z0-9-]+$/)
     await expect(page.locator('[data-tid="overview-checkup"]')).toBeVisible()
     await expect(page.locator('[data-tid="overview-spool"]')).toBeVisible()
     await expect(page.locator('[data-tid="overview-signins"]')).toBeVisible()
@@ -143,8 +150,12 @@ forEachTheme(theme => {
   test(`6.1 Overview: Recent activity expands in place, the spool shows its day, and the phone order holds (${theme})`, async ({ page }, info) => {
     await openAccount(page, '/account', state => {
       state.events = Array.from({ length: 26 }, (_, i) => ({
-        id: `ev-${i}`, kind: i % 2 ? 'password_changed' : 'sign_in', device: 'Chrome on macOS', place: null,
-        detail: { client: 'control', method: 'passkey' }, at: NOW - 600 - i * 3600
+        id: `ev-${i}`,
+        kind: i % 2 ? 'password_changed' : 'sign_in',
+        device: 'Chrome on macOS',
+        place: null,
+        detail: { client: 'control', method: 'passkey' },
+        at: NOW - 600 - i * 3600
       }))
     })
     const rows = page.locator('[data-tid="activity-row"]')

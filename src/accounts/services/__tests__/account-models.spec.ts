@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   checkup,
-  clockText,
   extractRecentSignIns,
   formatActivityEvent,
-  jobLeftSeconds,
-  jobName,
   filterExternalApps,
   formatPrinterRow,
   groupSessionsToDevices,
@@ -138,69 +135,17 @@ describe('account-models', () => {
     expect(out.map(e => e.id)).toEqual(['1', '3'])
   })
 
-  describe('Printers card state table (E04 3.3.1), one case per row', () => {
-    const NOW = 1_796_000_000_000
-    const sec = Math.floor(NOW / 1000)
-    const base = { id: 'p', name: 'Boxwood', online: true, shared: false, shared_by: 'Sam', role: 'operator' as const, last_seen: sec - 3 * 3600 }
-    const job = (state: string, progress = 0.5) => ({ state, filename: 'parts/bracket v2.gcode', progress, print_duration: 600, read_at: sec })
+  describe('Printers card never claims a live state (Jack: no false state)', () => {
+    const base = { id: 'p', name: 'Boxwood', online: true, shared: false, shared_by: 'Sam', role: 'operator' as const }
 
-    it('row 1: shared and offline', () => {
-      const r = formatPrinterRow({ ...base, shared: true, online: false }, NOW, job('printing'))
-      expect([r.pill, r.subLine, r.note]).toEqual(['offline', 'Shared by Sam · not answering', 'seen 3 h ago'])
-      expect(r.leftSeconds).toBeNull()
+    it('owned printers carry no share line, shared ones say who and what the person may do', () => {
+      expect(formatPrinterRow(base).shareLine).toBe('')
+      expect(formatPrinterRow({ ...base, shared: true }).shareLine).toBe('Shared by Sam · can print')
+      expect(formatPrinterRow({ ...base, shared: true, role: 'viewer', online: false }).shareLine).toBe('Shared by Sam · can watch')
     })
 
-    it('row 2: offline', () => {
-      const r = formatPrinterRow({ ...base, online: false }, NOW, job('printing'))
-      expect([r.pill, r.subLine]).toEqual(['offline', 'Not answering'])
-    })
-
-    it('row 3: printing, owned or shared, with the time left and a done-at clock', () => {
-      const r = formatPrinterRow(base, NOW, job('printing'))
-      expect(r.pill).toBe('printing')
-      expect(r.subLine).toMatch(/^bracket v2 · 50% · done \d\d:\d\d$/)
-      expect(r.leftSeconds).toBe(600)
-      expect(r.lastUsedText).toBe('Now')
-      expect(formatPrinterRow({ ...base, shared: true }, NOW, job('printing')).pill).toBe('printing')
-    })
-
-    it('row 4: paused, owned or shared', () => {
-      const r = formatPrinterRow(base, NOW, job('paused'))
-      expect([r.pill, r.subLine, r.leftSeconds]).toEqual(['paused', 'bracket v2 · 50% · paused', 600])
-      expect(formatPrinterRow({ ...base, shared: true }, NOW, job('paused')).pill).toBe('paused')
-    })
-
-    it('row 5: shared and online reads "can print" or "can watch", with Needs attention on error', () => {
-      expect(formatPrinterRow({ ...base, shared: true }, NOW, job('standby')).subLine).toBe('Shared by Sam · can print')
-      expect(formatPrinterRow({ ...base, shared: true, role: 'viewer' }, NOW, null).subLine).toBe('Shared by Sam · can watch')
-      const err = formatPrinterRow({ ...base, shared: true }, NOW, job('error'))
-      expect([err.pill, err.subLine]).toEqual(['error', 'Shared by Sam · can print'])
-    })
-
-    it('row 6: online and the job state is error', () => {
-      const r = formatPrinterRow(base, NOW, job('error'))
-      expect([r.pill, r.subLine]).toEqual(['error', 'bracket v2 · stopped with an error'])
-    })
-
-    it('row 7: standby, complete, cancelled, unknown, or a failed read is Idle and Ready', () => {
-      for (const state of ['standby', 'complete', 'cancelled', 'unknown']) {
-        const r = formatPrinterRow(base, NOW, job(state))
-        expect([r.pill, r.subLine]).toEqual(['idle', 'Ready'])
-      }
-      expect(formatPrinterRow(base, NOW, null).subLine).toBe('Ready')
-    })
-
-    it('shows the pill only when progress is under 2 percent or there is no print time', () => {
-      expect(jobLeftSeconds({ state: 'printing', progress: 0.01, print_duration: 600 })).toBeNull()
-      expect(jobLeftSeconds({ state: 'printing', progress: 0.5, print_duration: 0 })).toBeNull()
-      expect(jobLeftSeconds({ state: 'printing', progress: 0.25, print_duration: 100 })).toBe(300)
-    })
-
-    it('names the job without folders or the gcode extension', () => {
-      expect(jobName('a/b\\c.gcode')).toBe('c')
-      expect(jobName('plate.G')).toBe('plate')
-      expect(jobName(null)).toBe('A print')
-      expect(clockText(3725)).toBe('1:02:05')
+    it('links every row to the printer in Control', () => {
+      expect(formatPrinterRow(base).controlHref).toMatch(/^https:\/\/control\.muon3d\.com\/.+/)
     })
   })
 

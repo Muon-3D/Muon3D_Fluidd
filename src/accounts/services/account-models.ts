@@ -127,8 +127,8 @@ export interface PrinterDisplayRow {
   pill: PrinterPillKind
   subLine: string
   note: string
-  /** Seconds left while printing or paused, else null. The page counts it down. */
-  leftSeconds: number | null
+  /** "Shared by {x} · can print" for a shared printer, else ''. Never a live state. */
+  shareLine: string
   connIcon: 'users' | 'cloud-off' | 'wifi' | 'bluetooth' | 'cloud'
   connLabel: string
   connTitle: string
@@ -141,90 +141,33 @@ export interface PrinterDisplayRow {
   controlHref: string
 }
 
-/**
- * The shaped answer of `GET /v1/printers/:id/job` (muon-link-cloud printer_reads.rs).
- * Today that route is for tokens only, so the accounts site cannot read it with a
- * session; the model is ready for the day the console lets a session through.
- */
-export interface PrinterJob {
-  state: 'standby' | 'printing' | 'paused' | 'complete' | 'cancelled' | 'error' | 'unknown' | string
-  filename?: string | null
-  progress?: number | null
-  print_duration?: number | null
-  total_duration?: number | null
-  /** When the read was made, epoch seconds. */
-  read_at?: number | null
-}
-
-/** "folder/part.gcode" becomes "part"; null becomes "A print" (E04 SPEC 3.3.1). */
-export function jobName (filename: string | null | undefined): string {
-  const base = (filename || '').split(/[\\/]/).pop() || ''
-  const name = base.replace(/\.(gcode|gco|g)$/i, '').trim()
-  return name || 'A print'
-}
-
-/** Seconds left from progress and print time, or null when the numbers cannot say (SPEC 3.3.1). */
-export function jobLeftSeconds (job: PrinterJob | null | undefined): number | null {
-  const progress = job?.progress ?? 0
-  const printed = job?.print_duration ?? 0
-  if (!job || progress < 0.02 || printed <= 0) return null
-  return Math.max(0, Math.round(printed * (1 - progress) / progress))
-}
-
-/** `h:mm:ss`, for the count-down beside the state pill. */
-export function clockText (seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds))
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  const r = s % 60
-  return `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`
-}
-
-function doneClock (leftSeconds: number, now: number): string {
-  const d = new Date(now + leftSeconds * 1000)
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-}
-
 export function printerControlUrl (printer: Pick<AccountPrinter, 'id' | 'name'>): string {
   return `${CONTROL_URL}/${slugForCloudPrinter({ id: printer.id, name: printer.name })}`
 }
 
-export function formatPrinterRow (printer: AccountPrinter, now: number = Date.now(), job: PrinterJob | null = null): PrinterDisplayRow {
+export function formatPrinterRow (printer: AccountPrinter, now: number = Date.now()): PrinterDisplayRow {
   const shared = Boolean(printer.shared)
   const online = printer.online !== false
   const role: 'operator' | 'viewer' = printer.role === 'viewer' ? 'viewer' : 'operator'
   const sharedBy = printer.sharer?.display_name || printer.shared_by || 'Someone'
 
-  // E04 SPEC 3.3.1: the first matching row wins.
-  const jobState = online ? (job?.state ?? 'unknown') : 'unknown'
-  const left = online && (jobState === 'printing' || jobState === 'paused') ? jobLeftSeconds(job) : null
-  const pct = Math.round((job?.progress ?? 0) * 100)
-  const name = jobName(job?.filename)
-  let pill: PrinterPillKind = 'idle'
+  // The console knows only whether a printer is linked and answering; it cannot read a print
+  // job from a browser session (muon-link-cloud printer_reads is token-only), so no job state
+  // is claimed here. The Overview shows "Status in Control" instead of any of these.
+  const pill: PrinterPillKind = online ? 'idle' : 'offline'
   let subLine = 'Ready'
   let note = ''
 
   if (shared && !online) {
-    pill = 'offline'
     subLine = `Shared by ${sharedBy} · not answering`
     note = printer.last_seen ? `seen ${shortAgo(printer.last_seen, now).toLowerCase()}` : ''
   } else if (!online) {
-    pill = 'offline'
     subLine = 'Not answering'
     note = printer.last_seen ? `seen ${shortAgo(printer.last_seen, now).toLowerCase()}` : ''
-  } else if (jobState === 'printing') {
-    pill = 'printing'
-    subLine = left === null ? `${name} · ${pct}%` : `${name} · ${pct}% · done ${doneClock(left, now)}`
-  } else if (jobState === 'paused') {
-    pill = 'paused'
-    subLine = `${name} · ${pct}% · paused`
   } else if (shared) {
-    pill = jobState === 'error' ? 'error' : 'idle'
     subLine = role === 'viewer' ? `Shared by ${sharedBy} · can watch` : `Shared by ${sharedBy} · can print`
-  } else if (jobState === 'error') {
-    pill = 'error'
-    subLine = `${name} · stopped with an error`
   }
+  const shareLine = shared ? `Shared by ${sharedBy} · ${role === 'viewer' ? 'can watch' : 'can print'}` : ''
 
   let connIcon: PrinterDisplayRow['connIcon'] = 'cloud'
   let connLabel = 'Cloud'
@@ -259,7 +202,7 @@ export function formatPrinterRow (printer: AccountPrinter, now: number = Date.no
   }
 
   const lastUsedTs = printer.last_used_at ?? null
-  const lastUsedText = pill === 'printing' ? 'Now' : lastUsedTs ? shortAgo(lastUsedTs, now) : 'Not yet'
+  const lastUsedText = lastUsedTs ? shortAgo(lastUsedTs, now) : 'Not yet'
   const sinceText = shared
     ? `Shared by ${sharedBy}`
     : printer.linked_at
@@ -284,7 +227,7 @@ export function formatPrinterRow (printer: AccountPrinter, now: number = Date.no
     pill,
     subLine,
     note,
-    leftSeconds: left,
+    shareLine,
     connIcon,
     connLabel,
     connTitle,
