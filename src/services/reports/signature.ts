@@ -32,6 +32,8 @@ function frames (stack: string): string[] {
 /** The bare file name of the first frame that is Control's own code, or `unknown`. */
 export function topFrameFile (stack: string): string {
   for (const frame of frames(stack)) {
+    // Test files and dependencies are not Control's own code, whatever the OS path looks like (`/home/runner/work/...` or `C:\...`).
+    if (/node_modules|__tests__|\.(?:spec|test)\.[cm]?[jt]sx?(?::|\)|$)/i.test(frame.replace(/\\/g, '/'))) continue
     const m = /(?:^|[\s(@])((?:[a-z]+:\/\/)?[^\s()@]*\/(src|assets)\/[^\s()]*?)(?::\d+)*\)?$/i.exec(frame)
     if (!m) continue
     const path = m[1].split(/[?#]/)[0]
