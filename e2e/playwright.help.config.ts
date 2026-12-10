@@ -46,6 +46,7 @@ export default defineConfig({
         E2E_PORT: String(E2E_HELP_PORT),
         VITE_CONTROL_HELP: 'true',
         VITE_CONTROL_E2E_ORIGIN: HELP_ORIGIN,
+        VITE_CONTROL_ACCOUNTS_SIGNIN: 'false',
         VITE_CONTROL_ACCOUNTS_E2E_ORIGIN: HELP_ORIGIN
       }
     }
