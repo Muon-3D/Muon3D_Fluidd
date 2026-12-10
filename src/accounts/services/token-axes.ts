@@ -45,10 +45,58 @@ export const EXPIRY_CHOICES = [
   { value: '365', label: '1 year' }
 ] as const
 
+/** Permissions a printer list narrows. Control tokens are not offered one: the console does not make them yet. */
+const PRINTER_SCOPED = ['printers:read', 'files:read', 'files:write']
+
+/** The console takes at most this many printers on one token. */
+export const MAX_TOKEN_PRINTERS = 100
+
+export function printerPickerApplies (permissions: readonly string[]): boolean {
+  return !permissions.includes('printers:control') && permissions.some(p => PRINTER_SCOPED.includes(p))
+}
+
+/**
+ * Why the printer choice cannot be sent, or ''. "Some printers" needs at least one, up to the cap; "all" with a write
+ * permission is the printers owned now, which the console only takes up to the cap (`printer_ids_required`).
+ */
+export function printerChoiceError (mode: 'all' | 'some', chosen: number, owned: number, permissions: readonly string[]): string {
+  if (!printerPickerApplies(permissions)) return ''
+  if (mode === 'some') {
+    if (chosen < 1) return 'Pick at least one printer.'
+    if (chosen > MAX_TOKEN_PRINTERS) return `A token can name up to ${MAX_TOKEN_PRINTERS} printers.`
+    return ''
+  }
+  if (permissions.includes('files:write') && owned > MAX_TOKEN_PRINTERS) {
+    return `Name the printers this token may use: you have more than ${MAX_TOKEN_PRINTERS}.`
+  }
+  return ''
+}
+
+/** The segment that opens a days box. */
+export const CUSTOM_EXPIRY = 'custom'
+
 export const DEFAULT_EXPIRY_DAYS = 90
 /** The console makes no token without an end, and none that lasts over a year. */
 export const MAX_EXPIRY_DAYS = 365
 export const NAME_MAX = 60
+
+/** How long the old secret keeps working after a rotation: the console takes 0 to 168 hours. */
+export const GRACE_DEFAULT_HOURS = 24
+export const GRACE_MAX_HOURS = 168
+
+export function graceError (hours: number): string {
+  return Number.isInteger(hours) && hours >= 0 && hours <= GRACE_MAX_HOURS ? '' : `Enter a whole number of hours from 0 to ${GRACE_MAX_HOURS}.`
+}
+
+/** "Until 14:30 tomorrow" style line for the old secret, from the grace end the console gives in seconds. */
+export function graceEndText (graceUntil: number | null | undefined, now: number = Date.now()): string {
+  if (!graceUntil) return 'Stopped'
+  const end = new Date(graceUntil * 1000)
+  const time = end.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  const days = Math.round((new Date(end).setHours(0, 0, 0, 0) - new Date(now).setHours(0, 0, 0, 0)) / 86_400_000)
+  const day = days === 0 ? 'today' : days === 1 ? 'tomorrow' : end.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+  return `Works until ${time} ${day}`
+}
 
 export interface TokenChoice {
   apps: TokenAppId[]
@@ -77,6 +125,18 @@ export function validName (name: string): string {
   if (!trimmed) return 'Give the token a name.'
   if (trimmed.length > NAME_MAX) return `Keep the name to ${NAME_MAX} characters or fewer.`
   return ''
+}
+
+/** The days a custom expiry means, or `null` when the text is not a whole number from 1 to the console's 365. */
+export function customDays (text: string): number | null {
+  const trimmed = text.trim()
+  if (!/^\d{1,3}$/.test(trimmed)) return null
+  const days = Number(trimmed)
+  return days >= 1 && days <= MAX_EXPIRY_DAYS ? days : null
+}
+
+export function customDaysError (text: string): string {
+  return customDays(text) === null ? `Enter a whole number of days from 1 to ${MAX_EXPIRY_DAYS}.` : ''
 }
 
 export function canCreate (name: string, choice: TokenChoice): boolean {

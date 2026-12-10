@@ -58,19 +58,35 @@
               <tr
                 v-for="row in rows"
                 :key="row.id"
-                :class="{ 'tok-row--ended': row.ended }"
+                :class="{ 'tok-row--ended': row.ended, 'tok-row--new': row.isNew }"
                 data-tid="token-row"
               >
                 <td>
                   <span class="tok-name">{{ row.name }}</span>
                   <code class="tok-id">{{ row.id4 }}</code>
                 </td>
-                <td>{{ row.canUse }}</td>
-                <td>{{ row.lastUsed }}</td>
-                <td :class="{ 'tok-soon': row.soon }">
+                <td data-label="Can use">
+                  {{ row.canUse }}
+                </td>
+                <td data-label="Last used">
+                  {{ row.lastUsed }}
+                </td>
+                <td
+                  data-label="Expires"
+                  :class="{ 'tok-soon': row.soon }"
+                >
                   {{ row.expires }}
                 </td>
                 <td class="tok-act">
+                  <AButton
+                    v-if="!row.ended"
+                    size="sm"
+                    write
+                    :data-tid="`token-rotate-${row.id}`"
+                    @click="openRotate(row.token)"
+                  >
+                    Rotate
+                  </AButton>
                   <AButton
                     size="sm"
                     variant="danger"
@@ -104,8 +120,8 @@
     <!-- 6.7′ Create, then 6.7″ the token, shown once -->
     <ASheet
       :open="sheet !== null"
-      :title="fresh ? 'Copy your token now' : 'Create a token'"
-      :eyebrow="fresh ? 'New token · Created' : 'New token'"
+      :title="fresh ? (rotatedName ? 'Copy your new secret now' : 'Copy your token now') : 'Create a token'"
+      :eyebrow="fresh ? (rotatedName ? 'Rotated' : 'New token · Created') : 'New token'"
       :width="600"
       :before-close="beforeClose"
       @close="closeSheet"
@@ -143,7 +159,32 @@
             label="Expires"
             @input="days = $event"
           />
-          <span class="tok-note">Ends {{ endDate }}. We email you a week before.</span>
+          <template v-if="days === customValue">
+            <label
+              class="tok-label"
+              for="tok-days"
+            >Days from today</label>
+            <input
+              id="tok-days"
+              v-model="customText"
+              class="tok-input tok-input--short"
+              type="text"
+              inputmode="numeric"
+              autocomplete="off"
+              :aria-invalid="customError ? 'true' : undefined"
+              data-tid="tokens-days"
+            >
+            <span
+              v-if="customError"
+              class="tok-error"
+              role="alert"
+              data-tid="tokens-days-error"
+            >{{ customError }}</span>
+          </template>
+          <span
+            v-if="!customError"
+            class="tok-note"
+          >Ends {{ endDate }}. We email you a week before.</span>
         </div>
 
         <fieldset class="tok-field tok-fieldset">
@@ -163,6 +204,62 @@
             >
             <span>{{ app.label }}</span>
           </label>
+        </fieldset>
+
+        <fieldset
+          v-if="showPrinters"
+          class="tok-field tok-fieldset"
+          data-tid="tokens-printers"
+        >
+          <legend class="tok-label">
+            Which printers
+          </legend>
+          <label class="tok-check">
+            <input
+              v-model="printerMode"
+              type="radio"
+              value="all"
+              data-tid="tokens-printers-all"
+            >
+            <span>All my printers ({{ ownedPrinters.length }})</span>
+          </label>
+          <label class="tok-check">
+            <input
+              v-model="printerMode"
+              type="radio"
+              value="some"
+              data-tid="tokens-printers-some"
+            >
+            <span>Only some</span>
+          </label>
+          <div
+            v-if="printerMode === 'some'"
+            class="tok-group"
+          >
+            <label
+              v-for="printer in ownedPrinters"
+              :key="printer.id"
+              class="tok-check"
+            >
+              <input
+                v-model="chosenPrinters"
+                type="checkbox"
+                :value="printer.id"
+                :data-tid="`tokens-printer-${printer.id}`"
+              >
+              <span>{{ printer.name }}</span>
+            </label>
+          </div>
+          <span
+            v-if="printerError"
+            class="tok-error"
+            role="alert"
+            data-tid="tokens-printers-error"
+          >{{ printerError }}</span>
+          <span
+            v-else-if="printerMode === 'all' && writesFiles"
+            class="tok-note"
+          >Printers you link later are not included.</span>
         </fieldset>
 
         <fieldset class="tok-field tok-fieldset">
@@ -252,6 +349,12 @@
           <dd>{{ freshSummary }}</dd>
           <dt>Expires</dt>
           <dd>{{ freshExpires }}</dd>
+          <template v-if="rotatedName">
+            <dt>Old secret</dt>
+            <dd data-tid="tokens-old-secret">
+              {{ graceLine }}
+            </dd>
+          </template>
         </dl>
         <span class="tok-label">Try it</span>
         <pre
@@ -312,6 +415,50 @@
     </ASheet>
 
     <ADialog
+      :open="rotating !== null"
+      eyebrow="Rotate token"
+      :title="rotating ? `Rotate “${rotating.name}”?` : ''"
+      @close="rotating = null"
+    >
+      <p>You get a new secret, shown once. The token keeps its name, what it can do and when it ends.</p>
+      <label
+        class="tok-label"
+        for="tok-grace"
+      >Keep the old secret working for (hours)</label>
+      <input
+        id="tok-grace"
+        v-model="grace"
+        class="tok-input"
+        type="number"
+        min="0"
+        :max="graceMax"
+        inputmode="numeric"
+        data-tid="tokens-grace"
+      >
+      <span
+        class="tok-note"
+        data-tid="tokens-grace-help"
+      >{{ graceFieldError || 'Gives you time to change it in your scripts. 0 stops the old secret now.' }}</span>
+      <template #actions>
+        <AButton
+          data-dialog-cancel
+          @click="rotating = null"
+        >
+          Cancel
+        </AButton>
+        <AButton
+          variant="primary"
+          :loading="rotatingBusy"
+          :disabled="Boolean(graceFieldError)"
+          data-tid="tokens-rotate-confirm"
+          @click="rotate"
+        >
+          Rotate
+        </AButton>
+      </template>
+    </ADialog>
+
+    <ADialog
       :open="revoking !== null"
       eyebrow="Revoke token"
       :title="revoking ? `Revoke “${revoking.name}”?` : ''"
@@ -352,12 +499,22 @@ import {
 } from '../../services/account-api'
 import {
   canCreate,
+  CUSTOM_EXPIRY,
+  customDays,
+  customDaysError,
   DEFAULT_EXPIRY_DAYS,
   endsOn,
   EXPIRY_CHOICES,
+  GRACE_DEFAULT_HOURS,
+  GRACE_MAX_HOURS,
+  graceEndText,
+  graceError,
   expiryText,
   lastUsedText,
+  MAX_TOKEN_PRINTERS,
   needsSecondFactor,
+  printerChoiceError,
+  printerPickerApplies,
   summaryText,
   TOKEN_APPS,
   TOKEN_GROUPS,
@@ -386,6 +543,8 @@ function failure (err: unknown): string {
       const minutes = err.retryAfterS ? Math.max(1, Math.ceil(err.retryAfterS / 60)) : null
       return `You've made a lot of tokens in the last hour. Try again${minutes ? ` in ${minutes} minute${minutes === 1 ? '' : 's'}` : ' later'}.`
     }
+    if (err.code === 'printer_ids_required') return `Name the printers this token may use: you have more than ${MAX_TOKEN_PRINTERS}.`
+    if (err.code === 'unknown_printer') return 'One of those printers is not on your account any more. Reopen the list and pick again.'
     if (err.code === 'scope_exceeds_session') return 'Your current sign-in can\'t give a token one of those permissions. Sign in again and try once more.'
     return err.title || err.detail || "Couldn't make the token."
   }
@@ -419,15 +578,37 @@ export default defineComponent({
     const secretEl = ref<HTMLElement>()
     let copiedTimer: ReturnType<typeof setTimeout> | null = null
 
+    const rotating = ref<AccountToken | null>(null)
+    const rotatingBusy = ref(false)
+    const grace = ref(String(GRACE_DEFAULT_HOURS))
+    /** Set while the sheet shows a rotated secret rather than a new token. */
+    const rotatedName = ref('')
+    const graceLine = ref('')
+    const graceFieldError = computed(() => graceError(grace.value.trim() === '' ? Number.NaN : Number(grace.value)))
+
+    const newId = ref('')
+    let newTimer: ReturnType<typeof setTimeout> | null = null
+
     const revoking = ref<AccountToken | null>(null)
     const revokingBusy = ref(false)
 
     const choice = computed(() => ({ apps: chosenApps.value, permissions: chosenPermissions.value }))
     const nameError = computed(() => validName(name.value))
-    const ready = computed(() => canCreate(name.value, choice.value))
+    const ready = computed(() => canCreate(name.value, choice.value) && expiryDays.value !== null && !printerError.value)
     const strong = computed(() => needsSecondFactor(chosenPermissions.value))
     const summary = computed(() => summaryText(choice.value))
-    const endDate = computed(() => endsOn(Number(days.value)))
+    const printerMode = ref<'all' | 'some'>('all')
+    const chosenPrinters = ref<string[]>([])
+    const ownedPrinters = computed(() => page.printers.value)
+    const showPrinters = computed(() => ownedPrinters.value.length > 0 && printerPickerApplies(chosenPermissions.value))
+    const writesFiles = computed(() => chosenPermissions.value.includes('files:write'))
+    const printerError = computed(() => (showPrinters.value
+      ? printerChoiceError(printerMode.value, chosenPrinters.value.length, ownedPrinters.value.length, chosenPermissions.value)
+      : ''))
+    const customText = ref('')
+    const expiryDays = computed(() => (days.value === CUSTOM_EXPIRY ? customDays(customText.value) : Number(days.value)))
+    const customError = computed(() => (days.value === CUSTOM_EXPIRY ? customDaysError(customText.value) : ''))
+    const endDate = computed(() => endsOn(expiryDays.value ?? 0))
     const groups = computed(() => TOKEN_GROUPS.map(g => ({ name: g, items: TOKEN_PERMISSIONS.filter(p => p.group === g) })))
     const copyKey = computed(() => (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘C' : 'Ctrl+C'))
 
@@ -443,6 +624,7 @@ export default defineComponent({
         lastUsed: lastUsedText(t),
         expires: expires.text,
         soon: expires.soon && t.status === 'active',
+        isNew: t.id === newId.value,
         ended: t.status !== 'active'
       }
     }))
@@ -485,9 +667,13 @@ export default defineComponent({
       name.value = ''
       nameTouched.value = false
       days.value = String(DEFAULT_EXPIRY_DAYS)
+      customText.value = ''
       chosenApps.value = [...DEFAULT_APPS]
       chosenPermissions.value = ['printers:read']
+      printerMode.value = 'all'
+      chosenPrinters.value = []
       formError.value = ''
+      page.refreshPrinters().catch(() => {})
       sheet.value = 'make'
     }
 
@@ -500,9 +686,10 @@ export default defineComponent({
         const made = await page.withReauth(
           reauth => accountsApi.createToken({
             name: name.value.trim(),
-            expires_in_days: Number(days.value),
+            expires_in_days: expiryDays.value as number,
             apps: [...chosenApps.value],
-            permissions: [...chosenPermissions.value]
+            permissions: [...chosenPermissions.value],
+            ...(showPrinters.value && printerMode.value === 'some' ? { printer_ids: [...chosenPrinters.value] } : {})
           }, reauth),
           'Confirm it’s you to make a token.'
         )
@@ -545,6 +732,8 @@ export default defineComponent({
     /** The secret is gone once the sheet closes: state, selection and timers. */
     function forget () {
       fresh.value = null
+      rotatedName.value = ''
+      graceLine.value = ''
       copied.value = false
       copyFailed.value = false
       confirmingClose.value = false
@@ -554,8 +743,17 @@ export default defineComponent({
     }
 
     function closeSheet () {
+      const madeId = fresh.value?.id
       forget()
       sheet.value = null
+      if (madeId) highlight(madeId)
+    }
+
+    /** The row just made or rotated glows for a few seconds, so it is easy to find in the list. */
+    function highlight (id: string) {
+      newId.value = id
+      if (newTimer) clearTimeout(newTimer)
+      newTimer = setTimeout(() => { newId.value = '' }, 6000)
     }
 
     function sheetClose () {
@@ -587,6 +785,39 @@ export default defineComponent({
       if (!fresh.value) return
       event.preventDefault()
       event.returnValue = ''
+    }
+
+    function openRotate (token: AccountToken) {
+      grace.value = String(GRACE_DEFAULT_HOURS)
+      rotating.value = token
+    }
+
+    async function rotate () {
+      const target = rotating.value
+      if (!target || graceFieldError.value || rotatingBusy.value) return
+      rotatingBusy.value = true
+      try {
+        const hours = Number(grace.value)
+        const made = await page.withReauth(
+          reauth => accountsApi.rotateToken(target.id, hours, reauth),
+          'Confirm it’s you to rotate this token.'
+        )
+        if (!made) return
+        rotating.value = null
+        copied.value = false
+        copyFailed.value = false
+        confirmingClose.value = false
+        rotatedName.value = target.name
+        graceLine.value = graceEndText(made.grace_until)
+        fresh.value = made
+        sheet.value = 'make'
+        await load()
+      } catch (err) {
+        if (isUnauthorized(err)) return redirectToSignIn()
+        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't rotate the token." })
+      } finally {
+        rotatingBusy.value = false
+      }
     }
 
     async function revoke () {
@@ -621,6 +852,7 @@ export default defineComponent({
     onBeforeUnmount(() => {
       // The secret goes with the page.
       forget()
+      if (newTimer) clearTimeout(newTimer)
       window.removeEventListener('beforeunload', onUnload)
     })
 
@@ -636,6 +868,15 @@ export default defineComponent({
       nameTouched,
       nameError,
       days,
+      printerMode,
+      chosenPrinters,
+      ownedPrinters,
+      showPrinters,
+      writesFiles,
+      printerError,
+      customText,
+      customError,
+      customValue: CUSTOM_EXPIRY,
       chosenApps,
       chosenPermissions,
       making,
@@ -646,7 +887,7 @@ export default defineComponent({
       endDate,
       groups,
       apps: TOKEN_APPS,
-      expiries: EXPIRY_CHOICES,
+      expiries: [...EXPIRY_CHOICES, { value: CUSTOM_EXPIRY, label: 'Custom' }],
       fresh,
       freshSummary,
       freshExpires,
@@ -657,6 +898,15 @@ export default defineComponent({
       copyKey,
       confirmingClose,
       secretEl,
+      rotating,
+      rotatingBusy,
+      grace,
+      graceMax: GRACE_MAX_HOURS,
+      graceFieldError,
+      rotatedName,
+      graceLine,
+      openRotate,
+      rotate,
       revoking,
       revokingBusy,
       load,
@@ -706,6 +956,34 @@ export default defineComponent({
 .tok-info { margin: 0; font-size: 13px; color: var(--m3d-text-muted); }
 .tok-info b { color: var(--m3d-text); }
 .tok-table-wrap { overflow-x: auto; }
+.tok-input--short { max-width: 120px; }
+
+/* A token just made or rotated: the soft accent the secret block uses, for a few seconds. */
+.tok-row--new td { background: var(--m3d-accent-soft); }
+
+/* Phone: each token is a card (E04 6.7′): name on top, then label and value lines, actions last. */
+@media (max-width: 640px) {
+  .tok-table, .tok-table tbody, .tok-table tr, .tok-table td { display: block; }
+  .tok-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+  .tok-table tbody tr {
+    margin-bottom: 12px;
+    padding: 12px;
+    border: 1px solid var(--m3d-border);
+    border-radius: var(--m3d-radius-md);
+  }
+
+  .tok-table tbody td { padding: 4px 0; border-bottom: 0; }
+
+  .tok-table tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--m3d-text-muted);
+    font: 500 12px / 1.4 var(--m3d-font-sans);
+  }
+
+  .tok-table tbody .tok-act { display: flex; gap: 8px; justify-content: flex-start; padding-top: 8px; }
+}
 
 .tok-form, .tok-fresh { display: flex; flex-direction: column; gap: 14px; }
 .tok-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }

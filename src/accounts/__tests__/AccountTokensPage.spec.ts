@@ -12,6 +12,7 @@ const SECRET = 'mpat_SECRETSECRETSECRETSECRETSECRETSECRETSECRET1'
 const api = vi.hoisted(() => ({
   tokens: vi.fn(),
   createToken: vi.fn(),
+  rotateToken: vi.fn(),
   revokeToken: vi.fn()
 }))
 
@@ -37,10 +38,10 @@ function token (over: Partial<AccountToken> = {}): AccountToken {
   }
 }
 
-function ctx (withReauth?: AccountPageState['withReauth']): AccountPageState {
+function ctx (withReauth?: AccountPageState['withReauth'], printers: Array<{ id: string, name: string }> = []): AccountPageState {
   return {
     me: ref(null),
-    printers: ref([]),
+    printers: ref(printers),
     printersLoaded: ref(true),
     loading: ref(false),
     online: ref(true),
@@ -87,6 +88,7 @@ describe('API & tokens page', () => {
     api.tokens.mockResolvedValue({ tokens: [token()], limit: 25 })
     api.createToken.mockResolvedValue({ ...token(), token: SECRET } as CreatedAccountToken)
     api.revokeToken.mockResolvedValue({ id: 't1', revoked: true })
+    api.rotateToken.mockResolvedValue({ ...token(), token: SECRET, grace_until: Math.floor(Date.now() / 1000) + 86_400 } as CreatedAccountToken)
   })
   afterEach(() => {
     vi.useRealTimers()
@@ -227,5 +229,105 @@ describe('API & tokens page', () => {
     await w.find(tid('tokens-revoke-confirm')).trigger('click')
     await settle()
     expect(api.revokeToken).toHaveBeenCalledWith('t1')
+  })
+
+  it('rotates: asks how long the old secret keeps working, then shows the new one once', async () => {
+    const w = await mountPage()
+    await w.find(tid('token-rotate-t1')).trigger('click')
+    await settle()
+    expect(document.body.textContent).toContain('Rotate “ci-laptop”?')
+    await w.find(tid('tokens-rotate-confirm')).trigger('click')
+    await settle()
+    expect(api.rotateToken).toHaveBeenCalledTimes(1)
+    expect(api.rotateToken.mock.calls[0][0]).toBe('t1')
+    expect(api.rotateToken.mock.calls[0][1]).toBe(24)
+    expect(w.find(tid('tokens-secret')).text()).toBe(SECRET)
+    expect(w.find(tid('tokens-old-secret')).text()).toContain('Works until')
+    w.destroy()
+    expect(document.body.innerHTML).not.toContain(SECRET)
+  })
+
+  it('refuses a grace period the console would refuse', async () => {
+    const w = await mountPage()
+    await w.find(tid('token-rotate-t1')).trigger('click')
+    await settle()
+    await w.find(tid('tokens-grace')).setValue('200')
+    expect(w.find(tid('tokens-rotate-confirm')).attributes('aria-disabled')).toBe('true')
+    expect(document.body.textContent).toContain('from 0 to 168')
+    await w.find(tid('tokens-grace')).setValue('0')
+    expect(w.find(tid('tokens-rotate-confirm')).attributes('aria-disabled')).toBeUndefined()
+  })
+
+  it('takes custom days from 1 to 365 and sends them', async () => {
+    const w = await mountPage()
+    await startMaking(w)
+    const custom = w.findAll('button').wrappers.find(b => b.text().trim() === 'Custom')!
+    await custom.trigger('click')
+    await w.find(tid('tokens-days')).setValue('400')
+    expect(w.find(tid('tokens-days-error')).text()).toContain('from 1 to 365')
+    expect(w.find(tid('tokens-create')).attributes('aria-disabled')).toBe('true')
+    await w.find(tid('tokens-days')).setValue('45')
+    expect(w.find(tid('tokens-days-error')).exists()).toBe(false)
+    await w.find('form').trigger('submit')
+    await settle()
+    expect(api.createToken.mock.calls[0][0].expires_in_days).toBe(45)
+  })
+
+  it('lights the new row after the sheet closes, then lets it go', async () => {
+    const w = await mountPage()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    await w.find(tid('token-rotate-t1')).trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    await w.find(tid('tokens-rotate-confirm')).trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    await w.find(tid('tokens-done')).trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(w.find(tid('token-row')).classes()).toContain('tok-row--new')
+    await vi.advanceTimersByTimeAsync(6100)
+    expect(w.find(tid('token-row')).classes()).not.toContain('tok-row--new')
+  })
+
+  describe('which printers', () => {
+    const owned = [{ id: 'p1', name: 'Studio M1' }, { id: 'p2', name: 'Garage M1' }]
+
+    it('offers nothing when there are no printers, or when the token controls printers', async () => {
+      const none = await mountPage(ctx(undefined, []))
+      await startMaking(none)
+      expect(none.find(tid('tokens-printers')).exists()).toBe(false)
+
+      const w = await mountPage(ctx(undefined, owned))
+      await startMaking(w)
+      expect(w.find(tid('tokens-printers')).text()).toContain('All my printers (2)')
+      await w.find(tid('tokens-perm-printers:control')).setChecked(true)
+      expect(w.find(tid('tokens-printers')).exists()).toBe(false)
+    })
+
+    it('sends no list for "all", and only the chosen ones for "only some"', async () => {
+      const w = await mountPage(ctx(undefined, owned))
+      await startMaking(w)
+      await w.find('form').trigger('submit')
+      await settle()
+      expect(api.createToken.mock.calls[0][0]).not.toHaveProperty('printer_ids')
+
+      await w.find(tid('tokens-done')).trigger('click')
+      await startMaking(w)
+      await w.find(tid('tokens-printers-some')).setChecked(true)
+      expect(w.find(tid('tokens-printers-error')).text()).toBe('Pick at least one printer.')
+      expect(w.find(tid('tokens-create')).attributes('aria-disabled')).toBe('true')
+      await w.find(tid('tokens-printer-p2')).setChecked(true)
+      await w.find('form').trigger('submit')
+      await settle()
+      expect(api.createToken.mock.calls[1][0].printer_ids).toEqual(['p2'])
+    })
+
+    it('says so when a writing token would name more printers than the console takes', async () => {
+      const many = Array.from({ length: 101 }, (_, i) => ({ id: `p${i}`, name: `M1 ${i}` }))
+      const w = await mountPage(ctx(undefined, many))
+      await startMaking(w)
+      expect(w.find(tid('tokens-printers-error')).exists()).toBe(false)
+      await w.find(tid('tokens-perm-files:write')).setChecked(true)
+      expect(w.find(tid('tokens-printers-error')).text()).toContain('more than 100')
+      expect(w.find(tid('tokens-create')).attributes('aria-disabled')).toBe('true')
+    })
   })
 })
