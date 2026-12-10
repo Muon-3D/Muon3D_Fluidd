@@ -67,7 +67,7 @@
         />
         <!-- A long wait for a pending printer: a way out of this page. -->
         <a
-          v-if="preparing && waitedLong"
+          v-if="preparingLong"
           class="muon-setup__open"
           data-tid="setup-preparing-exit"
           :href="fluiddUrl"
@@ -163,6 +163,11 @@ export default class Setup extends Vue {
   /** The printer says `pending`: it is preparing, which is not an error. */
   get preparing (): boolean {
     return setupState.pendingSince !== null && !setupState.state
+  }
+
+  /** It has been pending for a while: offer the way out (counted from the first `pending`). */
+  get preparingLong (): boolean {
+    return this.preparing && this.now - (setupState.pendingSince as number) >= S0_HINT_AFTER_MS
   }
 
   get screen (): ScreenId {

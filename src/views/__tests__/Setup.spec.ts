@@ -1,27 +1,135 @@
 import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Setup from '../Setup.vue'
-import { resetSetupState, setupState } from '@/services/muon-setup/state'
+import SetupStepCard from '@/components/muon-setup/SetupStepCard.vue'
+import { resetSetupState, setLocal, setupState } from '@/services/muon-setup/state'
+import type { SetupState } from '@/services/muon-setup/types'
+import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
+import networkPhone from '@/services/muon-setup/__tests__/fixtures/state.02-network-phone-driver.json'
+import completeWithSkips from '@/services/muon-setup/__tests__/fixtures/state.08-complete-with-skips.json'
 
-vi.mock('@/plugins/i18n', () => ({ loadLocaleMessagesAsync: async () => {} }))
-vi.mock('@/services/muon-setup/client', () => ({
-  setupClient: () => ({ start () {}, stop () {}, options: async () => ({ languages: [] }) })
+const client = vi.hoisted(() => ({
+  start: vi.fn(),
+  stop: vi.fn(),
+  post: vi.fn(async () => null),
+  options: vi.fn(async () => ({
+    languages: [
+      { code: 'en', endonym: 'English' },
+      { code: 'de', endonym: 'Deutsch' },
+      { code: 'fr', endonym: 'Français' }
+    ]
+  }))
 }))
+vi.mock('@/services/muon-setup/client', () => ({ setupClient: () => client }))
 
-const Card = {
-  props: ['title', 'sub'],
-  template: '<div :data-title="title" :data-sub="sub"><slot /></div>'
+const loadLocale = vi.hoisted(() => vi.fn(async (locale: string) => locale))
+vi.mock('@/plugins/i18n', () => ({ loadLocaleMessagesAsync: loadLocale }))
+
+const PHONE = '5b1f0c7e-9f7a-4f5e-8f0a-2d6f3c1a9b10'
+const copy = (fixture: unknown): SetupState => JSON.parse(JSON.stringify(fixture))
+
+const mount = async () => {
+  const wrapper = shallowMount(Setup, { stubs: { SetupStepCard }, mocks: { $t: (key: string) => key } })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await wrapper.vm.$nextTick()
+  return wrapper
 }
 
-const mount = () => shallowMount(Setup, {
-  stubs: { SetupStepCard: Card, SetupStepList: true, SetupWifiSteps: true, VProgressCircular: true },
-  mocks: { $t: (key: string) => key }
+const openLink = (wrapper: Awaited<ReturnType<typeof mount>>) => wrapper.find('a.muon-setup__open')
+
+describe('the /setup page shell', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetSetupState()
+    setLocal({ droveSetup: false, changingWifi: false, joinRev: null })
+    setupState.local.clientId = PHONE
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('starts its own client, and asks for the setup languages', async () => {
+    const wrapper = await mount()
+    expect(client.start).toHaveBeenCalledTimes(1)
+    expect(client.options).toHaveBeenCalledWith()
+    wrapper.destroy()
+    expect(client.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it("says a printer without muon_setup can't be set up from a phone, and links to its page", async () => {
+    setupState.unavailable = true
+    const wrapper = await mount()
+
+    expect(wrapper.text()).toContain('app.muon.setup.unavailable.title')
+    expect(wrapper.text()).not.toContain('app.muon.setup.connecting.title')
+    expect(openLink(wrapper).attributes('href')).toBe(`${window.location.origin}/`)
+    // A plain link: captive-portal windows ignore new windows.
+    expect(openLink(wrapper).attributes('target')).toBeUndefined()
+  })
+
+  it('offers the full page on S1', async () => {
+    setupState.state = copy(newState)
+    const wrapper = await mount()
+
+    expect(openLink(wrapper).exists()).toBe(true)
+    expect(openLink(wrapper).text()).toBe('app.muon.setup.open')
+  })
+
+  it('says a set-up printer is set up, and links to it, on S10', async () => {
+    setupState.state = copy(completeWithSkips)
+    const wrapper = await mount()
+
+    expect(wrapper.text()).toContain('app.muon.setup.set_up.title')
+    expect(openLink(wrapper).exists()).toBe(true)
+  })
+
+  it('offers no link in the middle of setup', async () => {
+    setupState.state = copy(networkPhone)
+    const wrapper = await mount()
+
+    expect(openLink(wrapper).exists()).toBe(false)
+  })
+
+  describe('language (05 §9)', () => {
+    it("loads the browser's first offered language while the step is pending", async () => {
+      vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['nl-NL', 'de-AT'])
+      setupState.state = copy(newState)
+      const wrapper = await mount()
+
+      expect(loadLocale).toHaveBeenLastCalledWith('de')
+      expect(wrapper.findAll('option').length).toBe(3)
+    })
+
+    it('posts the language when the switcher changes it while the step is pending', async () => {
+      setupState.state = copy(newState)
+      const wrapper = await mount()
+
+      await (wrapper.vm as any).chooseLanguage('fr')
+
+      expect(client.post).toHaveBeenCalledWith('language', { code: 'fr' })
+      expect(loadLocale).toHaveBeenLastCalledWith('fr')
+    })
+
+    it("follows the owner's choice once the step is done, and posts nothing", async () => {
+      setupState.state = copy(networkPhone)
+      const wrapper = await mount()
+
+      await (wrapper.vm as any).chooseLanguage('fr')
+
+      expect(client.post).not.toHaveBeenCalled()
+      expect(loadLocale).toHaveBeenLastCalledWith('en')
+    })
+  })
 })
 
 describe('the /setup page while the printer is preparing (KAN-1504)', () => {
   beforeEach(() => {
     vi.useFakeTimers()
+    vi.clearAllMocks()
     resetSetupState()
+    setLocal({ droveSetup: false, changingWifi: false, joinRev: null })
+    setupState.local.clientId = PHONE
   })
 
   afterEach(() => {
@@ -29,25 +137,32 @@ describe('the /setup page while the printer is preparing (KAN-1504)', () => {
     resetSetupState()
   })
 
-  it('says "Preparing" with no stay-on-Wi-Fi hint and offers a way out after a while when pending', async () => {
-    setupState.pendingSince = Date.now()
+  const mountNow = async () => {
+    const wrapper = shallowMount(Setup, { stubs: { SetupStepCard }, mocks: { $t: (key: string) => key } })
+    await vi.advanceTimersByTimeAsync(0)
+    return wrapper
+  }
+
+  it('says Preparing, with no stay-on-Wi-Fi hint, and offers a way out 10 s after the first pending', async () => {
+    const wrapper = await mountNow()
+    // The page has already waited a while on a silent printer; only then does it say pending.
+    await vi.advanceTimersByTimeAsync(20000)
     setupState.undecidedSince = Date.now()
-    const wrapper = mount()
-    const card = () => wrapper.find('[data-tid="setup-connecting"]')
-    expect(card().attributes('data-title')).toBe('app.muon.setup.connecting.preparing')
+    setupState.pendingSince = Date.now()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(wrapper.text()).toContain('app.muon.setup.connecting.preparing')
+    expect(wrapper.text()).not.toContain('stay_on_wifi')
     expect(wrapper.find('[data-tid="setup-preparing-exit"]').exists()).toBe(false)
-    await vi.advanceTimersByTimeAsync(11000)
-    expect(card().attributes('data-sub') ?? '').toBe('')
+    await vi.advanceTimersByTimeAsync(10000)
     expect(wrapper.find('[data-tid="setup-preparing-exit"]').exists()).toBe(true)
     wrapper.destroy()
   })
 
-  it('keeps the stay-on-Wi-Fi hint, and no preparing exit, when the printer is silent or unknown', async () => {
-    const wrapper = mount()
+  it('keeps the stay-on-Wi-Fi hint, and offers no preparing exit, when the printer is silent or unknown', async () => {
+    const wrapper = await mountNow()
     await vi.advanceTimersByTimeAsync(11000)
-    const card = wrapper.find('[data-tid="setup-connecting"]')
-    expect(card.attributes('data-title')).toBe('app.muon.setup.connecting.title')
-    expect(card.attributes('data-sub')).toBe('app.muon.setup.connecting.stay_on_wifi')
+    expect(wrapper.text()).toContain('app.muon.setup.connecting.title')
+    expect(wrapper.text()).toContain('app.muon.setup.connecting.stay_on_wifi')
     expect(wrapper.find('[data-tid="setup-preparing-exit"]').exists()).toBe(false)
     wrapper.destroy()
   })
