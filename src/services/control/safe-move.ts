@@ -86,6 +86,27 @@ const pair = (value: unknown): [number, number] | null => {
  */
 export const NOTCH_MARGIN_MM = 2
 
+/**
+ * Display only (KAN-9225): does the low notch matter right now? The slicer keeps the nozzle out of the notch
+ * only below its Z ceiling (Z 0..6); planMove and zNudgeRefusal apply the same rule with the same `clear`
+ * height (traverseZ plus the mesh margin). The outcrop is full height and is never judged here. When the
+ * height, its homing, or the ceiling is unknown the notch is shown, as the planner keeps off it then; so it is
+ * while the head is over it, where lowering is refused. This never changes what a move may do.
+ */
+export function notchMatters (
+  noGo: NoGoConfig | null | 'invalid',
+  head: { x: number, y: number, z: number } | null,
+  zHomed: boolean,
+  margin = 0,
+  xyHomed = true
+): boolean {
+  if (!noGo || noGo === 'invalid') return true
+  if (!zHomed || !head || !Number.isFinite(head.z)) return true
+  const clear = noGo.traverseZ + margin
+  if (!Number.isFinite(clear) || head.z < clear) return true
+  return xyHomed && Number.isFinite(head.x) && Number.isFinite(head.y) && overNotch(noGo, head.x, head.y, NOTCH_MARGIN_MM)
+}
+
 const OUTCROP_REFUSAL = 'That spot or path is in the filament cutter’s outcrop area, which the head never enters or crosses, at any height.'
 
 /**

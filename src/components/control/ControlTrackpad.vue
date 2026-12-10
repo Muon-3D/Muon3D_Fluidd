@@ -30,12 +30,12 @@
           :key="`notch-${i}`"
           class="tpad__notch"
           :d="s.d"
-          :data-tid="i === 0 ? 'trackpad-notch' : 'trackpad-outcrop'"
+          :data-tid="s.notch ? 'trackpad-notch' : 'trackpad-outcrop'"
           vector-effect="non-scaling-stroke"
         />
       </svg>
       <span
-        v-if="shapes.length"
+        v-if="shapes.length && shapes[0].notch"
         class="tpad__notch-label"
         :style="{ left: `${shapes[0].centre.x}%`, top: `${shapes[0].centre.y}%` }"
         data-tid="trackpad-notch-label"
@@ -108,6 +108,8 @@ export default class ControlTrackpad extends Mixins(PredictedHeadMixin) {
   @Prop({ type: Boolean }) readonly showHead!: boolean
   @Prop({ type: Object, default: null }) readonly target!: Point | null
   @Prop({ default: null }) readonly noGo!: NoGoConfig | null | 'invalid'
+  /** Draw the low notch (false: the plate is too high to hit it). The full-height outcrop is always drawn. */
+  @Prop({ type: Boolean, default: true }) readonly showNotch!: boolean
   @Prop({ type: Boolean }) readonly disabled!: boolean
   @Prop({ type: Boolean }) readonly targetBad!: boolean
   /** The Overview's Trackpad: lifting the pointer sends the one move, so there is no Move here to press. */
@@ -137,12 +139,17 @@ export default class ControlTrackpad extends Mixins(PredictedHeadMixin) {
   get shapes () {
     const noGo = this.noGo
     if (!noGo || noGo === 'invalid' || !(noGo.shapes || noGo.fullHeight)) return null
-    return [...noGo.shapes ?? [], ...noGo.fullHeight ?? []].map(o => {
+    const outlines = [
+      ...(this.showNotch ? (noGo.shapes ?? []).map(o => ({ o, notch: true })) : []),
+      ...(noGo.fullHeight ?? []).map(o => ({ o, notch: false }))
+    ]
+    return outlines.map(({ o, notch }) => {
       const pts = o.map(p => bedToPixel({ x: p[0], y: p[1] }, this.bed, PERCENT))
       const at = (v: number) => Math.round(v * 100) / 100
       const xs = pts.map(p => p.x)
       const ys = pts.map(p => p.y)
       return {
+        notch,
         d: `M${pts.map(p => `${at(p.x)} ${at(p.y)}`).join('L')}Z`,
         centre: { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 }
       }

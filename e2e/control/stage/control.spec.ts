@@ -79,7 +79,8 @@ function arrive (printer: PrinterHandle, z: number, base: Json = {}) {
 
 test.describe('Movement', () => {
   test('the page is the v4 tiles, and the bed and notch are drawn to scale from the config', async ({ page, open }) => {
-    await usePrinter(page, idle([150, 100, 10]))
+    // Low (Z 1): the notch is drawn only when the plate is low enough to hit it (KAN-9225).
+    await usePrinter(page, idle([150, 100, 1]))
     await open('/control')
     for (const tid of ['control-move', 'control-heat', 'control-printmode', 'control-filament', 'control-quick']) {
       await expect(page.getByTestId(tid)).toBeVisible()

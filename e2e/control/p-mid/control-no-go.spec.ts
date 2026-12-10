@@ -44,8 +44,18 @@ test('a jog that would end over the notch is refused, says why, and sends nothin
   expect(printer.gcode).toEqual([])
 })
 
-test('the slicer notch outline is drawn at its real size and labelled "notch", with no band and no Klipper rectangle', async ({ page, open }) => {
+test('with the plate too high to hit it the notch is not drawn, but the full-height outcrop still is', async ({ page, open }) => {
   await usePrinter(page, PRESETS.idleHomed({ position: [150, 100, 10] }))
+  await open('/control')
+  await expect(page.getByTestId('move-trackpad')).toBeVisible()
+  await expect(page.getByTestId('trackpad-outcrop')).toHaveCount(1)
+  await expect(page.getByTestId('trackpad-notch')).toHaveCount(0)
+  await expect(page.getByTestId('trackpad-notch-label')).toHaveCount(0)
+})
+
+test('the slicer notch outline is drawn at its real size and labelled "notch", with no band and no Klipper rectangle', async ({ page, open }) => {
+  // Low (Z 1): the notch is drawn only when the plate is low enough to hit it, as the slicer's Z 0..6 notch is.
+  await usePrinter(page, PRESETS.idleHomed({ position: [150, 100, 1] }))
   await open('/control')
   const pad = page.getByTestId('move-trackpad')
   const notch = page.getByTestId('trackpad-notch')
