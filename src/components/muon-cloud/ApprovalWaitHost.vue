@@ -12,6 +12,7 @@
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
 import { activateCloudPrinter, activationState } from '@/services/muon-cloud/activate'
+import { noteOpenStarted } from '@/services/printer-pages/generation'
 import type { ApprovalWatch } from '@/services/muon-cloud/approval'
 import { printerName } from '@/services/muon-cloud/state'
 import ApprovalWaitDialog from '@/components/muon-cloud/ApprovalWaitDialog.vue'
@@ -49,7 +50,10 @@ export default class ApprovalWaitHost extends Vue {
     const id = activationState.approvalFor
     activationState.approval = null
     activationState.error = null
-    if (id) activateCloudPrinter(id).catch(() => {})
+    if (id) {
+      noteOpenStarted()
+      activateCloudPrinter(id).catch(() => {})
+    }
   }
 }
 </script>

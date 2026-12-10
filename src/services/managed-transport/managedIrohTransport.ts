@@ -262,6 +262,15 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
    * answer, and it must not loop.
    */
   private noteRefused (relay: Promise<ManagedIrohRelay>) {
+    // KAN-9638: a grantless session that no new handoff can turn into a grant
+    // (printer off the account, or the cloud out of reach) has nothing to
+    // renew, so a refusal on it is the printer's answer: an open guest is
+    // refused Owner-only calls for good. Retiring its relay renewed nothing,
+    // and the redial rebuilt the browser endpoint, which hung up the Bluetooth
+    // link about every 30 s and on every page switch. A grantless session on
+    // the owner's own printer (its ask missed the grace) still retires once,
+    // so the redial's handoff can bring the owner's grant.
+    if (this.session.grantless && this.session.regrantable === false) return
     this.grantSuspect = true
     if (Date.now() - this.grantedAt < STABLE_AFTER_MS || this.relayPromise !== relay) return
     this.failedDials += 1

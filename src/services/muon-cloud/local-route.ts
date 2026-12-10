@@ -18,6 +18,7 @@
  *    caller says where it is going before leaving the page;
  * 4. else nothing, and an honest reason.
  */
+import { Globals } from '@/globals'
 import { isOwnHotspot, nearbyHost, type CloudNearbyPrinter } from './discovery'
 
 /** Said when the printer is not on this browser's network, as far as anyone knows. */
@@ -91,6 +92,64 @@ export function isOpenableAddr (addr: unknown): addr is string {
   } catch {
     return false
   }
+}
+
+/** The words of a name, lower case, without separators ("Newt · ead9" gives newt, ead9). */
+function nameWords (name: string): string[] {
+  return name.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean)
+}
+
+/** The 4-character hex suffix a printer's name ends in ("Newt EAD9", "Newt · ead9"), when there is a word before it. */
+function hexSuffix (words: string[]): string | null {
+  const last = words[words.length - 1]
+  return words.length > 1 && last && /^[0-9a-f]{4}$/.test(last) ? last : null
+}
+
+/** Whether `part` is a run of whole words inside `whole`: "newt" is in "newt ead9", never in "newton ead9". */
+function holdsWords (whole: string[], part: string[]): boolean {
+  for (let i = 0; i + part.length <= whole.length; i++) {
+    if (part.every((w, j) => whole[i + j] === w)) return true
+  }
+  return false
+}
+
+/**
+ * Two names contradict only when both are real names and they disagree: by the 4-character hex suffix when both have
+ * one (a rename on the printer keeps it), else when neither holds the other as whole words (the suffix left out when
+ * only one has it) ("Newt" and "Newt ead9"
+ * agree, "Newt ead9" and "Cutter 1a2b" do not, "Newt" and "Newton 1a2b" do not). A missing name, an app name or a
+ * bare address says nothing.
+ */
+export function namesContradict (saved: string | undefined, nearby: string | undefined, host: string): boolean {
+  const a = (saved ?? '').trim().toLowerCase()
+  const b = (nearby ?? '').trim().toLowerCase()
+  if (!a || !b || a === host || a === 'muon3d' || a === Globals.APP_NAME.toLowerCase() || /^[\d.:]+$/.test(a) || a.endsWith('.local')) return false
+  let wa = nameWords(a)
+  let wb = nameWords(b)
+  const sa = hexSuffix(wa)
+  const sb = hexSuffix(wb)
+  if (sa && sb) return sa !== sb
+  // Only one has a suffix: compare the words without it.
+  if (sa) wa = wa.slice(0, -1)
+  if (sb) wb = wb.slice(0, -1)
+  return !(holdsWords(wa, wb) || holdsWords(wb, wa))
+}
+
+/**
+ * Whether a saved printer is the one the service lists beside this browser. By EndpointId when the saved entry has
+ * one (any older entry may not); else by an address it was saved at that the service lists, or by its `.local` name
+ * (`muon-<name>-<suffix>.local`, saved or implied by the nearby entry's name). Never by display name alone.
+ */
+export function savedIsBeside (s: { apiUrl: string, endpointId?: string, mdnsHost?: string, name?: string }, beside: CloudNearbyPrinter): boolean {
+  if (s.endpointId) return s.endpointId.toLowerCase() === beside.printerId.toLowerCase()
+  let host = ''
+  try { host = new URL(s.apiUrl).hostname.toLowerCase() } catch { return false }
+  if (!host) return false
+  // DHCP hands an address on to another printer: a name that contradicts the nearby printer's says it is not this one.
+  if (namesContradict(s.name, beside.name, host)) return false
+  if (beside.localAddrs.some(a => typeof a === 'string' && a.toLowerCase() === host)) return true
+  const named = mdnsHostFromName(beside.name)
+  return !!named && (host === named || s.mdnsHost?.toLowerCase() === named)
 }
 
 export function localRoute (i: LocalRouteInput): LocalRoute {

@@ -120,6 +120,8 @@ describe('Connect over Bluetooth with the cloud saying the printer is offline (K
       expect(Date.now() - started).toBeLessThan(1_000)
       expect(rejecting).not.toHaveBeenCalled()
       expect(sessions[0].grantless).toBe(true)
+      // KAN-9638: no handoff can bring a grant here, so a refusal never retires the relay.
+      expect(sessions[0].regrantable).toBe(false)
     })
 
     it('and an account printer reaches it after one failed ask, never surfacing the status-0 error', async () => {
@@ -192,6 +194,8 @@ describe('Connect over Bluetooth with the cloud saying the printer is offline (K
 
     // The person chose Bluetooth: the radio does not wait on the relay's grant.
     expect(sessions[0].grantless).toBe(true)
+    // KAN-9638: the account's own printer: a later handoff may still bring the owner's grant.
+    expect(sessions[0].regrantable).toBe(true)
   }, 15_000)
 
   it('gives up on a printer the service calls online but keeps refusing, and stops asking', async () => {
