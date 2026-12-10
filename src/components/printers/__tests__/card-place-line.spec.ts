@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest'
 import { placeLine, placeOf } from '../card-place-line'
 import type { TileState } from '@/services/printers-page/model'
 
-const tile = (state: TileState, extra: { location?: string | null, groupName?: string | null } = {}) =>
-  ({ state, location: null, groupName: null, ...extra })
+const tile = (state: TileState, extra: { location?: string | null, groupName?: string | null, detail?: string } = {}) =>
+  ({ state, location: null, groupName: null, detail: '', ...extra })
 
 describe('placeLine (frame 2.18)', () => {
   it('says a nearby printer is not on this network', () => {
     expect(placeLine(tile('nearby'), { onThisNetwork: false })).toBe('Nearby · not on this network')
+  })
+  it('keeps a nearby line that already says the route (KAN-2528 "Nearby · Bluetooth")', () => {
+    expect(placeLine(tile('nearby', { detail: 'Nearby · Bluetooth' }), { onThisNetwork: false })).toBeNull()
   })
   it('says nothing for a nearby printer that is on this network', () => {
     expect(placeLine(tile('nearby'), { onThisNetwork: true })).toBeNull()
