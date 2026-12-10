@@ -255,7 +255,7 @@ test.describe('the empty Welcome page keeps the Bluetooth row too', () => {
     await openPrinters(page)
     const welcome = page.getByTestId('printers-welcome')
     await expect(welcome.getByTestId('bluetooth-off')).toBeVisible()
-    await expect(welcome.getByTestId('look-nearby')).toHaveText('Turn on Bluetooth search')
+    await expect(welcome.getByTestId('look-nearby')).toHaveText('Use Bluetooth (Nearby)')
     await welcome.getByTestId('look-nearby').click()
     await expect.poll(() => asks(page)).toBe(1)
   })

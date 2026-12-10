@@ -4,6 +4,7 @@ import PrintersHeader from '../PrintersHeader.vue'
 import PrintersSection from '../PrintersSection.vue'
 import FoundList from '../FoundList.vue'
 import PrintersWelcome from '../PrintersWelcome.vue'
+import type { PrinterTile } from '@/services/printers-page/model'
 import AddPrinterSheet from '../AddPrinterSheet.vue'
 import OfflineList from '../OfflineList.vue'
 import PrintingNowCard from '../PrintingNowCard.vue'
@@ -153,30 +154,135 @@ describe('the printing card', () => {
   })
 })
 
-describe('the empty state', () => {
-  it('names what is missing, and asks to search again, add by address and sign in', async () => {
-    const w = shallowMount(PrintersWelcome, { propsData: { bluetoothSearch: true }, stubs: { 'v-progress-circular': true } })
-    expect(w.find('h1').text()).toBe('No printers yet')
-    await w.find('[data-tid="search-again"]').trigger('click')
+const answered = (key: string, name: string, host: string, action: 'open' | 'set-up' = 'open', suffix: string | null = null) => ({
+  key,
+  name,
+  suffix,
+  entry: { host, row: { action } }
+}) as unknown as PrinterTile
+
+describe('the first run (frame 2.11)', () => {
+  const mount = (propsData: Record<string, unknown> = {}) => shallowMount(PrintersWelcome, {
+    propsData,
+    stubs: { 'router-link': { props: ['to'], template: '<a :href="to"><slot /></a>' } }
+  })
+
+  it('says First run and the headline, with the lead', () => {
+    const w = mount()
+    expect(w.find('[data-tid="welcome-eyebrow"]').text()).toBe('First run')
+    expect(w.find('h1').text()).toBe('Your first print hangs from here.')
+    expect(w.text()).toContain('Control finds M1 printers on this network by itself. No account needed.')
+  })
+
+  it('drops the superseded buttons and the old status line', () => {
+    const w = mount({ bluetoothSearch: true })
+    expect(w.find('[data-tid="add-first-printer"]').exists()).toBe(false)
+    expect(w.find('[data-tid="scan-printers"]').exists()).toBe(false)
+    expect(w.find('[data-tid="welcome-lattice"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('Find printers on this network')
+    expect(w.text()).not.toContain('Add your first printer')
+  })
+
+  it('holds the still in the #f211-art slot', () => {
+    const w = mount()
+    expect(w.find('#f211-art img').exists()).toBe(true)
+  })
+
+  it('lists printers as they answer, with the count, a Wi-Fi badge and Add', async () => {
+    const workshop = answered('w', 'Workshop M1', '192.168.1.42')
+    const bench = answered('b', 'Bench M1', '192.168.1.57')
+    const w = mount({ searching: true, found: [workshop, bench] })
+    expect(w.find('[data-tid="welcome-mdns"]').text()).toMatch(/^mDNS · 2 found · \d+ s$/)
+    const rows = w.findAll('[data-tid="welcome-found"]')
+    expect(rows).toHaveLength(2)
+    expect(rows.at(0).text()).toContain('Workshop M1')
+    expect(rows.at(0).text()).toContain('answered just now · 192.168.1.42')
+    expect(rows.at(0).text()).toContain('Wi-Fi')
+    await rows.at(1).find('[data-tid="welcome-add"]').trigger('click')
+    expect(w.emitted('add')?.[0]).toEqual([bench])
+  })
+
+  it('shows the standard found list inside the first run, beside the rows with Add', () => {
+    const w = shallowMount(PrintersWelcome, {
+      propsData: { found: [answered('l', 'Boxwood', '192.168.1.42')] },
+      slots: { 'found-list': '<div data-tid="found">Boxwood Open</div>' },
+      stubs: { 'router-link': { props: ['to'], template: '<a :href="to"><slot /></a>' } }
+    })
+    expect(w.find('[data-tid="printers-welcome"]').exists()).toBe(true)
+    expect(w.findAll('[data-tid="welcome-found"]')).toHaveLength(1)
+    expect(w.find('[data-tid="welcome-discovery"] [data-tid="found"]').text()).toContain('Boxwood')
+    expect(w.findAll('[data-tid="found"]')).toHaveLength(1)
+  })
+
+  it('names the search, and offers to search again only while nothing has answered', async () => {
+    const looking = mount({ searching: true })
+    expect(looking.text()).toContain('Looking for M1 printers on this network…')
+    expect(looking.find('[data-tid="search-again"]').attributes('disabled')).toBeDefined()
+    expect(mount({ scanning: true }).find('[data-tid="search-again"]').attributes('disabled')).toBeDefined()
+    const done = mount()
+    await done.find('[data-tid="search-again"]').trigger('click')
+    expect(done.emitted('scan')).toHaveLength(1)
+    expect(mount({ found: [answered('w', 'Workshop M1', '192.168.1.42')] }).find('[data-tid="search-again"]').exists()).toBe(false)
+  })
+
+  it('has the three quiet ways in', async () => {
+    const w = mount({ bluetoothSearch: true })
+    const pills = w.findAll('.welcome__pill').wrappers.map(p => p.text())
+    expect(pills).toEqual(['Add by address', 'Use Bluetooth (Nearby)', 'Set up a new printer'])
     await w.find('[data-tid="enter-address"]').trigger('click')
-    await w.find('[data-tid="sign-in"]').trigger('click')
     await w.find('[data-tid="look-nearby"]').trigger('click')
-    expect(w.emitted('rescan')).toHaveLength(1)
     expect(w.emitted('address')).toHaveLength(1)
-    expect(w.emitted('sign-in')).toHaveLength(1)
     expect(w.emitted('look-nearby')).toHaveLength(1)
   })
 
-  it('leaves the Sign in way out for someone signed in', () => {
-    const w = shallowMount(PrintersWelcome, { propsData: { signedIn: true } })
-    expect(w.find('[data-tid="sign-in"]').exists()).toBe(false)
-    expect(w.find('[data-tid="enter-address"]').exists()).toBe(true)
+  it('goes to /printers/new/<suffix> when a new printer is found, and says how otherwise', async () => {
+    const found = mount({ found: [answered('n', 'Muon-m1-quill', '', 'set-up', 'quill')] })
+    expect(found.find('[data-tid="set-up-new-printer"]').attributes('href')).toBe('/printers/new/quill')
+    const none = mount()
+    expect(none.find('[data-tid="set-up-hint"]').exists()).toBe(false)
+    await none.find('[data-tid="set-up-new-printer"]').trigger('click')
+    expect(none.find('[data-tid="set-up-hint"]').text()).toContain('Muon-')
   })
 
-  it('keeps the Bluetooth row when Bluetooth is off, as Turn on Bluetooth search', () => {
-    const w = shallowMount(PrintersWelcome, { propsData: { bluetoothSearch: true, bluetoothOff: true } })
-    expect(w.find('[data-tid="look-nearby"]').text()).toBe('Turn on Bluetooth search')
-    expect(w.find('[data-tid="bluetooth-off"]').exists()).toBe(true)
+  it('sends a new printer to its lower-case suffix, whatever case the name carries', () => {
+    const found = mount({ found: [answered('n', 'Muon-m1-367A', '', 'set-up', '367A')] })
+    expect(found.find('[data-tid="set-up-new-printer"]').attributes('href')).toBe('/printers/new/367a')
+  })
+
+  it('shows the Wi-Fi badge for a printer that answered on the network, not for one heard over Bluetooth', () => {
+    const ble = { key: 'b', name: 'Quill', suffix: null, entry: { host: null, nearby: {}, row: { action: 'set-up' } } } as unknown as PrinterTile
+    const w = mount({ found: [answered('w', 'Workshop M1', '192.168.1.42'), ble] })
+    const rows = w.findAll('[data-tid="welcome-found"]')
+    expect(rows.at(0).find('[data-tid="welcome-wifi"]').exists()).toBe(true)
+    expect(rows.at(1).find('[data-tid="welcome-wifi"]').exists()).toBe(false)
+  })
+
+  it('has the one-line sign-in note, gone once signed in', async () => {
+    const out = mount()
+    expect(out.find('[data-tid="welcome-signin-note"]').text()).toContain('Printers on other networks appear when you sign in')
+    await out.find('[data-tid="sign-in"]').trigger('click')
+    expect(out.emitted('sign-in')).toHaveLength(1)
+    const signedIn = mount({ signedIn: true })
+    expect(signedIn.find('[data-tid="sign-in"]').exists()).toBe(false)
+    expect(signedIn.find('[data-tid="enter-address"]').exists()).toBe(true)
+  })
+
+  it('leaves a slot for the Don\'t see your printer? link', () => {
+    const w = shallowMount(PrintersWelcome, { slots: { 'dont-see': '<a data-tid="dont-see">Don\'t see your printer?</a>' } })
+    expect(w.find('[data-tid="dont-see"]').exists()).toBe(true)
+  })
+
+  it('says why Bluetooth is not offered, with no dead button', () => {
+    const none = mount()
+    expect(none.find('[data-tid="look-nearby"]').exists()).toBe(false)
+    expect(none.find('[data-tid="bluetooth-unavailable"]').exists()).toBe(true)
+    const off = mount({ bluetoothSearch: true, bluetoothOff: true })
+    expect(off.find('[data-tid="look-nearby"]').exists()).toBe(true)
+    expect(off.find('[data-tid="bluetooth-off"]').exists()).toBe(true)
+  })
+
+  it('is one column on a phone', () => {
+    expect(mount({ phone: true }).classes()).toContain('welcome--phone')
   })
 })
 

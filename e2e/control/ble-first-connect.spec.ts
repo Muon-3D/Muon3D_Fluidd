@@ -9,7 +9,7 @@
  * The radio and the wasm client are faked at their edges (e2e/fakes/blePair.ts). Nobody is signed in.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, useBluetoothNearby } from '../fixtures'
 import { PAIRED_BEFORE, pairEvents, useNearbyPrinters } from '../fakes/blePair'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
@@ -34,7 +34,7 @@ async function connectFromTopRight (page: Page) {
   await page.goto('/')
   await ready(page)
   // With nothing listed yet the page shows the welcome, which has no top-right button: hear the printer first, then use it.
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await expect(page.getByTestId('connect-bluetooth')).toBeVisible()
   await page.getByTestId('connect-bluetooth').click()
   await expect(page).toHaveURL(/\/boxwood-367a(\/|$)/, { timeout: 30_000 })

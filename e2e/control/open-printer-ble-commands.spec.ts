@@ -14,7 +14,7 @@
  * - A protected printer that refuses the stranger never opens at all.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, useBluetoothNearby } from '../fixtures'
 import { OPEN_PRINTER, PAIRED_BEFORE, PROTECTED_PRINTER, pairEvents, setPairingGate, useNearbyPrinters, type NearbyFake } from '../fakes/blePair'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
@@ -24,7 +24,7 @@ async function openOverBluetooth (page: Page, printer: NearbyFake, slug: string)
   await useNearbyPrinters(page, printer, { advertise: heardAdvertising })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await setPairingGate(page, true)
   if (heardAdvertising) {
     await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
@@ -68,7 +68,7 @@ test('a protected printer that refuses the stranger is not opened, so nothing ca
   await useNearbyPrinters(page, PROTECTED_PRINTER, { advertise: true })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await setPairingGate(page, true)
   await page.getByRole('button', { name: 'Pair over Bluetooth', exact: true }).click()
   await expect(page.getByTestId('pair-code-step')).toBeVisible()

@@ -11,7 +11,7 @@
  * Runs at desktop 1440x900 and phone 390x844.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, useBluetoothNearby } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { OPEN_PRINTER, pairEvents, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
 
@@ -74,7 +74,7 @@ test.describe('signed out, over Bluetooth', () => {
     await useNearbyPrinters(page, OPEN_PRINTER, { advertise: true })
     await page.goto('/')
     await ready(page)
-    await page.getByRole('button', { name: 'Look nearby' }).click()
+    await useBluetoothNearby(page)
     await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
     await setPairingGate(page, true)
     await page.getByRole('button', { name: 'Pair over Bluetooth', exact: true }).click()

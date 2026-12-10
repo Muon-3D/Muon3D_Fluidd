@@ -10,6 +10,7 @@ import {
   prepareAuthorize,
   safeContinue,
   safeReturnTo,
+  safeReturnToQuery,
   shouldTrySilentSignIn,
   startCentralSignIn,
   takeCallback
@@ -238,6 +239,24 @@ describe('the return from /authorize', () => {
     for (const bad of ['', '#', 'join', 'https://evil.example/', '//evil.example', '/\\evil', '/a b', '#//evil.example', '#/a b', '#/\\evil']) {
       expect(safeReturnTo(bad)).toBe('/')
     }
+  })
+
+  it('refuses every off-site or scripted return and falls back to /', () => {
+    for (const bad of ['//evil.com', 'https://evil.com', '/\\evil.com', 'javascript:alert(1)', '%2F%2Fevil.com', '/a\u0000b', '/a\u001fb', '/a\u007fb', '/a\nb']) {
+      expect(safeReturnTo(bad)).toBe('/')
+      expect(safeReturnToQuery(bad)).toBe('/')
+    }
+    expect(safeReturnToQuery(undefined)).toBe('/')
+    expect(safeReturnToQuery(['/a', '/b'])).toBe('/')
+    expect(safeReturnToQuery('/printers/p1?tab=files#top')).toBe('/printers/p1?tab=files#top')
+  })
+
+  it('keeps a deep link across the trip to sign-in and back', async () => {
+    await startCentralSignIn({ silent: false, returnTo: '/printers/p1?tab=files#top' }, vi.fn())
+    const pending = JSON.parse(sessionStorage.getItem('muon.cloud.authorize')!)
+    expect(pending.returnTo).toBe('/printers/p1?tab=files#top')
+    expect(takeCallback({ search: `?code=c0de&state=${pending.state}&iss=${encodeURIComponent(CONSOLE)}` }, CONSOLE))
+      .toEqual({ outcome: 'code', code: 'c0de', verifier: pending.verifier, returnTo: '/printers/p1?tab=files#top' })
   })
 
   it('takes a hash route that a tab remembers from an older Fluidd as its path', async () => {

@@ -10,7 +10,7 @@
  * printer that was never paired with this browser is heard nearby, so it is listed under
  * Found (not linked to anyone). Runs at desktop 1440x900 and phone 390x844.
  */
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, useBluetoothNearby } from '../fixtures'
 import { NOT_PAIRED_HERE, PANEL_CODE, COMPARE, pairEvents, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
@@ -21,7 +21,7 @@ async function heardNearby (page: import('@playwright/test').Page) {
   await useNearbyPrinters(page, NOT_PAIRED_HERE, { advertise: true })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
 }
 

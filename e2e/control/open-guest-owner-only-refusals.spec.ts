@@ -10,7 +10,7 @@
  * printer is touched. Desktop and phone.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, useBluetoothNearby } from '../fixtures'
 import { OPEN_PRINTER, ownerOnlyRefusals, pairEvents, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
 
 test.use({ signedIn: true, serviceWorkers: 'block' })
@@ -20,7 +20,7 @@ async function openAsNonOwner (page: Page, ownerOnly: boolean | 'after-160') {
   // Signed in (the fixture's account), and Alder is not among its printers.
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
   await setPairingGate(page, true)
   await page.getByRole('button', { name: 'Pair over Bluetooth', exact: true }).click()
