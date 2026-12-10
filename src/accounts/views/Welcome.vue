@@ -97,6 +97,8 @@ const LIBRARY_URL = 'https://library.muon3d.com'
 const offlineCopy = "You're offline. Check your connection and try again."
 const serverCopy = 'Something went wrong on our side. Try again.'
 
+const CLIENT_LOOKUP_MS = 8000
+
 function appLink (): string {
   const agent = navigator.userAgent
   if (/iPhone|iPad/.test(agent)) return APP_STORE_URL
@@ -124,11 +126,16 @@ export default defineComponent({
     onMounted(async () => {
       document.title = 'Welcome · MUON3D'
       if (!clientId) return
+      // A slow or hung lookup must not leave Continue disabled: after CLIENT_LOOKUP_MS fall back to the account page.
+      const timer = new AbortController()
+      const timeout = setTimeout(() => timer.abort(), CLIENT_LOOKUP_MS)
       try {
-        const client = await getClient(clientId)
+        const client = await getClient(clientId, timer.signal)
         registeredClient.value = client?.id ?? null
         clientName.value = client?.name ?? ''
-      } catch { /* the account page is the safe default */ }
+      } catch { /* the account page is the safe default */ } finally {
+        clearTimeout(timeout)
+      }
       clientChecked.value = true
     })
 

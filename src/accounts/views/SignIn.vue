@@ -140,6 +140,36 @@
           <span v-else>Create an account</span>
         </p>
       </template>
+      <template v-else-if="screen === 'link-sent' && linkRequest">
+        <LinkSentScreen
+          :email="email"
+          :request="linkRequest"
+          :client-id="clientId || ''"
+          :continue-path="validReturn || ''"
+          @change="changeEmail(show)"
+          @session="finishFactor($event, 'link', fadeOutAndGo)"
+          @mfa="startChallenge($event, 'link', show)"
+          @limit="linkLimit($event, show)"
+        />
+        <InlineAlert
+          v-if="issue"
+          variant="danger"
+          :code="issue.code"
+          :request-id="issue.requestId || undefined"
+        >
+          {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+        </InlineAlert>
+      </template>
+      <template v-else-if="screen === 'link-limit'">
+        <LinkLimitScreen
+          :seconds="linkSeconds"
+          :passkey="hasWebAuthn"
+          :password="!!email"
+          @passkey="hooks.passkey?.()"
+          @password="show('password')"
+          @resend="emailLink(show)"
+        />
+      </template>
       <template v-else-if="screen !== 'code'">
         <BackButton
           :disabled="busy"
@@ -274,10 +304,17 @@
           </AuthButton>
         </form>
         <template v-if="screen === 'password'">
-          <!-- TODO(E02-T21): Add the emailed sign-in link action when the 4.x screens ship. -->
           <AuthButton
             variant="link"
             class="signin-alternative auth-small"
+            :disabled="busy || limited"
+            @click="emailLink(show)"
+          >
+            Email me a sign-in link instead
+          </AuthButton>
+          <AuthButton
+            variant="link"
+            class="signin-alternative signin-forgot auth-small"
             :disabled="busy"
             @click="openForgot(show)"
           >
@@ -302,11 +339,14 @@ import AuthScreens from '../components/AuthScreens.vue'
 import BackButton from '../components/BackButton.vue'
 import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
+import LinkLimitScreen from '../components/screens/LinkLimitScreen.vue'
+import LinkSentScreen from '../components/screens/LinkSentScreen.vue'
 import OrDivider from '../components/OrDivider.vue'
 import ProviderGrid from '../components/ProviderGrid.vue'
 import TwoStepScreen, { signInFocus } from '../components/screens/TwoStepScreen.vue'
 import { ApiProblem, apiFetch } from '../services/api'
 import { getClient } from '../services/clients'
+import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
 import { queryNotice, type Notice } from '../services/notices'
 import { getProviders, providerIds, type Provider } from '../services/providers'
@@ -339,10 +379,14 @@ export const signInHooks: InjectionKey<SignInHooks> = Symbol('SignIn hooks')
 const headings: Record<string, string> = {
   choose: 'Sign in',
   password: 'Enter your password',
+  'link-sent': 'Check your email',
+  'link-limit': 'Too many sign-in links',
   forgot: 'Reset your password',
   'forgot-sent': 'Check your email'
 }
-const scenes: Record<string, ArtStep> = { password: 'password', code: 'code', 'forgot-sent': 'code' }
+const scenes: Record<string, ArtStep> = {
+  password: 'password', code: 'code', 'forgot-sent': 'code', 'link-sent': 'code', 'link-limit': 'wait'
+}
 const offlineCopy = "You're offline. Check your connection and try again."
 const serverCopy = 'Something went wrong on our side. Try again.'
 const CLIENT_LOOKUP_TIMEOUT_MS = 5000
@@ -365,6 +409,8 @@ export default defineComponent({
     InlineAlert,
     OrDivider,
     ProviderGrid,
+    LinkLimitScreen,
+    LinkSentScreen,
     TwoStepScreen
   },
   setup () {
@@ -412,6 +458,8 @@ export default defineComponent({
       ? (query.verify === '1' ? { text: 'Sign in to finish verifying your email.', variant: 'info' } : queryNotice(query.error, query.provider))
       : null)
     const challenge = ref<Challenge | null>(null)
+    const linkRequest = ref<LinkRequest | null>(null)
+    const linkSeconds = ref(60)
     const limits = ref(0)
     const limited = computed(() => issue.value?.kind === 'limited')
     const retryUntil = new Map<string, number>()
@@ -535,6 +583,10 @@ export default defineComponent({
       screenName.value = next
 
       if (next === 'choose') forgotFromPassword.value = false
+      if ((next === 'link-sent' && !linkRequest.value) || (next === 'link-limit' && !email.value)) {
+        screens.value?.replace(email.value ? 'password' : 'choose')
+        return
+      }
       if (next === 'code') {
         if (!challenge.value) screens.value?.replace(email.value ? 'password' : 'choose')
         return
@@ -749,6 +801,28 @@ export default defineComponent({
       }
     }
 
+    function linkLimit (seconds: number, show: Show) {
+      linkSeconds.value = seconds
+      show('link-limit')
+    }
+
+    async function emailLink (show: Show) {
+      if (busy.value || !email.value) return
+      const started = beginAction()
+      try {
+        const request = await requestLink(email.value, clientId, validReturn.value)
+        if (version !== started) return
+        linkRequest.value = request
+        show('link-sent')
+      } catch (error) {
+        if (version !== started) return
+        if (error instanceof ApiProblem && error.status === 429) linkLimit(error.retryAfterS ?? 60, show)
+        else fail(error)
+      } finally {
+        if (version === started) busy.value = false
+      }
+    }
+
     async function sendReset (show: Show) {
       if (busy.value || limited.value || !validateEmail()) return
       const started = beginAction()
@@ -775,7 +849,14 @@ export default defineComponent({
       continueWithEmail,
       desktop,
       email,
+      emailLink,
       endChallenge,
+      finishFactor,
+      linkLimit,
+      linkRequest,
+      linkSeconds,
+      startChallenge,
+      clientId,
       fieldError,
       finishMfa,
       focusEmailOnReturn,
@@ -852,5 +933,9 @@ a.auth-link {
 
 .signin-alternative {
   align-self: flex-start;
+}
+
+.signin-forgot {
+  margin-top: -8px;
 }
 </style>

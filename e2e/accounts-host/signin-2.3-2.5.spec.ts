@@ -217,7 +217,7 @@ function signInCases () {
     const before = [...state.seen]
     await chooseEmail(page)
     await expect(field(page, 'Password')).toBeVisible()
-    await expect(button(page, 'Email me a sign-in link instead')).toHaveCount(0)
+    await expect(button(page, 'Email me a sign-in link instead')).toBeVisible()
     expect(state.seen).toEqual(before)
   })
 
