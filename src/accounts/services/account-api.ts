@@ -59,6 +59,7 @@ export interface AccountOrgList {
 export interface AccountMe {
   account: AccountProfile
   orgs?: AccountOrg[]
+  active_org?: string | null
   email_verified?: boolean
   passkey_prompt?: 'show' | 'hidden'
   staff_roles?: string[]

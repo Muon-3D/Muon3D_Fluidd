@@ -20,13 +20,8 @@ export interface OrgBrief {
 /** GET /v1/orgs: the caller's memberships and the saved default (last used), `null` when none is saved. */
 export interface OrgList { items: OrgBrief[], default_org?: string | null }
 // Organisation membership on GET /v1/me (section 5.3).
-export interface MeOrgMembership {
-  id: string;
-  name: string;
-  role: string;
-  status: 'active' | 'waiting_approval' | 'suspended';
-  policy_due: Member['policy_due'];
-}
+// The same items as GET /v1/orgs (`my_role` is `{ id, label }`).
+export type MeOrgMembership = OrgBrief
 
 export interface Member {
   account_id: string, name: string, email: string, avatar_url: string|null,

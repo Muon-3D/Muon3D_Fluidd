@@ -115,10 +115,14 @@ function adoptUrlOrg () {
   }
 }
 
-/** The console has not shipped this route yet: keep the saved choice on this device only. */
+/**
+ * The console has not shipped this route yet: keep the saved choice on this device only. A 404 is NOT taken as
+ * that: the console answers 404 (body `{ error }`, no code) for an org the account is not in, and that must roll
+ * back. A console without the route has no org list either, so the switcher is never drawn and never gets here.
+ */
 function endpointMissing (error: unknown): boolean {
-  const { status, code } = error as { status?: number, code?: string }
-  return (status === 404 && code !== 'unknown_org') || status === 405 || status === 501
+  const { status } = error as { status?: number }
+  return status === 405 || status === 501
 }
 
 const usable = (org: OrgBrief) => org.status !== 'suspended'
@@ -163,7 +167,7 @@ export function loadActiveOrg (): Promise<void> {
   orgState.error = null
   listResult = orgApi.listOrgs(request.signal).then(({ items, default_org: fromServer }) => {
     if (listing !== request) return
-    orgState.orgs = items
+    orgState.orgs = items ?? []
     orgState.defaultOrg = typeof fromServer === 'string' ? fromServer : null
     loaded = true
     // Tab override, then the account's saved default, then this device's last choice, then the first org.
@@ -217,9 +221,8 @@ export async function switchOrg (id: string, options: { tabOnly?: boolean } = {}
         orgState.tab = before.tab
       }
       if (before.active) await setActiveOrg(before.active, !before.tab)
-      const code = (error as { code?: string }).code
-      if (code === 'not_member' || code === 'unknown_org') {
-        // The list is stale: fetch it again so the menu stops offering the org.
+      if ((error as { status?: number }).status === 404) {
+        // The list is stale (left or removed from that org): fetch it again so the menu stops offering it.
         loaded = false
         loadActiveOrg().catch(() => undefined)
       }

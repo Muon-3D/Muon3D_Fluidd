@@ -115,14 +115,9 @@ export async function answerConsole (route: Route, state: ConsoleState) {
   }
   if (state.orgs) {
     if (url.pathname === '/v1/orgs' && request.method() === 'GET') return json(route, { items: state.orgs, default_org: state.defaultOrg ?? null })
-    const one = url.pathname.match(/^\/v1\/orgs\/([^/]+)$/)
-    if (one && request.method() === 'GET') {
-      const found = state.orgs.find(o => o.id === decodeURIComponent(one[1]))
-      return found ? json(route, found) : json(route, { code: 'unknown_org', title: 'No such organisation.' }, 404)
-    }
     if (url.pathname === '/v1/me/active-org' && request.method() === 'PUT') {
       const body = request.postDataJSON() as { org_id?: string }
-      if (!state.orgs.some(o => o.id === body.org_id)) return json(route, { code: 'not_member', title: 'You are not a member of that organisation.' }, 403)
+      if (!state.orgs.some(o => o.id === body.org_id)) return json(route, { error: "That organisation isn't available to you." }, 404)
       state.defaultOrg = body.org_id
       return json(route, { ok: true, org_id: body.org_id })
     }
@@ -198,7 +193,8 @@ export async function answerConsole (route: Route, state: ConsoleState) {
       ...(state.staffRole === undefined ? {} : { staff_role: state.staffRole }),
       staff_roles: [],
       beta: { member: false, since: null },
-      orgs: [],
+      orgs: state.orgs ?? [],
+      active_org: state.defaultOrg ?? null,
       passkey_prompt: 'hidden',
       email_verified: true
     })

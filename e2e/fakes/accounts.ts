@@ -225,7 +225,8 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
                 email_links: true
               },
               passkey_prompt: state.passkeyPrompt,
-              ...(state.orgs?.length ? { orgs: state.orgs } : {})
+              orgs: state.orgs ?? [],
+              active_org: state.defaultOrg
             }
           : {})
       })
@@ -236,7 +237,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'PUT /v1/me/active-org': {
       if (!state.signedIn) return errorResponse(false, 401, 'unauthorized', 'Sign in required')
       const known = state.orgs?.some(o => o.id === data.org_id)
-      if (!known) return errorResponse(false, 403, 'not_member', 'You are not a member of that organisation.')
+      if (!known) return json(404, { error: "That organisation isn't available to you." })
       state.defaultOrg = String(data.org_id)
       return json(200, { ok: true, org_id: state.defaultOrg })
     }

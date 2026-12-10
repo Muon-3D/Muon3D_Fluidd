@@ -227,23 +227,22 @@ describe('active organisation: server default, tab override, switching (KAN-9602
     expect(localStorage.getItem(key)).toBe(saved(first.id))
   })
 
-  it('keeps the old behaviour when the console has no /v1/me/active-org yet (404)', async () => {
+  it('keeps the old behaviour when the console answers 405 or 501 for /v1/me/active-org', async () => {
     await loadActiveOrg()
-    vi.mocked(orgApi.setDefaultOrg).mockRejectedValue(refused(404))
+    vi.mocked(orgApi.setDefaultOrg).mockRejectedValue(refused(501))
     await switchOrg(second.id)
     expect(orgState.active).toBe(second.id)
     expect(localStorage.getItem(key)).toBe(saved(second.id))
-    // The next load, with no default from the console, restores the device's choice as before.
-    vi.mocked(orgApi.listOrgs).mockResolvedValue({ items: [first, second] })
-    const again = await import('../active')
-    expect(again.orgState.defaultOrg).toBe(null)
   })
 
-  it('a 404 unknown_org is a refusal, not a missing route', async () => {
+  it('a 404 (not a member any more) rolls back and fetches the list again', async () => {
     await loadActiveOrg()
-    vi.mocked(orgApi.setDefaultOrg).mockRejectedValue(refused(404, 'unknown_org'))
-    await expect(switchOrg(second.id)).rejects.toMatchObject({ code: 'unknown_org' })
+    vi.mocked(orgApi.setDefaultOrg).mockRejectedValue(refused(404))
+    vi.mocked(orgApi.listOrgs).mockClear()
+    await expect(switchOrg(second.id)).rejects.toMatchObject({ status: 404 })
     expect(orgState.active).toBe(first.id)
+    expect(localStorage.getItem(key)).toBe(saved(first.id))
+    expect(orgApi.listOrgs).toHaveBeenCalledTimes(1)
   })
 
   it('skips a suspended org when opening and refuses to switch to it', async () => {

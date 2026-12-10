@@ -724,6 +724,7 @@ type MeAnswer = {
   session_id?: string | null;
   staff_role?: string | null;
   orgs?: MeOrgMembership[];
+  active_org?: string | null;
 }
 
 /**

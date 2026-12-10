@@ -79,7 +79,7 @@
 
 <script lang="ts">
 import { defineComponent, onMounted, ref, watch } from 'vue'
-import { accountsApi, ApiProblem, isUnauthorized, redirectToSignIn, type AccountOrg } from '../../services/account-api'
+import { accountsApi, isUnauthorized, redirectToSignIn, type AccountOrg } from '../../services/account-api'
 import { dayText } from '../../services/account-models'
 import { CONTROL_URL } from '../../services/links'
 import AButton from '../../ui/AButton.vue'
@@ -132,7 +132,7 @@ export default defineComponent({
         showToast({ kind: 'success', text: `${org.name} is now your default.` })
       } catch (err) {
         if (isUnauthorized(err)) return redirectToSignIn()
-        showToast({ kind: 'error', text: err instanceof ApiProblem && err.title ? err.title : "Couldn't change your default. Try again." })
+        showToast({ kind: 'error', text: "Couldn't change your default. Try again." })
       } finally {
         pending.value = null
       }
