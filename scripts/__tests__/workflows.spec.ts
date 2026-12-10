@@ -234,6 +234,7 @@ describe('GitHub workflows', () => {
 
   describe('artifact storage (KAN-9872)', () => {
     interface ArtifactStep {
+      id?: string
       name?: string
       if?: string
       uses?: string
@@ -250,7 +251,6 @@ describe('GitHub workflows', () => {
         .map(step => ({ job, step, key: `${file}:${job}:${step.name}` }))
     )
     const e2eUploads = [...uploads('e2e.yml'), ...uploads('e2e-flag-on.yml')]
-    const isReportOrTrace = (name = '') => /^(blob-report|playwright-)/.test(name)
 
     // Explicit allowlist: only report and trace uploads that nothing downloads.
     const CONTINUE_ON_ERROR_ALLOWED = [
