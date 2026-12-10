@@ -60,7 +60,6 @@
           <span />
           <span>Printer</span>
           <span>State</span>
-          <span>Connection</span>
           <span class="pr-right">Last used</span>
         </div>
         <div class="pr-list">
@@ -109,18 +108,9 @@
               <a
                 :href="row.controlHref"
                 class="pr-open"
+                :aria-label="`Open ${row.name} in Control`"
                 data-tid="overview-printer-open"
               >Open in Control</a>
-            </span>
-            <span
-              class="pr-conn"
-              :title="row.connTitle"
-            >
-              <AIcon
-                :name="row.connIcon"
-                :size="15"
-              />
-              <span>{{ row.connLabel }}</span>
             </span>
             <span class="pr-lu">{{ row.lastUsedText }}</span>
           </div>
@@ -470,6 +460,11 @@
           class="sp-detail"
           aria-live="polite"
         >
+          <span
+            class="a-sr"
+            role="status"
+            data-tid="spool-announce"
+          >{{ announceText }}</span>
           <template v-if="spool.empty">
             <div class="sp-empty-title">
               Activity appears as your printers report it
@@ -479,11 +474,6 @@
             </p>
           </template>
           <template v-else-if="selectedDay">
-            <span
-              class="a-sr"
-              role="status"
-              data-tid="spool-announce"
-            >{{ announceText }}</span>
             <div class="sp-eyebrow">
               {{ selectedDay.n === 0 ? 'No prints' : selectedDay.n === 1 ? '1 print' : `${selectedDay.n} prints` }}
             </div>
@@ -718,19 +708,14 @@ export default defineComponent({
     const printersReady = computed(() => page.printersLoaded.value)
     const meReady = computed(() => Boolean(page.me.value))
 
-    // No live state here: the browser cannot read a print job, so the connection badge
-    // never says "offline" either. Control shows the real status.
-    const allRows = computed(() => sortPrinterRows(page.printers.value.map(p => {
-      const row = formatPrinterRow(p)
-      return row.connKind === 'offline'
-        ? { ...row, connIcon: 'cloud' as const, connLabel: 'Cloud', connTitle: 'Through the Muon3D relay, from anywhere' }
-        : row
-    })))
+    // No live state here: the browser cannot read a printer, so no badge says how it is
+    // connected or whether it is answering. Control shows the real status.
+    const allRows = computed(() => sortPrinterRows(page.printers.value.map(p => formatPrinterRow(p))))
     const visibleRows = computed(() => allRows.value.slice(0, 5))
 
     const footerMeta = computed(() => {
       const total = allRows.value.length
-      if (total > 5) return `5 of ${total} · printing first, then most recently used`
+      if (total > 5) return `5 of ${total} · most recently used first`
       const yours = allRows.value.filter(r => !r.shared).length
       const shared = total - yours
       const parts: string[] = []
@@ -831,7 +816,7 @@ export default defineComponent({
 
     const announceText = computed(() => {
       const day = selectedDay.value
-      if (!day) return ''
+      if (!day || spool.value.empty) return ''
       const when = `${formatDayTitle(day.date)} ${day.date.getFullYear()}`
       return day.n === 0
         ? `${when}: no prints`
@@ -1076,7 +1061,7 @@ export default defineComponent({
 
 .pr-head {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 128px 150px 84px;
+  grid-template-columns: 44px minmax(0, 1fr) 150px 84px;
   gap: 12px;
   padding: 0 0 6px;
   border-bottom: 1px solid var(--m3d-border);
@@ -1096,7 +1081,7 @@ export default defineComponent({
 .pr-row {
   position: relative;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 128px 150px 84px;
+  grid-template-columns: 44px minmax(0, 1fr) 150px 84px;
   gap: 12px;
   align-items: center;
   min-height: 60px;
@@ -1264,25 +1249,6 @@ export default defineComponent({
 
 @keyframes ov-skel-in {
   to { opacity: 1; }
-}
-
-.pr-conn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--m3d-text);
-  font-size: 12px;
-  min-width: 0;
-}
-
-.pr-conn ::v-deep .a-icon {
-  color: var(--m3d-accent);
-}
-
-.pr-conn span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pr-lu {
@@ -1729,7 +1695,6 @@ export default defineComponent({
     grid-row: span 2;
   }
 
-  .pr-conn,
   .pr-lu {
     grid-column: 2 / 4;
     text-align: left;

@@ -178,6 +178,11 @@ describe('accounts.muon3d.com Account pages', () => {
     const w = mountInShell(AccountOverviewPage, createMockContext())
     await flush()
     expect(w.text()).toContain('Studio M1')
+    // Never a false state: no live word, no connection badge, a labelled link to Control.
+    expect(w.text()).toContain('Status in Control')
+    expect(w.text()).not.toMatch(/Ready|Offline|Printing\b(?! activity)|Cloud|Wi-Fi|Bluetooth/)
+    expect(w.find('[data-tid="overview-printer-open"]').attributes('aria-label')).toBe('Open Studio M1 in Control')
+    expect(w.find('[data-tid="spool-announce"]').exists()).toBe(true)
     expect(w.text()).toContain('Security check-up')
     expect(w.text()).toContain('Printing activity')
     expect(w.text()).toContain('Recent sign-ins')
