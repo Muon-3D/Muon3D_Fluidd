@@ -44,7 +44,10 @@ async function shots (page: Page, info: TestInfo, label: string) {
 }
 
 test.describe('signed in', () => {
-  test.use({ signedIn: true })
+  // The theme reload in shots() must see the fixture's config.json again. Once the service worker is active it answers
+  // config.json itself (past page.route), so the page gets the served config, loses the e2e endpoint and drops out of the
+  // v3 home cards ("Options for" instead of "More actions for"). The phone project hit this every run on CI.
+  test.use({ signedIn: true, serviceWorkers: 'block' })
 
   test('Share on a card opens the drawer: title, owner, empty people, link off, legend; Can print is the default', async ({ page, account }, info) => {
     account.printers = [cloudPrinter('p-ws', 'Workshop M1')]
