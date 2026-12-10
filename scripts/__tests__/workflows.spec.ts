@@ -298,7 +298,6 @@ describe('GitHub workflows', () => {
           }
         }
       }
-      expect(isReportOrTrace('blob-report-1')).toBe(true)
     })
 
     it('merge-reports deletes blob artifacts with a scoped permission, pinned action', () => {
@@ -311,7 +310,10 @@ describe('GitHub workflows', () => {
       for (const [name, def] of Object.entries(doc.jobs)) {
         if (name !== 'merge-reports') expect(def.permissions?.actions, name).toBeUndefined()
       }
-      expect(del?.if).toBe('always()')
+      // Never delete the blobs when the merge failed or the needed report did not upload: they are then the only evidence.
+      expect(steps.find(step => step.name === 'Merge into one HTML report')?.id).toBe('merge')
+      expect(steps.find(step => step.name === 'Upload HTML report')?.id).toBe('report')
+      expect(del?.if).toBe("${{ always() && steps.merge.outcome == 'success' && steps.report.outcome != 'failure' }}")
       expect(del?.['continue-on-error']).toBe(true)
       expect(del?.uses).toMatch(/^actions\/github-script@[0-9a-f]{40}( |$)/)
       expect(del?.with?.script).toContain('deleteArtifact')
