@@ -93,7 +93,12 @@ export async function apiFetch<T = unknown> (
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
   }
-  if (options.headers) Object.assign(headers, options.headers)
+  if (options.headers) {
+    // Extra headers add to the request; they never change the body's type or what the page accepts.
+    for (const [name, value] of Object.entries(options.headers)) {
+      if (!['content-type', 'accept'].includes(name.toLowerCase())) headers[name] = value
+    }
+  }
   if (options.bearer) {
     headers.Authorization = `Bearer ${options.bearer}`
   }

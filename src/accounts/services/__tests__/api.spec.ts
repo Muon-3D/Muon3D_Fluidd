@@ -181,4 +181,18 @@ describe('accounts apiFetch', () => {
     expect(problem.request_id).toBe('req_500')
     expect(problem.retryAfterS).toBeNull()
   })
+
+  it('extra headers add to the request and never change its content type', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { ok: true }))
+    await apiFetch('/v1/x', {
+      method: 'POST',
+      body: { a: 1 },
+      headers: { 'content-type': 'text/plain', Accept: 'text/html', 'X-Poll-Proof': 'p' }
+    })
+    const headers = fetchMock.mock.calls[0][1].headers as Record<string, string>
+    expect(headers['Content-Type']).toBe('application/json')
+    expect(headers.Accept).toBe('application/json, application/problem+json')
+    expect(headers['content-type']).toBeUndefined()
+    expect(headers['X-Poll-Proof']).toBe('p')
+  })
 })

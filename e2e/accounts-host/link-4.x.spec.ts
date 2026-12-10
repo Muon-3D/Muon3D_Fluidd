@@ -75,6 +75,14 @@ function linkCases () {
     await expect(button(page, 'Send again')).toBeEnabled()
   })
 
+  test('4.1 a code for a request that is no longer live shows the expired copy', async ({ page }) => {
+    await askForLink(page)
+    await digit(page, 1).focus()
+    await page.keyboard.type('888888')
+    await expect(page.getByText('This code has expired.')).toBeVisible()
+    await expect(button(page, 'Send again')).toBeEnabled()
+  })
+
   test('4.5′ the link opened on another device turns the screen into the code-only view', async ({ page }) => {
     await askForLink(page, '/signin?client=fluidd', state => { state.linkState = 'used' })
     await expect(title(page, 'Signed in on another device')).toBeVisible({ timeout: 15_000 })
