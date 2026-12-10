@@ -57,7 +57,7 @@
       <setup-step-card
         v-else-if="screen === 'S0'"
         :title="$t(preparing ? 'app.muon.setup.connecting.preparing' : 'app.muon.setup.connecting.title').toString()"
-        :sub="waitedLong ? $t('app.muon.setup.connecting.stay_on_wifi', { ssid: hotspotSsid }).toString() : ''"
+        :sub="waitedLong && !preparing ? $t('app.muon.setup.connecting.stay_on_wifi', { ssid: hotspotSsid }).toString() : ''"
         data-tid="setup-connecting"
       >
         <v-progress-circular
@@ -65,6 +65,13 @@
           color="primary"
           class="muon-setup__spinner"
         />
+        <!-- A long wait for a pending printer: a way out of this page. -->
+        <a
+          v-if="preparing && waitedLong"
+          class="muon-setup__open"
+          data-tid="setup-preparing-exit"
+          :href="fluiddUrl"
+        >{{ $t('app.muon.setup.open_printer') }}</a>
       </setup-step-card>
 
       <setup-step-card

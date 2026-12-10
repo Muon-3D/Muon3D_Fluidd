@@ -14,13 +14,13 @@
     >
       <setup-step-card
         flat
-        title="Find your printer"
+        :title="settle.pending ? $t('app.muon.setup.connecting.preparing').toString() : 'Find your printer'"
         sub="Turn the printer on and keep it within a few metres of this device."
       >
         <bluetooth-printer-row
           :name="printerName"
           line="New, not set up"
-          busy="Connecting…"
+          :busy="settle.pending ? $t('app.muon.setup.connecting.preparing').toString() : 'Connecting…'"
         />
         <p class="muon-ble-setup__body muon-ble-setup__after">
           This computer stays on its own network and talks to {{ shortName }} over Bluetooth.
@@ -307,12 +307,14 @@ export default class BluetoothSetupDialog extends Vue {
   private session: BleSetupSession | null = null
   /** Bumped by every attempt, so a late answer from an earlier one is dropped. */
   private attempt = 0
-  /** When the printer's state was first undecided in this dialog, kept across redials (KAN-1504). */
-  private undecidedFrom: number | null = null
+  /**
+   * The undecided stretch's clock (KAN-1504), kept across redials so the cap counts from the
+   * first undecided answer. Shared with `connectForSetup`, which fills it in while it waits.
+   */
+  settle: { from: number | null, pending: boolean } = { from: null, pending: false }
   private redialTimer: ReturnType<typeof setTimeout> | null = null
   /** Cancels a connect that is still waiting for the printer to decide. */
   private abort: AbortController | null = null
-  private pendingSeen = false
 
   get printerName (): string {
     return this.printer.display || this.printer.localName || 'Printer'
@@ -350,7 +352,9 @@ export default class BluetoothSetupDialog extends Vue {
     if (!value) this.hangUp()
   }
 
-  async connect () {
+  /** `redial` carries the undecided clock on; a person's own try starts it again. */
+  async connect (redial: boolean | Event = false) {
+    if (redial !== true) this.settle = { from: null, pending: false }
     await this.hangUp()
     const attempt = ++this.attempt
     this.installing = false
@@ -359,7 +363,7 @@ export default class BluetoothSetupDialog extends Vue {
     this.failure = null
     const abort = new AbortController()
     this.abort = abort
-    const result = await this.connector(this.printer, { signal: abort.signal })
+    const result = await this.connector(this.printer, { signal: abort.signal, settle: this.settle })
     if (attempt !== this.attempt) {
       if (result.ok) result.session.close()
       return
@@ -378,12 +382,11 @@ export default class BluetoothSetupDialog extends Vue {
     setLocal({ droveSetup: false, changingWifi: false, joinRev: null })
     applyState(session.state, { fromGet: true })
     if (setupState.undecidedSince === null) {
-      this.undecidedFrom = null
-      this.pendingSeen = false
+      this.settle = { from: null, pending: false }
     } else {
       // Kept from the first undecided answer: a redial never restarts the cap.
-      this.undecidedFrom ??= Date.now()
-      if (setupState.pendingSince !== null) this.pendingSeen = true
+      this.settle.from ??= Date.now()
+      if (setupState.pendingSince !== null) this.settle.pending = true
     }
     const client = createSetupClient({ transport: session.transport, overBluetooth: true })
     this.client = client
@@ -424,11 +427,11 @@ export default class BluetoothSetupDialog extends Vue {
     // Dial again every SETTLE_INTERVAL_MS, and after 30 s (12 min for pending) take the
     // ordinary "couldn't reach" path.
     if (setupState.undecidedSince !== null) {
-      this.undecidedFrom ??= Date.now()
-      if (setupState.pendingSince !== null) this.pendingSeen = true
-      const cap = this.pendingSeen ? PENDING_TIMEOUT_MS : SETTLE_TIMEOUT_MS
-      if (Date.now() - this.undecidedFrom < cap) {
-        this.redialTimer = setTimeout(() => { this.redialTimer = null; this.connect() }, SETTLE_INTERVAL_MS)
+      this.settle.from ??= Date.now()
+      if (setupState.pendingSince !== null) this.settle.pending = true
+      const cap = this.settle.pending ? PENDING_TIMEOUT_MS : SETTLE_TIMEOUT_MS
+      if (Date.now() - this.settle.from < cap) {
+        this.redialTimer = setTimeout(() => { this.redialTimer = null; this.connect(true) }, SETTLE_INTERVAL_MS)
         return
       }
       this.failure = 'unreachable'

@@ -269,6 +269,32 @@ describe('setup over Bluetooth from the hosted page', () => {
     }
   })
 
+  it('shows "Preparing the printer" while the printer is pending, and keeps the cap clock across redials', async () => {
+    const seen: Array<{ from: number | null, pending: boolean }> = []
+    const connector = vi.fn(async (_printer: unknown, opts?: { settle?: { from: number | null, pending: boolean } }): Promise<BleSetupResult> => {
+      const settle = opts!.settle!
+      seen.push(settle)
+      settle.from ??= 1234
+      settle.pending = true
+      return new Promise<BleSetupResult>(() => {})
+    })
+    const wrapper = mount(connector as never)
+    await flush(wrapper)
+    expect(tid(wrapper, 'setup-ble-connecting').text()).toContain('app.muon.setup.connecting.preparing')
+    expect(tid(wrapper, 'setup-ble-connecting').text()).not.toContain('Find your printer')
+    // A person's own "try again" starts a fresh clock.
+    ;(wrapper.vm as any).connect()
+    await flush(wrapper)
+    expect(seen).toHaveLength(2)
+    expect(seen[1]).not.toBe(seen[0])
+    // A redial keeps the one in hand.
+    const before = (wrapper.vm as any).settle
+    ;(wrapper.vm as any).connect(true)
+    await flush(wrapper)
+    expect((wrapper.vm as any).settle).toBe(before)
+    wrapper.destroy()
+  })
+
   it('says the printer is restarting, not that the link dropped, when it goes during an install', async () => {
     const s = session()
     const wrapper = mount(async () => s.result)

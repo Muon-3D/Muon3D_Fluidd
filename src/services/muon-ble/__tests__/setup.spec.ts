@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { connectForSetup, groupedCode, plainCode } from '../setup'
+import { abortableSleep, connectForSetup, groupedCode, plainCode } from '../setup'
 import type { NearbyPrinter } from '../nearby'
 import newState from '@/services/muon-setup/__tests__/fixtures/state.01-new.json'
 import completeState from '@/services/muon-setup/__tests__/fixtures/state.08-complete-with-skips.json'
@@ -157,6 +157,16 @@ describe('the code', () => {
   })
 })
 
+/** A clock the fake sleeps move on. */
+function clock (start = 1_000_000) {
+  let t = start
+  return {
+    now: () => t,
+    advance: (ms: number) => { t += ms },
+    sleep: vi.fn<[number], Promise<void>>(async (ms) => { t += ms })
+  }
+}
+
 describe('connectForSetup while the state is not decided (KAN-1504)', () => {
   /** A gateway whose answers come from a list, the last one repeating. */
   function sequence (bodies: unknown[]) {
@@ -173,8 +183,8 @@ describe('connectForSetup while the state is not decided (KAN-1504)', () => {
   it('pending, then unknown, then new: reads again and then succeeds', async () => {
     const gateway = sequence([{ result: { state: 'pending' } }, { result: { state: 'unknown' } }, { result: newState }])
     const { options } = endpointWith(async () => gateway.printer)
-    const sleep = vi.fn<[number], Promise<void>>(async () => {})
-    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep })
+    const { now, sleep } = clock()
+    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep, now })
     expect(result.ok).toBe(true)
     expect(sleep).toHaveBeenCalledTimes(2)
   })
@@ -182,8 +192,8 @@ describe('connectForSetup while the state is not decided (KAN-1504)', () => {
   it('an unrecognised value that never settles ends in unreachable, within a bound', async () => {
     const gateway = sequence([{ result: { ...newState, state: 'migrating' } }])
     const { options } = endpointWith(async () => gateway.printer)
-    const sleep = vi.fn<[number], Promise<void>>(async () => {})
-    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep })
+    const { now, sleep } = clock()
+    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep, now })
     expect(result).toMatchObject({ ok: false, reason: 'unreachable' })
     expect(sleep.mock.calls.length).toBeLessThanOrEqual(30)
     expect(gateway.printer.close).toHaveBeenCalled()
@@ -192,8 +202,8 @@ describe('connectForSetup while the state is not decided (KAN-1504)', () => {
   it('waits up to 12 minutes for pending, not 30 s', async () => {
     const gateway = sequence([{ result: { state: 'pending' } }])
     const { options } = endpointWith(async () => gateway.printer)
-    const sleep = vi.fn<[number], Promise<void>>(async () => {})
-    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep })
+    const { now, sleep } = clock()
+    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep, now })
     expect(result).toMatchObject({ ok: false, reason: 'unreachable' })
     const waited = sleep.mock.calls.reduce((sum, [ms]) => sum + ms, 0)
     expect(waited).toBeGreaterThanOrEqual(11 * 60 * 1000)
@@ -205,8 +215,8 @@ describe('connectForSetup while the state is not decided (KAN-1504)', () => {
     bodies.push({ result: { state: 'pending' } })
     const gateway = sequence(bodies)
     const { options } = endpointWith(async () => gateway.printer)
-    const sleep = vi.fn<[number], Promise<void>>(async () => {})
-    await connectForSetup(nearby(fakePrinter().device), { ...options, sleep })
+    const { now, sleep } = clock()
+    await connectForSetup(nearby(fakePrinter().device), { ...options, sleep, now })
     expect(sleep.mock.calls.reduce((sum, [ms]) => sum + ms, 0)).toBeGreaterThan(60 * 1000)
   })
 
@@ -214,12 +224,82 @@ describe('connectForSetup while the state is not decided (KAN-1504)', () => {
     const gateway = sequence([{ result: { state: 'pending' } }])
     const { options } = endpointWith(async () => gateway.printer)
     const controller = new AbortController()
+    const { now } = clock()
     const sleep = vi.fn<[number], Promise<void>>(async () => { controller.abort() })
     const printer = fakePrinter()
-    const result = await connectForSetup(nearby(printer.device), { ...options, sleep, signal: controller.signal })
+    const result = await connectForSetup(nearby(printer.device), { ...options, sleep, now, signal: controller.signal })
     expect(result).toMatchObject({ ok: false })
     expect(sleep).toHaveBeenCalledTimes(1)
     expect(gateway.printer.close).toHaveBeenCalled()
     expect(printer.calls[printer.calls.length - 1]).toBe('disconnect')
+  })
+
+  it('counts the time the reads take, not only the sleeps', async () => {
+    const gateway = sequence([{ result: { state: 'unknown' } }])
+    const c = clock()
+    gateway.printer.fetch = vi.fn(async () => {
+      c.advance(10_000)
+      return { status: 200, headers: ['content-type', 'application/json'], body: bytes({ result: { state: 'unknown' } }) }
+    }) as never
+    const { options } = endpointWith(async () => gateway.printer)
+    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep: c.sleep, now: c.now })
+    expect(result).toMatchObject({ ok: false, reason: 'unreachable' })
+    // 10 s of reading per round: the 30 s cap is reached in about 2 rounds, not 15.
+    expect(c.sleep.mock.calls.length).toBeLessThanOrEqual(3)
+  })
+
+  it('carries the cap across redials: a redial never restarts it', async () => {
+    const gateway = sequence([{ result: { state: 'pending' } }])
+    const c = clock()
+    const { options } = endpointWith(async () => gateway.printer)
+    // The first stretch began 11 min 55 s ago.
+    const settle = { from: c.now() - (11 * 60 + 55) * 1000, pending: true }
+    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep: c.sleep, now: c.now, settle })
+    expect(result).toMatchObject({ ok: false, reason: 'unreachable' })
+    expect(c.sleep.mock.calls.length).toBeLessThanOrEqual(4)
+    expect(settle.pending).toBe(true)
+  })
+
+  it('records when the printer first answered undecided, and whether it said pending, for the caller', async () => {
+    const gateway = sequence([{ result: { state: 'pending' } }, { result: newState }])
+    const c = clock()
+    const { options } = endpointWith(async () => gateway.printer)
+    const settle: { from: number | null, pending: boolean } = { from: null, pending: false }
+    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep: c.sleep, now: c.now, settle })
+    expect(result.ok).toBe(true)
+    expect(settle).toEqual({ from: 1_000_000, pending: true })
+  })
+})
+
+describe('abortableSleep', () => {
+  it('leaves no abort listener behind after many waits, and ends early on abort', async () => {
+    vi.useFakeTimers()
+    try {
+      const listeners = new Set<unknown>()
+      let added = 0
+      const signal = {
+        aborted: false,
+        addEventListener: (_: string, fn: unknown) => { listeners.add(fn); added++ },
+        removeEventListener: (_: string, fn: unknown) => { listeners.delete(fn) }
+      } as unknown as AbortSignal
+      for (let i = 0; i < 150; i++) {
+        const wait = abortableSleep(2000, signal)
+        await vi.advanceTimersByTimeAsync(2000)
+        await wait
+      }
+      expect(added).toBe(150)
+      expect(listeners.size).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+
+      const real = new AbortController()
+      let ended = false
+      const long = abortableSleep(60_000, real.signal).then(() => { ended = true })
+      real.abort()
+      await long
+      expect(ended).toBe(true)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

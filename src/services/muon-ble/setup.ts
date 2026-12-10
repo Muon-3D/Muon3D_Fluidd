@@ -72,6 +72,14 @@ export interface ConnectForSetupOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Aborted by the dialog on close or unmount: ends the wait and releases the link at once. */
   signal?: AbortSignal;
+  /** For tests: the clock, in ms. */
+  now?: () => number;
+  /**
+   * The undecided stretch's clock, kept by the caller across redials: when
+   * the printer first answered undecided, and whether it ever said `pending`.
+   * Filled in here; reset by the caller once a settled state is seen.
+   */
+  settle?: { from: number | null, pending: boolean };
 }
 
 const ENDPOINT_START_MS = 15_000
@@ -102,6 +110,23 @@ export function bluetoothSetupOpen (): boolean {
   return openSetups > 0
 }
 registerEndpointBusy(bluetoothSetupOpen)
+
+/**
+ * Waits `ms`, or until `signal` aborts. The abort listener is removed again
+ * when the wait ends, so a long loop of waits leaves none behind.
+ */
+export function abortableSleep (ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>(resolve => {
+    if (signal?.aborted) return resolve()
+    const done = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal?.addEventListener('abort', done, { once: true })
+  })
+}
 
 export async function connectForSetup (printer: NearbyPrinter, options: ConnectForSetupOptions = {}): Promise<BleSetupResult> {
   const log = options.log ?? (() => {})
@@ -169,22 +194,20 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
     // `pending` (a migration is being decided), `unknown` (Aux is down) or a
     // value from the future: ask again, for a bounded time (KAN-1504).
     // `pending` may last 12 minutes, anything else 30 s; `pending` arriving
-    // during an `unknown` stretch switches to the longer cap. Time is counted
-    // from the waits asked for, so a test's fake sleep needs no clock.
+    // during an `unknown` stretch switches to the longer cap. The clock is the
+    // wall clock, so the reads count too, and `options.settle` (kept by the
+    // dialog) carries it across redials: a redial never restarts the cap.
     const signal = options.signal
-    const sleep = options.sleep ?? ((ms: number) => new Promise<void>(resolve => {
-      const timer = setTimeout(resolve, ms)
-      signal?.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
-    }))
-    let waited = 0
-    let pendingFrom: number | null = null
+    const sleep = options.sleep ?? ((ms: number) => abortableSleep(ms, signal))
+    const now = options.now ?? Date.now
+    const settle = options.settle ?? { from: null, pending: false }
     for (;;) {
       if (!answer.ok || !isUndecidedState(state)) break
-      if (isPendingState(state)) pendingFrom ??= waited
-      if (waited >= (pendingFrom !== null ? pendingFrom + PENDING_TIMEOUT_MS : SETTLE_TIMEOUT_MS)) break
-      const interval = settleIntervalFor(waited)
-      await sleep(interval)
-      waited += interval
+      settle.from ??= now()
+      if (isPendingState(state)) settle.pending = true
+      const elapsed = now() - settle.from
+      if (elapsed >= (settle.pending ? PENDING_TIMEOUT_MS : SETTLE_TIMEOUT_MS)) break
+      await sleep(settleIntervalFor(elapsed))
       // The dialog closed or hung up meanwhile: release the link now.
       if (signal?.aborted) {
         await hangUp()
