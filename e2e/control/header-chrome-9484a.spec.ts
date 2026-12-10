@@ -8,6 +8,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { useAppearance, type Theme } from '../theme'
+import { expectNoA11yViolations } from '../a11y'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -56,6 +57,18 @@ test.describe('2.8 signed out', () => {
     await expect(page.getByTestId('topbar-more')).toBeVisible()
     await shot(page, info, '2.8-header')
   })
+
+  for (const theme of ['light', 'dark'] as const satisfies readonly Theme[]) {
+    test(`the filled Sign in meets WCAG AA contrast, resting and hovered (${theme})`, async ({ page }) => {
+      await useAppearance(page, theme)
+      await visit(page)
+      const signIn = page.getByTestId('topbar-sign-in')
+      await expect(signIn).toBeVisible()
+      await expectNoA11yViolations(page, { include: '[data-tid="topbar-sign-in"]' })
+      await signIn.hover()
+      await expectNoA11yViolations(page, { include: '[data-tid="topbar-sign-in"]' })
+    })
+  }
 
   test('the ⋯ button opens a menu and closes on Escape', async ({ page }) => {
     await visit(page)

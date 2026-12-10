@@ -593,6 +593,18 @@ export default class CloudAccountMenu extends Vue {
     }
   }
 
+  // Light theme: white label on the plain accent is 4.29:1 (WCAG AA wants 4.5), so the filled Sign in takes a
+  // slightly darker teal (about 5.4:1). Scoped here only: the theme's primary and every token stay as they are.
+  // The state overlay is black, so hover and focus only get darker and keep the contrast. (Dark theme: dark label.)
+  .v-application.theme--light .muon-account__sign-in--filled.v-btn.primary {
+    background-color: color-mix(in srgb, var(--m3d-accent) 86%, black) !important;
+    border-color: transparent !important;
+
+    &::before {
+      background-color: #000;
+    }
+  }
+
   .muon-account__avatar--open {
     box-shadow: 0 0 0 2px var(--m3d-accent);
   }
