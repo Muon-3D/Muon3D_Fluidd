@@ -17,7 +17,7 @@
 import type { Store } from 'vuex'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activationState } from '@/services/muon-cloud/activate'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isManagedApiUrl, isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import type { CloudEntry, FluiddSelection } from './selection'
 
@@ -35,7 +35,7 @@ export function readFluiddSelection (store: Pick<Store<any>, 'state' | 'getters'
       : null
     return { switching: !cloud, cloud, cloudName: entry?.name, apiUrl: '', displayName: '', connected }
   }
-  if (!apiUrl || isManagedApiUrl(apiUrl)) {
+  if (!apiUrl || isTransportApiUrl(apiUrl)) {
     return { switching: isManagedApiUrl(apiUrl), cloud: null, apiUrl: '', displayName: '', connected }
   }
   const instance = store.getters['config/getCurrentInstance'] as { apiUrl?: string, endpointId?: string } | undefined

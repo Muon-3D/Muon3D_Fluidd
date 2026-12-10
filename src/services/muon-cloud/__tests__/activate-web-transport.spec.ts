@@ -1,0 +1,145 @@
+// KAN-9628: activateWebTransportPrinter, the real one: only what it reaches (the store, Fluidd's init, the socket, the
+// http binding) is replaced, each by something the test can hold back.
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
+
+const init = vi.hoisted(() => ({ appInit: vi.fn() }))
+vi.mock('@/init', () => init)
+vi.mock('@/store', () => ({ default: { state: { config: { hostConfig: {} } } } }))
+const cloud = vi.hoisted(() => ({
+  borrowCloudPrinter: vi.fn(),
+  dropCloudConnection: vi.fn(),
+  setActiveCloudPrinter: vi.fn(),
+  printerName: vi.fn(() => 'Boxwood'),
+  cloudState: { activePrinterId: null, printers: [] as { id: string }[] }
+}))
+vi.mock('../state', () => cloud)
+vi.mock('../discovery', () => ({ pageReach: vi.fn(async () => 'reached'), isOwnHotspot: vi.fn(() => false) }))
+const binding = vi.hoisted(() => ({ release: vi.fn(), bind: vi.fn() }))
+vi.mock('@/services/managed-session/httpTransportBinding', () => ({
+  bindHttpClientToPrinterTransport: binding.bind.mockImplementation(() => binding.release)
+}))
+vi.mock('@/services/muon-ble/link', () => ({
+  wantsBluetoothFor: vi.fn(() => false),
+  releaseBluetoothLink: vi.fn(async () => {}),
+  stopUsingBluetoothFor: vi.fn(),
+  useBluetoothFor: vi.fn()
+}))
+
+const { activateWebTransportPrinter, activateLocalPrinter, activationState, webTransportReopen } = await import('../activate')
+const { localSession } = await import('../local-session')
+const { WT_API_URL } = await import('../origin')
+
+const socket = { close: vi.fn(), connect: vi.fn(), releaseTransportSocket: vi.fn(), adoptTransportSocket: vi.fn() }
+
+function later<T> () {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((_resolve, _reject) => { resolve = _resolve; reject = _reject })
+  return { promise, resolve, reject }
+}
+
+function transport () {
+  return { fetch: vi.fn(), openWebSocket: vi.fn(async () => ({ close: vi.fn() })), close: vi.fn() }
+}
+
+const loaded = (connected = true) => ({ apiConfig: { apiUrl: WT_API_URL, socketUrl: 'x' }, apiConnected: connected, apiAuthenticated: true })
+const boxwood = { printerId: 'p1', label: 'Boxwood' }
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  binding.bind.mockImplementation(() => binding.release)
+  localSession.instance = null
+  activationState.error = null
+  ;(Vue as any).$socket = socket
+  ;(Vue as any).$httpClient = {}
+})
+
+describe('activateWebTransportPrinter', () => {
+  it('opens a printer over WebTransport as a local one: not the relay, not remote, session recorded', async () => {
+    const t = transport()
+    init.appInit.mockResolvedValue(loaded())
+    expect(await activateWebTransportPrinter(boxwood, async () => t as any)).toBe(true)
+    expect(binding.bind).toHaveBeenCalledWith(expect.anything(), t, { remote: false })
+    expect(init.appInit).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: WT_API_URL, endpointId: 'p1' }), expect.anything(), expect.anything())
+    expect(cloud.setActiveCloudPrinter).toHaveBeenCalledWith(null)
+    expect(localSession.instance).toMatchObject({ apiUrl: WT_API_URL, endpointId: 'p1', name: 'Boxwood' })
+    expect(socket.adoptTransportSocket).toHaveBeenCalledOnce()
+    expect(webTransportReopen()).toEqual(expect.any(Function))
+    expect(t.close).not.toHaveBeenCalled()
+  })
+
+  it('releases everything and says so when the printer does not load', async () => {
+    const t = transport()
+    init.appInit.mockResolvedValue(loaded(false))
+    expect(await activateWebTransportPrinter(boxwood, async () => t as any)).toBe(false)
+    expect(t.close).toHaveBeenCalled()
+    expect(binding.release).toHaveBeenCalled()
+    expect(localSession.instance).toBeNull()
+    expect(socket.adoptTransportSocket).not.toHaveBeenCalled()
+    expect(activationState.error).toMatch(/Could not connect to Boxwood/)
+    expect(webTransportReopen()).toBeNull()
+  })
+
+  it('releases when the session cannot be set up, with the reason, and opens nothing', async () => {
+    expect(await activateWebTransportPrinter(boxwood, async () => { throw new Error('wt: handshake') })).toBe(false)
+    expect(init.appInit).not.toHaveBeenCalled()
+    expect(binding.bind).not.toHaveBeenCalled()
+    expect(activationState.error).toBe('wt: handshake')
+    expect(localSession.instance).toBeNull()
+  })
+
+  it('releases when the socket cannot be opened', async () => {
+    const t = transport()
+    t.openWebSocket.mockRejectedValue(new Error('wt: closed'))
+    init.appInit.mockResolvedValue(loaded())
+    expect(await activateWebTransportPrinter(boxwood, async () => t as any)).toBe(false)
+    expect(t.close).toHaveBeenCalled()
+    expect(binding.release).toHaveBeenCalled()
+    expect(localSession.instance).toBeNull()
+    expect(webTransportReopen()).toBeNull()
+  })
+
+  it('a session that comes up after another printer was opened is closed, never bound', async () => {
+    const slow = later<ReturnType<typeof transport>>()
+    const late = transport()
+    const first = activateWebTransportPrinter(boxwood, () => slow.promise as any)
+    init.appInit.mockResolvedValue({ apiConfig: { apiUrl: 'http://192.168.1.5', socketUrl: 'x' }, apiConnected: true, apiAuthenticated: true })
+    await activateLocalPrinter({ name: 'Walnut', apiUrl: 'http://192.168.1.5', socketUrl: 'ws://192.168.1.5/websocket', active: true })
+    slow.resolve(late)
+    expect(await first).toBe(false)
+    expect(late.close).toHaveBeenCalled()
+    expect(binding.bind).not.toHaveBeenCalled()
+    expect(socket.adoptTransportSocket).not.toHaveBeenCalled()
+  })
+
+  it('an open replaced while the printer loads closes its session and adopts no socket', async () => {
+    const load = later<ReturnType<typeof loaded>>()
+    const t = transport()
+    init.appInit.mockReturnValueOnce(load.promise)
+    const first = activateWebTransportPrinter(boxwood, async () => t as any)
+    await vi.waitFor(() => expect(init.appInit).toHaveBeenCalledTimes(1))
+    const second = transport()
+    init.appInit.mockResolvedValue(loaded())
+    const next = activateWebTransportPrinter({ printerId: 'p2', label: 'Walnut' }, async () => second as any)
+    load.resolve(loaded())
+    expect(await first).toBe(false)
+    expect(t.close).toHaveBeenCalled()
+    expect(await next).toBe(true)
+    expect(second.close).not.toHaveBeenCalled()
+    expect(localSession.instance).toMatchObject({ endpointId: 'p2' })
+    expect(socket.adoptTransportSocket).toHaveBeenCalledTimes(1)
+  })
+
+  it('reopen opens the same printer again, and is gone once another printer is opened', async () => {
+    init.appInit.mockResolvedValue(loaded())
+    const connect = vi.fn(async () => transport() as any)
+    await activateWebTransportPrinter(boxwood, connect)
+    const reopen = webTransportReopen()!
+    expect(await reopen()).toBe(true)
+    expect(connect).toHaveBeenCalledTimes(2)
+    init.appInit.mockResolvedValue({ apiConfig: { apiUrl: 'http://192.168.1.5', socketUrl: 'x' }, apiConnected: true, apiAuthenticated: true })
+    await activateLocalPrinter({ name: 'Walnut', apiUrl: 'http://192.168.1.5', socketUrl: 'ws://192.168.1.5/websocket', active: true })
+    expect(webTransportReopen()).toBeNull()
+  })
+})

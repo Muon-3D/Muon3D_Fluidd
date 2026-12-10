@@ -33,7 +33,9 @@ export function isBoundToPrinterTransport (httpClient: AxiosInstance): boolean {
  */
 export function bindHttpClientToPrinterTransport (
   httpClient: AxiosInstance,
-  transport: PrinterTransport
+  transport: PrinterTransport,
+  /** False for a printer on this network over WebTransport: it is not the remote route (KAN-9628). */
+  options: { remote?: boolean } = {}
 ): () => void {
   const previousAdapter = httpClient.defaults.adapter
   const transportAdapter: AxiosAdapter = async config => {
@@ -73,12 +75,13 @@ export function bindHttpClientToPrinterTransport (
   transportAdapters.add(transportAdapter)
 
   httpClient.defaults.adapter = transportAdapter
-  printerTransportBinding.remote = true
+  const remote = options.remote !== false
+  if (remote) printerTransportBinding.remote = true
 
   return () => {
     if (httpClient.defaults.adapter === transportAdapter) {
       httpClient.defaults.adapter = previousAdapter
-      printerTransportBinding.remote = false
+      if (remote) printerTransportBinding.remote = false
     }
   }
 }

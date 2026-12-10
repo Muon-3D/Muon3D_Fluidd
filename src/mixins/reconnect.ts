@@ -4,7 +4,7 @@ import { appInit } from '@/init'
 import { activateCloudPrinter, webTransportReopen } from '@/services/muon-cloud/activate'
 import { cloudState } from '@/services/muon-cloud/state'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isManagedApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { activeSlug } from '@/services/printer-pages'
 import { printerNameParts } from '@/util/printer-name'
 
@@ -46,6 +46,8 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   /** Where it is being reached: its address on this network, or the account. */
   get address (): string {
     if (this.viaCloud) return remoteRouteLabel(cloudState.activePrinterId)
+    // KAN-9628: a WebTransport session has no address to show; it is on this network.
+    if (isWebTransportApiUrl(this.activeInstance?.apiUrl)) return 'On this network, encrypted'
     try {
       return new URL(this.activeInstance?.apiUrl ?? '').host
     } catch {

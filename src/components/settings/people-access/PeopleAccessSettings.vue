@@ -993,7 +993,8 @@ import {
 } from '@/services/muon-access/api'
 import { cloudApi, type CloudPrinter } from '@/services/muon-cloud/api'
 import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isManagedApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
+import { localSession } from '@/services/muon-cloud/local-session'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { networkRouteLabel } from '@/services/hotspot/model'
 import { accountApi, type InviteLink, type JoinApproval, type PrinterInvite, type PrinterShare } from '@/services/account/api'
@@ -1144,6 +1145,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
     const apiUrl: string = this.$store.state.config.apiUrl
     if (!apiUrl) return null
     if (isManagedApiUrl(apiUrl)) return cloudState.activePrinterId
+    if (isWebTransportApiUrl(apiUrl)) return localSession.instance?.endpointId ?? null
     const instances = (this.$store.state.config.instances ?? []) as InstanceConfig[]
     return instances.find(i => i.apiUrl === apiUrl)?.endpointId ?? null
   }

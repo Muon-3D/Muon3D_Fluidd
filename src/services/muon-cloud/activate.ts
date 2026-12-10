@@ -459,7 +459,7 @@ export async function activateWebTransportPrinter (
       setActiveCloudPrinter(null)
       forgetManagedInstance()
       Vue.$socket?.close()
-      const release = bindHttpClientToPrinterTransport(Vue.$httpClient, opened)
+      const release = bindHttpClientToPrinterTransport(Vue.$httpClient, opened, { remote: false })
       current = { printerId: o.printerId, transport: opened, release }
       const instance: InstanceConfig = {
         name: o.label,
@@ -489,7 +489,9 @@ export async function activateWebTransportPrinter (
     }
     return connected
   } catch (error) {
-    if (transport && current?.transport !== transport) transport.close()
+    // Replaced after it was bound: no successor has released it yet, and one may never come (a cancel).
+    if (transport && current?.transport === transport && superseded()) await releaseCurrent(o.printerId)
+    else if (transport && current?.transport !== transport) transport.close()
     if (error instanceof SwitchSuperseded) return false
     if (!superseded()) {
       if (current?.transport === transport) await releaseCurrent()
