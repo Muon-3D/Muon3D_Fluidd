@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
+import { shallowMount } from '@vue/test-utils'
 import * as routeChoice from '@/services/muon-cloud/route-choice'
-import { homeCardActions } from '../HomeCard.vue'
+import HomeCard, { homeCardActions } from '../HomeCard.vue'
+import HeatStripes from '../HeatStripes.vue'
 import { homeCardMenuRows, type HomeCardMenuAction } from '../home-card-menu'
 import type { PrinterTile, TileState } from '@/services/printers-page/model'
 
@@ -92,5 +94,50 @@ describe('home card Share (frame 2.7)', () => {
     const view = { account: null, startShare } as unknown as Parameters<typeof homeCardActions.activate>[0]
     await homeCardActions.activate(view, printer, { id: 'share' })
     expect(startShare).toHaveBeenCalledWith(printer.entry)
+  })
+})
+
+describe('home card heater stripes (frame 2.1)', () => {
+  const mountCard = (printer: PrinterTile, props: Record<string, unknown> = {}) => shallowMount(HomeCard, {
+    propsData: { tile: printer, facts: {}, menuContext: {}, href: '/', ...props },
+    stubs: { HeatStripes }
+  })
+  const fills = (w: ReturnType<typeof mountCard>) => [
+    w.find('[data-tid="heat-nozzle-fill"]'),
+    w.find('[data-tid="heat-plate-fill"]')
+  ]
+
+  it('sizes the nozzle and plate tracks from the tile temperatures and labels them', () => {
+    const printer = { ...tile('ready'), temps: { nozzle: 150, bed: 60 } }
+    const w = mountCard(printer)
+    const [nozzle, plate] = fills(w)
+    expect(nozzle.attributes('style')).toContain('--t: 0.500')
+    expect(plate.attributes('style')).toContain('--t: 0.500')
+    expect(w.findAll('.heat__track')).toHaveLength(2)
+    const readout = w.find('[data-tid="heat-readout"]')
+    expect(readout.text()).toContain('Nozzle 150°C')
+    expect(readout.text()).toContain('Plate 60°C')
+    expect(w.find('[data-tid="heat-stripes"]').classes()).not.toContain('heat--cold')
+  })
+
+  it('falls back to the job temperatures when the tile has no reading of its own', () => {
+    const printer = { ...tile('printing'), job: { nozzle: 210, bed: 60 } } as unknown as PrinterTile
+    const [nozzle, plate] = fills(mountCard(printer))
+    expect(nozzle.exists()).toBe(true)
+    expect(plate.exists()).toBe(true)
+  })
+
+  it('leaves the tracks empty and the readout dashed when the printer is cold', () => {
+    const w = mountCard({ ...tile('ready'), temps: { nozzle: null, bed: null } })
+    expect(fills(w).map(fill => fill.exists())).toEqual([false, false])
+    expect(w.findAll('.heat__track')).toHaveLength(2)
+    expect(w.find('[data-tid="heat-stripes"]').classes()).toContain('heat--cold')
+    expect(w.find('[data-tid="heat-readout"]').text()).toContain('Nozzle —')
+  })
+
+  it('leaves the tracks empty when the card is offline, whatever the last reading was', () => {
+    const w = mountCard({ ...tile('offline'), temps: { nozzle: 215, bed: 60 } }, { offline: true })
+    expect(fills(w).map(fill => fill.exists())).toEqual([false, false])
+    expect(w.find('[data-tid="heat-readout"]').text()).toContain('Plate —')
   })
 })

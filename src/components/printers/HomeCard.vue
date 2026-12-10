@@ -97,6 +97,11 @@
           :title="`from ${tile.sharedBy}`"
         >from {{ tile.sharedBy }}</span>
       </div>
+      <heat-stripes
+        class="hcard__heat"
+        :nozzle="nozzleTemp"
+        :plate="plateTemp"
+      />
     </div>
     <span
       v-if="secondsLeft !== null"
@@ -152,6 +157,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
+import HeatStripes from './HeatStripes.vue'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
@@ -377,6 +383,7 @@ let nextDescriptionId = 0
 
 @Component({
   components: {
+    HeatStripes,
     HomeCardMenu,
     PrinterStill,
     RouteIcons,
@@ -446,6 +453,17 @@ export default class HomeCard extends Vue {
 
   get connecting () {
     return this.busy || (!this.offline && !this.noAccess && ['connecting', 'reconnecting'].includes(this.tile.state))
+  }
+
+  /** The heater readings the stripes show; an offline or no-access card has none, so its tracks stay empty. */
+  get nozzleTemp (): number | null {
+    if (this.offline || this.noAccess || this.tile.state === 'offline') return null
+    return this.tile.temps?.nozzle ?? this.tile.job?.nozzle ?? null
+  }
+
+  get plateTemp (): number | null {
+    if (this.offline || this.noAccess || this.tile.state === 'offline') return null
+    return this.tile.temps?.bed ?? this.tile.job?.bed ?? null
   }
 
   get pill (): { label: string, tone: TileTone } {
@@ -651,12 +669,14 @@ export default class HomeCard extends Vue {
   }
 
   .hcard:hover .hcard__more, .hcard:focus-within .hcard__more, .hcard--menu .hcard__more { opacity: 1; }
+  .hcard:hover :deep(.heat__temps), .hcard:focus-within :deep(.heat__temps), .hcard--menu :deep(.heat__temps) { opacity: 1; }
   .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer { right: 56px; }
   .hcard--menu .hcard__more { box-shadow: 0 0 0 1.5px var(--m3d-accent); }
 
   @media (hover: none) {
     .hcard__more { opacity: 1; }
     .hcard__timer { right: 56px; }
+    .hcard :deep(.heat__temps) { opacity: 1; }
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -17,6 +17,7 @@ import {
   stripCandidateTiles,
   viewToQuery
 } from '../grid'
+import HeatStripes from '@/components/printers/HeatStripes.vue'
 import PrintersStatusStrip from '@/components/printers/PrintersStatusStrip.vue'
 import PrinterTileCard from '@/components/printers/PrinterTileCard.vue'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
@@ -284,7 +285,7 @@ describe('PrinterTileCard §1.6 card elements', () => {
     })
     const w = shallowMount(PrinterTileCard, {
       propsData: { tile, variant: 'card' },
-      stubs: { 'v-progress-circular': true, 'frame-icon': true, 'v-menu': true, 'v-list': true, 'v-list-item': true }
+      stubs: { HeatStripes, 'v-progress-circular': true, 'frame-icon': true, 'v-menu': true, 'v-list': true, 'v-list-item': true }
     })
     expect(w.find('[data-tid="hanging-progress"]').text()).toContain('64%')
     expect(w.find('[data-tid="finish-clock"]').text()).toContain('14m')
