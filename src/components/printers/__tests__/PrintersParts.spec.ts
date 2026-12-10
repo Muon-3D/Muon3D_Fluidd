@@ -202,6 +202,18 @@ describe('the first run (frame 2.11)', () => {
     expect(w.emitted('add')?.[0]).toEqual([bench])
   })
 
+  it('shows the standard found list inside the first run, beside the rows with Add', () => {
+    const w = shallowMount(PrintersWelcome, {
+      propsData: { found: [answered('l', 'Boxwood', '192.168.1.42')] },
+      slots: { 'found-list': '<div data-tid="found">Boxwood Open</div>' },
+      stubs: { 'router-link': { props: ['to'], template: '<a :href="to"><slot /></a>' } }
+    })
+    expect(w.find('[data-tid="printers-welcome"]').exists()).toBe(true)
+    expect(w.findAll('[data-tid="welcome-found"]')).toHaveLength(1)
+    expect(w.find('[data-tid="welcome-discovery"] [data-tid="found"]').text()).toContain('Boxwood')
+    expect(w.findAll('[data-tid="found"]')).toHaveLength(1)
+  })
+
   it('names the search, and offers to search again only while nothing has answered', async () => {
     const looking = mount({ searching: true })
     expect(looking.text()).toContain('Looking for M1 printers on this network…')

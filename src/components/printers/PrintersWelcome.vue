@@ -109,6 +109,8 @@
             </button>
           </li>
         </ul>
+        <!-- What the page can open as it is, in the standard found list of the printers page. -->
+        <slot name="found-list" />
         <scan-results />
       </section>
 

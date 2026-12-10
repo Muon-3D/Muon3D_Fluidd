@@ -36,6 +36,30 @@
           @address="instanceDialogOpen = true"
         />
       </template>
+      <template
+        v-if="welcomeOpenable.length"
+        #found-list
+      >
+        <printer-bench
+          bench-id="found"
+          kind="door"
+          title="Other printers on your network"
+          caption="Not on your account. Open one to use it, or add it to your account."
+          :tiles="welcomeOpenable"
+          :searching="searching"
+          data-tid="found"
+        >
+          <bench-printer
+            v-for="tile in welcomeOpenable"
+            :key="tile.key"
+            :tile="tile"
+            :actions="benchActionsByKey[tile.key]"
+            found
+            :draw-on="drawOn"
+            @action="onFoundRow(tile, $event)"
+          />
+        </printer-bench>
+      </template>
     </printers-welcome>
 
     <template v-else>
@@ -788,6 +812,11 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     // keeps the printers page, with its bench of what was found. So does one heard over Bluetooth: its
     // routes (Connect locally, Connect over Bluetooth, Pair over Bluetooth) live in the found list, not in Add.
     return !page.printingNow.length && page.found.every(t => !t.entry.nearby && (t.entry.row?.action === 'open' || t.entry.row?.action === 'set-up'))
+  }
+
+  /** What the first run lists in the standard found list: the finds that open as they are, with their real state. */
+  get welcomeOpenable (): PrinterTile[] {
+    return this.page.found.filter(t => t.entry.row?.action === 'open')
   }
 
   /** Printing and paused printers lead the page, and stay in their groups too, with their menu and drag. */
