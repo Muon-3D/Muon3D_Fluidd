@@ -11,6 +11,7 @@ describe('placeLine (frame 2.18)', () => {
   })
   it('keeps a nearby line that already says the route (KAN-2528 "Nearby · Bluetooth")', () => {
     expect(placeLine(tile('nearby', { detail: 'Nearby · Bluetooth' }), { onThisNetwork: false })).toBeNull()
+    expect(placeLine(tile('nearby', { detail: 'Connected · Bluetooth' }), { onThisNetwork: false })).toBeNull()
   })
   it('says nothing for a nearby printer that is on this network', () => {
     expect(placeLine(tile('nearby'), { onThisNetwork: true })).toBeNull()

@@ -18,8 +18,8 @@ export function placeOf (tile: Pick<PrinterTile, 'location'>): string | null {
  * already hold and starts nothing. Null when there is nothing more to say.
  */
 export function placeLine (tile: Pick<PrinterTile, 'state' | 'location' | 'groupName' | 'detail'>, facts: PlaceLineFacts): string | null {
-  // A tile that already says how it is nearby ("Nearby · Bluetooth", KAN-2528) keeps that: it is the more exact line.
-  if (tile.state === 'nearby' && !facts.onThisNetwork) return /^Nearby ·/.test(tile.detail ?? '') ? null : 'Nearby · not on this network'
+  // A tile that already says how it is reached ("Nearby · Bluetooth", KAN-2528; "Connected · Bluetooth") keeps that: it is the more exact line.
+  if (tile.state === 'nearby' && !facts.onThisNetwork) return /^(Nearby|Connected) ·/.test(tile.detail ?? '') ? null : 'Nearby · not on this network'
   const place = placeOf(tile)
   if (tile.state === 'ready' && place) return `Ready · at the ${place}`
   return null
