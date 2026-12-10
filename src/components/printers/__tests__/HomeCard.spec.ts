@@ -127,4 +127,28 @@ describe('home card for a printer shared with you (frame 2.16)', () => {
     expect(confirm.mock.calls[0][0]).toBe('You stop seeing it. Alex Example can share it with you again.')
     expect(remove).toHaveBeenCalledWith('p1', 's1')
   })
+
+  async function leave (removeShare: () => Promise<never>, refresh: () => Promise<void>) {
+    const { accountApi } = await import('@/services/account/api')
+    const state = await import('@/services/muon-cloud/state')
+    vi.spyOn(accountApi, 'removeShare').mockImplementation(removeShare)
+    const refreshed = vi.spyOn(state, 'refreshPrinters').mockImplementation(refresh as never)
+    const printer = tile('ready')
+    printer.sharedBy = 'Alex Example'
+    printer.entry = { ...printer.entry, cloud: { id: 'p1', share_id: 's1' } } as unknown as PrinterTile['entry']
+    const view = { $confirm: vi.fn(async () => true), notice: null as string | null }
+    await homeCardActions.activate(view as unknown as Parameters<typeof homeCardActions.activate>[0], printer, { id: 'leave' })
+    return { notice: view.notice, refreshed }
+  }
+
+  it('a failed Leave shows the error and leaves the list alone', async () => {
+    const { notice, refreshed } = await leave(async () => { throw new Error('Could not leave Studio M1.') }, async () => {})
+    expect(notice).toBe('Could not leave Studio M1.')
+    expect(refreshed).not.toHaveBeenCalled()
+  })
+
+  it('a refresh that fails after the DELETE still says you left', async () => {
+    const { notice } = await leave(async () => undefined as never, async () => { throw new Error('offline') })
+    expect(notice).toBe('You left Boxwood')
+  })
 })

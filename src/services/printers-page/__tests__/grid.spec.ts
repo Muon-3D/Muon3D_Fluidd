@@ -4,6 +4,7 @@ import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileState } from '../model'
 import {
   buildStatusStrip,
+  filterStillOffered,
   cardStatePill,
   unreachablePill,
   finishClockData,
@@ -167,6 +168,15 @@ describe('the shared with you chip', () => {
   it('filters to the shared printers', () => {
     expect(matchesStatusFilter(theirs, 'shared')).toBe(true)
     expect(matchesStatusFilter(mine, 'shared')).toBe(false)
+  })
+})
+
+describe('a chip that leaves the strip', () => {
+  it('drops its filter back to All, so the grid is never empty for a chip nobody can see', () => {
+    const items = buildStatusStrip([makeTile('p1', 'Bench M1')]).items
+    expect(filterStillOffered('shared', items)).toBe('all')
+    expect(filterStillOffered('all', items)).toBe('all')
+    expect(filterStillOffered('idle', items)).toBe('idle')
   })
 })
 

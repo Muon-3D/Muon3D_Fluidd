@@ -122,6 +122,11 @@ export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
   return { items, finishingKeys }
 }
 
+/** The filter to keep: a chip that has gone from the strip (its last printer left) must not leave an empty grid. */
+export function filterStillOffered (filter: GridFilter, items: ReadonlyArray<Pick<StripItem, 'id'>>): GridFilter {
+  return filter === 'all' || items.some(item => item.id === filter) ? filter : 'all'
+}
+
 /** True when a tile matches the active status strip filter. */
 export function matchesStatusFilter (
   tile: PrinterTile,

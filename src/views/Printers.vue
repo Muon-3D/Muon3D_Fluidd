@@ -583,6 +583,7 @@ import {
 } from '@/services/printers-page/model'
 import {
   buildStatusStrip,
+  filterStillOffered,
   matchesStatusFilter,
   parseViewQuery,
   stripCandidateTiles,
@@ -992,6 +993,11 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     if (!q) return true
     const words = [tile.name, tile.label, tile.state, tile.detail, tile.groupName ?? '', tile.entry.host ?? '', needsYou(tile.state) ? 'needs you' : '']
     return words.join(' ').toLowerCase().includes(q)
+  }
+
+  @Watch('statusStrip.items')
+  keepOfferedFilter () {
+    this.statusFilter = filterStillOffered(this.statusFilter, this.statusStrip.items)
   }
 
   clearFilters () {

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
+import { useAppearance } from '../theme'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
 
@@ -68,3 +69,21 @@ test('Leave asks first, then sends the DELETE and the card goes', async ({ page,
   await expect(studio(page)).toHaveCount(0)
   await expect(page.getByTestId('strip-shared')).toHaveCount(0)
 })
+
+// Build screenshots for the PR (our own pages): the shared card and its open menu, both themes, on the project's viewport.
+for (const theme of ['dark', 'light'] as const) {
+  test(`screenshots: the shared card and its menu, ${theme}`, async ({ page }, testInfo) => {
+    await useAppearance(page, theme)
+    await home(page)
+    await studio(page).scrollIntoViewIfNeeded()
+    const shot = async (name: string) => {
+      const path = testInfo.outputPath(`${name}-${theme}-${testInfo.project.name}.png`)
+      await page.screenshot({ path })
+      await testInfo.attach(`${name}-${theme}-${testInfo.project.name}`, { path, contentType: 'image/png' })
+    }
+    await shot('2.16-card')
+    await studio(page).getByRole('button', { name: /More actions/ }).click()
+    await expect(page.getByTestId('card-menu')).toBeVisible()
+    await shot('2.16-menu')
+  })
+}

@@ -301,11 +301,12 @@ async function leaveHomePrinter (tile: PrinterTile, confirm: Vue['$confirm']) {
   if (!confirmed) return null
   try {
     await accountApi.removeShare(printer.id, shareId)
-    await refreshPrinters()
-    return `You left ${tile.name}`
   } catch (error) {
     return error instanceof Error ? error.message : 'Could not leave this printer.'
   }
+  // The share is gone; a failed refresh only means the list updates on the next poll.
+  await refreshPrinters().catch(() => {})
+  return `You left ${tile.name}`
 }
 
 export interface HomeCardAction {
