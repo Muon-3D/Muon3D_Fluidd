@@ -54,8 +54,11 @@
           class="hcard__badge"
           data-tid="shared-badge"
         >Shared with you</span>
-        <tone-pill :tone="pill.tone"
-          data-tid="card-state-pill">
+        <tone-pill
+          :tone="pill.tone"
+          class="hcard__pill"
+          data-tid="card-state-pill"
+        >
           {{ pill.label }}
         </tone-pill>
       </div>
@@ -576,11 +579,13 @@ export default class HomeCard extends Vue {
   .hcard__title {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 6px;
+    flex-wrap: wrap;
+    gap: 2px 6px;
     min-width: 0;
 
+    // The name keeps its room: the badge and the state wrap below it before the name is cut.
     h3 {
+      max-width: 100%;
       overflow: hidden;
       margin: 0;
       font: 600 17px var(--m3d-font-title);
@@ -590,9 +595,10 @@ export default class HomeCard extends Vue {
     }
   }
 
+  .hcard__pill { margin-left: auto; }
+
   .hcard__badge {
     flex: none;
-    margin-right: auto;
     padding: 1px 8px;
     border-radius: var(--m3d-radius-pill);
     background: var(--m3d-accent-soft);

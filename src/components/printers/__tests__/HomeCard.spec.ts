@@ -115,6 +115,13 @@ describe('home card for a printer shared with you (frame 2.16)', () => {
     expect(rows.find(r => r.id === 'leave')).toMatchObject({ note: 'Only Alex Example can rename or share it.' })
   })
 
+  it('an idle shared printer offers Start a print… and its Leave note, never Share, Rename or Remove', () => {
+    const rows = homeCardMenuRows({ kind: 'shared', state: 'idle', signedIn: true, ownerName: 'Alex Example', canLeave: true })
+    expect(rows.map(row => ('label' in row ? row.label : row.id))).toEqual([
+      'Open', 'Start a print…', 'Move to bench…', 'Details', 'separator', 'Leave'
+    ])
+  })
+
   it('Leave confirms with the account copy, then removes the share', async () => {
     const { accountApi } = await import('@/services/account/api')
     const remove = vi.spyOn(accountApi, 'removeShare').mockResolvedValue(undefined as never)

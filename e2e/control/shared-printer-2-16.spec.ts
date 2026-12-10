@@ -13,6 +13,7 @@ test.beforeEach(async ({ page, account }) => {
     state: 'idle',
     shared: true,
     online: true,
+    last_seen: Math.floor(Date.now() / 1000),
     role: 'operator',
     share_id: 'share-studio',
     sharer: { account_id: 'alex', display_name: 'Alex Example' }
@@ -31,6 +32,10 @@ async function home (page: Page) {
 test('a printer shared with you shows its badge, owner line and chip', async ({ page }) => {
   await home(page)
   await expect(studio(page).getByTestId('shared-badge')).toHaveText('Shared with you')
+  // The name stays whole beside the badge and the state: those wrap below it before it is cut.
+  const name = studio(page).getByRole('heading', { name: 'Studio M1' })
+  await expect(name).toBeVisible()
+  expect(await name.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await expect(studio(page).getByTestId('shared-by')).toHaveText('Shared by Alex Example · can print')
   await expect(studio(page)).not.toContainText(/\bfrom Alex/)
   await expect(page.getByTestId('strip-shared')).toHaveText('1 shared with you')
@@ -41,9 +46,12 @@ test('its menu has Leave and the owner note, and no Share, Rename or Remove', as
   await studio(page).getByRole('button', { name: /More actions/ }).click()
   const menu = page.getByTestId('card-menu')
   await expect(menu).toBeVisible()
-  for (const name of [/^Open/, /^Start a print…/, /^Move to/, /^Details/, /^Connection/, /^Leave/]) {
+  for (const name of [/^Open/, /^Start$/, /^Move to/, /^Details/, /^Connection/, /^Leave/]) {
     await expect(menu.getByRole('menuitem', { name })).toBeVisible()
   }
+  // The fixture printer is online at the console only, so this browser has no way in yet: Start is there but disabled.
+  // (An idle, reachable one reads "Start a print…": the menu unit test covers that.)
+  await expect(menu.getByRole('menuitem', { name: /^Start$/ })).toHaveAttribute('aria-disabled', 'true')
   for (const name of [/Share…/, /Rename/, /Remove from Control/]) {
     await expect(menu.getByRole('menuitem', { name })).toHaveCount(0)
   }
@@ -60,6 +68,7 @@ test('Leave asks first, then sends the DELETE and the card goes', async ({ page,
   }
   await leave()
   await page.getByTestId('confirm-cancel').click()
+  await expect(page.getByTestId('confirm-message')).toHaveCount(0)
   expect(sent()).toEqual([])
   await expect(studio(page)).toBeVisible()
 
@@ -84,6 +93,7 @@ for (const theme of ['dark', 'light'] as const) {
     await shot('2.16-card')
     await studio(page).getByRole('button', { name: /More actions/ }).click()
     await expect(page.getByTestId('card-menu')).toBeVisible()
+    await expect(page.getByTestId('card-menu')).toHaveCSS('opacity', '1')
     await shot('2.16-menu')
   })
 }
