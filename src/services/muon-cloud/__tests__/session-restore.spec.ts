@@ -8,7 +8,11 @@ import { cloudState, initCloud, saveLayout, signIn, signOut } from '../state'
 
 vi.mock('../iroh', () => ({ browserEndpoint: vi.fn(), forgetBrowserKey: vi.fn(), IrohPrinter: class {} }))
 
-afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); localStorage.clear(); sessionStorage.clear() })
+beforeEach(() => {
+  // KAN-9664: central sign-in is ON by default; this file covers the console's own path (the emergency off-switch).
+  vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
+})
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); localStorage.clear(); sessionStorage.clear() })
 
 it('keeps the refreshed token when the saved session needed refreshing to load the account', async () => {
   vi.useFakeTimers()

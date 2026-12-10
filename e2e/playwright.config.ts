@@ -88,7 +88,7 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 240_000,
       stdout: 'pipe',
-      env: { E2E: '1', E2E_PORT: String(PORT), VITE_CONTROL_ACCOUNTS_E2E_ORIGIN: `http://localhost:${PORT}`, VITE_CONTROL_OBSERVE_URL: `http://localhost:${PORT}/e2e-observe` }
+      env: { E2E: '1', E2E_PORT: String(PORT), VITE_CONTROL_ACCOUNTS_SIGNIN: 'false', VITE_CONTROL_ACCOUNTS_E2E_ORIGIN: `http://localhost:${PORT}`, VITE_CONTROL_OBSERVE_URL: `http://localhost:${PORT}/e2e-observe` }
     }
   ]
 })
