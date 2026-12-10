@@ -123,6 +123,7 @@ jobs:
         with:
           name: screens-E02-T16-shard-${{ matrix.shard }}
           path: test-results-accounts/layout-motion-*/host-*.png
+          retention-days: 1
           if-no-files-found: ignore
 
       - name: Upload sign-in screen screenshots
@@ -131,10 +132,12 @@ jobs:
         with:
           name: screens-E02-T18-shard-${{ matrix.shard }}
           path: test-results-accounts/signin-2.3-2.5-*/attachments/*.png
+          retention-days: 1
           if-no-files-found: ignore
 
       - name: Upload traces
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: playwright-flag-on-traces-accounts-${{ matrix.shard }}
@@ -199,7 +202,7 @@ jobs:
         with:
           name: control-help-screenshots
           path: test-results/help/**/*.png
-          retention-days: 7
+          retention-days: 1
           if-no-files-found: ignore
 
       # The year and first paint configs share the mock printer port.
@@ -214,6 +217,7 @@ jobs:
 
       - name: Upload traces
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: playwright-flag-on-traces-other
