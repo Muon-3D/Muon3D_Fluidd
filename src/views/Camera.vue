@@ -265,8 +265,22 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   streamError = false
   attempt = 0
 
-  get cameras (): WebcamConfig[] {
+  /** The last cameras this printer listed, for the stretch after its socket drops (the store is emptied then). */
+  kept: { slug: string, cameras: WebcamConfig[] } = { slug: '', cameras: [] }
+
+  get liveCameras (): WebcamConfig[] {
     return this.$store.getters['webcams/getEnabledWebcams'] as WebcamConfig[]
+  }
+
+  get cameras (): WebcamConfig[] {
+    // A dropped socket empties the list; the page keeps its last view, as the banner says, not "no camera".
+    if (!this.liveCameras.length && !this.socketConnected && this.kept.slug === (activeSlug() || '')) return this.kept.cameras
+    return this.liveCameras
+  }
+
+  @Watch('liveCameras', { immediate: true })
+  onLiveCameras (live: WebcamConfig[]) {
+    if (live.length) this.kept = { slug: activeSlug() || '', cameras: live }
   }
 
   get camera (): WebcamConfig | null {
