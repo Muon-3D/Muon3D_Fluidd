@@ -13,7 +13,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
-import { lna, lanAsks, type LnaMode } from '../fakes/lna'
+import { allowDirectHttp, lna, lanAsks, type LnaMode } from '../fakes/lna'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
@@ -75,6 +75,7 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], m
   await hostedPage(page)
   await page.goto(`${HOSTED}/`)
   await ready(page)
+  await allowDirectHttp(page)
 }
 
 async function connectLocally (page: Page) {

@@ -28,6 +28,7 @@
       v-if="preprint"
       v-model="preprintChecks"
       :wants="preprint.wants"
+      :wants-colour="preprint.wantsColour || null"
       :loaded="preprint.loaded"
     />
 

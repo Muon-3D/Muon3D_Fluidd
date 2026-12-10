@@ -12,7 +12,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
-import { lna, lanAsks } from '../fakes/lna'
+import { lna, lanAsks, allowDirectHttp } from '../fakes/lna'
 import { CONSOLE } from '../fakes/console'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
@@ -109,6 +109,7 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await hostedPage(page)
     await page.goto(`${HOSTED}/`)
     await ready(page)
+    await allowDirectHttp(page)
     await expectSpinnerThenReady(page, release)
   })
 
@@ -160,6 +161,7 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await hostedPage(page)
     await page.goto(`${HOSTED}/`)
     await ready(page)
+    await allowDirectHttp(page)
     await connectLocally(page)
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${KNOWN}/websocket`))).toBe(true)
     await expect(page.getByTestId('route-problem-line')).toHaveCount(0)

@@ -61,6 +61,7 @@
       v-if="asksPreprint"
       v-model="preprintChecks"
       :wants="wants"
+      :wants-colour="wantsColour"
       :loaded="checklistLoaded"
     />
 
@@ -95,7 +96,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { ConfirmAnswer } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
 import type { PlateClearAsk, PrintMode } from '@/services/slicer-bridge/vendor/printer-client/bridge/protocol'
 import { jobTitle } from '@/services/jobs/model'
-import { allState, emptyPreprint, wantsFrom, type PreprintKey, type PreprintLoaded } from '@/services/jobs/preprint'
+import { allState, emptyPreprint, wantsColourFrom, wantsFrom, type PreprintKey, type PreprintLoaded } from '@/services/jobs/preprint'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import PrePrintChecklist from '@/components/ui/PrePrintChecklist.vue'
 
@@ -176,6 +177,11 @@ export default class PrintConfirmDialog extends Vue {
     const req = this.current
     if (!req) return null
     return wantsFrom({ filament_type: req.filament_type ?? req.metadata?.filament_type })
+  }
+
+  get wantsColour (): string | null {
+    const meta = this.current?.metadata as { filament_colors?: unknown } | undefined
+    return wantsColourFrom(meta)
   }
 
   get checklistLoaded (): PreprintLoaded {

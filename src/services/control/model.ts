@@ -1,6 +1,7 @@
 import type { TemperaturePreset } from '@/store/config/types'
 import type { Fan, OutputPin } from '@/store/printer/types'
 import { yAtRow } from '@/services/machine/orientation'
+import { readFilamentRecord } from './filament-record'
 
 /** One material's two temperatures, from a preset (U5: one table per printer). */
 export interface Material {
@@ -68,6 +69,9 @@ export function materialChoices (materials: Material[]): MaterialChoice[] {
 
 /** What save_variables holds: the panel writes VALUE='"PLA"', which Klipper keeps as the string PLA. */
 export function savedMaterialName (variables: unknown): string | null {
+  // The printer's one filament record is the truth when it has one (KAN-9485): not loaded means nothing, whatever the legacy variable still holds.
+  const record = readFilamentRecord(variables)
+  if (record) return record.loaded ? record.material : null
   const raw = (variables as { muon_material?: unknown } | undefined)?.muon_material
   if (typeof raw !== 'string') return null
   const name = raw.replace(/^"+|"+$/g, '').trim()
@@ -152,6 +156,8 @@ export function colourName (colour: string | null): string {
 
 /** The loaded colour; see docs/loaded-filament.md. Legacy spelling is read only. */
 export function savedMaterialColour (variables: unknown): string | null {
+  const record = readFilamentRecord(variables)
+  if (record) return record.loaded ? record.colour : null
   const vars = variables as Record<string, unknown> | undefined
   return normaliseColour(vars && 'muon_material_colour' in vars ? vars.muon_material_colour : vars?.muon_material_color)
 }

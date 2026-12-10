@@ -208,26 +208,71 @@ onAccountCleared(() => {
   })
 })
 
-/** Asks the Muon3D service which printers, linked or not, share this browser's network. */
+type NearbyRow = Awaited<ReturnType<typeof cloudApi.nearby>>['printers'][number]
+
+function toCloudNearby (p: NearbyRow): CloudNearbyPrinter {
+  return {
+    printerId: p.printer_id,
+    name: p.name,
+    model: p.model,
+    linked: !!p.linked,
+    localAddrs: p.local_addrs ?? [],
+    secureName: p.secure_name ?? null
+  }
+}
+
+/**
+ * Joins the IPv4 and IPv6 answers by `printer_id` (KAN-9651). The IPv4 row wins where both name a printer; its
+ * addresses are joined by the IPv6 row's, and a secure name it lacks is taken from the other.
+ */
+export function mergeNearby (v4: NearbyRow[], v6: NearbyRow[]): NearbyRow[] {
+  const byId = new Map<string, NearbyRow>()
+  for (const row of [...v4, ...v6]) {
+    const seen = byId.get(row.printer_id)
+    if (!seen) {
+      byId.set(row.printer_id, { ...row, local_addrs: [...new Set(row.local_addrs ?? [])] })
+      continue
+    }
+    seen.local_addrs = [...new Set([...(seen.local_addrs ?? []), ...(row.local_addrs ?? [])])]
+    if (!seen.secure_name && row.secure_name) seen.secure_name = row.secure_name
+    if (!seen.wt && row.wt) seen.wt = row.wt
+  }
+  return [...byId.values()]
+}
+
+/** The IPv6 answer, or none: it never throws, and a missing or failing host is no answer. */
+async function nearbyOverIpv6 (): Promise<NearbyRow[]> {
+  try {
+    return (await cloudApi.nearby6?.())?.printers ?? []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Asks the Muon3D service which printers, linked or not, share this browser's network, over IPv4 and, best effort,
+ * IPv6 (KAN-9651). The IPv4 rows are shown as they arrive; the IPv6 ones are added when they do.
+ */
 export async function refreshCloudNearby () {
   const account = nearbyAccount
+  const over6 = nearbyOverIpv6()
+  let rows4: NearbyRow[] = []
   try {
     const { printers } = await cloudApi.nearby()
     if (account !== nearbyAccount) return
-    discoveryState.cloud = printers.map(p => ({
-      printerId: p.printer_id,
-      name: p.name,
-      model: p.model,
-      linked: !!p.linked,
-      localAddrs: p.local_addrs ?? [],
-      secureName: p.secure_name ?? null
-    }))
+    rows4 = printers
+    discoveryState.cloud = printers.map(toCloudNearby)
     for (const p of discoveryState.cloud) foundThroughService(p, account).catch(() => {})
   } catch {
     if (account === nearbyAccount) discoveryState.cloud = []
   } finally {
     if (account === nearbyAccount) discoveryState.cloudChecked = true
   }
+  const rows6 = await over6
+  if (account !== nearbyAccount || !rows6.length) return
+  const known = new Set(discoveryState.cloud.map(p => p.printerId))
+  discoveryState.cloud = mergeNearby(rows4, rows6).map(toCloudNearby)
+  for (const p of discoveryState.cloud) if (!known.has(p.printerId)) foundThroughService(p, account).catch(() => {})
 }
 
 /**
@@ -376,13 +421,27 @@ function hostOf (url: string): string | null {
 }
 
 /**
- * `fetch` for an address on the LAN. On an HTTPS page it declares the request
- * local, which Chromium's Local Network Access needs before it lets the
- * request through.
+ * `fetch` for an address on the LAN. On an HTTPS page it declares a plain-http
+ * request local, which Chromium's Local Network Access needs before it lets
+ * the request through mixed-content blocking. An https: URL is left alone: it
+ * has no mixed content to exempt, and a printer's secure name
+ * (`<label>.muonlan.net`) can resolve to a global IPv6 address, a public
+ * address space. Declaring that request 'local' makes Chrome refuse it with
+ * "Failed to fetch" (KAN-9628). Chrome still prompts for Local Network Access
+ * by itself when an https URL resolves to a private address. A relative or
+ * unparsable URL gets nothing added.
  */
 export function lanFetch (url: string, init: RequestInit = {}): Promise<Response> {
-  const local = location.protocol === 'https:' ? { targetAddressSpace: 'local' } : {}
+  const local = location.protocol === 'https:' && isPlainHttp(url) ? { targetAddressSpace: 'local' } : {}
   return fetch(url, { ...init, ...local } as RequestInit)
+}
+
+function isPlainHttp (url: string): boolean {
+  try {
+    return new URL(url).protocol === 'http:'
+  } catch {
+    return false
+  }
 }
 
 async function getJson (url: string, init: RequestInit = {}, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal): Promise<any> {
