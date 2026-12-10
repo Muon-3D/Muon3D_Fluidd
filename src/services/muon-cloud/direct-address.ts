@@ -14,7 +14,8 @@
  * redirects, then the printer is opened as any local printer is (with its own Moonraker login).
  */
 import type { InstanceConfig } from '@/store/config/types'
-import { activateLocalPrinter } from './activate'
+import { activateLocalPrinter, noteDifferentPrinter } from './activate'
+import { compareIdentity, wantedIds } from './identity-check'
 import { directAddressState, rememberByAddress } from './direct-address-state'
 import { isOwnHotspot, lanFetch, localNetworkPermission } from './discovery'
 
@@ -167,6 +168,9 @@ export async function connectByAddress (o: {
     }
     if (!identityMatches(read.identity, want)) {
       why = 'mismatch'
+      // KAN-9809: a printer that names itself as another one at this address is said so, and the address is let go.
+      const other = compareIdentity(read.identity, want.ids)
+      if (other.verdict === 'mismatch') noteDifferentPrinter(o.label, wantedIds(want.ids)[0], addr, other.foundId, other.foundName)
       continue
     }
     const instance = directInstance(addr, o.label, o.endpointId ?? o.printerId)

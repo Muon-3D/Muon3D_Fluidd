@@ -39,6 +39,19 @@ export function rememberAddresses (id: string | null | undefined, addrs: Readonl
   } catch { /* no storage: nothing is remembered */ }
 }
 
+/** An address that turned out to be another printer's: gone from this printer's list (KAN-9809). */
+export function forgetAddress (id: string | null | undefined, addr: string | null | undefined) {
+  if (!id || !addr) return
+  try {
+    const all = read()
+    const key = id.toLowerCase()
+    if (!Array.isArray(all[key])) return
+    all[key] = all[key].filter(a => a !== addr.toLowerCase())
+    if (!all[key].length) delete all[key]
+    localStorage.setItem(KEY, JSON.stringify(all))
+  } catch { /* no storage: nothing was remembered */ }
+}
+
 /** The IPv4 addresses in a printer's reported network interfaces (`machine.system_info`). */
 export function addressesOfNetwork (network: Record<string, { ip_addresses?: Array<{ family?: string, address?: string }> }> | undefined | null): string[] {
   const out: string[] = []

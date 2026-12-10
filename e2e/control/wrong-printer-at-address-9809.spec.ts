@@ -1,0 +1,72 @@
+/**
+ * KAN-9809: Jack's list said Newt, he clicked it, and Smew opened. Two laptop hotspots both hand out 192.168.137.x, so
+ * the address saved for Newt answered as another M1. Control asks the printer who it is before it shows anything: a
+ * different printer is stopped with a plain line, and the printer that really lives there still opens.
+ */
+import type { Page } from '@playwright/test'
+import { test, expect, ready, goToAllPrinters } from '../fixtures'
+import { MOCK_PORT } from '../ports'
+import { PRESETS, usePrinter } from './printer'
+
+test.use({ serviceWorkers: 'block' })
+
+// The page's own printer is at A; the two saved printers share the address B (two hotspots, one 192.168.137.x).
+const A = `http://localhost:${MOCK_PORT}`
+const B = `http://127.0.0.1:${MOCK_PORT}`
+const NEWT = { id: '78c8d690'.repeat(8), name: 'Newt EAD9' }
+const SMEW = { id: '9f8e7d6c'.repeat(8), name: 'Smew 9F8E' }
+const DIFFERENT = /This address now reaches a different printer/
+
+const where = (page: Page) => page.evaluate(async () => {
+  const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+  return m.where()
+})
+
+test('a click on Newt where Smew now answers stops with a plain line; Smew, saved at the same address, still opens', async ({ page }) => {
+  // Whoever answers at the one address. It is Smew.
+  let answering = SMEW
+  await page.route(`${B}/server/muon/identity`, r => r.fulfill({
+    json: { result: { name: answering.name.split(' ')[0].toLowerCase(), display: answering.name, endpoint_id: answering.id } },
+    headers: { 'access-control-allow-origin': '*' }
+  }))
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false, apiUrl: A })
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false, apiUrl: B })
+  await page.goto('/')
+  await ready(page)
+  // Both are saved at the one address; the search found Smew there (the printer that really answers).
+  await page.evaluate(async ([apiUrl, newt, smew]) => {
+    const m = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'discovery.ts'].join('/'))
+    for (let n = 0; n < 300 && m.discoveryState.scanning; n++) await new Promise(resolve => setTimeout(resolve, 100))
+    m.discoveryState.found = [{ host: new URL(apiUrl).host, aliases: [new URL(apiUrl).host], apiUrl, name: smew.name, endpointId: smew.id, link: { phase: 'unlinked' } }]
+    m.discoveryState.finishedAt = Date.now()
+    const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+    for (const p of [newt, smew]) store.state.config.instances.push({ name: p.name, apiUrl, socketUrl: apiUrl.replace(/^http/, 'ws') + '/websocket', active: false, endpointId: p.id })
+    localStorage.setItem('appInstances', JSON.stringify(store.state.config.instances))
+  }, [B, NEWT, SMEW])
+  await goToAllPrinters(page)
+  await page.getByTestId('view-grid').click()
+
+  // Two printers saved at one address are two tiles.
+  const newt = page.getByRole('link', { name: `Open ${NEWT.name}`, exact: true })
+  const smew = page.getByRole('link', { name: `Open ${SMEW.name}`, exact: true })
+  await expect(newt).toBeVisible()
+  await expect(smew).toBeVisible()
+
+  await newt.click()
+  await expect(page.getByText(DIFFERENT).first()).toBeVisible()
+  // Smew's page is never shown and nothing was opened.
+  expect(await where(page)).not.toMatchObject({ apiUrl: B })
+
+  // The printer that is really there opens as itself.
+  await smew.click()
+  await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true })
+  await expect(page.getByTestId('printer-switch').first()).toContainText(/Smew/i)
+
+  // And when Newt is the one back at the address, Newt opens.
+  answering = NEWT
+  await goToAllPrinters(page)
+  await page.getByTestId('view-grid').click()
+  await page.getByRole('link', { name: `Open ${NEWT.name}`, exact: true }).click()
+  await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true })
+  await expect(page.getByText(DIFFERENT)).toHaveCount(0)
+})
