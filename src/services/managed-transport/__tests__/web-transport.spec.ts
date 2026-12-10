@@ -31,8 +31,10 @@ function fakeRelay (over: Partial<ManagedIrohRelay> = {}): ManagedIrohRelay & { 
   } as ManagedIrohRelay & { sockets: FakeSocket[] }
 }
 
-const connect = (dial: any, addrs = ['192.168.1.20']) =>
-  WebTransportPrinterTransport.connect({ addrs, port: 7128, certHashes: HASHES, printerId: 'p1', dial, urlFor: wtUrl })
+const target = (addrs = ['192.168.1.20']) => ({ addrs, port: 7128, certHashes: HASHES })
+const connect = (dial: any, addrs = ['192.168.1.20'], extra: Record<string, unknown> = {}) =>
+  WebTransportPrinterTransport.connect({ printerId: 'p1', target: target(addrs), dial, urlFor: wtUrl, backoffMs: () => 0, ...extra })
+const lost = () => Object.assign(new Error('wt: closed'), { kind: 'lost' })
 
 describe('connecting', () => {
   it('dials https://<ip>:<port>/muon/wt/1 with the pinned hashes and the printer id, and probes with a request', async () => {
@@ -44,16 +46,29 @@ describe('connecting', () => {
     expect(t.addr).toBe('192.168.1.20')
   })
 
-  it('uses the first address that answers, closing the ones that did not', async () => {
+  it('races the addresses: the first whose dial and probe succeed wins, whatever the order, and the loser is closed', async () => {
+    const slow = fakeRelay()
+    const fast = fakeRelay()
+    let releaseSlow!: () => void
+    const dial = vi.fn(async (url: string) => {
+      if (url.includes('10.0.0.5')) { await new Promise<void>(resolve => { releaseSlow = resolve }); return slow }
+      return fast
+    })
+    const t = await connect(dial, ['10.0.0.5', '192.168.1.20'])
+    expect(t.addr).toBe('192.168.1.20')
+    expect(dial).toHaveBeenCalledTimes(2)
+    releaseSlow()
+    await vi.waitFor(() => expect(slow.close).toHaveBeenCalled())
+    expect(fast.close).not.toHaveBeenCalled()
+  })
+
+  it('an address that dials but fails the probe is closed, and another is used', async () => {
     const dead = fakeRelay({ fetch: vi.fn(async () => { throw new Error('wt: handshake') }) })
     const live = fakeRelay()
-    const dial = vi.fn()
-      .mockResolvedValueOnce(dead)
-      .mockResolvedValueOnce(live)
+    const dial = vi.fn(async (url: string) => (url.includes('10.42.0.9') ? dead : live))
     const t = await connect(dial, ['10.42.0.9', '192.168.1.20'])
     expect(t.addr).toBe('192.168.1.20')
     expect(dead.close).toHaveBeenCalled()
-    expect(live.close).not.toHaveBeenCalled()
   })
 
   it('never dials an address that is not a private IPv4', async () => {
@@ -68,11 +83,15 @@ describe('connecting', () => {
     expect(dial).toHaveBeenCalledTimes(2)
   })
 
-  it('gives up on an address that never answers', async () => {
-    const dial = vi.fn(() => new Promise<ManagedIrohRelay>(() => {}))
-    await expect(WebTransportPrinterTransport.connect({
-      addrs: ['192.168.1.20'], port: 7128, certHashes: HASHES, printerId: 'p1', dial, urlFor: wtUrl, timeoutMs: 20
-    })).rejects.toThrow('wt: timed out')
+  it('has one budget for all addresses, and closes a session that comes up after it', async () => {
+    const late = fakeRelay()
+    let arrive!: () => void
+    const dial = vi.fn(() => new Promise<ManagedIrohRelay>(resolve => { arrive = () => resolve(late) }))
+    const started = Date.now()
+    await expect(connect(dial, ['192.168.1.20', '192.168.1.21'], { budgetMs: 30 })).rejects.toThrow('wt: timed out')
+    expect(Date.now() - started).toBeLessThan(500)
+    arrive()
+    await vi.waitFor(() => expect(late.close).toHaveBeenCalled())
   })
 })
 
@@ -105,39 +124,96 @@ describe('carrying requests', () => {
     expect(got).toEqual(['{"result":1}'])
   })
 
-  it('a refusal or one stream ending leaves the session up; a dead session ends it', async () => {
-    const calls: Array<Error | Response> = [
-      Object.assign(new Error('forbidden'), { status: 403 }),
-      new Error('stream reset by peer: error 3'),
-      new Error('wt: closed')
-    ]
-    const relay = fakeRelay()
-    const t = await connect(async () => relay)
-    relay.fetch = vi.fn(async () => { throw calls.shift() })
-    await expect(t.fetch('/a')).rejects.toThrow('forbidden')
-    await expect(t.fetch('/b')).rejects.toThrow('stream reset')
-    expect(t.closed).toBe(false)
-    await expect(t.fetch('/c')).rejects.toThrow('wt: closed')
-    expect(t.closed).toBe(true)
-    expect(relay.close).toHaveBeenCalled()
-    await expect(t.fetch('/d')).rejects.toThrow('closed')
-  })
-
-  it('an aborted request does not end the session', async () => {
+  it('one stream failing (kind protocol), a stream reset or an abort leaves the session up', async () => {
     const relay = fakeRelay()
     const t = await connect(async () => relay)
     const controller = new AbortController()
     controller.abort()
-    relay.fetch = vi.fn(async () => { throw new DOMException('aborted', 'AbortError') })
-    await expect(t.fetch('/x', { signal: controller.signal })).rejects.toThrow()
+    const errors = [
+      Object.assign(new Error('stream failed'), { kind: 'protocol' }),
+      new Error('stream reset by peer: error 3'),
+      new DOMException('aborted', 'AbortError')
+    ]
+    for (const error of errors) {
+      relay.fetch = vi.fn(async () => { throw error })
+      await expect(t.fetch('/x', { signal: controller.signal })).rejects.toBe(error)
+    }
+    expect(relay.close).not.toHaveBeenCalled()
+  })
+
+  it('a refused request is an answer, not a dead session', async () => {
+    const relay = fakeRelay({ fetch: vi.fn(async () => new Response('no', { status: 403 })) })
+    const t = await connect(async () => relay)
+    expect((await t.fetch('/server/files')).status).toBe(403)
+    expect(relay.close).not.toHaveBeenCalled()
+  })
+})
+
+describe('a dead session', () => {
+  it('is kind "lost" or "wt: closed", is dropped, and the next request dials again from a fresh target', async () => {
+    const first = fakeRelay()
+    const second = fakeRelay()
+    const dial = vi.fn()
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce(second)
+    const fresh = { addrs: ['192.168.1.99'], port: 7129, certHashes: [HASHES[1]] }
+    const refresh = vi.fn(async () => fresh)
+    const t = await connect(dial, ['192.168.1.20'], { refresh })
+    first.fetch = vi.fn(async () => { throw lost() })
+    await expect(t.fetch('/a')).rejects.toThrow('wt: closed')
+    expect(first.close).toHaveBeenCalled()
     expect(t.closed).toBe(false)
+    expect((await t.fetch('/b')).status).toBe(200)
+    expect(refresh).toHaveBeenCalledTimes(1)
+    expect(dial).toHaveBeenLastCalledWith('https://192.168.1.99:7129/muon/wt/1', [HASHES[1]], 'p1')
+    expect(t.addr).toBe('192.168.1.99')
+  })
+
+  it('the message alone ("wt: closed") is enough', async () => {
+    const relay = fakeRelay()
+    const dial = vi.fn(async () => relay)
+    const t = await connect(dial)
+    relay.fetch = vi.fn(async () => { throw new Error('wt: closed: stream open failed') })
+    await expect(t.fetch('/a')).rejects.toThrow('wt: closed')
+    expect(relay.close).toHaveBeenCalled()
+  })
+
+  it('closes its sockets, so the page opens one again, and that dials again', async () => {
+    const first = fakeRelay()
+    const second = fakeRelay()
+    const dial = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    const t = await connect(dial)
+    const socket = await t.openWebSocket('/websocket')
+    const closed = vi.fn()
+    socket.addEventListener('close', closed)
+    first.fetch = vi.fn(async () => { throw lost() })
+    await expect(t.fetch('/a')).rejects.toThrow()
+    expect(closed).toHaveBeenCalled()
+    await t.openWebSocket('/websocket')
+    expect(second.openWebSocket).toHaveBeenCalled()
+  })
+
+  it('backs off between dials after a failure', async () => {
+    const relay = fakeRelay()
+    const dial = vi.fn()
+      .mockResolvedValueOnce(relay)
+      .mockRejectedValueOnce(new Error('wt: handshake'))
+      .mockResolvedValueOnce(fakeRelay())
+    const t = await connect(dial, ['192.168.1.20'], { backoffMs: () => 40 })
+    relay.fetch = vi.fn(async () => { throw lost() })
+    await expect(t.fetch('/a')).rejects.toThrow()
+    await expect(t.fetch('/b')).rejects.toThrow('wt: handshake')
+    const at = Date.now()
+    await t.fetch('/c')
+    expect(Date.now() - at).toBeGreaterThanOrEqual(30)
   })
 })
 
 describe('close', () => {
-  it('closes the sockets and the session, once', async () => {
+  it('closes the sockets and the session, once, and does not dial again', async () => {
     const relay = fakeRelay()
-    const t = await connect(async () => relay)
+    const dial = vi.fn(async () => relay)
+    const t = await connect(dial)
     const socket = await t.openWebSocket('/websocket')
     const closed = vi.fn()
     socket.addEventListener('close', closed)
@@ -146,5 +222,6 @@ describe('close', () => {
     expect(closed).toHaveBeenCalledTimes(1)
     expect(relay.close).toHaveBeenCalledTimes(1)
     await expect(t.openWebSocket('/websocket')).rejects.toThrow('closed')
+    expect(dial).toHaveBeenCalledTimes(1)
   })
 })

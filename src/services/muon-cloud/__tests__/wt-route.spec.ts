@@ -10,6 +10,7 @@ import { discoveryState, refreshCloudNearby } from '../discovery'
 import { directAddressState } from '../direct-address-state'
 import { cloudApi } from '../api'
 import { activateWebTransportPrinter } from '../activate'
+import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl, MANAGED_API_URL, WT_API_URL } from '../origin'
 
 vi.mock('../activate', async (orig) => ({ ...(await orig<object>()), activateWebTransportPrinter: vi.fn() }))
 const activate = vi.mocked(activateWebTransportPrinter)
@@ -112,5 +113,40 @@ describe('openOverWebTransport', () => {
     activate.mockResolvedValue(false)
     expect(await openOverWebTransport({ printerId: 'p1', label: 'P' }, target, { available: async () => true, dial: vi.fn() })).toBe(false)
     expect(directAddressState.host).toBe('192.168.1.20')
+  })
+})
+
+describe('reopening', () => {
+  const target = { addrs: ['192.168.1.20'], wt: good }
+  it('reads the nearby list again, and dials its current addresses and hashes, not the first ones', async () => {
+    const relay = () => ({ fetch: vi.fn(async () => new Response('{}')), openWebSocket: vi.fn(), close: vi.fn() })
+    const dial = vi.fn(async () => relay())
+    const fresh = { port: 7200, cert_hashes: [H2] }
+    const refreshNearby = vi.fn(async () => {
+      discoveryState.cloud = [{ printerId: 'P1', name: 'P', model: 'M1', linked: false, localAddrs: ['192.168.1.77'], wt: fresh }] as never
+    })
+    let connect!: () => Promise<unknown>
+    activate.mockImplementation(async (_o, c) => { connect = c; await c(); return true })
+    const env = { https: true, hasWebTransport: true }
+    Object.assign(window, { WebTransport: class {} })
+    await openOverWebTransport({ printerId: 'p1', label: 'P' }, target, { available: async () => true, dial: dial as any, refreshNearby })
+    expect(refreshNearby).not.toHaveBeenCalled()
+    expect(dial).toHaveBeenLastCalledWith('https://192.168.1.20:7128/muon/wt/1', good.cert_hashes, 'p1')
+    await connect()
+    expect(refreshNearby).toHaveBeenCalledTimes(1)
+    expect(dial).toHaveBeenLastCalledWith('https://192.168.1.77:7200/muon/wt/1', [H2], 'p1')
+    expect(env.https).toBe(true)
+    delete (window as any).WebTransport
+  })
+})
+
+describe('the placeholders', () => {
+  it('one predicate says there is no address here (either placeholder), and only the relay is the account', () => {
+    expect(isTransportApiUrl(MANAGED_API_URL)).toBe(true)
+    expect(isTransportApiUrl(WT_API_URL)).toBe(true)
+    expect(isTransportApiUrl('http://192.168.1.20')).toBe(false)
+    expect(isTransportApiUrl(null)).toBe(false)
+    expect(isManagedApiUrl(WT_API_URL)).toBe(false)
+    expect(isWebTransportApiUrl(MANAGED_API_URL)).toBe(false)
   })
 })

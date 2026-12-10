@@ -1,5 +1,3 @@
-import { isStreamLevelError } from './managedIrohTransport'
-import { requestRefused } from './refusal'
 import type { ManagedIrohRelay, PrinterSocket, PrinterTransport, UploadProgress } from './types'
 
 /**
@@ -7,84 +5,93 @@ import type { ManagedIrohRelay, PrinterSocket, PrinterTransport, UploadProgress 
  *
  * The request framing is the relay's own: `muon/gateway/1` lives in muon-link-web, which (`dial`) opens the
  * WebTransport session to `https://<private IPv4>:<port>/muon/wt/1`, pins the printer's certificate by the hashes the
- * Muon3D service reports, and runs the same client codec over one bidirectional stream per request or socket. What
- * `dial` returns is the very adapter the relay path uses (`IrohPrinter`), so the headers, body, upload progress and
- * socket handling are shared, not copied. Nothing here frames bytes.
+ * Muon3D service reports, checks the printer's identity itself, and runs the same client codec over one bidirectional
+ * stream per request or socket. What `dial` returns is the very adapter the relay path uses (`IrohPrinter`), so the
+ * headers, body, upload progress and socket handling are shared, not copied. Nothing here frames bytes.
  *
- * Unlike the relay transport this one never redials by itself: a session that fails is closed, and the page opens the
- * printer again (the reconnect control), which tries the addresses afresh.
+ * Like the relay transport, a session that dies is dropped and the next request dials again, with backoff, from fresh
+ * addresses and hashes (`refresh`). Only a dead session counts: muon-link-web rejects kind "lost" (message "wt: closed")
+ * when it cannot open a stream; kind "protocol" is one stream failing, and a refusal arrives as a 403 answer.
  */
 export type WebTransportDial = (url: string, certHashes: string[], printerId: string) => Promise<ManagedIrohRelay>
 
-export interface WebTransportConnectOptions {
-  /** The printer's private IPv4 addresses, in the order to try. */
+/** Where to dial: the printer's addresses on this network, its port and pinned certificate hashes. */
+export interface WebTransportTarget {
   addrs: ReadonlyArray<string>;
   port: number;
   certHashes: string[];
-  printerId: string;
-  dial: WebTransportDial;
-  /** How long one address may take to answer. */
-  timeoutMs?: number;
-  /** Builds the session URL; null skips an address. */
-  urlFor: (addr: string, port: number) => string | null;
 }
 
-/** How long one address gets to set up and answer a first request. */
-export const WT_DIAL_TIMEOUT_MS = 6_000
+export interface WebTransportOptions {
+  printerId: string;
+  target: WebTransportTarget;
+  dial: WebTransportDial;
+  /** Builds the session URL; null skips an address. */
+  urlFor: (addr: string, port: number) => string | null;
+  /** The whole budget for connecting, across every address (they are raced). */
+  budgetMs?: number;
+  /** A fresh target for a redial (the service's nearby list, read again), or null to dial the last one again. */
+  refresh?: () => Promise<WebTransportTarget | null>;
+  /** The wait before a redial after this many failed dials in a row; the relay's backoff by default. */
+  backoffMs?: (failures: number) => number;
+}
+
+/** One overall budget for opening the session, whatever the number of addresses. */
+export const WT_CONNECT_BUDGET_MS = 7_000
+const MAX_REDIAL_DELAY_MS = 30_000
+const defaultBackoff = (failures: number) => Math.min(MAX_REDIAL_DELAY_MS, 1000 * 2 ** (failures - 1))
+
+/** The one signal that a session is dead: kind "lost", or "wt: closed". */
+export function webTransportSessionLost (error: unknown): boolean {
+  const e = error as { kind?: unknown, message?: unknown } | null
+  if (!e) return false
+  if (e.kind === 'lost') return true
+  return typeof e.message === 'string' && /^wt: closed/.test(e.message)
+}
 
 export class WebTransportPrinterTransport implements PrinterTransport {
-  private relay: ManagedIrohRelay | null
+  private relay: ManagedIrohRelay | null = null
+  private dialling: Promise<ManagedIrohRelay> | null = null
+  private ended = false
+  private failures = 0
+  /** A session has been up: whatever comes next is a redial, from a target read again. */
+  private hadSession = false
+  private nextDialAt = 0
+  private target: WebTransportTarget
   private readonly sockets = new Set<PrinterSocket>()
   /** The address that answered. */
-  readonly addr: string
+  addr = ''
 
-  private constructor (relay: ManagedIrohRelay, addr: string) {
-    this.relay = relay
-    this.addr = addr
+  private constructor (private readonly o: WebTransportOptions) {
+    this.target = o.target
   }
 
-  /**
-   * The first address that sets up a session and answers a request. Rejects with the last error (or "wt: no address")
-   * when none does, closing every session it opened on the way.
-   */
-  static async connect (o: WebTransportConnectOptions): Promise<WebTransportPrinterTransport> {
-    let last: unknown = new Error('wt: no address')
-    for (const addr of o.addrs) {
-      const url = o.urlFor(addr, o.port)
-      if (!url) continue
-      let relay: ManagedIrohRelay | null = null
-      try {
-        relay = await withTimeout(o.dial(url, o.certHashes, o.printerId), o.timeoutMs ?? WT_DIAL_TIMEOUT_MS)
-        // Answering is the test: a session that opens but cannot carry a request is no route.
-        await withTimeout(relay.fetch('/server/info'), o.timeoutMs ?? WT_DIAL_TIMEOUT_MS)
-        return new WebTransportPrinterTransport(relay, addr)
-      } catch (error) {
-        last = error
-        try { relay?.close() } catch { /* already closed */ }
-      }
-    }
-    throw last
+  /** Opens the session: every address is tried at once, and the first that sets up and answers wins. */
+  static async connect (o: WebTransportOptions): Promise<WebTransportPrinterTransport> {
+    const transport = new WebTransportPrinterTransport(o)
+    await transport.ensure()
+    return transport
   }
 
   get closed (): boolean {
-    return this.relay === null
+    return this.ended
   }
 
   async fetch (path: string, init?: RequestInit, progress?: UploadProgress): Promise<Response> {
-    const relay = this.assertOpen()
+    const relay = await this.ensure()
     try {
       return await relay.fetch(path, init, progress)
     } catch (error) {
-      this.noteFailure(error, init?.signal)
+      this.noteFailure(relay, error)
       throw error
     }
   }
 
   async openWebSocket (path: string): Promise<PrinterSocket> {
-    const relay = this.assertOpen()
+    const relay = await this.ensure()
     try {
       const socket = await relay.openWebSocket(path)
-      if (!this.relay) {
+      if (this.ended) {
         socket.close()
         throw new Error('WebTransport printer connection is closed')
       }
@@ -92,37 +99,118 @@ export class WebTransportPrinterTransport implements PrinterTransport {
       socket.addEventListener('close', () => this.sockets.delete(socket))
       return socket
     } catch (error) {
-      this.noteFailure(error)
+      this.noteFailure(relay, error)
       throw error
     }
   }
 
   close () {
+    this.ended = true
     const relay = this.relay
     this.relay = null
     for (const socket of this.sockets) socket.close()
     this.sockets.clear()
-    try { relay?.close() } catch { /* already closed */ }
+    closeQuietly(relay)
   }
 
-  private assertOpen (): ManagedIrohRelay {
-    if (!this.relay || this.relay.closed) throw new Error('WebTransport printer connection is closed')
-    return this.relay
+  /** The live session, dialling one when there is none (once, with backoff after failures). */
+  private ensure (): Promise<ManagedIrohRelay> {
+    if (this.ended) return Promise.reject(new Error('WebTransport printer connection is closed'))
+    if (this.relay && !this.relay.closed) return Promise.resolve(this.relay)
+    if (!this.dialling) {
+      const dial = this.redial()
+      this.dialling = dial
+      const done = () => { if (this.dialling === dial) this.dialling = null }
+      dial.then(done, done)
+    }
+    return this.dialling
   }
 
-  /** A failure that is the session's, not one request's, ends the session. */
-  private noteFailure (error: unknown, signal?: AbortSignal | null) {
-    if (signal?.aborted || isStreamLevelError(error)) return
-    // A permission refusal is an answer, not a dead session.
-    if (requestRefused(error)) return
-    this.close()
+  private async redial (): Promise<ManagedIrohRelay> {
+    const wait = this.nextDialAt - Date.now()
+    if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait))
+    if (this.ended) throw new Error('WebTransport printer connection is closed')
+    try {
+      if ((this.failures > 0 || this.hadSession) && this.o.refresh) {
+        // The addresses or the certificate may have changed (a new lease, a rotated certificate): read them again.
+        try {
+          this.target = (await this.o.refresh()) ?? this.target
+        } catch { /* the last target is still the best there is */ }
+      }
+      const { relay, addr } = await this.race(this.target)
+      if (this.ended) {
+        closeQuietly(relay)
+        throw new Error('WebTransport printer connection is closed')
+      }
+      this.relay = relay
+      this.hadSession = true
+      this.addr = addr
+      this.failures = 0
+      this.nextDialAt = 0
+      return relay
+    } catch (error) {
+      this.failures += 1
+      this.nextDialAt = Date.now() + (this.o.backoffMs ?? defaultBackoff)(this.failures)
+      throw error
+    }
+  }
+
+  /**
+   * Every address at once, inside one budget. The first whose dial and `/server/info` probe both succeed wins. A session
+   * that comes up after that (the others, or one past the budget) is closed, never left open.
+   */
+  private race (target: WebTransportTarget): Promise<{ relay: ManagedIrohRelay, addr: string }> {
+    const urls = target.addrs.map(addr => ({ addr, url: this.o.urlFor(addr, target.port) })).filter((u): u is { addr: string, url: string } => !!u.url)
+    return new Promise((resolve, reject) => {
+      let settled = false
+      let pending = urls.length
+      let last: unknown = new Error('wt: no address')
+      if (!pending) return reject(last)
+      const timer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        reject(new Error('wt: timed out'))
+      }, this.o.budgetMs ?? WT_CONNECT_BUDGET_MS)
+      for (const { addr, url } of urls) {
+        this.attempt(url, target.certHashes).then(relay => {
+          if (settled) return closeQuietly(relay)
+          settled = true
+          clearTimeout(timer)
+          resolve({ relay, addr })
+        }, error => {
+          last = error
+          if (--pending === 0 && !settled) {
+            settled = true
+            clearTimeout(timer)
+            reject(last)
+          }
+        })
+      }
+    })
+  }
+
+  /** One address: the session, then a request to prove it carries one. A session that fails the probe is closed. */
+  private async attempt (url: string, certHashes: string[]): Promise<ManagedIrohRelay> {
+    const relay = await this.o.dial(url, certHashes, this.o.printerId)
+    try {
+      await relay.fetch('/server/info')
+    } catch (error) {
+      closeQuietly(relay)
+      throw error
+    }
+    return relay
+  }
+
+  /** Only a dead session ends it: one stream failing, an answer of 403, an abort, are the request's. */
+  private noteFailure (relay: ManagedIrohRelay, error: unknown) {
+    if (!webTransportSessionLost(error)) return
+    if (this.relay === relay) this.relay = null
+    closeQuietly(relay)
+    for (const socket of this.sockets) socket.close()
+    this.sockets.clear()
   }
 }
 
-function withTimeout<T> (work: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  return Promise.race([
-    work,
-    new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error('wt: timed out')), ms) })
-  ]).finally(() => clearTimeout(timer))
+function closeQuietly (relay: ManagedIrohRelay | null) {
+  try { relay?.close() } catch { /* already closed */ }
 }
