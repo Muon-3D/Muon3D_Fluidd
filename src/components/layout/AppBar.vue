@@ -696,11 +696,16 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   @media (max-width: 440px) {
     .app-header--suite.app-header--phone:not(.app-header--printer) {
       :deep(.v-toolbar__content) {
-        padding-inline: 4px;
+        padding-inline: 2px;
       }
 
       :deep(.suite__rule) {
-        margin-inline: 3px;
+        margin-inline: 2px;
+      }
+
+      // CONTROL keeps MUON3D's size; only its tracking closes up a little so Linux text metrics still fit.
+      :deep(.suite__product) {
+        letter-spacing: -0.05em;
       }
 
       :deep(.suite__chevron) {
@@ -715,7 +720,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in):not(:has(.app-header__estop--small)) {
       :deep(.v-toolbar__content) {
         gap: 0;
-        padding-inline: 4px;
+        padding-inline: 2px;
       }
 
       .app-header__actions {
