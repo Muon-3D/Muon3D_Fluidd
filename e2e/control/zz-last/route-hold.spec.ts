@@ -46,6 +46,14 @@ const REOPEN_MS = 45_000
  */
 const BACK_TO_CLOUD_MS = 75_000
 
+/**
+ * The way from the relay to Bluetooth has two paths. With the session still held, auto mode moves after AUTO_DROP_GRACE_MS (15 s)
+ * and a tick (about 20 s here). When the reconnect's own open fails first (it did on the phone project, which reached Bluetooth
+ * at about 36 s: the open fails, noteRelayLost starts the 30 s RELAY_HOLD_MS, and the move waits AUTO_SETTLE_MS (3 s)), it is the
+ * relay hold that sets the time. The 30 s this test waited was that hold exactly, with no room for the settle.
+ */
+const FAILOVER_MS = 60_000
+
 const control = (page: Page, what: 'silence' | 'radio' | 'cloud', on: boolean) =>
   page.evaluate(([what, on]) => (window as any).__e2eRoute[what](on), [what, on] as const)
 
@@ -207,7 +215,7 @@ test('plain Connect goes cloud before Bluetooth, fails over to Bluetooth, and re
   // The relay goes away: auto mode fails over to Bluetooth, without a sheet.
   account.printers[0].online = false
   await control(page, 'cloud', false)
-  await expect.poll(() => lastRoute(page), { timeout: 30_000 }).toBe('ble')
+  await expect.poll(() => lastRoute(page), { timeout: FAILOVER_MS }).toBe('ble')
   await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ socketOpen: true })
   await expect(sheet(page)).toHaveCount(0)
   expect((await where(page)).mode).toBe('auto')
