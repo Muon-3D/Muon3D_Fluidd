@@ -37,6 +37,7 @@ import {
   type SendDeps
 } from '@/services/print-many'
 import type { HttpClient } from './adapter'
+import { DIFFERENT_PRINTER_LINE, verifyLocalIdentity, wantedIds } from '@/services/muon-cloud/identity-check'
 
 export interface PrintManyRouteOptions {
   http: HttpClient;
@@ -121,7 +122,15 @@ export function createPrintManySendDeps (options: PrintManyRouteOptions): PrintM
       reportsProgress: () => !options.remote(),
       isSelected: () => isSelected(entry)
     }),
-    lanRoute: (apiUrl: string) => createLanRoute(apiUrl),
+    // A saved address can now reach another printer (two laptop hotspots hand out the same 192.168.137.x): ask who
+    // answers before a file goes there. Only a different printer stops it (KAN-9809); no answer sends as before.
+    lanRoute: async (apiUrl: string, entry: DirectoryEntry) => {
+      const want = wantedIds([entry.cloud?.id, entry.endpointId, entry.nearby?.endpointId])
+      if (want.length && (await verifyLocalIdentity(apiUrl, want)).verdict === 'mismatch') {
+        throw new RouteError('offline', DIFFERENT_PRINTER_LINE)
+      }
+      return createLanRoute(apiUrl)
+    },
     cloudRoute: async (printerId: string): Promise<PrintRoute | null> => {
       const transport = await cloudPrinterConnection(printerId)
       return createCloudRoute(transport)

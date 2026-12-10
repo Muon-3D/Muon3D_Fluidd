@@ -7,7 +7,8 @@
  * Every open a person starts where an address is the way in (a saved address, a secure name, a typed address) goes
  * through a check built on this file: the identity is read before anything is torn down (activate.ts), and a different
  * printer is stopped before its page is shown. Not covered yet: a page reload or socket reconnect that goes back to the
- * saved address by itself (init.ts, reconnect.ts); that is its own ticket. The relay and Bluetooth need no such read: the relay dials the EndpointId's own key
+ * saved address by itself (init.ts, reconnect.ts); that is its own ticket. The Print to printers LAN route asks the same
+ * question before a file goes to an address. The relay and Bluetooth need no such read: the relay dials the EndpointId's own key
  * and a Bluetooth device is chosen by that id, so no other printer can answer there. A printer that gives no id (an
  * older image), or a question nothing answers, is never called a mismatch: there is nothing to hold it to.
  */
