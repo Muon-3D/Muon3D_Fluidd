@@ -376,13 +376,27 @@ function hostOf (url: string): string | null {
 }
 
 /**
- * `fetch` for an address on the LAN. On an HTTPS page it declares the request
- * local, which Chromium's Local Network Access needs before it lets the
- * request through.
+ * `fetch` for an address on the LAN. On an HTTPS page it declares a plain-http
+ * request local, which Chromium's Local Network Access needs before it lets
+ * the request through mixed-content blocking. An https: URL is left alone: it
+ * has no mixed content to exempt, and a printer's secure name
+ * (`<label>.muonlan.net`) can resolve to a global IPv6 address, a public
+ * address space. Declaring that request 'local' makes Chrome refuse it with
+ * "Failed to fetch" (KAN-9628). Chrome still prompts for Local Network Access
+ * by itself when an https URL resolves to a private address. A relative or
+ * unparsable URL gets nothing added.
  */
 export function lanFetch (url: string, init: RequestInit = {}): Promise<Response> {
-  const local = location.protocol === 'https:' ? { targetAddressSpace: 'local' } : {}
+  const local = location.protocol === 'https:' && isPlainHttp(url) ? { targetAddressSpace: 'local' } : {}
   return fetch(url, { ...init, ...local } as RequestInit)
+}
+
+function isPlainHttp (url: string): boolean {
+  try {
+    return new URL(url).protocol === 'http:'
+  } catch {
+    return false
+  }
 }
 
 async function getJson (url: string, init: RequestInit = {}, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal): Promise<any> {

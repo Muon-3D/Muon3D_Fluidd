@@ -80,6 +80,15 @@ describe('connecting in place', () => {
     expect(init.headers).toBeUndefined()
   })
 
+  it('the probe does not declare targetAddressSpace, even from an https page (KAN-9628)', async () => {
+    vi.stubGlobal('location', { ...window.location, protocol: 'https:' })
+    const f = answers()
+    vi.stubGlobal('fetch', f)
+    expect(await probeSecureApi(NAME)).toBe('reached')
+    const [, init] = f.mock.calls[0] as unknown as [string, RequestInit]
+    expect(init).not.toHaveProperty('targetAddressSpace')
+  })
+
   it('never dials a name outside the zone', async () => {
     const f = answers()
     vi.stubGlobal('fetch', f)
