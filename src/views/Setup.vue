@@ -56,8 +56,8 @@
       <!-- S0: no footer until the printer answers. -->
       <setup-step-card
         v-else-if="screen === 'S0'"
-        :title="$t('app.muon.setup.connecting.title').toString()"
-        :sub="waitedLong ? $t('app.muon.setup.connecting.stay_on_wifi', { ssid: hotspotSsid }).toString() : ''"
+        :title="$t(preparing ? 'app.muon.setup.connecting.preparing' : 'app.muon.setup.connecting.title').toString()"
+        :sub="waitedLong && !preparing ? $t('app.muon.setup.connecting.stay_on_wifi', { ssid: hotspotSsid }).toString() : ''"
         data-tid="setup-connecting"
       >
         <v-progress-circular
@@ -65,6 +65,13 @@
           color="primary"
           class="muon-setup__spinner"
         />
+        <!-- A long wait for a pending printer: a way out of this page. -->
+        <a
+          v-if="preparingLong"
+          class="muon-setup__open"
+          data-tid="setup-preparing-exit"
+          :href="fluiddUrl"
+        >{{ $t('app.muon.setup.open_printer') }}</a>
       </setup-step-card>
 
       <setup-step-card
@@ -151,6 +158,16 @@ export default class Setup extends Vue {
 
   get unavailable (): boolean {
     return setupState.unavailable
+  }
+
+  /** The printer says `pending`: it is preparing, which is not an error. */
+  get preparing (): boolean {
+    return setupState.pendingSince !== null && !setupState.state
+  }
+
+  /** It has been pending for a while: offer the way out (counted from the first `pending`). */
+  get preparingLong (): boolean {
+    return this.preparing && this.now - (setupState.pendingSince as number) >= S0_HINT_AFTER_MS
   }
 
   get screen (): ScreenId {

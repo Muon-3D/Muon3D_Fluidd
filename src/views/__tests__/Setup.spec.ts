@@ -122,3 +122,48 @@ describe('the /setup page shell', () => {
     })
   })
 })
+
+describe('the /setup page while the printer is preparing (KAN-1504)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.clearAllMocks()
+    resetSetupState()
+    setLocal({ droveSetup: false, changingWifi: false, joinRev: null })
+    setupState.local.clientId = PHONE
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    resetSetupState()
+  })
+
+  const mountNow = async () => {
+    const wrapper = shallowMount(Setup, { stubs: { SetupStepCard }, mocks: { $t: (key: string) => key } })
+    await vi.advanceTimersByTimeAsync(0)
+    return wrapper
+  }
+
+  it('says Preparing, with no stay-on-Wi-Fi hint, and offers a way out 10 s after the first pending', async () => {
+    const wrapper = await mountNow()
+    // The page has already waited a while on a silent printer; only then does it say pending.
+    await vi.advanceTimersByTimeAsync(20000)
+    setupState.undecidedSince = Date.now()
+    setupState.pendingSince = Date.now()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(wrapper.text()).toContain('app.muon.setup.connecting.preparing')
+    expect(wrapper.text()).not.toContain('stay_on_wifi')
+    expect(wrapper.find('[data-tid="setup-preparing-exit"]').exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(wrapper.find('[data-tid="setup-preparing-exit"]').exists()).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('keeps the stay-on-Wi-Fi hint, and offers no preparing exit, when the printer is silent or unknown', async () => {
+    const wrapper = await mountNow()
+    await vi.advanceTimersByTimeAsync(11000)
+    expect(wrapper.text()).toContain('app.muon.setup.connecting.title')
+    expect(wrapper.text()).toContain('app.muon.setup.connecting.stay_on_wifi')
+    expect(wrapper.find('[data-tid="setup-preparing-exit"]').exists()).toBe(false)
+    wrapper.destroy()
+  })
+})
