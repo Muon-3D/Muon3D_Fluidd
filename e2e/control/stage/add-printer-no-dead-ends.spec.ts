@@ -1,7 +1,7 @@
 /**
- * Add printer, no dead ends (KAN-3805). A soldier on the printer's hotspot
+ * Find printer, no dead ends (KAN-3805). A soldier on the printer's hotspot
  * (http://10.42.0.1/ or muon3d.local) must always have a next step: every
- * failure in Add printer says what happened in plain words and offers one
+ * failure in Find printer says what happened in plain words and offers one
  * thing to do.
  *
  * Nothing here touches a real printer: every address is a made-up one whose
@@ -37,8 +37,8 @@ async function withAddress (page: Page, answer: 'down' | 'not-a-printer' | 'muon
 
 async function openAddressDialog (page: Page) {
   await openPrinters(page)
-  await page.getByTestId('add-printer').click()
-  await page.getByTestId('add-printer-sheet').getByTestId('enter-address').click()
+  await page.getByTestId('dont-see-printer').click()
+  await page.getByTestId('find-printer-dialog').getByTestId('find-other-brand').click()
   await expect(page.getByTestId('add-printer-dialog')).toBeVisible()
 }
 
@@ -136,38 +136,53 @@ test('a Klipper address that fails says it plainly, with the raw reason behind D
   await expect(page.getByTestId('add-printer-dialog')).toContainText('HTTP 500')
 })
 
-test.describe('Bluetooth and network search in the Add sheet', () => {
-  test('Bluetooth off: the row is there with a Turn on Bluetooth search button that asks the browser', async ({ page }) => {
+test.describe('Bluetooth and network search in Find printer', () => {
+  test('Bluetooth off: Search over Bluetooth is there, disabled, and says what to turn on', async ({ page }) => {
     await withBluetooth(page, { radio: false })
+    await page.clock.install()
     await openPrinters(page)
-    await page.getByTestId('add-printer').click()
-    const sheet = page.getByTestId('add-printer-sheet')
-    await expect(sheet.getByTestId('bluetooth-row')).toBeVisible()
-    await expect(sheet.getByTestId('bluetooth-off')).toContainText('Turn on Bluetooth on this device')
-    const button = sheet.getByTestId('look-nearby')
-    await expect(button).toHaveText('Turn on Bluetooth search')
-    await button.click()
-    await expect.poll(() => asks(page)).toBe(1)
+    await page.getByTestId('dont-see-printer').click()
+    const find = page.getByTestId('find-printer-dialog')
+    // The search runs 12 s before it offers the Bluetooth button.
+    await page.clock.runFor(12_000)
+    const button = find.getByTestId('find-search-bt')
+    await expect(button).toBeVisible()
+    await expect(button).toHaveText('Search over Bluetooth')
+    // With the radio off the button is disabled and says what to turn on, so no chooser opens.
+    await expect(button).toHaveAttribute('aria-disabled', 'true')
+    await expect(find.getByTestId('find-bt-reason')).toBeVisible()
+    await expect(find.getByTestId('find-bt-reason')).toHaveText('Turn on Bluetooth on this device, and allow Chrome to use it (Android: Settings › Apps › Chrome › Permissions › Nearby devices).')
+    await expect(button).toHaveAttribute('aria-describedby', 'fp-bt-unavailable')
+    await button.click({ force: true })
+    expect(await asks(page)).toBe(0)
   })
 
-  test('no Web Bluetooth: the row says why in one line instead of hiding', async ({ page }) => {
+  test('no Web Bluetooth: it says why in one line instead of hiding', async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: undefined })
     })
+    await page.clock.install()
     await openPrinters(page)
-    await page.getByTestId('add-printer').click()
-    const sheet = page.getByTestId('add-printer-sheet')
-    await expect(sheet.getByTestId('bluetooth-row')).toBeVisible()
-    await expect(sheet.getByTestId('bluetooth-unavailable')).toContainText("This browser can't use Bluetooth")
-    await expect(sheet.getByTestId('look-nearby')).toHaveCount(0)
+    await page.getByTestId('dont-see-printer').click()
+    const find = page.getByTestId('find-printer-dialog')
+    await expect(find.getByTestId('find-checks')).toContainText('Bluetooth on, in a browser that can use it')
+    await page.clock.runFor(12_000)
+    // No Web Bluetooth at all: the search button is replaced by the app link.
+    await expect(find.getByTestId('find-get-app')).toBeVisible()
+    await expect(find.getByTestId('find-get-app')).toHaveText('Get the Muon3D app')
+    await expect(find.getByTestId('find-search-bt')).toHaveCount(0)
   })
 
-  test('the network row has a Search this network button that searches again', async ({ page }) => {
+  test('Search again searches this network again', async ({ page }) => {
+    await page.clock.install()
     await openPrinters(page)
-    await page.getByTestId('add-printer').click()
-    const button = page.getByTestId('add-printer-sheet').getByTestId('search-again')
-    await expect(button).toHaveText('Search this network')
-    await expect(button).toBeVisible()
+    await page.getByTestId('dont-see-printer').click()
+    const again = page.getByTestId('find-printer-dialog').getByTestId('find-search-again')
+    await page.clock.runFor(12_000)
+    await expect(again).toBeVisible()
+    await expect(again).toHaveText('Search again')
+    await again.click()
+    await expect(page.getByTestId('find-status')).toContainText('Searching nearby and on this network')
   })
 })
 

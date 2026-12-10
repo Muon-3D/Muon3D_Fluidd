@@ -17,7 +17,7 @@ const ABSENT_IDS = [
   'suite-selector', 'control-menu', 'top-banner', 'banner-picker', 'muon-scene', 'connection-menu', 'share-sheet',
   'account-needed-sheet', 'first-run-art', 'nearby-button', 'connection-legend',
   // Section 21: the find-a-printer popup, Bluetooth cards and Save on found printers.
-  'dont-see-printer', 'find-printer', 'bt-find', 'card-menu-ble-disconnect'
+  'dont-see-printer', 'find-printer', 'find-printer-dialog', 'bt-find', 'card-menu-ble-disconnect'
 ]
 const ABSENT_PREFIXES = ['route-icons-', 'found-save-']
 

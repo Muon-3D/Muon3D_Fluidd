@@ -1,6 +1,6 @@
 <template>
   <span
-    v-if="model.offline"
+    v-if="model.offline && !disconnectedBluetooth"
     class="route-icons route-icons--offline"
     :data-tid="`route-icons-${printerKey}`"
   >Offline</span>
@@ -18,9 +18,9 @@
       <button
         type="button"
         class="route-ic"
-        :class="{ 'route-ic--in-use': icon.inUse }"
+        :class="{ 'route-ic--in-use': icon.inUse, 'route-ic--off': icon.off }"
         :data-tid="`route-icon-${icon.key}`"
-        :data-state="icon.inUse ? 'in-use' : 'available'"
+        :data-state="icon.inUse ? 'in-use' : icon.off ? 'off' : 'available'"
         :aria-label="`${icon.name}, ${icon.word}`"
         :aria-describedby="openTooltip === icon.key ? tooltipId : undefined"
         @pointerenter="hoverTooltip($event, icon.key)"
@@ -43,7 +43,7 @@
         {{ icon.copy.description }}
       </span>
     </span>
-    <span v-if="model.label">{{ model.label }}</span>
+    <span v-if="model.label && !disconnectedBluetooth">{{ model.label }}</span>
   </span>
 </template>
 
@@ -135,14 +135,23 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
   @Prop({ type: String, required: true })
   readonly printerKey!: string
 
+  /** Bluetooth was disconnected and nothing else reaches the printer: show the Bluetooth icon dimmed (frame 2.15b). */
+  @Prop({ type: Boolean })
+  readonly disconnectedBluetooth!: boolean
+
   get model () {
     return routeIcons(this.facts)
   }
 
   get icons () {
+    if (this.disconnectedBluetooth && this.model.offline) {
+      // The model has no Bluetooth icon when nothing reaches the printer, so the dimmed one carries the Bluetooth tooltip copy directly.
+      return [{ key: 'ble' as const, inUse: false, off: true, name: ROUTE_NAMES.ble, word: 'not connected', copy: CONNECTION_COPY.bt }]
+    }
     return this.model.icons.map(({ key, state }) => ({
       key,
       inUse: state === 'in-use',
+      off: false,
       name: ROUTE_NAMES[key],
       word: state === 'available' ? 'available' : key === 'ble' ? 'connected' : 'in use',
       copy: CONNECTION_COPY[connectionKind(key, this.facts.shared)]
@@ -217,5 +226,9 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
 
   .route-ic--in-use {
     color: var(--m3d-accent);
+  }
+
+  .route-ic--off {
+    opacity: 0.8;
   }
 </style>

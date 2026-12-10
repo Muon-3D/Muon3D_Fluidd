@@ -205,7 +205,7 @@
     <!-- Found nearby, not yours yet: hidden when nothing is found. -->
     <printers-section
       v-if="foundShown.length"
-      title="Other printers on your network"
+      :title="discovery ? 'Found on this network' : 'Other printers on your network'"
       :count="foundShown.length"
       data-tid="found"
     >
@@ -232,6 +232,18 @@
           v-bind="cardPropsFor(tile)"
           @action="$emit('card-action', tile, $event)"
         />
+        <div
+          v-if="discovery && searching"
+          class="listening"
+          data-tid="listening-slot"
+        >
+          <frame-icon
+            name="radar"
+            class="listening__icon"
+          />
+          <strong>Listening for more printers…</strong>
+          <span>Printers that are off, or on another network, won’t answer here.</span>
+        </div>
       </div>
       <found-list
         v-if="foundRows.length"
@@ -275,53 +287,24 @@
         @toggle="$emit('toggle', $event)"
       />
     </printers-section>
-
-    <!-- Offline is last and dimmed, with its reason. -->
-    <printers-section
-      v-if="offlineShown.length"
-      title="Offline"
-      :count="offlineShown.length"
-      muted
-      data-tid="offline"
-    >
-      <div
-        v-if="homeCardsOn"
-        :class="gridClass"
-      >
-        <home-card
-          v-for="tile in offlineShown"
-          :key="tile.key"
-          v-bind="cardPropsFor(tile)"
-          @action="$emit('card-action', tile, $event)"
-        />
-      </div>
-      <offline-list
-        v-else
-        :tiles="offlineShown"
-        :actions-for="offlineActionsFor"
-        :mode="mode"
-        @action="onOfflineAction"
-      />
-    </printers-section>
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
-import { needsYou, type PrintersPage, type PrinterTile, type TileGroup } from '@/services/printers-page/model'
+import { type PrintersPage, type PrinterTile, type TileGroup } from '@/services/printers-page/model'
 import { matchesStatusFilter, type GridFilter } from '@/services/printers-page/grid'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
 import PrintersSection from './PrintersSection.vue'
 import PrinterTileCard from './PrinterTileCard.vue'
 import FoundList from './FoundList.vue'
 import OtherPrinters from './OtherPrinters.vue'
-import OfflineList from './OfflineList.vue'
 
 /**
  * The printer tiles area shared by Control's All printers page (`mode="open"`)
  * and the slicer's multi-printer picker (`mode="pick"`): groups, found nearby,
- * other brands and offline. Presentational — connection, access and layout logic
+ * and other brands. Presentational — connection, access and layout logic
  * stay in the parent.
  */
 @Component({
@@ -330,7 +313,6 @@ import OfflineList from './OfflineList.vue'
     PrinterTileCard,
     FoundList,
     OtherPrinters,
-    OfflineList,
     HomeCard: () => import('./HomeCard.vue')
   }
 })
@@ -350,14 +332,8 @@ export default class PrinterTileGrid extends Vue {
   @Prop({ type: String, default: 'card' })
   readonly variant!: 'card' | 'row'
 
-  @Prop({ type: String, default: '' })
-  readonly query!: string
-
   @Prop({ type: String, default: 'all' })
   readonly filter!: GridFilter
-
-  @Prop({ type: Object, default: null })
-  readonly finishingKeys!: Set<string> | null
 
   @Prop({ type: Boolean, default: false })
   readonly showGhost!: boolean
@@ -373,9 +349,6 @@ export default class PrinterTileGrid extends Vue {
 
   @Prop({ type: Function, default: () => [] })
   readonly foundActionsFor!: (tile: PrinterTile) => CardAction[]
-
-  @Prop({ type: Function, default: () => [] })
-  readonly offlineActionsFor!: (tile: PrinterTile) => CardAction[]
 
   @Prop({ type: Function, default: () => null })
   readonly connectSteps!: (tile: PrinterTile) => string | null
@@ -414,9 +387,13 @@ export default class PrinterTileGrid extends Vue {
   @Prop({ type: Array, default: () => [] })
   readonly foundCards!: PrinterTile[]
 
-  /** v3 home cards instead of tile cards, found "open" rows and offline rows (Control's home only). */
+  /** v3 home cards instead of tile cards, found "open" rows (Control's home only). */
   @Prop({ type: Boolean, default: false })
   readonly homeGrid!: boolean
+
+  /** The first discovery state (frame 2.14): nothing saved yet, printers answering. */
+  @Prop({ type: Boolean, default: false })
+  readonly discovery!: boolean
 
   @Prop({ type: Function, default: () => null })
   readonly cardPropsFor!: (tile: PrinterTile) => Record<string, unknown> | null
@@ -460,13 +437,9 @@ export default class PrinterTileGrid extends Vue {
     return null
   }
 
-  /** What a search and status filter look at: status strip, then name, state, detail and group. */
+  /** What the status strip filter keeps. */
   matches (tile: PrinterTile): boolean {
-    if (!matchesStatusFilter(tile, this.filter, this.finishingKeys ?? undefined)) return false
-    const q = this.query.trim().toLowerCase()
-    if (!q) return true
-    const words = [tile.name, tile.label, tile.state, tile.detail, tile.groupName ?? '', tile.entry.host ?? '', needsYou(tile.state) ? 'needs you' : '']
-    return words.join(' ').toLowerCase().includes(q)
+    return matchesStatusFilter(tile, this.filter)
   }
 
   /** Each group's printers matching the search, worked out once per change rather than on every render. */
@@ -480,14 +453,14 @@ export default class PrinterTileGrid extends Vue {
     return this.page.groups.filter(g => {
       if (this.groupTiles[g.id].length) return true
       if (this.isPick) return false
-      if (this.query || this.filter !== 'all') return false
+      if (this.filter !== 'all') return false
       // Yours stay (to rename, remove or drop into); "Not in a group" only while dragging.
       return g.editable || (g.id === 'ungrouped' && !!this.dragging)
     })
   }
 
   get canShowGhost (): boolean {
-    return this.showGhost && !this.isPick && this.variant === 'card' && !this.query && this.filter === 'all'
+    return this.showGhost && !this.isPick && this.variant === 'card' && this.filter === 'all'
   }
 
   get showGhostInGroup (): boolean {
@@ -495,7 +468,7 @@ export default class PrinterTileGrid extends Vue {
   }
 
   get showGhostStandalone (): boolean {
-    return this.canShowGhost && this.shownGroups.length === 0 && (this.foundShown.length > 0 || this.otherShown.length > 0 || this.offlineShown.length > 0)
+    return this.canShowGhost && this.shownGroups.length === 0 && (this.foundShown.length > 0 || this.otherShown.length > 0)
   }
 
   get foundShown (): PrinterTile[] {
@@ -517,12 +490,8 @@ export default class PrinterTileGrid extends Vue {
     return this.page.other.filter(t => this.matches(t))
   }
 
-  get offlineShown (): PrinterTile[] {
-    return this.page.offline.filter(t => this.matches(t))
-  }
-
   get hasAny (): boolean {
-    return !!(this.shownGroups.length || this.foundShown.length || this.otherShown.length || this.offlineShown.length)
+    return !!(this.shownGroups.length || this.foundShown.length || this.otherShown.length)
   }
 
   /** "1 printing · 2 ready", and for your own groups how to rearrange them. */
@@ -592,10 +561,6 @@ export default class PrinterTileGrid extends Vue {
   onFoundAction (tile: PrinterTile, id: string) {
     this.$emit('found-action', tile, id)
   }
-
-  onOfflineAction (tile: PrinterTile, id: string) {
-    this.$emit('offline-action', tile, id)
-  }
 }
 </script>
 
@@ -632,6 +597,25 @@ export default class PrinterTileGrid extends Vue {
     > * + * {
       border-top: 1px solid var(--m3d-border);
     }
+  }
+
+  // Frame 2.14: a dashed slot that keeps listening while printers answer.
+  .listening {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 160px;
+    padding: 16px;
+    border: 2px dashed var(--m3d-border-strong, var(--m3d-border));
+    border-radius: var(--m3d-radius-float);
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+    text-align: center;
+
+    strong { color: var(--m3d-text); font-size: 14px; font-weight: 600; }
+    &__icon { width: 36px; height: 36px; color: var(--m3d-accent); }
   }
 
   .ghost-card {

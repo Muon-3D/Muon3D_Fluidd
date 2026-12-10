@@ -68,22 +68,28 @@
 
     <template v-else-if="!showWelcome">
       <printers-header
-        :summary="summary"
-        :search.sync="query"
         :view="view"
-        :show-search="page.counts.printers > 1"
         :show-view="!!page.counts.printers"
         :bluetooth-search="bluetoothSearch"
         :bluetooth-off="bluetoothOff"
         :bluetooth-why="bluetoothWhy"
         :scanning="scanBusy"
+        :hide-add="v3"
+        :hide-scan="v3"
         @update:view="setView"
         @add="addSheetOpen = true"
         @scan="onScan"
         @connect-bluetooth="onConnectOverBluetooth"
       />
+      <found-banner
+        v-if="discoveryFirst && searching"
+        :count="page.found.length"
+        :network="bannerNetwork"
+        :since="searchStartedAt"
+        @address="instanceDialogOpen = true"
+      />
       <printers-status-strip
-        v-if="page.counts.printers > 0"
+        v-if="page.counts.printers > 0 || discoveryFirst"
         v-model="statusFilter"
         :items="statusStrip.items"
       />
@@ -116,242 +122,14 @@
         data-tid="blocked-by-page"
       >
         This browser won't let this page reach printers by their IP address, because the page was opened by
-        name. Add a printer by its name instead, as shown on its screen, such as muon-walnut-8987.
+        name. {{ v3 ? 'Connect by its name' : 'Add a printer by its name' }} instead, as shown on its screen, such as muon-walnut-8987.
       </p>
 
-      <connection-legend
-        v-if="homeGrid"
-        :kinds="connectionKinds"
-      />
-
-      <!-- Printing now leads: a printer shows in one place, so groups say which of theirs print above. -->
-      <printers-section
-        v-if="printingNow.length && view !== 'bench'"
-        title="Printing now"
-        :count="printingNow.length"
-        :note="nextToFinish || ''"
-        data-tid="printing-now"
-      >
-        <printing-now-card
-          v-if="printingNow.length === 1 && !isMobileViewport"
-          :tile="printingNow[0]"
-          variant="wide"
-          :thumbnail="thumbnailFor(printingNow[0])"
-          :controllable="!!printingNow[0].entry.active"
-          :busy="controlBusy"
-          @open="openEntry(printingNow[0].entry)"
-          @pause="control(pausePrint)"
-          @resume="control(resumePrint)"
-          @stop="control(cancelPrint)"
-        />
-        <div
-          v-else
-          class="printers__now"
-        >
-          <printing-now-card
-            v-for="tile in printingNow"
-            :key="tile.key"
-            :tile="tile"
-            variant="card"
-            :thumbnail="thumbnailFor(tile)"
-            :controllable="!!tile.entry.active"
-            :busy="controlBusy"
-            @open="openEntry(tile.entry)"
-            @pause="control(pausePrint)"
-            @resume="control(resumePrint)"
-            @stop="control(cancelPrint)"
-          />
-        </div>
-      </printers-section>
-
-      <!-- Your groups, then the printers saved in this browser. -->
-      <!-- The Bench (KAN-2257, control-ctx): each group is a bench, the printers drawn standing on it. -->
-      <template v-if="view === 'bench'">
-        <printer-bench
-          v-for="g in shownGroups"
-          :key="g.id"
-          :bench-id="g.id"
-          :kind="g.id === 'shared' ? 'shelf' : 'bench'"
-          :title="g.name"
-          :tiles="groupTiles[g.id]"
-          :over="dropTarget === g.id"
-          :data-tid="`group-${g.id}`"
-          @dragover.native.prevent="onDragOver(g)"
-          @dragleave.native="dropTarget = null"
-          @drop.native.prevent="onDrop(g)"
-        >
-          <template #title>
-            <input
-              v-if="renaming === g.id"
-              ref="rename"
-              class="printers__rename"
-              :value="renameDraft"
-              aria-label="Bench name"
-              @input="onRenameInput"
-              @keydown.enter="finishRename(g.id)"
-              @keydown.esc="renaming = null"
-              @blur="finishRename(g.id)"
-            >
-            <h2
-              v-else
-              class="printers__bench-name"
-            >
-              {{ g.name }}
-            </h2>
-          </template>
-          <template #actions>
-            <v-menu
-              v-if="g.editable"
-              left
-              offset-y
-            >
-              <template #activator="{ on, attrs }">
-                <button
-                  type="button"
-                  class="icon-btn"
-                  aria-label="Bench options"
-                  v-bind="attrs"
-                  v-on="on"
-                >
-                  <frame-icon name="more" />
-                </button>
-              </template>
-              <v-list dense>
-                <v-list-item @click="startRename(g.id)">
-                  <v-list-item-title>Rename</v-list-item-title>
-                </v-list-item>
-                <v-list-item @click="removeGroup(g.id)">
-                  <v-list-item-title class="error--text">
-                    Remove bench
-                  </v-list-item-title>
-                </v-list-item>
-              </v-list>
-            </v-menu>
-          </template>
-          <bench-printer
-            v-for="tile in groupTiles[g.id]"
-            :key="tile.key"
-            :tile="tile"
-            :actions="benchActionsByKey[tile.key]"
-            :draggable="canGroup && !!tile.entry.cloud"
-            :draw-on="drawOn"
-            @open="openEntry(tile.entry)"
-            @action="onBenchAction(tile, $event)"
-            @dragstart="onDragStart(tile)"
-            @dragend="onDragEnd"
-          />
-        </printer-bench>
-        <div
-          v-if="canGroup && !query"
-          class="printers__new-bench"
-          :class="{ 'printers__new-bench--over': dropTarget === newBench }"
-          role="button"
-          tabindex="0"
-          aria-label="New bench"
-          data-tid="new-bench"
-          @dragenter.prevent="onDragOverNew"
-          @dragover.prevent="onDragOverNew"
-          @dragleave="dropTarget = null"
-          @drop.prevent="onDropNew"
-          @click="addGroup"
-          @keydown.enter.prevent="addGroup"
-          @keydown.space.prevent="addGroup"
-        >
-          <svg
-            viewBox="0 0 300 40"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          ><path d="M6 12H294M22 12V38M278 12V38" /></svg>
-          <span>+ New bench</span>
-          <small>Drop a printer here to start one</small>
-        </div>
-        <printer-bench
-          v-if="foundShown.length"
-          bench-id="found"
-          kind="door"
-          title="Other printers on your network"
-          caption="Not on your account. Open one to use it, or add it to your account."
-          :tiles="foundShown"
-          :searching="searching"
-          data-tid="found"
-        >
-          <template #actions>
-            <span
-              v-if="searching"
-              class="printers__looking"
-            >
-              <v-progress-circular
-                indeterminate
-                size="11"
-                width="2"
-              />
-              Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }}…
-            </span>
-          </template>
-          <bench-printer
-            v-for="tile in foundShown"
-            :key="tile.key"
-            :tile="tile"
-            :actions="benchActionsByKey[tile.key]"
-            found
-            :draw-on="drawOn"
-            @action="onFoundRow(tile, $event)"
-          />
-        </printer-bench>
-        <p
-          v-if="otherShown.length && mixedContentBlocked"
-          class="foreign-warning"
-        >
-          {{ mixedContentNote }}
-        </p>
-        <printer-bench
-          v-if="otherShown.length"
-          bench-id="other"
-          kind="shelf"
-          title="Other brands"
-          icon="printer"
-          :tiles="otherShown"
-          data-tid="other-printers"
-        >
-          <bench-printer
-            v-for="tile in otherShown"
-            :key="tile.key"
-            :tile="tile"
-            :actions="otherActions"
-            :draw-on="drawOn"
-            @open="openForeign(tile)"
-            @action="onOtherAction(tile, $event)"
-          />
-        </printer-bench>
-        <printer-bench
-          v-if="offlineShown.length"
-          bench-id="offline"
-          kind="shelf"
-          icon="printer"
-          title="Offline"
-          :tiles="offlineShown"
-          data-tid="offline"
-        >
-          <bench-printer
-            v-for="tile in offlineShown"
-            :key="tile.key"
-            :tile="tile"
-            :actions="benchActionsByKey[tile.key]"
-            :draw-on="drawOn"
-            @open="openEntry(tile.entry)"
-            @action="onBenchAction(tile, $event)"
-          />
-        </printer-bench>
-      </template>
-
       <printer-tile-grid
-        v-else
         mode="open"
         :page="page"
         :variant="tileVariant"
-        :query="query"
         :filter="statusFilter"
-        :finishing-keys="statusStrip.finishingKeys"
         :show-ghost="!account && view === 'cards'"
         :found-cards="foundCards"
         :home-grid="homeGrid && !!homeCards"
@@ -360,7 +138,6 @@
         :mobile="isMobileViewport"
         :actions-for="actionsFor"
         :found-actions-for="foundActionsFor"
-        :offline-actions-for="offlineActionsFor"
         :connect-steps="connectSteps"
         :opening-key="openingKey"
         :can-group="canGroup"
@@ -370,6 +147,7 @@
         :rename-draft="renameDraft"
         :searching="searching"
         :scan-network="scanNetwork"
+        :discovery="discoveryFirst"
         :mixed-content-blocked="mixedContentBlocked"
         :mixed-content-note="mixedContentNote"
         @open="openEntry"
@@ -381,7 +159,6 @@
         @found-cancel="onFoundCancel"
         @open-foreign="openForeign"
         @forget-foreign="forgetForeignPrinter"
-        @offline-action="onOfflineRow"
         @group-rename-start="startRename"
         @group-rename-input="onRenameInput"
         @group-rename-finish="finishRename"
@@ -394,36 +171,21 @@
         @drop="onDrop"
       />
 
-      <!-- Nothing matches: say so, and how to get back, in every view. -->
+      <!-- Nothing matches the status filter: say so, and how to get back. -->
       <div
-        v-if="!deletionPending && (query || statusFilter !== 'all') && !anyShown"
+        v-if="!deletionPending && statusFilter !== 'all' && !anyShown"
         class="printers__none"
         data-tid="printers-none"
       >
-        <template v-if="homeGrid">
-          <b>No printers match this filter.</b>
-          <a
-            href="/"
-            @click.prevent="clearFilters"
-          >Show all</a>
-        </template>
-        <template v-else>
-          <span class="printers__none-icon"><frame-icon name="search" /></span>
-          <b v-if="query">No printer matches "{{ query }}"</b>
-          <b v-else>No printers match this filter</b>
-          <span v-if="query">Search looks at a printer's name, state and group.</span>
-          <button
-            type="button"
-            class="btn btn--sm"
-            @click="clearFilters"
-          >
-            {{ query ? 'Clear search' : 'Show all printers' }}
-          </button>
-        </template>
+        <b>No printers match this filter.</b>
+        <a
+          href="/"
+          @click.prevent="clearFilters"
+        >Show all</a>
       </div>
 
       <div
-        v-if="!account && view !== 'cards'"
+        v-if="!account && view === 'list' && !homeGrid"
         class="inset"
       >
         <frame-icon name="cloud" />
@@ -441,9 +203,8 @@
         </button>
       </div>
 
-      <!-- The Bench has its own "+ New bench" drop target in place of this. -->
       <button
-        v-if="canGroup && view !== 'bench'"
+        v-if="canGroup"
         type="button"
         class="new-group"
         data-tid="new-group"
@@ -457,6 +218,7 @@
       </button>
     </template>
 
+    <dont-see-printer-link v-if="v3 && !showWelcome" />
     <p
       v-if="notice"
       class="note"
@@ -567,17 +329,15 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrintersPageMixin from '@/mixins/printers-page'
 import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
-import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
-import { discoverPrinters, discoveryState, lanAddresses, lanFetch, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
+import { cloudState, saveLayout } from '@/services/muon-cloud/state'
+import { discoverPrinters, discoveryState, lanAddresses, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
-import { jobPicture } from '@/services/printers-page/pictures'
 import { savedUpdates, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
 import { printerHomePath, foreignSlugForId, activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
 import {
-  needsYou,
   type PrinterTile,
   type TileGroup
 } from '@/services/printers-page/model'
@@ -591,31 +351,26 @@ import {
   type PrintersViewMode,
   type StatusStripModel
 } from '@/services/printers-page/grid'
-import { shortDuration } from '@/util/short-duration'
 import { eventTargetIsContentEditable } from '@/util/event-helpers'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
 import AccessRequestDialog from '@/components/muon-access/AccessRequestDialog.vue'
+import { EventBus } from '@/eventBus'
 import PrintersHeader from '@/components/printers/PrintersHeader.vue'
 import PrintersStatusStrip from '@/components/printers/PrintersStatusStrip.vue'
-import PrintersSection from '@/components/printers/PrintersSection.vue'
-import PrinterBench from '@/components/printers/PrinterBench.vue'
-import BenchPrinter, { type BenchAction } from '@/components/printers/BenchPrinter.vue'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import ScanResults from '@/components/printers/ScanResults.vue'
+import FoundBanner from '@/components/printers/FoundBanner.vue'
+import { answeredLabel, recordAnswers } from '@/services/printers-page/answered'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import { controlHomeV3 } from '@/services/flags'
 import type { HomeCardAction } from '@/components/printers/HomeCard.vue'
-import PrintingNowCard from '@/components/printers/PrintingNowCard.vue'
 import type { FoundChoice } from '@/components/common/AddInstanceDialog.vue'
 import { loadForeign, connectAll, forget as forgetForeign } from '@/services/foreign-printers/live'
 
 type View = PrintersViewMode
-
-/** An Other brands printer on the Bench: open it, or have this browser forget it. */
-const OTHER_ACTIONS: BenchAction[] = [{ id: 'open', label: 'Open' }, { id: 'forget', label: 'Forget' }]
 
 /** How often the printers already known are asked again while the page is open. */
 const HEALTH_EVERY_MS = 15_000
@@ -629,7 +384,7 @@ const VIEW_KEY = 'muon3d.printers.view'
 function readView (): View {
   try {
     const v = localStorage.getItem(VIEW_KEY)
-    return v === 'list' || v === 'bench' ? v : 'cards'
+    return v === 'list' ? v : 'cards'
   } catch {
     return 'cards'
   }
@@ -651,21 +406,17 @@ function readView (): View {
     AccessRequestDialog,
     PrintersHeader,
     PrintersStatusStrip,
-    PrintersSection,
-    PrinterBench,
-    BenchPrinter,
     PrintersWelcome,
     NearbyEmptyHint,
     ScanResults,
+    FoundBanner,
     PrinterRouteProblem,
     AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
-    PrinterTileGrid,
-    PrintingNowCard,
-    ConnectionLegend: () => import('@/components/printers/ConnectionLegend.vue')
+    DontSeePrinterLink: () => import('@/components/printers/DontSeePrinterLink.vue'),
+    PrinterTileGrid
   }
 })
 export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, FilesMixin) {
-  query = ''
   statusFilter: GridFilter = 'all'
   /** A print control was just used: the next one waits a moment (a double click is one). */
   controlBusy = false
@@ -682,13 +433,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   homeCards: typeof import('@/components/printers/HomeCard.vue').homeCardActions | null = null
   foundKeys: string[] = []
   foundHighlight: string | null = null
+  /** When each found printer first answered, and when the search it answered began (frame 2.14). */
+  answeredAt: Record<string, number> = {}
+  searchStartedAt = Date.now()
   foundTimeout: number | undefined = undefined
   cloudListTimeout: number | undefined = undefined
 
-  /** The Bench's drawings draw themselves on the first arrival only, not on every refresh. */
-  drawOn = true
-  readonly newBench = 'new-bench'
-  readonly otherActions = OTHER_ACTIONS
   addSheetOpen = false
   addSheetMounted = false
   dragging: string | null = null
@@ -707,8 +457,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   created () {
     const queryView = parseViewQuery(this.$route?.query?.view)
     if (queryView) this.view = queryView
-    // The drawings draw themselves as the page arrives, then stay drawn.
-    window.setTimeout(() => { this.drawOn = false }, 1500)
     if (this.v3) {
       window.addEventListener('online', this.onNetworkChange)
       window.addEventListener('offline', this.onNetworkChange)
@@ -728,6 +476,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     this.timer = visibleInterval(() => { refreshKnownPrinters().catch(() => {}) }, HEALTH_EVERY_MS)
     this.statusTimer = visibleInterval(() => { refreshLanStatus().catch(() => {}) }, STATUS_EVERY_MS)
     window.addEventListener('keydown', this.onDigit)
+    EventBus.bus.$on('scan-printers', this.onScanFromFind)
   }
 
   beforeDestroy () {
@@ -740,6 +489,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     this.timer?.()
     this.statusTimer?.()
     window.removeEventListener('keydown', this.onDigit)
+    EventBus.bus.$off('scan-printers', this.onScanFromFind)
     stopNearby()
   }
 
@@ -747,12 +497,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   get numbered (): PrinterTile[] {
     const seen = new Set<string>()
     const out: PrinterTile[] = []
-    for (const t of this.printingNow) {
-      if (!seen.has(t.key)) {
-        seen.add(t.key)
-        out.push(t)
-      }
-    }
     for (const g of this.shownGroups) {
       for (const t of this.groupTiles[g.id]) {
         if (!seen.has(t.key)) {
@@ -875,9 +619,9 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     }
   }
 
-  /** Card order also determines which stills load eagerly. */
-  get cardTiles () {
-    return [...this.shownGroups.flatMap(group => this.groupTiles[group.id]), ...this.foundCards, ...this.offlineShown]
+  /** The saved printers in the order shown (each group's, offline ones in their own group), then found ones. Card order also determines which stills load eagerly. */
+  get cardTiles (): PrinterTile[] {
+    return [...this.shownGroups.flatMap(group => this.groupTiles[group.id]), ...this.foundCards]
   }
 
   get cardModels () {
@@ -893,10 +637,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return Object.fromEntries(this.cardModels.map(model => [model.tile.key, model]))
   }
 
-  get connectionKinds () {
-    return this.homeCards?.homeConnectionKinds(this.cardModels) ?? []
-  }
-
   /** The props a HomeCard needs for one tile (the grid renders the cards). */
   cardPropsFor (tile: PrinterTile) {
     const card = this.cardModelsByKey[tile.key]
@@ -905,14 +645,39 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return {
       ...card,
       busy,
+      answered: this.answeredLabel(tile),
       canGroup: this.canGroup,
       href: this.$router.resolve(card.path).href,
       menuContext: this.homeCards?.cardMenuContext(this, card, busy)
     }
   }
 
+  /** Nothing saved yet and printers answering: the first discovery state, frame 2.14. */
+  get discoveryFirst () {
+    return this.homeGrid && !this.page.counts.printers && this.page.found.length > 0
+  }
+
+  /** The banner names a subnet (192.168.1.x), not the service's other phrases for what it is searching. */
+  get bannerNetwork () {
+    return /^\d+\.\d+\.\d+\.x$/.test(this.scanNetwork) ? this.scanNetwork : ''
+  }
+
+  @Watch('searching', { immediate: true })
+  onSearching (searching: boolean) {
+    if (!searching) return
+    this.searchStartedAt = Date.now()
+    // A new search: what answered in the last one has no "answered in" time here.
+    this.answeredAt = {}
+  }
+
+  answeredLabel (tile: PrinterTile) {
+    if (!this.discoveryFirst || tile.entry.saved.length) return ''
+    return answeredLabel(this.answeredAt, tile.key, this.searchStartedAt)
+  }
+
   @Watch('page.found', { immediate: true })
   onDiscoveredCards (tiles: PrinterTile[], previous?: PrinterTile[]) {
+    this.answeredAt = recordAnswers(this.answeredAt, tiles, previous, this.searching, Date.now())
     if (!this.v3) return
     if (!previous) {
       // Printers already there when the page opens are not "newly found".
@@ -957,45 +722,36 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     clearTimeout(this.snapshotTimer)
     this.snapshotTimer = window.setTimeout(() => {
       const tiles = [
-        this.page.printingNow,
         this.page.groups.map(g => g.tiles),
-        this.page.found,
-        this.page.offline
+        this.page.found
       ].flat(2)
       const seen = new Set<string>()
       saveSnapshotPrinters(tiles.filter(t => t.key && !seen.has(t.key) && !!seen.add(t.key)).map(snapshotPrinter))
     }, 1000)
   }
 
-  /** "7 printers · 2 printing · 1 found on this network": one muted line. */
-  get summary (): string {
-    const c = this.page.counts
-    const parts = [c.printers === 1 ? '1 printer' : `${c.printers} printers`]
-    if (c.printing) parts.push(`${c.printing} printing`)
-    if (c.ready) parts.push(`${c.ready} ready`)
-    if (c.needsYou) parts.push(`${c.needsYou} ${c.needsYou === 1 ? 'needs' : 'need'} you`)
-    if (c.offline) parts.push(`${c.offline} offline`)
-    if (c.found) parts.push(`${c.found} found on this network`)
-    return parts.join(' · ')
+  /**
+   * Find printer's Scan for printers (frames 2.1c, 2.14) runs here, on this page, so the notices the scan
+   * leaves ("found over Bluetooth", "still loading") show in this page's note as they always did. Called from
+   * the click's own call chain, which the Bluetooth chooser needs.
+   */
+  onScanFromFind () {
+    this.onScan().catch(() => {})
   }
 
-  /** Status strip counts and finishing-soon set (V3-SPEC §1.6). */
+  /** The status chips: counts, and when the first print finishes (storyboard v3, frame 2.1). */
   get statusStrip (): StatusStripModel {
-    const tiles = stripCandidateTiles(this.page.groups, this.page.offline, this.page.other)
-    return buildStatusStrip(tiles)
+    const tiles = stripCandidateTiles(this.page.groups, this.page.other)
+    // Frame 2.14: with nothing saved the chips count the printers that have answered.
+    return buildStatusStrip(this.discoveryFirst ? [...tiles, ...this.page.found] : tiles)
   }
 
-  /** What a search and status strip filter look at. */
+  /** What the status strip filter keeps. */
   matches (tile: PrinterTile): boolean {
-    if (!matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys)) return false
-    const q = this.query.trim().toLowerCase()
-    if (!q) return true
-    const words = [tile.name, tile.label, tile.state, tile.detail, tile.groupName ?? '', tile.entry.host ?? '', needsYou(tile.state) ? 'needs you' : '']
-    return words.join(' ').toLowerCase().includes(q)
+    return matchesStatusFilter(tile, this.statusFilter)
   }
 
   clearFilters () {
-    this.query = ''
     this.statusFilter = 'all'
   }
 
@@ -1015,31 +771,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return this.page.welcome || (!this.page.counts.printers && !this.page.found.length)
   }
 
-  /** Printing and paused printers lead the page, and stay in their groups too, with their menu and drag. */
-  get printingNow (): PrinterTile[] {
-    return this.page.printingNow.filter(t => this.matches(t))
-  }
-
-  /** Without printers to search among, search is gone: a query left in it would hide everything. */
-  @Watch('page.counts.printers')
-  onPrinterCount (count: number) {
-    if (count <= 1) this.query = ''
-  }
-
-  /** "next to finish: Walnut in 3m". */
-  get nextToFinish (): string | null {
-    const timed = this.printingNow.filter(t => t.state === 'printing' && t.job?.secondsLeft)
-    if (timed.length < 2) return null
-    const next = timed.reduce((a, b) => (a.job!.secondsLeft! <= b.job!.secondsLeft! ? a : b))
-    return `next to finish: ${next.name} in ${shortDuration(next.job!.secondsLeft!)}`
-  }
-
-  /** A group's printers matching the search. */
+  /** A group's printers matching the status filter. */
   filtered (tiles: PrinterTile[]): PrinterTile[] {
     return tiles.filter(t => this.matches(t))
   }
 
-  /** Each group's printers matching the search, worked out once per change rather than on every render. */
+  /** Each group's printers matching the status filter, worked out once per change rather than on every render. */
   get groupTiles (): Record<string, PrinterTile[]> {
     const tiles: Record<string, PrinterTile[]> = {}
     for (const g of this.page.groups) tiles[g.id] = this.filtered(g.tiles)
@@ -1049,7 +786,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   get shownGroups (): TileGroup[] {
     return this.page.groups.filter(g => {
       if (this.groupTiles[g.id].length) return true
-      if (this.query || this.statusFilter !== 'all') return false
+      if (this.statusFilter !== 'all') return false
       // Yours stay (to rename, remove or drop into); "Not in a group" only while dragging.
       return g.editable || (g.id === 'ungrouped' && !!this.dragging)
     })
@@ -1067,12 +804,8 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return this.page.other.filter(t => this.matches(t))
   }
 
-  get offlineShown (): PrinterTile[] {
-    return this.page.offline.filter(t => this.matches(t))
-  }
-
   get anyShown (): boolean {
-    return !!(this.printingNow.length || this.shownGroups.length || this.foundShown.length || this.otherShown.length || this.offlineShown.length)
+    return !!(this.shownGroups.length || this.foundShown.length || this.otherShown.length)
   }
 
   /** Grid or List, on every size. */
@@ -1125,26 +858,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       }
       return this.openEntry(tile.entry)
     }
-  }
-
-  /**
-   * The part's picture: for the printer Fluidd is on, from its own store;
-   * for any other, read from that printer (on this network, or through
-   * Muon3D) once per file.
-   */
-  thumbnailFor (tile: PrinterTile): string | null {
-    if (tile.entry.active) {
-      const file = this.$store.state.printer.printer.current_file
-      if (!file?.thumbnails?.length) return null
-      return this.getThumbUrl(file, 'gcodes', file.path, true, file.modified) ?? null
-    }
-    const filename = tile.job?.file
-    if (!filename) return null
-    const lan = tile.entry.lan
-    if (lan && !tile.remote) return jobPicture(`lan:${lan.apiUrl}`, filename, path => lanFetch(`${lan.apiUrl}${path}`))
-    const cloud = tile.entry.cloud
-    if (cloud) return jobPicture(`cloud:${cloud.id}`, filename, async path => (await cloudPrinterConnection(cloud.id)).fetch(path))
-    return null
   }
 
   /** What Add a printer offers in one tap: the printers found here that it can open. */
@@ -1213,73 +926,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   onDragOver (g: TileGroup) {
     if (this.dragging && (g.editable || g.id === 'ungrouped')) this.dropTarget = g.id
-  }
-
-  // -- the Bench --------------------------------------------------------------
-
-  /**
-   * Each printer's hover actions, by tile key: worked out once per change, not
-   * on every render, for the benches, Offline and (as its one thing to do) Found.
-   */
-  get benchActionsByKey (): Record<string, BenchAction[]> {
-    const actions: Record<string, BenchAction[]> = {}
-    for (const g of this.page.groups) for (const t of g.tiles) actions[t.key] = this.benchActions(t)
-    for (const t of this.page.offline) actions[t.key] = this.benchActions(t)
-    for (const t of this.page.found) actions[t.key] = this.foundBenchActions(t)
-    return actions
-  }
-
-  /**
-   * On hover: Open, and what the printer most likely wants next, where Control can do it.
-   * An offline printer also has what its Grid tile has: Remove, and Retry Bluetooth.
-   */
-  benchActions (tile: PrinterTile): BenchAction[] {
-    const actions: BenchAction[] = [{ id: 'open', label: 'Open' }]
-    if (tile.entry.active && tile.state === 'printing') actions.push({ id: 'pause', label: 'Pause', disabled: this.controlBusy })
-    else if (tile.entry.active && tile.state === 'paused') actions.push({ id: 'resume', label: 'Resume', disabled: this.controlBusy })
-    if (tile.state === 'offline') {
-      for (const a of this.actionsFor(tile.entry)) {
-        if (a.id === 'remove' || a.id === 'retry-bluetooth') actions.push({ id: a.id, label: a.label, disabled: a.disabled })
-      }
-    }
-    return actions
-  }
-
-  onBenchAction (tile: PrinterTile, id: string) {
-    if (id === 'open') return this.openEntry(tile.entry)
-    if (id === 'pause') return this.control(this.pausePrint)
-    if (id === 'resume') return this.control(this.resumePrint)
-    return this.onAction(tile.entry, id)
-  }
-
-  onOtherAction (tile: PrinterTile, id: string) {
-    return id === 'forget' ? this.forgetForeignPrinter(tile) : this.openForeign(tile)
-  }
-
-  foundBenchActions (tile: PrinterTile): BenchAction[] {
-    const e = tile.entry
-    if (e.row?.action === 'set-up') return [{ id: 'set-up', label: 'Set up' }]
-    const actions = this.foundActions(e)
-    const primary = actions.find(a => a.id === 'ask') ?? actions.find(a => a.id === 'link') ?? actions.find(a => a.id === 'connect')
-    const routes = actions.filter(a => a.id === 'connect-local' || a.id === 'connect-bluetooth')
-    // I-879 (b): a found printer that can be linked says Link, not Add.
-    const label = primary?.id === 'ask' ? 'Ask its owner' : primary?.id === 'link' ? 'Link' : 'Add'
-    return primary ? [{ ...primary, label }, ...routes] : routes
-  }
-
-  onDragOverNew () {
-    if (this.dragging) this.dropTarget = this.newBench
-  }
-
-  /** Dropped on "New bench": a new bench with this printer on it, named for renaming. */
-  onDropNew () {
-    const id = this.dragging
-    this.onDragEnd()
-    if (!id) return
-    const groupId = `g${Date.now().toString(36)}`
-    const groups = cloudState.layout.groups.map(x => ({ ...x, printers: x.printers.filter(p => p !== id) }))
-    this.persistGroups([...groups, { id: groupId, name: `Bench ${groups.length + 1}`, printers: [id] }])
-    this.startRename(groupId)
   }
 
   /** Into one of your groups, or out of them all onto Not in a group. */
@@ -1355,78 +1001,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     to { background-position: -200% 0; }
   }
 
-  .printers__now {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
-  }
-
-  @media (max-width: 699px) {
-    .printers__now {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
-  .printers__bench-name {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 700;
-  }
-
-  // "New bench": a faint dashed bench with no box, which takes a dropped printer.
-  .printers__new-bench {
-    display: grid;
-    justify-items: center;
-    gap: 2px;
-    margin-bottom: 14px;
-    padding: 12px 20px 14px;
-    color: var(--m3d-text-muted);
-    cursor: copy;
-    transition:
-      color var(--m3d-motion-base) var(--m3d-ease-standard),
-      transform var(--m3d-spring-snappy-duration) var(--m3d-spring-snappy);
-
-    svg {
-      width: 100%;
-      height: 40px;
-      fill: none;
-      stroke: var(--m3d-border);
-      stroke-width: 2;
-      stroke-dasharray: 7 6;
-      stroke-linecap: round;
-      transition: stroke var(--m3d-motion-base) var(--m3d-ease-standard);
-
-      path { vector-effect: non-scaling-stroke; }
-    }
-
-    span {
-      margin-top: -34px;
-      padding: 4px 12px;
-      border-radius: 999px;
-      background: var(--m3d-bg);
-      font-size: 13px;
-      font-weight: 600;
-    }
-
-    small {
-      color: var(--m3d-text-subtle);
-      font-size: 11.5px;
-    }
-
-    &:hover,
-    &.printers__new-bench--over {
-      color: var(--m3d-accent);
-
-      svg { stroke: var(--m3d-accent); }
-    }
-
-    &.printers__new-bench--over { transform: scale(1.01); }
-
-    // Only the bench itself takes the drag: moving over its words or line
-    // would fire a dragleave and drop the highlight.
-    > * { pointer-events: none; }
-  }
-
   .printers__rename {
     min-width: 0;
     padding: 2px 8px;
@@ -1455,16 +1029,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       color: var(--m3d-text);
       font-size: 16px;
     }
-  }
-
-  .printers__none-icon {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 56px;
-    height: 56px;
-    border-radius: 16px;
-    background: var(--m3d-surface-2);
   }
 
   p.printers__looking {
