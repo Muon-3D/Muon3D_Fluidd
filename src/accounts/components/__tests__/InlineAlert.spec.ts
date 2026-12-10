@@ -19,7 +19,7 @@ afterEach(() => {
 
 function mountAlert () {
   return mount(InlineAlert as unknown as ComponentOptions<Vue>, {
-    propsData: { code: 'sign_in_failed', requestId: 'sample-request' }
+    propsData: { variant: 'danger', code: 'sign_in_failed', requestId: 'sample-request' }
   })
 }
 

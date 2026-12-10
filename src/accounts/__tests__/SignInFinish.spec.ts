@@ -181,6 +181,28 @@ it('offers Try again and another way after 10 seconds, and a retry re-posts', as
   }
 })
 
+it('Try again while still waiting after 10 seconds starts a fresh attempt and ignores the old one', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  let calls = 0
+  const { wrapper, fetchMock, go } = mountFinish(path => {
+    if (path !== '/v1/auth/oauth/finish') return signedIn(path)
+    if (++calls === 1) return new Promise<Response>(() => {})
+    return signedIn(path)
+  })
+  try {
+    await vi.advanceTimersByTimeAsync(10_000)
+    await wrapper.vm.$nextTick()
+    const again = wrapper.findAll('button').wrappers.find(b => b.text() === 'Try again')!
+    expect(again.attributes('disabled')).toBeUndefined()
+    await again.trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.waitFor(() => expect(go).toHaveBeenCalled())
+    expect(fetchMock.mock.calls.filter(([path]) => path === '/v1/auth/oauth/finish')).toHaveLength(2)
+  } finally {
+    wrapper.destroy()
+  }
+})
+
 it('Sign in another way keeps the safe return', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const { wrapper, replace } = mountFinish(() => new Promise<Response>(() => {}), { return: target })

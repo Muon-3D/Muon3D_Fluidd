@@ -57,7 +57,6 @@
           <AuthButton
             v-if="issue?.kind !== 'suspended'"
             variant="link"
-            :disabled="busy"
             @click="retry"
           >
             Try again
@@ -256,7 +255,10 @@ export default defineComponent({
       }
     }
 
+    // Always usable: a retry supersedes any attempt still in flight (run bumps
+    // the version, so the old one is ignored when it settles) and starts again.
     function retry () {
+      busy.value = false
       return run()
     }
 
