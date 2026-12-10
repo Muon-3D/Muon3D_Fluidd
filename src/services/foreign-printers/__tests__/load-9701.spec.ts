@@ -82,4 +82,18 @@ describe('loading the saved browser-only printers at start-up (KAN-9701)', () =>
     await new Promise(resolve => setTimeout(resolve))
     expect(read).toHaveBeenCalledTimes(1)
   })
+
+  it('a read that throws is unreadable (with the Retry state), not loading and not "none"', async () => {
+    read.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('boom'))
+    await loadForeignRecords(vi.fn(), instant)
+    await vi.waitFor(() => expect(foreignRegistry.unreadable).toBe(true))
+    expect(foreignRegistry.loading).toBe(false)
+    expect(foreignRegistry.records).toEqual([])
+    // Retry starts a new read and clears the state again.
+    read.mockResolvedValueOnce([rec('d')])
+    retryForeignRecords()
+    expect(foreignRegistry.unreadable).toBe(false)
+    expect(foreignRegistry.loading).toBe(true)
+    await vi.waitFor(() => expect(foreignRegistry.records.map(r => r.id)).toEqual(['d']))
+  })
 })

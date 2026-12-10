@@ -60,7 +60,11 @@ function startBackgroundRead (): void {
     // Never answered: not "loading" any more, and not "none" either: the page says it could not read them, with a Retry.
     foreignRegistry.loading = false
     foreignRegistry.unreadable = true
-  })().catch(() => { foreignRegistry.loading = false })
+  })().catch(() => {
+    // A read that threw is the same as one that never answered: unreadable, with the Retry, never "none".
+    foreignRegistry.loading = false
+    foreignRegistry.unreadable = true
+  })
 }
 
 /** The Retry after the budget ran out: the same background read again. */
