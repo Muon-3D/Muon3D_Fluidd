@@ -305,7 +305,8 @@ export function preferSavedPrinterFor (pathname: string, storageKey: string): vo
       .map(instance => ({ kind: 'local', slug: slugForInstance(instance), instance }))
     const target = resolveSlug(slug, targets)
     if (target?.kind !== 'local') return
-    for (const i of instances) i.active = i.apiUrl === target.instance.apiUrl
+    // Only the matched entry: two printers saved at one address (KAN-9809) are two entries.
+    for (const i of instances) i.active = i === target.instance
     localStorage.setItem(storageKey, JSON.stringify(instances))
   } catch { /* no storage, or not ours to parse */ }
 }

@@ -311,6 +311,17 @@ describe('the address on the first load', () => {
     expect(saved.map(i => i.active)).toEqual([false, true])
   })
 
+  it('marks only the printer it names when two are saved at one address (KAN-9809)', () => {
+    const key = 'appInstances'
+    localStorage.setItem(key, JSON.stringify([
+      instance('http://192.168.137.5', { mdnsHost: 'muon-smew-9f8e.local', active: true }),
+      instance('http://192.168.137.5', { mdnsHost: 'muon-newt-ead9.local' })
+    ]))
+    preferSavedPrinterFor('/newt-ead9/jobs', key)
+    const saved: InstanceConfig[] = JSON.parse(localStorage.getItem(key)!)
+    expect(saved.map(i => i.active)).toEqual([false, true])
+  })
+
   it('leaves the saved printers alone when it names none of them', () => {
     const key = 'appInstances'
     const before = JSON.stringify([instance('http://192.168.1.153', { active: true })])

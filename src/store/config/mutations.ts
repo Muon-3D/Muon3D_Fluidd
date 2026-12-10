@@ -181,22 +181,20 @@ export const mutations: MutationTree<ConfigState> = {
     if (index < 0) return
     const mover = state.instances[index]
     const moved = payload.changes.apiUrl
-    const occupant = moved && moved !== payload.apiUrl
-      ? state.instances.find(i => i.apiUrl === moved)
-      : undefined
-    const endpointId = payload.changes.endpointId ?? mover.endpointId
-    if (!occupant) {
+    const endpointId = (payload.changes.endpointId ?? mover.endpointId ?? '').toLowerCase()
+    // Entries already at the new address. One for this same printer (or an old one with no id) is a duplicate; one for
+    // another printer is a valid neighbour (two printers can share an address, KAN-9809) and is never removed.
+    const here = moved && moved !== payload.apiUrl
+      ? state.instances.filter(i => i !== mover && i.apiUrl === moved)
+      : []
+    const duplicate = here.some(i => !i.endpointId || i.endpointId.toLowerCase() === endpointId)
+    if (!duplicate) {
       Vue.set(state.instances, index, { ...mover, ...payload.changes })
-    } else if (!occupant.endpointId || occupant.endpointId === endpointId) {
+    } else if (!mover.active) {
       // The new address is saved already, for this same printer: drop the duplicate.
-      if (!mover.active) state.instances.splice(index, 1)
-    } else if (!occupant.active) {
-      // Another printer was saved there, and this one answers there now: that entry is stale.
-      state.instances.splice(state.instances.indexOf(occupant), 1)
-      const i = state.instances.indexOf(mover)
-      Vue.set(state.instances, i, { ...mover, ...payload.changes })
+      state.instances.splice(index, 1)
     } else {
-      // Fluidd is connected through the other entry: leave both until it is not.
+      // Fluidd is connected through this entry: leave both until it is not.
       return
     }
     localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(state.instances))

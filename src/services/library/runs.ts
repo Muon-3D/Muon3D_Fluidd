@@ -5,6 +5,7 @@ import { cloudState, reconcileStoredSession } from '@/services/muon-cloud/state'
 import { confirmedAccountId, currentAccount } from '@/services/muon-cloud/account-events'
 import { storedToken } from '@/services/muon-cloud/api'
 import type { InstanceConfig } from '@/store/config/types'
+import { entryAt } from '@/store/config/entry-at'
 import { printerNameParts } from '@/util/printer-name'
 
 export interface RunStart {
@@ -34,8 +35,8 @@ const printSnapshot = (state: any): PrintSnapshot => {
   return [stats?.state ?? '', stats?.filename ?? '', stats?.print_duration ?? 0, stats?.total_duration ?? 0]
 }
 
-const printerId = (store: AnyStore): string | undefined => cloudState.activePrinterId ?? ((store.state.config?.instances ?? []) as InstanceConfig[])
-  .find(instance => instance.apiUrl === store.state.config?.apiUrl)?.endpointId
+const printerId = (store: AnyStore): string | undefined => cloudState.activePrinterId ??
+  entryAt((store.state.config?.instances ?? []) as InstanceConfig[], store.state.config?.apiUrl)?.endpointId
 
 /** Attach Library metadata to the next observed start of this uploaded path. */
 export function rememberLibraryFile (path: string, start: Pick<RunStart, 'gcode_sha256' | 'item_id' | 'version' | 'publication_id'>) {
