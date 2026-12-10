@@ -74,7 +74,7 @@ test('no camera, the owner: Camera is in the rail and lands on the empty state w
   // The default fixture has no muon_protection, so every browser is the owner.
   await withCameras(page, [])
   await open('/control')
-  const item = page.getByTestId('rail-camera')
+  const item = page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: /^Camera/ })
   await expect(item).toBeVisible()
   await item.click()
   await expect(page).toHaveURL(/\/boxwood-367a\/camera$/)
@@ -92,7 +92,7 @@ test('no camera, a locked browser: Camera is not in the rail, and ?manage=add do
   await expect(page.getByTestId('camera-empty')).toContainText('Only the printer\'s owner can add a camera')
   await expect(page.getByTestId('camera-types')).toHaveCount(0)
   await expect(page.getByRole('link', { name: 'Add a camera' })).toHaveCount(0)
-  if (!isMobile) await expect(page.getByTestId('rail-camera')).toHaveCount(0)
+  if (!isMobile) await expect(page.getByRole('navigation', { name: 'Pages' }).getByRole('link', { name: /^Camera/ })).toHaveCount(0)
 })
 
 test('one camera: its picture fills a wide tile, with no chips, the header line and the actions', async ({ page, open, isMobile }) => {
