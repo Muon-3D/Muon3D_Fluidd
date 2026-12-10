@@ -12,6 +12,9 @@ const connection = { id: 'connection', icon: 'wifi', label: 'Connection', hint: 
 const separator = { id: 'separator' }
 const remove = { id: 'remove', icon: 'trash', label: 'Remove from Control', danger: true }
 
+const stop = { id: 'stop', icon: 'x', label: 'Stop print…', danger: true }
+const stopFor = (state: string) => (state === 'printing' || state === 'paused' ? [stop] : [])
+
 const printActions = [
   ['printing', { id: 'pause', icon: 'pause', label: 'Pause', hint: 'P' }],
   ['paused', { id: 'resume', icon: 'play', label: 'Resume', hint: 'P' }],
@@ -24,6 +27,7 @@ describe('homeCardMenuRows', () => {
     expect(rowsFor({ state, hasConnection: true })).toStrictEqual([
       open,
       action,
+      ...stopFor(state),
       { id: 'share', icon: 'shared', label: 'Share…' },
       { id: 'rename', icon: 'edit', label: 'Rename', hint: 'F2' },
       move,
@@ -38,6 +42,7 @@ describe('homeCardMenuRows', () => {
     expect(rowsFor({ kind: 'shared', state, ownerName: 'Alex Example', hasConnection: true, canLeave: true })).toStrictEqual([
       open,
       action,
+      ...stopFor(state),
       move,
       details,
       connection,
@@ -47,7 +52,7 @@ describe('homeCardMenuRows', () => {
   })
 
   it('keeps Leave off until enabled', () => {
-    expect(ids({ kind: 'shared' })).toEqual(['open', 'pause', 'move', 'details'])
+    expect(ids({ kind: 'shared' })).toEqual(['open', 'pause', 'stop', 'move', 'details'])
   })
 
   it.each(['printing', 'paused', 'idle', 'offline'] as const)('lists Bluetooth-only %s actions with Start disabled', state => {
