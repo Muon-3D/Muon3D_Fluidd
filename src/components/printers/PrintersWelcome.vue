@@ -1,219 +1,237 @@
 <template>
   <section
     class="welcome"
+    :class="{ 'welcome--phone': phone }"
     data-tid="printers-welcome"
   >
+    <!-- Right 56%, edge to edge and top to bottom, behind the top bar (frame 2.11, #f211-art).
+         A scene can replace the still later: this is the slot. -->
     <div
+      id="f211-art"
       class="welcome__art"
-      data-tid="welcome-lattice"
+      data-tid="welcome-art"
       aria-hidden="true"
     >
-      <svg
-        class="welcome__lattice"
-        viewBox="0 0 640 148"
-        preserveAspectRatio="xMidYMin slice"
-        fill="none"
+      <img
+        class="welcome__still"
+        :src="art"
+        alt=""
+        width="1600"
+        height="1067"
+        decoding="async"
       >
-        <line
-          x1="0"
-          y1="0.5"
-          x2="640"
-          y2="0.5"
-          class="welcome__plate"
-        />
-        <polyline
-          v-for="(pts, i) in latticeLines"
-          :key="i"
-          :points="pts"
-          class="welcome__thread"
-        />
-      </svg>
-    </div>
-    <h1
-      class="welcome__title"
-      data-tid="page-title"
-    >
-      No printers yet
-    </h1>
-    <p class="welcome__lead">
-      Add your first printer, or keep this page open while your printer starts: it appears here by itself.
-    </p>
-
-    <div class="welcome__actions">
-      <button
-        type="button"
-        class="btn btn--primary"
-        data-tid="add-first-printer"
-        @click="$emit('address')"
-      >
-        Add your first printer
-      </button>
-      <button
-        type="button"
-        class="btn"
-        data-tid="scan-printers"
-        :disabled="scanning"
-        @click="$emit('scan')"
-      >
-        {{ scanning ? 'Scanning…' : 'Find printers on this network' }}
-      </button>
-    </div>
-    <scan-results />
-
-    <div class="welcome__search">
-      <v-progress-circular
-        v-if="searching"
-        indeterminate
-        size="16"
-        width="2"
-      />
-      <frame-icon
-        v-else
-        name="wifi"
-        small
-      />
-      <span class="welcome__search-text">
-        {{ searching ? 'Looking on this network…' : 'Nothing found on this network yet.' }}
-        <span
-          v-if="network"
-          class="dim"
-        > {{ network }}</span>
-      </span>
-      <button
-        type="button"
-        class="btn btn--sm"
-        :disabled="searching"
-        data-tid="search-again"
-        @click="$emit('rescan')"
-      >
-        Search again
-      </button>
     </div>
 
-    <slot name="hint" />
+    <div class="welcome__col">
+      <p
+        class="welcome__eyebrow"
+        data-tid="welcome-eyebrow"
+      >
+        First run
+      </p>
+      <h1
+        class="welcome__title"
+        data-tid="page-title"
+      >
+        Your first print hangs from here.
+      </h1>
+      <p class="welcome__lead">
+        Control finds M1 printers on this network by itself. No account needed.
+      </p>
 
-    <div class="rows welcome__ways">
-      <div class="row">
-        <span class="row__icon row__icon--accent"><frame-icon name="plus" /></span>
-        <div class="row__text">
-          <span class="row__title">Set up a new printer</span>
-          <span class="row__sub welcome__wrap">
-            Turn it on. It makes a Wi-Fi called <span class="mono">Muon-</span> and its name. Join that Wi-Fi and
-            setup opens.<template v-if="bluetoothSearch"> Or find it nearby over Bluetooth.</template>
-          </span>
+      <section
+        class="welcome__panel"
+        data-tid="welcome-discovery"
+      >
+        <div class="welcome__panel-head">
+          <span
+            class="welcome__radar"
+            aria-hidden="true"
+          ><frame-icon name="radar" /></span>
+          <div class="welcome__panel-text">
+            <span
+              class="welcome__panel-title"
+              aria-live="polite"
+            >{{ searching ? 'Looking for M1 printers on this network…' : 'Nothing found on this network yet.' }}</span>
+            <span
+              class="welcome__panel-meta mono"
+              data-tid="welcome-mdns"
+            ><span aria-live="polite">mDNS · {{ found.length }} found</span> · {{ elapsed }} s<template v-if="network"> · {{ network }}</template></span>
+          </div>
+          <button
+            v-if="!found.length"
+            type="button"
+            class="welcome__again"
+            data-tid="search-again"
+            :disabled="searching || scanning"
+            @click="searchAgain"
+          >
+            Search again
+          </button>
         </div>
-        <button
-          v-if="bluetoothSearch"
-          type="button"
-          class="btn btn--primary btn--sm"
-          data-tid="look-nearby"
-          @click="$emit('look-nearby')"
+
+        <ul
+          v-if="found.length"
+          class="welcome__found"
         >
-          {{ bluetoothOff ? 'Turn on Bluetooth search' : 'Look nearby' }}
-        </button>
-      </div>
-      <p
-        v-if="!bluetoothSearch"
-        class="welcome__bt-note"
-        data-tid="bluetooth-unavailable"
-      >
-        <bluetooth-why-text :why="bluetoothWhy" />
-      </p>
-      <p
-        v-else-if="bluetoothOff"
-        class="welcome__bt-note"
-        data-tid="bluetooth-off"
-      >
-        <bluetooth-why-text :why="bluetoothWhy" />
-      </p>
-      <div class="row">
-        <span class="row__icon"><frame-icon name="search" /></span>
-        <div class="row__text">
-          <span class="row__title">Add one by its address</span>
-          <span class="row__sub welcome__wrap">It is on the printer's screen, such as muon-boxwood-367a.local or 192.168.1.20.</span>
-        </div>
+          <li
+            v-for="tile in found"
+            :key="tile.key"
+            class="welcome__printer"
+            data-tid="welcome-found"
+          >
+            <span
+              class="welcome__thumb"
+              aria-hidden="true"
+            ><frame-icon name="printer" /></span>
+            <div class="welcome__printer-text">
+              <span class="welcome__printer-name">{{ tile.name }}</span>
+              <span class="welcome__printer-sub">answered {{ ago(tile.key) }}<template v-if="tile.entry.host"> · {{ tile.entry.host }}</template></span>
+            </div>
+            <span
+              v-if="tile.entry.lan || tile.entry.host"
+              class="welcome__badge"
+              data-tid="welcome-wifi"
+            >
+              <frame-icon
+                name="wifi"
+                small
+              />Wi-Fi
+            </span>
+            <button
+              type="button"
+              class="cbtn cbtn--primary welcome__add"
+              data-tid="welcome-add"
+              :aria-label="`Add ${tile.name}`"
+              @click="$emit('add', tile)"
+            >
+              Add
+            </button>
+          </li>
+        </ul>
+        <!-- What the page can open as it is, in the standard found list of the printers page. -->
+        <slot name="found-list" />
+        <scan-results />
+      </section>
+
+      <slot name="hint" />
+
+      <div class="welcome__pills">
         <button
           type="button"
-          class="btn btn--sm"
+          class="welcome__pill"
           data-tid="enter-address"
           @click="$emit('address')"
         >
-          Add by address
+          <frame-icon
+            name="globe"
+            small
+          />Add by address
+        </button>
+        <button
+          v-if="bluetoothSearch"
+          type="button"
+          class="welcome__pill"
+          data-tid="look-nearby"
+          @click="$emit('look-nearby')"
+        >
+          <frame-icon
+            name="bluetooth"
+            small
+          />Use Bluetooth (Nearby)
+        </button>
+        <router-link
+          v-if="newPrinterPath"
+          :to="newPrinterPath"
+          class="welcome__pill"
+          data-tid="set-up-new-printer"
+        >
+          <frame-icon
+            name="plus"
+            small
+          />Set up a new printer
+        </router-link>
+        <button
+          v-else
+          type="button"
+          class="welcome__pill"
+          data-tid="set-up-new-printer"
+          :aria-expanded="hotspotHint"
+          @click="hotspotHint = !hotspotHint"
+        >
+          <frame-icon
+            name="plus"
+            small
+          />Set up a new printer
         </button>
       </div>
-      <div
-        v-if="!signedIn"
-        class="row"
+
+      <p
+        v-if="hotspotHint && !newPrinterPath"
+        class="welcome__note"
+        data-tid="set-up-hint"
       >
-        <span class="row__icon"><frame-icon name="cloud" /></span>
-        <div class="row__text">
-          <span class="row__title">Sign in to reach your printers from anywhere</span>
-          <span class="row__sub welcome__wrap">Optional. You don't need an account to print on this network.</span>
-        </div>
+        Turn it on. It makes a Wi-Fi called <span class="mono">Muon-</span> and its name. Join that Wi-Fi and setup opens.
+      </p>
+      <p
+        v-if="!bluetoothSearch || bluetoothOff"
+        class="welcome__note"
+        :data-tid="bluetoothSearch ? 'bluetooth-off' : 'bluetooth-unavailable'"
+      >
+        <bluetooth-why-text :why="bluetoothWhy" />
+      </p>
+
+      <!-- TODO(#613): the "Don't see your printer?" link (DontSeePrinterLink.vue) goes in this slot. -->
+      <div class="welcome__dont-see">
+        <slot name="dont-see" />
+      </div>
+
+      <p
+        v-if="!signedIn"
+        class="welcome__signin"
+        data-tid="welcome-signin-note"
+      >
+        Printers on other networks appear when you sign in ·
         <button
           type="button"
-          class="btn btn--sm"
+          class="welcome__link"
           data-tid="sign-in"
           @click="$emit('sign-in')"
         >
           Sign in
         </button>
-      </div>
+      </p>
+      <p
+        v-if="blockedByPage"
+        class="welcome__note"
+        data-tid="blocked-by-page"
+      >
+        This browser won't let this page reach printers by their IP address, because the page was opened by
+        name. Add a printer by its name instead, as shown on its screen, such as muon-walnut-8987.
+      </p>
     </div>
-    <p
-      v-if="blockedByPage"
-      class="note"
-      data-tid="blocked-by-page"
-    >
-      This browser won't let this page reach printers by their IP address, because the page was opened by
-      name. Add a printer by its name instead, as shown on its screen, such as muon-walnut-8987.
-    </p>
   </section>
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator'
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import BluetoothWhyText from './BluetoothWhyText.vue'
 import ScanResults from './ScanResults.vue'
 import type { BluetoothWhy } from '@/services/muon-ble/unavailable'
+import type { PrinterTile } from '@/services/printers-page/model'
+
+const ART = new URL('../../assets/m1/first-run.webp', import.meta.url).href
 
 /**
- * Deterministic triangular lattice of hanging threads anchored to the top plate
- * line (V3-SPEC §0.1, §0.3, §1.6). Pure stencil lines, no fills or gradients.
- */
-function buildLatticeLines (): string[] {
-  const lines: string[] = []
-  const count = 32
-  const width = 640
-  const stepX = width / (count + 1)
-  const stepY = 24
-  for (let i = 0; i < count; i++) {
-    const baseX = (i + 1) * stepX
-    const hops = 2 + ((i * 7 + 3) % 5)
-    let x = baseX
-    let y = 0
-    const pts: string[] = [`${x.toFixed(1)},0`]
-    for (let h = 1; h <= hops; h++) {
-      const dir = ((i + h) % 2 === 0 ? 1 : -1) * (stepX * 0.45)
-      x = Math.max(8, Math.min(width - 8, x + dir))
-      y = Math.min(138, h * stepY)
-      pts.push(`${x.toFixed(1)},${y.toFixed(1)}`)
-    }
-    lines.push(pts.join(' '))
-  }
-  return lines
-}
-
-const LATTICE_LINES = buildLatticeLines()
-
-/**
- * The empty state (V3-SPEC §1.6): the art panel's lattice hanging from the
- * plate line, "Add your first printer", "Find printers on this network", and
- * the ways to reach a printer.
+ * The first run (storyboard v3, frame 2.11): the headline, a live discovery
+ * panel where printers appear as they answer mDNS (each with a Wi-Fi badge and
+ * Add), the quieter ways in, the sign-in note, and the M1 still filling the
+ * right 56% of the page. On a phone it is one column with the still above.
  */
 @Component({ components: { BluetoothWhyText, ScanResults } })
 export default class PrintersWelcome extends Vue {
-  readonly latticeLines = LATTICE_LINES
+  readonly art = ART
+
   @Prop({ type: Boolean })
   readonly signedIn?: boolean
 
@@ -222,6 +240,10 @@ export default class PrintersWelcome extends Vue {
 
   @Prop({ type: String, default: '' })
   readonly network!: string
+
+  /** Printers found on this network that are not yours yet, as they answer. */
+  @Prop({ type: Array, default: () => [] })
+  readonly found!: PrinterTile[]
 
   @Prop({ type: Boolean })
   readonly bluetoothSearch?: boolean
@@ -236,110 +258,300 @@ export default class PrintersWelcome extends Vue {
   @Prop({ type: Boolean })
   readonly blockedByPage?: boolean
 
-  /** A scan is running (KAN-5409). */
+  @Prop({ type: Boolean })
+  readonly phone?: boolean
+
+  /** A scan is running (KAN-5409): Search again runs every source, so it waits. */
   @Prop({ type: Boolean })
   readonly scanning?: boolean
+
+  hotspotHint = false
+  /** Seconds since the search began, for "mDNS · 2 found · 4 s". */
+  elapsed = 0
+  private now = Date.now()
+  private startedAt = Date.now()
+  private firstSeen: Record<string, number> = {}
+  private timer: ReturnType<typeof setInterval> | null = null
+
+  /** A new printer found: set it up on its own page (#676's route, linked by path). */
+  get newPrinterPath (): string | null {
+    const tile = this.found.find(t => t.entry.row?.action === 'set-up' && t.suffix)
+    return tile ? `/printers/new/${encodeURIComponent((tile.suffix as string).toLowerCase())}` : null
+  }
+
+  /** Search again: the clock starts over, and every source is searched. */
+  searchAgain () {
+    this.startedAt = Date.now()
+    this.elapsed = 0
+    this.$emit('scan')
+  }
+
+  ago (key: string): string {
+    const s = Math.max(0, Math.floor((this.now - (this.firstSeen[key] ?? this.now)) / 1000))
+    return s < 2 ? 'just now' : `${s} s ago`
+  }
+
+  @Watch('found', { immediate: true })
+  onFound (found: PrinterTile[]) {
+    for (const t of found) {
+      if (!(t.key in this.firstSeen)) this.$set(this.firstSeen, t.key, Date.now())
+    }
+  }
+
+  mounted () {
+    this.timer = setInterval(() => {
+      this.now = Date.now()
+      if (this.searching) this.elapsed = Math.floor((this.now - this.startedAt) / 1000)
+    }, 1000)
+  }
+
+  beforeDestroy () {
+    if (this.timer) clearInterval(this.timer)
+  }
 }
 </script>
 
 <style lang="scss" scoped>
   .welcome {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 14px;
-    max-width: 640px;
-    margin: 0 auto;
-    padding-top: 16px;
-    text-align: center;
+    position: relative;
+    min-height: calc(100vh - 120px);
   }
 
-  // Inverse customer-register art panel (§0.1): light paper in dark mode, dark ink in light mode.
+  // Edge to edge and top to bottom of the screen; the bar keeps its own background.
   .welcome__art {
-    width: 100%;
-    height: 148px;
-    overflow: hidden;
-    border-radius: 14px;
-    background: #eef3f2;
-    color: #1e7f79;
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 0;
+    width: 56%;
+    pointer-events: none;
   }
 
-  .theme--light .welcome__art {
-    background: #0d1716;
-    color: #80d6d1;
-  }
-
-  .welcome__lattice {
+  .welcome__still {
     display: block;
     width: 100%;
     height: 100%;
+    // The frame shows the whole printer, centred in the column (the PNG wins over the caption's cover).
+    object-fit: contain;
+    object-position: center;
   }
 
-  .welcome__plate {
-    stroke: currentColor;
-    stroke-width: 1;
-    stroke-opacity: 0.6;
-  }
-
-  .welcome__thread {
-    stroke: currentColor;
-    stroke-width: 1;
-    stroke-opacity: 0.55;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-
-  .welcome__actions {
+  .welcome__col {
+    position: relative;
+    z-index: 1;
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 44%;
+    max-width: 540px;
+    min-width: 360px;
+    padding: 40px 0 32px 4px;
+  }
+
+  .welcome__eyebrow {
+    margin: 0 0 8px;
+    color: var(--m3d-accent-text, var(--m3d-accent));
+    font-size: 12px;
+    font-weight: 600;
   }
 
   .welcome__title {
     margin: 0;
-    font-size: 22px;
+    font-size: 32px;
     font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1.12;
   }
 
   .welcome__lead {
-    margin: 0;
+    margin: 14px 0 24px;
     color: var(--m3d-text-muted);
-    font-size: 15px;
+    font-size: 16px;
+    line-height: 1.45;
   }
 
-  .welcome__search {
+  .welcome__panel {
+    width: 100%;
+    margin-bottom: 20px;
+  }
+
+  .welcome__panel-head {
     display: flex;
     align-items: center;
-    gap: 12px;
-    width: 100%;
-    padding: 12px 14px;
-    border-radius: 14px;
-    background: var(--m3d-surface-2);
-    color: var(--m3d-text-muted);
-    text-align: left;
+    gap: 14px;
+    padding: 8px 0 14px;
   }
 
-  .welcome__search-text {
+  .welcome__radar {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    color: var(--m3d-accent-text, var(--m3d-accent));
+  }
+
+  .welcome__panel-text {
+    display: flex;
     flex: 1 1 0;
+    flex-direction: column;
+    gap: 2px;
     min-width: 0;
+  }
+
+  .welcome__panel-title {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .welcome__panel-meta {
+    color: var(--m3d-text-muted);
+    font-size: 12px;
+  }
+
+  .welcome__again,
+  .welcome__link {
+    padding: 0;
+    background: none;
+    color: var(--m3d-accent-text, var(--m3d-accent));
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+  }
+
+  .welcome__found {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .welcome__printer {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 0;
+    border-top: 1px solid var(--m3d-border);
+  }
+
+  .welcome__thumb {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--m3d-surface-2);
+    color: var(--m3d-text-muted);
+  }
+
+  .welcome__printer-text {
+    display: flex;
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .welcome__printer-name {
+    overflow: hidden;
+    font-size: 15px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .welcome__printer-sub {
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+  }
+
+  .welcome__badge {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    background: var(--m3d-surface-2);
     color: var(--m3d-text);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  // Colours come from the shared .cbtn--primary (text on teal), not from here.
+  .welcome__add {
+    min-width: 54px;
+    height: 36px;
+  }
+
+  .welcome__pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+
+  .welcome__pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: var(--m3d-surface-2);
+    box-shadow: inset 0 0 0 1px var(--m3d-border);
+    color: var(--m3d-text);
+    font-size: 14px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+
+  }
+
+  .welcome__note {
+    margin: 0 0 14px;
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+
+  .welcome__dont-see {
+    margin-bottom: 18px;
+  }
+
+  .welcome__signin {
+    margin: 0;
+    color: var(--m3d-text-muted);
     font-size: 14px;
   }
 
-  .welcome__ways {
-    width: 100%;
-    text-align: left;
-  }
+  // One column on a phone: the still sits above the copy, short, not behind it.
+  .welcome--phone {
+    min-height: 0;
 
-  .welcome__wrap {
-    white-space: normal;
-  }
-  .welcome__bt-note {
-    margin: 0;
-    padding: 0 14px;
-    color: var(--m3d-text-muted);
-    font-size: 13px;
+    .welcome__art {
+      position: static;
+      width: 100%;
+      height: 220px;
+      margin-bottom: 8px;
+    }
+
+    .welcome__still {
+      object-fit: contain;
+    }
+
+    .welcome__col {
+      width: 100%;
+      max-width: none;
+      min-width: 0;
+      padding: 8px 0 24px;
+    }
+
+    .welcome__title {
+      font-size: 26px;
+    }
   }
 </style>

@@ -10,7 +10,7 @@
  * Desktop 1440x900 and phone 390x844.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, useBluetoothNearby } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { OPEN_PRINTER, pairEvents, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
 import { DEFAULT_RELAY_URL, RELAY_CACHE_KEY } from '../../src/services/muon-cloud/relay'
@@ -30,7 +30,7 @@ async function offlineNearby (page: Page, cachedRelay?: string) {
   // A reload with the cloud gone: the page keeps nothing of the console in memory.
   await page.reload()
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
   await setPairingGate(page, true)
 }
@@ -100,7 +100,7 @@ test.describe('signed in, browser Offline: Search nearby then Connect over Bluet
       await ready(page)
       expect(await page.evaluate(() => navigator.onLine)).toBe(false)
       await setPairingGate(page, true)
-      await page.getByRole('button', { name: 'Look nearby' }).click()
+      await useBluetoothNearby(page)
       const row = page.getByTestId('found-list')
       await expect(row).toBeVisible()
       // The printer's own word on whether it is set up decides. A missing answer is never "new".

@@ -96,11 +96,26 @@ test.describe('signed in', () => {
     await page.route(`${CONSOLE}/**`, route => route.abort('internetdisconnected'))
     await page.route('https://relay.*/**', route => route.abort('internetdisconnected'))
 
-    await page.getByTestId('scan-printers').click()
+    // No printers: the first run's discovery panel is the way in (frame 2.11).
+    await page.getByTestId('printers-welcome').getByTestId('search-again').click()
 
     await expect(page.getByTestId('scan-cloud-skipped')).toContainText("Couldn't reach the Muon3D service")
     await expect(page.getByTestId('scan-bluetooth-found')).toContainText('Found over Bluetooth')
     await expect(page.getByTestId('scan-secure')).toHaveCount(0)
+  })
+
+  test('with a printer on the account and no internet, the page Scan button does the same', async ({ page }) => {
+    await useNearbyPrinters(page, OPEN_PRINTER)
+    await mockConsole(page, [cloudPrinter('p-sloe', 'Sloe b26d', SLOE_NAME)], [])
+    await page.goto('/')
+    await ready(page)
+    await page.route(`${CONSOLE}/**`, route => route.abort('internetdisconnected'))
+    await page.route('https://relay.*/**', route => route.abort('internetdisconnected'))
+
+    await page.getByTestId('scan-printers').click()
+
+    await expect(page.getByTestId('scan-cloud-skipped')).toContainText("Couldn't reach the Muon3D service")
+    await expect(page.getByTestId('scan-bluetooth-found')).toContainText('Found over Bluetooth')
   })
 })
 

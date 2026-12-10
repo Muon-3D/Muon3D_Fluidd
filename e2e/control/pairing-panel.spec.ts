@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, useBluetoothNearby } from '../fixtures'
 import { NOT_PAIRED_HERE, PANEL_CODE, COMPARE, answerAtPrinter, pairedHere, pairEvents, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
 
 test.use({ serviceWorkers: 'block' })
@@ -8,7 +8,7 @@ async function nearby (page: Page, approval = false) {
   await useNearbyPrinters(page, NOT_PAIRED_HERE, { advertise: true, panel: true, approval })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
   await setPairingGate(page, true)
 }

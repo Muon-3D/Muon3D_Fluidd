@@ -43,13 +43,15 @@
       :signed-in="!!account"
       :searching="searching"
       :network="scanNetwork || ''"
+      :found="page.found"
+      :phone="isMobileViewport"
       :bluetooth-search="bluetoothSearch"
       :bluetooth-off="bluetoothOff"
       :bluetooth-why="bluetoothWhy"
       :blocked-by-page="!!blockedByPage"
       :scanning="scanBusy"
-      @rescan="rescan"
       @scan="onScan"
+      @add="onWelcomeAdd"
       @look-nearby="onLookNearby"
       @address="instanceDialogOpen = true"
       @sign-in="accountDialog = true"
@@ -63,6 +65,46 @@
           @sign-in="accountDialog = true"
           @address="instanceDialogOpen = true"
         />
+      </template>
+      <template
+        v-if="welcomeOpenable.length"
+        #found-list
+      >
+        <printers-section
+          v-if="homeGrid && homeCards"
+          title="Other printers on your network"
+          :count="welcomeOpenable.length"
+          data-tid="found"
+        >
+          <div :class="`printers__grid printers__grid--${tileVariant}`">
+            <home-card
+              v-for="tile in welcomeOpenable"
+              :key="tile.key"
+              v-bind="cardPropsFor(tile)"
+              @action="onCardAction(tile, $event)"
+            />
+          </div>
+        </printers-section>
+        <printer-bench
+          v-else
+          bench-id="found"
+          kind="door"
+          title="Other printers on your network"
+          caption="Not on your account. Open one to use it, or add it to your account."
+          :tiles="welcomeOpenable"
+          :searching="searching"
+          data-tid="found"
+        >
+          <bench-printer
+            v-for="tile in welcomeOpenable"
+            :key="tile.key"
+            :tile="tile"
+            :actions="benchActionsByKey[tile.key]"
+            found
+            :draw-on="drawOn"
+            @action="onFoundRow(tile, $event)"
+          />
+        </printer-bench>
       </template>
     </printers-welcome>
 
@@ -649,6 +691,7 @@ function readView (): View {
     PrintersSection,
     PrinterBench,
     BenchPrinter,
+    HomeCard: () => import('@/components/printers/HomeCard.vue'),
     PrintersWelcome,
     NearbyEmptyHint,
     ScanResults,
@@ -1000,9 +1043,20 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return discoveryState.cloud.length
   }
 
-  /** Nothing saved, linked or found, signed in or not: the empty state helps find the first printer. */
+  /** Nothing saved or linked, signed in or not: the first run (frame 2.11) shows, with what has answered so far. */
   get showWelcome (): boolean {
-    return this.page.welcome || (!this.page.counts.printers && !this.page.found.length)
+    const { page } = this
+    if (page.welcome) return true
+    if (page.counts.printers) return false
+    // A found printer that is printing, or one the first run cannot add (it is someone else's, say),
+    // keeps the printers page, with its bench of what was found. So does one heard over Bluetooth: its
+    // routes (Connect locally, Connect over Bluetooth, Pair over Bluetooth) live in the found list, not in Add.
+    return !page.printingNow.length && page.found.every(t => !t.entry.nearby && (t.entry.row?.action === 'open' || t.entry.row?.action === 'set-up'))
+  }
+
+  /** What the first run lists in the standard found list: the finds that open as they are, with their real state. */
+  get welcomeOpenable (): PrinterTile[] {
+    return this.page.found.filter(t => t.entry.row?.action === 'open')
   }
 
   /** Printing and paused printers lead the page, and stay in their groups too, with their menu and drag. */

@@ -4,7 +4,7 @@
  * signed out. The radio and the wasm client are faked (e2e/fakes/blePair.ts).
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, useBluetoothNearby } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { OPEN_PRINTER, pairEvents, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
 
@@ -56,7 +56,7 @@ test('signed out and offline, once a printer is listed the header button connect
   await page.route('https://relay.*/**', route => route.abort('internetdisconnected'))
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
   await setPairingGate(page, true)
   await press(page)

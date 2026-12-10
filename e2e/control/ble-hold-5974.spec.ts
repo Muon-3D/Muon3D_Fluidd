@@ -7,7 +7,7 @@
  * recognised with no new chooser; then the link drops and Control stops saying it is connected.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready, goToAllPrinters } from '../fixtures'
+import { test, expect, ready, goToAllPrinters, useBluetoothNearby } from '../fixtures'
 import { OPEN_PRINTER, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
 
 const alder = (page: Page) => page.getByTestId('found-list').locator('.row').filter({ hasText: 'Alder' }).first()
@@ -18,7 +18,7 @@ async function connectAlder (page: Page) {
   await useNearbyPrinters(page, OPEN_PRINTER, { advertise: true })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
   await setPairingGate(page, true)
   await page.getByRole('button', { name: 'Pair over Bluetooth', exact: true }).click()
