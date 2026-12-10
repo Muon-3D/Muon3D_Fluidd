@@ -3,8 +3,8 @@
  * against the accounts issuer, from Control at control.muon3d.com. Same client (`fluidd`), same scopes, same
  * redirect URI (the page's root) as the console's own central login; no `openid` scope and so no nonce.
  *
- * Behind a build-time flag that is OFF unless `VITE_CONTROL_ACCOUNTS_SIGNIN` is exactly "true", and then only
- * on exactly https://control.muon3d.com. On a printer's own address, on app.muon3d.com, on any other origin, the
+ * ON by default (KAN-9664: Control keeps no sign-in or account pages of its own). `VITE_CONTROL_ACCOUNTS_SIGNIN`
+ * set to exactly "false" at build time is the emergency off-switch. Only on exactly https://control.muon3d.com. On a printer's own address, on app.muon3d.com, on any other origin, the
  * flag is ignored and today's path runs unchanged (the Army units' printer-served Control must never change).
  * The one other origin is an e2e test's, named at build time by `VITE_CONTROL_ACCOUNTS_E2E_ORIGIN`, which no
  * production build sets.
@@ -19,7 +19,7 @@ function e2eOrigin (): string {
 }
 
 export function accountsSignInEnabled (location: Pick<Location, 'origin' | 'protocol' | 'hostname'> = window.location): boolean {
-  if (import.meta.env.VITE_CONTROL_ACCOUNTS_SIGNIN !== 'true') return false
+  if (import.meta.env.VITE_CONTROL_ACCOUNTS_SIGNIN === 'false') return false
   if (isPrinterSecureOrigin(location)) return false
   if (location.origin === CONTROL_ORIGIN) return true
   const e2e = e2eOrigin()
