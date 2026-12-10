@@ -35,7 +35,8 @@ describe("a printer's pages", () => {
     ['/boxwood-367a/camera/front', 'Camera'],
     ['/boxwood-367a/camera', 'Camera'],
     ['/workshop-one-367a/history', 'History'],
-    ['/p-printer-a1b2/system', 'System']
+    ['/p-printer-a1b2/system', 'System'],
+    ['/boxwood-367a/connection', 'Connection']
   ])('%s is %s, for that printer', (path, name) => {
     const route = router.resolve(path).route
     expect(route.name).toBe(name)
