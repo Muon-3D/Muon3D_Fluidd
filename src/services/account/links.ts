@@ -33,6 +33,15 @@ const SECTION_PATH: Record<string, string> = {
 /** Sections with no page on the accounts host: they stay in Control even when cut over. */
 const CONTROL_ONLY_SECTIONS = new Set(['tokens', 'library', 'plan'])
 
+/**
+ * Whether `/account/<section>` is a page only Control has, so the cut-over must not redirect it (KAN-9756).
+ * `appearance` is one: the accounts host sends it back to Control, so redirecting it would loop.
+ */
+export function accountSectionStaysInControl (section?: string): boolean {
+  const key = (section ?? '').trim().toLowerCase()
+  return key === 'appearance' || CONTROL_ONLY_SECTIONS.has(key)
+}
+
 function mappedSuffix (section?: string): string {
   const key = (section ?? '').trim().toLowerCase()
   if (Object.prototype.hasOwnProperty.call(SECTION_PATH, key)) return SECTION_PATH[key]

@@ -56,6 +56,32 @@ describe('the routes redirect on control.muon3d.com', () => {
     expect(next).toHaveBeenCalledWith(false)
   })
 
+  // KAN-9756: every /account/* path and where it ends up. 'stays' means Control's own page: never a dead end on accounts.
+  it.each([
+    ['/account', 'https://accounts.muon3d.com/account'],
+    ['/account/profile', 'https://accounts.muon3d.com/account/profile'],
+    ['/account/security', 'https://accounts.muon3d.com/account/security'],
+    ['/account/sessions', 'https://accounts.muon3d.com/account/sessions'],
+    ['/account/apps', 'https://accounts.muon3d.com/account/apps'],
+    ['/account/printers', 'https://accounts.muon3d.com/account/printers'],
+    ['/account/privacy', 'https://accounts.muon3d.com/account/privacy'],
+    ['/account/notifications', 'https://accounts.muon3d.com/account/notifications'],
+    ['/account/tokens', 'stays'],
+    ['/account/library', 'stays'],
+    ['/account/plan', 'stays'],
+    ['/account/appearance', 'stays']
+  ])('%s -> %s', (path, target) => {
+    const next = vi.fn()
+    guardOf(path)(router.resolve(path).route, {}, next)
+    if (target === 'stays') {
+      expect(window.location.replace).not.toHaveBeenCalled()
+      expect(next).toHaveBeenCalledWith()
+    } else {
+      expect(window.location.replace).toHaveBeenCalledWith(target)
+      expect(next).toHaveBeenCalledWith(false)
+    }
+  })
+
   it.each([
     ['/account/verify-email?token=T1', 'https://accounts.muon3d.com/verify-email#token=T1'],
     ['/account/reset-password?token=T2', 'https://accounts.muon3d.com/reset-password#token=T2']

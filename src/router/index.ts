@@ -9,7 +9,7 @@ import { handleStaleChunk } from '@/util/asset-recovery'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { ADMIN_URL, accountsEmailLinkUrl, accountsSectionRedirectUrl } from '@/services/account/links'
+import { ADMIN_URL, accountSectionStaysInControl, accountsEmailLinkUrl, accountsSectionRedirectUrl } from '@/services/account/links'
 import { accountsOrigin, accountsSignInEnabled } from '@/services/muon-cloud/accounts'
 import { safeContinue, safeReturnToQuery, startCentralSignIn } from '@/services/muon-cloud/centralLogin'
 import Updating from '@/views/Updating.vue'
@@ -472,6 +472,8 @@ const routes: Array<RouteConfig> = [
       // KAN-9664: Control has no account pages of its own; the accounts host serves them all.
       // A printer's own Control (the flag is ignored there) keeps today's page.
       if (!accountsSignInEnabled()) return next()
+      // KAN-9756: tokens, library, plan and appearance have no page on the accounts host; they stay here.
+      if (accountSectionStaysInControl(to.params.section)) return next()
       window.location.replace(accountsSectionRedirectUrl(to.params.section))
       next(false)
     },
