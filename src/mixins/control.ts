@@ -38,6 +38,7 @@ import { EventBus } from '@/eventBus'
 import type { LoadedFilament } from '@/services/jobs/model'
 import { fastPercent, materialMaxFlow, peakFlow, speedChoices, type SpeedChoice } from '@/services/control/speed'
 import type { Move } from '@/store/gcodePreview/types'
+import { bluetoothSettings } from '@/services/muon-ble/lean-subscribe'
 
 /**
  * Ticks when a hand move starts and when its own-motion window ends
@@ -519,6 +520,8 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
   get noGo (): NoGoConfig | null | 'invalid' {
     const settings = this.$store.state.printer.printer.configfile?.settings
     if (!settings || !Object.keys(settings).length) return 'invalid'
+    // Over Bluetooth the printer's settings arrive after it is ready: until then these are defaults (KAN-9668).
+    if (bluetoothSettings.pending) return 'invalid'
     return readNoGo(settings.bed_mesh)
   }
 

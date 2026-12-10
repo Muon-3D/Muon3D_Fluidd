@@ -13,6 +13,7 @@ const { actions } = await import('../actions')
 const { mutations } = await import('../mutations')
 const { defaultState } = await import('../state')
 const { SocketActions } = await import('@/api/socketActions')
+const { bluetoothSettings } = await import('@/services/muon-ble/lean-subscribe')
 
 Vue.use(Vuex)
 
@@ -51,6 +52,7 @@ describe('the printer store over Bluetooth (KAN-9668)', () => {
     carrying.value = false
     vi.restoreAllMocks()
     get.mockReset()
+    bluetoothSettings.pending = false
   })
 
   it('subscribes to everything when Bluetooth is not carrying the printer', async () => {
@@ -84,5 +86,67 @@ describe('the printer store over Bluetooth (KAN-9668)', () => {
     expect(store.state.printer.printer.configfile.settings).toEqual({ printer: { kinematics: 'corexy' } })
     expect(onGcodeHelp).toHaveBeenCalledWith(expect.anything(), { G28: 'Home' })
     expect(initTempStore).toHaveBeenCalledWith(expect.anything(), { heater_bed: { temperatures: [] } })
+  })
+
+  it('holds the no-go guard closed until the printer settings land over HTTP', async () => {
+    carrying.value = true
+    let releaseHeavy: () => void = () => {}
+    get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/printer/objects/query?configfile')) await new Promise<void>(resolve => { releaseHeavy = resolve })
+      return { data: answer(path) }
+    })
+    vi.spyOn(SocketActions, 'printerObjectsSubscribe').mockResolvedValue(undefined)
+    vi.spyOn(SocketActions, 'serverGcodeStore').mockResolvedValue(undefined)
+    const { store } = fixture()
+
+    await store.dispatch('printer/onPrinterObjectsList', { objects: OBJECTS })
+    expect(bluetoothSettings.pending).toBe(true)
+    const subscribed = store.dispatch('printer/onPrinterObjectsSubscribe', { status: {} })
+    await vi.waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringContaining('configfile=config,settings'), expect.anything()))
+    expect(bluetoothSettings.pending).toBe(true)
+    releaseHeavy()
+    await subscribed
+    expect(bluetoothSettings.pending).toBe(false)
+  })
+
+  it('keeps the guard closed when the settings never arrive', async () => {
+    carrying.value = true
+    get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/printer/objects/query?configfile')) throw new Error('stalled')
+      return { data: answer(path) }
+    })
+    vi.spyOn(SocketActions, 'printerObjectsSubscribe').mockResolvedValue(undefined)
+    vi.spyOn(SocketActions, 'serverGcodeStore').mockResolvedValue(undefined)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const { store } = fixture()
+    await store.dispatch('printer/onPrinterObjectsList', { objects: OBJECTS })
+    const subscribed = store.dispatch('printer/onPrinterObjectsSubscribe', { status: {} })
+    await vi.runAllTimersAsync()
+    await subscribed
+    vi.useRealTimers()
+    expect(bluetoothSettings.pending).toBe(true)
+  })
+
+  it('drops a lean subscribe whose socket a newer one replaced, so the newer route keeps its own', async () => {
+    carrying.value = true
+    let releaseShape: () => void = () => {}
+    get.mockImplementation(async (path: string) => {
+      if (path.startsWith('/printer/objects/query?toolhead')) await new Promise<void>(resolve => { releaseShape = resolve })
+      return { data: answer(path) }
+    })
+    const subscribe = vi.spyOn(SocketActions, 'printerObjectsSubscribe').mockResolvedValue(undefined)
+    const { store } = fixture()
+
+    const overBluetooth = store.dispatch('printer/onPrinterObjectsList', { objects: OBJECTS })
+    await vi.waitFor(() => expect(get).toHaveBeenCalled())
+    // The route moves to the LAN while the shape query is out: that socket subscribes in full.
+    carrying.value = false
+    await store.dispatch('printer/onPrinterObjectsList', { objects: OBJECTS })
+    releaseShape()
+    await overBluetooth
+
+    expect(subscribe).toHaveBeenCalledTimes(1)
+    expect(subscribe).toHaveBeenCalledWith(Object.fromEntries(OBJECTS.map(o => [o, null])))
+    expect(bluetoothSettings.pending).toBe(false)
   })
 })

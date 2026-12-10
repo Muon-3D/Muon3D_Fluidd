@@ -24,6 +24,16 @@
  * first answer from ~330 KB to a few KB.
  */
 
+import Vue from 'vue'
+
+/**
+ * Over Bluetooth, configfile's settings come after the subscription, over HTTP. Until they have,
+ * the settings in the store are the defaults, not this printer's: the no-go regions Control
+ * guards the head with are unknown, so it allows only raising the head (src/mixins/control.ts).
+ * Stays pending if the fetch never lands: unknown is the safe answer.
+ */
+export const bluetoothSettings = Vue.observable({ pending: false })
+
 /** Objects left out whole: only diagnostics pages read them. */
 export const BLUETOOTH_SKIPPED = new Set(['system_stats', 'tmc_driver_monitor'])
 
