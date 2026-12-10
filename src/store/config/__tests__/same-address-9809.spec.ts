@@ -1,0 +1,73 @@
+import { afterEach, describe, expect, it } from 'vitest'
+import { defaultState } from '../state'
+import { mutations } from '../mutations'
+import type { InitConfig, InstanceConfig } from '../types'
+
+// KAN-9809: saved printers were found by address alone, so two printers saved at one address (two laptop hotspots both
+// hand out 192.168.137.x) were one printer to the store: opening Smew renamed Newt's entry, and removing Smew removed Newt.
+const NEWT = '1b2c3d4e'.repeat(8)
+const SMEW = '9f8e7d6c'.repeat(8)
+const AT = 'http://192.168.137.5'
+
+const saved = (name: string, endpointId?: string, active = false): InstanceConfig =>
+  ({ name, apiUrl: AT, socketUrl: 'ws://192.168.137.5/websocket', active, ...(endpointId ? { endpointId } : {}) })
+
+function stateWith (instances: InstanceConfig[]) {
+  const state = defaultState()
+  state.instances = instances
+  state.uiSettings = { ...state.uiSettings, general: { ...state.uiSettings.general, instanceName: 'Smew 9F8E' } }
+  localStorage.setItem('appInstances', JSON.stringify(instances))
+  return state
+}
+
+afterEach(() => { localStorage.clear() })
+
+describe('setInitInstances with two printers saved at one address', () => {
+  it('marks and names the one that opened, by its id, and leaves the other alone', () => {
+    const state = stateWith([saved('Newt EAD9', NEWT, true), saved('Smew 9F8E', SMEW)])
+    mutations.setInitInstances(state, { apiConfig: { ...saved('x', SMEW) } } as unknown as InitConfig)
+    expect(state.instances.map(i => [i.name, i.active])).toEqual([['Newt EAD9', false], ['Smew 9F8E', true]])
+  })
+
+  it('adds the printer as its own entry when every entry at that address is another printer', () => {
+    const state = stateWith([saved('Newt EAD9', NEWT, true)])
+    mutations.setInitInstances(state, { apiConfig: { ...saved('x', SMEW) } } as unknown as InitConfig)
+    expect(state.instances.map(i => [i.name, i.endpointId, i.active])).toEqual([['Newt EAD9', NEWT, false], ['Smew 9F8E', SMEW, true]])
+  })
+
+  it('still finds an entry by address when it opens with no id to go by', () => {
+    const state = stateWith([saved('old', undefined, false)])
+    mutations.setInitInstances(state, { apiConfig: { apiUrl: AT, socketUrl: 'ws://192.168.137.5/websocket' } } as unknown as InitConfig)
+    expect(state.instances).toHaveLength(1)
+    expect(state.instances[0].active).toBe(true)
+  })
+})
+
+describe('setUpdateInstanceName and setRemoveInstance with two printers saved at one address', () => {
+  it('update touches only the entry whose id it names', () => {
+    const state = stateWith([saved('Newt EAD9', NEWT), saved('Smew 9F8E', SMEW)])
+    mutations.setUpdateInstanceName(state, { apiUrl: AT, sameAs: SMEW, mdnsHost: 'smew.local' })
+    expect(state.instances.map(i => i.mdnsHost)).toEqual([undefined, 'smew.local'])
+    expect(state.instances.every(i => !('sameAs' in i))).toBe(true)
+  })
+
+  it('update with sameAs "" matches the entry that has no id yet', () => {
+    const state = stateWith([saved('Newt EAD9', NEWT), saved('old')])
+    mutations.setUpdateInstanceName(state, { apiUrl: AT, sameAs: '', endpointId: SMEW })
+    expect(state.instances.map(i => i.endpointId)).toEqual([NEWT, SMEW])
+  })
+
+  it('update with no sameAs still goes by address, as before', () => {
+    const state = stateWith([saved('old')])
+    mutations.setUpdateInstanceName(state, { apiUrl: AT, name: 'renamed' })
+    expect(state.instances[0].name).toBe('renamed')
+  })
+
+  it('removing Smew keeps Newt, and removing an entry with no id still goes by address', () => {
+    const state = stateWith([saved('Newt EAD9', NEWT), saved('Smew 9F8E', SMEW)])
+    mutations.setRemoveInstance(state, saved('Smew 9F8E', SMEW.toUpperCase()))
+    expect(state.instances.map(i => i.endpointId)).toEqual([NEWT])
+    mutations.setRemoveInstance(state, saved('anything'))
+    expect(state.instances).toEqual([])
+  })
+})

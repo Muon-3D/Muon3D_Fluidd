@@ -54,8 +54,8 @@ test('a click on Newt where Smew now answers stops with a plain line; Smew, save
 
   await newt.click()
   await expect(page.getByText(DIFFERENT).first()).toBeVisible()
-  // Smew's page is never shown and nothing was opened.
-  expect(await where(page)).not.toMatchObject({ apiUrl: B })
+  // Smew's page is never shown, and the printer Fluidd was on is still the one connected.
+  await expect.poll(() => where(page)).toMatchObject({ apiUrl: A, socketOpen: true })
 
   // The printer that is really there opens as itself.
   await smew.click()

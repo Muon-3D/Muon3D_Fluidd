@@ -254,10 +254,14 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
     // Kept with the saved printer, so the next visit knows its slug at once.
     const mdnsHost = mdnsHostFor(identity)
     const endpointId = typeof identity?.endpoint_id === 'string' && identity.endpoint_id ? identity.endpoint_id : undefined
-    const saved = savedInstances().find(i => addressKey(i.apiUrl) === addressKey(apiUrl))
+    // KAN-9809: two printers can be saved at one address. It is the entry already holding this printer's id, else one with
+    // no id yet; never an entry that names another printer (its id is not ours to overwrite).
+    const here = savedInstances().filter(i => addressKey(i.apiUrl) === addressKey(apiUrl))
+    const saved = here.find(i => endpointId && i.endpointId?.toLowerCase() === endpointId.toLowerCase()) ?? here.find(i => !i.endpointId)
     if (saved && ((mdnsHost && saved.mdnsHost !== mdnsHost) || (endpointId && saved.endpointId !== endpointId))) {
       store.commit('config/setUpdateInstanceName', {
         apiUrl: saved.apiUrl,
+        sameAs: saved.endpointId ?? '',
         ...(mdnsHost ? { mdnsHost } : {}),
         ...(endpointId ? { endpointId } : {})
       })

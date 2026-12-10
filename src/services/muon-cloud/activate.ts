@@ -417,8 +417,8 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     const verdict = await verifyLocalIdentity(instance.apiUrl, expected)
     if (superseded()) throw new SwitchSuperseded()
     if (verdict.verdict === 'mismatch') {
+      // Nothing was torn down: the printer Fluidd is on stays, as it does for a printer that does not answer.
       noteDifferentPrinter(instance.name || 'the printer', expected[0], hostOf(instance.apiUrl), verdict.foundId, verdict.foundName)
-      localSession.instance = null
       return false
     }
     return await oneAtATime(mine, async () => {

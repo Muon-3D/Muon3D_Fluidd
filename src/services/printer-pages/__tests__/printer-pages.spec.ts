@@ -438,3 +438,33 @@ describe('which entry opens a shared address on an https page (KAN-5972)', () =>
     expect(pickTarget([secure, cloud('sloe-1a2b', 'ff00')], false)).toBe(secure)
   })
 })
+
+describe('an identity learned at an address two printers share (KAN-9809)', () => {
+  const AT = 'http://192.168.137.5'
+  const NEWT_ID = '1b2c3d4e'.repeat(8)
+  const SMEW_ID = '9f8e7d6c'.repeat(8)
+  const smewIdentity = { name: 'smew', suffix: '9f8e', derived_name: 'smew', endpoint_id: SMEW_ID }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    store.state.config.apiUrl = ''
+    store.state.config.instances = []
+    localStorage.clear()
+  })
+
+  it('goes onto the saved entry that is that printer, never over another printer\'s id', async () => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [instance(AT, { name: 'Newt', endpointId: NEWT_ID }), instance(AT, { name: 'Smew' })]
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: smewIdentity } } as never)
+    await learnActiveIdentity()
+    expect(store.state.config.instances.map((i: InstanceConfig) => [i.name, i.endpointId])).toEqual([['Newt', NEWT_ID], ['Smew', SMEW_ID]])
+  })
+
+  it('is not written onto a saved entry that already names another printer', async () => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [instance(AT, { name: 'Newt', endpointId: NEWT_ID })]
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: smewIdentity } } as never)
+    await learnActiveIdentity()
+    expect(store.state.config.instances[0].endpointId).toBe(NEWT_ID)
+  })
+})

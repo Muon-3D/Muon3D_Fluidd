@@ -124,7 +124,12 @@ export const mutations: MutationTree<ConfigState> = {
       instances = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY])
     }
 
-    const i = instances.findIndex((instance: InstanceConfig) => instance.apiUrl === payload.apiConfig.apiUrl)
+    // KAN-9809: two printers saved at one address (two laptop hotspots) are told apart by their id: the one that opened
+    // is the entry at that address with its id, else one with no id yet; never another printer's entry.
+    const wantId = (apiConfig as InstanceConfig | undefined)?.endpointId?.toLowerCase()
+    const here = (instance: InstanceConfig) => instance.apiUrl === payload.apiConfig.apiUrl
+    let i = wantId ? instances.findIndex((instance: InstanceConfig) => here(instance) && instance.endpointId?.toLowerCase() === wantId) : -1
+    if (i === -1) i = instances.findIndex((instance: InstanceConfig) => here(instance) && (!wantId || !instance.endpointId))
     if (i === -1) {
       if (
         (uiSettings || uiSettings === null) &&
@@ -151,10 +156,14 @@ export const mutations: MutationTree<ConfigState> = {
   },
 
   setUpdateInstanceName (state, payload) {
-    const index = state.instances.findIndex(instance => instance.apiUrl === payload.apiUrl)
+    // `sameAs` (KAN-9809): the EndpointId the entry being changed holds now, '' for none. With it, only that entry at the
+    // address is changed: two printers saved at one address are two entries.
+    const { sameAs, ...changes } = payload
+    const index = state.instances.findIndex(instance => instance.apiUrl === changes.apiUrl &&
+      (sameAs === undefined || (instance.endpointId ?? '').toLowerCase() === String(sameAs).toLowerCase()))
     if (index > -1) {
       const instance = state.instances[index]
-      Vue.set(state.instances, index, { ...instance, ...payload })
+      Vue.set(state.instances, index, { ...instance, ...changes })
     }
     localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(state.instances))
   },
@@ -191,7 +200,10 @@ export const mutations: MutationTree<ConfigState> = {
 
   setRemoveInstance (state, payload) {
     const instances = state.instances
-    const i = instances.findIndex((instance: InstanceConfig) => instance.apiUrl === payload.apiUrl)
+    // KAN-9809: an entry that names its printer is removed by that id too: Smew's removal never takes Newt, saved at the same address.
+    const id = typeof payload.endpointId === 'string' ? payload.endpointId.toLowerCase() : ''
+    const i = instances.findIndex((instance: InstanceConfig) => instance.apiUrl === payload.apiUrl &&
+      (!id || !instance.endpointId || instance.endpointId.toLowerCase() === id))
     if (i >= 0) {
       instances.splice(i, 1)
       Vue.set(state, 'instances', instances)

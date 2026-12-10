@@ -80,6 +80,13 @@ describe('verifyLocalIdentity', () => {
     expect(await check.verifyLocalIdentity('http://192.168.137.5', [NEWT])).toEqual({ verdict: 'unknown' })
   })
 
+  it('is unknown, never a mismatch, when the printer hangs: the read gives up', async () => {
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+    })))
+    expect(await check.verifyLocalIdentity('http://192.168.137.5', [NEWT], 20)).toEqual({ verdict: 'unknown' })
+  })
+
   it('does not ask at all when there is no id to hold the printer to', async () => {
     const fetch = answers({ result: { endpoint_id: SMEW } })
     expect(await check.verifyLocalIdentity('http://192.168.137.5', [undefined, ''])).toEqual({ verdict: 'unknown' })
