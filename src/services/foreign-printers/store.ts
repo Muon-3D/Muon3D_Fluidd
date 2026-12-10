@@ -21,6 +21,15 @@ export const DB_WRITE_TIMEOUT_MS = 10000
 
 let database: Promise<IDBDatabase> | null = null
 
+/** An open that is slow or blocked by another tab: it may still answer, so a caller may wait and ask again. Anything else is a real failure. */
+export class DatabaseSlowError extends Error {}
+
+/** How a read of the saved printers came out: records, not answered yet (slow or blocked), or failed for good (errored, blocked storage, no IndexedDB). */
+export type ForeignReadOutcome =
+  | { status: 'ok', records: ForeignPrinterRecord[] }
+  | { status: 'slow' }
+  | { status: 'failed' }
+
 /**
  * The one open of the database, kept alive however long it takes: callers wait on it for as long as they choose
  * (`openDatabase`), and one that answers late is still used. A blocked or failed open is dropped, so the next
@@ -30,14 +39,21 @@ function connect (): Promise<IDBDatabase> {
   if (database) return database
   const opening: Promise<IDBDatabase> = new Promise<IDBDatabase>((resolve, reject) => {
     const drop = () => { if (database === opening) database = null }
-    const request = indexedDB.open(DB_NAME, DB_VERSION)
+    let request: IDBOpenDBRequest
+    try {
+      // `indexedDB` missing, or open throwing (storage or cookies blocked): a failure, not a wait.
+      request = indexedDB.open(DB_NAME, DB_VERSION)
+    } catch (error) {
+      reject(error instanceof Error ? error : new Error('IndexedDB is not available'))
+      return
+    }
     request.onupgradeneeded = () => {
       const db = request.result
       if (!db.objectStoreNames.contains('printers')) db.createObjectStore('printers', { keyPath: 'id' })
       if (!db.objectStoreNames.contains('secrets')) db.createObjectStore('secrets', { keyPath: 'ref' })
       if (!db.objectStoreNames.contains('keys')) db.createObjectStore('keys', { keyPath: 'id' })
     }
-    request.onblocked = () => { drop(); reject(new Error('The browser-only printers database is blocked by another tab')) }
+    request.onblocked = () => { drop(); reject(new DatabaseSlowError('The browser-only printers database is blocked by another tab')) }
     request.onsuccess = () => {
       const db = request.result
       db.onversionchange = () => { db.close(); drop() }
@@ -48,14 +64,15 @@ function connect (): Promise<IDBDatabase> {
     request.onerror = () => { drop(); reject(request.error ?? new Error('Could not open the browser-only printers database')) }
   })
   database = opening
-  opening.catch(() => {})
+  // Whatever way the open fails (a synchronous throw included) the cache is cleared, so a later call opens afresh.
+  opening.catch(() => { if (database === opening) database = null })
   return opening
 }
 
 /** Rejects if `work` has not settled in `ms`; `work` itself is left to finish. */
 function within<T> (work: Promise<T>, ms: number, what: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${what} timed out`)), ms)
+    const timer = setTimeout(() => reject(new DatabaseSlowError(`${what} timed out`)), ms)
     work.then(
       value => { clearTimeout(timer); resolve(value) },
       error => { clearTimeout(timer); reject(error) }
@@ -99,19 +116,26 @@ function transactionDone (tx: IDBTransaction): Promise<void> {
 const hasCredentials = (credentials: ForeignCredentials | null): credentials is ForeignCredentials =>
   !!credentials && Object.values(credentials).some(Boolean)
 
-/**
- * The saved browser-only printers, or null when the database did not answer (in time, or at all): a database that
- * answers with nothing is [], which is not the same.
- */
-export async function readForeign (timeoutMs: number = DB_OPEN_TIMEOUT_MS): Promise<ForeignPrinterRecord[] | null> {
+/** The saved browser-only printers, told apart by outcome: a slow or blocked database may still answer; a failed one will not. */
+export async function readForeignOutcome (timeoutMs: number = DB_OPEN_TIMEOUT_MS): Promise<ForeignReadOutcome> {
   try {
-    return await within((async () => {
+    const records = await within((async () => {
       const db = await connect()
       return await requestValue(db.transaction('printers', 'readonly').objectStore('printers').getAll()) as ForeignPrinterRecord[]
     })(), timeoutMs, 'Reading the browser-only printers')
-  } catch {
-    return null
+    return { status: 'ok', records }
+  } catch (error) {
+    return error instanceof DatabaseSlowError ? { status: 'slow' } : { status: 'failed' }
   }
+}
+
+/**
+ * The saved browser-only printers, or null when the database did not answer (in time, blocked, or failed): a
+ * database that answers with nothing is [], which is not the same.
+ */
+export async function readForeign (timeoutMs: number = DB_OPEN_TIMEOUT_MS): Promise<ForeignPrinterRecord[] | null> {
+  const outcome = await readForeignOutcome(timeoutMs)
+  return outcome.status === 'ok' ? outcome.records : null
 }
 
 /** The saved browser-only printers; none when the database does not answer (see `readForeign`). */

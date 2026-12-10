@@ -125,4 +125,61 @@ describe('browser-only printers database that does not answer (KAN-9701)', () =>
     await vi.advanceTimersByTimeAsync(50)
     expect(await writing).not.toMatch(/timed out/)
   })
+
+  it('onerror is a hard failure (not slow), and the cached open is cleared so the next read opens afresh', async () => {
+    const req = request()
+    const second = request()
+    const open = vi.fn().mockReturnValueOnce(req).mockReturnValue(second)
+    const { readForeignOutcome } = await freshStore({ open })
+    const reading = readForeignOutcome()
+    await Promise.resolve()
+    req.error = Object.assign(new Error('corrupt'), { name: 'UnknownError' })
+    req.onerror()
+    expect(await reading).toEqual({ status: 'failed' })
+    readForeignOutcome().catch(() => {})
+    await Promise.resolve()
+    expect(open).toHaveBeenCalledTimes(2)
+  })
+
+  it('a synchronous throw from indexedDB.open is failed at once, and the cache is cleared for the next call', async () => {
+    const open = vi.fn()
+      .mockImplementationOnce(() => { throw new DOMException('blocked', 'SecurityError') })
+      .mockImplementation(() => request())
+    const { readForeignOutcome, readForeign } = await freshStore({ open })
+    expect(await readForeignOutcome()).toEqual({ status: 'failed' })
+    expect(await readForeign()).toBeNull()
+    // The second call did open again rather than reuse a rejected promise (it then waited, as a slow open).
+    expect(open.mock.calls.length).toBe(2)
+  })
+
+  it('a sync-throwing open does not stay cached: a later healthy open reads the records', async () => {
+    const req = request()
+    const open = vi.fn().mockImplementationOnce(() => { throw new Error('nope') }).mockReturnValue(req)
+    const { readForeignOutcome } = await freshStore({ open })
+    expect(await readForeignOutcome()).toEqual({ status: 'failed' })
+    const reading = readForeignOutcome(1000)
+    await Promise.resolve()
+    req.result = fakeDb([{ id: 'z' }])
+    req.onsuccess()
+    expect(await reading).toEqual({ status: 'ok', records: [{ id: 'z' }] })
+  })
+
+  it('indexedDB missing is failed at once (not a wait)', async () => {
+    const { readForeignOutcome, listForeign } = await freshStore(undefined)
+    expect(await readForeignOutcome()).toEqual({ status: 'failed' })
+    expect(await listForeign()).toEqual([])
+  })
+
+  it('onblocked and a timeout are slow, not failed', async () => {
+    vi.useFakeTimers()
+    const req = request()
+    const { readForeignOutcome, DB_OPEN_TIMEOUT_MS } = await freshStore({ open: () => req })
+    const blocked = readForeignOutcome()
+    await Promise.resolve()
+    req.onblocked()
+    expect(await blocked).toEqual({ status: 'slow' })
+    const timedOut = readForeignOutcome()
+    await vi.advanceTimersByTimeAsync(DB_OPEN_TIMEOUT_MS)
+    expect(await timedOut).toEqual({ status: 'slow' })
+  })
 })

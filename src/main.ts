@@ -169,7 +169,7 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
   const sessionCheck = checkCentralSession()
   // KAN-9701: the saved browser-only printers are read in step with appInit, so a database that does not answer
   // (the first read gives up after 0.3 s, then keeps trying in the background) adds almost nothing to the mount.
-  const savedPrinters = import('./services/foreign-printers/load').then(load => load.startFirstRead()).catch(() => null)
+  const savedPrinters = import('./services/foreign-printers/load').then(load => load.startFirstRead()).catch(() => ({ status: 'slow' as const }))
   prefetchFirstPages()
   appInit()
     .then(async (config: InitConfig) => {

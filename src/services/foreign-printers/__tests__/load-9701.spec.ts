@@ -3,7 +3,15 @@ import { foreignRegistry, noteForeignForgotten, setForeignRecords } from '../reg
 import { loadForeignRecords, retryForeignRecords } from '../load'
 
 const read = vi.hoisted(() => vi.fn())
-vi.mock('../store', () => ({ readForeign: read, DB_WRITE_TIMEOUT_MS: 10000 }))
+// `read` keeps its old shape: null is a database that did not answer (slow), 'failed' one that errored, a throw a throw.
+vi.mock('../store', () => ({
+  readForeignOutcome: async (...args: unknown[]) => {
+    const value = await read(...args)
+    if (value === 'failed') return { status: 'failed' }
+    return value ? { status: 'ok', records: value } : { status: 'slow' }
+  },
+  DB_WRITE_TIMEOUT_MS: 10000
+}))
 
 const rec = (id: string) => ({ id, name: id, host: `${id}.local`, kind: 'octoprint', via: 'direct', formFactor: 'bed-slinger', addedAt: 1, credentialsRef: null }) as never
 const instant = async () => {}
@@ -57,12 +65,15 @@ describe('loading the saved browser-only printers at start-up (KAN-9701)', () =>
     expect(foreignRegistry.records.map(r => r.id).sort()).toEqual(['added', 'kept'])
   })
 
-  it('after the retry budget: not loading, not "none": unreadable, and Retry reads again', async () => {
+  it('after the retry budget: not loading, and the normal empty state (no printers, not unreadable)', async () => {
     read.mockResolvedValue(null)
     await loadForeignRecords(vi.fn(), instant)
-    await vi.waitFor(() => expect(foreignRegistry.unreadable).toBe(true))
-    expect(foreignRegistry.loading).toBe(false)
-    expect(read).toHaveBeenCalledTimes(1 + 40)
+    await vi.waitFor(() => expect(foreignRegistry.loading).toBe(false))
+    expect(foreignRegistry.unreadable).toBe(false)
+    expect(foreignRegistry.records).toEqual([])
+    // The attempt count is bounded well under the old 1 + 40.
+    expect(read.mock.calls.length).toBeLessThanOrEqual(1 + 12)
+    // A Retry still starts a fresh read.
     read.mockReset()
     read.mockResolvedValueOnce([rec('c')])
     retryForeignRecords()
@@ -83,11 +94,11 @@ describe('loading the saved browser-only printers at start-up (KAN-9701)', () =>
     expect(read).toHaveBeenCalledTimes(1)
   })
 
-  it('a read that throws is unreadable (with the Retry state), not loading and not "none"', async () => {
+  it('a read that throws is the empty state: not loading, no printers, and Retry reads again', async () => {
     read.mockResolvedValueOnce(null).mockRejectedValueOnce(new Error('boom'))
     await loadForeignRecords(vi.fn(), instant)
-    await vi.waitFor(() => expect(foreignRegistry.unreadable).toBe(true))
-    expect(foreignRegistry.loading).toBe(false)
+    await vi.waitFor(() => expect(foreignRegistry.loading).toBe(false))
+    expect(foreignRegistry.unreadable).toBe(false)
     expect(foreignRegistry.records).toEqual([])
     // Retry starts a new read and clears the state again.
     read.mockResolvedValueOnce([rec('d')])
@@ -95,5 +106,67 @@ describe('loading the saved browser-only printers at start-up (KAN-9701)', () =>
     expect(foreignRegistry.unreadable).toBe(false)
     expect(foreignRegistry.loading).toBe(true)
     await vi.waitFor(() => expect(foreignRegistry.records.map(r => r.id)).toEqual(['d']))
+  })
+
+  it('a hard failure on the first read is an answer: empty state at once, loading never set, no retries', async () => {
+    read.mockResolvedValue('failed')
+    const waits: number[] = []
+    await loadForeignRecords(vi.fn(), async ms => { waits.push(ms) })
+    expect(foreignRegistry.loading).toBe(false)
+    expect(foreignRegistry.unreadable).toBe(false)
+    expect(foreignRegistry.records).toEqual([])
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(waits).toEqual([])
+  })
+
+  it('a hard failure during the background retries stops them at once and clears loading', async () => {
+    read.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValueOnce('failed').mockResolvedValue([rec('never')])
+    await loadForeignRecords(vi.fn(), instant)
+    await vi.waitFor(() => expect(foreignRegistry.loading).toBe(false))
+    expect(read).toHaveBeenCalledTimes(3)
+    expect(foreignRegistry.records).toEqual([])
+    expect(foreignRegistry.unreadable).toBe(false)
+  })
+
+  it('a slow database stops being waited on within about 30 s (fake timers), then loading is cleared', async () => {
+    vi.useFakeTimers()
+    try {
+      // Every read takes as long as it is allowed (the open never answers).
+      read.mockImplementation((ms: number) => new Promise(resolve => setTimeout(() => resolve(null), ms)))
+      const started = Date.now()
+      await loadForeignRecords(vi.fn(), undefined, Promise.resolve({ status: 'slow' }))
+      expect(foreignRegistry.loading).toBe(true)
+      await vi.advanceTimersByTimeAsync(29000)
+      expect(foreignRegistry.loading).toBe(true)
+      await vi.advanceTimersByTimeAsync(2500)
+      expect(foreignRegistry.loading).toBe(false)
+      expect(Date.now() - started).toBeLessThan(32000)
+      expect(foreignRegistry.records).toEqual([])
+      expect(foreignRegistry.unreadable).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a late success inside the window still merges: forgotten stays gone, added stays', async () => {
+    vi.useFakeTimers()
+    try {
+      let calls = 0
+      read.mockImplementation((ms: number) => new Promise(resolve => {
+        calls++
+        if (calls < 3) setTimeout(() => resolve(null), ms)
+        else setTimeout(() => resolve([rec('gone'), rec('kept')]), 100)
+      }))
+      const late = vi.fn()
+      await loadForeignRecords(late, undefined, Promise.resolve({ status: 'slow' }))
+      foreignRegistry.records.push(rec('added'))
+      noteForeignForgotten('gone')
+      await vi.advanceTimersByTimeAsync(25000)
+      expect(late).toHaveBeenCalledTimes(1)
+      expect(foreignRegistry.records.map(r => r.id).sort()).toEqual(['added', 'kept'])
+      expect(foreignRegistry.loading).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

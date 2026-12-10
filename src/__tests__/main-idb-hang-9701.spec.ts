@@ -55,7 +55,16 @@ vi.mock('@/services/startup/snapshot', () => ({ readSnapshot: vi.fn(), renderCac
 vi.mock('@/services/startup/idle', () => ({ NO_PREFETCH_PATHS: /setup/, afterFirstPaint: vi.fn(), prefetchRoutes: vi.fn() }))
 vi.mock('@/views/Printers.vue', () => ({ default: {} }))
 vi.mock('@/views/Overview.vue', () => ({ default: {} }))
-vi.mock('@/services/foreign-printers/store', () => ({ readForeign: vi.fn().mockResolvedValueOnce(null).mockResolvedValue([]), DB_WRITE_TIMEOUT_MS: 10000 }))
+const savedRead = vi.hoisted(() => vi.fn().mockResolvedValueOnce(null).mockResolvedValue([]))
+vi.mock('@/services/foreign-printers/store', () => ({
+  readForeign: savedRead,
+  // The loader asks for the outcome; null is a database that did not answer (slow), as before.
+  readForeignOutcome: async (...args: unknown[]) => {
+    const records = await savedRead(...args)
+    return records ? { status: 'ok', records } : { status: 'slow' }
+  },
+  DB_WRITE_TIMEOUT_MS: 10000
+}))
 vi.mock('@/services/foreign-printers/registry', () => ({ setForeignRecords: vi.fn(), mergeForeignRecords: vi.fn(), foreignRegistry: { loading: false } }))
 
 it('mounts the app while the browser-only printers database has not answered, and keeps reading it (KAN-9701)', async () => {
