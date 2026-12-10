@@ -3,10 +3,9 @@ import { assetRecoverySource } from '../../../vite.config.startup'
 
 // The very text the built page's bootstrap inlines.
 // eslint-disable-next-line no-new-func
-const api = new Function(`${assetRecoverySource}; return { muonAssetRecovery, muonStripCacheBust, muonClearAssetGuard }`)() as {
+const api = new Function(`${assetRecoverySource}; return { muonAssetRecovery, muonStripCacheBust }`)() as {
   muonAssetRecovery: (env: unknown) => false | Promise<boolean>
   muonStripCacheBust: (env: unknown) => boolean
-  muonClearAssetGuard: (env: unknown) => void
 }
 
 const KEY = 'muon.assetReload'
@@ -42,6 +41,14 @@ describe('asset recovery', () => {
     const { env, location } = makeEnv({}, { [KEY]: String(1_000_000 - 59_000) })
     expect(api.muonAssetRecovery(env)).toBe(false)
     expect(location.reload).not.toHaveBeenCalled()
+  })
+
+  it('does not reload again 30 s after a reload', async () => {
+    const first = makeEnv()
+    await api.muonAssetRecovery(first.env)
+    const later = makeEnv({ now: () => 1_030_000 }, first.store)
+    expect(api.muonAssetRecovery(later.env)).toBe(false)
+    expect(later.location.reload).not.toHaveBeenCalled()
   })
 
   it('may recover again once 60 s have passed', async () => {
@@ -80,15 +87,6 @@ describe('asset recovery', () => {
     await expect(api.muonAssetRecovery(hang.env)).resolves.toBe(true)
     const bad = makeEnv({ serviceWorker: { getRegistrations: async () => { throw new Error('no') } } })
     await expect(api.muonAssetRecovery(bad.env)).resolves.toBe(true)
-  })
-
-  it('clears the guard so a later deploy can recover again', async () => {
-    const { env, store } = makeEnv()
-    await api.muonAssetRecovery(env)
-    expect(store[KEY]).toBeDefined()
-    api.muonClearAssetGuard(env)
-    expect(store[KEY]).toBeUndefined()
-    await expect(api.muonAssetRecovery(env)).resolves.toBe(true)
   })
 
   it('strips the cache-busting param after load, keeping the rest', () => {

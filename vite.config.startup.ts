@@ -13,7 +13,7 @@ import type { Plugin } from 'vite'
  * and, through window.muonAssetRecovery, by the router's chunk-error handlers; tests evaluate this same text.
  *
  * One guarded recovery: refresh the service workers (short timeout), then reload on a cache-busting `_r` query
- * that is stripped again once the page is up. A sessionStorage stamp allows one reload per 60 s per tab; if
+ * that is stripped again once the page is up. A sessionStorage stamp allows one reload per 60 s per tab (it expires by itself, nothing clears it sooner); if
  * storage is unusable, or in dev, nothing reloads, so it can never loop. muonAssetRecovery returns false at once
  * when it will not reload, else a promise (true once the reload has been issued).
  */
@@ -67,9 +67,6 @@ function muonStripCacheBust (env) {
     return false
   }
 }
-function muonClearAssetGuard (env) {
-  try { env.getStorage().removeItem(MUON_ASSET_KEY) } catch (e) {}
-}
 `
 
 const bootstrap = (entry: string, styles: string[]) => `<script>
@@ -79,7 +76,6 @@ const bootstrap = (entry: string, styles: string[]) => `<script>
     return { dev: false, now: function () { return Date.now() }, getStorage: function () { return window.sessionStorage }, serviceWorker: navigator.serviceWorker, location: window.location, history: window.history, timeoutMs: 3000 }
   }
   window.muonAssetRecovery = function () { return muonAssetRecovery(realEnv()) }
-  window.muonClearAssetGuard = function () { muonClearAssetGuard(realEnv()) }
   muonStripCacheBust(realEnv())
   var ENTRY = ${JSON.stringify(entry)}
   var CSS = ${JSON.stringify(styles)}

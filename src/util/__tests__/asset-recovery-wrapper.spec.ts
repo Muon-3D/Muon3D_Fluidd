@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { clearAssetReloadGuard, clearAssetReloadGuardAfterStable, recoverStaleAsset } from '../asset-recovery'
+import { handleStaleChunk, recoverStaleAsset } from '../asset-recovery'
 
-afterEach(() => { delete (window as any).muonAssetRecovery; delete (window as any).muonClearAssetGuard; vi.useRealTimers(); vi.unstubAllEnvs() })
+afterEach(() => { delete (window as any).muonAssetRecovery; vi.unstubAllEnvs() })
 
 describe('asset-recovery wrapper', () => {
   it('does nothing in dev, even when the bootstrap exists', () => {
@@ -21,15 +21,33 @@ describe('asset-recovery wrapper', () => {
     expect(recoverStaleAsset()).toBe(false)
   })
 
-  it('clears the guard after a quiet spell following mount', () => {
-    vi.useFakeTimers()
-    const clear = vi.fn()
-    ;(window as any).muonClearAssetGuard = clear
-    clearAssetReloadGuardAfterStable(30_000)
-    expect(clear).not.toHaveBeenCalled()
-    vi.advanceTimersByTime(30_000)
-    expect(clear).toHaveBeenCalledTimes(1)
-    clearAssetReloadGuard()
-    expect(clear).toHaveBeenCalledTimes(2)
+  it('two handlers for one failure reload at most once, and the next failure shows the error', () => {
+    vi.stubEnv('DEV', false)
+    let stamped = false
+    const reloads = vi.fn()
+    ;(window as any).muonAssetRecovery = () => {
+      if (stamped) return false
+      stamped = true
+      reloads()
+      return Promise.resolve(true)
+    }
+    const fallback = vi.fn(() => true)
+    // vite:preloadError and router.onError both report the same failure.
+    const first = handleStaleChunk(fallback)
+    const second = handleStaleChunk(fallback)
+    expect(first).toBe(true)
+    expect(second).toBe(false)
+    expect(reloads).toHaveBeenCalledTimes(1)
+    // the next failure inside the window: no reload, error screen as today.
+    expect(handleStaleChunk(fallback)).toBe(false)
+    expect(reloads).toHaveBeenCalledTimes(1)
+    expect(fallback).not.toHaveBeenCalled()
+  })
+
+  it('uses the per-build fallback only where there is no bootstrap, and in dev', () => {
+    vi.stubEnv('DEV', false)
+    const fallback = vi.fn(() => true)
+    expect(handleStaleChunk(fallback)).toBe(true)
+    expect(fallback).toHaveBeenCalledTimes(1)
   })
 })
