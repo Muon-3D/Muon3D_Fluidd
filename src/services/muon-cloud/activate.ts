@@ -16,7 +16,7 @@ import { Globals } from '@/globals'
 import { bindHttpClientToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
 import { type PrinterTransport } from '@/services/managed-transport'
 import { borrowCloudPrinter, cloudState, dropCloudConnection, printerName, reachablePrinters, setActiveCloudPrinter } from './state'
-import { MANAGED_API_URL, MANAGED_SOCKET_URL } from './origin'
+import { MANAGED_API_URL, MANAGED_SOCKET_URL, WT_API_URL, WT_SOCKET_URL } from './origin'
 import { chooseRouteMode, noteRelayLost, noteUserOpen } from './route-choice'
 import { requestRefused } from '@/services/managed-transport/refusal'
 import { isOwnHotspot, pageReach } from './discovery'
@@ -88,6 +88,8 @@ export function notPairedMessage (refusal: PairableRefusal): string {
 }
 
 let current: { printerId: string, transport: PrinterTransport, release: () => void } | null = null
+/** Set while the printer open is a WebTransport one (KAN-9628): how to open it again. */
+let webTransportOpen: { printerId: string, reopen: () => Promise<boolean> } | null = null
 let generation = 0
 
 /**
@@ -136,6 +138,7 @@ async function releaseCurrent (nextPrinterId?: string) {
   if (!current) return
   const previous = current
   current = null
+  webTransportOpen = null
   Vue.$socket?.releaseTransportSocket(true)
   previous.release()
   previous.transport.close()
@@ -429,6 +432,80 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
 }
 
 /**
+ * KAN-9628: opens a printer on this network over WebTransport, as a LOCAL printer (not the account's relay): its
+ * requests and socket travel through `connect()`'s session, and the page shows it as connected locally, encrypted, with
+ * no by-address notice. `connect` makes the session (see wt-route.ts). Resolves true once Moonraker answered, as
+ * `activateLocalPrinter` does; false leaves the reason in `activationState.error` and opens nothing.
+ */
+export async function activateWebTransportPrinter (
+  o: { printerId: string, label: string, endpointId?: string | null },
+  connect: () => Promise<PrinterTransport>
+): Promise<boolean> {
+  const mine = ++generation
+  const superseded = () => mine !== generation
+  noteUserOpen(o.printerId, `wt:${o.printerId}`)
+  activationState.switching = null
+  activationState.error = null
+  activationState.fallbackUrl = null
+  let transport: PrinterTransport | null = null
+  try {
+    transport = await connect()
+    if (superseded()) throw new SwitchSuperseded()
+    const opened = transport
+    const connected = await oneAtATime(mine, async () => {
+      Vue.$socket?.releaseTransportSocket(true)
+      await releaseCurrent()
+      if (superseded()) throw new SwitchSuperseded()
+      setActiveCloudPrinter(null)
+      forgetManagedInstance()
+      Vue.$socket?.close()
+      const release = bindHttpClientToPrinterTransport(Vue.$httpClient, opened)
+      current = { printerId: o.printerId, transport: opened, release }
+      const instance: InstanceConfig = {
+        name: o.label,
+        apiUrl: WT_API_URL,
+        socketUrl: WT_SOCKET_URL,
+        active: true,
+        endpointId: o.endpointId ?? o.printerId
+      }
+      localSession.instance = { ...instance }
+      const config = await appInit(instance, store.state.config.hostConfig, { isCurrent: () => !superseded() })
+      if (superseded()) throw new SwitchSuperseded()
+      if (!config.apiConnected) return false
+      const socket = await opened.openWebSocket('/websocket')
+      if (superseded()) {
+        socket.close()
+        throw new SwitchSuperseded()
+      }
+      Vue.$socket.adoptTransportSocket(socket, () => opened.openWebSocket('/websocket'))
+      webTransportOpen = { printerId: o.printerId, reopen: () => activateWebTransportPrinter(o, connect) }
+      return true
+    })
+    if (!connected) {
+      activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${o.label}.`
+      await releaseCurrent()
+      localSession.instance = null
+      transport.close()
+    }
+    return connected
+  } catch (error) {
+    if (transport && current?.transport !== transport) transport.close()
+    if (error instanceof SwitchSuperseded) return false
+    if (!superseded()) {
+      if (current?.transport === transport) await releaseCurrent()
+      localSession.instance = null
+      activationState.error = errorText(error)
+    }
+    return false
+  }
+}
+
+/** When the printer open now is over WebTransport: a way to open it again (the reconnect control). */
+export function webTransportReopen (): (() => Promise<boolean>) | null {
+  return webTransportOpen && current?.printerId === webTransportOpen.printerId ? webTransportOpen.reopen : null
+}
+
+/**
  * Removes the placeholder instance Fluidd records while a cloud printer is
  * selected, and makes a real instance the active one again.
  */
@@ -438,7 +515,7 @@ export function forgetManagedInstance () {
     const raw = localStorage.getItem(key)
     if (!raw) return
     const instances: InstanceConfig[] = JSON.parse(raw)
-    const kept = instances.filter(i => i.apiUrl !== MANAGED_API_URL)
+    const kept = instances.filter(i => i.apiUrl !== MANAGED_API_URL && i.apiUrl !== WT_API_URL)
     if (kept.length === instances.length) return
     if (kept.length && !kept.some(i => i.active)) kept[0].active = true
     if (kept.length) localStorage.setItem(key, JSON.stringify(kept))

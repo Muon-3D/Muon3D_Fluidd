@@ -80,6 +80,8 @@ interface WasmEndpoint {
 
 interface WasmModule {
   default: (input?: unknown) => Promise<unknown>;
+  /** KAN-9628: `connectWebTransport` is in muon-link-web builds from the WebTransport route on; absent from older ones. */
+  PrinterSession?: { connectWebTransport?: (url: string, certHashesB64: string[], printerId: string) => Promise<WasmPrinter> };
   MuonEndpoint: { create (relayUrl: string, secret: Uint8Array | null | undefined): Promise<WasmEndpoint> };
 }
 
@@ -87,7 +89,7 @@ let modulePromise: Promise<WasmModule> | null = null
 let endpointPromise: Promise<WasmEndpoint> | null = null
 let endpointRelay = ''
 
-function loadWasm (): Promise<WasmModule> {
+export function loadWasm (): Promise<WasmModule> {
   if (!modulePromise) {
     modulePromise = (async () => {
       try {
@@ -482,6 +484,27 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
     link.closed.then(closeOnce, closeOnce)
   }
   return printer
+}
+
+/**
+ * Whether this page can open a printer over WebTransport (KAN-9628): the browser has it and the vendored muon-link-web
+ * has `PrinterSession.connectWebTransport`. A build without that function (the one vendored before the route) says no,
+ * and the route is skipped.
+ */
+export async function webTransportAvailable (): Promise<boolean> {
+  if (typeof window === 'undefined' || !('WebTransport' in window)) return false
+  try {
+    return typeof (await loadWasm()).PrinterSession?.connectWebTransport === 'function'
+  } catch {
+    return false
+  }
+}
+
+/** One WebTransport session to a printer, in the adapter the relay path uses. Rejects "wt: ..." when it cannot be set up. */
+export async function dialWebTransport (url: string, certHashes: string[], printerId: string): Promise<ManagedIrohRelay> {
+  const session = (await loadWasm()).PrinterSession
+  if (typeof session?.connectWebTransport !== 'function') throw new Error('wt: unsupported')
+  return new IrohPrinter(await session.connectWebTransport(url, certHashes, printerId))
 }
 
 /** Fluidd's `ManagedIrohEndpoint`: dials the printer the handoff names. */

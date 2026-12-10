@@ -15,6 +15,7 @@ import {
   SwitchSuperseded,
   MANAGED_API_URL
 } from '@/services/muon-cloud/activate'
+import { WT_API_URL } from '@/services/muon-cloud/origin'
 import {
   discoverPrinters,
   discoveryState,
@@ -47,6 +48,7 @@ import type { BleDevice } from '@/services/muon-ble/webBluetooth'
 import { besideAddrs, connectInPlace, localFailure, ownPageUrl, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure } from '@/services/muon-cloud/connect-in-place'
 import { chooseRelay, clearRelayChoice, mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { connectByAddress, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
+import { openOverWebTransport, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import { isOpenableAddr, localRoute, mdnsHostFromName, NOT_ON_NETWORK, type LocalRoute } from '@/services/muon-cloud/local-route'
 import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/muon-access/api'
@@ -66,6 +68,26 @@ class RunTimeout extends Error {}
 function nearbyOf (id: string) {
   const want = id.toLowerCase()
   return discoveryState.cloud.find(c => c.printerId.toLowerCase() === want)
+}
+
+/**
+ * KAN-9628: the second local route on the hosted page, after the secure name and before the address over plain http:
+ * WebTransport to the address and pinned certificate hashes the service reports. For anyone, signed in or not. False
+ * when the browser, the page or the printer's entry has no such route, or it did not answer.
+ */
+async function tryWebTransport (
+  vm: { run: (key: string, work: () => Promise<boolean>) => Promise<unknown> },
+  e: DirectoryEntry,
+  id: string | null | undefined
+): Promise<boolean> {
+  const target = id ? wtTargetFor(nearbyOf(id)) : null
+  if (!id || !target) return false
+  let opened = false
+  await vm.run(e.key, async () => {
+    opened = await openOverWebTransport({ printerId: id, label: e.name, endpointId: e.endpointId }, target)
+    return opened
+  })
+  return opened
 }
 
 /**
@@ -361,7 +383,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
 
   get savedInstances (): InstanceConfig[] {
     const all: InstanceConfig[] = this.$store.getters['config/getInstances'] ?? []
-    const saved = all.filter(i => i.apiUrl !== MANAGED_API_URL)
+    const saved = all.filter(i => i.apiUrl !== MANAGED_API_URL && i.apiUrl !== WT_API_URL)
     // KAN-6743: a printer opened in place (secure name or address) is not always in the saved list (a browser that
     // already held other printers never adds it). It is the live session all the same: without it the tile took the
     // account's status read, which has none, and sat on a grey Connecting beside a connected printer.
@@ -723,6 +745,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (routeMode(id) !== 'auto') return false
         if (result.ok) return true
         let why = localFailure(id, result.ok ? 'failed' : result.why)
+        if (await tryWebTransport(this, e, id)) return true
+        if (routeMode(id) !== 'auto') return false
         // KAN-6283 (A): the name did not resolve although the printer is here: its address, in place, before Muon3D.
         if (why === 'rebinding' || knownAddresses(id).length > 0) {
           const direct = await this.connectByAddressFor(e, id)
@@ -901,6 +925,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (result.ok) return true
       }
       if (busy) return
+      // KAN-9628: no DNS, pinned certificate: before the address over plain http.
+      if (await tryWebTransport(this, e, id)) return true
       let why = result.ok ? 'other' : localFailure(id, result.why, route.kind === 'secure')
       // KAN-6283 (A): the secure name did not resolve although the printer is here. Try its address, in place, before
       // Muon3D and Bluetooth, in a browser with Local Network Access. Never anything but a private address the
@@ -958,6 +984,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // The secure name did not answer. With a live session still up (the probe fails before anything is torn down)
     // it stays as it is; with none, Muon3D then Bluetooth carry it, as an automatic open does.
     if (this.$store.state.socket?.open) return false
+    if (await tryWebTransport(this, e, id)) return true
     if (e.cloud?.online) return this.connectCloud(e, undefined, true)
     if (e.nearby) return this.connectOverBluetooth(e, e.nearby, true)
     return false
@@ -975,7 +1002,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (auto && mayTrySecureName()) {
       const route = this.localRouteFor(e)
       if (route.kind === 'secure') return this.connectLocalInPlaceAuto(e, route.name)
-      if (e.cloud?.online) return this.connectCloud(e, undefined, true)
+      if (e.cloud?.online) {
+        // KAN-9628: this network over WebTransport before Muon3D, with no secure name to try.
+        return tryWebTransport(this, e, e.cloud?.id ?? e.endpointId).then(ok => ok || this.connectCloud(e, undefined, true))
+      }
     }
     const instance = this.localInstance(e)
     if (!instance) {

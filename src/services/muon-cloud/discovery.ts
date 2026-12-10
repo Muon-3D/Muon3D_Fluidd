@@ -36,6 +36,7 @@ import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudApi } from './api'
 import { onAccountCleared } from './account-events'
+import { parseWt, type WtNearby } from './wt'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 
 export interface LanLinkStatus {
@@ -64,6 +65,8 @@ export interface CloudNearbyPrinter {
   localAddrs: string[];
   /** Its own HTTPS name, `<label>.<zone>`, when it holds a certificate (KAN-5459). Absent from an older console. */
   secureName?: string | null;
+  /** Its WebTransport listener on this network (KAN-9628): port and pinned certificate hashes. Absent or null: none. */
+  wt?: WtNearby | null;
 }
 
 export interface LanPrinter {
@@ -220,7 +223,8 @@ export async function refreshCloudNearby () {
       model: p.model,
       linked: !!p.linked,
       localAddrs: p.local_addrs ?? [],
-      secureName: p.secure_name ?? null
+      secureName: p.secure_name ?? null,
+      wt: parseWt(p.wt)
     }))
     for (const p of discoveryState.cloud) foundThroughService(p, account).catch(() => {})
   } catch {

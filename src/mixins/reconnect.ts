@@ -1,7 +1,7 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
 import { appInit } from '@/init'
-import { activateCloudPrinter } from '@/services/muon-cloud/activate'
+import { activateCloudPrinter, webTransportReopen } from '@/services/muon-cloud/activate'
 import { cloudState } from '@/services/muon-cloud/state'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
@@ -74,6 +74,12 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
     const printerId = cloudState.activePrinterId
     if (printerId && this.viaCloud) {
       await activateCloudPrinter(printerId).catch(() => {})
+      return
+    }
+    // KAN-9628: a printer open over WebTransport has no address to dial: open its session again.
+    const again = webTransportReopen()
+    if (again) {
+      await again().catch(() => {})
       return
     }
     const config = await appInit(this.activeInstance as never, this.$store.state.config.hostConfig)
