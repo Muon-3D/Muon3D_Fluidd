@@ -13,7 +13,7 @@ vi.mock('@/eventBus', () => ({ EventBus: bus }))
 const M1_BED_MESH = { no_go_region_1_min: [75, 0], no_go_region_1_max: [125, 34], no_go_boundary_tolerance: 10, no_go_traverse_z: 6 }
 
 /** ProbeCard on a printer whose head is at real Z `toolZ`, G-code Z `gcodeZ`. */
-function show ({ toolZ = 1, gcodeZ = toolZ, homed = true, head = [20, 150] as [number, number], muon = true, settings = { printer: {}, bed_mesh: M1_BED_MESH } as Record<string, unknown> } = {}) {
+function show ({ toolZ = 1, gcodeZ = toolZ, homed = true, head = [20, 150] as [number, number], muon = true as boolean | null | undefined, settings = { printer: {}, bed_mesh: M1_BED_MESH } as Record<string, unknown> } = {}) {
   const store = panelStore()
   store.getters['printer/getHomedAxes'] = () => homed
   Vue.set(store.state.printer.printer, 'gcode', { commands: { PROBE_ACCURACY: {} } })
@@ -123,5 +123,49 @@ it('behaves as before on a printer with no regions and no outlines', async () =>
   await s.vm.checkAccuracy()
   expect(socket.printerGcodeScript).toHaveBeenCalledTimes(1)
   expect(script().split('\n')).toEqual(['G90', expect.stringMatching(/^G1 X\d+ Y\d+ F6000$/), 'PROBE_ACCURACY'])
+  s.wrapper.destroy()
+})
+
+// KAN-9639 review follow-ups.
+it('refuses, with a visible warning, when the head height is not a number', async () => {
+  const s = show({ toolZ: Number.NaN })
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  expect(bus.$emit).toHaveBeenCalledWith(expect.stringContaining('not known'), { type: 'warning' })
+  s.wrapper.destroy()
+})
+
+it('refuses, with a visible warning, when the head X or Y is not a number', async () => {
+  const s = show({ head: [Number.NaN, 150] })
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  expect(bus.$emit).toHaveBeenCalledWith(expect.stringContaining('not known'), { type: 'warning' })
+  s.wrapper.destroy()
+})
+
+it('refuses, with a visible warning, when the head position is missing', async () => {
+  const s = show()
+  s.vm.$store.state.printer.printer.toolhead.position = []
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  expect(bus.$emit).toHaveBeenCalledWith(expect.stringContaining('not known'), { type: 'warning' })
+  s.wrapper.destroy()
+})
+
+it.each([null, undefined])('treats an unknown printer type (%s) as an M1: the outcrop still refuses', async (muon) => {
+  const s = show({ muon, settings: OUTLINES_ONLY([100, 2], [110, 6]) })
+  await s.vm.checkAccuracy()
+  expect(socket.printerGcodeScript).not.toHaveBeenCalled()
+  expect(bus.$emit).toHaveBeenCalledWith(expect.stringMatching(OUTCROP_TEXT), { type: 'warning' })
+  s.wrapper.destroy()
+})
+
+it('sends exactly the planned move: the lift and the middle come from the planner step, in G-code coordinates', async () => {
+  // Head X/Y offset by (+3, -2) and Z by +0.3 between real and G-code: the real target (103, 88) is sent as G-code (100, 90).
+  const s = show({ toolZ: 1, gcodeZ: 1.3, head: [20, 150], settings: withMesh([90, 80], [110, 100]) })
+  const p = s.vm.$store.state.printer.printer
+  Vue.set(p.gcode_move, 'gcode_position', [17, 152, 1.3, 0])
+  await s.vm.checkAccuracy()
+  expect(script().split('\n')).toEqual(['G90', 'G1 Z6.3 F600', 'G1 X100 Y90 F6000', 'PROBE_ACCURACY'])
   s.wrapper.destroy()
 })
