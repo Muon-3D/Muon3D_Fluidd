@@ -143,6 +143,51 @@ describe('/sign-in keeps where the person was going (KAN-9757)', () => {
   })
 })
 
+// KAN-9758: the off-switch and the host gate.
+describe('VITE_CONTROL_ACCOUNTS_SIGNIN and the host decide whether to redirect', () => {
+  const paths = ['/sign-in', '/account/security', '/account/tokens', '/account']
+  function at (origin: string) {
+    const url = new URL(origin)
+    vi.stubGlobal('location', { ...window.location, origin, protocol: url.protocol, hostname: url.hostname, replace: vi.fn() })
+  }
+  async function visit (path: string) {
+    const next = vi.fn()
+    await guardOf(path)(router.resolve(path).route, {}, next)
+    return next
+  }
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+    vi.mocked(startCentralSignIn).mockClear()
+  })
+
+  it.each(paths)('%s stays in-app on control.muon3d.com with VITE_CONTROL_ACCOUNTS_SIGNIN=false', async (path) => {
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
+    at('https://control.muon3d.com')
+    const next = await visit(path)
+    expect(window.location.replace).not.toHaveBeenCalled()
+    expect(startCentralSignIn).not.toHaveBeenCalled()
+    expect(next).toHaveBeenCalledWith()
+  })
+
+  it.each(['', 'true'])('with VITE_CONTROL_ACCOUNTS_SIGNIN=%j on control.muon3d.com, sign-in goes central and /account/security redirects', async (flag) => {
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', flag)
+    at('https://control.muon3d.com')
+    expect(await visit('/sign-in')).toHaveBeenCalledWith(false)
+    expect(startCentralSignIn).toHaveBeenCalledTimes(1)
+    expect(await visit('/account/security')).toHaveBeenCalledWith(false)
+    expect(window.location.replace).toHaveBeenCalledWith('https://accounts.muon3d.com/account/security')
+  })
+
+  it.each(['https://other.example.com', 'https://printer.local', 'http://localhost:5173'])('off the control host (%s) nothing redirects', async (origin) => {
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', '')
+    at(origin)
+    for (const path of paths) expect(await visit(path)).toHaveBeenCalledWith()
+    expect(window.location.replace).not.toHaveBeenCalled()
+    expect(startCentralSignIn).not.toHaveBeenCalled()
+  })
+})
+
 describe('a printer\'s own Control is unchanged', () => {
   it.each(['/sign-in', '/account/security', '/account/verify-email?token=T', '/admin'])('%s opens its own page', (path) => {
     const next = vi.fn()
