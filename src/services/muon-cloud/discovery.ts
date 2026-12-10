@@ -35,6 +35,7 @@ import Vue from 'vue'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudApi } from './api'
+import { fetchWithSession, originOf, registerSessionPrinter, setEndpointResolver } from './printer-session'
 import { onAccountCleared } from './account-events'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 
@@ -420,6 +421,9 @@ function hostOf (url: string): string | null {
   }
 }
 
+// A saved printer's endpoint id is what a claim is asked for (KAN-9775); a scan's address is never in this list.
+setEndpointResolver(origin => store.state?.config?.instances?.find((i: InstanceConfig) => originOf(i.apiUrl) === origin)?.endpointId)
+
 /**
  * `fetch` for an address on the LAN. On an HTTPS page it declares a plain-http
  * request local, which Chromium's Local Network Access needs before it lets
@@ -432,9 +436,17 @@ function hostOf (url: string): string | null {
  * unparsable URL gets nothing added.
  */
 export function lanFetch (url: string, init: RequestInit = {}): Promise<Response> {
+  return fetchWithSession(url, init, plainLanFetch)
+}
+
+/** `lanFetch` without the printer session: for the probe of the session endpoint itself. */
+function plainLanFetch (url: string, init: RequestInit = {}): Promise<Response> {
   const local = location.protocol === 'https:' && isPlainHttp(url) ? { targetAddressSpace: 'local' } : {}
   return fetch(url, { ...init, ...local } as RequestInit)
 }
+
+/** The fetch that never carries a session (the session module's own probe and claim post). */
+export const lanFetchNoSession = plainLanFetch
 
 function isPlainHttp (url: string): boolean {
   try {
@@ -515,6 +527,7 @@ export async function probe (host: string, timeout = PROBE_TIMEOUT_MS, signal?: 
   const name = String(identity.display || identity.name || host)
   const endpointId = typeof identity.endpoint_id === 'string' && identity.endpoint_id ? identity.endpoint_id : null
   const mdnsHost = mdnsHostFor(identity)
+  registerSessionPrinter(apiUrl, endpointId)
   const [link, health] = await Promise.all([lanLinkStatus(apiUrl), printerHealth(apiUrl)])
   const entry = identity.entry === 'open' ? 'open' as const : undefined
   return { host, apiUrl, name, endpointId, mdnsHost, link, ...(entry ? { entry } : {}), health: health ?? undefined }

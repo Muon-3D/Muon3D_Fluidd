@@ -18,6 +18,8 @@ import {
   type PrinterSocket
 } from '@/services/managed-transport'
 import axios from 'axios'
+import { lanFetchNoSession } from '@/services/muon-cloud/discovery'
+import { forgetPrinterSession, mayHaveSession, originOf, printerSessionFor, registerSessionPrinter, socketUrlWithTicket } from '@/services/muon-cloud/printer-session'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
@@ -205,6 +207,18 @@ export class WebSocketClient {
     this.closing = false
     this.cancelRetry()
 
+    // The printer session (KAN-9775): on a printer with the gate, the session goes on the HTTP calls below and a
+    // one-shot ticket on the upgrade. An old printer, or no gate: nothing is added. A retry starts from a fresh probe.
+    const sessionOrigin = originOf(target)
+    if (this.reconnectCount > 0) forgetPrinterSession(target)
+    const printer = this.store?.state.config?.instances?.find((i: { apiUrl: string }) => originOf(i.apiUrl) === sessionOrigin)
+    registerSessionPrinter(target, printer?.endpointId)
+    // Only a printer Control can ask a claim for waits here; every other connect starts the token call at once.
+    if (mayHaveSession(target)) {
+      await printerSessionFor(target, lanFetchNoSession)
+      if (attempt !== this.attempt || target !== this.url) return
+    }
+
     let token: string | null
     try {
       const response = await httpClientActions.accessOneshotTokenGet({ timeout: TOKEN_TIMEOUT_MS })
@@ -228,7 +242,9 @@ export class WebSocketClient {
     if (this.store) this.store.dispatch('socket/onSocketConnecting', true)
     let socket: WebSocket
     try {
-      socket = new WebSocket(token === null ? this.url : `${this.url}?token=${token}`)
+      const ticketed = await socketUrlWithTicket(this.url, lanFetchNoSession)
+      if (attempt !== this.attempt || target !== this.url) return
+      socket = new WebSocket(token === null ? ticketed : `${ticketed}${ticketed.includes('?') ? '&' : '?'}token=${token}`)
     } catch {
       // A browser that won't open this address (mixed content, a bad URL): try again later.
       this.reconnect()
@@ -323,6 +339,8 @@ export class WebSocketClient {
       this.store.dispatch('socket/onSocketClose', { code: event.code, reason: event.reason, wasClean: asked })
     }
     if (asked) return
+    // The gate closes a socket whose session ran out with 1008: the next open mints a fresh session and a fresh ticket.
+    if (event.code === 1008) forgetPrinterSession(this.url)
     if (this.transportReconnect) {
       this.reconnectTransport(this.transportReconnect)
     } else {

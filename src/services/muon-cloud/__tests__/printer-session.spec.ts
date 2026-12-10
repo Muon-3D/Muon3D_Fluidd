@@ -1,0 +1,194 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  fetchWithSession, heldSessionFor, resetPrinterSessions, registerSessionPrinter, socketUrlWithTicket,
+  forgetPrinterSession, SESSION_HEADER
+} from '../printer-session'
+
+const claim = vi.fn()
+let signedIn = true
+vi.mock('../api', () => ({
+  cloudApi: { lanClaim: (...a: unknown[]) => claim(...a) },
+  storedToken: () => (signedIn ? 'cloud-token' : null)
+}))
+
+const P = 'http://192.168.1.50'
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+
+interface Seen { url: string, method: string, session: string | null }
+function printer (opts: { gate?: boolean, expires?: number, refuseOnce?: boolean } = {}) {
+  const seen: Seen[] = []
+  let n = 0
+  let refuse = !!opts.refuseOnce
+  const fetcher = vi.fn(async (url: string, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers)
+    seen.push({ url, method: init.method ?? 'GET', session: headers.get(SESSION_HEADER) })
+    const path = new URL(url).pathname
+    if (opts.gate === false) return json(404, { error: 'not_found' })
+    if (path === '/muon/session' && (init.method ?? 'GET') === 'GET') return json(200, { gate: 1, open: false, role: null, guest: false, expires_at: null })
+    if (path === '/muon/session') {
+      n += 1
+      return json(200, { session: `sess-${n}`, role: 'viewer', expires_at: Math.floor(Date.now() / 1000) + (opts.expires ?? 900), link_id: 'ab' })
+    }
+    if (path === '/muon/session/ws-ticket') return json(200, { ticket: `tk-${seen.length}`, expires_in: 30 })
+    if (refuse && headers.get(SESSION_HEADER)) { refuse = false; return json(401, { error: 'session_invalid' }) }
+    return json(200, { ok: true })
+  })
+  return { seen, fetcher: fetcher as unknown as (u: string, i?: RequestInit) => Promise<Response> }
+}
+
+beforeEach(() => {
+  resetPrinterSessions()
+  signedIn = true
+  claim.mockReset()
+  claim.mockResolvedValue({ claim: 'ab'.repeat(194) })
+  vi.useRealTimers()
+})
+
+describe('printer session (KAN-9775)', () => {
+  it('an old printer (probe 404) gets today\'s request: no header, no ticket', async () => {
+    registerSessionPrinter(P, 'e1')
+    const { seen, fetcher } = printer({ gate: false })
+    await fetchWithSession(`${P}/printer/info`, {}, fetcher)
+    expect(await socketUrlWithTicket('ws://192.168.1.50/websocket', fetcher)).toBe('ws://192.168.1.50/websocket')
+    expect(seen.filter(s => s.session)).toEqual([])
+    expect(seen.some(s => s.url.endsWith('/ws-ticket'))).toBe(false)
+    expect(claim).not.toHaveBeenCalled()
+  })
+
+  it('an old printer whose nginx answers /muon/session with an HTML page is an old printer', async () => {
+    registerSessionPrinter(P, 'e1')
+    const seen: string[] = []
+    const fetcher = async (url: string, init: RequestInit = {}) => {
+      seen.push(`${init.method ?? 'GET'} ${new URL(url).pathname}`)
+      return new Response('<!doctype html><html></html>', { status: 200, headers: { 'content-type': 'text/html' } })
+    }
+    await fetchWithSession(`${P}/printer/info`, {}, fetcher)
+    expect(await socketUrlWithTicket('ws://192.168.1.50/websocket', fetcher)).toBe('ws://192.168.1.50/websocket')
+    expect(seen).toEqual(['GET /muon/session', 'GET /printer/info'])
+    expect(claim).not.toHaveBeenCalled()
+  })
+
+  it('a probe that cannot connect is treated as an old printer', async () => {
+    registerSessionPrinter(P, 'e1')
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const fetcher = vi.fn(async (url: string, _init?: RequestInit) => { if (url.includes('/muon/session')) throw new TypeError('Failed to fetch'); return json(200, {}) })
+    const r = await fetchWithSession(`${P}/printer/info`, {}, fetcher as any)
+    expect(r.status).toBe(200)
+    expect(fetcher.mock.calls.every(c => !new Headers(c[1]?.headers).has(SESSION_HEADER))).toBe(true)
+  })
+
+  it('claim -> session -> header', async () => {
+    registerSessionPrinter(P, 'E1')
+    const { seen, fetcher } = printer()
+    await fetchWithSession(`${P}/printer/info`, {}, fetcher)
+    expect(claim).toHaveBeenCalledWith('e1')
+    expect(seen.find(s => s.url.endsWith('/printer/info'))?.session).toBe('sess-1')
+    // the probe is a plain GET: no custom header
+    expect(seen[0]).toMatchObject({ url: `${P}/muon/session`, method: 'GET', session: null })
+  })
+
+  it('caches the session until about 60 s before it expires, then replaces it', async () => {
+    registerSessionPrinter(P, 'e1')
+    const { fetcher } = printer({ expires: 900 })
+    await fetchWithSession(`${P}/a`, {}, fetcher)
+    await fetchWithSession(`${P}/b`, {}, fetcher)
+    expect(claim).toHaveBeenCalledTimes(1)
+    expect(heldSessionFor(P)).toBe('sess-1')
+    const real = Date.now
+    Date.now = () => real() + 845_000
+    try {
+      await fetchWithSession(`${P}/c`, {}, fetcher)
+      expect(claim).toHaveBeenCalledTimes(2)
+      expect(heldSessionFor(P)).toBe('sess-2')
+    } finally { Date.now = real }
+  })
+
+  it('a 401 session_invalid is retried once with a fresh session', async () => {
+    registerSessionPrinter(P, 'e1')
+    const { seen, fetcher } = printer({ refuseOnce: true })
+    const r = await fetchWithSession(`${P}/printer/info`, {}, fetcher)
+    expect(r.status).toBe(200)
+    const sent = seen.filter(s => s.url.endsWith('/printer/info')).map(s => s.session)
+    expect(sent).toEqual(['sess-1', 'sess-2'])
+  })
+
+  it('a second 401 is returned, not retried again', async () => {
+    registerSessionPrinter(P, 'e1')
+    const fetcher = vi.fn(async (url: string, init: RequestInit = {}) => {
+      const path = new URL(url).pathname
+      if (path === '/muon/session' && !init.method) return json(200, { gate: 1, open: false })
+      if (path === '/muon/session') return json(200, { session: 's', role: 'viewer', expires_at: Math.floor(Date.now() / 1000) + 900 })
+      return json(401, { error: 'session_invalid' })
+    })
+    const r = await fetchWithSession(`${P}/x`, {}, fetcher as any)
+    expect(r.status).toBe(401)
+    expect(fetcher.mock.calls.filter(c => (c[0] as string).endsWith('/x'))).toHaveLength(2)
+  })
+
+  it('signed out: no claim, no header', async () => {
+    signedIn = false
+    registerSessionPrinter(P, 'e1')
+    const { seen, fetcher } = printer()
+    await fetchWithSession(`${P}/printer/info`, {}, fetcher)
+    expect(claim).not.toHaveBeenCalled()
+    expect(seen.every(s => !s.session)).toBe(true)
+  })
+
+  it('a printer Control has no endpoint id for is never asked (a LAN scan mints nothing)', async () => {
+    const { seen, fetcher } = printer()
+    await fetchWithSession(`${P}/server/muon/identity`, {}, fetcher)
+    expect(seen).toHaveLength(1)
+    expect(claim).not.toHaveBeenCalled()
+  })
+
+  it('a refused claim falls back to no header and is not hammered', async () => {
+    registerSessionPrinter(P, 'e1')
+    claim.mockRejectedValue(new Error('403'))
+    const { seen, fetcher } = printer()
+    await fetchWithSession(`${P}/a`, {}, fetcher)
+    await fetchWithSession(`${P}/b`, {}, fetcher)
+    expect(claim).toHaveBeenCalledTimes(1)
+    expect(seen.every(s => !s.session)).toBe(true)
+  })
+
+  it('the WebSocket gets a fresh one-shot ticket per open, and never muon_session', async () => {
+    registerSessionPrinter(P, 'e1')
+    const { seen, fetcher } = printer()
+    const a = await socketUrlWithTicket('ws://192.168.1.50/websocket', fetcher)
+    const b = await socketUrlWithTicket('ws://192.168.1.50/websocket', fetcher)
+    expect(a).toMatch(/\?muon_ticket=tk-\d+$/)
+    expect(b).toMatch(/\?muon_ticket=tk-\d+$/)
+    expect(a).not.toBe(b)
+    expect(`${a}${b}`).not.toContain('muon_session')
+    expect(`${a}${b}`).not.toContain('sess-')
+    const tickets = seen.filter(s => s.url.endsWith('/ws-ticket'))
+    expect(tickets.map(t => t.session)).toEqual(['sess-1', 'sess-1'])
+  })
+
+  it('a ticket is asked for without a header when signed out (open printer)', async () => {
+    signedIn = false
+    const { seen, fetcher } = printer()
+    const url = await socketUrlWithTicket('ws://192.168.1.50/websocket?x=1', fetcher)
+    expect(url).toMatch(/\?x=1&muon_ticket=tk-/)
+    expect(seen.find(s => s.url.endsWith('/ws-ticket'))?.session).toBeNull()
+  })
+
+  it('forgetting a printer re-probes it', async () => {
+    registerSessionPrinter(P, 'e1')
+    const { seen, fetcher } = printer()
+    await fetchWithSession(`${P}/a`, {}, fetcher)
+    forgetPrinterSession(P)
+    await fetchWithSession(`${P}/b`, {}, fetcher)
+    expect(seen.filter(s => s.url === `${P}/muon/session` && s.method === 'GET')).toHaveLength(2)
+  })
+
+  it('does not log the session or ticket', async () => {
+    const spies = (['log', 'debug', 'info', 'warn', 'error'] as const).map(m => vi.spyOn(console, m).mockImplementation(() => {}))
+    registerSessionPrinter(P, 'e1')
+    const { fetcher } = printer()
+    await fetchWithSession(`${P}/a`, {}, fetcher)
+    await socketUrlWithTicket('ws://192.168.1.50/websocket', fetcher)
+    for (const s of spies) expect(JSON.stringify(s.mock.calls)).not.toMatch(/sess-|tk-/)
+    spies.forEach(s => s.mockRestore())
+  })
+})
