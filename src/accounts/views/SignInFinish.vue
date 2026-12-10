@@ -52,10 +52,10 @@
             {{ serverCopy }}
           </template>
           <template v-else>
-            This is taking longer than usual.
+            This is taking longer than usual. Still waiting for the server; keep this page open.
           </template>
           <AuthButton
-            v-if="issue?.kind !== 'suspended'"
+            v-if="issue && issue.kind !== 'suspended'"
             variant="link"
             @click="retry"
           >
@@ -255,10 +255,9 @@ export default defineComponent({
       }
     }
 
-    // Always usable: a retry supersedes any attempt still in flight (run bumps
-    // the version, so the old one is ignored when it settles) and starts again.
+    // Only offered once an attempt has failed (never while one is in flight), so
+    // the one-time ticket is never re-posted over a call that may still succeed.
     function retry () {
-      busy.value = false
       return run()
     }
 

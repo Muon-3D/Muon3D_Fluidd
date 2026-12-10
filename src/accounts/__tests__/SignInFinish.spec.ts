@@ -165,7 +165,7 @@ it('offers Try again and another way after 10 seconds, and a retry re-posts', as
     await vi.advanceTimersByTimeAsync(10_000)
     await wrapper.vm.$nextTick()
     expect(wrapper.find('[role="status"]').text()).toContain('taking longer than usual')
-    expect(wrapper.findAll('button').wrappers.map(b => b.text())).toEqual(['Try again', 'Sign in another way'])
+    expect(wrapper.findAll('button').wrappers.map(b => b.text())).toEqual(['Sign in another way'])
     release()
     await vi.advanceTimersByTimeAsync(0)
     await wrapper.vm.$nextTick()
@@ -181,23 +181,28 @@ it('offers Try again and another way after 10 seconds, and a retry re-posts', as
   }
 })
 
-it('Try again while still waiting after 10 seconds starts a fresh attempt and ignores the old one', async () => {
+it('while the first call is still in flight there is no Try again, and a late success wins even though the ticket works once', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  let calls = 0
-  const { wrapper, fetchMock, go } = mountFinish(path => {
+  let release!: () => void
+  const used = new Set<string>()
+  const { wrapper, fetchMock, go, replace } = mountFinish(async (path, init) => {
     if (path !== '/v1/auth/oauth/finish') return signedIn(path)
-    if (++calls === 1) return new Promise<Response>(() => {})
+    const spent = JSON.parse(String(init?.body)).ticket as string
+    if (used.has(spent)) return problem(401, 'ticket_invalid')
+    used.add(spent)
+    await new Promise<void>(resolve => { release = resolve })
     return signedIn(path)
   })
   try {
     await vi.advanceTimersByTimeAsync(10_000)
     await wrapper.vm.$nextTick()
-    const again = wrapper.findAll('button').wrappers.find(b => b.text() === 'Try again')!
-    expect(again.attributes('disabled')).toBeUndefined()
-    await again.trigger('click')
+    expect(wrapper.find('[role="status"]').text()).toContain('Still waiting')
+    expect(wrapper.findAll('button').wrappers.map(b => b.text())).toEqual(['Sign in another way'])
+    release()
     await vi.advanceTimersByTimeAsync(0)
     await vi.waitFor(() => expect(go).toHaveBeenCalled())
-    expect(fetchMock.mock.calls.filter(([path]) => path === '/v1/auth/oauth/finish')).toHaveLength(2)
+    expect(fetchMock.mock.calls.filter(([path]) => path === '/v1/auth/oauth/finish')).toHaveLength(1)
+    expect(replace).not.toHaveBeenCalled()
   } finally {
     wrapper.destroy()
   }

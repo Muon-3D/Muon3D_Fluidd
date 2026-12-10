@@ -59,6 +59,23 @@ describe('InlineAlert', () => {
     }
   })
 
+  it('announces copy through the polite live span on a non-danger alert, with no second status role', async () => {
+    writeText.mockResolvedValue(undefined)
+    const wrapper = mount(InlineAlert as unknown as ComponentOptions<Vue>, {
+      propsData: { variant: 'warning', code: 'sign_in_failed', requestId: 'sample-request' }
+    })
+    try {
+      expect(wrapper.findAll('[role="status"]')).toHaveLength(1)
+      const live = wrapper.get('span[aria-live="polite"]')
+      await wrapper.get('button').trigger('click')
+      await wrapper.vm.$nextTick()
+      expect(live.text()).toBe('Copied')
+      expect(wrapper.findAll('[role="status"]')).toHaveLength(1)
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
   it('does not schedule an announcement when a pending write settles after destruction', async () => {
     let finishWrite!: () => void
     writeText.mockReturnValue(new Promise<void>(resolve => { finishWrite = resolve }))
