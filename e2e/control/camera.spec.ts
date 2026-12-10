@@ -203,10 +203,14 @@ test('Timelapse is in the header when the printer records them', async ({ page, 
 })
 
 test('offline: the page says the printer is unreachable and keeps the last view', async ({ page, open }) => {
-  await withCameras(page, [CHAMBER])
+  const printer = await withCameras(page, [CHAMBER])
   await open('/camera')
   await expect(page.getByTestId('camera-live')).toBeVisible()
   await page.context().setOffline(true)
+  // setOffline does not close the mocked Moonraker socket (it is routed in-process, so it keeps
+  // answering and the page is never quiet); drop it as the real network would, as
+  // reconnect-on-online-9446.spec.ts does. The banner is app-wide (App.vue), not per-route. KAN-9769.
+  await printer.offline()
   await expect(page.locator('[data-tid^="connection-"]').first()).toBeVisible({ timeout: 20_000 })
   await expect(page.getByTestId('camera-tile')).toBeVisible()
   await page.context().setOffline(false)
