@@ -32,6 +32,7 @@ const History = () => import('@/views/History.vue')
 const Timelapse = () => import('@/views/Timelapse.vue')
 const Configure = () => import('@/views/Configure.vue')
 const Settings = () => import('@/views/Settings.vue')
+const PrinterConnection = () => import('@/views/PrinterConnection.vue')
 const MacroCategorySettings = () => import('@/components/settings/macros/MacroCategorySettings.vue')
 const Camera = () => import('@/components/foreign/CameraRoute.vue')
 const NotFound = () => import('@/views/NotFound.vue')
@@ -246,6 +247,13 @@ const printerRoutes: Array<RouteConfig> = [
         component: MacroCategorySettings
       }
     ]
+  },
+  {
+    // Settings > Printers > name > Connection (KAN-9362): flat and printer-scoped, like Wi-Fi and System.
+    path: `${P}/connection`,
+    name: 'Connection',
+    component: PrinterConnection,
+    ...defaultRouteConfig
   },
   {
     path: `${P}/camera/:cameraId?`,

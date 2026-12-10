@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { firstLayerAllowed, readNudgeEntry } from '../nudges'
-import { chartLines, chartWindows, defaultChartWindow, filamentFact, heaterTile, longDuration } from '../model'
+import { HEATER_DEADBAND_C, chartLines, chartWindows, defaultChartWindow, filamentFact, heaterTile, longDuration } from '../model'
 import { historyPath, observedEvents, retainedSamples, sampleAt } from '../timeline'
 
 describe('Overview hardening branches', () => {
@@ -47,5 +47,16 @@ describe('Overview hardening branches', () => {
 
   it('rejects fractional layers even when every other first-layer condition is true', () => {
     expect(firstLayerAllowed({ m1: true, layer: 1.5, printing: true, ready: true, homed: true, waiting: false, identity: 'p/job' })).toBe(false)
+  })
+
+  it('heaterTile: heating and cooling only outside the HEATER_DEADBAND_C band (KAN-9460)', () => {
+    expect(HEATER_DEADBAND_C).toBe(2)
+    expect(heaterTile(30, 0).status).toBe('off')
+    expect(heaterTile(100, 215).status).toBe('heating')
+    expect(heaterTile(215, 100).status).toBe('cooling')
+    expect(heaterTile(213, 215).status).toBe('at temperature')
+    expect(heaterTile(217, 215).status).toBe('at temperature')
+    expect(heaterTile(212.9, 215).status).toBe('heating')
+    expect(heaterTile(217.1, 215).status).toBe('cooling')
   })
 })

@@ -60,6 +60,7 @@ export class AccountsFake {
   suspended = false
   signedIn?: FakeAccount
   awaitingCode?: FakeAccount
+  linkEmail = ''
   handoffs: string[] = []
   signUps: unknown[] = []
   signupAge: 'required' | 'optional' = 'optional'
@@ -69,6 +70,9 @@ export class AccountsFake {
    */
   finishTickets: Record<string, { account?: FakeAccount, twoStep?: boolean, used: boolean }> = {}
   finishDelay = 0
+  /** What GET /v1/auth/magic-link/status answers. */
+  linkState: 'pending' | 'used' | 'cancelled' | 'expired' = 'pending'
+  linkRequests: unknown[] = []
   seen: string[] = []
   clientEvents: unknown[] = []
 
@@ -237,6 +241,39 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       }
       return signIn(state, ticket.account)
     }
+    case 'POST /v1/auth/magic-link':
+      state.linkRequests.push(data)
+      state.linkEmail = String(data.email)
+      return json(202, { ok: true, request_id: 'req-' + state.linkRequests.length, poll_proof: 'proof-' + state.linkRequests.length })
+    case 'POST /v1/auth/magic-link/code': {
+      const account = state.accounts.find(candidate => candidate.email === state.linkEmail)
+      if (data.code === '999999') return errorResponse(false, 401, 'magic_code_burned', 'Burned')
+      if (data.code !== '123456' || !account) return errorResponse(false, 401, 'code_invalid', 'Wrong')
+      return signIn(state, account)
+    }
+    case 'GET /v1/auth/magic-link/status':
+      return json(200, { state: state.linkState })
+    case 'POST /v1/auth/magic-link/info':
+      if (data.token === 'good') {
+        return json(200, {
+          masked_email: 't•••@example.test',
+          client_id: 'fluidd',
+          client_name: 'Muon3D Control',
+          requested_at: new Date(Date.now() - 120_000).toISOString(),
+          requested_from: { label: 'Chrome on Windows', place: 'London' }
+        })
+      }
+      return linkProblem(data.token === 'expired' ? 'link_expired' : data.token === 'used' ? 'link_used' : 'link_unknown', data.token === 'unknown' ? null : 't•••@example.test')
+    case 'POST /v1/auth/magic-link/redeem': {
+      const account = state.accounts[0]
+      return data.token === 'good' && account ? signIn(state, account) : errorResponse(true, 401, 'bad_link', 'bad link')
+    }
+    case 'POST /v1/auth/magic-link/cancel':
+      return data.token === 'good' ? json(200, { ok: true, reset_ticket: 'ticket-1' }) : linkProblem('link_used', 't•••@example.test')
+    case 'POST /v1/auth/magic-link/resend':
+      return json(202, { ok: true })
+    case 'POST /v1/auth/password/forgot-ticket':
+      return data.reset_ticket === 'ticket-1' ? json(202, { ok: true }) : errorResponse(false, 401, 'ticket_invalid', 'Invalid')
     case 'POST /v1/auth/mfa':
       if (!state.awaitingCode || data.mfa_token !== 'fixture-mfa' || !['123456', 'ABCD-1234'].includes(String(data.code))) {
         return errorResponse(true, 401, 'invalid_code', 'wrong code')
@@ -403,6 +440,12 @@ function errorResponse (legacy: boolean, status: number, code: string, title: st
     request_id: 'accounts-e2e',
     ...(retryAfter === undefined ? {} : { retry_after_s: retryAfter })
   }, headers, 'application/problem+json')
+}
+
+function linkProblem (code: string, masked: string | null) {
+  return json(410, {
+    type: `https://muon3d.com/errors/${code}`, title: code, status: 410, code, detail: code, request_id: 'accounts-e2e', masked_email: masked
+  }, {}, 'application/problem+json')
 }
 
 function accountProfile (account: FakeAccount) {

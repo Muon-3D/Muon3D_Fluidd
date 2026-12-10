@@ -105,6 +105,7 @@ export const SECTIONS: Section[] = [
       { path: '/settings', label: 'Settings' },
       { path: '/wifi', label: 'Wi-Fi and network' },
       { path: '/system', label: 'System' },
+      { path: '/connection', label: 'Connection', shows: () => false },
       { path: '/updating', label: 'Updating', shows: () => false }
     ]
   },

@@ -24,7 +24,7 @@ describe('HeaterTile', () => {
     const store = tileStore()
     const w = mountHeater(store, 'hotend')
     expect(w.find('[data-tid="heater-value"]').text()).toContain('214.6°')
-    expect(w.find('[data-tid="heater-value"]').text()).toContain('/ 215°')
+    expect((w.find('input[aria-label="Hotend target"]').element as HTMLInputElement).value).toBe('215')
     expect(w.find('[data-tid="tile-state"]').text()).toBe('At temperature')
     w.destroy()
   })
@@ -185,14 +185,68 @@ describe('HeaterTile', () => {
       const w = await open(true)
       const input = w.find('input[aria-label="Hotend target"]').element
       expect(document.activeElement).not.toBe(input)
-      expect(w.find('.hp').classes()).toContain('hp--hl')
+      expect(w.classes()).toContain('ht--hl')
       w.destroy()
     })
     it('desktop: focused and selected', async () => {
       const w = await open(false)
       expect(document.activeElement).toBe(w.find('input[aria-label="Hotend target"]').element)
-      expect(w.find('.hp').classes()).not.toContain('hp--hl')
+      expect(w.classes()).not.toContain('ht--hl')
       w.destroy()
+    })
+  })
+
+  describe('one section: current -> [target box], coloured while heating or cooling (KAN-9460)', () => {
+    const at = (temperature: number, target: number) => {
+      const store = tileStore()
+      Vue.set(store.getters, 'printer/getHeaters', [{ name: 'extruder', temperature, target, power: 0.4, maxTemp: 265 }, { name: 'heater_bed', temperature: 30, target: 0, power: 0, maxTemp: 110 }])
+      return mountHeater(store, 'hotend')
+    }
+    it.each([
+      ['off', 30, 0, ''],
+      ['heating', 100, 215, 'ht--heating'],
+      ['cooling', 215, 100, 'ht--cooling'],
+      ['at target', 215, 215, ''],
+      ['just inside the deadband below', 213.1, 215, ''],
+      ['just inside the deadband above', 216.9, 215, ''],
+      ['just outside the deadband below', 212.9, 215, 'ht--heating'],
+      ['just outside the deadband above', 217.1, 215, 'ht--cooling']
+    ])('%s', (_name, now, target, cls) => {
+      const w = at(now, target)
+      expect(w.classes().filter(c => /^ht--(heating|cooling)$/.test(c))).toEqual(cls ? [cls] : [])
+      w.destroy()
+    })
+
+    it('puts the target box in the tile next to the reading, and the popup has no readout of its own', async () => {
+      const w = at(100, 215)
+      expect(w.find('.ht__row [data-tid="heater-value"]').exists()).toBe(true)
+      expect(w.find('.ht__row [data-tid="heater-arrow"]').exists()).toBe(true)
+      expect(w.find('.ht__row input[aria-label="Hotend target"]').exists()).toBe(true)
+      await w.find('[data-tid="tile-door"]').trigger('click')
+      expect(w.find('.hp input[aria-label="Hotend target"]').exists()).toBe(false)
+      expect(w.find('.hp .hp__now').exists()).toBe(false)
+      expect(w.findAll('.hp .hp__card').length).toBe(1)
+      w.destroy()
+    })
+
+    it('a press on the tile body focuses the target box; a press on a button does not steal it', async () => {
+      const w = mount(HeaterTile, { ...tileMount(tileStore()), propsData: { kind: 'hotend' }, attachTo: document.body })
+      await w.find('[data-tid="heater-body"]').trigger('click')
+      await w.vm.$nextTick(); await w.vm.$nextTick()
+      expect(document.activeElement).toBe(w.find('input[aria-label="Hotend target"]').element)
+      w.destroy()
+    })
+
+    it('typing a target in the tile sends it; a disconnected heater shows no box', async () => {
+      const w = at(100, 215)
+      await enter(w.find('input[aria-label="Hotend target"]'), '230')
+      expect(sent()).toEqual(['SET_HEATER_TEMPERATURE HEATER=extruder TARGET=230'])
+      w.destroy()
+      const store = tileStore()
+      Vue.set(store.state.printer.printer, 'bed_removal_detector', { bedRemoved: true })
+      const bed = mountHeater(store, 'bed')
+      expect(bed.find('input').exists()).toBe(false)
+      bed.destroy()
     })
   })
 })

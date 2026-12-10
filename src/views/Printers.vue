@@ -20,6 +20,18 @@
       <code v-if="cloudListProblem.code">{{ cloudListProblem.code }}</code>
     </div>
     <p
+      v-if="foreignUnreadable"
+      class="home-note"
+      role="status"
+      data-tid="foreign-unreadable"
+    >
+      Couldn't read this browser's saved printers.
+      <a
+        href="#"
+        @click.prevent="readForeignAgain"
+      >Try again</a>
+    </p>
+    <p
       v-if="homeGrid && !online"
       class="home-note home-note--offline"
       role="status"
@@ -39,7 +51,7 @@
     </div>
     <!-- Nothing saved, linked or found yet: the empty state helps find the first printer. -->
     <printers-welcome
-      v-if="showWelcome && !(homeGrid && !directoryReady)"
+      v-if="showWelcome && !foreignLoading && !foreignUnreadable && !(homeGrid && !directoryReady)"
       :signed-in="!!account"
       :searching="searching"
       :network="scanNetwork || ''"
@@ -605,6 +617,7 @@ import { controlHomeV3 } from '@/services/flags'
 import type { HomeCardAction } from '@/components/printers/HomeCard.vue'
 import PrintingNowCard from '@/components/printers/PrintingNowCard.vue'
 import type { FoundChoice } from '@/components/common/AddInstanceDialog.vue'
+import { foreignRegistry } from '@/services/foreign-printers/registry'
 import { loadForeign, connectAll, forget as forgetForeign } from '@/services/foreign-printers/live'
 
 type View = PrintersViewMode
@@ -829,7 +842,20 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   get directoryReady () {
-    return cloudState.ready || this.page.counts.printers > 0 || this.page.found.length > 0
+    return (cloudState.ready && !this.foreignLoading) || this.page.counts.printers > 0 || this.page.found.length > 0
+  }
+
+  get foreignUnreadable (): boolean {
+    return foreignRegistry.unreadable
+  }
+
+  readForeignAgain () {
+    import('@/services/foreign-printers/load').then(load => load.retryForeignRecords()).catch(() => {})
+  }
+
+  /** KAN-9701: the saved browser-only printers are not read yet: not "none", so no empty state. */
+  get foreignLoading (): boolean {
+    return foreignRegistry.loading
   }
 
   get waitingForDirectory () {

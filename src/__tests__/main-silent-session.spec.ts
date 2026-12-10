@@ -55,8 +55,8 @@ vi.mock('@/services/startup/snapshot', () => ({ readSnapshot: vi.fn(), renderCac
 vi.mock('@/services/startup/idle', () => ({ NO_PREFETCH_PATHS: /setup/, afterFirstPaint: vi.fn(), prefetchRoutes: vi.fn() }))
 vi.mock('@/views/Printers.vue', () => ({ default: {} }))
 vi.mock('@/views/Overview.vue', () => ({ default: {} }))
-vi.mock('@/services/foreign-printers/store', () => ({ listForeign: async () => [] }))
-vi.mock('@/services/foreign-printers/registry', () => ({ setForeignRecords: vi.fn() }))
+vi.mock('@/services/foreign-printers/store', () => ({ readForeign: async () => [], readForeignOutcome: async () => ({ status: 'ok', records: [] }), DB_WRITE_TIMEOUT_MS: 10000 }))
+vi.mock('@/services/foreign-printers/registry', () => ({ setForeignRecords: vi.fn(), mergeForeignRecords: vi.fn(), foreignRegistry: { loading: false } }))
 
 it('initializes and mounts the app while the silent check is unresolved, without navigating', async () => {
   await import('@/main')
