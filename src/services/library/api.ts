@@ -296,7 +296,7 @@ export function isAvailable (card: CommunitySave['card']): boolean {
  * answer at all), `console` (the console would not give an assertion).
  */
 export class LibraryError extends Error {
-  constructor (readonly code: string, message: string, readonly status = 0) {
+  constructor (readonly code: string, message: string, readonly status = 0, /** The service's own reason code when it gave one (`insufficient_scope`). */ readonly reason?: string) {
     super(message)
     this.name = 'LibraryError'
   }

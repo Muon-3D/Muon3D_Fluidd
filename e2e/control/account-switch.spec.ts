@@ -15,7 +15,8 @@ const refreshPrinters = (page: Page) => page.evaluate(async () => {
 async function signOut (page: Page) {
   if (await page.getByTestId('tab-more').isVisible()) await page.getByTestId('tab-more').click()
   await page.getByRole('button', { name: 'Account', exact: true }).click()
-  await page.getByRole('menuitem', { name: /^Sign out/ }).click()
+  // On a printer's own page the row reads "Sign out of Muon3D on this page"; elsewhere "Sign out".
+  await page.getByRole('menuitem', { name: 'Sign out', exact: true }).or(page.getByRole('menuitem', { name: 'Sign out of Muon3D on this page', exact: true })).click()
   await expect(page.getByTestId('signed-out-page')).toBeVisible()
 }
 
@@ -45,7 +46,7 @@ for (const kind of ['refresh', 'printers'] as const) {
     await page.goto('/')
     await ready(page)
     await expect(page.getByText('Alice only', { exact: true })).toBeVisible()
-    const local = page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
+    const local = page.locator('article[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
     await expect(local).toContainText('Ready')
     console.hold(kind)
     // Run the real periodic refresh now, and await its continuation after releasing the network response.
@@ -66,7 +67,7 @@ for (const kind of ['refresh', 'printers'] as const) {
     expect(console.seen.slice(after).some(call => call.path === '/v1/printers' && call.token === 'access-bob')).toBe(true)
     expect(console.seen.slice(after).some(call => call.token.includes('alice'))).toBe(false)
     await onlyBob(page)
-    await local.click()
+    await local.getByRole('link', { name: 'Open Boxwood', exact: true }).click()
     await expect(page).toHaveURL(/\/boxwood-367a$/)
     await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
     await expect(page.getByText('Offline', { exact: true })).toHaveCount(0)
@@ -79,6 +80,7 @@ test('signing out closes account 1\'s open cloud printer and account 2 never reo
   console.alice.printers[0].name = 'Alice only'
   await page.goto('/')
   await ready(page)
+  await page.getByTestId('view-list').click()
   await page.getByRole('button', { name: 'Options for Alice only', exact: true }).click()
   await page.locator('.v-list-item').getByText('Connect through Muon3D', { exact: true }).click()
   await expect.poll(async () => (await routeCounts(page)).routes.at(-1)).toBe('cloud')
@@ -107,8 +109,7 @@ test('console sign-out and sign-in as another account show its printers and nonb
   await expect(page.getByRole('heading', { name: 'Console sign-in' })).toBeVisible()
   await page.getByRole('link', { name: 'Sign in as Bob' }).click()
   await onlyBob(page)
-  await page.getByRole('button', { name: 'Account', exact: true }).click()
-  await page.getByTestId('account-open').click()
+  await page.evaluate(() => { void (document.querySelector('#app') as any).__vue__.$router.push('/account') })
   await page.getByTestId('account-nav-profile').click()
   await expect(page.getByTestId('account-profile')).toBeVisible()
   await expect(page.getByTestId('profile-email')).toHaveText('bob@example.test')

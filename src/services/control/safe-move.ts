@@ -25,7 +25,8 @@
  * which send moves directly, are no longer mounted by any page.)
  */
 import Vue from 'vue'
-import { leavesOutline, nearOutline, pathNearOutline, type Outline } from './notch-shape'
+import { leavesOutline, nearOutline, pathNearOutline, M1_FULL_HEIGHT_SHAPES, M1_KEEP_OUT_SHAPES, M1_NOTCH_Z, type Outline } from './notch-shape'
+import { bluetoothSettings } from '@/services/muon-ble/lean-subscribe'
 
 export interface NoGoRegion {
   min: [number, number]
@@ -124,6 +125,20 @@ export function readNoGo (bedMesh: Record<string, unknown> | undefined | null, s
   const traverseZ = Number.isFinite(z) && z > 0 ? (Number.isFinite(notchZ) ? Math.max(z, notchZ) : z) : Infinity
   if (!Number.isFinite(tolerance) || tolerance < 0) return 'invalid'
   return { regions, tolerance, traverseZ, ...(shapes.length ? { shapes } : {}), ...(fullHeight.length ? { fullHeight } : {}) }
+}
+
+/**
+ * The no-go regions from the printer's settings, for every hand move and script that moves the head.
+ * Unknown ('invalid': only raising the head is allowed) until the printer's own config has loaded:
+ * no settings yet, or, over Bluetooth, settings still the store's defaults while the printer's
+ * arrive over HTTP (KAN-9668). One place, so no caller can skip a check.
+ */
+export function noGoFromSettings (settings: Record<string, unknown> | undefined | null, m1 = false): NoGoConfig | null | 'invalid' {
+  if (!settings || !Object.keys(settings).length) return 'invalid'
+  if (bluetoothSettings.pending) return 'invalid'
+  const bedMesh = settings.bed_mesh as Record<string, unknown> | undefined
+  // The slicer's outlines apply to an M1 by what the printer is, not by Klipper declaring a rectangle (which is only a clamp).
+  return m1 ? readNoGo(bedMesh, M1_KEEP_OUT_SHAPES, M1_FULL_HEIGHT_SHAPES, M1_NOTCH_Z) : readNoGo(bedMesh)
 }
 const inside = (x: number, y: number, r: NoGoRegion, pad: number) =>
   x >= r.min[0] - pad && x <= r.max[0] + pad && y >= r.min[1] - pad && y <= r.max[1] + pad

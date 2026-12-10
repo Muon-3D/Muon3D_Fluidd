@@ -5,9 +5,11 @@ import { readSignedOut } from '@/services/account/signed-out-note'
 import { activeSlugNow, foreignSlugNow } from './printerSlugSource'
 import { noteAccountEntry } from '@/services/account/came-from'
 import { PRINTER_PAGE_PATHS } from './printerPagePaths'
+import { handleStaleChunk } from '@/util/asset-recovery'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { accountLinksExternal, accountPageUrl } from '@/services/account/links'
 import Updating from '@/views/Updating.vue'
 import { isStaleChunkError, reloadForNewBuild } from '@/util/stale-build'
 
@@ -440,10 +442,23 @@ const routes: Array<RouteConfig> = [
     }
   },
   // Your account (KAN-532): always top-level, with or without a printer open. Lazy.
+  // When the accounts host cut-over flag is enabled, redirect to accounts.muon3d.com/account
+  // except for Appearance (stays in Control) and email links (handled above).
   {
     path: '/account/:section?',
     name: 'Account (no printer)',
     component: () => import('@/views/Account.vue'),
+    beforeEnter: (to, _from, next) => {
+      const section = (to.params.section || '').toLowerCase()
+      const target = accountPageUrl(section)
+      // Sections the accounts host has no page for stay in Control (their
+      // target is a local `/account/...` path, not the accounts host).
+      if (accountLinksExternal() && section !== 'appearance' && /^https?:\/\//.test(target)) {
+        window.location.replace(target)
+        return next(false)
+      }
+      next()
+    },
     meta: {
       printerIndependent: true
     }
@@ -476,12 +491,42 @@ const routes: Array<RouteConfig> = [
     }
   },
   {
+    // KAN-9320: the page the printer's "type on your phone" QR opens. Standalone: no
+    // printer list, and on the printer's own origin no sign-in (first-run set-up).
+    path: '/type',
+    name: 'type',
+    component: () => import('@/views/TypeOnPhone.vue'),
+    meta: {
+      printerIndependent: true,
+      keepOnPrinterSwitch: true
+    }
+  },
+  {
     // First-run setup, served by the printer and opened by a phone's
     // captive-portal window. Lazy, so it paints before the rest of Fluidd
     // loads, and printer-independent, so it renders before any socket.
     path: '/setup',
     name: 'setup',
     component: () => import('@/views/Setup.vue'),
+    meta: {
+      printerIndependent: true
+    }
+  },
+  {
+    // The start of set-up for a printer that is not set up yet (KAN-9303,
+    // frame 2.22f). `id` is the printer's 4-hex identity suffix (Moonraker
+    // /server/muon/identity, as in "Boxwood · 367A"), lowercased, compared
+    // case-insensitively. `?from=hotspot` marks arrival through the printer's
+    // own hotspot (KAN-9302 builds on it).
+    // MuonOS (KAN-9476) greps the built dist for the literal string
+    // `printers/new/:id` to switch its hotspot redirect on: keep the path one
+    // literal that starts with '/printers/new/:id', never built by concatenation
+    // or from split constants. The id must be 4 hex characters; anything else
+    // falls through to the not-found page.
+    path: '/printers/new/:id([0-9a-fA-F]{4})',
+    name: 'new-printer',
+    component: () => import('@/views/NewPrinter.vue'),
+    props: route => ({ id: route.params.id, from: route.query.from }),
     meta: {
       printerIndependent: true
     }
@@ -568,7 +613,12 @@ const router = new VueRouter({
   scrollBehavior: (to, from, savedPosition) => {
     if (savedPosition) return savedPosition
     // Settings' sections are its anchors: one opens at the top, in place of the last.
-    if (to.name === 'Settings' && from.name === 'Settings') return { x: 0, y: 0 }
+    if (to.name === 'Settings' && from.name === 'Settings') {
+      // Materials' two tabs are the same page: switching keeps where it is scrolled to.
+      const tabs = ['#presets', '#presets-yours']
+      if (to.path === from.path && tabs.includes(to.hash) && tabs.includes(from.hash)) return { x: window.scrollX, y: window.scrollY }
+      return { x: 0, y: 0 }
+    }
     if (to.hash) {
       return {
         selector: to.hash,
@@ -598,10 +648,11 @@ router.beforeEach((to, from, next) => {
 // deploy fails to load the next page it opens, and callers that swallow the
 // rejected push make that "nothing happens". Load the page afresh instead.
 router.onError((error) => {
-  if (isStaleChunkError(error)) reloadForNewBuild(pendingTarget)
+  if (isStaleChunkError(error)) handleStaleChunk(() => reloadForNewBuild(pendingTarget))
 })
 window.addEventListener('vite:preloadError', (event) => {
-  if (reloadForNewBuild(pendingTarget)) event.preventDefault()
+  // KAN-9641: the guarded refresh-and-reload (60 s, never in dev) is the only reload path in a build; the per-build reload is the fallback only where there is no bootstrap.
+  if (handleStaleChunk(() => reloadForNewBuild(pendingTarget))) event.preventDefault()
 })
 
 declare module 'vue-router' {

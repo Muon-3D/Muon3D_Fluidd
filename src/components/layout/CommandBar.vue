@@ -8,6 +8,7 @@
   >
     <div
       class="command-bar"
+      :class="{ 'command-bar--v3': v3 }"
       data-tid="command-bar"
     >
       <div class="command-bar__field">
@@ -16,13 +17,16 @@
           ref="input"
           v-model="query"
           type="text"
-          placeholder="Search or run a command"
-          aria-label="Search or run a command"
+          aria-autocomplete="list"
+          :aria-controls="listId"
+          :aria-activedescendant="activeId"
+          :placeholder="searchText"
+          :aria-label="searchText"
           autocomplete="off"
           spellcheck="false"
           @keydown.down.prevent="move(1)"
           @keydown.up.prevent="move(-1)"
-          @keydown.enter.prevent="runAt(selected)"
+          @keydown.enter.prevent="onEnter"
         >
         <span
           v-if="printerName"
@@ -50,6 +54,7 @@
         {{ commandRefusal }}
       </p>
       <div
+        :id="listId"
         ref="list"
         class="command-bar__list"
         role="listbox"
@@ -64,6 +69,7 @@
             {{ groupHeading(command.group) }}
           </div>
           <button
+            :id="optionId(i)"
             :key="command.id"
             type="button"
             role="option"
@@ -91,17 +97,25 @@
               <span
                 v-if="command.hint"
                 class="command-bar__hint"
-              > · {{ command.hint }}</span>
+              >{{ v3 ? ' ' : ' · ' }}{{ command.hint }}</span>
             </span>
             <span class="command-bar__right">
-              <template v-if="command.keys && keysOn && !isMobileViewport">
+              <span
+                v-if="v3 && i === selected"
+                class="command-bar__verb command-bar__verb--on"
+              >&crarr; {{ (command.verb || 'open').toLowerCase() }}</span>
+              <template v-else-if="command.keys && keysOn && !isMobileViewport">
                 <kbd
                   v-for="key in command.keys"
                   :key="key"
                 >{{ key }}</kbd>
               </template>
               <span
-                v-else-if="command.verb"
+                v-else-if="v3 && command.meta"
+                class="command-bar__meta"
+              >{{ command.meta }}</span>
+              <span
+                v-else-if="command.verb && !v3"
                 class="command-bar__verb"
               >{{ command.verb }}</span>
             </span>
@@ -120,8 +134,16 @@
         class="command-bar__foot"
       >
         <span><kbd>↑</kbd><kbd>↓</kbd> move</span>
-        <span><kbd>Enter</kbd> run</span>
+        <template v-if="v3">
+          <span><kbd>&crarr;</kbd> open</span>
+          <span><kbd>{{ modKey }}</kbd><kbd>&crarr;</kbd> new tab</span>
+        </template>
+        <span v-else><kbd>Enter</kbd> run</span>
         <span class="command-bar__grow" />
+        <span
+          v-if="v3"
+          class="command-bar__try"
+        >Try &ldquo;pause&rdquo;, &ldquo;add&rdquo; or &ldquo;theme: dark&rdquo;</span>
         <span v-if="inPrinter && commandControlAvailable">Start with <kbd>&gt;</kbd> to send G-code</span>
       </div>
     </div>
@@ -139,8 +161,8 @@ import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
 import { macroGroupOf } from '@/services/macros/arrange'
 import type { MoonrakerRootFile } from '@/store/files/types'
-import { GROUPS, V3_GROUPS, highlight, rankCommands, type Command, type CommandGroup, type Segment } from '@/services/command-bar/rank'
-import { controlHomeV3, helpEnabled } from '@/services/flags'
+import { GROUPS, V3_GROUPS, ago, highlight, rankCommands, type Command, type CommandGroup, type Segment } from '@/services/command-bar/rank'
+import { controlHomeV3, helpEnabled, searchLabel } from '@/services/flags'
 import { LIBRARY_URL } from '@/services/suite/products'
 import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, visiblePages, visibleSections } from '@/router/printerSections'
 import { accountSections } from '@/services/account/model'
@@ -167,6 +189,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   open = false
   query = ''
   selected = 0
+  readonly listId = 'command-bar-list'
 
   created () {
     window.addEventListener('keydown', this.onKey, false)
@@ -203,6 +226,16 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   @Watch('query')
   onQuery () {
     this.selected = 0
+  }
+
+  /** Results can shrink with nothing typed (a printer drops off, a file list reloads): keep the highlight on a row. */
+  @Watch('results.length')
+  onResultsLength (n: number) {
+    if (this.selected >= n) this.selected = 0
+  }
+
+  get searchText (): string {
+    return searchLabel(this.$store.getters['config/getHostConfig'])
   }
 
   get keysOn (): boolean {
@@ -250,13 +283,45 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     return highlight(command.label, this.gcode !== null ? '' : this.query)
   }
 
+  optionId (i: number): string {
+    return `command-bar-option-${i}`
+  }
+
+  /** What a screen reader announces as the highlighted result while focus stays in the box. */
+  get activeId (): string | undefined {
+    return this.results.length && this.results[this.selected] ? this.optionId(this.selected) : undefined
+  }
+
+  /** The key to hold with Enter for a new tab: ⌘ on a Mac, Ctrl elsewhere. */
+  get modKey (): string {
+    return /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent) ? '⌘' : 'Ctrl'
+  }
+
+  /** Enter opens the highlighted result; Ctrl or ⌘ with Enter opens it in a new tab. */
+  onEnter (event: KeyboardEvent) {
+    // Enter that confirms an IME choice is not a command (Safari reports it as keyCode 229 without isComposing).
+    if (event.isComposing || event.keyCode === 229) return
+    if (event.ctrlKey || event.metaKey) this.openInNewTab(this.selected)
+    else this.runAt(this.selected)
+  }
+
+  /** Only a result that is somewhere to go has a new tab; an action is never sent by a modified Enter. */
+  openInNewTab (i: number) {
+    const command = this.results[i]
+    if (!command) return
+    const href = command.href ?? (command.to ? this.$router.resolve(command.to).href : null)
+    if (!href) return
+    window.open(href, '_blank', 'noopener')
+    this.open = false
+  }
+
   move (by: number) {
     const n = this.results.length
     if (!n) return
     this.selected = (this.selected + by + n) % n
     this.$nextTick(() => {
       const row = (this.$refs.list as HTMLElement | undefined)?.querySelector('.command-bar__row--on')
-      row?.scrollIntoView({ block: 'nearest' })
+      row?.scrollIntoView?.({ block: 'nearest' })
     })
   }
 
@@ -304,22 +369,57 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       if (command.group === 'Do' || command.group === 'Quick commands') return 'Actions'
       return command.group
     }
+    const on = this.printerName ? `on ${this.printerName}` : ''
     const list: Command[] = all
       .filter(command => command.id !== 'go-library')
-      .map(command => ({ ...command, group: group(command), suggested: command.suggested || command.id === 'keys' }))
+      .map(command => ({
+        ...command,
+        group: group(command),
+        suggested: command.suggested || command.id === 'keys',
+        icon: command.group === 'Jobs' ? 'files' : command.id === 'keys' ? 'help' : command.icon,
+        // A file says which printer it is on ("on Workshop M1"), then the folder it is in.
+        hint: command.group === 'Jobs' ? [on, command.hint].filter(Boolean).join(' · ') || undefined : command.hint
+      }))
+    list.push({
+      id: 'theme-dark',
+      group: 'Actions',
+      label: 'Theme: dark',
+      words: 'appearance mode night',
+      icon: 'sun',
+      run: () => this.$store.dispatch('config/setAppearance', { mode: 'dark' })
+    }, {
+      id: 'theme-light',
+      group: 'Actions',
+      label: 'Theme: light',
+      words: 'appearance mode day',
+      icon: 'sun',
+      run: () => this.$store.dispatch('config/setAppearance', { mode: 'light' })
+    }, {
+      id: 'add-printer',
+      group: 'Actions',
+      label: 'Add a printer',
+      words: 'new connect find scan pair',
+      icon: 'plus',
+      // The page reads ?addPrinter=1 once as it opens, so this is a fresh load of it.
+      run: () => { window.location.assign(this.$router.resolve('/?addPrinter=1').href) }
+    })
     if (helpEnabled()) {
       list.push({ id: 'help', group: 'Help', label: 'Help', words: 'support warranty assistant', icon: 'help', run: () => this.go('/help') })
     }
+    const typed = this.query.trim()
+    const href = typed ? `${LIBRARY_URL}/search?q=${encodeURIComponent(typed)}` : LIBRARY_URL
     list.push({
       id: 'library',
       group: 'Library',
-      label: 'Library',
-      hint: 'opens in a new tab',
+      label: typed ? `Search the Library for “${typed}”` : 'Library',
+      hint: 'library.muon3d.com',
       words: 'models saved prints projects library.muon3d.com',
       verb: 'Open',
-      icon: 'library',
+      meta: 'new tab ↗',
+      icon: typed ? 'search' : 'library',
       suggested: true,
-      run: () => { window.open(LIBRARY_URL, '_blank', 'noopener') }
+      href,
+      run: () => { window.open(href, '_blank', 'noopener') }
     })
     return list
   }
@@ -466,6 +566,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
           hint: folder || undefined,
           words: 'print',
           verb: 'Print',
+          meta: ago(f.modified),
           icon: 'jobs',
           run: () => this.printJob(f.path, target)
         }
@@ -521,6 +622,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       keys: ['G', ALL_PRINTERS_KEY.toUpperCase()],
       icon: 'printers',
       suggested: !this.printerFrame,
+      to: '/',
       run: () => this.go('/')
     }, {
       id: 'go-library',
@@ -541,6 +643,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
         keys: ['G', section.key.toUpperCase()],
         icon: section.icon,
         suggested: section.id === 'jobs' || section.id === 'overview',
+        to: this.sectionTo(section),
         run: () => this.go(this.sectionTo(section))
       })
       for (const page of visiblePages(section, this.sectionContext).slice(1)) {
@@ -549,6 +652,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
           group: 'Go to',
           label: `${section.label} › ${page.label}`,
           icon: section.icon,
+          to: this.pageTo(page),
           run: () => this.go(this.pageTo(page))
         })
       }
@@ -567,6 +671,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
           words: 'account profile me sign out',
           keys: ['G', ACCOUNT_KEY.toUpperCase()],
           icon: 'user',
+          to: '/account',
           run: () => this.go('/account')
         }
       : {
@@ -575,6 +680,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
           label: `Account › ${section.label}`,
           words: 'account',
           icon: section.icon,
+          to: `/account/${section.id}`,
           run: () => this.go(`/account/${section.id}`)
         })
   }
@@ -603,6 +709,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
         verb: 'Open',
         icon: 'printers',
         suggested: !here && list.length < 3,
+        to: this.printerFrame ? samePageFor(this.$route, target.slug) : printerPath(target.slug),
         run: () => this.go(this.printerFrame ? samePageFor(this.$route, target.slug) : printerPath(target.slug))
       })
     }
@@ -784,10 +891,61 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     kbd {
       margin-right: 4px;
     }
+
+    span {
+      white-space: nowrap;
+    }
   }
 
   .command-bar__grow {
     flex: 1 1 auto;
+  }
+
+  .command-bar__meta,
+  .command-bar__verb--on {
+    color: var(--m3d-text-muted);
+    font-family: var(--m3d-font-mono);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .command-bar__try {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--m3d-text-subtle);
+    text-overflow: ellipsis;
+  }
+
+  // Storyboard v3, frame 2.13: closer rows, the highlighted one tinted with the accent.
+  .command-bar--v3 {
+    .command-bar__row {
+      min-height: 38px;
+      gap: 12px;
+      grid-template-columns: 28px minmax(0, 1fr) auto;
+    }
+
+    .command-bar__icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 14px;
+    }
+
+    .command-bar__row--on {
+      background: var(--m3d-accent-soft);
+    }
+
+    .command-bar__label {
+      font-weight: 500;
+    }
+
+    .command-bar__hint {
+      font-weight: 400;
+    }
+
+    .command-bar__group {
+      padding: 10px 12px 4px;
+      font-size: 10px;
+    }
   }
 </style>
 

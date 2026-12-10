@@ -66,7 +66,7 @@ async function nearbyRoutes (page: Page, sighting: string | null) {
     const row = page.getByTestId('found-list').locator('.row').filter({ has: page.getByText(name, { exact: true }) })
     if (name === 'Boxwood' && sighting === 'Owner sighting') {
       await expect(row).toHaveCount(0)
-      await page.getByRole('button', { name: 'Options for Boxwood', exact: true }).click()
+      await page.getByRole('button', { name: 'More actions for Boxwood', exact: true }).click()
       const menu = page.locator('.v-menu__content.menuable__content__active')
       for (const label of ['Connect locally', 'Connect over Bluetooth', 'Connect through Muon3D']) {
         await expect(menu.getByText(label, { exact: true })).toBeVisible()
@@ -74,7 +74,20 @@ async function nearbyRoutes (page: Page, sighting: string | null) {
       await page.keyboard.press('Escape')
       continue
     }
-    await expect(row).toHaveCount(1)
+    // On the Grid a printer found here is a card whose ⋯ menu lists the routes; Bluetooth-only finds stay rows.
+    const card = page.locator('article[data-tid^="printer-tile-"]').filter({ has: page.getByRole('heading', { name, exact: true }) })
+    await expect(row.or(card)).toHaveCount(1)
+    if (await card.count()) {
+      await card.getByRole('button', { name: `More actions for ${name}`, exact: true }).click()
+      for (const label of ['Connect locally', 'Connect over Bluetooth']) {
+        const item = card.getByRole('menuitem', { name: label, exact: true })
+        await expect(item).toBeVisible()
+        await expect(item).not.toHaveAttribute('aria-disabled', 'true')
+      }
+      await expect(card.getByRole('menuitem', { name: 'Connect through Muon3D', exact: true })).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      continue
+    }
     await expect(page.getByRole('button', { name: `Options for ${name}`, exact: true })).toHaveCount(0)
     for (const label of ['Connect locally', 'Connect over Bluetooth']) {
       const route = row.getByRole('button', { name: label, exact: true })
@@ -90,7 +103,7 @@ async function nearbyRoutes (page: Page, sighting: string | null) {
 async function signOut (page: Page) {
   if (await page.getByTestId('tab-more').isVisible()) await page.getByTestId('tab-more').click()
   await page.getByRole('button', { name: 'Account', exact: true }).click()
-  await page.getByRole('menuitem', { name: /^Sign out/ }).click()
+  await page.getByRole('menuitem', { name: 'Sign out', exact: true }).or(page.getByRole('menuitem', { name: 'Sign out of Muon3D on this page', exact: true })).click()
   await expect(page.getByTestId('signed-out-page')).toBeVisible()
   await page.getByRole('link', { name: 'Muon3D home' }).click()
   await expect(page.getByTestId('sign-in')).toBeVisible()

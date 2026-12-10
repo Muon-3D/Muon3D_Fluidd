@@ -221,7 +221,7 @@ export default class ControlHeat extends Mixins(ControlMixin) {
   }
 
   get materialsLink (): string {
-    return `${scopedPath('/settings', activeSlug())}#presets`
+    return `${scopedPath('/settings', activeSlug())}#presets-yours`
   }
 }
 </script>

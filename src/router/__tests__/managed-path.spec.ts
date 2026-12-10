@@ -9,4 +9,18 @@ describe('managed console route classification', () => {
   it('shows first-run setup without the Fluidd shell', () => {
     expect(isManagedConsolePath('/setup')).toBe(true)
   })
+
+  it('shows the type-on-your-phone page without the Fluidd shell', () => {
+    expect(isManagedConsolePath('/type')).toBe(true)
+  })
+})
+
+describe('the new-printer start page (KAN-9303)', () => {
+  it.each(['/printers/new/367a', '/printers/new/367A', '/printers/new/367a/'])('hides the Fluidd shell on %s', (path) => {
+    expect(isManagedConsolePath(path)).toBe(true)
+  })
+
+  it.each(['/printers', '/printers/new', '/printers/new/', '/printers/newt', '/printers/new/a/b', '/printers/new/hello-world', '/printers/new/367a/b'])('keeps the shell on %s', (path) => {
+    expect(isManagedConsolePath(path)).toBe(false)
+  })
 })

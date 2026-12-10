@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createLocalVue, shallowMount } from '@vue/test-utils'
 import VueRouter from 'vue-router'
 import store from '@/store'
@@ -10,6 +10,7 @@ const discovery = vi.hoisted(() => ({
   refreshLanStatus: vi.fn(async () => {}),
   lanAddresses: vi.fn(() => []),
   lanFetch: vi.fn(),
+  pageIsSecure: vi.fn(() => false),
   discoveryState: { scanning: false, network: '', found: [], cloud: [], cloudChecked: false, finishedAt: 0, blockedByPage: false }
 }))
 vi.mock('@/services/muon-cloud/discovery', () => discovery)
@@ -52,4 +53,28 @@ describe('the Printers page on its first load', () => {
     expect(discovery.discoverPrinters).toHaveBeenCalledWith(false, { nearby: false })
     wrapper.destroy()
   })
+
+  it('re-reads the known printers every 15 s while open, and stops when the page is left (KAN-9445)', () => {
+    vi.useFakeTimers()
+    try {
+      const localVue = createLocalVue()
+      localVue.use(VueRouter)
+      const wrapper = shallowMount(Printers, {
+        localVue,
+        router: new VueRouter({ mode: 'abstract', routes: [] }),
+        computed: { isMobileViewport: () => false },
+        mocks: { $store: store, $vuetify: { breakpoint: { mobile: false } } }
+      })
+      discovery.refreshKnownPrinters.mockClear()
+      vi.advanceTimersByTime(15_000)
+      expect(discovery.refreshKnownPrinters).toHaveBeenCalledTimes(1)
+      wrapper.destroy()
+      vi.advanceTimersByTime(60_000)
+      expect(discovery.refreshKnownPrinters).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
+
+afterEach(() => { vi.useRealTimers() })

@@ -11,6 +11,37 @@ import sandboxedEval from '@/plugins/sandboxedEval'
 import { headStatus } from '@/services/control/safe-move'
 import { clearPendingLoadedColour, pendingLoadedColour } from '@/services/control/loaded-colour'
 import { savedMaterialColour } from '@/services/control/model'
+import { httpClientActions } from '@/api/httpClientActions'
+import { cloudState } from '@/services/muon-cloud/state'
+import { bluetoothCarrying } from '@/services/muon-ble/link'
+import { subscribeLean, fetchHeavyFields, bluetoothSettings } from '@/services/muon-ble/lean-subscribe'
+
+/**
+ * Over Bluetooth: the printer whose held-back heavy fields are still to fetch once its subscribe
+ * answers, and the subscription it belongs to (KAN-9668). `subscription` counts every object list
+ * the page subscribes from; an answer that arrives after a newer one began (a reconnect, a route
+ * change) belongs to a socket that is gone, and is dropped.
+ */
+let heavyFieldsFor: { printerId: string, subscription: number } | null = null
+let subscription = 0
+
+/** A Moonraker GET's `result`, or null when it fails: the page goes on without it. */
+async function getResult (path: string): Promise<unknown> {
+  try {
+    return (await httpClientActions.get<{ result: unknown }>(path, { timeout: BLUETOOTH_FETCH_TIMEOUT_MS })).data.result
+  } catch (error) {
+    consola.debug(`[bluetooth] ${path} not fetched`, error)
+    return null
+  }
+}
+
+/** Long enough for ~310 KB at Bluetooth speed; a stalled stream must not hang the fetch forever. */
+const BLUETOOTH_FETCH_TIMEOUT_MS = 180_000
+
+async function queryStatus (path: string) {
+  const response = await httpClientActions.get<{ result: { status: Record<string, Record<string, unknown>> } }>(path, { timeout: BLUETOOTH_FETCH_TIMEOUT_MS })
+  return response.data.result.status
+}
 
 // let retryTimeout: number
 
@@ -101,6 +132,23 @@ export const actions: ActionTree<PrinterState, RootState> = {
       commit('setPrinterObjectList', key)
     })
 
+    // Over Bluetooth, a lean subscription: the full one's first answer (~330 KB) would hold
+    // Moonraker's ping past its timeout, and the socket would close before it was through (KAN-9668).
+    const current = ++subscription
+    const printerId = cloudState.activePrinterId
+    if (printerId && bluetoothCarrying(printerId)) {
+      heavyFieldsFor = { printerId, subscription: current }
+      bluetoothSettings.pending = true
+      await subscribeLean(Object.keys(intendedSubscriptions), {
+        query: queryStatus,
+        // A newer object list (a reconnect, a route change) owns the socket now: its subscription stands.
+        subscribe: objects => { if (current === subscription) SocketActions.printerObjectsSubscribe(objects) }
+      })
+      return
+    }
+    // bluetoothSettings.pending stays as it is until this full subscription's answer, settings and
+    // all, lands (onPrinterObjectsSubscribe): a switch from Bluetooth leaves no window on defaults.
+    heavyFieldsFor = null
     SocketActions.printerObjectsSubscribe(intendedSubscriptions)
   },
 
@@ -128,8 +176,38 @@ export const actions: ActionTree<PrinterState, RootState> = {
     clearPendingLoadedColour()
 
     SocketActions.serverGcodeStore()
-    SocketActions.printerGcodeHelp()
-    SocketActions.serverTemperatureStore()
+    const lean = heavyFieldsFor
+    // A lean answer for a socket a newer subscription has replaced: the newer one fetches its own.
+    if (lean && lean.subscription !== subscription) return
+    if (!lean) {
+      // Never the large answers on a Bluetooth socket, even for an answer this page can't place.
+      const printerId = cloudState.activePrinterId
+      if (printerId && bluetoothCarrying(printerId)) {
+        await dispatch('charts/initTempStore', {}, { root: true })
+        return
+      }
+      // A full subscription: the printer's settings came with it.
+      bluetoothSettings.pending = false
+      SocketActions.printerGcodeHelp()
+      SocketActions.serverTemperatureStore()
+      return
+    }
+
+    // Over Bluetooth, the large answers come over HTTP, each on a stream of its own, so none sits in
+    // front of the socket's ping (KAN-9668): configfile's config and settings and the G-code list
+    // (~310 KB) and the G-code help (~20 KB). The temperature history (~160 KB) is not fetched at all:
+    // the charts start empty and fill from live readings, so the link is busy for a third less time
+    // after each connect (Jack, Newt, 10 Dec: the one drop came while these were still loading).
+    heavyFieldsFor = null
+    await dispatch('charts/initTempStore', {}, { root: true })
+    const stillHere = () => subscription === lean.subscription && cloudState.activePrinterId === lean.printerId
+    const heavy = await fetchHeavyFields({ query: queryStatus })
+    if (heavy && stillHere()) {
+      await dispatch('onNotifyStatusUpdate', heavy)
+      bluetoothSettings.pending = false
+    }
+    const help = await getResult('/printer/gcode/help')
+    if (help && stillHere()) await dispatch('console/onGcodeHelp', help, { root: true })
   },
 
   /**

@@ -1,0 +1,575 @@
+<template>
+  <div
+    class="new-printer"
+    data-tid="new-printer"
+  >
+    <header class="new-printer__top">
+      <span class="muon-wordmark">MUON3D</span>
+    </header>
+
+    <main class="new-printer__body">
+      <div
+        v-if="!showWalk"
+        class="new-printer__art"
+        data-tid="new-printer-art"
+      >
+        <small>{{ $t('app.muon.new_printer.serial', { id: serial }) }}</small>
+      </div>
+
+      <div class="new-printer__frame">
+        <router-link
+          to="/"
+          class="new-printer__back"
+          data-tid="new-printer-back"
+        >
+          ‹ {{ $t('app.muon.new_printer.back') }}
+        </router-link>
+
+        <p
+          v-if="mismatch"
+          class="new-printer__mismatch"
+          role="alert"
+          data-tid="new-printer-mismatch"
+        >
+          {{ $t('app.muon.new_printer.mismatch', { link: serial, printer: knownSuffix.toUpperCase() }) }}
+        </p>
+
+        <template v-if="!showWalk">
+          <span class="new-printer__eyebrow">{{ $t('app.muon.new_printer.eyebrow') }}</span>
+          <h1 class="new-printer__title">
+            {{ $t('app.muon.new_printer.title') }}
+          </h1>
+          <p class="new-printer__sub">
+            {{ $t('app.muon.new_printer.sub') }}<span class="new-printer__wide">{{ $t('app.muon.new_printer.sub_of_printer') }}</span>.
+          </p>
+
+          <ol
+            class="new-printer__card"
+            data-tid="new-printer-rows"
+          >
+            <li
+              class="new-printer__row"
+              data-tid="new-printer-connection"
+            >
+              <span
+                class="new-printer__dot"
+                :class="{ 'is-ok': connectionOk }"
+              ><frame-icon
+                :name="connectionOk ? 'check' : 'wifi'"
+                small
+              /></span>
+              <span data-tid="new-printer-connection-text">{{ connectionTitle }}</span>
+            </li>
+            <li
+              v-for="(step, i) in steps"
+              :key="step.id"
+              class="new-printer__row"
+              :data-tid="`new-printer-step-${step.id}`"
+            >
+              <span class="new-printer__n">{{ i + 1 }}</span>
+              <span class="new-printer__dot"><frame-icon
+                :name="step.icon"
+                small
+              /></span>
+              <span>
+                {{ step.title }}
+                <span
+                  v-if="step.note"
+                  class="new-printer__note"
+                  :class="{ 'new-printer__wide': step.wide }"
+                >{{ step.note }}<span
+                  v-if="step.more"
+                  class="new-printer__wide"
+                >{{ step.more }}</span></span>
+              </span>
+            </li>
+          </ol>
+
+          <div class="new-printer__actions">
+            <button
+              v-if="!mismatch && route?.kind !== 'none'"
+              type="button"
+              class="lib-btn lib-btn--pri"
+              data-tid="new-printer-start"
+              :disabled="checking"
+              @click="start"
+            >
+              {{ $t('app.muon.new_printer.start') }}
+            </button>
+            <router-link
+              to="/"
+              class="lib-btn"
+              data-tid="new-printer-not-now"
+            >
+              {{ $t('app.muon.new_printer.not_now') }}
+            </router-link>
+          </div>
+          <p
+            v-if="route?.kind === 'none' || btNote"
+            class="new-printer__mismatch"
+            role="alert"
+            data-tid="new-printer-unreachable"
+          >
+            {{ btNote || $t('app.muon.new_printer.unreachable') }}
+          </p>
+          <button
+            v-if="route?.kind === 'none'"
+            type="button"
+            class="lib-btn"
+            data-tid="new-printer-retry"
+            @click="look"
+          >
+            {{ $t('app.muon.new_printer.try_again') }}
+          </button>
+          <p class="new-printer__foot">
+            {{ $t('app.muon.new_printer.footer') }}
+          </p>
+        </template>
+
+        <!-- Step 1 onward (and the done state of a printer that is already set up): the same walkthrough /setup runs, on the same service. -->
+        <div
+          v-else
+          class="new-printer__walk"
+          data-tid="new-printer-walk"
+        >
+          <setup-wifi-steps
+            :client="client"
+            :auto-start="identityMatches"
+          >
+            <template #done>
+              <a
+                class="lib-btn lib-btn--pri new-printer__open"
+                :href="printerUrl"
+                data-tid="new-printer-open"
+              >{{ $t('app.muon.setup.open', { name: printerName }) }}</a>
+            </template>
+          </setup-wifi-steps>
+        </div>
+      </div>
+    </main>
+
+    <!-- Hosted Control, reaching the printer over Bluetooth: the same sheet as everywhere (it checks the code on the printer's screen). -->
+    <bluetooth-setup-dialog
+      v-if="btPrinter"
+      v-model="btOpen"
+      :printer="btPrinter"
+      @finished="onBluetoothFinished"
+    />
+  </div>
+</template>
+
+<script lang="ts">
+import { Component, Prop, Vue } from 'vue-property-decorator'
+import FrameIcon from '@/components/ui/FrameIcon.vue'
+import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
+import BluetoothSetupDialog from '@/components/muon-ble/BluetoothSetupDialog.vue'
+import type { SetupClient } from '@/services/muon-setup/client'
+import { resolveSetupRoute, sameSuffix, setupClientFor, suffixOf, type SetupRoute } from '@/services/muon-setup/route'
+import { setupState } from '@/services/muon-setup/state'
+import { lookNearby, type NearbyPrinter } from '@/services/muon-ble/nearby'
+
+interface NewPrinterStep {
+  id: 'wifi' | 'name' | 'account';
+  icon: string;
+  title: string;
+  note: string;
+  wide?: boolean;
+  more?: string;
+}
+
+/**
+ * Start of set-up for a printer that is not set up yet (KAN-9303, frames
+ * 2.22f and 2.22j). A new printer has no printer page, so its address,
+ * `/printers/new/{id}` with `id` the identity suffix, opens
+ * this first screen of Control's remote set-up. Start set-up goes on to step
+ * 1 through the existing muon-setup service; Not now goes back to Printers,
+ * and the card stays.
+ *
+ * Contract with MuonOS (KAN-9476): the printer's hotspot redirects to
+ * `/printers/new/<identity suffix, lowercased>?from=hotspot`, where the suffix is
+ * the 4-hex `suffix` from /server/muon/identity (the frames' "serial last 4").
+ * `id` is matched
+ * case-insensitively (367A and 367a are the same printer) and `from=hotspot`
+ * is kept exactly as it is.
+ *
+ * `from=hotspot` says the page was opened through the printer's own hotspot
+ * (KAN-9302): the first row then reads "Join the printer's hotspot".
+ */
+@Component({
+  components: { FrameIcon, SetupWifiSteps, BluetoothSetupDialog },
+  metaInfo () {
+    return { title: this.$t('app.muon.new_printer.title').toString() }
+  }
+})
+export default class NewPrinter extends Vue {
+  @Prop({ type: String, default: '' })
+  readonly id!: string
+
+  @Prop({ type: [String, Array], default: '' })
+  readonly from!: string | string[]
+
+  started = false
+
+  /** How set-up reaches this printer (KAN-9493): null until the look at it settles. */
+  route: SetupRoute | null = null
+
+  /** The look at the printer is still going: Start waits for it, so it cannot vanish a moment after load. */
+  checking = true
+
+  /** Hosted Control over Bluetooth: the printer the sheet is for, and whether it is open. */
+  btPrinter: NearbyPrinter | null = null
+  btOpen = false
+  btNote = ''
+
+  private lookup: AbortController | null = null
+
+  /** The printer says its set-up is complete: nothing to start, only the way on. */
+  get complete (): boolean {
+    return setupState.state?.state === 'complete'
+  }
+
+  /** The walkthrough shows: set-up started here, or the printer is already set up. */
+  get showWalk (): boolean {
+    return this.started || (this.complete && this.identityMatches)
+  }
+
+  /**
+   * The printer answered, and it is the one this link is for. Only then does set-up start by itself
+   * or show a finished printer: an unknown or other printer waits for the person to press Start.
+   */
+  get identityMatches (): boolean {
+    return this.knownSuffix !== '' && !this.mismatch
+  }
+
+  get printerName (): string {
+    return setupState.state?.printer?.name ?? this.serial
+  }
+
+  /** The printer's own page: a plain link that loads Control fresh, as /setup's "Open" does. */
+  get printerUrl (): string {
+    return new URL(import.meta.env.BASE_URL || '/', window.location.href).href
+  }
+
+  get viaHotspot (): boolean {
+    return (Array.isArray(this.from) ? this.from[0] : this.from) === 'hotspot'
+  }
+
+  /** "…4F2K": the last four of the serial, as the card shows it. */
+  get serial (): string {
+    return this.id.trim().toUpperCase()
+  }
+
+  /**
+   * The printer's own identity suffix, from Moonraker /server/muon/identity
+   * (the same 4 hex as in "Boxwood · 367A"). Empty while unknown: not
+   * asked yet, no answer, an error, a timeout or no such field.
+   */
+  get knownSuffix (): string {
+    return this.route && 'suffix' in this.route ? this.route.suffix : ''
+  }
+
+  /** The link is for another printer than the one that answered. */
+  get mismatch (): boolean {
+    return this.knownSuffix !== '' && this.knownSuffix.toLowerCase() !== this.id.trim().toLowerCase()
+  }
+
+  get hotspotSsid (): string {
+    return setupState.state?.hotspot?.ssid ?? this.$t('app.muon.new_printer.hotspot_name_unknown').toString()
+  }
+
+  /** "Connected over Bluetooth" only with a real Bluetooth link (a page that merely could use it is not connected). */
+  get bluetoothLinked (): boolean {
+    return this.route?.kind === 'bluetooth' && !!this.route.printer?.held
+  }
+
+  /** True only when something is really reached or found: a tick is a claim. */
+  get connectionOk (): boolean {
+    if (this.viaHotspot) return true
+    if (this.checking || !this.route) return false
+    return this.route.kind === 'origin' || this.route.kind === 'lan' || (this.route.kind === 'bluetooth' && !!this.route.printer)
+  }
+
+  get connectionTitle (): string {
+    if (this.viaHotspot) return this.$t('app.muon.new_printer.connected.hotspot').toString()
+    if (this.checking || !this.route) return this.$t('app.muon.new_printer.connected.looking', { id: this.serial }).toString()
+    if (this.route.kind === 'none') return this.$t('app.muon.new_printer.connected.not_found').toString()
+    if (this.route.kind === 'bluetooth') {
+      if (!this.route.printer) return this.$t('app.muon.new_printer.connected.choose').toString()
+      return this.$t(this.bluetoothLinked ? 'app.muon.new_printer.connected.bluetooth' : 'app.muon.new_printer.connected.found').toString()
+    }
+    return this.$t('app.muon.new_printer.connected.network').toString()
+  }
+
+  get steps (): NewPrinterStep[] {
+    return [
+      this.viaHotspot
+        ? {
+            id: 'wifi',
+            icon: 'wifi',
+            title: this.$t('app.muon.new_printer.steps.hotspot').toString(),
+            note: this.hotspotSsid
+          }
+        : {
+            id: 'wifi',
+            icon: 'wifi',
+            title: this.$t('app.muon.new_printer.steps.wifi').toString(),
+            note: this.$t('app.muon.new_printer.steps.wifi_note').toString(),
+            wide: true
+          },
+      {
+        id: 'name',
+        icon: 'edit',
+        title: this.$t('app.muon.new_printer.steps.name').toString(),
+        note: this.$t('app.muon.new_printer.steps.name_note').toString(),
+        wide: true
+      },
+      {
+        id: 'account',
+        icon: 'user',
+        title: this.$t('app.muon.new_printer.steps.account').toString(),
+        note: this.$t('app.muon.new_printer.steps.account_note').toString(),
+        more: this.$t('app.muon.new_printer.steps.account_more').toString()
+      }
+    ]
+  }
+
+  get client (): SetupClient {
+    return setupClientFor(this.route)
+  }
+
+  created () {
+    return this.look()
+  }
+
+  /** One look at the printer, to check the link is for it and to find how to reach it: the page's own origin when the
+   * printer served it, else its LAN address or Bluetooth (hosted Control). Any error leaves the suffix unknown, which
+   * allows set-up. Also the "Try again" of a printer that was not found. */
+  async look () {
+    this.lookup?.abort()
+    const lookup = this.lookup = new AbortController()
+    this.checking = true
+    this.route = null
+    try {
+      const route = await resolveSetupRoute(this.id, lookup.signal)
+      if (!lookup.signal.aborted) {
+        this.route = route
+        // A look at the set-up state, so a printer that is already set up shows that and not "Start set-up".
+        // After the route settles, so it asks the printer the route found, not the page's own origin on hosted Control.
+        if (route.kind === 'origin' || route.kind === 'lan') Promise.resolve(this.client.get()).catch(() => null)
+      }
+    } catch {
+      if (!lookup.signal.aborted) this.route = { kind: 'origin', suffix: '' }
+    } finally {
+      if (!lookup.signal.aborted) this.checking = false
+    }
+  }
+
+  async start () {
+    if (this.checking || this.mismatch || !this.route || this.route.kind === 'none') return
+    if (this.route.kind === 'bluetooth') return this.startBluetooth(this.route.printer)
+    this.started = true
+    this.client.start()
+  }
+
+  /** From the click (the browser's chooser needs one): the printer heard already, or the one the person picks. */
+  async startBluetooth (heard: NearbyPrinter | null) {
+    this.btNote = ''
+    const printer = heard ?? await lookNearby()
+    if (!printer) return
+    const named = suffixOf(printer.localName) || suffixOf(printer.display)
+    if (!sameSuffix(named, this.id)) {
+      this.btNote = this.$t('app.muon.new_printer.mismatch', { link: this.serial, printer: named.toUpperCase() || '?' }).toString()
+      return
+    }
+    this.btPrinter = printer
+    this.btOpen = true
+  }
+
+  onBluetoothFinished () {
+    this.btOpen = false
+    this.$router.push('/').catch(() => undefined)
+  }
+
+  beforeDestroy () {
+    this.lookup?.abort()
+  }
+
+  destroyed () {
+    if (this.started) this.client.stop()
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+.new-printer {
+  min-height: 100vh;
+  color: var(--m3d-text);
+}
+
+.new-printer__top {
+  display: flex;
+  align-items: center;
+  padding: 16px 24px;
+}
+
+.new-printer__body {
+  display: grid;
+  grid-template-columns: minmax(0, 320px) minmax(0, 480px);
+  gap: 40px;
+  justify-content: center;
+  align-items: start;
+  padding: 24px 16px;
+}
+
+.new-printer__art {
+  display: flex;
+  align-items: flex-end;
+  min-height: 220px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--m3d-surface, rgba(127, 127, 127, 0.1));
+  color: var(--m3d-text-muted);
+}
+
+.new-printer__frame {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  grid-column: 2;
+}
+
+.new-printer__back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 12.5px;
+}
+
+.new-printer__eyebrow {
+  font-size: var(--m3d-text-sm);
+  letter-spacing: 0.08em;
+  color: var(--m3d-text-muted);
+}
+
+.new-printer__title {
+  margin: 0;
+  font-size: 24px;
+  line-height: 32px;
+}
+
+.new-printer__sub,
+.new-printer__foot {
+  margin: 0;
+  color: var(--m3d-text-muted);
+}
+
+.new-printer__foot {
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.new-printer__card {
+  align-self: stretch;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--m3d-line, rgba(127, 127, 127, 0.3));
+  border-radius: 12px;
+}
+
+.new-printer__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 16px;
+
+  & + & {
+    border-top: 1px solid var(--m3d-line, rgba(127, 127, 127, 0.3));
+  }
+}
+
+.new-printer__n {
+  width: 16px;
+  color: var(--m3d-text-muted);
+  text-align: center;
+}
+
+.new-printer__dot {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+
+  &.is-ok {
+    color: var(--m3d-ok, #1a7f4b);
+  }
+}
+
+.new-printer__note {
+  display: block;
+  color: var(--m3d-text-muted);
+  font-size: var(--m3d-text-sm);
+}
+
+.new-printer__mismatch {
+  margin: 8px 0;
+  padding: 12px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--m3d-line, rgba(127, 127, 127, 0.3));
+}
+
+.new-printer__actions {
+  display: flex;
+  gap: 12px;
+
+  .lib-btn {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+.new-printer__walk {
+  align-self: stretch;
+}
+
+.new-printer__open {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+@media (max-width: 899px) {
+  .new-printer__body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .new-printer__art {
+    display: none;
+  }
+
+  .new-printer__frame {
+    grid-column: 1;
+  }
+}
+
+@media (max-width: 699px) {
+  .new-printer__wide {
+    display: none;
+  }
+
+  .new-printer__top {
+    padding: 12px;
+  }
+
+  .new-printer__actions {
+    align-self: stretch;
+    flex-direction: column;
+  }
+}
+</style>

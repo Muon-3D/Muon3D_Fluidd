@@ -121,6 +121,29 @@ describe('Slice', () => {
     wrapper.destroy()
   })
 
+  it('on a printer with the filament record, the slicer change is ONE MUON_SET_FILAMENT with SOURCE=file, never SAVE_VARIABLE (KAN-9484)', async () => {
+    const choices = [{ name: 'PLA', nozzle: 215, bed: 60, colour: '#E8A53B', presetId: null }, { name: 'PETG', nozzle: 240, bed: 80, colour: '#5B7FD6', presetId: null }]
+    const sent: string[] = []
+    const wrapper = await mountSlice(undefined, {
+      computed: {
+        materialChoices: () => choices,
+        loadedMaterial: () => choices[0],
+        loadedColour: () => '#E8A53B',
+        hasFilamentRecord: () => true,
+        printerPrinting: () => false,
+        printerPaused: () => false
+      },
+      methods: { sendGcode: (g: string) => { sent.push(g) } }
+    })
+    const vm = wrapper.vm as any
+    vm.takeMaterial({ material: 'petg', colour: '#1A2B3C' })
+    expect(sent).toEqual(['MUON_SET_FILAMENT MATERIAL=PETG COLOUR="#1A2B3C" SOURCE=file'])
+    sent.length = 0
+    vm.takeMaterial({ material: 'PLA', colour: '#e8a53b' })
+    expect(sent).toEqual([])
+    wrapper.destroy()
+  })
+
   it('keeps the frame hidden behind "Opening the slicer" until the slicer has said hello and drawn', async () => {
     const wrapper = await mountSlice()
     const vm = wrapper.vm as any

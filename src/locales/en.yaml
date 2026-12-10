@@ -1169,6 +1169,57 @@ app:
       last print, is in the nozzle's way, and the print crashes into it.
     clear: The plate is clear
   muon:
+    new_printer:
+      serial: "M1 \u00b7 serial \u2026{id}"
+      back: Printers
+      eyebrow: NEW PRINTER
+      title: Set up your M1
+      sub: About 5 minutes. Stay within about 10 m
+      sub_of_printer: ' of the printer'
+      connected:
+        bluetooth: Connected over Bluetooth
+        found: Found nearby, just now
+        looking: Looking for printer {id}…
+        not_found: Not found yet
+        choose: Pick the printer over Bluetooth when you press Start
+        network: Connected on this network
+        hotspot: Connected through the printer's hotspot
+      steps:
+        wifi: Join Wi-Fi
+        wifi_note: Pick the network and type its password
+        hotspot: Join the printer's hotspot
+        name: Name it
+        name_note: We'll suggest one. You can change it later
+        account: Add to your account
+        account_note: Optional
+        account_more: '. Lets you print from anywhere and share it'
+      hotspot_name_unknown: Muon-…
+      mismatch: This link is for printer …{link}, but this is …{printer}.
+      try_again: Try again
+      unreachable: Can't reach this printer from here. Bring this device next to it with Bluetooth on, or join the printer's own Wi-Fi.
+      start: Start set-up
+      not_now: Not now
+      footer: Anyone nearby can set up a new printer. You can lock it later in Settings.
+    type:
+      page_title: Type on your phone
+      title: Type on your phone
+      field: Text
+      send: Send
+      show: Show
+      hide: Hide
+      connecting: Connecting to your printer…
+      closed: This keyboard is closed
+      sent: Sent
+      bad_link: This link isn't valid. Scan the code on the printer's screen again.
+      unreachable: Couldn't reach the printer. Check this phone is on the same network, then scan again.
+      sign_in: Sign in to Muon3D Control on this phone, then scan the code again.
+      not_in_list: This printer isn't in your Muon3D account. Sign in with the account that has it, or join the printer's own Wi-Fi.
+      forbidden: This phone isn't allowed to type on this printer.
+      too_long: That's too long for this field.
+      invalid_text: That text has characters this field can't take.
+      too_short: At least {n} characters
+      busy: Printer is busy, try again
+      generic: Couldn't send
     setup:
       title: Set up {name}
       progress: '{n} of {total}'

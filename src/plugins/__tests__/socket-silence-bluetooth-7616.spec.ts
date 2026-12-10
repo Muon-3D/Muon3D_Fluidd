@@ -65,10 +65,11 @@ describe('a socket carried over Bluetooth is not replaced while the first load f
     const socket = await adopted()
     await vi.advanceTimersByTimeAsync(15_000)
     expect(store.state.socket.stalled).toBe(false)
-    await vi.advanceTimersByTimeAsync(15_000)
+    // One probe at 20 s; no answer by the next interval (40 s) is what marks it stalled (KAN-9451).
+    await vi.advanceTimersByTimeAsync(25_000)
     expect(store.state.socket.stalled).toBe(true)
     expect(socket.closedByClient).toBe(false)
-    await vi.advanceTimersByTimeAsync(59_000)
+    await vi.advanceTimersByTimeAsync(49_000)
     expect(socket.closedByClient).toBe(false)
     await vi.advanceTimersByTimeAsync(1_000)
     expect(socket.closedByClient).toBe(true)

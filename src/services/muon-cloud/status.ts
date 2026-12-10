@@ -8,8 +8,10 @@
  * printer found on the network used to show only a word ("Printing") until
  * it was opened (14 Oct 2026).
  *
- * Imports nothing, so both callers can use it without a cycle.
+ * Imports only the pure filament-record reader (no store, no network), so both callers can use it without a cycle.
  */
+
+import { readFilamentRecord } from '@/services/control/filament-record'
 
 /** A printer's live state. `reachable` and `error` say how the read went. */
 export interface PrinterStatus {
@@ -69,11 +71,14 @@ function hexColour (value: unknown): string | null {
 }
 
 /**
- * What save_variables says is loaded. The colour is `muon_material_colour`
+ * What save_variables says is loaded: the muon_filament record when the printer has a valid one, else the legacy keys. The colour is `muon_material_colour`
  * (KAN-516), or `muon_material_color` as Fluidd #57 wrote it.
  */
 export function loadedRecord (variables: unknown): LoadedRecord | undefined {
   if (!variables || typeof variables !== 'object') return undefined
+  // The printer's one filament record first (KAN-9485), so cloud, phone and Control agree: not loaded is nothing, whatever the legacy keys still hold.
+  const record = readFilamentRecord(variables)
+  if (record) return record.loaded ? { name: record.material, colour: record.colour } : undefined
   const v = variables as Record<string, unknown>
   const raw = typeof v.muon_material === 'string' ? v.muon_material.replace(/^"+|"+$/g, '').trim() : ''
   const colour = 'muon_material_colour' in v ? hexColour(v.muon_material_colour) : hexColour(v.muon_material_color)

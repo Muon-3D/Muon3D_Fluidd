@@ -1,0 +1,171 @@
+/**
+ * KAN-9484 PR B: the account menu rebuilt to storyboard v3, frames 2.8 (signed out) and 2.9 (signed in),
+ * and the in-app Library links gone from the rail and the tab bar (the /library route stays, unlinked).
+ */
+import type { Page } from '@playwright/test'
+import { test, expect, ready } from '../fixtures'
+import { serveConsoleHere } from '../fakes/console'
+
+test.use({ serviceWorkers: 'block' })
+
+const visible = (page: Page, tid: string) => page.locator(`[data-tid="${tid}"]:visible`).first()
+
+async function visit (page: Page, path = '/') {
+  await page.goto(path, { waitUntil: 'commit' })
+  await ready(page)
+}
+
+test.describe('2.8 the more menu, signed out', () => {
+  test('opens the sign-in card, Theme and the three groups', async ({ page }) => {
+    await visit(page)
+    await expect(page.getByTestId('account')).toHaveCount(0)
+    await visible(page, 'topbar-more').click()
+    const menu = page.getByTestId('signed-out-menu')
+    await expect(menu).toBeVisible()
+    await expect(menu.getByTestId('signin-card')).toContainText('Sign in to reach your printers from anywhere and share them')
+    await expect(menu.getByTestId('menu-sign-in')).toHaveText('Sign in')
+    await expect(menu.getByTestId('menu-create-account')).toHaveText('Create account')
+    await expect(menu.getByTestId('menu-theme').getByRole('radio')).toHaveCount(3)
+    for (const label of ['Printers', 'Apps', 'Help']) await expect(menu.locator('.acct-menu__caps', { hasText: label })).toBeVisible()
+    await expect(menu.getByTestId('account-sign-out')).toHaveCount(0)
+    await expect(menu.getByTestId('account-staff-group')).toHaveCount(0)
+  })
+
+  test('Share printers carries a lock and does nothing', async ({ page }) => {
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    const row = page.getByTestId('menu-share')
+    await expect(row).toHaveAttribute('aria-disabled', 'true')
+    await expect(row).toHaveAttribute('data-state', 'locked')
+    await expect(row.getByTestId('menu-lock')).toHaveCount(1)
+  })
+
+  test('the rows with no backend yet are not rendered (KAN-9519)', async ({ page }) => {
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    await expect(page.getByTestId('signed-out-menu')).toBeVisible()
+    for (const id of ['menu-remote', 'menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']) await expect(page.getByTestId(id)).toHaveCount(0)
+  })
+
+  test('Library is an external link; Help centre is external', async ({ page }) => {
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    const lib = page.getByTestId('menu-library')
+    await expect(lib).toHaveAttribute('href', 'https://library.muon3d.com')
+    await expect(lib).toHaveAttribute('target', '_blank')
+    await expect(lib).toHaveAttribute('rel', /noopener/)
+    await expect(page.getByTestId('menu-help')).toHaveAttribute('target', '_blank')
+    await expect(page.getByTestId('account-keys')).toContainText('?')
+  })
+
+  test('the Theme pill saves Light, and the menu shows it when opened again', async ({ page }) => {
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    await page.getByTestId('menu-theme-light').click()
+    // Changing the theme redraws the bar: open the menu again to read the saved choice.
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('signed-out-menu')).toBeHidden()
+    await visible(page, 'topbar-more').click()
+    await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('menu-theme-dark')).toHaveAttribute('aria-checked', 'false')
+  })
+
+  test('Create account opens the dialog on sign-up', async ({ page }) => {
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    await page.getByTestId('menu-create-account').click()
+    await expect(page.getByRole('dialog')).toContainText('Create your Muon3D account')
+  })
+
+  test('hovering Muon app shows its QR (a pointer device only)', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'no hover on a phone')
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    await page.getByTestId('menu-app').hover()
+    await expect(page.getByTestId('menu-app-qr')).toContainText('Scan to get the Muon app')
+  })
+
+  test('at 320px the QR card stays on screen', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'a phone has no hover')
+    await page.setViewportSize({ width: 320, height: 800 })
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    await page.getByTestId('menu-app').hover()
+    const box = (await page.getByTestId('menu-app-qr').boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.y).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(320)
+  })
+})
+
+test.describe('2.9 the avatar menu, signed in', () => {
+  test.use({ signedIn: true })
+  test.beforeEach(async ({ page, account, baseURL }) => {
+    account.staffRole = null
+    await serveConsoleHere(page, account, new URL(baseURL!).origin)
+  })
+
+  async function openMenu (page: Page) {
+    await visit(page, '/account')
+    await visible(page, 'account').click()
+    await expect(page.getByTestId('account-card').first()).toBeVisible()
+  }
+
+  test('the header card, the Printers rows with no lock, and the two sign-out rows', async ({ page }) => {
+    await openMenu(page)
+    const card = page.getByTestId('account-card')
+    await expect(card).toContainText('@')
+    await expect(card.getByTestId('account-open')).toContainText('Manage your MUON3D account')
+    await expect(page.getByTestId('menu-lock')).toHaveCount(0)
+    for (const id of ['menu-remote', 'menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']) await expect(page.getByTestId(id)).toHaveCount(0)
+    await expect(page.getByTestId('menu-theme').getByRole('radio')).toHaveCount(3)
+    await expect(page.getByTestId('menu-library')).toHaveAttribute('href', 'https://library.muon3d.com')
+    const menu = page.locator('.acct-menu')
+    await expect(menu.getByTestId('account-sign-out')).toHaveText(/^\s*Sign out\s*$/)
+    await expect(menu.getByTestId('account-forget-device')).toContainText('Sign out and forget this device')
+    await expect(page.getByTestId('account-library')).toHaveCount(0)
+  })
+
+  test('an admin sees Admin and Fleet, and no Observability row (no URL yet)', async ({ page, account }) => {
+    account.staffRole = 'admin'
+    await openMenu(page)
+    await expect(page.getByTestId('account-staff-group')).toHaveText('Muon3D staff')
+    for (const id of ['account-admin', 'account-fleet']) await expect(page.getByTestId(id)).toBeVisible()
+    await expect(page.getByTestId('account-observability')).toHaveCount(0)
+  })
+
+  test('a moderator sees Admin only; anyone else sees no staff group', async ({ page, account }) => {
+    account.staffRole = 'moderator'
+    await openMenu(page)
+    await expect(page.getByTestId('account-admin')).toBeVisible()
+    await expect(page.getByTestId('account-observability')).toHaveCount(0)
+  })
+
+  test('a plain account sees no staff group and no Observability', async ({ page }) => {
+    await openMenu(page)
+    await expect(page.getByTestId('account-staff-group')).toHaveCount(0)
+    await expect(page.getByTestId('account-observability')).toHaveCount(0)
+  })
+})
+
+test.describe('no Library links in Control', () => {
+  test('the rail has no Library entry', async ({ page, open, isMobile }) => {
+    test.skip(isMobile, 'the rail is the desktop navigation')
+    await open('/')
+    await expect(page.getByTestId('rail-all-printers')).toHaveCount(1)
+    await expect(page.getByTestId('rail-library')).toHaveCount(0)
+  })
+
+  test('the tab bar More sheet has no Library row', async ({ page, open, isMobile }) => {
+    test.skip(!isMobile, 'the tab bar is the phone navigation')
+    await open('/')
+    await page.getByTestId('tab-more').click()
+    await expect(page.locator('.app-more').first()).toBeVisible()
+    await expect(page.getByTestId('more-library')).toHaveCount(0)
+  })
+
+  test('the /library route is still served, unlinked', async ({ page }) => {
+    await visit(page, '/library')
+    await expect(page).toHaveURL(/\/library/)
+  })
+})

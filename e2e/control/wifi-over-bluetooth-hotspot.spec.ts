@@ -24,6 +24,7 @@ async function choose (page: Page, action: 'Connect over Bluetooth' | 'Connect t
   await ready(page)
   await goToAllPrinters(page)
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
+  await page.getByTestId('view-list').click()
   await page.locator(`button[aria-label="Options for ${ROUTE_PRINTER.name}"]`).click()
   await page.locator('.v-list-item').getByText(action, { exact: true }).click()
 }

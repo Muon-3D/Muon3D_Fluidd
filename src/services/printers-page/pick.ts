@@ -37,6 +37,7 @@ export function pickable (tile: PrinterTile, intent: PickIntent = 'print'): Pick
     case 'unreachable':
       return { ok: false, reason: tile.label }
     case 'connecting':
+    case 'here':
     case 'reconnecting':
       return { ok: false, reason: 'Connecting…' }
     case 'locked':

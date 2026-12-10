@@ -112,7 +112,7 @@ export const actions: ActionTree<SocketState, RootState> = {
     }
     // The Lighting screen shows a refused LED_MODE change in place, so it is not a toast as well.
     if (method === 'printer.gcode.script' && String(payload.__request__?.params?.script ?? '').startsWith('LED_MODE')) return
-    if (method === 'printer.gcode.script' && String(payload.__request__?.params?.script ?? '').includes('VARIABLE=muon_material_colour')) {
+    if (method === 'printer.gcode.script' && (String(payload.__request__?.params?.script ?? '').includes('VARIABLE=muon_material_colour') || String(payload.__request__?.params?.script ?? '').startsWith('MUON_SET_FILAMENT'))) {
       clearPendingLoadedColour()
     }
     if (

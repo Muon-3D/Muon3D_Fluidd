@@ -200,3 +200,46 @@ export type AccountRowAction = 'people' | 'open' | 'leave'
 export function accountRowActions (role: AccessViewer): AccountRowAction[] {
   return role === 'owner' ? ['people'] : ['open', 'leave']
 }
+
+/**
+ * What the share sheet calls a person's access (storyboard 2.20). The console
+ * (muon-link-cloud) stores two share roles, `viewer` and `operator`: "Can view"
+ * and "Can print". "Can manage" (changes settings and shares) is shown for a
+ * person the console reports with a manager role, but the console takes no
+ * share with that role yet, so the sheet never writes it.
+ */
+export type ShareLevel = 'view' | 'print' | 'manage'
+
+export interface ShareLevelInfo {
+  id: ShareLevel;
+  label: string;
+  /** The console role it is stored as, or null when the console cannot store it. */
+  role: 'viewer' | 'operator' | null;
+  /** The footer legend's sentence. */
+  legend: string;
+}
+
+export const SHARE_LEVELS: readonly ShareLevelInfo[] = [
+  { id: 'view', label: 'Can view', role: 'viewer', legend: 'sees status and the camera.' },
+  { id: 'print', label: 'Can print', role: 'operator', legend: 'also starts, pauses and stops jobs.' },
+  { id: 'manage', label: 'Can manage', role: null, legend: 'also changes settings and shares.' }
+]
+
+/** The level a console role is shown as. An unknown role reads as the least: never more than it is. */
+export function shareLevelOf (role: string | null | undefined): ShareLevel {
+  const r = (role ?? '').toLowerCase()
+  if (r === 'operator') return 'print'
+  if (r === 'manager' || r === 'admin') return 'manage'
+  return 'view'
+}
+
+export const shareLevelLabel = (role: string | null | undefined): string =>
+  SHARE_LEVELS.find(l => l.id === shareLevelOf(role))!.label
+
+/** The console role a level is written as, or null for a level it cannot store (Can manage). */
+export function shareRoleOf (level: ShareLevel): 'viewer' | 'operator' | null {
+  return SHARE_LEVELS.find(l => l.id === level)!.role
+}
+
+/** The levels a person can be given: only those the console stores. */
+export const WRITABLE_SHARE_LEVELS: readonly ShareLevelInfo[] = SHARE_LEVELS.filter(l => l.role !== null)

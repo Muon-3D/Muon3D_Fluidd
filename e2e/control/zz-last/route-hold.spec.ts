@@ -57,9 +57,8 @@ async function choose (page: Page, action: 'Connect over Bluetooth' | 'Connect t
   await goToAllPrinters(page)
   // The card is still connecting on its own at first; a person picks once it has settled.
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
-  // The tile itself is a button too; the menu is the real <button> on it.
+  await page.getByTestId('view-list').click()
   await page.locator(`button[aria-label="Options for ${ROUTE_PRINTER.name}"]`).click()
-  // The card has its own "Connect over Bluetooth" button now: the menu's item is the one in the list.
   await page.locator('.v-list-item').getByText(action, { exact: true }).click()
 }
 
@@ -199,7 +198,8 @@ test('plain Connect goes cloud before Bluetooth, fails over to Bluetooth, and re
   // Plain Connect: not on this network, so the cloud.
   await goToAllPrinters(page)
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
-  await page.locator('[data-tid^="printer-tile-"]').first().click()
+  await page.getByTestId('view-grid').click()
+  await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
   await expect.poll(() => lastRoute(page)).toBe('cloud')
   await expect.poll(() => where(page), { timeout: REOPEN_MS }).toMatchObject({ socketOpen: true })
   expect((await where(page)).mode).toBe('auto')

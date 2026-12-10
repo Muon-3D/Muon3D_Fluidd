@@ -72,8 +72,20 @@ function fail (status: number, message?: string): never {
   throw new AccessRefused(message || `The printer refused (HTTP ${status}).`, status)
 }
 
+/**
+ * Printers (by the address Fluidd talks to) whose image has no `muon/access` at all (KAN-9449). An older image answers
+ * 404 to every call here, and that does not change until it is updated, and this is remembered until the page is reloaded (nothing else clears it): so it is asked once, and
+ * every later ask is answered "unavailable" without another request (no 404 line in the console, no retry).
+ */
+const noAccessSettings = new Set<string>()
+
+/** Forgets which printers have no access settings (for a test; in the app only a reload does). */
+export function forgetAbsentAccess (): void { noAccessSettings.clear() }
+
 /** Through Fluidd's client: the printer on screen, over the LAN or Iroh. */
 const viaFluidd: Send = async (method, path, body) => {
+  const printer = String(Vue.$httpClient.defaults?.baseURL ?? '')
+  if (noAccessSettings.has(printer)) throw new AccessUnavailable()
   try {
     const response = method === 'GET'
       ? await Vue.$httpClient.get(path, { params: body })
@@ -82,6 +94,7 @@ const viaFluidd: Send = async (method, path, body) => {
   } catch (error) {
     const response = (error as { response?: { status: number, data?: any } }).response
     if (!response) throw error
+    if (response.status === 404 && (path === `${PREFIX}/get` || path === `${PREFIX}/capabilities`)) noAccessSettings.add(printer)
     return fail(response.status, response.data?.error?.message)
   }
 }

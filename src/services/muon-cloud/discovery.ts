@@ -158,7 +158,9 @@ export const discoveryState = Vue.observable({
    * address (`pageBlocksLanIpv4`), with the page's own printer by IP address
    * as the way round it.
    */
-  blockedByPage: null as { ownUrl: string | null } | null
+  blockedByPage: null as { ownUrl: string | null } | null,
+  /** Saved printers whose last status read failed on the https page (KAN-9445): host, and when. A success clears it. */
+  unread: {} as Record<string, number>
 })
 
 /** Letters and digits only, lower case: "Boxwood · 367A" and "Muon-boxwood-367a" both contain "boxwood367a". */
@@ -206,26 +208,71 @@ onAccountCleared(() => {
   })
 })
 
-/** Asks the Muon3D service which printers, linked or not, share this browser's network. */
+type NearbyRow = Awaited<ReturnType<typeof cloudApi.nearby>>['printers'][number]
+
+function toCloudNearby (p: NearbyRow): CloudNearbyPrinter {
+  return {
+    printerId: p.printer_id,
+    name: p.name,
+    model: p.model,
+    linked: !!p.linked,
+    localAddrs: p.local_addrs ?? [],
+    secureName: p.secure_name ?? null
+  }
+}
+
+/**
+ * Joins the IPv4 and IPv6 answers by `printer_id` (KAN-9651). The IPv4 row wins where both name a printer; its
+ * addresses are joined by the IPv6 row's, and a secure name it lacks is taken from the other.
+ */
+export function mergeNearby (v4: NearbyRow[], v6: NearbyRow[]): NearbyRow[] {
+  const byId = new Map<string, NearbyRow>()
+  for (const row of [...v4, ...v6]) {
+    const seen = byId.get(row.printer_id)
+    if (!seen) {
+      byId.set(row.printer_id, { ...row, local_addrs: [...new Set(row.local_addrs ?? [])] })
+      continue
+    }
+    seen.local_addrs = [...new Set([...(seen.local_addrs ?? []), ...(row.local_addrs ?? [])])]
+    if (!seen.secure_name && row.secure_name) seen.secure_name = row.secure_name
+    if (!seen.wt && row.wt) seen.wt = row.wt
+  }
+  return [...byId.values()]
+}
+
+/** The IPv6 answer, or none: it never throws, and a missing or failing host is no answer. */
+async function nearbyOverIpv6 (): Promise<NearbyRow[]> {
+  try {
+    return (await cloudApi.nearby6?.())?.printers ?? []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Asks the Muon3D service which printers, linked or not, share this browser's network, over IPv4 and, best effort,
+ * IPv6 (KAN-9651). The IPv4 rows are shown as they arrive; the IPv6 ones are added when they do.
+ */
 export async function refreshCloudNearby () {
   const account = nearbyAccount
+  const over6 = nearbyOverIpv6()
+  let rows4: NearbyRow[] = []
   try {
     const { printers } = await cloudApi.nearby()
     if (account !== nearbyAccount) return
-    discoveryState.cloud = printers.map(p => ({
-      printerId: p.printer_id,
-      name: p.name,
-      model: p.model,
-      linked: !!p.linked,
-      localAddrs: p.local_addrs ?? [],
-      secureName: p.secure_name ?? null
-    }))
+    rows4 = printers
+    discoveryState.cloud = printers.map(toCloudNearby)
     for (const p of discoveryState.cloud) foundThroughService(p, account).catch(() => {})
   } catch {
     if (account === nearbyAccount) discoveryState.cloud = []
   } finally {
     if (account === nearbyAccount) discoveryState.cloudChecked = true
   }
+  const rows6 = await over6
+  if (account !== nearbyAccount || !rows6.length) return
+  const known = new Set(discoveryState.cloud.map(p => p.printerId))
+  discoveryState.cloud = mergeNearby(rows4, rows6).map(toCloudNearby)
+  for (const p of discoveryState.cloud) if (!known.has(p.printerId)) foundThroughService(p, account).catch(() => {})
 }
 
 /**
@@ -374,13 +421,27 @@ function hostOf (url: string): string | null {
 }
 
 /**
- * `fetch` for an address on the LAN. On an HTTPS page it declares the request
- * local, which Chromium's Local Network Access needs before it lets the
- * request through.
+ * `fetch` for an address on the LAN. On an HTTPS page it declares a plain-http
+ * request local, which Chromium's Local Network Access needs before it lets
+ * the request through mixed-content blocking. An https: URL is left alone: it
+ * has no mixed content to exempt, and a printer's secure name
+ * (`<label>.muonlan.net`) can resolve to a global IPv6 address, a public
+ * address space. Declaring that request 'local' makes Chrome refuse it with
+ * "Failed to fetch" (KAN-9628). Chrome still prompts for Local Network Access
+ * by itself when an https URL resolves to a private address. A relative or
+ * unparsable URL gets nothing added.
  */
 export function lanFetch (url: string, init: RequestInit = {}): Promise<Response> {
-  const local = location.protocol === 'https:' ? { targetAddressSpace: 'local' } : {}
+  const local = location.protocol === 'https:' && isPlainHttp(url) ? { targetAddressSpace: 'local' } : {}
   return fetch(url, { ...init, ...local } as RequestInit)
+}
+
+function isPlainHttp (url: string): boolean {
+  try {
+    return new URL(url).protocol === 'http:'
+  } catch {
+    return false
+  }
 }
 
 async function getJson (url: string, init: RequestInit = {}, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal): Promise<any> {
@@ -773,8 +834,9 @@ export function discoverPrinters (force = false, { nearby = true }: { nearby?: b
     // No http from an https page. The service's list is all there is to ask;
     // an explicit search asks it again.
     discoveryState.finishedAt = Date.now()
-    if (nearby || force) return refreshCloudNearby().catch(() => {})
-    return Promise.resolve()
+    const saved = refreshSavedSecure()
+    if (nearby || force) return Promise.all([refreshCloudNearby().catch(() => {}), saved]).then(() => {})
+    return saved
   }
   if (nearby) refreshCloudNearby().catch(() => {})
   // An explicit search starts over: the one running is stopped, not joined.
@@ -797,7 +859,7 @@ let refreshing: Promise<void> | null = null
  * is on this network now, not what was once.
  */
 export async function refreshKnownPrinters () {
-  if (pageIsSecure()) return
+  if (pageIsSecure()) return refreshSavedSecure()
   if (refreshing) return refreshing
   if (running) return
   const hosts = [...new Set([...discoveryState.found.flatMap(lanAddresses), ...knownHosts()])]
@@ -807,6 +869,91 @@ export async function refreshKnownPrinters () {
     else forget(host)
   }).finally(() => { refreshing = null })
   return refreshing
+}
+
+/** Saved printers being read now, by address: one request in flight for each. */
+const securePending = new Map<string, Promise<void>>()
+/** The hosts whose `found` record `refreshSavedSecure` added: only these it ever forgets. */
+const secureAdded = new Set<string>()
+
+/** The hosts of the saved printers `refreshSavedSecure` reads: https, and not the one open now. */
+function savedSecure (): Map<string, { origin: string, saved: InstanceConfig }> {
+  const instances: InstanceConfig[] = store.getters['config/getInstances'] ?? []
+  const out = new Map<string, { origin: string, saved: InstanceConfig }>()
+  for (const saved of instances) {
+    if (saved.active || !/^https:\/\//i.test(saved.apiUrl)) continue
+    try {
+      const url = new URL(saved.apiUrl)
+      out.set(url.host, { origin: url.origin, saved })
+    } catch { /* not an address */ }
+  }
+  return out
+}
+
+/** Forgets what `refreshSavedSecure` kept for hosts it no longer reads (removed, or now open), and their unread marks. */
+function dropSecure (keep: Map<string, unknown>) {
+  for (const host of [...secureAdded]) {
+    if (keep.has(host)) continue
+    forget(host)
+    secureAdded.delete(host)
+  }
+  for (const host of Object.keys(discoveryState.unread)) {
+    if (!keep.has(host)) Vue.delete(discoveryState.unread, host)
+  }
+}
+
+/**
+ * The https page's look at the printers saved here (KAN-9445). Saved printers with an https address (their secure
+ * name, `<id>.muonlan.net`) can be fetched from this page, so each gets one light status read, and the answer lands
+ * in `discoveryState.found` where the tiles read it: a reachable printer shows what it is doing, one that does not
+ * answer is marked unread (it reads Not reachable). A saved printer with an http address is never fetched from here,
+ * and the printer open now keeps the status its own socket gives it. Nothing runs while the tab is hidden, or unless
+ * the browser has already granted local network access (the list never raises that prompt itself); a printer already
+ * being read is not read again. Records it added for a printer no longer saved are forgotten before each round, and
+ * a read that lands after its printer was removed is dropped.
+ */
+export async function refreshSavedSecure (): Promise<void> {
+  if (!pageIsSecure() || document.visibilityState === 'hidden') return
+  const granted = (await localNetworkPermission()) === 'granted'
+  const targets = granted ? savedSecure() : new Map()
+  dropSecure(targets)
+  const reads: Promise<void>[] = []
+  for (const [host, { origin, saved }] of targets) {
+    const pending = securePending.get(host)
+    if (pending) {
+      reads.push(pending)
+      continue
+    }
+    const read = (async () => {
+      const health = await printerHealth(origin)
+      // Removed (or opened) while the read was out: its answer is of no use now.
+      if (!savedSecure().has(host)) return
+      if (!health) {
+        if (secureAdded.delete(host)) forget(host)
+        Vue.set(discoveryState.unread, host, Date.now())
+        return
+      }
+      Vue.delete(discoveryState.unread, host)
+      const i = discoveryState.found.findIndex(p => lanAddresses(p).includes(host))
+      if (i >= 0) {
+        discoveryState.found.splice(i, 1, { ...discoveryState.found[i], health })
+        return
+      }
+      secureAdded.add(host)
+      remember({
+        host,
+        apiUrl: origin,
+        name: saved.name,
+        endpointId: saved.endpointId ?? null,
+        mdnsHost: saved.mdnsHost ?? null,
+        link: { phase: 'unsupported' },
+        health
+      })
+    })().catch(() => {}).finally(() => { securePending.delete(host) })
+    securePending.set(host, read)
+    reads.push(read)
+  }
+  await Promise.all(reads)
 }
 
 /**
@@ -819,7 +966,7 @@ export async function refreshKnownPrinters () {
  */
 export function lookForPrinters (): Promise<void> {
   const nearby = refreshCloudNearby().catch(() => {})
-  if (pageIsSecure()) return nearby
+  if (pageIsSecure()) return Promise.all([nearby, refreshSavedSecure()]).then(() => {})
   // Printers asked a minute ago are not asked again (the menus open often); the pages' own timers keep them fresh.
   if (Date.now() - discoveryState.finishedAt < FRESH_FOR_MS) return nearby
   const known = discoveryState.finishedAt ? refreshKnownPrinters() : discoverPrinters(false, { nearby: false })

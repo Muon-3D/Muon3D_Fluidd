@@ -70,7 +70,7 @@ test.describe('on a computer', () => {
 
   test('a dialog arrives from just under full size on a gentle spring, not from half size', async ({ page, open }, info) => {
     await open('/')
-    const search = page.getByText('Search or run a command').first()
+    const search = page.getByTestId('command-bar-open').first()
     await expect(search).toBeVisible()
     const opening = sampleMotion(page, '.command-bar__dialog', 900)
     const entering = await watchClass(page, '.command-bar__dialog', 'dialog-transition-enter-active')
@@ -111,7 +111,7 @@ test.describe('on a computer', () => {
 
   test('the scrim fades in over 240 ms and out in 160 ms on the exit curve', async ({ page, open }) => {
     await open('/')
-    const search = page.getByText('Search or run a command').first()
+    const search = page.getByTestId('command-bar-open').first()
     await expect(search).toBeVisible()
     // Mark the overlay that becomes active for the dialog, so the closing
     // watch follows that very scrim and no other overlay on the page.
@@ -198,7 +198,7 @@ test.describe('reduced motion', () => {
     test.skip(isMobile, 'the command bar dialog is measured on a computer')
     await open('/')
     await expect.poll(() => page.evaluate(() => document.documentElement.classList.contains('m3d-reduced-motion'))).toBe(true)
-    const search = page.getByText('Search or run a command').first()
+    const search = page.getByTestId('command-bar-open').first()
     await expect(search).toBeVisible()
     const entering = await watchClass(page, '.command-bar__dialog', 'dialog-transition-enter-active')
     await search.click()

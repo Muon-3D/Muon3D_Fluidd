@@ -5,6 +5,7 @@ import type { PrinterTile, TileState } from '../model'
 import {
   buildStatusStrip,
   cardStatePill,
+  unreachablePill,
   finishClockData,
   formatLastSeen,
   groupPrintersIntoBenches,
@@ -189,6 +190,18 @@ describe('bench grouping (V3-SPEC §1.6)', () => {
 
   it('returns an empty list when given no printers', () => {
     expect(groupPrintersIntoBenches([])).toEqual([])
+  })
+})
+
+describe('an unreachable printer (KAN-9445, KAN-9448)', () => {
+  const tile = makeTile('nt', 'Newt', 'unreachable')
+  it('reads Not reachable with no real last-seen time, and never "just now"', () => {
+    expect(unreachablePill(tile)).toEqual({ label: 'Not reachable', tone: 'off' })
+    expect(unreachablePill(tile, 0)).toEqual({ label: 'Not reachable', tone: 'off' })
+  })
+  it('reads Offline with the time when a status really read from it carries one', () => {
+    const now = Date.now()
+    expect(unreachablePill(tile, now - 2 * 3600_000, now)).toEqual({ label: 'Offline · last seen 2 h ago', tone: 'off' })
   })
 })
 

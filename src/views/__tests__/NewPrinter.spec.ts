@@ -1,0 +1,407 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import VueRouter from 'vue-router'
+import Vue from 'vue'
+import NewPrinter from '../NewPrinter.vue'
+import { resetSetupState, setupState } from '@/services/muon-setup/state'
+import en from '@/locales/en.yaml'
+
+const client = vi.hoisted(() => ({
+  start: vi.fn(),
+  stop: vi.fn(),
+  get: vi.fn(async () => null),
+  post: vi.fn(async () => null),
+  options: vi.fn(async () => ({ languages: [] }))
+}))
+vi.mock('@/services/muon-setup/client', () => ({ setupClient: () => client, createSetupClient: () => client }))
+
+// Hosted Control is simulated by giving the route: the page under test is on localhost, which is printer-served.
+const hosted = vi.hoisted(() => ({ route: null as unknown, lan: { start: vi.fn(), stop: vi.fn(), get: vi.fn(async () => null) }, chosen: null as unknown }))
+vi.mock('@/services/muon-setup/route', async importOriginal => {
+  const real = await importOriginal<typeof import('@/services/muon-setup/route')>()
+  return {
+    ...real,
+    resolveSetupRoute: (id: string, signal?: AbortSignal, sources?: unknown) => (hosted.route ? Promise.resolve(hosted.route) : real.resolveSetupRoute(id, signal, sources as never)),
+    setupClientFor: (route: { kind: string } | null) => (route?.kind === 'lan' ? hosted.lan : client)
+  }
+})
+vi.mock('@/services/muon-ble/nearby', () => ({ lookNearby: vi.fn(async () => hosted.chosen) }))
+
+type Messages = Record<string, unknown>
+const t = (key: string, params: Record<string, string> = {}): string => {
+  const hit = key.split('.').reduce<unknown>((o, k) => (o as Messages | undefined)?.[k], en as Messages)
+  return String(hit ?? key).replace(/\{(\w+)\}/g, (_, k) => params[k] ?? '')
+}
+
+Vue.use(VueRouter)
+
+const mountPage = (props: Record<string, unknown> = { id: '8987' }) => mount(NewPrinter, {
+  propsData: props,
+  router: new VueRouter(),
+  mocks: { $t: t },
+  stubs: {
+    SetupWifiSteps: { template: '<div data-tid="wifi-steps-stub" />' },
+    FrameIcon: true,
+    BluetoothSetupDialog: { props: ['printer', 'value'], template: '<div data-tid="ble-dialog-stub">{{ printer.localName }}</div>' }
+  }
+})
+const settled = async (wrapper: { vm: Vue }) => {
+  await new Promise(resolve => setTimeout(resolve, 0))
+  await wrapper.vm.$nextTick()
+}
+
+describe('the new-printer start page (frame 2.22f / 2.22j)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    hosted.route = null
+    hosted.chosen = null
+    resetSetupState()
+    client.get.mockImplementation(async () => null)
+    // No answer from a printer unless a test gives one.
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch') }))
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('shows the header, the three steps and the footer in the approved wording', () => {
+    const text = mountPage().text()
+    expect(text).toContain('NEW PRINTER')
+    expect(text).toContain('Set up your M1')
+    expect(text).toContain('About 5 minutes. Stay within about 10 m of the printer.')
+    expect(text).toContain('M1 · serial …8987')
+    for (const line of [
+      'Join Wi-Fi', 'Pick the network and type its password',
+      'Name it', "We'll suggest one. You can change it later",
+      'Add to your account', 'Optional. Lets you print from anywhere and share it',
+      'Anyone nearby can set up a new printer. You can lock it later in Settings.'
+    ]) expect(text).toContain(line)
+  })
+
+  it('does not say Bluetooth just because the browser has it: only a real Bluetooth link does', async () => {
+    vi.stubGlobal('navigator', { ...navigator, bluetooth: {} })
+    const wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.text()).toContain('Connected on this network')
+    expect(wrapper.text()).not.toContain('Connected over Bluetooth')
+  })
+
+  it('from=hotspot: row 1 reads Join the printer\'s hotspot with its name', () => {
+    setupState.state = { hotspot: { ssid: 'Muon-8987' } } as never
+    const wrapper = mountPage({ id: '8987', from: 'hotspot' })
+    const row = wrapper.find('[data-tid="new-printer-step-wifi"]').text()
+    expect(row).toContain("Join the printer's hotspot")
+    expect(row).toContain('Muon-8987')
+    expect(wrapper.text()).not.toContain('Pick the network')
+  })
+
+  describe('the printer identity check', () => {
+    const identity = (body: unknown, ok = true) => vi.fn().mockResolvedValue({ ok, json: async () => body })
+    const settle = async (wrapper: ReturnType<typeof mountPage>) => {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      await wrapper.vm.$nextTick()
+    }
+    const mismatch = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-tid="new-printer-mismatch"]').exists()
+    const canStart = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-tid="new-printer-start"]').exists()
+
+    it('asks /server/muon/identity exactly once, on load', async () => {
+      const fetch = identity({ result: { suffix: '8987' } })
+      vi.stubGlobal('fetch', fetch)
+      const wrapper = mountPage({ id: '8987' })
+      await settle(wrapper)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(fetch.mock.calls[0][0]).toBe('/server/muon/identity')
+    })
+
+    it('matches whatever the case: lowercase link, uppercase printer', async () => {
+      vi.stubGlobal('fetch', identity({ result: { suffix: '8A7F' } }))
+      const wrapper = mountPage({ id: '8a7f' })
+      await settle(wrapper)
+      expect(mismatch(wrapper)).toBe(false)
+      expect(canStart(wrapper)).toBe(true)
+    })
+
+    it('matches whatever the case: uppercase link, lowercase printer', async () => {
+      vi.stubGlobal('fetch', identity({ result: { suffix: '8a7f' } }))
+      const wrapper = mountPage({ id: '8A7F' })
+      await settle(wrapper)
+      expect(mismatch(wrapper)).toBe(false)
+      expect(canStart(wrapper)).toBe(true)
+    })
+
+    it('a link for another printer says so and offers no Start set-up', async () => {
+      vi.stubGlobal('fetch', identity({ result: { suffix: '367a' } }))
+      const wrapper = mountPage({ id: '8987' })
+      await settle(wrapper)
+      const note = wrapper.find('[data-tid="new-printer-mismatch"]').text()
+      expect(note).toContain('8987')
+      expect(note).toContain('367A')
+      expect(canStart(wrapper)).toBe(false)
+      ;(wrapper.vm as unknown as { start: () => void }).start()
+      expect(client.start).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['a network error', () => vi.fn(async () => { throw new TypeError('Failed to fetch') })],
+      ['an error status', () => identity({}, false)],
+      ['no suffix field', () => identity({ result: { name: 'Walnut' } })],
+      ['a bad suffix', () => identity({ result: { suffix: 'nope' } })]
+    ])('%s leaves the suffix unknown and allows set-up', async (_name, make) => {
+      vi.stubGlobal('fetch', make())
+      const wrapper = mountPage({ id: '8987' })
+      await settle(wrapper)
+      expect(mismatch(wrapper)).toBe(false)
+      expect(canStart(wrapper)).toBe(true)
+    })
+
+    it('a renamed printer is no mismatch: the display name is not read', async () => {
+      vi.stubGlobal('fetch', identity({ result: { suffix: '8987', name: 'Lab 2024' } }))
+      setupState.state = { printer: { display: 'Lab 2024' }, hotspot: { ssid: 'x' } } as never
+      const wrapper = mountPage({ id: '8987' })
+      await settle(wrapper)
+      expect(mismatch(wrapper)).toBe(false)
+      expect(canStart(wrapper)).toBe(true)
+    })
+  })
+
+  it('Not now goes back to Printers and does not start anything', () => {
+    const wrapper = mountPage()
+    const link = wrapper.find('[data-tid="new-printer-not-now"]')
+    expect(link.attributes('href')).toBe('#/')
+    expect(client.start).not.toHaveBeenCalled()
+  })
+
+  it('Start set-up starts the muon-setup client and shows the walkthrough', async () => {
+    const wrapper = mountPage()
+    await settled(wrapper)
+    await wrapper.find('[data-tid="new-printer-start"]').trigger('click')
+    expect(client.start).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(true)
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    wrapper.destroy()
+    expect(client.stop).toHaveBeenCalledTimes(1)
+  })
+
+  const identityOk = (suffix: string) => vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ result: { suffix } }) }))
+  const completeState = () => client.get.mockImplementation(async () => {
+    setupState.state = { state: 'complete', printer: { name: 'Walnut' } } as never
+    return setupState.state as never
+  })
+
+  it('an already set-up printer, once the identity matches, shows the walkthrough (set-up done), not Start set-up', async () => {
+    identityOk('8987')
+    completeState()
+    const wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(true)
+  })
+
+  it('a set-up printer does not show its done card before the identity matches, or for another printer', async () => {
+    completeState()
+    let wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(false)
+    identityOk('367a')
+    wrapper = mountPage()
+    await settled(wrapper)
+    expect(wrapper.find('[data-tid="wifi-steps-stub"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(true)
+  })
+
+  it('the done slot is an Open <name> link to the printer', async () => {
+    setupState.state = { state: 'complete', printer: { name: 'Walnut' } } as never
+    identityOk('8987')
+    const wrapper = mount(NewPrinter, {
+      propsData: { id: '8987' },
+      router: new VueRouter(),
+      mocks: { $t: t },
+      stubs: { SetupWifiSteps: { template: '<div><slot name="done" /></div>' }, FrameIcon: true }
+    })
+    await settled(wrapper as never)
+    const open = wrapper.find('[data-tid="new-printer-open"]')
+    expect(open.text()).toBe('Open Walnut')
+    expect(open.attributes('href')).toMatch(/\/$/)
+  })
+
+  describe('auto-start of the walkthrough Start is gated on the identity check', () => {
+    const mountStub = () => mount(NewPrinter, {
+      propsData: { id: '8987' },
+      router: new VueRouter(),
+      mocks: { $t: t },
+      stubs: { SetupWifiSteps: { props: { autoStart: Boolean }, template: '<div :data-auto="String(autoStart)" />' }, FrameIcon: true }
+    })
+    const auto = async (wrapper: ReturnType<typeof mountStub>) => {
+      await settled(wrapper as never) // Start waits for the identity look (KAN-9493)
+      await wrapper.find('[data-tid="new-printer-start"]').trigger('click')
+      await settled(wrapper as never)
+      return wrapper.find('[data-auto]').attributes('data-auto')
+    }
+
+    it('is on when the identity matches', async () => {
+      identityOk('8987')
+      expect(await auto(mountStub())).toBe('true')
+    })
+
+    it('is off for an unknown identity (no answer): the person presses the walkthrough Start', async () => {
+      expect(await auto(mountStub())).toBe('false')
+    })
+
+    it('is off, and the mismatch shows, when the identity is another printer', async () => {
+      identityOk('367a')
+      const wrapper = mountStub()
+      await settled(wrapper as never)
+      // Start is gone for a mismatch; the walk, if it were open, would not auto-start.
+      expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(true)
+      expect(wrapper.find('[data-auto]').exists()).toBe(false)
+    })
+  })
+
+  describe('the identity check and the page going away (KAN-9493)', () => {
+    it('holds Start until the check settles', async () => {
+      let answer: (r: unknown) => void = () => undefined
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(resolve => { answer = resolve })))
+      const wrapper = mountPage({ id: '8987' })
+      await wrapper.vm.$nextTick()
+      const start = () => wrapper.find('[data-tid="new-printer-start"]')
+      expect((start().element as HTMLButtonElement).disabled).toBe(true)
+      await start().trigger('click')
+      expect(client.start).not.toHaveBeenCalled()
+      answer({ ok: true, json: async () => ({ result: { suffix: '367a' } }) })
+      await settled(wrapper)
+      expect(start().exists()).toBe(false) // a mismatch: Start is gone, not flickering
+      expect(wrapper.find('[data-tid="new-printer-mismatch"]').exists()).toBe(true)
+    })
+
+    it('aborts the identity fetch when the page is left', async () => {
+      let signal: AbortSignal | undefined
+      vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+        signal = init?.signal as AbortSignal
+        signal.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))
+      })))
+      const wrapper = mountPage({ id: '8987' })
+      await wrapper.vm.$nextTick()
+      expect(signal?.aborted).toBe(false)
+      wrapper.destroy()
+      expect(signal?.aborted).toBe(true)
+    })
+  })
+
+  describe('hosted Control (KAN-9493)', () => {
+    it('over the LAN: set-up goes to the printer\'s address through the LAN client, not the page\'s', async () => {
+      hosted.route = { kind: 'lan', origin: 'https://abc.muonlan.net', suffix: '8987' }
+      const wrapper = mountPage({ id: '8987' })
+      await settled(wrapper)
+      expect(wrapper.text()).toContain('Connected on this network')
+      await wrapper.find('[data-tid="new-printer-start"]').trigger('click')
+      expect(hosted.lan.start).toHaveBeenCalledTimes(1)
+      expect(client.start).not.toHaveBeenCalled()
+      wrapper.destroy()
+      expect(hosted.lan.stop).toHaveBeenCalledTimes(1)
+    })
+
+    it('over Bluetooth with a printer already heard: says Found nearby until a link is held, then Connected over Bluetooth', async () => {
+      const printer = { localName: 'walnut-8987', display: 'Walnut · 8987', held: false }
+      hosted.route = { kind: 'bluetooth', printer }
+      const wrapper = mountPage({ id: '8987' })
+      await settled(wrapper)
+      expect(wrapper.text()).toContain('Found nearby, just now')
+      expect(wrapper.text()).not.toContain('Connected over Bluetooth')
+      printer.held = true
+      hosted.route = { kind: 'bluetooth', printer: { ...printer } }
+      const held = mountPage({ id: '8987' })
+      await settled(held)
+      expect(held.text()).toContain('Connected over Bluetooth')
+    })
+
+    it('Start over Bluetooth opens the Bluetooth set-up for the heard printer and starts no LAN or page client', async () => {
+      hosted.route = { kind: 'bluetooth', printer: { localName: 'walnut-8987', display: '', held: false } }
+      const wrapper = mountPage({ id: '8987' })
+      await settled(wrapper)
+      await wrapper.find('[data-tid="new-printer-start"]').trigger('click')
+      await settled(wrapper)
+      expect(wrapper.find('[data-tid="ble-dialog-stub"]').text()).toBe('walnut-8987')
+      expect(client.start).not.toHaveBeenCalled()
+      expect(hosted.lan.start).not.toHaveBeenCalled()
+    })
+
+    it('Start with none heard asks the chooser; the printer it picks is used when it is this one', async () => {
+      hosted.route = { kind: 'bluetooth', printer: null }
+      hosted.chosen = { localName: 'walnut-8987', display: '', held: false }
+      const wrapper = mountPage({ id: '8987' })
+      await settled(wrapper)
+      await wrapper.find('[data-tid="new-printer-start"]').trigger('click')
+      await settled(wrapper)
+      expect(wrapper.find('[data-tid="ble-dialog-stub"]').exists()).toBe(true)
+    })
+
+    it('a printer picked in the chooser that is another one is refused with the mismatch note', async () => {
+      hosted.route = { kind: 'bluetooth', printer: null }
+      hosted.chosen = { localName: 'boxwood-367a', display: '', held: false }
+      const wrapper = mountPage({ id: '8987' })
+      await settled(wrapper)
+      await wrapper.find('[data-tid="new-printer-start"]').trigger('click')
+      await settled(wrapper)
+      expect(wrapper.find('[data-tid="ble-dialog-stub"]').exists()).toBe(false)
+      expect(wrapper.find('[data-tid="new-printer-unreachable"]').text()).toContain('367A')
+    })
+
+    it('a closed chooser starts nothing and says nothing', async () => {
+      hosted.route = { kind: 'bluetooth', printer: null }
+      const wrapper = mountPage({ id: '8987' })
+      await settled(wrapper)
+      await wrapper.find('[data-tid="new-printer-start"]').trigger('click')
+      await settled(wrapper)
+      expect(wrapper.find('[data-tid="ble-dialog-stub"]').exists()).toBe(false)
+      expect(wrapper.find('[data-tid="new-printer-unreachable"]').exists()).toBe(false)
+    })
+
+    const row = (wrapper: ReturnType<typeof mountPage>) => wrapper.find('[data-tid="new-printer-connection"]')
+
+    it('while the look is still running the row says it is looking, with no tick', async () => {
+      hosted.route = null
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)))
+      const wrapper = mountPage({ id: '8987' })
+      await wrapper.vm.$nextTick()
+      expect(row(wrapper).text()).toContain('Looking for printer 8987')
+      expect(row(wrapper).text()).not.toContain('Connected')
+      expect(row(wrapper).find('.is-ok').exists()).toBe(false)
+      wrapper.destroy()
+    })
+
+    it('nothing reached: the row says Not found yet with no tick, and Try again looks again', async () => {
+      hosted.route = { kind: 'none' }
+      const wrapper = mountPage({ id: '8987' })
+      await settled(wrapper)
+      expect(row(wrapper).text()).toContain('Not found yet')
+      expect(row(wrapper).text()).not.toContain('Connected')
+      expect(row(wrapper).find('.is-ok').exists()).toBe(false)
+      hosted.route = { kind: 'lan', origin: 'https://abc.muonlan.net', suffix: '8987' }
+      await wrapper.find('[data-tid="new-printer-retry"]').trigger('click')
+      await settled(wrapper)
+      expect(row(wrapper).text()).toContain('Connected on this network')
+      expect(row(wrapper).find('.is-ok').exists()).toBe(true)
+      expect(wrapper.find('[data-tid="new-printer-retry"]').exists()).toBe(false)
+      wrapper.destroy()
+    })
+
+    it('Bluetooth with nothing heard yet: no claim that anything was found, no tick', async () => {
+      hosted.route = { kind: 'bluetooth', printer: null }
+      const wrapper = mountPage({ id: '8987' })
+      await settled(wrapper)
+      expect(row(wrapper).text()).toContain('Pick the printer over Bluetooth when you press Start')
+      expect(row(wrapper).text()).not.toContain('Found nearby')
+      expect(row(wrapper).find('.is-ok').exists()).toBe(false)
+      wrapper.destroy()
+    })
+
+    it('nothing reaches the printer: says so and offers no Start (never the relay)', async () => {
+      hosted.route = { kind: 'none' }
+      const wrapper = mountPage({ id: '8987' })
+      await settled(wrapper)
+      expect(wrapper.find('[data-tid="new-printer-start"]').exists()).toBe(false)
+      expect(wrapper.find('[data-tid="new-printer-unreachable"]').text()).toContain("Can't reach this printer")
+    })
+  })
+})

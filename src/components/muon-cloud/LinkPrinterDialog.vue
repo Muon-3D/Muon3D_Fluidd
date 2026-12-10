@@ -95,6 +95,7 @@
           </div>
           <v-text-field
             :key="codeKey"
+            ref="codeField"
             :value="codeShown"
             maxlength="7"
             placeholder="000 000"
@@ -104,7 +105,6 @@
             dense
             hide-details
             class="muon-cloud-dialog__code"
-            ref="codeField"
             data-tid="link-code-input"
             :disabled="busy"
             @input="onCodeInput"
@@ -215,6 +215,7 @@ import { codeDeadlineMs, codeExpiryLine, codeSecondsLeft, groupLinkCode, LINK_CO
 import { deletionState } from '@/services/muon-cloud/deletion'
 import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { activateCloudPrinter } from '@/services/muon-cloud/activate'
+import { noteOpenStarted } from '@/services/printer-pages/generation'
 import {
   discoverPrinters,
   discoveryState,
@@ -487,7 +488,10 @@ export default class LinkPrinterDialog extends Vue {
   async openPrinter () {
     const id = this.claimed?.printer_id
     this.open = false
-    if (id) await activateCloudPrinter(id).catch(() => {})
+    if (id) {
+      noteOpenStarted()
+      await activateCloudPrinter(id).catch(() => {})
+    }
   }
 }
 </script>

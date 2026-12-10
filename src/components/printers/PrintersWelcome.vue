@@ -90,6 +90,8 @@
       </button>
     </div>
 
+    <slot name="hint" />
+
     <div class="rows welcome__ways">
       <div class="row">
         <span class="row__icon row__icon--accent"><frame-icon name="plus" /></span>

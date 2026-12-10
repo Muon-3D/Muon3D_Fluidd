@@ -43,6 +43,8 @@ test.describe('materials', () => {
     })
     await open(`${PRINTER}/settings#presets`)
     const pane = page.getByTestId('materials-settings')
+    // Nylon is one of Your presets: a tab of the library.
+    await pane.getByTestId('library-tab-yours').click()
     await expect(pane.getByTestId('material-row-Nylon')).toBeVisible()
     // Settings › Materials (v3): PLA, PETG, ABS and TPU are always there; they can be unpinned, not deleted.
     await expect(pane.getByTestId('material-row-PLA')).toBeVisible()
