@@ -157,18 +157,22 @@ test.describe('the banner behind the top bar (frames 2.8 and 2.9)', () => {
       else if (path === 'settings') await open('/settings')
       else { await page.goto(path); await ready(page) }
       const banner = page.getByTestId('app-banner')
-      await expect(banner).toHaveCount(1)
-      await expect(banner.locator('.app-banner__art')).toBeAttached()
-      expect(await banner.locator('.app-banner__art').evaluate(el => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage)).toContain('banner-contour')
-      const probe = await banner.evaluate(el => {
-        const box = el.getBoundingClientRect()
-        const style = getComputedStyle(el)
-        return { top: box.top, width: box.width, vw: document.documentElement.clientWidth, events: style.pointerEvents, hidden: el.getAttribute('aria-hidden') }
-      })
-      expect(probe.top).toBe(0)
-      expect(probe.width).toBe(probe.vw)
-      expect(probe.events).toBe('none')
-      expect(probe.hidden).toBe('true')
+      // The page banner is only on the printers home; every page's bar keeps its own copy.
+      await expect(page.getByTestId('app-banner-bar')).toHaveCount(1)
+      await expect(banner).toHaveCount(path === '/' ? 1 : 0)
+      if (path === '/') {
+        await expect(banner.locator('.app-banner__art')).toBeAttached()
+        expect(await banner.locator('.app-banner__art').evaluate(el => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage)).toContain('banner-contour')
+        const probe = await banner.evaluate(el => {
+          const box = el.getBoundingClientRect()
+          const style = getComputedStyle(el)
+          return { top: box.top, width: box.width, vw: document.documentElement.clientWidth, events: style.pointerEvents, hidden: el.getAttribute('aria-hidden') }
+        })
+        expect(probe.top).toBe(0)
+        expect(probe.width).toBe(probe.vw)
+        expect(probe.events).toBe('none')
+        expect(probe.hidden).toBe('true')
+      }
       // Only the printers home lets the banner show through the content area; every other page keeps the opaque page colour.
       const main = await page.locator('.muon-main').evaluate(el => ({
         own: getComputedStyle(el).backgroundColor,
@@ -179,13 +183,13 @@ test.describe('the banner behind the top bar (frames 2.8 and 2.9)', () => {
       // And it is covered, not just painted over: with the page's own content hidden and the banner made hit-testable, the
       // top element at a point under the banner's art is the banner on the home, and the content area (not the banner) elsewhere.
       const hit = await page.evaluate(() => {
-        const art = document.querySelector<HTMLElement>('[data-tid="app-banner"]')!
+        const art = document.querySelector<HTMLElement>('[data-tid="app-banner"]')
         const content = [...document.querySelectorAll<HTMLElement>('.muon-main *')]
-        art.style.pointerEvents = 'auto'
+        if (art) art.style.pointerEvents = 'auto'
         document.querySelectorAll<HTMLElement>('.muon-main > *, .muon-main .muon-content').forEach(el => { el.style.visibility = 'hidden' })
         const el = document.elementFromPoint(document.documentElement.clientWidth / 2, 140)
         const out = { inBanner: !!el?.closest('[data-tid="app-banner"]'), inMain: !!el?.closest('.muon-main'), n: content.length }
-        art.style.pointerEvents = ''
+        if (art) art.style.pointerEvents = ''
         return out
       })
       if (path === '/') expect(hit.inBanner).toBe(true)

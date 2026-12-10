@@ -11,7 +11,7 @@
     }"
     :style="showRail ? { '--muon-rail-width': `${railWidth}px` } : undefined"
   >
-    <app-banner v-if="!managedConsoleRoute" />
+    <app-banner v-if="bannerShowsThrough" />
 
     <app-rail v-if="showRail" />
 
@@ -1087,20 +1087,14 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   // The content area is the page colour, as it was before the banner. Only the printers home (frames 2.7 to 2.9)
-  // lets the banner behind the bar show through it: on every other page the art would lighten the text backgrounds
+  // lets the page banner show through it (the page banner is only rendered there; the bar keeps its own copy): on every other page the art would lighten the text backgrounds
   // (the Library's muted text fell to 4.08:1).
-  // It is also stacked above the banner (which is absolutely positioned at z-index 0, so it would otherwise paint over the
-  // unpositioned v-main): off the home the banner only shows behind the bar, in the bar's own copy.
   .muon-main {
     background: var(--m3d-bg);
-    position: relative;
-    z-index: 0;
   }
 
   .muon-shell--banner .muon-main {
     background: transparent;
-    position: static;
-    z-index: auto;
   }
 
   .muon-content {
