@@ -421,8 +421,15 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
    */
   takeMaterial (material: PrinterMaterial) {
     const choice = this.materialChoices.find(c => c.name.trim().toUpperCase() === material.material.trim().toUpperCase())
-    if (choice && !this.printerPrinting && !this.printerPaused && choice.name !== this.loadedMaterial?.name) this.setLoadedMaterial(choice)
-    if (material.colour && material.colour.toUpperCase() !== this.loadedColour) this.setLoadedColour(material.colour)
+    const newMaterial = !!choice && !this.printerPrinting && !this.printerPaused && choice.name !== this.loadedMaterial?.name
+    const newColour = !!material.colour && material.colour.toUpperCase() !== this.loadedColour
+    if (this.hasFilamentRecord) {
+      // One MUON_SET_FILAMENT with both, SOURCE=file: two in a row would each read the other's old value.
+      if (newMaterial || newColour) this.setFilament({ material: newMaterial ? choice!.name : undefined, colour: newColour ? material.colour : undefined }, 'file')
+      return
+    }
+    if (newMaterial) this.setLoadedMaterial(choice!)
+    if (newColour) this.setLoadedColour(material.colour!)
   }
 
   /**

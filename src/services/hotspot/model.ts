@@ -83,6 +83,35 @@ export function networkRouteLabel (
 }
 
 /**
+ * The route icon for a browser that reaches the printer directly: the Wi-Fi
+ * glyph only when it came through the printer's own hotspot, the LAN glyph
+ * for every other local connection (KAN-9221).
+ */
+export function networkRouteIcon (
+  requesterOnAp: boolean | null | undefined = hotspotState.stations?.requesterOnAp,
+  hostname?: string
+): 'wifi' | 'lan' {
+  return networkRouteLabel(requesterOnAp, hostname) === 'Through hotspot' ? 'wifi' : 'lan'
+}
+
+/** Escape one WIFI: QR field: the format reserves `\ ; , : "` (KAN-9222). */
+export function escapeWifiQrField (value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/:/g, '\\:').replace(/"/g, '\\"')
+}
+
+/**
+ * The WIFI: join string for a hotspot, or '' when there is nothing honest to
+ * encode: an open hotspot needs no key; a secured one only when its key is
+ * known (KAN-9222).
+ */
+export function hotspotQrValue (ssid: string, password: string | null | undefined, securityEnabled: boolean | null | undefined): string {
+  const S = escapeWifiQrField(ssid)
+  if (securityEnabled === false) return `WIFI:S:${S};T:nopass;H:false;;`
+  if (!password) return ''
+  return `WIFI:T:WPA;S:${S};P:${escapeWifiQrField(password)};;`
+}
+
+/**
  * The route label for one printer card. Only the printer Control is on directly (`active === 'local'`) can have been
  * reached through its own hotspot, and is "Connected locally" otherwise; every other local card, saved or found, is only
  * detected: "On this network". With no answer

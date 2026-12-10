@@ -35,6 +35,18 @@ vi.mock('@/aux_api/useHotspotCheck', () => ({
   useHotspotCheck: () => ({ onHotspot: hotspot })
 }))
 
+// The printer's access mode and who this browser is (`muon_access` get). The
+// hotspot password and join code follow it (I-890, D-272).
+const accessGet = vi.fn()
+vi.mock('@/services/muon-access/api', async () => ({
+  ...(await vi.importActual<typeof import('@/services/muon-access/api')>('@/services/muon-access/api')),
+  currentPrinterAccess: () => ({ get: accessGet })
+}))
+
+const access = (entry: 'open' | 'protected', level: 'signed-out-guest' | 'signed-in-guest' | 'member' | 'admin') => ({
+  owner: { kind: 'none' }, entry, you: { level, role: 'viewer', trusted: false, principal: 'test' }
+})
+
 const emit = vi.fn()
 vi.mock('@/eventBus', () => ({
   EventBus: { $emit: (...args: unknown[]) => emit(...args) }
@@ -70,6 +82,8 @@ describe('HotspotManagerCard', () => {
     vi.clearAllMocks()
     hotspot.value = false
     hotspotState.stations = null
+    accessGet.mockReset()
+    accessGet.mockResolvedValue(access('open', 'signed-out-guest'))
     apStations.mockReset()
     apStations.mockRejectedValue({ response: { status: 404 } })
     apModify.mockResolvedValue({ data: { status: 'modified', ssid: 'Muon-M1' } })
@@ -106,7 +120,9 @@ describe('HotspotManagerCard', () => {
       ]
     })
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[data-tid="hotspot-badge"]').text()).toBe('2 connected')
+    // The count inside the card is gone (KAN-9222): the rail/tab count shows it once.
+    expect(wrapper.find('[data-tid="hotspot-badge"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="hotspot-state"]').exists()).toBe(false)
     const rows = wrapper.findAll('[data-tid="hotspot-client"]')
     expect(rows).toHaveLength(2)
     expect(rows.at(0).text()).toContain('Jack phone')
@@ -134,14 +150,17 @@ describe('HotspotManagerCard', () => {
     expect(row.text()).toContain('<img src=x onerror=alert(1)>')
   })
 
-  it('shows only the count on a printer that sends no client list, and nothing when the hotspot is down', async () => {
+  it('shows no count in the card on a printer that sends no client list (the rail shows it), the empty line when nobody is on, and nothing when down', async () => {
     const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
     await new Promise(resolve => setTimeout(resolve, 0))
     hotspotState.stations = normalizeStations({ up: true, count: 1, auto_off_at: null })
     await wrapper.vm.$nextTick()
-    expect(wrapper.find('[data-tid="hotspot-badge"]').text()).toBe('1 connected')
-    expect(wrapper.find('[data-tid="hotspot-devices-count"]').text()).toBe('1 device connected')
+    expect(wrapper.find('[data-tid="hotspot-badge"]').exists()).toBe(false)
+    expect(wrapper.find('[data-tid="hotspot-devices-count"]').exists()).toBe(false)
     expect(wrapper.find('[data-tid="hotspot-clients"]').exists()).toBe(false)
+    hotspotState.stations = normalizeStations({ up: true, count: 0, auto_off_at: null })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('[data-tid="hotspot-devices-count"]').text()).toBe('No devices connected')
     hotspotState.stations = normalizeStations({ up: false, count: 0, auto_off_at: null })
     await wrapper.vm.$nextTick()
     expect(wrapper.find('[data-tid="hotspot-devices"]').exists()).toBe(false)
@@ -165,19 +184,20 @@ describe('HotspotManagerCard', () => {
     expect((wrapper.vm as any).form.securityEnabled).toBe(false)
   })
 
-  it('hides an entered password until the reveal control is used', async () => {
+  it('shows the password by default, and the eye hides it (KAN-9222)', async () => {
     const wrapper = shallowMount(HotspotManagerCard, {
-      mocks: mocks()
+      mocks: mocks(),
+      stubs: { 'v-text-field': true }
     })
     await new Promise(resolve => setTimeout(resolve, 0))
 
     const passwordField = wrapper.findAll('v-text-field-stub').at(1)
-    expect(passwordField.attributes('type')).toBe('password')
+    expect(passwordField.attributes('type')).toBe('text')
 
     passwordField.vm.$emit('click:append', new MouseEvent('click'))
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.findAll('v-text-field-stub').at(1).attributes('type')).toBe('text')
+    expect(wrapper.findAll('v-text-field-stub').at(1).attributes('type')).toBe('password')
   })
 
   it('updates the hotspot switch when the device changes outside Fluidd', async () => {
@@ -287,7 +307,74 @@ describe('HotspotManagerCard', () => {
     expect(apUp).toHaveBeenCalledTimes(1)
   })
 
-  describe('under network protection (SEC-8)', () => {
+  describe('hotspot password and join code follow the access mode (I-890, D-272)', () => {
+    const SECRET = 'secret-key'
+    const withKey = () => apShowCredentials.mockResolvedValue({ data: { ssid: 'Muon-M1', password: SECRET, autoconnect: true, security_enabled: true } })
+
+    const mounted = async () => {
+      withKey()
+      const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      await wrapper.vm.$nextTick()
+      return wrapper
+    }
+
+    const expectShown = (wrapper: Awaited<ReturnType<typeof mounted>>) => {
+      expect((wrapper.vm as any).QrValue).toBe(`WIFI:T:WPA;S:Muon-M1;P:${SECRET};;`)
+      expect(wrapper.find('qrcode-vue-stub').exists()).toBe(true)
+      expect(wrapper.find('[data-tid="hotspot-password-value"]').text()).toBe(SECRET)
+    }
+
+    const expectHidden = (wrapper: Awaited<ReturnType<typeof mounted>>) => {
+      expect((wrapper.vm as any).QrValue).toBe('')
+      expect((wrapper.vm as any).form.password).toBe('')
+      expect(wrapper.find('qrcode-vue-stub').exists()).toBe(false)
+      expect(wrapper.find('[data-tid="hotspot-password-value"]').exists()).toBe(false)
+      expect(wrapper.html()).not.toContain(SECRET)
+    }
+
+    it('OPEN: anyone who reaches Control sees them, signed in or not', async () => {
+      for (const level of ['signed-out-guest', 'signed-in-guest'] as const) {
+        accessGet.mockResolvedValue(access('open', level))
+        expectShown(await mounted())
+      }
+    })
+
+    it('LOCKED-DOWN: a guest, signed in or not, sees neither, and the key is not kept in the card', async () => {
+      for (const level of ['signed-out-guest', 'signed-in-guest'] as const) {
+        accessGet.mockResolvedValue(access('protected', level))
+        expectHidden(await mounted())
+      }
+    })
+
+    it('LOCKED-DOWN: the owner and members see them', async () => {
+      for (const level of ['member', 'admin'] as const) {
+        accessGet.mockResolvedValue(access('protected', level))
+        expectShown(await mounted())
+      }
+    })
+
+    it('a printer with no access settings is OPEN, so its key shows', async () => {
+      const { AccessUnavailable } = await import('@/services/muon-access/api')
+      accessGet.mockRejectedValue(new AccessUnavailable())
+      expectShown(await mounted())
+    })
+
+    it('hides the key when the printer is asked and does not say, never on a guess', async () => {
+      accessGet.mockRejectedValue(Object.assign(new Error('refused'), { status: 403 }))
+      expectHidden(await mounted())
+    })
+
+    it('an open hotspot has no key to hide: its join code draws for a guest too', async () => {
+      accessGet.mockResolvedValue(access('protected', 'signed-in-guest'))
+      apShowCredentials.mockResolvedValue({ data: { ssid: 'Muon-M1', autoconnect: true, security_enabled: false } })
+      const wrapper = shallowMount(HotspotManagerCard, { mocks: mocks() })
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect((wrapper.vm as any).QrValue).toBe('WIFI:S:Muon-M1;T:nopass;H:false;;')
+    })
+  })
+
+  describe('under network protection (SEC-8, legacy level)', () => {
     it('says it is protected, and asks the Aux API nothing', async () => {
       vi.useFakeTimers()
       const wrapper = shallowMount(HotspotManagerCard, {
@@ -410,14 +497,16 @@ describe('HotspotManagerCard', () => {
       expect((wrapper.vm as any).QrValue).toBe('')
     })
 
-    it('draws none, and never shows the key, when an older Aux returns it (07 S1)', async () => {
+    it('draws a WPA join code and shows the key when the printer reports it (KAN-9222)', async () => {
       credentials({ password: 'secret-key' })
       const wrapper = await mounted()
 
-      expect((wrapper.vm as any).QrValue).toBe('')
-      expect(wrapper.find('qrcode-vue-stub').exists()).toBe(false)
-      expect((wrapper.vm as any).form.password).toBe('')
-      expect(wrapper.html()).not.toContain('secret-key')
+      expect((wrapper.vm as any).QrValue).toBe('WIFI:T:WPA;S:Muon-M1;P:secret-key;;')
+      expect(wrapper.find('qrcode-vue-stub').exists()).toBe(true)
+      expect(wrapper.find('qrcode-vue-stub').attributes('value')).toBe('WIFI:T:WPA;S:Muon-M1;P:secret-key;;')
+      expect((wrapper.vm as any).form.password).toBe('secret-key')
+      expect(wrapper.find('[data-tid="hotspot-password-value"]').text()).toBe('secret-key')
+      expect(wrapper.text()).not.toContain('app.wifi.hotspot_code_on_printer')
     })
 
     it('draws an open-network code, escaped, only for a hotspot the API says is open', async () => {

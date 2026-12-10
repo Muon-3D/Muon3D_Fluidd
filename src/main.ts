@@ -29,6 +29,7 @@ import { appInit } from './init'
 import { initCloud } from './services/muon-cloud/state'
 import { checkCentralSession, setPageBusyCheck } from './services/muon-cloud/centralLogin'
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance } from './services/muon-cloud/activate'
+import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
 import {
   activeSlug,
   installPrinterPages,
@@ -61,6 +62,7 @@ import { startFirstPaint } from './services/startup/first-paint/state'
 import Blur from '@/directives/blur'
 import { restoreUiStyle } from '@/util/ui-style'
 import { followStartup } from '@/services/startup/heard'
+import { isHostedControl } from '@/services/panel-keyboard'
 import { applyGlassIcons } from '@/util/glass-icons'
 import { followMotionSetting } from '@/services/m1-3d/device-settings'
 
@@ -155,7 +157,9 @@ const mountApp = () => {
 // runs its own client instead. The socket plugin is installed, unconnected,
 // because the shell still refers to Vue.$socket.
 // The router has already turned an old /#/setup address into /setup.
-if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname)) {
+// /type (KAN-9320) is bare the same way when the printer serves it (first-run set-up, before any sign-in); on the
+// console it needs the restored session for the encrypted route to the printer, so it runs the full init.
+if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?:\/|$)/.test(window.location.pathname) && !isHostedControl(window.location.hostname))) {
   Vue.use(SocketPlugin, { url: '', store })
   mountApp()
 } else {
@@ -194,7 +198,7 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname)) {
       }
 
       // The address names the printer Fluidd shows (/boxwood-367a/jobs).
-      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter })
+      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter, secure: { connectInPlace, permissionLine, openFailureLine } })
 
       // A printer's own address opens that printer's page from the first frame:
       // the list of every printer must never draw while the account restores.
@@ -218,7 +222,7 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname)) {
         // Setup reached by navigating inside the app keeps its place too:
         // reopening a cloud printer runs appInit, which sends every route but
         // the dashboard back to it.
-        if (router.currentRoute.name === 'setup') return
+        if (router.currentRoute.name === 'setup' || router.currentRoute.name === 'type') return
 
         const wanted = router.currentRoute.params.printer
         if (wanted) {

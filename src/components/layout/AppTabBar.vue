@@ -107,21 +107,6 @@
               class="app-more__chevron"
             />
           </router-link>
-
-          <router-link
-            to="/library"
-            class="app-more__row"
-            data-tid="more-library"
-            @click.native="more = false"
-          >
-            <frame-icon name="library" />
-            <span class="app-more__label">Library</span>
-            <frame-icon
-              name="chevronRight"
-              small
-              class="app-more__chevron"
-            />
-          </router-link>
         </div>
         <div class="app-more__account">
           <cloud-account-menu />
@@ -193,8 +178,8 @@ export default class AppTabBar extends Mixins(FrameMixin) {
     position: absolute;
     bottom: 100%;
     left: 10px;
-    /* A badge, not a button: a tap on it goes to whatever is under it. */
-    pointer-events: none;
+    /* A button into the Hotspot card since KAN-9222: it takes the tap, as the rail's count does. */
+    pointer-events: auto;
   }
 
   .app-tab-bar__tab {

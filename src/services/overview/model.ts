@@ -9,13 +9,13 @@ export interface HeaterTile {
   progress: number;
 }
 
-/** Within this of its target, a heater is at temperature. */
-const AT_TEMPERATURE = 2
+/** Within this many °C of its target a heater is at temperature: the deadband that keeps sensor noise from flickering Heating/Cooling (KAN-9460). */
+export const HEATER_DEADBAND_C = 2
 
 export function heaterTile (temperature: number, target: number, ambient = 22): HeaterTile {
   if (!target) return { temperature, target: 0, status: 'off', progress: 0 }
   const progress = Math.min(1, Math.max(0, (temperature - ambient) / Math.max(1, target - ambient)))
-  if (Math.abs(temperature - target) <= AT_TEMPERATURE) return { temperature, target, status: 'at temperature', progress: 1 }
+  if (Math.abs(temperature - target) <= HEATER_DEADBAND_C) return { temperature, target, status: 'at temperature', progress: 1 }
   return { temperature, target, status: temperature < target ? 'heating' : 'cooling', progress }
 }
 

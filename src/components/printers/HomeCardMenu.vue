@@ -3,7 +3,7 @@
     <div
       v-if="value"
       :id="menuId"
-      class="v-menu__content home-card-menu"
+      class="v-menu__content menuable__content__active home-card-menu"
       role="menu"
       :aria-label="`${name} actions`"
       data-tid="card-menu"
@@ -27,7 +27,8 @@
               role="menuitem"
               tabindex="-1"
               class="v-list-item home-card-menu__item"
-              :class="{ 'home-card-menu__item--danger': row.danger }"
+              :class="{ 'home-card-menu__item--danger': row.danger, 'v-list-item--disabled': row.disabled }"
+              :data-action="row.id"
               :data-tid="`card-menu-${row.id}`"
               :aria-label="locked(row) ? `${row.label}, needs an account` : row.label"
               :aria-disabled="row.disabled ? 'true' : undefined"
@@ -314,8 +315,9 @@ export default class HomeCardMenu extends Vue {
 
   &__note {
     padding: 6px 10px;
-    color: var(--m3d-text-muted);
+    color: var(--m3d-text);
     font-size: 12px;
+    opacity: 0.78;
   }
 }
 

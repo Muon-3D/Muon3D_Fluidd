@@ -35,6 +35,8 @@ test('connected over Bluetooth, the route says Bluetooth and the icon is the Blu
     await expect(rail(page)).toContainText('Via Bluetooth')
     await expect(rail(page).getByTestId('route-icon')).toHaveAttribute('data-route-icon', 'bluetooth')
   }
+  // Over Bluetooth the SSID is unknown: no Wi-Fi line, and no address, under the route (KAN-9221).
+  await expect(page.getByTestId('rail-wifi')).toHaveCount(0)
 })
 
 test('Bluetooth held but the link hung up: the route never says Muon3D, and the icon is not the cloud', async ({ page }) => {
@@ -82,7 +84,7 @@ test('Bluetooth held, link hung up: the printer tile on Printers never says Muon
     const { default: router } = await import(/* @vite-ignore */ '../../../../../../../../src/router/index.ts')
     await router.push('/')
   })
-  const tile = page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' }).first()
+  const tile = page.locator('article[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' }).first()
   await expect(tile).toBeVisible({ timeout: 30_000 })
   await expect(tile).not.toContainText(/Muon3D|Remote/)
 })

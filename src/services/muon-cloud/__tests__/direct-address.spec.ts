@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { activateLocalPrinter } from '../activate'
 import { lanFetch, localNetworkPermission } from '../discovery'
 import {
-  connectByAddress, directCandidates, directInstance, identityMatches, isPrivateAddress, lnaSupported, urlHost
+  connectByAddress, directCandidates, directHttp, directInstance, identityMatches, isPrivateAddress, lnaSupported, urlHost
 } from '../direct-address'
 import { byAddressSuffix, directAddressState } from '../direct-address-state'
 
@@ -35,7 +35,19 @@ beforeEach(() => {
   permission.mockReset()
   permission.mockResolvedValue('granted')
   directAddressState.host = null
+  // The https page never fetches http by default (KAN-9478); these cases cover the code behind the switch.
+  directHttp.fromHttps = true
   chrome(150)
+})
+
+describe('the https page never fetches an http address (KAN-9478)', () => {
+  it('makes no request at all, and says the browser is not tried', async () => {
+    directHttp.fromHttps = false
+    expect(lnaSupported()).toBe(false)
+    await expect(connectByAddress({ addrs: ['192.168.137.44'], label: 'Newt', printerId: ID })).resolves.toEqual({ ok: false, why: 'unsupported' })
+    expect(fetchLan).not.toHaveBeenCalled()
+    expect(activate).not.toHaveBeenCalled()
+  })
 })
 
 describe('which addresses are private', () => {

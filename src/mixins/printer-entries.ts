@@ -1,3 +1,4 @@
+import Vue from 'vue'
 import { Component, Mixins } from 'vue-property-decorator'
 import consola from 'consola'
 import type { InstanceConfig } from '@/store/config/types'
@@ -33,7 +34,8 @@ import {
   type LocalLive,
   type PrinterHealth
 } from '@/services/muon-cloud/directory'
-import { activeSlug } from '@/services/printer-pages'
+import { activeSlug, cancelNearbyRetry, noteOpenStarted, slugForInstance } from '@/services/printer-pages'
+import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { scopedPath } from '@/router/printerPagePaths'
 import { bluetoothWhy as whyNoBluetooth, type BluetoothWhy } from '@/services/muon-ble/unavailable'
 import { isPrinter, lookNearby, nearbyState, permittedPrinterFor, type NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -41,7 +43,7 @@ import { scanForPrinters, scanState } from '@/services/scan'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { bleRetryState, retryBluetooth } from '@/services/muon-ble/retry'
 import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
-import { chooseRouteMode, routeMode, type Route } from '@/services/muon-cloud/route-choice'
+import { beginOpen, chooseRouteMode, endOpen, routeMode, type Route } from '@/services/muon-cloud/route-choice'
 import { routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route-menu'
 import type { BleDevice } from '@/services/muon-ble/webBluetooth'
 import { besideAddrs, connectInPlace, localFailure, ownPageUrl, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure } from '@/services/muon-cloud/connect-in-place'
@@ -85,7 +87,7 @@ function printerSaidAddr (e: DirectoryEntry): string | null {
 /** How Connect locally would reach this printer from this page (KAN-2529). */
 function localRouteOf (e: DirectoryEntry): LocalRoute {
   const id = e.cloud?.id ?? e.endpointId
-  const nearby = id ? nearbyOf(id) : undefined
+  const nearby = (id ? nearbyOf(id) : undefined) ?? e.beside
   return localRoute({
     hosted: mayTrySecureName(),
     host: e.host,
@@ -502,9 +504,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       id: 'remove',
       label: 'Remove',
       icon: '$printerRemove',
-      danger: true,
-      disabled: !!e.active,
-      hint: e.active ? 'Connect to another printer first' : undefined
+      danger: true
     })
     return actions
   }
@@ -571,7 +571,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       return
     }
     const mine = ++runCounter
+    noteOpenStarted()
     this.busyKey = key
+    beginOpen()
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       const outcome = await Promise.race([
@@ -591,6 +593,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // Otherwise activationState holds the reason.
       return error instanceof SwitchSuperseded ? undefined : false
     } finally {
+      endOpen()
       clearTimeout(timer)
       // A run that was taken over leaves the row to the run that took over.
       if (mine === runCounter) this.busyKey = null
@@ -606,6 +609,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       releaseBluetoothLink(id).catch(() => {})
     }
     ++runCounter
+    noteOpenStarted()
     this.busyKey = null
   }
 
@@ -708,16 +712,21 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // An automatic move, not a choice: it records no held route.
       if (e.health === 'nearby' && e.nearby && e.cloud) return this.connectOverBluetooth(e, e.nearby, true)
       // On the hosted page, the printer's own secure address is the way in on this network.
-      const name = secureNameOf(e.cloud)
+      const name = secureNameOf(e.cloud) ?? secureNameOf({ secure_name: (e.beside ?? (e.cloud ? nearbyOf(e.cloud.id) : undefined))?.secureName })
       if (e.cloud && name && mayTrySecureName() && !relayChosen(e.cloud.id) &&
         !wantsBluetoothFor(e.cloud.id) && name !== window.location.hostname) {
         const id = e.cloud.id
         let result: InPlaceResult = { ok: false, why: 'unreachable' }
+        let wentStale = false
         // In place, from the click: no address change (KAN-5459).
         await this.run(e.key, async () => {
-          result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
+          const generation = currentOpenGeneration()
+          result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
+          if (!result.ok && result.why === 'stale') wentStale = true
           return result.ok
         })
+        // Another open or a Remove came during the probe: nothing more from this one.
+        if (wentStale) return false
         if (routeMode(id) !== 'auto') return false
         if (result.ok) return true
         let why = localFailure(id, result.ok ? 'failed' : result.why)
@@ -760,7 +769,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // primary choice is the printer's own page on this network, opened only by this click, in a new tab.
     const onNetwork = why === 'rebinding' || (why === 'blocked' && !!besideAddrs(idOf(e)).length)
     if (onNetwork) {
-      this.routeProblemUrl = ownPageUrl(idOf(e))
+      this.routeProblemUrl = ownPageUrl(idOf(e), why === 'blocked')
       choices.push({ id: 'open-page', label: `Open ${e.name} on this network` })
     }
     const bluetooth = why === 'elsewhere' ? !!e.nearby : !!(e.nearby || idOf(e))
@@ -884,18 +893,22 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     try {
       const id = e.cloud?.id ?? e.endpointId
       let result: InPlaceResult = { ok: false, why: 'unreachable' }
+      let wentStale = false
       // Busy: run says "Still opening" itself, and that stays the answer.
       const busy = !!this.busyKey
       if (picked && id && !busy) chooseRouteMode(id, 'lan')
       if (route.kind === 'secure') {
         await this.run(e.key, async () => {
-          result = await connectInPlace({ name: route.name, label: e.name, endpointId: e.endpointId, printerId: id })
+          const generation = currentOpenGeneration()
+          result = await connectInPlace({ name: route.name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
+          if (!result.ok && result.why === 'stale') wentStale = true
           if (result.ok && id) {
             clearRelayChoice(id)
             stopUsingBluetoothFor(id)
           }
           return result.ok
         })
+        if (wentStale) return
         if (result.ok) return true
       }
       if (busy) return
@@ -940,14 +953,41 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
   }
 
+  /** An automatic move to the local network, on the hosted page: in place over the secure name, no choice recorded. */
+  async connectLocalInPlaceAuto (e: DirectoryEntry, name: string): Promise<boolean | undefined> {
+    const id = e.cloud?.id ?? e.endpointId
+    let result: InPlaceResult = { ok: false, why: 'unreachable' }
+    const ran = await this.run(e.key, async () => {
+      result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
+      if (result.ok && id) {
+        clearRelayChoice(id)
+        if (routeMode(id) === 'auto') stopUsingBluetoothFor(id)
+      }
+      return result.ok
+    })
+    if (ran === undefined || result.ok) return ran
+    // The secure name did not answer. With a live session still up (the probe fails before anything is torn down)
+    // it stays as it is; with none, Muon3D then Bluetooth carry it, as an automatic open does.
+    if (this.$store.state.socket?.open) return false
+    if (e.cloud?.online) return this.connectCloud(e, undefined, true)
+    if (e.nearby) return this.connectOverBluetooth(e, e.nearby, true)
+    return false
+  }
+
   connectLocal (e: DirectoryEntry, auto = false, picked = true) {
     if (auto && routeMode(idOf(e)) !== 'auto') return false
     // An automatic move never opens a tab or leaves the page: only a person's Connect locally does.
     if (!auto && mayTrySecureName()) {
       return this.connectLocalFromHostedPage(e, this.localRouteFor(e), picked)
     }
-    // An automatic move on the hosted page can't dial a plain local address (the browser blocks it), so Muon3D carries it.
-    if (auto && mayTrySecureName() && e.cloud?.online) return this.connectCloud(e, undefined, true)
+    // An automatic move on the hosted page can't dial a plain local address (the browser blocks it). Where the
+    // printer's secure name is reachable it is opened in place, from Muon3D or from nothing: never through Muon3D,
+    // which would re-open the relay session it may already be on (KAN-9451).
+    if (auto && mayTrySecureName()) {
+      const route = this.localRouteFor(e)
+      if (route.kind === 'secure') return this.connectLocalInPlaceAuto(e, route.name)
+      if (e.cloud?.online) return this.connectCloud(e, undefined, true)
+    }
     const instance = this.localInstance(e)
     if (!instance) {
       // The service found it beside this browser but gave no address to use
@@ -1039,8 +1079,22 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (open) this.openFoundEntry(open)
   }
 
-  remove (e: DirectoryEntry) {
-    for (const s of e.saved) this.$store.dispatch('config/removeInstance', s)
+  /**
+   * Remove always works, connected or not (KAN-9478): a stale saved printer is the active instance and never
+   * connects, so asking for another connection first left it for good. The session it holds is dropped, then it goes.
+   */
+  async remove (e: DirectoryEntry) {
+    noteOpenStarted()
+    const live = e.saved.some(s => s.active || s.apiUrl === this.$store.state.config.apiUrl) || (e.active === 'local')
+    if (live) {
+      cancelActivation()
+      Vue.$socket?.close()
+      localSession.instance = null
+      await this.$store.dispatch('config/onInitApiConfig', { apiUrl: '', socketUrl: '', authKey: '' })
+    }
+    for (const s of e.saved) cancelNearbyRetry(slugForInstance(s))
+    for (const s of e.saved) await this.$store.dispatch('config/removeInstance', s)
+    if (live) this.$router?.push('/').catch(() => {})
   }
 
   askForAccess (e: DirectoryEntry) {

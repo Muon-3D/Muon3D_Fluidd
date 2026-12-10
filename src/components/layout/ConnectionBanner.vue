@@ -35,6 +35,7 @@
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import ReconnectMixin from '@/mixins/reconnect'
 import { retryIn } from '@/services/connection/view'
+import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { bluetoothOpening } from '@/services/muon-ble/link'
 import { cloudState } from '@/services/muon-cloud/state'
 
@@ -59,13 +60,20 @@ export default class ConnectionBanner extends Mixins(ReconnectMixin) {
     return this.kind === 'reconnecting' && !!id && bluetoothOpening(id)
   }
 
+  /** No network on this device: the printer is not the one to blame (KAN-9446). */
+  get deviceOffline (): boolean {
+    return this.kind !== 'quiet' && deviceOffline()
+  }
+
   get title (): string {
+    if (this.deviceOffline) return offlineLine()
     if (this.kind === 'quiet') return `No word from ${this.printerName} for a few seconds`
     if (this.switchingToBluetooth) return 'Switching to Bluetooth…'
     return this.kind === 'offline' ? 'Offline' : 'Reconnecting…'
   }
 
   get detail (): string {
+    if (this.deviceOffline) return `${this.printerName} reconnects by itself when the network is back. The page keeps its last view.`
     if (this.kind === 'quiet') return 'Probably a slow network. Nothing is lost.'
     if (this.switchingToBluetooth) return `Bringing up the Bluetooth link to ${this.printerName}. The page keeps its last view.`
     if (this.kind === 'offline') return `${this.printerName} has been offline for at least two minutes. The page keeps its last view.`

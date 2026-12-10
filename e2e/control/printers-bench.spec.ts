@@ -132,6 +132,7 @@ test('the view is kept, and Grid and List are as they were', async ({ page }) =>
   await expect(page.locator('.bench').first()).toBeVisible()
   await page.getByTestId('view-grid').click()
   await expect(page.locator('.bench')).toHaveCount(0)
+  await page.getByTestId('view-list').click()
   await expect(page.getByTestId('printing-now')).toBeVisible()
 })
 
@@ -147,6 +148,17 @@ test('a bench folds away, and stays folded', async ({ page }) => {
   await expect(page.getByTestId('group-saved').locator('[data-tid^="printer-tile-"]').first()).toBeHidden()
   await page.getByTestId('group-saved').getByTestId('bench-fold').click()
   await expect(page.getByTestId('group-saved').locator('[data-tid^="printer-tile-"]').first()).toBeVisible()
+})
+
+test('the default Grid has the printing printer before switching to List', async ({ page }) => {
+  await openPrinters(page)
+  await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
+  const printing = page.locator('article[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })
+  await expect(printing).toBeVisible()
+  await expect(printing).toContainText('Printing')
+  await expect(printing.getByTestId('timer-pill')).toBeVisible()
+  await page.getByTestId('view-list').click()
+  await expect(page.getByTestId('printing-now')).toContainText('Boxwood')
 })
 
 test.describe('signed in', () => {
@@ -167,11 +179,11 @@ test.describe('signed in', () => {
     const shared = page.getByTestId('group-shared')
     await expect(shared.getByRole('heading', { name: 'Shared with you' })).toBeVisible()
     await expect(shared.getByTestId('printer-tile-cloud:p-elder').getByTestId('shared-by')).toHaveText('from Mara')
-    // The same tag, from the same data, in Grid and in List, and only on the shared one.
+    // Grid shows the owner's name and access level. List keeps the shorter owner tag.
     for (const view of ['grid', 'list']) {
       await page.getByTestId(`view-${view}`).click()
       await expect(page.getByTestId(`view-${view}`)).toHaveAttribute('aria-pressed', 'true')
-      const elder = page.getByTestId('group-shared').getByTestId('printer-tile-cloud:p-elder')
+      const elder = page.getByTestId('group-shared').getByTestId(`printer-tile-cloud:p-elder`)
       await expect(elder.getByTestId('shared-by')).toHaveText('from Mara')
       await expect(page.getByTestId('shared-by')).toHaveCount(1)
     }
@@ -258,6 +270,17 @@ test.describe('signed in', () => {
     await expect(larch.getByTestId('bench-action-link')).toHaveText('Link')
     await larch.getByTestId('bench-action-link').click()
     await expect(page.getByRole('dialog')).toContainText('Link a printer to your account')
+  })
+
+  test('a found printer linked to another account offers Ask for access in Grid', async ({ page }) => {
+    await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm')])
+    await withFoundPrinter(page, { linked: true })
+    await openPrinters(page)
+    const found = page.getByTestId('found')
+    await found.getByRole('button', { name: /More actions/ }).click()
+    await found.getByRole('menuitem', { name: 'Ask for access' }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByTestId('access-code').or(page.getByTestId('access-outcome'))).toBeVisible()
   })
 
   test('a found printer linked to another account offers Ask its owner, and it opens the request dialog', async ({ page }) => {

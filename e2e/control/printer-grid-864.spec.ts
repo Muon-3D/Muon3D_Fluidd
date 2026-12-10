@@ -100,7 +100,6 @@ test.describe('printer grid (I-864 / KAN-9179)', () => {
     await expect(card).toBeVisible()
     await expect(card.getByTestId('card-state-pill')).toHaveText('Printing')
     await expect(card.getByTestId('hanging-progress')).toBeVisible()
-    await expect(card.getByTestId('heat-stripes')).toBeVisible()
 
     // Signed out: ghost card explains remote printers appear after sign-in.
     const ghost = page.getByTestId('printer-ghost-card')

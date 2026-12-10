@@ -41,11 +41,10 @@ async function twoLocalPrinters (page: Page) {
   }, [SECOND_URL, SECOND.name, SECOND.id])
 }
 
-const tiles = (page: Page) => page.locator('.tile')
-const tileOf = (page: Page, name: RegExp) => tiles(page).filter({ hasText: name })
+const homeCards = (page: Page) => page.locator('article[data-tid^="printer-tile-"]')
 
-test.describe('the hotspot badge does not block taps (phone tab bar)', () => {
-  test('a tap on the badge reaches what is under it, and the tabs still work', async ({ page, isMobile }) => {
+test.describe('the hotspot badge on the phone tab bar (KAN-9222)', () => {
+  test('a tap on the badge opens the hotspot card, and the tabs still work', async ({ page, isMobile }) => {
     await usePrinter(page, PRESETS.idleHomed())
     await stations(page, { up: true, count: 2, auto_off_at: null })
     await page.goto(PRINTER)
@@ -57,19 +56,15 @@ test.describe('the hotspot badge does not block taps (phone tab bar)', () => {
       await expect(page.locator('.app-tab-bar__tabs')).toHaveCount(0)
       return
     }
-    // What a tap at the badge's centre lands on: record the target of the first pointer event there.
+    // It used to be a badge that let the tap through; since KAN-9222 it is the way into the Hotspot card, so the tap lands on it.
     const box = (await badge.boundingBox())!
     const x = box.x + box.width / 2
     const y = box.y + box.height / 2
-    await page.evaluate(() => {
-      (window as any).__tapTarget = null
-      document.addEventListener('pointerdown', e => { (window as any).__tapTarget = (e.target as Element).closest('[data-tid="hotspot-count"]') ? 'badge' : 'other' }, true)
-    })
+    expect(await page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest('[data-tid="hotspot-count"]'), [x, y])).toBe(true)
     await page.touchscreen.tap(x, y)
-    expect(await page.evaluate(() => (window as any).__tapTarget)).toBe('other')
-    expect(await page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest('[data-tid="hotspot-count"]'), [x, y])).toBe(false)
-    // The badge stays on screen, and every tab is reachable.
-    await expect(badge).toBeVisible()
+    await expect.poll(() => page.url()).toContain('/wifi#hotspot')
+    await expect(page.getByTestId('hotspot-card')).toBeVisible()
+    // Every tab is still reachable.
     await page.getByTestId('tab-more').tap()
     await expect(page.locator('.v-bottom-sheet--active, .v-dialog--active').first()).toBeVisible()
   })
@@ -83,12 +78,13 @@ test.describe('"Through hotspot" is for the printer reached through its own hots
     await ready(page)
     await expect(page.locator('[data-tid="hotspot-count"]')).toBeVisible()
     await goToAllPrinters(page)
-    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
-    await expect(tiles(page).first()).toBeVisible()
-    await expect(tileOf(page, /Boxwood/i)).toContainText('Through hotspot')
-    await expect(tileOf(page, /Sloe/i)).toBeVisible()
-    await expect(tileOf(page, /Sloe/i)).not.toContainText('Through hotspot')
-    await expect(tiles(page).filter({ hasText: 'Through hotspot' })).toHaveCount(1)
+    await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
+    const tiles = homeCards(page)
+    await expect(tiles.first()).toBeVisible()
+    await expect(tiles.filter({ hasText: /Boxwood/i })).toContainText('Through hotspot')
+    await expect(tiles.filter({ hasText: /Sloe/i })).toBeVisible()
+    await expect(tiles.filter({ hasText: /Sloe/i })).not.toContainText('Through hotspot')
+    await expect(tiles.filter({ hasText: 'Through hotspot' })).toHaveCount(1)
   })
 
   test('on this network: no card says Through hotspot', async ({ page }) => {
@@ -98,8 +94,8 @@ test.describe('"Through hotspot" is for the printer reached through its own hots
     await ready(page)
     await expect(page.locator('[data-tid="hotspot-count"]')).toBeVisible()
     await goToAllPrinters(page)
-    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
-    await expect(tileOf(page, /Boxwood/i)).toContainText('Connected locally')
-    await expect(tiles(page).filter({ hasText: 'Through hotspot' })).toHaveCount(0)
+    const cards = homeCards(page)
+    await expect(cards.filter({ hasText: /Boxwood/i })).toContainText('Wi-Fi · this network')
+    await expect(cards.filter({ hasText: 'Through hotspot' })).toHaveCount(0)
   })
 })

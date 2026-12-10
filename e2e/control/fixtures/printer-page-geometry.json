@@ -53,7 +53,6 @@
           "console",
           "control",
           "files",
-          "g b",
           "g c",
           "g f",
           "g j",
@@ -63,11 +62,11 @@
           "g s",
           "g t",
           "jobs",
-          "library",
           "maintenance",
           "overview",
           "settings",
-          "tools"
+          "tools",
+          "workshop"
         ],
         "page-root": [
           "all commands",
@@ -115,7 +114,8 @@
           "x",
           "xy",
           "y",
-          "z"
+          "z",
+          "°"
         ]
       }
     },
@@ -172,7 +172,6 @@
           "console",
           "control",
           "files",
-          "g b",
           "g c",
           "g f",
           "g j",
@@ -182,11 +181,11 @@
           "g s",
           "g t",
           "jobs",
-          "library",
           "maintenance",
           "overview",
           "settings",
-          "tools"
+          "tools",
+          "workshop"
         ],
         "page-root": [
           "all commands",
@@ -234,7 +233,8 @@
           "x",
           "xy",
           "y",
-          "z"
+          "z",
+          "°"
         ]
       }
     }
@@ -337,7 +337,8 @@
           "x",
           "xy",
           "y",
-          "z"
+          "z",
+          "°"
         ]
       }
     },
@@ -438,7 +439,8 @@
           "x",
           "xy",
           "y",
-          "z"
+          "z",
+          "°"
         ]
       }
     }

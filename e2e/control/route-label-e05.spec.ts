@@ -45,7 +45,10 @@ test('Bluetooth session shows the Bluetooth icon and “Via Bluetooth”', async
     await expect(rail(page)).toContainText('Via Bluetooth')
     await expect(rail(page).getByTestId('route-icon')).toHaveAttribute('data-route-icon', 'bluetooth')
     await expect(rail(page).locator('[data-route-icon="cloud"]')).toHaveCount(0)
+    // Remotely reached, the printer's Wi-Fi network is unknown: the rail shows nothing rather than guess (KAN-9221).
+    await expect(page.getByTestId('rail-wifi')).toHaveCount(0)
     await expect(subtitle(page)).toHaveText('Via Bluetooth')
+    await expect(page.getByTestId('subtitle-route-icon')).toHaveAttribute('data-route-icon', 'bluetooth')
   }
 })
 
@@ -93,6 +96,26 @@ test('no session shows “Not connected”, never “Through Muon3D”', async (
     await expect(icon).toHaveAttribute('data-route-icon', 'cloud')
     await expect(icon).toHaveCSS('opacity', '0.5')
     await expect(subtitle(page)).toHaveText('Not connected')
+  }
+})
+
+test('on this network: the LAN glyph, the SSID under the route, and no address line (KAN-9221)', async ({ page, open }, testInfo) => {
+  const phone = testInfo.project.name.includes('phone')
+  await usePrinter(page, PRESETS.idleHomed())
+  await open('/')
+  if (phone) {
+    await open('/wifi')
+    await expect(wifiPill(page)).toHaveText('Connected locally')
+    await expect(page.getByTestId('wifi-route-icon')).toHaveAttribute('data-route-icon', 'lan')
+  } else {
+    await expect(rail(page).getByTestId('route-icon')).toHaveAttribute('data-route-icon', 'lan')
+    await expect(page.getByTestId('subtitle-route-icon')).toHaveAttribute('data-route-icon', 'lan')
+    // The mock printer is on "Workshop" (GET /wifi/current); the address that
+    // used to sit under the route is in Networking information now.
+    const wifi = page.getByTestId('rail-wifi')
+    await expect(wifi).toHaveText('Workshop')
+    await expect(wifi.locator('[data-wifi-icon="wifi"]')).toHaveCount(1)
+    await expect(rail(page)).not.toContainText(`localhost:${MOCK_PORT}`)
   }
 })
 

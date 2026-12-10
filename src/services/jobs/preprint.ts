@@ -33,6 +33,8 @@ export interface PreprintOptions {
   file: string;
   estimate: string | null;
   wants: string | null;
+  /** The colour the file was sliced for (a swatch beside "The file wants"), if it says. */
+  wantsColour?: string | null;
   loaded: PreprintLoaded;
 }
 
@@ -98,6 +100,13 @@ export function wantsFrom (meta: { filament_type?: string } | undefined): string
   if (typeof raw !== 'string') return null
   const first = raw.split(';')[0]?.trim()
   return first || null
+}
+
+/** The colour the file was sliced for, "#RRGGBB" from its first filament colour, else null. */
+export function wantsColourFrom (meta: { filament_colors?: unknown, filament_colour?: unknown } | undefined): string | null {
+  const raw = meta?.filament_colors ?? meta?.filament_colour
+  const first = Array.isArray(raw) ? raw[0] : raw
+  return normaliseColour(typeof first === 'string' ? first.split(';')[0].trim() : null)
 }
 
 /** Whether what is loaded matches what the file wants. */
@@ -202,6 +211,7 @@ export function loadedFromStore (store: Vue['$store']): PreprintLoaded {
 
 interface FileMetaLike {
   filament_type?: string;
+  filament_colors?: unknown;
   estimated_time?: number;
   slicer?: string;
 }
@@ -262,6 +272,7 @@ export async function preprintFor (vm: Vue, filename: string): Promise<PreprintO
     file: baseName || clean,
     estimate: formatEstimate(meta?.estimated_time),
     wants: wantsFrom(meta),
+    wantsColour: wantsColourFrom(meta),
     loaded: loadedFromStore(vm.$store)
   }
 }

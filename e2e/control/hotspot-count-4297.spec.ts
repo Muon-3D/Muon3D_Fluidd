@@ -5,7 +5,7 @@
  *   bar's corner on a phone), whatever route Control reaches the printer by: this network, Bluetooth, Muon3D.
  * - It is hidden when the printer has no such answer (a 404) or its hotspot is down.
  * - Through the hotspot the route says "Through hotspot", not "Connected locally".
- * - The hotspot card lists who is connected when the printer says, and shows only the count when it doesn't.
+ * - The hotspot card lists who is connected when the printer says, and carries no count of its own (KAN-9222).
  *
  * The printer's answers are faked: page.route on this network, muon-link's own route (e2e/fakes/routes.ts)
  * over Bluetooth and Muon3D. No printer is touched.
@@ -50,10 +50,11 @@ test.describe('this network', () => {
     await expect.poll(() => hits.n - before).toBe(3)
   })
 
-  test('a hotspot that is up with nobody on it draws no green tab, and the card says 0', async ({ page, open }) => {
+  test('a hotspot that is up with nobody on it draws no green tab, and the card carries no count badge or On pill (KAN-9222)', async ({ page, open }) => {
     await stationsOnLan(page, { up: true, count: 0, auto_off_at: null })
     await open('/wifi')
-    await expect(page.getByTestId('hotspot-badge')).toHaveText('0 connected')
+    await expect(page.getByTestId('hotspot-badge')).toHaveCount(0)
+    await expect(page.getByTestId('hotspot-state')).toHaveCount(0)
     await expect(page.getByTestId('hotspot-devices-count')).toHaveText('No devices connected')
     await expect(count(page)).toHaveCount(0)
   })
@@ -78,6 +79,8 @@ test.describe('this network', () => {
     await stationsOnLan(page, { up: true, count: 1, auto_off_at: null, requester_on_ap: true })
     await open('/wifi')
     await expect(page.getByTestId('wifi-route-pill')).toHaveText('Through hotspot')
+    // Through the printer's own hotspot keeps the Wi-Fi glyph (KAN-9221).
+    await expect(page.getByTestId('wifi-route-icon')).toHaveAttribute('data-route-icon', 'wifi')
   })
 
   test('the route stays "Connected locally" when the printer says it did not', async ({ page, open }) => {
@@ -85,6 +88,8 @@ test.describe('this network', () => {
     await open('/wifi')
     await expect(count(page)).toBeVisible()
     await expect(page.getByTestId('wifi-route-pill')).toHaveText('Connected locally')
+    // A local connection wears the LAN glyph, not Wi-Fi (KAN-9221).
+    await expect(page.getByTestId('wifi-route-icon')).toHaveAttribute('data-route-icon', 'lan')
   })
 
   test('the hotspot card lists each device when the printer sends them', async ({ page, open }) => {
@@ -100,7 +105,7 @@ test.describe('this network', () => {
     })
     await open('/wifi')
     const card = page.getByTestId('hotspot-card')
-    await expect(card.getByTestId('hotspot-badge')).toHaveText('2 connected')
+    await expect(card.getByTestId('hotspot-badge')).toHaveCount(0)
     const rows = card.getByTestId('hotspot-client')
     await expect(rows).toHaveCount(2)
     await expect(rows.nth(0)).toContainText('Jack phone')
@@ -113,13 +118,14 @@ test.describe('this network', () => {
     await expect(rows.nth(1)).not.toContainText('This device')
   })
 
-  test('the hotspot card shows only the count when the printer sends no list', async ({ page, open }) => {
+  test('the hotspot card shows no count when the printer sends no list (the rail count shows it, KAN-9222)', async ({ page, open }) => {
     await stationsOnLan(page, { up: true, count: 3, auto_off_at: null })
     await open('/wifi')
     const card = page.getByTestId('hotspot-card')
-    await expect(card.getByTestId('hotspot-badge')).toHaveText('3 connected')
-    await expect(card.getByTestId('hotspot-devices-count')).toHaveText('3 devices connected')
+    await expect(card.getByTestId('hotspot-badge')).toHaveCount(0)
+    await expect(card.getByTestId('hotspot-devices-count')).toHaveCount(0)
     await expect(card.getByTestId('hotspot-clients')).toHaveCount(0)
+    await expect(count(page)).toBeVisible()
   })
 })
 
@@ -149,6 +155,7 @@ test.describe('over Bluetooth and Muon3D', () => {
     await setStations(page, stations)
     await goToAllPrinters(page)
     await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
+    await page.getByTestId('view-list').click()
     await page.locator(`button[aria-label="Options for ${ROUTE_PRINTER.name}"]`).click()
     await page.locator('.v-list-item').getByText(action, { exact: true }).click()
     await expect.poll(() => lastRoute(page)).toBe(route)

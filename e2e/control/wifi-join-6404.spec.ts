@@ -37,6 +37,8 @@ async function openJoinDialog (page: Page) {
 async function routeCurrent (page: Page, answer: (n: number) => Json | null | 'drop') {
   const hits = { n: 0 }
   await page.route(`${AUX}/wifi/current**`, route => {
+    // The rail's own light poll (KAN-9221) asks with update=false; only the join's probes are counted and scripted here.
+    if (new URL(route.request().url()).searchParams.has('update')) return route.fulfill({ json: WORKSHOP })
     const a = answer(hits.n++)
     return a === 'drop' ? route.abort('failed') : route.fulfill({ json: a })
   })
