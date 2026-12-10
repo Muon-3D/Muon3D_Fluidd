@@ -186,6 +186,11 @@ export function sameConsole (a: string, b: string): boolean {
   return x === y || (CONSOLE_ORIGINS.includes(x) && CONSOLE_ORIGINS.includes(y))
 }
 
+/** What `GET /v1/links/nearby` answers. */
+export interface NearbyAnswer {
+  printers: Array<{ printer_id: string, name: string, model: string, linked: boolean, local_addrs?: string[], secure_name?: string | null, wt?: string | null }>;
+}
+
 export function cloudBaseUrl (): string {
   // A saved console address is honoured only where the page's storage can be
   // trusted. On a plain-HTTP page anything on the network can write it, and
@@ -199,6 +204,24 @@ export function cloudBaseUrl (): string {
   const configured = import.meta.env.VUE_MUON_CLOUD_URL as string | undefined
   if (configured) return configured.replace(/\/$/, '')
   return window.location.origin
+}
+
+/** The IPv6-only name of the console's `/v1/links/nearby` (KAN-9651). Its address is AAAA only. */
+const NEARBY_V6_ORIGIN = 'https://nearby6.muon3d.com'
+
+/** How long the IPv6 nearby question gets. A browser with no IPv6 fails at once; one that hangs must not matter. */
+export const NEARBY_V6_TIMEOUT_MS = 2500
+
+/**
+ * Where to ask for nearby printers over IPv6 as well (KAN-9651): the console sees an IPv4 caller by exact address
+ * and an IPv6 caller by /64, and `control.muon3d.com` has no IPv6 address, so a printer whose connection runs over
+ * IPv6 only shows up on this second host. `VUE_MUON_CLOUD_NEARBY6_URL` sets it; unset, it is on for the production
+ * console and off for staging and local pages.
+ */
+export function nearbyV6BaseUrl (): string | null {
+  const configured = (import.meta.env.VUE_MUON_CLOUD_NEARBY6_URL as string | undefined)?.trim()
+  if (configured) return configured.replace(/\/$/, '')
+  return CONSOLE_ORIGINS.includes(cloudBaseUrl()) ? NEARBY_V6_ORIGIN : null
 }
 
 /**
@@ -801,7 +824,25 @@ export const cloudApi = {
   startLink: (printerId: string) => request<{ ok: boolean }>('POST', '/v1/links/start', { printer_id: printerId }),
   /** Printers on this browser's network, as the Muon3D service sees them. No sign-in needed. */
   nearby: () =>
-    request<{ printers: Array<{ printer_id: string, name: string, model: string, linked: boolean, local_addrs?: string[], secure_name?: string | null }> }>('GET', '/v1/links/nearby'),
+    request<NearbyAnswer>('GET', '/v1/links/nearby'),
+  /**
+   * The same question over IPv6 (KAN-9651), best effort: `null` when this page has no IPv6 host to ask, a short
+   * timeout, and it never touches the "service unreachable" state. A simple GET: no credentials, no custom headers, so no preflight (the console answers it with a wildcard origin).
+   */
+  nearby6: async (): Promise<NearbyAnswer | null> => {
+    const base = nearbyV6BaseUrl()
+    if (!base) return null
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), NEARBY_V6_TIMEOUT_MS)
+    try {
+      const response = await fetch(`${base}/v1/links/nearby`, { method: 'GET', credentials: 'omit', signal: controller.signal })
+      if (!response.ok) return null
+      const data = await response.json()
+      return data && Array.isArray(data.printers) ? data as NearbyAnswer : null
+    } finally {
+      clearTimeout(timer)
+    }
+  },
   linkState: (id: string) => request<{ printer_id: string, state: LinkState }>('GET', `/v1/links/${id}`),
   getLayout: () => request<{ layout: any }>('GET', '/v1/fleet/layout'),
   putLayout: (layout: unknown, stillMine?: () => boolean) => request<{ ok: boolean }>('PUT', '/v1/fleet/layout', { layout }, storedToken(), true, stillMine),
