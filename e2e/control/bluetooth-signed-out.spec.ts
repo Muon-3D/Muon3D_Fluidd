@@ -96,7 +96,7 @@ test('a printer that is set up and was never paired here is paired over Bluetoot
   await expect(page.getByTestId('pair-failed')).toBeHidden()
   // And the person is on the printer's own page, not left on the list.
   await expect(page).toHaveURL(/\/sloe-5522(\/|$)/)
-  await expect(page.getByTestId('printers-summary')).toHaveCount(0)
+  await expect(page.getByTestId('view-grid')).toHaveCount(0)
   await expectNeverAskedToSignIn(page)
   await page.screenshot({ path: `test-results/ble-signed-out-paired-${isMobile ? 'phone' : 'desktop'}.png` })
 })
@@ -110,7 +110,7 @@ test('a printer this browser was paired with before opens from Pair over Bluetoo
   expect(events.some(e => e.startsWith('beginPairing') || e.startsWith('refused'))).toBe(false)
   await expect(page.getByTestId('pair-code-step')).toHaveCount(0)
   await expect(page).toHaveURL(/\/boxwood-367a(\/|$)/)
-  await expect(page.getByTestId('printers-summary')).toHaveCount(0)
+  await expect(page.getByTestId('view-grid')).toHaveCount(0)
   await expectNeverAskedToSignIn(page)
 })
 
@@ -129,7 +129,7 @@ test('a set-up printer heard nearby is paired from its tile: Pair over Bluetooth
   await sheet.getByTestId('pair-submit').click()
   await expect(sheet).toBeHidden({ timeout: 30_000 })
   await expect(page).toHaveURL(/\/sloe-5522(\/|$)/)
-  await expect(page.getByTestId('printers-summary')).toHaveCount(0)
+  await expect(page.getByTestId('view-grid')).toHaveCount(0)
   await expectNeverAskedToSignIn(page)
 
   // No account knows this printer: its name must outlive a reload, or its page address leads nowhere.

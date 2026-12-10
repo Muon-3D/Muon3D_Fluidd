@@ -1,20 +1,22 @@
 export interface HomeCardMenuContext {
-  kind: 'own' | 'shared' | 'bt-only' | 'found'
+  kind: 'own' | 'shared' | 'bt-only' | 'found' | 'new'
   state: 'printing' | 'paused' | 'idle' | 'offline'
   signedIn: boolean
   ownerName?: string
   onNetwork?: boolean
   hasConnection?: boolean
   bleLinkOpen?: boolean
+  /** The Bluetooth link was closed (Disconnect, or it dropped) and the browser still remembers the printer: offer Reconnect. */
+  bleReconnect?: boolean
   canLeave?: boolean
   canSave?: boolean
   printerActions?: HomeCardMenuAction[]
 }
 
 export type HomeCardMenuActionId =
-  | 'open' | 'pause' | 'resume' | 'start' | 'share' | 'rename' | 'move'
-  | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
-  | 'link' | 'ask' | 'connect-local' | 'connect-cloud' | 'connect-bluetooth' | 'retry-bluetooth'
+  | 'open' | 'pause' | 'resume' | 'stop' | 'start' | 'share' | 'rename' | 'move'
+  | 'details' | 'connection' | 'ble-disconnect' | 'reconnect' | 'remove' | 'leave' | 'save'
+  | 'link' | 'ask' | 'connect-local' | 'connect-cloud' | 'connect-bluetooth' | 'retry-bluetooth' | 'set-up'
 
 export interface HomeCardMenuAction {
   id: HomeCardMenuActionId
@@ -36,6 +38,14 @@ const printActions: Record<HomeCardMenuContext['state'], HomeCardMenuAction> = {
 }
 
 export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
+  // A printer nobody has set up (frame 2.22a): Set up, Details, Connection. No Share, Rename, Start or Remove until it is set up.
+  if (ctx.kind === 'new') {
+    return [
+      { id: 'set-up', icon: 'open', label: 'Set up', hint: '↵' },
+      { id: 'details', icon: 'info', label: 'Details' },
+      ...(ctx.hasConnection ? [{ id: 'connection', icon: 'wifi', label: 'Connection', hint: '›' } as HomeCardMenuAction] : [])
+    ]
+  }
   const rows: HomeCardMenuRow[] = [{ id: 'open', icon: 'open', label: 'Open', hint: '↵' }]
 
   if (ctx.kind === 'found') {
@@ -50,6 +60,10 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
           hint: 'Over Bluetooth, start a stored job from its page'
         }
       : { ...printActions[ctx.state] })
+    // Stopping is for a print that is running or paused; it asks first (the same "Cancel this print?" as everywhere).
+    if (ctx.kind !== 'bt-only' && (ctx.state === 'printing' || ctx.state === 'paused')) {
+      rows.push({ id: 'stop', icon: 'x', label: 'Stop print…', danger: true })
+    }
     if (ctx.kind === 'own') {
       rows.push(
         { id: 'share', icon: 'shared', label: 'Share…' },
@@ -61,6 +75,8 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
 
   rows.push(...(ctx.printerActions ?? []))
   rows.push({ id: 'details', icon: 'info', label: ctx.onNetwork ? 'Show on network' : 'Details' })
+  // Frame 2.15b′: Reconnect Bluetooth sits between Details and Connection. The wiring is KAN-9363; this only offers the row.
+  if (ctx.kind !== 'found' && ctx.bleReconnect && !ctx.bleLinkOpen) rows.push({ id: 'reconnect', icon: 'bt', label: 'Reconnect Bluetooth' })
   if (ctx.hasConnection) rows.push({ id: 'connection', icon: 'wifi', label: 'Connection', hint: '›' })
   if (ctx.kind !== 'found' && ctx.bleLinkOpen) {
     rows.push({ id: 'ble-disconnect', icon: 'bt', label: 'Disconnect Bluetooth' })

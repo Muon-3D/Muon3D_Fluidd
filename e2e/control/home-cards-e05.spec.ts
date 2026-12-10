@@ -175,7 +175,24 @@ test('R-123/R-109 one still per theme, never stretched', async ({ page, account,
   }
 })
 
-test('2.18 legend lists the kinds on the page', async ({ page, account }) => {
+test('2.18 route icons sit under the status, nowhere else on the card, and there is no limited badge', async ({ page, account }) => {
+  account.printers.push({
+    id: 'relay-m1', name: 'Relay M1', model: 'M1', state: 'idle', shared: false, online: true, last_seen: Math.floor(Date.now() / 1000)
+  })
+  await home(page)
+  await expect(cards(page)).toHaveCount(2)
+  for (const card of await cards(page).all()) {
+    await expect(card.locator('.hcard__media [data-tid^="route-icon"]')).toHaveCount(0)
+    const icons = card.locator('.hcard__meta [data-tid^="route-icons-"]')
+    await expect(icons).toHaveCount(1)
+    const status = (await card.getByTestId('card-detail').boundingBox())!
+    const routes = (await icons.boundingBox())!
+    expect(routes.y).toBeGreaterThanOrEqual(status.y + status.height - 1)
+    await expect(card.getByText(/limited/i)).toHaveCount(0)
+  }
+})
+
+test('2.18 the page has no connection legend (KAN-9358: the card badges say it)', async ({ page, account }) => {
   account.printers.push({
     id: 'relay-m1',
     name: 'Relay M1',
@@ -186,17 +203,8 @@ test('2.18 legend lists the kinds on the page', async ({ page, account }) => {
     last_seen: Math.floor(Date.now() / 1000)
   })
   await home(page)
-  const legend = page.getByTestId('connection-legend')
-  if (phone(page)) await expect(legend).toBeHidden()
-  else await expect(legend).toBeVisible()
-  const items = legend.getByRole('listitem', { includeHidden: true })
-  await expect(items).toHaveCount(2)
-  await expect(items.nth(0)).toContainText('Wi-Fi · this network')
-  await expect(items.nth(0)).toContainText('Direct on this network. Everything works: camera, uploads and every control.')
-  await expect(items.nth(1)).toContainText('Cloud')
-  await expect(items.nth(1)).toContainText('Remote, through the MUON3D relay; needs sign-in. Everything works; the camera runs at a lower frame rate.')
-  await expect(items.locator('svg')).toHaveCount(2)
-  await expect(legend.locator('[data-tid^="connection-badge"]')).toHaveCount(0)
+  await expect(page.locator('.hcard').first()).toBeVisible()
+  await expect(page.getByTestId('connection-legend')).toHaveCount(0)
 })
 
 test.describe('signed out', () => {
@@ -298,7 +306,7 @@ test.describe('printer-served home', () => {
     await page.goto('/')
     await ready(page)
     await expect(page.locator('.hcard')).toHaveCount(0)
-    await expect(page.getByTestId('printing-now')).toBeVisible()
+    await expect(page.getByTestId('printing-now')).toHaveCount(0)
     await expect(page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })).toBeVisible()
   })
 })
