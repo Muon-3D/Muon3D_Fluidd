@@ -3,37 +3,31 @@
  * 2.16k-l, 2.19'): each state is drawn alone by e2e/connection-ui/harness.ts, in dark and
  * light, on desktop and phone, and photographed to test-results/connection-ui/.
  *
- * With STORYBOARD_FRAMES set to the docs repo's 60-projects/storyboard-v3/frames folder
- * (it holds dark/ and light/) each shot is also set beside its frame, frame on the left,
- * as <frame>-<theme>-<project>-compare.png. The frames are not in this repo. The comparison
- * is for a person to read: layout, copy and behaviour follow the frame, while greys and
- * backgrounds are Control's own tokens (Jack, 9 Dec), so pixels are not expected to match.
+ * Layout, copy and behaviour follow the frames, while greys and backgrounds are Control's own
+ * tokens (Jack, 9 Dec). This spec never reads the storyboard frames: it photographs only our build.
  * There is no phone frame for these screens; the phone run checks the same layout fits 390 px.
  */
 import { expect, test, type Page } from '@playwright/test'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 
 const OUT = join(process.cwd(), 'test-results', 'connection-ui')
 
-const FRAMES = process.env.STORYBOARD_FRAMES
+interface Shot { frame: string, c: string, state?: string, text: string[] }
 
-interface Shot { frame: string, c: string, state?: string, file?: string, crop: [number, number, number, number], text: string[] }
-
-const SUBMENU_CROP: [number, number, number, number] = [410, 298, 435, 300]
 const SHOTS: Shot[] = [
-  { frame: '2.16', c: 'submenu', crop: [575, 300, 430, 255], text: ['Connection · Studio M1', "Through Alex's account.", 'Unavailable', 'Pair'] },
-  { frame: '2.16a', c: 'submenu', crop: SUBMENU_CROP, text: ['Auto (recommended)', 'Active', 'Standby', 'Available', 'Direct, on this network.'] },
-  { frame: '2.16b', c: 'submenu', crop: SUBMENU_CROP, text: ['Reachable now through the relay.'] },
-  { frame: '2.16c', c: 'submenu', crop: SUBMENU_CROP, text: ['Sign in to use from anywhere.', 'Sign in'] },
-  { frame: '2.16d', c: 'submenu', crop: SUBMENU_CROP, text: ['Link this printer to your account.', 'Link'] },
-  { frame: '2.16e', c: 'submenu', crop: SUBMENU_CROP, text: ['Not paired on this device.', 'Pair'] },
-  { frame: '2.16f', c: 'submenu', crop: SUBMENU_CROP, text: ['Connecting', 'Waiting', 'Trying Local network…', 'Next, if Local network is down.'] },
-  { frame: '2.16g', c: 'submenu', crop: [410, 298, 435, 300], text: ['Lost connection · reconnecting over Local network… 3 s', 'Reconnecting', 'Next', 'Then', 'Retrying for 3 s, then the cloud.'] },
-  { frame: '2.16h', c: 'submenu', crop: SUBMENU_CROP, text: ['Off. You chose Bluetooth. Fill this circle to go back to Auto.', 'Held', 'Not used. You chose Bluetooth.'] },
-  { frame: '2.16k', c: 'submenu', crop: SUBMENU_CROP, text: ['Pairing', "Choose the printer in Chrome's window."] },
-  { frame: '2.16l', c: 'submenu', crop: SUBMENU_CROP, text: ['Connected', 'Paired, straight from this device.'] },
-  { frame: '2.19-prime', c: 'notice', file: '2.19-prime', crop: [18, 165, 345, 165], text: ["Bluetooth isn't available in this browser", 'Get the app', 'Close'] }
+  { frame: '2.16', c: 'submenu', text: ['Connection · Studio M1', "Through Alex's account.", 'Unavailable', 'Pair'] },
+  { frame: '2.16a', c: 'submenu', text: ['Auto (recommended)', 'Active', 'Standby', 'Available', 'Direct, on this network.'] },
+  { frame: '2.16b', c: 'submenu', text: ['Reachable now through the relay.'] },
+  { frame: '2.16c', c: 'submenu', text: ['Sign in to use from anywhere.', 'Sign in'] },
+  { frame: '2.16d', c: 'submenu', text: ['Link this printer to your account.', 'Link'] },
+  { frame: '2.16e', c: 'submenu', text: ['Not paired on this device.', 'Pair'] },
+  { frame: '2.16f', c: 'submenu', text: ['Connecting', 'Waiting', 'Trying Local network…', 'Next, if Local network is down.'] },
+  { frame: '2.16g', c: 'submenu', text: ['Lost connection · reconnecting over Local network… 3 s', 'Reconnecting', 'Next', 'Then', 'Retrying for 3 s, then the cloud.'] },
+  { frame: '2.16h', c: 'submenu', text: ['Off. You chose Bluetooth. Fill this circle to go back to Auto.', 'Held', 'Not used. You chose Bluetooth.'] },
+  { frame: '2.16k', c: 'submenu', text: ['Pairing', "Choose the printer in Chrome's window."] },
+  { frame: '2.16l', c: 'submenu', text: ['Connected', 'Paired, straight from this device.'] },
+  { frame: '2.19-prime', c: 'notice', text: ["Bluetooth isn't available in this browser", 'Get the app', 'Close'] }
 ]
 
 async function show (page: Page, shot: Shot, theme: 'dark' | 'light') {
@@ -41,21 +35,6 @@ async function show (page: Page, shot: Shot, theme: 'dark' | 'light') {
   const subject = page.getByTestId('subject')
   await expect(subject).toBeVisible()
   return subject
-}
-
-async function compare (page: Page, shot: Shot, theme: string, name: string, mine: Buffer) {
-  if (!FRAMES) return
-  const file = join(FRAMES, theme, `${shot.file ?? shot.frame}.png`)
-  if (!existsSync(file)) return
-  const [x, y, w, h] = shot.crop
-  const frame = readFileSync(file).toString('base64')
-  const side = await page.context().newPage()
-  await side.setViewportSize({ width: w + 40 + 520, height: Math.max(h, 400) + 20 })
-  await side.setContent(`<body style="margin:0;padding:10px;background:#777;display:flex;gap:20px;align-items:flex-start;font:12px sans-serif">
-    <div style="width:${w}px;height:${h}px;flex:none;background:url(data:image/png;base64,${frame}) -${x}px -${y}px no-repeat"></div>
-    <img src="data:image/png;base64,${mine.toString('base64')}" style="flex:none"></body>`)
-  writeFileSync(join(OUT, `${name}-compare.png`), await side.screenshot())
-  await side.close()
 }
 
 test.beforeAll(() => mkdirSync(OUT, { recursive: true }))
@@ -71,8 +50,7 @@ for (const theme of ['dark', 'light'] as const) {
       expect(box.x + box.width).toBeLessThanOrEqual(view.width + 1)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
       const name = `${shot.frame}-${theme}-${info.project.name}`
-      const mine = await subject.screenshot({ path: join(OUT, `${name}.png`) })
-      await compare(page, shot, theme, name, mine)
+      await subject.screenshot({ path: join(OUT, `${name}.png`) })
     })
   }
 }
