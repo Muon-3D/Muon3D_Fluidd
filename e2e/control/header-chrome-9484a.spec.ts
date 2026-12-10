@@ -169,6 +169,13 @@ test.describe('the banner behind the top bar (frames 2.8 and 2.9)', () => {
       expect(probe.width).toBe(probe.vw)
       expect(probe.events).toBe('none')
       expect(probe.hidden).toBe('true')
+      // Only the printers home lets the banner show through the content area; every other page keeps the opaque page colour.
+      const main = await page.locator('.muon-main').evaluate(el => ({
+        own: getComputedStyle(el).backgroundColor,
+        page: getComputedStyle(el.closest('.muon-shell')!).backgroundColor
+      }))
+      if (path === '/') expect(main.own).toBe('rgba(0, 0, 0, 0)')
+      else expect(main.own).toBe(main.page)
       // The bar and the page stay usable over it.
       await expect(page.locator('.app-header')).toBeVisible()
       if (path !== 'settings') await expect(page.getByTestId('command-bar-open')).toBeVisible()
