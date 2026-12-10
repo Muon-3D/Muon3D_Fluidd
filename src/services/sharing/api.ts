@@ -48,6 +48,10 @@ export async function loadSharing (printerId: string): Promise<Sharing> {
   return { shares, invites, links }
 }
 
+/** Only who a printer is shared with (the same GET as the sheet's, without its invites and links): the owner's card row. */
+export const loadShares = (printerId: string): Promise<Result<PrinterShare[]>> =>
+  run(async () => (await accountApi.shares(printerId)).shares ?? [])
+
 const roleFor = (level: ShareLevel): Result<never> | string => {
   const role = shareRoleOf(level)
   return role ?? { ok: false, unsupported: true, message: 'This printer cannot be shared with that much access yet.' }
