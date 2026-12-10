@@ -52,7 +52,7 @@ export interface WtDeps {
   refreshNearby?: () => Promise<unknown>;
 }
 
-const realDeps: WtDeps = { available: webTransportAvailable, dial: dialWebTransport, refreshNearby: refreshCloudNearby }
+const realDeps: WtDeps = { available: webTransportAvailable, dial: dialWebTransport, refreshNearby: () => refreshCloudNearby() }
 
 const asTarget = (t: WtTarget): WebTransportTarget => ({ addrs: t.addrs, port: t.wt.port, certHashes: t.wt.cert_hashes })
 
