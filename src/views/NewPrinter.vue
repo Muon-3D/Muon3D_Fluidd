@@ -39,6 +39,10 @@
           <h1 class="new-printer__title">
             {{ $t('app.muon.new_printer.title') }}
           </h1>
+          <reset-banner
+            :endpoint-id="identityEndpoint"
+            :visible="!showWalk"
+          />
           <p class="new-printer__sub">
             {{ $t('app.muon.new_printer.sub') }}<span class="new-printer__wide">{{ $t('app.muon.new_printer.sub_of_printer') }}</span>.
           </p>
@@ -138,6 +142,8 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
+import ResetBanner from '@/components/muon-setup/reset/ResetBanner.vue'
+import { activeReset } from '@/services/muon-setup/reset'
 import SetupWifiSteps from '@/components/muon-setup/SetupWifiSteps.vue'
 import { setupClient, type SetupClient } from '@/services/muon-setup/client'
 import { setupState } from '@/services/muon-setup/state'
@@ -173,7 +179,7 @@ interface NewPrinterStep {
  * (KAN-9302): the first row then reads "Join the printer's hotspot".
  */
 @Component({
-  components: { FrameIcon, SetupWifiSteps },
+  components: { FrameIcon, ResetBanner, SetupWifiSteps },
   metaInfo () {
     return { title: this.$t('app.muon.new_printer.title').toString() }
   }
@@ -229,6 +235,9 @@ export default class NewPrinter extends Vue {
    * asked yet, no answer, an error, a timeout or no such field.
    */
   identitySuffix = ''
+
+  /** The printer's own id from the same answer, for the "was reset" banner (KAN-9484); '' while unknown. */
+  identityEndpoint = ''
 
   get knownSuffix (): string {
     return this.identitySuffix
@@ -313,6 +322,8 @@ export default class NewPrinter extends Vue {
       const body = await response.json()
       const suffix = (body?.result ?? body)?.suffix
       if (typeof suffix === 'string' && /^[0-9a-fA-F]{4}$/.test(suffix.trim())) this.identitySuffix = suffix.trim()
+      const endpoint = (body?.result ?? body)?.endpoint_id
+      if (typeof endpoint === 'string' && !this.mismatch) this.identityEndpoint = endpoint
     } catch { /* unknown: allow */ } finally {
       clearTimeout(timer)
     }
@@ -325,6 +336,7 @@ export default class NewPrinter extends Vue {
   }
 
   destroyed () {
+    activeReset.note = null
     if (this.started) this.client.stop()
   }
 }

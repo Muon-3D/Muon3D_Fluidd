@@ -23,6 +23,10 @@
           v-if="about(tile)"
           class="row__sub"
         >{{ about(tile) }}</span>
+        <reset-note
+          v-if="tile.state === 'new'"
+          :printer-id="tile.entry.endpointId || ''"
+        />
         <span
           v-if="steps(tile)"
           class="row__sub"
@@ -216,6 +220,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
 import type { PrinterTile } from '@/services/printers-page/model'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
+import ResetNote from '@/components/muon-setup/reset/ResetNote.vue'
 import TonePill from './TonePill.vue'
 
 /**
@@ -223,7 +228,7 @@ import TonePill from './TonePill.vue'
  * the one thing to do with it on the row (Open, Set it up, What is this?),
  * and the rest beside it. The page hides the whole list when nothing is found.
  */
-@Component({ components: { TonePill } })
+@Component({ components: { TonePill, ResetNote } })
 export default class FoundList extends Vue {
   @Prop({ type: Array, required: true })
   readonly tiles!: PrinterTile[]

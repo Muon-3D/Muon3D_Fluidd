@@ -29,6 +29,8 @@ export interface ConsoleState {
   /** `/v1/me/exports`, when a test needs it: the data requests. A POST files a queued one. */
   exports?: Array<Record<string, unknown> & { id: string }>;
   printers: ConsolePrinter[];
+  /** `GET /v1/printers`'s `resets` (KAN-9466): the caller's "was reset" notes. Absent: a console from before them, which sends none. */
+  resets?: Array<{ printer_id: string, prev_name: string, reset_at: number, was_reset: true }>;
   /** `/v1/me/preferences`, kept across reloads; null answers 404, as a console from before it. */
   preferences: Record<string, boolean> | null;
   /** Bodies PUT to `/v1/me/preferences`, in order. */
@@ -87,6 +89,11 @@ export async function answerConsole (route: Route, state: ConsoleState) {
   }
   const failure = state.failOn?.(`${request.method()} ${url.pathname}`)
   if (failure) return json(route, { error: { code: 'unavailable', message: 'The console is down for a moment.' } }, failure)
+  const forgetReset = /^\/v1\/me\/printers\/([^/]+)\/reset$/.exec(url.pathname)
+  if (request.method() === 'DELETE' && forgetReset) {
+    state.resets = state.resets?.filter(r => r.printer_id !== decodeURIComponent(forgetReset[1]))
+    return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key', 'access-control-allow-methods': '*' } })
+  }
   if (request.method() === 'PATCH' && url.pathname === '/v1/me') {
     const body = request.postDataJSON() as { name?: string }
     if (typeof body.name === 'string') state.account.name = body.name
@@ -186,7 +193,7 @@ export async function answerConsole (route: Route, state: ConsoleState) {
       email_verified: true
     })
     case '/v1/me/assertion': return json(route, { assertion: 'e2e-assertion', expires_at: Math.floor(Date.now() / 1000) + 3600 })
-    case '/v1/printers': return json(route, { printers: state.printers })
+    case '/v1/printers': return json(route, state.resets ? { printers: state.printers, resets: state.resets } : { printers: state.printers })
     case '/v1/me/notices': return json(route, { notices: [], unread: 0, next: null })
     case '/v1/approvals': return json(route, { approvals: state.approvals })
     case '/v1/me/preferences': {

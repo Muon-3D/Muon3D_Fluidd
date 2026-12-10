@@ -760,6 +760,7 @@ import { frameSteps, previousStep } from '@/services/muon-setup/steps'
 import { setLocal, setupState } from '@/services/muon-setup/state'
 import type { LinkState, SetupNetwork, SetupResult, SetupState, StepId } from '@/services/muon-setup/types'
 import { joinErrorCopy, validPsk, writeErrorCopy } from '@/services/muon-setup/wifiCopy'
+import { withoutOldName } from '@/services/muon-setup/reset'
 import SetupStepCard from './SetupStepCard.vue'
 
 type RemoteMode = 'local' | 'cloud' | 'later'
@@ -1011,7 +1012,7 @@ export default class SetupWifiSteps extends Vue {
 
   @Watch('cursor', { immediate: true })
   onCursor (cursor: string | null) {
-    if (cursor === 'name') this.nameDraft = this.state?.steps.name.value || this.state?.steps.name.derived || ''
+    if (cursor === 'name') this.nameDraft = withoutOldName(this.state?.steps.name.value || this.state?.steps.name.derived || '')
     if (cursor === 'remote') this.remoteChoice = this.cloudBlocked ? 'local' : 'cloud'
     this.writeError = null
   }

@@ -368,6 +368,7 @@ import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
 import PrinterStage from './PrinterStage.vue'
 import PrinterStill from './PrinterStill.vue'
 import TonePill from './TonePill.vue'
+import { withWasTag } from '@/services/muon-setup/reset'
 
 const FINISH_RING_CIRCUMFERENCE = 2 * Math.PI * 20
 
@@ -517,13 +518,13 @@ export default class PrinterTileCard extends Vue {
     if (this.disabledReason) return this.disabledReason
     if (this.variant !== 'card') {
       if (this.tile.state === 'printing') return this.tile.label === 'Printing' ? 'Printing' : `Printing · ${this.tile.label}`
-      return this.tile.state === 'ready' ? `Ready · ${this.tile.detail}` : this.tile.detail
+      return withWasTag(this.tile.state === 'ready' ? `Ready · ${this.tile.detail}` : this.tile.detail, this.tile.entry.endpointId)
     }
     if (!this.selectable) {
       if (this.isPrintingVisual && this.tile.job?.file) return this.tile.job.file
       // A ready card's line is "Ready · <route>" ("Ready · Connected
       // locally", "Ready · Through hotspot"), as on the old card.
-      if (this.tile.state === 'ready') return this.tile.detail ? `Ready · ${this.tile.detail}` : 'Ready'
+      if (this.tile.state === 'ready') return withWasTag(this.tile.detail ? `Ready · ${this.tile.detail}` : 'Ready', this.tile.entry.endpointId)
     }
     return this.tile.detail
   }

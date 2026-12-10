@@ -782,7 +782,10 @@ export const cloudApi = {
   },
   registerEndpoint: (endpointId: string) =>
     request<{ endpoint_id: string }>('PUT', '/v1/me/endpoint', { endpoint_id: endpointId }),
-  printers: () => request<{ printers: CloudPrinter[] }>('GET', '/v1/printers'),
+  /** `resets` is the caller's "was reset" notes (KAN-9466); absent from a console without them, read only through `services/muon-setup/reset`. */
+  printers: () => request<{ printers: CloudPrinter[], resets?: unknown }>('GET', '/v1/printers'),
+  /** Forgets the caller's own "was reset" note for a printer (KAN-9466). */
+  forgetPrinterReset: (id: string) => request<Record<string, never>>('DELETE', `/v1/me/printers/${encodeURIComponent(id)}/reset`),
   renamePrinter: (id: string, name: string) =>
     request<{ ok: boolean, name: string }>('PATCH', `/v1/printers/${id}`, { name }),
   /** The owner sets who finds the printer. `404` for anyone else, `400` for an unknown level. */

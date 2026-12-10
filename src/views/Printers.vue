@@ -89,6 +89,12 @@
         name. Add a printer by its name instead, as shown on its screen, such as muon-walnut-8987.
       </p>
 
+      <!-- KAN-9484: 2.22e old cards of reset printers and the 2.22h toast; nothing without a "was reset" note. -->
+      <reset-printers
+        :new-ids="page.found.filter(t => t.state === 'new').map(t => t.entry.endpointId || '')"
+        @open="openResetPrinter"
+      />
+
       <!-- Printing now leads: a printer shows in one place, so groups say which of theirs print above. -->
       <printers-section
         v-if="printingNow.length && view !== 'bench'"
@@ -550,6 +556,7 @@ import PrintersHeader from '@/components/printers/PrintersHeader.vue'
 import PrintersStatusStrip from '@/components/printers/PrintersStatusStrip.vue'
 import PrintersSection from '@/components/printers/PrintersSection.vue'
 import PrinterBench from '@/components/printers/PrinterBench.vue'
+import ResetPrinters from '@/components/muon-setup/reset/ResetPrinters.vue'
 import BenchPrinter, { type BenchAction } from '@/components/printers/BenchPrinter.vue'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
@@ -599,6 +606,7 @@ function readView (): View {
     PrintersStatusStrip,
     PrintersSection,
     PrinterBench,
+    ResetPrinters,
     BenchPrinter,
     PrintersWelcome,
     NearbyEmptyHint,
@@ -610,6 +618,12 @@ function readView (): View {
   }
 })
 export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, FilesMixin) {
+  /** The toast's Open (KAN-9484, 2.22h): the printer that was reset and is set up again. */
+  openResetPrinter (endpointId: string) {
+    const tile = this.page.groups.flatMap(g => g.tiles).find(t => t.entry.endpointId === endpointId)
+    if (tile) this.openEntry(tile.entry)
+  }
+
   query = ''
   statusFilter: GridFilter = 'all'
   /** A print control was just used: the next one waits a moment (a double click is one). */
