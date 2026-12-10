@@ -214,7 +214,9 @@ export async function fetchWithSession (url: string, init: RequestInit, fetcher:
  */
 export async function socketUrlWithTicket (url: string, fetcher: Fetcher): Promise<string> {
   const origin = originOf(url)
-  if (!origin || !(await hasGate(origin, fetcher))) return url
+  // Only a printer Control knows as a Muon printer (an endpoint id from its identity) can have the gate. Any other
+  // address, a plain Moonraker, opens as it always did, with no probe and no wait.
+  if (!origin || !endpointOf(origin) || !(await hasGate(origin, fetcher))) return url
   const ask = async (renew: boolean) => {
     const session = await printerSessionFor(url, fetcher, renew)
     const response = await timed(fetcher, `${origin}${SESSION_PATH}/ws-ticket`, {

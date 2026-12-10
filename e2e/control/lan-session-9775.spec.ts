@@ -104,11 +104,12 @@ test.describe('signed out', () => {
     await claims(page)
     const gate = await useGatePrinter(page, 'gate', { open: true })
     await connected(page, open, gate)
+    await reconnected(page, gate)
     expect(gate.seen.filter(s => s.session)).toEqual([])
     expect((await pauseOverHttp(page)).status).toBe(200)
     await pauseOverSocket(page)
     await expect.poll(() => gate.paused.ws).toBe(1)
-    expect(gate.upgrades[0]).toMatch(/muon_ticket=/)
+    expect(gate.upgrades.at(-1)).toMatch(/muon_ticket=/)
   })
 
   test('an old printer with no account is untouched', async ({ page, open }) => {

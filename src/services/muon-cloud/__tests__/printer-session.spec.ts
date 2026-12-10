@@ -167,10 +167,17 @@ describe('printer session (KAN-9775)', () => {
 
   it('a ticket is asked for without a header when signed out (open printer)', async () => {
     signedIn = false
+    registerSessionPrinter(P, 'e1')
     const { seen, fetcher } = printer()
     const url = await socketUrlWithTicket('ws://192.168.1.50/websocket?x=1', fetcher)
     expect(url).toMatch(/\?x=1&muon_ticket=tk-/)
     expect(seen.find(s => s.url.endsWith('/ws-ticket'))?.session).toBeNull()
+  })
+
+  it('a printer Control has no endpoint id for opens its socket with no probe and no wait', async () => {
+    const { seen, fetcher } = printer()
+    expect(await socketUrlWithTicket('ws://192.168.1.50/websocket', fetcher)).toBe('ws://192.168.1.50/websocket')
+    expect(seen).toEqual([])
   })
 
   it('forgetting a printer re-probes it', async () => {
