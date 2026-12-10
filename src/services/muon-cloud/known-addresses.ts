@@ -5,7 +5,7 @@
  * address still lets the in-place direct connect start. Only private addresses are kept, and every one is still
  * checked against the printer's own identity before it is trusted (direct-address.ts).
  */
-import { isPrivateAddress } from './direct-address'
+import { isPrivateAddress } from './private-address'
 import { isOwnHotspot } from './discovery'
 
 const KEY = 'muonKnownLanAddrs'
