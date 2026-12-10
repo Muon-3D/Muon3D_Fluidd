@@ -11,6 +11,16 @@ on:
     types: [opened, synchronize, reopened, ready_for_review, labeled]
     paths:
       - 'e2e/accounts/**'
+      - 'e2e/reports/**'
+      - 'e2e/fakes/**'
+      - 'e2e/playwright.reports.config.ts'
+      - 'src/services/reports/**'
+      - 'src/components/reports/**'
+      - 'src/views/settings/PrivacySettings.vue'
+      - 'src/components/layout/RecoveryBanner.vue'
+      - 'src/router/index.ts'
+      - 'src/App.vue'
+      - '.env.production'
       - 'e2e/year/**'
       - 'e2e/first-paint/**'
       - 'e2e/help/**'
@@ -64,7 +74,7 @@ concurrency:
 
 jobs:
   flag-on:
-    name: Playwright flag-on (accounts, year, first paint)
+    name: Playwright flag-on
     if: ${{ github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e')))) }}
     runs-on: ${{ vars.LINUX_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 45
@@ -123,7 +133,7 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      # The accounts, year and first paint configs share the mock printer port.
+      # The configs run one after another, each on its own vite port and mock printer port (e2e/ports.ts).
       # if: !cancelled() so one failing config does not hide the others.
       - name: Accounts sign-in (VITE_CONTROL_ACCOUNTS_SIGNIN on)
         if: ${{ !cancelled() }}
@@ -136,6 +146,10 @@ jobs:
       - name: First paint (VITE_CONTROL_FIRST_PAINT on)
         if: ${{ !cancelled() }}
         run: npm run test:e2e:first-paint
+
+      - name: Reports (VITE_CONTROL_REPORTS on)
+        if: ${{ !cancelled() }}
+        run: npm run test:e2e:reports
 
       - name: Upload accounts layout screenshots
         if: ${{ !cancelled() }}
@@ -163,6 +177,7 @@ jobs:
             test-results-year/
             test-results-first-paint/
             test-results/help/
+            test-results-reports/
           retention-days: 1
           if-no-files-found: ignore
 
