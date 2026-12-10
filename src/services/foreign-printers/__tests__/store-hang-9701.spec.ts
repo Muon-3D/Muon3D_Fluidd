@@ -23,12 +23,12 @@ function fakeDb (rows: unknown[] = []) {
       tx.objectStore = () => ({
         getAll: () => { const r: Record<string, any> = {}; setTimeout(() => { r.result = rows; r.onsuccess() }); return r },
         get: () => { const r: Record<string, any> = {}; setTimeout(() => { r.result = undefined; r.onsuccess() }); return r },
-        getAll2: () => {},
         put: () => {},
         delete: () => {},
         count: () => { const r: Record<string, any> = {}; setTimeout(() => { r.result = 1; r.onsuccess() }); return r }
       })
-      setTimeout(() => setTimeout(() => tx.oncomplete?.()), 0)
+      // The transaction completes as soon as the caller listens for it.
+      Object.defineProperty(tx, 'oncomplete', { get: () => undefined, set (fn: () => void) { setTimeout(fn, 5) } })
       return tx
     }
   }
@@ -86,7 +86,7 @@ describe('browser-only printers database that does not answer (KAN-9701)', () =>
     await Promise.resolve()
     req.onblocked()
     expect(await reading).toBeNull()
-    void readForeign()
+    readForeign().catch(() => {})
     await Promise.resolve()
     expect(open).toHaveBeenCalledTimes(2)
     // The blocked open answering later is closed, not kept.

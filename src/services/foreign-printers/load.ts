@@ -44,7 +44,7 @@ export async function loadForeignRecords (
 function startBackgroundRead (): void {
   foreignRegistry.loading = true
   foreignRegistry.unreadable = false
-  void (async () => {
+  ;(async () => {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       await lateSleep(RETRY_BACKOFF_MS[Math.min(attempt, RETRY_BACKOFF_MS.length - 1)])
       // The Printers page read them first (loadForeign): nothing left to wait for.
@@ -60,7 +60,7 @@ function startBackgroundRead (): void {
     // Never answered: not "loading" any more, and not "none" either: the page says it could not read them, with a Retry.
     foreignRegistry.loading = false
     foreignRegistry.unreadable = true
-  })()
+  })().catch(() => { foreignRegistry.loading = false })
 }
 
 /** The Retry after the budget ran out: the same background read again. */

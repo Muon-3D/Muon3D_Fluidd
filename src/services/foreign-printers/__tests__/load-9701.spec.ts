@@ -1,10 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { foreignRegistry, noteForeignForgotten, setForeignRecords } from '../registry'
+import { loadForeignRecords, retryForeignRecords } from '../load'
 
 const read = vi.hoisted(() => vi.fn())
 vi.mock('../store', () => ({ readForeign: read, DB_WRITE_TIMEOUT_MS: 10000 }))
-
-import { foreignRegistry, noteForeignForgotten, setForeignRecords } from '../registry'
-import { loadForeignRecords, retryForeignRecords } from '../load'
 
 const rec = (id: string) => ({ id, name: id, host: `${id}.local`, kind: 'octoprint', via: 'direct', formFactor: 'bed-slinger', addedAt: 1, credentialsRef: null }) as never
 const instant = async () => {}

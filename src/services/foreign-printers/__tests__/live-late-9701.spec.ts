@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { foreignRegistry, mergeForeignRecords, setForeignRecords } from '../registry'
+import { adapterFor, connectAll, connectLate, liveForeign } from '../live'
 
 const read = vi.hoisted(() => vi.fn())
 const made = vi.hoisted(() => [] as Array<{ id: string, onStatus: (cb: (s: unknown) => void) => void }>)
@@ -21,9 +23,6 @@ vi.mock('../adapters', () => ({
     return adapter
   }
 }))
-
-import { foreignRegistry, mergeForeignRecords, setForeignRecords } from '../registry'
-import { adapterFor, connectAll, connectLate, liveForeign } from '../live'
 
 const rec = (id: string) => ({ id, name: id, host: `${id}.local`, kind: 'octoprint', via: 'direct', formFactor: 'bed-slinger', addedAt: 1, credentialsRef: null }) as never
 
