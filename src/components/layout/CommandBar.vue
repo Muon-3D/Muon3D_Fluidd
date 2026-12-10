@@ -816,7 +816,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   .command-bar__row--on {
-    background: var(--m3d-surface-2);
+    background: var(--m3d-accent-soft);
   }
 
   .command-bar__icon {
