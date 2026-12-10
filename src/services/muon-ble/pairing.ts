@@ -21,6 +21,7 @@ import Vue from 'vue'
 import { browserEndpoint } from '@/services/muon-cloud/iroh'
 import { BLUETOOTH_NOT_CONNECTED_MESSAGE, bluetoothUnavailable } from './refusal'
 import { activateCloudPrinter } from '@/services/muon-cloud/activate'
+import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { noteAdmittedAtPanel } from '@/services/muon-cloud/approval'
 import { cloudState, dropCloudConnection } from '@/services/muon-cloud/state'
 import { relayUrlForBluetooth } from '@/services/muon-cloud/relay'
@@ -200,6 +201,7 @@ async function goIn (printerId: string) {
   pairingState.printerId = null
   pairingState.comparison = ''
   dropCloudConnection(printerId)
+  noteOpenStarted()
   try {
     await activateCloudPrinter(printerId)
   } catch { /* activationState holds the reason */ }
@@ -314,6 +316,7 @@ export async function submitPairingCode (text: string): Promise<void> {
   pairingState.printerId = null
   dropCloudConnection(printerId)
   noteAdmittedAtPanel(printerId)
+  noteOpenStarted()
   try {
     await activateCloudPrinter(printerId)
   } catch { /* activationState holds the reason */ }

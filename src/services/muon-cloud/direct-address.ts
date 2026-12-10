@@ -21,6 +21,9 @@ import { isOwnHotspot, lanFetch, localNetworkPermission } from './discovery'
 /** Said before Chrome asks its one-time local network question, so the question makes sense. */
 export const LNA_PREPROMPT = 'Chrome will ask to allow access to devices on your local network. Allow it to connect directly.'
 
+/** Whether the https page may fetch a printer's `http://` address at all. Off: see lnaSupported. */
+export const directHttp = { fromHttps: false }
+
 /** The first Chromium with Local Network Access's permission and `targetAddressSpace` (Chrome and Edge 142). */
 const LNA_MIN_MAJOR = 142
 
@@ -31,6 +34,10 @@ const LNA_MIN_MAJOR = 142
  */
 export function lnaSupported (): boolean {
   if (typeof location === 'undefined' || location.protocol !== 'https:') return false
+  // KAN-9478: the https page never fetches `http://<address>` (mixed content; Chrome drops the lock and logs a
+  // warning for every try). Where the secure name does not resolve, the page says so (cantFindLine) and the other
+  // routes are offered. Set true again only with a build that proves the fetch is allowed and silent.
+  if (!directHttp.fromHttps) return false
   try {
     if (typeof Request !== 'undefined' && 'targetAddressSpace' in Request.prototype) return true
   } catch { /* fall through to the version check */ }

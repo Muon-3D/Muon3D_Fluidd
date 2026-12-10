@@ -29,6 +29,7 @@ import { appInit } from './init'
 import { initCloud } from './services/muon-cloud/state'
 import { checkCentralSession, setPageBusyCheck } from './services/muon-cloud/centralLogin'
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance } from './services/muon-cloud/activate'
+import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
 import {
   activeSlug,
   installPrinterPages,
@@ -194,7 +195,7 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname)) {
       }
 
       // The address names the printer Fluidd shows (/boxwood-367a/jobs).
-      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter })
+      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter, secure: { connectInPlace, permissionLine, openFailureLine } })
 
       // A printer's own address opens that printer's page from the first frame:
       // the list of every printer must never draw while the account restores.
