@@ -785,8 +785,9 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     if (page.welcome) return true
     if (page.counts.printers) return false
     // A found printer that is printing, or one the first run cannot add (it is someone else's, say),
-    // keeps the printers page, with its bench of what was found.
-    return !page.printingNow.length && page.found.every(t => t.entry.row?.action === 'open' || t.entry.row?.action === 'set-up')
+    // keeps the printers page, with its bench of what was found. So does one heard over Bluetooth: its
+    // routes (Connect locally, Connect over Bluetooth, Pair over Bluetooth) live in the found list, not in Add.
+    return !page.printingNow.length && page.found.every(t => !t.entry.nearby && (t.entry.row?.action === 'open' || t.entry.row?.action === 'set-up'))
   }
 
   /** Printing and paused printers lead the page, and stay in their groups too, with their menu and drag. */
