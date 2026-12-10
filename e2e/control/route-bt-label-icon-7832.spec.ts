@@ -35,6 +35,8 @@ test('connected over Bluetooth, the route says Bluetooth and the icon is the Blu
     await expect(rail(page)).toContainText('Via Bluetooth')
     await expect(rail(page).getByTestId('route-icon')).toHaveAttribute('data-route-icon', 'bluetooth')
   }
+  // Over Bluetooth the SSID is unknown: no Wi-Fi line, and no address, under the route (KAN-9221).
+  await expect(page.getByTestId('rail-wifi')).toHaveCount(0)
 })
 
 test('Bluetooth held but the link hung up: the route never says Muon3D, and the icon is not the cloud', async ({ page }) => {

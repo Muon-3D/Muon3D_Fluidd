@@ -66,7 +66,9 @@ describe('RouteIcons', () => {
 
   it.each([
     ['bt', 'ble', { bluetoothPaired: true, bluetoothHeard: true }],
-    ['shared', 'cloud', { signedIn: true, shared: true, relayReachable: true }]
+    ['shared', 'cloud', { signedIn: true, shared: true, relayReachable: true }],
+    // A local connection wears the LAN glyph, not Wi-Fi (KAN-9221).
+    ['lan', 'lan', { active: 'local', onThisNetwork: true }]
   ] as const)('renders the storyboard %s glyph in the route pill', (name, route, facts) => {
     const glyph = mount(FrameIcon, { propsData: { name } })
     expect(routes(facts).get(`[data-tid="route-icon-${route}"] svg`).element.innerHTML)

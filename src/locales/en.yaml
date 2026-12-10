@@ -1200,6 +1200,26 @@ app:
       start: Start set-up
       not_now: Not now
       footer: Anyone nearby can set up a new printer. You can lock it later in Settings.
+    type:
+      page_title: Type on your phone
+      title: Type on your phone
+      field: Text
+      send: Send
+      show: Show
+      hide: Hide
+      connecting: Connecting to your printer…
+      closed: This keyboard is closed
+      sent: Sent
+      bad_link: This link isn't valid. Scan the code on the printer's screen again.
+      unreachable: Couldn't reach the printer. Check this phone is on the same network, then scan again.
+      sign_in: Sign in to Muon3D Control on this phone, then scan the code again.
+      not_in_list: This printer isn't in your Muon3D account. Sign in with the account that has it, or join the printer's own Wi-Fi.
+      forbidden: This phone isn't allowed to type on this printer.
+      too_long: That's too long for this field.
+      invalid_text: That text has characters this field can't take.
+      too_short: At least {n} characters
+      busy: Printer is busy, try again
+      generic: Couldn't send
     setup:
       title: Set up {name}
       progress: '{n} of {total}'

@@ -150,7 +150,7 @@
           <frame-icon name="chip" />
           <h2>Host</h2>
         </header>
-        <dl class="slist sys__facts">
+        <dl class="slist sys__host">
           <div
             v-for="fact in hostFacts"
             :key="fact.label"
@@ -162,6 +162,41 @@
             <dd class="srow__v">
               {{ fact.value }}
             </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section
+        id="networking"
+        class="stile stile--12"
+        data-tid="system-networking"
+      >
+        <header class="stile__head">
+          <frame-icon name="wifi" />
+          <h2>Networking information</h2>
+        </header>
+        <dl class="slist sys__host">
+          <div
+            v-for="fact in networkingFacts"
+            :key="fact.key"
+            class="srow"
+          >
+            <dt class="srow__text">
+              {{ fact.label }}
+            </dt>
+            <dd class="srow__v">
+              {{ fact.value }}
+            </dd>
+            <span class="srow__act">
+              <button
+                type="button"
+                class="cbtn cbtn--sm"
+                :data-tid="`system-networking-copy-${fact.key}`"
+                @click="copyNetworking(fact)"
+              >
+                {{ copiedKey === fact.key ? 'Copied' : 'Copy' }}
+              </button>
+            </span>
           </div>
         </dl>
       </section>
@@ -583,6 +618,10 @@ import PeripheralsDialog from '@/components/common/PeripheralsDialog.vue'
 import RolloverLogsDialog from '@/components/common/RolloverLogsDialog.vue'
 import McuInformationDialog from '@/components/widgets/system/McuInformationDialog.vue'
 import { cloudState } from '@/services/muon-cloud/state'
+import { hostOf } from '@/services/muon-cloud/directory'
+import { remoteRouteLabel } from '@/services/muon-ble/link'
+import { networkRouteLabel } from '@/services/hotspot/model'
+import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import {
@@ -902,6 +941,50 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     return [...facts.filter((f): f is { label: string, value: string } => !!f.value), ...this.sdFacts]
   }
 
+  copiedKey: string | null = null
+
+  /**
+   * Networking information (KAN-9221): the debug details that used to sit under
+   * the rail's route — the printer's address, its muon.local name, the route,
+   * the endpoint id and the network interfaces. Read-only, with a copy button
+   * per row; a row with no known value is left out rather than guessed.
+   */
+  get networkingFacts (): Array<{ key: string, label: string, value: string }> {
+    const apiUrl = (this.$store.state.config.apiUrl as string | undefined) || ''
+    const hostname = ((this.$store.state.printer.printer.info?.hostname as string | undefined) ?? '').trim()
+    const instances = (this.$store.state.config.instances as Array<{ apiUrl?: string, mdnsHost?: string, endpointId?: string }> | undefined) ?? []
+    const currentInstance = instances.find(i => i.apiUrl === apiUrl)
+    const savedMdns = currentInstance?.mdnsHost
+    const mdnsHost = savedMdns || (hostname && !hostname.includes(':') ? (hostname.includes('.') ? hostname : `${hostname}.local`) : '')
+    const route = this.away ? remoteRouteLabel(cloudState.activePrinterId) : networkRouteLabel()
+    // The printer's own endpoint id, from its saved instance (over a remote
+    // route, the cloud printer being visited). Not cloudState.endpointId:
+    // that is this browser's endpoint, not the printer's.
+    const endpointId = currentInstance?.endpointId || (this.away ? cloudState.activePrinterId ?? '' : '')
+    const interfaces = networkLines(this.systemInfo?.network).join('\n')
+    // Reading the shared current network makes the Wi-Fi row follow the poll.
+    const wifi = wifiCurrentState.known ? (wifiCurrentState.ssid.trim() || 'Not connected to Wi-Fi') : ''
+    const facts: Array<{ key: string, label: string, value: string | null }> = [
+      { key: 'address', label: 'Printer address', value: apiUrl ? hostOf(apiUrl) : null },
+      { key: 'mdns', label: 'Network name (muon.local)', value: mdnsHost || null },
+      { key: 'route', label: 'Current route', value: route },
+      { key: 'endpoint', label: 'Endpoint ID', value: endpointId || null },
+      { key: 'wifi', label: 'Wi-Fi network', value: wifi || null },
+      { key: 'interfaces', label: 'Network interfaces', value: interfaces || null }
+    ]
+    return facts.filter((f): f is { key: string, label: string, value: string } => !!f.value)
+  }
+
+  async copyNetworking (fact: { key: string, value: string }) {
+    try {
+      await navigator.clipboard.writeText(fact.value)
+      this.copiedKey = fact.key
+      window.setTimeout(() => { if (this.copiedKey === fact.key) this.copiedKey = null }, 1500)
+    } catch {
+      // The text is on the page; copying is a convenience.
+    }
+  }
+
   get disk () {
     return diskUse(this.$store.getters['files/getUsage'], fileSize)
   }
@@ -1038,7 +1121,9 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     text-align: right;
   }
 
-  .sys__facts {
+  // The Host and Networking lists: the same label/value rows as every other
+  // System section (KAN-9234). They must not carry the tiles' grid class.
+  .sys__host {
     margin: 0;
 
     dd {

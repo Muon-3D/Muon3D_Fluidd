@@ -411,6 +411,7 @@ import { JOIN_POST_TIMEOUT_MS, JOIN_PROBE_TIMEOUT_MS, confirmJoin, linkDropped, 
 import { validPsk } from '@/services/muon-setup/wifiCopy'
 import { managedNetworkProblem } from '@/services/wifi/network-route'
 import { remoteWarningKind } from '@/services/wifi/route-warning'
+import { setWifiCurrent } from '@/services/wifi/current'
 import type { ManagedNetworkProblem } from '@/services/wifi/network-route'
 import { EventBus } from '@/eventBus'
 import { moonrakerErrorMessage } from '@/store/protection/helpers'
@@ -623,6 +624,8 @@ export default class WifiManagerCard extends Vue {
     try {
       const res = await this.aux(() => this.auxApi.wifi.wifiScanWifiScanGet(true), { delays: SCAN_BUSY_DELAYS_MS })
       this.wifi_available_networks = res.data
+      // The rail's bottom line reads the same answer (KAN-9221): no second ask.
+      if (!this.remote) setWifiCurrent((res.data ?? []).find(n => n.in_use)?.ssid || '')
       this.routeProblem = null
       const lost = this.joinCheck
       if (lost?.phase === 'lost') {
