@@ -856,7 +856,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     border-radius: 12px;
   }
 
-  // Search or run a command: a box in the middle, a button when narrow.
+  // Search or run a command: a box left-aligned after the suite selector (frame 2.13), a button when narrow.
   .app-header__cmd {
     display: flex;
     flex: 0 1 380px;
@@ -864,7 +864,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     gap: 10px;
     min-width: 40px;
     height: 40px;
-    margin: 0 auto;
+    margin: 0 auto 0 6px; // 12px bar gap + 6px = 18px after the selector
     padding: 0 8px 0 14px;
     background: var(--m3d-surface);
     color: var(--m3d-text-subtle);
@@ -874,6 +874,13 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     &:hover {
       color: var(--m3d-text-muted);
       box-shadow: inset 0 0 0 1px var(--m3d-border-strong);
+    }
+
+    // The 1.5px accent ring while the palette is focused from here. There is no shared "palette open" flag
+    // (CommandBar keeps it privately, AppBar only emits the event), so this is focus-driven only.
+    &:focus-visible {
+      outline: none;
+      box-shadow: inset 0 0 0 1.5px var(--m3d-accent);
     }
   }
 
@@ -892,6 +899,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     .app-header__cmd {
       flex: none;
       justify-content: center;
+      margin: 0 auto;
       width: 40px;
       padding: 0;
       background: transparent;
