@@ -25,7 +25,7 @@ test('crash prompt on the stable channel asks once per signature and sends nothi
   const prompt = page.getByTestId('crash-prompt')
   await expect(prompt).toBeVisible()
   await expect(prompt).toContainText('Send this report?')
-  await expect(prompt).toContainText('Control hit an error. Send the error, Control version, browser and operating system to Muon3D?')
+  await expect(prompt).toContainText('Control hit an error. Send the error, Control version, browser, operating system and channel to Muon3D?')
   expect(account.reports!.posts).toHaveLength(0)
 
   await page.getByTestId('crash-prompt-dismiss').click()

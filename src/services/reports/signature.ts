@@ -4,6 +4,7 @@
  * chunk's content hash is dropped.
  */
 import { redact } from './redact'
+import { SIGNATURE_WORDS } from './vocabulary'
 
 export const MAX_ERROR_CHARS = 2000
 export const MAX_SIGNATURE_CHARS = 256
@@ -44,20 +45,65 @@ export function topFrameFile (stack: string): string {
   return 'unknown'
 }
 
+const EXTENSIONS = String.raw`gcode|g|stl|3mf|cfg|step|stp|obj|ufp|bgcode|txt|log|json|zip`
+// A path under /home or a gcodes folder, taken through to the file extension even when a name has spaces in it.
+const SPACED_PATH = new RegExp(String.raw`(?:/home/|(?:/[^\s/]+)*/gcodes/|[A-Za-z]:\\Users\\)[^\r\n]*?\.(?:${EXTENSIONS})\b`, 'gi')
 const FILE_NAME = /\S+\.(?:gcode|g|stl|3mf|cfg|step|stp|obj|ufp|bgcode|txt|log|json|zip)\b/gi
 const PATH_SHAPE = /(?:[A-Za-z]:)?(?:[\\/][^\s"'`\\/]+){2,}/g
 
 /** The message without anything a person typed or named: quoted text, file names and paths are placeholders. */
 function scrubbed (message: string, quoted = true): string {
-  return (quoted ? message.replace(/"[^"]*"|'[^']*'|`[^`]*`/g, '"..."') : message)
+  return (quoted ? message.replace(/"[^"]*"|'[^']*'|`[^`]*`|\u201c[^\u201d]*\u201d|\u2018[^\u2019]*\u2019|\u00ab[^\u00bb]*\u00bb/g, '"..."') : message)
+    .replace(SPACED_PATH, '<file>')
     .replace(FILE_NAME, '<file>')
     .replace(PATH_SHAPE, '<path>')
 }
 
+/** Apostrophes inside a word (Bob's, didn't) go first, so they cannot pair up into a quote that swallows the words between. */
+function withoutApostrophes (message: string): string {
+  return message.replace(/(?<=[A-Za-z])['’](?=[A-Za-z])/g, '')
+}
+
 function humanMessage (message: string): string {
-  const clean = scrubbed(redact(message))
+  const clean = redact(scrubbed(withoutApostrophes(message)))
   for (const [pattern, text] of KNOWN) if (pattern.test(clean)) return text
   return clean.slice(0, 80).replace(/\d/g, 'N').trim() || 'Error'
+}
+
+/** Error classes of Control's own that do not end in Error or Exception. */
+const KNOWN_ERROR_NAMES = new Set([
+  'ApiProblem', 'AccessRefused', 'AccessUnavailable', 'ApiOffline', 'CollectionUnavailable', 'DevModeRefused',
+  'DevModeRequestUnavailable', 'NewDevicesRefused', 'RemoteAuxRefused', 'RemoteOpenTimeout', 'RunTimeout',
+  'StatusSilence', 'UploadRefusal'
+])
+
+/** The error's name, only when it is a standard class name (ends in Error or Exception) or one of Control's own; else `Error`. */
+export function errorKind (name: string): string {
+  return /^[A-Za-z]{1,40}$/.test(name) && (/(?:Error|Exception)$/.test(name) || KNOWN_ERROR_NAMES.has(name)) ? name : 'Error'
+}
+
+/** What replaces a word that is not in the vocabulary. */
+const PLACEHOLDER = '*'
+
+/**
+ * The signature of an automatic crash event, the one thing sent without a person looking at it: the error's name and a
+ * normalised message. A word is kept only if it is in the fixed vocabulary of Control's own error strings and common
+ * engine errors (`SIGNATURE_WORDS`); numbers become `N`; any other word (a printer or user name, a file name) becomes
+ * `*`, so nothing a person typed can get in.
+ */
+export function autoSignature (area: string, err: unknown): string {
+  const { name, message, stack } = partsOf(err)
+  const known = KNOWN.find(([pattern]) => pattern.test(message))
+  const words = known
+    ? known[1]
+    : message.split(/\s+/).filter(Boolean).map((token) => {
+      const core = token.replace(/['’]/g, '').replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '')
+      if (/^\d+$/.test(core)) return 'N'
+      return /^[A-Za-z]+$/.test(core) && SIGNATURE_WORDS.has(core.toLowerCase()) ? core.toLowerCase() : PLACEHOLDER
+    }).filter((w, i, all) => w !== PLACEHOLDER || all[i - 1] !== PLACEHOLDER).join(' ').slice(0, 80)
+  const kind = errorKind(name)
+  const area_ = /^[A-Za-z0-9 ._-]{1,40}$/.test(area) ? area : 'App'
+  return `${area_}: ${kind}${words ? `: ${words}` : ''} @ ${topFrameFile(stack)}`.slice(0, MAX_SIGNATURE_CHARS)
 }
 
 export function signatureOf (area: string, err: unknown): { signature: string, error: string } {
@@ -78,6 +124,7 @@ export function recoveryReport (kind: string, message: string): { signature: str
   const short = scrubbed(clean, false).slice(0, 60).replace(/\d/g, 'N').trim() || 'no message'
   return {
     signature: `Recovery: ${kind} @ ${short}`.slice(0, MAX_SIGNATURE_CHARS),
-    error: `Klipper recovery incident: ${kind}${clean ? `\n${clean}` : ''}`.slice(0, MAX_ERROR_CHARS)
+    // G-code file and folder names in Klipper's message are replaced here, as in the signature: View shows this text.
+    error: `Klipper recovery incident: ${kind}${clean ? `\n${scrubbed(clean, false)}` : ''}`.slice(0, MAX_ERROR_CHARS)
   }
 }

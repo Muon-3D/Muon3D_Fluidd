@@ -79,7 +79,11 @@ test('11.2 send a report sheet lists exactly what is sent', async ({ page, open 
   const listed = await page.getByTestId('report-checklist').locator('li').evaluateAll(
     items => items.map(li => li.getAttribute('data-tid'))
   )
-  expect(listed.slice(0, 5)).toEqual(['report-row-version', 'report-row-browser', 'report-row-error', 'report-row-trace', 'report-row-lines'])
+  expect(listed.slice(0, 6)).toEqual(['report-row-version', 'report-row-browser', 'report-row-channel', 'report-row-error', 'report-row-trace', 'report-row-lines'])
+  await expect(row('report-row-channel')).toContainText(/stable|beta/)
+  await expect(page.getByTestId('report-logs-note')).toContainText('Klipper and Moonraker logs list G-code file names')
+  await page.getByTestId('report-view-error').click()
+  await expect(page.getByTestId('report-row-error-text')).toContainText('CONTEXT_LOST_WEBGL')
   await expect(page.getByTestId('report-logs-row')).toContainText('Include printer logs')
   await expect(page.getByTestId('report-logs-size')).toHaveText('Workshop M1 · about 2 MB')
   await expect(page.getByTestId('report-include-logs')).toHaveAttribute('aria-checked', 'true')
@@ -151,7 +155,9 @@ test('11.3 error card says report sent and cannot file twice', async ({ page, op
   await expect(banner).toBeVisible({ timeout: 30_000 })
   await page.getByTestId('recovery-report').click()
   await expect(page.getByTestId('report-sheet')).toBeVisible()
+  await expect(page.getByTestId('report-row-error')).toContainText('Error message')
   await expect(page.getByTestId('report-row-error')).toContainText('klippy_')
+  await expect(page.getByTestId('report-row-trace')).toHaveCount(0)
   await page.getByTestId('report-send').click()
   await expect(page.getByTestId('report-sent-title')).toBeVisible()
   const { body } = account.reports!.posts[0]

@@ -27,6 +27,22 @@ export function leadText (payload: Pick<SendReportPayload, 'source' | 'area'>): 
   return `It goes to Muon support and helps us fix ${what ?? 'the problem'}. You’ll get a report number.`
 }
 
+/** A Klipper recovery incident: its error text is Klipper's own message, not a stack trace. */
+export function isRecovery (payload: Pick<SendReportPayload, 'area'>): boolean {
+  return payload.area === 'Recovery'
+}
+
+/** The checklist label of the error row. */
+export function errorRowLabel (payload: Pick<SendReportPayload, 'area'>): string {
+  return isRecovery(payload) ? 'Error message' : 'Error details'
+}
+
+/** "Sending as ...": the account's name, or "your account" when it is signed in without a name or email. Null when signed out. */
+export function accountLine (signed: boolean, name: string | null | undefined): string | null {
+  if (!signed) return null
+  return `Sending as ${name?.trim() || 'your account'}, so support can reply.`
+}
+
 /** The human part of a signature, `<Area>: <this> @ <file>`: what the checklist shows as "Error details". */
 export function humanPart (signature: string): string {
   return signature.replace(/^[^:]*:\s*/, '').replace(/\s@\s[^@]*$/, '')
