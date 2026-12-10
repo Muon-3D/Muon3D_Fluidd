@@ -80,18 +80,6 @@ export const NOTCH_MARGIN_MM = 2
  * counts as within it (traverseZ is Infinity: nothing crosses or ends low
  * over a region).
  */
-/**
- * The no-go regions from the printer's settings, for every hand move and script that moves the head.
- * Unknown ('invalid': only raising the head is allowed) until the printer's own config has loaded:
- * no settings yet, or, over Bluetooth, settings still the store's defaults while the printer's
- * arrive over HTTP (KAN-9668). One place, so no caller can skip a check.
- */
-export function noGoFromSettings (settings: Record<string, unknown> | undefined | null): NoGoConfig | null | 'invalid' {
-  if (!settings || !Object.keys(settings).length) return 'invalid'
-  if (bluetoothSettings.pending) return 'invalid'
-  return readNoGo(settings.bed_mesh as Record<string, unknown> | undefined)
-}
-
 export function readNoGo (bedMesh: Record<string, unknown> | undefined | null): NoGoConfig | null | 'invalid' {
   if (!bedMesh) return null
   const numbers = new Set<number>()
@@ -116,6 +104,18 @@ export function readNoGo (bedMesh: Record<string, unknown> | undefined | null): 
   const traverseZ = Number.isFinite(z) && z > 0 ? z : Infinity
   if (!Number.isFinite(tolerance) || tolerance < 0) return 'invalid'
   return { regions, tolerance, traverseZ }
+}
+
+/**
+ * The no-go regions from the printer's settings, for every hand move and script that moves the head.
+ * Unknown ('invalid': only raising the head is allowed) until the printer's own config has loaded:
+ * no settings yet, or, over Bluetooth, settings still the store's defaults while the printer's
+ * arrive over HTTP (KAN-9668). One place, so no caller can skip a check.
+ */
+export function noGoFromSettings (settings: Record<string, unknown> | undefined | null): NoGoConfig | null | 'invalid' {
+  if (!settings || !Object.keys(settings).length) return 'invalid'
+  if (bluetoothSettings.pending) return 'invalid'
+  return readNoGo(settings.bed_mesh as Record<string, unknown> | undefined)
 }
 const inside = (x: number, y: number, r: NoGoRegion, pad: number) =>
   x >= r.min[0] - pad && x <= r.max[0] + pad && y >= r.min[1] - pad && y <= r.max[1] + pad

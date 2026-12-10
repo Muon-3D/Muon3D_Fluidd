@@ -152,6 +152,12 @@ describe('the printer store over Bluetooth (KAN-9668)', () => {
 
     expect(subscribe).toHaveBeenCalledTimes(1)
     expect(subscribe).toHaveBeenCalledWith(Object.fromEntries(OBJECTS.map(o => [o, null])))
+    // The guard stays closed until the LAN's full answer, settings and all, has landed.
+    expect(bluetoothSettings.pending).toBe(true)
+    vi.spyOn(SocketActions, 'serverGcodeStore').mockResolvedValue(undefined)
+    vi.spyOn(SocketActions, 'printerGcodeHelp').mockResolvedValue(undefined)
+    vi.spyOn(SocketActions, 'serverTemperatureStore').mockResolvedValue(undefined)
+    await store.dispatch('printer/onPrinterObjectsSubscribe', { status: { configfile: { settings: { printer: { kinematics: 'corexy' } } } } })
     expect(bluetoothSettings.pending).toBe(false)
   })
 })

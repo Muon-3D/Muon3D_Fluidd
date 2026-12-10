@@ -146,8 +146,9 @@ export const actions: ActionTree<PrinterState, RootState> = {
       })
       return
     }
+    // bluetoothSettings.pending stays as it is until this full subscription's answer, settings and
+    // all, lands (onPrinterObjectsSubscribe): a switch from Bluetooth leaves no window on defaults.
     heavyFieldsFor = null
-    bluetoothSettings.pending = false
     SocketActions.printerObjectsSubscribe(intendedSubscriptions)
   },
 
@@ -181,7 +182,12 @@ export const actions: ActionTree<PrinterState, RootState> = {
     if (!lean) {
       // Never the large answers on a Bluetooth socket, even for an answer this page can't place.
       const printerId = cloudState.activePrinterId
-      if (printerId && bluetoothCarrying(printerId)) return
+      if (printerId && bluetoothCarrying(printerId)) {
+        await dispatch('charts/initTempStore', {}, { root: true })
+        return
+      }
+      // A full subscription: the printer's settings came with it.
+      bluetoothSettings.pending = false
       SocketActions.printerGcodeHelp()
       SocketActions.serverTemperatureStore()
       return
