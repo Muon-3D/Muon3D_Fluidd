@@ -12,8 +12,9 @@
  *    current document stays visible. Explicit sign-in still navigates.
  * 2. Back at the redirect URI, the `code` is exchanged at `POST /token` with
  *    the verifier. `state` must be the one this tab sent, and `iss` (RFC 9207)
- *    an accepted issuer: either console name for legacy sign-in (KAN-414),
- *    or the accounts issuer and configured console during the cut-over.
+ *    an accepted issuer: either console name for legacy sign-in (KAN-414), plus the accounts issuer when
+ *    that console is a production one (KAN-9845), or the accounts issuer and configured console during the
+ *    cut-over.
  * 3. Signing out is a form post to `/logout`, which ends the browser session
  *    and every session issued from it, and loads each surface's front-channel
  *    logout page. Fluidd's is `auth/logout.html`.
@@ -322,9 +323,11 @@ export function takeCallback (location: Pick<Location, 'search'> = window.locati
   }
   const iss = query.get('iss')
   // accountsOrigin() only differs from ACCOUNTS_ORIGIN in the flag-on e2e harness.
+  // The legacy path (a printer's own Control, app.muon3d.com, the flag off) also takes the accounts issuer
+  // when it talks to a production console: the console's issuer moves to accounts (KAN-9808, KAN-9845).
   const issuerOk = iss !== null && (throughAccounts
     ? iss === ACCOUNTS_ORIGIN || iss === consoleUrl || iss === accountsOrigin()
-    : sameConsole(iss, consoleUrl))
+    : sameConsole(iss, consoleUrl) || (iss === ACCOUNTS_ORIGIN && CONSOLE_ORIGINS.includes(consoleUrl.replace(/\/$/, ''))))
   if (!issuerOk) {
     return { outcome: 'error', message: 'That sign-in came from the wrong place. Sign in again.', returnTo }
   }
