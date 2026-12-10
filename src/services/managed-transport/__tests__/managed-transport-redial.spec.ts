@@ -341,6 +341,40 @@ describe('ManagedIrohPrinterTransport re-dialling', () => {
       expect(openRelay).toHaveBeenCalledTimes(2)
     })
 
+    it('a grantless session no handoff can renew (Bluetooth, off the account) keeps its relay when the printer refuses, however old it is', async () => {
+      // An open guest is refused Owner-only calls for good. Retiring the relay
+      // renews nothing (there is no grant) and the redial rebuilds the browser
+      // endpoint, which hangs up the Bluetooth link every ~30 s and on every page.
+      let closed = 0
+      const refusing: ManagedIrohRelay = { fetch: async () => new Response('no', { status: 403 }), openWebSocket: async () => { throw new Error('unused') }, close () { closed += 1 } }
+      const openRelay = vi.fn(async () => refusing)
+      const regrant = vi.fn(async () => session('fresh'))
+      const reauthorize = vi.fn(async () => session('fresh'))
+      const transport = new ManagedIrohPrinterTransport({ authorizedSession: { ...session('ble'), grantless: true, regrantable: false }, createEndpoint: async () => ({ openRelay, close: () => {} }), regrant, reauthorize })
+      for (let i = 0; i < 4; i++) {
+        expect((await transport.fetch('/server/info')).status).toBe(403)
+        await vi.advanceTimersByTimeAsync(STABLE_AFTER_MS)
+      }
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(openRelay).toHaveBeenCalledTimes(1)
+      expect(closed).toBe(0)
+      expect(regrant).not.toHaveBeenCalled()
+      expect(reauthorize).not.toHaveBeenCalled()
+    })
+
+    it('a grantless session on the account owner printer (its ask missed the grace) still retires once on an old refusal, to fetch the grant', async () => {
+      const refusing: ManagedIrohRelay = { fetch: async () => new Response('no', { status: 403 }), openWebSocket: async () => { throw new Error('unused') }, close () {} }
+      const openRelay = vi.fn(async () => refusing)
+      const regrant = vi.fn(async () => session('fresh'))
+      const transport = new ManagedIrohPrinterTransport({ authorizedSession: { ...session('ble'), grantless: true }, createEndpoint: async () => ({ openRelay, close: () => {} }), regrant })
+      expect((await transport.fetch('/server/info')).status).toBe(403)
+      await vi.advanceTimersByTimeAsync(STABLE_AFTER_MS)
+      expect((await transport.fetch('/server/info')).status).toBe(403)
+      expect((await transport.fetch('/server/info')).status).toBe(403)
+      expect(openRelay).toHaveBeenCalledTimes(2)
+      expect(regrant).toHaveBeenCalledTimes(1)
+    })
+
     it('does not dial with a grant that is about to lapse', async () => {
       const openRelay = vi.fn(async () => relay('r', []))
       const regrant = vi.fn(async () => session('fresh'))
