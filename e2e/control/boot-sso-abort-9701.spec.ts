@@ -71,7 +71,7 @@ for (const how of ['abort', 'hang'] as const) {
     expect(seen.length).toBeLessThanOrEqual(1)
     const first = seen.length
     await page.reload({ waitUntil: 'commit' })
-    await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: 5000 })
+    await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: NORMAL_WAIT_MS }) // a WAIT only (CI dev-server boot 2-5 s+); the one-/authorize assertion below is unchanged
     await page.waitForTimeout(500)
     expect(seen).toHaveLength(first)
 
