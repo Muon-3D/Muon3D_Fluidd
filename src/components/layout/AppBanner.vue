@@ -7,7 +7,7 @@
   >
     <span
       class="app-banner__art"
-      :style="{ maskImage: art, webkitMaskImage: art }"
+      :style="artStyle"
     />
   </div>
 </template>
@@ -30,6 +30,10 @@ export default class AppBanner extends Vue {
   readonly inBar!: boolean
 
   readonly art = `url(${contour})`
+
+  get artStyle (): Record<string, string> {
+    return { maskImage: this.art, webkitMaskImage: this.art }
+  }
 }
 </script>
 
