@@ -89,6 +89,35 @@ describe('silent browser session check', () => {
     expect(storedToken()).toBeNull()
   })
 
+  it('takes a code issued by the accounts issuer from a production console (KAN-9845)', async () => {
+    const fetch = vi.fn(async (url: string) => {
+      if (new URL(url).pathname === '/authorize') {
+        const state = new URL(url).searchParams.get('state')!
+        return { ...answer(url, ''), url: `${ORIGIN}/?state=${state}&iss=${encodeURIComponent('https://accounts.muon3d.com')}&code=test-code` }
+      }
+      expect(url).toBe(`${ORIGIN}/token`)
+      return new Response(JSON.stringify({ access_token: 'test-access', refresh_token: 'test-refresh', token_type: 'Bearer', expires_in: 900 }))
+    })
+    vi.stubGlobal('fetch', fetch)
+    await checkCentralSession()
+    expect(storedToken()).toBe('test-access')
+  })
+
+  it.each([
+    'https://accounts.muon3d.com/',
+    'https://accounts.muon3d.com.evil.example',
+    'http://accounts.muon3d.com'
+  ])('refuses a near miss of the accounts issuer without sending a token request (%s)', async (iss) => {
+    const fetch = vi.fn(async (url: string) => {
+      const state = new URL(url).searchParams.get('state')!
+      return { ...answer(url, ''), url: `${ORIGIN}/?state=${state}&iss=${encodeURIComponent(iss)}&code=test-code` }
+    })
+    vi.stubGlobal('fetch', fetch)
+    await checkCentralSession()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(storedToken()).toBeNull()
+  })
+
   it('does not send a code or verifier to a console configured while the request was in flight', async () => {
     const fetch = vi.fn(async (url: string) => {
       localStorage.setItem('muon.cloud.url', 'https://evil.example')
