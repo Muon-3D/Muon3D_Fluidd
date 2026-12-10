@@ -176,6 +176,20 @@ test.describe('the banner behind the top bar (frames 2.8 and 2.9)', () => {
       }))
       if (path === '/') expect(main.own).toBe('rgba(0, 0, 0, 0)')
       else expect(main.own).toBe(main.page)
+      // And it is covered, not just painted over: with the page's own content hidden and the banner made hit-testable, the
+      // top element at a point under the banner's art is the banner on the home, and the content area (not the banner) elsewhere.
+      const hit = await page.evaluate(() => {
+        const art = document.querySelector<HTMLElement>('[data-tid="app-banner"]')!
+        const content = [...document.querySelectorAll<HTMLElement>('.muon-main *')]
+        art.style.pointerEvents = 'auto'
+        document.querySelectorAll<HTMLElement>('.muon-main > *, .muon-main .muon-content').forEach(el => { el.style.visibility = 'hidden' })
+        const el = document.elementFromPoint(document.documentElement.clientWidth / 2, 140)
+        const out = { inBanner: !!el?.closest('[data-tid="app-banner"]'), inMain: !!el?.closest('.muon-main'), n: content.length }
+        art.style.pointerEvents = ''
+        return out
+      })
+      if (path === '/') expect(hit.inBanner).toBe(true)
+      else expect({ inBanner: hit.inBanner, inMain: hit.inMain }).toEqual({ inBanner: false, inMain: true })
       // The bar and the page stay usable over it.
       await expect(page.locator('.app-header')).toBeVisible()
       if (path !== 'settings') await expect(page.getByTestId('command-bar-open')).toBeVisible()

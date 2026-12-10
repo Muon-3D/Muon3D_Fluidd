@@ -70,9 +70,11 @@ export default class AppBanner extends Vue {
     // At most 0.12: over the page colour that keeps the muted text (#98989d) at 4.5:1 or better where the banner shows through.
     opacity: 0.12;
 
-    // Dark ink on the light page shows the same drawing at a lower weight, and keeps the bar's text at 4.5:1 or better.
+    // Light page: the drawing is white strokes, which can only lighten the page, so the muted text (#6e6e73, 4.54:1 on
+    // #f2f2f7) never gets less contrast than it has without the banner. (Dark ink at 0.04 gave 4.19:1.)
     .theme--light & {
-      opacity: 0.04;
+      background: #fff;
+      opacity: 0.7;
     }
     mask-repeat: no-repeat;
     mask-position: center top;
