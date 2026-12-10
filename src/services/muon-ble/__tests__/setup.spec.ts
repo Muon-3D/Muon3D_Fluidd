@@ -156,3 +156,36 @@ describe('the code', () => {
     expect(groupedCode('too-short')).toBe('TOO-SHORT')
   })
 })
+
+describe('connectForSetup while the state is not decided (KAN-1504)', () => {
+  /** A gateway whose answers come from a list, the last one repeating. */
+  function sequence (bodies: unknown[]) {
+    const gateway = session(200, bodies[0])
+    let n = 0
+    gateway.printer.fetch = vi.fn(async () => ({
+      status: 200,
+      headers: ['content-type', 'application/json'],
+      body: bytes(bodies[Math.min(n++, bodies.length - 1)])
+    })) as never
+    return gateway
+  }
+
+  it('pending, then unknown, then new: reads again and then succeeds', async () => {
+    const gateway = sequence([{ result: { state: 'pending' } }, { result: { state: 'unknown' } }, { result: newState }])
+    const { options } = endpointWith(async () => gateway.printer)
+    const sleep = vi.fn(async () => {})
+    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep })
+    expect(result.ok).toBe(true)
+    expect(sleep).toHaveBeenCalledTimes(2)
+  })
+
+  it('an unrecognised value that never settles ends in unreachable, within a bound', async () => {
+    const gateway = sequence([{ result: { ...newState, state: 'migrating' } }])
+    const { options } = endpointWith(async () => gateway.printer)
+    const sleep = vi.fn(async () => {})
+    const result = await connectForSetup(nearby(fakePrinter().device), { ...options, sleep })
+    expect(result).toMatchObject({ ok: false, reason: 'unreachable' })
+    expect(sleep.mock.calls.length).toBeLessThanOrEqual(30)
+    expect(gateway.printer.close).toHaveBeenCalled()
+  })
+})

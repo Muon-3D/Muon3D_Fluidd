@@ -7,6 +7,7 @@
  * state through the main socket.
  */
 import Vue from 'vue'
+import { isUndecidedState } from './types'
 import type { Security, SetupState, StepId } from './types'
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting'
@@ -96,6 +97,12 @@ export const setupState = Vue.observable({
    * firmware from before the setup flow. The page can't set it up.
    */
   unavailable: false,
+  /**
+   * When the printer first answered with a state the page can't act on
+   * (`pending`, `unknown`, or a value from the future), or null. Such a state
+   * is never held; the page asks again until it settles (KAN-1504).
+   */
+  undecidedSince: null as number | null,
   lostWrite: null as LostWrite | null,
   local: {
     clientId: typeof restoredLocal.clientId === 'string' ? restoredLocal.clientId : newClientId(),
@@ -134,11 +141,18 @@ const writeArrived = (state: SetupState, step: StepId | null) => {
  * over it (01 §5). Returns whether it was taken.
  */
 export const applyState = (next: SetupState | null | undefined, opts: { fromGet?: boolean } = {}): boolean => {
+  // `pending`, `unknown` or an unrecognised phase: not a state to hold or to
+  // draw a screen from. The caller asks again; `undecidedSince` times it out.
+  if (isUndecidedState(next)) {
+    setupState.undecidedSince ??= Date.now()
+    return false
+  }
   if (!next || typeof next !== 'object' || typeof next.rev !== 'number') return false
   const current = setupState.state
   if (!opts.fromGet && current && next.rev < current.rev) return false
   setupState.state = next
   setupState.unavailable = false
+  setupState.undecidedSince = null
 
   // A lost write is settled by the next state: it arrived, or the page says
   // "That didn't reach Walnut".
@@ -154,6 +168,7 @@ export const resetSetupState = () => {
   setupState.state = null
   setupState.lostWrite = null
   setupState.unavailable = false
+  setupState.undecidedSince = null
 }
 
 export const setConnection = (status: ConnectionStatus, now = Date.now()) => {

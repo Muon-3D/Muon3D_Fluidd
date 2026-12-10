@@ -20,6 +20,8 @@ import { browserEndpoint, IrohPrinter } from '@/services/muon-cloud/iroh'
 import { cloudState } from '@/services/muon-cloud/state'
 import { registerEndpointBusy } from '@/services/muon-cloud/endpoint-hooks'
 import { SETUP_PATH, type SetupTransport } from '@/services/muon-setup/client'
+import { SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS, isUndecidedState } from '@/services/muon-setup/types'
+import { SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS, isUndecidedState } from '@/services/muon-setup/types'
 import type { SetupState } from '@/services/muon-setup/types'
 import { openBleLink, takesBleLinks, type BleCapableEndpoint, type BleLinkHandle } from './link'
 import type { NearbyPrinter } from './nearby'
@@ -67,6 +69,8 @@ export interface ConnectForSetupOptions {
   /** The tab's endpoint; the console's by default. */
   endpoint?: () => Promise<unknown>;
   log?: (line: string) => void;
+  /** For tests: waits between reads while the state is undecided. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 const ENDPOINT_START_MS = 15_000
@@ -151,14 +155,29 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
     const transport = new IrohPrinter(session)
     // A read only: it carries the code to the printer's screen, and gives a
     // lookalike nothing it could use.
-    const answer = await transport.fetch(SETUP_PATH)
+    let answer = await transport.fetch(SETUP_PATH)
     if (answer.status === 401 || answer.status === 403) {
       await hangUp()
       return { ok: false, reason: 'set-up', message: `${name} is set up already.` }
     }
-    const json = await answer.json().catch(() => null) as { result?: SetupState } | SetupState | null
-    const state = (json && 'result' in json ? json.result : json) as SetupState | null
-    if (!answer.ok || !state || typeof state.rev !== 'number') {
+    const parse = async (response: Response) => {
+      const json = await response.json().catch(() => null) as { result?: SetupState } | SetupState | null
+      return (json && 'result' in json ? json.result : json) as SetupState | null
+    }
+    let state = await parse(answer)
+    // `pending` (a migration is being decided), `unknown` (Aux is down) or a
+    // value from the future: ask again, for a bounded time (KAN-1504).
+    const sleep = options.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)))
+    for (let waited = 0; answer.ok && isUndecidedState(state) && waited < SETTLE_TIMEOUT_MS; waited += SETTLE_INTERVAL_MS) {
+      await sleep(SETTLE_INTERVAL_MS)
+      answer = await transport.fetch(SETUP_PATH)
+      if (answer.status === 401 || answer.status === 403) {
+        await hangUp()
+        return { ok: false, reason: 'set-up', message: `${name} is set up already.` }
+      }
+      state = await parse(answer)
+    }
+    if (!answer.ok || !state || isUndecidedState(state) || typeof state.rev !== 'number') {
       await hangUp()
       return { ok: false, reason: 'unreachable', message: `${name} answered, but not with its setup.` }
     }

@@ -197,6 +197,45 @@ describe('setup over Bluetooth from the hosted page', () => {
     again.destroy()
   })
 
+  it('never says lost while the printer state is pending or unknown (KAN-1504): redials, then takes the unreachable path', async () => {
+    vi.useFakeTimers()
+    try {
+      const sessions: Array<ReturnType<typeof session>> = []
+      const connector = vi.fn(async (): Promise<BleSetupResult> => {
+        const s = session()
+        s.result.ok && ((s.result.session as any).state = { ...copy(newState), state: sessions.length % 2 ? 'unknown' : 'pending' })
+        ;(s.result as any).session.transport.fetch = vi.fn(async () => new Response(JSON.stringify({ result: { state: 'pending' } }), { status: 200 }))
+        sessions.push(s)
+        return s.result
+      })
+      const wrapper = mount(connector)
+      await vi.advanceTimersByTimeAsync(0)
+      await (wrapper.vm as any).theyMatch()
+      sessions[0].drop()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(tid(wrapper, 'setup-ble-lost').exists()).toBe(false)
+      expect(connector).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(connector).toHaveBeenCalledTimes(2)
+      expect(tid(wrapper, 'setup-ble-lost').exists()).toBe(false)
+      // It keeps dropping while still undecided: never lost, and in the end the ordinary failure.
+      for (let i = 0; i < 20 && tid(wrapper, 'setup-ble-failed').exists() === false; i++) {
+        sessions[sessions.length - 1].drop()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(tid(wrapper, 'setup-ble-lost').exists()).toBe(false)
+        await vi.advanceTimersByTimeAsync(5000)
+        await vi.advanceTimersByTimeAsync(0)
+      }
+      sessions[sessions.length - 1].drop()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(tid(wrapper, 'setup-ble-lost').exists()).toBe(false)
+      expect(tid(wrapper, 'setup-ble-failed').exists()).toBe(true)
+      wrapper.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('says the printer is restarting, not that the link dropped, when it goes during an install', async () => {
     const s = session()
     const wrapper = mount(async () => s.result)

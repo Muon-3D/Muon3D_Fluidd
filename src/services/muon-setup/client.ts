@@ -13,6 +13,7 @@
  * the Bluetooth code on the printer's screen.
  */
 import { applyState, setConnection, setupState } from './state'
+import { SETTLE_INTERVAL_MS, SETTLE_TIMEOUT_MS, isUndecidedState } from './types'
 import type { NetworksResult, SetupError, SetupOptions, SetupResult, SetupState, StepId } from './types'
 
 export const SETUP_PATH = '/server/muon/setup'
@@ -133,6 +134,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   let failedBeforeOpen = false
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let pollTimer: ReturnType<typeof setInterval> | null = null
+  let settleTimer: ReturnType<typeof setTimeout> | null = null
   let renewTimer: ReturnType<typeof setInterval> | null = null
   let reconnectWaitsForVisible = false
   let rpcId = 0
@@ -155,9 +157,33 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     }
   }
 
+  /**
+   * While the state is `pending`, `unknown` or unrecognised, asks again every
+   * SETTLE_INTERVAL_MS. After SETTLE_TIMEOUT_MS it gives up into the existing
+   * "can't set it up" state (`unavailable`), never a wrong screen.
+   */
+  const settle = () => {
+    const since = setupState.undecidedSince
+    if (since === null || !running) return
+    if (Date.now() - since >= SETTLE_TIMEOUT_MS) {
+      setupState.unavailable = true
+      return
+    }
+    if (settleTimer !== null) return
+    settleTimer = setTimeout(() => {
+      settleTimer = null
+      get()
+    }, SETTLE_INTERVAL_MS)
+  }
+
   const get = async (): Promise<SetupState | null> => {
     try {
       const state = unwrap<SetupState>(await request(SETUP_PATH))
+      if (isUndecidedState(state)) {
+        applyState(state, { fromGet: true })
+        settle()
+        return null
+      }
       // A GET answer replaces the held state whatever its rev (02 §6).
       applyState(state, { fromGet: true })
       return state
@@ -220,6 +246,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     }
     if (message.method === 'notify_muon_setup_changed' && Array.isArray(message.params)) {
       applyState(message.params[0] as SetupState)
+      settle()
     } else if (message.error?.code === 401) {
       // Not a trusted client after all: retry with a one-shot token.
       failedBeforeOpen = true
@@ -323,6 +350,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       running = false
       stopPolling()
       if (reconnectTimer !== null) clearTimeout(reconnectTimer)
+      if (settleTimer !== null) clearTimeout(settleTimer)
+      settleTimer = null
       if (renewTimer !== null) clearInterval(renewTimer)
       reconnectTimer = null
       renewTimer = null

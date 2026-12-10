@@ -7,6 +7,29 @@
 
 export type SetupPhase = 'new' | 'in_progress' | 'complete'
 
+/**
+ * What `state` can carry on the wire: the three phases, plus `pending` while
+ * the printer decides about a migration (Moonraker#98), and `unknown` when
+ * Aux is down or setup is not configured. Neither is a phase to act on: the
+ * page waits and asks again (KAN-1504). A future value is treated the same.
+ */
+export type SetupStateValue = SetupPhase | 'pending' | 'unknown'
+
+/** Whether a state value is one the page can act on. Anything else means: ask again. */
+export const isSettledPhase = (value: unknown): value is SetupPhase =>
+  value === 'new' || value === 'in_progress' || value === 'complete'
+
+/** A document whose `state` is a string the page cannot act on yet. */
+export const isUndecidedState = (doc: unknown): boolean => {
+  const value = doc && typeof doc === 'object' ? (doc as { state?: unknown }).state : undefined
+  return typeof value === 'string' && !isSettledPhase(value)
+}
+
+/** How often to ask again while the state is undecided. */
+export const SETTLE_INTERVAL_MS = 2000
+/** How long to keep asking before saying the printer can't be reached. */
+export const SETTLE_TIMEOUT_MS = 30000
+
 export type StepId = 'language' | 'network' | 'name' | 'update' | 'remote' | 'ready'
 
 export type Cursor = StepId | 'finish'
@@ -110,7 +133,7 @@ export interface SetupRegion {
 export interface SetupState {
   version: number;
   rev: number;
-  state: SetupPhase;
+  state: SetupStateValue;
   cursor: Cursor;
   driver: SetupDriver | null;
   op: SetupOp | null;
