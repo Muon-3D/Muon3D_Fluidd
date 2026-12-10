@@ -109,8 +109,7 @@ let nextId = 0
 /**
  * The account-needed sheet (storyboard 2.2, KAN-9366): Share chosen while
  * signed out. It decides nothing itself: `sign-in` and `create-account` say
- * what was chosen, so the page can keep the share intent
- * (`services/sharing/intent`) and send the person to the account pages;
+ * what was chosen, so the page can send the person to the account pages;
  * `input` (false) is "Not now". Not yet opened from a menu: open it with `value`.
  */
 @Component({ components: { FrameIcon, PrinterStill } })
