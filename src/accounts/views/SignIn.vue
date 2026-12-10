@@ -163,9 +163,12 @@
         </fieldset>
         <template v-if="screen === 'forgot-sent'">
           <p class="auth-text">
-            If there's a MUON3D account for this email, we've sent a link to reset its password.
-            The link works for 1 hour.
+            If there's a MUON3D account for this email, we've sent a link and a code.
+            They work for 1 hour.
           </p>
+          <AuthButton @click="enterCode">
+            Enter the code instead
+          </AuthButton>
           <AuthButton
             variant="secondary"
             @click="backToSignIn(show)"
@@ -199,7 +202,7 @@
           </template>
           <template v-else>
             <p class="auth-text">
-              We'll email you a link to choose a new password.
+              We'll email you a link and a 6-digit code.
             </p>
             <AuthField
               v-if="resetAddressEntry"
@@ -310,6 +313,7 @@ import { getClient } from '../services/clients'
 import { HELP_URL } from '../services/links'
 import { queryNotice, type Notice } from '../services/notices'
 import { getProviders, providerIds, type Provider } from '../services/providers'
+import { setResetAddress } from '../services/reset'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
 import {
   clearPendingSession, finishSignIn, retryHandoff, signInIssue,
@@ -409,7 +413,11 @@ export default defineComponent({
     const fieldError = ref('')
     const issue = ref<SignInIssue | null>(null)
     const notice = ref<Notice | null>(initialScreen === 'choose'
-      ? (query.verify === '1' ? { text: 'Sign in to finish verifying your email.', variant: 'info' } : queryNotice(query.error, query.provider))
+      ? (query.verify === '1'
+          ? { text: 'Sign in to finish verifying your email.', variant: 'info' }
+          : query.reset === 'done'
+            ? { text: 'Password changed. Sign in with your new password.', variant: 'info' }
+            : queryNotice(query.error, query.provider))
       : null)
     const challenge = ref<Challenge | null>(null)
     const limits = ref(0)
@@ -754,6 +762,8 @@ export default defineComponent({
       const started = beginAction()
       try {
         await apiFetch('/v1/auth/password/forgot', { method: 'POST', body: { email: email.value } })
+        // Kept in page memory so the code screen knows which address the mail went to.
+        setResetAddress(email.value)
         if (version === started) show('forgot-sent')
       } catch (error) {
         if (version === started) fail(error)
@@ -762,7 +772,12 @@ export default defineComponent({
       }
     }
 
+    function enterCode () {
+      vm.$router.push({ path: '/reset-password' })
+    }
+
     return {
+      enterCode,
       backToSignIn,
       cancelChallenge,
       challenge,

@@ -9,6 +9,11 @@ const passkeySignIn = vi.hoisted(() => vi.fn())
 const forgotPassword = vi.hoisted(() => vi.fn(async () => {}))
 const finishSignIn = vi.hoisted(() => vi.fn(async () => 'https://control.example.test/handoff?code=h1&next=%2Fauthorize'))
 const signUp = vi.hoisted(() => vi.fn())
+const accountsHost = vi.hoisted(() => ({ on: false }))
+vi.mock('@/services/muon-cloud/accounts', async importOriginal => ({
+  ...(await importOriginal<typeof import('@/services/muon-cloud/accounts')>()),
+  accountsSignInEnabled: () => accountsHost.on
+}))
 vi.mock('@/services/account/sign-in', () => ({ passwordSignIn, codeSignIn, passkeySignIn, forgotPassword, finishSignIn, signUp }))
 const supported = vi.hoisted(() => ({ yes: true }))
 vi.mock('@/services/account/webauthn', () => ({
@@ -93,6 +98,18 @@ describe('Sign in to Muon3D', () => {
     await settle()
     expect(forgotPassword).toHaveBeenCalledWith('someone@example.com')
     expect(tid(w, 'sign-in-sent').text()).toContain('If there\'s an account for someone@example.com')
+  })
+
+  it('sends "Forgot your password?" to the accounts site once sign-in lives there (KAN-9601)', async () => {
+    accountsHost.on = true
+    try {
+      const { w, go } = open()
+      await tid(w, 'sign-in-forgot').trigger('click')
+      expect(go).toHaveBeenCalledWith('https://accounts.muon3d.com/signin?reset=1')
+      expect(forgotPassword).not.toHaveBeenCalled()
+    } finally {
+      accountsHost.on = false
+    }
   })
 
   it('shows the console\'s words for a wrong password', async () => {
