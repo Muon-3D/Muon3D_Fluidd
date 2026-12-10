@@ -84,6 +84,39 @@ describe('GitHub workflows', () => {
     expect(doc.jobs?.['flag-on']?.name).toBe('Playwright flag-on (accounts, year, first paint)')
   })
 
+  it('e2e-flag-on shards accounts 2 ways and keeps the required check as an aggregate', () => {
+    const doc = load(readFileSync(join(process.cwd(), '.github/workflows/e2e-flag-on.yml'), 'utf8')) as {
+      jobs: Record<string, {
+        name?: string
+        if?: string
+        needs?: string[]
+        strategy?: { matrix?: { shard?: number[] } }
+        steps?: { name?: string, run?: string, if?: string, with?: { name?: string } }[]
+      }>
+    }
+    const gate = doc.jobs['accounts-evidence'].if
+    const shard = doc.jobs['accounts-shard']
+    const aggregate = doc.jobs['flag-on']
+
+    expect(aggregate.name).toBe('Playwright flag-on (accounts, year, first paint)')
+    expect([...(aggregate.needs ?? [])].sort()).toEqual(['accounts-shard', 'flag-on-other'])
+    expect(aggregate.if).toContain('always()')
+    expect(aggregate.if).toContain(gate?.replace(/^\$\{\{ |\s*\}\}$/g, ''))
+    const failStep = aggregate.steps?.find(step => step.name?.startsWith('Fail if any part'))
+    expect(failStep?.if).toContain("needs.accounts-shard.result != 'success'")
+    expect(failStep?.if).toContain("needs.flag-on-other.result != 'success'")
+    expect(failStep?.run).toContain('exit 1')
+
+    expect(shard.if).toBe(gate)
+    expect(doc.jobs['flag-on-other'].if).toBe(gate)
+    expect(shard.strategy?.matrix?.shard).toEqual([1, 2])
+    const accountsRun = shard.steps?.find(step => step.run?.includes('test:e2e:accounts'))
+    expect(accountsRun?.run).toBe('npm run test:e2e:accounts -- --shard=${{ matrix.shard }}/2')
+    const names = Object.values(doc.jobs).flatMap(job => job.steps ?? []).flatMap(step => step.with?.name ? [step.with.name] : [])
+    expect(new Set(names).size).toBe(names.length)
+    expect(JSON.stringify(doc.jobs['flag-on-other'])).not.toContain('test:e2e:accounts')
+  })
+
   it('deploy-accounts is gated by ACCOUNTS_CD_ENABLED and the develop ref', () => {
     const workflow = readWorkflow('deploy-accounts.yml')
     const deploy = workflow.jobs?.deploy
