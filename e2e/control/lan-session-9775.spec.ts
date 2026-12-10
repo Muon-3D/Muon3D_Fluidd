@@ -7,7 +7,19 @@ import { PAUSE_REFUSED, PRINTER, useGatePrinter } from '../fakes/gatePrinter'
 test.use({ serviceWorkers: 'block' })
 
 let role = 'viewer'
+const PRINTER_ID = 'mockendpointboxwood367a'
+/** The account service's nearby record: what binds this address to the printer id (never what the printer says of itself). */
+async function nearby (page: Page) {
+  await page.route(`${CONSOLE}/v1/links/nearby*`, route => {
+    if (route.request().method() === 'OPTIONS') return route.fallback()
+    return route.fulfill({
+      json: { printers: [{ printer_id: PRINTER_ID, name: 'Boxwood', model: 'M1', linked: true, local_addrs: ['localhost'] }] },
+      headers: { 'access-control-allow-origin': '*' }
+    })
+  })
+}
 async function claims (page: Page) {
+  await nearby(page)
   await page.route(`${CONSOLE}/v1/printers/*/lan-claim`, route => {
     if (route.request().method() === 'OPTIONS') return route.fallback()
     return route.fulfill({ json: { claim: `claim:${role}`, version: 2, role }, headers: { 'access-control-allow-origin': '*' } })
@@ -31,15 +43,6 @@ async function connected (page: Page, open: (p: string) => Promise<void>, gate: 
   await expect.poll(() => page.evaluate(() => (document.querySelector('#app') as any).__vue__.$store.state.socket.open), { timeout: 30_000 }).toBe(true)
 }
 
-/** The printer's endpoint id is learned from its identity after the first open: reconnect so the socket opens by session. */
-async function reconnected (page: Page, gate: { upgrades: string[] }) {
-  await expect.poll(() => page.evaluate(() => (document.querySelector('#app') as any).__vue__.$store.state.config.instances.some((i: any) => i.endpointId)), { timeout: 30_000 }).toBe(true)
-  const before = gate.upgrades.length
-  await page.evaluate(() => (document.querySelector('#app') as any).__vue__.$socket.connection?.close?.())
-  await expect.poll(() => gate.upgrades.length, { timeout: 45_000 }).toBeGreaterThan(before)
-  await expect.poll(() => page.evaluate(() => (document.querySelector('#app') as any).__vue__.$store.state.socket.open), { timeout: 30_000 }).toBe(true)
-}
-
 test.describe('signed in', () => {
   test.use({ signedIn: true })
 
@@ -48,7 +51,6 @@ test.describe('signed in', () => {
     await claims(page)
     const gate = await useGatePrinter(page, 'gate', { open: true })
     await connected(page, open, gate)
-    await reconnected(page, gate)
     expect(await pauseOverHttp(page)).toEqual({ status: 403, text: PAUSE_REFUSED })
     await pauseOverSocket(page)
     await expect.poll(() => gate.refusedWs).toBe(1)
@@ -66,7 +68,6 @@ test.describe('signed in', () => {
     await claims(page)
     const gate = await useGatePrinter(page, 'gate', { open: true })
     await connected(page, open, gate)
-    await reconnected(page, gate)
     expect((await pauseOverHttp(page)).status).toBe(200)
     await pauseOverSocket(page)
     await expect.poll(() => gate.paused).toEqual({ http: 1, ws: 1 })
@@ -84,6 +85,21 @@ test.describe('signed in', () => {
     const tickets = gate.upgrades.map(u => new URL(u).searchParams.get('muon_ticket'))
     expect(new Set(tickets).size).toBe(tickets.length)
     expect(tickets.every(Boolean)).toBe(true)
+  })
+
+  test('the gate closing the socket with 1008 (session ran out) reconnects at once with a fresh ticket', async ({ page, open }) => {
+    role = 'operator'
+    await claims(page)
+    const gate = await useGatePrinter(page, 'gate', { open: true })
+    await connected(page, open, gate)
+    const before = gate.upgrades.length
+    await gate.closeSockets(1008, 'session_expired')
+    await expect.poll(() => gate.upgrades.length, { timeout: 15_000 }).toBeGreaterThan(before)
+    await expect.poll(() => page.evaluate(() => (document.querySelector('#app') as any).__vue__.$store.state.socket.open), { timeout: 30_000 }).toBe(true)
+    const tickets = gate.upgrades.map(u => new URL(u).searchParams.get('muon_ticket'))
+    expect(new Set(tickets).size).toBe(tickets.length)
+    await pauseOverSocket(page)
+    await expect.poll(() => gate.paused.ws).toBe(1)
   })
 
   test('an old printer (probe answers HTML) gets neither a header nor a ticket, and works as today', async ({ page, open }) => {
@@ -104,7 +120,6 @@ test.describe('signed out', () => {
     await claims(page)
     const gate = await useGatePrinter(page, 'gate', { open: true })
     await connected(page, open, gate)
-    await reconnected(page, gate)
     expect(gate.seen.filter(s => s.session)).toEqual([])
     expect((await pauseOverHttp(page)).status).toBe(200)
     await pauseOverSocket(page)
@@ -113,6 +128,7 @@ test.describe('signed out', () => {
   })
 
   test('an old printer with no account is untouched', async ({ page, open }) => {
+    await nearby(page)
     const gate = await useGatePrinter(page, 'old')
     await connected(page, open, gate)
     expect(gate.seen.filter(s => s.session || s.hasSessionParam || s.ticket)).toEqual([])

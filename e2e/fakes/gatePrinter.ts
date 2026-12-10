@@ -28,18 +28,22 @@ export interface GatePrinter {
   refusedWs: number
   /** Every WebSocket upgrade URL, as sent. */
   upgrades: string[]
+  /** The gate closes every open socket with this code (1008: the session ran out). */
+  closeSockets: (code: number, reason: string) => Promise<void>
 }
 
 export async function useGatePrinter (page: Page, kind: 'gate' | 'old', opts: { open?: boolean } = {}): Promise<GatePrinter> {
   const open = opts.open ?? false
-  const state: GatePrinter = { seen: [], sessions: new Map(), tickets: new Map(), paused: { http: 0, ws: 0 }, refusedWs: 0, upgrades: [] }
+  const state: GatePrinter = { seen: [], sessions: new Map(), tickets: new Map(), paused: { http: 0, ws: 0 }, refusedWs: 0, upgrades: [], closeSockets: async () => {} }
+  const open_: Array<{ close: (o: { code: number, reason: string }) => Promise<void> }> = []
+  state.closeSockets = async (code, reason) => { await Promise.all(open_.splice(0).map(w => w.close({ code, reason }).catch(() => {}))) }
   let n = 0
 
   const cors = (route: Route) => {
     const origin = route.request().headers().origin ?? '*'
     return {
       'access-control-allow-origin': origin,
-      'access-control-allow-headers': 'content-type, x-muon-session, authorization',
+      'access-control-allow-headers': 'X-Muon-Session, Content-Type',
       'access-control-allow-methods': 'GET, POST, OPTIONS',
       'access-control-allow-private-network': 'true',
       'access-control-expose-headers': '*'
@@ -105,6 +109,7 @@ export async function useGatePrinter (page: Page, kind: 'gate' | 'old', opts: { 
     if (kind === 'gate' && ticket) state.tickets.delete(ticket) // single use
     if (kind === 'gate' && !role) role = open ? 'operator' : null
     if (kind === 'gate' && !role && !open) { ws.close({ code: 1008, reason: 'session_required' }).catch(() => {}); return }
+    open_.push(ws)
     const server = ws.connectToServer()
     server.onMessage(message => ws.send(message))
     ws.onMessage(message => {
