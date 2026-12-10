@@ -490,6 +490,17 @@ const routes: Array<RouteConfig> = [
     }
   },
   {
+    // KAN-9320: the page the printer's "type on your phone" QR opens. Standalone: no
+    // printer list, and on the printer's own origin no sign-in (first-run set-up).
+    path: '/type',
+    name: 'type',
+    component: () => import('@/views/TypeOnPhone.vue'),
+    meta: {
+      printerIndependent: true,
+      keepOnPrinterSwitch: true
+    }
+  },
+  {
     // First-run setup, served by the printer and opened by a phone's
     // captive-portal window. Lazy, so it paints before the rest of Fluidd
     // loads, and printer-independent, so it renders before any socket.
