@@ -163,6 +163,7 @@ import type Printers from '@/views/Printers.vue'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileTone } from '@/services/printers-page/model'
 import { cardStatePill, unreachablePill } from '@/services/printers-page/grid'
+import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
   'open', 'pause', 'resume', 'start', 'share', 'rename', 'move',
@@ -450,7 +451,11 @@ export default class HomeCard extends Vue {
     if (this.noAccess) return 'Ask the owner to share it again.'
     if (this.offline) return this.tile.detail
     // The route is the route icons' to say; only the hotspot is told here, as it is not one of the icons.
-    if (this.tile.state === 'ready') return /hotspot/i.test(this.tile.detail) ? `Ready · ${this.tile.detail}` : 'Ready'
+    if (this.tile.state === 'ready' && /hotspot/i.test(this.tile.detail)) return `Ready · ${this.tile.detail}`
+    // Frame 2.18: where it is, from what the tile and the facts already hold.
+    const place = placeLine(this.tile, this.facts)
+    if (place) return place
+    if (this.tile.state === 'ready') return 'Ready'
     return this.tile.job?.file || this.tile.detail
   }
 
