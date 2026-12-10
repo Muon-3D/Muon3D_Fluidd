@@ -101,7 +101,7 @@ test('a link for another printer says so and offers no Start set-up; a bad id is
   await ready(page)
   await expect(page.getByTestId('new-printer')).toHaveCount(0)
   await expect(page.getByText('404 Not Found')).toBeVisible()
-  await expect(page.getByRole('link', { name: 'All printers' })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'All printers', exact: true })).toBeVisible()
 })
 
 test('another printer answering: Start does not claim it by itself, and the mismatch shows', async ({ page }) => {
