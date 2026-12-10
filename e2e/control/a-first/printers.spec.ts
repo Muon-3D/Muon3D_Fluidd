@@ -456,6 +456,7 @@ test.describe('signed in', () => {
     const row = page.getByTestId('printer-tile-cloud:p-pine')
     await expect(row).toContainText('Offline')
     await expect(row).toHaveClass(/tile--offline/)
+    await expect(row.locator('.hrow__job')).toHaveCSS('opacity', '0.6')
     await expect(row).toContainText('Classroom')
     await expect(page.locator('[data-tid^="group-"]')).toHaveCount(0)
     await expect(page.getByTestId('offline')).toHaveCount(0)
