@@ -373,7 +373,7 @@ function signInCases () {
     await expectNoA11yViolations(page)
     await button(page, 'Send reset link').click()
     await expect(title(page, 'Check your email')).toBeVisible()
-    await expect(page.getByText('If there\'s a MUON3D account for this email, we\'ve sent a link to reset its password. The link works for 1 hour.')).toBeVisible()
+    await expect(page.getByText('If there\'s a MUON3D account for this email, we\'ve sent a link and a code. They work for 1 hour.')).toBeVisible()
     expect(state.seen).toContain('POST /v1/auth/password/forgot')
     await screenshot(page, info, 'forgot-sent')
   })
