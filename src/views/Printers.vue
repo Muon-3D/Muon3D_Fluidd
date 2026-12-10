@@ -119,11 +119,6 @@
         name. Add a printer by its name instead, as shown on its screen, such as muon-walnut-8987.
       </p>
 
-      <connection-legend
-        v-if="homeGrid"
-        :kinds="connectionKinds"
-      />
-
       <!-- Printing now leads: a printer shows in one place, so groups say which of theirs print above. -->
       <printers-section
         v-if="printingNow.length && view !== 'bench'"
@@ -660,8 +655,7 @@ function readView (): View {
     PrinterRouteProblem,
     AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
     PrinterTileGrid,
-    PrintingNowCard,
-    ConnectionLegend: () => import('@/components/printers/ConnectionLegend.vue')
+    PrintingNowCard
   }
 })
 export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, FilesMixin) {
@@ -891,10 +885,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   get cardModelsByKey () {
     return Object.fromEntries(this.cardModels.map(model => [model.tile.key, model]))
-  }
-
-  get connectionKinds () {
-    return this.homeCards?.homeConnectionKinds(this.cardModels) ?? []
   }
 
   /** The props a HomeCard needs for one tile (the grid renders the cards). */

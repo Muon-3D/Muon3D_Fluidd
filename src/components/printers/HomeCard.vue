@@ -151,7 +151,6 @@ import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
 import type { HomeCardMenuAction, HomeCardMenuActionId, HomeCardMenuContext } from './home-card-menu'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
-import { connectionKind, routeIcons, type ConnectionKind } from '@/services/printers-page/route-icons'
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
 import { instanceFor, instanceForHost, lanFetch } from '@/services/muon-cloud/discovery'
@@ -221,10 +220,6 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     path: homeCardPath(entry),
     reportedAt: entry.active ? undefined : (status?.reachable ? status : entry.lan?.health?.status)?.updatedAt
   }
-}
-
-function homeConnectionKinds (cards: ReadonlyArray<{ facts: ConnectionFacts }>): ConnectionKind[] {
-  return [...new Set(cards.flatMap(({ facts }) => routeIcons(facts).icons.map(icon => connectionKind(icon.key, facts.shared))))]
 }
 
 type CloudListView = Pick<Printers, 'account' | 'gone' | 'cloudListProblem'>
@@ -364,7 +359,6 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
 export const homeCardActions = {
   homeCardModel,
   cardMenuContext,
-  homeConnectionKinds,
   retryCloudPrinters,
   activate
 }
