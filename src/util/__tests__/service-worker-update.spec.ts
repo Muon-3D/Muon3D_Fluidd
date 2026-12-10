@@ -90,3 +90,19 @@ describe('applyUpdateWhenIdle (KAN-1279)', () => {
     } finally { vi.useRealTimers() }
   })
 })
+
+describe('refreshServiceWorker cap (KAN-9701)', () => {
+  it('lets go after 2 s by default, so a stuck worker check never holds a sign-in or start-up', async () => {
+    vi.useFakeTimers()
+    try {
+      const container = { getRegistration: () => new Promise(() => {}) }
+      let finished = false
+      const recovery = refreshServiceWorker(container as any).then(() => { finished = true })
+      await vi.advanceTimersByTimeAsync(1999)
+      expect(finished).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await recovery
+      expect(finished).toBe(true)
+    } finally { vi.useRealTimers() }
+  })
+})
