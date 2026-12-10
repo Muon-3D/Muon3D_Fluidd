@@ -120,12 +120,15 @@ describe('the printer store over Bluetooth (KAN-9668)', () => {
     vi.spyOn(SocketActions, 'printerObjectsSubscribe').mockResolvedValue(undefined)
     vi.spyOn(SocketActions, 'serverGcodeStore').mockResolvedValue(undefined)
     vi.useFakeTimers({ shouldAdvanceTime: true })
-    const { store } = fixture()
-    await store.dispatch('printer/onPrinterObjectsList', { objects: OBJECTS })
-    const subscribed = store.dispatch('printer/onPrinterObjectsSubscribe', { status: {} })
-    await vi.runAllTimersAsync()
-    await subscribed
-    vi.useRealTimers()
+    try {
+      const { store } = fixture()
+      await store.dispatch('printer/onPrinterObjectsList', { objects: OBJECTS })
+      const subscribed = store.dispatch('printer/onPrinterObjectsSubscribe', { status: {} })
+      await vi.runAllTimersAsync()
+      await subscribed
+    } finally {
+      vi.useRealTimers()
+    }
     expect(bluetoothSettings.pending).toBe(true)
   })
 

@@ -29,7 +29,7 @@ import {
 import { muonSetFilamentCommand, readFilamentRecord } from '@/services/control/filament-record'
 import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
-import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, readNoGo, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
+import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, noGoFromSettings, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
 import { clearPendingLoadedColour, pendingLoadedColour, setPendingLoadedColour } from '@/services/control/loaded-colour'
 import Vue from 'vue'
 import { clearHeld, handState, holdPress, isHeld, noteSent, sentCount } from '@/services/control/hand-queue'
@@ -38,7 +38,6 @@ import { EventBus } from '@/eventBus'
 import type { LoadedFilament } from '@/services/jobs/model'
 import { fastPercent, materialMaxFlow, peakFlow, speedChoices, type SpeedChoice } from '@/services/control/speed'
 import type { Move } from '@/store/gcodePreview/types'
-import { bluetoothSettings } from '@/services/muon-ble/lean-subscribe'
 
 /**
  * Ticks when a hand move starts and when its own-motion window ends
@@ -518,11 +517,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    * as unreadable, so only raising the head is allowed.
    */
   get noGo (): NoGoConfig | null | 'invalid' {
-    const settings = this.$store.state.printer.printer.configfile?.settings
-    if (!settings || !Object.keys(settings).length) return 'invalid'
-    // Over Bluetooth the printer's settings arrive after it is ready: until then these are defaults (KAN-9668).
-    if (bluetoothSettings.pending) return 'invalid'
-    return readNoGo(settings.bed_mesh)
+    return noGoFromSettings(this.$store.state.printer.printer.configfile?.settings)
   }
 
   /**

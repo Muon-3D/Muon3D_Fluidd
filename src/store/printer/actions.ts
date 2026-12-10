@@ -179,6 +179,9 @@ export const actions: ActionTree<PrinterState, RootState> = {
     // A lean answer for a socket a newer subscription has replaced: the newer one fetches its own.
     if (lean && lean.subscription !== subscription) return
     if (!lean) {
+      // Never the large answers on a Bluetooth socket, even for an answer this page can't place.
+      const printerId = cloudState.activePrinterId
+      if (printerId && bluetoothCarrying(printerId)) return
       SocketActions.printerGcodeHelp()
       SocketActions.serverTemperatureStore()
       return

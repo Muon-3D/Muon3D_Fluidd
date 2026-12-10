@@ -25,6 +25,7 @@
  * which send moves directly, are no longer mounted by any page.)
  */
 import Vue from 'vue'
+import { bluetoothSettings } from '@/services/muon-ble/lean-subscribe'
 
 export interface NoGoRegion {
   min: [number, number]
@@ -79,6 +80,18 @@ export const NOTCH_MARGIN_MM = 2
  * counts as within it (traverseZ is Infinity: nothing crosses or ends low
  * over a region).
  */
+/**
+ * The no-go regions from the printer's settings, for every hand move and script that moves the head.
+ * Unknown ('invalid': only raising the head is allowed) until the printer's own config has loaded:
+ * no settings yet, or, over Bluetooth, settings still the store's defaults while the printer's
+ * arrive over HTTP (KAN-9668). One place, so no caller can skip a check.
+ */
+export function noGoFromSettings (settings: Record<string, unknown> | undefined | null): NoGoConfig | null | 'invalid' {
+  if (!settings || !Object.keys(settings).length) return 'invalid'
+  if (bluetoothSettings.pending) return 'invalid'
+  return readNoGo(settings.bed_mesh as Record<string, unknown> | undefined)
+}
+
 export function readNoGo (bedMesh: Record<string, unknown> | undefined | null): NoGoConfig | null | 'invalid' {
   if (!bedMesh) return null
   const numbers = new Set<number>()
