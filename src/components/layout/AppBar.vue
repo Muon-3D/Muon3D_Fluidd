@@ -53,11 +53,8 @@
         >
           <frame-icon name="search" />
         </button>
-        <notices-bell
-          v-if="!homeBar"
-          :printer="printerNotices"
-        />
-        <theme-toggle v-if="!printerFrame && !v3" />
+        <notices-bell :printer="printerNotices" />
+        <theme-toggle v-if="!printerFrame" />
         <cloud-account-menu v-if="!printerFrame" />
       </div>
 
@@ -153,12 +150,9 @@
           <span>{{ $t(`app.general.label.turn_device_${topNavPowerDeviceOn ? 'off' : 'on'}`, { device: topNavPowerToggle.name }) }}</span>
         </v-tooltip>
 
-        <notices-bell
-          v-if="!homeBar"
-          :printer="printerNotices"
-        />
+        <notices-bell :printer="printerNotices" />
 
-        <theme-toggle v-if="!v3 || printerFrame" />
+        <theme-toggle />
 
         <cloud-account-menu />
       </div>
@@ -264,15 +258,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   get v3 () {
     return controlHomeV3(this.$store.getters['config/getHostConfig'])
-  }
-
-  /**
-   * Storyboard v3 frames 2.7-2.9: on Control's own pages (All printers, Library, Account), the bar is the search box,
-   * Sign in (or the avatar) and the menu: no bell and no light/dark toggle (the theme lives in the menu). A printer's
-   * pages keep its alerts.
-   */
-  get homeBar (): boolean {
-    return this.v3 && !this.printerFrame
   }
 
   get phone (): boolean {
@@ -702,6 +687,24 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       .app-header__estop--small {
         gap: 4px;
         padding-inline: 4px;
+      }
+    }
+  }
+
+  // Narrow phones: the bell and the light/dark toggle sit beside the lock-up, whose CONTROL is MUON3D's size (Jack, 9 Dec).
+  // Only the empty space is trimmed (the lock-up's own margins and the bar's side padding); every button keeps its size.
+  @media (max-width: 440px) {
+    .app-header--suite.app-header--phone:not(.app-header--printer) {
+      :deep(.v-toolbar__content) {
+        padding-inline: 4px;
+      }
+
+      :deep(.suite__rule) {
+        margin-inline: 3px;
+      }
+
+      :deep(.suite__chevron) {
+        margin-left: 0;
       }
     }
   }

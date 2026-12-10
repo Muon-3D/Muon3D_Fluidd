@@ -99,17 +99,6 @@ describe('the top bar', () => {
     }
   })
 
-  it.each([false, true])("on Control's own pages the bar has no bell and no light/dark toggle (phone: %s)", phone => {
-    const home = bar({ phone: () => phone, printerFrame: () => false }, true)
-    expect(home.find('notices-bell-stub').exists()).toBe(false)
-    expect(home.find('themetoggle-stub').exists()).toBe(false)
-    expect(home.find('cloud-account-menu-stub').exists()).toBe(true)
-    // A printer's pages (hosted or served by it) keep its alerts; a printer's own origin keeps the toggle.
-    expect(bar({ phone: () => phone }, true).find('notices-bell-stub').exists()).toBe(true)
-    expect(bar({ phone: () => phone, printerFrame: () => false }, false).find('notices-bell-stub').exists()).toBe(true)
-    if (!phone) expect(bar({}, false).find('themetoggle-stub').exists()).toBe(true)
-  })
-
   it('the brand link name holds its visible text, and it is the current page only on All printers', () => {
     const onPrinter = bar().find('[data-tid="header-brand"]')
     expect(onPrinter.attributes('aria-label')).toBe('MUON3D Control, all printers')

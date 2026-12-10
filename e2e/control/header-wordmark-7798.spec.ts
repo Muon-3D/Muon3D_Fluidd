@@ -11,7 +11,6 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
-import { useAppearance } from '../theme'
 
 test.use({ printerHosted: true, serviceWorkers: 'block' })
 
@@ -77,12 +76,7 @@ for (const origin of ['printer-served', 'hosted'] as const) {
         await ready(page)
         await expect(page.getByTestId(hosted ? 'suite-selector' : 'header-brand')).toBeVisible()
         // Dark is the default; the header's switch makes it light.
-        if (theme === 'light' && hosted) {
-          // Control's own pages have no toggle (the theme lives in the menu): set it as a saved preference.
-          await useAppearance(page, 'light')
-          await page.reload()
-          await ready(page)
-        } else if (theme === 'light') await page.getByTestId('theme-toggle').click()
+        if (theme === 'light') await page.getByTestId('theme-toggle').click()
         await expect(page.locator('.v-application')).toHaveClass(new RegExp(`theme--${theme}`))
       })
 

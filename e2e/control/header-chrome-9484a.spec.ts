@@ -1,7 +1,7 @@
 /**
  * KAN-9484 PR A: the header chrome of storyboard v3 frames 2.7 (signed in), 2.8 (signed out) and 2.9 (avatar menu).
  * On Control's own pages the bar is the lock-up, the search box, then Sign in plus the ⋯ menu (signed out) or the
- * avatar (signed in). No notices bell, no light/dark toggle (the theme lives in the menu), no Library link or
+ * avatar (signed in). The bell and the light/dark toggle stay as on develop. No Library link or
  * places nav (the Library is the menu's external link).
  * Screenshots for the PR: E2E_SUITE_SCREENSHOTS=1, light and dark.
  */
@@ -21,8 +21,6 @@ async function visit (page: Page) {
 /** What the bar must not show on Control's own pages, in any frame. */
 async function expectNoOldChrome (page: Page) {
   const bar = page.locator('.app-header')
-  await expect(page.getByTestId('notices-bell')).toHaveCount(0)
-  await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
   for (const id of ['header-library', 'header-places', 'header-place-library', 'header-brand']) {
     await expect(page.getByTestId(id)).toHaveCount(0)
   }
@@ -43,7 +41,7 @@ async function shot (page: Page, info: { outputPath: (name: string) => string },
 test.describe('2.8 signed out', () => {
   test.use({ signedIn: false })
 
-  test('the bar is search, a filled Sign in and the ⋯ menu: no bell, no toggle, no Library link', async ({ page, isMobile }, info) => {
+  test('the bar is search, a filled Sign in and the ⋯ menu: no Library link', async ({ page, isMobile }, info) => {
     await visit(page)
     await expectNoOldChrome(page)
     await expect(page.getByTestId('command-bar-open')).toHaveAccessibleName('Search printers, files and actions')
@@ -88,7 +86,7 @@ test.describe('2.8 signed out', () => {
 test.describe('2.7 and 2.9 signed in', () => {
   test.use({ signedIn: true })
 
-  test('the bar is search and the avatar: no bell, no toggle, no ⋯, no Sign in', async ({ page }, info) => {
+  test('the bar is search and the avatar: no ⋯, no Sign in', async ({ page }, info) => {
     await visit(page)
     await expectNoOldChrome(page)
     await expect(page.getByTestId('account')).toBeVisible()
