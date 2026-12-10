@@ -1,5 +1,5 @@
 /**
- * KAN-5409: one "Scan for printers" button finds the printers on the person's network with no typing.
+ * KAN-5409: one "Scan for printers" button (in Find printer since KAN-8042, frames 2.1c and 2.14; the welcome keeps its own) finds the printers on the person's network with no typing.
  *
  * The console (account printers with their secure names, and the same-network list) and the https probe are
  * mocked; the Bluetooth radio is the fake from e2e/fakes/blePair.ts. No real printer is touched.
@@ -8,6 +8,8 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { OPEN_PRINTER, useNearbyPrinters } from '../fakes/blePair'
+import { scanFromFind } from '../find-printer'
+import { withNoPrinters } from '../printers-state'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -56,7 +58,7 @@ test.describe('signed in', () => {
     await page.goto('/')
     await ready(page)
 
-    await page.getByTestId('scan-printers').click()
+    await scanFromFind(page)
 
     const secure = page.getByTestId('scan-secure')
     await expect(secure).toHaveCount(1)
@@ -82,7 +84,7 @@ test.describe('signed in', () => {
     await page.goto('/')
     await ready(page)
 
-    await page.getByTestId('scan-printers').click()
+    await scanFromFind(page)
 
     // The chooser (the fake radio) was opened by the click, and its pick is reported with the cloud result.
     await expect(page.getByTestId('scan-secure')).toContainText('Sloe')
@@ -119,7 +121,7 @@ test.describe('signed out, a printer beside this browser (KAN-5459)', () => {
     await page.goto('/')
     await ready(page)
 
-    await page.getByTestId('scan-printers').click()
+    await scanFromFind(page)
 
     const secure = page.getByTestId('scan-secure')
     await expect(secure).toHaveCount(1)
@@ -152,6 +154,8 @@ test.describe('signed out, empty welcome', () => {
   test.use({ signedIn: false })
 
   test('Scan is in the welcome and says what it tried when nothing is found', async ({ page }) => {
+    // The fixture's config endpoint saves a printer, so clear it: the welcome (and its own Scan) is for an empty page.
+    await withNoPrinters(page)
     // A browser without Web Bluetooth (Firefox, Safari): the scan says so in one line.
     await noBluetooth(page)
     await mockConsole(page, [], [])

@@ -74,13 +74,22 @@
         :bluetooth-off="bluetoothOff"
         :bluetooth-why="bluetoothWhy"
         :scanning="scanBusy"
+        :hide-add="v3"
+        :hide-scan="v3"
         @update:view="setView"
         @add="addSheetOpen = true"
         @scan="onScan"
         @connect-bluetooth="onConnectOverBluetooth"
       />
+      <found-banner
+        v-if="discoveryFirst && searching"
+        :count="page.found.length"
+        :network="bannerNetwork"
+        :since="searchStartedAt"
+        @address="instanceDialogOpen = true"
+      />
       <printers-status-strip
-        v-if="page.counts.printers > 0"
+        v-if="page.counts.printers > 0 || discoveryFirst"
         v-model="statusFilter"
         :items="statusStrip.items"
       />
@@ -113,7 +122,7 @@
         data-tid="blocked-by-page"
       >
         This browser won't let this page reach printers by their IP address, because the page was opened by
-        name. Add a printer by its name instead, as shown on its screen, such as muon-walnut-8987.
+        name. {{ v3 ? 'Connect by its name' : 'Add a printer by its name' }} instead, as shown on its screen, such as muon-walnut-8987.
       </p>
 
       <printer-tile-grid
@@ -138,6 +147,7 @@
         :rename-draft="renameDraft"
         :searching="searching"
         :scan-network="scanNetwork"
+        :discovery="discoveryFirst"
         :mixed-content-blocked="mixedContentBlocked"
         :mixed-content-note="mixedContentNote"
         @open="openEntry"
@@ -208,6 +218,7 @@
       </button>
     </template>
 
+    <dont-see-printer-link v-if="v3 && !showWelcome" />
     <p
       v-if="notice"
       class="note"
@@ -344,12 +355,15 @@ import { eventTargetIsContentEditable } from '@/util/event-helpers'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
 import AccessRequestDialog from '@/components/muon-access/AccessRequestDialog.vue'
+import { EventBus } from '@/eventBus'
 import PrintersHeader from '@/components/printers/PrintersHeader.vue'
 import PrintersStatusStrip from '@/components/printers/PrintersStatusStrip.vue'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import ScanResults from '@/components/printers/ScanResults.vue'
+import FoundBanner from '@/components/printers/FoundBanner.vue'
+import { answeredLabel, recordAnswers } from '@/services/printers-page/answered'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import { controlHomeV3 } from '@/services/flags'
 import type { HomeCardAction } from '@/components/printers/HomeCard.vue'
@@ -395,8 +409,10 @@ function readView (): View {
     PrintersWelcome,
     NearbyEmptyHint,
     ScanResults,
+    FoundBanner,
     PrinterRouteProblem,
     AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
+    DontSeePrinterLink: () => import('@/components/printers/DontSeePrinterLink.vue'),
     PrinterTileGrid
   }
 })
@@ -417,6 +433,11 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   homeCards: typeof import('@/components/printers/HomeCard.vue').homeCardActions | null = null
   foundKeys: string[] = []
   foundHighlight: string | null = null
+  /** When each found printer first answered, and when the search it answered began (frame 2.14). */
+  answeredAt: Record<string, number> = {}
+  searchStartedAt = Date.now()
+  /** A search has run and finished on this page: printers turning up now did not answer in one. */
+  searchEnded = false
   foundTimeout: number | undefined = undefined
   cloudListTimeout: number | undefined = undefined
 
@@ -457,6 +478,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     this.timer = visibleInterval(() => { refreshKnownPrinters().catch(() => {}) }, HEALTH_EVERY_MS)
     this.statusTimer = visibleInterval(() => { refreshLanStatus().catch(() => {}) }, STATUS_EVERY_MS)
     window.addEventListener('keydown', this.onDigit)
+    EventBus.bus.$on('scan-printers', this.onScanFromFind)
   }
 
   beforeDestroy () {
@@ -469,6 +491,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     this.timer?.()
     this.statusTimer?.()
     window.removeEventListener('keydown', this.onDigit)
+    EventBus.bus.$off('scan-printers', this.onScanFromFind)
     stopNearby()
   }
 
@@ -624,14 +647,45 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return {
       ...card,
       busy,
+      answered: this.answeredLabel(tile),
       canGroup: this.canGroup,
       href: this.$router.resolve(card.path).href,
       menuContext: this.homeCards?.cardMenuContext(this, card, busy)
     }
   }
 
+  /** Nothing saved yet and printers answering: the first discovery state, frame 2.14. */
+  get discoveryFirst () {
+    return this.homeGrid && !this.page.counts.printers && this.page.found.length > 0
+  }
+
+  /** The banner names a subnet (192.168.1.x), not the service's other phrases for what it is searching. */
+  get bannerNetwork () {
+    return /^\d+\.\d+\.\d+\.x$/.test(this.scanNetwork) ? this.scanNetwork : ''
+  }
+
+  @Watch('searching', { immediate: true })
+  onSearching (searching: boolean, was?: boolean) {
+    if (!searching) {
+      if (was) this.searchEnded = true
+      return
+    }
+    // The page's first search began when the page did: a printer the service listed a moment before the sweep
+    // is flagged as searching answered in it too (frame 2.14). Only a later search starts afresh.
+    if (!this.searchEnded) return
+    this.searchStartedAt = Date.now()
+    // A new search: what answered in the last one has no "answered in" time here.
+    this.answeredAt = {}
+  }
+
+  answeredLabel (tile: PrinterTile) {
+    if (!this.discoveryFirst || tile.entry.saved.length) return ''
+    return answeredLabel(this.answeredAt, tile.key, this.searchStartedAt)
+  }
+
   @Watch('page.found', { immediate: true })
   onDiscoveredCards (tiles: PrinterTile[], previous?: PrinterTile[]) {
+    this.answeredAt = recordAnswers(this.answeredAt, tiles, previous, this.searching || !this.searchEnded, Date.now())
     if (!this.v3) return
     if (!previous) {
       // Printers already there when the page opens are not "newly found".
@@ -684,10 +738,20 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     }, 1000)
   }
 
+  /**
+   * Find printer's Scan for printers (frames 2.1c, 2.14) runs here, on this page, so the notices the scan
+   * leaves ("found over Bluetooth", "still loading") show in this page's note as they always did. Called from
+   * the click's own call chain, which the Bluetooth chooser needs.
+   */
+  onScanFromFind () {
+    this.onScan().catch(() => {})
+  }
+
   /** The status chips: counts, and when the first print finishes (storyboard v3, frame 2.1). */
   get statusStrip (): StatusStripModel {
     const tiles = stripCandidateTiles(this.page.groups, this.page.other)
-    return buildStatusStrip(tiles)
+    // Frame 2.14: with nothing saved the chips count the printers that have answered.
+    return buildStatusStrip(this.discoveryFirst ? [...tiles, ...this.page.found] : tiles)
   }
 
   /** What the status strip filter keeps. */

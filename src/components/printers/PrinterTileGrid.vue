@@ -205,7 +205,7 @@
     <!-- Found nearby, not yours yet: hidden when nothing is found. -->
     <printers-section
       v-if="foundShown.length"
-      title="Other printers on your network"
+      :title="discovery ? 'Found on this network' : 'Other printers on your network'"
       :count="foundShown.length"
       data-tid="found"
     >
@@ -232,6 +232,18 @@
           v-bind="cardPropsFor(tile)"
           @action="$emit('card-action', tile, $event)"
         />
+        <div
+          v-if="discovery && searching"
+          class="listening"
+          data-tid="listening-slot"
+        >
+          <frame-icon
+            name="radar"
+            class="listening__icon"
+          />
+          <strong>Listening for more printers…</strong>
+          <span>Printers that are off, or on another network, won’t answer here.</span>
+        </div>
       </div>
       <found-list
         v-if="foundRows.length"
@@ -378,6 +390,10 @@ export default class PrinterTileGrid extends Vue {
   /** v3 home cards instead of tile cards, found "open" rows (Control's home only). */
   @Prop({ type: Boolean, default: false })
   readonly homeGrid!: boolean
+
+  /** The first discovery state (frame 2.14): nothing saved yet, printers answering. */
+  @Prop({ type: Boolean, default: false })
+  readonly discovery!: boolean
 
   @Prop({ type: Function, default: () => null })
   readonly cardPropsFor!: (tile: PrinterTile) => Record<string, unknown> | null
@@ -581,6 +597,25 @@ export default class PrinterTileGrid extends Vue {
     > * + * {
       border-top: 1px solid var(--m3d-border);
     }
+  }
+
+  // Frame 2.14: a dashed slot that keeps listening while printers answer.
+  .listening {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 160px;
+    padding: 16px;
+    border: 2px dashed var(--m3d-border-strong, var(--m3d-border));
+    border-radius: var(--m3d-radius-float);
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+    text-align: center;
+
+    strong { color: var(--m3d-text); font-size: 14px; font-weight: 600; }
+    &__icon { width: 36px; height: 36px; color: var(--m3d-accent); }
   }
 
   .ghost-card {
