@@ -50,8 +50,12 @@ describe('a trip the browser does not complete', () => {
   it('carries on signed out after 2 s, clears the pending trip and keeps the once-per-tab marker', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] })
     let done = false
+    const timeouts = vi.spyOn(window, 'setTimeout')
     const checking = checkCentralSession().then(() => { done = true })
-    await vi.waitFor(() => expect(sessionStorage.getItem(PENDING)).not.toBeNull())
+    // Until the give-up timer is set. (vi.waitFor would advance the fake clock while it polls, which eats into the 2 s.)
+    for (let i = 0; i < 200 && !timeouts.mock.calls.some(call => call[1] === SILENT_TRIP_GIVE_UP_MS); i++) await new Promise(resolve => setImmediate(resolve))
+    expect(timeouts.mock.calls.some(call => call[1] === SILENT_TRIP_GIVE_UP_MS)).toBe(true)
+    expect(sessionStorage.getItem(PENDING)).not.toBeNull()
     await vi.advanceTimersByTimeAsync(SILENT_TRIP_GIVE_UP_MS - 1)
     expect(done).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
