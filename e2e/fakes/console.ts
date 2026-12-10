@@ -158,6 +158,8 @@ export async function answerConsole (route: Route, state: ConsoleState) {
   if (shareGone && request.method() === 'DELETE') {
     const id = decodeURIComponent(shareGone[1])
     state.shares[id] = (state.shares[id] as Array<{ id: string }> | undefined)?.filter(x => x.id !== shareGone[2]) ?? []
+    // Leaving a share ends the account's access: the printer drops out of its list.
+    state.printers = state.printers.filter(p => !(p.id === id && p.share_id === shareGone[2]))
     return json(route, { ok: true })
   }
   const list = url.pathname.match(PRINTER_LIST)

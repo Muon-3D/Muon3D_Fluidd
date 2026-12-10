@@ -45,12 +45,23 @@
       :printer-key="tile.key"
     />
     <div class="hcard__meta">
-      <div class="hcard__title">
+      <div
+        class="hcard__title"
+        :class="{ 'hcard__title--shared': tile.sharedBy }"
+      >
         <h3 :title="tile.name">
           {{ tile.name }}
         </h3>
-        <tone-pill :tone="pill.tone"
-          data-tid="card-state-pill">
+        <span
+          v-if="tile.sharedBy"
+          class="hcard__badge"
+          data-tid="shared-badge"
+        >Shared with you</span>
+        <tone-pill
+          :tone="pill.tone"
+          class="hcard__pill"
+          data-tid="card-state-pill"
+        >
           {{ pill.label }}
         </tone-pill>
       </div>
@@ -86,8 +97,8 @@
         </span>
         <span
           data-tid="shared-by"
-          :title="`from ${tile.sharedBy}`"
-        >from {{ tile.sharedBy }}</span>
+          :title="sharedLine"
+        >{{ sharedLine }}</span>
       </div>
     </div>
     <span
@@ -285,17 +296,18 @@ async function leaveHomePrinter (tile: PrinterTile, confirm: Vue['$confirm']) {
   const shareId = printer && 'share_id' in printer ? printer.share_id : null
   if (!printer || typeof shareId !== 'string') return null
   const owner = tile.sharedBy || 'the owner'
-  const confirmed = await confirm(`You won't see it or be able to print on it until ${owner} shares it again.`, {
+  const confirmed = await confirm(`You stop seeing it. ${owner} can share it with you again.`, {
     title: `Leave ${tile.name}?`, buttonTrueText: 'Leave', danger: true
   })
   if (!confirmed) return null
   try {
     await accountApi.removeShare(printer.id, shareId)
-    await refreshPrinters()
-    return `You left ${tile.name}`
   } catch (error) {
     return error instanceof Error ? error.message : 'Could not leave this printer.'
   }
+  // The share is gone; a failed refresh only means the list updates on the next poll.
+  await refreshPrinters().catch(() => {})
+  return `You left ${tile.name}`
 }
 
 export interface HomeCardAction {
@@ -454,6 +466,12 @@ export default class HomeCard extends Vue {
     return this.tile.job?.file || this.tile.detail
   }
 
+  /** "Shared by <owner> · can print": the role is the account's on this printer. */
+  get sharedLine () {
+    const viewer = this.tile.entry.cloud?.role === 'viewer'
+    return `Shared by ${this.tile.sharedBy} · can ${viewer ? 'watch' : 'print'}`
+  }
+
   get sharerPhoto () {
     const sharer = this.tile.entry.cloud?.sharer
     return sharer && 'avatar_url' in sharer && typeof sharer.avatar_url === 'string'
@@ -570,6 +588,27 @@ export default class HomeCard extends Vue {
       text-overflow: ellipsis;
       white-space: nowrap;
     }
+  }
+
+  // A shared card: the name has its own line, so the badge and the state never push it.
+  .hcard__title--shared {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 2px 6px;
+
+    h3 { flex: 1 0 100%; }
+    .hcard__pill { margin-left: auto; }
+  }
+
+  .hcard__badge {
+    flex: none;
+    padding: 1px 8px;
+    border-radius: var(--m3d-radius-pill);
+    background: var(--m3d-accent-soft);
+    color: var(--m3d-accent);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
   }
 
   .hcard__detail {
