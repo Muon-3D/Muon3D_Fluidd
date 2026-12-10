@@ -15,7 +15,7 @@
  * Nobody is signed in. Runs at desktop 1440x900 and phone 390x844.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, useBluetoothNearby } from '../fixtures'
 import { NOT_PAIRED_HERE, OPEN_PRINTER, PANEL_CODE, PROTECTED_PRINTER, answerAtPrinter, pairEvents, setPairingGate, useNearbyPrinters, type NearbyFake } from '../fakes/blePair'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
@@ -24,7 +24,7 @@ async function nearby (page: Page, printer: NearbyFake, panel = false) {
   await useNearbyPrinters(page, printer, { advertise: true, panel })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
   await setPairingGate(page, true)
 }

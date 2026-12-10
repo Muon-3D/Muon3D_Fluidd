@@ -7,7 +7,7 @@
  * Chrome does (getDevices lists it). Nobody is signed in, so no account holds the printer.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, useBluetoothNearby } from '../fixtures'
 import { OPEN_PRINTER, pairEvents, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
 
 test.use({ signedIn: false, serviceWorkers: 'block' })
@@ -16,7 +16,7 @@ async function openOverBluetooth (page: Page) {
   await useNearbyPrinters(page, OPEN_PRINTER, { advertise: true })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
   await setPairingGate(page, true)
   await page.getByRole('button', { name: 'Pair over Bluetooth', exact: true }).click()

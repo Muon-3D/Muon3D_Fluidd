@@ -18,7 +18,7 @@
  * Control's own code does the rest. Runs at desktop 1440x900 and phone 390x844.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, useBluetoothNearby } from '../fixtures'
 import { COMPARE, NEW_PRINTER, NOT_PAIRED_HERE, PAIRED_BEFORE, PANEL_CODE, pairEvents, useNearbyPrinters, type NearbyFake } from '../fakes/blePair'
 
 // The page's service worker answers its fetches itself, past page.route.
@@ -39,7 +39,7 @@ async function lookNearby (page: Page, printer: NearbyFake, advertise = false) {
   await useNearbyPrinters(page, printer, { advertise })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await useBluetoothNearby(page)
   await expect.poll(async () => (await page.evaluate(() => (window as any).__bluetoothAsks)).length).toBe(1)
   if (!advertise) {
     // A chooser pick has no advertisement: the tile says Connect over Bluetooth, never Set it up (KAN-4828).

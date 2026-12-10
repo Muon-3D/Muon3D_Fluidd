@@ -301,15 +301,16 @@ describe('PrinterTileCard §1.6 card elements', () => {
 })
 
 describe('PrintersWelcome §1.6 empty state', () => {
-  it('renders the lattice art band and spec copy for adding or finding a printer', async () => {
+  // KAN-9484: the lattice band and "Add your first printer" became the first-run screen (frame 2.11); same intent, new tids.
+  it('renders the art and the ways to add a printer, and Add by address emits address', async () => {
     const w = shallowMount(PrintersWelcome, {
       propsData: { signedIn: false },
       stubs: { 'v-progress-circular': true, 'frame-icon': true }
     })
-    expect(w.find('[data-tid="welcome-lattice"]').exists()).toBe(true)
-    expect(w.find('[data-tid="add-first-printer"]').text()).toContain('Add your first printer')
-    expect(w.find('[data-tid="scan-printers"]').text()).toContain('Find printers on this network')
-    await w.find('[data-tid="add-first-printer"]').trigger('click')
+    expect(w.find('[data-tid="welcome-art"]').exists()).toBe(true)
+    expect(w.find('[data-tid="welcome-discovery"]').exists()).toBe(true)
+    expect(w.find('[data-tid="set-up-new-printer"]').text()).toContain('Set up a new printer')
+    await w.find('[data-tid="enter-address"]').trigger('click')
     expect(w.emitted('address')).toHaveLength(1)
   })
 })
