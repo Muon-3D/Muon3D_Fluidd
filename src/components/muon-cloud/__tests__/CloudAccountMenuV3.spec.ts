@@ -158,6 +158,16 @@ describe('rows with no backend yet are hidden (KAN-9519)', () => {
       cloud.state.account = null
     }
   })
+  it('writes the group captions in sentence case (frames 2.8/2.9)', () => {
+    const w = open()
+    const caps = w.findAll('.acct-menu__caps').wrappers.map(c => c.text())
+    expect(caps.length).toBeGreaterThan(0)
+    for (const text of caps) {
+      expect(text, text).not.toBe(text.toUpperCase())
+    }
+    expect(caps).toEqual(expect.arrayContaining(['Printers', 'Apps', 'Help']))
+    w.destroy()
+  })
   it('can be switched back on', () => {
     expect(printerRowVisible('remote', 'inert', false)).toBe(true)
     expect(printerRowVisible('remote', 'locked')).toBe(false)

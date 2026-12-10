@@ -353,7 +353,7 @@
         :card-props-for="cardPropsFor"
         :control-busy="controlBusy"
         :mobile="isMobileViewport"
-        :actions-for="actionsFor"
+        :actions-for="cardActionsFor"
         :found-actions-for="foundActionsFor"
         :offline-actions-for="offlineActionsFor"
         :connect-steps="connectSteps"
@@ -371,7 +371,7 @@
         @card-action="onCardAction"
         @quick-action="onQuickAction"
         @sign-in="accountDialog = true"
-        @action="onAction"
+        @action="onListAction"
         @found-action="onFoundRow"
         @found-cancel="onFoundCancel"
         @open-foreign="openForeign"
@@ -527,9 +527,15 @@
       @pick="onPickFound"
       @saved="refreshForeignPrinters"
     />
+    <printer-share-flow
+      ref="shareFlow"
+      :account="account"
+      @sign-in="accountDialog = true"
+    />
     <cloud-account-dialog
       v-if="accountDialog"
-      v-model="accountDialog"
+      :value="accountDialog"
+      @input="onAccountDialog"
       @signed-in="onSignedIn"
     />
     <link-printer-dialog
@@ -559,6 +565,7 @@
 <script lang="ts">
 import { visibleInterval } from '@/util/visible-interval'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import PrinterShareFlow from '@/components/share/PrinterShareFlow.vue'
 import PrintersPageMixin from '@/mixins/printers-page'
 import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
@@ -566,7 +573,7 @@ import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-
 import { discoverPrinters, discoveryState, lanAddresses, lanFetch, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
 import { jobPicture } from '@/services/printers-page/pictures'
-import { savedUpdates, type DirectoryEntry } from '@/services/muon-cloud/directory'
+import { savedUpdates, type CardAction, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
 import { printerHomePath, foreignSlugForId, activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
@@ -641,6 +648,7 @@ function readView (): View {
   components: {
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
     CloudAccountDialog,
+    PrinterShareFlow,
     LinkPrinterDialog,
     BluetoothSetupDialog: () => import('@/components/muon-ble/BluetoothSetupDialog.vue'),
     AccessRequestDialog,
@@ -1225,6 +1233,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
    */
   benchActions (tile: PrinterTile): BenchAction[] {
     const actions: BenchAction[] = [{ id: 'open', label: 'Open' }]
+    if (this.canShare(tile.entry)) actions.push({ id: 'share', label: 'Share…' })
     if (tile.entry.active && tile.state === 'printing') actions.push({ id: 'pause', label: 'Pause', disabled: this.controlBusy })
     else if (tile.entry.active && tile.state === 'paused') actions.push({ id: 'resume', label: 'Resume', disabled: this.controlBusy })
     if (tile.state === 'offline') {
@@ -1235,7 +1244,40 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return actions
   }
 
+  /** The card's menu: the mixin's actions, then Share for a printer the person may share (or, signed out, may be asked to sign in for). */
+  cardActionsFor (entry: DirectoryEntry): CardAction[] {
+    const actions = this.actionsFor(entry)
+    if (!this.canShare(entry)) return actions
+    const at = actions.findIndex(a => a.id === 'remove')
+    const share: CardAction = { id: 'share', label: 'Share…', icon: '$printerAccess' }
+    return at < 0 ? [...actions, share] : [...actions.slice(0, at), share, ...actions.slice(at)]
+  }
+
+  canShare (entry: DirectoryEntry): boolean {
+    if (entry.section === 'found' || entry.section === 'foreign') return false
+    if (!this.account) return true
+    return !!entry.cloud && !entry.cloud.shared
+  }
+
+  /** The sign-in closed without an account. */
+  onAccountDialog (open: boolean) {
+    this.accountDialog = open
+    if (!open && !this.account) (this.$refs.shareFlow as PrinterShareFlow | undefined)?.cancelSignIn()
+  }
+
+  /** Share from a card or row (frame 2.7): the share drawer, or the account-needed sheet when signed out. */
+  startShare (entry: DirectoryEntry) {
+    return (this.$refs.shareFlow as PrinterShareFlow).start(entry)
+  }
+
+  /** The list rows' menu: Share opens the share drawer; every other action is the mixin's. */
+  onListAction (entry: DirectoryEntry, id: string) {
+    if (id === 'share') return this.startShare(entry)
+    return this.onAction(entry, id)
+  }
+
   onBenchAction (tile: PrinterTile, id: string) {
+    if (id === 'share') return this.startShare(tile.entry)
     if (id === 'open') return this.openEntry(tile.entry)
     if (id === 'pause') return this.control(this.pausePrint)
     if (id === 'resume') return this.control(this.resumePrint)

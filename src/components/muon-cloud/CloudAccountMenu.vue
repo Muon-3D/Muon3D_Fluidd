@@ -1,16 +1,20 @@
 <template>
   <div class="muon-account">
     <!-- No Muon3D service reachable (a printer's hotspot has no internet): its sign-in could only fail. -->
-    <app-btn
-      v-if="!account && !printerUser && cloudReachable"
-      small
-      outlined
-      class="muon-account__sign-in"
-      data-tid="topbar-sign-in"
-      @click="dialog = true"
-    >
-      Sign in
-    </app-btn>
+    <template v-if="!account && !printerUser && cloudReachable">
+      <!-- Storyboard v3 (2.8): a filled Sign in; the signed-out ... menu is further down. -->
+      <app-btn
+        small
+        :outlined="!v3"
+        :color="v3 ? 'primary' : undefined"
+        class="muon-account__sign-in"
+        :class="{ 'muon-account__sign-in--filled': v3 }"
+        data-tid="topbar-sign-in"
+        @click="dialog = true"
+      >
+        Sign in
+      </app-btn>
+    </template>
 
     <v-menu
       v-else-if="account || printerUser"
@@ -351,6 +355,7 @@
 
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
+import { controlHomeV3 } from '@/services/flags'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudBaseUrl } from '@/services/muon-cloud/api'
 import { ACCOUNTS_ORIGIN } from '@/services/muon-cloud/accounts'
@@ -396,6 +401,11 @@ export default class CloudAccountMenu extends Vue {
   menu = false
   passwordDialog = false
   helpUrl = Globals.DOCS_ROOT
+
+  /** Storyboard v3: Control's own (hosted) pages. */
+  get v3 (): boolean {
+    return controlHomeV3(this.$store.getters['config/getHostConfig'])
+  }
 
   /** Not the console's page: passkeys, its cookie and the Library's CORS don't reach here. */
   get printerPage (): boolean {
@@ -577,9 +587,23 @@ export default class CloudAccountMenu extends Vue {
     height: 40px;
     border-radius: 50%;
     color: var(--m3d-text-muted);
+    transition: color 0.12s ease;
 
+    // A bare glyph at rest (frames 2.8/2.9): the 40px box stays as the hit area and focus ring only.
     &:hover {
-      background: var(--m3d-hover);
+      color: var(--m3d-text);
+    }
+  }
+
+  // Light theme: white label on the plain accent is 4.29:1 (WCAG AA wants 4.5), so the filled Sign in takes a
+  // slightly darker teal (about 5.4:1). Scoped here only: the theme's primary and every token stay as they are.
+  // The state overlay is black, so hover and focus only get darker and keep the contrast. (Dark theme: dark label.)
+  .v-application.theme--light .muon-account__sign-in--filled.v-btn.primary {
+    background-color: color-mix(in srgb, var(--m3d-accent) 86%, black) !important;
+    border-color: transparent !important;
+
+    &::before {
+      background-color: #000;
     }
   }
 
@@ -605,7 +629,7 @@ export default class CloudAccountMenu extends Vue {
 <style lang="scss">
   // Global: the menu mounts outside the header.
   .muon-account__menu {
-    border-radius: 12px !important;
+    border-radius: var(--m3d-radius-float, 14px) !important;
     background: var(--m3d-surface) !important;
     box-shadow: var(--m3d-shadow-float, 0 8px 24px rgb(0 0 0 / 45%)), 0 0 0 1px var(--m3d-border-strong) !important;
   }
@@ -667,7 +691,7 @@ export default class CloudAccountMenu extends Vue {
     flex-direction: column;
     margin-bottom: 6px;
     overflow: hidden;
-    border-radius: 10px;
+    border-radius: 16px;
     background: var(--m3d-surface-2);
   }
 
@@ -715,7 +739,7 @@ export default class CloudAccountMenu extends Vue {
     align-items: center;
     gap: 12px;
     width: 100%;
-    min-height: 40px;
+    min-height: 32px;
     padding: 0 12px;
     border: 0;
     border-radius: 8px;
@@ -736,6 +760,13 @@ export default class CloudAccountMenu extends Vue {
     &:focus-visible {
       background: var(--m3d-surface-2);
       outline: none;
+    }
+  }
+
+  // Frame rows are on a 32px pitch; phones keep the 40px touch target.
+  @media (pointer: coarse), (max-width: 599px) {
+    .acct-menu__item {
+      min-height: 40px;
     }
   }
 
@@ -770,11 +801,9 @@ export default class CloudAccountMenu extends Vue {
 
   .acct-menu__caps {
     padding: 8px 12px 4px;
-    color: var(--m3d-text-subtle);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    color: var(--m3d-text-muted);
+    font-size: 12px;
+    font-weight: 500;
   }
 
   .acct-menu__note {
