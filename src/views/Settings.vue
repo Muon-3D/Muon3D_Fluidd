@@ -128,7 +128,6 @@
           <auth-settings v-if="shows('auth') && cards.auth" />
           <security-settings v-if="shows('security')" />
           <software-settings v-if="shows('versions')" />
-          <camera-settings v-if="shows('camera')" />
           <preset-settings v-if="shows('presets')" />
           <macro-panel v-if="shows('macros')" />
           <timelapse-settings v-if="shows('timelapse')" />
@@ -146,18 +145,17 @@
 </template>
 
 <script lang="ts">
-import { Component, Mixins } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import BrowserMixin from '@/mixins/browser'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
-import { MOVED_TO_ACCOUNT, SECTION_COMPONENTS, accessCards, type AccessCards, searchSettingsSections, settingsSectionFor, visibleSettingsSections, type SettingsSection } from '@/services/settings/sections'
+import { MOVED_TO_ACCOUNT, REMOVED_SECTION_REDIRECTS, SECTION_COMPONENTS, accessCards, type AccessCards, searchSettingsSections, settingsSectionFor, visibleSettingsSections, type SettingsSection } from '@/services/settings/sections'
 import { printerNameParts } from '@/util/printer-name'
 
 import MacroPanel from '@/components/settings/macros/MacroPanel.vue'
 import GeneralSettings from '@/components/settings/GeneralSettings.vue'
 import PresetSettings from '@/components/settings/presets/PresetSettings.vue'
-import CameraSettings from '@/components/settings/cameras/CameraSettings.vue'
 import ToolheadSettings from '@/components/settings/ToolheadSettings.vue'
 import SoftwareSettings from '@/components/settings/SoftwareSettings.vue'
 import SecuritySettings from '@/components/settings/SecuritySettings.vue'
@@ -197,7 +195,6 @@ const countOrNone = (count: number) => count ? String(count) : 'none'
     MacroPanel,
     GeneralSettings,
     PresetSettings,
-    CameraSettings,
     ToolheadSettings,
     SoftwareSettings,
     SecuritySettings,
@@ -213,6 +210,14 @@ export default class Settings extends Mixins(StateMixin, BrowserMixin) {
     // Settings › Library moved to the account (KAN-532): an old address goes there.
     const moved = MOVED_TO_ACCOUNT[this.$route.hash.replace(/^#/, '')]
     if (moved) this.$router.replace(scopedPath(moved, activeSlug())).catch(() => {})
+    this.redirectRemovedSection()
+  }
+
+  /** The Cameras section is gone (KAN-9232): an old `#camera` address opens the camera page's settings, also from another section of Settings. */
+  @Watch('$route.hash')
+  redirectRemovedSection () {
+    const redirect = REMOVED_SECTION_REDIRECTS[this.$route.hash.replace(/^#/, '')]
+    if (redirect) this.$router.replace({ path: scopedPath(redirect.path, activeSlug()), query: redirect.query }).catch(() => {})
   }
 
   mounted () {
@@ -312,7 +317,7 @@ export default class Settings extends Mixins(StateMixin, BrowserMixin) {
     return Object.keys(info).filter(name => hasUpdate(name)).length
   }
 
-  /** What's beside a section's name: the printer's name, how many cameras, whether it's up to date. */
+  /** What's beside a section's name: the printer's name, whether it's up to date. */
   hintOf (section: SettingsSection): string {
     switch (section.id) {
       case 'general':
@@ -325,8 +330,6 @@ export default class Settings extends Mixins(StateMixin, BrowserMixin) {
         if (!this.updateCount) return 'up to date'
         return this.updateCount === 1 ? '1 update' : `${this.updateCount} updates`
       }
-      case 'cameras':
-        return countOrNone((this.$store.getters['webcams/getWebcams'] as unknown[]).length)
       case 'materials':
         return countOrNone((this.$store.getters['config/getTempPresets'] as unknown[]).length)
       case 'macros':

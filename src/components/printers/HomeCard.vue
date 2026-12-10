@@ -49,10 +49,18 @@
         <h3 :title="tile.name">
           {{ tile.name }}
         </h3>
-        <tone-pill :tone="pill.tone"
-          data-tid="card-state-pill">
+        <tone-pill
+          :tone="pill.tone"
+          data-tid="card-state-pill"
+        >
           {{ pill.label }}
         </tone-pill>
+        <span
+          v-if="tile.remote"
+          class="hcard__cloud"
+          title="Reached through Muon3D"
+          data-tid="cloud-badge"
+        >Cloud</span>
       </div>
       <div
         class="hcard__detail"
@@ -89,6 +97,15 @@
           :title="`from ${tile.sharedBy}`"
         >from {{ tile.sharedBy }}</span>
       </div>
+      <heat-stripes
+        class="hcard__heat"
+        :nozzle="nozzleTemp"
+        :plate="plateTemp"
+      />
+      <shared-with-row
+        :printer-id="tile.entry.cloud?.id"
+        :owner="ownsCloudPrinter"
+      />
     </div>
     <span
       v-if="secondsLeft !== null"
@@ -144,9 +161,11 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
+import HeatStripes from './HeatStripes.vue'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
+import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
 import type { HomeCardMenuAction, HomeCardMenuActionId, HomeCardMenuContext } from './home-card-menu'
@@ -305,7 +324,7 @@ export interface HomeCardAction {
 
 type CardActionHandlers = Pick<Printers,
   '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
-  'openAccess' | 'control' | 'pausePrint' | 'resumePrint' | 'moveToGroup' | 'remove'>
+  'openAccess' | 'control' | 'pausePrint' | 'resumePrint' | 'moveToGroup' | 'remove' | 'startShare'>
 
 /** The printer's access panel. An unopened printer is opened like a card click first; `openAccess` would hold the LAN route. */
 async function openAccessPanel (view: CardActionHandlers, entry: DirectoryEntry) {
@@ -338,7 +357,9 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
       else if (!view.account) view.accountDialog = true
       return
     case 'share':
-      if (!view.account) { view.accountDialog = true; return }
+      // Frame 2.7: an account printer opens the share drawer; signed out, the account-needed sheet leads to sign-in.
+      // Any other printer keeps showing its access panel, as before.
+      if (!view.account || (entry.section === 'cloud' && entry.cloud && !entry.cloud.shared)) return view.startShare(entry)
       return openAccessPanel(view, entry)
     // Neither Connection nor Details connects on its own terms: an unopened printer opens the way a click on
     // the card does (Auto), and only then is its access panel shown. Connect locally is its own row.
@@ -367,9 +388,11 @@ let nextDescriptionId = 0
 
 @Component({
   components: {
+    HeatStripes,
     HomeCardMenu,
     PrinterStill,
     RouteIcons,
+    SharedWithRow,
     TimerPill,
     TonePill,
     RenamePrinterDialog: () => import('./RenamePrinterDialog.vue'),
@@ -434,8 +457,25 @@ export default class HomeCard extends Vue {
     return this.printing ? this.tile.job?.progress ?? null : null
   }
 
+  /** A printer this signed-in account linked (not a share to it): only its owner sees who it is shared with. */
+  get ownsCloudPrinter () {
+    const cloud = this.tile.entry.cloud
+    return this.menuContext.signedIn && !!cloud && !cloud.shared && !this.tile.sharedBy
+  }
+
   get connecting () {
     return this.busy || (!this.offline && !this.noAccess && ['connecting', 'reconnecting'].includes(this.tile.state))
+  }
+
+  /** The heater readings the stripes show; an offline or no-access card has none, so its tracks stay empty. */
+  get nozzleTemp (): number | null {
+    if (this.offline || this.noAccess || this.tile.state === 'offline') return null
+    return this.tile.temps?.nozzle ?? this.tile.job?.nozzle ?? null
+  }
+
+  get plateTemp (): number | null {
+    if (this.offline || this.noAccess || this.tile.state === 'offline') return null
+    return this.tile.temps?.bed ?? this.tile.job?.bed ?? null
   }
 
   get pill (): { label: string, tone: TileTone } {
@@ -555,6 +595,16 @@ export default class HomeCard extends Vue {
 
   .hcard__meta { padding: 0 8px; }
 
+  .hcard__cloud {
+    flex: none;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--m3d-fill);
+    color: var(--m3d-text-muted);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
   .hcard__title {
     display: flex;
     align-items: center;
@@ -631,12 +681,14 @@ export default class HomeCard extends Vue {
   }
 
   .hcard:hover .hcard__more, .hcard:focus-within .hcard__more, .hcard--menu .hcard__more { opacity: 1; }
+  .hcard:hover :deep(.heat__temps), .hcard:focus-within :deep(.heat__temps), .hcard--menu :deep(.heat__temps) { opacity: 1; }
   .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer { right: 56px; }
   .hcard--menu .hcard__more { box-shadow: 0 0 0 1.5px var(--m3d-accent); }
 
   @media (hover: none) {
     .hcard__more { opacity: 1; }
     .hcard__timer { right: 56px; }
+    .hcard :deep(.heat__temps) { opacity: 1; }
   }
 
   @media (prefers-reduced-motion: reduce) {

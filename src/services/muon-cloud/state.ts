@@ -33,6 +33,7 @@ import { announceAccount, confirmedAccountId, confirmToken, currentAccount, iden
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 import { deletionState } from './deletion'
 import { forgetOwnAvatar } from '@/services/account/avatar'
+import { forgetSharedWith } from '@/services/sharing/shared-with-cache'
 import { bluetoothCarrying, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
@@ -609,6 +610,7 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   confirmToken(null)
   stopReconcileRetry()
   forgetOwnAvatar()
+  forgetSharedWith()
   forgetSecureReach()
   stopPolling()
   sessionAbort.abort()

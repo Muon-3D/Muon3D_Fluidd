@@ -6,6 +6,8 @@ import { PRINTER_PAGE_PATHS } from '../printerPagePaths'
 import {
   PAGE_KEYS,
   SECTIONS,
+  cameraAccessOf,
+  isCameraOwner,
   sectionForKey,
   sectionOf,
   sectionPath,
@@ -79,6 +81,34 @@ describe("a printer's sections", () => {
     expect(vm.sections.map((s: any) => s.id)).toEqual(['overview', 'jobs', 'slice', 'camera'])
     expect(vm.pagesOf(overview).map((p: any) => p.path)).toEqual(['/'])
     wrapper.destroy()
+  })
+
+  it('counts as owner by the camera rule: not locked, server.info loaded, and protection absent or its status known', () => {
+    const known = { loaded: true, hasProtection: true, status: { level: 'open' } }
+    expect(isCameraOwner(false, { loaded: true, hasProtection: false, status: null })).toBe(true)
+    expect(isCameraOwner(false, known)).toBe(true)
+    // Fails closed: server.info not loaded, or protection's status not here yet.
+    expect(isCameraOwner(false, { loaded: false, hasProtection: false, status: null })).toBe(false)
+    expect(isCameraOwner(false, { loaded: true, hasProtection: true, status: null })).toBe(false)
+    expect(isCameraOwner(true, known)).toBe(false)
+  })
+
+  it('reads access from the store: info not loaded is not an owner', () => {
+    const store = (isMuon: boolean | null, components: string[], status: unknown = null) => ({
+      getters: { 'server/isMuonPrinter': isMuon, 'server/componentSupport': (c: string) => components.includes(c) },
+      state: { protection: { supported: components.includes('muon_protection') ? true : null, status } }
+    })
+    expect(isCameraOwner(false, cameraAccessOf(store(null, [])))).toBe(false)
+    expect(isCameraOwner(false, cameraAccessOf(store(false, ['file_manager'])))).toBe(true)
+    expect(isCameraOwner(false, cameraAccessOf(store(true, ['muon_protection'])))).toBe(false)
+    expect(isCameraOwner(false, cameraAccessOf(store(true, ['muon_protection'], { level: 'protected' })))).toBe(true)
+  })
+
+  it('shows Camera to the owner with no camera, and to anyone else only when there is one (KAN-9232)', () => {
+    expect(ids({ ...simple, owner: true })).toContain('camera')
+    expect(ids({ ...simple, owner: false })).not.toContain('camera')
+    expect(ids(simple)).not.toContain('camera')
+    expect(ids({ ...everything, owner: false })).toContain('camera')
   })
 
   it("go to the first camera's own page", () => {
