@@ -364,11 +364,20 @@ export class IrohPrinter implements ManagedIrohRelay {
 
   get closed () { return this.ended }
 
-  constructor (printer: WasmPrinter) {
+  /** False for a session on this network over WebTransport: no radio carries it, so no Bluetooth state applies (KAN-9628). */
+  private readonly radio: boolean
+
+  constructor (printer: WasmPrinter, options: { radio?: boolean } = {}) {
     this.printer = printer
+    this.radio = options.radio !== false
+  }
+
+  private carryingBluetooth (): boolean {
+    return this.radio && bluetoothCarrying(this.printer.printerId())
   }
 
   private assertRoute () {
+    if (!this.radio) return
     const dropped = bluetoothDropped(this.printer.printerId())
     if (dropped) throw new Error(`Bluetooth dropped: ${dropped} Reconnect, or choose how to connect.`)
   }
@@ -379,7 +388,7 @@ export class IrohPrinter implements ManagedIrohRelay {
     if (signal?.aborted) throw abortError(signal)
     const method = (init?.method ?? 'GET').toUpperCase()
     const upload = method === 'POST' && path.split('?')[0] === '/server/files/upload'
-    if (upload && bluetoothCarrying(this.printer.printerId())) assertBluetoothUploadSize(init?.body)
+    if (upload && this.carryingBluetooth()) assertBluetoothUploadSize(init?.body)
     const headers: string[] = []
     const source = new Headers(init?.headers ?? {})
     source.forEach((value, name) => {
@@ -411,7 +420,7 @@ export class IrohPrinter implements ManagedIrohRelay {
     }
     // Aborted while the body was read: nothing is sent.
     if (signal?.aborted) throw abortError(signal)
-    const overBluetooth = upload && bluetoothCarrying(this.printer.printerId())
+    const overBluetooth = upload && this.carryingBluetooth()
     if (overBluetooth) assertBluetoothUploadSize(init?.body, body.length)
     if (overBluetooth) {
       const size = bluetoothUploadFileSize(init?.body, body.length)
@@ -504,7 +513,7 @@ export async function webTransportAvailable (): Promise<boolean> {
 export async function dialWebTransport (url: string, certHashes: string[], printerId: string): Promise<ManagedIrohRelay> {
   const session = (await loadWasm()).PrinterSession
   if (typeof session?.connectWebTransport !== 'function') throw new Error('wt: unsupported')
-  return new IrohPrinter(await session.connectWebTransport(url, certHashes, printerId))
+  return new IrohPrinter(await session.connectWebTransport(url, certHashes, printerId), { radio: false })
 }
 
 /** Fluidd's `ManagedIrohEndpoint`: dials the printer the handoff names. */

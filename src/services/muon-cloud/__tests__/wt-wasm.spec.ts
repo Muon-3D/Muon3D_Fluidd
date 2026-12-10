@@ -7,6 +7,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { dialWebTransport, webTransportAvailable } from '../iroh'
 
+// An old Bluetooth drop is recorded for the printer the whole time (see the last test).
+const link = vi.hoisted(() => ({ dropped: null as string | null }))
+vi.mock('@/services/muon-ble/link', async (orig) => ({ ...(await orig<object>()), bluetoothDropped: () => link.dropped }))
+
 const wasm = vi.hoisted(() => ({ session: undefined as undefined | { connectWebTransport?: (...a: unknown[]) => Promise<unknown> } }))
 vi.mock('../vendor/muon-link-web/8d40fca/muon_link_web.js', () => ({
   default: vi.fn(async () => {}),
@@ -14,7 +18,7 @@ vi.mock('../vendor/muon-link-web/8d40fca/muon_link_web.js', () => ({
   MuonEndpoint: { create: vi.fn() }
 }))
 
-beforeEach(() => { wasm.session = undefined })
+beforeEach(() => { wasm.session = undefined; link.dropped = null })
 afterEach(() => { delete (window as any).WebTransport })
 
 describe('webTransportAvailable', () => {
@@ -54,5 +58,20 @@ describe('dialWebTransport', () => {
     expect(printer.fetch).toHaveBeenCalledWith('GET', '/server/info', [], expect.any(Uint8Array))
     relay.close()
     expect(printer.close).toHaveBeenCalled()
+  })
+
+  it('is not refused for an old Bluetooth drop recorded for that printer', async () => {
+    link.dropped = 'the link went away'
+    const printer = {
+      printerId: () => 'p1',
+      fetch: vi.fn(async () => ({ status: 200, headers: [], body: new Uint8Array() })),
+      openWebSocket: vi.fn(async () => ({ next: () => new Promise(() => {}), send: vi.fn(), close: vi.fn() })),
+      close: vi.fn()
+    }
+    wasm.session = { connectWebTransport: vi.fn(async () => printer) }
+    const relay = await dialWebTransport('https://192.168.1.20:7128/muon/wt/1', ['h'], 'p1')
+    expect((await relay.fetch('/server/info')).status).toBe(200)
+    await relay.openWebSocket('/websocket')
+    expect(printer.openWebSocket).toHaveBeenCalled()
   })
 })
