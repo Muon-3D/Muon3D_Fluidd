@@ -22,6 +22,12 @@
         <span class="hrow__id">
           <b :title="tile.name">{{ tile.name }}</b>
           <span
+            v-if="tile.sharedBy"
+            class="tile__detail"
+            data-tid="shared-by"
+            :title="`from ${tile.sharedBy}`"
+          >from {{ tile.sharedBy }}</span>
+          <span
             class="tile__detail"
             data-tid="card-detail"
             :title="routeDetail"

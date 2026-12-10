@@ -112,7 +112,10 @@ test.describe('signed in', () => {
     for (const view of ['grid', 'list']) {
       await page.getByTestId(`view-${view}`).click()
       await expect(page.getByTestId(`view-${view}`)).toHaveAttribute('aria-pressed', 'true')
-      const elder = page.getByTestId('group-shared').getByTestId('printer-tile-cloud:p-elder')
+      // The list is one table with no group sections (frame 2.10): the row is found by its own id.
+      const elder = view === 'list'
+        ? page.getByTestId('printer-tile-cloud:p-elder')
+        : page.getByTestId('group-shared').getByTestId('printer-tile-cloud:p-elder')
       await expect(elder.getByTestId('shared-by')).toHaveText('from Mara')
       await expect(page.getByTestId('shared-by')).toHaveCount(1)
     }

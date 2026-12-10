@@ -66,6 +66,12 @@ describe('HomeListRow (frame 2.10)', () => {
     expect(mountRow(tile('ready'), { busy: true }).find('.tile__detail').text()).toBe('Connecting…')
   })
 
+  it('a printer shared with you says from whom, under its name', () => {
+    const shared = mountRow(tile('ready', { sharedBy: 'Mara' })).find('[data-tid="shared-by"]')
+    expect(shared.text()).toBe('from Mara')
+    expect(mountRow(tile('ready')).find('[data-tid="shared-by"]').exists()).toBe(false)
+  })
+
   it('an offline row says Offline and when it was last seen, and shows no time left', () => {
     const w = mountRow(tile('offline', { job: printingJob }))
     expect(w.find('.tone-pill').text()).toBe('Offline')
