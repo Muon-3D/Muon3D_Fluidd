@@ -16,6 +16,8 @@ const routes: RouteConfig[] = [
   // TODO(E02-T26): Register SignInFinish here when /signin/finish can complete provider sign-in.
   // KAN-9601: the mailed link (`#token=`) and the six-digit code both land here.
   { path: '/reset-password', name: 'ResetPassword', component: () => import('./views/ResetPassword.vue') },
+  // KAN-9663: the mailed address-confirmation link (moved here from Control's /account/verify-email).
+  { path: '/verify-email', name: 'VerifyEmail', component: () => import('./views/VerifyEmail.vue') },
   { path: '/signup', name: 'SignUp', component: () => import('./views/SignUp.vue') },
   {
     path: '/signup/verify',
