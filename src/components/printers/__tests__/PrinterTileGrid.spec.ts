@@ -597,3 +597,46 @@ describe('PrinterTileGrid', () => {
     expect(pickW.emitted('drop')).toBeUndefined()
   })
 })
+
+describe('PrinterTileGrid new printers (KAN-9303, frame 2.22a)', () => {
+  const HomeCardStub = { props: { tile: { type: Object, default: null } }, render (this: Vue & { tile: PrinterTile | null }, h: CreateElement) { return h('div', { class: 'card-stub', attrs: { 'data-key': this.tile?.key } }) } }
+  const FoundListStub = { props: { tiles: { type: Array, default: () => [] } }, render (this: Vue & { tiles: PrinterTile[] }, h: CreateElement) { return h('div', { class: 'found-list-stub', attrs: { 'data-keys': this.tiles.map(tile => tile.key).join(',') } }) } }
+  const fresh = makeTile('found:n', 'New printer', 'new', { setupId: '4f2a' })
+  const other = makeTile('found:o', 'Other printer', 'nearby')
+  const bench = makeGroup('g1', 'Workshop', [makeTile('cloud:a', 'Workshop M1')])
+
+  const mountGrid = (homeGrid: boolean) => mount(PrinterTileGrid, {
+    propsData: { page: makePage({ groups: [bench], found: [fresh, other] }), homeGrid, cardPropsFor: (tile: PrinterTile) => ({ tile }) },
+    stubs: { ...STUBS, HomeCard: HomeCardStub, 'home-card': HomeCardStub, 'found-list': FoundListStub, 'printers-section': SlotStub, 'printer-tile-card': true }
+  })
+
+  it('lists a new printer as a card in its own group above the benches, and not again in the found list', () => {
+    const w = mountGrid(true)
+    const html = w.html()
+    expect(w.find('[data-tid="new-printers"]').exists()).toBe(true)
+    expect(w.find('[data-tid="new-printers"] .card-stub').attributes('data-key')).toBe('found:n')
+    expect(html.indexOf('data-tid="new-printers"')).toBeLessThan(html.indexOf('data-tid="group-g1"'))
+    expect(w.get('.found-list-stub').attributes('data-keys')).toBe('found:o')
+  })
+
+  it('while searching with only New cards, keeps the found section with its spinner and no 0 count', () => {
+    const w = mount(PrinterTileGrid, {
+      propsData: { page: makePage({ groups: [bench], found: [fresh] }), homeGrid: true, searching: true, cardPropsFor: (tile: PrinterTile) => ({ tile }) },
+      stubs: { ...STUBS, HomeCard: HomeCardStub, 'home-card': HomeCardStub, 'found-list': FoundListStub, 'printer-tile-card': true }
+    })
+    const found = w.get('[data-tid="found"]')
+    expect(found.find('.printers__looking').exists()).toBe(true)
+    expect(found.find('[data-tid="section-count"]').exists()).toBe(false)
+    expect(w.find('[data-tid="found"] .found-list-stub').exists()).toBe(false)
+    const quiet = mount(PrinterTileGrid, {
+      propsData: { page: makePage({ groups: [bench], found: [fresh] }), homeGrid: true, searching: false, cardPropsFor: (tile: PrinterTile) => ({ tile }) },
+      stubs: { ...STUBS, HomeCard: HomeCardStub, 'home-card': HomeCardStub, 'found-list': FoundListStub, 'printer-tile-card': true }
+    })
+    expect(quiet.find('[data-tid="found"]').exists()).toBe(false)
+  })
+
+  it('has no New group without a new printer, or without the v3 cards', () => {
+    expect(mount(PrinterTileGrid, { propsData: { page: makePage({ groups: [bench] }), homeGrid: true, cardPropsFor: () => null }, stubs: { ...STUBS, 'home-card': HomeCardStub, 'printers-section': SlotStub, 'printer-tile-card': true } }).find('[data-tid="new-printers"]').exists()).toBe(false)
+    expect(mountGrid(false).find('[data-tid="new-printers"]').exists()).toBe(false)
+  })
+})

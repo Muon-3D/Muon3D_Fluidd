@@ -89,7 +89,7 @@
         @address="instanceDialogOpen = true"
       />
       <printers-status-strip
-        v-if="page.counts.printers > 0 || discoveryFirst"
+        v-if="stripShown"
         v-model="statusFilter"
         :items="statusStrip.items"
       />
@@ -338,6 +338,7 @@ import { printerHomePath, foreignSlugForId, activeSlug } from '@/services/printe
 import { scopedPath } from '@/router/printerPagePaths'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
 import {
+  isNewCard,
   type PrinterTile,
   type TileGroup
 } from '@/services/printers-page/model'
@@ -345,6 +346,7 @@ import {
   buildStatusStrip,
   matchesStatusFilter,
   parseViewQuery,
+  showStatusStrip,
   stripCandidateTiles,
   viewToQuery,
   type GridFilter,
@@ -623,7 +625,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   /** The saved printers in the order shown (each group's, offline ones in their own group), then found ones. Card order also determines which stills load eagerly. */
   get cardTiles (): PrinterTile[] {
-    return [...this.shownGroups.flatMap(group => this.groupTiles[group.id]), ...this.foundCards]
+    return [...this.newCards, ...this.shownGroups.flatMap(group => this.groupTiles[group.id]), ...this.foundCards]
   }
 
   get cardModels () {
@@ -749,9 +751,14 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   /** The status chips: counts, and when the first print finishes (storyboard v3, frame 2.1). */
   get statusStrip (): StatusStripModel {
-    const tiles = stripCandidateTiles(this.page.groups, this.page.other)
+    const tiles = stripCandidateTiles(this.page.groups, this.page.other, this.page.found)
     // Frame 2.14: with nothing saved the chips count the printers that have answered.
-    return buildStatusStrip(this.discoveryFirst ? [...tiles, ...this.page.found] : tiles)
+    return buildStatusStrip(this.discoveryFirst ? [...tiles, ...this.page.found.filter(tile => !tiles.includes(tile))] : tiles)
+  }
+
+  get stripShown (): boolean {
+    const tiles = stripCandidateTiles(this.page.groups, this.page.other, this.page.found)
+    return showStatusStrip(this.page.counts.printers, this.discoveryFirst, this.discoveryFirst ? [...tiles, ...this.page.found.filter(tile => !tiles.includes(tile))] : tiles)
   }
 
   /** What the status strip filter keeps. */
@@ -802,6 +809,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   get foundShown (): PrinterTile[] {
     return this.page.found.filter(t => this.matches(t))
+  }
+
+  /** Printers nobody has set up: shown as "New" cards above the benches (KAN-9303). */
+  get newCards (): PrinterTile[] {
+    // The same condition as the grid's: v3 cards on, and not a pick list.
+    return this.homeGrid && !!this.homeCards ? this.foundShown.filter(isNewCard) : []
   }
 
   get foundCards (): PrinterTile[] {

@@ -1,7 +1,7 @@
 import { shortDuration } from '@/util/short-duration'
-import type { PrinterTile, TileGroup, TileJob, TileTone } from './model'
+import { isNewCard, type PrinterTile, type TileGroup, type TileJob, type TileTone } from './model'
 
-export type GridFilter = 'all' | 'printing' | 'attention' | 'idle' | 'offline'
+export type GridFilter = 'all' | 'printing' | 'attention' | 'idle' | 'offline' | 'new'
 
 export interface StripItem {
   id: GridFilter;
@@ -67,9 +67,12 @@ export function buildStatusStrip (tiles: PrinterTile[], nowMs: number = Date.now
   const attention = tiles.filter(isNeedsAttention)
   const idle = tiles.filter(t => t.state === 'ready')
   const offline = tiles.filter(t => t.state === 'offline' || t.state === 'unreachable')
+  // A printer nobody has set up is not yet one of yours: "All" leaves it out and "n new" counts it (frame 2.22a).
+  const fresh = tiles.filter(isNewCard)
+  const mine = tiles.length - fresh.length
 
   const items: StripItem[] = [
-    { id: 'all', label: `All · ${tiles.length}`, count: tiles.length, tone: 'all' }
+    { id: 'all', label: `All · ${mine}`, count: mine, tone: 'all' }
   ]
 
   if (printing.length) {
@@ -90,6 +93,9 @@ export function buildStatusStrip (tiles: PrinterTile[], nowMs: number = Date.now
   if (offline.length) {
     items.push({ id: 'offline', label: `${offline.length} offline`, count: offline.length, tone: 'off' })
   }
+  if (fresh.length) {
+    items.push({ id: 'new', label: `${fresh.length} new`, count: fresh.length, tone: 'info' })
+  }
 
   return { items }
 }
@@ -102,13 +108,24 @@ export function matchesStatusFilter (tile: PrinterTile, filter: GridFilter): boo
     case 'attention': return isNeedsAttention(tile)
     case 'idle': return tile.state === 'ready'
     case 'offline': return tile.state === 'offline' || tile.state === 'unreachable'
+    case 'new': return isNewCard(tile)
   }
+}
+
+/**
+ * Whether the status strip is shown. With nothing saved it still shows for printers that have answered (frame 2.14),
+ * but not when the only printers nearby are New cards: they speak for themselves (cos call, KAN-9303).
+ */
+export function showStatusStrip (savedCount: number, discoveryFirst: boolean, tiles: PrinterTile[]): boolean {
+  if (savedCount === 0 && tiles.length > 0 && tiles.every(isNewCard)) return false
+  return savedCount > 0 || discoveryFirst
 }
 
 /** Collects every unique printer tile shown across a PrintersPage's sections for strip counting. */
 export function stripCandidateTiles (
   groups: TileGroup[],
-  other: PrinterTile[]
+  other: PrinterTile[],
+  found: PrinterTile[] = []
 ): PrinterTile[] {
   const seen = new Set<string>()
   const out: PrinterTile[] = []
@@ -122,6 +139,7 @@ export function stripCandidateTiles (
     for (const tile of g.tiles) add(tile)
   }
   for (const tile of other) add(tile)
+  for (const tile of found) if (isNewCard(tile)) add(tile)
   return out
 }
 

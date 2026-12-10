@@ -119,6 +119,7 @@ export default class PrintersStatusStrip extends Vue {
   }
 
   .pstrip__item--run .pstrip__dot { background: var(--m3d-accent); }
+  .pstrip__item--info .pstrip__dot { background: var(--m3d-accent); }
   .pstrip__item--ok .pstrip__dot { background: var(--m3d-success); }
   .pstrip__item--warn .pstrip__dot { background: var(--m3d-warning); }
   .pstrip__item--err .pstrip__dot { background: var(--m3d-danger); }

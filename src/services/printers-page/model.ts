@@ -61,6 +61,21 @@ export interface PrinterTile {
   stalled?: boolean;
   /** Who shared it with you, on a printer shared with you (never an address). */
   sharedBy?: string | null;
+  /** On a new (un-set-up) printer: its last four characters, lowercased, for `/printers/new/<id>` (frame 2.22). */
+  setupId?: string;
+}
+
+/**
+ * The four hex characters at the end of a nearby printer's advertised name (`muon-walnut-8987` or `walnut-8987` gives
+ * `8987`), or null. Same shape as the name the Bluetooth layer accepts, and what the `/printers/new/:id` route allows.
+ */
+export function newPrinterSuffix (localName: string | null | undefined): string | null {
+  return /^(?:muon-)?[a-z]+-([0-9a-f]{4})$/i.exec((localName ?? '').trim())?.[1] ?? null
+}
+
+/** A printer shown as a New card: nobody has set it up and its advertised name carries a serial the set-up page accepts. */
+export function isNewCard (tile: Pick<PrinterTile, 'state' | 'setupId'>): boolean {
+  return tile.state === 'new' && !!tile.setupId
 }
 
 export interface TileGroup {
@@ -385,13 +400,16 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   } else {
     detail = e.detail
   }
+  // KAN-9303, frame 2.22: a printer nobody has set up is "New printer", whatever it is called while it advertises.
+  const setupSuffix = state === 'new' ? newPrinterSuffix(e.nearby?.localName ?? e.name) : null
+  if (state === 'new') detail = `Ready to set up · M1${setupSuffix ? ` …${setupSuffix.toUpperCase()}` : ''}`
   const sharedBy = e.cloud?.shared ? e.cloud.sharer?.display_name ?? e.cloud.shared_by ?? 'someone' : null
   return {
     sharedBy,
     key: e.key,
     entry: e,
-    name: parts.name,
-    suffix: parts.suffix,
+    name: state === 'new' ? 'New printer' : parts.name,
+    suffix: state === 'new' ? null : parts.suffix,
     state,
     tone: TONES[state],
     label,
@@ -400,7 +418,9 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
     job,
     temps,
     groupName,
-    stalled
+    stalled,
+    // Only a serial the set-up route accepts makes it a New card; without one it stays a found row with its Set it up button.
+    ...(state === 'new' && setupSuffix ? { setupId: setupSuffix.toLowerCase() } : {})
   }
 }
 
