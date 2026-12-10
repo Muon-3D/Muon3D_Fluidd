@@ -102,7 +102,7 @@ for (const origin of ['printer-served', 'hosted'] as const) {
         await expect(page.getByTestId('header-place-printers')).toHaveCount(0)
       })
 
-      test('the lock-up is centred in the bar, in line with the nav', async ({ page }) => {
+      test('the lock-up is centred in the bar, in line with the Sign in and ⋯ buttons beside it', async ({ page }) => {
         const mid = await page.evaluate(hosted => {
           const centre = (el: Element | null) => { if (!el) return null; const b = el.getBoundingClientRect(); return b.top + b.height / 2 }
           const names = hosted ? '.suite__lockup' : '[data-tid="header-wordmark"], [data-tid="header-product"]'
@@ -112,11 +112,15 @@ for (const origin of ['printer-served', 'hosted'] as const) {
           return {
             lockup: (Math.min(...tops) + Math.max(...bottoms)) / 2,
             bar: centre(document.querySelector('.app-header .v-toolbar__content')),
-            nav: centre(document.querySelector('[data-tid="header-place-library"]'))
+            // Storyboard v3 (2.7) removed the places nav: the account controls are what sits beside the wordmark.
+            beside: [...document.querySelectorAll('[data-tid="topbar-sign-in"], [data-tid="topbar-more"]')]
+              .filter(el => getComputedStyle(el).display !== 'none')
+              .map(centre)
           }
         }, hosted)
         expect(Math.abs(mid.lockup - mid.bar!)).toBeLessThanOrEqual(2)
-        if (mid.nav !== null) expect(Math.abs(mid.lockup - mid.nav)).toBeLessThanOrEqual(2)
+        expect(mid.beside.length).toBeGreaterThan(0)
+        for (const c of mid.beside) expect(Math.abs(mid.lockup - c!)).toBeLessThanOrEqual(2)
       })
 
       if (hosted) {
