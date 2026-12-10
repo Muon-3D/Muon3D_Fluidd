@@ -45,7 +45,10 @@
       :printer-key="tile.key"
     />
     <div class="hcard__meta">
-      <div class="hcard__title">
+      <div
+        class="hcard__title"
+        :class="{ 'hcard__title--shared': tile.sharedBy }"
+      >
         <h3 :title="tile.name">
           {{ tile.name }}
         </h3>
@@ -579,13 +582,11 @@ export default class HomeCard extends Vue {
   .hcard__title {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: 2px 6px;
+    justify-content: space-between;
+    gap: 6px;
     min-width: 0;
 
-    // The name keeps its room: the badge and the state wrap below it before the name is cut.
     h3 {
-      max-width: 100%;
       overflow: hidden;
       margin: 0;
       font: 600 17px var(--m3d-font-title);
@@ -595,7 +596,15 @@ export default class HomeCard extends Vue {
     }
   }
 
-  .hcard__pill { margin-left: auto; }
+  // A shared card: the name has its own line, so the badge and the state never push it.
+  .hcard__title--shared {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 2px 6px;
+
+    h3 { flex: 1 0 100%; }
+    .hcard__pill { margin-left: auto; }
+  }
 
   .hcard__badge {
     flex: none;

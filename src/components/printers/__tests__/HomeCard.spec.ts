@@ -90,6 +90,7 @@ describe('home card for a printer shared with you (frame 2.16)', () => {
   it('puts the badge on the name line and the owner line below, with no "from" tag', () => {
     const w = sharedCard('operator')
     expect(w.find('.hcard__title [data-tid="shared-badge"]').text()).toBe('Shared with you')
+    expect(w.find('.hcard__title').classes()).toContain('hcard__title--shared')
     expect(w.find('[data-tid="shared-by"]').text()).toBe('Shared by Alex Example · can print')
     expect(w.text()).not.toContain('from Alex')
   })
@@ -104,6 +105,7 @@ describe('home card for a printer shared with you (frame 2.16)', () => {
       stubs: { PrinterStill: true, RouteIcons: true, TimerPill: true, HomeCardMenu: true }
     })
     expect(w.find('[data-tid="shared-badge"]').exists()).toBe(false)
+    expect(w.find('.hcard__title').classes()).not.toContain('hcard__title--shared')
   })
 
   it('offers the shared menu: no Share, Rename or Remove, with the owner note on Leave', () => {
