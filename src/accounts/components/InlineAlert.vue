@@ -29,9 +29,13 @@
         </div>
       </div>
     </div>
+    <!-- One status region per alert: a danger alert is role=alert, so its copy
+         result is the status; otherwise the body is already the status and the
+         copy result is a plain polite live span (no second status role). -->
     <span
       class="auth-visually-hidden"
-      role="status"
+      :role="variant === 'danger' ? 'status' : undefined"
+      :aria-live="variant === 'danger' ? undefined : 'polite'"
     >{{ copyStatus }}</span>
   </div>
 </template>
