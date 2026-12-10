@@ -32,9 +32,6 @@ function bar (computed: Record<string, unknown> = {}, hosted = false) {
       printerPaused: () => false,
       uploadTooltip: () => '',
       gcodeAccept: () => '',
-      places: () => [],
-      placeName: () => 'Printers',
-      onLibrary: () => false,
       onHome: () => false,
       ...computed
     },
@@ -100,6 +97,17 @@ describe('the top bar', () => {
     for (const id of ['header-brand', 'header-places', 'header-library', 'header-place-library']) {
       expect(w.find(`[data-tid="${id}"]`).exists()).toBe(false)
     }
+  })
+
+  it.each([false, true])("on Control's own pages the bar has no bell and no light/dark toggle (phone: %s)", phone => {
+    const home = bar({ phone: () => phone, printerFrame: () => false }, true)
+    expect(home.find('notices-bell-stub').exists()).toBe(false)
+    expect(home.find('themetoggle-stub').exists()).toBe(false)
+    expect(home.find('cloud-account-menu-stub').exists()).toBe(true)
+    // A printer's pages (hosted or served by it) keep its alerts; a printer's own origin keeps the toggle.
+    expect(bar({ phone: () => phone }, true).find('notices-bell-stub').exists()).toBe(true)
+    expect(bar({ phone: () => phone, printerFrame: () => false }, false).find('notices-bell-stub').exists()).toBe(true)
+    if (!phone) expect(bar({}, false).find('themetoggle-stub').exists()).toBe(true)
   })
 
   it('the brand link name holds its visible text, and it is the current page only on All printers', () => {

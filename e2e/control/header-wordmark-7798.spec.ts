@@ -11,6 +11,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
+import { useAppearance } from '../theme'
 
 test.use({ printerHosted: true, serviceWorkers: 'block' })
 
@@ -76,7 +77,12 @@ for (const origin of ['printer-served', 'hosted'] as const) {
         await ready(page)
         await expect(page.getByTestId(hosted ? 'suite-selector' : 'header-brand')).toBeVisible()
         // Dark is the default; the header's switch makes it light.
-        if (theme === 'light') await page.getByTestId('theme-toggle').click()
+        if (theme === 'light' && hosted) {
+          // Control's own pages have no toggle (the theme lives in the menu): set it as a saved preference.
+          await useAppearance(page, 'light')
+          await page.reload()
+          await ready(page)
+        } else if (theme === 'light') await page.getByTestId('theme-toggle').click()
         await expect(page.locator('.v-application')).toHaveClass(new RegExp(`theme--${theme}`))
       })
 
@@ -96,7 +102,7 @@ for (const origin of ['printer-served', 'hosted'] as const) {
         await expect(page.getByTestId('header-place-printers')).toHaveCount(0)
       })
 
-      test('the lock-up is centred in the bar, in line with the nav', async ({ page }) => {
+      test('the lock-up is centred in the bar, in line with the Sign in and ⋯ buttons beside it', async ({ page }) => {
         const mid = await page.evaluate(hosted => {
           const centre = (el: Element | null) => { if (!el) return null; const b = el.getBoundingClientRect(); return b.top + b.height / 2 }
           const names = hosted ? '.suite__lockup' : '[data-tid="header-wordmark"], [data-tid="header-product"]'
@@ -106,11 +112,15 @@ for (const origin of ['printer-served', 'hosted'] as const) {
           return {
             lockup: (Math.min(...tops) + Math.max(...bottoms)) / 2,
             bar: centre(document.querySelector('.app-header .v-toolbar__content')),
-            nav: centre(document.querySelector('[data-tid="header-place-library"]'))
+            // Storyboard v3 (2.7) removed the places nav: the account controls are what sits beside the wordmark.
+            beside: [...document.querySelectorAll('[data-tid="topbar-sign-in"], [data-tid="topbar-more"]')]
+              .filter(el => getComputedStyle(el).display !== 'none')
+              .map(centre)
           }
         }, hosted)
         expect(Math.abs(mid.lockup - mid.bar!)).toBeLessThanOrEqual(2)
-        if (mid.nav !== null) expect(Math.abs(mid.lockup - mid.nav)).toBeLessThanOrEqual(2)
+        expect(mid.beside.length).toBeGreaterThan(0)
+        for (const c of mid.beside) expect(Math.abs(mid.lockup - c!)).toBeLessThanOrEqual(2)
       })
 
       if (hosted) {
@@ -120,7 +130,7 @@ for (const origin of ['printer-served', 'hosted'] as const) {
           await expect(page.getByTestId('header-brand')).toHaveCount(0)
           // KAN-9262: on a phone (390 px) CONTROL is hidden so the bar fits; MUON3D stands alone.
           if (isMobile) await expect(page.locator('.suite__product')).toBeHidden()
-          else expect(product.size).toBe('16px')
+          else expect(product.size).toBe('18px')
         })
       } else {
         test('MUON3D and Control share a baseline', async ({ page, isMobile }) => {
