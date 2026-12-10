@@ -6,10 +6,13 @@
     :class="{
       'no-pointer-events': dragState,
       'muon-shell--tabbed': showTabBar,
-      'muon-shell--rail': showRail
+      'muon-shell--rail': showRail,
+      'muon-shell--banner': bannerShowsThrough
     }"
     :style="showRail ? { '--muon-rail-width': `${railWidth}px` } : undefined"
   >
+    <app-banner v-if="bannerShowsThrough" />
+
     <app-rail v-if="showRail" />
 
     <app-bar v-if="!managedConsoleRoute" />
@@ -583,6 +586,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return this.$route.name === 'Slice' || this.$route.name === 'Slice (no printer)'
   }
 
+  /** The printers home is the one page where the banner shows through the content area (frames 2.7 to 2.9). */
+  get bannerShowsThrough (): boolean {
+    return !this.managedConsoleRoute && this.$route.name === 'Printers'
+  }
+
   /** A framed app that is the page (route meta fullPage: Slice): no padding or width limit, the height under the bar. */
   get fullPage (): boolean {
     return !this.managedConsoleRoute && this.$route.meta?.fullPage === true
@@ -1078,8 +1086,15 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     color: var(--m3d-text);
   }
 
+  // The content area is the page colour, as it was before the banner. Only the printers home (frames 2.7 to 2.9)
+  // lets the page banner show through it (the page banner is only rendered there; the bar keeps its own copy): on every other page the art would lighten the text backgrounds
+  // (the Library's muted text fell to 4.08:1).
   .muon-main {
     background: var(--m3d-bg);
+  }
+
+  .muon-shell--banner .muon-main {
+    background: transparent;
   }
 
   .muon-content {

@@ -1,16 +1,20 @@
 <template>
   <div class="muon-account">
     <!-- No Muon3D service reachable (a printer's hotspot has no internet): its sign-in could only fail. -->
-    <app-btn
-      v-if="!account && !printerUser && cloudReachable"
-      small
-      outlined
-      class="muon-account__sign-in"
-      data-tid="topbar-sign-in"
-      @click="dialog = true"
-    >
-      Sign in
-    </app-btn>
+    <template v-if="!account && !printerUser && cloudReachable">
+      <!-- Storyboard v3 (2.8): a filled Sign in; the signed-out ... menu is further down. -->
+      <app-btn
+        small
+        :outlined="!v3"
+        :color="v3 ? 'primary' : undefined"
+        class="muon-account__sign-in"
+        :class="{ 'muon-account__sign-in--filled': v3 }"
+        data-tid="topbar-sign-in"
+        @click="dialog = true"
+      >
+        Sign in
+      </app-btn>
+    </template>
 
     <v-menu
       v-else-if="account || printerUser"
@@ -351,6 +355,7 @@
 
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
+import { controlHomeV3 } from '@/services/flags'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudBaseUrl } from '@/services/muon-cloud/api'
 import { ACCOUNTS_ORIGIN } from '@/services/muon-cloud/accounts'
@@ -396,6 +401,11 @@ export default class CloudAccountMenu extends Vue {
   menu = false
   passwordDialog = false
   helpUrl = Globals.DOCS_ROOT
+
+  /** Storyboard v3: Control's own (hosted) pages. */
+  get v3 (): boolean {
+    return controlHomeV3(this.$store.getters['config/getHostConfig'])
+  }
 
   /** Not the console's page: passkeys, its cookie and the Library's CORS don't reach here. */
   get printerPage (): boolean {
@@ -580,6 +590,18 @@ export default class CloudAccountMenu extends Vue {
 
     &:hover {
       background: var(--m3d-hover);
+    }
+  }
+
+  // Light theme: white label on the plain accent is 4.29:1 (WCAG AA wants 4.5), so the filled Sign in takes a
+  // slightly darker teal (about 5.4:1). Scoped here only: the theme's primary and every token stay as they are.
+  // The state overlay is black, so hover and focus only get darker and keep the contrast. (Dark theme: dark label.)
+  .v-application.theme--light .muon-account__sign-in--filled.v-btn.primary {
+    background-color: color-mix(in srgb, var(--m3d-accent) 86%, black) !important;
+    border-color: transparent !important;
+
+    &::before {
+      background-color: #000;
     }
   }
 
