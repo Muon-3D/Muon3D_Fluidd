@@ -72,6 +72,12 @@ export async function verifyLocalIdentity (apiUrl: string, expected: ReadonlyArr
 
 /** The line for the person: what happened, who answered, and that the search runs again. */
 export function mismatchLine (label: string, foundName: string | null): string {
-  const who = foundName ? ` ${foundName} answered instead of ${label}.` : ''
+  // Two printers can carry one name (a second M1 given the same name): the id told them apart, the person cannot.
+  const sameName = !!foundName && sameLabel(foundName, label)
+  const who = sameName
+    ? ` Another printer also called ${label} answered instead of the one you picked.`
+    : foundName ? ` ${foundName} answered instead of ${label}.` : ''
   return `${DIFFERENT_PRINTER_LINE}${who} Looking for ${label} on this network again.`
 }
+
+const sameLabel = (a: string, b: string): boolean => a.replace(/\s+/g, ' ').trim().toLowerCase() === b.replace(/\s+/g, ' ').trim().toLowerCase()

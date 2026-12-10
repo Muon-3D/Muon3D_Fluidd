@@ -51,6 +51,23 @@ describe('compareIdentity', () => {
   })
 })
 
+describe('mismatchLine', () => {
+  it('says who answered when it has another name', () => {
+    expect(check.mismatchLine('Newt EAD9', 'Smew 9F8E')).toBe(
+      'This address now reaches a different printer. Smew 9F8E answered instead of Newt EAD9. Looking for Newt EAD9 on this network again.')
+  })
+
+  it('never names one printer twice when two carry the same name', () => {
+    const line = check.mismatchLine('Boxwood 367a', 'boxwood  367A')
+    expect(line).toBe('This address now reaches a different printer. Another printer also called Boxwood 367a answered instead of the one you picked. Looking for Boxwood 367a on this network again.')
+    expect(line).not.toContain('answered instead of Boxwood 367a')
+  })
+
+  it('still reads when the printer gave no name', () => {
+    expect(check.mismatchLine('Newt', null)).toBe('This address now reaches a different printer. Looking for Newt on this network again.')
+  })
+})
+
 describe('verifyLocalIdentity', () => {
   afterEach(() => { vi.unstubAllGlobals() })
 

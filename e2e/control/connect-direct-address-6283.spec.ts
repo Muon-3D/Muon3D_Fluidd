@@ -175,7 +175,11 @@ test.describe('Connect locally by address when the secure name is blocked', () =
   test('another printer answers at that address: it is never shown as this one, and the fallback buttons show', async ({ page, account }) => {
     await start(page, account, 'granted', [IP], { id: 'cd34'.repeat(16) })
     await connectLocally(page)
-    await expect(page.getByTestId('route-problem-line')).toContainText('DNS rebinding protection')
+    // KAN-9809: the printer that answered names itself as another one (same name here, a different id): that is the
+    // line, and it never says it was this one. The secure name's own problem stays in the detail beneath it.
+    await expect(page.getByTestId('route-problem-line')).toContainText('This address now reaches a different printer.')
+    await expect(page.getByTestId('route-problem-line')).toContainText(`Another printer also called ${ROUTE_PRINTER.name} answered`)
+    await expect(page.getByTestId('route-problem-detail')).toContainText("allow muonlan.net in the router's DNS rebind exceptions")
     await expectFallbackButtons(page)
     expect((await lanAsks(page)).some(a => a.url.startsWith('ws://'))).toBe(false)
     await goToAllPrinters(page)
