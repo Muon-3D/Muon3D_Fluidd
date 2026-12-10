@@ -466,7 +466,10 @@ export async function activateWebTransportPrinter (
         apiUrl: WT_API_URL,
         socketUrl: WT_SOCKET_URL,
         active: true,
-        endpointId: o.endpointId ?? o.printerId
+        endpointId: o.endpointId ?? o.printerId,
+        // Moonraker's tokens are kept under md5(authKey || apiUrl), and every WebTransport printer has this one
+        // placeholder url: without a key of its own, printer A's token would be sent to printer B.
+        authKey: wtAuthKey(o.printerId)
       }
       localSession.instance = { ...instance }
       const config = await appInit(instance, store.state.config.hostConfig, { isCurrent: () => !superseded() })
@@ -500,6 +503,11 @@ export async function activateWebTransportPrinter (
     }
     return false
   }
+}
+
+/** The key one WebTransport printer's Moonraker tokens are kept under (`config/getTokenKeys`). */
+export function wtAuthKey (printerId: string): string {
+  return `wt:${printerId.toLowerCase()}`
 }
 
 /** When the printer open now is over WebTransport: a way to open it again (the reconnect control). */

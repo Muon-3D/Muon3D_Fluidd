@@ -10,6 +10,7 @@ import { discoveryState, refreshCloudNearby } from '../discovery'
 import { directAddressState } from '../direct-address-state'
 import { cloudApi } from '../api'
 import { activateWebTransportPrinter } from '../activate'
+import { WT_REFRESH_BUDGET_MS } from '@/services/managed-transport/webTransport'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl, MANAGED_API_URL, WT_API_URL } from '../origin'
 
 vi.mock('../activate', async (orig) => ({ ...(await orig<object>()), activateWebTransportPrinter: vi.fn() }))
@@ -138,6 +139,23 @@ describe('reopening', () => {
     expect(env.https).toBe(true)
     delete (window as any).WebTransport
   })
+})
+
+describe('reopening with the service out of reach', () => {
+  it('does not wait for the nearby list past its budget, and uses the list as it stands', async () => {
+    const target = { addrs: ['192.168.1.20'], wt: good }
+    const dial = vi.fn(async () => ({ fetch: vi.fn(async () => new Response('{}')), openWebSocket: vi.fn(), close: vi.fn() }))
+    discoveryState.cloud = [{ printerId: 'p1', name: 'P', model: 'M1', linked: false, localAddrs: ['192.168.1.21'], wt: good }] as never
+    Object.assign(window, { WebTransport: class {} })
+    let connect!: () => Promise<unknown>
+    activate.mockImplementation(async (_o, c) => { connect = c; await c(); return true })
+    await openOverWebTransport({ printerId: 'p1', label: 'P' }, target, { available: async () => true, dial: dial as any, refreshNearby: () => new Promise(() => {}) })
+    const at = Date.now()
+    await connect()
+    expect(Date.now() - at).toBeLessThan(WT_REFRESH_BUDGET_MS + 1500)
+    expect(dial).toHaveBeenLastCalledWith('https://192.168.1.21:7128/muon/wt/1', good.cert_hashes, 'p1')
+    delete (window as any).WebTransport
+  }, 10000)
 })
 
 describe('the placeholders', () => {

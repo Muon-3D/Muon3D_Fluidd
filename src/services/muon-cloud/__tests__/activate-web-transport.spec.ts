@@ -55,6 +55,23 @@ beforeEach(() => {
   ;(Vue as any).$httpClient = {}
 })
 
+describe('Moonraker tokens of WebTransport printers', () => {
+  it('each printer has its own token key, though they share one placeholder url', async () => {
+    const { getters } = await import('@/store/config/getters')
+    init.appInit.mockResolvedValue(loaded())
+    const keys: string[] = []
+    for (const id of ['p1', 'P2']) {
+      await activateWebTransportPrinter({ printerId: id, label: id }, async () => transport() as any)
+      const instance = init.appInit.mock.calls.at(-1)![0] as { apiUrl: string, authKey?: string }
+      expect(instance.apiUrl).toBe(WT_API_URL)
+      // What setInitApiConfig stores, and getTokenKeys reads.
+      keys.push((getters as any).getTokenKeys({ apiUrl: instance.apiUrl, authKey: instance.authKey ?? '', discovered: false })['user-token'])
+    }
+    expect(init.appInit.mock.calls.map(c => (c[0] as { authKey?: string }).authKey)).toEqual(['wt:p1', 'wt:p2'])
+    expect(keys[0]).not.toBe(keys[1])
+  })
+})
+
 describe('activateWebTransportPrinter', () => {
   it('opens a printer over WebTransport as a local one: not the relay, not remote, session recorded', async () => {
     const t = transport()

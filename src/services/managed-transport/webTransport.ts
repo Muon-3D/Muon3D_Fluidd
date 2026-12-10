@@ -32,6 +32,8 @@ export interface WebTransportOptions {
   budgetMs?: number;
   /** A fresh target for a redial (the service's nearby list, read again), or null to dial the last one again. */
   refresh?: () => Promise<WebTransportTarget | null>;
+  /** The most a redial waits for `refresh` before dialling the last target (a LAN-only page with the internet down). */
+  refreshBudgetMs?: number;
   /** The wait before a redial after this many failed dials in a row; the relay's backoff by default. */
   backoffMs?: (failures: number) => number;
 }
@@ -39,6 +41,8 @@ export interface WebTransportOptions {
 /** One overall budget for opening the session, whatever the number of addresses. */
 export const WT_CONNECT_BUDGET_MS = 7_000
 const MAX_REDIAL_DELAY_MS = 30_000
+/** A redial waits this long at most for the service's answer: the cloud may be unreachable while the LAN is not. */
+export const WT_REFRESH_BUDGET_MS = 2_000
 const defaultBackoff = (failures: number) => Math.min(MAX_REDIAL_DELAY_MS, 1000 * 2 ** (failures - 1))
 
 /** The one signal that a session is dead: kind "lost", or "wt: closed". */
@@ -134,7 +138,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
       if ((this.failures > 0 || this.hadSession) && this.o.refresh) {
         // The addresses or the certificate may have changed (a new lease, a rotated certificate): read them again.
         try {
-          this.target = (await this.o.refresh()) ?? this.target
+          this.target = (await withinMs(this.o.refresh(), this.o.refreshBudgetMs ?? WT_REFRESH_BUDGET_MS)) ?? this.target
         } catch { /* the last target is still the best there is */ }
       }
       const { relay, addr } = await this.race(this.target)
@@ -209,6 +213,16 @@ export class WebTransportPrinterTransport implements PrinterTransport {
     for (const socket of this.sockets) socket.close()
     this.sockets.clear()
   }
+}
+
+/** `work`'s answer, or null once `ms` pass (its result is then dropped; a rejection is dropped too). */
+export function withinMs<T> (work: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  work.catch(() => {})
+  return Promise.race([
+    work,
+    new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), ms) })
+  ]).finally(() => clearTimeout(timer))
 }
 
 function closeQuietly (relay: ManagedIrohRelay | null) {

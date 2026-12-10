@@ -169,6 +169,20 @@ describe('a dead session', () => {
     expect(t.addr).toBe('192.168.1.99')
   })
 
+  it('dials the last target when the service does not answer in time, not after it fails', async () => {
+    const first = fakeRelay()
+    const second = fakeRelay()
+    const dial = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second)
+    const refresh = vi.fn(() => new Promise<never>(() => {}))
+    const t = await connect(dial, ['192.168.1.20'], { refresh, refreshBudgetMs: 30 })
+    first.fetch = vi.fn(async () => { throw lost() })
+    await expect(t.fetch('/a')).rejects.toThrow()
+    const at = Date.now()
+    expect((await t.fetch('/b')).status).toBe(200)
+    expect(Date.now() - at).toBeLessThan(1000)
+    expect(dial).toHaveBeenLastCalledWith('https://192.168.1.20:7128/muon/wt/1', HASHES, 'p1')
+  })
+
   it('the message alone ("wt: closed") is enough', async () => {
     const relay = fakeRelay()
     const dial = vi.fn(async () => relay)

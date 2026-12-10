@@ -6,7 +6,7 @@
  * second step: it needs no DNS and no account, only the private address and certificate hashes the service reports
  * for a printer beside this browser, so it also opens a printer that is not on any account.
  */
-import { WebTransportPrinterTransport, type WebTransportTarget } from '@/services/managed-transport/webTransport'
+import { WebTransportPrinterTransport, WT_REFRESH_BUDGET_MS, withinMs, type WebTransportTarget } from '@/services/managed-transport/webTransport'
 import { clearRelayChoice } from '@/services/secure-origin/hosted'
 import { stopUsingBluetoothFor } from '@/services/muon-ble/link'
 import { activateWebTransportPrinter } from './activate'
@@ -58,7 +58,8 @@ const asTarget = (t: WtTarget): WebTransportTarget => ({ addrs: t.addrs, port: t
 
 /** The printer's current WebTransport target from the nearby list, read afresh; null when the entry no longer has one. */
 async function freshTarget (printerId: string, deps: WtDeps): Promise<WtTarget | null> {
-  await deps.refreshNearby?.()
+  // The service may be out of reach while the LAN is not: wait for it a moment, then use the list as it stands.
+  if (deps.refreshNearby) await withinMs(deps.refreshNearby(), WT_REFRESH_BUDGET_MS)
   const want = printerId.toLowerCase()
   return wtTargetFor(discoveryState.cloud.find(c => c.printerId.toLowerCase() === want))
 }
