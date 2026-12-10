@@ -186,8 +186,11 @@ export const actions: ActionTree<PrinterState, RootState> = {
 
     // Over Bluetooth, the large answers come over HTTP, each on a stream of its own, so none sits in
     // front of the socket's ping (KAN-9668): configfile's config and settings and the G-code list
-    // (~310 KB), the temperature history (~160 KB) and the G-code help (~20 KB).
+    // (~310 KB) and the G-code help (~20 KB). The temperature history (~160 KB) is not fetched at all:
+    // the charts start empty and fill from live readings, so the link is busy for a third less time
+    // after each connect (Jack, Newt, 10 Dec: the one drop came while these were still loading).
     heavyFieldsFor = null
+    await dispatch('charts/initTempStore', {}, { root: true })
     const stillHere = () => subscription === lean.subscription && cloudState.activePrinterId === lean.printerId
     const heavy = await fetchHeavyFields({ query: queryStatus })
     if (heavy && stillHere()) {
@@ -196,8 +199,6 @@ export const actions: ActionTree<PrinterState, RootState> = {
     }
     const help = await getResult('/printer/gcode/help')
     if (help && stillHere()) await dispatch('console/onGcodeHelp', help, { root: true })
-    const temperatures = await getResult('/server/temperature_store?include_monitors=true')
-    if (temperatures && stillHere()) await dispatch('charts/initTempStore', temperatures, { root: true })
   },
 
   /**

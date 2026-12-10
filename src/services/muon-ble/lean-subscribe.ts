@@ -13,7 +13,8 @@
  * Over Bluetooth, then:
  *   - the large, rarely-changing fields (configfile's config and settings, the
  *     G-code command list) are fetched once over HTTP, a stream of their own,
- *     so they never sit in front of the socket's ping;
+ *     so they never sit in front of the socket's ping; the temperature history
+ *     is not fetched (the charts fill live);
  *   - objects only diagnostics read (system_stats, the TMC monitor) are left
  *     out;
  *   - fields that change on every update but that the page never shows over

@@ -85,7 +85,9 @@ describe('the printer store over Bluetooth (KAN-9668)', () => {
     expect(temperatures).not.toHaveBeenCalled()
     expect(store.state.printer.printer.configfile.settings).toEqual({ printer: { kinematics: 'corexy' } })
     expect(onGcodeHelp).toHaveBeenCalledWith(expect.anything(), { G28: 'Home' })
-    expect(initTempStore).toHaveBeenCalledWith(expect.anything(), { heater_bed: { temperatures: [] } })
+    // No temperature history over Bluetooth: the charts start empty and fill live.
+    expect(initTempStore).toHaveBeenCalledWith(expect.anything(), {})
+    expect(get).not.toHaveBeenCalledWith(expect.stringContaining('/server/temperature_store'), expect.anything())
   })
 
   it('holds the no-go guard closed until the printer settings land over HTTP', async () => {
