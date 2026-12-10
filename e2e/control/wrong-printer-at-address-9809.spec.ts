@@ -79,10 +79,15 @@ for (const status of [404, 401] as const) {
     // The page's own later reads (its client, XHR) get a plain 404: a 401 given to those would be the printer asking for
     // a sign-in, which is the page's usual behaviour and not what this proves. Which read comes first on a busy runner is
     // not ours to rely on, so the answer follows the kind of request, not the order.
+    // Only a fetch GET after the click can be the check (a search before it may read the printer too), and what it was
+    // served is recorded: the test fails if the check never got `status`, so it cannot pass as a plain 404 test.
     let asked = 0
+    let clicked = false
+    let served: number | null = null
     await page.route(`${B}/server/muon/identity`, r => {
-      const isCheck = r.request().resourceType() === 'fetch' && r.request().method() === 'GET' && asked === 0
+      const isCheck = clicked && served === null && r.request().resourceType() === 'fetch' && r.request().method() === 'GET'
       if (r.request().method() === 'GET') asked++
+      if (isCheck) served = status
       return r.fulfill({ status: isCheck ? status : 404, json: { error: { message: 'no' } }, headers: { 'access-control-allow-origin': '*' } })
     })
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false, apiUrl: A })
@@ -100,11 +105,14 @@ for (const status of [404, 401] as const) {
     }, [B, NEWT])
     await goToAllPrinters(page)
     await page.getByTestId('view-grid').click()
+    clicked = true
     await page.getByRole('link', { name: `Open ${NEWT.name}`, exact: true }).click()
     // On a failure say where the page ended up, so a CI log alone shows it.
     await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true }).catch(async error => {
       throw new Error(`${error.message}\nwhere: ${JSON.stringify(await where(page))}\nreads asked: ${asked}\npage: ${(await page.locator('body').innerText()).slice(0, 600)}`)
     })
+    // Control's check really was asked, and really was told `status`.
+    expect(served).toBe(status)
     await expect(page.getByText(DIFFERENT)).toHaveCount(0)
   })
 }
