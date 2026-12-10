@@ -107,8 +107,24 @@ export async function loadForeign (): Promise<void> {
   // A database that does not answer leaves the records as they are (the start-up loader keeps trying and merges
   // them in), never "none".
   const read = await readForeign()
-  if (read) useRecords(read)
+  if (read) {
+    useRecords(read)
+    foreignRegistry.loading = false
+    foreignRegistry.unreadable = false
+  } else {
+    // Not read: this load did not happen, so the next connectAll asks again.
+    loaded = false
+  }
   ensureForeignStatus()
+}
+
+/** The saved printers were read late and merged in: give them statuses and connect them, as a first load would have. */
+export async function connectLate (): Promise<void> {
+  if (demo) return
+  loaded = true
+  liveForeign.records = foreignRegistry.records
+  ensureForeignStatus()
+  await connectAll()
 }
 
 /** A status for every record that has none yet: after the records are read late, and on a first load. */

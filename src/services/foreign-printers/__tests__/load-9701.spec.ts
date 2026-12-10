@@ -4,7 +4,7 @@ const read = vi.hoisted(() => vi.fn())
 vi.mock('../store', () => ({ readForeign: read, DB_WRITE_TIMEOUT_MS: 10000 }))
 
 import { foreignRegistry, noteForeignForgotten, setForeignRecords } from '../registry'
-import { loadForeignRecords } from '../load'
+import { loadForeignRecords, retryForeignRecords } from '../load'
 
 const rec = (id: string) => ({ id, name: id, host: `${id}.local`, kind: 'octoprint', via: 'direct', formFactor: 'bed-slinger', addedAt: 1, credentialsRef: null }) as never
 const instant = async () => {}
@@ -13,6 +13,7 @@ beforeEach(() => {
   read.mockReset()
   setForeignRecords([])
   foreignRegistry.loading = false
+  foreignRegistry.unreadable = false
 })
 
 describe('loading the saved browser-only printers at start-up (KAN-9701)', () => {
@@ -55,5 +56,31 @@ describe('loading the saved browser-only printers at start-up (KAN-9701)', () =>
     release()
     await vi.waitFor(() => expect(late).toHaveBeenCalled())
     expect(foreignRegistry.records.map(r => r.id).sort()).toEqual(['added', 'kept'])
+  })
+
+  it('after the retry budget: not loading, not "none": unreadable, and Retry reads again', async () => {
+    read.mockResolvedValue(null)
+    await loadForeignRecords(vi.fn(), instant)
+    await vi.waitFor(() => expect(foreignRegistry.unreadable).toBe(true))
+    expect(foreignRegistry.loading).toBe(false)
+    expect(read).toHaveBeenCalledTimes(1 + 40)
+    read.mockReset()
+    read.mockResolvedValueOnce([rec('c')])
+    retryForeignRecords()
+    expect(foreignRegistry.loading).toBe(true)
+    expect(foreignRegistry.unreadable).toBe(false)
+    await vi.waitFor(() => expect(foreignRegistry.records.map(r => r.id)).toEqual(['c']))
+  })
+
+  it('stops waiting when the Printers page read them first', async () => {
+    read.mockResolvedValueOnce(null)
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    await loadForeignRecords(vi.fn(), () => gate)
+    foreignRegistry.loading = false // loadForeign succeeded
+    release()
+    await Promise.resolve()
+    await new Promise(resolve => setTimeout(resolve))
+    expect(read).toHaveBeenCalledTimes(1)
   })
 })

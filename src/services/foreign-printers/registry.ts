@@ -5,7 +5,9 @@ import { slugForAddress } from '@/services/printer-pages/slug'
 export const foreignRegistry = Vue.observable({
   records: [] as ForeignPrinterRecord[],
   /** The saved printers have not been read yet (the database is slow): not "none", so no final empty state or "not found". */
-  loading: false
+  loading: false,
+  /** The read gave up: honestly "could not read the saved printers" (with a Retry), never "no printers" or "not found". */
+  unreadable: false
 })
 
 /** Ids forgotten since start-up, so a late read of the database never brings one back. */

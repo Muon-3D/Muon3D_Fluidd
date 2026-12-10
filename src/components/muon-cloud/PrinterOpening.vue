@@ -3,7 +3,23 @@
     class="printer-opening"
     data-tid="printer-opening"
   >
-    <template v-if="missing">
+    <template v-if="unreadable">
+      <h2 class="printer-opening__title">
+        Couldn't read this browser's saved printers
+      </h2>
+      <p class="printer-opening__text">
+        {{ slug }} may be one of them. Your browser's storage did not answer.
+      </p>
+      <v-btn
+        color="primary"
+        data-tid="printer-opening-read-again"
+        @click="readAgain"
+      >
+        Try again
+      </v-btn>
+    </template>
+
+    <template v-else-if="missing">
       <v-icon
         x-large
         class="mb-4 printer-opening__icon"
@@ -133,6 +149,15 @@ export default class PrinterOpening extends Vue {
   get missing (): boolean {
     // Not while the saved browser-only printers are still being read: one of them may be it (KAN-9701).
     return printerPagesState.missing === this.slug && (cloudState.ready || !cloudState.account) && !foreignRegistry.loading
+  }
+
+  /** The saved browser-only printers could not be read: not "not found" (KAN-9701). */
+  get unreadable (): boolean {
+    return foreignRegistry.unreadable && printerPagesState.missing === this.slug
+  }
+
+  readAgain () {
+    import('@/services/foreign-printers/load').then(load => load.retryForeignRecords()).catch(() => {})
   }
 
   get error (): string | null {

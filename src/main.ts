@@ -181,7 +181,7 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
           // are merged in when the database answers.
           const { loadForeignRecords } = await import('./services/foreign-printers/load')
           await loadForeignRecords(() => {
-            import('./services/foreign-printers/live').then(live => live.ensureForeignStatus()).catch(() => {})
+            import('./services/foreign-printers/live').then(live => live.connectLate()).catch(() => {})
             // An address that named one of them was waiting for it.
             const wanted = router.currentRoute?.params?.printer
             if (wanted && printerPagesState.missing === wanted) openPrinterAt(wanted).catch(() => {})

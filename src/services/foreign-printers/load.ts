@@ -12,25 +12,45 @@ const MAX_ATTEMPTS = 40
  * in the background with backoff until it answers; the records are then merged in (a printer forgotten
  * meanwhile stays gone, one added meanwhile stays) and `onLate` runs.
  */
-export async function loadForeignRecords (onLate: () => void = () => {}, sleep: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))): Promise<void> {
+type Sleep = (ms: number) => Promise<void>
+const realSleep: Sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+let lateHandler: () => void = () => {}
+let lateSleep: Sleep = realSleep
+
+export async function loadForeignRecords (onLate: () => void = () => {}, sleep: Sleep = realSleep): Promise<void> {
   const first = await readForeign()
   if (first) {
     setForeignRecords(first)
     return
   }
+  lateHandler = onLate
+  lateSleep = sleep
+  startBackgroundRead()
+}
+
+function startBackgroundRead (): void {
   foreignRegistry.loading = true
+  foreignRegistry.unreadable = false
   void (async () => {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-      await sleep(RETRY_BACKOFF_MS[Math.min(attempt, RETRY_BACKOFF_MS.length - 1)])
+      await lateSleep(RETRY_BACKOFF_MS[Math.min(attempt, RETRY_BACKOFF_MS.length - 1)])
+      // The Printers page read them first (loadForeign): nothing left to wait for.
+      if (!foreignRegistry.loading) return
       const late = await readForeign(DB_WRITE_TIMEOUT_MS)
       if (late) {
         mergeForeignRecords(late)
         foreignRegistry.loading = false
-        onLate()
+        lateHandler()
         return
       }
     }
-    // Never answered: say so honestly by no longer claiming to load; the printers page shows what it has.
+    // Never answered: not "loading" any more, and not "none" either: the page says it could not read them, with a Retry.
     foreignRegistry.loading = false
+    foreignRegistry.unreadable = true
   })()
+}
+
+/** The Retry after the budget ran out: the same background read again. */
+export function retryForeignRecords (): void {
+  startBackgroundRead()
 }
