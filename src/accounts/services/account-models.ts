@@ -127,6 +127,8 @@ export interface PrinterDisplayRow {
   pill: PrinterPillKind
   subLine: string
   note: string
+  /** "Shared by {x} · can print" for a shared printer, else ''. Never a live state. */
+  shareLine: string
   connIcon: 'users' | 'cloud-off' | 'wifi' | 'bluetooth' | 'cloud'
   connLabel: string
   connTitle: string
@@ -149,22 +151,23 @@ export function formatPrinterRow (printer: AccountPrinter, now: number = Date.no
   const role: 'operator' | 'viewer' = printer.role === 'viewer' ? 'viewer' : 'operator'
   const sharedBy = printer.sharer?.display_name || printer.shared_by || 'Someone'
 
-  let pill: PrinterPillKind = online ? 'idle' : 'offline'
+  // The console knows only whether a printer is linked and answering; it cannot read a print
+  // job from a browser session (muon-link-cloud printer_reads is token-only), so no job state
+  // is claimed here. The Overview shows "Status in Control" instead of any of these.
+  const pill: PrinterPillKind = online ? 'idle' : 'offline'
   let subLine = 'Ready'
   let note = ''
 
   if (shared && !online) {
-    pill = 'offline'
     subLine = `Shared by ${sharedBy} · not answering`
     note = printer.last_seen ? `seen ${shortAgo(printer.last_seen, now).toLowerCase()}` : ''
   } else if (!online) {
-    pill = 'offline'
     subLine = 'Not answering'
     note = printer.last_seen ? `seen ${shortAgo(printer.last_seen, now).toLowerCase()}` : ''
   } else if (shared) {
-    pill = 'idle'
     subLine = role === 'viewer' ? `Shared by ${sharedBy} · can watch` : `Shared by ${sharedBy} · can print`
   }
+  const shareLine = shared ? `Shared by ${sharedBy} · ${role === 'viewer' ? 'can watch' : 'can print'}` : ''
 
   let connIcon: PrinterDisplayRow['connIcon'] = 'cloud'
   let connLabel = 'Cloud'
@@ -224,6 +227,7 @@ export function formatPrinterRow (printer: AccountPrinter, now: number = Date.no
     pill,
     subLine,
     note,
+    shareLine,
     connIcon,
     connLabel,
     connTitle,
@@ -401,7 +405,7 @@ export function formatActivityEvent (
   event: AccountEventItem,
   printerName: (id: string) => string = id => id,
   now: number = Date.now()
-): FormattedActivity {
+): FormattedActivity | null {
   const d = event.detail ?? {}
   const device = event.device || str(d.device)
   const place = event.place || str(d.place)
@@ -437,6 +441,10 @@ export function formatActivityEvent (
       return { id: event.id, icon: 'link', sentence: `Linked ${providerDisplayName(str(d.provider))}`, detail: str(d.account), timeText }
     case 'identity_unlinked':
       return { id: event.id, icon: 'link', sentence: `Unlinked ${providerDisplayName(str(d.provider))}`, detail: str(d.account), timeText }
+    case 'email_links_on':
+      return { id: event.id, icon: 'mail', sentence: 'Turned on emailed sign-in links', detail: device, timeText }
+    case 'email_links_off':
+      return { id: event.id, icon: 'mail', sentence: 'Turned off emailed sign-in links', detail: device, timeText }
     case 'printer_linked':
       return { id: event.id, icon: 'printer', sentence: `${pName} added to your account`, detail: 'Linked at the printer', timeText }
     case 'printer_unlinked':
@@ -450,6 +458,18 @@ export function formatActivityEvent (
       return { id: event.id, icon: 'log-out', sentence: 'Signed out everywhere else', detail: typeof d.ended === 'number' ? `${d.ended} devices` : '', timeText }
     case 'device_signed_out':
       return { id: event.id, icon: 'log-out', sentence: `Signed out ${str(d.device) || 'a device'}`, detail: '', timeText }
+    case 'token_created':
+      return { id: event.id, icon: 'code-xml', sentence: `Created a token: ${str(d.name) || 'Token'}`, detail: str(d.summary), timeText }
+    case 'token_rotated':
+      return { id: event.id, icon: 'rotate-cw', sentence: `Rotated a token: ${str(d.name) || 'Token'}`, detail: str(d.summary), timeText }
+    case 'token_revoked':
+      return { id: event.id, icon: 'code-xml', sentence: `Revoked a token: ${str(d.name) || 'Token'}`, detail: '', timeText }
+    case 'remembered_forgotten':
+      return { id: event.id, icon: 'log-out', sentence: `Forgot this account on ${str(d.label) || str(d.device) || 'a device'}`, detail: '', timeText }
+    case 'export_requested':
+      return { id: event.id, icon: 'download', sentence: 'Asked for a copy of your data', detail: '', timeText }
+    case 'export_downloaded':
+      return { id: event.id, icon: 'download', sentence: 'Downloaded your data', detail: '', timeText }
     case 'app_disconnected':
       return { id: event.id, icon: 'blocks', sentence: `Disconnected ${str(d.app) || 'an app'}`, detail: '', timeText }
     case 'deletion_requested':
@@ -457,7 +477,8 @@ export function formatActivityEvent (
     case 'deletion_cancelled':
       return { id: event.id, icon: 'trash-2', sentence: 'Kept your account', detail: '', timeText }
     default:
-      return { id: event.id, icon: 'info', sentence: event.kind.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()), detail: devicePlace, timeText }
+      // E04 SPEC 3.7: kinds this page does not know are skipped, never shown raw.
+      return null
   }
 }
 

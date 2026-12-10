@@ -108,8 +108,12 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
   }
   await page.route('/v1/me/**', route => {
     const request = route.request()
-    const path = new URL(request.url()).pathname
-    return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
+    const url = new URL(request.url())
+    if (url.pathname === '/v1/me/activity-log') {
+      state.seen.push(`GET ${url.pathname}${url.search}`)
+      return route.fulfill(activityLogResponse(state, url.searchParams))
+    }
+    return route.fulfill(accountsResponse(state, request.method(), url.pathname, safeJson(request)))
   })
   for (const pattern of ['/v1/printers', '/v1/printers/**']) {
     await page.route(pattern, route => {
@@ -134,6 +138,20 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     // Let the test inspect the Accounts page after the handoff request.
     await route.fulfill({ status: 204 })
   })
+}
+
+/**
+ * `GET /v1/me/activity-log?kind=&limit=&cursor=` (E04 SPEC 9.3): newest first, `kind` a comma list,
+ * `cursor` the index to continue from. Reads `state.events`, the same store as `/v1/me/events`.
+ */
+export function activityLogResponse (state: AccountsFake, params: URLSearchParams) {
+  const kinds = params.get('kind')?.split(',').filter(Boolean)
+  const limit = Math.min(50, Math.max(1, Number(params.get('limit') ?? 20) || 20))
+  const from = Number(params.get('cursor') ?? 0) || 0
+  const all = state.events.filter(e => !kinds || kinds.includes(String(e.kind)))
+  const items = all.slice(from, from + limit)
+  const next = from + limit < all.length ? String(from + limit) : null
+  return json(200, { items, next_cursor: next })
 }
 
 function safeJson (request: { postDataJSON: () => unknown }): unknown {
