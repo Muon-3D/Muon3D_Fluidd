@@ -63,11 +63,53 @@ describe('setUpdateInstanceName and setRemoveInstance with two printers saved at
     expect(state.instances[0].name).toBe('renamed')
   })
 
-  it('removing Smew keeps Newt, and removing an entry with no id still goes by address', () => {
+  it('removing Smew keeps Newt, and removing an entry with no id never takes a printer that has one', () => {
     const state = stateWith([saved('Newt EAD9', NEWT), saved('Smew 9F8E', SMEW)])
     mutations.setRemoveInstance(state, saved('Smew 9F8E', SMEW.toUpperCase()))
     expect(state.instances.map(i => i.endpointId)).toEqual([NEWT])
     mutations.setRemoveInstance(state, saved('anything'))
+    expect(state.instances.map(i => i.endpointId)).toEqual([NEWT])
+    mutations.setRemoveInstance(state, saved('Newt EAD9', NEWT))
     expect(state.instances).toEqual([])
+  })
+
+  it('removing an entry with no id leaves a sibling that has one, and takes the one without', () => {
+    const state = stateWith([saved('Newt EAD9', NEWT), saved('old')])
+    mutations.setRemoveInstance(state, saved('old'))
+    expect(state.instances.map(i => i.endpointId)).toEqual([NEWT])
+  })
+})
+
+describe('setRelocateInstance with two printers saved at one address', () => {
+  const relocate = (state: ReturnType<typeof stateWith>, payload: Record<string, unknown>) =>
+    mutations.setRelocateInstance(state, payload as never)
+
+  it('moves only the entry whose id it names, even when the other one comes first', () => {
+    const state = stateWith([saved('Smew 9F8E', SMEW, true), saved('Newt EAD9', NEWT)])
+    relocate(state, { apiUrl: AT, sameAs: NEWT, changes: { apiUrl: 'http://192.168.137.7', socketUrl: 'ws://192.168.137.7/websocket' } })
+    expect(state.instances.map(i => [i.name, i.apiUrl, i.active])).toEqual([
+      ['Smew 9F8E', AT, true],
+      ['Newt EAD9', 'http://192.168.137.7', false]
+    ])
+  })
+
+  it('renames only the entry whose id it names', () => {
+    const state = stateWith([saved('Newt EAD9', NEWT), saved('Smew 9F8E', SMEW, true)])
+    relocate(state, { apiUrl: AT, sameAs: SMEW.toUpperCase(), changes: { name: 'Smew at the cafe' } })
+    expect(state.instances.map(i => i.name)).toEqual(['Newt EAD9', 'Smew at the cafe'])
+  })
+
+  it('sameAs "" names the entry with no id yet, and does nothing when there is none', () => {
+    const state = stateWith([saved('Newt EAD9', NEWT), saved('old')])
+    relocate(state, { apiUrl: AT, sameAs: '', changes: { endpointId: SMEW } })
+    expect(state.instances.map(i => i.endpointId)).toEqual([NEWT, SMEW])
+    relocate(state, { apiUrl: AT, sameAs: '', changes: { name: 'nobody' } })
+    expect(state.instances.map(i => i.name)).toEqual(['Newt EAD9', 'old'])
+  })
+
+  it('with no sameAs it still goes by address, as before', () => {
+    const state = stateWith([saved('old')])
+    relocate(state, { apiUrl: AT, changes: { name: 'renamed' } })
+    expect(state.instances[0].name).toBe('renamed')
   })
 })

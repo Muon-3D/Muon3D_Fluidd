@@ -545,8 +545,8 @@ export function cloudDetail (online: boolean, s: PrinterStatus | undefined, last
  * now. `blocked` says this page may not reach IPv4 addresses, so a printer
  * saved by IP moves to the `.local` name it answered at.
  */
-export function savedUpdates (saved: InstanceConfig[], found: LanPrinter[], blocked = false): Array<{ apiUrl: string, changes: Partial<InstanceConfig> }> {
-  const updates: Array<{ apiUrl: string, changes: Partial<InstanceConfig> }> = []
+export function savedUpdates (saved: InstanceConfig[], found: LanPrinter[], blocked = false): Array<{ apiUrl: string, changes: Partial<InstanceConfig>, sameAs: string }> {
+  const updates: Array<{ apiUrl: string, changes: Partial<InstanceConfig>, sameAs: string }> = []
   for (const s of saved) {
     if (s.active) continue
     const lan = lanForSaved(found, s)
@@ -565,7 +565,7 @@ export function savedUpdates (saved: InstanceConfig[], found: LanPrinter[], bloc
       changes.apiUrl = `http://${nameNow}`
       changes.socketUrl = `ws://${nameNow}/websocket`
     }
-    if (Object.keys(changes).length) updates.push({ apiUrl: s.apiUrl, changes })
+    if (Object.keys(changes).length) updates.push({ apiUrl: s.apiUrl, changes, sameAs: s.endpointId ?? '' })
   }
   return updates
 }

@@ -428,7 +428,8 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       forgetManagedInstance()
       Vue.$socket?.close()
       localSession.instance = { ...instance, active: true, ...(!instance.endpointId && printerId ? { endpointId: printerId } : {}) }
-      const config = await appInit(instance, store.state.config.hostConfig, { isCurrent: () => !superseded() })
+      // The same id goes to appInit, so the store marks this printer's entry at a shared address (KAN-9809).
+      const config = await appInit(!instance.endpointId && printerId ? localSession.instance : instance, store.state.config.hostConfig, { isCurrent: () => !superseded() })
       // Replaced while it loaded: the next switch connects its own printer.
       if (superseded()) throw new SwitchSuperseded()
       if (config.apiConfig.socketUrl && config.apiConnected && config.apiAuthenticated) {

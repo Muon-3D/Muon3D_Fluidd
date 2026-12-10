@@ -172,8 +172,12 @@ export const mutations: MutationTree<ConfigState> = {
    * A saved printer answered somewhere else, or said who it is: keep its new
    * address and its EndpointId. `payload.apiUrl` is the address it was saved at.
    */
-  setRelocateInstance (state, payload: { apiUrl: string, changes: Partial<InstanceConfig> }) {
-    const index = state.instances.findIndex(instance => instance.apiUrl === payload.apiUrl)
+  setRelocateInstance (state, payload: { apiUrl: string, changes: Partial<InstanceConfig>, sameAs?: string }) {
+    // `sameAs` (KAN-9809): the EndpointId the entry being changed holds now, '' for none. With it, only that entry at the
+    // address is changed: two printers saved at one address are two entries. Without it, the first at the address, as before.
+    const want = payload.sameAs === undefined ? undefined : payload.sameAs.toLowerCase()
+    const index = state.instances.findIndex(instance => instance.apiUrl === payload.apiUrl &&
+      (want === undefined || (instance.endpointId ?? '').toLowerCase() === want))
     if (index < 0) return
     const mover = state.instances[index]
     const moved = payload.changes.apiUrl
@@ -200,10 +204,11 @@ export const mutations: MutationTree<ConfigState> = {
 
   setRemoveInstance (state, payload) {
     const instances = state.instances
-    // KAN-9809: an entry that names its printer is removed by that id too: Smew's removal never takes Newt, saved at the same address.
+    // KAN-9809: an entry is removed by its address and its id (none = none): Smew's removal never takes Newt, saved at
+    // the same address, and an entry with no id never takes one that has an id.
     const id = typeof payload.endpointId === 'string' ? payload.endpointId.toLowerCase() : ''
     const i = instances.findIndex((instance: InstanceConfig) => instance.apiUrl === payload.apiUrl &&
-      (!id || !instance.endpointId || instance.endpointId.toLowerCase() === id))
+      (instance.endpointId ?? '').toLowerCase() === id)
     if (i >= 0) {
       instances.splice(i, 1)
       Vue.set(state, 'instances', instances)
