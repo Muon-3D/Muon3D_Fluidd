@@ -3,14 +3,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import CameraActions from '../CameraActions.vue'
 import { EventBus } from '@/eventBus'
 
-function mountActions (cameras: unknown[], timelapse = false, phone = false) {
+function mountActions (cameras: unknown[], timelapse = false, phone = false, locked = false, status: unknown = null) {
   return shallowMount(CameraActions, {
     mocks: {
       $vuetify: { breakpoint: { mobile: false } },
       $store: {
+        state: { protection: { status } },
         getters: {
+          'protection/isLocked': locked,
+          'server/isMuonPrinter': true,
           'webcams/getEnabledWebcams': cameras,
-          'server/componentSupport': (name: string) => name === 'timelapse' && timelapse
+          'server/componentSupport': (name: string) => name === 'timelapse' ? timelapse : name === 'muon_protection' && status !== null
         }
       }
     },
@@ -65,5 +68,10 @@ describe('Camera header actions', () => {
     expect(wrapper.find('[data-tid="camera-fullscreen"]').exists()).toBe(false)
     expect(wrapper.find('[data-tid="camera-timelapse"]').exists()).toBe(true)
     expect(wrapper.find('[data-tid="camera-more-settings"]').exists()).toBe(true)
+  })
+
+  it('offers the camera settings only to a browser that may change cameras', () => {
+    expect(mountActions([{ uid: 'front' }], false, false, true, { level: 1 }).find('[data-tid="camera-more-settings"]').exists()).toBe(false)
+    expect(mountActions([{ uid: 'front' }], false, false, false, { level: 1 }).find('[data-tid="camera-more-settings"]').exists()).toBe(true)
   })
 })

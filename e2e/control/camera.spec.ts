@@ -69,12 +69,30 @@ test('no camera: the page says so and offers to add one, with nothing to snapsho
   await expect(page.getByTestId('camera-types')).toBeVisible()
 })
 
-test('no camera: Camera is not in the printer\'s pages', async ({ page, open, isMobile }) => {
+test('no camera, the owner: Camera is in the rail and lands on the empty state with Add a camera', async ({ page, open, isMobile }) => {
   test.skip(isMobile, 'the rail is the desktop\'s list of pages')
+  // The default fixture has no muon_protection, so every browser is the owner.
   await withCameras(page, [])
   await open('/control')
-  await expect(page.getByRole('link', { name: 'Control' }).first()).toBeVisible()
-  await expect(page.locator('nav').getByRole('link', { name: 'Camera', exact: true })).toHaveCount(0)
+  const item = page.getByTestId('rail-camera')
+  await expect(item).toBeVisible()
+  await item.click()
+  await expect(page).toHaveURL(/\/boxwood-367a\/camera$/)
+  await expect(page.getByTestId('camera-empty').getByRole('link', { name: 'Add a camera' })).toBeVisible()
+})
+
+test('no camera, a locked browser: Camera is not in the rail, and ?manage=add does not open the add flow', async ({ page, open, isMobile }) => {
+  await serveCameras(page)
+  // Protection on and this browser has no identity (the mock's `protected` level without `paired`).
+  const printer = await usePrinter(page, PRESETS.idleHomed(), { components: ['database', 'file_manager', 'klippy_apis', 'machine', 'data_store', 'webcam', 'update_manager', 'history', 'muon_protection'] })
+  printer.state.answer['server.webcams.list'] = { webcams: [] }
+  printer.state.answer['server.muon.get_protection'] = { level: 1, name: 'protected', protected_surfaces: [], excluded_surfaces: [], caller_has_identity: false, changeable_by_caller: false }
+  await open('/camera?manage=add')
+  // The page knows it is locked: the settings hold the notice, not the stream types.
+  await expect(page.getByTestId('camera-empty')).toContainText('Only the printer\'s owner can add a camera')
+  await expect(page.getByTestId('camera-types')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Add a camera' })).toHaveCount(0)
+  if (!isMobile) await expect(page.getByTestId('rail-camera')).toHaveCount(0)
 })
 
 test('one camera: its picture fills a wide tile, with no chips, the header line and the actions', async ({ page, open, isMobile }) => {
