@@ -269,7 +269,7 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   kept: { slug: string, cameras: WebcamConfig[] } = { slug: '', cameras: [] }
 
   get liveCameras (): WebcamConfig[] {
-    return this.$store.getters['webcams/getEnabledWebcams'] as WebcamConfig[]
+    return (this.$store.getters['webcams/getEnabledWebcams'] as WebcamConfig[] | undefined) ?? []
   }
 
   get cameras (): WebcamConfig[] {
