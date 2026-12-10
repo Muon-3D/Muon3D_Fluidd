@@ -129,7 +129,6 @@
               :mobile="isMobileViewport"
               :actions-for="actionsFor"
               :found-actions-for="foundActionsFor"
-              :offline-actions-for="offlineActionsFor"
               :connect-steps="connectSteps"
               :opening-key="openingKey"
               :searching="searching"
@@ -142,7 +141,6 @@
               @action="onAction"
               @found-action="onFoundRow"
               @found-cancel="onFoundCancel"
-              @offline-action="onOfflineRow"
             />
           </div>
 
@@ -472,7 +470,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     return this.page.counts.printers > 0 || this.page.found.length > 0
   }
 
-  /** All non-offline tiles currently shown in the picker, deduplicated by key. */
+  /** All tiles currently shown in the picker, deduplicated by key. */
   get allPickCandidates (): PrinterTile[] {
     const seen = new Set<string>()
     const out: PrinterTile[] = []
