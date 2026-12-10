@@ -39,6 +39,8 @@ export class AccountsFake {
 
   accounts: FakeAccount[] = []
   known: KnownAccount[] = []
+  // Mirrors GET /v1/auth/providers today: only Google has a console adapter
+  // (Apple is draft muon-link-cloud #236; GitHub and Microsoft have none).
   providers: Provider[] = [
     { id: 'password', enabled: true },
     { id: 'passkey', enabled: true },
@@ -46,7 +48,7 @@ export class AccountsFake {
     { id: 'google', enabled: true, last_used: false, flow: 'redirect' },
     { id: 'github', enabled: false, state: 'coming_soon', last_used: false, flow: 'redirect' },
     { id: 'microsoft', enabled: false, state: 'coming_soon', last_used: false, flow: 'redirect' },
-    { id: 'apple', enabled: true, last_used: false, flow: 'redirect' }
+    { id: 'apple', enabled: false, state: 'coming_soon', last_used: false, flow: 'redirect' }
   ]
 
   links: Record<string, unknown> = {}
@@ -62,6 +64,12 @@ export class AccountsFake {
   handoffs: string[] = []
   signUps: unknown[] = []
   signupAge: 'required' | 'optional' = 'optional'
+  /**
+   * One-time provider finish tickets the mocked provider callback hands out
+   * (POST /v1/auth/oauth/finish). A ticket works once, like the console's.
+   */
+  finishTickets: Record<string, { account?: FakeAccount, twoStep?: boolean, used: boolean }> = {}
+  finishDelay = 0
   /** What GET /v1/auth/magic-link/status answers. */
   linkState: 'pending' | 'used' | 'cancelled' | 'expired' = 'pending'
   linkRequests: unknown[] = []
@@ -102,6 +110,9 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     if (path === AUTH + 'known' && state.knownDelay) {
       await new Promise(resolve => setTimeout(resolve, state.knownDelay))
     }
+    if (path === AUTH + 'oauth/finish' && state.finishDelay) {
+      await new Promise(resolve => setTimeout(resolve, state.finishDelay))
+    }
     return route.fulfill(response)
   })
   for (const path of ['/v1/me', '/v1/me/passkey-prompt', '/v1/handoff', '/v1/config']) {
@@ -112,8 +123,12 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
   }
   await page.route('/v1/me/**', route => {
     const request = route.request()
-    const path = new URL(request.url()).pathname
-    return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
+    const url = new URL(request.url())
+    if (url.pathname === '/v1/me/activity-log') {
+      state.seen.push(`GET ${url.pathname}${url.search}`)
+      return route.fulfill(activityLogResponse(state, url.searchParams))
+    }
+    return route.fulfill(accountsResponse(state, request.method(), url.pathname, safeJson(request)))
   })
   for (const pattern of ['/v1/printers', '/v1/printers/**']) {
     await page.route(pattern, route => {
@@ -138,6 +153,20 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     // Let the test inspect the Accounts page after the handoff request.
     await route.fulfill({ status: 204 })
   })
+}
+
+/**
+ * `GET /v1/me/activity-log?kind=&limit=&cursor=` (E04 SPEC 9.3): newest first, `kind` a comma list,
+ * `cursor` the index to continue from. Reads `state.events`, the same store as `/v1/me/events`.
+ */
+export function activityLogResponse (state: AccountsFake, params: URLSearchParams) {
+  const kinds = params.get('kind')?.split(',').filter(Boolean)
+  const limit = Math.min(50, Math.max(1, Number(params.get('limit') ?? 20) || 20))
+  const from = Number(params.get('cursor') ?? 0) || 0
+  const all = state.events.filter(e => !kinds || kinds.includes(String(e.kind)))
+  const items = all.slice(from, from + limit)
+  const next = from + limit < all.length ? String(from + limit) : null
+  return json(200, { items, next_cursor: next })
 }
 
 function safeJson (request: { postDataJSON: () => unknown }): unknown {
@@ -202,6 +231,16 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       if (state.accounts.some(account => account.email === data.email)) return errorResponse(false, 409, 'email_taken', 'Taken')
       if (state.signedIn) state.signedIn.email = String(data.email)
       return json(200, { ok: true, email: data.email })
+    case 'POST /v1/auth/oauth/finish': {
+      const ticket = state.finishTickets[String(data.ticket)]
+      if (!ticket || ticket.used || !ticket.account) return errorResponse(false, 401, 'ticket_invalid', 'That sign-in has expired')
+      ticket.used = true
+      if (ticket.twoStep) {
+        state.awaitingCode = ticket.account
+        return json(403, { mfa_required: true, mfa_token: 'fixture-mfa', masked_email: 't•••@example.test' })
+      }
+      return signIn(state, ticket.account)
+    }
     case 'POST /v1/auth/magic-link':
       state.linkRequests.push(data)
       state.linkEmail = String(data.email)

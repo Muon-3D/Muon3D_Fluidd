@@ -91,6 +91,12 @@ function mountInShell (Page: unknown, ctx: AccountPageState) {
 function stubFetch () {
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
     const url = String(input)
+    if (url.includes('/v1/me/activity-log')) {
+      return new Response(JSON.stringify({
+        items: [{ id: 'e1', kind: 'sign_in', device: 'Chrome on Mac', detail: { client: 'control', method: 'passkey' }, at: 1_796_000_000 }],
+        next_cursor: null
+      }))
+    }
     if (url.includes('/v1/me/events')) {
       return new Response(JSON.stringify({
         events: [{ id: 'e1', kind: 'sign_in', device: 'Chrome on Mac', detail: { client: 'control', method: 'passkey' }, at: 1_796_000_000 }]
@@ -172,10 +178,73 @@ describe('accounts.muon3d.com Account pages', () => {
     const w = mountInShell(AccountOverviewPage, createMockContext())
     await flush()
     expect(w.text()).toContain('Studio M1')
+    // Never a false state: no live word, no connection badge, a labelled link to Control.
+    expect(w.text()).toContain('Status in Control')
+    expect(w.text()).not.toMatch(/Ready|Offline|Printing\b(?! activity)|Cloud|Wi-Fi|Bluetooth/)
+    expect(w.find('[data-tid="overview-printer-open"]').attributes('aria-label')).toBe('Open Studio M1 in Control')
+    expect(w.find('[data-tid="spool-announce"]').exists()).toBe(true)
     expect(w.text()).toContain('Security check-up')
     expect(w.text()).toContain('Printing activity')
     expect(w.text()).toContain('Recent sign-ins')
     expect(w.text()).not.toContain('Your Muon3D apps')
+    w.destroy()
+  })
+
+  it('Overview: Recent activity loads 5, then See all appends 20 by cursor and Show less collapses', async () => {
+    const items = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({
+      id: `e${from + i}`, kind: 'password_changed', device: 'Chrome on Mac', detail: {}, at: 1_796_000_000 - (from + i) * 60
+    }))
+    const calls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/me/activity-log')) {
+        calls.push(url)
+        return new Response(JSON.stringify(url.includes('cursor=c1')
+          ? { items: items(5, 20), next_cursor: null }
+          : url.includes('kind=sign_in') ? { items: [], next_cursor: null } : { items: items(0, 5), next_cursor: 'c1' }))
+      }
+      if (url.includes('/v1/me/activity')) return new Response(JSON.stringify({ days: [], printers: [] }))
+      return new Response('{}', { status: 404 })
+    }))
+    const w = mountInShell(AccountOverviewPage, createMockContext())
+    await flush()
+    expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(5)
+    expect(w.text()).toContain('Changed your password')
+    expect(w.text()).toContain('No sign-ins yet.')
+    await w.find('[data-tid="activity-toggle"]').trigger('click')
+    await flush()
+    expect(calls.some(u => u.includes('limit=20') && u.includes('cursor=c1'))).toBe(true)
+    expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(25)
+    expect(w.find('[data-tid="activity-more"]').exists()).toBe(false)
+    await w.find('[data-tid="activity-toggle"]').trigger('click')
+    expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(5)
+    w.destroy()
+  })
+
+  it('Overview: each card owns its error, and the empty spool says what to expect', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/me/activity-log')) return new Response(JSON.stringify({ title: 'down' }), { status: 500 })
+      if (url.includes('/v1/me/activity')) return new Response(JSON.stringify({ days: [], printers: [] }))
+      return new Response('{}', { status: 404 })
+    }))
+    const w = mountInShell(AccountOverviewPage, createMockContext())
+    await flush()
+    expect(w.text()).toContain("Couldn't load your recent sign-ins.")
+    expect(w.text()).toContain("Couldn't load your recent activity.")
+    expect(w.text()).toContain('Activity appears as your printers report it')
+    expect(w.text()).toContain('Studio M1')
+    w.destroy()
+  })
+
+  it('Overview: shows a check-up skeleton, not "All done", until the account has loaded', async () => {
+    stubFetch()
+    const ctx = createMockContext()
+    ctx.me.value = null as never
+    const w = mountInShell(AccountOverviewPage, ctx)
+    await flush()
+    expect(w.find('[data-tid="checkup-loading"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('All done')
     w.destroy()
   })
 

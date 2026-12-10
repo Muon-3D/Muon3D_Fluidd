@@ -166,7 +166,7 @@
               text
               small
               data-tid="sign-in-forgot"
-              @click="setMode('forgot')"
+              @click="forgot"
             >
               Forgot your password?
             </v-btn>
@@ -221,6 +221,7 @@ import { AccountError } from '@/services/account/client'
 import { codeSignIn, finishSignIn, forgotPassword, passkeySignIn, passwordSignIn, signUp } from '@/services/account/sign-in'
 import { cancelledPasskey, passkeysSupported } from '@/services/account/webauthn'
 import { cloudSessionAllowed } from '@/services/muon-cloud/api'
+import { accountsOrigin, accountsSignInEnabled } from '@/services/muon-cloud/accounts'
 import OpenInMuonControl from '@/components/muon-cloud/OpenInMuonControl.vue'
 
 type Mode = 'sign-in' | 'sign-up' | 'code' | 'forgot' | 'sent'
@@ -293,6 +294,15 @@ export default class SignIn extends Vue {
       this.code = ''
       this.mfaToken = ''
     }
+  }
+
+  /**
+   * "Forgot your password?" (KAN-9601): once sign-in lives on the accounts site, so does the reset, with its link and
+   * code. Until then Control keeps its own form.
+   */
+  forgot () {
+    if (accountsSignInEnabled()) this.go(`${accountsOrigin()}/signin?reset=1`)
+    else this.setMode('forgot')
   }
 
   /** Overridable in tests: a full-page navigation. */

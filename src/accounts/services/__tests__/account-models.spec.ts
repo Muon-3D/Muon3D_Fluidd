@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   checkup,
   extractRecentSignIns,
+  formatActivityEvent,
   filterExternalApps,
   formatPrinterRow,
   groupSessionsToDevices,
@@ -132,5 +133,57 @@ describe('account-models', () => {
       { id: '3', kind: 'sign_in', device: 'Muon3D app on iPhone', at: 100 }
     ])
     expect(out.map(e => e.id)).toEqual(['1', '3'])
+  })
+
+  describe('Printers card never claims a live state (Jack: no false state)', () => {
+    const base = { id: 'p', name: 'Boxwood', online: true, shared: false, shared_by: 'Sam', role: 'operator' as const }
+
+    it('owned printers carry no share line, shared ones say who and what the person may do', () => {
+      expect(formatPrinterRow(base).shareLine).toBe('')
+      expect(formatPrinterRow({ ...base, shared: true }).shareLine).toBe('Shared by Sam · can print')
+      expect(formatPrinterRow({ ...base, shared: true, role: 'viewer', online: false }).shareLine).toBe('Shared by Sam · can watch')
+    })
+
+    it('links every row to the printer in Control', () => {
+      expect(formatPrinterRow(base).controlHref).toMatch(/^https:\/\/control\.muon3d\.com\/.+/)
+    })
+  })
+
+  describe('Connection badge table (E04 3.3.2)', () => {
+    const base = { id: 'p', name: 'Boxwood', online: true, shared: false, shared_by: 'Sam' }
+    it.each([
+      [{ shared: true, online: false }, 'Shared with you', 'users'],
+      [{ shared: true }, 'Shared with you', 'users'],
+      [{ online: false }, 'Cloud · offline', 'cloud-off'],
+      [{ last_route: 'lan' as const }, 'Wi-Fi', 'wifi'],
+      [{ last_route: 'ble' as const }, 'Bluetooth', 'bluetooth'],
+      [{ last_route: 'cloud' as const }, 'Cloud', 'cloud'],
+      [{ last_route: null }, 'Cloud', 'cloud']
+    ])('%j', (extra, label, icon) => {
+      const r = formatPrinterRow({ ...base, ...extra })
+      expect([r.connLabel, r.connIcon]).toEqual([label, icon])
+    })
+  })
+
+  describe('Recent activity sentences (E04 3.7)', () => {
+    const at = 1_796_000_000
+    const f = (kind: string, detail: Record<string, unknown> = {}, device: string | null = 'Chrome on Windows') =>
+      formatActivityEvent({ id: 'x', kind, at, device, detail }, id => id, at * 1000)
+
+    it('words the known kinds as the table says', () => {
+      expect(f('sign_in', { client: 'control', method: 'passkey' })?.sentence).toBe('Signed in to Muon3D Control with a passkey')
+      expect(f('email_links_on')?.sentence).toBe('Turned on emailed sign-in links')
+      expect(f('token_created', { name: 'CI' })?.sentence).toBe('Created a token: CI')
+      expect(f('token_rotated', { name: 'CI' })?.icon).toBe('rotate-cw')
+      expect(f('token_revoked', { name: 'CI' })?.sentence).toBe('Revoked a token: CI')
+      expect(f('export_requested')?.sentence).toBe('Asked for a copy of your data')
+      expect(f('export_downloaded')?.sentence).toBe('Downloaded your data')
+      expect(f('remembered_forgotten', { label: 'Safari' })?.sentence).toBe('Forgot this account on Safari')
+      expect(f('signed_out_everywhere', { ended: 3 })?.detail).toBe('3 devices')
+    })
+
+    it('skips kinds it does not know', () => {
+      expect(f('something_new')).toBeNull()
+    })
   })
 })

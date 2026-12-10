@@ -18,7 +18,11 @@ const routes: RouteConfig[] = [
   // After POST /logout the console sends the browser to `/` (its safe default); land on sign-in, not NotFound.
   { path: '/', redirect: '/signin' },
   { path: '/signin', name: 'SignIn', component: () => import('./views/SignIn.vue') },
-  // TODO(E02-T26): Register SignInFinish here when /signin/finish can complete provider sign-in.
+  { path: '/signin/finish', name: 'SignInFinish', component: () => import('./views/SignInFinish.vue') },
+  // KAN-9601: the mailed link (`#token=`) and the six-digit code both land here.
+  { path: '/reset-password', component: () => import('./views/ResetPassword.vue') },
+  // KAN-9663: the mailed address-confirmation link (moved here from Control's /account/verify-email).
+  { path: '/verify-email', component: () => import('./views/VerifyEmail.vue') },
   { path: '/signup', name: 'SignUp', component: () => import('./views/SignUp.vue') },
   {
     path: '/signup/verify',

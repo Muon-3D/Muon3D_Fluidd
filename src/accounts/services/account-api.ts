@@ -127,6 +127,11 @@ export interface AccountEventItem {
   place?: string | null
 }
 
+export interface AccountActivityLogPage {
+  items: AccountEventItem[]
+  next_cursor: string | null
+}
+
 export interface AccountConnectedApp {
   client_id: string
   name: string | null
@@ -264,6 +269,15 @@ export const accountsApi = {
   events: async () => {
     const res = await optionalReq<{ events?: AccountEventItem[] }>('GET', '/v1/me/events')
     return res?.events ?? []
+  },
+  /** E04 SPEC 9.3: `GET /v1/me/activity-log`, newest first, 1 to 50 per page. */
+  activityLog: async (opts: { kind?: string, limit?: number, cursor?: string | null } = {}): Promise<AccountActivityLogPage> => {
+    const q = new URLSearchParams()
+    if (opts.kind) q.set('kind', opts.kind)
+    q.set('limit', String(opts.limit ?? 20))
+    if (opts.cursor) q.set('cursor', opts.cursor)
+    const res = await optionalReq<Partial<AccountActivityLogPage>>('GET', `/v1/me/activity-log?${q}`)
+    return { items: res?.items ?? [], next_cursor: res?.next_cursor ?? null }
   },
   activity: (days = 371) => optionalReq<AccountActivityResponse>('GET', `/v1/me/activity?days=${days}`),
 

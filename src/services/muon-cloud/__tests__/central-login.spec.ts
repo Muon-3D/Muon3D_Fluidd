@@ -25,9 +25,12 @@ function at (search: string, pathname = '/') {
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
+  // KAN-9664: central sign-in is now ON by default; this file's own cases cover the console's own path (the emergency off-switch).
+  vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })

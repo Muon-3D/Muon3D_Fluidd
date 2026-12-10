@@ -9,7 +9,9 @@ import { handleStaleChunk } from '@/util/asset-recovery'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { accountLinksExternal, accountPageUrl } from '@/services/account/links'
+import { ADMIN_URL, accountsEmailLinkUrl, accountsSectionRedirectUrl } from '@/services/account/links'
+import { accountsOrigin, accountsSignInEnabled } from '@/services/muon-cloud/accounts'
+import { safeContinue, startCentralSignIn } from '@/services/muon-cloud/centralLogin'
 import Updating from '@/views/Updating.vue'
 import { isStaleChunkError, reloadForNewBuild } from '@/util/stale-build'
 
@@ -360,6 +362,12 @@ const routes: Array<RouteConfig> = [
     path: '/admin',
     name: 'Admin',
     component: () => import('@/views/Admin.vue'),
+    // KAN-9664: admin.muon3d.com is canonical. A printer's own Control keeps today's page.
+    beforeEnter: (_to, _from, next) => {
+      if (!accountsSignInEnabled()) return next()
+      window.location.replace(ADMIN_URL)
+      next(false)
+    },
     meta: { printerIndependent: true }
   },
   {
@@ -421,6 +429,12 @@ const routes: Array<RouteConfig> = [
     path: '/account/verify-email',
     name: 'Email link',
     component: () => import('@/views/AccountEmailLink.vue'),
+    // KAN-9664: the accounts host owns this page. The token moves to the fragment.
+    beforeEnter: (to, _from, next) => {
+      if (!accountsSignInEnabled()) return next()
+      window.location.replace(accountsEmailLinkUrl('verify-email', to.query.token))
+      next(false)
+    },
     meta: {
       printerIndependent: true
     }
@@ -429,6 +443,12 @@ const routes: Array<RouteConfig> = [
     path: '/account/reset-password',
     name: 'Password link',
     component: () => import('@/views/AccountEmailLink.vue'),
+    // KAN-9664: the accounts host owns this page. The token moves to the fragment.
+    beforeEnter: (to, _from, next) => {
+      if (!accountsSignInEnabled()) return next()
+      window.location.replace(accountsEmailLinkUrl('reset-password', to.query.token))
+      next(false)
+    },
     meta: {
       printerIndependent: true
     }
@@ -457,15 +477,11 @@ const routes: Array<RouteConfig> = [
     name: 'Account (no printer)',
     component: () => import('@/views/Account.vue'),
     beforeEnter: (to, _from, next) => {
-      const section = (to.params.section || '').toLowerCase()
-      const target = accountPageUrl(section)
-      // Sections the accounts host has no page for stay in Control (their
-      // target is a local `/account/...` path, not the accounts host).
-      if (accountLinksExternal() && section !== 'appearance' && /^https?:\/\//.test(target)) {
-        window.location.replace(target)
-        return next(false)
-      }
-      next()
+      // KAN-9664: Control has no account pages of its own; the accounts host serves them all.
+      // A printer's own Control (the flag is ignored there) keeps today's page.
+      if (!accountsSignInEnabled()) return next()
+      window.location.replace(accountsSectionRedirectUrl(to.params.section))
+      next(false)
     },
     meta: {
       printerIndependent: true
@@ -494,6 +510,21 @@ const routes: Array<RouteConfig> = [
     path: '/sign-in',
     name: 'Sign in',
     component: () => import('@/views/SignIn.vue'),
+    // KAN-9664: sign-in is the central flow. A `continue` (an /authorize path) is followed on the accounts host.
+    beforeEnter: async (to, _from, next) => {
+      if (!accountsSignInEnabled()) return next()
+      const target = safeContinue(to.query.continue)
+      if (target) {
+        window.location.replace(`${accountsOrigin()}${target}`)
+      } else {
+        try {
+          await startCentralSignIn({ silent: false, returnTo: '/' })
+        } catch {
+          return next()
+        }
+      }
+      next(false)
+    },
     meta: {
       printerIndependent: true
     }

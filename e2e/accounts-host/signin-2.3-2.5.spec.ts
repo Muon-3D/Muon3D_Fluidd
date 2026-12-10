@@ -126,25 +126,6 @@ function signInCases () {
     }
   })
 
-  test('2.3 an enabled provider is unavailable until its finish route ships', async ({ page }) => {
-    let oauthStarts = 0
-    await page.route(url => url.pathname === '/oauth/google/start', route => {
-      oauthStarts++
-      return route.fulfill({ status: 303, headers: { Location: '/signin/finish' } })
-    })
-    const providers = page.waitForResponse(response => new URL(response.url()).pathname === '/v1/auth/providers')
-    await open(page)
-    expect((await (await providers).json()).providers).toContainEqual(expect.objectContaining({ id: 'google', enabled: true }))
-    const google = button(page, 'Continue with Google')
-    await expect(google).toBeDisabled()
-    await expect(google.getByText('Soon', { exact: true })).toBeVisible()
-    expect(await google.evaluate(el => (el as HTMLElement).tabIndex)).toBe(-1)
-    await google.dispatchEvent('click')
-    await expect(title(page, 'Sign in')).toBeVisible()
-    await expect(page).toHaveURL(/\/signin\?client=fluidd$/)
-    expect(oauthStarts).toBe(0)
-  })
-
   test('2.3 passkey button is hidden without WebAuthn', async ({ page }) => {
     await page.addInitScript(() => { Object.defineProperty(window, 'PublicKeyCredential', { value: undefined }) })
     await open(page)
@@ -373,7 +354,7 @@ function signInCases () {
     await expectNoA11yViolations(page)
     await button(page, 'Send reset link').click()
     await expect(title(page, 'Check your email')).toBeVisible()
-    await expect(page.getByText('If there\'s a MUON3D account for this email, we\'ve sent a link to reset its password. The link works for 1 hour.')).toBeVisible()
+    await expect(page.getByText('If there\'s a MUON3D account for this email, we\'ve sent a link and a code. They work for 1 hour.')).toBeVisible()
     expect(state.seen).toContain('POST /v1/auth/password/forgot')
     await screenshot(page, info, 'forgot-sent')
   })

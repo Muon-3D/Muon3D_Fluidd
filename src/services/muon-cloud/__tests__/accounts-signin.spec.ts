@@ -31,13 +31,13 @@ afterEach(() => {
 })
 
 describe('the flag and the origin gate', () => {
-  it('is off unless the flag is exactly "true"', () => {
-    for (const value of [undefined, '', '1', 'TRUE', 'True', 'yes', ' true']) {
+  it('is on by default and off only when the flag is exactly "false" (KAN-9664)', () => {
+    for (const value of [undefined, '', '1', 'TRUE', 'True', 'yes', ' true', 'true']) {
       vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', value as string)
-      expect(accountsSignInEnabled(at(CONTROL))).toBe(false)
+      expect(accountsSignInEnabled(at(CONTROL))).toBe(true)
     }
-    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'true')
-    expect(accountsSignInEnabled(at(CONTROL))).toBe(true)
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
+    expect(accountsSignInEnabled(at(CONTROL))).toBe(false)
   })
 
   it('is ignored on every origin but exactly https://control.muon3d.com, printers included', () => {
@@ -109,7 +109,7 @@ describe('/authorize through accounts', () => {
   })
 
   it('is the console\'s own /authorize when the flag is off', async () => {
-    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', '')
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
     const url = new URL(await prepareAuthorize({ silent: false }))
     expect(url.origin).toBe(CONTROL)
   })
@@ -217,7 +217,7 @@ describe('when this load goes to accounts', () => {
   })
 
   it('never, with the flag off', () => {
-    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', '')
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
     expect(shouldRedirectToAccounts(at(CONTROL))).toBe(false)
   })
 })
@@ -236,7 +236,7 @@ describe('signing out', () => {
   })
 
   it('with the flag off the form is exactly as before: client_id and post_logout_redirect_uri only, and the pending state is untouched', async () => {
-    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', '')
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
     vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
     await prepareAuthorize({ silent: false })
     const pending = sessionStorage.getItem(PENDING)
