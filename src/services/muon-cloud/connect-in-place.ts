@@ -13,18 +13,20 @@
  * Only a name under our own zone is dialled (`printerName`), and a redirect is an error, so a reply can never send
  * the page off the zone.
  */
+import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { printerName } from '@/services/secure-origin'
-import { clearRelayChoice } from '@/services/secure-origin/hosted'
+import { clearRelayChoice, secureNameOf } from '@/services/secure-origin/hosted'
 import { MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave } from './muon-local'
 import { activateCloudPrinter, activateLocalPrinter, activationState } from './activate'
 import { chooseRouteMode } from './route-choice'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
 import { discoveryState, lanFetch, localNetworkPermission } from './discovery'
-import { mdnsHostFromName, openableAddr } from './local-route'
-import { connectByAddress, directCandidates } from './direct-address'
+import { mdnsHostFromName, openableAddr, savedIsBeside } from './local-route'
+import { connectByAddress, directCandidates, LNA_PREPROMPT } from './direct-address'
 import { rememberByAddress } from './direct-address-state'
 import { slugForMdnsHost } from '@/services/printer-pages/slug'
+import { currentOpenGeneration, noteOpenStarted } from '@/services/printer-pages/generation'
 import { isPrinter, nearbyState, permittedPrinterFor, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { heardRecently } from '@/services/muon-ble/heard'
 import { reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
@@ -44,6 +46,36 @@ export const REBINDING_FIX = "To fix it, allow muonlan.net in the router's DNS r
 
 /** Said when the printer is not beside this browser at all: another network. Never a reason to sign in. */
 export const NOT_ON_YOUR_NETWORK = "This printer isn't on your network."
+
+/**
+ * What the printer's page says when the secure name did not answer but the service puts the printer beside this
+ * browser: the name never resolved (Chrome's Secure DNS, or the router's rebind protection).
+ */
+export function cantFindLine (label: string, secureName: string): string {
+  return `Your network or browser can't find ${label}'s local address (${secureName}). ` +
+    "Turn off Chrome's Secure DNS (Settings › Privacy and security › Security), " +
+    "or allow muonlan.net in your router's DNS rebind exceptions."
+}
+
+/**
+ * The one line the printer's page shows under "Can't reach" for a failed local open (KAN-9478): the list page's own
+ * wording for a refused or pending local-network permission, and a name-resolution failure of its own. Null when
+ * there is nothing more to say than the page already does.
+ */
+export function openFailureLine (o: { why: string, printerId: string | null | undefined, label: string, secureName: string }): string | null {
+  const kind = localFailure(o.printerId, o.why)
+  if (kind === 'blocked') return LOCAL_ACCESS_BLOCKED
+  if (kind === 'rebinding') return cantFindLine(o.label, o.secureName)
+  if (kind === 'elsewhere') return NOT_ON_YOUR_NETWORK
+  return null
+}
+
+/** What the page says while the browser's one-time local-network question is open. */
+export function permissionLine (permission: string): string | null {
+  if (permission === 'denied') return LOCAL_ACCESS_BLOCKED
+  if (permission === 'prompt') return LNA_PREPROMPT
+  return null
+}
 
 export type LocalFailure = 'blocked' | 'rebinding' | 'elsewhere' | 'other'
 
@@ -70,11 +102,15 @@ export function localFailure (printerId: string | null | undefined, why: string,
  * Where the person can open the printer's own page themselves: its address on this network and the printer's own
  * route (`/<slug>`, KAN-5313), else muon3d.local. Only an address the service lists beside this browser is used.
  */
-export function ownPageUrl (printerId: string | null | undefined): string {
+export function ownPageUrl (printerId: string | null | undefined, viaSecureName = false): string {
   const want = printerId?.toLowerCase()
   const beside = want ? discoveryState.cloud.find(c => c.printerId.toLowerCase() === want) : undefined
   const addr = openableAddr(beside, window.location.hostname)
   const slug = slugForMdnsHost(mdnsHostFromName(beside?.name))
+  // KAN-3935: offered after the name did not resolve, the http address is the way: a new-tab navigation, not a fetch. The secure
+  // name is for a refusal of the local-network permission, where the name itself resolves.
+  const secure = viaSecureName ? secureNameOf({ secure_name: beside?.secureName }) : null
+  if (secure) return `https://${secure}/${slug ?? ''}`
   return `http://${addr ?? 'muon3d.local'}/${addr && slug ? slug : ''}`
 }
 
@@ -89,7 +125,7 @@ const PROBE_MS = 8000
 
 export type InPlaceResult =
   | { ok: true }
-  | { ok: false, why: 'blocked' | 'unreachable' | 'failed' | 'bad-name' }
+  | { ok: false, why: 'blocked' | 'unreachable' | 'failed' | 'bad-name' | 'stale' }
 
 /** The Fluidd instance for a printer's secure name, or null for a name that is not under our zone. */
 export function secureInstance (name: string, label: string, endpointId?: string | null): InstanceConfig | null {
@@ -129,15 +165,37 @@ export async function probeSecureApi (name: string): Promise<'reached' | 'blocke
  * Connects Control to the printer over its secure name, in place. Call it straight from the click: the browser's
  * local-network question belongs to that gesture, and the probe is the first thing this does.
  */
-export async function connectInPlace (o: { name: string, label: string, endpointId?: string | null, printerId?: string | null }): Promise<InPlaceResult> {
+export async function connectInPlace (o: { name: string, label: string, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean }): Promise<InPlaceResult> {
   const instance = secureInstance(o.name, o.label, o.endpointId ?? o.printerId)
   if (!instance) return { ok: false, why: 'bad-name' }
   const reach = await probeSecureApi(o.name)
   if (reach !== 'reached') return { ok: false, why: reach }
+  // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
+  if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
   if (!(await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null))) return { ok: false, why: 'failed' }
   // The secure name works again: a reload goes to it, not to the address used while it did not.
   rememberByAddress(o.printerId ?? o.endpointId, null)
+  moveSavedTo(instance, o.endpointId ?? o.printerId)
   return { ok: true }
+}
+
+/**
+ * The printer answered at its secure name: a saved entry for the same printer (matched by EndpointId only) that holds
+ * an older http address moves to the working one, so the stale address does not come back (KAN-9478).
+ */
+export function moveSavedTo (instance: InstanceConfig, id: string | null | undefined): void {
+  if (!id) return
+  const want = id.toLowerCase()
+  const beside = discoveryState.cloud.find(c => c.printerId.toLowerCase() === want)
+  // An older entry has no EndpointId: it is this printer by an address the service lists, or its .local name.
+  const stale = (store.state.config.instances as InstanceConfig[]).filter(i =>
+    /^http:/i.test(i.apiUrl) && (i.endpointId ? i.endpointId.toLowerCase() === want : !!beside && savedIsBeside(i, beside)))
+  for (const s of stale) {
+    store.dispatch('config/relocateInstance', {
+      apiUrl: s.apiUrl,
+      changes: { apiUrl: instance.apiUrl, socketUrl: instance.socketUrl, endpointId: s.endpointId ?? id }
+    })
+  }
 }
 
 export interface OpenOnNetwork {
@@ -192,7 +250,9 @@ async function openOverBluetooth (printerId: string, label: string, heard: Nearb
  * is no relay: this network, Bluetooth, the question. Never an address of the printer itself.
  */
 export async function openOnNetwork (o: { name: string, label: string, printerId: string }): Promise<OpenOnNetwork> {
-  const done = await connectInPlace({ name: o.name, label: o.label, printerId: o.printerId })
+  const generation = noteOpenStarted()
+  const done = await connectInPlace({ name: o.name, label: o.label, printerId: o.printerId, isCurrent: () => generation === currentOpenGeneration() })
+  if (!done.ok && done.why === 'stale') return { opened: false, line: null, ask: false }
   if (done.ok) {
     chooseRouteMode(o.printerId, 'auto')
     clearRelayChoice(o.printerId)

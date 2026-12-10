@@ -80,7 +80,16 @@
               data-tid="preprint-material-loaded"
             >
               <span class="pp-chip__label">Loaded now</span>
-              <span class="pp-chip__val">{{ material.left }}</span>
+              <span class="pp-chip__val">
+                <span
+                  v-if="loaded.loaded && loaded.colour"
+                  class="pp-dot"
+                  role="img"
+                  :aria-label="colourLabel(loaded.colour)"
+                  :style="{ background: loaded.colour }"
+                  data-tid="preprint-loaded-dot"
+                />{{ material.left }}
+              </span>
             </span>
             <span
               class="pp-match"
@@ -104,7 +113,16 @@
               data-tid="preprint-material-wants"
             >
               <span class="pp-chip__label">The file wants</span>
-              <span class="pp-chip__val">{{ material.right }}</span>
+              <span class="pp-chip__val">
+                <span
+                  v-if="wantsColour && wants"
+                  class="pp-dot"
+                  role="img"
+                  :aria-label="colourLabel(wantsColour)"
+                  :style="{ background: wantsColour }"
+                  data-tid="preprint-wants-dot"
+                />{{ wantsText }}
+              </span>
             </span>
           </span>
         </span>
@@ -124,6 +142,7 @@ import {
   type PreprintKey,
   type PreprintLoaded
 } from '@/services/jobs/preprint'
+import { colourName } from '@/services/control/model'
 
 let instanceCount = 0
 
@@ -139,6 +158,10 @@ export default class PrePrintChecklist extends Vue {
 
   @Prop({ type: String, default: null })
   readonly wants!: string | null
+
+  /** The colour the file was sliced for: a swatch beside "The file wants". */
+  @Prop({ type: String, default: null })
+  readonly wantsColour!: string | null
 
   @Prop({
     type: Object,
@@ -161,6 +184,17 @@ export default class PrePrintChecklist extends Vue {
     if (this.all === true) return 'true'
     if (this.all === 'mixed') return 'mixed'
     return 'false'
+  }
+
+  /** With a colour dot, the "· any colour" tail would contradict it: the dot says the colour. */
+  get wantsText (): string {
+    return this.wantsColour && this.wants ? this.material.right.replace(/ · any colour$/, '') : this.material.right
+  }
+
+  /** A colour for a screen reader: its name from the list, else the hex. */
+  colourLabel (colour: string): string {
+    const name = colourName(colour)
+    return name && name !== 'Custom colour' ? name : colour
   }
 
   get material (): MaterialWords {
@@ -362,6 +396,16 @@ export default class PrePrintChecklist extends Vue {
     font-size: 11px;
     font-weight: 500;
     line-height: 1.2;
+  }
+
+  .pp-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px var(--m3d-border-strong);
+    vertical-align: -1px;
   }
 
   .pp-chip__val {
