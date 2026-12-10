@@ -232,6 +232,8 @@ async function bluetoothHandoff (printerId: string, signal: AbortSignal): Promis
   session.addEventListener('abort', endWithSession, { once: true })
   let timer: ReturnType<typeof setTimeout> | undefined
   let grant: AccessHandoff | null
+  // KAN-9638: no grant could come from asking (off the account, or out of reach).
+  let offline = false
   try {
     // I-133: the person chose Bluetooth, so the radio is the route. The console
     // is asked, but never waited on for more than the short grace.
@@ -243,7 +245,7 @@ async function bluetoothHandoff (printerId: string, signal: AbortSignal): Promis
     // Off the account only once the list has loaded (an owner's printer must not be taken for a stranger's while it
     // loads or failed to); offline the list never loads, and the printer admits an owner by key.
     const offAccount = cloudState.ready && !cloudState.printers.some(p => p.id === printerId)
-    const offline = cloudUnreachable() || offAccount
+    offline = cloudUnreachable() || offAccount
     const asked = offline ? Promise.resolve<null>(null) : askConsole(printerId, own.signal).catch((): null => null)
     grant = await Promise.race([
       asked,
@@ -270,7 +272,9 @@ async function bluetoothHandoff (printerId: string, signal: AbortSignal): Promis
     printerId,
     relayUrl,
     expiresAt: new Date(Date.now() + 3600_000).toISOString(),
-    grantless: true
+    grantless: true,
+    // KAN-9638: off the account or out of reach, a new handoff can bring no grant.
+    regrantable: !offline
   }
 }
 
