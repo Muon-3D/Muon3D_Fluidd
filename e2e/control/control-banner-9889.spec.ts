@@ -20,7 +20,10 @@ async function sitsUnderTheBar (page: Page) {
   const box = (await banner(page).boundingBox())!
   const view = page.viewportSize()!
   expect(Math.abs(box.y - (bar.y + bar.height))).toBeLessThanOrEqual(1)
-  expect(box.x).toBeLessThanOrEqual(1)
+  // Edge to edge of the page: a printer's rail, when there is one, keeps its own column.
+  const main = (await page.locator('.muon-main').boundingBox())!
+  const rail = await page.locator('.muon-main').evaluate(el => parseFloat(getComputedStyle(el).paddingLeft))
+  expect(Math.abs(box.x - (main.x + rail))).toBeLessThanOrEqual(1)
   expect(box.x + box.width).toBeGreaterThanOrEqual(view.width - 20)
   expect(box.height).toBeGreaterThanOrEqual(60)
   await expect(banner(page)).toHaveCSS('pointer-events', 'none')
