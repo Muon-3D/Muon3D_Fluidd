@@ -19,6 +19,12 @@ test('legacy routes never answer application/problem+json', () => {
     const path = `/v1/auth/${route}`
     const response = accountsResponse(new AccountsFake(), 'POST', path)
 
+    // Passkey options start a discoverable-credential ceremony and need no body, as on the console.
+    if (route === 'passkey/options') {
+      expect(response.status, path).toBe(200)
+      expect(JSON.parse(response.body), path).toMatchObject({ ceremony_id: expect.any(String) })
+      continue
+    }
     expect(response.status, path).toBeGreaterThanOrEqual(400)
     expect(response.contentType, path).toBe('application/json')
     expect(JSON.parse(response.body), path).toEqual({ error: expect.any(String) })
