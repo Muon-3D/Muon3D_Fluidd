@@ -136,6 +136,7 @@
         Open
       </button>
       <button
+        v-if="!primaryHidden"
         type="button"
         class="tile__qa-btn tile__qa-btn--primary"
         :disabled="primaryAction.disabled"
@@ -315,6 +316,7 @@ import {
   type FinishClockData
 } from '@/services/printers-page/grid'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
+import { cloudControlBlocked } from './home-card-menu'
 import PrinterStage from './PrinterStage.vue'
 import PrinterStill from './PrinterStill.vue'
 import TonePill from './TonePill.vue'
@@ -401,6 +403,15 @@ export default class PrinterTileCard extends Vue {
   get finishClockDash (): string {
     const frac = this.finishClock?.fraction ?? 0
     return `${(FINISH_RING_CIRCUMFERENCE * frac).toFixed(1)} ${FINISH_RING_CIRCUMFERENCE.toFixed(1)}`
+  }
+
+  /**
+   * Pause and Resume follow the card menu's allow-list (KAN-9770): a cloud entry whose role is not operator or owner has them hidden, not disabled.
+   * An absent role is blocked too (fail-closed): the live console always sends `role`, so absent means an unknown share. See KAN-10019.
+   * Start and a non-cloud (LAN or Bluetooth) entry are untouched (KAN-9761, KAN-9771).
+   */
+  get primaryHidden (): boolean {
+    return (this.tile.state === 'printing' || this.tile.state === 'paused') && cloudControlBlocked(this.tile.entry?.cloud)
   }
 
   get primaryAction (): { id: 'pause' | 'resume' | 'start', label: string, disabled: boolean } {
