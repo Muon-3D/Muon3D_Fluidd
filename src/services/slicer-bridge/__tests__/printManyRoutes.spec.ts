@@ -38,6 +38,9 @@ const activationMock = vi.hoisted(() => ({
   activationState: { switching: null as string | null }
 }))
 
+const lanFetchMock = vi.hoisted(() => ({ lanFetch: vi.fn() }))
+
+vi.mock('@/services/muon-cloud/discovery', () => ({ lanFetch: lanFetchMock.lanFetch }))
 vi.mock('@/services/muon-cloud/iroh', () => irohMocks)
 vi.mock('@/services/muon-ble/link', () => bleMocks)
 vi.mock('@/services/muon-cloud/route-choice', () => routeChoiceMocks)
@@ -226,6 +229,55 @@ describe('createPrintManySendDeps', () => {
     const route = await resolveRoute(entry, deps.routeDeps!)
     expect(route.kind).toBe('cloud')
     expect(cloudStateMock.cloudPrinterConnection).toHaveBeenCalledWith(ID_A)
+  })
+
+  it('does not treat another printer saved at the open address as the open one (KAN-9809)', () => {
+    const at = 'http://192.168.137.5'
+    const deps = createPrintManySendDeps({
+      http: makeHttp(),
+      remote: () => false,
+      apiUrl: () => at,
+      endpointId: () => ID_A.toUpperCase()
+    })
+    const saved = [{ name: 'x', apiUrl: at, socketUrl: 'ws://192.168.137.5/websocket', active: false }]
+    const open = makeEntry({ key: 'local:a', endpointId: ID_A, saved })
+    const other = makeEntry({ key: 'local:b', endpointId: ID_B, saved })
+    expect(deps.routeDeps!.isSelected!(open)).toBe(true)
+    expect(deps.routeDeps!.isSelected!(other)).toBe(false)
+    // Without the open printer's id (an old entry) the address decides, as before.
+    const old = createPrintManySendDeps({ http: makeHttp(), remote: () => false, apiUrl: () => at })
+    expect(old.routeDeps!.isSelected!(other)).toBe(true)
+  })
+
+  describe('the LAN route asks who answers before a file goes there (KAN-9809)', () => {
+    const at = 'http://192.168.137.5'
+    const smew = () => makeEntry({
+      key: 'local:smew',
+      endpointId: ID_B,
+      saved: [{ name: 'Smew', apiUrl: at, socketUrl: 'ws://192.168.137.5/websocket', active: false }]
+    })
+    const identity = (endpointId: string) => ({ ok: true, status: 200, json: async () => ({ result: { endpoint_id: endpointId } }) })
+    const deps = () => {
+      routeChoiceMocks.routeMode.mockReturnValue('lan')
+      return createPrintManySendDeps({ http: makeHttp(), remote: () => false, apiUrl: () => 'http://192.168.137.99' })
+    }
+
+    it('refuses to send to Smew when Newt answers at its saved address', async () => {
+      lanFetchMock.lanFetch.mockResolvedValue(identity(ID_A))
+      await expect(resolveRoute(smew(), deps().routeDeps!)).rejects.toMatchObject({ name: 'RouteError', kind: 'offline' })
+    })
+
+    it('sends when the printer that answers is the one picked', async () => {
+      lanFetchMock.lanFetch.mockResolvedValue(identity(ID_B))
+      await expect(resolveRoute(smew(), deps().routeDeps!)).resolves.toMatchObject({ kind: 'lan' })
+    })
+
+    it('sends as before when the printer gives no identity (an older image) or the read fails', async () => {
+      lanFetchMock.lanFetch.mockResolvedValue({ ok: false, status: 404, json: async () => ({}) })
+      await expect(resolveRoute(smew(), deps().routeDeps!)).resolves.toMatchObject({ kind: 'lan' })
+      lanFetchMock.lanFetch.mockRejectedValue(new Error('network'))
+      await expect(resolveRoute(smew(), deps().routeDeps!)).resolves.toMatchObject({ kind: 'lan' })
+    })
   })
 
   it('selectedRoute refuses with RouteError(offline) when Fluidd selection changes before a request', async () => {

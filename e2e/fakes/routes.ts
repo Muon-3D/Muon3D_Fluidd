@@ -305,6 +305,12 @@ export async function useAllRoutes (page: Page, account: ConsoleState) {
   await page.route(`${CONSOLE}/v1/printers/*/access`, route => route.request().method() === 'OPTIONS'
     ? route.fulfill({ status: 204, headers })
     : route.fulfill(json({ printer_id: ROUTE_PRINTER.id, relay_url: RELAY, role: 'operator', grant_id: 'e2e-grant', expires_at: Math.floor(Date.now() / 1000) + 3600 })))
+  // KAN-9809: Control now asks the printer who it is before it opens it at an address. This mock printer IS the account's
+  // Boxwood, so it says so (the bare mock reports its own id, which is not this printer's). A spec that wants another
+  // answer routes the same URL after this, and wins.
+  await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers })
+    : route.fulfill(json({ result: { name: 'Boxwood', display: 'Boxwood', derived_name: 'boxwood', suffix: '367a', endpoint_id: ROUTE_PRINTER.id } })))
   await page.route(/muon_link_web\.js(\?.*)?$/, route => route.fulfill({
     status: 200,
     contentType: 'text/javascript',

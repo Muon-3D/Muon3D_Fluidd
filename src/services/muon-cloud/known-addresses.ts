@@ -5,7 +5,7 @@
  * address still lets the in-place direct connect start. Only private addresses are kept, and every one is still
  * checked against the printer's own identity before it is trusted (direct-address.ts).
  */
-import { isPrivateAddress } from './direct-address'
+import { isPrivateAddress } from './private-address'
 import { isOwnHotspot } from './discovery'
 
 const KEY = 'muonKnownLanAddrs'
@@ -37,6 +37,19 @@ export function rememberAddresses (id: string | null | undefined, addrs: Readonl
     all[key] = [...fresh, ...(all[key] ?? [])].filter((a, i, l) => l.indexOf(a) === i).slice(0, MAX_PER_PRINTER)
     localStorage.setItem(KEY, JSON.stringify(all))
   } catch { /* no storage: nothing is remembered */ }
+}
+
+/** An address that turned out to be another printer's: gone from this printer's list (KAN-9809). */
+export function forgetAddress (id: string | null | undefined, addr: string | null | undefined) {
+  if (!id || !addr) return
+  try {
+    const all = read()
+    const key = id.toLowerCase()
+    if (!Array.isArray(all[key])) return
+    all[key] = all[key].filter(a => a !== addr.toLowerCase())
+    if (!all[key].length) delete all[key]
+    localStorage.setItem(KEY, JSON.stringify(all))
+  } catch { /* no storage: nothing was remembered */ }
 }
 
 /** The IPv4 addresses in a printer's reported network interfaces (`machine.system_info`). */
