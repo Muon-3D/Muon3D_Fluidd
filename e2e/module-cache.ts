@@ -26,7 +26,7 @@ export function isModule (pathAndSearch: string) {
  * vite): its module requests are asked of `origin` and share the cache, keyed by vite's URL. A spec's own page.route
  * for that origin must `route.fallback()` those requests, or it answers them first, uncached (KAN-9272).
  */
-export async function cacheModules (context: BrowserContext, origin: string, as = origin) {
+export async function cacheModules (context: BrowserContext, origin: string, as = origin, maxRetries = as === origin ? 0 : 3) {
   await context.route(url => url.origin === as && MODULE.test(url.pathname + url.search), async route => {
     try {
       const request = route.request()
@@ -37,7 +37,7 @@ export async function cacheModules (context: BrowserContext, origin: string, as 
       if (hit) return await route.fulfill(hit)
       // A reset connection (vite busy) is not this test's failure: let the browser ask vite itself, uncached.
       // (For a page under another origin there is no such second route: the browser would ask the hosted name.)
-      const response = await route.fetch({ url: key, maxRetries: as === origin ? 0 : 3 }).catch(() => null)
+      const response = await route.fetch({ url: key, maxRetries }).catch(() => null)
       if (!response) return await route.fallback()
       if (response.status() !== 200) return await route.fulfill({ response })
       const entry = { status: response.status(), headers: response.headers(), body: await response.body() }

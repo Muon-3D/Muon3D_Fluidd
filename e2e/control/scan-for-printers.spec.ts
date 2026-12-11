@@ -9,7 +9,7 @@ import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
 import { OPEN_PRINTER, useNearbyPrinters } from '../fakes/blePair'
 
-test.use({ serviceWorkers: 'block' })
+test.use({ lanSweep: true, serviceWorkers: 'block' })
 
 const SLOE_NAME = 'abcdefghijklmnopqrst.muonlan.net'
 const ALDER_NAME = 'bcdefghijklmnopqrstu.muonlan.net'

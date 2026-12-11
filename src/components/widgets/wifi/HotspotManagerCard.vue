@@ -66,6 +66,15 @@
       A network the printer makes itself, for when there is no Wi-Fi. Turning it on drops the current connection.
     </p>
 
+    <p
+      v-if="hotspotOnRefused"
+      class="hs__note"
+      role="alert"
+      data-tid="hotspot-on-panel"
+    >
+      {{ hotspotOnRefused }}
+    </p>
+
     <protected-notice />
     <permission-refusal-notice
       :refusal="refusal"
@@ -452,6 +461,7 @@ export default class HotspotManagerCard extends Vue {
   onRemoteChanged () {
     // What one route said about the hotspot says nothing about the other.
     this.hotspotProblem = null
+    this.hotspotOnRefused = null
     this.deviceStatus = null
     this.apCredentials = null
     this.fetchConfig()
@@ -548,6 +558,7 @@ export default class HotspotManagerCard extends Vue {
 
   @Watch('nmcliPrinter')
   onNmcliPrinterChanged () {
+    this.hotspotOnRefused = null
     if (!this.destroyed) this.ownerForPrinter()
   }
 
@@ -726,6 +737,7 @@ export default class HotspotManagerCard extends Vue {
 
     this.requestedApState = null
     this.deviceStatus = status
+    if (observedState) this.hotspotOnRefused = null
   }
 
   get isDirty (): boolean {
@@ -923,6 +935,8 @@ export default class HotspotManagerCard extends Vue {
 
   toggling: boolean = false
 
+  hotspotOnRefused: string | null = null
+
   readonly panelOnlyNote = PANEL_ONLY_NOTE
 
   get hotspotOffIsPanelOnly (): boolean {
@@ -938,6 +952,7 @@ export default class HotspotManagerCard extends Vue {
       ? wantsOn
       : this.deviceStatus?.state !== 'connected'
 
+    this.hotspotOnRefused = null
     this.toggling = true
     this.requestedApState = turnOn
     this.requestedApStateUntil = Date.now() + 5000
@@ -967,7 +982,7 @@ export default class HotspotManagerCard extends Vue {
       }
       if (turnOn && isPanelOnlyRefusal(e)) {
         // An owner can turn AUX_NETWORK_STRICT on, and then /wifi/ap/up is refused too.
-        EventBus.$emit(panelOnlyMessage('turn the hotspot on'), { type: 'error', timeout: 8000 })
+        this.hotspotOnRefused = panelOnlyMessage('turn the hotspot on')
         return
       }
       if ((e as any)?.response?.status === 403) this.$store.dispatch('protection/onRefused')

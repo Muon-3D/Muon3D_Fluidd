@@ -27,6 +27,7 @@ import { InlineSvgPlugin } from 'vue-inline-svg'
 // Init.
 import { appInit } from './init'
 import { initCloud } from './services/muon-cloud/state'
+import { abortSweep } from './services/muon-cloud/discovery'
 import { checkCentralSession, setPageBusyCheck } from './services/muon-cloud/centralLogin'
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
@@ -157,6 +158,11 @@ const mountApp = () => {
 // reach only the printer, over mobile data on the hotspot (05 §7). The page
 // runs its own client instead. The socket plugin is installed, unconnected,
 // because the shell still refers to Vue.$socket.
+// Cancel in-page route changes as well as full navigations (pagehide).
+router.afterEach((to, from) => {
+  if (from.matched.length && to.path !== from.path) abortSweep()
+})
+
 // The router has already turned an old /#/setup address into /setup.
 // /type (KAN-9320) is bare the same way when the printer serves it (first-run set-up, before any sign-in); on the
 // console it needs the restored session for the encrypted route to the printer, so it runs the full init.

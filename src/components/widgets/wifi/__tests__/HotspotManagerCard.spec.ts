@@ -794,7 +794,7 @@ describe('HotspotManagerCard on a printer with MuonOS #492 (KAN-1799)', () => {
 
     await card.confirmToggle()
 
-    expect(emit).toHaveBeenCalledWith(expect.stringContaining("Do this at the printer's screen"), { type: 'error', timeout: 8000 })
+    expect(wrapper.get('[data-tid="hotspot-on-panel"]').text()).toContain("Do this at the printer's screen")
     expect(card.hotspotOffIsPanelOnly).toBe(false)
     expect(card.apState).toBe(false)
   })

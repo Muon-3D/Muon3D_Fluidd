@@ -70,6 +70,26 @@ describe('LAN printer discovery', () => {
     ])
   })
 
+  it('lets startup continue if the discovery response body stalls', async () => {
+    vi.useFakeTimers()
+    try {
+      const commit = vi.fn()
+      vi.stubGlobal('fetch', vi.fn(async (_input: string, { signal }: RequestInit) => ({
+        ok: true,
+        json: () => new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(signal.reason), { once: true })
+        })
+      })))
+
+      const discovery = discoverLanInstances({ commit })
+      await vi.runAllTimersAsync()
+      await discovery
+      expect(commit).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('loads and validates the same-origin discovery feed', async () => {
     const state = defaultState()
     vi.stubGlobal('fetch', vi.fn(async (input: string, init: RequestInit) => {
