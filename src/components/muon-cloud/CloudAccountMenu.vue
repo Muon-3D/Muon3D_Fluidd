@@ -258,6 +258,7 @@
               class="acct-menu__item"
               role="menuitem"
               data-tid="account-fleet"
+              @click="menu = false"
             >
               <frame-icon
                 name="printers"
