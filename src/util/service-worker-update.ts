@@ -1,7 +1,7 @@
 /** Refresh the worker before recovering a stale chunk; never hold navigation forever. */
 export function refreshServiceWorker (
   container: Pick<ServiceWorkerContainer, 'getRegistration'> | null = typeof navigator !== 'undefined' && 'serviceWorker' in navigator ? navigator.serviceWorker : null,
-  timeoutMs = 5000
+  timeoutMs = 2000
 ): Promise<void> {
   if (!container) return Promise.resolve()
   return new Promise(resolve => {

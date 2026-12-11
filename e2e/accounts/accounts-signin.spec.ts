@@ -62,13 +62,13 @@ test('with no session, Control bounces to accounts (prompt=none) and comes back 
   expect(page.url()).not.toMatch(/[?&](code|state|iss)=/)
 })
 
-test('login_required after the bounce goes on to accounts\' own sign-in (no prompt), then signs in', async ({ page, open }) => {
-  const seen = await fakeAccounts(page, (q, n) => n === 1 ? { error: 'login_required', state: q.get('state')!, iss: ISS } : granted(q))
+test('login_required after the bounce stays signed out and never starts a second trip by itself (KAN-9701)', async ({ page, open }) => {
+  const seen = await fakeAccounts(page, (q) => ({ error: 'login_required', state: q.get('state')!, iss: ISS }))
   await open('/')
-  await expect.poll(async () => (await tokens(page)).access).toBe('issued-access')
-  expect(seen.authorize).toHaveLength(2)
+  await page.waitForTimeout(1000)
+  expect(seen.authorize).toHaveLength(1)
   expect(seen.authorize[0].get('prompt')).toBe('none')
-  expect(seen.authorize[1].has('prompt')).toBe(false)
+  expect((await tokens(page)).access).toBeNull()
 })
 
 test('a return with the wrong state redeems nothing and leaves no code in the address', async ({ page, open }) => {

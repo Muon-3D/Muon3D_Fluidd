@@ -177,6 +177,22 @@ export function shouldTrySilentSignIn (location: Pick<Location, 'origin' | 'prot
   return !/^\/(sign-in|setup)(?:\/|$)/.test(location.pathname)
 }
 
+/** How long the page waits for a silent top-level trip to take it away before it carries on signed out. */
+export const SILENT_TRIP_GIVE_UP_MS = 2000
+
+let appMountedNow: () => void = () => {}
+const appMountedPromise = new Promise<void>(resolve => { appMountedNow = resolve })
+
+/** Called by the entry once the app has mounted: from then on a silent trip may start. */
+export function markAppMounted (): void {
+  appMountedNow()
+}
+
+/** At boot (the loading screen is up) waits for the mount; anywhere else (no loading screen) is already past it. */
+function whenAppMounted (): Promise<void> {
+  return document.getElementById('muon-loader') ? appMountedPromise : Promise.resolve()
+}
+
 /**
  * Uses the existing console contract without replacing this document. Only
  * the console's own origin can use its host-only, HttpOnly, Lax cookie here;
@@ -187,9 +203,16 @@ export function shouldTrySilentSignIn (location: Pick<Location, 'origin' | 'prot
 export async function checkCentralSession (): Promise<void> {
   if (accountsSignInEnabled()) {
     if (!shouldRedirectToAccounts()) return
-    // Once per tab: whatever comes back, this tab does not ask again until a sign-in succeeds.
+    // KAN-9701: the app mounts signed out first. The trip leaves the page, so it never starts before the first
+    // frame, and a browser that does not complete it (it aborts the return) must not leave the page waiting.
+    await whenAppMounted()
+    // Once per tab: whatever comes back, this tab does not ask again until a sign-in succeeds. Set before the
+    // trip, and never cleared by a give-up, so an aborted return cannot start a second trip.
     session()?.setItem(SILENT_KEY, '1')
     await startCentralSignIn({ silent: true })
+    // Still here: the page is not leaving. Carry on signed out, with no half-made trip left pending.
+    await new Promise<void>(resolve => window.setTimeout(resolve, SILENT_TRIP_GIVE_UP_MS))
+    session()?.removeItem(PENDING_KEY)
     return
   }
   if (!shouldTrySilentSignIn() || session()?.getItem(PENDING_KEY)) return

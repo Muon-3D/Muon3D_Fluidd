@@ -22,8 +22,7 @@ import {
   type AccessHandoff
 } from './api'
 import { watchFocus } from './focus-check'
-import { accountsSignInEnabled } from './accounts'
-import { centralLoginEnabled, clearSilentAttempt, holdSilentSignIn, redirectUri, signInAgainOnPrinterOrigin, signOutCentral, startCentralSignIn, takeCallbackOnce } from './centralLogin'
+import { centralLoginEnabled, clearSilentAttempt, holdSilentSignIn, redirectUri, signInAgainOnPrinterOrigin, signOutCentral, takeCallbackOnce } from './centralLogin'
 import { cloudUnreachable } from './outage'
 import { browserEndpoint, forgetBrowserKey, managedEndpointFactory } from './iroh'
 import { createPrinterTransportForSelection, type AuthorizedManagedRelaySession, type PrinterTransport, type PrinterSocket } from '@/services/managed-transport'
@@ -883,8 +882,8 @@ async function completeCentralSignIn (): Promise<string | null> {
       }
       return result.returnTo
     case 'signed_out':
-      // Through accounts, `login_required` after a bounce-back goes on to accounts' own sign-in (KAN-7197).
-      if (accountsSignInEnabled()) await startCentralSignIn({ silent: false, returnTo: result.returnTo })
+      // KAN-9701: `login_required` shows the signed-out page with its Sign in button; a second trip to accounts
+      // starts only from a click, never by itself (an aborted return would loop or hang the page).
       return result.returnTo
     case 'error':
       cloudState.error = result.message

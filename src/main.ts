@@ -27,7 +27,7 @@ import { InlineSvgPlugin } from 'vue-inline-svg'
 // Init.
 import { appInit } from './init'
 import { initCloud } from './services/muon-cloud/state'
-import { checkCentralSession, setPageBusyCheck } from './services/muon-cloud/centralLogin'
+import { checkCentralSession, markAppMounted, setPageBusyCheck } from './services/muon-cloud/centralLogin'
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
 import {
@@ -143,6 +143,7 @@ const mountApp = () => {
     vuetify,
     render: (h) => h(App)
   }).$mount('#app')
+  markAppMounted()
 
   // The printer pages' chunks fetch ahead once the first frame is drawn.
   router.onReady(() => afterFirstPaint(() => prefetchRoutes()))
