@@ -309,6 +309,13 @@ test('the listing fails: the list says why, and Try again brings the files', asy
   await open('/jobs')
   await expect(page.getByTestId('jobs-error')).toContainText('Couldn\'t load the file list')
   await expect(page.getByTestId('jobs-error')).toContainText('The SD card is not mounted')
+  // The page asks once more by itself shortly after a refused listing (JOBS_LIST_RETRY_MS, src/mixins/jobs.ts). That second
+  // ask must be refused too: if the printer is fixed while it is still to come, it lands the files on its own and the error
+  // and its button go before the click below (KAN-10103: "element was detached from the DOM" until the 90 s timeout, on a
+  // runner slow enough to take over a second between the error showing and the click). So the printer stays broken until
+  // the page has asked twice and has been refused twice, and only then is it mended and the button pressed.
+  await expect.poll(() => printer.called('server.files.get_directory').length).toBeGreaterThanOrEqual(2)
+  await expect(page.getByTestId('jobs-error')).toContainText('The SD card is not mounted')
   delete printer.state.failOn['server.files.get_directory']
   await page.getByTestId('jobs-retry').click()
   await expect(page.getByTestId('jobs-error')).toHaveCount(0)
