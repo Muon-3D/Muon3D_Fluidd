@@ -21,7 +21,10 @@ Why locale and SVG are L1, not L0: locale strings can break text-asserting e2e
 and are rendered through `v-html` in places; SVG can carry `<script>` and event
 handlers. Raster images, fonts, CSS and docs cannot, so they stay L0.
 
-Test-only rules run before the directory rules, so a spec under `src/store/` or
+Identity and access paths, policy and guard specs, and test infrastructure are
+always L2. Production source lint rejects imports of test modules.
+
+Other test-only rules run before the directory rules, so a spec under `src/store/` or
 `src/api/` is L1 on its own. A spec next to a real `src` change takes that
 change's lane (highest wins).
 
