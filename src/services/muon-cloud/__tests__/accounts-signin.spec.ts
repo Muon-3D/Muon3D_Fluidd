@@ -177,7 +177,7 @@ describe('the return from accounts', () => {
     expect(takeCallback({ search }).outcome).toBe('error')
   })
 
-  it('login_required after the bounce-back is "signed_out", for the normal accounts sign-in to follow', async () => {
+  it('login_required after the bounce-back is "signed_out": the tab stays signed out and starts no sign-in', async () => {
     const state = await trip(true)
     const search = back(`error=login_required&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
     expect(takeCallback({ search })).toMatchObject({ outcome: 'signed_out' })
