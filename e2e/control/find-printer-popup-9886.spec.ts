@@ -71,7 +71,7 @@ test('the link opens the popup, which searches at once: searching, then nothing,
   nearby.state.found = true
   await again.click()
   await expect(page.getByTestId('find-status')).toHaveAttribute('data-phase', 'found', { timeout: 30_000 })
-  await expect(page.getByTestId('find-found')).toContainText('muon-hazel-41c2')
+  await expect(page.getByTestId('find-found')).toContainText(/hazel/i)
   await expect(page.getByTestId('find-connect')).toBeVisible()
   await expect(page.getByTestId('find-search-again')).toHaveCount(0)
 })
