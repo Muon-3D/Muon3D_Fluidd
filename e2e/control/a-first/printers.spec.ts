@@ -510,10 +510,18 @@ test.describe('signed in', () => {
     await expect(page.getByRole('menuitem').first()).toBeVisible()
   })
 
-  test('with an account there is no Sign in line', async ({ page }) => {
+  test('with an account there is no Sign in line', async ({ page, isMobile }) => {
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
     await openPrinters(page)
-    await expect(page.getByTestId('printers-summary')).toBeVisible()
+    // The count line rides in the toolbar row on a computer; on a phone the row has no room for
+    // it (785 hides it, as it hides search), and the status strip carries the count instead:
+    // Elm and this run's mock printer (config.json), so two.
+    if (isMobile) {
+      await expect(page.getByTestId('printers-summary')).toBeHidden()
+      await expect(page.getByTestId('strip-all')).toHaveText('All · 2')
+    } else {
+      await expect(page.getByTestId('printers-summary')).toBeVisible()
+    }
     await expect(page.getByTestId('sign-in')).toHaveCount(0)
   })
 })
