@@ -635,9 +635,12 @@ test.describe('Wi-Fi on a printer with MuonOS #492 (KAN-1799): panel-only routes
     await open('/wifi')
     await expect(page.getByTestId('hotspot-state')).toHaveCount(0)
     await expect(page.getByTestId('hotspot-card').getByRole('switch', { name: 'Hotspot on' })).toHaveAttribute('aria-checked', 'false')
+    const note = page.getByTestId('hotspot-on-panel')
+    await expect(note).toHaveCount(0)
     await page.getByTestId('hotspot-switch').click()
     await expect.poll(() => calls.map(c => c.path)).toEqual(['/wifi/ap/up'])
-    await expect(page.getByText(PANEL_NOTE, { exact: false }).first()).toBeVisible()
+    await expect(note).toBeVisible()
+    await expect(note).toContainText(PANEL_NOTE)
   })
 
   test('a refused /wifi/ap/change shows the note, never a silent failure', async ({ page, open }) => {
