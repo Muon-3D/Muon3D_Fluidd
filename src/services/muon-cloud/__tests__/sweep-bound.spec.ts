@@ -124,6 +124,16 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
     expect(discoveryState.finishedAt).toBe(0)
   })
 
+  it('cancels link and health reads when a connection supersedes discovery', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ name: 'Sloe' })))
+    const sweep = discoverPrinters(true, { nearby: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls.filter(c => c.url.startsWith('http://sloe.local/'))).toHaveLength(2)
+    for (const fn of store.listeners) fn({ type: 'socket/setSocketConnecting', payload: true })
+    expect(inFlight).toBe(0)
+    await sweep
+  })
+
   it('leaving the page aborts the sweep', async () => {
     const sweep = discoverPrinters(true, { nearby: false })
     await vi.advanceTimersByTimeAsync(3000 + 1500 + 100)
