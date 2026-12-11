@@ -1,4 +1,10 @@
 app:
+  remote_access:
+    label: 遙距存取
+    reachable: 可連線
+    unreachable: 暫時無法連線
+    not_available: 不可用
+    owner_share: 請向擁有人要求分享打印機。
   bedmesh:
     label:
       active: 已啟用
