@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defaultState } from '../state'
 import { mutations } from '../mutations'
 import { getters } from '../getters'
-import { actions } from '../actions'
+import { actions, LAN_PRINTERS_TIMEOUT_MS } from '../actions'
 import type { ConfigState, InstanceConfig } from '../types'
 import type { ActionContext } from 'vuex'
 import type { RootState } from '../../types'
@@ -111,6 +111,28 @@ describe('LAN printer discovery', () => {
       active: false,
       discovered: true
     }])
+  })
+
+  it('stops waiting for a discovery file that never answers, so start-up is not held on it (KAN-10103)', async () => {
+    vi.useFakeTimers()
+    try {
+      // A fetch that only ends when it is aborted, as one to a stalled server does.
+      vi.stubGlobal('fetch', vi.fn((_input: string, init: RequestInit) => new Promise((_resolve, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')))
+      })))
+      const commit = vi.fn()
+      let done = false
+      const pending = discoverLanInstances({ commit } as never).then(() => { done = true })
+
+      await vi.advanceTimersByTimeAsync(LAN_PRINTERS_TIMEOUT_MS - 1)
+      expect(done).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await pending
+      expect(done).toBe(true)
+      expect(commit).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps a manually configured session when its stable key has an address change', () => {

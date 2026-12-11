@@ -17,9 +17,16 @@ const NEWT = { id: '78c8d690'.repeat(8), name: 'Newt EAD9' }
 const SMEW = { id: '9f8e7d6c'.repeat(8), name: 'Smew 9F8E' }
 const DIFFERENT = /This address now reaches a different printer/
 
+/**
+ * Where the page is: the address it is on and whether its socket is open, read from Control's own store (a module the page
+ * has already loaded, so the import is answered from the page and asks vite for nothing). This used to import the e2e
+ * helper (e2e/fakes/routeActions.ts) into the page: a module the page never loads itself, so it was asked of vite in the
+ * middle of the test, and on CI that one request was never answered (the trace of run 48791740420 ends with it still
+ * pending after 60 s, `where: null`, with the page drawn and connected). KAN-10103.
+ */
 const where = (page: Page) => page.evaluate(async () => {
-  const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
-  return m.where()
+  const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+  return { apiUrl: store.state.config.apiUrl as string, socketOpen: !!store.state.socket.open }
 })
 
 /** Waits for the page to be where it should, and on a failure says where it ended (CI logs carry no trace). */
