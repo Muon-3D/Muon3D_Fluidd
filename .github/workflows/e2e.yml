@@ -21,11 +21,11 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Cheap gate (PRs only): the nine shards below start only after the type check passes, so a
-  # PR that does not compile no longer spends nine runners. Skipped on develop pushes (the
+  # Cheap gate (PRs only): the nine shards below start only after lint and the type check pass, so a
+  # PR that does not lint or compile no longer spends nine runners (lint added in KAN-10047). Skipped on develop pushes (the
   # shards still run there exactly as before) and on draft PRs.
   gate:
-    name: Type check (E2E gate)
+    name: Lint and type check (E2E gate)
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -41,6 +41,9 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Run lint
+        run: npm run lint -- --no-fix
 
       - name: Run type check
         run: npm run type-check
@@ -91,12 +94,6 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
           restore-keys: |
             playwright-${{ runner.os }}-
-
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: ms-playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
 
       - name: Install Chromium
         # GitHub's ubuntu-latest image already has Chrome's system libraries, so install only the
