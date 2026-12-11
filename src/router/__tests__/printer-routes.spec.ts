@@ -51,8 +51,15 @@ describe("a printer's pages", () => {
     expect(route.matched.map(r => Object.keys(r.components))).toEqual([['default'], ['default']])
   })
 
-  test.each(['/link', '/join', '/sign-in', '/setup', '/fleet', '/login', '/icons'])('%s is not a printer', (path) => {
+  test.each(['/link', '/join', '/sign-in', '/setup', '/fleet', '/login'])('%s is not a printer', (path) => {
     expect(router.resolve(path).route.params.printer).toBeUndefined()
+  })
+
+  it('does not open the old icons gallery', () => {
+    const route = router.resolve('/icons').route
+    expect(route.name).toBe('404')
+    expect(route.matched[0].path).toBe('*')
+    expect(route.params.printer).toBeUndefined()
   })
 
   it('opens Printers at the root', () => {
