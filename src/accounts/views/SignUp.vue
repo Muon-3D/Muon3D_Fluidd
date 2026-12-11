@@ -119,13 +119,13 @@
           <span>
             I agree to the <a
               class="auth-link"
-              :href="legal('terms')"
+              :href="termsHref"
               target="_blank"
               rel="noopener"
             >Terms ↗<span class="auth-visually-hidden"> (opens in a new tab)</span></a>
             and the <a
               class="auth-link"
-              :href="legal('privacy')"
+              :href="privacyHref"
               target="_blank"
               rel="noopener"
             >Privacy notice ↗<span class="auth-visually-hidden"> (opens in a new tab)</span></a>
@@ -201,7 +201,7 @@ import OrDivider from '../components/OrDivider.vue'
 import ProviderGrid from '../components/ProviderGrid.vue'
 import StrengthMeter from '../components/StrengthMeter.vue'
 import { getClient } from '../services/clients'
-import { HELP_URL } from '../services/links'
+import { HELP_URL, PRIVACY_URL, TERMS_URL } from '../services/links'
 import { queryNotice, type Notice } from '../services/notices'
 import { getProviders, providerIds, providerNames, type Provider, type ProviderId } from '../services/providers'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
@@ -273,7 +273,6 @@ export default defineComponent({
       if (validReturn.value) result.return = validReturn.value
       return result
     })
-    const legal = (doc: string) => `/legal/${doc}?from=signup`
 
     function online () {
       if (issue.value?.kind === 'offline') issue.value = null
@@ -433,7 +432,6 @@ export default defineComponent({
       errors,
       forwardQuery,
       issue,
-      legal,
       limited,
       limits,
       name,
@@ -442,10 +440,12 @@ export default defineComponent({
       password,
       pendingName,
       pendingProvider,
+      privacyHref: `${PRIVACY_URL}?from=signup`,
       providers,
       replacing,
       serverCopy,
       submit,
+      termsHref: `${TERMS_URL}?from=signup`,
       validReturn,
       help: HELP_URL
     }
