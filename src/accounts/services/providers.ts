@@ -1,5 +1,4 @@
-import { apiFetch } from './api'
-import { clearTokensNow } from './oauth-trip'
+import { apiFetch, clearTokensNow } from './api'
 
 export const providerNames = {
   google: 'Google',

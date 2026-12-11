@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import AccountReauthDialog from '../views/account/AccountReauthDialog.vue'
 import { usePasskey } from '@/services/account/webauthn'
 
@@ -13,7 +13,10 @@ vi.mock('@/services/account/webauthn', () => ({
   deviceLabel: () => 'Test device'
 }))
 
-// The account calls load the OAuth module with a dynamic import, which takes a few ticks.
+// The account calls load the OAuth module with a dynamic import. Load it once up front: its first (cold) transform can take
+// longer than any fixed number of ticks on a slow runner.
+beforeAll(async () => { await import('../services/oauth') })
+
 async function flush () {
   for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0))
 }

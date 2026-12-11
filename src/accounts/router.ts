@@ -25,9 +25,10 @@ const routes: RouteConfig[] = [
     // is kept on the route and taken off the address. The page switches the referrer off (this file is in the first-paint bundle).
     // The router writes the full path back to the address once it settles, so the guard redirects to the bare path too.
     beforeEnter: (to, _from, next) => {
-      if (!to.fullPath.includes('?')) return next()
-      to.meta!.q = location.search
-      history.replaceState(history.state, '', location.pathname)
+      const q = location.search
+      if (!q) return next()
+      to.meta!.q = q
+      history.replaceState(history.state, '', to.path)
       next({ path: to.path, replace: true })
     },
     component: () => import('./views/AuthCallback.vue')

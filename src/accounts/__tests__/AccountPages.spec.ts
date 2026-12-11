@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import { computed, defineComponent, h, provide, ref } from 'vue'
@@ -148,7 +148,10 @@ function stubFetch () {
   }))
 }
 
-// The account calls load the OAuth module with a dynamic import, which takes a few ticks.
+// The account calls load the OAuth module with a dynamic import. Load it once up front: its first (cold) transform can take
+// longer than any fixed number of ticks on a slow runner.
+beforeAll(async () => { await import('../services/oauth') })
+
 async function flush () {
   for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0))
 }

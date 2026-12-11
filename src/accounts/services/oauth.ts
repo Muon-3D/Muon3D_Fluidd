@@ -11,8 +11,7 @@
  */
 import { buildAuthorizeUrl } from '@/services/oauth/url'
 import { challengeFor, newState, newVerifier } from '@/services/oauth/pkce'
-import { ApiOffline, ApiProblem, apiFetch } from './api'
-import { ACCOUNTS_CLIENT_ID, CALLBACK_PATH, REFRESH_KEY, TOKEN_KEY, TRIP_KEY, clearGeneration, clearTokensNow, dropCallbackReferrer, holdCallbackReferrer, mayTripToSignIn, memory, session } from './oauth-trip'
+import { ApiOffline, ApiProblem, apiFetch, ACCOUNTS_CLIENT_ID, CALLBACK_PATH, REFRESH_KEY, TOKEN_KEY, TRIP_KEY, clearGeneration, clearTokensNow, dropCallbackReferrer, holdCallbackReferrer, mayTripToSignIn, memory, session } from './api'
 
 export { ACCOUNTS_CLIENT_ID, CALLBACK_PATH, dropCallbackReferrer, holdCallbackReferrer, mayTripToSignIn }
 /** What the account pages need: every `/v1/me*` route, and printers with their shares and invites. */
@@ -151,6 +150,7 @@ function readReturn (url: URL, state: string): { code: string } | 'login_require
 async function silent (): Promise<string | null> {
   if (silentTried) return null
   silentTried = true
+  const generation = clearGeneration()
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), 5000)
   try {
@@ -182,8 +182,12 @@ async function silent (): Promise<string | null> {
       grant_type: 'authorization_code', code: result.code, redirect_uri: callback, client_id: ACCOUNTS_CLIENT_ID, code_verifier: verifier
     }, controller.signal)
     if (!answer) return null
-    storeTokens(answer.access_token, answer.refresh_token ?? null)
-    return answer.access_token
+    // A clear (here or in another tab) while this ran wins: another person's answer is not stored.
+    return await withRefreshLock(async () => {
+      if (generation !== clearGeneration()) return null
+      storeTokens(answer.access_token, answer.refresh_token ?? null)
+      return answer.access_token
+    })
   } catch {
     return null
   } finally {

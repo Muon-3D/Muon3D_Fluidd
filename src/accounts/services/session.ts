@@ -1,5 +1,4 @@
-import { ApiOffline, ApiProblem, apiFetch } from './api'
-import { ACCOUNTS_CLIENT_ID } from './oauth-trip'
+import { ApiOffline, ApiProblem, apiFetch, ACCOUNTS_CLIENT_ID, clearTokensNow } from './api'
 import type { ProviderId } from './providers'
 
 export type SignInMethod = 'password' | 'passkey' | 'link' | ProviderId | 'provider'
@@ -185,9 +184,9 @@ export async function signOut (doc: Document = document): Promise<void> {
     }
     form.style.display = 'none'
     doc.body.appendChild(form)
+    // 3. gone locally, whatever the first two did: synchronously, with no dependence on the lazy OAuth chunk.
+    clearTokensNow()
     form.submit()
-    // 3. gone locally, whatever the first two did.
-    import('./oauth').then(m => m.clearAccountTokens()).catch(() => {})
   } catch (error) {
     // Navigation never started: let a later click try again.
     leaving = false

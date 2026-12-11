@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { accountsApi } from '@/accounts/services/account-api'
 import { ACCEPTED_ISSUERS, issuerOk, dropCallbackReferrer, holdCallbackReferrer, ACCOUNTS_SCOPE, callbackUri, clearAccountTokens, completeCallback, beginAuthorize, resetOAuthForTests, safeReturnPath } from '@/accounts/services/oauth'
+import * as oauthModule from '@/accounts/services/oauth'
 import { startProvider, type ProviderId } from '@/accounts/services/providers'
 import { retryHandoff, keepPendingSession, clearPendingSession, signOut, resetSignOutForTests } from '@/accounts/services/session'
 
@@ -170,13 +171,34 @@ describe('account pages OAuth (KAN-9877)', () => {
     expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
   })
 
+  it('a silent sign-in that finishes after a clear does not store the previous person\'s tokens', async () => {
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    fetchMock.mockImplementation(async (input: string) => {
+      if (String(input).startsWith('/authorize')) {
+        await gate
+        const state = new URL(input, location.origin).searchParams.get('state')
+        return { ok: true, redirected: true, url: `${location.origin}/auth/callback?code=c9&state=${state}&iss=https://control.muon3d.com`, body: null }
+      }
+      return json(200, { access_token: 'new-a', refresh_token: 'r-a' })
+    })
+    const call = accountsApi.sessions().catch(error => error)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    // Another sign-in starts while the silent trip is on the wire.
+    clearAccountTokens()
+    release()
+    expect(await call).toMatchObject({ status: 401, code: 'login_required' })
+    expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+    expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
+  })
+
   describe('sign-out', () => {
     let submit: MockInstance<[], void>
     beforeEach(() => {
       resetSignOutForTests()
       submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
     })
-    afterEach(() => { submit.mockRestore() })
+    afterEach(() => { submit.mockRestore(); vi.restoreAllMocks() })
     const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
     it('ends the client session with the access token, then logs out, then clears the tokens', async () => {
@@ -209,6 +231,18 @@ describe('account pages OAuth (KAN-9877)', () => {
       expect(authorizationOf(fetchMock.mock.calls[2])?.Authorization).toBe('Bearer new')
       expect(submit).toHaveBeenCalledTimes(1)
       expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+    })
+
+    it('the tokens are gone before the logout form is submitted, even when the OAuth chunk fails', async () => {
+      localStorage.setItem('muon.accounts.token', 'account-token')
+      localStorage.setItem('muon.accounts.refresh', 'r1')
+      vi.spyOn(oauthModule, 'endClientSession').mockRejectedValue(new Error('chunk 404'))
+      let atSubmit: string | null = 'unset'
+      submit.mockImplementation(() => { atSubmit = localStorage.getItem('muon.accounts.token') })
+      await signOut()
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(atSubmit).toBeNull()
+      expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
     })
 
     it('with only a refresh token left, renews first and then signs out', async () => {

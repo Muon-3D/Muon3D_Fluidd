@@ -7,8 +7,7 @@
  * endpoints return `null` on 404/405/501 so callers render their empty or
  * disabled state cleanly.
  */
-import { ApiOffline, ApiProblem, apiFetch } from './api'
-import { mayTripToSignIn } from './oauth-trip'
+import { ApiOffline, ApiProblem, apiFetch, mayTripToSignIn } from './api'
 
 export { ApiOffline, ApiProblem }
 
