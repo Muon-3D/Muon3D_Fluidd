@@ -510,10 +510,13 @@ test.describe('signed in', () => {
     await expect(page.getByRole('menuitem').first()).toBeVisible()
   })
 
-  test('with an account there is no Sign in line', async ({ page }) => {
+  test('with an account there is no Sign in line', async ({ page, isMobile }) => {
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
     await openPrinters(page)
-    await expect(page.getByTestId('printers-summary')).toBeVisible()
+    await expect(page.getByTestId('printer-tile-cloud:p-elm')).toBeVisible()
+    const summary = page.getByTestId('printers-summary')
+    if (isMobile) await expect(summary).toBeHidden()
+    else await expect(summary).toBeVisible()
     await expect(page.getByTestId('sign-in')).toHaveCount(0)
   })
 })
