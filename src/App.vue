@@ -122,9 +122,6 @@
       </template>
     </v-main>
 
-    <!-- Not under a full page (Slice): the app reaches the bottom edge; every other page keeps the licences. -->
-    <app-footer v-if="!managedConsoleRoute && !foreignPrinterRoute && !fullPage" />
-
     <app-drag-overlay
       v-if="!managedConsoleRoute"
       v-model="dragState"

@@ -12,7 +12,7 @@ describe("Settings' sections", () => {
   it('shows every supported settings section', () => {
     const expected = [
       'general', 'network', 'access', 'security', 'updates', 'cameras', 'materials', 'macros',
-      'console', 'files', 'toolhead', 'gcodePreview', 'developer', 'system'
+      'console', 'files', 'toolhead', 'gcodePreview', 'developer', 'system', 'about'
     ]
     expect(ids(simple)).toEqual(expected)
   })
@@ -20,7 +20,7 @@ describe("Settings' sections", () => {
   it('adds only the sections backed by printer capabilities', () => {
     expect(ids(withTimelapse)).toEqual([
       'general', 'network', 'access', 'security', 'updates', 'cameras', 'materials', 'macros', 'timelapse',
-      'console', 'files', 'toolhead', 'gcodePreview', 'developer', 'system'
+      'console', 'files', 'toolhead', 'gcodePreview', 'developer', 'system', 'about'
     ])
   })
 
@@ -65,6 +65,7 @@ describe('the section an address opens', () => {
     expect(openSettingsSection('#versions', { components: [] })).toBeNull()
     expect(openSettingsSection('#timelapse', simple)).toBeNull()
     expect(openSettingsSection('#camera', { components: [] })?.id).toBe('cameras')
+    expect(openSettingsSection('#about', { components: [] })?.id).toBe('about')
   })
 })
 
@@ -82,6 +83,7 @@ describe("Settings' list lines and search", () => {
     expect(searchSettingsSections(all, '').length).toBe(all.length)
     expect(searchSettingsSections(all, 'wi-fi').map(s => s.id)).toEqual(['network'])
     expect(searchSettingsSections(all, 'password').map(s => s.id)).toEqual(['access'])
+    expect(searchSettingsSections(all, 'licences').map(s => s.id)).toEqual(['about'])
     expect(searchSettingsSections(all, 'restart').map(s => s.id)).toEqual(['system'])
     expect(searchSettingsSections(all, 'zzzz')).toEqual([])
   })

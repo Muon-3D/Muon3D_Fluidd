@@ -117,7 +117,7 @@ describe('Settings in one layout', () => {
     })
     expect((wrapper.vm as any).sections.map((section: any) => section.id)).toEqual([
       'general', 'network', 'cameras', 'materials', 'macros', 'console', 'files',
-      'toolhead', 'gcodePreview', 'developer', 'system'
+      'toolhead', 'gcodePreview', 'developer', 'system', 'about'
     ])
     wrapper.destroy()
   })
