@@ -1,0 +1,770 @@
+<template>
+  <div class="tok-wrap">
+    <h1 class="tok-title">
+      API &amp; tokens
+    </h1>
+    <p class="tok-lead">
+      Personal access tokens let your own scripts and tools use the Muon3D API as you. Give each one only what it needs, and an end date.
+    </p>
+
+    <AErrorCard
+      v-if="loadError"
+      class="tok-span-12"
+      @retry="load"
+    />
+
+    <template v-else>
+      <ACard
+        title="Tokens"
+        class="tok-span-12"
+        data-tid="tokens-card"
+      >
+        <template #end>
+          <AButton
+            variant="primary"
+            size="sm"
+            icon="plus"
+            write
+            data-tid="tokens-make"
+            @click="openMake"
+          >
+            Create token
+          </AButton>
+        </template>
+
+        <AEmpty
+          v-if="loaded && !tokens.length"
+          title="No tokens yet"
+          line="Create one for a script or tool that should use the Muon3D API as you."
+        />
+
+        <div
+          v-else-if="tokens.length"
+          class="tok-table-wrap"
+        >
+          <table class="tok-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Can use</th>
+                <th>Last used</th>
+                <th>Expires</th>
+                <th class="tok-th-act">
+                  <span class="a-sr">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in rows"
+                :key="row.id"
+                :class="{ 'tok-row--ended': row.ended }"
+                data-tid="token-row"
+              >
+                <td>
+                  <span class="tok-name">{{ row.name }}</span>
+                  <code class="tok-id">{{ row.id4 }}</code>
+                </td>
+                <td>{{ row.canUse }}</td>
+                <td>{{ row.lastUsed }}</td>
+                <td :class="{ 'tok-soon': row.soon }">
+                  {{ row.expires }}
+                </td>
+                <td class="tok-act">
+                  <AButton
+                    size="sm"
+                    variant="danger"
+                    write
+                    :data-tid="`token-revoke-${row.id}`"
+                    @click="revoking = row.token"
+                  >
+                    {{ row.ended ? 'Remove' : 'Revoke' }}
+                  </AButton>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </ACard>
+
+      <ACard
+        class="tok-span-12"
+        muted
+      >
+        <p class="tok-info">
+          <b>A token can never do more than you can,</b> and only the parts you picked. Apps made by other companies are under Connected apps, not here.
+          <span
+            v-if="limit"
+            data-tid="tokens-count"
+          >{{ activeCount }} of {{ limit }} tokens.</span>
+        </p>
+      </ACard>
+    </template>
+
+    <!-- 6.7′ Create, then 6.7″ the token, shown once -->
+    <ASheet
+      :open="sheet !== null"
+      :title="fresh ? 'Copy your token now' : 'Create a token'"
+      :eyebrow="fresh ? 'New token · Created' : 'New token'"
+      :width="600"
+      :before-close="beforeClose"
+      @close="closeSheet"
+    >
+      <form
+        v-if="!fresh"
+        id="tok-form"
+        class="tok-form"
+        data-tid="tokens-form"
+        @submit.prevent="create"
+      >
+        <label class="tok-field">
+          <span class="tok-label">Name</span>
+          <input
+            v-model="name"
+            class="tok-input"
+            type="text"
+            placeholder="For example, Print queue bot"
+            autocomplete="off"
+            data-tid="tokens-name"
+            @input="nameTouched = true"
+          >
+          <span
+            v-if="nameTouched && nameError"
+            class="tok-error"
+            role="alert"
+          >{{ nameError }}</span>
+        </label>
+
+        <div class="tok-field">
+          <span class="tok-label">Expires</span>
+          <ASegmented
+            :value="days"
+            :options="expiries"
+            label="Expires"
+            @input="days = $event"
+          />
+          <span class="tok-note">Ends {{ endDate }}. We email you a week before.</span>
+        </div>
+
+        <fieldset class="tok-field tok-fieldset">
+          <legend class="tok-label">
+            Where it works
+          </legend>
+          <label
+            v-for="app in apps"
+            :key="app.id"
+            class="tok-check"
+          >
+            <input
+              v-model="chosenApps"
+              type="checkbox"
+              :value="app.id"
+              :data-tid="`tokens-app-${app.id}`"
+            >
+            <span>{{ app.label }}</span>
+          </label>
+        </fieldset>
+
+        <fieldset class="tok-field tok-fieldset">
+          <legend class="tok-label">
+            What it can do
+          </legend>
+          <div
+            v-for="group in groups"
+            :key="group.name"
+            class="tok-group"
+          >
+            <b>{{ group.name }}</b>
+            <label
+              v-for="p in group.items"
+              :key="p.id"
+              class="tok-check"
+            >
+              <input
+                v-model="chosenPermissions"
+                type="checkbox"
+                :value="p.id"
+                :data-tid="`tokens-perm-${p.id}`"
+              >
+              <span>{{ p.label }} <em>· {{ p.help }}</em></span>
+            </label>
+          </div>
+          <span
+            v-if="strong"
+            class="tok-note"
+          >Making a token like this needs a fresh two-step code.</span>
+        </fieldset>
+
+        <p
+          class="tok-summary"
+          data-tid="tokens-summary"
+        >
+          {{ summary }}
+        </p>
+        <p
+          v-if="formError"
+          class="tok-error"
+          role="alert"
+          data-tid="tokens-form-error"
+        >
+          {{ formError }}
+        </p>
+      </form>
+
+      <div
+        v-else
+        class="tok-fresh"
+        data-tid="tokens-fresh"
+      >
+        <p class="tok-lead">
+          This is the only time it is shown. Put it straight into your script's secret store or a password manager.
+        </p>
+        <div class="tok-secret">
+          <code
+            ref="secretEl"
+            class="tok-secret__text"
+            aria-label="Your new token"
+            data-tid="tokens-secret"
+          >{{ fresh.token }}</code>
+          <AButton
+            variant="primary"
+            size="sm"
+            :icon="copied ? 'check' : 'copy'"
+            data-tid="tokens-copy"
+            @click="copy"
+          >
+            {{ copied ? 'Copied' : 'Copy' }}
+          </AButton>
+        </div>
+        <span
+          v-if="copied || copyFailed"
+          class="tok-note"
+          role="status"
+          data-tid="tokens-copy-status"
+        >{{ copied ? 'Token copied' : `Press ${copyKey} to copy` }}</span>
+        <p class="tok-warn">
+          If you lose it, it can't be shown again. Revoke it and make another.
+        </p>
+        <dl class="tok-dl">
+          <dt>Name</dt>
+          <dd>{{ fresh.name }}</dd>
+          <dt>Can use</dt>
+          <dd>{{ freshSummary }}</dd>
+          <dt>Expires</dt>
+          <dd>{{ freshExpires }}</dd>
+        </dl>
+        <span class="tok-label">Try it</span>
+        <pre
+          class="tok-pre"
+          data-tid="tokens-try"
+        >{{ tryIt }}</pre>
+      </div>
+
+      <template #footer>
+        <template v-if="!fresh">
+          <AButton @click="sheetClose">
+            Cancel
+          </AButton>
+          <AButton
+            variant="primary"
+            type="submit"
+            form="tok-form"
+            :loading="making"
+            :disabled="!ready || making"
+            data-tid="tokens-create"
+          >
+            Create token
+          </AButton>
+        </template>
+        <div
+          v-else-if="confirmingClose"
+          class="tok-guard"
+          role="alertdialog"
+          aria-label="Close without saving?"
+          data-tid="tokens-close-guard"
+        >
+          <span class="tok-guard__text">Close without saving? The token can't be shown again.</span>
+          <AButton
+            data-tid="tokens-keep-open"
+            @click="keepOpen"
+          >
+            Keep it open
+          </AButton>
+          <AButton
+            variant="danger"
+            data-tid="tokens-close-anyway"
+            @click="closeAnyway"
+          >
+            Close
+          </AButton>
+        </div>
+        <template v-else>
+          <span class="tok-listed">Listed from now on as {{ freshId }}</span>
+          <AButton
+            variant="primary"
+            data-tid="tokens-done"
+            @click="saved"
+          >
+            I've saved it
+          </AButton>
+        </template>
+      </template>
+    </ASheet>
+
+    <ADialog
+      :open="revoking !== null"
+      eyebrow="Revoke token"
+      :title="revoking ? `Revoke “${revoking.name}”?` : ''"
+      danger
+      @close="revoking = null"
+    >
+      <p>Anything using it stops working at once. This can't be undone.</p>
+      <template #actions>
+        <AButton
+          data-dialog-cancel
+          @click="revoking = null"
+        >
+          Cancel
+        </AButton>
+        <AButton
+          variant="danger"
+          :loading="revokingBusy"
+          data-tid="tokens-revoke-confirm"
+          @click="revoke"
+        >
+          Revoke
+        </AButton>
+      </template>
+    </ADialog>
+  </div>
+</template>
+
+<script lang="ts">
+import { computed, defineComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  accountsApi,
+  ApiProblem,
+  isMissingEndpoint,
+  isUnauthorized,
+  redirectToSignIn,
+  type AccountToken,
+  type CreatedAccountToken
+} from '../../services/account-api'
+import {
+  canCreate,
+  DEFAULT_EXPIRY_DAYS,
+  endsOn,
+  EXPIRY_CHOICES,
+  expiryText,
+  lastUsedText,
+  needsSecondFactor,
+  summaryText,
+  TOKEN_APPS,
+  TOKEN_GROUPS,
+  TOKEN_PERMISSIONS,
+  tryItCommand,
+  validName,
+  type TokenAppId
+} from '../../services/token-axes'
+import AButton from '../../ui/AButton.vue'
+import ACard from '../../ui/ACard.vue'
+import ADialog from '../../ui/ADialog.vue'
+import AEmpty from '../../ui/AEmpty.vue'
+import AErrorCard from '../../ui/AErrorCard.vue'
+import ASegmented from '../../ui/ASegmented.vue'
+import ASheet from '../../ui/ASheet.vue'
+import { showToast } from '../../ui/toast'
+import { useAccountPage } from './page-state'
+
+const DEFAULT_APPS: TokenAppId[] = ['cli']
+
+/** What the console said, in the page's words. */
+function failure (err: unknown): string {
+  if (err instanceof ApiProblem) {
+    if (err.code === 'too_many_tokens') return err.detail || 'You have too many tokens. Revoke one you no longer use.'
+    if (err.status === 429) {
+      const minutes = err.retryAfterS ? Math.max(1, Math.ceil(err.retryAfterS / 60)) : null
+      return `You've made a lot of tokens in the last hour. Try again${minutes ? ` in ${minutes} minute${minutes === 1 ? '' : 's'}` : ' later'}.`
+    }
+    if (err.code === 'scope_exceeds_session') return 'Your current sign-in can\'t give a token one of those permissions. Sign in again and try once more.'
+    return err.title || err.detail || "Couldn't make the token."
+  }
+  return "Couldn't make the token."
+}
+
+export default defineComponent({
+  name: 'AccountTokensPage',
+  components: { AButton, ACard, ADialog, AEmpty, AErrorCard, ASegmented, ASheet },
+  setup () {
+    const page = useAccountPage()
+    const tokens = ref<AccountToken[]>([])
+    const limit = ref<number | null>(null)
+    const loaded = ref(false)
+    const loadError = ref(false)
+
+    const sheet = ref<'make' | null>(null)
+    const name = ref('')
+    const nameTouched = ref(false)
+    const days = ref(String(DEFAULT_EXPIRY_DAYS))
+    const chosenApps = ref<TokenAppId[]>([...DEFAULT_APPS])
+    const chosenPermissions = ref<string[]>(['printers:read'])
+    const making = ref(false)
+    const formError = ref('')
+
+    /** The token just made, with its secret: here only until the person says they have saved it. */
+    const fresh = ref<CreatedAccountToken | null>(null)
+    const copied = ref(false)
+    const copyFailed = ref(false)
+    const confirmingClose = ref(false)
+    const secretEl = ref<HTMLElement>()
+    let copiedTimer: ReturnType<typeof setTimeout> | null = null
+
+    const revoking = ref<AccountToken | null>(null)
+    const revokingBusy = ref(false)
+
+    const choice = computed(() => ({ apps: chosenApps.value, permissions: chosenPermissions.value }))
+    const nameError = computed(() => validName(name.value))
+    const ready = computed(() => canCreate(name.value, choice.value))
+    const strong = computed(() => needsSecondFactor(chosenPermissions.value))
+    const summary = computed(() => summaryText(choice.value))
+    const endDate = computed(() => endsOn(Number(days.value)))
+    const groups = computed(() => TOKEN_GROUPS.map(g => ({ name: g, items: TOKEN_PERMISSIONS.filter(p => p.group === g) })))
+    const copyKey = computed(() => (/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent) ? '⌘C' : 'Ctrl+C'))
+
+    const activeCount = computed(() => tokens.value.filter(t => t.status === 'active').length)
+    const rows = computed(() => tokens.value.map(t => {
+      const expires = expiryText(t)
+      return {
+        id: t.id,
+        token: t,
+        name: t.name,
+        id4: t.last4 ? `mpat_…${t.last4}` : `${t.prefix}…`,
+        canUse: canUseText(t),
+        lastUsed: lastUsedText(t),
+        expires: expires.text,
+        soon: expires.soon && t.status === 'active',
+        ended: t.status !== 'active'
+      }
+    }))
+
+    const freshSummary = computed(() => (fresh.value ? canUseText(fresh.value) : ''))
+    const freshExpires = computed(() => (fresh.value ? (fresh.value.expires_at ? endsOn(0, fresh.value.expires_at * 1000) : 'No end date') : ''))
+    const freshId = computed(() => (fresh.value?.last4 ? `mpat_…${fresh.value.last4}` : fresh.value ? `${fresh.value.prefix}…` : ''))
+    const tryIt = computed(() => tryItCommand(fresh.value?.permissions ?? chosenPermissions.value))
+
+    function canUseText (t: AccountToken): string {
+      if (t.scope === 'everything') return 'Everything'
+      if (t.permissions?.length) {
+        return summaryText({
+          apps: Array.isArray(t.apps) ? (t.apps as TokenAppId[]) : TOKEN_APPS.map(a => a.id),
+          permissions: t.permissions
+        }).replace(/^Works in /, '')
+      }
+      return 'Older token'
+    }
+
+    async function load () {
+      loadError.value = false
+      try {
+        const res = await accountsApi.tokens()
+        tokens.value = res.tokens
+        limit.value = res.limit
+        loaded.value = true
+      } catch (err) {
+        if (isUnauthorized(err)) return redirectToSignIn()
+        if (isMissingEndpoint(err)) {
+          tokens.value = []
+          loaded.value = true
+          return
+        }
+        loadError.value = true
+      }
+    }
+
+    function openMake () {
+      name.value = ''
+      nameTouched.value = false
+      days.value = String(DEFAULT_EXPIRY_DAYS)
+      chosenApps.value = [...DEFAULT_APPS]
+      chosenPermissions.value = ['printers:read']
+      formError.value = ''
+      sheet.value = 'make'
+    }
+
+    async function create () {
+      nameTouched.value = true
+      if (!ready.value || making.value) return
+      making.value = true
+      formError.value = ''
+      try {
+        const made = await page.withReauth(
+          reauth => accountsApi.createToken({
+            name: name.value.trim(),
+            expires_in_days: Number(days.value),
+            apps: [...chosenApps.value],
+            permissions: [...chosenPermissions.value]
+          }, reauth),
+          'Confirm it’s you to make a token.'
+        )
+        if (!made) return
+        copied.value = false
+        copyFailed.value = false
+        confirmingClose.value = false
+        fresh.value = made
+        await load()
+      } catch (err) {
+        if (isUnauthorized(err)) return redirectToSignIn()
+        formError.value = failure(err)
+      } finally {
+        making.value = false
+      }
+    }
+
+    async function copy () {
+      if (!fresh.value) return
+      try {
+        await navigator.clipboard.writeText(fresh.value.token)
+        copied.value = true
+        copyFailed.value = false
+        if (copiedTimer) clearTimeout(copiedTimer)
+        copiedTimer = setTimeout(() => { copied.value = false }, 2000)
+      } catch {
+        copied.value = false
+        copyFailed.value = true
+        const code = secretEl.value
+        if (code) {
+          const range = document.createRange()
+          range.selectNodeContents(code)
+          const selection = window.getSelection()
+          selection?.removeAllRanges()
+          selection?.addRange(range)
+        }
+      }
+    }
+
+    /** The secret is gone once the sheet closes: state, selection and timers. */
+    function forget () {
+      fresh.value = null
+      copied.value = false
+      copyFailed.value = false
+      confirmingClose.value = false
+      if (copiedTimer) clearTimeout(copiedTimer)
+      copiedTimer = null
+      window.getSelection()?.removeAllRanges()
+    }
+
+    function closeSheet () {
+      forget()
+      sheet.value = null
+    }
+
+    function sheetClose () {
+      closeSheet()
+    }
+
+    /** ×, Escape and the scrim ask first while a secret is on screen (E04 11.2). */
+    function beforeClose (): boolean {
+      if (!fresh.value) return true
+      confirmingClose.value = true
+      return false
+    }
+
+    function keepOpen () {
+      confirmingClose.value = false
+    }
+
+    function closeAnyway () {
+      closeSheet()
+    }
+
+    function saved () {
+      const made = fresh.value?.name
+      closeSheet()
+      if (made) showToast({ kind: 'success', text: `“${made}” is ready.` })
+    }
+
+    function onUnload (event: BeforeUnloadEvent) {
+      if (!fresh.value) return
+      event.preventDefault()
+      event.returnValue = ''
+    }
+
+    async function revoke () {
+      const target = revoking.value
+      if (!target) return
+      revokingBusy.value = true
+      try {
+        await accountsApi.revokeToken(target.id)
+        revoking.value = null
+        await load()
+        showToast({ kind: 'success', text: `“${target.name}” revoked.` })
+      } catch (err) {
+        if (isUnauthorized(err)) return redirectToSignIn()
+        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't revoke the token." })
+      } finally {
+        revokingBusy.value = false
+      }
+    }
+
+    watch(fresh, value => {
+      if (value) window.addEventListener('beforeunload', onUnload)
+      else window.removeEventListener('beforeunload', onUnload)
+    })
+    watch(confirmingClose, async value => {
+      if (!value) return
+      await nextTick()
+      document.querySelector<HTMLElement>('[data-tid="tokens-keep-open"]')?.focus()
+    })
+
+    onMounted(load)
+    watch(() => page.reloadKey.value, load)
+    onBeforeUnmount(() => {
+      // The secret goes with the page.
+      forget()
+      window.removeEventListener('beforeunload', onUnload)
+    })
+
+    return {
+      tokens,
+      limit,
+      loaded,
+      loadError,
+      rows,
+      activeCount,
+      sheet,
+      name,
+      nameTouched,
+      nameError,
+      days,
+      chosenApps,
+      chosenPermissions,
+      making,
+      formError,
+      ready,
+      strong,
+      summary,
+      endDate,
+      groups,
+      apps: TOKEN_APPS,
+      expiries: EXPIRY_CHOICES,
+      fresh,
+      freshSummary,
+      freshExpires,
+      freshId,
+      tryIt,
+      copied,
+      copyFailed,
+      copyKey,
+      confirmingClose,
+      secretEl,
+      revoking,
+      revokingBusy,
+      load,
+      openMake,
+      create,
+      copy,
+      closeSheet,
+      sheetClose,
+      beforeClose,
+      keepOpen,
+      closeAnyway,
+      saved,
+      revoke
+    }
+  }
+})
+</script>
+
+<style scoped>
+.tok-wrap { display: contents; }
+
+.tok-title,
+.tok-lead { grid-column: span 12; margin: 0; }
+
+.tok-title { font: 600 22px / 1.2 var(--m3d-font-title); }
+.tok-lead { color: var(--m3d-text-muted); font-size: 14px; }
+.tok-span-12 { grid-column: span 12; }
+
+.tok-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+.tok-table thead th {
+  height: 36px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--m3d-border-strong);
+  color: var(--m3d-text-muted);
+  font: 500 12px / 1 var(--m3d-font-sans);
+  text-align: left;
+}
+
+.tok-table tbody td { padding: 8px; border-bottom: 1px solid var(--m3d-border); vertical-align: top; }
+.tok-table tbody tr:last-child td { border-bottom: 0; }
+.tok-row--ended { opacity: 0.6; }
+.tok-th-act, .tok-act { text-align: right; }
+.tok-name { display: block; font-weight: 600; }
+.tok-id { color: var(--m3d-text-muted); font: 12px var(--m3d-font-mono); }
+.tok-soon { color: var(--m3d-warning); }
+.tok-info { margin: 0; font-size: 13px; color: var(--m3d-text-muted); }
+.tok-info b { color: var(--m3d-text); }
+.tok-table-wrap { overflow-x: auto; }
+
+.tok-form, .tok-fresh { display: flex; flex-direction: column; gap: 14px; }
+.tok-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; border: 0; padding: 0; margin: 0; }
+.tok-label { font: 600 13px var(--m3d-font-sans); }
+.tok-note { color: var(--m3d-text-muted); font-size: 13px; }
+.tok-error { margin: 0; color: var(--m3d-danger); font-size: 13px; }
+.tok-warn { margin: 0; color: var(--m3d-warning); font-size: 13px; }
+
+.tok-input {
+  padding: 10px 12px;
+  border: 1px solid var(--m3d-border-strong);
+  border-radius: var(--m3d-radius-sm);
+  background: var(--m3d-surface);
+  color: var(--m3d-text);
+  font: inherit;
+}
+
+.tok-input:focus-visible { outline: 3px solid var(--m3d-focus-ring); outline-offset: 2px; }
+.tok-fieldset { gap: 8px; }
+.tok-group { display: flex; flex-direction: column; gap: 4px; }
+.tok-check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.tok-check em { color: var(--m3d-text-muted); font-style: normal; }
+.tok-summary { margin: 0; padding: 10px 12px; border-radius: var(--m3d-radius-sm); background: var(--m3d-surface-2); font-size: 13px; }
+
+/* The secret: a read-only block, not a text box, so nothing keeps it for autofill or form history. */
+.tok-secret {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--m3d-radius-md);
+  background: var(--m3d-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--m3d-accent);
+}
+
+.tok-secret__text {
+  flex: 1;
+  min-width: 0;
+  color: var(--m3d-text);
+  font: 13.5px / 20px var(--m3d-font-mono);
+  word-break: break-all;
+  user-select: all;
+}
+
+.tok-dl { display: grid; grid-template-columns: 120px auto; gap: 6px 12px; margin: 0; font-size: 13px; }
+.tok-dl dt { color: var(--m3d-text-muted); }
+.tok-dl dd { margin: 0; }
+
+.tok-pre {
+  margin: 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: var(--m3d-radius-md);
+  background: var(--m3d-surface-2);
+  font: 12.5px var(--m3d-font-mono);
+}
+
+.tok-listed { flex: 1; color: var(--m3d-text-muted); font-size: 13px; }
+.tok-guard { display: flex; flex: 1; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
+.tok-guard__text { flex: 1 1 220px; font-size: 14px; }
+.a-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+</style>
