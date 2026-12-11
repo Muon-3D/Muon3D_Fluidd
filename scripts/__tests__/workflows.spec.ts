@@ -49,72 +49,46 @@ function echoesSecret (script: string, env: WorkflowEnv = {}) {
   return false
 }
 
-const REQUIRED_ACCOUNTS_PATHS = [
-  'accounts.html',
-  'vite.config.accounts.ts',
-  'public/accounts/**',
-  'public/fonts/**',
-  'src/accounts/**',
-  'src/scss/**',
-  'src/services/account/**',
-  'src/services/suite/**',
-  'vendor/muon3d-scenes/**',
-  'e2e/accounts-host/**',
-  'e2e/fakes/accounts.ts',
-  'e2e/a11y.ts',
-  'package.json',
-  'package-lock.json'
-]
-
 describe('GitHub workflows', () => {
-  it('e2e-flag-on watches the accounts paths', () => {
-    const raw = readFileSync(
-      join(process.cwd(), '.github/workflows/e2e-flag-on.yml'),
-      'utf8'
-    )
-    const doc = load(raw) as WorkflowDoc
-    const paths = doc.on?.pull_request?.paths ?? []
-
-    for (const entry of REQUIRED_ACCOUNTS_PATHS) {
-      expect(paths, `missing path in e2e-flag-on.yml: ${entry}`).toContain(entry)
-    }
-    expect(paths).toContain('.github/workflows/e2e-flag-on.yml')
-    expect(paths).toContain('.github/workflows/deploy-accounts.yml')
-    expect(paths).toContain('scripts/__tests__/workflows.spec.ts')
-    expect(doc.jobs?.['flag-on']?.name).toBe('Playwright flag-on (accounts, year, first paint)')
-  })
-
-  it('e2e-flag-on shards accounts 2 ways and keeps the required check as an aggregate', () => {
-    const doc = load(readFileSync(join(process.cwd(), '.github/workflows/e2e-flag-on.yml'), 'utf8')) as {
+  it('selects Playwright on every PR and runs full coverage on develop and nightly', () => {
+    const doc = load(readFileSync(join(process.cwd(), '.github/workflows/e2e.yml'), 'utf8')) as {
+      on: {
+        pull_request: { types: string[], paths?: string[], 'paths-ignore'?: string[] }
+        push: { branches: string[] }
+        schedule: { cron: string }[]
+      }
       jobs: Record<string, {
         name?: string
         if?: string
+        'runs-on'?: string
         needs?: string[]
-        strategy?: { matrix?: { shard?: number[] } }
-        steps?: { name?: string, run?: string, if?: string, with?: { name?: string } }[]
+        outputs?: Record<string, string>
+        strategy?: { matrix?: string, 'fail-fast'?: boolean }
+        steps?: { name?: string, run?: string, env?: WorkflowEnv, with?: { name?: string } }[]
       }>
     }
-    const gate = doc.jobs['accounts-evidence'].if
-    const shard = doc.jobs['accounts-shard']
-    const aggregate = doc.jobs['flag-on']
+    expect(doc.on.pull_request.types).toEqual(expect.arrayContaining(['opened', 'synchronize', 'reopened']))
+    expect(doc.on.pull_request.paths).toBeUndefined()
+    expect(doc.on.pull_request['paths-ignore']).toBeUndefined()
+    expect(doc.on.push.branches).toEqual(['develop'])
+    expect(doc.on.schedule).toEqual([{ cron: '37 3 * * *' }])
 
-    expect(aggregate.name).toBe('Playwright flag-on (accounts, year, first paint)')
-    expect([...(aggregate.needs ?? [])].sort()).toEqual(['accounts-shard', 'flag-on-other'])
-    expect(aggregate.if).toContain('always()')
-    expect(aggregate.if).toContain(gate?.replace(/^\$\{\{ |\s*\}\}$/g, ''))
-    const failStep = aggregate.steps?.find(step => step.name?.startsWith('Fail if any part'))
-    expect(failStep?.if).toContain("needs.accounts-shard.result != 'success'")
-    expect(failStep?.if).toContain("needs.flag-on-other.result != 'success'")
-    expect(failStep?.run).toContain('exit 1')
-
-    expect(shard.if).toBe(gate)
-    expect(doc.jobs['flag-on-other'].if).toBe(gate)
-    expect(shard.strategy?.matrix?.shard).toEqual([1, 2])
-    const accountsRun = shard.steps?.find(step => step.run?.includes('test:e2e:accounts'))
-    expect(accountsRun?.run).toBe('npm run test:e2e:accounts -- --shard=${{ matrix.shard }}/2')
+    const { plan, e2e, result } = doc.jobs
+    expect(plan.steps?.some(step => step.run === 'node ci/e2e-selection.mjs')).toBe(true)
+    expect(e2e.needs).toBe('plan')
+    expect(e2e.strategy?.matrix).toContain('fromJSON(needs.plan.outputs.matrix)')
+    expect(e2e.strategy?.['fail-fast']).toBe(false)
+    expect(e2e.steps?.find(step => step.name === 'Run Playwright')?.run).toBe('node ci/run-e2e.mjs')
+    expect(doc.jobs['accounts-evidence'].if).toContain("needs.plan.outputs.accounts == 'true'")
+    expect(result.name).toBe('Playwright (desktop + phone)')
+    expect(result.needs).toEqual(['plan', 'e2e', 'accounts-evidence'])
+    expect(result.if).toContain('always()')
+    const publish = result.steps?.find(step => step.name === 'Publish Playwright result')
+    expect(publish?.run).toContain('GITHUB_STEP_SUMMARY')
+    expect(publish?.run).toContain('exit 1')
+    expect(Object.values(doc.jobs).every(job => job['runs-on'] === 'ubuntu-latest')).toBe(true)
     const names = Object.values(doc.jobs).flatMap(job => job.steps ?? []).flatMap(step => step.with?.name ? [step.with.name] : [])
     expect(new Set(names).size).toBe(names.length)
-    expect(JSON.stringify(doc.jobs['flag-on-other'])).not.toContain('test:e2e:accounts')
   })
 
   it('deploy-accounts is gated by ACCOUNTS_CD_ENABLED and the develop ref', () => {
@@ -250,12 +224,10 @@ describe('GitHub workflows', () => {
         .filter(step => step.uses?.startsWith('actions/upload-artifact@'))
         .map(step => ({ job, step, key: `${file}:${job}:${step.name}` }))
     )
-    const e2eUploads = [...uploads('e2e.yml'), ...uploads('e2e-flag-on.yml')]
+    const e2eUploads = uploads('e2e.yml')
 
     // Explicit allowlist: only report and trace uploads that nothing downloads.
     const CONTINUE_ON_ERROR_ALLOWED = [
-      'e2e-flag-on.yml:accounts-shard:Upload traces',
-      'e2e-flag-on.yml:flag-on-other:Upload traces',
       'e2e.yml:e2e:Upload traces',
       'e2e.yml:merge-reports:Delete blob reports',
       'e2e.yml:merge-reports:Upload HTML report'
@@ -271,8 +243,6 @@ describe('GitHub workflows', () => {
     it('playwright reports and traces upload only when the run failed', () => {
       const failureOnly = e2eUploads.filter(({ step }) => /^playwright-/.test(step.with?.name ?? ''))
       expect(failureOnly.map(u => u.key).sort()).toEqual([
-        'e2e-flag-on.yml:accounts-shard:Upload traces',
-        'e2e-flag-on.yml:flag-on-other:Upload traces',
         'e2e.yml:e2e:Upload traces',
         'e2e.yml:merge-reports:Upload HTML report'
       ])
@@ -283,7 +253,7 @@ describe('GitHub workflows', () => {
     })
 
     it('continue-on-error appears only on the allowlisted steps', () => {
-      const found = Object.entries({ e2e: 'e2e.yml', flag: 'e2e-flag-on.yml' }).flatMap(([, file]) =>
+      const found = ['e2e.yml'].flatMap(file =>
         Object.entries(readDoc(file).jobs).flatMap(([job, def]) =>
           (def.steps ?? []).filter(step => step['continue-on-error'] !== undefined).map(step => `${file}:${job}:${step.name}`)))
       expect(found.sort()).toEqual([...CONTINUE_ON_ERROR_ALLOWED].sort())
@@ -308,7 +278,8 @@ describe('GitHub workflows', () => {
       expect(doc.permissions).toEqual({ contents: 'read' })
       expect(job.permissions?.actions).toBe('write')
       for (const [name, def] of Object.entries(doc.jobs)) {
-        if (name !== 'merge-reports') expect(def.permissions?.actions, name).toBeUndefined()
+        if (name === 'merge-reports') continue
+        expect(def.permissions?.actions, name).toBe(name === 'plan' ? 'read' : undefined)
       }
       // Never delete the blobs when the merge failed or the needed report did not upload: they are then the only evidence.
       expect(steps.find(step => step.name === 'Merge into one HTML report')?.id).toBe('merge')

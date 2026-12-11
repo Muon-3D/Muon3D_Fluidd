@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
+import { ESLint } from 'eslint'
 import { classify, classifyFile, toMarkdown, MAX_FILES } from './classify.mjs'
 
 const lane = (files, opts) => classify(files, opts).lane
@@ -10,7 +11,6 @@ describe('L0 (style / copy / assets / docs)', () => {
   it.each([
     'src/scss/buttons.scss',
     'src/components/foo/style.css',
-    'src/accounts/styles/x.sass',
     'src/assets/logo.png',
     'src/assets/fonts/a.woff2',
     'public/img/hero.png',
@@ -32,7 +32,6 @@ describe('L1 (UI component / view logic)', () => {
   it.each([
     'src/components/layout/AppBar.vue',
     'src/components/printers/helper.ts',
-    'src/components/share/ShareCard.vue',
     'src/views/Printers.vue',
     'src/views/Dashboard.vue'
   ])('%s is L1', (f) => {
@@ -63,16 +62,20 @@ describe('test-only changes are L1 (D-328)', () => {
   it.each([
     'src/components/foo/__tests__/Foo.spec.ts',
     'src/utils/uploadChecksum.spec.ts',
+    'src/components/foo/Tile.spec.tsx',
+    'src/services/library/search.test.mjs',
     'src/store/printer/getters.test.ts',
     'src/api/__tests__/socket.spec.ts',
     'src/services/library/__tests__/x.test.ts',
     'e2e/control/motion-panel.spec.ts',
-    'e2e/accounts/login.spec.ts'
+    'e2e/control/camera.spec.ts'
   ])('%s is L1', (f) => {
     expect(classifyFile(f).lane).toBe('L1')
   })
   it.each([
     'src/components/foo/__tests__/fixtures/a.spec.ts',
+    'src/x/mock/a.spec.ts',
+    'src/x/fakes/a.spec.ts',
     'src/components/foo/__tests__/states.ts',
     'src/components/foo/__mocks__/a.spec.ts',
     'e2e/control/fixtures/a.spec.ts',
@@ -96,6 +99,35 @@ describe('test-only changes are L1 (D-328)', () => {
     expect(lane(['src/views/A.vue', 'src/views/A.spec.ts'])).toBe('L1')
     expect(lane(['e2e/x/b.spec.ts', 'e2e/fixtures.ts'])).toBe('L2')
     expect(lane(['src/utils/a.spec.ts', 'src/store/a/actions.ts'])).toBe('L2')
+  })
+})
+
+describe('sensitive paths and policy or guard specs', () => {
+  it.each([
+    'src/components/library/v2/LibrarySharePage.vue',
+    'src/components/admin/AdminModeration.vue',
+    'src/components/settings/gates/CanManageAccess.vue',
+    'src/components/muon-ble/BluetoothPairDialog.vue',
+    'src/components/share/ShareCard.vue',
+    'src/components/FleetRole.vue',
+    'src/components/SendInvite.vue',
+    'src/components/TeamMember.vue',
+    'src/components/RemotePanel.vue',
+    'src/accounts/styles/x.sass',
+    'e2e/accounts/login.spec.ts'
+  ])('%s is sensitive L2', (file) => {
+    expect(classifyFile(file)).toMatchObject({ lane: 'L2', reason: 'always L2: sensitive identity or access path' })
+  })
+
+  it.each([
+    'src/services/__tests__/pro-removal.spec.ts',
+    'src/services/updates/__tests__/policy.spec.ts',
+    'src/components/maintenance/__tests__/MaintenanceGuards.spec.ts',
+    'src/__tests__/authority-matrix.spec.ts',
+    'src/services/gates/__tests__/gates.spec.ts',
+    'e2e/control/printer-page-guard.spec.ts'
+  ])('%s is a policy or guard spec in L2', (file) => {
+    expect(classifyFile(file)).toMatchObject({ lane: 'L2', reason: 'always L2: policy or guard spec' })
   })
 })
 
@@ -255,5 +287,31 @@ describe('CLI', () => {
   })
   it('reads --labels', () => {
     expect(run('src/scss/a.scss\n', ['--labels', 'ci:full']).lane).toBe('L2')
+  })
+})
+
+describe('test module import lint boundary', () => {
+  const eslint = new ESLint()
+
+  it.each([
+    ['src/components/Probe.ts', "import './fixture.spec'"],
+    ['src/accounts/Probe.ts', "export * from './fixture.test.ts'"],
+    ['src/components/Probe.ts', "import('./fixture.test.mjs?raw')"],
+    ['src/components/Probe.ts', "import(`./fixture.test.ts`)"],
+    ['src/services/Probe.mjs', "require('./fixture.spec.tsx')"],
+    ['src/components/Probe.vue', "<script lang=\"ts\">\nimport './fixture.spec.ts'\n</script>"]
+  ])('rejects production imports in %s', async (filePath, source) => {
+    const [result] = await eslint.lintText(source, { filePath })
+    expect(result.messages).toEqual(expect.arrayContaining([
+      expect.objectContaining({ ruleId: 'no-restricted-syntax', severity: 2 })
+    ]))
+  })
+
+  it.each([
+    ['src/components/Probe.spec.ts', "import './fixture.test.ts'"],
+    ['src/components/Probe.ts', "import './fixture.ts'"]
+  ])('permits ordinary imports in %s', async (filePath, source) => {
+    const [result] = await eslint.lintText(source, { filePath })
+    expect(result.messages.some(({ ruleId }) => ruleId === 'no-restricted-syntax')).toBe(false)
   })
 })

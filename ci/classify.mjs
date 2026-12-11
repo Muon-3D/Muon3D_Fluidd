@@ -25,6 +25,13 @@ const RANK = { L0: 0, L1: 1, L2: 2 }
 
 const lc = (s) => s.toLowerCase()
 
+const ACCESS_SUBSTRINGS = [
+  'auth', 'account', 'login', 'signin', 'sign-in', 'sign_in', 'signout', 'sign-out',
+  'sharing', 'share', 'access', 'role', 'admin', 'pair', 'invite', 'member', 'remote'
+]
+const UNIT_SPEC = /[^/]+\.(spec|test)\.(ts|tsx|js|mjs)$/
+const POLICY_OR_GUARD = /guard|polic(?:y|ies)|authority|pro-removal|(^|[/.-])gates?([/.-]|$)/
+
 // Hard always-L2, checked first, on the lower-cased path. Nothing overrides these.
 const ALWAYS_L2 = [
   ['workflows and repo automation (.github/**)', (p) => p.startsWith('.github/')],
@@ -37,16 +44,18 @@ const ALWAYS_L2 = [
     /(^|\/)tsconfig[^/]*\.json$/.test(p) ||
     /(^|\/)\.eslintrc[^/]*$/.test(p) || /(^|\/)\.eslintignore$/.test(p) ||
     /(^|\/)(dockerfile|openapitools\.json|budgets[^/]*\.json)$/.test(p)],
+  ['policy or guard spec', (p) => UNIT_SPEC.test(p) && POLICY_OR_GUARD.test(p)],
+  ['sensitive identity or access path', (p) => ACCESS_SUBSTRINGS.some((keyword) => p.includes(keyword))],
   ['test fixtures / mocks / fakes / harness / setup', (p) => /(^|\/)(__fixtures__|fixtures|__mocks__|mocks|mock|fakes|__snapshots__)\//.test(p) || /(^|\/)[^/]*\.(fixture|mock)s?\.[a-z]+$/.test(p) || /(^|\/)(setup|global-setup)\.[a-z]+$/.test(p)]
 ]
 
 // Test-only allow rules (D-328). Evaluated after the hard rules above (so
-// fixtures/mocks/config stay L2) and BEFORE the directory rules below, so a
+// fixtures/mocks/config, access paths and guard/policy specs stay L2) and BEFORE the directory rules below, so a
 // spec file under src/api, src/store, src/router or e2e is still test-only.
 // Exact-case match. Harness files (e2e/*.ts helpers, e2e mock server, non-spec
 // files under __tests__) match nothing here and stay L2.
 const TEST_RULES = [
-  ['unit test spec (src/**/*.spec|test.ts, src/**/__tests__/**/*.spec|test.ts)', (p) => /^src\/.+\.(spec|test)\.(ts|tsx|js|mjs)$/.test(p)],
+  ['unit test spec (src/**)', (p) => p.startsWith('src/') && UNIT_SPEC.test(p)],
   ['e2e spec (e2e/**/*.spec.ts)', (p) => /^e2e\/.+\.spec\.ts$/.test(p)]
 ]
 
@@ -65,9 +74,10 @@ const DIR_L2 = [
 // the L1 (logic) allow-list only: a file under src/components/** whose path
 // mentions one of these is L2.
 const SENSITIVE_SUBSTRINGS = [
-  'auth', 'account', 'permission', 'session', 'socket', 'network', 'login', 'signin', 'sign-in',
+  ...ACCESS_SUBSTRINGS,
+  'permission', 'session', 'socket', 'network',
   'token', 'credential', 'secret', 'password', 'crypto', 'transport', 'http', 'security',
-  'muon-access', 'people-access', 'managed', 'cloud', 'sharing', 'apikey', 'api-key', 'oauth', 'acl'
+  'managed', 'cloud', 'apikey', 'api-key', 'acl'
 ]
 const SENSITIVE_TOKENS = ['api', 'ws', 'jwt', 'rbac']
 function sensitive (p) {
@@ -177,7 +187,7 @@ export function diffFiles (base, head = 'HEAD') {
 }
 
 export function toMarkdown (res) {
-  const lines = [`## CI lane (advisory): **${res.lane}**`, '', res.summary, '', '_Advisory only. This gates nothing; the full suite still runs._', '']
+  const lines = [`## CI lane (advisory): **${res.lane}**`, '', res.summary, '', '_Advisory only. The Playwright plan is computed separately from the changed paths._', '']
   if (res.reasons.length) {
     lines.push('| File | Lane | Reason |', '|---|---|---|')
     for (const r of res.reasons.slice(0, 100)) lines.push(`| \`${r.file.replace(/\|/g, '\\|')}\` | ${r.lane} | ${r.reason} |`)

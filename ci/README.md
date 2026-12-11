@@ -21,10 +21,44 @@ Why locale and SVG are L1, not L0: locale strings can break text-asserting e2e
 and are rendered through `v-html` in places; SVG can carry `<script>` and event
 handlers. Raster images, fonts, CSS and docs cannot, so they stay L0.
 
-Test-only rules run before the directory rules, so a spec under `src/store/` or
+Identity and access paths, policy and guard specs, and test infrastructure are
+always L2. Production source lint rejects imports of test modules.
+
+Other test-only rules run before the directory rules, so a spec under `src/store/` or
 `src/api/` is L1 on its own. A spec next to a real `src` change takes that
 change's lane (highest wins).
 
-Advisory only: `.github/workflows/ci-lane.yml` reports the lane and gates
-nothing. Before lanes become binding, run the classifier from the base ref, not
-from the PR (a PR can edit it); ci/** and .github/** are always L2.
+The lane report is informational. The E2E workflow uses the separate
+change-to-spec allow-list in [e2e-selection.mjs](e2e-selection.mjs).
+
+## Playwright coverage
+
+Every PR, including drafts, gets a Playwright plan for its diff. Edit the
+source globs and matching **existing** Playwright spec globs in
+[e2e-selection.mjs](e2e-selection.mjs) when moving or adding coverage. A file
+can match multiple areas. A changed browser spec selects itself under its
+normal Playwright configuration. Access-related changes also select the
+auth, accounts, sharing and role coverage when they match a source area.
+Standalone changes to recognized Markdown docs are covered by BUILD without
+dispatching Playwright.
+
+For changed source modules the planner follows transitive importers in the base
+and head snapshots. An importer outside a matched area's source globs triggers
+full coverage.
+
+An unmapped path, removed spec, broken mapping, harness, dependency, router,
+shared store or CI change runs all CI suites. Label a PR with the existing
+`ci:full` override to run all suites on demand. Develop pushes, nightly at
+03:37 UTC and manual runs always run the full suite. Full coverage includes
+main desktop/phone, accounts (Control and accounts host), help, year grid,
+first paint and offline precache. The connection UI specs are part of main.
+The production config runs the same main specs against an alternate build,
+and the real-slicer config uses local-only tests.
+
+The **Select Playwright specs** job summary shows why files matched and
+lists the selected and omitted specs. **Playwright (desktop + phone)** is
+the single required E2E check and reports the run outcome on its commit.
+
+On PRs, the plan fails when the latest completed E2E run on develop from a
+push or schedule failed. The `ci:full` label overrides this gate and still
+requests full coverage.

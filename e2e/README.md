@@ -37,4 +37,7 @@ test('saving from quick look puts it in Yours', async ({ page, models, open }) =
 - **Sizes:** both projects (desktop 1440×900, phone 390×844) run every test. Use `test.skip(({ isMobile }) => …)` only for something that truly exists on one size.
 - **Startup:** `global-setup.ts` warms vite once, so the first test doesn't pay for the first compile.
 
-CI: `.github/workflows/e2e.yml` runs on every PR. On failure it uploads the HTML report and the traces.
+CI selects specs from the PR diff. Every develop push and the nightly run
+exercise the full CI suite. See the coverage rules and how to maintain them
+in [ci/README.md](../ci/README.md). Failed main runs upload the merged HTML
+report and failed shards upload traces.

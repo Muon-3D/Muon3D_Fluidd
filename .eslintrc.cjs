@@ -1,3 +1,8 @@
+// Match both extensionless and explicit test module imports, including Vite queries.
+const testModule = String.raw`/\.(?:spec|test)(?:\.[cm]?[jt]sx?)?(?:[?#].*)?$/i`
+const testSource = ':matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression)'
+const message = 'Production source must not import test modules.'
+
 module.exports = {
   root: true,
   // Apache-2.0 code copied from @muon3d/printer-client as it is (its own style):
@@ -22,6 +27,18 @@ module.exports = {
 
   // 👇 add this
   overrides: [
+    {
+      files: ['src/**'],
+      excludedFiles: ['**/*.{spec,test}.{ts,tsx,js,mjs}'],
+      rules: {
+        'no-restricted-syntax': ['error',
+          { selector: testSource + '[source.value=' + testModule + ']', message },
+          { selector: 'ImportExpression > TemplateLiteral > TemplateElement[value.cooked=' + testModule + ']', message },
+          { selector: 'CallExpression[callee.name="require"][arguments.0.value=' + testModule + ']', message },
+          { selector: 'TSExternalModuleReference[expression.value=' + testModule + ']', message }
+        ]
+      }
+    },
     {
       files: ['src/aux_api/models/**/*.ts'],
       rules: {
