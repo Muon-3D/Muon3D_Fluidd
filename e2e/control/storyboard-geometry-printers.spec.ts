@@ -80,7 +80,9 @@ async function expectToolbar (page: Page) {
   const margin = phone(page) ? SB.marginPhone : SB.margin1440
   near(title.x, margin)
   near(title.height, SB.headTitleH)
+  await expect(page.getByTestId('page-title')).toHaveText('Printers')
   await expect(page.getByTestId('page-title')).toHaveCSS('font-size', `${SB.headTitleFont}px`)
+  await expect(page.getByTestId('page-title')).toHaveCSS('font-weight', '700')
   // Left to right: title, Grid / List, Bluetooth; on one line, centred on the title, 14 px apart.
   expect(seg.x).toBeGreaterThan(title.x + title.width)
   expect(bt.x).toBeGreaterThan(seg.x + seg.width)

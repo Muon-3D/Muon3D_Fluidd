@@ -107,10 +107,10 @@ test('Settings shows what changed while the printer was out of reach', async ({ 
   await same()
 })
 
-test('All printers shows what changed while the printer was out of reach', async ({ page }) => {
+test('Printers shows what changed while the printer was out of reach', async ({ page }) => {
   const printer = await usePrinter(page, IDLE, { ticks: false })
   await page.goto('/')
-  await expect(page.getByTestId('page-title')).toHaveText('All printers', { timeout: 60_000 })
+  await expect(page.getByTestId('page-title')).toHaveText('Printers', { timeout: 60_000 })
   await expect(page.getByTestId('printers-summary')).toContainText('1 ready')
   const same = await dropAndRecover(page, printer, () => {
     printer.state.status = overlay(IDLE, {
