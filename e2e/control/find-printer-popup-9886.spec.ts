@@ -166,11 +166,13 @@ test('on the first run the link is there too', async ({ page }) => {
   await expect(page.getByTestId('find-checks').locator('li')).toHaveCount(7)
 })
 
-const storyboardTest = test.extend<{ noPrinters: { finishSearch: () => void } }>({
+const storyboardTest = test.extend<{ noPrinters: { holdSearch: () => void, finishSearch: () => void } }>({
   noPrinters: async ({ page }, use) => {
     await withoutConfiguredPrinters(page)
-    let finishSearch!: () => void
-    const searchPending = new Promise<void>(resolve => { finishSearch = resolve })
+    let searchPending = Promise.resolve()
+    let releaseSearch: (() => void) | undefined
+    const holdSearch = () => { searchPending = new Promise<void>(resolve => { releaseSearch = resolve }) }
+    const finishSearch = () => { releaseSearch?.() }
     // Simulate an empty LAN before requests reach Chromium's network stack. The
     // sweep probes thousands of addresses when gateways refuse connections.
     await page.addInitScript(() => {
@@ -188,7 +190,7 @@ const storyboardTest = test.extend<{ noPrinters: { finishSearch: () => void } }>
       await route.fulfill({ headers: CORS, json: { printers: [] } })
     })
     try {
-      await use({ finishSearch })
+      await use({ holdSearch, finishSearch })
     } finally {
       finishSearch()
     }
@@ -205,12 +207,16 @@ storyboardTest('matches the discovery layout while searching and with no printer
 
   const sheet = popup(page)
   const status = sheet.getByTestId('find-status')
+  const again = sheet.getByTestId('find-search-again')
+  await expect(again).toBeVisible()
+  noPrinters.holdSearch()
+  await again.click()
   await expect(status).toHaveAttribute('data-phase', 'searching')
   await expect(sheet.getByTestId('find-status-title')).toContainText('Searching nearby')
   noPrinters.finishSearch()
   await expect(status).toHaveAttribute('data-phase', 'nothing')
   await expect(sheet.getByTestId('find-status-title')).toHaveText('Nothing found yet')
-  await expect(sheet.getByTestId('find-search-again')).toBeVisible()
+  await expect(again).toBeVisible()
   await expect(sheet.getByTestId('find-found')).toHaveCount(0)
 
   const title = sheet.getByRole('heading', { name: FIND_TITLE })
