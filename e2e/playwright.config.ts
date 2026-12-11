@@ -63,7 +63,7 @@ export default defineConfig({
     // Control marks elements for tests with data-tid.
     testIdAttribute: 'data-tid',
     baseURL: `http://localhost:${PORT}`,
-    trace: 'retain-on-failure',
+    trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     colorScheme: 'dark',
     // E2E_SOFTWARE_GL=1: draw WebGL on SwiftShader as a CI runner (no GPU) does, to reproduce its starvation locally.

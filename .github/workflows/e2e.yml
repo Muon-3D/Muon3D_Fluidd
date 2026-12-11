@@ -119,7 +119,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Upload traces
-        if: failure()
+        if: ${{ !cancelled() && failure() }}
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
@@ -166,7 +166,7 @@ jobs:
       # reports filled the org's artifact quota (18 GB, 20 Nov).
       - name: Upload HTML report
         id: report
-        if: ${{ failure() || needs.e2e.result != 'success' }}
+        if: ${{ !cancelled() && (failure() || needs.e2e.result != 'success') }}
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:

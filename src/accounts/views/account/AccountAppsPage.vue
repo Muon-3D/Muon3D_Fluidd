@@ -247,7 +247,7 @@ export default defineComponent({
         const raw = await accountsApi.connectedApps()
         apps.value = filterExternalApps(raw)
       } catch (err) {
-        if (isUnauthorized(err)) return redirectToSignIn()
+        if (isUnauthorized(err) && redirectToSignIn()) return
         if (isMissingEndpoint(err)) {
           apps.value = []
           return

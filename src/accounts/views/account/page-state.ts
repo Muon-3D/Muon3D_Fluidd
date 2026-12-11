@@ -55,10 +55,7 @@ export function provideAccountPage (): AccountPageState {
   const deleting = computed(() => Boolean(me.value?.account.deletion))
 
   function reportFirstLoadError (err: unknown) {
-    if (isUnauthorized(err)) {
-      redirectToSignIn()
-      return
-    }
+    if (isUnauthorized(err) && redirectToSignIn()) return
     firstLoadError.value = err
   }
 
@@ -79,7 +76,7 @@ export function provideAccountPage (): AccountPageState {
       printers.value = await accountsApi.printers()
       printersLoaded.value = true
     } catch (err) {
-      if (isUnauthorized(err)) redirectToSignIn()
+      reportFirstLoadError(err)
     }
   }
 
@@ -121,7 +118,7 @@ export function provideAccountPage (): AccountPageState {
       return await fn({})
     } catch (err) {
       if (isUnauthorized(err)) {
-        redirectToSignIn()
+        reportFirstLoadError(err)
         return undefined
       }
       if (!isReauthRequired(err)) throw err
