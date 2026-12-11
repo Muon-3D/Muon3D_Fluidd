@@ -5,7 +5,7 @@
       :id="menuId"
       class="v-menu__content menuable__content__active home-card-menu"
       role="menu"
-      :aria-label="`${name} actions`"
+      :aria-label="menuLabel"
       data-tid="card-menu"
       @keydown.stop="onKey"
     >
@@ -30,7 +30,7 @@
               :class="{ 'home-card-menu__item--danger': row.danger, 'v-list-item--disabled': row.disabled }"
               :data-action="row.id"
               :data-tid="`card-menu-${row.id}`"
-              :aria-label="locked(row) ? `${row.label}, needs an account` : row.label"
+              :aria-label="locked(row) ? text('account_needed', { action: label(row) }) : label(row)"
               :aria-disabled="row.disabled ? 'true' : undefined"
               :aria-describedby="description(row) ? `${menuId}-${row.id}-note` : undefined"
               :aria-haspopup="row.id === 'connection' ? 'menu' : undefined"
@@ -38,7 +38,7 @@
               @click="activate(row)"
             >
               <frame-icon :name="row.icon" />
-              <span>{{ row.label }}</span>
+              <span class="home-card-menu__label">{{ label(row) }}</span>
               <frame-icon
                 v-if="locked(row)"
                 name="lock"
@@ -54,7 +54,7 @@
                 v-else-if="row.hint && !row.disabled"
                 class="home-card-menu__hint"
                 aria-hidden="true"
-              >{{ row.hint }}</kbd>
+              >{{ hintText(row.hint) }}</kbd>
             </button>
             <div
               v-if="description(row)"
@@ -73,7 +73,24 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
-import { homeCardMenuRows, type HomeCardMenuAction, type HomeCardMenuContext } from './home-card-menu'
+import { homeCardConnectionRows, homeCardMenuRows, type HomeCardMenuAction, type HomeCardMenuContext } from './home-card-menu'
+
+// Route availability comes from the shared printer actions. Translate their display reasons here.
+const reasonKeys = new Map([
+  ["This browser can't reach it from this page", 'blocked_by_page'],
+  ['Needs its secure address. Use Muon3D or Bluetooth', 'secure_address_needed'],
+  ['Connects on your network, in this tab', 'local_in_tab'],
+  ['Not found on this network', 'not_on_network'],
+  ['Not connected to Muon3D', 'cloud_offline'],
+  ['Not heard nearby yet', 'not_nearby'],
+  ['Linked to another account', 'linked_elsewhere'],
+  ['It wants access', 'access_needed'],
+  ["iPhone and iPad browsers can't use Bluetooth. Use the Muon app, or join the printer's hotspot.", 'bluetooth_ios'],
+  ['Bluetooth needs a secure page. Open control.muon3d.com to connect over Bluetooth.', 'bluetooth_insecure'],
+  ['Bluetooth is blocked inside this embedded page. Open Control in its own tab.', 'bluetooth_iframe'],
+  ['Turn on Bluetooth on this device, and allow Chrome to use it (Android: Settings › Apps › Chrome › Permissions › Nearby devices).', 'bluetooth_radio_off'],
+  ["This browser can't use Bluetooth. Use Chrome, Edge, Opera or Samsung Internet, or the Muon app.", 'bluetooth_unsupported']
+])
 
 let nextMenuId = 0
 
@@ -88,16 +105,21 @@ export default class HomeCardMenu extends Vue {
 
   menuId = `home-card-menu-${++nextMenuId}`
   focusLast = false
+  connectionOpen = false
+
+  get menuLabel () {
+    return this.text(this.connectionOpen ? 'connection_actions' : 'printer_actions', { name: this.name })
+  }
 
   get rows () {
-    return homeCardMenuRows(this.context)
+    return this.connectionOpen ? homeCardConnectionRows(this.context) : homeCardMenuRows(this.context)
   }
 
   get actions (): HomeCardMenuAction[] {
     return this.rows.filter((row): row is HomeCardMenuAction => row.id !== 'separator')
   }
 
-  get buttons (): HTMLButtonElement[] {
+  menuButtons (): HTMLButtonElement[] {
     return Array.from(this.$el.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
   }
 
@@ -144,12 +166,15 @@ export default class HomeCardMenu extends Vue {
         this.focusLast = false
       })
     } else {
+      this.connectionOpen = false
       document.removeEventListener('click', this.onOutsideClick)
     }
   }
 
   onOutsideClick (event: MouseEvent) {
-    if (event.target instanceof Node && !this.$el.contains(event.target) && !this.opener?.contains(event.target)) {
+    // Connection replaces the clicked row before the click reaches document.
+    const path = event.composedPath()
+    if (!path.includes(this.$el) && !(this.opener && path.includes(this.opener))) {
       this.$emit('input', false)
     }
   }
@@ -176,7 +201,7 @@ export default class HomeCardMenu extends Vue {
   }
 
   focusAt (index: number) {
-    const buttons = this.buttons
+    const buttons = this.menuButtons()
     buttons[(index + buttons.length) % buttons.length]?.focus()
   }
 
@@ -189,8 +214,22 @@ export default class HomeCardMenu extends Vue {
     return row.id === 'share' && !this.context.signedIn
   }
 
+  text (key: string, params: Record<string, string> = {}): string {
+    return this.$t(`app.home_card_menu.${key}`, params).toString()
+  }
+
+  label (row: HomeCardMenuAction): string {
+    return this.text(row.label)
+  }
+
   description (row: HomeCardMenuAction): string | undefined {
-    return row.note ?? (row.disabled ? row.hint : undefined)
+    if (row.note) return this.text(row.note, { owner: this.context.ownerName || this.text('owner') })
+    return row.disabled && row.hint ? this.hintText(row.hint) : undefined
+  }
+
+  hintText (hint: string): string {
+    const key = reasonKeys.get(hint)
+    return key ? this.text(key) : this.text('route_reason', { reason: hint })
   }
 
   shortcut (row: HomeCardMenuAction): string | undefined {
@@ -200,14 +239,27 @@ export default class HomeCardMenu extends Vue {
 
   activate (row?: HomeCardMenuAction) {
     if (!row || row.disabled) return
-    if (row.id !== 'connection') this.close()
+    if (row.id === 'connection' || row.id === 'back') {
+      this.showConnection(row.id === 'connection')
+      return
+    }
+    this.close()
     this.$emit(row.id)
+  }
+
+  showConnection (open: boolean) {
+    this.connectionOpen = open
+    this.$nextTick(() => {
+      if (!this.value) return
+      if (open) this.focusAt(0)
+      else this.menuButtons().find(button => button.dataset.action === 'connection')?.focus()
+    })
   }
 
   onKey (event: KeyboardEvent) {
     if (!this.value || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
     const actions = this.actions
-    const current = this.buttons.findIndex(button => button === document.activeElement)
+    const current = this.menuButtons().findIndex(button => button === document.activeElement)
     const key = event.key
     const action = actions[current]
 
@@ -218,7 +270,14 @@ export default class HomeCardMenu extends Vue {
     }
 
     switch (key) {
-      case 'Escape': this.close(); break
+      case 'Escape':
+        if (this.connectionOpen) this.showConnection(false)
+        else this.close()
+        break
+      case 'ArrowLeft':
+        if (!this.connectionOpen) return
+        this.showConnection(false)
+        break
       case 'ArrowDown': this.focusAt(current + 1); break
       case 'ArrowUp': this.focusAt(current < 0 ? -1 : current - 1); break
       case 'Home': this.focusAt(0); break
@@ -237,7 +296,7 @@ export default class HomeCardMenu extends Vue {
           // Start after the current item so repeated letters cycle through matches.
           const after = current + 1
           const ordered = [...actions.slice(after), ...actions.slice(0, after)]
-          const match = ordered.find(row => row.label.toLowerCase().startsWith(key.toLowerCase()))
+          const match = ordered.find(row => this.label(row).toLowerCase().startsWith(key.toLowerCase()))
           if (match) this.focusAt(actions.indexOf(match))
           else return
         } else return
@@ -298,6 +357,10 @@ export default class HomeCardMenu extends Vue {
     &--danger .frame-icon {
       color: var(--m3d-danger);
     }
+  }
+
+  &__label {
+    font-size: 13px;
   }
 
   &__hint {

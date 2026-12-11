@@ -1,6 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cloudApi, CloudError } from '@/services/muon-cloud/api'
+import i18n from '@/plugins/i18n'
+import type { HomeCardMenuContext } from '../home-card-menu'
 import HomeCardMenu from '../HomeCardMenu.vue'
 import RenamePrinterDialog from '../RenamePrinterDialog.vue'
 
@@ -22,16 +24,18 @@ afterEach(() => {
 
 const item = (id: string) => `[data-tid="card-menu-${id}"]`
 
-function mountMenu (state = 'printing', value = true, signedIn = true) {
+function mountMenu (state = 'printing', value = true, signedIn = true, extra: Partial<HomeCardMenuContext> = {}) {
   return mount(HomeCardMenu, {
+    i18n,
     attachTo: fixture.lastElementChild as HTMLElement,
-    propsData: { name: 'Studio M1', value, opener, context: { kind: 'own', state, signedIn } }
+    propsData: { name: 'Studio M1', value, opener, context: { kind: 'own', state, signedIn, ...extra } }
   })
 }
 
 describe('HomeCardMenu for a cloud entry without operator or owner role (KAN-9761, KAN-9770)', () => {
   it.each(['printing', 'paused'] as const)('renders no Pause or Resume item while %s', async state => {
     const wrapper = mount(HomeCardMenu, {
+      i18n,
       attachTo: fixture.lastElementChild as HTMLElement,
       propsData: { name: 'Studio M1', value: true, opener, context: { kind: 'shared', state, signedIn: true, controlBlocked: true } }
     })
@@ -174,11 +178,45 @@ describe('HomeCardMenu', () => {
     }
   })
 
+  it('opens Connection with the keyboard, keeps disabled routes inert, and returns focus on Escape', async () => {
+    const wrapper = mountMenu('idle', true, true, {
+      hasConnection: true,
+      connectionActions: [
+        { id: 'connect-local', icon: 'wifi', label: 'connect_local', disabled: true, hint: 'Not found on this network' },
+        { id: 'connect-cloud', icon: 'cloud', label: 'connect_cloud' }
+      ]
+    })
+    try {
+      await wrapper.vm.$nextTick()
+      const connection = wrapper.get(item('connection'))
+      const connectionButton = connection.element as HTMLButtonElement
+      connectionButton.focus()
+      expect(wrapper.find(item('connect-local')).exists()).toBe(false)
+      await connection.trigger('keydown', { key: 'ArrowRight' })
+      await wrapper.vm.$nextTick()
+      expect(document.activeElement).toBe(wrapper.get(item('back')).element)
+      const local = wrapper.get(item('connect-local'))
+      expect(local.attributes('aria-disabled')).toBe('true')
+      expect(wrapper.get('#' + local.attributes('aria-describedby')).text()).toBe('Not found on this network')
+      await local.trigger('click')
+      expect(wrapper.emitted('connect-local')).toBeUndefined()
+      await local.trigger('keydown', { key: 'Escape' })
+      await wrapper.vm.$nextTick()
+      expect(document.activeElement).toBe(wrapper.get(item('connection')).element)
+      await wrapper.get(item('connection')).trigger('click')
+      await wrapper.get(item('connect-cloud')).trigger('click')
+      expect(wrapper.emitted()).toEqual({ input: [[false]], 'connect-cloud': [[]] })
+      expect(document.activeElement).toBe(opener)
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
   it('lock on signed-out Share', async () => {
     const wrapper = mountMenu('idle', true, false)
     try {
       const share = wrapper.get(item('share'))
-      expect(share.attributes('aria-label')).toBe('Share…, needs an account')
+      expect(share.attributes('aria-label')).toBe('Share, needs an account')
       expect(share.find('[data-tid="card-menu-share-lock"]').exists()).toBe(true)
       await share.trigger('click')
       expect(wrapper.emitted('share')).toEqual([[]])

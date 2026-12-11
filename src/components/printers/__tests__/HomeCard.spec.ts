@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import * as routeChoice from '@/services/muon-cloud/route-choice'
+import i18n from '@/plugins/i18n'
 import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import { homeCardMenuRows, type HomeCardMenuAction } from '../home-card-menu'
 import type { PrinterTile, TileState } from '@/services/printers-page/model'
@@ -41,9 +42,9 @@ describe('home card Start print', () => {
   })
 })
 
-describe('home card Details, Connection and Share', () => {
+describe('home card Details and Share', () => {
   for (const [name, section] of [['a saved local card', 'local'], ['a found card', 'found']] as const) {
-    for (const id of ['details', 'connection', 'share'] as const) {
+    for (const id of ['details', 'share'] as const) {
       it(`${id} on ${name} never connects or holds a route`, async () => {
         const printer = tile('ready')
         printer.entry = { ...printer.entry, section } as PrinterTile['entry']
@@ -80,6 +81,7 @@ describe('home card detail line while printing', () => {
   const detail = (state: TileState, jobOver: Record<string, unknown> | null) => {
     const printer = { ...tile(state), job: jobOver ? job(jobOver) : null } as PrinterTile
     const wrapper = shallowMount(HomeCard, {
+      i18n,
       propsData: {
         tile: printer,
         facts: { signedIn: false },

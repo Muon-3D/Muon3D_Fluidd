@@ -47,6 +47,7 @@ async function foundTile (page: Page) {
   const found = page.getByTestId('found')
   await expect(found).toContainText('Larch', { timeout: 30_000 })
   await found.getByRole('button', { name: /More actions/ }).click()
+  await found.getByTestId('card-menu-connection').click()
   return page.getByRole('menu')
 }
 

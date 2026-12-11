@@ -13,12 +13,12 @@ export interface HomeCardMenuContext {
   controlBlocked?: boolean
   canLeave?: boolean
   canSave?: boolean
-  printerActions?: HomeCardMenuAction[]
+  connectionActions?: HomeCardMenuAction[]
 }
 
 export type HomeCardMenuActionId =
   | 'open' | 'pause' | 'resume' | 'start' | 'share' | 'rename' | 'move'
-  | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
+  | 'details' | 'connection' | 'back' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
   | 'link' | 'ask' | 'connect-local' | 'connect-cloud' | 'connect-bluetooth' | 'retry-bluetooth'
 
 export interface HomeCardMenuAction {
@@ -48,26 +48,26 @@ export function cloudControlBlocked (cloud: { role?: string | null } | null | un
 }
 
 const printActions: Record<HomeCardMenuContext['state'], HomeCardMenuAction> = {
-  printing: { id: 'pause', icon: 'pause', label: 'Pause', hint: 'P' },
-  paused: { id: 'resume', icon: 'play', label: 'Resume', hint: 'P' },
-  idle: { id: 'start', icon: 'play', label: 'Start a print…', hint: 'S' },
-  offline: { id: 'start', icon: 'play', label: 'Start', disabled: true }
+  printing: { id: 'pause', icon: 'pause', label: 'pause', hint: 'P' },
+  paused: { id: 'resume', icon: 'play', label: 'resume', hint: 'P' },
+  idle: { id: 'start', icon: 'play', label: 'start', hint: 'S' },
+  offline: { id: 'start', icon: 'play', label: 'start', disabled: true }
 }
 
 export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
-  const rows: HomeCardMenuRow[] = [{ id: 'open', icon: 'open', label: 'Open', hint: '↵' }]
+  const rows: HomeCardMenuRow[] = [{ id: 'open', icon: 'open', label: 'open', hint: '↵' }]
 
   if (ctx.kind === 'found') {
-    if (ctx.canSave) rows.push({ id: 'save', icon: 'download', label: 'Save to this browser' })
+    if (ctx.canSave) rows.push({ id: 'save', icon: 'download', label: 'save' })
   } else {
     const running = ctx.state === 'printing' || ctx.state === 'paused'
     if (ctx.kind === 'bt-only') {
       rows.push({
         id: 'start',
         icon: 'play',
-        label: 'Start a print…',
+        label: 'start',
         disabled: true,
-        hint: 'Over Bluetooth, start a stored job from its page'
+        note: 'bluetooth_start'
       })
     } else if (!(ctx.controlBlocked && running)) {
       // A cloud entry without an operator or owner role can watch a print but not pause or resume it.
@@ -75,30 +75,44 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
     }
     if (ctx.kind === 'own') {
       rows.push(
-        { id: 'share', icon: 'shared', label: 'Share…' },
-        { id: 'rename', icon: 'edit', label: 'Rename', hint: 'F2' }
+        { id: 'share', icon: 'shared', label: 'share' },
+        { id: 'rename', icon: 'edit', label: 'rename', hint: 'F2' }
       )
     }
-    rows.push({ id: 'move', icon: 'move', label: 'Move to bench…' })
+    rows.push({ id: 'move', icon: 'move', label: 'move' })
   }
 
-  rows.push(...(ctx.printerActions ?? []))
-  rows.push({ id: 'details', icon: 'info', label: ctx.onNetwork ? 'Show on network' : 'Details' })
-  if (ctx.hasConnection) rows.push({ id: 'connection', icon: 'wifi', label: 'Connection', hint: '›' })
-  if (ctx.kind !== 'found' && ctx.bleLinkOpen) {
-    rows.push({ id: 'ble-disconnect', icon: 'bt', label: 'Disconnect Bluetooth' })
+  rows.push({ id: 'details', icon: 'info', label: ctx.onNetwork ? 'show_on_network' : 'details' })
+  if (ctx.hasConnection || ctx.connectionActions?.length || canDisconnectBluetooth(ctx)) {
+    rows.push({ id: 'connection', icon: 'wifi', label: 'connection' })
   }
 
   if (ctx.kind === 'own' || ctx.kind === 'bt-only') {
-    rows.push({ id: 'separator' }, { id: 'remove', icon: 'trash', label: 'Remove from Control', danger: true })
+    rows.push({ id: 'separator' }, { id: 'remove', icon: 'trash', label: 'remove', danger: true })
   } else if (ctx.kind === 'shared' && ctx.canLeave) {
     rows.push({ id: 'separator' }, {
       id: 'leave',
       icon: 'leave',
-      label: 'Leave',
+      label: 'leave',
       danger: true,
-      note: `Only ${ctx.ownerName || 'the owner'} can rename or share it.`
+      note: 'owner_only'
     })
   }
+  return rows
+}
+
+function canDisconnectBluetooth (ctx: HomeCardMenuContext): boolean {
+  return ctx.kind !== 'found' && !!ctx.bleLinkOpen
+}
+
+export function homeCardConnectionRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
+  const rows: HomeCardMenuRow[] = [
+    { id: 'back', icon: 'chevronLeft', label: 'back' },
+    { id: 'separator' },
+    ...(ctx.connectionActions ?? [])
+  ]
+  if (canDisconnectBluetooth(ctx)) rows.push({ id: 'ble-disconnect', icon: 'bt', label: 'disconnect_bluetooth' })
+  // Details also opens the access panel. Keep that path available here for printers with no route actions.
+  if (rows.length === 2) rows.push({ id: 'details', icon: 'info', label: 'details' })
   return rows
 }
