@@ -51,6 +51,9 @@ test('a click on Newt where Smew now answers stops with a plain line; Smew, save
     for (const p of [newt, smew]) store.state.config.instances.push({ name: p.name, apiUrl, socketUrl: apiUrl.replace(/^http/, 'ws') + '/websocket', active: false, endpointId: p.id })
     localStorage.setItem('appInstances', JSON.stringify(store.state.config.instances))
   }, [B, NEWT, SMEW])
+  // The page is connected to A before anything is clicked, so a slow first connect on a busy runner is not mistaken
+  // for a socket the refusal closed.
+  await settle(page, { apiUrl: A, socketOpen: true }, 'before the click on Newt')
   await goToAllPrinters(page)
   await page.getByTestId('view-grid').click()
 
@@ -111,6 +114,7 @@ for (const status of [404, 401] as const) {
       store.state.config.instances.push({ name: newt.name, apiUrl, socketUrl: apiUrl.replace(/^http/, 'ws') + '/websocket', active: false, endpointId: newt.id })
       localStorage.setItem('appInstances', JSON.stringify(store.state.config.instances))
     }, [B, NEWT])
+    await settle(page, { apiUrl: A, socketOpen: true }, 'before the click on Newt')
     await goToAllPrinters(page)
     await page.getByTestId('view-grid').click()
     clicked = true
