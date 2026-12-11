@@ -8,9 +8,6 @@ on:
     tags:
       - 'v*'
   pull_request:
-    branches:
-      - develop
-      - master
 
 # A new push to the same PR or branch supersedes the old run.
 concurrency:

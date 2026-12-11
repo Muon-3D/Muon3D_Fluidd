@@ -177,7 +177,7 @@ export function diffFiles (base, head = 'HEAD') {
 }
 
 export function toMarkdown (res) {
-  const lines = [`## CI lane (advisory): **${res.lane}**`, '', res.summary, '', '_Advisory only. This gates nothing; the full suite still runs._', '']
+  const lines = [`## CI lane (advisory): **${res.lane}**`, '', res.summary, '', '_Advisory only. The Playwright plan is computed separately from the changed paths._', '']
   if (res.reasons.length) {
     lines.push('| File | Lane | Reason |', '|---|---|---|')
     for (const r of res.reasons.slice(0, 100)) lines.push(`| \`${r.file.replace(/\|/g, '\\|')}\` | ${r.lane} | ${r.reason} |`)

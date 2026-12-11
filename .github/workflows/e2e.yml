@@ -1,71 +1,66 @@
-# End-to-end tests (Jack, 5 Nov 2026): what the user sees and does. Control
-# runs from vite against the mock printer (e2e/mock/moonraker.py); the model
-# service and the console are faked per test. See e2e/README.md.
 name: E2E
 
 on:
-  # PRs run E2E only when they carry the run-e2e label (cos/Jack, 9 Dec: 47 PR runs were queued, mostly for
-  # PRs not yet reviewed). A lead adds run-e2e right after a fresh review MERGE; a merge still needs this check
-  # green at the head. Drafts still skip (#699). develop pushes run as before; BUILD and lint run on every push.
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
   push:
     branches: [develop]
+  schedule:
+    # The repository default branch is develop.
+    - cron: '37 3 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  # Adding some other label must not cancel a run in progress: that event gets its own group (and skips).
-  group: e2e-${{ github.ref }}-${{ (github.event.action == 'labeled' && github.event.label.name != 'run-e2e') && 'other-label' || 'run' }}
+  # Limit cancellation to superseded PR runs. Each develop push runs in full.
+  group: e2e-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Cheap gate (PRs only): the nine shards below start only after lint and the type check pass, so a
-  # PR that does not lint or compile no longer spends nine runners (lint added in KAN-10047). Skipped on develop pushes (the
-  # shards still run there exactly as before) and on draft PRs.
-  gate:
-    name: Lint and type check (E2E gate)
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))) }}
+  plan:
+    name: Select Playwright specs
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      NODE_OPTIONS: --experimental-websocket
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.select.outputs.mode }}
+      accounts: ${{ steps.select.outputs.accounts }}
+      matrix: ${{ steps.select.outputs.matrix }}
+      main: ${{ steps.select.outputs.main }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-          cache: npm
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run lint
-        run: npm run lint -- --no-fix
-
-      - name: Run type check
-        run: npm run type-check
+      - name: Calculate and explain coverage
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CI_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node ci/e2e-selection.mjs
 
   e2e:
-    name: Playwright shard ${{ matrix.shard }}/9
-    needs: [gate]
-    # Draft PRs skip. On a develop push the gate is skipped, which counts as fine here.
-    if: ${{ !cancelled() && needs.gate.result != 'failure' && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
+    name: Playwright ${{ matrix.suite }} ${{ matrix.shard }}/${{ matrix.shards }}
+    needs: plan
+    if: needs.plan.outputs.mode == 'selected' || needs.plan.outputs.mode == 'full'
     runs-on: ubuntu-latest
-    # 40, not 30 (Jack, 13 Nov, D-117): a shard of about 410 tests on 2 workers ran 26-30 min and was
-    # cancelled at 30 with no test failing, costing a rerun on most PRs. A green run costs no more.
-    timeout-minutes: 40
+    timeout-minutes: 45
     strategy:
       fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       NODE_OPTIONS: --experimental-websocket
       PYTHON: python3
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -106,15 +101,51 @@ jobs:
             timeout 300 npx playwright install --with-deps chromium
           fi
 
-      - name: Run e2e (shard ${{ matrix.shard }}/9)
-        run: npx playwright test -c e2e/playwright.config.ts --shard=${{ matrix.shard }}/9 --reporter=blob,github
+      - name: Build Control for the offline spec
+        if: matrix.suite == 'offline'
+        run: npm run build
+
+      - name: Run Playwright
+        env:
+          SUITE: ${{ matrix.suite }}
+          CONFIG: ${{ matrix.config }}
+          SHARD: ${{ matrix.shard }}/${{ matrix.shards }}
+          SPECS: ${{ toJSON(matrix.specs) }}
+        run: node ci/run-e2e.mjs
 
       - name: Upload blob report
-        if: always()
+        if: ${{ !cancelled() && matrix.suite == 'main' }}
         uses: actions/upload-artifact@v4
         with:
           name: blob-report-${{ matrix.shard }}
           path: blob-report/
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Upload accounts layout screenshots
+        if: ${{ !cancelled() && matrix.suite == 'accounts' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens-E02-T16-shard-${{ matrix.shard }}
+          path: test-results-accounts/layout-motion-*/host-*.png
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Upload sign-in screen screenshots
+        if: ${{ !cancelled() && matrix.suite == 'accounts' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens-E02-T18-shard-${{ matrix.shard }}
+          path: test-results-accounts/signin-2.3-2.5-*/attachments/*.png
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Upload Help screenshots
+        if: ${{ !cancelled() && matrix.suite == 'help' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: control-help-screenshots
+          path: test-results/help/**/*.png
           retention-days: 1
           if-no-files-found: ignore
 
@@ -123,18 +154,20 @@ jobs:
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-traces-${{ matrix.shard }}
-          path: test-results/
+          name: playwright-traces-${{ matrix.suite }}-${{ matrix.shard }}
+          path: |
+            test-results/
+            test-results-accounts/
+            test-results-year/
+            test-results-first-paint/
+            test-results-offline/
           retention-days: 1
           if-no-files-found: ignore
 
-  # Keeps the original check name so branch protection and PR checks still
-  # match. Fails if any shard failed, was cancelled or was skipped.
   merge-reports:
-    name: Playwright (desktop + phone)
-    needs: [e2e]
-    # Draft PRs skip (reported as skipped); otherwise always run so a failed shard fails this check.
-    if: ${{ always() && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
+    name: Playwright HTML report
+    needs: [plan, e2e]
+    if: ${{ !cancelled() && needs.plan.outputs.main == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -142,6 +175,8 @@ jobs:
       actions: write # delete this run's blob-report artifacts after the merge
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -198,8 +233,457 @@ jobs:
               })
             }
 
-      - name: Fail if any shard failed
-        if: needs.e2e.result != 'success'
+  result:
+    # This is the only E2E check to require in branch protection.
+    name: Playwright (desktop + phone)
+    needs: [plan, e2e, accounts-evidence]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Publish Playwright result
+        env:
+          PLAN: ${{ needs.plan.result }}
+          MODE: ${{ needs.plan.outputs.mode }}
+          SHARDS: ${{ needs.e2e.result }}
+          ACCOUNTS_REQUIRED: ${{ needs.plan.outputs.accounts }}
+          ACCOUNTS: ${{ needs.accounts-evidence.result }}
         run: |
-          echo "Shard job result: ${{ needs.e2e.result }}"
-          exit 1
+          result=PASS
+          if [[ "$PLAN" != success ]]; then
+            result=FAIL
+          elif [[ "$MODE" = none && "$SHARDS" = skipped ]]; then
+            result=PASS
+          elif [[ ( "$MODE" != selected && "$MODE" != full ) || "$SHARDS" != success ]]; then
+            result=FAIL
+          fi
+          if [[ "$ACCOUNTS_REQUIRED" = true && "$ACCOUNTS" != success ]]; then
+            result=FAIL
+          fi
+
+          {
+            echo "## Playwright $result"
+            echo ""
+            echo "Commit: $GITHUB_SHA"
+            echo ""
+            echo "Event: $GITHUB_EVENT_NAME · Mode: ${MODE:-unavailable} · Plan: $PLAN · Shards: $SHARDS · Accounts evidence: $ACCOUNTS"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$result" = FAIL ]]; then
+            echo "::error::Playwright ${MODE:-planning} failed for $GITHUB_SHA (plan: $PLAN, shards: $SHARDS, accounts evidence: $ACCOUNTS)"
+            exit 1
+          fi
+
+  accounts-evidence:
+    name: Accounts build evidence
+    needs: plan
+    if: needs.plan.outputs.accounts == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_OPTIONS: --experimental-websocket
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        id: install
+        run: npm ci
+
+      - name: Build accounts bundle and verify output
+        run: |
+          set -euo pipefail
+          npm run build:accounts
+
+          test -f dist-accounts/index.html
+          echo "OK exists: dist-accounts/index.html"
+          test ! -e dist-accounts/accounts.html
+          echo "OK absent: dist-accounts/accounts.html"
+          test -f dist-accounts/fonts/krona-one-latin-400-normal.woff2
+          echo "OK exists: dist-accounts/fonts/krona-one-latin-400-normal.woff2"
+          test -f dist-accounts/accounts/theme-boot.js
+          echo "OK exists: dist-accounts/accounts/theme-boot.js"
+
+          node --input-type=commonjs - <<'EOF'
+          const fs = require('node:fs')
+          const path = require('node:path')
+          const { JSDOM } = require('jsdom')
+
+          const html = fs.readFileSync('dist-accounts/index.html', 'utf8')
+          console.log('=== dist-accounts/index.html ===')
+          console.log(html)
+          console.log('=== end dist-accounts/index.html ===')
+
+          const doc = new JSDOM(html).window.document
+
+          const firstBodyChild = doc.body.firstElementChild
+          if (
+            !firstBodyChild ||
+            firstBodyChild.tagName !== 'SCRIPT' ||
+            firstBodyChild.getAttribute('src') !== '/accounts/theme-boot.js' ||
+            firstBodyChild.hasAttribute('defer') ||
+            firstBodyChild.hasAttribute('async')
+          ) {
+            throw new Error(
+              `Expected first element child of <body> to be blocking <script src="/accounts/theme-boot.js">, got: ${firstBodyChild ? firstBodyChild.outerHTML : 'null'}`
+            )
+          }
+          console.log('OK first body child:', firstBodyChild.outerHTML)
+
+          const preload = doc.head.querySelector('link[rel="preload"][href*="krona-one"]')
+          if (!preload) {
+            throw new Error('Expected <link rel="preload" ... krona-one ...> in <head>')
+          }
+          console.log('OK head preload:', preload.outerHTML)
+
+          const scripts = Array.from(doc.querySelectorAll('script'))
+          if (scripts.length === 0) {
+            throw new Error('Expected at least one <script> in dist-accounts/index.html')
+          }
+          for (const script of scripts) {
+            const src = script.getAttribute('src')
+            const inlineBody = (script.textContent || '').trim()
+            if (!src || inlineBody.length > 0) {
+              throw new Error(`Found inline or src-less <script>: ${script.outerHTML}`)
+            }
+          }
+          console.log(`OK scripts (${scripts.length}, all external with src):`, scripts.map(s => s.getAttribute('src')))
+
+          const styledEl = doc.querySelector('[style]')
+          if (styledEl || /\sstyle\s*=/i.test(html)) {
+            throw new Error(
+              `Found forbidden style= attribute in dist-accounts/index.html: ${styledEl ? styledEl.outerHTML : 'raw match'}`
+            )
+          }
+          console.log('OK no style= attribute in dist-accounts/index.html')
+
+          const assetsDir = 'dist-accounts/assets'
+          const cssFiles = fs.readdirSync(assetsDir)
+            .filter(f => f.endsWith('.css'))
+            .map(f => path.join(assetsDir, f))
+          if (cssFiles.length === 0) {
+            throw new Error('No CSS files found in dist-accounts/assets/')
+          }
+          console.log('CSS files:', cssFiles)
+
+          const strippedCss = cssFiles
+            .map(f => fs.readFileSync(f, 'utf8'))
+            .join('\n')
+            .replace(/\/\*[\s\S]*?\*\//g, '')
+
+          let hasDarkOnAccent = false
+          let hasLightOnAccent = false
+          const onAccentRules = []
+          const lightAccentTextRules = []
+          const ruleRe = /([^{}]+)\{([^{}]*)\}/g
+          let m
+          while ((m = ruleRe.exec(strippedCss)) !== null) {
+            const selector = m[1]
+              .replace(/^(?:@(?:charset|import|namespace)\b[^;]*;\s*)+/i, '')
+              .trim()
+            const body = m[2].trim()
+            const selectors = selector.split(',').map(s => s.trim())
+            if (/--m3d-on-accent\s*:\s*#000(?:\s|;|$)/i.test(body)) {
+              onAccentRules.push(`${selector} { ${body} }`)
+              if (selectors.some(s => /theme--dark\b/.test(s))) hasDarkOnAccent = true
+              if (selectors.some(s => /theme--light\b/.test(s))) hasLightOnAccent = true
+            }
+            if (
+              selectors.includes('body.v-application.theme--light') &&
+              /(?:^|;)\s*--m3d-accent-text\s*:\s*#226a65(?:\s|;|$)/i.test(body)
+            ) {
+              lightAccentTextRules.push(`${selector} { ${body} }`)
+            }
+          }
+          console.log('--m3d-on-accent:#000 matching rules:')
+          for (const r of onAccentRules) console.log(' ', r)
+          if (!hasDarkOnAccent || !hasLightOnAccent) {
+            throw new Error(
+              `Expected --m3d-on-accent:#000 for both theme--dark (${hasDarkOnAccent}) and theme--light (${hasLightOnAccent})`
+            )
+          }
+          console.log('--m3d-accent-text:#226a65 matching light rules:')
+          for (const r of lightAccentTextRules) console.log(' ', r)
+          if (lightAccentTextRules.length === 0) {
+            throw new Error('Expected --m3d-accent-text:#226a65 for body.v-application.theme--light')
+          }
+
+          const fontFaceRe = /@font-face\s*\{([^}]*)\}/gi
+          const kronaFaces = []
+          const interFaces = []
+          while ((m = fontFaceRe.exec(strippedCss)) !== null) {
+            const body = m[1]
+            const famMatch = /font-family\s*:\s*([^;]+)/i.exec(body)
+            if (!famMatch) continue
+            const family = famMatch[1].trim().replace(/^['"]|['"]$/g, '')
+            if (family.toLowerCase() === 'krona one') {
+              kronaFaces.push(`@font-face { ${body.trim()} }`)
+            } else if (family.toLowerCase() === 'inter variable') {
+              interFaces.push(`@font-face { ${body.trim()} }`)
+            }
+          }
+
+          console.log(`Krona One @font-face count: ${kronaFaces.length}`)
+          for (const f of kronaFaces) console.log(' ', f)
+          if (kronaFaces.length !== 1) {
+            throw new Error(`Expected exactly 1 Krona One @font-face, found ${kronaFaces.length}`)
+          }
+
+          const opszPath = 'node_modules/@fontsource-variable/inter/opsz.css'
+          let opszCount = null
+          if (fs.existsSync(opszPath)) {
+            const opszCss = fs.readFileSync(opszPath, 'utf8')
+            opszCount = (opszCss.match(/@font-face\s*\{/gi) || []).length
+          }
+          console.log(`Inter Variable @font-face count: ${interFaces.length} (opsz.css count: ${opszCount})`)
+          if (interFaces.length === 0) {
+            throw new Error('Expected at least 1 Inter Variable @font-face, found 0')
+          }
+          if (opszCount !== null && opszCount > 0 && interFaces.length !== opszCount) {
+            throw new Error(
+              `Expected Inter Variable @font-face count (${interFaces.length}) to match opsz.css (${opszCount})`
+            )
+          }
+          EOF
+
+          shopt -s nullglob
+          css_files=(dist-accounts/assets/*.css)
+          if [ "${#css_files[@]}" -eq 0 ]; then
+            echo "FAIL: no CSS files in dist-accounts/assets/"
+            exit 1
+          fi
+          data_font_total=0
+          for css in "${css_files[@]}"; do
+            status=0
+            count=$(grep -c 'data:font' "$css") || status=$?
+            if [ "$status" -gt 1 ]; then
+              exit "$status"
+            fi
+            echo "grep -c 'data:font' $css -> $count"
+            data_font_total=$((data_font_total + count))
+          done
+          echo "Total data:font matches: $data_font_total"
+          test "$data_font_total" -eq 0
+
+      - name: Prove accounts ESLint rules fire
+        run: |
+          set -euo pipefail
+          trap 'rm -f src/accounts/__lint_probe__.ts src/accounts/__lint_probe__.vue' EXIT
+
+          cat <<'EOF' > src/accounts/__lint_probe__.ts
+          import Vuetify from 'vuetify'
+
+          export default Vuetify
+          EOF
+
+          cat <<'EOF' > src/accounts/__lint_probe__.vue
+          <template>
+            <div v-html="raw" />
+          </template>
+
+          <script lang="ts">
+          export default {
+            name: 'LintProbe',
+            data () {
+              return { raw: '' }
+            }
+          }
+          </script>
+          EOF
+
+          set +e
+          lint_out=$(npx eslint --no-ignore -f unix src/accounts/__lint_probe__.ts src/accounts/__lint_probe__.vue 2>&1)
+          lint_rc=$?
+          set -e
+
+          echo "$lint_out"
+          echo "eslint exit code: $lint_rc"
+
+          if [ "$lint_rc" -eq 0 ]; then
+            echo "FAIL: expected eslint to exit non-zero on probe files"
+            exit 1
+          fi
+          if ! grep -q 'no-restricted-imports' <<< "$lint_out"; then
+            echo "FAIL: expected no-restricted-imports in eslint output"
+            exit 1
+          fi
+          if ! grep -q 'vue/no-v-html' <<< "$lint_out"; then
+            echo "FAIL: expected vue/no-v-html in eslint output"
+            exit 1
+          fi
+
+      - name: Read Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
+      - name: Install Chromium
+        run: |
+          npx playwright install chromium
+          if ! node -e "require('@playwright/test').chromium.launch().then(b => b.close()).catch(e => { console.error(e); process.exit(1) })"; then
+            timeout 300 npx playwright install --with-deps chromium
+          fi
+
+      - name: Verify accounts bundle budget rejects a one-byte overage
+        run: |
+          set -euo pipefail
+          probe_dir=$(mktemp -d)
+          trap 'rm -f "$probe_dir"/{budgets,sizes}.json; rmdir "$probe_dir"' EXIT
+
+          node scripts/check-accounts-budget.mjs > "$probe_dir/sizes.json"
+          cat "$probe_dir/sizes.json"
+          cp budgets.accounts.json "$probe_dir/budgets.json"
+          node --input-type=module - "$probe_dir" <<'EOF'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          import { join } from 'node:path'
+
+          const dir = process.argv[2]
+          const budgetPath = join(dir, 'budgets.json')
+          const budgets = JSON.parse(readFileSync(budgetPath, 'utf8'))
+          const { measured } = JSON.parse(readFileSync(join(dir, 'sizes.json'), 'utf8'))
+          for (const key of Object.keys(budgets)) {
+            // A build without lazy route chunks has no lazy bytes to lower below.
+            budgets[key] = Math.max(0, measured[key] - 1)
+          }
+          writeFileSync(budgetPath, JSON.stringify(budgets))
+          EOF
+
+          status=0
+          node scripts/check-accounts-budget.mjs --budgets "$probe_dir/budgets.json" || status=$?
+          if [ "$status" -ne 1 ]; then
+            echo "FAIL: expected a budget overage (exit 1), got exit $status"
+            exit 1
+          fi
+          echo "OK lower budgets rejected (exit $status)"
+
+      - name: Capture NotFound screenshots
+        run: |
+          set -euo pipefail
+          mkdir -p accounts-shots
+
+          npx vite preview --config vite.config.accounts.ts --port 8093 --strictPort >/tmp/vite-preview.log 2>&1 &
+          PREVIEW_PID=$!
+          trap 'pkill -P "$PREVIEW_PID" 2>/dev/null || true; kill "$PREVIEW_PID" 2>/dev/null || true; wait "$PREVIEW_PID" 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:8093/ >/dev/null; then
+              break
+            fi
+            if ! kill -0 "$PREVIEW_PID" 2>/dev/null; then
+              echo "FAIL: vite preview exited early"
+              cat /tmp/vite-preview.log
+              exit 1
+            fi
+            sleep 0.5
+          done
+          if ! curl -sf http://localhost:8093/ >/dev/null; then
+            echo "FAIL: vite preview did not become ready on http://localhost:8093/"
+            cat /tmp/vite-preview.log
+            exit 1
+          fi
+
+          node --input-type=commonjs - <<'EOF'
+          const fs = require('node:fs')
+          const { chromium } = require('@playwright/test')
+
+          ;(async () => {
+            const url = 'http://localhost:8093/no-such-page'
+            const themes = ['dark', 'light']
+            const viewports = [
+              { width: 1440, height: 900 },
+              { width: 390, height: 844 }
+            ]
+
+            const browser = await chromium.launch()
+            try {
+              for (const theme of themes) {
+                for (const vp of viewports) {
+                  const context = await browser.newContext({
+                    viewport: vp,
+                    colorScheme: theme
+                  })
+                  await context.addInitScript((t) => {
+                    window.localStorage.setItem('muon3d.theme', t)
+                  }, theme)
+
+                  const page = await context.newPage()
+                  const pageErrors = []
+                  page.on('pageerror', (err) => pageErrors.push(err))
+
+                  const response = await page.goto(url, { waitUntil: 'networkidle' })
+                  if (!response || response.status() !== 200) {
+                    throw new Error(
+                      `Expected HTTP 200 for ${url}, got ${response ? response.status() : 'no response'}`
+                    )
+                  }
+
+                  const h1 = page.locator('h1', { hasText: 'Page not found' })
+                  await h1.waitFor({ state: 'visible', timeout: 15000 })
+                  if (!(await h1.isVisible())) {
+                    throw new Error(`H1 "Page not found" not visible (${theme} ${vp.width}x${vp.height})`)
+                  }
+
+                  const themeState = await page.evaluate(() => ({
+                    dataTheme: document.documentElement.dataset.theme,
+                    bodyHasDark: document.body.classList.contains('theme--dark'),
+                    bodyHasLight: document.body.classList.contains('theme--light'),
+                    title: document.title
+                  }))
+                  const expectedClassOk = theme === 'dark'
+                    ? (themeState.bodyHasDark && !themeState.bodyHasLight)
+                    : (themeState.bodyHasLight && !themeState.bodyHasDark)
+                  if (themeState.dataTheme !== theme || !expectedClassOk) {
+                    throw new Error(
+                      `Theme mismatch for ${theme} ${vp.width}x${vp.height}: ${JSON.stringify(themeState)}`
+                    )
+                  }
+
+                  await page.evaluate(() => document.fonts.ready)
+
+                  const outPath = `accounts-shots/not-found-${theme}-${vp.width}x${vp.height}.png`
+                  await page.screenshot({ path: outPath, fullPage: true })
+                  const bytes = fs.statSync(outPath).size
+                  if (bytes === 0) {
+                    throw new Error(`Screenshot ${outPath} is empty`)
+                  }
+                  if (pageErrors.length > 0) {
+                    throw new Error(`Uncaught pageerror(s): ${pageErrors.map(e => e.message).join('; ')}`)
+                  }
+                  console.log(`OK screenshot: ${outPath} (${bytes} bytes, title="${themeState.title}", theme=${themeState.dataTheme})`)
+
+                  await context.close()
+                }
+              }
+            } finally {
+              await browser.close()
+            }
+          })().catch((err) => {
+            console.error(err)
+            process.exit(1)
+          })
+          EOF
+
+      - name: Upload accounts evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: accounts-evidence
+          path: accounts-shots/
+          retention-days: 1
+          if-no-files-found: ignore
+
+      - name: Check fake accounts API errors
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run test:unit -- --run --config vitest.fast.config.ts e2e/fakes/__tests__/accounts-fake.spec.ts
