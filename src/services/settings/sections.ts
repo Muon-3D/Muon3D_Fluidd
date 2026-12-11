@@ -5,7 +5,7 @@
  */
 export type SettingsSectionId =
   'general' | 'network' | 'access' | 'security' | 'updates' | 'cameras' | 'materials' | 'macros' |
-  'timelapse' | 'spoolman' | 'console' | 'files' | 'toolhead' | 'gcodePreview' | 'developer' | 'system'
+  'timelapse' | 'spoolman' | 'console' | 'files' | 'toolhead' | 'gcodePreview' | 'developer' | 'system' | 'about'
 
 /** The Moonraker components a settings section can depend on. */
 export const SECTION_COMPONENTS = ['authorization', 'update_manager', 'timelapse', 'spoolman', 'muon_access', 'muon_protection']
@@ -66,7 +66,8 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: 'toolhead', label: 'Moving and extruding', anchors: ['toolhead'], icon: 'control', blurb: "How Control's move pad, extrude buttons and quick commands behave", keywords: ['moving', 'extruding', 'speed', 'axis', 'homing', 'paper test'] },
   { id: 'gcodePreview', label: 'G-code preview and 3D', anchors: ['gcodePreview'], icon: 'jobs', blurb: 'The 3D printer on Overview, and how the G-code preview draws a print', keywords: ['layers', '3d', 'render', 'preview', 'model', 'detail', 'glass', 'animations', 'motion', 'camera', 'opens on'] },
   { id: 'developer', label: 'Developer mode', anchors: ['developer'], icon: 'code', blurb: 'For people building on the printer', keywords: ['dev', 'developer', 'configuration'] },
-  { id: 'system', label: 'System', anchors: ['networking'], icon: 'chip', blurb: "Restart, logs and the printer's health", keywords: ['restart', 'reboot', 'logs', 'shutdown', 'host', 'networking', 'address', 'endpoint', 'interfaces', 'muon.local'], page: '/system' }
+  { id: 'system', label: 'System', anchors: ['networking'], icon: 'chip', blurb: "Restart, logs and the printer's health", keywords: ['restart', 'reboot', 'logs', 'shutdown', 'host', 'networking', 'address', 'endpoint', 'interfaces', 'muon.local'], page: '/system' },
+  { id: 'about', label: 'About', anchors: ['about'], icon: 'info', blurb: 'The Control version and open-source licences' }
 ]
 
 /** The sections that show, each only where the printer has what it sets. */

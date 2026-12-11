@@ -25,35 +25,38 @@ for (const [path, pageId] of mainPages) {
   })
 }
 
-test('About exposes the deployed version and the licences from the signed-out menu', async ({ page }) => {
-  await page.goto('/')
-  await ready(page)
-  await page.getByTestId('topbar-more').click()
-  await page.getByRole('menuitem', { name: 'About', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'About', exact: true })
-  await expect(dialog).toBeVisible()
+for (const signedIn of [false, true]) {
+  test.describe(signedIn ? 'signed in' : 'signed out', () => {
+    test.use({ signedIn })
 
-  const commit = (process.env.FLUIDD_BUILD_COMMIT || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' })).trim()
-  const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
-  const deployedVersion = page.locator('[data-tid="about-version"]')
-  await expect(deployedVersion).toBeVisible()
-  await expect(deployedVersion).toHaveText(`Muon3D Control v${version}-${commit.slice(0, 7)}`)
-  await expect(deployedVersion).toHaveAttribute('data-build-commit', commit)
+    test('Settings › About shows the deployed version and opens Licences', async ({ page }) => {
+      await usePrinter(page, PRESETS.idleHomed())
+      await page.goto('/')
+      await ready(page)
+      await page.getByTestId(signedIn ? 'account' : 'topbar-more').click()
+      const menu = signedIn
+        ? page.getByRole('menu', { name: 'Account', exact: true })
+        : page.getByTestId('signed-out-menu')
+      await expect(menu).toBeVisible()
+      await expect(menu.getByRole('menuitem', { name: 'About', exact: true })).toHaveCount(0)
 
-  const licences = dialog.getByRole('link', { name: 'Licences' })
-  const [licencesPage] = await Promise.all([page.waitForEvent('popup'), licences.click()])
-  await expect(licencesPage.getByRole('heading', { name: 'Licences', exact: true })).toBeVisible()
-})
+      await page.goto(PRINTER + '/settings')
+      await ready(page)
+      await page.getByTestId('settings-about').click()
+      await expect(page).toHaveURL(/#about$/)
+      await expect(page.getByTestId('page-title')).toHaveText('About')
 
-test.describe('signed in', () => {
-  test.use({ signedIn: true })
+      const commit = (process.env.FLUIDD_BUILD_COMMIT || execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' })).trim()
+      const { version } = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+      const pane = page.getByTestId('settings-pane')
+      const deployedVersion = pane.getByTestId('about-version')
+      await expect(deployedVersion).toBeVisible()
+      await expect(deployedVersion).toHaveText(`Muon3D Control v${version}-${commit.slice(0, 7)}`)
+      await expect(deployedVersion).toHaveAttribute('data-build-commit', commit)
 
-  test('About is available from the account menu', async ({ page }) => {
-    await page.goto('/')
-    await ready(page)
-    await page.getByTestId('account').click()
-    await page.getByRole('menuitem', { name: 'About', exact: true }).click()
-    await expect(page.getByTestId('about-version')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Licences', exact: true })).toBeVisible()
+      const licences = pane.getByRole('link', { name: 'Licences', exact: true })
+      const [licencesPage] = await Promise.all([page.waitForEvent('popup'), licences.click()])
+      await expect(licencesPage.getByRole('heading', { name: 'Licences', exact: true })).toBeVisible()
+    })
   })
-})
+}
