@@ -109,6 +109,7 @@ test.describe('Bluetooth-carried printer', () => {
     await home(page)
     await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
     await more(page).click()
+    await page.getByTestId('card-menu-connection').click()
     await page.getByRole('menuitem', { name: 'Connect over Bluetooth', exact: true }).click()
     await expect.poll(() => page.evaluate(async id => {
       const { remoteRouteLabel } = await import(/* @vite-ignore */ '/src/services/muon-ble/link.ts' as string)
