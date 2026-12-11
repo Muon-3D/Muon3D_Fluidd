@@ -1,0 +1,386 @@
+<template>
+  <v-dialog
+    :value="value"
+    max-width="680"
+    scrollable
+    :fullscreen="$vuetify.breakpoint.xsOnly"
+    content-class="find-dialog"
+    @input="$emit('input', $event)"
+  >
+    <div
+      ref="sheet"
+      class="find"
+      :class="`find--${phase}`"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="find-title"
+      data-tid="find-printer"
+      @keydown.tab="trapTab"
+    >
+      <button
+        ref="close"
+        type="button"
+        class="find__close"
+        aria-label="Close"
+        data-tid="find-close"
+        @click="close"
+      >
+        <frame-icon name="x" />
+      </button>
+      <h2
+        id="find-title"
+        class="find__title"
+      >
+        Can't find your printer?
+      </h2>
+
+      <div
+        class="find__status"
+        role="status"
+        :data-phase="phase"
+        data-tid="find-status"
+      >
+        <v-progress-circular
+          v-if="phase === 'searching'"
+          indeterminate
+          size="22"
+          width="2"
+        />
+        <div class="find__status-text">
+          <b data-tid="find-status-title">{{ status.title }}</b>
+          <span>{{ status.detail }}</span>
+        </div>
+        <div
+          v-if="phase !== 'found'"
+          class="find__status-actions"
+        >
+          <a
+            v-if="bluetooth.kind === 'app'"
+            class="find__btn"
+            :href="appUrl"
+            target="_blank"
+            rel="noopener"
+            data-tid="find-bluetooth"
+          >{{ bluetooth.label }}</a>
+          <button
+            v-else
+            type="button"
+            class="find__btn"
+            data-tid="find-bluetooth"
+            @click="$emit('bluetooth')"
+          >
+            <frame-icon
+              name="bluetooth"
+              small
+            />{{ bluetooth.label }}
+          </button>
+          <button
+            v-if="phase === 'nothing'"
+            type="button"
+            class="find__btn find__btn--primary"
+            data-tid="find-search-again"
+            @click="search"
+          >
+            Search again
+          </button>
+        </div>
+      </div>
+
+      <ul
+        v-if="phase === 'found'"
+        class="find__found"
+        data-tid="find-found"
+      >
+        <li
+          v-for="printer in found"
+          :key="printer.key"
+          class="find__row"
+          :data-tid="`find-found-${printer.key}`"
+        >
+          <div class="find__row-text">
+            <b>{{ printer.name }}</b>
+            <span>{{ printer.detail }}</span>
+          </div>
+          <button
+            type="button"
+            class="find__btn find__btn--primary"
+            data-tid="find-connect"
+            @click="$emit('connect', printer.key)"
+          >
+            Connect
+          </button>
+        </li>
+      </ul>
+
+      <div
+        class="find__checks"
+        :class="{ 'find__checks--dim': phase === 'found' }"
+      >
+        <find-checks
+          @address="$emit('address', $event)"
+          @setup="$emit('setup')"
+        />
+      </div>
+
+      <p class="find__foot">
+        Still stuck?
+        <a
+          :href="helpUrl"
+          target="_blank"
+          rel="noopener"
+        >Troubleshooting guide</a>
+        ·
+        <a
+          :href="helpUrl"
+          target="_blank"
+          rel="noopener"
+        >Contact support</a>
+      </p>
+    </div>
+  </v-dialog>
+</template>
+
+<script lang="ts">
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import FrameIcon from '@/components/ui/FrameIcon.vue'
+import { APP_LANDING_URL } from '@/services/suite/app-links'
+import { HELP_URL } from '@/accounts/services/links'
+import FindChecks from './FindChecks.vue'
+import { bluetoothAction, findPhase, findStatus, type FindPhase } from './find-state'
+
+export interface FindFound {
+  key: string;
+  name: string;
+  detail: string;
+}
+
+/** How long to wait for a search to start before treating the first one as over. */
+const SETTLE_MS = 1500
+
+/**
+ * "Can't find your printer?" (KAN-9886): a popup over the printers page. It asks the page to search as soon as it
+ * opens, shows what the search is doing, and lists the seven checks. Everything it does goes through the page's own
+ * handlers (search, Bluetooth chooser, connect, address); it connects nothing itself.
+ */
+@Component({ components: { FindChecks, FrameIcon } })
+export default class FindPrinterPopup extends Vue {
+  @Prop({ type: Boolean })
+  readonly value?: boolean
+
+  /** A network search is running. */
+  @Prop({ type: Boolean })
+  readonly searching?: boolean
+
+  @Prop({ type: Boolean })
+  readonly bluetoothSearch?: boolean
+
+  @Prop({ type: String, default: '' })
+  readonly network!: string
+
+  /** Printers found here that can be opened in one tap. */
+  @Prop({ type: Array, default: () => [] })
+  readonly found!: FindFound[]
+
+  settled = false
+  sawSearch = false
+  timer: ReturnType<typeof setTimeout> | null = null
+  focusTimer: ReturnType<typeof setTimeout> | null = null
+  opener: HTMLElement | null = null
+
+  readonly appUrl = APP_LANDING_URL
+  readonly helpUrl = HELP_URL
+
+  get phase (): FindPhase {
+    return findPhase({ searching: !!this.searching, settled: this.settled, found: this.found.length })
+  }
+
+  get status () {
+    return findStatus(this.phase, { network: this.network, found: this.found.length, names: this.found.map(f => f.name) })
+  }
+
+  get bluetooth () {
+    return bluetoothAction(!!this.bluetoothSearch)
+  }
+
+  mounted () {
+    this.opener = document.activeElement as HTMLElement | null
+    this.search()
+    this.focusTimer = setTimeout(() => (this.$refs.close as HTMLElement | undefined)?.focus(), 60)
+  }
+
+  beforeDestroy () {
+    if (this.timer) clearTimeout(this.timer)
+    if (this.focusTimer) clearTimeout(this.focusTimer)
+    this.opener?.focus?.()
+  }
+
+  search () {
+    this.settled = false
+    this.sawSearch = !!this.searching
+    if (this.timer) clearTimeout(this.timer)
+    // A search that never starts (nothing to search with) must not leave "Searching" up for good.
+    this.timer = setTimeout(() => { if (!this.searching) this.settled = true }, SETTLE_MS)
+    this.$emit('search')
+  }
+
+  @Watch('searching')
+  onSearching (now: boolean) {
+    if (now) this.sawSearch = true
+    else if (this.sawSearch) this.settled = true
+  }
+
+  close () {
+    this.$emit('input', false)
+  }
+
+  /** Keeps Tab inside the popup. */
+  trapTab (event: KeyboardEvent) {
+    const sheet = this.$refs.sheet as HTMLElement | undefined
+    if (!sheet) return
+    const items = Array.from(sheet.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled])'))
+      .filter(el => el.offsetParent !== null)
+    if (!items.length) return
+    const first = items[0]
+    const last = items[items.length - 1]
+    const active = document.activeElement
+    if (event.shiftKey && (active === first || !sheet.contains(active))) {
+      event.preventDefault()
+      last.focus()
+    } else if (!event.shiftKey && (active === last || !sheet.contains(active))) {
+      event.preventDefault()
+      first.focus()
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+  .find {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-height: 100%;
+    padding: 22px 26px 16px;
+    overflow-y: auto;
+    border-radius: 24px;
+    background: var(--m3d-surface);
+    color: var(--m3d-text);
+  }
+
+  .find__close {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 999px;
+    background: var(--m3d-surface-2);
+    color: var(--m3d-text-muted);
+  }
+
+  .find__title {
+    margin: 0;
+    padding-right: 44px;
+    font-size: 21px;
+    font-weight: 600;
+  }
+
+  .find__status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 14px;
+    border-radius: 18px;
+    background: var(--m3d-surface-2);
+  }
+
+  .find__status-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 160px;
+
+    span { color: var(--m3d-text-muted); font-size: 13px; }
+  }
+
+  .find__status-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .find__btn {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: center;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 999px;
+    background: var(--m3d-surface);
+    color: var(--m3d-text);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover { background: var(--m3d-hover); }
+    &:disabled { opacity: 0.5; }
+
+    &--primary { background: var(--m3d-accent); color: var(--m3d-on-accent, #00201e); }
+    &--primary:hover { background: var(--m3d-accent); filter: brightness(1.08); }
+  }
+
+  .find__found {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .find__row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border: 1px solid var(--m3d-accent);
+    border-radius: 14px;
+  }
+
+  .find__row-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+
+    span { overflow: hidden; color: var(--m3d-text-muted); font-size: 12px; text-overflow: ellipsis; }
+  }
+
+  .find__checks--dim { opacity: 0.55; transition: opacity 0.2s; }
+
+  .find__foot {
+    margin: 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--m3d-border);
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+
+    a { color: var(--m3d-accent); }
+  }
+
+  @media (max-width: 599px) {
+    .find {
+      padding: 16px 16px 24px;
+      border-radius: 0;
+    }
+
+    .find__status-actions { width: 100%; }
+    .find__status-actions .find__btn { flex: 1; }
+  }
+</style>

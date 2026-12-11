@@ -303,6 +303,20 @@
         @action="onOfflineAction"
       />
     </printers-section>
+
+    <p
+      v-if="mode === 'open'"
+      class="find-link"
+    >
+      <button
+        type="button"
+        class="find-link__btn"
+        data-tid="find-printer-link"
+        @click="$emit('find-printer')"
+      >
+        Can't find your printer?
+      </button>
+    </p>
   </div>
 </template>
 
@@ -611,6 +625,23 @@ export default class PrinterTileGrid extends Vue {
 
   .printer-tile-grid--phone {
     gap: 22px;
+  }
+
+  .find-link {
+    margin: 0;
+  }
+
+  .find-link__btn {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--m3d-text-muted);
+    font: inherit;
+    font-size: 13px;
+    text-decoration: underline;
+    cursor: pointer;
+
+    &:hover { color: var(--m3d-text); }
   }
 
   // Full-width auto-fill grid (V3-SPEC §1.6): 260 px minimum card width, 16 px gaps.

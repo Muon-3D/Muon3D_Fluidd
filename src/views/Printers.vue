@@ -65,6 +65,7 @@
       @look-nearby="onLookNearby"
       @address="instanceDialogOpen = true"
       @sign-in="accountDialog = true"
+      @find-printer="findOpen = true"
     >
       <template #hint>
         <nearby-empty-hint
@@ -203,6 +204,7 @@
         @card-action="onCardAction"
         @quick-action="onQuickAction"
         @sign-in="accountDialog = true"
+        @find-printer="findOpen = true"
         @action="onAction"
         @found-action="onFoundRow"
         @found-cancel="onFoundCancel"
@@ -349,6 +351,19 @@
       @address="addSheetOpen = false; instanceDialogOpen = true"
       @hook:mounted="addSheetMounted = true"
     />
+    <find-printer-popup
+      v-if="findOpen"
+      v-model="findOpen"
+      :searching="searching"
+      :bluetooth-search="bluetoothSearch"
+      :network="scanNetwork || ''"
+      :found="foundChoices"
+      @search="rescan"
+      @bluetooth="onConnectOverBluetooth"
+      @connect="onFindConnect"
+      @address="findOpen = false; instanceDialogOpen = true"
+      @setup="findOpen = false; addSheetOpen = true"
+    />
     <add-instance-dialog
       v-if="instanceDialogOpen"
       v-model="instanceDialogOpen"
@@ -482,6 +497,7 @@ function readView (): View {
     PrinterRouteProblem,
     AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
     PrinterTileGrid,
+    FindPrinterPopup: () => import('@/components/printers/find/FindPrinterPopup.vue'),
     PrintingNowCard
   }
 })
@@ -508,6 +524,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   addSheetOpen = false
   addSheetMounted = false
+  findOpen = false
   dragging: string | null = null
   dropTarget: string | null = null
   renaming: string | null = null
@@ -976,6 +993,18 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return this.page.found
       .filter(t => t.entry.row?.action === 'open' && !!t.entry.host)
       .map(t => ({ key: t.key, name: t.name, detail: t.entry.host ?? t.detail }))
+  }
+
+  /** The find popup's Connect: close it, then open the printer as the page always does. */
+  onFindConnect (key: string) {
+    this.findOpen = false
+    this.onPickFound(key)
+  }
+
+  /** A printer being opened (by Connect, or over Bluetooth) closes the popup. */
+  @Watch('openingKey')
+  onOpeningForFind (key: string | null) {
+    if (key) this.findOpen = false
   }
 
   onPickFound (key: string) {

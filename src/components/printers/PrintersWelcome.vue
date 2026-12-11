@@ -92,6 +92,17 @@
 
     <slot name="hint" />
 
+    <p class="welcome__find">
+      <button
+        type="button"
+        class="welcome__find-link"
+        data-tid="find-printer-link"
+        @click="$emit('find-printer')"
+      >
+        Can't find your printer?
+      </button>
+    </p>
+
     <div class="rows welcome__ways">
       <div class="row">
         <span class="row__icon row__icon--accent"><frame-icon name="plus" /></span>
@@ -335,6 +346,20 @@ export default class PrintersWelcome extends Vue {
 
   .welcome__wrap {
     white-space: normal;
+  }
+  .welcome__find {
+    margin: 0;
+    padding: 0 14px;
+  }
+  .welcome__find-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--m3d-text-muted);
+    font: inherit;
+    font-size: 13px;
+    text-decoration: underline;
+    cursor: pointer;
   }
   .welcome__bt-note {
     margin: 0;
