@@ -4,10 +4,6 @@
     step="done"
     dense
   >
-    <StepLabel
-      :step="3"
-      name="Done"
-    />
     <h1
       class="auth-h1"
       tabindex="-1"
@@ -85,7 +81,6 @@ import { computed, defineComponent, getCurrentInstance, onMounted, ref } from 'v
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import InlineAlert from '../components/InlineAlert.vue'
-import StepLabel from '../components/StepLabel.vue'
 import { getClient } from '../services/clients'
 import { HELP_URL } from '../services/links'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
@@ -108,7 +103,7 @@ function appLink (): string {
 
 export default defineComponent({
   name: 'WelcomeScreen',
-  components: { AuthButton, AuthLayout, InlineAlert, StepLabel },
+  components: { AuthButton, AuthLayout, InlineAlert },
   setup () {
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query

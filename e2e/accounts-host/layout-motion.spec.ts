@@ -57,26 +57,19 @@ async function motion (page: Page, phase: 'leave' | 'enter') {
   }
 }
 
-// The form side is drawn through CSS zoom (--auth-scale, KAN-9045), so computed transform offsets
-// come back in design px times that scale (1.125 on the 1440x900 host-desktop project).
-async function formScale (page: Page) {
-  return page.locator('.auth-page').evaluate(el => parseFloat(getComputedStyle(el).getPropertyValue('--auth-scale')) || 1)
-}
-
 forEachTheme(theme => {
   test('2.3 art panel is the left 42% on desktop and a 160 px band on phone', async ({ page }, info) => {
     await openWithStill(page)
     await expect(heading(page, 'Layout probe')).toBeVisible()
     const panel = (await art(page).boundingBox())!
     const column = (await page.locator('.auth-col').boundingBox())!
-    const { width, height } = page.viewportSize()!
+    const { width } = page.viewportSize()!
     if (width >= 1024) {
-      const scale = Math.min(1.6, Math.max(1, Math.min(width / 1280, height / 800)))
       expect(panel.x).toBe(0)
       expect(Math.abs(panel.width - width * 0.42)).toBeLessThanOrEqual(1)
-      expect(Math.abs(column.width - 420 * scale)).toBeLessThanOrEqual(2)
-      expect(Math.abs((column.x - panel.width) - 96 * scale)).toBeLessThanOrEqual(2)
-      expect(Math.abs(column.y - 64 * scale)).toBeLessThanOrEqual(2)
+      expect(Math.abs(column.width - 420)).toBeLessThanOrEqual(2)
+      expect(Math.abs((column.x - panel.width) - 96)).toBeLessThanOrEqual(2)
+      expect(Math.abs(column.y - 64)).toBeLessThanOrEqual(2)
     } else {
       expect(panel.width).toBe(width)
       expect(panel.height).toBe(160)
@@ -109,8 +102,8 @@ forEachTheme(theme => {
     const enter = await motion(page, 'enter')
     expect(leave.duration).toBe('0.12s, 0.12s')
     expect(enter.duration).toBe('0.24s, 0.24s')
-    expect(leave.x).toBeCloseTo(-12 * await formScale(page), 3)
-    expect(enter.x).toBeCloseTo(16 * await formScale(page), 3)
+    expect(leave.x).toBeCloseTo(-12, 3)
+    expect(enter.x).toBeCloseTo(16, 3)
     for (const axis of enter.scale) expect(axis).toBeCloseTo(0.985, 5)
     await expect(password(page)).toBeFocused()
 
@@ -120,9 +113,9 @@ forEachTheme(theme => {
     await next(page).click()
     await expect(password(page)).toBeFocused()
     await page.goBack()
-    expect((await motion(page, 'leave')).x).toBeCloseTo(12 * await formScale(page), 3)
+    expect((await motion(page, 'leave')).x).toBeCloseTo(12, 3)
     const backEnter = await motion(page, 'enter')
-    expect(backEnter.x).toBeCloseTo(-16 * await formScale(page), 3)
+    expect(backEnter.x).toBeCloseTo(-16, 3)
     for (const axis of backEnter.scale) expect(axis).toBeCloseTo(0.985, 5)
     await expect(page.getByRole('textbox', { name: 'Probe email' })).toBeFocused()
   })
@@ -139,8 +132,8 @@ forEachTheme(theme => {
     const enter = await motion(page, 'enter')
     expect(leave.duration).toBe('0.12s, 0.12s')
     expect(enter.duration).toBe('0.24s, 0.24s')
-    expect(leave.x).toBeCloseTo(12 * await formScale(page), 3)
-    expect(enter.x).toBeCloseTo(-16 * await formScale(page), 3)
+    expect(leave.x).toBeCloseTo(12, 3)
+    expect(enter.x).toBeCloseTo(-16, 3)
     for (const axis of enter.scale) expect(axis).toBeCloseTo(0.985, 5)
     await expect(heading(page, 'Layout probe')).toBeFocused()
     await expect(page.getByRole('textbox', { name: 'Probe email' })).toHaveValue('probe@example.com')

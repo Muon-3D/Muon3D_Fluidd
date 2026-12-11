@@ -3,10 +3,6 @@
     step="code"
     dense
   >
-    <StepLabel
-      :step="2"
-      name="Verify"
-    />
     <h1
       class="auth-h1"
       tabindex="-1"
@@ -102,7 +98,6 @@ import AuthLayout from '../components/AuthLayout.vue'
 import CodeBoxes from '../components/CodeBoxes.vue'
 import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
-import StepLabel from '../components/StepLabel.vue'
 import { ApiProblem, apiFetch } from '../services/api'
 import { mailAppFor } from '../services/mail-apps'
 import { getPendingSession, signInIssue, type AuthIssue } from '../services/session'
@@ -116,7 +111,7 @@ type Issue = AuthIssue | { kind: 'info', text: string }
 
 export default defineComponent({
   name: 'SignUpVerify',
-  components: { AccountChip, AuthButton, AuthLayout, CodeBoxes, Countdown, InlineAlert, StepLabel },
+  components: { AccountChip, AuthButton, AuthLayout, CodeBoxes, Countdown, InlineAlert },
   setup () {
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
