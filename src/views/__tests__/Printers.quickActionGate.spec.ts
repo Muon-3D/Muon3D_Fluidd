@@ -1,0 +1,41 @@
+import { describe, expect, it, vi } from 'vitest'
+import Printers from '@/views/Printers.vue'
+
+type QuickAction = (this: unknown, tile: unknown, action: 'pause' | 'resume' | 'start') => unknown
+const onQuickAction = (Printers as unknown as { options: { methods: { onQuickAction: QuickAction } } }).options.methods.onQuickAction
+
+// The flag-off tile card's Pause/Resume event is refused for a role that is not operator or owner (KAN-10019), whatever the button shows.
+function run (role: string | null | undefined, action: 'pause' | 'resume' | 'start', cloud = true) {
+  const control = vi.fn()
+  const ctx = { control, pausePrint: vi.fn(), resumePrint: vi.fn(), openEntry: vi.fn(), $router: { push: vi.fn(() => Promise.resolve()) } }
+  const tile = { entry: { active: 'cloud', ...(cloud ? { cloud: { id: 'hazel', role } } : {}) } }
+  onQuickAction.call(ctx, tile, action)
+  return { control, ctx }
+}
+
+describe('Printers onQuickAction role gate (KAN-10019)', () => {
+  it.each([['pause', 'pausePrint'], ['resume', 'resumePrint']] as const)('runs %s for an operator and an owner', (action, fn) => {
+    for (const role of ['operator', 'owner']) {
+      const { control, ctx } = run(role, action)
+      expect(control).toHaveBeenCalledWith(ctx[fn])
+    }
+  })
+
+  it.each([['viewer'], [undefined], [null], [''], ['random']])('refuses pause and resume for role %s, fail-closed', (role) => {
+    for (const action of ['pause', 'resume'] as const) {
+      const { control, ctx } = run(role, action)
+      expect(control).not.toHaveBeenCalled()
+      expect(ctx.openEntry).not.toHaveBeenCalled()
+    }
+  })
+
+  it('does not gate a non-cloud entry (LAN behaviour is unchanged)', () => {
+    const { control } = run(undefined, 'pause', false)
+    expect(control).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not gate Start', () => {
+    const { ctx } = run('viewer', 'start')
+    expect(ctx.$router.push).toHaveBeenCalled()
+  })
+})
