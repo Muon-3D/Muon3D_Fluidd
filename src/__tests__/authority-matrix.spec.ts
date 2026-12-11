@@ -8,6 +8,7 @@ import Camera from '@/views/Camera.vue'
 import MaintenanceChecks from '@/components/maintenance/MaintenanceCalibration.vue'
 import SoftwareSettings from '@/components/settings/SoftwareSettings.vue'
 import CommandBar from '@/components/layout/CommandBar.vue'
+import PrinterTileCard from '@/components/printers/PrinterTileCard.vue'
 import { cloudControlBlocked, homeCardMenuRows, type HomeCardMenuContext } from '@/components/printers/home-card-menu'
 import { panelStore, panelStubs, waits } from '@/components/control/__tests__/panel-fixture'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -238,6 +239,23 @@ describe('Control authority matrix: printers card menu', () => {
         const ids = homeCardMenuRows({ kind: 'shared', state: row.state, signedIn: true, controlBlocked: cloudControlBlocked(cloudState.printers[0]) }).map(r => r.id)
         const allowed = scenario === 'operator' || scenario === 'owner'
         expect(ids.includes(row.id), `${row.name} [${scenario}]: ${row.id} ${allowed ? 'must be offered' : 'must be hidden'}`).toBe(allowed)
+      })
+    }
+  }
+})
+
+// The flag-off tile card's own Pause/Resume button follows the same allow-list as the menu (KAN-10019): hidden for a viewer, a missing role or an unknown role.
+describe('Control authority matrix: printers tile card Pause/Resume (flag off)', () => {
+  for (const state of ['printing', 'paused'] as const) {
+    for (const scenario of ['viewer', 'operator', 'owner', 'undefined', 'unknown'] as const) {
+      it(`Printers tile card / ${state === 'printing' ? 'pause' : 'resume'} — ${scenario}`, () => {
+        const role = scenario === 'undefined' ? undefined : scenario === 'unknown' ? 'random' : scenario
+        const cloud = { id: 'hazel', name: 'Hazel', role } as any
+        const w = shallowMount(PrinterTileCard, {
+          propsData: { tile: { key: 'cloud:hazel', name: 'Hazel', state, label: state, detail: '', entry: { cloud } } as never },
+          stubs: { 'v-menu': true, 'v-list': true, 'v-list-item': true, 'v-list-item-title': true }
+        })
+        expect(w.find('[data-tid="card-action-primary"]').exists(), `${state} [${scenario}]`).toBe(scenario === 'operator' || scenario === 'owner')
       })
     }
   }
