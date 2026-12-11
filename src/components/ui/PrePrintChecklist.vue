@@ -6,6 +6,8 @@
     <div class="pp-bar">
       <span
         class="pp-count"
+        role="status"
+        aria-live="polite"
         data-tid="preprint-count"
       ><b>{{ checkedCount }} of 3</b> checked</span>
       <button

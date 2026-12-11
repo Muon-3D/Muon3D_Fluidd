@@ -70,6 +70,14 @@
     </p>
 
     <template #actions>
+      <span
+        v-if="asksPreprint"
+        :id="hintId"
+        class="pcd__hint"
+        data-tid="preprint-hint"
+      >
+        {{ preprintReady ? 'All three are ticked. You are good to go.' : 'Print now turns on when all three are ticked.' }}
+      </span>
       <button
         type="button"
         class="cbtn"
@@ -83,6 +91,7 @@
         class="cbtn cbtn--primary"
         data-test="slicer-confirm-print"
         :disabled="!armed || (asksPreprint && !preprintReady)"
+        :aria-describedby="asksPreprint && !preprintReady ? hintId : undefined"
         @click="answer({ choice: 'print', plateClear: asksPreprint ? preprintReady : false })"
       >
         {{ current && current.mode === 'queue' ? $t('app.slicer.confirm.queue') : $t('app.slicer.confirm.print') }}
@@ -140,6 +149,8 @@ export interface LoadedMaterial {
  * frame (the second of a double-click, a frame that asks at the moment of a
  * click) cannot land on it.
  */
+let hintCount = 0
+
 @Component({ components: { M3Dialog, PrePrintChecklist } })
 export default class PrintConfirmDialog extends Vue {
   @Prop({ type: Object, default: null })
@@ -168,6 +179,9 @@ export default class PrintConfirmDialog extends Vue {
   get asksPreprint (): boolean {
     return this.request?.mode === 'start'
   }
+
+  /** The line beside Print that says why it is off; the disabled button points at it. */
+  readonly hintId = `pcd-hint-${++hintCount}`
 
   get preprintReady (): boolean {
     return allState(this.preprintChecks) === true
@@ -283,6 +297,13 @@ export default class PrintConfirmDialog extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  .pcd__hint {
+    margin-right: auto;
+    color: var(--m3d-text-muted);
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+
   .pcd__facts {
     gap: 0;
     padding-top: 4px;
