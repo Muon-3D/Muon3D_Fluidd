@@ -380,7 +380,7 @@
           aria-label="New password"
           :aria-describedby="dialogError ? 'security-password-error' : undefined"
         ></span>
-        <span class="m3-dlg__note">At least 8 characters.</span>
+        <span class="m3-dlg__note">At least 10 characters.</span>
       </label>
       <p
         v-if="dialogError"
@@ -401,7 +401,7 @@
         <button
           type="button"
           class="cbtn cbtn--primary"
-          :disabled="form.next.length < 8 || busy"
+          :disabled="form.next.length < 10 || busy"
           @click="changePassword"
         >
           {{ hasPassword ? 'Change password' : 'Set password' }}

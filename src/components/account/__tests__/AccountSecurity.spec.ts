@@ -27,3 +27,15 @@ describe('password confirmation', () => {
     expect(vm.message).toBe('')
   })
 })
+
+describe('password length (KAN-9555)', () => {
+  it('asks for 10 characters and keeps Change password off below that', async () => {
+    const w = shallowMount(AccountSecurity, { propsData: { linkTo: (id:string) => '/account/' + id }, methods: { refresh: () => {} }, stubs: { M3Dialog: { props: ['value'], template: '<div v-if="value"><slot/><slot name="actions"/></div>' } } })
+    const vm = w.vm as any; vm.open('password'); vm.form.next = 'ninechars'; await w.vm.$nextTick()
+    expect(w.text()).toContain('At least 10 characters.')
+    const button = () => w.findAll('button').wrappers.filter(b => b.text() === 'Change password').pop()!
+    expect(button().attributes('disabled')).toBeDefined()
+    vm.form.next = 'tencharsok'; await w.vm.$nextTick()
+    expect(button().attributes('disabled')).toBeUndefined()
+  })
+})
