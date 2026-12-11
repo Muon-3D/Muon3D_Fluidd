@@ -8,6 +8,7 @@ import Camera from '@/views/Camera.vue'
 import MaintenanceChecks from '@/components/maintenance/MaintenanceCalibration.vue'
 import SoftwareSettings from '@/components/settings/SoftwareSettings.vue'
 import CommandBar from '@/components/layout/CommandBar.vue'
+import { cloudControlBlocked, homeCardMenuRows, type HomeCardMenuContext } from '@/components/printers/home-card-menu'
 import { panelStore, panelStubs, waits } from '@/components/control/__tests__/panel-fixture'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
@@ -217,6 +218,27 @@ describe('Control authority matrix', () => {
           } finally { fixture.wrapper.destroy() }
         })
       }
+    }
+  }
+})
+
+// The printers page's card menu offers the same commands the dashboard allows (an allow-list: only operator or owner): a viewer, a member, a missing role or an unknown role watches, it does not pause or resume.
+interface CardMenuRow { name: string; state: HomeCardMenuContext['state']; id: 'pause' | 'resume' }
+const cardMenuRows: CardMenuRow[] = [
+  { name: 'Printers card menu / pause', state: 'printing', id: 'pause' },
+  { name: 'Printers card menu / resume', state: 'paused', id: 'resume' }
+]
+
+describe('Control authority matrix: printers card menu', () => {
+  for (const row of cardMenuRows) {
+    for (const scenario of ['viewer', 'member', 'operator', 'owner', 'undefined', 'unknown'] as const) {
+      it(`${row.name} — ${scenario}`, () => {
+        const role = scenario === 'undefined' ? undefined : scenario === 'unknown' ? 'random' : scenario
+        cloudState.printers = [{ id: 'hazel', name: 'Hazel', model: 'M1', version: 'test', linked_at: 0, last_seen: 0, online_since: null, online: true, role, shared: true } as any]
+        const ids = homeCardMenuRows({ kind: 'shared', state: row.state, signedIn: true, controlBlocked: cloudControlBlocked(cloudState.printers[0]) }).map(r => r.id)
+        const allowed = scenario === 'operator' || scenario === 'owner'
+        expect(ids.includes(row.id), `${row.name} [${scenario}]: ${row.id} ${allowed ? 'must be offered' : 'must be hidden'}`).toBe(allowed)
+      })
     }
   }
 })
