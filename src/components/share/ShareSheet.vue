@@ -10,6 +10,7 @@
     />
     <aside
       class="sshare__panel"
+      data-tid="share-panel"
       role="dialog"
       aria-modal="true"
       :aria-labelledby="titleId"
@@ -17,10 +18,14 @@
     >
       <header class="sshare__head">
         <div>
-          <span class="sshare__eyebrow">Share</span>
+          <span
+            class="sshare__eyebrow"
+            data-tid="share-eyebrow"
+          >Share</span>
           <h2
             :id="titleId"
             class="sshare__title"
+            data-tid="share-title"
           >
             Share {{ printerName }}
           </h2>
@@ -68,20 +73,22 @@
           autocomplete="off"
           data-tid="share-email"
         >
-        <select
-          v-model="level"
-          class="sshare__select"
-          aria-label="What they can do"
-          data-tid="share-level"
-        >
-          <option
-            v-for="l in levels"
-            :key="l.id"
-            :value="l.id"
+        <span class="sshare__pill sshare__pill--add">
+          <select
+            v-model="level"
+            class="sshare__select"
+            aria-label="What they can do"
+            data-tid="share-level"
           >
-            {{ l.label }}
-          </option>
-        </select>
+            <option
+              v-for="l in levels"
+              :key="l.id"
+              :value="l.id"
+            >
+              {{ l.label }}
+            </option>
+          </select>
+        </span>
         <button
           type="submit"
           class="sshare__btn sshare__btn--primary"
@@ -110,7 +117,10 @@
       </p>
 
       <section v-if="owner">
-        <h3 class="sshare__group">
+        <h3
+          class="sshare__group"
+          data-tid="share-group-owner"
+        >
           Owner
         </h3>
         <div
@@ -127,7 +137,10 @@
       </section>
 
       <section v-if="shares">
-        <h3 class="sshare__group">
+        <h3
+          class="sshare__group"
+          data-tid="share-group-people"
+        >
           People · {{ shares.length }}
         </h3>
         <p
@@ -135,7 +148,7 @@
           class="sshare__note"
           data-tid="share-no-people"
         >
-          No one else yet.
+          No one else yet. People you invite appear here.
         </p>
         <div
           v-for="s in shares"
@@ -155,44 +168,53 @@
             <strong>{{ s.name || s.email }}</strong>
             <small>{{ s.name ? s.email : '' }}</small>
           </span>
-          <select
-            v-if="canEditPeople"
-            :key="`${s.id}-${s.role}-${levelRev}`"
-            class="sshare__select sshare__select--bare"
-            :value="levelOf(s.role)"
-            :aria-label="`What ${s.name || s.email} can do`"
-            :disabled="!!busy"
-            :data-tid="`share-level-${s.id}`"
-            @change="onLevel(s, $event)"
-          >
-            <option
-              v-for="l in optionsFor(s)"
-              :key="l.id"
-              :value="l.id"
+          <span class="sshare__end">
+            <button
+              v-if="canEditPeople"
+              type="button"
+              class="sshare__text sshare__remove"
+              :disabled="!!busy"
+              :aria-label="`Remove ${s.name || s.email}`"
+              :data-tid="`share-remove-${s.id}`"
+              @click="removePerson(s)"
             >
-              {{ l.label }}
-            </option>
-          </select>
-          <span
-            v-else
-            class="sshare__role"
-          >{{ labelOf(s.role) }}</span>
-          <button
-            v-if="canEditPeople"
-            type="button"
-            class="sshare__text"
-            :disabled="!!busy"
-            :aria-label="`Remove ${s.name || s.email}`"
-            :data-tid="`share-remove-${s.id}`"
-            @click="removePerson(s)"
-          >
-            Remove
-          </button>
+              Remove
+            </button>
+            <span
+              v-if="canEditPeople"
+              class="sshare__pill"
+            >
+              <select
+                :key="`${s.id}-${s.role}-${levelRev}`"
+                class="sshare__select"
+                :value="levelOf(s.role)"
+                :aria-label="`What ${s.name || s.email} can do`"
+                :disabled="!!busy"
+                :data-tid="`share-level-${s.id}`"
+                @change="onLevel(s, $event)"
+              >
+                <option
+                  v-for="l in optionsFor(s)"
+                  :key="l.id"
+                  :value="l.id"
+                >
+                  {{ l.label }}
+                </option>
+              </select>
+            </span>
+            <span
+              v-else
+              class="sshare__role"
+            >{{ labelOf(s.role) }}</span>
+          </span>
         </div>
       </section>
 
       <section v-if="invites && invites.length">
-        <h3 class="sshare__group">
+        <h3
+          class="sshare__group"
+          data-tid="share-group-pending"
+        >
           Pending invites · {{ invites.length }}
         </h3>
         <div
@@ -206,32 +228,35 @@
             <strong>{{ i.email }}</strong>
             <small>{{ labelOf(i.role) }} · invited {{ ago(i.created_at) }}</small>
           </span>
-          <button
-            v-if="canEditPeople"
-            type="button"
-            class="sshare__text sshare__text--accent"
-            :disabled="!!busy"
-            :data-tid="`share-resend-${i.id}`"
-            @click="resend(i)"
-          >
-            Resend
-          </button>
-          <button
-            v-if="canEditPeople"
-            type="button"
-            class="sshare__text"
-            :disabled="!!busy"
-            :data-tid="`share-cancel-${i.id}`"
-            @click="cancel(i)"
-          >
-            Cancel
-          </button>
+          <span class="sshare__end sshare__end--links">
+            <button
+              v-if="canEditPeople"
+              type="button"
+              class="sshare__text sshare__text--accent"
+              :disabled="!!busy"
+              :data-tid="`share-resend-${i.id}`"
+              @click="resend(i)"
+            >
+              Resend
+            </button>
+            <button
+              v-if="canEditPeople"
+              type="button"
+              class="sshare__text"
+              :disabled="!!busy"
+              :data-tid="`share-cancel-${i.id}`"
+              @click="cancel(i)"
+            >
+              Cancel
+            </button>
+          </span>
         </div>
       </section>
 
       <section
         v-if="links && canEditPeople"
         class="sshare__link"
+        data-tid="share-link"
       >
         <!-- Printers are shared with named people only (KAN-9365): the switch is never turned on from here. It can turn an existing link off. -->
         <button
@@ -258,7 +283,10 @@
         </div>
       </section>
 
-      <footer class="sshare__legend">
+      <footer
+        class="sshare__legend"
+        data-tid="share-legend"
+      >
         <template v-for="(l, i) in legend">
           <strong :key="`${l.id}-b`">{{ l.label }}</strong>{{ ' ' }}{{ l.legend }}{{ i < legend.length - 1 ? ' ' : '' }}
         </template>
@@ -440,6 +468,7 @@ export default class ShareSheet extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  /* Storyboard 2.7 / 2.20: a 470 px sheet hung from the right edge, 26 px side padding, 12 px between its parts. */
   .sshare {
     position: fixed;
     z-index: 300;
@@ -458,55 +487,94 @@ export default class ShareSheet extends Vue {
     right: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
-    width: min(460px, 100vw);
+    gap: 12px;
+    width: min(470px, 100vw);
     height: 100%;
-    padding: 20px 24px 24px;
+    padding: 24px 26px;
     overflow-y: auto;
     border-radius: 28px 0 0 28px;
     background: var(--m3d-surface);
     color: var(--m3d-text);
   }
 
-  .sshare__head { display: flex; align-items: flex-start; justify-content: space-between; }
-  .sshare__eyebrow { color: var(--m3d-accent); font-size: 13px; }
-  .sshare__title { margin: 2px 0 10px; font: 600 22px var(--m3d-font-title); }
+  .sshare__head { display: block; }
 
-  .sshare__close {
-    display: grid;
-    place-items: center;
-    width: 36px;
-    height: 36px;
-    border-radius: var(--m3d-radius-pill);
-    background: var(--m3d-surface-2);
-    color: inherit;
+  .sshare__eyebrow {
+    display: block;
+    margin-bottom: 12px;
+    color: var(--m3d-text-muted);
+    font: 500 12px/16px var(--m3d-font-mono);
+    letter-spacing: 0.08em;
   }
 
-  .sshare__invite { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .sshare__title { margin: 0; padding-right: 40px; font: 600 19px/1.3 var(--m3d-font-title); }
+
+  .sshare__close {
+    position: absolute;
+    top: 22px;
+    right: 20px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: var(--m3d-radius-pill);
+    background: var(--m3d-surface-2);
+    color: var(--m3d-text-muted);
+  }
+
+  .sshare__invite { display: flex; gap: 8px; align-items: center; }
 
   .sshare__email {
     flex: 1;
     min-width: 0;
     height: 40px;
-    padding: 0 16px;
-    border-radius: var(--m3d-radius-pill);
+    padding: 0 14px;
+    border-radius: 14px;
     background: var(--m3d-surface-2);
     color: inherit;
+    font-size: 15px;
   }
+
+  /* The role as a quiet pill with a chevron: a real select under it, so the keyboard and screen readers keep it. */
+  .sshare__pill {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    height: 30px;
+    border-radius: var(--m3d-radius-pill);
+  }
+
+  .sshare__pill::after {
+    position: absolute;
+    top: 50%;
+    right: 12px;
+    width: 5px;
+    height: 5px;
+    border-right: 1.5px solid var(--m3d-text-muted);
+    border-bottom: 1.5px solid var(--m3d-text-muted);
+    content: '';
+    pointer-events: none;
+    transform: translateY(-70%) rotate(45deg);
+  }
+
+  .sshare__pill--add { height: 40px; }
 
   .sshare__select {
-    height: 36px;
+    height: 100%;
+    padding: 0 28px 0 10px;
+    border-radius: inherit;
+    appearance: none;
     background: transparent;
-    color: inherit;
-    font-size: 14px;
+    color: var(--m3d-text);
+    font-size: 12.5px;
   }
 
-  .sshare__select--bare { max-width: 130px; }
-
   .sshare__btn {
-    height: 40px;
-    padding: 0 18px;
+    height: 32px;
+    padding: 0 13px;
     border-radius: var(--m3d-radius-pill);
+    font-size: 13px;
     font-weight: 600;
   }
 
@@ -514,14 +582,22 @@ export default class ShareSheet extends Vue {
   .sshare__btn:disabled { opacity: 0.5; }
 
   .sshare__group {
-    margin: 14px 0 4px;
-    padding-bottom: 4px;
-    border-bottom: 1px solid var(--m3d-border);
+    margin: 4px 0 2px;
     color: var(--m3d-text-muted);
-    font: 500 11px var(--m3d-font-mono);
+    font: 500 10px/14px var(--m3d-font-mono);
   }
 
-  .sshare__row { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+  .sshare__row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 49px;
+    padding: 7px 0;
+    border-top: 1px solid var(--m3d-border);
+    font-size: 13px;
+    line-height: 17px;
+  }
 
   .sshare__avatar {
     display: grid;
@@ -532,41 +608,79 @@ export default class ShareSheet extends Vue {
     height: 32px;
     border-radius: 50%;
     background: var(--m3d-accent-soft);
+    font-size: 13px;
     font-weight: 600;
 
     img { width: 100%; height: 100%; object-fit: cover; }
   }
 
-  .sshare__avatar--mail { border: 1px solid var(--m3d-accent); background: transparent; color: var(--m3d-accent); }
+  .sshare__avatar--mail { background: var(--m3d-accent-soft); color: var(--m3d-accent); }
+  .sshare__avatar--mail svg { width: 15px; height: 15px; }
 
   .sshare__who { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-  .sshare__who strong { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
-  .sshare__who small { overflow: hidden; color: var(--m3d-text-muted); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
-  .sshare__role { color: var(--m3d-text-muted); font-size: 14px; }
+  .sshare__who strong { overflow: hidden; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .sshare__who small { overflow: hidden; color: var(--m3d-text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+  .sshare__role { color: var(--m3d-text-muted); font-size: 12.5px; white-space: nowrap; }
 
-  .sshare__text { background: none; color: var(--m3d-text-muted); font-size: 14px; }
-  .sshare__text--accent { color: var(--m3d-accent); font-weight: 600; }
+  /* Right end of a row: the role, or Resend and Cancel. Remove (a person's access) appears beside the role on hover or focus. */
+  .sshare__end { position: relative; display: flex; flex: none; align-items: center; }
+  .sshare__end--links { gap: 12px; font-size: 12.5px; }
 
-  .sshare__note { margin: 4px 0; color: var(--m3d-text-muted); font-size: 13px; }
-  .sshare__problem { margin: 4px 0; color: var(--m3d-danger); font-size: 13px; }
+  .sshare__text { background: none; color: var(--m3d-text-muted); font-size: 12.5px; }
+  .sshare__text--accent { color: var(--m3d-accent); font-weight: 500; }
 
-  .sshare__link { display: flex; gap: 12px; align-items: flex-start; margin-top: 18px; }
+  .sshare__remove {
+    position: absolute;
+    top: 50%;
+    right: 100%;
+    margin-right: 8px;
+    padding: 4px 6px;
+    background: var(--m3d-surface);
+    opacity: 0;
+    transform: translateY(-50%);
+  }
+
+  .sshare__row:hover .sshare__remove,
+  .sshare__remove:focus-visible { opacity: 1; }
+
+  @media (hover: none) {
+    .sshare__remove { opacity: 1; }
+  }
+
+  .sshare__note { margin: 0; color: var(--m3d-text-muted); font-size: 13px; }
+  .sshare__group + .sshare__note { padding: 7px 0; border-top: 1px solid var(--m3d-border); font-size: 12.5px; }
+  .sshare__problem { margin: 0; color: var(--m3d-danger); font-size: 13px; }
+
+  .sshare__link {
+    display: flex;
+    gap: 12px;
+    align-items: flex-start;
+    padding: 12px;
+    border: 1px solid transparent;
+    border-radius: 22px;
+    color: var(--m3d-text-muted);
+    font-size: 12.5px;
+    line-height: 17px;
+
+    strong { display: block; color: var(--m3d-text); font-size: 13px; font-weight: 600; }
+    .sshare__note { margin: 0; font-size: 12.5px; }
+  }
 
   .sshare__switch {
     position: relative;
     flex: none;
-    width: 38px;
-    height: 22px;
-    margin-top: 2px;
-    border-radius: 11px;
+    width: 34px;
+    height: 20px;
+    margin-top: 1px;
+    border-radius: 22px;
     background: var(--m3d-surface-2);
     box-shadow: inset 0 0 0 1px var(--m3d-border-strong);
   }
 
   .sshare__switch::after {
     position: absolute;
-    top: 3px;
-    left: 3px;
+    top: 2px;
+    left: 2px;
     width: 16px;
     height: 16px;
     border-radius: 50%;
@@ -576,9 +690,9 @@ export default class ShareSheet extends Vue {
   }
 
   .sshare__switch[aria-checked='true'] { background: var(--m3d-accent); }
-  .sshare__switch[aria-checked='true']::after { background: var(--m3d-bg); transform: translateX(16px); }
+  .sshare__switch[aria-checked='true']::after { background: var(--m3d-bg); transform: translateX(14px); }
   .sshare__switch:disabled { cursor: default; }
 
-  .sshare__legend { margin-top: 18px; color: var(--m3d-text-muted); font-size: 13px; line-height: 1.5; }
-  .sshare__legend strong { color: var(--m3d-text); }
+  .sshare__legend { margin: 0; color: var(--m3d-text-muted); font-size: 11.5px; line-height: 16px; }
+  .sshare__legend strong { color: var(--m3d-text); font-weight: 600; }
 </style>
