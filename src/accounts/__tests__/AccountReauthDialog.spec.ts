@@ -21,6 +21,8 @@ async function flush () {
 
 function stubReauthFetch () {
   const calls: string[] = []
+  // The account pages' own bearer (KAN-9877), so no sign-in round trip comes first.
+  localStorage.setItem('muon.cloud.token', 'account-token')
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
     const url = String(input)
     calls.push(url)
@@ -40,6 +42,7 @@ function stubReauthFetch () {
 }
 
 afterEach(() => {
+  localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })

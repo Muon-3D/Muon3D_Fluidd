@@ -55,10 +55,7 @@ export function provideAccountPage (): AccountPageState {
   const deleting = computed(() => Boolean(me.value?.account.deletion))
 
   function reportFirstLoadError (err: unknown) {
-    if (isUnauthorized(err)) {
-      redirectToSignIn()
-      return
-    }
+    if (isUnauthorized(err) && redirectToSignIn()) return
     firstLoadError.value = err
   }
 

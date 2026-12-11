@@ -2,6 +2,7 @@ import Vue from 'vue'
 import VueRouter, { type RouteConfig } from 'vue-router'
 import NotFound from '@/accounts/views/NotFound.vue'
 import { CONTROL_URL } from './services/links'
+import { CALLBACK_PATH, captureCallbackReturn, dropCallbackReferrer } from './services/oauth'
 
 Vue.use(VueRouter)
 
@@ -18,6 +19,14 @@ const routes: RouteConfig[] = [
   // After POST /logout the console sends the browser to `/` (its safe default); land on sign-in, not NotFound.
   { path: '/', redirect: '/signin' },
   { path: '/signin', name: 'SignIn', component: () => import('./views/SignIn.vue') },
+  // KAN-9877: where `/authorize` returns the account pages' own OAuth sign-in (client `accounts`). Never under /oauth/: nginx sends that to the console.
+  {
+    path: '/auth/callback',
+    name: 'AuthCallback',
+    // Before the page's chunk is fetched: the code leaves the address and the referrer is switched off first.
+    beforeEnter: (_to, _from, next) => { captureCallbackReturn(); next() },
+    component: () => import('./views/AuthCallback.vue')
+  },
   { path: '/signin/finish', name: 'SignInFinish', component: () => import('./views/SignInFinish.vue') },
   // KAN-9601: the mailed link (`#token=`) and the six-digit code both land here.
   { path: '/reset-password', component: () => import('./views/ResetPassword.vue') },
@@ -84,5 +93,7 @@ const router = new VueRouter({
   base: '/',
   routes
 })
+
+router.afterEach(to => { if (to.path !== CALLBACK_PATH) dropCallbackReferrer() })
 
 export default router

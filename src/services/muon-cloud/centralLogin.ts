@@ -23,7 +23,8 @@
  * `continue`, is `views/SignIn.vue`; `safeContinue` below is its guard.
  */
 import { CONSOLE_ORIGINS, authServerUrl, clientId, cloudApi, cloudBaseUrl, cloudSessionAllowed, sameConsole, setSessionRecovery, storedRefreshToken, storedToken, storeRefreshToken, storeToken } from './api'
-import { challengeFor, newState, newVerifier } from './pkce'
+import { challengeFor, newState, newVerifier } from '@/services/oauth/pkce'
+import { buildAuthorizeUrl } from '@/services/oauth/url'
 import { refreshServiceWorker } from '@/util/service-worker-update'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { ACCOUNTS_ORIGIN, accountsOrigin, accountsSignInEnabled } from './accounts'
@@ -83,16 +84,7 @@ export function redirectUri (origin: string = window.location.origin): string {
 }
 
 export function authorizeUrl (base: string, params: { redirectUri: string, challenge: string, state: string, silent: boolean }): string {
-  const query = new URLSearchParams({
-    response_type: 'code',
-    client_id: clientId(),
-    redirect_uri: params.redirectUri,
-    code_challenge: params.challenge,
-    code_challenge_method: 'S256',
-    state: params.state
-  })
-  if (params.silent) query.set('prompt', 'none')
-  return `${base}/authorize?${query.toString()}`
+  return buildAuthorizeUrl(base, { ...params, clientId: clientId() })
 }
 
 /**

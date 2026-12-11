@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import { computed, defineComponent, h, provide, ref } from 'vue'
@@ -154,7 +154,11 @@ async function flush () {
   await Promise.resolve()
 }
 
+// The account pages' own bearer (KAN-9877), so no sign-in round trip comes first.
+beforeEach(() => localStorage.setItem('muon.cloud.token', 'account-token'))
+
 afterEach(() => {
+  localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   resetSignOutForTests()
@@ -306,7 +310,10 @@ describe('accounts.muon3d.com Account pages', () => {
     const form = document.body.querySelector('form')!
     expect(form.method.toLowerCase()).toBe('post')
     expect(form.action).toMatch(/\/logout$/)
-    expect(form.querySelectorAll('input')).toHaveLength(0)
+    // Client `accounts` and its registered post-logout redirect (KAN-9877).
+    expect(Object.fromEntries([...form.querySelectorAll('input')].map(input => [input.name, input.value]))).toEqual({
+      client_id: 'accounts', post_logout_redirect_uri: `${window.location.origin}/signin`
+    })
     form.remove()
   })
 

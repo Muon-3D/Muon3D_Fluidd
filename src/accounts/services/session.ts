@@ -1,4 +1,5 @@
 import { ApiOffline, ApiProblem, apiFetch } from './api'
+import { clearAccountTokens, ACCOUNTS_CLIENT_ID } from './oauth'
 import type { ProviderId } from './providers'
 
 export type SignInMethod = 'password' | 'passkey' | 'link' | ProviderId | 'provider'
@@ -156,23 +157,25 @@ let leaving = false
  * of an accounts-host sign-out: a hidden same-origin form POST to the console's
  * `/logout` (mirroring Control's `signOutCentral`) — the console only ends the
  * session on POST; a GET merely redirects to `/sign-out`, a page this router
- * has not got. No `client_id`/`post_logout_redirect_uri`: no accounts client
- * with a registered post-logout redirect URI is named in the code.
+ * has not got. It names client `accounts` and its registered post-logout
+ * redirect, this site's `/signin` (KAN-9877).
  */
 export async function signOut (doc: Document = document): Promise<void> {
   if (leaving) return
   leaving = true
-  try {
-    window.localStorage.removeItem('muon.cloud.token')
-    window.localStorage.removeItem('muon.cloud.refresh')
-  } catch {
-    // Storage may be unavailable in restricted contexts.
-  }
+  clearAccountTokens()
   let form: HTMLFormElement | null = null
   try {
     form = doc.createElement('form')
     form.method = 'POST'
     form.action = '/logout'
+    for (const [name, value] of [['client_id', ACCOUNTS_CLIENT_ID], ['post_logout_redirect_uri', `${window.location.origin}/signin`]]) {
+      const field = doc.createElement('input')
+      field.type = 'hidden'
+      field.name = name
+      field.value = value
+      form.appendChild(field)
+    }
     form.style.display = 'none'
     doc.body.appendChild(form)
     form.submit()

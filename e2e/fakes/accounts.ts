@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { Page } from '@playwright/test'
 
 interface KnownAccount {
@@ -101,6 +102,42 @@ export class AccountsFake {
    */
   consoleAuth = false
   cookieSession = false
+  /**
+   * The console's first-party public client `accounts` (KAN-9877): PKCE S256, no secret, redirect URI
+   * `<origin>/auth/callback`, scope `account printers:read printers:write`. `GET /authorize` answers a code when the
+   * browser has a session (`consoleAuth`: the cookie a handoff set; otherwise `signedIn`) and `login_required` when
+   * not; `POST /token` exchanges it (or a refresh token) for a rotating pair and never an `id_token`.
+   */
+  codes = new Map<string, { challenge: string, scope: string }>()
+  validAccess = new Set<string>()
+  validRefresh = new Set<string>()
+  authorizeCalls: string[] = []
+  tokenGrants: string[] = []
+  private issued = 0
+
+  /** Whether the browser holds a console session. */
+  get browserSession () {
+    return this.consoleAuth ? this.cookieSession : Boolean(this.signedIn)
+  }
+
+  issueCode (challenge: string, scope: string) {
+    const code = `fixture-code-${++this.issued}`
+    this.codes.set(code, { challenge, scope })
+    return code
+  }
+
+  issuePair () {
+    const n = ++this.issued
+    this.validAccess.add(`access-${n}`)
+    this.validRefresh.add(`refresh-${n}`)
+    return { access_token: `access-${n}`, refresh_token: `refresh-${n}`, token_type: 'Bearer', expires_in: 900, scope: 'account printers:read printers:write' }
+  }
+
+  /** The access token ran out (and, with `andRefresh`, the refresh token was ended too). */
+  expireAccess (andRefresh = false) {
+    this.validAccess.clear()
+    if (andRefresh) this.validRefresh.clear()
+  }
 }
 
 const AUTH = '/v1/auth/'
@@ -150,6 +187,44 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
       return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
     })
   }
+  await page.route(url => url.pathname === '/authorize', async route => {
+    const url = new URL(route.request().url())
+    const q = url.searchParams
+    state.authorizeCalls.push(url.search)
+    const redirect = `${url.origin}/auth/callback`
+    if (q.get('client_id') !== 'accounts' || q.get('redirect_uri') !== redirect || q.get('code_challenge_method') !== 'S256' || !q.get('code_challenge')) {
+      await route.fulfill({ status: 400, contentType: 'text/plain', body: 'invalid_request' })
+      return
+    }
+    if (q.get('scope') !== 'account printers:read printers:write') {
+      await route.fulfill({ status: 303, headers: { location: `${redirect}?error=invalid_scope&state=${q.get('state')}&iss=${encodeURIComponent(url.origin)}` } })
+      return
+    }
+    const back = new URLSearchParams({ state: q.get('state') ?? '', iss: url.origin })
+    if (state.browserSession) back.set('code', state.issueCode(q.get('code_challenge')!, q.get('scope')!))
+    else back.set('error', 'login_required')
+    await route.fulfill({ status: 303, headers: { location: `${redirect}?${back}` } })
+  })
+  await page.route(url => url.pathname === '/token', async route => {
+    const form = new URLSearchParams(route.request().postData() ?? '')
+    state.tokenGrants.push(form.get('grant_type') ?? '')
+    const refuse = (error: string) => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error }) })
+    if (form.get('client_id') !== 'accounts') return refuse('invalid_client')
+    if (form.get('grant_type') === 'authorization_code') {
+      const entry = state.codes.get(form.get('code') ?? '')
+      state.codes.delete(form.get('code') ?? '')
+      const verifier = form.get('code_verifier') ?? ''
+      if (!entry || form.get('redirect_uri') !== `${new URL(route.request().url()).origin}/auth/callback` ||
+          createHash('sha256').update(verifier).digest('base64url') !== entry.challenge) return refuse('invalid_grant')
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(state.issuePair()) })
+    }
+    if (form.get('grant_type') === 'refresh_token') {
+      const token = form.get('refresh_token') ?? ''
+      if (!state.validRefresh.delete(token)) return refuse('invalid_grant')
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(state.issuePair()) })
+    }
+    return refuse('unsupported_grant_type')
+  })
   await page.route(url => url.pathname === '/logout', async route => {
     // The console only ends the session on POST; a GET just redirects to /sign-out.
     if (route.request().method() !== 'POST') {
@@ -191,7 +266,14 @@ export function activityLogResponse (state: AccountsFake, params: URLSearchParam
 
 /** `consoleAuth`: a `/v1` call with no `Authorization: Bearer` is a 401, whatever cookie the browser holds. */
 function bearerRefusal (state: AccountsFake, request: { headers: () => Record<string, string> }, path: string) {
-  if (!state.consoleAuth || /^Bearer\s+\S/.test(request.headers().authorization ?? '')) return undefined
+  if (!state.consoleAuth) return undefined
+  const bearer = /^Bearer\s+(\S+)/.exec(request.headers().authorization ?? '')?.[1]
+  // 'fixture-session' is the sign-in page's own legacy session (`signIn` below), valid for its handoff only.
+  // The console refuses a client token on these two (a legacy sign-in session may start a handoff).
+  if (bearer && state.validAccess.has(bearer) && (path === '/v1/handoff' || /^\/v1\/printers\/[^/]+\/access$/.test(path))) {
+    return errorResponse(path === '/v1/handoff', 403, 'forbidden', 'a client token cannot do this')
+  }
+  if (bearer && (state.validAccess.has(bearer) || bearer === 'fixture-session')) return undefined
   state.seen.push(`401 ${path}`)
   return errorResponse(path === '/v1/me' || path === '/v1/handoff', 401, 'missing_token', 'sign in first')
 }

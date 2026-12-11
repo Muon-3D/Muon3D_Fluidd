@@ -1,13 +1,14 @@
 /**
  * Typed HTTP client for the account pages on `accounts.muon3d.com`.
  *
- * Uses `apiFetch` (same-origin session cookie), keeping the accounts bundle
+ * Uses `apiFetch` with the account pages' own bearer token (`oauth.ts`; the console never reads its cookie on `/v1`), keeping the accounts bundle
  * free of Vuetify, Moonraker, and Control's
  * Vuex store. Only existing console endpoints are required; optional future
  * endpoints return `null` on 404/405/501 so callers render their empty or
  * disabled state cleanly.
  */
 import { ApiOffline, ApiProblem, apiFetch } from './api'
+import { mayTripToSignIn, withAccountToken } from './oauth'
 
 export { ApiOffline, ApiProblem }
 
@@ -208,13 +209,20 @@ export function isUnauthorized (error: unknown): boolean {
   return error instanceof ApiProblem && error.status === 401
 }
 
-export function redirectToSignIn (go: (url: string) => void = url => window.location.assign(url)): void {
+/** Goes to sign-in, unless this tab was just sent there (KAN-9877: never a loop). True when it went. */
+export function redirectToSignIn (go: (url: string) => void = url => window.location.assign(url)): boolean {
+  if (!mayTripToSignIn()) return false
   const ret = `${window.location.pathname}${window.location.search}`
   go(`/signin?client=accounts&return=${encodeURIComponent(ret)}`)
+  return true
 }
 
+/** Calls that never carry the account token: the console refuses a client token on the last two, the first is anonymous. */
+const COOKIE_ONLY = /^\/v1\/(?:client-events|handoff|printers\/[^/?]+\/access)(?:[?#]|$)/
+
 function req<T> (method: string, path: string, body?: unknown): Promise<T> {
-  return apiFetch<T>(path, { method, body })
+  if (COOKIE_ONLY.test(path)) return apiFetch<T>(path, { method, body })
+  return withAccountToken(bearer => apiFetch<T>(path, { method, body, bearer }))
 }
 
 async function optionalReq<T> (method: string, path: string): Promise<T | null> {
