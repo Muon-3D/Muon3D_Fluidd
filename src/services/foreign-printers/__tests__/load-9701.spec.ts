@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { foreignRegistry, noteForeignForgotten, setForeignRecords } from '../registry'
 import { loadForeignRecords, retryForeignRecords } from '../load'
+import type { ForeignPrinterRecord } from '../types'
 
 const read = vi.hoisted(() => vi.fn())
 // `read` keeps its old shape: null is a database that did not answer (slow), 'failed' one that errored, a throw a throw.
@@ -29,6 +30,23 @@ describe('loading the saved browser-only printers at start-up (KAN-9701)', () =>
     await loadForeignRecords(vi.fn(), instant)
     expect(foreignRegistry.records.map(r => r.id)).toEqual(['a'])
     expect(foreignRegistry.loading).toBe(false)
+  })
+
+  it('merges an initial read that finishes after mounting and keeps newer records', async () => {
+    foreignRegistry.loading = true
+    let finish!: (records: ForeignPrinterRecord[]) => void
+    read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const ready = vi.fn()
+    const pending = loadForeignRecords(ready, instant)
+    setForeignRecords([rec('added-while-loading')])
+    noteForeignForgotten('forgotten-while-loading')
+
+    finish([rec('from-disk'), rec('forgotten-while-loading')])
+    await pending
+
+    expect(foreignRegistry.records.map(record => record.id)).toEqual(['added-while-loading', 'from-disk'])
+    expect(foreignRegistry.loading).toBe(false)
+    expect(ready).toHaveBeenCalledOnce()
   })
 
   it('a slow database: resolves at once as loading (not empty), then the records appear', async () => {

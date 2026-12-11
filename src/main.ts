@@ -27,6 +27,8 @@ import { InlineSvgPlugin } from 'vue-inline-svg'
 // Init.
 import { appInit } from './init'
 import { initCloud } from './services/muon-cloud/state'
+import { abortSweep } from './services/muon-cloud/discovery'
+import { foreignRegistry } from './services/foreign-printers/registry'
 import { checkCentralSession, setPageBusyCheck } from './services/muon-cloud/centralLogin'
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
@@ -157,6 +159,11 @@ const mountApp = () => {
 // reach only the printer, over mobile data on the hotspot (05 §7). The page
 // runs its own client instead. The socket plugin is installed, unconnected,
 // because the shell still refers to Vue.$socket.
+// Cancel in-page route changes as well as full navigations (pagehide).
+router.afterEach((to, from) => {
+  if (from.matched.length && to.path !== from.path) abortSweep()
+})
+
 // The router has already turned an old /#/setup address into /setup.
 // /type (KAN-9320) is bare the same way when the printer serves it (first-run set-up, before any sign-in); on the
 // console it needs the restored session for the encrypted route to the printer, so it runs the full init.
@@ -167,31 +174,32 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
   // The cookie check and appInit run independently: even a stalled console
   // must not hold up mounting the app. initCloud adopts its result later.
   const sessionCheck = checkCentralSession()
-  // KAN-9701: the saved browser-only printers are read in step with appInit, so a database that does not answer
-  // (the first read gives up after 0.3 s, then keeps trying in the background) adds almost nothing to the mount.
-  const savedPrinters = import('./services/foreign-printers/load').then(load => load.startFirstRead()).catch(() => ({ status: 'slow' as const }))
+  const foreignDemo = import.meta.env.DEV && new URLSearchParams(location.search).get('foreignDemo') === '1'
+  if (!foreignDemo) {
+    // Until IndexedDB answers, keep the printer list and direct printer links in their loading state.
+    foreignRegistry.loading = true
+    import('./services/foreign-printers/load').then(({ loadForeignRecords }) => loadForeignRecords(() => {
+      router.onReady(() => {
+        import('./services/foreign-printers/live').then(live => live.connectLate()).catch(() => {})
+        const wanted = router.currentRoute?.params?.printer
+        if (wanted && printerPagesState.missing === wanted) openPrinterAt(wanted).catch(() => {})
+      })
+    })).catch(error => {
+      foreignRegistry.loading = false
+      consola.debug('Could not load browser-only printers', error)
+    })
+  }
   prefetchFirstPages()
   appInit()
     .then(async (config: InitConfig) => {
       consola.debug('Loaded App Configuration', config)
-      try {
-        if (import.meta.env.DEV && new URLSearchParams(location.search).get('foreignDemo') === '1') {
+      if (foreignDemo) {
+        try {
           const { loadForeign } = await import('./services/foreign-printers/live')
           await loadForeign()
-        } else {
-          // KAN-9701: an IndexedDB that never answers must not hold up the mount. The first read waits about 1 s;
-          // then the app mounts with the saved browser-only printers marked as loading (not as none), and they
-          // are merged in when the database answers.
-          const { loadForeignRecords } = await import('./services/foreign-printers/load')
-          await loadForeignRecords(() => {
-            import('./services/foreign-printers/live').then(live => live.connectLate()).catch(() => {})
-            // An address that named one of them was waiting for it.
-            const wanted = router.currentRoute?.params?.printer
-            if (wanted && printerPagesState.missing === wanted) openPrinterAt(wanted).catch(() => {})
-          }, undefined, savedPrinters)
+        } catch (error) {
+          consola.debug('Could not load browser-only printers', error)
         }
-      } catch (e) {
-        consola.debug('Could not load browser-only printers', e)
       }
 
       // Init the socket plugin

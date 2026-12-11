@@ -16,6 +16,9 @@ import { test, expect } from '../fixtures'
 import { serveConsoleHere } from '../fakes/console'
 import { VITE_PORT } from '../ports'
 
+// Every timed load uses the same Vite/module-cache path, including after the warm-up.
+test.use({ serviceWorkers: 'block' })
+
 const ORIGIN = `http://localhost:${VITE_PORT}`
 /** Hard ceiling for the hung boot, in ms (the bug was 60 s and more). */
 const HUNG_CAP_MS = 15_000
@@ -30,19 +33,38 @@ test('with the foreign printers database never answering, Control still mounts p
     return route.abort('aborted')
   })
   await page.addInitScript(() => {
+    // Record readiness inside the browser so Playwright polling and IPC do not enter the boot budget.
+    const observer = new MutationObserver(() => {
+      const main = document.querySelector('main, [role="main"]')
+      if (!main || document.getElementById('muon-loader') || !main.getClientRects().length) return
+      performance.mark('e2e:boot-ready')
+      observer.disconnect()
+    })
+    observer.observe(document, { childList: true, subtree: true, attributes: true })
+
     const real = indexedDB.open.bind(indexedDB)
     const hang = () => localStorage.getItem('muon.test.idb-hang') === '1'
     // While the flag is set: a request that never fires success, error, blocked or upgradeneeded.
-    indexedDB.open = ((name: string, version?: number) => hang() && name === 'muon3d-foreign-printers' ? ({ result: undefined, error: null } as unknown as IDBOpenDBRequest) : real(name, version)) as typeof indexedDB.open
+    indexedDB.open = (name: string, version?: number) => {
+      if (!hang() || name !== 'muon3d-foreign-printers') return real(name, version)
+      performance.mark('e2e:foreign-idb-held')
+      return { result: undefined, error: null } as unknown as IDBOpenDBRequest
+    }
   })
 
   const bootMs = async (limit: number) => {
-    await page.evaluate(() => sessionStorage.clear())
-    const started = Date.now()
+    await page.evaluate(async () => {
+      // Finish the previous document's idle work before beginning the next measured navigation.
+      const { prefetchRoutes } = await import(/* @vite-ignore */ ['', 'src', 'services', 'startup', 'idle.ts'].join('/'))
+      await prefetchRoutes()
+      sessionStorage.clear()
+    })
     await page.goto('/', { waitUntil: 'commit' })
     await expect(page.getByRole('main').first()).toBeVisible({ timeout: limit })
     await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: limit })
-    return Date.now() - started
+    const readyAt = await page.evaluate(() => performance.getEntriesByName('e2e:boot-ready', 'mark')[0]?.startTime)
+    expect(readyAt).toBeDefined()
+    return readyAt!
   }
 
   // Warm-up (discarded): the cold dev-server compile is not part of the timing.
@@ -53,6 +75,7 @@ test('with the foreign printers database never answering, Control still mounts p
   await page.evaluate(() => localStorage.setItem('muon.test.idb-hang', '1'))
   authorize.length = 0
   const hung = await bootMs(HUNG_CAP_MS)
+  await expect.poll(() => page.evaluate(() => performance.getEntriesByName('e2e:foreign-idb-held').length)).toBeGreaterThan(0)
   expect(page.url()).not.toMatch(/code=|token/)
   const stored = await page.evaluate(() => ({ access: localStorage.getItem('muon.cloud.token'), refresh: localStorage.getItem('muon.cloud.refresh') }))
   expect(stored).toEqual({ access: null, refresh: null })

@@ -10,12 +10,6 @@ import { PRESETS, usePrinter } from './printer'
 
 test.use({ serviceWorkers: 'block' })
 
-test.beforeEach(async ({ page }) => {
-  // Only loopback printers exist in this fixture. Keep discovery from opening real LAN sockets.
-  await page.route(/^http:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/, route => route.abort('connectionrefused'))
-  await page.route('**/muon/lan-printers.json', route => route.fulfill({ status: 404, body: '' }))
-})
-
 // The page's own printer is at A; the two saved printers share the address B (two hotspots, one 192.168.137.x).
 const A = `http://localhost:${MOCK_PORT}`
 const B = `http://127.0.0.1:${MOCK_PORT}`

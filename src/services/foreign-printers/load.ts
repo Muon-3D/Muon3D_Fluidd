@@ -7,7 +7,7 @@ export const RETRY_BACKOFF_MS = [0, 1000, 2000, 5000, 10000, 30000]
 /** Slow or blocked opens are waited on for this long in all, then the registry falls back to its empty state (KAN-9701). */
 export const SLOW_READ_BUDGET_MS = 30000
 const MAX_ATTEMPTS = 12
-/** The first read waits this long: a healthy database answers in a few ms, and the mount waits for no more than this (measured: 1.17 s mount healthy, +0.9 s with a 1 s wait). */
+/** A healthy database answers in a few ms. Give the first read this long before starting background recovery. */
 export const FIRST_READ_MS = 300
 
 /** Starts the first read; call it at the top of start-up so it runs in step with appInit. */
@@ -16,8 +16,7 @@ export function startFirstRead (): Promise<ForeignReadOutcome> {
 }
 
 /**
- * Reads the saved browser-only printers for start-up. Resolves after the FIRST attempt (about 1 s at most), so
- * mounting never waits longer. If the database did not answer, the registry is marked `loading` (not empty: the
+ * Reads the saved browser-only printers. If the first attempt did not answer, the registry stays `loading` (not empty: the
  * Printers page and a printer's own address wait rather than say "none" or "not found") and the read goes on
  * in the background with backoff until it answers; the records are then merged in (a printer forgotten
  * meanwhile stays gone, one added meanwhile stays) and `onLate` runs.
@@ -37,9 +36,17 @@ export async function loadForeignRecords (
   /** A read already under way (started at the top of start-up, in step with appInit), so its wait is not added to the mount. */
   started?: Promise<ForeignReadOutcome>
 ): Promise<void> {
+  const mountingWhileReading = foreignRegistry.loading
   const first = await (started ?? startFirstRead())
+  if (mountingWhileReading && !foreignRegistry.loading) return
   if (first.status === 'ok') {
-    setForeignRecords(first.records)
+    if (mountingWhileReading) {
+      mergeForeignRecords(first.records)
+      foreignRegistry.loading = false
+      onLate()
+    } else {
+      setForeignRecords(first.records)
+    }
     return
   }
   if (first.status === 'failed') {

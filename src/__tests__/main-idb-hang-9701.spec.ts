@@ -9,7 +9,9 @@ const boot = vi.hoisted(() => ({
   check: vi.fn(() => new Promise<void>(() => {})),
   initCloud: vi.fn(async () => null),
   navigate: vi.fn(async () => {}),
-  retire: vi.fn()
+  retire: vi.fn(),
+  afterEach: vi.fn(),
+  abortSweep: vi.fn()
 }))
 vi.mock('vue', () => ({
   default: class {
@@ -25,7 +27,7 @@ vi.mock('@/services/retired-storage', () => ({ retireProStorage: boot.retire }))
 vi.mock('@/services/muon-cloud/state', () => ({ initCloud: boot.initCloud }))
 vi.mock('@/services/muon-cloud/centralLogin', () => ({ shouldTrySilentSignIn: () => true, checkCentralSession: boot.check, startCentralSignIn: boot.navigate, setPageBusyCheck: vi.fn(), captureCallbackEarly: vi.fn() }))
 vi.mock('@/App.vue', () => ({ default: {} }))
-vi.mock('@/router', () => ({ default: { onReady: vi.fn() } }))
+vi.mock('@/router', () => ({ default: { onReady: vi.fn(), afterEach: boot.afterEach } }))
 vi.mock('@/store', () => ({ default: { commit: vi.fn() } }))
 vi.mock('@/plugins/i18n', () => ({ default: {} }))
 vi.mock('@/plugins/vuetify', () => ({ default: { framework: { icons: { values: {} } } } }))
@@ -48,6 +50,7 @@ vi.mock('@/util/glass-icons', () => ({ applyGlassIcons: vi.fn() }))
 vi.mock('@/services/m1-3d/device-settings', () => ({ followMotionSetting: vi.fn() }))
 vi.mock('@/services/startup/heard', () => ({ followStartup: vi.fn() }))
 vi.mock('@/services/startup/first-paint/state', () => ({ startFirstPaint: vi.fn() }))
+vi.mock('@/services/muon-cloud/discovery', () => ({ abortSweep: boot.abortSweep }))
 vi.mock('@/services/muon-cloud/activate', () => ({ forgetManagedInstance: vi.fn(), activateCloudPrinter: vi.fn(), activateLocalPrinter: vi.fn() }))
 vi.mock('@/services/muon-cloud/connect-in-place', () => ({ connectInPlace: vi.fn(), permissionLine: vi.fn(), openFailureLine: vi.fn() }))
 vi.mock('@/services/printer-pages', () => ({ preferSavedPrinterFor: vi.fn(), installPrinterPages: vi.fn() }))
@@ -55,7 +58,7 @@ vi.mock('@/services/startup/snapshot', () => ({ readSnapshot: vi.fn(), renderCac
 vi.mock('@/services/startup/idle', () => ({ NO_PREFETCH_PATHS: /setup/, afterFirstPaint: vi.fn(), prefetchRoutes: vi.fn() }))
 vi.mock('@/views/Printers.vue', () => ({ default: {} }))
 vi.mock('@/views/Overview.vue', () => ({ default: {} }))
-const savedRead = vi.hoisted(() => vi.fn().mockResolvedValueOnce(null).mockResolvedValue([]))
+const savedRead = vi.hoisted(() => vi.fn())
 vi.mock('@/services/foreign-printers/store', () => ({
   readForeign: savedRead,
   // The loader asks for the outcome; null is a database that did not answer (slow), as before.
@@ -68,14 +71,29 @@ vi.mock('@/services/foreign-printers/store', () => ({
 vi.mock('@/services/foreign-printers/registry', () => ({ setForeignRecords: vi.fn(), mergeForeignRecords: vi.fn(), foreignRegistry: { loading: false } }))
 
 it('mounts the app while the browser-only printers database has not answered, and keeps reading it (KAN-9701)', async () => {
+  let finishFirstRead!: (result: null) => void
+  savedRead.mockImplementationOnce(() => new Promise(resolve => { finishFirstRead = resolve })).mockResolvedValue([])
   await import('@/main')
   await vi.waitFor(() => expect(boot.mount).toHaveBeenCalledWith('#app'), { timeout: 5000 })
   expect(boot.appInit).toHaveBeenCalledOnce()
   expect(boot.navigate).not.toHaveBeenCalled()
   const { foreignRegistry, mergeForeignRecords } = await import('@/services/foreign-printers/registry')
   const { readForeign } = await import('@/services/foreign-printers/store')
-  // Not read: loading (not empty), and the late read is merged in, not set over.
+  await vi.waitFor(() => expect(readForeign).toHaveBeenCalledOnce())
+  expect(foreignRegistry.loading).toBe(true)
+  // The first read is still pending when the app mounts. A later successful read updates the registry.
+  finishFirstRead(null)
   await vi.waitFor(() => expect(mergeForeignRecords).toHaveBeenCalledWith([]))
   expect(readForeign).toHaveBeenCalledTimes(2)
   expect(foreignRegistry.loading).toBe(false)
+})
+
+it('cancels the LAN sweep on in-app page navigation', async () => {
+  await import('@/main')
+  const navigate = boot.afterEach.mock.calls[0][0]
+  navigate({ path: '/jobs' }, { path: '/', matched: [] })
+  navigate({ path: '/jobs' }, { path: '/jobs', matched: [{}] })
+  expect(boot.abortSweep).not.toHaveBeenCalled()
+  navigate({ path: '/wifi' }, { path: '/jobs', matched: [{}] })
+  expect(boot.abortSweep).toHaveBeenCalledOnce()
 })

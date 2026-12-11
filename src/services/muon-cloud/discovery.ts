@@ -135,7 +135,8 @@ const GATEWAY_ANSWERS_WITHIN_MS = 900
  * has about 256 sockets for the whole page: 64 silent probes at a time, over
  * 280 addresses, starved the page's own requests to the printer (KAN-2724).
  */
-const CONCURRENCY = 16
+// A discovered printer can read link and health in parallel in each slot.
+const CONCURRENCY = 8
 /**
  * How long one address of the range sweep gets. A Muon printer on the same
  * network answers its identity in well under a second; the printers already
@@ -344,9 +345,9 @@ export function pageOpenedByName (loc: { protocol: string, hostname: string } = 
 }
 
 /** The page's own printer's private IPv4 address, from its Moonraker. */
-async function ownIpv4 (): Promise<string | null> {
+async function ownIpv4 (signal?: AbortSignal): Promise<string | null> {
   try {
-    const info = await getJson(`${location.origin}/machine/system_info`, {}, 2500)
+    const info = await getJson(`${location.origin}/machine/system_info`, {}, 2500, signal)
     const network = info?.system_info?.network ?? {}
     const addresses: string[] = []
     for (const iface of Object.values<any>(network)) {
@@ -371,22 +372,24 @@ let blockCheck: Promise<boolean> | null = null
  * served the page, at its own IPv4 address. Measured in Chrome 154 on
  * 2026-10-09: refused in 3-4 ms, while the same printer answered by name.
  */
-export function pageBlocksLanIpv4 (): Promise<boolean> {
+export function pageBlocksLanIpv4 (signal?: AbortSignal): Promise<boolean> {
   if (!pageOpenedByName()) return Promise.resolve(false)
-  blockCheck ??= (async () => {
-    const ip = await ownIpv4()
-    if (!ip) return false
+  if (blockCheck && !signal) return blockCheck
+  const check = (async () => {
+    const ip = await ownIpv4(signal)
+    if (!ip || signal?.aborted) return false
     const started = performance.now()
     try {
-      await getJson(`http://${ip}/server/muon/identity`, {}, 2500)
+      await getJson(`http://${ip}/server/muon/identity`, {}, 2500, signal)
       return false
     } catch (error) {
-      const blocked = error instanceof TypeError && performance.now() - started < REFUSED_WITHIN_MS
+      const blocked = !signal?.aborted && error instanceof TypeError && performance.now() - started < REFUSED_WITHIN_MS
       if (blocked) discoveryState.blockedByPage = { ownUrl: `http://${ip}/` }
       return blocked
     }
   })()
-  return blockCheck
+  if (!signal) blockCheck = check
+  return check
 }
 
 /** Forgets the answer, for tests. */
@@ -492,9 +495,9 @@ export function lanPrinterAt (target: string): LanPrinter {
  * version (`unreachable`). Both used to read as `unavailable`, which told
  * people to update a printer that was already on the newest build.
  */
-export async function lanLinkStatus (apiUrl: string): Promise<LanLinkStatus> {
+export async function lanLinkStatus (apiUrl: string, signal?: AbortSignal, timeout = 3000): Promise<LanLinkStatus> {
   try {
-    const s = await getJson(`${apiUrl}/server/muon/link`, {}, 3000)
+    const s = await getJson(`${apiUrl}/server/muon/link`, {}, timeout, signal)
     return s && typeof s.phase === 'string' ? s : { phase: 'unsupported' }
   } catch (error) {
     return { phase: error instanceof Error && error.message === 'HTTP 404' ? 'unsupported' : 'unreachable' }
@@ -515,7 +518,12 @@ export async function probe (host: string, timeout = PROBE_TIMEOUT_MS, signal?: 
   const name = String(identity.display || identity.name || host)
   const endpointId = typeof identity.endpoint_id === 'string' && identity.endpoint_id ? identity.endpoint_id : null
   const mdnsHost = mdnsHostFor(identity)
-  const [link, health] = await Promise.all([lanLinkStatus(apiUrl), printerHealth(apiUrl)])
+  const followupTimeout = Math.min(timeout, PROBE_TIMEOUT_MS)
+  const [link, health] = await Promise.all([
+    lanLinkStatus(apiUrl, signal, followupTimeout),
+    printerHealth(apiUrl, followupTimeout, signal)
+  ])
+  if (signal?.aborted) return null
   const entry = identity.entry === 'open' ? 'open' as const : undefined
   return { host, apiUrl, name, endpointId, mdnsHost, link, ...(entry ? { entry } : {}), health: health ?? undefined }
 }
@@ -525,10 +533,10 @@ export async function probe (host: string, timeout = PROBE_TIMEOUT_MS, signal?: 
  * answered. A printer that answers with 401 or 403 is there but `locked`:
  * it wants a password, or its access rules refuse this browser.
  */
-export async function printerHealth (apiUrl: string, timeout = PROBE_TIMEOUT_MS): Promise<LanHealth | null> {
+export async function printerHealth (apiUrl: string, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal): Promise<LanHealth | null> {
   const checkedAt = Date.now()
   try {
-    const result = await getJson(`${apiUrl}${STATUS_QUERY}`, {}, timeout)
+    const result = await getJson(`${apiUrl}${STATUS_QUERY}`, {}, timeout, signal)
     const webhooks = result?.status?.webhooks ?? {}
     const job = result?.status?.print_stats?.state
     const status: PrinterStatus = { reachable: true, ...statusFrom(result?.status ?? {}), updatedAt: checkedAt }
@@ -775,7 +783,7 @@ async function sweep (controller: AbortController) {
   const { signal } = controller
   discoveryState.scanning = true
   try {
-    const blocked = await pageBlocksLanIpv4()
+    const blocked = await pageBlocksLanIpv4(signal)
     const known = knownHosts(blocked)
     discoveryState.network = 'printers you have added'
     await pool(known, async host => {
@@ -785,6 +793,8 @@ async function sweep (controller: AbortController) {
     // Every probe of an IPv4 address would be refused before it was sent, and
     // each refusal would read as a gateway answering.
     if (blocked || signal.aborted) return
+    // The browser-test fixture provides specific printers and does not need to scan its host network.
+    if (import.meta.env.DEV && (window as Window & { __controlE2eHoldLanSweep?: boolean }).__controlE2eHoldLanSweep) return
 
     const own = [...new Set(known.filter(isIpv4).map(h => h.split('.').slice(0, 3).join('.')))]
     discoveryState.network = 'this network'
