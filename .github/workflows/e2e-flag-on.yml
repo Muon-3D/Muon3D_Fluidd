@@ -123,7 +123,7 @@ jobs:
         with:
           name: screens-E02-T16-shard-${{ matrix.shard }}
           path: test-results-accounts/layout-motion-*/host-*.png
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: ignore
 
       - name: Upload sign-in screen screenshots
@@ -132,7 +132,7 @@ jobs:
         with:
           name: screens-E02-T18-shard-${{ matrix.shard }}
           path: test-results-accounts/signin-2.3-2.5-*/attachments/*.png
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: ignore
 
       - name: Upload traces
@@ -142,7 +142,7 @@ jobs:
         with:
           name: playwright-flag-on-traces-accounts-${{ matrix.shard }}
           path: test-results-accounts/
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: ignore
 
   flag-on-other:
@@ -202,7 +202,7 @@ jobs:
         with:
           name: control-help-screenshots
           path: test-results/help/**/*.png
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: ignore
 
       # The year and first paint configs share the mock printer port.
@@ -225,7 +225,7 @@ jobs:
             test-results-year/
             test-results-first-paint/
             test-results/help/
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: ignore
 
   # Keeps the original check name so branch protection and the merge rule still match. Fails if any part
@@ -648,5 +648,5 @@ jobs:
         with:
           name: accounts-evidence
           path: accounts-shots/
-          retention-days: 3
+          retention-days: 1
           if-no-files-found: ignore
