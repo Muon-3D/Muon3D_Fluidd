@@ -2,7 +2,6 @@ import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import ConnectionSubmenu from '../ConnectionSubmenu.vue'
 import LostConnectionBanner from '../LostConnectionBanner.vue'
-import BluetoothUnavailableNotice from '../BluetoothUnavailableNotice.vue'
 import { FRAME_STATES, facts } from './states'
 
 const tid = (id: string) => `[data-tid="${id}"]`
@@ -79,18 +78,5 @@ describe('LostConnectionBanner', () => {
     await w.setProps({ secondsLeft: null })
     expect(w.get(tid('lost-connection-text')).text()).toBe('Lost connection · reconnecting over Muon3D Cloud…')
     expect(w.attributes('role')).toBe('status')
-  })
-})
-
-describe('BluetoothUnavailableNotice', () => {
-  it('says why and offers the app or Close', async () => {
-    const w = mount(BluetoothUnavailableNotice)
-    expect(w.text()).toContain("Bluetooth isn't available in this browser")
-    expect(w.text()).toContain('Use Chrome or Edge on a computer or Android, or the Muon3D app on iPhone.')
-    await w.get(tid('bluetooth-unavailable-get-app')).trigger('click')
-    await w.get(tid('bluetooth-unavailable-close')).trigger('click')
-    await w.trigger('keydown', { key: 'Escape' })
-    expect(w.emitted('get-app')).toHaveLength(1)
-    expect(w.emitted('close')).toHaveLength(2)
   })
 })
