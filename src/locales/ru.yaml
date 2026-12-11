@@ -23,19 +23,6 @@ app:
       load: Загрузить профиль
       save: Сохранить данные откалиброванного профиля в printer.cfg
       copy_image: Скопировать изображение сетки кровати
-  chart:
-    label:
-      current: Текущая
-      item: Датчик
-      power: Мощность
-      target: Заданная
-      rate_of_change: Скорость измен. T
-    tooltip:
-      help: >-
-        Для масштабирования графика удерживайте клавишу <kbd>Shift</kbd>.<br />Щелкните
-        по названию датчика, чтобы включить/отключить его отображение на графике.<br
-        />Щелкните по мощности датчика, чтобы включить/отключить отображение его шкалы
-        на графике.
   console:
     label:
       auto_scroll: Автопрокрутка
@@ -48,25 +35,12 @@ app:
         для пролистывания истории
   endpoint:
     error:
-      cant_connect: >-
-        Что-то пошло не так, fluidd не может подключиться. Вы уверены, что
-        ввели правильный адрес?
       cors_error: Заблокировано CORS политикой
       cors_note: >-
         Это значит, что вы должны изменить вашу конфигурацию для moonraker.
         Пожалуйста, ознакомьтесь с документацией по настройке нескольких принтеров
         <a
         href="%{url}" target="_blank">здесь</a>
-    hint:
-      add_printer: Например, http://fluiddpi.local
-    msg:
-      trouble: >-
-        У вас возникли проблемы? <a href="%{url}" target="_blank">Посмотрите здесь</a>
-        для получения дополнительной информации.
-    tooltip:
-      endpoint_examples: >-
-        Введите URL-адрес API.<br />В качестве примера, может быть что-то
-        подобное:<br /><blockquote>http://fluidd.local, http://192.168.1.150</blockquote>
   endstop:
     label:
       open: Не сработал
@@ -86,7 +60,6 @@ app:
       dir_name: Имя папки
       disk_usage: Использование накопителя
       diskinfo: Информация о накопителе
-      downloaded: Загружено
       file_name: Имя файла
       transfer_rate: Скорость передачи данных
       uploaded: Отправлено
@@ -105,7 +78,6 @@ app:
       add_file: Создать файл
       command_palette: Палитра команд
       devices: Устройства
-      download_file: Получение файла
       duplicate_dir: Создать копию папки
       duplicate_file: Создать копию файла
       go_to_file: Перейти к файлу
@@ -122,14 +94,9 @@ app:
       moonraker_telegram_bot_config: 'https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}'
       crowsnest_config: 'https://crowsnest.mainsail.xyz/configuration/%{hash}-section'
   gcode:
-    btn:
-      load_current_file: Загрузить текущий файл
     label:
-      current_layer_height: Текущая высота слоя
       exclude_object: Исключить объект
       follow_progress: Отслеживать печати
-      layer: Слой
-      layers: Слоёв
       parsed: Обработано
       show_current_layer: Текущий слой
       show_extrusions: Экструдер
@@ -143,8 +110,6 @@ app:
       confirm: >-
         Файл "%{filename}" имеет размер %{size}, что может быть ресурсоёмкой задачей
         для вашей системы. Продолжить?
-    overlay:
-      drag_file_load: Для загрузки G-код файла <strong>перетащите</strong> его сюда
   general:
     btn:
       abort: Отменить
@@ -154,7 +119,6 @@ app:
       add_file: Создать файл
       add_printer: Добавить принтер
       add_to_queue: Добавить в очередь
-      adjust_layout: Компоновка панели управления
       adjusted: Скорректировать
       all: Все
       auth_unsure: Не знаете, почему отображается это сообщение?
@@ -170,21 +134,16 @@ app:
       download: Скачать
       duplicate: Создать копию
       edit: Редактировать
-      exit_layout: Выйти из режима редактирования
       extrude: Выдавить
       filter: Фильтр
       forgot_password: Забыли пароль?
       go_to_file: Перейти к файлу
-      heaters_off: Отключить нагрев
-      job_queue: Очередь заданий
       load_all: Загрузить все
       login: Вход
       logout: Выйти
-      more_information: Подробнее
       multiply: Размножить
       pause: Пауза
       preheat: Преднагрев
-      presets: Предустановки
       preview_gcode: Предпросмотр G-кода
       print: Напечатать
       quad_gantry_level: 4-точечное ВП (QGL)
@@ -198,16 +157,11 @@ app:
       rename: Переименовать
       reprint: Напечатать повторно
       reset_file: Очистить
-      reset_layout: Сбросить компоновку интерфейса
-      reset_default_layout: Сбросить компоновку интерфейса
       restart_firmware: Перезапустить прошивку
-      restart_service: Перезапустить сервис %{service}
       restart_service_klipper: Перезапустить сервис Klipper
-      restart_service_moonraker: Перезапустить сервис Moonraker
       resume: Возобновить
       retract: Втянуть
       retry: Повторить
-      return_dashboard: Вернуться к панели управления
       save: Сохранить
       save_as: Сохранить как
       save_restart: Сохранить и перезапустить
@@ -215,11 +169,7 @@ app:
       select_columns: Выбор столбцов
       send: Отправить
       set_color: Выбрать цвет
-      set_default_layout: Установить по умолчанию
       shutdown: Выключить
-      snooze: Отложить напоминание
-      socket_reconnect: Переподключиться
-      socket_refresh: Обновить принудительно
       thumbnail_size: Размер миниатюр
       upload: Загрузить
       upload_files: Загрузить файлы
@@ -358,8 +308,6 @@ app:
         к следующему винту. Если требуется значительная корректировка винта (более
         1/8 оборота), нажмите <b>«Скорректировать»</b> - будет запланирован дополнительный
         цикл регулировки.
-      welcome_back: >-
-        С возвращением.<br>Войдите в систему, чтобы подключится к принтеру.
       offline_ready: Теперь Fluidd готов к работе в автономном режиме.
       needs_refresh: Доступен новый контент. Для обновления нажмите кнопку <b>Перезагрузить</b>.
       pending_configuration_sections_deleted: Следующие разделы помечены для удаления
@@ -374,7 +322,6 @@ app:
         credentials: Неверные учётные данные
         exists: Уже существует
         invalid_number: Неверный номер
-        invalid_url: Неверный URL-адрес
         invalid_expression: Недопустимое выражение
         max: Макс. %{max}
         min: Мин. %{min}
@@ -437,36 +384,25 @@ app:
         total_duration: Общая продолжительность
     title:
       add_chart: Добавить график
-      add_printer: Добавить принтер
       bedmesh: Сетка стола
       bedmesh_controls: Управление сеткам стола
       camera: Видеокамера | Видеокамеры
-      config_files: Файлы конфигурации
       configure: Конфигурация
       console: Консоль
       diagnostics: Диагностика
       edit_chart: Редактировать график
       endstops: Концевики
-      fans_outputs: Вентиляторы и выходы
       gcode_preview: Предпросмотр G-кода
       history: История печати
-      home: Панель управления
       jobs: Задания
       job_queue: Очередь заданий
-      limits: Ограничения принтера
-      macros: Макросы
       metrics_explorer: Обозреватель метрик
       not_found: 404 Не найдено
-      other_files: Другие файлы
-      pending_configuration_changes: Изменения в конфигурации ожидающие сохранения
-      retract: Настройки отката
       rollover_logs: Сброс данных журналов
-      runout_sensors: Датчик контроля прутка
       settings: Настройки
       stats: Статистика принтера
       system: Система
       system_overview: Информация о системе
-      temperature: Температура
       timelapse: Таймлапсы
       tool: Инструмент
       tune: Калибровка стола
@@ -474,21 +410,13 @@ app:
       browse_metrics: Просмотр доступных метрик
       estop: Аварийная остановка
       managed_by_moonraker: Управляется вашей конфигурацией moonraker
-      notifications: Оповещения
       reload_klipper: Перезапуск конфигурации Klipper.
       reload_restart_klipper: Перезагрузка конфигурации клиппера и перезапуск микроконтроллёра.
       restart_klipper: Перезапустить сервис Klipper.
       run_collector: Запустить сбор данных
       rollover_logs: Сброс данных журналов
-      file_browser_help: >-
-        Перетащите файлы или папки извне браузера, чтобы загрузить их сюда<br>Переместите
-        файлы и папки, перетащив их на подпапки или ".."
-      file_browser_configuration_help: >-
-        Для копирования файлов и папок в конфигурационные файлы, перетащите их отсюда
-        туда
   history:
     msg:
-      confirm: Вы уверены? Это удалит всю историю и статистику принтера
       confirm_jobs: Вы уверены? Это удалит все задания.
       confirm_stats: Вы уверены? Это удалит все статистические данные.
   job_queue:
@@ -503,18 +431,7 @@ app:
         Очередь заданий можно изменить, перетащив файлы из раздела "Задания" сюда<br>Измените
         порядок задач в очереди, перетащив их вверх или вниз
   printer:
-    state:
-      busy: Занят
-      cancelled: Отменено
-      complete: Готово
-      idle: В простое
-      loading: Загрузка
-      paused: Пауза
-      printing: Идёт печать
-      ready: Готов
-      standby: Режим ожидания
     title:
-      printer_status: Статус принтера
       stepper_driver_overheating: Драйвер шагового двигателя '%{name}' перегревается
     msg:
       possible_print_failure: Это может привести к неудачной печати
@@ -523,15 +440,9 @@ app:
   setting:
     btn:
       add_camera: Добавить видеокамеру
-      add_category: Добавить категорию
-      add_filter: Добавить фильтр
       add_metric: Добавить метрику
-      add_thermal_preset: Добавить температуру преднагрева
       add_user: Добавить пользователя
       reset: Сбросить
-      select_theme: Выбрать тему
-      backup: Резервная копия
-      restore: Восстановление
     camera_type_options:
       mjpegadaptive: Адаптивный MJPEG
       mjpegstream: MJPEG-поток
@@ -551,10 +462,6 @@ app:
       all_on: Вкл. всё
       aspect_ratio: Соотношение сторон
       aspect_ratio_format: '[ширина : высота]'
-      auto_edit_extensions: Автооткрытие файлов с заданным расширением в режиме редактирования
-      auto_follow_on_file_load: Автоотслеживание хода загрузки файлов
-      auto_load_on_print_start: Автозагрузка файла при запуске печати
-      auto_load_mobile_on_print_start: Автозагрузка файла на мобильных устройствах
       axes: Оси
       camera_flip_x: Отразить по горизонтали
       camera_flip_y: Отразить по вертикали
@@ -568,46 +475,16 @@ app:
       camera_url_stream: URL-адрес потока
       card: Карта
       collector: Сборщик данных
-      confirm_on_estop: Запрос подтверждения для аварийной остановки
-      confirm_on_power_device_change: Запрос подтверждения на вкл./выкл. питания принтера
-      confirm_on_save_config_and_restart: Перед сохранением и перезапуском показывать
-        ожидающие изменения в конфигурации
-      confirm_dirty_editor_close: Запрос на сохранение или отмену несохранённых изменений
-      contains: Содержание
-      dark_mode: Тёмная тема
       dashed: Пунктирная линия
-      default_extrude_length: Длина экструзии по умолчанию
-      default_extrude_speed: Скорость экструзии по умолчанию
-      default_min_layer_height: Минимальная высота слоя по умолчанию
-      default_toolhead_move_length: Расстояние перемещения головы по умолчанию
-      default_toolhead_xy_speed: Скорость головы для осей XY по умолчанию
-      default_toolhead_z_speed: Скорость головы для оси Z по умолчанию
       dotted: Точечная линия
-      draw_background: Показывать окружение
-      draw_origin: Показывать начало координат
       enable: Вкл.
-      enable_diagnostics: Включить диагностику
       enable_notifications: Уведомлять об обновлениях
-      enable_xy_homing: Совмещённая парковки осей XY
-      expression: Выражение
-      extrusion_line_width: Ширина экструзии
-      flip_horizontal: Отразить по горизонтали
-      flip_vertical: Вертикальное отражение
       fill_color: Цвет заливки
       fill_opacity: Непрозрачность заливки
-      filter: Фильтр | Фильтры
       fps_target: Целевой FPS
       fps_idle_target: Частота кадров при расфокусировке
       height: Высота
-      hide_single_part_bounding_box: При печати одной модели скрывать её ограничивающую
-        рамку
-      gcode_coords: Использовать координаты G-кода
       icon: Иконка
-      invert_x_control: Инвертировать направление движения оси X
-      invert_y_control: Инвертировать направление движения оси Y
-      invert_z_control: Инвертировать направление движения оси Z
-      keyboard_shortcuts: Горячие клавиши
-      language: Язык интерфейса
       last_result: Последний результат
       left_y: Левая Y-ось
       line_color: Цвет линии
@@ -615,112 +492,21 @@ app:
       min: Минимальное значение
       max: Максимальное значение
       metrics: Метрика
-      move_line_width: Ширина линии перемещения
       name: Имя
       never: Никогда
       none: Нет
       optional: Необязательно
-      power_toggle_in_top_nav: Переключатель питания в верхней части панели навигации
-      primary_color: Основной цвет
-      print_eta_calculation: Расчёт времени завершения печати
-      print_in_progress_layout: Компоновка интерфейса при печати
-      print_progress_calculation: Расчёт прогресса печати
-      printer_name: Имя принтера
       reset: Сброс настроек
-      retraction_icon_size: Размер иконки отката
       right_y: Правая Y-ось
-      save_and_restore_view_state: Сохранение и восстановление состояния окна
-      sections_to_ignore_pending_configuration_changes: Разделы для которых следует
-        игнорировать показ ожидающих изменений в конфигурации
-      show_animations: Показывать анимацию
-      show_barometric_pressure: Показать атмосферное давление
-      show_chart: Показать график
-      show_code_lens: Показывать CodeLens (подсказки в тексте)
-      show_gas_resistance: Показать качество воздуха (ЛОВ)
       show_legend: Показывать легенду
-      show_logo_on_background: Показать логотип на заднем фоне
-      show_rate_of_change: Показать скорость изменения температуры
-      show_relative_humidity: Показать относительную влажность
-      show_save_config_and_restart: Кнопка «Сохранить конфигурацию и перезапустить»
-        в верхней части панели навигации
-      show_upload_and_print: Кнопка «Загрузить и напечатать» в верхней части панели
-        навигации
       solid: Сплошная линия
-      starts_with: Начинается с
-      theme_preset: Цветовая схема
-      thermal_preset_gcode: G-код
-      thermal_preset_name: Имя профиля
       title: Заголовок
-      to_browser_local_storage: В локальное хранилище браузера
-      to_browser_session_storage: В хранилище сеансов браузера
-      toolhead_control_style: Стиль отображения управления головой
-      toolhead_move_distances: Приращения значения перемещения головы
-      toolhead_xy_move_distances: Расстояния перемещения головы по осям XY
-      toolhead_z_move_distances: Расстояния перемещения головы по оси Z
-      type: Тип
       unit: Единица измерения
-      z_adjust_values: Приращения смещения координат оси Z
-      date_format: Формат даты
-      time_format: Формат времени
-      text_sort_order: Порядок сортировки текста
-      force_move_toggle_warning: Требовать подтверждение при активации FORCE_MOVE
-      show_manual_probe_dialog_automatically: Показывать окно ручного зондирования
-        стола
-      show_bed_screws_adjust_dialog_automatically: Показывать окно для регулировки
-        винтов стола
-      show_screws_tilt_adjust_dialog_automatically: Показывать окно для регулировки
-        поворота винтов стола
-      fluidd_settings_in_moonraker_db: Настройки Fluidd в базе данных Moonraker
-    timer_options:
-      absolute_file_position: Абсолютное расположение файла
-      duration: Продолжительность печати
-      filament: Оценка по расходу прутка
-      file: Оценка по файлу
-      relative_file_position: Относительное расположение файла
-      slicer: Оценка слайсера
-      slicer_m73: Оценка слайсера (M73)
     title:
       authentication: Аутентификация
-      console: Консоль
       camera: Видеокамера | Видеокамеры
-      file_browser: Файловый менеджер
-      file_editor: Редактор конфигурационных файлов
       gcode_preview: Предпросмотр G-кода
-      general: Общие
       macros: Макросы
-      theme: Тема
-      thermal_presets: Предустановки преднагрева
-      tool: Инструменты
-    tooltip:
-      average_calculation: Если выбрано несколько, будет рассчитано среднее значение
-      diagnostics_performance: '[BETA] Запись диагностических данных может замедлить
-        работу системы'
-      gcode_coords: Использовать координаты из G-кода вместо позиции печатающей головы
-        на панели управления
-      keyboard_shortcuts: "[BETA] Включите и нажмите '?', чтобы увидеть список доступных
-        сочетаний клавиш"
-      show_manual_probe_dialog_automatically: Автоматически отображает диалог помощи
-        при запуске инструмента ручного зондирования
-      show_bed_screws_adjust_dialog_automatically: Автоматически отображает диалог
-        помощи при запуске инструмента BED_SCREWS_ADJUST
-      show_screws_tilt_adjust_dialog_automatically: Автоматически отображает диалог
-        помощи при запуске инструмента SCREWS_TILT_CALCULATE
-      theme_disclaimer: >-
-        Эти темы содержат названия и логотипы брендов, которые являются<br>
-        интеллектуальной собственностью соответствующих владельцев.<br>
-        Использование этих названий и логотипов осуществляется<br>
-        с разрешения брендов. Однако, обратите внимание, что эти темы<br>
-        официально не поддерживаются соответствующими брендами.<br>
-        Любые вопросы и проблемы, связанные с темами, следует<br>
-        направлять команде Fluidd.<br>
-        Названия брендов и логотипы используются исключительно<br>
-        в декоративных и эстетических целях, и не подразумевает<br>
-        никакой официальной связи с брендами или их одобрения.
-  socket:
-    msg:
-      connecting: Подключение к moonraker...
-      no_connection: Отсутствует соединение с moonraker. Проверьте состояние moonraker
-        и/или перезагрузите страницу.
   system_info:
     label:
       awake_time: Активность
@@ -773,7 +559,6 @@ app:
       home_all: Все
     title:
       bed_screws_adjust: Регулировка винтов стола
-      manual_probe: Ручное зондирование стола
       screws_tilt_adjust: Регулировка поворота винтов стола
     tooltip:
       absolute_positioning: Абсолютная позиция
@@ -840,7 +625,6 @@ app:
     error:
       newframe: Ошибка при съёмке таймлапса
     label:
-      frames: '%{frames} кадр | %{frames} кадров'
       length: 'Длительность: %{length}'
       frame: Кадр | кадров
     title:
@@ -852,23 +636,7 @@ app:
       auto_render: Авторендеринг
       crf: Фактор постоянного оценивания (CRF)
       duplicatelastframe: Дублирование последних n кадров
-      fw_retract: Использовать откат из прошивки
-      gcode_verbose: Подробный G-кодe
-      mode: Режим
-      mode_layermacro: Послойная съемка (layer macro)
-      mode_hyperlapse: Гиперлапс (интервальная съемка)
-      hyperlapse_cycle: Интервал гиперлапса
       output_framerate: Частота кадров
-      park_retract_distance: Длина втягивания при парковке
-      park_retract_speed: Скорость втягивания при парковке
-      park_extrude_distance: Длина выдавливания при парковке
-      park_extrude_speed: Скорость выдавливания при парковке
-      parkhead: Парковать печатную голову/инструмент
-      park_time: Продолжительность парковки головы
-      park_travel_speed: Скорость перемещения при парковке и возобновлении печати
-      park_custom_pos_x: Положение головы по оси X при парковке
-      park_custom_pos_y: Положение головы по оси Y при парковке
-      park_custom_pos_dz: Высота подъёма головы при парковке
       parkpos:
         label: Парковочное положение головы
         custom: Пользовательское
@@ -881,7 +649,6 @@ app:
         y_only: Перемещение только по оси Y
       previewimage: Генерировать превью видео
       saveframes: Сохранение кадров
-      stream_delay_compensation: Компенсация задержки видеопотока
       targetlength: Длительность видео
       variable_fps: Переменная частота кадров
       variable_fps_min: Минимальная частота кадров
@@ -959,19 +726,3 @@ app:
         Показывать предупреждение, если тип материала на катушке не соответствует
         тому что выбрано в слайсере
       remaining_filament_unit: Показать оставшийся филамент как
-  sensors:
-    title:
-      sensors: Датчики
-  keyboard_shortcuts:
-    title:
-      keyboard_shortcuts: Горячие клавиши
-    label:
-      actions: Действия
-      cancel: Отмена печати
-      emergency_stop: Аварийная остановка
-      home_all: Все
-      navigation: Навигация
-      open_keyboard_shortcut_help: Справка по горячим клавишам
-      pause: Пауза печати
-      printing: Печать
-      tool: Инструмент

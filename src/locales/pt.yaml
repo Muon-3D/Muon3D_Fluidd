@@ -23,18 +23,6 @@ app:
       load: Carregar perfil
       save: Guard perfil calibrado no ficheiro printer.cfg
       copy_image: Copiar imagem da malha da cama
-  chart:
-    label:
-      current: Corrente
-      item: Item
-      power: Energia
-      target: Alvo
-      rate_of_change: Mudança
-    tooltip:
-      help: >-
-        Mantenha a tecla <kbd>Shift</kbd> pressionada para aumentar o zoom. <br />
-        Clique num item para alternar no gráfico. <br /> Clique em Ligar para alternar
-        no gráfico.
   console:
     label:
       auto_scroll: Auto scroll
@@ -48,24 +36,11 @@ app:
         />Carregue em <kbd>&uarr;</kbd> e <kbd>&darr;</kbd> para o historico
   endpoint:
     error:
-      cant_connect: >-
-        Algo está errado e não é possível carregar o fluidd . Tem a certeza de que
-        este é o endereço correto?
       cors_error: bloqueado pela política CORS
       cors_note: >-
         Isso pode significar que você precisa modificar a configuração do
         moonraker. Consulte a documentação sobre configurações de várias
         impressoras <a href="%{url}" target="_blank"> aqui </a>
-    hint:
-      add_printer: Ex., http://fluiddpi.local
-    msg:
-      trouble: >-
-        Está com problemas? <a href="%{url}" target="_blank"> Veja aqui </a>
-        para mais informações.
-    tooltip:
-      endpoint_examples: >-
-        Insira o URL da API. <br /> Alguns exemplos podem ser; <br />
-        <blockquote> http: //fluidd.local, http://192.168.1.150 </blockquote>
   endstop:
     label:
       open: DESATIVADO
@@ -84,7 +59,6 @@ app:
     label:
       dir_name: Nome diretório
       disk_usage: Disco usado
-      downloaded: Descarregado
       file_name: Nome ficheiro
       transfer_rate: Taxa de transferência
       uploaded: Carregado
@@ -102,7 +76,6 @@ app:
       add_dir: Adicionar diretório
       add_file: Adicionar ficheiro
       command_palette: Palete de comandos
-      download_file: Recuperando ficheiro
       rename_dir: Renomear diretório
       rename_file: Renomear ficheiro
       upload_file: Carregando ficheiro | Carregando ficheiros
@@ -126,7 +99,6 @@ app:
       add_dir: Adicionar diretório
       add_file: Adicionar ficheiro
       add_printer: Adicionar impressora
-      adjust_layout: Ajuste o layout do painel
       all: Tudo
       calibrate: Calibrar
       cancel: Cancelar
@@ -136,11 +108,9 @@ app:
       download: Download
       edit: Editar
       extrude: Extrudir
-      heaters_off: Heaters desligados
       load_all: Carregar tudo
       pause: Pausa
       preheat: Pré aquecer
-      presets: Presets
       quad_gantry_level: QGL
       reboot: Reiniciar
       remove: Remover
@@ -148,10 +118,8 @@ app:
       rename: Renomear
       reprint: Reimprimir
       reset_file: Reiniciar arquivo
-      reset_layout: Reiniciar layout
       restart_firmware: Reiniciar firmware
       restart_service_klipper: Reiniciar Klipper
-      restart_service_moonraker: Reiniciar Moonraker
       resume: Retomar
       retract: Retração
       save: Salvar
@@ -159,29 +127,21 @@ app:
       save_restart: Salvar e reiniciar
       send: Enviar
       shutdown: Desligar
-      socket_refresh: Forçar atualização
       upload: Envio
       upload_print: Envio e impressão
       view: Ver
       add_to_queue: Adicionar à Fila
       auth_unsure: Não sabe porque está a ver isto?
-      restart_service: Reiniciar %{service}
       save_config_and_restart: Guardar configuração e reiniciar
       reload: Recarregar
       print: Imprimir
       delete: Apagar
-      socket_reconnect: Reconectar
-      more_information: Mais informações
       set_color: Escolher Cor
       logout: Terminar sessão
       recover: Recuperar
-      reset_default_layout: Repor Layout por Omissão
       upload_folder: Carregar Pasta
-      return_dashboard: Voltar ao painél
       go_to_file: Ir para ficheiro
-      set_default_layout: Escolher como Layout por Omissão
       upload_files: Carregar Ficheiros
-      exit_layout: Sair do modo de layout
       adjusted: Ajustado
       forgot_password: Esqueceu-se da sua palavra passe?
       refresh: Actualizar
@@ -194,11 +154,9 @@ app:
       filter: Filtrar
       refresh_metadata: Actualizar Metadados
       thumbnail_size: Tamanho da miniatura
-      job_queue: Fila de Trabalhos
       select_columns: Seleccionar colunas
       abort: Abortar
       multiply: Multiplicar
-      snooze: Suspender
       reset_stats: Redefinir estatísticas
       copy: Copiar
       copied: Copiado
@@ -315,7 +273,6 @@ app:
       error:
         arrayofnums: Apenas números
         exists: Já existe
-        invalid_url: URL inválido
         max: Max. %{max}
         min: Min. %{min}
         min_or_0: Min %{min} ou 0
@@ -349,24 +306,16 @@ app:
         status: Estado
         total_duration: Duração total
     title:
-      add_printer: Adicionar impressora
       bedmesh: Nivelamento cama
       bedmesh_controls: Controlos de malha de mesa
       camera: Camera | Cameras
-      config_files: Ficheiros configuração
       configure: Configurar
       console: Consola
       endstops: Fins de curso
-      fans_outputs: Ventoinhas e saídas
       history: Histórico trabalhos
-      home: Painel
       jobs: Trabalhos
-      limits: Limites impressora
-      macros: Macros
-      runout_sensors: Sensores filamento
       settings: Definições
       stats: Estatísticas da impressora
-      temperature: Temperatura
       tool: Ferramentas
       tune: Afinação
     tooltip:
@@ -374,22 +323,10 @@ app:
       reload_klipper: Recarrega a configuração do klipper.
       reload_restart_klipper: Recarrega a configuração do klipper e reinicia os MCUs.
       restart_klipper: Reinicia o serviço do sistema klipper.
-  printer:
-    state:
-      busy: Ocupada
-      complete: Completo
-      idle: Inativo
-      loading: A carregar
-      paused: Pausada
-      printing: A imprimir
-      ready: Preparada
-      standby: Standby
   setting:
     btn:
       add_camera: Adicionar Camera
-      add_thermal_preset: Adicionar predefinição
       reset: Reset
-      select_theme: Selecionar tema
     camera_type_options:
       mjpegadaptive: MJPEG Adaptativo
       mjpegstream: MJPEG Stream
@@ -400,45 +337,13 @@ app:
       camera_flip_x: Virar horizontal
       camera_flip_y: Virar vertical
       camera_stream_type: Tipo stream
-      dark_mode: Modo escuro
-      default_extrude_length: Comprimento de extrusão padrão
-      default_extrude_speed: Velocidade de extrusão padrão
-      default_toolhead_move_length: Comprimento de movimento do toolhead padrão
-      default_toolhead_xy_speed: Velocidade XY do toolhead padrão
-      default_toolhead_z_speed: Velocidade Z do toolhead padrão
       enable: Habilitar
       enable_notifications: Ativar notificações
       fps_target: Frames por segundo
-      gcode_coords: Usar Coordenadas GCode
-      invert_x_control: Inverter controlo X
-      invert_y_control: Inverter controlo Y
-      invert_z_control: Inverter controlo Z
-      language: Mostrar Linguagem
-      primary_color: Cor principal
-      printer_name: Nome impressora
       reset: Redefinir as configurações
-      thermal_preset_name: Nome predefinição
-      z_adjust_values: Ajustar valores Z
-    timer_options:
-      duration: Só duração
-      filament: Estimativas filamento
-      file: Estimativa do ficheiro
-      slicer: Slicer
     title:
       camera: Camera | Cameras
-      general: Geral
       macros: Macros
-      theme: Tema
-      thermal_presets: Pré-ajustes térmicos
-      tool: Ferramentas
-    tooltip:
-      gcode_coords: Usar a posição GCode em vez da posição da toolhead no painel
-  socket:
-    msg:
-      connecting: A conectar ao moonraker...
-      no_connection: >-
-        Sem coneção ao moonraker. Por favor verifique o estado do moonraker e /
-        ou faça atualizar.
   tool:
     btn:
       home_x: X
@@ -471,26 +376,15 @@ app:
   gcode:
     label:
       show_previous_layer: Mostrar camada anterior
-      layers: Camadas
       show_extrusions: Apresentar extrusões
       show_retractions: Mostrar retracções
       parsing_file: Analizando ficheiro
       follow_progress: Seguir progresso
       exclude_object: Excluir Objecto
       show_moves: Mostrar movimentos
-      layer: Camada
-      current_layer_height: Altura da Camada Actual
       show_current_layer: Apresentar camada actual
       show_next_layer: Mostrar camada seguinte
       show_parts: Mostrar partes
-    btn:
-      load_current_file: Carregar ficheiro actual
-    overlay:
-      drag_file_load: <strong>Arraste</strong> um ficheiro de gcode para aqui para
-        carregar
     msg:
       confirm: O ficheiro "%{filename}" tem %{size}, o que pode ser bastante intensivo
         para o seu sistema. Tem a certeza?
-  sensors:
-    title:
-      sensors: Sensores

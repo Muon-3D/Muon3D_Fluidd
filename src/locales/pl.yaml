@@ -22,16 +22,6 @@ app:
       load: Wczytaj profil
       save: Zapisuje skalibrowany profil do pliku printer.cfg
       copy_image: Skopiuj obraz siatki stołu
-  chart:
-    label:
-      current: Aktualnie
-      item: Nazwa
-      power: Moc
-      rate_of_change: Zmiana
-      target: Docelowo
-    tooltip:
-      help: Przytrzymaj <kbd>Shift</kbd>, aby powiększyć.<br />Kliknij nazwę, aby
-        przełączyć na wykresie.<br />Kliknij na moc, aby przełączyć na wykresie.
   console:
     label:
       auto_scroll: Auto. przewijanie
@@ -45,20 +35,10 @@ app:
         />Używaj <kbd>&uarr;</kbd> i <kbd>&darr;</kbd> dla historii poleceń
   endpoint:
     error:
-      cant_connect: Coś poszło nie tak i fluidd nie może dotrzeć do celu. Czy to na
-        pewno prawidłowy adres?
       cors_error: zablokowane przez politykę CORS
       cors_note: Może to oznaczać konieczność modyfikacji konfiguracji moonrakera.
         Zapoznaj się z dokumentacją dotyczącą konfiguracji wielu drukarek <a href="%{url}"
         target="_blank">tutaj</a>
-    hint:
-      add_printer: Np. http://fluiddpi.local
-    msg:
-      trouble: Masz problem? <a href="%{url}" target="_blank">Sprawdź tutaj</a>, aby
-        uzyskać więcej informacji.
-    tooltip:
-      endpoint_examples: Wprowadź adres API.<br />Przykład:<br /><blockquote>fluidd.local,
-        https://192.168.1.150</blockquote>
   endstop:
     label:
       open: OTWARTY
@@ -77,7 +57,6 @@ app:
       dir_name: Nazwa katalogu
       disk_usage: Użycie dysku
       diskinfo: Informacje o dysku
-      downloaded: Pobrane
       transfer_rate: Szybkość transferu
       uploaded: Wysłano
       view_section_documentation: Zobacz dokumentację "%{section}"
@@ -89,7 +68,6 @@ app:
       add_dir: Dodaj katalog
       add_file: Dodaj plik
       command_palette: Panel poleceń
-      download_file: Odbieranie pliku
       duplicate_dir: Duplikuj katalog
       duplicate_file: Duplikuj plik
       go_to_file: Idź do pliku
@@ -226,7 +204,6 @@ app:
       add_file: Dodaj plik
       add_printer: Dodaj drukarkę
       add_to_queue: Dodaj do kolejki
-      adjust_layout: Dostosuj układ pulpitu
       adjusted: Korekta
       all: Wszystkie
       auth_unsure: Nie wiesz, dlaczego to widzisz?
@@ -239,26 +216,21 @@ app:
       download: Pobierz
       duplicate: Duplikuj
       edit: Edytuj
-      exit_layout: Wyjdź z trybu edycji
       extrude: Wytłaczaj
       filter: Filtr
       clear_profile: Wyczyść profil
       close: Zamknij
-      heaters_off: Wyłącz grzałki
-      job_queue: Kolejka
       load_all: Wczytaj wszystko
       go_to_file: Idź do pliku
       forgot_password: Nie pamiętasz hasła?
       remove_all: Usuń wszystko
       logout: Wyloguj
       login: Zaloguj
-      more_information: Więcej informacji
       retract: Wycofaj
       save_as: Zapisz jako
       preheat: Rozgrzej
       pause: Wstrzymaj
       preview_gcode: Podgląd G-Code
-      presets: Presety
       save_config_and_restart: Zapisz konfigurację i restartuj
       rename: Zmień nazwę
       reprint: Drukuj ponownie
@@ -268,23 +240,15 @@ app:
       remove: Usuń
       print: Drukuj
       reload: Przeładuj
-      reset_layout: Przywróć na domyślny układ
       restart_firmware: Restart Firmware
       reset_file: Wyczyść plik
-      reset_default_layout: Resetuj domyślny układ
-      restart_service: Restart %{service}
       restart_service_klipper: Restart Klippera
       resume: Wznów
-      return_dashboard: Wróć do pulpitu sterowania
       save: Zapisz
       save_restart: Zapisz i restartuj
-      restart_service_moonraker: Restartuj Moonraker
       send: Wyślij
       set_color: Ustaw kolor
-      set_default_layout: Ustaw jako domyślny układ
       shutdown: Wyłącz
-      snooze: Drzemka
-      socket_reconnect: Połącz ponownie
       select_columns: Wybierz kolumny
       upload_files: Wgraj pliki
       upload_folder: Wgraj folder
@@ -292,32 +256,21 @@ app:
       view: Wyświetl
       reset_stats: Resetuj statystyki
       upload: Wgraj
-      socket_refresh: Wymuś odświeżenie
       thumbnail_size: Rozmiar miniatur
       quad_gantry_level: QGL
       refresh_metadata: Odśwież metadane
       multiply: Powiel
       retry: Ponów
     title:
-      home: Ekran główny
       camera: Kamera | Kamery
       tool: Narzędzie
       console: Konsola
-      temperature: Termika
-      retract: Retrakcja z Firmware
-      limits: Limity drukarki
-      macros: Makra
-      fans_outputs: Wentylatory i wyjścia
-      add_printer: Dodaj drukarkę
       endstops: Krańcówki
       bedmesh_controls: Kontrola siatki stołu
       bedmesh: Siatka stołu
-      config_files: Pliki konfiguracyjne
       jobs: Zadania
-      other_files: Inne pliki
       history: Historia
       gcode_preview: Podgląd G-Code
-      runout_sensors: Czujniki braku filamentu
       tune: Strojenie
       configure: Konfiguracja
       diagnostics: Diagnostyka
@@ -329,7 +282,6 @@ app:
       settings: Ustawienia
       rollover_logs: Resetuj logi
       system: System
-      pending_configuration_changes: Oczekujące zmiany konfiguracji
       stats: Statystyki drukarki
       system_overview: Informacje o systemie
       timelapse: Timelapse
@@ -341,7 +293,6 @@ app:
       wrong_password: Niestety, coś poszło nie tak. Czy hasło jest prawidłowe?
       pending_configuration_sections_deleted: Następujące sekcje zostały oznaczone
         do usunięcia
-      welcome_back: Witaj ponownie.<br>Zaloguj się, aby pozostać w kontakcie z drukarką.
       bed_screws_adjust: Kliknij przycisk <b>Korekta</b>, jeśli konieczna jest znaczna
         korekta bieżącej śruby; w przeciwnym razie kliknij przycisk <b>Akceptuj</b>,
         aby kontynuować.
@@ -351,7 +302,6 @@ app:
         exists: Już istnieje
         credentials: Nieprawidłowe dane logowania
         invalid_number: Nieprawidłowy numer
-        invalid_url: Nieprawidłowy adres URL
         invalid_expression: Nieprawidłowe wyrażenie
         arrayofnums: Tylko liczby
         password_username: Nie można dopasować nazwy użytkownika
@@ -416,24 +366,16 @@ app:
     tooltip:
       estop: Awaryjny stop
       managed_by_moonraker: Zarządzane przez konfigurację moonrakera
-      notifications: Powiadomienia
       reload_klipper: Przeładuj konfigurację klippera.
       reload_restart_klipper: Przeładowuje konfigurację klippera i restartuje MCU.
       restart_klipper: Restartuje usługę systemową klipper.
       run_collector: Uruchom kolektor
       browse_metrics: Przeglądaj dostępne metryki
       rollover_logs: Resetuj logi
-      file_browser_configuration_help: Skopiuj pliki i foldery do Plików Konfiguracyjnych
-        przeciągając je stąd i upuszczając je tam
-      file_browser_help: Przeciągnij i upuść pliki lub foldery z poza przeglądarki
-        aby przesłać je tutaj<br>Przenieś pliki i foldery przeciągając je i upuszczając
-        do podfolderów lub ".."
   gcode:
     label:
-      current_layer_height: Aktualna wysokość warstwy
       exclude_object: Wyklucz obiekt
       follow_progress: Śledź postęp
-      layer: Warstwa
       show_extrusions: Pokaż ekstruzje
       show_moves: Pokaż ruchy
       show_next_layer: Pokaż następną warstwę
@@ -441,16 +383,11 @@ app:
       show_previous_layer: Pokaż poprzednią warstwę
       show_retractions: Pokaż retrakcje
       parsing_file: Analizowanie pliku
-      layers: Warstwy
       show_current_layer: Pokaż aktualną warstwę
       parsed: Przeanalizowano
-    btn:
-      load_current_file: Wczytaj aktualny plik
     msg:
       confirm: Plik "%{filename}" ma rozmiar %{size}, może to wymagać dużej ilości
         zasobów w systemie. Czy na pewno?
-    overlay:
-      drag_file_load: <strong>Przeciągnij</strong> plik G-Code tutaj, aby go wczytać
   tool:
     btn:
       home_all: Wszystkie
@@ -468,7 +405,6 @@ app:
       select_tool: Wybierz narzędzie %{tool}
     title:
       bed_screws_adjust: Regulacja śrub stołu
-      manual_probe: Sonda ręczna
       screws_tilt_adjust: Regulacja pochylenia śrubami
     label:
       stats_active_extruder: <span class="secondary--text">Aktywna konfiguracja ekstrudera
@@ -486,67 +422,29 @@ app:
   setting:
     title:
       camera: Kamera | Kamery
-      console: Konsola
       macros: Makra
-      tool: Narzędzie
       authentication: Uwierzytelnienie
-      file_editor: Edytor plików
       gcode_preview: Podgląd G-Code
-      general: Ogólne
-      theme: Motyw
-      thermal_presets: Presety termiczne
-      file_browser: Przeglądarka plików
     label:
-      confirm_on_save_config_and_restart: Sprawdź oczekujące zmiany konfiguracji przed
-        zapisaniem i ponownym uruchomieniem
-      show_save_config_and_restart: Przycisk „Zapisz konfigurację i restartuj” w górnym
-        pasku nawigacyjnym
       name: Nazwa
-      printer_name: Nazwa drukarki
-      thermal_preset_name: Nazwa presetu
-      show_rate_of_change: Pokaż tempo zmian temperatury
-      show_relative_humidity: Pokaż względną wilgotność
-      show_barometric_pressure: Pokaż ciśnienie barometryczne
-      show_gas_resistance: Pokaż opór gazu
-      show_upload_and_print: Pokaż przycisk „Wgraj i drukuj” w górnym pasku nawigacyjnym
       optional: Opcjonalne
-      save_and_restore_view_state: Zapisz i przywróć stan widoku
-      thermal_preset_gcode: G-Code
-      toolhead_move_distances: Wartości odległości głowicy
       height: Wysokość
-      to_browser_session_storage: Do lokalnej pamięci sesji przeglądarki
-      show_manual_probe_dialog_automatically: Pokazuj okno ręcznej sondy automatycznie
       all_off: Wszystkie wył
       axes: Osie
       aspect_ratio: Współczynnik proporcji
       aspect_ratio_format: '[szerokość : wysokość]'
-      auto_edit_extensions: Rozszerzenia obsługiwane przez edytor plików
-      auto_follow_on_file_load: Automatyczne śledź postępy podczas ładowania pliku
-      auto_load_on_print_start: Automatyczne ładuj plik przy rozpoczęciu drukowania
-      auto_load_mobile_on_print_start: Automatyczne załaduj plik na urządzeniach mobilnych
       all_on: Wszystkie wł
-      move_line_width: Szerokość linii ruchu
       camera_flip_x: Odwróć w poziomie
       camera_flip_y: Odwróć w pionie
       camera_fullscreen_action:
         title: Pełnoekranowe działanie
         embed: Osadzone
         rawstream: Surowy strumień
-      confirm_on_power_device_change: Wymagaj potwierdzenia zmian zasilania urządzenia
-      confirm_dirty_editor_close: Wymagaj potwierdzenia podczas zamykania edytora
-        z niezapisanymi zmianami
-      default_toolhead_move_length: Domyślna długość ruchu głowicy narzędziowej
       enable_notifications: Włącz powiadomienia
-      filter: Filtr | Filtry
       camera_rotate_by: Obróć o
       camera_stream_type: Typ strumienia
       card: Karta
       collector: Kolektor
-      confirm_on_estop: Wymagaj potwierdzenia zatrzymania awaryjnego
-      invert_x_control: Odwróć sterowanie X
-      invert_y_control: Odwróć sterowanie Y
-      invert_z_control: Odwróć sterowanie Z
-      language: Język
       last_result: Ostatni wynik
       left_y: Lewa oś Y
       line_color: Kolor linii
@@ -556,63 +454,22 @@ app:
       metrics: Metryki
       never: Nigdy
       none: Brak
-      power_toggle_in_top_nav: Przełącznik zasilania w górnym pasku nawigacyjnym
-      primary_color: Główny kolor
       reset: Resetuj ustawienia
-      retraction_icon_size: Rozmiar ikony retrakcji
       right_y: Prawa oś Y
-      contains: Zawiera
-      dark_mode: Tryb ciemny
       dashed: Przerywany
-      default_extrude_length: Domyślna długość ekstruzji
-      default_extrude_speed: Domyślna prędkość ekstruzji
-      default_min_layer_height: Domyślna minimalna wysokość warstwy
-      default_toolhead_xy_speed: Domyślna prędkość XY głowicy narzędziowej
-      default_toolhead_z_speed: Domyślna prędkość Z głowicy narzędziowej
       dotted: W kropki
-      draw_background: Rysuj tło
       enable: Włącz
-      enable_diagnostics: Włącz diagnostykę
-      expression: Wyrażenie
-      extrusion_line_width: Szerokość linii ekstruzji
-      flip_horizontal: Odwrócenie w poziomie
-      flip_vertical: Odwrócenie w pionie
       fill_color: Kolor wypełnienia
       fill_opacity: Krycie wypełnienia
       fps_target: Docelowe kl./s
       fps_idle_target: Docelowe kl./s, gdy nie ustawiono ostrości
-      gcode_coords: Użyj współrzędnych G-Code
       icon: Ikona
-      show_animations: Pokaż animacje
-      show_code_lens: Pokaż odnośniki do dokumentacji
       show_legend: Pokaż legendę
       solid: Stały
-      starts_with: Zaczyna się od
-      theme_preset: Preset społeczności
       title: Tytuł
-      type: Typ
       unit: Jednostka
-      date_format: Format daty
-      time_format: Format czasu
-      text_sort_order: Kolejność sortowania tekstu
-      force_move_toggle_warning: Wymagaj potwierdzenia podczas aktywacji FORCE_MOVE
-      show_bed_screws_adjust_dialog_automatically: Pokazuj okno korekcji śrub stołu
-        automatycznie
-      to_browser_local_storage: Do lokalnej pamięci przeglądarki
-      z_adjust_values: Wartości korekcji Z
       camera_url_stream: Adres URL strumienia wideo kamery
       camera_url_snapshot: Adres URL migawki kamery
-      toolhead_control_style: Styl sterowania głowicą narzędziową
-      toolhead_xy_move_distances: Wartości odległości XY głowicy narzędziowej
-      toolhead_z_move_distances: Wartości odległości Z głowicy narzędziowej
-      show_chart: Pokaż wykres
-      sections_to_ignore_pending_configuration_changes: Sekcje do ignorowania oczekujących
-        zmian konfiguracji
-      show_screws_tilt_adjust_dialog_automatically: Automatycznie wyświetl okno "Regulacja
-        pochylenia śrubami"
-      draw_origin: Rysuj początek
-      enable_xy_homing: Włącz bazowanie XY
-      show_logo_on_background: Pokaż logo w tle
     camera_type_options:
       mjpegstream: Strumień MJPEG
       mjpegadaptive: Adaptacyjny MJPEG
@@ -622,55 +479,15 @@ app:
       iframe: Strona HTTP
       webrtc_go2rtc: WebRTC (go2rtc)
     btn:
-      add_thermal_preset: Dodaj preset
       add_user: Dodaj użytkownika
       reset: Resetuj
-      select_theme: Wybierz kolor
       add_metric: Dodaj metrykę
       add_camera: Dodaj kamerę
-      add_category: Dodaj kategorię
-      add_filter: Dodaj filtr
-    tooltip:
-      diagnostics_performance: '[BETA] Rejestrowanie informacji diagnostycznych może
-        mieć wpływ na wydajność'
-      gcode_coords: Użyj pozycji G-Code zamiast pozycji głowicy narzędzia na pulpicie
-        nawigacyjnym
-      show_manual_probe_dialog_automatically: Automatycznie wyświetla pomocnicze okno,
-        gdy uruchomione jest ręczne sondowanie
-      show_bed_screws_adjust_dialog_automatically: Automatycznie wyświetla pomocnicze
-        okno, gdy uruchomione jest narzędzie BED_SCREWS_ADJUST
-      show_screws_tilt_adjust_dialog_automatically: Automatycznie wyświetla okno pomocnicze,
-        jeśli uruchomione jest narzędzie SCREWS_TILT_CALCULATE
-      theme_disclaimer: Motywy te zawierają nazwy marek i logotypy, które są własnością
-        intelektualną ich właścicieli.<br> Włączenie tych nazw i logo odbywa się za
-        zgodą marek.<br> Należy jednak pamiętać, że te motywy nie są oficjalnie utrzymywane
-        przez odpowiednie marki.<br> Wszelkie problemy lub zapytania związane z tematami
-        należy kierować do zespołu Fluidd.<br> Używanie nazw marek i logo służy wyłącznie
-        celom dekoracyjnym i estetycznym i nie jest sugerowane żadne oficjalne powiązanie
-        z markami ani ich poparcie.
     camera_rotate_options:
       '90': 90°
       '180': 180°
       '270': 270°
       none: Brak
-    timer_options:
-      duration: Tylko czas trwania
-      filament: Oszacowanie filamentu
-      file: Oszacowanie pliku
-      slicer: Slicer
-  printer:
-    state:
-      busy: Zajęta
-      loading: Wczytywanie
-      ready: Gotowa
-      idle: Bezczynna
-      cancelled: Anulowano
-      complete: Ukończono
-      paused: Wstrzymano
-      standby: Stan gotowości
-      printing: Drukowanie
-    title:
-      printer_status: Status drukarki
   system_info:
     label:
       distribution_codename: Nazwa kodowa
@@ -704,8 +521,6 @@ app:
       system_memory: Użycie RAMu
   history:
     msg:
-      confirm: Czy na pewno? Spowoduje to wyczyszczenie całej historii i statystyk
-        drukarki
       confirm_jobs: Czy na pewno? Spowoduje to wyczyszczenie wszystkich zadań.
       confirm_stats: Czy na pewno? Spowoduje to wyczyszczenie wszystkich statystyk.
   job_queue:
@@ -746,10 +561,6 @@ app:
       finished: Aktualizacje ukończone
       updating: Aktualizowanie...
     title: Aktualizacje
-  socket:
-    msg:
-      no_connection: Brak połączenia z moonraker. Sprawdź jego status i/lub odśwież.
-      connecting: Łączenie z moonraker...
   timelapse:
     title:
       timelapse_settings: Ustawienia timelapse
@@ -759,24 +570,8 @@ app:
       enable: Włączony
       auto_render: Renderuj automatycznie
       duplicatelastframe: Duplikuj ostatnie klatki
-      fw_retract: Użyj retrakcji z firmware
-      gcode_verbose: Szczegółowy G-Code
-      mode: Tryb
-      mode_layermacro: Makro warstwy
-      mode_hyperlapse: Hiperlapse
-      hyperlapse_cycle: Cykl hiperlapse
       output_framerate: Wyjściowe kl./s
-      park_retract_distance: Dystans retrakcji parkowania
-      park_retract_speed: Szybkość retrakcji parkowania
-      park_extrude_distance: Dystans ekstruzji parkowania
-      park_extrude_speed: Szybkość ekstruzji parkowania
-      parkhead: Parkowanie głowicy
-      park_time: Czas parkowania
-      park_travel_speed: Szybkość ruchu jałowego parkowania
-      park_custom_pos_x: Pozycja X parkowania
-      park_custom_pos_y: Pozycja Y parkowania
       crf: Stały współczynnik tempa
-      park_custom_pos_dz: Pozycja parkowania skoku Z
       parkpos:
         label: Pozycja parkowania
         custom: Niestandardowa
@@ -789,7 +584,6 @@ app:
         y_only: Przesuń tylko Y
       previewimage: Generuj miniaturę
       saveframes: Zapisz klatki
-      stream_delay_compensation: Kompensacja opóźnienia
       targetlength: Docelowa długość
       variable_fps: Zmienne kl./s
       variable_fps_min: Minimalna ilość kl./s
@@ -800,7 +594,6 @@ app:
     error:
       newframe: Błąd wykonania klatki timelapse
     label:
-      frames: '%{frames} klatka | %{frames} klatek'
       length: 'Szacowana długość: %{length}'
       frame: Klatka | Klatki
   spoolman:
@@ -859,6 +652,3 @@ app:
         wystarczającej ilości filamentu do zakończenia drukowania
       warn_on_filament_type_mismatch: Pokaż ostrzeżenie, gdy typ filamentu wybrany
         w slicerze i filamentu na szpuli nie jest zgodny
-  sensors:
-    title:
-      sensors: Czujniki

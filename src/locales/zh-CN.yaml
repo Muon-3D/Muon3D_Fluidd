@@ -19,15 +19,6 @@ app:
       delete: 删除配置
       load: 加载配置
       save: 将校准的配置文件应用于 printer.cfg
-  chart:
-    label:
-      current: 当前值
-      item: 名称
-      power: 功率
-      target: 目标值
-      rate_of_change: 变化值
-    tooltip:
-      help: 按住 Shift 键可缩放图表。<br />单击一个项目名称或功率可在图表中切换显示。
   console:
     label:
       auto_scroll: 自动滚动
@@ -37,19 +28,10 @@ app:
       command: 按 'tab' 自动补全命令，按 '↑↓' 键获取历史命令，输入 'help' 获取命令帮助
   endpoint:
     error:
-      cant_connect: 出了点问题，Fluidd 无法连接目标。你确定这是正确的设备地址？
       cors_error: 被 CORS 政策阻止，请查看 Moonraker 帮助
       cors_note: >-
         这可能意味着您需要修改 Moonraker 配置。请参阅有关多打印机设置的<a href=\"%{url}\"
         target=\"_blank\">文档</a>
-    hint:
-      add_printer: 例如：http://fluiddpi.local
-    msg:
-      trouble: 遇到麻烦？<a href="%{url}" target="_blank">点击此处</a> 查看更多信息。
-    tooltip:
-      endpoint_examples: >-
-        输入您的 Moonraker API 地址。<br />例如：<br/><blockquote>http://fluidd.local,
-        http://192.168.1.150</blockquote>
   endstop:
     label:
       open: 未触发
@@ -67,7 +49,6 @@ app:
       dir_name: 目录名称
       disk_usage: 磁盘使用率
       diskinfo: 磁盘信息
-      downloaded: 下载完成
       file_name: 文件名
       transfer_rate: 传输速率
       uploaded: 上传完成
@@ -81,7 +62,6 @@ app:
       add_dir: 新建目录
       add_file: 新建文件
       command_palette: 命令面板
-      download_file: 下载文件
       duplicate_dir: 重复目录
       duplicate_file: 重复文件
       go_to_file: 转到文件
@@ -96,14 +76,9 @@ app:
       moonraker_config: 'https://moonraker.readthedocs.io/en/latest/configuration/#%{hash}'
       moonraker_telegram_bot_config: 'https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}'
   gcode:
-    btn:
-      load_current_file: 载入当前文件
     label:
-      current_layer_height: 当前层高
       exclude_object: 排除对象
       follow_progress: 跟随打印进度
-      layer: 当前层数
-      layers: 总层数
       parsed: 已解析
       show_current_layer: 显示当前层
       show_extrusions: 显示已打印部分
@@ -124,7 +99,6 @@ app:
       add_file: 新建文件
       add_printer: 添加打印机
       add_to_queue: 添加到队列
-      adjust_layout: 调整仪表板布局
       adjusted: 调整
       all: 全部
       auth_unsure: 不确定为什么会看到这个？
@@ -138,20 +112,15 @@ app:
       download: 下载
       duplicate: 复制
       edit: 编辑
-      exit_layout: 退出修改模式
       extrude: 挤出
       filter: 过滤
       forgot_password: 忘记密码？
       go_to_file: 转到文件
-      heaters_off: 停止加热
-      job_queue: 任务队列
       load_all: 全部加载
       login: 登录
       logout: 退出
-      more_information: 更多信息
       pause: 暂停
       preheat: 预热
-      presets: 预设
       preview_gcode: 预览 Gcode
       print: 打印
       quad_gantry_level: 龙门架调平
@@ -164,15 +133,10 @@ app:
       rename: 重命名
       reprint: 重新打印
       reset_file: 重置文件
-      reset_layout: 重置布局
-      reset_default_layout: 重置默认布局
       restart_firmware: 重启Firmware
-      restart_service: '重启 %{service}'
       restart_service_klipper: 重启Klipper
-      restart_service_moonraker: 重启Moonraker
       resume: 恢复
       retract: 回抽
-      return_dashboard: 返回到仪表板
       save: 保存
       save_as: 另存为
       save_restart: 保存并重启
@@ -180,11 +144,7 @@ app:
       select_columns: 选择列
       send: 发送
       set_color: 设置颜色
-      set_default_layout: 设置为默认布局
       shutdown: 关闭
-      snooze: 打盹
-      socket_reconnect: 重新连接
-      socket_refresh: 强制刷新
       thumbnail_size: 缩略图尺寸
       upload: 上传
       upload_files: 上传文件
@@ -303,7 +263,6 @@ app:
       password_changed: 密码已更改
       wrong_password: 密码错误
       bed_screws_adjust: 如果需要对当前螺钉进行重大调整，请单击<b>调整</b>；否则，请单击<b>接受</b>继续。
-      welcome_back: 欢迎回来。<br>在下面登录以与您的打印机保持联系。
       offline_ready: Fluidd 现在可以离线工作了。
       needs_refresh: 有新内容可用，请单击 <b>重新加载</b> 按钮进行更新。
       pending_configuration_sections_deleted: 以下部分标记为删除
@@ -314,7 +273,6 @@ app:
         credentials: 无效证书
         exists: 用户已存在
         invalid_number: 无效数字
-        invalid_url: 无效的URL地址
         invalid_expression: 无效表达
         max: '最大 %{max}'
         min: '最小 %{min}'
@@ -366,36 +324,25 @@ app:
         total_duration: 总耗时
     title:
       add_chart: 添加图表
-      add_printer: 添加打印机
       bedmesh: 热床网格补偿
       bedmesh_controls: 热床网格控制
       camera: 摄像头
-      config_files: 配置文件
       configure: 配置
       console: 控制台
       diagnostics: 诊断
       edit_chart: 编辑图表
       endstops: 限位开关
-      fans_outputs: 风扇和输出
       gcode_preview: Gcode 预览
       history: 任务历史
-      home: 仪表板
       jobs: 任务列表
       job_queue: 任务队列
-      limits: 打印机限制
-      macros: 宏
       metrics_explorer: 指标浏览器
       not_found: 404未找到
-      other_files: 其他文件（日志、文档及参考配置）
-      pending_configuration_changes: 挂起的配置更改
-      retract: 固件回抽
       rollover_logs: 滚动日志
-      runout_sensors: 断料检测传感器
       settings: 设置
       stats: 打印任务统计
       system: 系统
       system_overview: 系统信息
-      temperature: 温度
       timelapse: 延时
       tool: 移动控制
       tune: 调整
@@ -403,7 +350,6 @@ app:
       browse_metrics: 浏览可用指标
       estop: 紧急停止
       managed_by_moonraker: 由您的 moonraker 配置进行管理
-      notifications: 通知
       reload_klipper: 重新载入 Klipper 配置文件
       reload_restart_klipper: 重新载入 Klipper 配置并重启 MCU
       restart_klipper: 重启 Klipper 服务
@@ -411,33 +357,17 @@ app:
       rollover_logs: 滚动日志
   history:
     msg:
-      confirm: 这将清除所有历史记录和打印机统计数据！是否确认？
       confirm_jobs: 这将清除所有工作！是否确认？
       confirm_stats: 这将清除所有统计资料！是否确认？
   job_queue:
     msg:
       confirm: 这将清除整个打印机队列！是否确认？
-  printer:
-    state:
-      busy: 处理中
-      cancelled: 已取消
-      complete: 完成
-      idle: 空闲
-      loading: 加载中
-      paused: 已暂停
-      printing: 打印中
-      ready: 就绪
-      standby: 待机
   setting:
     btn:
       add_camera: 添加摄像头
-      add_category: 添加分类
-      add_filter: 添加过滤器
       add_metric: 添加指标
-      add_thermal_preset: 添加预设
       add_user: 添加用户
       reset: 重置
-      select_theme: 选择颜色
     camera_type_options:
       mjpegadaptive: MJPEG 自适应
       mjpegstream: MJPEG 视频流
@@ -454,10 +384,6 @@ app:
       all_on: 全部启用
       aspect_ratio: 纵横比
       aspect_ratio_format: '[宽：高]'
-      auto_edit_extensions: 自动进入编辑模式的文件类型
-      auto_follow_on_file_load: 加载文件时自动跟踪进度
-      auto_load_on_print_start: 打印开始时自动加载文件
-      auto_load_mobile_on_print_start: 在移动设备上自动加载文件
       axes: 轴
       camera_flip_x: 水平翻转
       camera_flip_y: 垂直翻转
@@ -469,40 +395,16 @@ app:
       camera_stream_type: 视频流类型
       card: 卡片
       collector: 收集器
-      confirm_on_estop: 紧急停止时是否需要确认
-      confirm_on_power_device_change: 改变设备开关状态时需要确认
-      confirm_on_save_config_and_restart: 在保存并重新启动之前查看挂起的配置更改
-      confirm_dirty_editor_close: 编辑器有未保存的更改时需要确认
-      contains: 包含字符
-      dark_mode: 深色模式
       dashed: 虚线
-      default_extrude_length: 默认挤出距离
-      default_extrude_speed: 默认挤出速度
-      default_min_layer_height: 默认最小层高度
-      default_toolhead_move_length: 默认打印头移动距离
-      default_toolhead_xy_speed: 默认 XY 轴移动速度
-      default_toolhead_z_speed: 默认 Z 轴移动速度
       dotted: 点线
-      draw_background: 显示背景
       enable: 启用
-      enable_diagnostics: 开启诊断
       enable_notifications: 更新通知
-      expression: 表达式
-      extrusion_line_width: 挤出线宽
-      flip_horizontal: 水平翻转
-      flip_vertical: 垂直翻转
       fill_color: 填充颜色
       fill_opacity: 填充不透明度
-      filter: 过滤器列表
       fps_target: FPS
       fps_idle_target: 未对焦时 FPS
       height: 高度
-      gcode_coords: 使用 GCode 坐标
       icon: 图标
-      invert_x_control: 反转X轴控制
-      invert_y_control: 反转Y轴控制
-      invert_z_control: 反转Z轴控制
-      language: 显示语言
       last_result: 最后的结果
       left_y: 左 Y 轴
       line_color: 线条颜色
@@ -510,70 +412,21 @@ app:
       min: 最小
       max: 最大
       metrics: 指标
-      move_line_width: 移动线宽
       name: 名称
       never: 从不
       none: 无
       optional: 选项
-      power_toggle_in_top_nav: 顶部导航中的电源切换
-      primary_color: 主色调
-      printer_name: 打印机名称
       reset: 重置设定
-      retraction_icon_size: 回抽图标大小
       right_y: 右 Y 轴
-      save_and_restore_view_state: 保存并恢复视图状态
-      show_animations: 显示动画
-      show_barometric_pressure: 显示气压
-      show_code_lens: 代码信息指示器
-      show_gas_resistance: 显示气体阻力
       show_legend: 显示图例
-      show_rate_of_change: 显示温度变化值
-      show_relative_humidity: 显示相对湿度
-      show_save_config_and_restart: 顶部导航中的保存配置并重启按钮
-      show_upload_and_print: 在顶部导航栏中显示“上传和打印”按钮
       solid: 实线
-      starts_with: 起始字符
-      theme_preset: 预设主题
-      thermal_preset_gcode: GCode
-      thermal_preset_name: 预设名称
       title: 标题
-      to_browser_local_storage: 浏览本地存储
-      to_browser_session_storage: 对浏览器会话存储
-      toolhead_move_distances: 挤出头移动距离预设值
-      type: 类型
       unit: 单位
-      z_adjust_values: Z轴偏移量
-      date_format: 日期格式
-      time_format: 时间格式
-      text_sort_order: 文本排序
-      force_move_toggle_warning: 强制移动时是否需要确认
-      show_manual_probe_dialog_automatically: 自动显示手动探测对话框
-      show_bed_screws_adjust_dialog_automatically: 自动显示“调整床螺钉”对话框
-    timer_options:
-      duration: 仅显示已用时间
-      filament: 通过耗材用量估算
-      file: 通过文件进度估算
-      slicer: 使用切片文件的时间
     title:
       authentication: 安全认证
-      console: 控制台
       camera: 摄像头
-      file_editor: 文本编辑器
       gcode_preview: GCode 预览
-      general: 常规
       macros: 宏
-      theme: 主题
-      thermal_presets: 温度预设
-      tool: 移动控制
-    tooltip:
-      diagnostics_performance: '[BETA] 记录诊断信息可能会影响性能'
-      gcode_coords: 使用 GCode 坐标位置而不是仪表板上的打印头坐标位置
-      show_manual_probe_dialog_automatically: 运行手动探测工具时自动显示帮助对话框
-      show_bed_screws_adjust_dialog_automatically: 如果运行BED_SCREWS_ADJUST工具，自动显示帮助对话框
-  socket:
-    msg:
-      connecting: 正在连接至 Moonraker ...
-      no_connection: 没有连接 Moonraker。请检查 Moonraker 的状态和/或刷新以重试。
   system_info:
     label:
       capacity: 容量
@@ -612,7 +465,6 @@ app:
       home_all: 全部归位
     title:
       bed_screws_adjust: 床螺钉调整
-      manual_probe: 手动探测
     tooltip:
       absolute_positioning: 绝对位置
       extruder_disabled: '挤出机操作已被禁用，低于 min_extrude_temp 设置的最低温度 (%{min}<small>°C</small>)'
@@ -663,7 +515,6 @@ app:
     error:
       newframe: 拍摄延时帧时出错
     label:
-      frames: '%{frames} 帧 | %{frames} 帧'
       length: '预计长度：%{length}'
       frame: 框架
     title:
@@ -675,23 +526,7 @@ app:
       auto_render: 自动渲染
       crf: 常数因子
       duplicatelastframe: 重复最后一帧
-      fw_retract: 使用固件撤回
-      gcode_verbose: 详细的 Gcode
-      mode: 模式
-      mode_layermacro: 图层宏
-      mode_hyperlapse: 延时摄影
-      hyperlapse_cycle: 延时循环
       output_framerate: 输出帧率
-      park_retract_distance: 停靠时的回抽距离
-      park_retract_speed: 停靠时的回抽速度
-      park_extrude_distance: 停靠时的挤出长度
-      park_extrude_speed: 停靠时的挤出速度
-      parkhead: 停靠打印头
-      park_time: 停靠时长
-      park_travel_speed: 停靠时的移动速度
-      park_custom_pos_x: 停靠位置 X
-      park_custom_pos_y: 停靠位置 Y
-      park_custom_pos_dz: 停靠位置 Z-Hop
       parkpos:
         label: 停靠位置
         custom: 自定义
@@ -704,7 +539,6 @@ app:
         y_only: 仅移动Y
       previewimage: 生成缩略图
       saveframes: 保存帧
-      stream_delay_compensation: 延迟补偿
       targetlength: 目标长度
       variable_fps: 可变帧率
       variable_fps_min: 最小帧率

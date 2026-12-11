@@ -25,17 +25,6 @@ app:
       load: Charger le profil
       save: Enregistrer le profil calibré dans 'printer.cfg'
       copy_image: Copier l'image du bed mesh
-  chart:
-    label:
-      current: Courant
-      item: Élément
-      power: Puissance
-      target: Cible
-      rate_of_change: Changement
-    tooltip:
-      help: >-
-        Maintenez <kbd>Shift</kbd> pour zoomer.<br />Cliquez sur un élément pour l'afficher
-        .<br />Cliquez sur une puissance pour l'afficher .
   console:
     label:
       auto_scroll: Scroll auto
@@ -50,23 +39,11 @@ app:
         />Utiliser <kbd>&uarr;</kbd> et <kbd>&darr;</kbd> pour l'historique
   endpoint:
     error:
-      cant_connect: >-
-        Une erreur s'est produite et fluidd ne peut pas communiquer . Êtes-vous
-        sûr(e) qu'il s'agisse de la bonne adresse ?
       cors_error: blocké par la configuration CORS
       cors_note: >-
         Cela peut signifier que vous devez modifier la configuration de votre moonraker.
         Veuillez consulter la documentation sur les configurations multi-imprimantes
         <a href="%{url}" target="_blank">ici</a>
-    hint:
-      add_printer: 'Ex : http://fluiddpi.local'
-    msg:
-      trouble: >-
-        Un souci ? <a href="%{url}" target="_blank">Cliquez ici</a> pour plus d'informations.
-    tooltip:
-      endpoint_examples: >-
-        Saissizez l'URL de l'API .<br />Par exemple;<br
-        /><blockquote>http://fluidd.local, http://192.168.1.150</blockquote>
   endstop:
     label:
       open: OUVERT
@@ -87,7 +64,6 @@ app:
       dir_name: Nom du dossier
       disk_usage: Utilisation du disque
       diskinfo: Informations sur le disque
-      downloaded: Téléchargé
       file_name: Nom du fichier
       transfer_rate: Vitesse de transfert
       uploaded: Téléchargé
@@ -98,7 +74,6 @@ app:
     title:
       add_dir: Ajouter un dossier
       add_file: Créer un fichier
-      download_file: Téléchargement en cours
       rename_dir: Renommer le dossier
       rename_file: Renommer le fichier
       upload_file: Upload en cours
@@ -123,13 +98,8 @@ app:
       drag_files_folders_upload: <strong>Glisser</strong> les fichiers et les dossiers
         ici pour les télécharger
   gcode:
-    btn:
-      load_current_file: Charger le fichier actuel
     label:
-      current_layer_height: Hauteur de couche actuelle
       follow_progress: Suivre la progression
-      layer: Couche
-      layers: Couches
       parsed: Analysé
       show_extrusions: Afficher les extrusions
       show_moves: Afficher les déplacements
@@ -144,15 +114,12 @@ app:
       confirm: >-
         Le fichier "%{filename}" est de %{size}, ce qui peut être coûteux en ressources
         pour votre système. En êtes-vous certain ?
-    overlay:
-      drag_file_load: <strong>Glisser</strong> un fichier gcode ici pour le charger
   general:
     btn:
       add: Ajouter
       add_dir: Ajouter un dossier
       add_file: Créer un fichier
       add_printer: Ajouter une imprimante
-      adjust_layout: Ajuster la disposition du tableau de bord
       all: Tout
       calibrate: Calibrer
       cancel: Annuler
@@ -161,14 +128,10 @@ app:
       config_reference: Référence de configuration
       download: Télécharger
       edit: Editer
-      exit_layout: Quitter le mode de mise en page
       extrude: Extruder
-      heaters_off: Tout éteindre
       load_all: Tout charger
-      more_information: Plus d'informations
       pause: Pause
       preheat: Préchauffe
-      presets: Préréglage
       preview_gcode: Prévisualiser le Gcode
       quad_gantry_level: QGL
       reboot: Redémarrer
@@ -178,11 +141,8 @@ app:
       rename: Renommer
       reprint: Imprimer à nouveau
       reset_file: Réinitialiser le fichier
-      reset_layout: Remettre la disposition à zéro
       restart_firmware: Redémarrer le firmware
-      restart_service: Redémarrer %{service}
       restart_service_klipper: Redémarrer Klipper
-      restart_service_moonraker: Redémarrer Moonraker
       resume: Reprendre
       retract: Rétracter
       save: Enregistrer
@@ -191,11 +151,9 @@ app:
       send: Envoyer
       set_color: Définir la couleur
       shutdown: Éteindre
-      socket_refresh: Forcer le rafraichissement
       upload: Uploaded
       upload_print: Uploaded & imprimer
       view: Voir
-      socket_reconnect: Se reconnecter
       add_to_queue: Ajouter à la file d'attente
       login: Connexion
       reload: Recharger
@@ -212,21 +170,16 @@ app:
       print: Imprimer
       adjusted: Ajusté
       forgot_password: Vous avez oublié votre mot de passe ?
-      job_queue: File d'attente
       logout: Déconnexion
-      snooze: Snooze
       thumbnail_size: Taille des vignettes
       upload_files: Téléversement de fichiers
       duplicate: Duplicata
-      set_default_layout: Définir en mise en page par défaut
       multiply: Multiplier
       abort: Abandonner
       accept: Accepter
       go_to_file: Aller au fichier
       recover: Récupérer
       refresh_metadata: Actualiser les métadonnées
-      reset_default_layout: Réinitialisation de la présentation par défaut
-      return_dashboard: Retour au tableau de bord
       upload_folder: Téléversement du dossier
     error:
       app_setup_link: >-
@@ -359,8 +312,6 @@ app:
       needs_refresh: Nouveau contenu disponible, veuillez cliquer sur le bouton <b>Recharger</b>
         pour mettre à jour.
       rolledover_logs: "Les journaux d'application suivants ont été transférés : %{applications}"
-      welcome_back: Bienvenue. <br>Connectez-vous ci-dessous pour rester en communication
-        avec votre imprimante.
       offline_ready: Fluidd est maintenant prêt à travailler hors ligne.
       fluidd_settings_restore_failed: Échec de la restauration des paramètres Fluidd !
       not_valid_fluidd_backup_file: Fichier de sauvegarde Fluidd non valide !
@@ -369,7 +320,6 @@ app:
       error:
         arrayofnums: Nombres uniquement
         exists: Existe déja
-        invalid_url: URL invalide
         max: Max %{max}
         min: Min %{min}
         min_or_0: Min %{min} ou 0
@@ -434,28 +384,19 @@ app:
         nozzle_diameter: Diamètre de la buse
         time_added: Temps ajouté
     title:
-      add_printer: Ajouter une imprimante
       bedmesh: Maille du lit
       bedmesh_controls: Options du Bed Mesh
       camera: Webcam
-      config_files: Fichiers de configuration
       configure: Configuration
       console: Console
       endstops: Fin de course
-      fans_outputs: Ventilateur & sorties
       gcode_preview: Prévisualisation du Gcode
       history: Historique des impressions
-      home: Tableau de bord
       jobs: Fichiers
-      limits: Limites de l'imprimante
-      macros: Macros
-      retract: Rétractation Firmware
-      runout_sensors: Capteurs de filament
       settings: Paramètres
       stats: Statistiques de l'imprimante
       system: Système
       system_overview: Information système
-      temperature: Température
       tool: Outil
       tune: Réglages
       add_chart: Ajouter un graphique
@@ -466,8 +407,6 @@ app:
       job_queue: File d'attente
       timelapse: Timelapse
       metrics_explorer: Explorateur de métriques
-      other_files: Autres fichiers
-      pending_configuration_changes: Attente de changements de configuration en cours
     tooltip:
       estop: Arrêt d'urgence
       reload_klipper: Recharge la configuration Klipper.
@@ -477,27 +416,9 @@ app:
       browse_metrics: Consulter les indicateurs disponibles
       rollover_logs: Rotation des logs
       managed_by_moonraker: Géré par la configuration de votre Moonraker
-      notifications: Notifications
       run_collector: Exécuter le collecteur
-      file_browser_configuration_help: Copiez les fichiers et les dossiers dans les
-        fichiers de configuration en les faisant glisser d'ici et en les déposant
-        là
-      file_browser_help: Glisser-déposer des fichiers ou des dossiers depuis l'extérieur
-        du navigateur pour les téléverser ici<br>Déplacer des fichiers et des dossiers
-        en les glissant-déposant dans des sous-dossiers ou ".."
   printer:
-    state:
-      busy: Occupée
-      complete: Terminé
-      idle: Inactif
-      loading: Chargement
-      paused: En pause
-      printing: Impression en cours
-      ready: Prêt
-      standby: Stand-by
-      cancelled: Annulé
     title:
-      printer_status: État de l'imprimante
       stepper_driver_overheating: Le moteur pas à pas '%{name}' surchauffe
     url:
       stepper_driver_overheating: '%{klipperDomain}/TMC_Drivers.html#tmc-reports-error-ot1overtemperror'
@@ -506,15 +427,9 @@ app:
   setting:
     btn:
       add_camera: Ajouter une caméra
-      add_thermal_preset: Ajouter un pré-réglage
       add_user: Ajouter un utilisateur
       reset: RAZ
-      select_theme: Sélectionner le thème
-      add_category: Ajouter une catégorie
-      add_filter: Ajouter un filtre
       add_metric: Ajouter un indicateur
-      backup: Sauvegarde
-      restore: Restaurer
     camera_type_options:
       mjpegadaptive: MJPEG Adaptive
       mjpegstream: Flux MJPEG
@@ -530,187 +445,55 @@ app:
       camera_flip_x: Retourner horizontalement
       camera_flip_y: Retourner verticalement
       camera_stream_type: Type de flux
-      confirm_on_estop: Demander une confirmation en cas d'arrêt d'urgence
-      dark_mode: Mode sombre
-      default_extrude_length: Longueur d'extrusion par défaut
-      default_extrude_speed: Vitesse d'extrusion par défaut
-      default_toolhead_move_length: Longueur de déplacement par défaut de la tête
-        d'outil
-      default_toolhead_xy_speed: Vitesse XY de la tête d'outil par défaut
-      default_toolhead_z_speed: Vitesse Z de la tête d'outil par défaut
-      draw_background: Afficher le fond d'écran
       enable: Activer
       enable_notifications: Activer les notifications
-      extrusion_line_width: Largeur de ligne d'extrusion
-      flip_horizontal: Retourner horizontalement
-      flip_vertical: Retourner verticalement
       fps_target: Nombre d'images par seconde
-      gcode_coords: Utiliser les coordonnées GCode
-      invert_x_control: Inverser les contrôles en X
-      invert_y_control: Inverser les contrôles en Y
-      invert_z_control: Inverser les contrôles en Z
-      language: Langue d'affichage
-      move_line_width: Largeur de ligne de déplacement
-      primary_color: Couleur primaire
-      printer_name: Nom de l'imprimante
       reset: Remettre à zéro
-      retraction_icon_size: Taille de l'icone de rétractation
-      show_animations: Afficher les animations
-      theme_preset: Préréglage communautaire
-      thermal_preset_name: Nom du pré-réglage
-      z_adjust_values: Valeurs de Z Adjust
-      thermal_preset_gcode: GCode
-      print_eta_calculation: Imprimer le calcul de l'ETA
-      print_in_progress_layout: Afficher la progression
-      print_progress_calculation: Afficher le calcul de la progression
-      show_manual_probe_dialog_automatically: Afficher automatiquement la boîte de
-        dialogue pour la Sonde manuelle
-      show_barometric_pressure: Afficher la pression barométrique
       camera_fullscreen_action:
         title: Action plein écran
         embed: Embarquer
         rawstream: Flux brut
       collector: Collecteur
-      contains: Contient
       dashed: En pointillés
       metrics: Indicateurs
       name: Nom
-      show_save_config_and_restart: Bouton "Sauvegarder la configuration et redémarrer"
-        dans la barre de navigation supérieure
-      auto_load_mobile_on_print_start: Chargement automatique des fichiers sur les
-        appareils mobiles
-      confirm_on_power_device_change: Demander une confirmation pour le changement
-        d'état de l'alimentation de l'appareil
-      confirm_on_save_config_and_restart: Examiner les modifications de configuration
-        en cours avant l'enregistrement et le redémarrage
-      enable_diagnostics: Activer les diagnostics
-      filter: Filtre | Filtres
       height: Hauteur
       icon: Icône
-      keyboard_shortcuts: Raccourcis clavier
-      show_chart: Afficher le graphique
-      show_code_lens: Montrer CodeLens
       show_legend: Afficher la légende
-      show_upload_and_print: Afficher le bouton de téléversement et d'impression dans
-        la barre de navigation supérieure
-      toolhead_move_distances: Valeurs de distance de la tête d'outil
-      show_gas_resistance: Montrer la résistance au gaz
-      sections_to_ignore_pending_configuration_changes: Sections ignorant les changements
-        de configuration en attente
-      show_rate_of_change: Afficher le taux de variation de la température
-      show_relative_humidity: Afficher l'humidité relative
       solid: Solide
-      toolhead_control_style: Style de contrôle de la tête d'outil
-      starts_with: Commence par
-      toolhead_z_move_distances: Valeurs de la distance Z de la tête d'outil
-      date_format: Format de la date
-      time_format: Format de l'heure
-      default_min_layer_height: Hauteur minimale de la couche par défaut
       dotted: Pointillés
       title: Titre
-      text_sort_order: Ordre de tri du texte
-      type: Type
       unit: Unité
-      show_bed_screws_adjust_dialog_automatically: Afficher la boîte de dialogue Ajustement
-        automatique des vis de lit
-      show_logo_on_background: Afficher le logo sur l'arrière-plan
-      to_browser_local_storage: Pour le stockage local du navigateur
-      to_browser_session_storage: Stockage de la session du navigateur
       optional: En option
       last_result: Dernier résultat
       line_color: Couleur de la ligne
       min: Minimum
       max: Maximum
       axes: Axes
-      enable_xy_homing: Activer le Homing XY
       aspect_ratio: Ratio d'aspect
       aspect_ratio_format: '[width : height]'
-      auto_edit_extensions: Extensions à ouvrir automatiquement en mode édition
-      auto_follow_on_file_load: Suivi automatique de la progression du chargement
-        des fichiers
-      auto_load_on_print_start: Chargement automatique du fichier au démarrage de
-        l'impression
       camera_rotate_by: Rotation par
       camera_url_stream: URL du flux de la caméra
-      draw_origin: Dessiner l'origine
-      confirm_dirty_editor_close: Demander confirmation avant fermeture de l'éditeur
-        avec changements non sauvegardés
-      expression: Expression
       fill_opacity: Opacité du remplissage
-      hide_single_part_bounding_box: Masquer la boîte englobante de la pièce lors
-        de l'impression d'une seule pièce
       fill_color: Couleur de remplissage
       fps_idle_target: FPS Cible sans mise au point
       left_y: Axe Y gauche
       line_style: Style de ligne
       never: Jamais
       none: Aucun
-      power_toggle_in_top_nav: Bouton d'allumage dans la navigation supérieure
       right_y: Axe Y droit
-      save_and_restore_view_state: Sauvegarder et restaurer l'état de la vue
-      show_screws_tilt_adjust_dialog_automatically: Afficher automatiquement la boîte
-        de dialogue des Vis pour le Réglage de l'inclinaison
-      toolhead_xy_move_distances: Valeurs de la distance XY de la tête d'outil
-      force_move_toggle_warning: Confirmation obligatoire lors de l'activation de
-        FORCE_MOVE
       camera_url_snapshot: URL de l'instatané de la caméra
       card: Carte
-      fluidd_settings_in_moonraker_db: Paramètres Fluidd dans la base de données Moonraker
-    timer_options:
-      duration: Durée uniquement
-      filament: Filament
-      file: Fichier
-      slicer: Slicer
-      slicer_m73: Slicer (M73)
-      absolute_file_position: Position absolue du fichier
-      relative_file_position: Position relative du fichier
     title:
       authentication: Authentification
       camera: Webcam
       gcode_preview: Prévisualiser le Gcode
-      general: Général
       macros: Macros
-      theme: Thème
-      thermal_presets: Pré-réglages de température
-      tool: Outil
-      file_editor: Éditeur de fichiers
-      console: Console
-      file_browser: Navigateur de fichiers
-    tooltip:
-      gcode_coords: >-
-        Utiliser la posistion GCode au lieu de la position de l'outil sur le
-        tableau de bord
-      average_calculation: Si plusieurs options sont sélectionnées, une moyenne sera
-        calculée
-      show_manual_probe_dialog_automatically: Affiche automatiquement la boîte de
-        dialogue d'aide si l'on exécute une sonde manuelle
-      show_screws_tilt_adjust_dialog_automatically: Affiche automatiquement un dialogue
-        d'aide si l'outil SCREWS_TILT_CALCULATE est exécuté
-      theme_disclaimer: Ces thèmes comportent des noms de marques et des logos qui
-        sont la propriété intellectuelle de leurs propriétaires respectifs.<br> L'inclusion
-        de ces noms et logos est faite avec la permission des marques.<br> Cependant,
-        veuillez noter que ces thèmes ne sont pas officiellement maintenus par les
-        marques respectives.<br> Tous les problèmes ou demandes liés aux thèmes doivent
-        être adressés à l'équipe Fluidd.<br> L'utilisation des noms de marques et
-        des logos est uniquement à des fins décoratives et esthétiques, et aucune
-        association officielle avec ou l'approbation par les marques n'est implicite.
-      keyboard_shortcuts: "[BETA] Activer et appuyer sur '?' pour afficher la liste
-        des raccourcis clavier disponibles"
-      diagnostics_performance: "[BETA] L'enregistrement des informations de diagnostic
-        peut avoir un impact sur les performances"
-      show_bed_screws_adjust_dialog_automatically: Affiche automatiquement une boîte
-        de dialogue d'aide si l'outil BED_SCREWS_ADJUST est en cours d'exécution
     camera_rotate_options:
       '90': 90°
       none: Aucun
       '180': 180°
       '270': 270°
-  socket:
-    msg:
-      connecting: Connexion à Moonraker ...
-      no_connection: >-
-        Pas de connection à Moonraker . Vérifiez l'état de Moonraker et / ou
-        rafraichissez .
   system_info:
     label:
       capacity: Capacité
@@ -776,7 +559,6 @@ app:
       select_tool: Sélectionner l'outil %{tool}
     title:
       bed_screws_adjust: Ajuste les vis du lit
-      manual_probe: Sonde manuelle
       screws_tilt_adjust: Vis Réglage de l'inclinaison
     label:
       stats_volumetric_flow: Extrudant à %{extrudeSpeed} mm/s<span class="secondary--text">,
@@ -895,14 +677,9 @@ app:
   history:
     msg:
       confirm_jobs: Êtes-vous sûr ? Cette opération effacera tous les jobs.
-      confirm: Êtes-vous sûr ? Cela effacera tout l'historique et les statistiques
-        de l'imprimante
       confirm_stats: Êtes-vous sûr ? Cela effacera toutes les statistiques.
   timelapse:
     setting:
-      park_retract_distance: Distance de rétractation du mode Park
-      park_time: Temps du mode Park
-      parkhead: Parquer la tête d'impression
       parkpos:
         center: Centre
         front_right: Avant Droit
@@ -913,29 +690,15 @@ app:
         custom: Personnalisé
         front_left: Avant Gauche
         back_right: Arrière Droit
-      mode_hyperlapse: Hyperlapse
-      park_travel_speed: Vitesse pour ce mettre en mode Park
       targetlength: Longeur cible
       variable_fps_min: Fréquence de rafraichissement minimale
-      park_custom_pos_x: Position du mode Park en X
-      park_custom_pos_dz: Position du Z-Hop pour le mode Park
-      fw_retract: Utiliser la rétractation du micrologiciel
       previewimage: Générer une miniature
       saveframes: Sauvegardes les images
       enable: Activé
       crf: Facteur de taux constant
       duplicatelastframe: Duplication des dernières images
-      gcode_verbose: GCode détaillé
-      park_extrude_distance: Distance d'extrusion du mode Park
-      park_extrude_speed: Vitesse d'extrusion du mode Park
-      mode: Mode
-      mode_layermacro: Macro de couche
-      hyperlapse_cycle: Cycle Hyperlapse
       output_framerate: Fréquence de sortie
       auto_render: Rendu automatique
-      park_retract_speed: Vitesse de rétraction du mode Park
-      park_custom_pos_y: Position du mode Park en Y
-      stream_delay_compensation: Délai de la compensation
       variable_fps: FPS variable
       variable_fps_max: Fréquence de rafraichissement maximale
     title:
@@ -944,29 +707,12 @@ app:
       render_settings: Paramètres de rendu
     label:
       frame: Image | Images
-      frames: Image %{frames} | %{frames} images
       length: 'Longueur estimée : %{length}'
     error:
       newframe: Erreur lors de la prise d'une image timelapse
     btn:
       save_frames: Sauvegarder les prise de vues
       render: Rendu
-  sensors:
-    title:
-      sensors: Capteurs
-  keyboard_shortcuts:
-    label:
-      tool: Outil
-      actions: Actions
-      cancel: Annuler
-      emergency_stop: Arrêt d'urgence
-      home_all: Origine tout axe
-      navigation: Navigation
-      open_keyboard_shortcut_help: Ouvrir l'aide sur les raccourcis clavier
-      pause: Pause
-      printing: Impression
-    title:
-      keyboard_shortcuts: Raccourcis clavier
   job_queue:
     msg:
       confirm: Êtes-vous sûr ? Cela effacera toute la file d'attente de l'imprimante

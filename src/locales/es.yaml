@@ -23,18 +23,6 @@ app:
       load: Cargar el perfil
       save: Guarda el perfil de calibracion en el archivo printer.cfg
       copy_image: Copiar imagen de la malla de cama
-  chart:
-    label:
-      current: Tª
-      item: Nombre
-      power: Potencia
-      rate_of_change: Cambio
-      target: Objetivo
-    tooltip:
-      help: >-
-        Mantenga presionada la tecla <kbd>Mayús</kbd> para hacer zoom. <br /> Haga
-        clic en un elemento para mostrarlo. <br /> Haga clic en una potencia para
-        mostrarla.
   console:
     label:
       auto_scroll: Scroll automático
@@ -49,24 +37,11 @@ app:
         />Utiliza <kbd>&uarr;</kbd> y <kbd>&darr;</kbd> para el historial
   endpoint:
     error:
-      cant_connect: >-
-        Se ha producido un error y Fluidd no puede comunicarse con el destino.
-        ¿Está seguro de que la dirección es correcta?
       cors_error: bloqueado por la configuración de CORS
       cors_note: >-
         Esto puede indicar que necesita modificar su configuración de Moonraker.
         Consulte la documentación sobre las configuraciones con varias
         impresoras <a href="%{url}" target="_blank">aquí</a>.
-    hint:
-      add_printer: 'Ex., http://fluiddpi.local'
-    msg:
-      trouble: >-
-        ¿Tienes problemas? <a href="%{url}" target="_blank">Haga clic aquí</a>
-        para más información.
-    tooltip:
-      endpoint_examples: >-
-        Ingrese la URL de la API. <br />Por ejemplo:<br
-        /><blockquote>fluidd.local, https://192.168.1.150</blockquote>
   endstop:
     label:
       open: ABIERTO
@@ -86,7 +61,6 @@ app:
       dir_name: Nombre de la carpeta
       disk_usage: Uso del disco
       diskinfo: Información del disco
-      downloaded: Descargado
       file_name: Nombre del archivo
       transfer_rate: Tasa de transferencia
       uploaded: Subido
@@ -97,7 +71,6 @@ app:
     title:
       add_dir: Agregar una carpeta
       add_file: Agregar un archivo
-      download_file: Recuperando el archivo
       rename_dir: Cambiar el nombre de la carpeta
       rename_file: Cambiar el nombre del archivo
       upload_file: Subiendo archivo | Subiendo archivos
@@ -119,14 +92,9 @@ app:
       drag_files_folders_upload: <strong>Arrastrar</strong> archivos y carpetas aqui
         para subir
   gcode:
-    btn:
-      load_current_file: Cargar archivo actual
     label:
-      current_layer_height: Altura de capa actual
       exclude_object: Excluir objeto
       follow_progress: Seguir el progreso
-      layer: Capa
-      layers: Capas
       parsed: Analizado
       parsing_file: Procesando archivo
       show_current_layer: Mostrar capa actual
@@ -140,8 +108,6 @@ app:
       confirm: >-
         El archivo "%{filename}" pesa %{size}. Esto podría usar muchos recursos
         de su sistema. ¿Está seguro?
-    overlay:
-      drag_file_load: <strong>Arrastra</strong> un archivo gcode aqui para cargar
   general:
     btn:
       abort: Abortar
@@ -150,7 +116,6 @@ app:
       add_dir: Añadir una carpeta
       add_file: Añadir un archivo
       add_printer: Añadir una impresora
-      adjust_layout: Ajustar la disposición del tablero
       adjusted: Ajustado
       all: Todo
       auth_unsure: No está seguro de porqué vé esto?
@@ -163,13 +128,10 @@ app:
       edit: Editar
       extrude: Extrudir
       forgot_password: Olvido su contraseña?
-      heaters_off: Apagar calentadores
       load_all: Cargar todos
       login: Ingresar
-      more_information: Más información
       pause: Pausa
       preheat: Precalentar
-      presets: Preajustes
       preview_gcode: Previsualizar Gcode
       quad_gantry_level: QGL
       reboot: Reiniciar
@@ -179,12 +141,9 @@ app:
       rename: Renombrar
       reprint: Reimprimir
       reset_file: Despejar archivo
-      reset_layout: Restablecer la disposición
       reset_stats: Restablecer Estadísticas
       restart_firmware: Reiniciar firmware
-      restart_service: 'Reinciar %{service}'
       restart_service_klipper: Reiniciar Klipper
-      restart_service_moonraker: Reiniciar Moonraker
       resume: Retomar
       retract: Retraer
       save: Guardar
@@ -194,9 +153,6 @@ app:
       send: Enviar
       set_color: Elegir color
       shutdown: Apagar
-      snooze: Posponer
-      socket_reconnect: Reconectar
-      socket_refresh: Forzar actualización
       upload: Subir
       upload_print: Subir e imprimir
       view: Ver
@@ -209,14 +165,11 @@ app:
       reload: Recargar
       copied: Copiado
       copy: Copiar
-      exit_layout: Salir del modo diseño
-      job_queue: Cola de trabajo
       logout: Cerrar sesión
       print: Imprimir
       retry: Reintentar
       filter: Filtro
       recover: Recuperar
-      reset_default_layout: Restaurar diseño predeterminado
     error:
       app_setup_link: >-
         Las instrucciones de instalación de Fluidd están disponibles <a
@@ -332,7 +285,6 @@ app:
         credentials: Credenciales inválidas
         exists: Ya existe
         invalid_number: Número inválido
-        invalid_url: URL no válida
         max: 'Máx. %{max}'
         min: 'Mín. %{min}'
         min_or_0: 'Mín. %{min} o 0'
@@ -369,55 +321,31 @@ app:
         total_duration: Duración total
     title:
       add_chart: Agregar gráfico
-      add_printer: Añadir impresora
       bedmesh: Malla de la cama
       bedmesh_controls: Controles de la malla de la cama
       camera: Cámara | Cámaras
-      config_files: Archivos de configuración
       configure: Configuración
       console: Consola
       endstops: Endstops
-      fans_outputs: Ventiladores y salidas
       gcode_preview: Previsualización de Gcode
       history: Historial
-      home: Inicio
       jobs: Tareas
-      limits: Límites de la impresora
-      macros: Macros
-      other_files: Otros Archivos
-      retract: Retracción por firmware
-      runout_sensors: Sensores de filamento
       settings: Opciones
       stats: Estatísticas de la impresora
       system: Sistema
       system_overview: Información del sistema
-      temperature: Térmicas
       tool: Herramienta
       tune: Calibrar
     tooltip:
       estop: Parada de Emergencia
-      notifications: Notificaciones
       reload_klipper: Recarga la configuración de Klipper.
       reload_restart_klipper: Recarga la configuración de Klipper y reinicia los MCUs.
       restart_klipper: Reinicia el servicio de sistema de Klipper.
-  printer:
-    state:
-      busy: Ocupada
-      cancelled: Cancelado
-      complete: Completado
-      idle: Inactiva
-      loading: Cargando
-      paused: Pausada
-      printing: Imprimiendo
-      ready: Lista
-      standby: Stand-by
   setting:
     btn:
       add_camera: Añadir cámara
-      add_thermal_preset: Añadir preajuste
       add_user: Añadir usuario
       reset: Resetear
-      select_theme: Seleccionar tema
     camera_type_options:
       mjpegadaptive: MJPEG Adaptative
       mjpegstream: MJPEG Stream
@@ -429,78 +357,24 @@ app:
       camera_flip_x: Voltear horizontalmente
       camera_flip_y: Voltear verticalmente
       camera_stream_type: Tipo de stream
-      confirm_on_estop: Requerir confirmación para la Parada de Emergencia
-      confirm_on_power_device_change: Requiere confirmar cambios de alimentación
-      dark_mode: Modo oscuro
-      default_extrude_length: Longitud de extrusión por defecto
-      default_extrude_speed: Velocidad de extrusión por defecto
-      default_toolhead_move_length: Longitud de movimiento por defecto del cabezal
-      default_toolhead_xy_speed: Velocidad XY por defecto del cabezal
-      default_toolhead_z_speed: Velocidad Z por defecto del cabezal
-      draw_background: Dibujar fondo
       enable: Activar
       enable_notifications: Activar notificaciones
-      extrusion_line_width: Ancho de línea de la extrusión
-      flip_horizontal: Volteo horizontal
-      flip_vertical: Volteo vertical
       fps_target: Objetivo de FPS
-      gcode_coords: Usar Coordenadas GCode
-      invert_x_control: Invertir control X
-      invert_y_control: Invertir control Y
-      invert_z_control: Invertir control Z
-      language: Idioma
       max: Máximo
       metrics: Métricas
       min: Mínimo
-      move_line_width: Ancho de línea del movimiento
       name: Nombre
       none: Ninguno
       optional: Opcional
-      primary_color: Color principal
-      printer_name: Nombre de la impresora
       reset: Restablecer opciones
-      retraction_icon_size: Tamaño del icono de retracción
-      show_animations: Mostrar animaciones
-      show_bed_screws_adjust_dialog_automatically: Mostrar diálogo de ajuste de tornillos
-        de cama automáticamente
-      show_rate_of_change: Mostrar tasa de cambio de temperatura
       solid: Sólido
-      starts_with: Comienza con
-      theme_preset: Preajustes de la comunidad
-      thermal_preset_gcode: GCode
-      thermal_preset_name: Nombre del preajuste
       title: Título
-      toolhead_move_distances: Valores de distancia de la herramienta
-      type: Tipo
       unit: Unidad
-      z_adjust_values: Valores de ajuste de Z
-      show_logo_on_background: Mostrar logotipo en el fondo
-    timer_options:
-      duration: Solo duración
-      filament: Estimación por filamento
-      file: Estimación por archivo
-      slicer: Slicer
     title:
       authentication: Autentificación
       camera: Cámara | Cámaras
-      console: Consola
-      file_editor: Editor de Archivos
       gcode_preview: Previsualización de Gcode
-      general: General
       macros: Macros
-      theme: Tema
-      thermal_presets: Preajustes térmicos
-      tool: Herramienta
-    tooltip:
-      gcode_coords: >-
-        Usar la posición del GCode en lugar de la posición del cabezal en el
-        tablero
-  socket:
-    msg:
-      connecting: Conectando con Moonraker...
-      no_connection: >-
-        No hay conexión con Moonraker. Compruebe el estado de Moonraker y/o
-        actualice la página.
   system_info:
     label:
       capacity: Capacidad
