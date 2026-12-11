@@ -22,14 +22,6 @@
         :offline="offline || noAccess"
         :eager="eager"
       />
-      <div
-        v-if="progress !== null"
-        class="hcard__progress"
-        data-tid="hanging-progress"
-        :style="{ '--hcard-progress': progress / 100 }"
-      >
-        <span>{{ progress }}%</span>
-      </div>
       <timer-pill
         v-if="secondsLeft !== null"
         class="hcard__timer"
@@ -39,11 +31,6 @@
         @description="description = $event"
       />
     </div>
-    <route-icons
-      class="hcard__routes"
-      :facts="facts"
-      :printer-key="tile.key"
-    />
     <div class="hcard__meta">
       <div class="hcard__title">
         <h3 :title="tile.name">
@@ -89,6 +76,11 @@
           :title="`from ${tile.sharedBy}`"
         >from {{ tile.sharedBy }}</span>
       </div>
+      <route-icons
+        class="hcard__routes"
+        :facts="facts"
+        :printer-key="tile.key"
+      />
     </div>
     <span
       v-if="secondsLeft !== null"
@@ -431,10 +423,6 @@ export default class HomeCard extends Vue {
     return this.printing ? this.tile.job?.secondsLeft ?? null : null
   }
 
-  get progress () {
-    return this.printing ? this.tile.job?.progress ?? null : null
-  }
-
   get connecting () {
     return this.busy || (!this.offline && !this.noAccess && ['connecting', 'reconnecting'].includes(this.tile.state))
   }
@@ -519,24 +507,6 @@ export default class HomeCard extends Vue {
     background: var(--m3d-surface-2);
   }
 
-  .hcard__progress {
-    position: absolute;
-    inset: 0 auto auto 22px;
-    width: 2px;
-    height: calc((100% - 34px) * var(--hcard-progress));
-    background: currentColor;
-    color: var(--m3d-accent);
-
-    span {
-      position: absolute;
-      top: 100%;
-      font: 600 12px var(--m3d-font-mono);
-      font-variant-numeric: tabular-nums;
-    }
-  }
-
-  .hcard--paused .hcard__progress { color: var(--m3d-warning); }
-
   .hcard__timer {
     position: absolute;
     top: 12px;
@@ -544,15 +514,12 @@ export default class HomeCard extends Vue {
     transition: right var(--m3d-motion-fast) var(--m3d-ease-standard);
   }
 
-  .hcard__routes {
-    position: relative;
-    left: 14px;
-    margin-top: -38px;
-    vertical-align: top;
-    pointer-events: none;
+  .hcard__meta .hcard__routes {
+    display: flex;
+    width: fit-content;
+    margin-top: 6px;
   }
 
-  .hcard__routes :deep(.route-tooltip-anchor) { pointer-events: auto; }
   .hcard__routes :deep(.route-ic) {
     min-width: 24px;
     min-height: 24px;
