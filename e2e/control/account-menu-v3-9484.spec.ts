@@ -229,3 +229,22 @@ test.describe('no Library links in Control', () => {
     await expect(page).toHaveURL(/\/library/)
   })
 })
+
+test.describe('the account menu on a printer\'s own page', () => {
+  test.use({ signedIn: true })
+
+  test('the Theme pill is there: Light keeps the menu open, ticked, and the page goes light', async ({ page }) => {
+    await visit(page, '/account')
+    await visible(page, 'account').click()
+    const pill = page.getByTestId('menu-theme')
+    await expect(pill).toBeVisible()
+    await expect(page.getByTestId('account-card')).toHaveCount(0)
+    await page.getByTestId('menu-theme-dark').click()
+    await expect(page.locator('.v-application')).toHaveClass(/theme--dark/)
+    await page.getByTestId('menu-theme-light').click()
+    await expect(pill).toBeVisible()
+    await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('menu-theme-light')).toBeFocused()
+    await expect(page.locator('.v-application')).toHaveClass(/theme--light/)
+  })
+})
