@@ -29,11 +29,11 @@ function mountMenu (state = 'printing', value = true, signedIn = true) {
   })
 }
 
-describe('HomeCardMenu for a viewer share (KAN-9761)', () => {
+describe('HomeCardMenu for a cloud entry without operator or owner role (KAN-9761, KAN-9770)', () => {
   it('renders no Pause or Stop item', async () => {
     const wrapper = mount(HomeCardMenu, {
       attachTo: fixture.lastElementChild as HTMLElement,
-      propsData: { name: 'Studio M1', value: true, opener, context: { kind: 'shared', state: 'printing', signedIn: true, viewer: true } }
+      propsData: { name: 'Studio M1', value: true, opener, context: { kind: 'shared', state: 'printing', signedIn: true, controlBlocked: true } }
     })
     try {
       await wrapper.vm.$nextTick()

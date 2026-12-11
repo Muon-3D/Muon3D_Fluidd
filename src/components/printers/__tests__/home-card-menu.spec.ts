@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { homeCardMenuRows, isViewerShare, type HomeCardMenuContext } from '../home-card-menu'
+import { canControlCloud, cloudControlBlocked, homeCardMenuRows, type HomeCardMenuContext } from '../home-card-menu'
 
 const context: HomeCardMenuContext = { kind: 'own', state: 'printing', signedIn: true }
 const rowsFor = (overrides: Partial<HomeCardMenuContext> = {}) => homeCardMenuRows({ ...context, ...overrides })
@@ -22,27 +22,52 @@ const printActions = [
   ['offline', { id: 'start', icon: 'play', label: 'Start', disabled: true }]
 ] as const
 
-describe('a printer shared to watch only (KAN-9761)', () => {
-  it.each(['printing', 'paused'] as const)('has no Pause, Resume or Stop on a %s viewer share, and keeps Open, Move and Details', state => {
-    const got = ids({ kind: 'shared', state, viewer: true })
-    for (const id of ['pause', 'resume', 'stop']) expect(got).not.toContain(id)
-    expect(got).toEqual(expect.arrayContaining(['open', 'move', 'details']))
-  })
+describe('the card menu control gate is an allow-list for cloud entries (KAN-9761, KAN-9770)', () => {
+  const blocked = (role: string | null | undefined) => cloudControlBlocked({ role })
 
   it.each([
-    ['an operator share', { kind: 'shared', viewer: false }],
-    ['a share with no viewer flag', { kind: 'shared' }],
-    ['an owned printer', { kind: 'own', viewer: false }]
-  ] as const)('keeps Pause and Stop on %s', (_name, overrides) => {
-    expect(ids({ ...overrides, state: 'printing' })).toEqual(expect.arrayContaining(['pause', 'stop']))
-    expect(ids({ ...overrides, state: 'paused' })).toEqual(expect.arrayContaining(['resume', 'stop']))
+    ['viewer', 'viewer'], ['undefined', undefined], ['null', null], ['empty', ''], ['admin', 'admin'], ['random', 'random'], ['wrong case', 'Operator']
+  ] as const)('has no Pause, Resume or Stop on a cloud entry whose role is %s, and keeps Open, Move and Details', (_name, role) => {
+    expect(blocked(role)).toBe(true)
+    for (const state of ['printing', 'paused'] as const) {
+      const got = ids({ kind: 'shared', state, controlBlocked: blocked(role) })
+      for (const id of ['pause', 'resume', 'stop']) expect(got).not.toContain(id)
+      expect(got).toEqual(expect.arrayContaining(['open', 'move', 'details']))
+    }
   })
 
-  it('reads the role the dashboard gate reads: only "viewer" is a viewer', () => {
-    expect(isViewerShare({ role: 'viewer' })).toBe(true)
-    expect(isViewerShare({ role: 'operator' })).toBe(false)
-    expect(isViewerShare({})).toBe(false)
-    expect(isViewerShare(null)).toBe(false)
+  it.each([['operator'], ['owner']] as const)('keeps Pause, Resume and Stop for a cloud role of %s', role => {
+    expect(blocked(role)).toBe(false)
+    for (const kind of ['shared', 'own'] as const) {
+      expect(ids({ kind, state: 'printing', controlBlocked: blocked(role) })).toEqual(expect.arrayContaining(['pause', 'stop']))
+      expect(ids({ kind, state: 'paused', controlBlocked: blocked(role) })).toEqual(expect.arrayContaining(['resume', 'stop']))
+    }
+  })
+
+  it('never blocks a LAN-only entry (no cloud record), in any state', () => {
+    expect(cloudControlBlocked(null)).toBe(false)
+    expect(cloudControlBlocked(undefined)).toBe(false)
+    for (const state of ['printing', 'paused', 'idle', 'offline'] as const) {
+      const got = ids({ kind: 'own', state, controlBlocked: cloudControlBlocked(undefined) })
+      expect(got).toContain(printActions.find(([s]) => s === state)![1].id)
+      expect(got.includes('stop')).toBe(state === 'printing' || state === 'paused')
+    }
+  })
+
+  it('leaves a Bluetooth-only entry as it was: no Stop, a disabled Start', () => {
+    for (const state of ['printing', 'paused', 'idle'] as const) {
+      const rows = rowsFor({ kind: 'bt-only', state, controlBlocked: cloudControlBlocked(undefined) })
+      expect(rows.map(r => r.id)).not.toContain('stop')
+      expect(rows).toContainEqual({ id: 'start', icon: 'play', label: 'Start a print…', disabled: true, hint: 'Over Bluetooth, start a stored job from its page' })
+    }
+  })
+
+  it('reads the role: only operator and owner may control', () => {
+    expect(canControlCloud({ role: 'operator' })).toBe(true)
+    expect(canControlCloud({ role: 'owner' })).toBe(true)
+    for (const role of ['viewer', '', 'admin', undefined, null]) expect(canControlCloud({ role })).toBe(false)
+    expect(canControlCloud({})).toBe(false)
+    expect(canControlCloud(null)).toBe(false)
   })
 })
 

@@ -8,7 +8,7 @@ import Camera from '@/views/Camera.vue'
 import MaintenanceChecks from '@/components/maintenance/MaintenanceCalibration.vue'
 import SoftwareSettings from '@/components/settings/SoftwareSettings.vue'
 import CommandBar from '@/components/layout/CommandBar.vue'
-import { homeCardMenuRows, isViewerShare, type HomeCardMenuContext } from '@/components/printers/home-card-menu'
+import { cloudControlBlocked, homeCardMenuRows, type HomeCardMenuContext } from '@/components/printers/home-card-menu'
 import { panelStore, panelStubs, waits } from '@/components/control/__tests__/panel-fixture'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
@@ -222,7 +222,7 @@ describe('Control authority matrix', () => {
   }
 })
 
-// The printers page's card menu offers the same commands the dashboard allows: a viewer share watches, it does not pause, resume or stop.
+// The printers page's card menu offers the same commands the dashboard allows (an allow-list: only operator): a viewer, a missing role or an unknown role watches, it does not pause, resume or stop.
 interface CardMenuRow { name: string; state: HomeCardMenuContext['state']; id: 'pause' | 'resume' | 'stop' }
 const cardMenuRows: CardMenuRow[] = [
   { name: 'Printers card menu / pause', state: 'printing', id: 'pause' },
@@ -233,11 +233,12 @@ const cardMenuRows: CardMenuRow[] = [
 
 describe('Control authority matrix: printers card menu', () => {
   for (const row of cardMenuRows) {
-    for (const scenario of ['viewer', 'operator'] as const) {
+    for (const scenario of ['viewer', 'operator', 'undefined', 'unknown'] as const) {
       it(`${row.name} — ${scenario}`, () => {
-        cloudState.printers = [{ id: 'hazel', name: 'Hazel', model: 'M1', version: 'test', linked_at: 0, last_seen: 0, online_since: null, online: true, role: scenario, shared: true } as any]
-        const ids = homeCardMenuRows({ kind: 'shared', state: row.state, signedIn: true, viewer: isViewerShare(cloudState.printers[0]) }).map(r => r.id)
-        expect(ids.includes(row.id), `${row.name} [${scenario}]: ${row.id} ${scenario === 'viewer' ? 'must be hidden' : 'must be offered'}`).toBe(scenario === 'operator')
+        const role = scenario === 'undefined' ? undefined : scenario === 'unknown' ? 'random' : scenario
+        cloudState.printers = [{ id: 'hazel', name: 'Hazel', model: 'M1', version: 'test', linked_at: 0, last_seen: 0, online_since: null, online: true, role, shared: true } as any]
+        const ids = homeCardMenuRows({ kind: 'shared', state: row.state, signedIn: true, controlBlocked: cloudControlBlocked(cloudState.printers[0]) }).map(r => r.id)
+        expect(ids.includes(row.id), `${row.name} [${scenario}]: ${row.id} ${scenario === 'operator' ? 'must be offered' : 'must be hidden'}`).toBe(scenario === 'operator')
       })
     }
   }

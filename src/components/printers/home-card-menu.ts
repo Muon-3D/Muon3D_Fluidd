@@ -8,8 +8,11 @@ export interface HomeCardMenuContext {
   bleLinkOpen?: boolean
   /** The Bluetooth link was closed (Disconnect, or it dropped) and the browser still remembers the printer: offer Reconnect. */
   bleReconnect?: boolean
-  /** A printer shared with this account to watch only (the cloud printer's `role` is `viewer`): no Pause, Resume or Stop. */
-  viewer?: boolean
+  /**
+   * A cloud entry whose role for this account is not operator or owner (a viewer share, or no role at all): no Pause, Resume or Stop.
+   * Leave unset for a LAN-only or Bluetooth-only entry, which this gate does not touch (KAN-9761, KAN-9771).
+   */
+  controlBlocked?: boolean
   canLeave?: boolean
   canSave?: boolean
   printerActions?: HomeCardMenuAction[]
@@ -30,9 +33,18 @@ export interface HomeCardMenuAction {
   note?: string
 }
 
-/** The account's role on this printer is viewer: the same `role` the dashboard's control gate reads (typed-commands `controlAvailable`). */
-export function isViewerShare (cloud: { role?: string } | null | undefined): boolean {
-  return cloud?.role === 'viewer'
+/**
+ * An allow-list for a cloud entry: Pause, Resume and Stop only when this account's `role` on the printer is `operator`
+ * (what the dashboard's control gate reads, typed-commands `controlAvailable`; the console gives an owner `operator`) or `owner`.
+ * A missing role, null, '', `viewer` or any unknown value hides them.
+ */
+export function canControlCloud (cloud: { role?: string | null } | null | undefined): boolean {
+  return cloud?.role === 'operator' || cloud?.role === 'owner'
+}
+
+/** The menu context flag for an entry: true only for a cloud entry that may not control the printer. A non-cloud entry is never blocked. */
+export function cloudControlBlocked (cloud: { role?: string | null } | null | undefined): boolean {
+  return !!cloud && !canControlCloud(cloud)
 }
 
 export type HomeCardMenuRow = HomeCardMenuAction | { id: 'separator' }
@@ -67,12 +79,12 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
         disabled: true,
         hint: 'Over Bluetooth, start a stored job from its page'
       })
-    } else if (!(ctx.viewer && running)) {
-      // A viewer share can watch a print but not pause, resume or stop it.
+    } else if (!(ctx.controlBlocked && running)) {
+      // A cloud entry without an operator or owner role can watch a print but not pause, resume or stop it.
       rows.push({ ...printActions[ctx.state] })
     }
     // Stopping is for a print that is running or paused; it asks first (the same "Cancel this print?" as everywhere).
-    if (ctx.kind !== 'bt-only' && !ctx.viewer && running) {
+    if (ctx.kind !== 'bt-only' && !ctx.controlBlocked && running) {
       rows.push({ id: 'stop', icon: 'x', label: 'Stop print…', danger: true })
     }
     if (ctx.kind === 'own') {
