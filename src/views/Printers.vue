@@ -1143,13 +1143,14 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     flex-direction: column;
     gap: 24px;
     width: 100%;
-    padding: 12px 24px 40px;
+    // The page's own container already gives the 24 px side margin of storyboard 2.1.
+    padding: 12px 0 40px;
     color: var(--m3d-text);
   }
 
   .printers--phone {
     gap: 20px;
-    padding: 4px 12px 24px;
+    padding: 4px 8px 24px;
   }
 
   .printers__grid {

@@ -804,7 +804,7 @@ export default class PrinterTileCard extends Vue {
   .tile--row {
     gap: 12px;
     min-height: 60px;
-    padding: 8px 12px 8px 8px;
+    padding: 8px 12px 8px 10px;
     border-radius: 0;
     background: transparent;
     box-shadow: none !important;

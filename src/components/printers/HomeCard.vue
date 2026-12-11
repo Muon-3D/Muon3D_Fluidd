@@ -492,7 +492,7 @@ export default class HomeCard extends Vue {
   .hcard {
     position: relative;
     min-width: 0;
-    padding: 8px 8px 16px;
+    padding: 10px 10px 10px;
     border-radius: var(--m3d-radius-md);
     background: var(--m3d-surface);
     transition: box-shadow var(--m3d-motion-slower) var(--m3d-ease-standard);
@@ -515,31 +515,48 @@ export default class HomeCard extends Vue {
 
   .hcard__media {
     position: relative;
-    aspect-ratio: 5 / 4;
+    // Storyboard 2.1: the picture box is 212 px tall at every card width, 10 px inside the card.
+    height: 212px;
     overflow: hidden;
-    border-radius: var(--m3d-radius-float);
+    border-radius: 14px;
     background: var(--m3d-surface-2);
+  }
+
+  // The still keeps its own 5:4 shape, centred in the box (never stretched), whatever the card's width.
+  .hcard__media :deep(.printer-still__img) {
+    width: min(100%, 265px);
+    height: auto;
+    aspect-ratio: 5 / 4;
   }
 
   .hcard__timer {
     position: absolute;
-    top: 12px;
-    right: 12px;
+    // 4 px inside the picture box: 14 px from the card's corner (storyboard 2.1).
+    top: 4px;
+    right: 4px;
     transition: right var(--m3d-motion-fast) var(--m3d-ease-standard);
   }
 
+  // The route icons are the last row of the body, 22 px circles 3 px apart, at its right edge (storyboard 2.1).
   .hcard__meta .hcard__routes {
     display: flex;
+    gap: 3px;
     width: fit-content;
-    margin-top: 6px;
+    margin: 12px 0 0 auto;
   }
 
   .hcard__routes :deep(.route-ic) {
-    min-width: 24px;
-    min-height: 24px;
+    min-width: 22px;
+    min-height: 22px;
   }
 
-  .hcard__meta { padding: 0 8px; }
+  // 14 px inside the card, 14 px under the picture box's own 10 px, 16 px under the last row.
+  .hcard__meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 24px 4px 6px;
+  }
 
   .hcard__title {
     display: flex;
@@ -547,6 +564,7 @@ export default class HomeCard extends Vue {
     justify-content: space-between;
     gap: 6px;
     min-width: 0;
+    min-height: 22px;
 
     h3 {
       overflow: hidden;
@@ -561,6 +579,7 @@ export default class HomeCard extends Vue {
   .hcard__detail {
     display: flex;
     align-items: center;
+    min-height: 22px;
     gap: 6px;
     color: var(--m3d-text-muted);
     font-size: 13px;
@@ -602,8 +621,8 @@ export default class HomeCard extends Vue {
   .hcard__more {
     position: absolute;
     z-index: 3;
-    top: 20px;
-    right: 20px;
+    top: 12px;
+    right: 12px;
     display: grid;
     place-items: center;
     width: 34px;
@@ -617,12 +636,12 @@ export default class HomeCard extends Vue {
   }
 
   .hcard:hover .hcard__more, .hcard:focus-within .hcard__more, .hcard--menu .hcard__more { opacity: 1; }
-  .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer { right: 56px; }
+  .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer { right: 44px; }
   .hcard--menu .hcard__more { box-shadow: 0 0 0 1.5px var(--m3d-accent); }
 
   @media (hover: none) {
     .hcard__more { opacity: 1; }
-    .hcard__timer { right: 56px; }
+    .hcard__timer { right: 44px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
