@@ -30,6 +30,7 @@ interface Options {
   webgl: boolean;
   signedIn: boolean;
   printerHosted: boolean;
+  lanSweep: boolean;
 }
 
 interface Fixtures {
@@ -37,6 +38,7 @@ interface Fixtures {
   cpuThrottle: void;
   noWebgl: void;
   moduleCache: void;
+  localDiscovery: void;
   models: ModelServiceState;
   account: ConsoleState;
   open: (path: string) => Promise<void>;
@@ -56,6 +58,17 @@ export const test = base.extend<Options & Fixtures>({
     await use()
   }, { auto: true }],
   printerHosted: [false, { option: true }],
+  lanSweep: [false, { option: true }],
+  localDiscovery: [async ({ context, lanSweep }, use) => {
+    if (!lanSweep) {
+      await context.addInitScript(() => {
+        Object.assign(window, { __controlE2eHoldLanSweep: true })
+      })
+    }
+    // The mock has no discovery file. Specs providing one can override this route.
+    await context.route('**/muon/lan-printers.json', route => route.fulfill({ status: 404, body: '' }))
+    await use()
+  }, { auto: true }],
   models: [async ({ page }, use) => {
     const state = modelService()
     await serveModels(page, state)

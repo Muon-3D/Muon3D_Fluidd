@@ -19,7 +19,7 @@ import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
 
-test.use({ serviceWorkers: 'block', signedIn: true })
+test.use({ lanSweep: true, serviceWorkers: 'block', signedIn: true })
 
 const HOSTED = 'https://control.e2e.test'
 const SECURE = 'abcdefghijklmnopqrst.muonlan.net'

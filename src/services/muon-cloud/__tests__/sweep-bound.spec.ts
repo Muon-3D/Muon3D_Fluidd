@@ -27,11 +27,15 @@ let calls: Call[]
 let inFlight: number
 let peak: number
 
-function silentNetwork () {
+function silentNetwork (answerRangeIdentity = false) {
   calls = []
   inFlight = 0
   peak = 0
   vi.stubGlobal('fetch', vi.fn((url: unknown, init: RequestInit = {}) => new Promise((_resolve, reject) => {
+    if (answerRangeIdentity && /^http:\/\/192\.168\.137\.\d+\/server\/muon\/identity$/.test(String(url))) {
+      _resolve({ ok: true, json: async () => ({ name: 'Printer' }) })
+      return
+    }
     const signal = init.signal as AbortSignal
     const call: Call = { url: String(url), signal, startedAt: Date.now(), abortedAt: null }
     calls.push(call)
@@ -76,6 +80,21 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
     expect(calls.filter(isRange).length).toBeGreaterThan(400)
     expect(peak).toBeGreaterThan(1)
     expect(peak).toBeLessThanOrEqual(16)
+  })
+
+  it('bounds and aborts the parallel link and health reads after a range identity answers', async () => {
+    silentNetwork(true)
+    const sweep = discoverPrinters(true, { nearby: false })
+    await vi.advanceTimersByTimeAsync(3000 + 1500 + 100)
+    const followups = calls.filter(call => call.abortedAt === null && call.url.startsWith('http://192.168.137.'))
+    expect(followups.some(call => call.url.endsWith('/server/muon/link'))).toBe(true)
+    expect(followups.some(call => call.url.includes('/printer/objects/query'))).toBe(true)
+    expect(peak).toBeLessThanOrEqual(16)
+
+    window.dispatchEvent(new Event('pagehide'))
+    expect(followups.every(call => call.signal.aborted)).toBe(true)
+    await sweep
+    expect(inFlight).toBe(0)
   })
 
   it('aborts a hung range probe at 1.5 s, and a hung saved printer at 3 s', async () => {
