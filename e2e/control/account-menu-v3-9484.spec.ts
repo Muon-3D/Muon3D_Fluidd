@@ -58,17 +58,69 @@ test.describe('2.8 the more menu, signed out', () => {
     await expect(page.getByTestId('account-keys')).toContainText('?')
   })
 
-  test('the Theme pill saves Light, and the menu shows it when opened again', async ({ page }) => {
+  test('the Theme pill changes the theme and the menu stays open on the chosen pill (KAN-9887)', async ({ page }) => {
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    const menu = page.getByTestId('signed-out-menu')
+    await expect(menu).toBeVisible()
+    for (const mode of ['light', 'dark', 'auto']) {
+      await page.getByTestId(`menu-theme-${mode}`).click()
+      await expect(menu).toBeVisible()
+      await expect(page.getByTestId(`menu-theme-${mode}`)).toHaveAttribute('aria-checked', 'true')
+      await expect(page.getByTestId(`menu-theme-${mode}`)).toBeFocused()
+    }
+  })
+
+  test('arrow keys on the Theme pill change the theme, keep the menu open and move focus', async ({ page }) => {
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    const menu = page.getByTestId('signed-out-menu')
+    await page.getByTestId('menu-theme-light').click()
+    await page.keyboard.press('ArrowRight')
+    await expect(menu).toBeVisible()
+    await expect(page.getByTestId('menu-theme-dark')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('menu-theme-dark')).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(menu).toBeVisible()
+    await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('menu-theme-light')).toBeFocused()
+  })
+
+  test('another row still closes the menu', async ({ page }) => {
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    await page.getByTestId('menu-create-account').click()
+    await expect(page.getByTestId('signed-out-menu')).toBeHidden()
+  })
+
+  test('the chosen theme is still ticked after closing and reopening the menu', async ({ page }) => {
     await visit(page)
     await visible(page, 'topbar-more').click()
     await page.getByTestId('menu-theme-light').click()
-    // Changing the theme redraws the bar: open the menu again to read the saved choice.
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('signed-out-menu')).toBeHidden()
     await visible(page, 'topbar-more').click()
     await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByTestId('menu-theme-dark')).toHaveAttribute('aria-checked', 'false')
   })
+
+  for (const how of ['click', 'Enter'] as const) {
+    for (const [tid, label] of [['menu-help', 'Help centre'], ['menu-library', 'Library']] as const) {
+      test(`${label} opens a new tab and closes the menu (${how})`, async ({ page }) => {
+        await visit(page)
+        await visible(page, 'topbar-more').click()
+        const menu = page.getByTestId('signed-out-menu')
+        await expect(menu).toBeVisible()
+        const popup = page.context().waitForEvent('page')
+        if (how === 'click') await page.getByTestId(tid).click()
+        else {
+          await page.getByTestId(tid).focus()
+          await page.keyboard.press('Enter')
+        }
+        await (await popup).close()
+        await expect(menu).toBeHidden()
+      })
+    }
+  }
 
   test('Create account opens the dialog on sign-up', async ({ page }) => {
     await visit(page)
@@ -126,6 +178,14 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(page.getByTestId('account-library')).toHaveCount(0)
   })
 
+  test('Manage your MUON3D account opens a new tab and closes the menu', async ({ page }) => {
+    await openMenu(page)
+    const popup = page.context().waitForEvent('page')
+    await page.getByTestId('account-open').click()
+    await (await popup).close()
+    await expect(page.getByTestId('account-card')).toBeHidden()
+  })
+
   test('an admin sees Admin and Fleet, and no Observability row (no URL yet)', async ({ page, account }) => {
     account.staffRole = 'admin'
     await openMenu(page)
@@ -167,5 +227,24 @@ test.describe('no Library links in Control', () => {
   test('the /library route is still served, unlinked', async ({ page }) => {
     await visit(page, '/library')
     await expect(page).toHaveURL(/\/library/)
+  })
+})
+
+test.describe('the account menu on a printer\'s own page', () => {
+  test.use({ signedIn: true })
+
+  test('the Theme pill is there: Light keeps the menu open, ticked, and the page goes light', async ({ page }) => {
+    await visit(page, '/account')
+    await visible(page, 'account').click()
+    const pill = page.getByTestId('menu-theme')
+    await expect(pill).toBeVisible()
+    await expect(page.getByTestId('account-card')).toHaveCount(0)
+    await page.getByTestId('menu-theme-dark').click()
+    await expect(page.locator('.v-application')).toHaveClass(/theme--dark/)
+    await page.getByTestId('menu-theme-light').click()
+    await expect(pill).toBeVisible()
+    await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('menu-theme-light')).toBeFocused()
+    await expect(page.locator('.v-application')).toHaveClass(/theme--light/)
   })
 })

@@ -18,6 +18,7 @@
       bottom
       left
       offset-y
+      :close-on-content-click="false"
       nudge-bottom="8"
       min-width="320"
       max-width="352"
@@ -129,6 +130,7 @@
             />Sign in to Muon3D
           </button>
           <div class="acct-menu__rule" />
+          <account-menu-theme />
           <button
             type="button"
             class="acct-menu__item"
@@ -256,6 +258,7 @@
               class="acct-menu__item"
               role="menuitem"
               data-tid="account-fleet"
+              @click="menu = false"
             >
               <frame-icon
                 name="printers"
@@ -306,6 +309,7 @@
       bottom
       left
       offset-y
+      :close-on-content-click="false"
       nudge-bottom="8"
       min-width="320"
       max-width="352"
@@ -333,7 +337,10 @@
           @sign-in="menu = false; openDialog('sign-in')"
           @sign-up="menu = false; openDialog('sign-up')"
         />
-        <account-menu-sections @keys="openKeys" />
+        <account-menu-sections
+          @keys="openKeys"
+          @close="menu = false"
+        />
       </div>
     </v-menu>
     <user-password-dialog
@@ -370,6 +377,7 @@ import { EventBus } from '@/eventBus'
 import { Globals } from '@/globals'
 import CloudAccountDialog from './CloudAccountDialog.vue'
 import AccountMenuSections from './AccountMenuSections.vue'
+import AccountMenuTheme from './AccountMenuTheme.vue'
 import SignInCard from './SignInCard.vue'
 import PhotoFace from '@/components/account/profile/PhotoFace.vue'
 import { forgetOwnAvatar, loadOwnAvatar, ownAvatar } from '@/services/account/avatar'
@@ -390,7 +398,7 @@ const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
  * printer's login is "This printer": who can use it, its password, and
  * locking it in this browser.
  */
-@Component({ components: { CloudAccountDialog, AccountMenuSections, SignInCard, AppUserMenu, UserPasswordDialog, PhotoFace } })
+@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AppUserMenu, UserPasswordDialog, PhotoFace } })
 export default class CloudAccountMenu extends Vue {
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
