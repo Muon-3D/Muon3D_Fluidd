@@ -18,29 +18,44 @@ const SMEW = { id: '9f8e7d6c'.repeat(8), name: 'Smew 9F8E' }
 const DIFFERENT = /This address now reaches a different printer/
 
 /**
- * Where the page is. The address and the socket are read from the page's own store, with no module import: the import of
- * the e2e helper (routeActions.ts) from inside the page failed for 15 s before the click on CI (`where: null`, KAN-9809,
- * develop run 48691461551, #770, #771) while the app itself was drawn and connected, and it is not what these tests are
- * about. The helper only adds detail for a failure message; if it cannot load, why is said, never swallowed.
+ * Where the page is, read from its own store with no module import (KAN-9809, KAN-9997): the first version of this read
+ * the e2e helper (routeActions.ts) from inside the page, and on CI that evaluate threw for 15 s before the click
+ * (`where: null`, develop run 48691461551, #770, #771) while the app itself was drawn and connected. The waits poll this
+ * and nothing else.
  */
-const where = (page: Page) => page.evaluate(async () => {
+const where = (page: Page) => page.evaluate(() => {
   const vm = (document.querySelector('.v-application') as unknown as { __vue__?: { $store?: { state: { config: { apiUrl: string }, socket: { open: boolean } } } } } | null)?.__vue__
   const state = vm?.$store?.state
-  const base = state ? { apiUrl: state.config.apiUrl, socketOpen: !!state.socket.open } : { apiUrl: null, socketOpen: false, noStore: true }
-  try {
-    const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
-    const { error, switching, mode } = m.where()
-    return { ...base, error, switching, mode }
-  } catch (e) {
-    return { ...base, helperError: String(e) }
-  }
+  return state ? { apiUrl: state.config.apiUrl, socketOpen: !!state.socket.open } : { apiUrl: null, socketOpen: false, noStore: true }
 })
+
+/**
+ * For a failure message only: where the page is, with the open error and route from the e2e helper. Never throws and
+ * never waits long, and a read that fails says why (a reload during the read, a stalled import) instead of being null.
+ */
+async function describePage (page: Page) {
+  const read = page.evaluate(async () => {
+    const vm = (document.querySelector('.v-application') as unknown as { __vue__?: { $store?: { state: { config: { apiUrl: string }, socket: { open: boolean } } } } } | null)?.__vue__
+    const state = vm?.$store?.state
+    const base = state ? { apiUrl: state.config.apiUrl, socketOpen: !!state.socket.open } : { apiUrl: null, socketOpen: false, noStore: true }
+    try {
+      const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+      const { error, switching, mode } = m.where()
+      return { ...base, error, switching, mode }
+    } catch (e) {
+      return { ...base, helperError: String(e) }
+    }
+  }).catch(e => ({ evaluateError: String(e) }))
+  const timeout = new Promise<{ evaluateError: string }>(resolve => setTimeout(() => resolve({ evaluateError: 'no answer in 3 s' }), 3000))
+  const where = await Promise.race([read, timeout])
+  const text = await Promise.race([page.locator('body').innerText().catch(e => `(page text failed: ${String(e)})`), new Promise<string>(resolve => setTimeout(() => resolve('(page text: no answer in 3 s)'), 3000))])
+  return `where: ${JSON.stringify(where)}\npage: ${text.slice(0, 600)}`
+}
 
 /** Waits for the page to be where it should, and on a failure says where it ended (CI logs carry no trace). */
 async function settle (page: Page, expected: { apiUrl: string, socketOpen: boolean }, note = '') {
   await expect.poll(() => where(page)).toMatchObject(expected).catch(async error => {
-    const text = await page.locator('body').innerText().catch(() => '')
-    throw new Error(`${error.message}\nexpected: ${JSON.stringify(expected)} ${note}\nwhere: ${JSON.stringify(await where(page).catch(() => null))}\npage: ${text.slice(0, 600)}`)
+    throw new Error(`${error.message}\nexpected: ${JSON.stringify(expected)} ${note}\n${await describePage(page)}`)
   })
 }
 
@@ -135,7 +150,7 @@ for (const status of [404, 401] as const) {
     await page.getByRole('link', { name: `Open ${NEWT.name}`, exact: true }).click()
     // On a failure say where the page ended up, so a CI log alone shows it.
     await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true }).catch(async error => {
-      throw new Error(`${error.message}\nwhere: ${JSON.stringify(await where(page))}\nreads asked: ${asked}\npage: ${(await page.locator('body').innerText()).slice(0, 600)}`)
+      throw new Error(`${error.message}\nreads asked: ${asked}\n${await describePage(page)}`)
     })
     // Control's check really was asked, and really was told `status`.
     expect(served).toBe(status)
