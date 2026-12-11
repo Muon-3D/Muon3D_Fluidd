@@ -110,21 +110,24 @@ async function withNoPrinters (page: Page) {
   })
 }
 
-test('the page is Printers: a title, one muted line, and Boxwood printing now', async ({ page }) => {
+test('the page is Printers: a title, the status chips, and Boxwood printing now', async ({ page }) => {
   await openPrinters(page)
   await page.getByTestId('view-list').click()
   await expect(page.getByTestId('page-title')).toHaveText('Printers')
-  await expect(page.getByTestId('printers-summary')).toContainText('1 printer')
-  await expect(page.getByTestId('printers-summary')).toContainText('1 printing')
+  await expect(page.getByTestId('printers-summary')).toHaveCount(0)
+  await expect(page.getByTestId('strip-all')).toHaveText('All · 1')
+  await expect(page.getByTestId('strip-printing')).toContainText('1 printing')
   const now = page.getByTestId('printing-now')
   await expect(now.getByRole('heading', { name: 'Printing now' })).toBeVisible()
   await expect(now).toContainText('Boxwood')
 })
 
-test('the header has one primary, Add printer, and no filter row', async ({ page }) => {
+test('the header has no Add printer, Scan or summary, and no filter row', async ({ page }) => {
   await openPrinters(page)
-  await expect(page.getByTestId('add-printer')).toBeVisible()
-  await expect(page.getByTestId('add-printer')).toHaveText(/Add printer/)
+  await expect(page.getByTestId('add-printer')).toHaveCount(0)
+  await expect(page.getByTestId('scan-printers')).toHaveCount(0)
+  await expect(page.getByTestId('printers-summary')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Add printer' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Needs you' })).toHaveCount(0)
   await expect(page.getByRole('group', { name: 'Show' })).toHaveCount(0)
 })
@@ -137,9 +140,10 @@ test('the printing card has its state and Open on it, and Open goes to the print
   await expect(page).toHaveURL(/\/boxwood-367a/)
 })
 
-test('Add printer opens one sheet with the ways in: this network and an address', async ({ page }) => {
+test('Start setup in the find popup opens one sheet with the ways in: this network and an address', async ({ page }) => {
   await openPrinters(page)
-  await page.getByTestId('add-printer').click()
+  await page.getByTestId('find-printer-link').click()
+  await page.getByTestId('find-setup').click()
   const sheet = page.getByTestId('add-printer-sheet')
   await expect(sheet).toBeVisible()
   await expect(sheet).toContainText('On this network')
@@ -155,7 +159,8 @@ test('the sheet searches the network again: the console is asked again, and it s
   const found = await withFoundPrinter(page)
   await openPrinters(page)
   await expect(page.getByTestId('found')).toBeVisible()
-  await page.getByTestId('add-printer').click()
+  await page.getByTestId('find-printer-link').click()
+  await page.getByTestId('find-setup').click()
   const sheet = page.getByTestId('add-printer-sheet')
   await expect(sheet).toContainText('1 found')
   // The console furnished the first result. Stop any startup probes to local addresses before asking again.
@@ -182,7 +187,8 @@ test('found on this network: one row with its address', async ({ page }) => {
   await expect(found.getByRole('heading', { name: 'Other printers on your network' })).toBeVisible()
   await expect(found).toContainText('Hazel')
   await expect(found).toContainText(FOUND_HOST)
-  await expect(page.getByTestId('printers-summary')).toContainText('1 found on this network')
+  await expect(page.getByTestId('printers-summary')).toHaveCount(0)
+  await expect(page.getByTestId('strip-all')).toHaveText('All · 1')
 })
 
 const pausedBoxwood = { print_stats: { state: 'paused' }, pause_resume: { is_paused: true } }
@@ -344,7 +350,8 @@ test('Look nearby in the Add sheet starts the Bluetooth chooser', async ({ page 
     })
   })
   await openPrinters(page)
-  await page.getByTestId('add-printer').click()
+  await page.getByTestId('find-printer-link').click()
+  await page.getByTestId('find-setup').click()
   await page.getByTestId('add-printer-sheet').getByTestId('look-nearby').click()
   await expect.poll(() => page.evaluate(() => (window as any).__bluetoothAsks.length)).toBe(1)
   // The sheet gets out of the way of the chooser.
@@ -513,7 +520,9 @@ test.describe('signed in', () => {
   test('with an account there is no Sign in line', async ({ page }) => {
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
     await openPrinters(page)
-    await expect(page.getByTestId('printers-summary')).toBeVisible()
+    await expect(page.getByTestId('printers-summary')).toHaveCount(0)
+    // The status strip carries the count: Elm and this run's mock printer (config.json), so two.
+    await expect(page.getByTestId('strip-all')).toHaveText('All · 2')
     await expect(page.getByTestId('sign-in')).toHaveCount(0)
   })
 })
