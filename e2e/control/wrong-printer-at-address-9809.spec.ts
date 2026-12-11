@@ -10,6 +10,20 @@ import { PRESETS, usePrinter } from './printer'
 
 test.use({ serviceWorkers: 'block' })
 
+/**
+ * Nothing in these tests is on a real LAN, but Control's sweep (discovery.ts) asks hundreds of private addresses a minute
+ * after the page loads. On a CI runner nothing answers them: each is a connection attempt that hangs, and Chrome keeps the
+ * socket slots of those attempts (limit 256 in all) for the length of a connect timeout even after the page has given up
+ * on them. The page's own requests to the printer at 127.0.0.1 then queue behind them with no answer: the traces of
+ * runs 48798855960 and 48804968798 show every request to the printer's address after the click (dev_mode, openapi.json,
+ * database/item, objects/query) never answered, and the sweep before it having run 26 s. KAN-2703 met the same in the route
+ * specs (e2e/fakes/routes.ts), which keep the sweep inside Playwright. Here it is refused at once (nothing needs it to hang),
+ * so it never leaves the browser, never holds a socket, and is over in a moment instead of half a minute. KAN-10103.
+ */
+async function holdTheLan (page: Page) {
+  await page.route(/^http:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/, route => route.abort('connectionrefused').catch(() => {}))
+}
+
 // The page's own printer is at A; the two saved printers share the address B (two hotspots, one 192.168.137.x).
 const A = `http://localhost:${MOCK_PORT}`
 const B = `http://127.0.0.1:${MOCK_PORT}`
@@ -38,6 +52,7 @@ async function settle (page: Page, expected: { apiUrl: string, socketOpen: boole
 }
 
 test('a click on Newt where Smew now answers stops with a plain line; Smew, saved at the same address, still opens', async ({ page }) => {
+  await holdTheLan(page)
   // Whoever answers at the one address. It is Smew.
   let answering = SMEW
   await page.route(`${B}/server/muon/identity`, r => r.fulfill({
@@ -93,6 +108,7 @@ test('a click on Newt where Smew now answers stops with a plain line; Smew, save
 // opens exactly as before. Only a printer that says it is another one is stopped.
 for (const status of [404, 401] as const) {
   test(`a printer whose identity read answers ${status} still opens, with no mismatch line`, async ({ page }) => {
+    await holdTheLan(page)
     // Control's check is the one raw `fetch` read of the printer's identity before it opens it: that read gets `status`.
     // The page's own later reads (its client, XHR) get a plain 404: a 401 given to those would be the printer asking for
     // a sign-in, which is the page's usual behaviour and not what this proves. Which read comes first on a busy runner is
