@@ -35,7 +35,7 @@ function open (opts: { mode?: string } = {}) {
       $router: { push: routerPush }
     },
     stubs: {
-      'v-menu': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /><slot /></div>' },
+      'v-menu': { props: { closeOnContentClick: { type: Boolean, default: true } }, template: '<div class="v-menu-stub" :data-close-on-content="String(closeOnContentClick)"><slot name="activator" :on="{}" :attrs="{}" /><slot /></div>' },
       'router-link': { template: '<a><slot /></a>' },
       'frame-icon': true,
       AppBtn: { template: '<button @click="$emit(\'click\')"><slot /></button>' },
@@ -183,6 +183,16 @@ describe('the Theme pill', () => {
     expect(dispatch).toHaveBeenCalledWith('config/setAppearance', { mode: 'auto' })
     await w.find('[data-tid="menu-theme-dark"]').trigger('keydown', { key: 'ArrowLeft' })
     expect(dispatch).toHaveBeenCalledWith('config/setAppearance', { mode: 'light' })
+    w.destroy()
+  })
+
+  it('does not close the menu on a click inside it (KAN-9887); rows close it themselves', () => {
+    const w = open()
+    expect(w.find('.v-menu-stub').attributes('data-close-on-content')).toBe('false')
+    signIn()
+    const signed = open()
+    expect(signed.find('.v-menu-stub').attributes('data-close-on-content')).toBe('false')
+    signed.destroy()
     w.destroy()
   })
 
