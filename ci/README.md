@@ -38,8 +38,13 @@ source globs and matching **existing** Playwright spec globs in
 [e2e-selection.mjs](e2e-selection.mjs) when moving or adding coverage. A file
 can match multiple areas. A changed browser spec selects itself under its
 normal Playwright configuration. Access-related changes also select the
-auth, accounts, sharing and role coverage. Standalone changes to recognized
-Markdown docs are covered by BUILD without dispatching Playwright.
+auth, accounts, sharing and role coverage when they match a source area.
+Standalone changes to recognized Markdown docs are covered by BUILD without
+dispatching Playwright.
+
+For changed source modules the planner follows transitive importers in the base
+and head snapshots. An importer outside a matched area's source globs triggers
+full coverage.
 
 An unmapped path, removed spec, broken mapping, harness, dependency, router,
 shared store or CI change runs all CI suites. Label a PR with the existing
@@ -53,3 +58,7 @@ and the real-slicer config uses local-only tests.
 The **Select Playwright specs** job summary shows why files matched and
 lists the selected and omitted specs. **Playwright (desktop + phone)** is
 the single required E2E check and reports the run outcome on its commit.
+
+On PRs, the plan fails when the latest completed E2E run on develop from a
+push or schedule failed. The `ci:full` label overrides this gate and still
+requests full coverage.

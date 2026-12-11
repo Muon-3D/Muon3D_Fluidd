@@ -23,12 +23,40 @@ jobs:
     name: Select Playwright specs
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       mode: ${{ steps.select.outputs.mode }}
       accounts: ${{ steps.select.outputs.accounts }}
       matrix: ${{ steps.select.outputs.matrix }}
       main: ${{ steps.select.outputs.main }}
     steps:
+      - name: Require a green develop baseline
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            const labels = context.payload.pull_request.labels
+            if (labels.some(({ name }) => name.toLowerCase() === 'ci:full')) return
+
+            const results = await Promise.all(['push', 'schedule'].map(event =>
+              github.rest.actions.listWorkflowRuns({
+                ...context.repo,
+                workflow_id: 'e2e.yml',
+                branch: 'develop',
+                event,
+                status: 'completed',
+                per_page: 1
+              })
+            ))
+            const latest = results
+              .flatMap(({ data }) => data.workflow_runs)
+              .sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id)[0]
+            if (latest?.conclusion === 'failure') {
+              core.setFailed(`The latest completed develop E2E run failed: ${latest.html_url}. The ci:full label allows an override.`)
+            }
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -37,6 +65,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+
+      - name: Install the import scanner dependency
+        if: github.event_name == 'pull_request'
+        run: npm ci --ignore-scripts
 
       - name: Calculate and explain coverage
         id: select

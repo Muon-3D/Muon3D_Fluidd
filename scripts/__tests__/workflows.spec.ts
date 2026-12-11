@@ -278,7 +278,8 @@ describe('GitHub workflows', () => {
       expect(doc.permissions).toEqual({ contents: 'read' })
       expect(job.permissions?.actions).toBe('write')
       for (const [name, def] of Object.entries(doc.jobs)) {
-        if (name !== 'merge-reports') expect(def.permissions?.actions, name).toBeUndefined()
+        if (name === 'merge-reports') continue
+        expect(def.permissions?.actions, name).toBe(name === 'plan' ? 'read' : undefined)
       }
       // Never delete the blobs when the merge failed or the needed report did not upload: they are then the only evidence.
       expect(steps.find(step => step.name === 'Merge into one HTML report')?.id).toBe('merge')

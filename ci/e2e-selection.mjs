@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync } from 'node:fs'
-import { matchesGlob } from 'node:path'
+import { createRequire } from 'node:module'
+import { matchesGlob, posix } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { classify, diffFiles } from './classify.mjs'
 
@@ -112,11 +113,15 @@ export function suiteFor (file) {
 const SPEC = /^e2e\/.+\.(spec|test)\.[cm]?[jt]sx?$/
 const matchesAny = (file, globs) => globs.some((glob) => matchesGlob(file, glob))
 const browserSpec = (file) => SPEC.test(file) && !/^e2e\/(fakes|real-slicer)\//.test(file)
+const SOURCE_MODULE = /\.(?:[cm]?[jt]sx?|vue)$/
+const MODULE_SUFFIXES = ['', '.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json', '.vue', '.cjs', '.cts']
+const require = createRequire(import.meta.url)
+
 const safePath = (file) => typeof file === 'string' && /^[\w./ -]+$/.test(file) && !file.startsWith('/') && !file.split('/').includes('..')
 
 // Classify the entire diff before launching anything. The advisory lane itself
 // is informational; only its operational fail-safes (e.g. ci:full) carry over.
-export function selectE2e (files, specs, { labels, rolePaths = [], force } = {}) {
+export function selectE2e (files, specs, { labels, rolePaths = [], reverseImports = new Map(), force } = {}) {
   const inventory = [...new Set(specs)].filter(browserSpec).sort()
   const full = (reasons) => ({
     mode: 'full',
@@ -156,8 +161,13 @@ export function selectE2e (files, specs, { labels, rolePaths = [], force } = {})
     }
     const matches = AREAS.filter(({ source }) => matchesAny(file, source))
     const access = (/^(src|public)\//.test(file) && ACCESS_SOURCE.test(file)) || rolePaths.includes(file)
-    if (matches.length > 0 || access) {
-      for (const { name, specs } of matches) {
+    if (matches.length > 0) {
+      const importers = transitiveImporters(file, reverseImports)
+      for (const { name, source, specs } of matches) {
+        const outside = [...importers].find((importer) => !matchesAny(importer, source))
+        if (outside) {
+          fullReasons.push([file, name + ' has an importer outside its source area: ' + JSON.stringify(outside).replaceAll('`', '\\u0060')])
+        }
         addCoverage(file, name, inventory.filter((spec) => matchesAny(spec, specs)))
       }
       if (access) addCoverage(file, 'Auth, accounts, sharing and role coverage', accessSpecs)
@@ -186,6 +196,69 @@ export function selectE2e (files, specs, { labels, rolePaths = [], force } = {})
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
 const splitPaths = (output) => output.split('\0').filter(Boolean)
 
+function resolveImport (file, specifier, paths) {
+  const name = specifier.split(/[?#]/, 1)[0]
+  const target = name.startsWith('@/')
+    ? posix.join('src', name.slice(2))
+    : name.startsWith('.') ? posix.join(posix.dirname(file), name) : ''
+  if (!target.startsWith('src/')) return undefined
+
+  for (const stem of [target, target + '/index']) {
+    for (const suffix of MODULE_SUFFIXES) {
+      if (paths.has(stem + suffix)) return stem + suffix
+    }
+  }
+  // TypeScript also resolves explicit JavaScript extensions to TS sources.
+  const typescriptPath = target.replace(/\.([cm]?)js(x?)$/, '.$1ts$2')
+  if (paths.has(typescriptPath)) return typescriptPath
+}
+
+function addSnapshotImports (ref, reverseImports) {
+  const { preProcessFile } = require('typescript')
+  const entries = splitPaths(git('ls-tree', '-rz', ref, '--', 'src/')).map((entry) => {
+    const separator = entry.indexOf('\t')
+    const [, type, oid] = entry.slice(0, separator).split(' ')
+    return { path: entry.slice(separator + 1), type, oid }
+  })
+  const paths = new Set(entries.map(({ path }) => path))
+  const modules = entries.filter(({ path, type }) => type === 'blob' && SOURCE_MODULE.test(path))
+  if (!modules.length) return
+
+  const blobs = execFileSync('git', ['cat-file', '--batch'], {
+    input: modules.map(({ oid }) => oid + '\n').join(''),
+    maxBuffer: 64 * 1024 * 1024
+  })
+  let offset = 0
+  for (const { path, oid } of modules) {
+    const newline = blobs.indexOf(10, offset)
+    if (newline === -1) throw new Error('Incomplete source snapshot')
+    const [object, type, size] = blobs.toString('utf8', offset, newline).split(' ')
+    const end = newline + 1 + Number(size)
+    if (object !== oid || type !== 'blob' || blobs[end] !== 10) throw new Error('Invalid source snapshot')
+    const contents = blobs.toString('utf8', newline + 1, end)
+    offset = end + 1
+
+    const script = path.endsWith('.vue')
+      ? Array.from(contents.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi), ([, body]) => body).join('\n')
+      : contents
+    for (const { fileName } of preProcessFile(script, true, true).importedFiles) {
+      const dependency = resolveImport(path, fileName, paths)
+      if (!dependency) continue
+      if (!reverseImports.has(dependency)) reverseImports.set(dependency, new Set())
+      reverseImports.get(dependency).add(path)
+    }
+  }
+}
+
+function transitiveImporters (file, reverseImports) {
+  const visited = new Set([file])
+  for (const dependency of visited) {
+    for (const importer of reverseImports.get(dependency) ?? []) visited.add(importer)
+  }
+  visited.delete(file)
+  return visited
+}
+
 export function plan (event, base, labels) {
   const specs = splitPaths(git('ls-files', '-z'))
   if (event !== 'pull_request') return selectE2e([], specs, { force: 'Full suite on ' + event })
@@ -205,9 +278,14 @@ export function plan (event, base, labels) {
         }
       }
     }
-    return selectE2e(files, specs, { labels, rolePaths: [...rolePaths] })
+    const reverseImports = new Map()
+    if (sourceFiles.some((file) => AREAS.some(({ source }) => matchesAny(file, source))) &&
+        !classify(files, { labels }).failSafe) {
+      for (const ref of [base, 'HEAD']) addSnapshotImports(ref, reverseImports)
+    }
+    return selectE2e(files, specs, { labels, rolePaths: [...rolePaths], reverseImports })
   } catch {
-    return selectE2e([], specs, { force: 'Unreadable diff or role-gating scan' })
+    return selectE2e([], specs, { force: 'Unreadable diff or source dependency scan' })
   }
 }
 
