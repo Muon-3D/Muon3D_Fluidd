@@ -11,9 +11,6 @@
       ref="sheet"
       class="find"
       :class="`find--${phase}`"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="find-title"
       data-tid="find-printer"
       @keydown.tab="trapTab"
     >
@@ -204,8 +201,16 @@ export default class FindPrinterPopup extends Vue {
 
   mounted () {
     this.opener = document.activeElement as HTMLElement | null
-    this.search()
-    this.focusTimer = setTimeout(() => (this.$refs.close as HTMLElement | undefined)?.focus(), 60)
+    // A search already running (the page's first look) is not restarted.
+    if (this.searching) this.watchSearch()
+    else this.search()
+    this.focusTimer = setTimeout(() => {
+      // Vuetify's dialog is the dialog; give it the popup's name.
+      const sheet = this.$refs.sheet as HTMLElement | undefined
+      sheet?.closest('[role="dialog"]')?.setAttribute('aria-labelledby', 'find-title')
+      const close = this.$refs.close as HTMLElement | undefined
+      close?.focus()
+    }, 60)
   }
 
   beforeDestroy () {
@@ -214,13 +219,19 @@ export default class FindPrinterPopup extends Vue {
     this.opener?.focus?.()
   }
 
+  /** Starts a search through the page and follows it. */
   search () {
+    this.watchSearch()
+    this.$emit('search')
+  }
+
+  /** Follows a search that is running or about to. */
+  watchSearch () {
     this.settled = false
     this.sawSearch = !!this.searching
     if (this.timer) clearTimeout(this.timer)
     // A search that never starts (nothing to search with) must not leave "Searching" up for good.
     this.timer = setTimeout(() => { if (!this.searching) this.settled = true }, SETTLE_MS)
-    this.$emit('search')
   }
 
   @Watch('searching')

@@ -25,6 +25,14 @@ export const FIND_CHECKS: ReadonlyArray<FindCheck> = [
   { id: 'setup', title: 'New or reset? Set it up', fix: 'First-time setup starts its own Wi-Fi hotspot for you to join.', extra: 'setup' }
 ]
 
+/**
+ * A search is running while the page scans, or while the service's nearby list is still being read. On the hosted
+ * page the scan never runs (an https page cannot reach the LAN), so the nearby list is the whole search.
+ */
+export function searchRunning (o: { scanning: boolean, cloudChecked: boolean }): boolean {
+  return o.scanning || !o.cloudChecked
+}
+
 export interface FindInput {
   /** A network search is running. */
   searching: boolean;

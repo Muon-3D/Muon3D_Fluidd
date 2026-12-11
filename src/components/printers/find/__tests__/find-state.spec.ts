@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addressProblem, bluetoothAction, checkAddress, FIND_CHECKS, findPhase, findStatus } from '../find-state'
+import { addressProblem, bluetoothAction, checkAddress, FIND_CHECKS, findPhase, findStatus, searchRunning } from '../find-state'
 
 describe('the find popup state (KAN-9886)', () => {
   it('has seven checks in the storyboard order', () => {
@@ -18,6 +18,14 @@ describe('the find popup state (KAN-9886)', () => {
     expect(findPhase({ searching: true, settled: true, found: 0 })).toBe('searching')
     expect(findPhase({ searching: false, settled: true, found: 0 })).toBe('nothing')
     expect(findPhase({ searching: true, settled: false, found: 1 })).toBe('found')
+  })
+
+  it('keeps searching while the nearby list is unread, even when no scan runs (hosted https)', () => {
+    expect(searchRunning({ scanning: false, cloudChecked: false })).toBe(true)
+    expect(searchRunning({ scanning: true, cloudChecked: true })).toBe(true)
+    expect(searchRunning({ scanning: false, cloudChecked: true })).toBe(false)
+    const running = searchRunning({ scanning: false, cloudChecked: false })
+    expect(findPhase({ searching: running, settled: true, found: 0 })).toBe('searching')
   })
 
   it('says each state plainly', () => {

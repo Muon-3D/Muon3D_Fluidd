@@ -81,10 +81,12 @@ test('Connect opens the printer and closes the popup', async ({ page }) => {
   nearby.state.found = true
   await open(page)
   await expect(page.getByTestId('find-connect')).toBeVisible({ timeout: 30_000 })
-  const before = nearby.requests.length
+  const printerCalls = () => nearby.requests.filter(r => !r.endsWith('/server/muon/identity'))
+  const before = printerCalls().length
   await page.getByTestId('find-connect').click()
   await expect(popup(page)).toHaveCount(0)
-  await expect.poll(() => nearby.requests.slice(before).length).toBeGreaterThan(0)
+  // The printer itself is asked for its Moonraker after the click: a background identity probe does not count.
+  await expect.poll(() => printerCalls().length).toBeGreaterThan(before)
 })
 
 test('Esc closes it, and Tab stays inside it', async ({ page }) => {
@@ -98,6 +100,12 @@ test('Esc closes it, and Tab stays inside it', async ({ page }) => {
   expect(await page.evaluate(() => !!document.activeElement?.closest('[data-tid="find-printer"]'))).toBe(true)
   await page.keyboard.press('Escape')
   await expect(popup(page)).toHaveCount(0)
+  // Focus goes back to the link that opened it.
+  await expect(page.getByTestId('find-printer-link').first()).toBeFocused()
+  await open(page)
+  await expect(popup(page)).toHaveAttribute('data-tid', 'find-printer')
+  await expect(page.locator('[role="dialog"]')).toHaveCount(1)
+  await expect(page.getByRole('dialog', { name: "Can't find your printer?" })).toBeVisible()
 })
 
 test('the address check takes an IP address, never a name', async ({ page }) => {
@@ -109,7 +117,7 @@ test('the address check takes an IP address, never a name', async ({ page }) => 
   await page.getByTestId('find-address').fill('192.168.1.42')
   await page.getByTestId('find-address-connect').click()
   await expect(popup(page)).toHaveCount(0)
-  await expect(page.getByTestId('add-printer-address')).toBeVisible()
+  await expect(page.getByTestId('add-printer-address')).toHaveValue('192.168.1.42')
 })
 
 test('Search over Bluetooth opens the browser chooser', async ({ page }) => {
