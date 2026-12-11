@@ -1,5 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { load } from 'js-yaml'
 import { describe, expect, it } from 'vitest'
 import { MAX_FILES } from './classify.mjs'
@@ -81,6 +83,43 @@ describe('Playwright selection', () => {
     const file = 'src/components/printers/HomeCard.vue'
     const result = select([file], { rolePaths: [file] })
     expect(result.selected).toEqual(expect.arrayContaining([...access, 'e2e/control/card-bottom-routes-9882.spec.ts']))
+  })
+
+  it('detects removed role guards and added sign-in code from the actual Git diff', () => {
+    const cwd = mkdtempSync(join(process.cwd(), '.e2e-plan-'))
+    const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    const write = (file, contents) => {
+      mkdirSync(join(cwd, dirname(file)), { recursive: true })
+      writeFileSync(join(cwd, file), contents)
+    }
+    const card = 'src/components/printers/HomeCard.vue'
+    const slice = 'src/views/Slice.vue'
+    try {
+      git('init', '-q')
+      git('config', 'user.email', 'ci@example.invalid')
+      git('config', 'user.name', 'CI fixture')
+      write(card, 'const cloudControlBlocked = true')
+      write(slice, '')
+      for (const file of [...access, 'e2e/control/card-bottom-routes-9882.spec.ts', 'e2e/control/printers-toolbar-9882.spec.ts', 'e2e/control/slice.spec.ts']) write(file, '')
+      git('add', '.')
+      git('commit', '-qm', 'base')
+      const base = git('rev-parse', 'HEAD').trim()
+
+      write(card, 'const blocked = false')
+      write(slice, 'listenForSlicerSignIn()')
+      git('commit', '-qam', 'change')
+      const moduleUrl = pathToFileURL(join(process.cwd(), 'ci/e2e-selection.mjs')).href
+      const script = 'import { plan } from ' + JSON.stringify(moduleUrl) + '; console.log(JSON.stringify(plan("pull_request", process.argv[1])))'
+      const result = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script, base], { cwd, encoding: 'utf8' }))
+      expect(result.mode).toBe('selected')
+      expect(result.selected).toEqual(expect.arrayContaining(access))
+      expect(result.reasons).toEqual(expect.arrayContaining([
+        [card, 'Auth, accounts, sharing and role coverage'],
+        [slice, 'Auth, accounts, sharing and role coverage']
+      ]))
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
   })
 
   it.each([

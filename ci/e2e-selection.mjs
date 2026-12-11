@@ -80,6 +80,10 @@ export const AREAS = [
 ]
 
 const ACCESS_SOURCE = /auth|account|sign[-_]?in|sign[-_]?out|login|logout|sharing|\/share\/|invite|remote[-_]?access|muon-cloud|muon-access|people-access|managed-(connectivity|session|transport)|permissions?|role|\/gates\/|muon-gates|session|token|credential|security/i
+// Also scan source whose filename does not reveal its access responsibilities,
+// such as the sign-in buttons on Printers.vue and sharing actions in HomeCard.vue.
+const ACCESS_CONTENT = 'cloudControlBlocked|remote[ _-]?access|sign[ _-]?(in|out)|accountApi|auth(entication|orization)|share[_-]?id|shareSheet|sharedBy|sharing'
+
 const ACCESS_SPECS = /^e2e\/(accounts(-host)?\/|control\/(.*(account|sign[-_]?in|sign[-_]?out|auth|share|sharing|remote|role|invite|permission|link|access|security|gates|refusal|guest)|avatar-top-bar|home-cards-e05|printers-view|printers-toolbar|printer-hosted-e05|no-moonraker-users-on-muon|secure-route-no-mixed-content|relay-upload|hosted-no-origin-printer|route-menus|notifications-one-bell|panel-(live-state|over-route)|stage\/overview-screen)|library\/share\.)/i
 
 const FULL = [
@@ -190,11 +194,11 @@ export function plan (event, base, labels) {
     const sourceFiles = files.filter((file) => file.startsWith('src/') && safePath(file))
     const rolePaths = new Set()
     if (sourceFiles.length && !classify(files, { labels }).failSafe) {
-      // Search both snapshots so removing a role guard or remote-access check (or editing around it)
+      // Search both snapshots so removing an access guard (or editing around it)
       // gets the same coverage as adding one. Literal pathspecs preserve filenames.
       for (const ref of [base, 'HEAD']) {
         try {
-          const output = git('--literal-pathspecs', 'grep', '-ilz', '-E', 'cloudControlBlocked|remote[ _-]?access', ref, '--', ...sourceFiles)
+          const output = git('--literal-pathspecs', 'grep', '-ilz', '-E', ACCESS_CONTENT, ref, '--', ...sourceFiles)
           for (const match of splitPaths(output)) rolePaths.add(match.slice(ref.length + 1))
         } catch (error) {
           if (error.status !== 1) throw error
