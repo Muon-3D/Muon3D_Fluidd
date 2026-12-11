@@ -16,10 +16,6 @@
       </p>
     </template>
     <template v-else>
-      <StepLabel
-        :step="1"
-        name="Account"
-      />
       <h1
         class="auth-h1"
         tabindex="-1"
@@ -202,7 +198,6 @@ import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
 import OrDivider from '../components/OrDivider.vue'
 import ProviderGrid from '../components/ProviderGrid.vue'
-import StepLabel from '../components/StepLabel.vue'
 import StrengthMeter from '../components/StrengthMeter.vue'
 import { ApiProblem, apiFetch } from '../services/api'
 import { getClient } from '../services/clients'
@@ -226,7 +221,7 @@ const termsError = 'Tick the box to agree to the Terms and the Privacy notice.'
 export default defineComponent({
   name: 'SignUp',
   components: {
-    AuthButton, AuthField, AuthLayout, Countdown, InlineAlert, OrDivider, ProviderGrid, StepLabel, StrengthMeter
+    AuthButton, AuthField, AuthLayout, Countdown, InlineAlert, OrDivider, ProviderGrid, StrengthMeter
   },
   setup () {
     const vm = getCurrentInstance()!.proxy

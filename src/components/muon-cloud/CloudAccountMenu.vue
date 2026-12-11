@@ -358,6 +358,7 @@ import { FLEET_URL, staffMenuItems, staffRole } from '@/services/admin/membershi
 import { reachState, watchCloudReachable } from '@/services/muon-cloud/reachable'
 import { deletionState } from '@/services/muon-cloud/deletion'
 import type { InstanceConfig } from '@/store/config/types'
+import { entryAt } from '@/store/config/entry-at'
 import { consoleServesPage } from '@/services/muon-cloud/centralLogin'
 import { beginSignOut, forgetThisDevice } from '@/services/account/sign-out'
 import { printerNameParts } from '@/util/printer-name'
@@ -430,7 +431,7 @@ export default class CloudAccountMenu extends Vue {
   get ownsPrinter (): boolean {
     if (!this.account) return false
     const instances = (this.$store.getters['config/getInstances'] ?? []) as InstanceConfig[]
-    const id = instances.find(i => i.apiUrl === this.$store.state.config.apiUrl)?.endpointId
+    const id = entryAt(instances, this.$store.state.config.apiUrl)?.endpointId
     return !!id && cloudState.printers.some(p => p.id === id && p.shared === false)
   }
 

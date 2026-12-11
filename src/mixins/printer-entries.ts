@@ -387,7 +387,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     else if (this.printerPrinting) health = 'printing'
     else if (this.printerPaused) health = 'paused'
     else health = 'online'
-    return { apiUrl, health, detail: this.localDetail(health) }
+    return { apiUrl, endpointId: localSession.instance?.endpointId ?? this.$store.getters['config/getCurrentInstance']?.endpointId ?? null, health, detail: this.localDetail(health) }
   }
 
   localDetail (health: PrinterHealth): string {
@@ -764,6 +764,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    * offered as buttons the person chooses.
    */
   failRoute (e: DirectoryEntry, picked: 'local' | 'cloud' | 'bluetooth', line: string, why: LocalFailure = 'other') {
+    // KAN-9809: the printer that answered was not the one picked. That is the whole story; no other reason is true.
+    if (activationState.mismatch && activationState.error) line = activationState.error
     const choices: Array<{ id: string, label: string }> = []
     // KAN-6283 (B): where this network blocks the secure name, or the browser won't let this page reach the printer, the
     // primary choice is the printer's own page on this network, opened only by this click, in a new tab.

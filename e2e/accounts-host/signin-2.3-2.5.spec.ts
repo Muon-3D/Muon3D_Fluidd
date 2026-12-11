@@ -803,51 +803,20 @@ function signInCases () {
     await expect(page.getByText(/layer/i)).toHaveCount(0)
   })
 
-  test('form side scales proportionally across desktop viewports and stays unscaled on tablet and phone', async ({ page }, info) => {
-    test.skip(info.project.name === 'host-phone', 'Multi-viewport scaling check runs on desktop browser context')
+  test('form column stays 420 px on every desktop viewport and unscaled on tablet and phone', async ({ page }, info) => {
+    test.skip(info.project.name === 'host-phone', 'Multi-viewport check runs on desktop browser context')
     await open(page)
     await expect(title(page, 'Sign in')).toBeVisible({ timeout: 12_000 })
 
-    // 1280x800: scale 1, matches storyboard frame 2.3 exactly.
-    await page.setViewportSize({ width: 1280, height: 800 })
-    const col1280 = (await page.locator('.auth-col').boundingBox())!
-    const wm1280 = (await page.locator('.auth-wordmark').boundingBox())!
-    expect(Math.abs(col1280.width - 420)).toBeLessThanOrEqual(2)
-    expect(Math.abs(col1280.x - 634)).toBeLessThanOrEqual(2)
-    expect(Math.abs(wm1280.y - 64)).toBeLessThanOrEqual(2)
+    for (const [width, height] of [[1280, 800], [1920, 1080], [2560, 1440]]) {
+      await page.setViewportSize({ width, height })
+      await expect.poll(async () => Math.round((await page.locator('.auth-col').boundingBox())!.width)).toBe(420)
+      const wordmark = (await page.locator('.auth-wordmark').boundingBox())!
+      expect(Math.abs(wordmark.y - 64)).toBeLessThanOrEqual(2)
+    }
 
-    // 1920x1080: scale = min(1920/1280, 1080/800) = 1.35 -> column 567 px, h1 scaled the same.
-    await page.setViewportSize({ width: 1920, height: 1080 })
-    const scale1080 = Math.min(1920 / 1280, 1080 / 800)
-    await expect.poll(async () => (await page.locator('.auth-col').boundingBox())!.width)
-      .toBeCloseTo(420 * scale1080, 0)
-    const col1080 = (await page.locator('.auth-col').boundingBox())!
-    expect(Math.abs(col1080.width - 567)).toBeLessThanOrEqual(2)
-    const h1Metrics = await title(page, 'Sign in').evaluate(el => {
-      const form = el.closest('.auth-form')!
-      return {
-        fontSize: parseFloat(getComputedStyle(el).fontSize),
-        zoom: parseFloat(getComputedStyle(form).zoom || '1'),
-        height: el.getBoundingClientRect().height
-      }
-    })
-    expect(h1Metrics.zoom).toBeCloseTo(scale1080, 3)
-    expect(Math.abs(h1Metrics.fontSize * h1Metrics.zoom - 26 * scale1080)).toBeLessThanOrEqual(1)
-    expect(Math.abs(h1Metrics.height - 32 * scale1080)).toBeLessThanOrEqual(2)
-
-    // 2560x1440: scale capped at 1.6.
-    await page.setViewportSize({ width: 2560, height: 1440 })
-    await expect.poll(() =>
-      page.locator('.auth-page').evaluate(el => getComputedStyle(el).getPropertyValue('--auth-scale').trim())
-    ).toBe('1.6')
-    const col1440 = (await page.locator('.auth-col').boundingBox())!
-    expect(Math.abs(col1440.width - 420 * 1.6)).toBeLessThanOrEqual(2)
-
-    // 800x1024 (tablet): unscaled.
+    // 800x1024 (tablet).
     await page.setViewportSize({ width: 800, height: 1024 })
-    await expect.poll(() =>
-      page.locator('.auth-page').evaluate(el => getComputedStyle(el).getPropertyValue('--auth-scale').trim())
-    ).toBe('1')
     const panelTablet = (await page.locator('.auth-art').boundingBox())!
     const colTablet = (await page.locator('.auth-col').boundingBox())!
     const wmTablet = (await page.locator('.auth-wordmark').boundingBox())!
@@ -855,11 +824,8 @@ function signInCases () {
     expect(Math.abs((colTablet.x - panelTablet.width) - 48)).toBeLessThanOrEqual(2)
     expect(Math.abs(wmTablet.y - 48)).toBeLessThanOrEqual(2)
 
-    // 390x844 (phone): unscaled.
+    // 390x844 (phone).
     await page.setViewportSize({ width: 390, height: 844 })
-    await expect.poll(() =>
-      page.locator('.auth-page').evaluate(el => getComputedStyle(el).getPropertyValue('--auth-scale').trim())
-    ).toBe('1')
     const panelPhone = (await page.locator('.auth-art').boundingBox())!
     const wmPhone = (await page.locator('.auth-wordmark').boundingBox())!
     expect(panelPhone.width).toBe(390)

@@ -4,14 +4,14 @@
  * KAN-6283 (A): the choice of address, and the checks, behind connecting to a printer by its LAN address.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { activateLocalPrinter } from '../activate'
+import { activateLocalPrinter, noteDifferentPrinter } from '../activate'
 import { lanFetch, localNetworkPermission } from '../discovery'
 import {
   connectByAddress, directCandidates, directHttp, directInstance, identityMatches, isPrivateAddress, lnaSupported, urlHost
 } from '../direct-address'
 import { byAddressSuffix, directAddressState } from '../direct-address-state'
 
-vi.mock('../activate', () => ({ activateLocalPrinter: vi.fn() }))
+vi.mock('../activate', () => ({ activateLocalPrinter: vi.fn(), noteDifferentPrinter: vi.fn() }))
 vi.mock('../discovery', async (orig) => ({ ...(await orig<object>()), lanFetch: vi.fn(), localNetworkPermission: vi.fn() }))
 
 const activate = vi.mocked(activateLocalPrinter)
@@ -155,6 +155,8 @@ describe('connectByAddress', () => {
     expect(await connectByAddress({ ...o, addrs: ['192.168.1.20'] })).toEqual({ ok: false, why: 'mismatch' })
     expect(activate).not.toHaveBeenCalled()
     expect(directAddressState.host).toBeNull()
+    // KAN-9809: the address is let go of for the printer asked for, and the printer that answered is named.
+    expect(vi.mocked(noteDifferentPrinter)).toHaveBeenCalledWith(o.label, expect.any(String), '192.168.1.20', 'cd34'.repeat(16), 'Sloe b26d')
   })
 
   it('an address that does not answer goes on to the next, then reports unreachable', async () => {

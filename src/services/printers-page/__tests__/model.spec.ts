@@ -6,7 +6,7 @@ import type { CloudPrinter } from '@/services/muon-cloud/api'
 import type { ForeignPrinterRecord, ForeignStatus } from '@/services/foreign-printers/types'
 import { hotspotState } from '@/services/hotspot/model'
 import { directAddressState } from '@/services/muon-cloud/direct-address-state'
-import { ConnectingWatch, CONNECTING_LIMIT_MS, groupSummary, heatingTemp, jobName, printersPage, ROUTE_HOLD_MS, RouteLabelHold, type PageSources, type PrinterTile, type TileJob } from '../model'
+import { ConnectingWatch, CONNECTING_LIMIT_MS, groupSummary, jobName, printersPage, ROUTE_HOLD_MS, RouteLabelHold, type PageSources, type PrinterTile } from '../model'
 
 function entry (key: string, fields: Partial<DirectoryEntry>): DirectoryEntry {
   return {
@@ -439,53 +439,13 @@ describe('a printer found on this network, printing', () => {
   })
 })
 
-describe('heatingTemp', () => {
-  const job = (fields: Partial<TileJob>): TileJob => ({
-    file: 'a.gcode',
-    progress: 1,
-    secondsLeft: null,
-    layer: null,
-    layers: null,
-    nozzle: 220,
-    bed: 60,
-    nozzleTarget: 220,
-    bedTarget: 60,
-    ...fields
-  })
-
-  it('is heating when a heater is more than 3 degrees below its target, and not at 3', () => {
-    expect(heatingTemp(job({ nozzle: 216 }))).toBe(216)
-    expect(heatingTemp(job({ nozzle: 217 }))).toBeNull()
-    expect(heatingTemp(job({ nozzle: 218 }))).toBeNull()
-  })
-
-  it('goes back to printing within 3 degrees, and when over the target', () => {
-    expect(heatingTemp(job({ nozzle: 217 }))).toBeNull()
-    expect(heatingTemp(job({ nozzle: 230 }))).toBeNull()
-  })
-
-  it('is not heating when the target is 0, null or unknown', () => {
-    expect(heatingTemp(job({ nozzle: 24, nozzleTarget: 0, bed: 23, bedTarget: 0 }))).toBeNull()
-    expect(heatingTemp(job({ nozzle: 24, nozzleTarget: null, bed: 23, bedTarget: null }))).toBeNull()
-    expect(heatingTemp(job({ nozzle: 24, nozzleTarget: undefined, bed: 23, bedTarget: undefined }))).toBeNull()
-    expect(heatingTemp(job({ nozzle: null, bed: null }))).toBeNull()
-    expect(heatingTemp(null)).toBeNull()
-  })
-
-  it('takes the nozzle before the plate, and the plate only when the nozzle is there', () => {
-    expect(heatingTemp(job({ nozzle: 180, bed: 40 }))).toBe(180)
-    expect(heatingTemp(job({ nozzle: 218, bed: 40 }))).toBe(40)
-    expect(heatingTemp(job({ nozzle: 218, bed: 56 }))).toBe(56)
-    expect(heatingTemp(job({ nozzle: 218, bed: 57 }))).toBeNull()
-  })
-
+describe('tile job temperatures', () => {
   it('reads the targets from a printer status', () => {
     const page = printersPage(sources({
       directory: { cloud: [cloudEntry('c', 'Cedar', { health: 'printing' })], local: [], found: [] },
       status: { c: { reachable: true, state: 'printing', filename: 'a.gcode', progress: 0.04, extruder: { temperature: 180, target: 220 }, bed: { temperature: 60, target: 60 }, updatedAt: 1 } as never }
     }))
     expect(page.printingNow[0].job).toMatchObject({ nozzle: 180, nozzleTarget: 220, bed: 60, bedTarget: 60 })
-    expect(heatingTemp(page.printingNow[0].job)).toBe(180)
   })
 })
 

@@ -123,6 +123,7 @@ jobs:
 
       - name: Upload traces
         if: failure()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: playwright-traces-${{ matrix.shard }}
@@ -139,6 +140,9 @@ jobs:
     if: ${{ always() && (github.event_name != 'pull_request' || (github.event.pull_request.draft == false && ((github.event.action == 'labeled' && github.event.label.name == 'run-e2e') || (github.event.action != 'labeled' && contains(github.event.pull_request.labels.*.name, 'run-e2e'))))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # delete this run's blob-report artifacts after the merge
     steps:
       - uses: actions/checkout@v4
 
@@ -158,18 +162,44 @@ jobs:
           merge-multiple: true
 
       - name: Merge into one HTML report
+        id: merge
         run: npx playwright merge-reports --reporter html ./all-blob-reports
 
       # Only when a shard failed: a green run's report is never opened, and the
       # reports filled the org's artifact quota (18 GB, 20 Nov).
       - name: Upload HTML report
-        if: needs.e2e.result != 'success'
+        id: report
+        if: ${{ failure() || needs.e2e.result != 'success' }}
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
           path: playwright-report/
           retention-days: 1
           if-no-files-found: ignore
+
+      # The blobs only exist to be merged above; free their storage now instead of waiting for retention.
+      # Only once the merge worked and the report (when one is needed) is uploaded: otherwise the blobs are the run's only failure evidence.
+      - name: Delete blob reports
+        if: ${{ always() && steps.merge.outcome == 'success' && steps.report.outcome != 'failure' }}
+        continue-on-error: true
+        uses: actions/github-script@60a0d83039c74a4aee543508d2ffcb1c3799cdea # v7.0.1
+        with:
+          script: |
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              run_id: context.runId,
+              per_page: 100
+            })
+            for (const artifact of artifacts) {
+              if (!artifact.name.startsWith('blob-report')) continue
+              await github.rest.actions.deleteArtifact({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                artifact_id: artifact.id
+              })
+            }
 
       - name: Fail if any shard failed
         if: needs.e2e.result != 'success'

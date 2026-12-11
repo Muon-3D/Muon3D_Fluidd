@@ -202,7 +202,7 @@ export const actions: ActionTree<ConfigState, RootState> = {
   },
 
   /** Records a saved printer's new address or its EndpointId. */
-  async relocateInstance ({ commit }, payload: { apiUrl: string, changes: Partial<InstanceConfig> }) {
+  async relocateInstance ({ commit }, payload: { apiUrl: string, changes: Partial<InstanceConfig>, sameAs?: string }) {
     commit('setRelocateInstance', payload)
   },
 
@@ -224,8 +224,8 @@ export const actions: ActionTree<ConfigState, RootState> = {
         ...instance,
         name: state.uiSettings.general.instanceName
       }
-      // update the instance item...
-      commit('setUpdateInstanceName', instance)
+      // update the instance item (KAN-9809: the one holding this printer's id, not another printer saved at the same address)...
+      commit('setUpdateInstanceName', { ...instance, sameAs: instance.endpointId ?? '' })
     }
   },
 

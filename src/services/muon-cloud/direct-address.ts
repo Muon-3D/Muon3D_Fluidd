@@ -14,9 +14,13 @@
  * redirects, then the printer is opened as any local printer is (with its own Moonraker login).
  */
 import type { InstanceConfig } from '@/store/config/types'
-import { activateLocalPrinter } from './activate'
+import { activateLocalPrinter, noteDifferentPrinter } from './activate'
+import { compareIdentity, wantedIds } from './identity-check'
 import { directAddressState, rememberByAddress } from './direct-address-state'
 import { isOwnHotspot, lanFetch, localNetworkPermission } from './discovery'
+import { isPrivateAddress } from './private-address'
+
+export { isPrivateAddress }
 
 /** Said before Chrome asks its one-time local network question, so the question makes sense. */
 export const LNA_PREPROMPT = 'Chrome will ask to allow access to devices on your local network. Allow it to connect directly.'
@@ -45,29 +49,6 @@ export function lnaSupported (): boolean {
   if (/CriOS|EdgiOS|FxiOS|Firefox/.test(ua)) return false
   const m = /\b(?:Chrome|Edg)\/(\d+)/.exec(ua)
   return !!m && Number(m[1]) >= LNA_MIN_MAJOR
-}
-
-function privateV4 (a: string): boolean {
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a)
-  if (!m) return false
-  // No leading zeros ('010.0.0.1' is read as octal by some parsers) and no octet above 255.
-  if (m.slice(1).some(x => Number(x) > 255 || (x.length > 1 && x.startsWith('0')))) return false
-  const [o1, o2] = m.slice(1).map(Number)
-  return o1 === 10 || (o1 === 172 && o2 >= 16 && o2 <= 31) || (o1 === 192 && o2 === 168) || (o1 === 169 && o2 === 254)
-}
-
-function privateV6 (a: string): boolean {
-  if (!/^[0-9a-f:]+$/i.test(a) || !a.includes(':') || a.length > 39) return false
-  const first = a.split(':')[0].padStart(4, '0').toLowerCase()
-  if (!/^[0-9a-f]{4}$/.test(first)) return false
-  const n = parseInt(first, 16)
-  // fc00::/7 and fe80::/10
-  return (n & 0xfe00) === 0xfc00 || (n & 0xffc0) === 0xfe80
-}
-
-/** Whether `a` is a literal address in a private or link-local range. Names are never private addresses. */
-export function isPrivateAddress (a: unknown): a is string {
-  return typeof a === 'string' && (privateV4(a) || privateV6(a))
 }
 
 /** The addresses worth dialling, in order: private or link-local, not the printer's own hotspot, no repeats. */
@@ -167,6 +148,9 @@ export async function connectByAddress (o: {
     }
     if (!identityMatches(read.identity, want)) {
       why = 'mismatch'
+      // KAN-9809: a printer that names itself as another one at this address is said so, and the address is let go.
+      const other = compareIdentity(read.identity, want.ids)
+      if (other.verdict === 'mismatch') noteDifferentPrinter(o.label, wantedIds(want.ids)[0], addr, other.foundId, other.foundName)
       continue
     }
     const instance = directInstance(addr, o.label, o.endpointId ?? o.printerId)

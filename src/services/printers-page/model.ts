@@ -250,23 +250,6 @@ const TONES: Record<TileState, TileTone> = {
   new: 'info'
 }
 
-/** A heater more than this many degrees below its target is still heating. */
-const HEATING_GAP = 3
-
-/**
- * The temperature to show while a print is still heating up, or null when it is not:
- * a heater with a target above 0 whose reported temperature is more than 3 degrees
- * below it. The nozzle speaks first; the plate only when the nozzle is there.
- */
-export function heatingTemp (job: TileJob | null | undefined): number | null {
-  if (!job) return null
-  const behind = (temp: number | null | undefined, target: number | null | undefined) =>
-    typeof temp === 'number' && typeof target === 'number' && target > 0 && target - temp > HEATING_GAP
-  if (behind(job.nozzle, job.nozzleTarget)) return job.nozzle
-  if (behind(job.bed, job.bedTarget)) return job.bed
-  return null
-}
-
 /** Paused and faulted printers want someone. */
 export function needsYou (state: TileState): boolean {
   return state === 'paused' || state === 'error'

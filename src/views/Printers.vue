@@ -133,7 +133,7 @@
 
       <!-- Printing now leads: a printer shows in one place, so groups say which of theirs print above. -->
       <printers-section
-        v-if="printingNow.length && view !== 'bench'"
+        v-if="printingNow.length"
         title="Printing now"
         :count="printingNow.length"
         :note="nextToFinish || ''"
@@ -172,187 +172,7 @@
       </printers-section>
 
       <!-- Your groups, then the printers saved in this browser. -->
-      <!-- The Bench (KAN-2257, control-ctx): each group is a bench, the printers drawn standing on it. -->
-      <template v-if="view === 'bench'">
-        <printer-bench
-          v-for="g in shownGroups"
-          :key="g.id"
-          :bench-id="g.id"
-          :kind="g.id === 'shared' ? 'shelf' : 'bench'"
-          :title="g.name"
-          :tiles="groupTiles[g.id]"
-          :over="dropTarget === g.id"
-          :data-tid="`group-${g.id}`"
-          @dragover.native.prevent="onDragOver(g)"
-          @dragleave.native="dropTarget = null"
-          @drop.native.prevent="onDrop(g)"
-        >
-          <template #title>
-            <input
-              v-if="renaming === g.id"
-              ref="rename"
-              class="printers__rename"
-              :value="renameDraft"
-              aria-label="Bench name"
-              @input="onRenameInput"
-              @keydown.enter="finishRename(g.id)"
-              @keydown.esc="renaming = null"
-              @blur="finishRename(g.id)"
-            >
-            <h2
-              v-else
-              class="printers__bench-name"
-            >
-              {{ g.name }}
-            </h2>
-          </template>
-          <template #actions>
-            <v-menu
-              v-if="g.editable"
-              left
-              offset-y
-            >
-              <template #activator="{ on, attrs }">
-                <button
-                  type="button"
-                  class="icon-btn"
-                  aria-label="Bench options"
-                  v-bind="attrs"
-                  v-on="on"
-                >
-                  <frame-icon name="more" />
-                </button>
-              </template>
-              <v-list dense>
-                <v-list-item @click="startRename(g.id)">
-                  <v-list-item-title>Rename</v-list-item-title>
-                </v-list-item>
-                <v-list-item @click="removeGroup(g.id)">
-                  <v-list-item-title class="error--text">
-                    Remove bench
-                  </v-list-item-title>
-                </v-list-item>
-              </v-list>
-            </v-menu>
-          </template>
-          <bench-printer
-            v-for="tile in groupTiles[g.id]"
-            :key="tile.key"
-            :tile="tile"
-            :actions="benchActionsByKey[tile.key]"
-            :draggable="canGroup && !!tile.entry.cloud"
-            :draw-on="drawOn"
-            @open="openEntry(tile.entry)"
-            @action="onBenchAction(tile, $event)"
-            @dragstart="onDragStart(tile)"
-            @dragend="onDragEnd"
-          />
-        </printer-bench>
-        <div
-          v-if="canGroup && !query"
-          class="printers__new-bench"
-          :class="{ 'printers__new-bench--over': dropTarget === newBench }"
-          role="button"
-          tabindex="0"
-          aria-label="New bench"
-          data-tid="new-bench"
-          @dragenter.prevent="onDragOverNew"
-          @dragover.prevent="onDragOverNew"
-          @dragleave="dropTarget = null"
-          @drop.prevent="onDropNew"
-          @click="addGroup"
-          @keydown.enter.prevent="addGroup"
-          @keydown.space.prevent="addGroup"
-        >
-          <svg
-            viewBox="0 0 300 40"
-            preserveAspectRatio="none"
-            aria-hidden="true"
-          ><path d="M6 12H294M22 12V38M278 12V38" /></svg>
-          <span>+ New bench</span>
-          <small>Drop a printer here to start one</small>
-        </div>
-        <printer-bench
-          v-if="foundShown.length"
-          bench-id="found"
-          kind="door"
-          title="Other printers on your network"
-          caption="Not on your account. Open one to use it, or add it to your account."
-          :tiles="foundShown"
-          :searching="searching"
-          data-tid="found"
-        >
-          <template #actions>
-            <span
-              v-if="searching"
-              class="printers__looking"
-            >
-              <v-progress-circular
-                indeterminate
-                size="11"
-                width="2"
-              />
-              Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }}…
-            </span>
-          </template>
-          <bench-printer
-            v-for="tile in foundShown"
-            :key="tile.key"
-            :tile="tile"
-            :actions="benchActionsByKey[tile.key]"
-            found
-            :draw-on="drawOn"
-            @action="onFoundRow(tile, $event)"
-          />
-        </printer-bench>
-        <p
-          v-if="otherShown.length && mixedContentBlocked"
-          class="foreign-warning"
-        >
-          {{ mixedContentNote }}
-        </p>
-        <printer-bench
-          v-if="otherShown.length"
-          bench-id="other"
-          kind="shelf"
-          title="Other brands"
-          icon="printer"
-          :tiles="otherShown"
-          data-tid="other-printers"
-        >
-          <bench-printer
-            v-for="tile in otherShown"
-            :key="tile.key"
-            :tile="tile"
-            :actions="otherActions"
-            :draw-on="drawOn"
-            @open="openForeign(tile)"
-            @action="onOtherAction(tile, $event)"
-          />
-        </printer-bench>
-        <printer-bench
-          v-if="offlineShown.length"
-          bench-id="offline"
-          kind="shelf"
-          icon="printer"
-          title="Offline"
-          :tiles="offlineShown"
-          data-tid="offline"
-        >
-          <bench-printer
-            v-for="tile in offlineShown"
-            :key="tile.key"
-            :tile="tile"
-            :actions="benchActionsByKey[tile.key]"
-            :draw-on="drawOn"
-            @open="openEntry(tile.entry)"
-            @action="onBenchAction(tile, $event)"
-          />
-        </printer-bench>
-      </template>
-
       <printer-tile-grid
-        v-else
         mode="open"
         :page="page"
         :variant="tileVariant"
@@ -448,9 +268,8 @@
         </button>
       </div>
 
-      <!-- The Bench has its own "+ New bench" drop target in place of this. -->
       <button
-        v-if="canGroup && view !== 'bench'"
+        v-if="canGroup"
         type="button"
         class="new-group"
         data-tid="new-group"
@@ -606,8 +425,6 @@ import AccessRequestDialog from '@/components/muon-access/AccessRequestDialog.vu
 import PrintersHeader from '@/components/printers/PrintersHeader.vue'
 import PrintersStatusStrip from '@/components/printers/PrintersStatusStrip.vue'
 import PrintersSection from '@/components/printers/PrintersSection.vue'
-import PrinterBench from '@/components/printers/PrinterBench.vue'
-import BenchPrinter, { type BenchAction } from '@/components/printers/BenchPrinter.vue'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
@@ -622,9 +439,6 @@ import { loadForeign, connectAll, forget as forgetForeign } from '@/services/for
 
 type View = PrintersViewMode
 
-/** An Other brands printer on the Bench: open it, or have this browser forget it. */
-const OTHER_ACTIONS: BenchAction[] = [{ id: 'open', label: 'Open' }, { id: 'forget', label: 'Forget' }]
-
 /** How often the printers already known are asked again while the page is open. */
 const HEALTH_EVERY_MS = 15_000
 /** How often what the printers found on this network are doing is read again: a print moves. */
@@ -637,7 +451,9 @@ const VIEW_KEY = 'muon3d.printers.view'
 function readView (): View {
   try {
     const v = localStorage.getItem(VIEW_KEY)
-    return v === 'list' || v === 'bench' ? v : 'cards'
+    // 'bench' was a third view, now gone: it is read as the grid and saved over (KAN-9882).
+    if (v === 'bench') localStorage.setItem(VIEW_KEY, 'cards')
+    return v === 'list' ? v : 'cards'
   } catch {
     return 'cards'
   }
@@ -660,8 +476,6 @@ function readView (): View {
     PrintersHeader,
     PrintersStatusStrip,
     PrintersSection,
-    PrinterBench,
-    BenchPrinter,
     PrintersWelcome,
     NearbyEmptyHint,
     ScanResults,
@@ -692,10 +506,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   foundTimeout: number | undefined = undefined
   cloudListTimeout: number | undefined = undefined
 
-  /** The Bench's drawings draw themselves on the first arrival only, not on every refresh. */
-  drawOn = true
-  readonly newBench = 'new-bench'
-  readonly otherActions = OTHER_ACTIONS
   addSheetOpen = false
   addSheetMounted = false
   dragging: string | null = null
@@ -714,8 +524,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   created () {
     const queryView = parseViewQuery(this.$route?.query?.view)
     if (queryView) this.view = queryView
-    // The drawings draw themselves as the page arrives, then stay drawn.
-    window.setTimeout(() => { this.drawOn = false }, 1500)
     if (this.v3) {
       window.addEventListener('online', this.onNetworkChange)
       window.addEventListener('offline', this.onNetworkChange)
@@ -1231,73 +1039,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     if (this.dragging && (g.editable || g.id === 'ungrouped')) this.dropTarget = g.id
   }
 
-  // -- the Bench --------------------------------------------------------------
-
-  /**
-   * Each printer's hover actions, by tile key: worked out once per change, not
-   * on every render, for the benches, Offline and (as its one thing to do) Found.
-   */
-  get benchActionsByKey (): Record<string, BenchAction[]> {
-    const actions: Record<string, BenchAction[]> = {}
-    for (const g of this.page.groups) for (const t of g.tiles) actions[t.key] = this.benchActions(t)
-    for (const t of this.page.offline) actions[t.key] = this.benchActions(t)
-    for (const t of this.page.found) actions[t.key] = this.foundBenchActions(t)
-    return actions
-  }
-
-  /**
-   * On hover: Open, and what the printer most likely wants next, where Control can do it.
-   * An offline printer also has what its Grid tile has: Remove, and Retry Bluetooth.
-   */
-  benchActions (tile: PrinterTile): BenchAction[] {
-    const actions: BenchAction[] = [{ id: 'open', label: 'Open' }]
-    if (tile.entry.active && tile.state === 'printing') actions.push({ id: 'pause', label: 'Pause', disabled: this.controlBusy })
-    else if (tile.entry.active && tile.state === 'paused') actions.push({ id: 'resume', label: 'Resume', disabled: this.controlBusy })
-    if (tile.state === 'offline') {
-      for (const a of this.actionsFor(tile.entry)) {
-        if (a.id === 'remove' || a.id === 'retry-bluetooth') actions.push({ id: a.id, label: a.label, disabled: a.disabled })
-      }
-    }
-    return actions
-  }
-
-  onBenchAction (tile: PrinterTile, id: string) {
-    if (id === 'open') return this.openEntry(tile.entry)
-    if (id === 'pause') return this.control(this.pausePrint)
-    if (id === 'resume') return this.control(this.resumePrint)
-    return this.onAction(tile.entry, id)
-  }
-
-  onOtherAction (tile: PrinterTile, id: string) {
-    return id === 'forget' ? this.forgetForeignPrinter(tile) : this.openForeign(tile)
-  }
-
-  foundBenchActions (tile: PrinterTile): BenchAction[] {
-    const e = tile.entry
-    if (e.row?.action === 'set-up') return [{ id: 'set-up', label: 'Set up' }]
-    const actions = this.foundActions(e)
-    const primary = actions.find(a => a.id === 'ask') ?? actions.find(a => a.id === 'link') ?? actions.find(a => a.id === 'connect')
-    const routes = actions.filter(a => a.id === 'connect-local' || a.id === 'connect-bluetooth')
-    // I-879 (b): a found printer that can be linked says Link, not Add.
-    const label = primary?.id === 'ask' ? 'Ask its owner' : primary?.id === 'link' ? 'Link' : 'Add'
-    return primary ? [{ ...primary, label }, ...routes] : routes
-  }
-
-  onDragOverNew () {
-    if (this.dragging) this.dropTarget = this.newBench
-  }
-
-  /** Dropped on "New bench": a new bench with this printer on it, named for renaming. */
-  onDropNew () {
-    const id = this.dragging
-    this.onDragEnd()
-    if (!id) return
-    const groupId = `g${Date.now().toString(36)}`
-    const groups = cloudState.layout.groups.map(x => ({ ...x, printers: x.printers.filter(p => p !== id) }))
-    this.persistGroups([...groups, { id: groupId, name: `Bench ${groups.length + 1}`, printers: [id] }])
-    this.startRename(groupId)
-  }
-
   /** Into one of your groups, or out of them all onto Not in a group. */
   onDrop (g: TileGroup) {
     const id = this.dragging
@@ -1381,66 +1122,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     .printers__now {
       grid-template-columns: minmax(0, 1fr);
     }
-  }
-
-  .printers__bench-name {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 700;
-  }
-
-  // "New bench": a faint dashed bench with no box, which takes a dropped printer.
-  .printers__new-bench {
-    display: grid;
-    justify-items: center;
-    gap: 2px;
-    margin-bottom: 14px;
-    padding: 12px 20px 14px;
-    color: var(--m3d-text-muted);
-    cursor: copy;
-    transition:
-      color var(--m3d-motion-base) var(--m3d-ease-standard),
-      transform var(--m3d-spring-snappy-duration) var(--m3d-spring-snappy);
-
-    svg {
-      width: 100%;
-      height: 40px;
-      fill: none;
-      stroke: var(--m3d-border);
-      stroke-width: 2;
-      stroke-dasharray: 7 6;
-      stroke-linecap: round;
-      transition: stroke var(--m3d-motion-base) var(--m3d-ease-standard);
-
-      path { vector-effect: non-scaling-stroke; }
-    }
-
-    span {
-      margin-top: -34px;
-      padding: 4px 12px;
-      border-radius: 999px;
-      background: var(--m3d-bg);
-      font-size: 13px;
-      font-weight: 600;
-    }
-
-    small {
-      color: var(--m3d-text-subtle);
-      font-size: 11.5px;
-    }
-
-    &:hover,
-    &.printers__new-bench--over {
-      color: var(--m3d-accent);
-
-      svg { stroke: var(--m3d-accent); }
-    }
-
-    &.printers__new-bench--over { transform: scale(1.01); }
-
-    // Only the bench itself takes the drag: moving over its words or line
-    // would fire a dragleave and drop the highlight.
-    > * { pointer-events: none; }
   }
 
   .printers__rename {
