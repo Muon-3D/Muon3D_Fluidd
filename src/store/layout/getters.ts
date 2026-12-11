@@ -6,19 +6,6 @@ import vuetify from '@/plugins/vuetify'
 
 export const getters: GetterTree<LayoutState, RootState> = {
   /**
-   * Return the state / config of a layout item given its page and id.
-   */
-  getLayoutConfigById: (state) => (name: string, id: string): LayoutConfig | undefined => {
-    let config
-    for (const key in state.layouts[name]) {
-      if (config) break
-      const layout = state.layouts[name][key]
-      config = layout.find(o => o.id === id)
-    }
-    return config
-  },
-
-  /**
    * Return a layout (all containers) given a layout name.
    */
   getLayout: (state) => (name: string): LayoutContainer | undefined => {
@@ -27,27 +14,6 @@ export const getters: GetterTree<LayoutState, RootState> = {
       // return { ...state.layouts[name] }
     } else if (name.startsWith('dashboard')) {
       return cloneDeep(state.layouts.dashboard)
-    }
-  },
-
-  isEnabledInLayout: (state, getters) => (layout: string, id: string) => {
-    const configs = Object.values(getters.getLayout(layout) ?? {}).flat() as LayoutConfig[]
-
-    return configs.find(configs => configs.id === id)?.enabled ?? false
-  },
-
-  isEnabledInCurrentLayout: (state, getters) => (id: string) => {
-    const layout = getters.getSpecificLayoutName
-
-    return getters.isEnabledInLayout(layout, id)
-  },
-
-  /**
-   * Return a layout's container given a layout name and container name.
-   */
-  getContainer: (state) => (name: string, container: string): LayoutConfig[] | undefined => {
-    if (state.layouts[name][container]) {
-      return [...state.layouts[name][container]]
     }
   },
 

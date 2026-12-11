@@ -21,10 +21,6 @@ export const mutations: MutationTree<PrinterState> = {
     state.printer.endstops = payload
   },
 
-  setPrinterBusy (state, payload: boolean) {
-    state.printer.busy = payload
-  },
-
   setPrinterObjectList (state, payload) {
     if (!state.printer.objects.includes(payload)) {
       state.printer.objects.push(payload)
@@ -70,5 +66,4 @@ export const mutations: MutationTree<PrinterState> = {
       }
     }
   }
-
 }

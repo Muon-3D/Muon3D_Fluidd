@@ -351,20 +351,5 @@ export const actions: ActionTree<ConfigState, RootState> = {
     if (themeModeOf(state.uiSettings.theme) !== 'auto' || state.uiSettings.theme.isDark === dark) return
     commit('setSaveByPath', { path: 'uiSettings.theme.isDark', value: dark })
     dispatch('onThemeChange', state.uiSettings.theme)
-  },
-
-  async updateTheme ({ state, dispatch }, payload: Partial<ThemeConfig>) {
-    const updatedTheme: ThemeConfig = {
-      ...state.uiSettings.theme,
-      ...payload
-    }
-
-    dispatch('onThemeChange', updatedTheme)
-
-    dispatch('saveByPath', {
-      path: 'uiSettings.theme',
-      value: updatedTheme,
-      server: true
-    })
   }
 }
