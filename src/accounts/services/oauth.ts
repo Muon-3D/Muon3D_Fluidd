@@ -67,7 +67,7 @@ export function callbackUri (origin: string = window.location.origin): string {
   return `${origin}${CALLBACK_PATH}`
 }
 
-/** Drops the tokens (sign-out, or a refresh the console refused). */
+/** Drops the tokens and invalidates ongoing acquisition. */
 export const clearAccountTokens = clearTokensNow
 
 function storeTokens (access: string, refresh: string | null) {
@@ -113,18 +113,20 @@ async function withRefreshLock<T> (run: () => Promise<T>): Promise<T> {
 }
 
 /** One refresh. A refusal drops the pair (the session is over); another tab's rotation is used as it is. */
-async function refresh (): Promise<string | null> {
+async function refresh (generation = clearGeneration()): Promise<string | null> {
   const token = read(REFRESH_KEY)
   if (!token) return null
   return withRefreshLock(async () => {
+    if (generation !== clearGeneration()) return null
     const current = read(REFRESH_KEY)
     if (current !== token) return current ? read(TOKEN_KEY) : null
-    const generation = clearGeneration()
     const answer = await postToken({ grant_type: 'refresh_token', refresh_token: token, client_id: ACCOUNTS_CLIENT_ID })
     // A clear (sign-out, a new sign-in) while this was in flight wins: the old pair is not written back.
     if (generation !== clearGeneration() || read(REFRESH_KEY) !== token) return null
     if (!answer) {
-      clearAccountTokens()
+      // A refusal drops the invalid pair but still allows this attempt to try the browser session.
+      write(TOKEN_KEY, null)
+      write(REFRESH_KEY, null)
       return null
     }
     storeTokens(answer.access_token, answer.refresh_token ?? null)
@@ -147,20 +149,21 @@ function readReturn (url: URL, state: string): { code: string } | 'login_require
 }
 
 /** One `/authorize?prompt=none` and, on a code, the exchange. Once per page load. */
-async function silent (): Promise<string | null> {
-  if (silentTried) return null
+async function silent (generation: string): Promise<string | null> {
+  if (silentTried || generation !== clearGeneration()) return null
   silentTried = true
-  const generation = clearGeneration()
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), 5000)
   try {
     const verifier = newVerifier()
     const state = newState()
     const callback = callbackUri()
+    const challenge = await challengeFor(verifier)
+    if (generation !== clearGeneration()) return null
     const response = await fetch(buildAuthorizeUrl(window.location.origin, {
       clientId: ACCOUNTS_CLIENT_ID,
       redirectUri: callback,
-      challenge: await challengeFor(verifier),
+      challenge,
       state,
       silent: true,
       scope: ACCOUNTS_SCOPE
@@ -177,7 +180,7 @@ async function silent (): Promise<string | null> {
     const url = new URL(response.url)
     if (`${url.origin}${url.pathname}` !== callback || url.hash) return null
     const result = readReturn(url, state)
-    if (!result || result === 'login_required') return null
+    if (!result || result === 'login_required' || generation !== clearGeneration()) return null
     const answer = await postToken({
       grant_type: 'authorization_code', code: result.code, redirect_uri: callback, client_id: ACCOUNTS_CLIENT_ID, code_verifier: verifier
     }, controller.signal)
@@ -197,7 +200,12 @@ async function silent (): Promise<string | null> {
 
 /** A fresh access token: refresh, else the silent path. Concurrent callers share one attempt. */
 function obtain (): Promise<string | null> {
-  inflight ??= (async () => (await refresh()) ?? await silent())().finally(() => { inflight = null })
+  inflight ??= (async () => {
+    const generation = clearGeneration()
+    const token = await refresh(generation)
+    if (generation !== clearGeneration()) return null
+    return token ?? await silent(generation)
+  })().finally(() => { inflight = null })
   return inflight
 }
 
