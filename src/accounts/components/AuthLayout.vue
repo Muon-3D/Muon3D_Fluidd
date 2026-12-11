@@ -80,18 +80,42 @@ export default defineComponent({
 }
 
 .auth-form {
+  // Containing block for the visually hidden link text, so it cannot stretch the document.
   position: relative;
   box-sizing: border-box;
   min-height: 100%;
-  padding: 64px 48px 96px 96px;
+  padding: 24px 20px 32px;
 }
 
 .auth-col {
   display: flex;
   flex-direction: column;
-  width: 420px;
-  max-width: 100%;
+  width: 100%;
   gap: var(--auth-gap, 16px);
+}
+
+// Tablet and desktop: the column is centred in the form panel, like any sign-in page. The wordmark and the footer
+// each take an equal share of the spare height (auto margins), so the wordmark-to-form block sits in the middle and
+// the footer at the bottom. The top padding equals the footer's share (16 px gap + 24 px links + 24 px bottom
+// padding), which puts that block's centre on the panel's centre. A form taller than the panel has no spare
+// height: it starts 64 px down and the panel scrolls.
+@media (width >= 768px) {
+  .auth-form {
+    display: flex;
+    justify-content: center;
+    padding: 64px 48px 24px;
+  }
+
+  .auth-col {
+    flex: none;
+    width: 420px;
+    max-width: 100%;
+  }
+
+  .auth-col .auth-wordmark,
+  .auth-col .auth-foot {
+    margin-top: auto;
+  }
 }
 
 .auth-wordmark {
@@ -125,12 +149,10 @@ export default defineComponent({
 }
 
 .auth-foot {
-  position: absolute;
-  bottom: 24px;
-  left: 96px;
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
+  margin-top: calc(32px - var(--auth-gap, 16px));
   font-size: 12px;
 
   a {
@@ -162,11 +184,7 @@ export default defineComponent({
   }
 
   .auth-form {
-    padding: 48px 40px 96px 48px;
-  }
-
-  .auth-foot {
-    left: 48px;
+    padding-inline: 40px;
   }
 }
 
@@ -182,21 +200,8 @@ export default defineComponent({
     overflow: visible;
   }
 
-  .auth-form {
-    padding: 24px 20px 32px;
-  }
-
-  .auth-col {
-    width: 100%;
-  }
-
   .auth-wordmark {
     margin-bottom: 24px;
-  }
-
-  .auth-foot {
-    position: static;
-    margin-top: calc(32px - var(--auth-gap, 16px));
   }
 }
 </style>
