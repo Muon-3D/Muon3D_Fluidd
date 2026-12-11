@@ -165,6 +165,7 @@ export default class PositionTile extends Mixins(OverviewMixin) {
 .po__val small { color: var(--m3d-text-subtle); font-size: 11px; }
 .po__axis--edit { box-shadow: inset 0 0 0 1.5px var(--m3d-accent); }
 .po__input { width: 100%; min-width: 0; padding: 2px 4px; margin: 0 -4px; border-radius: 8px; background: var(--m3d-fill); color: var(--m3d-text); font-family: var(--m3d-font-mono); font-size: 18px; font-variant-numeric: tabular-nums; outline: none; }
+.po__axis .po__input:focus-visible { outline: none; } /* KAN-9744: the axis box shows the one ring */
 .po__nohome { color: var(--m3d-warning); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .po--S .po__val small { display: none; }
 .po--S .po__val b, .po--S .po__input { font-size: 16px; }
