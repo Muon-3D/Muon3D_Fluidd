@@ -106,3 +106,32 @@ test('the banner does not make the page scroll sideways', async ({ page }) => {
   await expect(banner(page)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
+
+test.describe('the banner is left out where it does not belong', () => {
+  for (const path of ['/sign-in', '/setup']) {
+    test(`not on ${path}`, async ({ page }) => {
+      await page.goto(path)
+      await ready(page)
+      await expect(banner(page)).toHaveCount(0)
+      await expect(page.locator('muon-scene')).toHaveCount(0)
+    })
+  }
+
+  test.describe('on a printer\'s own origin', () => {
+    test.use({ printerHosted: true })
+
+    test('no banner, no scene element and no scene bytes', async ({ page }) => {
+      const scenes: string[] = []
+      page.on('request', request => {
+        if (request.url().includes('vendor/muon3d-scenes/')) scenes.push(request.url())
+      })
+      await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      await page.goto('/')
+      await ready(page)
+      await expect(banner(page)).toHaveCount(0)
+      await expect(page.locator('muon-scene')).toHaveCount(0)
+      await page.waitForLoadState('networkidle')
+      expect(scenes).toEqual([])
+    })
+  })
+})

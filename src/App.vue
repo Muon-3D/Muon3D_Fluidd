@@ -5,6 +5,7 @@
     class="fluidd muon-shell"
     :class="{
       'no-pointer-events': dragState,
+      'muon-shell--banner': showBanner,
       'muon-shell--tabbed': showTabBar,
       'muon-shell--rail': showRail
     }"
@@ -29,7 +30,7 @@
       class="muon-main"
       :style="customBackgroundImageStyle"
     >
-      <control-banner v-if="!managedConsoleRoute" />
+      <control-banner v-if="showBanner" />
       <!-- <pre>authenticated {{ authenticated }}, socketConnected {{ socketConnected }}, apiConnected {{ apiConnected }}</pre> -->
       <v-container
         fluid
@@ -192,12 +193,13 @@ import { GoKeys } from '@/util/go-keys'
 import { isGcodeFile, isModelFile } from '@/services/jobs/model'
 import JobReadyDialog from './components/jobs/JobReadyDialog.vue'
 import { loaderCanGo, rememberTheme, removeLoader, startupState } from '@/services/startup/loader'
-import { firstPaintEnabled } from '@/services/flags'
+import { controlHomeV3, firstPaintEnabled } from '@/services/flags'
 import { firstPaintState, reportStartup } from '@/services/startup/first-paint/state'
 import { ENTRY_MARK, type StartupFacts } from '@/services/startup/first-paint/progress'
 import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import { Globals } from '@/globals'
+import ControlBanner from '@/components/layout/ControlBanner.vue'
 
 @Component<App>({
   metaInfo () {
@@ -208,13 +210,13 @@ import { Globals } from '@/globals'
     }
   },
   components: {
-    ControlBanner: () => import('@/components/layout/ControlBanner.vue'),
     DeletionBanner: () => import('@/components/account/DeletionBanner.vue'),
     BluetoothFallbackBanner: () => import('@/components/layout/BluetoothFallbackBanner.vue'),
     SecureAddressBanner: () => import('@/components/layout/SecureAddressBanner.vue'),
     LinkOfferBanner: () => import('@/components/layout/LinkOfferBanner.vue'),
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
     ConnectionBanner,
+    ControlBanner,
     RecoveryBanner,
     UploadProgress,
     ConnectingScreen,
@@ -558,6 +560,15 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
         ? offlineScreen(updateWatch.remembered, updateWatch.now, updateWatch.answered)
         : null
     })
+  }
+
+  /**
+   * The contours under the bar (KAN-9889): Control as the hosted suite, and not the sign-in, setup and sign-out
+   * pages. Never on a printer's own origin, where a running scene would take the printer's compute and fetch bytes
+   * it does not need (gated as the bar's v3 is).
+   */
+  get showBanner (): boolean {
+    return !this.managedConsoleRoute && controlHomeV3(this.$store.getters['config/getHostConfig'])
   }
 
   get managedConsoleRoute (): boolean {
@@ -1075,8 +1086,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 </script>
 
 <style lang="scss" scoped>
-  .muon-shell {
+  .muon-shell--banner {
     --muon-banner-height: 96px;
+  }
+
+  .muon-shell {
     background: var(--m3d-bg);
     color: var(--m3d-text);
   }
@@ -1125,7 +1139,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   @media (max-width: 599px) {
-    .muon-shell {
+    .muon-shell--banner {
       --muon-banner-height: 72px;
     }
   }

@@ -41,9 +41,14 @@ function copyScenes (): Plugin {
       const from = path.join(__dirname, 'vendor/muon3d-scenes')
       cpSync(from, path.join(outDir, 'vendor/muon3d-scenes'), {
         recursive: true,
+        // Only what the banner loads: the runtime, the contours scene and its banner stills (no paintings, no
+        // other families' scenes or stills).
         filter: src => {
           const rel = path.relative(from, src).replace(/\\/g, '/')
-          return !rel.startsWith('stills/') || rel === 'stills' || rel.startsWith('stills/contours')
+          if (rel === '' || rel === 'stills' || rel === 'stills/contours') return true
+          if (rel.startsWith('stills/')) return /^stills\/contours\/banner-show-(dark|light)\.webp$/.test(rel)
+          if (rel.startsWith('assets')) return false
+          return !/^scene-/.test(rel) || rel === 'scene-contours.js'
         }
       })
     }

@@ -38,8 +38,9 @@ async function registerScenesOnce (): Promise<void> {
 /**
  * The hanging contours at the top of every Control page, under the bar and
  * edge to edge, fading into the page (KAN-9889). It sits in the flow, so it
- * never covers a control. The still image paints first; the live scene is
- * only fetched once the page is idle, so first paint does not wait for it.
+ * never covers a control. Nothing is fetched until the page is idle (the still,
+ * then the live scene), so first paint does not wait for it; the banner's box
+ * is reserved from the start, so nothing moves when it arrives.
  * The scene itself holds still under reduced motion.
  */
 @Component

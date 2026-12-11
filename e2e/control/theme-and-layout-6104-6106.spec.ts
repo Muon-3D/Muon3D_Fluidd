@@ -174,7 +174,8 @@ test.describe('the Bluetooth icon (KAN-6104)', () => {
     // The colours ease in: wait for the ratio, not one reading of it.
     await expect.poll(async () => (await contrast(page)).ratio).toBeGreaterThanOrEqual(4.5)
 
-    // On a printer-served page the account menu has no Theme pill, so light is chosen in Account > Appearance.
+    // Light is chosen in Account > Appearance, which is the same on every origin (the menu's Theme pill is not
+    // on every page's menu).
     await page.goto('/account/appearance')
     await ready(page)
     await page.getByTestId('setting-theme-mode').getByRole('radio', { name: 'Light' }).click()

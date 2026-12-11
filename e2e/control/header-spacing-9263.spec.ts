@@ -36,7 +36,7 @@ for (const c of cases) {
   test.describe(c.name, () => {
     test.use({ printerHosted: c.printerHosted, signedIn: c.signedIn, serviceWorkers: 'block' })
 
-    test('the bar has no theme switch, and its icons keep their space and fit', async ({ page, isMobile }) => {
+    test('the bar has no theme switch (it is in the account menu), and its icons fit', async ({ page, isMobile }) => {
       test.skip(isMobile, 'the phone bar squeezes its gaps to fit')
       if (c.noPrinters) await withNoPrinters(page)
       else if (c.printerHosted) await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
