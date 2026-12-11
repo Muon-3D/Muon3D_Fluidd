@@ -438,6 +438,10 @@ export default class AddInstanceDialog extends Mixins(StateMixin) {
   @Prop({ type: Boolean })
   readonly searching!: boolean
 
+  /** What the address field starts with each time the dialog opens (empty: nothing typed yet). */
+  @Prop({ type: String, default: '' })
+  readonly initialUrl!: string
+
   valid = true
   verifying = false
   verified = false
@@ -464,6 +468,10 @@ export default class AddInstanceDialog extends Mixins(StateMixin) {
   appKeyMessage = ''
 
   abortController?: AbortController = undefined
+
+  created () {
+    if (this.initialUrl) this.url = this.initialUrl
+  }
 
   mounted () {
     this.$nextTick(() => (this.$refs.input as HTMLInputElement | undefined)?.focus())
