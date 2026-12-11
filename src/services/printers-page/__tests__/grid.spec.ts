@@ -8,7 +8,6 @@ import {
   unreachablePill,
   finishClockData,
   formatLastSeen,
-  groupPrintersIntoBenches,
   matchesStatusFilter,
   parseViewQuery,
   stripCandidateTiles,
@@ -151,45 +150,6 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
   })
 })
 
-describe('bench grouping (V3-SPEC §1.6)', () => {
-  it('groups printers into location benches preserving order when locations are known', () => {
-    const list = [
-      makeTile('a', 'A', 'printing', { location: 'Workshop' }),
-      makeTile('b', 'B', 'ready', { location: 'Classroom' }),
-      makeTile('c', 'C', 'ready', { location: 'Workshop' })
-    ]
-    const benches = groupPrintersIntoBenches(list)
-    expect(benches.map(b => [b.name, b.tiles.map(t => t.key)])).toEqual([
-      ['Workshop', ['a', 'c']],
-      ['Classroom', ['b']]
-    ])
-  })
-
-  it('falls back to groupName when location is absent, and places unlocated printers into Other', () => {
-    const list = [
-      makeTile('a', 'A', 'ready', { groupName: 'Workshop' }),
-      makeTile('b', 'B', 'ready', { groupName: null })
-    ]
-    const benches = groupPrintersIntoBenches(list)
-    expect(benches.map(b => [b.name, b.tiles.map(t => t.key)])).toEqual([
-      ['Workshop', ['a']],
-      ['Other', ['b']]
-    ])
-  })
-
-  it('collapses into one group when no location or group is known', () => {
-    const list = [makeTile('a', 'A', 'ready'), makeTile('b', 'B', 'printing')]
-    const benches = groupPrintersIntoBenches(list, 'Your printers')
-    expect(benches).toHaveLength(1)
-    expect(benches[0].name).toBe('Your printers')
-    expect(benches[0].tiles.map(t => t.key)).toEqual(['a', 'b'])
-  })
-
-  it('returns an empty list when given no printers', () => {
-    expect(groupPrintersIntoBenches([])).toEqual([])
-  })
-})
-
 describe('an unreachable printer (KAN-9445, KAN-9448)', () => {
   const tile = makeTile('nt', 'Newt', 'unreachable')
   it('reads Not reachable with no real last-seen time, and never "just now"', () => {
@@ -233,15 +193,14 @@ describe('card helpers and view query parsing', () => {
     })
   })
 
-  it('parses and serialises ?view=grid|list|bench', () => {
+  it('parses and serialises ?view=grid|list, and reads the removed bench view as the grid', () => {
     expect(parseViewQuery('grid')).toBe('cards')
     expect(parseViewQuery('list')).toBe('list')
-    expect(parseViewQuery('bench')).toBe('bench')
+    expect(parseViewQuery('bench')).toBe('cards')
     expect(parseViewQuery('unknown')).toBeNull()
     expect(parseViewQuery(undefined)).toBeNull()
     expect(viewToQuery('cards')).toBe('grid')
     expect(viewToQuery('list')).toBe('list')
-    expect(viewToQuery('bench')).toBe('bench')
   })
 })
 

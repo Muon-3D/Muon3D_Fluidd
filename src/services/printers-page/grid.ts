@@ -15,13 +15,6 @@ export interface StatusStripModel {
   finishingKeys: Set<string>;
 }
 
-export interface BenchGroup {
-  id: string;
-  name: string;
-  tiles: PrinterTile[];
-  editable: boolean;
-}
-
 export interface FinishClockData {
   label: string;
   /** Remaining arc fraction (0.05..1) drawn clockwise from 12 o'clock. */
@@ -132,60 +125,6 @@ export function matchesStatusFilter (
   }
 }
 
-/**
- * Group printers into benches by location when a location is known, else into one group.
- * Location is read from `tile.location` (when available) or `tile.groupName`.
- */
-export function groupPrintersIntoBenches (
-  tiles: PrinterTile[],
-  fallbackName = 'Printers'
-): BenchGroup[] {
-  if (!tiles.length) return []
-
-  const locationOf = (tile: PrinterTile): string | null => {
-    const raw = (tile.location ?? tile.groupName ?? '').trim()
-    return raw || null
-  }
-
-  const located = new Map<string, PrinterTile[]>()
-  const unlocated: PrinterTile[] = []
-
-  for (const tile of tiles) {
-    const loc = locationOf(tile)
-    if (loc) {
-      const list = located.get(loc)
-      if (list) list.push(tile)
-      else located.set(loc, [tile])
-    } else {
-      unlocated.push(tile)
-    }
-  }
-
-  if (!located.size) {
-    return [{ id: 'all', name: fallbackName, tiles: unlocated, editable: false }]
-  }
-
-  const benches: BenchGroup[] = []
-  let index = 0
-  for (const [name, list] of located.entries()) {
-    benches.push({
-      id: `bench-${++index}`,
-      name,
-      tiles: list,
-      editable: false
-    })
-  }
-  if (unlocated.length) {
-    benches.push({
-      id: 'bench-other',
-      name: 'Other',
-      tiles: unlocated,
-      editable: false
-    })
-  }
-  return benches
-}
-
 /** Collects every unique printer tile shown across a PrintersPage's sections for strip counting. */
 export function stripCandidateTiles (
   groups: TileGroup[],
@@ -250,18 +189,17 @@ export function finishClockData (job: TileJob | null | undefined): FinishClockDa
   }
 }
 
-export type PrintersViewMode = 'cards' | 'list' | 'bench'
+export type PrintersViewMode = 'cards' | 'list'
 
-/** Parse `?view=grid|list|bench` into the page's view mode (or null if absent/invalid). */
+/** Parse `?view=grid|list` into the page's view mode (or null if absent/invalid). An old `?view=bench` link opens the grid. */
 export function parseViewQuery (raw: unknown): PrintersViewMode | null {
   const value = Array.isArray(raw) ? raw[0] : raw
-  if (value === 'grid' || value === 'cards') return 'cards'
+  if (value === 'grid' || value === 'cards' || value === 'bench') return 'cards'
   if (value === 'list') return 'list'
-  if (value === 'bench') return 'bench'
   return null
 }
 
 /** Serialise the page's view mode into the `?view=` query value. */
-export function viewToQuery (view: PrintersViewMode): 'grid' | 'list' | 'bench' {
+export function viewToQuery (view: PrintersViewMode): 'grid' | 'list' {
   return view === 'cards' ? 'grid' : view
 }

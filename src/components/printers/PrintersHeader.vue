@@ -14,105 +14,100 @@
         {{ summary }}
       </p>
     </div>
-    <div class="phead__tools">
-      <label
-        v-if="showSearch"
-        class="phead__search"
-      >
-        <frame-icon
-          name="search"
-          small
-        />
-        <input
-          type="search"
-          :value="search"
-          placeholder="Search printers"
-          aria-label="Search printers"
-          data-tid="printers-search"
-          @input="onInput"
-        >
-      </label>
-      <div
-        v-if="showView"
-        class="seg"
-        role="group"
-        aria-label="View"
-      >
+    <div class="phead__bar">
+      <div class="phead__left">
         <button
+          v-if="bluetoothSearch"
           type="button"
-          :class="{ on: view === 'bench' }"
-          :aria-pressed="view === 'bench' ? 'true' : 'false'"
-          data-tid="view-bench"
-          @click="$emit('update:view', 'bench')"
+          class="btn btn--primary btn--icon"
+          data-tid="connect-bluetooth"
+          aria-label="Connect over Bluetooth"
+          title="Connect over Bluetooth"
+          :disabled="bluetoothOff"
+          @click="$emit('connect-bluetooth')"
         >
-          Bench
+          <v-icon small>
+            $bluetooth
+          </v-icon>
         </button>
+        <div
+          v-if="showView"
+          class="seg"
+          role="group"
+          aria-label="View"
+        >
+          <button
+            type="button"
+            :class="{ on: view === 'cards' }"
+            :aria-pressed="view === 'cards' ? 'true' : 'false'"
+            data-tid="view-grid"
+            @click="$emit('update:view', 'cards')"
+          >
+            Grid
+          </button>
+          <button
+            type="button"
+            :class="{ on: view === 'list' }"
+            :aria-pressed="view === 'list' ? 'true' : 'false'"
+            data-tid="view-list"
+            @click="$emit('update:view', 'list')"
+          >
+            List
+          </button>
+        </div>
         <button
           type="button"
-          :class="{ on: view === 'cards' }"
-          :aria-pressed="view === 'cards' ? 'true' : 'false'"
-          data-tid="view-grid"
-          @click="$emit('update:view', 'cards')"
+          class="btn"
+          data-tid="scan-printers"
+          :disabled="scanning"
+          @click="$emit('scan')"
         >
-          Grid
-        </button>
-        <button
-          type="button"
-          :class="{ on: view === 'list' }"
-          :aria-pressed="view === 'list' ? 'true' : 'false'"
-          data-tid="view-list"
-          @click="$emit('update:view', 'list')"
-        >
-          List
+          <frame-icon
+            name="search"
+            small
+          />
+          {{ scanning ? 'Scanning…' : 'Scan for printers' }}
         </button>
       </div>
-      <button
-        type="button"
-        class="btn"
-        data-tid="scan-printers"
-        :disabled="scanning"
-        @click="$emit('scan')"
-      >
-        <frame-icon
-          name="search"
-          small
-        />
-        {{ scanning ? 'Scanning…' : 'Scan for printers' }}
-      </button>
-      <button
-        v-if="bluetoothSearch"
-        type="button"
-        class="btn btn--primary btn--icon"
-        data-tid="connect-bluetooth"
-        aria-label="Connect over Bluetooth"
-        title="Connect over Bluetooth"
-        :disabled="bluetoothOff"
-        @click="$emit('connect-bluetooth')"
-      >
-        <v-icon small>
-          $bluetooth
-        </v-icon>
-      </button>
-      <button
-        type="button"
-        class="btn btn--primary"
-        data-tid="add-printer"
-        @click="$emit('add')"
-      >
-        <frame-icon
-          name="plus"
-          small
-        />
-        Add printer
-      </button>
-      <p
-        v-if="!bluetoothSearch"
-        class="phead__quiet"
-        data-tid="bluetooth-needs-chrome"
-      >
-        <bluetooth-why-text :why="bluetoothWhy" />
-      </p>
+      <div class="phead__right">
+        <label
+          v-if="showSearch"
+          class="phead__search"
+        >
+          <frame-icon
+            name="search"
+            small
+          />
+          <input
+            type="search"
+            :value="search"
+            placeholder="Search printers"
+            aria-label="Search printers"
+            data-tid="printers-search"
+            @input="onInput"
+          >
+        </label>
+        <button
+          type="button"
+          class="btn btn--primary"
+          data-tid="add-printer"
+          @click="$emit('add')"
+        >
+          <frame-icon
+            name="plus"
+            small
+          />
+          Add printer
+        </button>
+      </div>
     </div>
+    <p
+      v-if="!bluetoothSearch"
+      class="phead__quiet"
+      data-tid="bluetooth-needs-chrome"
+    >
+      <bluetooth-why-text :why="bluetoothWhy" />
+    </p>
   </header>
 </template>
 
@@ -123,8 +118,8 @@ import type { BluetoothWhy } from '@/services/muon-ble/unavailable'
 
 /**
  * The page header (v3 section 2): the title, one muted line saying what is
- * here, then the page's actions: search, Grid / List, and the one primary,
- * Add printer.
+ * here, then the toolbar: Bluetooth, Grid / List and Scan on the left,
+ * search and the one primary, Add printer, on the right (KAN-9882).
  */
 @Component({ components: { BluetoothWhyText } })
 export default class PrintersHeader extends Vue {
@@ -135,7 +130,7 @@ export default class PrintersHeader extends Vue {
   readonly search!: string
 
   @Prop({ type: String, default: 'cards' })
-  readonly view!: 'cards' | 'list' | 'bench'
+  readonly view!: 'cards' | 'list'
 
   @Prop({ type: Boolean })
   readonly showSearch?: boolean
@@ -167,9 +162,7 @@ export default class PrintersHeader extends Vue {
 <style lang="scss" scoped>
   .phead {
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: space-between;
+    flex-direction: column;
     gap: 16px;
   }
 
@@ -194,12 +187,23 @@ export default class PrintersHeader extends Vue {
     font-size: 14px;
   }
 
-  .phead__tools {
+  .phead__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+  }
+
+  .phead__left,
+  .phead__right {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 10px;
   }
+
+  .phead__right { margin-left: auto; }
 
   .phead__quiet {
     margin: 0;
@@ -236,11 +240,11 @@ export default class PrintersHeader extends Vue {
     justify-content: center;
   }
 
-  // Phone: search goes (the mockup), and Grid / List and Add share the row.
+  // Phone: search goes (the mockup); the left group keeps its row and Add takes the full row under it.
   @media (max-width: 699px) {
     .phead__search { display: none; }
-    .phead__tools { width: 100%; }
-    .phead__tools .btn { flex: 1 1 auto; }
-    .phead__tools .btn--icon { flex: 0 0 auto; }
+    .phead__left,
+    .phead__right { width: 100%; }
+    .phead__right .btn { flex: 1 1 auto; }
   }
 </style>
