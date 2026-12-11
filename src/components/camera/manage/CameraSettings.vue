@@ -253,7 +253,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Vue, Watch } from 'vue-property-decorator'
+import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { NewWebcamConfig, WebcamConfig, WebcamService } from '@/store/webcams/types'
 import { Globals } from '@/globals'
 import { moveCamera } from '@/services/camera/order'
@@ -266,7 +266,7 @@ import CameraDetail from './CameraDetail.vue'
 import CameraThumb from './CameraThumb.vue'
 
 /**
- * Settings > Cameras: the cameras, each with a live thumbnail, in an order
+ * Camera management (KAN-9232), opened from the camera page: the cameras, each with a live thumbnail, in an order
  * that is saved on the printer (a UI setting, `cameraOrder`; Moonraker's own
  * webcam records are untouched). A camera opens into its own view with a
  * large preview; adding starts with the stream types.
@@ -284,17 +284,11 @@ export default class CameraSettings extends Vue {
 
   view: 'list' | 'types' | 'detail' = 'list'
 
-  /** The header's "Add a camera" opens this page with ?add=1: start at the stream types. */
-  created () {
-    this.openFromHeader()
-  }
+  /** The camera page's "Add a camera" opens this at the stream types. */
+  @Prop({ type: Boolean, default: false }) readonly startAdd!: boolean
 
-  @Watch('$route.query.add')
-  openFromHeader () {
-    if (this.$route.query.add) {
-      this.view = 'types'
-      this.$router.replace({ path: this.$route.path, hash: this.$route.hash }).catch(() => {})
-    }
+  created () {
+    if (this.startAdd) this.view = 'types'
   }
 
   editing: WebcamConfig | NewWebcamConfig | null = null
