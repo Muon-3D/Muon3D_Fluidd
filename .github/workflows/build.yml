@@ -22,8 +22,39 @@ concurrency:
 # package permission nor the AWS role, so both failed on every develop push.
 # The fork publishes through build-develop.yaml and printer-zip.yaml instead.
 jobs:
+  # Unit tests run as three vitest shards in parallel (KAN-10047): the one-worker suite took about
+  # 10.5 min on a 2-core runner and was the BUILD critical path. Each shard runs a third of the
+  # spec files; together they run every test exactly once. The "build-result" job below aggregates the result.
+  unit:
+    name: Unit tests (shard ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      NODE_OPTIONS: --experimental-websocket
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+
+      - name: Run tests (shard ${{ matrix.shard }}/3)
+        run: |
+          npm run test:unit -- --run --shard=${{ matrix.shard }}/3
+
+  # Lint, type check, circular check and builds (everything in the old Build job except the unit tests).
   build:
-    name: Build
+    name: Lint, type check and build
     runs-on: ubuntu-latest
     env:
       NODE_OPTIONS: --experimental-websocket
@@ -73,10 +104,6 @@ jobs:
         run: |
           npm run type-check
 
-      - name: Run tests
-        run: |
-          npm run test:unit
-
       - name: Run circular references check
         run: |
           npm run circular-check
@@ -92,3 +119,16 @@ jobs:
       - name: Check the /setup page budget
         run: |
           npm run check:setup-budget
+
+  # Keeps the original check name "Build" (people and tooling look at it). Fails if any unit
+  # shard or the build job failed, was cancelled or was skipped.
+  build-result:
+    name: Build
+    needs: [unit, build]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every unit shard and the build job to pass
+        run: |
+          echo "unit: ${{ needs.unit.result }}, build: ${{ needs.build.result }}"
+          [ "${{ needs.unit.result }}" = success ] && [ "${{ needs.build.result }}" = success ]
