@@ -17,20 +17,79 @@ const NEWT = { id: '78c8d690'.repeat(8), name: 'Newt EAD9' }
 const SMEW = { id: '9f8e7d6c'.repeat(8), name: 'Smew 9F8E' }
 const DIFFERENT = /This address now reaches a different printer/
 
-const where = (page: Page) => page.evaluate(async () => {
-  const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
-  return m.where()
+/**
+ * Where the page is, read from its own store with no module import (KAN-9809, KAN-9997): the first version of this read
+ * the e2e helper (routeActions.ts) from inside the page, and on CI that evaluate threw for 15 s before the click
+ * (`where: null`, develop run 48691461551, #770, #771) while the app itself was drawn and connected. The waits poll this
+ * and nothing else.
+ */
+const where = (page: Page) => page.evaluate(() => {
+  const vm = (document.querySelector('.v-application') as unknown as { __vue__?: { $store?: { state: { config: { apiUrl: string }, socket: { open: boolean } } } } } | null)?.__vue__
+  const state = vm?.$store?.state
+  return state ? { apiUrl: state.config.apiUrl, socketOpen: !!state.socket.open } : { apiUrl: null, socketOpen: false, noStore: true }
 })
+
+/**
+ * What the page did, for a failure message only (KAN-9997): its errors, the requests still waiting, and its websockets. A run
+ * that is stuck on "Connecting…" says nothing about why from the store alone.
+ */
+type Report = () => string
+const watched = new WeakMap<Page, Report>()
+function watchPage (page: Page) {
+  const t0 = Date.now()
+  const at = () => `+${Date.now() - t0}ms`
+  const events: string[] = []
+  const note = (line: string) => { if (events.length < 40) events.push(`${at()} ${line.slice(0, 200)}`) }
+  const pending = new Map<unknown, { url: string, at: number }>()
+  page.on('pageerror', error => note(`pageerror ${error.message}`))
+  page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') note(`console.${message.type()} ${message.text()}`) })
+  page.on('request', request => pending.set(request, { url: `${request.method()} ${request.url()}`, at: Date.now() }))
+  page.on('requestfinished', request => pending.delete(request))
+  page.on('requestfailed', request => { pending.delete(request); note(`requestfailed ${request.url()} ${request.failure()?.errorText ?? ''}`) })
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) note(`navigated ${frame.url()}`) })
+  page.on('websocket', socket => {
+    note(`websocket open ${socket.url()}`)
+    socket.on('close', () => note(`websocket close ${socket.url()}`))
+    socket.on('socketerror', error => note(`websocket error ${socket.url()} ${error}`))
+  })
+  watched.set(page, () => {
+    const waiting = [...pending.values()].filter(r => !/\/(?:@vite|@fs)\/client|\/__vite_ping/.test(r.url)).map(r => `${Date.now() - r.at}ms ${r.url.slice(0, 120)}`)
+    return `waiting requests: ${waiting.length ? waiting.slice(0, 12).join(' | ') : 'none'}\nevents: ${events.length ? events.join(' | ') : 'none'}`
+  })
+}
+
+/**
+ * For a failure message only: where the page is, with the open error and route from the e2e helper. Never throws and
+ * never waits long, and a read that fails says why (a reload during the read, a stalled import) instead of being null.
+ */
+async function describePage (page: Page) {
+  const read = page.evaluate(async () => {
+    const vm = (document.querySelector('.v-application') as unknown as { __vue__?: { $store?: { state: { config: { apiUrl: string }, socket: { open: boolean } } } } } | null)?.__vue__
+    const state = vm?.$store?.state
+    const base = state ? { apiUrl: state.config.apiUrl, socketOpen: !!state.socket.open } : { apiUrl: null, socketOpen: false, noStore: true }
+    try {
+      const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+      const { error, switching, mode } = m.where()
+      return { ...base, error, switching, mode }
+    } catch (e) {
+      return { ...base, helperError: String(e) }
+    }
+  }).catch(e => ({ evaluateError: String(e) }))
+  const timeout = new Promise<{ evaluateError: string }>(resolve => setTimeout(() => resolve({ evaluateError: 'no answer in 3 s' }), 3000))
+  const where = await Promise.race([read, timeout])
+  const text = await Promise.race([page.locator('body').innerText().catch(e => `(page text failed: ${String(e)})`), new Promise<string>(resolve => setTimeout(() => resolve('(page text: no answer in 3 s)'), 3000))])
+  return `where: ${JSON.stringify(where)}\n${watched.get(page)?.() ?? 'no watcher'}\npage: ${text.slice(0, 600)}`
+}
 
 /** Waits for the page to be where it should, and on a failure says where it ended (CI logs carry no trace). */
 async function settle (page: Page, expected: { apiUrl: string, socketOpen: boolean }, note = '') {
   await expect.poll(() => where(page)).toMatchObject(expected).catch(async error => {
-    const text = await page.locator('body').innerText().catch(() => '')
-    throw new Error(`${error.message}\nexpected: ${JSON.stringify(expected)} ${note}\nwhere: ${JSON.stringify(await where(page).catch(() => null))}\npage: ${text.slice(0, 600)}`)
+    throw new Error(`${error.message}\nexpected: ${JSON.stringify(expected)} ${note}\n${await describePage(page)}`)
   })
 }
 
 test('a click on Newt where Smew now answers stops with a plain line; Smew, saved at the same address, still opens', async ({ page }) => {
+  watchPage(page)
   // Whoever answers at the one address. It is Smew.
   let answering = SMEW
   await page.route(`${B}/server/muon/identity`, r => r.fulfill({
@@ -92,6 +151,7 @@ for (const status of [404, 401] as const) {
     // not ours to rely on, so the answer follows the kind of request, not the order.
     // Only a fetch GET after the click can be the check (a search before it may read the printer too), and what it was
     // served is recorded: the test fails if the check never got `status`, so it cannot pass as a plain 404 test.
+    watchPage(page)
     let asked = 0
     let clicked = false
     let served: number | null = null
@@ -121,7 +181,7 @@ for (const status of [404, 401] as const) {
     await page.getByRole('link', { name: `Open ${NEWT.name}`, exact: true }).click()
     // On a failure say where the page ended up, so a CI log alone shows it.
     await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true }).catch(async error => {
-      throw new Error(`${error.message}\nwhere: ${JSON.stringify(await where(page))}\nreads asked: ${asked}\npage: ${(await page.locator('body').innerText()).slice(0, 600)}`)
+      throw new Error(`${error.message}\nreads asked: ${asked}\n${await describePage(page)}`)
     })
     // Control's check really was asked, and really was told `status`.
     expect(served).toBe(status)
