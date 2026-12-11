@@ -90,14 +90,29 @@
         </InlineAlert>
         <AuthButton
           v-if="hasWebAuthn"
-          :disabled="!hooks.passkey"
-          @click="hooks.passkey?.()"
+          :disabled="busy || needsHandoff"
+          :loading="busy"
+          @click="passkey(fadeOutAndGo)"
         >
           <template #icon>
             <svg viewBox="0 0 24 24"><path :d="keyIcon" /></svg>
           </template>
           Sign in with a passkey
         </AuthButton>
+        <InlineAlert
+          v-if="issue"
+          :variant="limited ? 'warning' : 'danger'"
+        >
+          {{ limited ? 'Wait a moment and try again.' : issue.kind === 'offline' ? offlineCopy : serverCopy }}
+          <AuthButton
+            v-if="needsHandoff"
+            variant="link"
+            :disabled="busy"
+            @click="retry(fadeOutAndGo)"
+          >
+            Try again
+          </AuthButton>
+        </InlineAlert>
         <ProviderGrid
           aria-label="Sign-in providers"
           :providers="providers"
@@ -165,7 +180,7 @@
           :seconds="linkSeconds"
           :passkey="hasWebAuthn"
           :password="!!email"
-          @passkey="hooks.passkey?.()"
+          @passkey="passkey(fadeOutAndGo)"
           @password="show('password')"
           @resend="emailLink(show)"
         />
@@ -333,6 +348,7 @@
 import { mdiKeyOutline } from '@mdi/js'
 import { computed, defineComponent, getCurrentInstance, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, type InjectionKey } from 'vue'
 import type { Dictionary } from 'vue-router/types/router'
+import { cancelledPasskey } from '@/services/account/webauthn'
 import AccountChip from '../components/AccountChip.vue'
 import type { ArtStep } from '../components/ArtPanel.vue'
 import AuthButton from '../components/AuthButton.vue'
@@ -352,6 +368,7 @@ import { getClient } from '../services/clients'
 import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
 import { queryNotice, type Notice } from '../services/notices'
+import { signInWithPasskey } from '../services/passkey'
 import { getProviders, providerIds, type Provider } from '../services/providers'
 import { setResetAddress } from '../services/reset'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
@@ -773,6 +790,23 @@ export default defineComponent({
       if (challenge.value) return finishFactor(session, challenge.value.method, go)
     }
 
+    async function passkey (go: Go) {
+      if (busy.value || needsHandoff.value) return
+      if (hooks.passkey) {
+        hooks.passkey()
+        return
+      }
+      const started = beginAction()
+      try {
+        const session = await signInWithPasskey()
+        if (version === started) await finish(session, 'passkey', go, started)
+      } catch (error) {
+        if (version === started && !cancelledPasskey(error)) fail(error)
+      } finally {
+        if (version === started) busy.value = false
+      }
+    }
+
     async function finishFactor (session: SignInSession, method: Challenge['method'], go: Go) {
       if (busy.value || needsHandoff.value) return
       const started = beginAction()
@@ -893,6 +927,7 @@ export default defineComponent({
       notice,
       offlineCopy,
       openForgot,
+      passkey,
       password,
       providers,
       resetAddressEntry,
