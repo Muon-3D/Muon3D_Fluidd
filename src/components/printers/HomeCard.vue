@@ -43,20 +43,27 @@
           {{ pill.label }}
         </tone-pill>
       </div>
-      <div
-        class="hcard__detail"
-        data-tid="card-detail"
-        :title="detail"
-      >
-        <v-progress-circular
-          v-if="connecting"
-          indeterminate
-          size="11"
-          width="2"
-          data-tid="tile-connecting"
-          aria-hidden="true"
+      <div class="hcard__line">
+        <div
+          class="hcard__detail"
+          data-tid="card-detail"
+          :title="detail"
+        >
+          <v-progress-circular
+            v-if="connecting"
+            indeterminate
+            size="11"
+            width="2"
+            data-tid="tile-connecting"
+            aria-hidden="true"
+          />
+          <span>{{ detail }}</span>
+        </div>
+        <route-icons
+          class="hcard__routes"
+          :facts="facts"
+          :printer-key="tile.key"
         />
-        <span>{{ detail }}</span>
       </div>
       <div
         v-if="tile.sharedBy"
@@ -78,11 +85,6 @@
           :title="`from ${tile.sharedBy}`"
         >from {{ tile.sharedBy }}</span>
       </div>
-      <route-icons
-        class="hcard__routes"
-        :facts="facts"
-        :printer-key="tile.key"
-      />
     </div>
     <span
       v-if="secondsLeft !== null"
@@ -537,12 +539,29 @@ export default class HomeCard extends Vue {
     transition: right var(--m3d-motion-fast) var(--m3d-ease-standard);
   }
 
-  // The route icons are the last row of the body, 22 px circles 3 px apart, at its right edge (storyboard 2.1).
+  // The route icons share the detail line, 22 px circles 3 px apart at its right edge (storyboard 2.1, Jack D-321).
+  // The detail text takes the rest of the line and truncates before them.
+  .hcard__line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 22px;
+  }
+
+  .hcard__line .hcard__detail {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
   .hcard__meta .hcard__routes {
     display: flex;
+    flex: none;
+    align-items: center;
     gap: 3px;
     width: fit-content;
-    margin: 12px 0 0 auto;
+    height: 22px;
+    margin-left: auto;
   }
 
   .hcard__routes :deep(.route-ic) {

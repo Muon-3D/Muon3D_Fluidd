@@ -133,12 +133,15 @@ async function expectCard (page: Page, card: Locator) {
   near(detail.h, SB.detailRow)
   expect(name.x).toBe(detail.x)
 
-  // The route icons are the last row: under the detail line, right edge on the pill's, 22 px circles.
+  // The route icons share the detail line (Jack, D-321): same vertical centre within 1 px, right edge on the
+  // pill's (frame 2.1), 22 px circles, and clear of the detail text's box, which truncates before them.
   const routes = await rel(card.locator('.hcard__routes'))
-  expect(routes.y).toBeGreaterThanOrEqual(detail.y + detail.h)
+  expect(Math.abs(routes.y + routes.h / 2 - (detail.y + detail.h / 2))).toBeLessThanOrEqual(1)
   near(routes.r, -SB.bodyInset)
   near(routes.h, SB.routeIcon)
-  near(c.height - (routes.y + routes.h), SB.bottomPad)
+  expect(routes.x).toBeGreaterThanOrEqual(detail.x + detail.w)
+  const last = (await card.getByTestId('shared-by').count()) ? await rel(card.locator('.hcard__shared')) : routes
+  near(c.height - (last.y + last.h), SB.bottomPad)
   const icons = await card.locator('.hcard__routes .route-ic').all()
   for (const icon of icons) near((await box(icon)).height, SB.routeIcon)
 
