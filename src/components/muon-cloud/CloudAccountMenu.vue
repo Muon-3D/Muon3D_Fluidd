@@ -230,9 +230,7 @@
             @sign-up="menu = false; openDialog('sign-up')"
           />
           <account-menu-sections
-            :signed-in="!!account"
             :waiting="waiting"
-            :access-to="account && built('printers') ? accountTo('printers') : null"
             @keys="openKeys"
             @share="goShare"
             @close="menu = false"
@@ -582,11 +580,6 @@ export default class CloudAccountMenu extends Vue {
   built (id: AccountSectionId): boolean {
     if (deletionState.deleteAfter !== null && !['privacy', 'delete'].includes(id)) return false
     return ACCOUNT_SECTIONS.some(s => s.id === id && s.built)
-  }
-
-  /** Account is its own top-level page, never under the printer that is open (Jack, 6 Nov). */
-  accountTo (section: string): string {
-    return section ? `/account/${section}` : '/account'
   }
 
   /** Share printers: `?share` opens the account-needed sheet signed out and the share sheet signed in (ShareHost). */

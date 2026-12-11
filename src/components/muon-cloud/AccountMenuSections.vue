@@ -4,93 +4,53 @@
     data-tid="account-menu-sections"
   >
     <account-menu-theme />
-    <div
-      v-if="showInert"
-      class="ams__row ams__row--quiet"
+    <router-link
+      :to="{ path: settingsPath, hash: '#general' }"
+      class="acct-menu__item"
+      role="menuitem"
       data-tid="menu-units"
+      @click.native="$emit('close')"
     >
       <frame-icon
         name="thermometer"
         small
       />
-      <span class="ams__label">Units</span>
+      <span class="ams__label">{{ $t('app.account_menu.units') }}</span>
       <span class="ams__value">{{ unitsLabel }}</span>
-    </div>
-    <div
-      v-if="showInert"
-      class="ams__row ams__row--quiet"
+    </router-link>
+    <router-link
+      :to="{ path: settingsPath, hash: '#general' }"
+      class="acct-menu__item"
+      role="menuitem"
       data-tid="menu-language"
+      @click.native="$emit('close')"
     >
       <frame-icon
         name="monitor"
         small
       />
-      <span class="ams__label">Language</span>
+      <span class="ams__label">{{ $t('app.account_menu.language') }}</span>
       <span class="ams__value">{{ language }}</span>
-    </div>
+    </router-link>
 
-    <div
-      v-if="printerRows.length"
-      class="acct-menu__rule"
-    />
-    <span
-      v-if="printerRows.length"
-      class="acct-menu__caps"
-    >Printers</span>
-    <template v-for="row in printerRows">
-      <button
-        v-if="row.id === 'share'"
-        :key="row.id"
-        type="button"
-        class="acct-menu__item"
-        role="menuitem"
-        data-tid="menu-share"
-        @click="share"
-      >
-        <frame-icon
-          :name="row.icon"
-          small
-        />{{ row.label }}<span
-          v-if="waiting"
-          class="acct-menu__badge"
-          :aria-label="`${waiting} waiting`"
-        >{{ waiting }}</span>
-      </button>
-      <router-link
-        v-else-if="row.state === 'link'"
-        :key="row.id"
-        :to="row.to"
-        class="acct-menu__item"
-        role="menuitem"
-        :data-tid="`menu-${row.id}`"
-        @click.native="$emit('close')"
-      >
-        <frame-icon
-          :name="row.icon"
-          small
-        />{{ row.label }}
-      </router-link>
-      <span
-        v-else
-        :key="row.id"
-        class="acct-menu__item ams__off"
-        role="menuitem"
-        aria-disabled="true"
-        :data-tid="`menu-${row.id}`"
-        :data-state="row.state"
-      >
-        <frame-icon
-          :name="row.icon"
-          small
-        />{{ row.label }}<frame-icon
-          v-if="row.state === 'locked'"
-          name="lock"
-          small
-          class="acct-menu__out"
-          data-tid="menu-lock"
-        />
-      </span>
-    </template>
+    <div class="acct-menu__rule" />
+    <span class="acct-menu__caps">Printers</span>
+    <button
+      type="button"
+      class="acct-menu__item"
+      role="menuitem"
+      data-tid="menu-share"
+      @click="$emit('share')"
+    >
+      <frame-icon
+        name="userPlus"
+        small
+      />Share printers<span
+        v-if="waiting"
+        class="acct-menu__badge"
+        :aria-label="`${waiting} waiting`"
+      >{{ waiting }}</span>
+    </button>
 
     <div class="acct-menu__rule" />
     <span class="acct-menu__caps">Apps</span>
@@ -112,18 +72,18 @@
         class="acct-menu__out"
       />
     </a>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
+    <router-link
+      :to="{ path: settingsPath, hash: '#gcodePreview' }"
+      class="acct-menu__item"
       role="menuitem"
-      aria-disabled="true"
       data-tid="menu-slicer"
+      @click.native="$emit('close')"
     >
       <frame-icon
         name="slice"
         small
-      />Slicer<span class="acct-menu__key">on each printer</span>
-    </span>
+      />{{ $t('app.account_menu.slicer') }}<span class="acct-menu__key">on each printer</span>
+    </router-link>
     <div
       class="ams__app"
       @mouseenter="showQr"
@@ -180,30 +140,30 @@
         class="acct-menu__out"
       />
     </a>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
+    <router-link
+      :to="systemPath"
+      class="acct-menu__item"
       role="menuitem"
-      aria-disabled="true"
       data-tid="menu-report"
+      @click.native="$emit('close')"
     >
       <frame-icon
         name="alert"
         small
-      />Send a report
-    </span>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
+      />{{ $t('app.account_menu.report') }}
+    </router-link>
+    <router-link
+      :to="{ path: settingsPath, hash: '#versions' }"
+      class="acct-menu__item"
       role="menuitem"
-      aria-disabled="true"
       data-tid="menu-whatsnew"
+      @click.native="$emit('close')"
     >
       <frame-icon
         name="bolt"
         small
-      />What's new
-    </span>
+      />{{ $t('app.account_menu.whatsnew') }}
+    </router-link>
     <button
       type="button"
       class="acct-menu__item"
@@ -223,7 +183,9 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import { Globals } from '@/globals'
 import { LIBRARY_URL, MUON_APP_URL, appLinkFor } from '@/services/suite/products'
-import { INERT_ROWS_HIDDEN, UNITS_LABEL, languageLabel, printerRowStates, printerRowVisible } from '@/services/account/menu-model'
+import { UNITS_LABEL, languageLabel } from '@/services/account/menu-model'
+import { scopedPath } from '@/router/printerPagePaths'
+import { activeSlug } from '@/services/printer-pages'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 
 /**
@@ -233,15 +195,10 @@ import AccountMenuTheme from './AccountMenuTheme.vue'
  */
 @Component({ components: { AccountMenuTheme, QrCode: () => import('@/components/ui/AppQrCode.vue') } })
 export default class AccountMenuSections extends Vue {
-  @Prop({ type: Boolean, default: false }) readonly signedIn!: boolean
   /** Requests waiting on the Share printers row (Account › Printers and access). */
   @Prop({ type: Number, default: 0 }) readonly waiting!: number
-  /** Where Share printers goes when signed in, or null when that page is not built. */
-  @Prop({ type: String, default: null }) readonly accessTo!: string | null
 
   qr = false
-  /** The rows with no backend yet show only when INERT_ROWS_HIDDEN is off (KAN-9519). */
-  showInert = !INERT_ROWS_HIDDEN
   qrStyle: Record<string, string> = {}
   unitsLabel = UNITS_LABEL
   libraryUrl = LIBRARY_URL
@@ -255,18 +212,12 @@ export default class AccountMenuSections extends Vue {
     return languageLabel(this.$store.state.config?.uiSettings?.general?.locale)
   }
 
-  get printerRows () {
-    const state = printerRowStates(this.signedIn, !!this.accessTo)
-    // Share printers always works: it opens the share sheet signed in and the account-needed sheet signed out.
-    return ([
-      { id: 'share' as const, label: 'Share printers', icon: 'userPlus', state: state.share, to: this.accessTo ?? '' },
-      { id: 'remote' as const, label: 'Remote access', icon: 'cloud', state: state.remote, to: '' }
-    ]).filter(row => row.id === 'share' || printerRowVisible(row.id, row.state))
+  get settingsPath (): string {
+    return scopedPath('/settings', activeSlug())
   }
 
-  /** Share printers: the menu closes and the page opens the sheet (the account-needed sheet signed out, the share sheet signed in). */
-  share () {
-    this.$emit('share')
+  get systemPath (): string {
+    return scopedPath('/system', activeSlug())
   }
 
   /** The menu scrolls, so the QR card is fixed beside the row; on a narrow screen it sits above the row instead. */
@@ -371,20 +322,6 @@ export default class AccountMenuSections extends Vue {
   .ams__pill-btn--on {
     background: var(--m3d-text);
     color: var(--m3d-surface);
-  }
-
-  /* Locked row: out-specify the global .acct-menu__item hover/focus rules. */
-  .acct-menu__item.ams__off {
-    cursor: default;
-    opacity: 0.6;
-
-    &:hover,
-    &:focus,
-    &:focus-visible,
-    &:active {
-      background: transparent;
-      cursor: default;
-    }
   }
 
   .ams__app {
