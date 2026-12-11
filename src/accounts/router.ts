@@ -2,7 +2,6 @@ import Vue from 'vue'
 import VueRouter, { type RouteConfig } from 'vue-router'
 import NotFound from '@/accounts/views/NotFound.vue'
 import { CONTROL_URL } from './services/links'
-import { CALLBACK_PATH, captureCallbackReturn, dropCallbackReferrer } from './services/oauth'
 
 Vue.use(VueRouter)
 
@@ -22,9 +21,15 @@ const routes: RouteConfig[] = [
   // KAN-9877: where `/authorize` returns the account pages' own OAuth sign-in (client `accounts`). Never under /oauth/: nginx sends that to the console.
   {
     path: '/auth/callback',
-    name: 'AuthCallback',
-    // Before the page's chunk is fetched: the code leaves the address and the referrer is switched off first.
-    beforeEnter: (_to, _from, next) => { captureCallbackReturn(); next() },
+    // Synchronously, before the page's chunk is fetched or anything is rendered: what the address carries (`code`, `state`, `error`)
+    // is kept on the route and taken off the address. The page switches the referrer off (this file is in the first-paint bundle).
+    // The router writes the full path back to the address once it settles, so the guard redirects to the bare path too.
+    beforeEnter: (to, _from, next) => {
+      if (!to.fullPath.includes('?')) return next()
+      to.meta!.q = location.search
+      history.replaceState(history.state, '', location.pathname)
+      next({ path: to.path, replace: true })
+    },
     component: () => import('./views/AuthCallback.vue')
   },
   { path: '/signin/finish', name: 'SignInFinish', component: () => import('./views/SignInFinish.vue') },
@@ -93,7 +98,5 @@ const router = new VueRouter({
   base: '/',
   routes
 })
-
-router.afterEach(to => { if (to.path !== CALLBACK_PATH) dropCallbackReferrer() })
 
 export default router

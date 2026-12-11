@@ -8,7 +8,7 @@
  * disabled state cleanly.
  */
 import { ApiOffline, ApiProblem, apiFetch } from './api'
-import { mayTripToSignIn, withAccountToken } from './oauth'
+import { mayTripToSignIn } from './oauth-trip'
 
 export { ApiOffline, ApiProblem }
 
@@ -213,7 +213,11 @@ export function isUnauthorized (error: unknown): boolean {
 export function redirectToSignIn (go: (url: string) => void = url => window.location.assign(url)): boolean {
   if (!mayTripToSignIn()) return false
   const ret = `${window.location.pathname}${window.location.search}`
-  go(`/signin?client=accounts&return=${encodeURIComponent(ret)}`)
+  // Sign-in hands off to `/authorize`, which comes back to `/auth/callback` with a code for this tab's PKCE state.
+  import('./oauth').then(m => m.beginAuthorize(ret, false)).then(
+    url => go(`/signin?client=accounts&return=${encodeURIComponent(url.slice(window.location.origin.length))}`),
+    () => go(`/signin?client=accounts&return=${encodeURIComponent(ret)}`)
+  )
   return true
 }
 
@@ -222,7 +226,8 @@ const COOKIE_ONLY = /^\/v1\/(?:client-events|handoff|printers\/[^/?]+\/access)(?
 
 function req<T> (method: string, path: string, body?: unknown): Promise<T> {
   if (COOKIE_ONLY.test(path)) return apiFetch<T>(path, { method, body })
-  return withAccountToken(bearer => apiFetch<T>(path, { method, body, bearer }))
+  // The OAuth code loads on the first authenticated call, not with the first paint.
+  return import('./oauth').then(m => m.withAccountToken(bearer => apiFetch<T>(path, { method, body, bearer })))
 }
 
 async function optionalReq<T> (method: string, path: string): Promise<T | null> {

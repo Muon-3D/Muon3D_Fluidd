@@ -1,7 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { accountsApi } from '@/accounts/services/account-api'
-import { captureCallbackReturn, dropCallbackReferrer, ACCOUNTS_SCOPE, callbackUri, clearAccountTokens, completeCallback, beginAuthorize, resetOAuthForTests, safeReturnPath } from '@/accounts/services/oauth'
-import { retryHandoff, keepPendingSession, clearPendingSession } from '@/accounts/services/session'
+import { ACCEPTED_ISSUERS, issuerOk, dropCallbackReferrer, holdCallbackReferrer, ACCOUNTS_SCOPE, callbackUri, clearAccountTokens, completeCallback, beginAuthorize, resetOAuthForTests, safeReturnPath } from '@/accounts/services/oauth'
+import { retryHandoff, keepPendingSession, clearPendingSession, signOut, resetSignOutForTests } from '@/accounts/services/session'
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -24,8 +24,8 @@ describe('account pages OAuth (KAN-9877)', () => {
   const authorizationOf = (call: unknown[]) => (call[1] as RequestInit | undefined)?.headers as Record<string, string> | undefined
 
   it('sends the stored account token to /v1/me*, and renews once on a 401', async () => {
-    localStorage.setItem('muon.cloud.token', 'old')
-    localStorage.setItem('muon.cloud.refresh', 'r1')
+    localStorage.setItem('muon.accounts.token', 'old')
+    localStorage.setItem('muon.accounts.refresh', 'r1')
     fetchMock
       .mockResolvedValueOnce(json(401, { error: 'ended' }))
       .mockResolvedValueOnce(json(200, { access_token: 'new', refresh_token: 'r2' }))
@@ -36,12 +36,12 @@ describe('account pages OAuth (KAN-9877)', () => {
     expect(String(fetchMock.mock.calls[1][1].body)).toContain('grant_type=refresh_token')
     expect(authorizationOf(fetchMock.mock.calls[2])?.Authorization).toBe('Bearer new')
     // Refresh tokens rotate: the new one is kept.
-    expect(localStorage.getItem('muon.cloud.refresh')).toBe('r2')
+    expect(localStorage.getItem('muon.accounts.refresh')).toBe('r2')
   })
 
   it('a second 401 after renewing is the answer, with no third try', async () => {
-    localStorage.setItem('muon.cloud.token', 'old')
-    localStorage.setItem('muon.cloud.refresh', 'r1')
+    localStorage.setItem('muon.accounts.token', 'old')
+    localStorage.setItem('muon.accounts.refresh', 'r1')
     fetchMock
       .mockResolvedValueOnce(json(401, { error: 'ended' }))
       .mockResolvedValueOnce(json(200, { access_token: 'new', refresh_token: 'r2' }))
@@ -54,7 +54,7 @@ describe('account pages OAuth (KAN-9877)', () => {
     // The state is the one this page sent: echo it back as the console does.
     fetchMock.mockImplementation(async (input: string) => {
       const state = new URL(input, location.origin).searchParams.get('state')
-      return { ok: true, redirected: true, url: `${location.origin}/auth/callback?error=login_required&state=${state}&iss=${location.origin}`, body: null }
+      return { ok: true, redirected: true, url: `${location.origin}/auth/callback?error=login_required&state=${state}&iss=https://control.muon3d.com`, body: null }
     })
     await expect(accountsApi.sessions()).rejects.toMatchObject({ status: 401, code: 'login_required' })
     await expect(accountsApi.sessions()).rejects.toMatchObject({ status: 401, code: 'login_required' })
@@ -69,7 +69,7 @@ describe('account pages OAuth (KAN-9877)', () => {
   })
 
   it('never attaches the account token to handoff, and the cookie-only paths stay out of the token flow', async () => {
-    localStorage.setItem('muon.cloud.token', 'account-token')
+    localStorage.setItem('muon.accounts.token', 'account-token')
     fetchMock.mockResolvedValue(json(200, { code: 'c' }))
     keepPendingSession({ token: 'legacy-session', account: { name: 'n', email: 'e' } }, 'password')
     await retryHandoff({ next: '/account', go: () => {} })
@@ -84,11 +84,11 @@ describe('account pages OAuth (KAN-9877)', () => {
   })
 
   it('sign-out clears the tokens', () => {
-    localStorage.setItem('muon.cloud.token', 'a')
-    localStorage.setItem('muon.cloud.refresh', 'b')
+    localStorage.setItem('muon.accounts.token', 'a')
+    localStorage.setItem('muon.accounts.refresh', 'b')
     clearAccountTokens()
-    expect(localStorage.getItem('muon.cloud.token')).toBeNull()
-    expect(localStorage.getItem('muon.cloud.refresh')).toBeNull()
+    expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+    expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
   })
 
   it('the callback keeps to a same-origin path and refuses a return this tab did not start', async () => {
@@ -100,7 +100,7 @@ describe('account pages OAuth (KAN-9877)', () => {
     const url = new URL(await beginAuthorize('//evil.example', true))
     fetchMock.mockResolvedValueOnce(json(200, { access_token: 'a', refresh_token: 'r' }))
     const state = url.searchParams.get('state')!
-    expect(await completeCallback(`?code=c&state=${state}&iss=${location.origin}`)).toBe('/account')
+    expect(await completeCallback(`?code=c&state=${state}&iss=https://control.muon3d.com`)).toBe('/account')
     expect(String(fetchMock.mock.calls[0][1].body)).toContain('client_id=accounts')
     expect(String(fetchMock.mock.calls[0][1].body)).toContain('code_verifier=')
   })
@@ -108,16 +108,101 @@ describe('account pages OAuth (KAN-9877)', () => {
   it('the callback takes code and state off the address before anything else, and sends no referrer', async () => {
     const url = new URL(await beginAuthorize('/account/security', true))
     const state = url.searchParams.get('state')!
-    window.history.replaceState(null, '', `/auth/callback?code=c1&state=${state}&iss=${location.origin}&error_description=x`)
-    captureCallbackReturn()
-    expect(window.location.search).toBe('')
-    expect(window.location.href).not.toMatch(/code|state|error/)
+    const search = `?code=c1&state=${state}&iss=https://control.muon3d.com&error_description=x`
+    window.history.replaceState(null, '', `/auth/callback?code=c1&state=${state}&iss=https://control.muon3d.com&error_description=x`)
+    holdCallbackReferrer()
     expect(document.head.querySelector('meta[name="referrer"]')?.getAttribute('content')).toBe('no-referrer')
     fetchMock.mockResolvedValueOnce(json(200, { access_token: 'a', refresh_token: 'r' }))
-    expect(await completeCallback()).toBe('/account/security')
+    expect(await completeCallback(search)).toBe('/account/security')
     expect(String(fetchMock.mock.calls[0][1].body)).toContain('code=c1')
     expect(fetchMock.mock.calls[0][1].referrerPolicy).toBe('same-origin')
     dropCallbackReferrer()
     expect(document.head.querySelector('meta[name="referrer"]')).toBeNull()
+  })
+
+  it('accepts exactly the console issuers: never the page origin, never an unknown host', () => {
+    expect(issuerOk('https://control.muon3d.com')).toBe(true)
+    expect(issuerOk('https://accounts.muon3d.com')).toBe(true)
+    expect(issuerOk(location.origin)).toBe(false)
+    expect(issuerOk('http://localhost:8093')).toBe(false)
+    expect(issuerOk('https://evil.example')).toBe(false)
+    expect(issuerOk('https://control.muon3d.com.evil.example')).toBe(false)
+    expect(issuerOk('https://control.muon3d.com/')).toBe(false)
+    expect(ACCEPTED_ISSUERS).toHaveLength(2)
+  })
+
+  it('a handoff drops the account tokens so a new sign-in never inherits the last one', async () => {
+    localStorage.setItem('muon.accounts.token', 'account-a')
+    localStorage.setItem('muon.accounts.refresh', 'refresh-a')
+    fetchMock.mockResolvedValue(json(200, { code: 'c' }))
+    keepPendingSession({ token: 'legacy-b', account: { name: 'B', email: 'b@example.test' } }, 'password')
+    const go = vi.fn()
+    await retryHandoff({ next: '/account', go })
+    expect(go).toHaveBeenCalled()
+    expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+    expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
+  })
+
+  describe('sign-out', () => {
+    let submit: MockInstance<[], void>
+    beforeEach(() => {
+      resetSignOutForTests()
+      submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
+    })
+    afterEach(() => { submit.mockRestore() })
+    const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+
+    it('ends the client session with the access token, then logs out, then clears the tokens', async () => {
+      localStorage.setItem('muon.accounts.token', 'account-token')
+      localStorage.setItem('muon.accounts.refresh', 'r1')
+      fetchMock.mockResolvedValue(json(200, { ok: true }))
+      await signOut()
+      await flush()
+      const call = fetchMock.mock.calls.find(c => String(c[0]) === '/v1/auth/sign-out')!
+      expect(call[1].method).toBe('POST')
+      expect(authorizationOf(call)?.Authorization).toBe('Bearer account-token')
+      // Only that one path outside /v1/me* and /v1/printers* takes the bearer.
+      const others = fetchMock.mock.calls.filter(c => /\/v1\/(client-events|handoff|printers\/[^/]+\/access)/.test(String(c[0])))
+      expect(others).toEqual([])
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+      expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
+    })
+
+    it('renews an expired access token once, then signs out with the new one', async () => {
+      localStorage.setItem('muon.accounts.token', 'old')
+      localStorage.setItem('muon.accounts.refresh', 'r1')
+      fetchMock
+        .mockResolvedValueOnce(json(401, { error: 'ended' }))
+        .mockResolvedValueOnce(json(200, { access_token: 'new', refresh_token: 'r2' }))
+        .mockResolvedValueOnce(json(200, { ok: true }))
+      await signOut()
+      await flush()
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      expect(authorizationOf(fetchMock.mock.calls[2])?.Authorization).toBe('Bearer new')
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+    })
+
+    it('a failed sign-out call, or a refused renewal, never blocks the logout or the local clear', async () => {
+      localStorage.setItem('muon.accounts.token', 'old')
+      localStorage.setItem('muon.accounts.refresh', 'r1')
+      fetchMock.mockRejectedValue(new TypeError('network down'))
+      await signOut()
+      await flush()
+      expect(submit).toHaveBeenCalledTimes(1)
+      expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+      expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
+
+      resetSignOutForTests()
+      localStorage.setItem('muon.accounts.token', 'old')
+      localStorage.setItem('muon.accounts.refresh', 'r1')
+      fetchMock.mockReset()
+      fetchMock.mockResolvedValueOnce(json(401, {})).mockResolvedValueOnce(json(400, { error: 'invalid_grant' }))
+      await signOut()
+      await flush()
+      expect(submit).toHaveBeenCalledTimes(2)
+      expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+    })
   })
 })

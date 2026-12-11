@@ -224,6 +224,8 @@ export default defineComponent({
     AuthButton, AuthField, AuthLayout, Countdown, InlineAlert, OrDivider, ProviderGrid, StrengthMeter
   },
   setup () {
+    // A new sign-in is a new person until the console says otherwise: the last one's account tokens go (KAN-9877).
+    import('../services/oauth').then(m => m.clearAccountTokens()).catch(() => {})
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
     const returnTo = parseReturn(query)

@@ -13,16 +13,15 @@ vi.mock('@/services/account/webauthn', () => ({
   deviceLabel: () => 'Test device'
 }))
 
+// The account calls load the OAuth module with a dynamic import, which takes a few ticks.
 async function flush () {
-  await Promise.resolve()
-  await new Promise(resolve => setTimeout(resolve, 0))
-  await Promise.resolve()
+  for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0))
 }
 
 function stubReauthFetch () {
   const calls: string[] = []
   // The account pages' own bearer (KAN-9877), so no sign-in round trip comes first.
-  localStorage.setItem('muon.cloud.token', 'account-token')
+  localStorage.setItem('muon.accounts.token', 'account-token')
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
     const url = String(input)
     calls.push(url)

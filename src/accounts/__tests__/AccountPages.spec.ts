@@ -148,14 +148,13 @@ function stubFetch () {
   }))
 }
 
+// The account calls load the OAuth module with a dynamic import, which takes a few ticks.
 async function flush () {
-  await Promise.resolve()
-  await new Promise(resolve => setTimeout(resolve, 0))
-  await Promise.resolve()
+  for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0))
 }
 
 // The account pages' own bearer (KAN-9877), so no sign-in round trip comes first.
-beforeEach(() => localStorage.setItem('muon.cloud.token', 'account-token'))
+beforeEach(() => localStorage.setItem('muon.accounts.token', 'account-token'))
 
 afterEach(() => {
   localStorage.clear()
@@ -298,14 +297,26 @@ describe('accounts.muon3d.com Account pages', () => {
     notifications.destroy()
   })
 
+  it('a refused sign-in trip shows the page\'s load error, never a blank page (Notifications)', async () => {
+    // A trip to sign-in was made a moment ago: a second is refused (KAN-9877), and the 401 stays on this page.
+    sessionStorage.setItem('muon.accounts.signin-trip', String(Date.now()))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'ended' }), { status: 401 })))
+    const w = mountInShell(AccountNotificationsPage, createMockContext())
+    await flush()
+    expect(w.find('[data-tid="notifications-load-error"]').exists()).toBe(true)
+    expect(w.text()).toContain('Sign in again')
+    w.destroy()
+    sessionStorage.clear()
+  })
+
   it('signOut clears stored cloud tokens and posts a form once to /logout', async () => {
-    localStorage.setItem('muon.cloud.token', 'tok')
-    localStorage.setItem('muon.cloud.refresh', 'ref')
+    localStorage.setItem('muon.accounts.token', 'tok')
+    localStorage.setItem('muon.accounts.refresh', 'ref')
     const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
     await signOut()
     await signOut()
-    expect(localStorage.getItem('muon.cloud.token')).toBeNull()
-    expect(localStorage.getItem('muon.cloud.refresh')).toBeNull()
+    expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+    expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
     expect(submit).toHaveBeenCalledTimes(1)
     const form = document.body.querySelector('form')!
     expect(form.method.toLowerCase()).toBe('post')

@@ -1,5 +1,5 @@
 import { ApiOffline, ApiProblem, apiFetch } from './api'
-import { clearAccountTokens, ACCOUNTS_CLIENT_ID } from './oauth'
+import { ACCOUNTS_CLIENT_ID } from './oauth-trip'
 import type { ProviderId } from './providers'
 
 export type SignInMethod = 'password' | 'passkey' | 'link' | ProviderId | 'provider'
@@ -61,9 +61,12 @@ export async function retryHandoff (options: HandoffOptions) {
   const session = pending
   if (!session || !isActive(session, options)) return false
   try {
+    const oauth = await import('./oauth')
     const { code } = await apiFetch<{ code: string }>('/v1/handoff', { method: 'POST', bearer: session.token })
     if (!isActive(session, options)) return false
     clearPendingSession()
+    // A new sign-in is a new person until the console says otherwise: the old account's tokens must not outlive it.
+    oauth.clearAccountTokens()
     options.go('/handoff?code=' + encodeURIComponent(code) + '&next=' + encodeURIComponent(options.next))
     return true
   } catch (error) {
@@ -153,7 +156,7 @@ export function signInIssue (error: unknown, allowLimit = true): AuthIssue {
 let leaving = false
 
 /**
- * Clears any stored bearer tokens on this origin, then makes the ONE navigation
+ * Ends this client's own console session (`/v1/auth/sign-out`), then makes the ONE navigation
  * of an accounts-host sign-out: a hidden same-origin form POST to the console's
  * `/logout` (mirroring Control's `signOutCentral`) — the console only ends the
  * session on POST; a GET merely redirects to `/sign-out`, a page this router
@@ -163,7 +166,11 @@ let leaving = false
 export async function signOut (doc: Document = document): Promise<void> {
   if (leaving) return
   leaving = true
-  clearAccountTokens()
+  // 1. the client's own session (bearer), 2. the browser session (the form below), 3. the tokens here. Each step
+  // survives the failure of the one before it.
+  try {
+    await (await import('./oauth')).endClientSession()
+  } catch { /* the chunk did not load: the tokens go in step 3 below */ }
   let form: HTMLFormElement | null = null
   try {
     form = doc.createElement('form')
@@ -179,6 +186,8 @@ export async function signOut (doc: Document = document): Promise<void> {
     form.style.display = 'none'
     doc.body.appendChild(form)
     form.submit()
+    // 3. gone locally, whatever the first two did.
+    import('./oauth').then(m => m.clearAccountTokens()).catch(() => {})
   } catch (error) {
     // Navigation never started: let a later click try again.
     leaving = false

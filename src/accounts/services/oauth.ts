@@ -11,22 +11,32 @@
  */
 import { buildAuthorizeUrl } from '@/services/oauth/url'
 import { challengeFor, newState, newVerifier } from '@/services/oauth/pkce'
-import { ApiOffline, ApiProblem } from './api'
+import { ApiOffline, ApiProblem, apiFetch } from './api'
+import { ACCOUNTS_CLIENT_ID, CALLBACK_PATH, TRIP_KEY, dropCallbackReferrer, holdCallbackReferrer, mayTripToSignIn, session } from './oauth-trip'
 
-export const ACCOUNTS_CLIENT_ID = 'accounts'
+export { ACCOUNTS_CLIENT_ID, CALLBACK_PATH, dropCallbackReferrer, holdCallbackReferrer, mayTripToSignIn }
 /** What the account pages need: every `/v1/me*` route, and printers with their shares and invites. */
 export const ACCOUNTS_SCOPE = 'account printers:read printers:write'
-export const CALLBACK_PATH = '/auth/callback'
 
-const TOKEN_KEY = 'muon.cloud.token'
-const REFRESH_KEY = 'muon.cloud.refresh'
+/** Never `muon.cloud.*`: those are Control's names, and this origin's tokens are not Control's. */
+const TOKEN_KEY = 'muon.accounts.token'
+const REFRESH_KEY = 'muon.accounts.refresh'
 const PENDING_KEY = 'muon.accounts.authorize'
-const TRIP_KEY = 'muon.accounts.signin-trip'
-/** The issuers an accepted return may name, as Control accepts them (KAN-9845). */
-const PRODUCTION_ISSUERS = ['https://accounts.muon3d.com', 'https://control.muon3d.com']
-const TRIP_GAP_MS = 60000
+
+// Tokens this origin once kept under Control's names are not read and are deleted.
+try {
+  window.localStorage.removeItem('muon.cloud.token')
+  window.localStorage.removeItem('muon.cloud.refresh')
+} catch { /* no storage */ }
 
 const memory = new Map<string, string>()
+
+/**
+ * The only `iss` a return may carry: the console sends one issuer for every client, control.muon3d.com today and
+ * accounts.muon3d.com after the KAN-9808 switch. Exact values: never this page's own origin, localhost included.
+ * (The console's discovery document is not proxied on the accounts host, so there is nothing to pin it to.)
+ */
+export const ACCEPTED_ISSUERS: readonly string[] = ['https://control.muon3d.com', 'https://accounts.muon3d.com']
 let silentTried = false
 let inflight: Promise<string | null> | null = null
 
@@ -55,14 +65,6 @@ function write (key: string, value: string | null) {
     else window.localStorage.setItem(key, value)
   } catch {
     // Storage may be unavailable in restricted contexts.
-  }
-}
-
-function session (): Storage | null {
-  try {
-    return window.sessionStorage
-  } catch {
-    return null
   }
 }
 
@@ -137,8 +139,8 @@ async function refresh (): Promise<string | null> {
   })
 }
 
-function issuerOk (iss: string): boolean {
-  return iss === window.location.origin || (PRODUCTION_ISSUERS.includes(iss) && PRODUCTION_ISSUERS.includes(window.location.origin))
+export function issuerOk (iss: string): boolean {
+  return ACCEPTED_ISSUERS.includes(iss)
 }
 
 /** What a return from `/authorize` carries, checked against the state this page sent. */
@@ -231,16 +233,31 @@ export async function withAccountToken<T> (call: (bearer: string) => Promise<T>)
   }
 }
 
+/** The sign-out call must never hold the sign-out up. */
+const SIGN_OUT_WAIT_MS = 4000
+
 /**
- * Whether to go to the sign-in page now. Not twice within a minute in one tab: a console that signs a person in and
- * still refuses their token is an error to show, not a loop to run.
+ * Step 1 of sign-out: ends this client's own console session with its access token (`POST /v1/auth/sign-out`). An
+ * expired token is renewed once; a failure of any kind is swallowed, because the browser-session logout and the
+ * local clear that follow must always happen. Always ends with the tokens cleared.
  */
-export function mayTripToSignIn (now: number = Date.now()): boolean {
-  const store = session()
-  const last = Number(store?.getItem(TRIP_KEY) ?? 0)
-  if (last && now - last < TRIP_GAP_MS) return false
-  store?.setItem(TRIP_KEY, String(now))
-  return true
+export async function endClientSession (): Promise<void> {
+  try {
+    const call = (bearer: string) => apiFetch('/v1/auth/sign-out', { method: 'POST', bearer })
+    const run = async () => {
+      let token = read(TOKEN_KEY)
+      if (!token) return
+      try {
+        await call(token)
+      } catch (error) {
+        if (!(error instanceof ApiProblem) || error.status !== 401) return
+        token = await refresh()
+        if (token) await call(token)
+      }
+    }
+    await Promise.race([run(), new Promise<void>(resolve => setTimeout(resolve, SIGN_OUT_WAIT_MS))])
+  } catch { /* never blocks the sign-out */ }
+  clearAccountTokens()
 }
 
 /** For tests. */
@@ -257,7 +274,7 @@ export function resetOAuthForTests () {
  * verifier, tokens stored. Resolves the path to go on to (same-origin path only), or null when the return is not
  * one this tab started.
  */
-export async function completeCallback (search: string = takeCapturedReturn()): Promise<string | null> {
+export async function completeCallback (search: string = ''): Promise<string | null> {
   const store = session()
   let pending: { state: string, verifier: string, returnTo: string } | null = null
   try {
@@ -273,38 +290,6 @@ export async function completeCallback (search: string = takeCapturedReturn()): 
   if (!answer) return null
   storeTokens(answer.access_token, answer.refresh_token ?? null)
   return safeReturnPath(pending.returnTo)
-}
-
-let captured = ''
-
-/**
- * Called by the router before the callback page's code is even fetched: keeps what the address carries (`code`,
- * `state`, `error`, `error_description`) in memory, takes all of it off the address with `replaceState`, and tells
- * the browser to send no referrer while this page is up. Synchronous, before any await, request or render.
- */
-export function captureCallbackReturn () {
-  captured = window.location.search
-  try {
-    window.history.replaceState(window.history.state, '', window.location.pathname)
-  } catch { /* tests */ }
-  if (!document.head.querySelector('meta[name="referrer"][data-callback]')) {
-    const meta = document.createElement('meta')
-    meta.name = 'referrer'
-    meta.content = 'no-referrer'
-    meta.dataset.callback = '1'
-    document.head.appendChild(meta)
-  }
-}
-
-function takeCapturedReturn (): string {
-  const search = captured
-  captured = ''
-  return search
-}
-
-/** The callback page is left: referrers go back to normal for the rest of the site. */
-export function dropCallbackReferrer () {
-  document.head.querySelector('meta[name="referrer"][data-callback]')?.remove()
 }
 
 /** The `/authorize` URL of a top-level trip that comes back to `/auth/callback`, remembering what it needs. */

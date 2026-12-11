@@ -112,7 +112,17 @@ export class AccountsFake {
   validAccess = new Set<string>()
   validRefresh = new Set<string>()
   authorizeCalls: string[] = []
+  /** Which account each access token was issued to (the console binds a token to the session that minted it). */
+  tokenOwner = new Map<string, FakeAccount>()
+  /** The account of the bearer on the request being answered (`consoleAuth`). */
+  bearerAccount?: FakeAccount
+  /** `/v1/client-events` is anonymous: a bearer on it is refused and counted. */
+  clientEventsBearer = 0
   tokenGrants: string[] = []
+  /** Which refresh token was issued with each access token (`POST /v1/auth/sign-out` ends the pair). */
+  pairOf = new Map<string, string>()
+  /** The order sign-out calls reached the console: 'sign-out' (bearer) then 'logout' (cookie). */
+  signOutOrder: string[] = []
   private issued = 0
 
   /** Whether the browser holds a console session. */
@@ -128,8 +138,10 @@ export class AccountsFake {
 
   issuePair () {
     const n = ++this.issued
+    if (this.signedIn) this.tokenOwner.set(`access-${n}`, this.signedIn)
     this.validAccess.add(`access-${n}`)
     this.validRefresh.add(`refresh-${n}`)
+    this.pairOf.set(`access-${n}`, `refresh-${n}`)
     return { access_token: `access-${n}`, refresh_token: `refresh-${n}`, token_type: 'Bearer', expires_in: 900, scope: 'account printers:read printers:write' }
   }
 
@@ -140,11 +152,18 @@ export class AccountsFake {
   }
 }
 
+/** The one `iss` the console sends for every client (control.muon3d.com until the KAN-9808 switch). */
+export const ISSUER = 'https://control.muon3d.com'
+
 const AUTH = '/v1/auth/'
 
 export async function serveAccounts (page: Page, state: AccountsFake) {
   await page.route('/v1/client-events', route => {
     const request = route.request()
+    if (request.headers().authorization) {
+      state.clientEventsBearer++
+      return route.fulfill(errorResponse(false, 400, 'bearer_refused', 'client-events takes no token'))
+    }
     return route.fulfill(accountsResponse(state, request.method(), '/v1/client-events', safeJson(request)))
   })
   await page.route('/v1/auth/**', async route => {
@@ -167,6 +186,21 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
       return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
     })
   }
+  // The client's own sign-out (KAN-9877): needs the access token; ends that token and the refresh token issued with it.
+  await page.route(url => url.pathname === '/v1/auth/sign-out', route => {
+    const request = route.request()
+    if (request.method() !== 'POST') return route.fulfill(errorResponse(false, 405, 'method_not_allowed', 'POST only'))
+    const bearer = /^Bearer\s+(\S+)/.exec(request.headers().authorization ?? '')?.[1]
+    if (!bearer || !state.validAccess.has(bearer)) {
+      state.seen.push('401 /v1/auth/sign-out')
+      return route.fulfill(errorResponse(false, 401, 'missing_token', 'sign in first'))
+    }
+    state.signOutOrder.push('sign-out')
+    state.validAccess.delete(bearer)
+    const refresh = state.pairOf.get(bearer)
+    if (refresh) state.validRefresh.delete(refresh)
+    return route.fulfill(json(200, { ok: true }))
+  })
   await page.route('/v1/me/**', route => {
     const request = route.request()
     const url = new URL(request.url())
@@ -188,22 +222,7 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     })
   }
   await page.route(url => url.pathname === '/authorize', async route => {
-    const url = new URL(route.request().url())
-    const q = url.searchParams
-    state.authorizeCalls.push(url.search)
-    const redirect = `${url.origin}/auth/callback`
-    if (q.get('client_id') !== 'accounts' || q.get('redirect_uri') !== redirect || q.get('code_challenge_method') !== 'S256' || !q.get('code_challenge')) {
-      await route.fulfill({ status: 400, contentType: 'text/plain', body: 'invalid_request' })
-      return
-    }
-    if (q.get('scope') !== 'account printers:read printers:write') {
-      await route.fulfill({ status: 303, headers: { location: `${redirect}?error=invalid_scope&state=${q.get('state')}&iss=${encodeURIComponent(url.origin)}` } })
-      return
-    }
-    const back = new URLSearchParams({ state: q.get('state') ?? '', iss: url.origin })
-    if (state.browserSession) back.set('code', state.issueCode(q.get('code_challenge')!, q.get('scope')!))
-    else back.set('error', 'login_required')
-    await route.fulfill({ status: 303, headers: { location: `${redirect}?${back}` } })
+    await route.fulfill(authorizeAnswer(state, new URL(route.request().url())))
   })
   await page.route(url => url.pathname === '/token', async route => {
     const form = new URLSearchParams(route.request().postData() ?? '')
@@ -232,7 +251,9 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
       return
     }
     state.loggedOut++
+    state.signOutOrder.push('logout')
     state.signedIn = undefined
+    state.cookieSession = false
     // Like the console: after sign-out it sends the browser to `/`.
     await route.fulfill({ status: 302, headers: { location: '/' } })
   })
@@ -242,12 +263,35 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
       // The real console spends the code, sets its cookie and 303s to `next` (a path, else `/`).
       const next = new URL(route.request().url()).searchParams.get('next') ?? '/'
       state.cookieSession = true
-      await route.fulfill({ status: 303, headers: { location: next.startsWith('/') && !next.startsWith('//') ? next : '/' } })
+      const target = next.startsWith('/') && !next.startsWith('//') ? next : '/'
+      // The browser's next hop is `GET /authorize` (a redirect chain is not routed again here, so answer it in one go).
+      if (target.startsWith('/authorize?')) {
+        await route.fulfill(authorizeAnswer(state, new URL(target, route.request().url())))
+        return
+      }
+      await route.fulfill({ status: 303, headers: { location: target } })
       return
     }
     // Let the test inspect the Accounts page after the handoff request.
     await route.fulfill({ status: 204 })
   })
+}
+
+/** `GET /authorize` for the first-party client `accounts`: a 303 back to the callback, with a code or an error. */
+function authorizeAnswer (state: AccountsFake, url: URL) {
+  const q = url.searchParams
+  state.authorizeCalls.push(url.search)
+  const redirect = `${url.origin}/auth/callback`
+  if (q.get('client_id') !== 'accounts' || q.get('redirect_uri') !== redirect || q.get('code_challenge_method') !== 'S256' || !q.get('code_challenge')) {
+    return { status: 400, contentType: 'text/plain', body: 'invalid_request' }
+  }
+  if (q.get('scope') !== 'account printers:read printers:write') {
+    return { status: 303, headers: { location: `${redirect}?error=invalid_scope&state=${q.get('state')}&iss=${encodeURIComponent(ISSUER)}` } }
+  }
+  const back = new URLSearchParams({ state: q.get('state') ?? '', iss: ISSUER })
+  if (state.browserSession) back.set('code', state.issueCode(q.get('code_challenge')!, q.get('scope')!))
+  else back.set('error', 'login_required')
+  return { status: 303, headers: { location: `${redirect}?${back}` } }
 }
 
 /**
@@ -273,7 +317,10 @@ function bearerRefusal (state: AccountsFake, request: { headers: () => Record<st
   if (bearer && state.validAccess.has(bearer) && (path === '/v1/handoff' || /^\/v1\/printers\/[^/]+\/access$/.test(path))) {
     return errorResponse(path === '/v1/handoff', 403, 'forbidden', 'a client token cannot do this')
   }
-  if (bearer && (state.validAccess.has(bearer) || bearer === 'fixture-session')) return undefined
+  if (bearer && (state.validAccess.has(bearer) || bearer === 'fixture-session')) {
+    state.bearerAccount = state.tokenOwner.get(bearer)
+    return undefined
+  }
   state.seen.push(`401 ${path}`)
   return errorResponse(path === '/v1/me' || path === '/v1/handoff', 401, 'missing_token', 'sign in first')
 }
@@ -391,12 +438,13 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'POST /v1/auth/password/forgot':
       if (typeof data.email !== 'string') return errorResponse(true, 400, 'bad_request', 'email required')
       return json(200, { ok: true })
-    case 'GET /v1/me':
+    case 'GET /v1/me': {
       if (state.suspended) return json(403, { error: 'account suspended', staff_suspended: true })
+      const me = state.consoleAuth && state.bearerAccount ? state.bearerAccount : state.signedIn
       return json(200, {
-        account: state.signedIn && accountProfile(state.signedIn),
-        email_verified: state.signedIn?.verified ?? true,
-        ...(state.signedIn
+        account: me && accountProfile(me),
+        email_verified: me?.verified ?? true,
+        ...(me
           ? {
               sign_in: {
                 password: Boolean(state.signedIn.password),
@@ -410,6 +458,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
             }
           : {})
       })
+    }
     case 'PATCH /v1/me':
       if (!state.signedIn) return errorResponse(false, 401, 'unauthorized', 'Sign in required')
       if (typeof data.name === 'string' && data.name.trim()) {
@@ -469,6 +518,8 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return { status: 204 }
     case 'GET /v1/auth/clients/fluidd':
       return json(200, { id: 'fluidd', name: 'Muon3D Control', first_party: true }, { 'Cache-Control': 'public, max-age=300' })
+    case 'GET /v1/auth/clients/accounts':
+      return json(200, { id: 'accounts', name: 'your MUON3D account', first_party: true }, { 'Cache-Control': 'public, max-age=300' })
     case 'GET /v1/auth/providers':
       return json(200, { providers: state.providers })
     case 'GET /v1/auth/known':

@@ -40,7 +40,8 @@ test.describe('KAN-9877 Manage account from Control', () => {
   test('after signing in from the account link you land on the account page, not sign-in again', async ({ page }) => {
     const state = await install(page)
     await page.goto('/account')
-    await expect(page).toHaveURL(/\/signin\?client=accounts&return=%2Faccount/)
+    // The sign-in returns to `/authorize`, which comes back to `/auth/callback` with a code (so that page is live).
+    await expect(page).toHaveURL(/\/signin\?client=accounts&return=%2Fauthorize%3F/)
     await page.getByLabel('Email', { exact: true }).fill(account.email)
     await page.getByRole('button', { name: 'Continue', exact: true }).click()
     await page.getByLabel('Password', { exact: true }).fill(account.password)
@@ -48,7 +49,95 @@ test.describe('KAN-9877 Manage account from Control', () => {
     await expect.poll(() => state.handoffs.length).toBeGreaterThan(0)
     await expect(lockup(page)).toBeVisible()
     await expect(page).toHaveURL(/\/account$/)
+    // No code, state or error is left on the address after the callback.
+    expect(new URL(page.url()).search).toBe('')
     expect(state.handoffs).toHaveLength(1)
+    expect(state.handoffs[0]).toContain('next=%2Fauthorize%3F')
+    expect(state.tokenGrants).toEqual(['authorization_code'])
+    expect(state.clientEventsBearer).toBe(0)
+  })
+
+  async function signInAs (page: Page, who: { email: string, password: string }) {
+    await page.getByLabel('Email', { exact: true }).fill(who.email)
+    await page.getByRole('button', { name: 'Continue', exact: true }).click()
+    await page.getByLabel('Password', { exact: true }).fill(who.password)
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+  }
+
+  const second = { email: 'second@example.test', name: 'Second Person', password: 'fixture-password-2', twoStep: false, passkeys: [], verified: true }
+  const bandName = (page: Page, name: string) => page.locator('[data-tid="account-band-name"]', { hasText: name })
+  const storedToken = (page: Page) => page.evaluate(() => localStorage.getItem('muon.accounts.token'))
+
+  test('A signed in, signs out, B signs in: /account shows B and A\'s token is gone', async ({ page }) => {
+    const state = await install(page, s => { signedIn(s); s.accounts.push({ ...second }) })
+    await page.goto('/account')
+    await expect(lockup(page)).toBeVisible()
+    const tokenA = await storedToken(page)
+    expect(tokenA).toBeTruthy()
+    await page.locator('[data-tid="account-avatar-menu"]').click()
+    await page.locator('[data-tid="account-sign-out"]').click()
+    await expect(page).toHaveURL(/\/signin/)
+    // The client's own session ended too, not just the browser's.
+    expect(state.validAccess.has(tokenA!)).toBe(false)
+    await signInAs(page, second)
+    await expect(bandName(page, second.name)).toBeVisible()
+    const tokenB = await storedToken(page)
+    expect(tokenB).not.toBe(tokenA)
+    expect(state.tokenOwner.get(tokenB!)?.email).toBe(second.email)
+  })
+
+  test('sign-out ends the client session, then the browser session, then clears the tokens; the old refresh token is dead', async ({ page }) => {
+    const state = await install(page, signedIn)
+    await page.goto('/account')
+    await expect(lockup(page)).toBeVisible()
+    const access = await storedToken(page)
+    const refresh = await page.evaluate(() => localStorage.getItem('muon.accounts.refresh'))
+    expect(access).toBeTruthy()
+    expect(refresh).toBeTruthy()
+    await page.locator('[data-tid="account-avatar-menu"]').click()
+    await page.locator('[data-tid="account-sign-out"]').click()
+    await expect(page).toHaveURL(/\/signin/)
+    expect(state.signOutOrder).toEqual(['sign-out', 'logout'])
+    expect(await storedToken(page)).toBeNull()
+    expect(await page.evaluate(() => localStorage.getItem('muon.accounts.refresh'))).toBeNull()
+    // The refresh token is dead at the console as well, whoever still holds a copy.
+    const answer = await page.evaluate(async token => {
+      const res = await fetch('/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token!, client_id: 'accounts' })
+      })
+      return res.status
+    }, refresh)
+    expect(answer).toBe(400)
+  })
+
+  test('sign-out with an expired access token renews once first; with nothing left it still logs out and clears', async ({ page }) => {
+    const state = await install(page, signedIn)
+    await page.goto('/account')
+    await expect(lockup(page)).toBeVisible()
+    state.expireAccess(true)
+    await page.locator('[data-tid="account-avatar-menu"]').click()
+    await page.locator('[data-tid="account-sign-out"]').click()
+    await expect(page).toHaveURL(/\/signin/)
+    // The refresh was refused, so step 1 was skipped; the logout and the local clear still happened.
+    expect(state.signOutOrder).toEqual(['logout'])
+    expect(await storedToken(page)).toBeNull()
+  })
+
+  test('A signed in, then B signs in on the same browser: /account shows B, not A', async ({ page }) => {
+    const state = await install(page, s => { signedIn(s); s.accounts.push({ ...second }) })
+    await page.goto('/account')
+    await expect(lockup(page)).toBeVisible()
+    const tokenA = await storedToken(page)
+    // Opens the sign-in page again without signing out, as a second person at the same browser would.
+    await page.goto('/signin')
+    await expect.poll(() => storedToken(page)).toBeNull()
+    await signInAs(page, second)
+    await expect(bandName(page, second.name)).toBeVisible()
+    const tokenB = await storedToken(page)
+    expect(tokenB).not.toBe(tokenA)
+    expect(state.tokenOwner.get(tokenB!)?.email).toBe(second.email)
   })
 
   test('expired token on the account page refreshes, no sign-in page', async ({ page }) => {

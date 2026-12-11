@@ -22,10 +22,10 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, getCurrentInstance, onMounted, ref } from 'vue'
+import { defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import AuthButton from '../components/AuthButton.vue'
-import { completeCallback } from '../services/oauth'
+import { completeCallback, dropCallbackReferrer, holdCallbackReferrer } from '../services/oauth'
 
 /** KAN-9877: the top-level return from `/authorize` for the account pages' own client. */
 export default defineComponent({
@@ -34,6 +34,8 @@ export default defineComponent({
   setup () {
     const vm = getCurrentInstance()!.proxy
     const failed = ref(false)
+    // The address was already cleared by the router's guard; from here on nothing this page sends carries a referrer.
+    holdCallbackReferrer()
 
     function toSignIn () {
       vm.$router.replace({ path: '/signin', query: { client: 'accounts' } }).catch(() => {})
@@ -42,14 +44,18 @@ export default defineComponent({
     onMounted(async () => {
       let next: string | null = null
       try {
-        next = await completeCallback()
+        next = await completeCallback(String(vm.$route.meta?.q ?? ''))
       } catch {
         next = null
       }
-      // The code and state leave the address either way.
+      // Referrers go back to normal; the code and state left the address already.
+      dropCallbackReferrer()
       if (next) vm.$router.replace(next).catch(() => {})
       else failed.value = true
     })
+
+    // Gone from the page before it is done too (a back button mid-exchange).
+    onBeforeUnmount(dropCallbackReferrer)
 
     return { failed, toSignIn }
   }
