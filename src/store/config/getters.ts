@@ -1,6 +1,6 @@
 import { withDefaultMaterials } from './default-materials'
 import type { GetterTree } from 'vuex'
-import type { ConfigState, TemperaturePreset, UiStyle } from './types'
+import type { ConfigState, TemperaturePreset } from './types'
 import type { RootState } from '../types'
 import type { Heater, Fan } from '../printer/types'
 import type { AppTableHeader } from '@/types'
@@ -44,10 +44,6 @@ export const getters: GetterTree<ConfigState, RootState> = {
 
   getHostConfig: (state) => {
     return state.hostConfig
-  },
-
-  getUiStyle: (state): UiStyle => {
-    return state.uiSettings.theme.style
   },
 
   // Charts measure and draw text themselves, so they are told the UI font.

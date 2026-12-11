@@ -19,28 +19,6 @@ export const getters: GetterTree<HistoryState, RootState> = {
   getYear: (state) => ({ status: state.yearStatus ?? 'idle', count: state.yearCount ?? 0 }),
 
   /**
-   * Return a history item given a job id.
-   */
-  getHistoryById: (state) => (jobId: string) => {
-    return state.jobs.find(job => job.job_id === jobId)
-  },
-
-  /**
-   * Return a history item given a filename. Only return
-   * items that have a status of completed, and that still
-   * exist.
-   */
-  getHistoryByFilename: (state) => (filename: string) => {
-    return state.jobs.find(job => {
-      return (
-        job.filename === filename &&
-        job.status === 'completed' &&
-        job.exists === true
-      )
-    })
-  },
-
-  /**
    * Returns a list of history entries, sorted by their start dates and
    * optionally limited by a provided number.
    */

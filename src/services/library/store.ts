@@ -303,16 +303,6 @@ async function rereadIfPromiseChanged<T> (work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Turns it off: the service deletes the files after 30 days, unless it is turned on again. */
-export async function turnLibraryOff (): Promise<void> {
-  const answer = await client.withdraw()
-  rememberTurnedOff(libraryState.account, true)
-  libraryState.enabled = false
-  libraryState.withdrawn = true
-  libraryState.purgeAfter = answer?.account?.purge_after ?? null
-  clearItems()
-}
-
 export async function renamePrint (id: string, name: string): Promise<void> {
   keep(await client.rename(id, cleanName(name)))
   syncLibrary().catch(() => {})
