@@ -9,6 +9,11 @@
     extension-height="46"
     :height="phone ? $globals.HEADER_HEIGHT_PHONE : $globals.HEADER_HEIGHT"
   >
+    <!-- The page banner continues behind the bar (the bar paints the page colour over the page's). -->
+    <app-banner
+      in-bar
+    />
+
     <cloud-suite-selector v-if="v3" />
 
     <!-- A phone: the printer you're on, its alerts, and STOP. -->
@@ -49,15 +54,6 @@
           <frame-icon name="search" />
         </button>
         <notices-bell :printer="printerNotices" />
-        <router-link
-          v-if="!v3 && !printerFrame && !onLibrary"
-          to="/library"
-          class="app-header__icon"
-          aria-label="Library"
-          data-tid="header-library"
-        >
-          <frame-icon name="library" />
-        </router-link>
         <theme-toggle v-if="!printerFrame" />
         <cloud-account-menu v-if="!printerFrame" />
       </div>
@@ -100,30 +96,6 @@
       </router-link>
 
       <printer-switch-button v-if="printerFrame" />
-      <!-- No printer chosen: the places that need none, so the Library is one click from home. -->
-      <nav
-        v-else-if="!v3"
-        class="app-header__places"
-        aria-label="Muon3D"
-        data-tid="header-places"
-      >
-        <router-link
-          v-for="place in shownPlaces"
-          :key="place.to"
-          :to="place.to"
-          class="app-header__place"
-          :class="{ 'app-header__place--on': place.on }"
-          :aria-current="place.on ? (place.to === $route.path ? 'page' : 'true') : undefined"
-          :data-tid="`header-place-${place.id}`"
-        >
-          {{ place.name }}
-        </router-link>
-        <span
-          v-if="!places.some(place => place.on)"
-          class="app-header__place app-header__place--on"
-        >{{ placeName }}</span>
-      </nav>
-
       <button
         type="button"
         class="app-header__cmd"
@@ -238,6 +210,7 @@
 <script lang="ts">
 import { controlHomeV3, searchLabel } from '@/services/flags'
 import { activeSlug } from '@/services/printer-pages'
+import AppBanner from './AppBanner.vue'
 import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
 import NoticesBell from '@/components/muon-cloud/NoticesBell.vue'
 import { Component, Mixins } from 'vue-property-decorator'
@@ -267,6 +240,7 @@ import type { Device } from '@/store/power/types'
  */
 @Component({
   components: {
+    AppBanner,
     CloudAccountMenu,
     NoticesBell,
     PendingChangesDialog,
@@ -317,35 +291,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     return !this.sectionContext.foreign && this.printerFrame
   }
 
-  /** A page with no printer names itself: Printers, Fleet, Slice. */
-  get placeName (): string {
-    if (this.$route.path === '/') return 'Printers'
-    if (this.$route.name === 'Slice (no printer)') return 'Slice'
-    if (this.$route.name?.startsWith('Library')) return 'Library'
-    if (this.$route.name?.startsWith('Account')) return 'Account'
-    return this.$route.name ?? ''
-  }
-
   /** All printers (`/`): the brand link is the current page there, since no other place in the bar is (KAN-7821). */
   get onHome (): boolean {
     return this.$route?.path === '/'
-  }
-
-  get onLibrary (): boolean {
-    return this.$route.name?.startsWith('Library') ?? false
-  }
-
-  /** Where you can go without choosing a printer. */
-  get places (): Array<{ id: string, name: string, to: string, on: boolean }> {
-    return [
-      { id: 'printers', name: 'Printers', to: '/', on: this.$route.path === '/' },
-      { id: 'library', name: 'Library', to: '/library', on: this.onLibrary }
-    ]
-  }
-
-  /** On All printers the brand already goes there: the page does not title itself in the bar (KAN-7798). */
-  get shownPlaces () {
-    return this.places.filter(place => !(place.id === 'printers' && place.on))
   }
 
   /** Storyboard v3 (frame 2.1): the box says what it finds. */
@@ -743,13 +691,36 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
+  // Narrow phones: the bell and the light/dark toggle sit beside the lock-up, whose CONTROL is MUON3D's size (Jack, 9 Dec).
+  // Only the empty space is trimmed (the lock-up's own margins and the bar's side padding); every button keeps its size.
+  @media (max-width: 440px) {
+    .app-header--suite.app-header--phone:not(.app-header--printer) {
+      :deep(.v-toolbar__content) {
+        padding-inline: 2px;
+      }
+
+      :deep(.suite__rule) {
+        margin-inline: 2px;
+      }
+
+      // CONTROL keeps MUON3D's size; only its tracking closes up a little so Linux text metrics still fit.
+      :deep(.suite__product) {
+        letter-spacing: -0.05em;
+      }
+
+      :deep(.suite__chevron) {
+        margin-left: 0;
+      }
+    }
+  }
+
   // Signed out, with no STOP beside it: Sign in + the ⋯ menu must stay on screen at a
   // phone's usual 390-430 px even where the display font renders wider (KAN-7901 2.8).
   @media (max-width: 440px) {
     .app-header--suite.app-header--phone:not(.app-header--printer):has(.muon-account__sign-in):not(:has(.app-header__estop--small)) {
       :deep(.v-toolbar__content) {
         gap: 0;
-        padding-inline: 4px;
+        padding-inline: 2px;
       }
 
       .app-header__actions {
@@ -931,36 +902,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     .app-header__cmd-keys {
       display: none;
     }
-  }
-
-  .app-header__places {
-    display: flex;
-    flex: 0 1 auto;
-    align-items: center;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  .app-header__place {
-    overflow: hidden;
-    padding: 6px 12px;
-    border-radius: 999px;
-    color: var(--m3d-text-muted) !important;
-    font-size: 15px;
-    font-weight: 600;
-    text-decoration: none;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-
-    &[href]:hover {
-      background: var(--m3d-hover);
-      color: var(--m3d-text) !important;
-    }
-  }
-
-  .app-header__place--on {
-    color: var(--m3d-text) !important;
-    font-size: 17px;
   }
 
   /* Every icon action is the same 40 px square, 4 px apart on a phone and one 8 px gap on wider bars (KAN-9263). */
