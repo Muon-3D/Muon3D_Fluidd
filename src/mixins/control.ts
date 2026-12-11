@@ -517,7 +517,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    * as unreadable, so only raising the head is allowed.
    */
   get noGo (): NoGoConfig | null | 'invalid' {
-    return noGoFromSettings(this.$store.state.printer.printer.configfile?.settings)
+    return noGoFromSettings(this.$store.state.printer.printer.configfile?.settings, this.$store.getters['server/isMuonPrinter'] !== false)
   }
 
   /**

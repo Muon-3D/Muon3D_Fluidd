@@ -204,6 +204,7 @@
                 :target="target"
                 :target-bad="!!targetProblem || !!dragRefusal"
                 :no-go="noGo"
+                :show-notch="notchShown"
                 :disabled="streaming ? !dragCan : (!canMoveXY || moving)"
                 :on-release="releaseOnly"
                 :step="step"
@@ -486,7 +487,7 @@ import { JogStream, type JogStatus } from '@/services/control/jog-stream'
 import { readTrackpadMode, trackpadLiveGate, writeTrackpadMode, type TrackpadMode } from '@/services/control/trackpad-mode'
 import { zKeyWords } from '@/services/control/z-keys'
 import { MOVE_OFF_WHILE_PRINTING } from '@/services/control/hand-queue'
-import type { MovePlan } from '@/services/control/safe-move'
+import { meshSpan, notchMatters, type MovePlan } from '@/services/control/safe-move'
 import ControlCard from './ControlCard.vue'
 import HeadToolbar from './HeadToolbar.vue'
 import ControlTrackpad from './ControlTrackpad.vue'
@@ -841,6 +842,12 @@ export default class ControlMove extends Mixins(ControlMixin, DevGuardMixin) {
 
   get xyHomedHere (): boolean {
     return this.isHomed('XY')
+  }
+
+  /** Draw the low notch only when the plate is low enough to hit it (as the slicer does); the outcrop is always drawn. */
+  get notchShown (): boolean {
+    const [x, y, z] = this.position.map(Number)
+    return notchMatters(this.noGo, { x, y, z }, this.isHomed('Z'), meshSpan(this.$store.state.printer.printer.bed_mesh), this.xyHomedHere)
   }
 
   /** The printer is moving on its own account (a print, or homing): the trackpad greys out and waits (KAN-2039). Existing state only. */

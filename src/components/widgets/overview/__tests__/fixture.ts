@@ -55,7 +55,7 @@ export function tileStore (options: Options = {}) {
     { id: 2, name: 'PETG', gcode: '', values: { extruder: { active: true, type: 'heater', value: 240 }, heater_bed: { active: true, type: 'heater', value: 80 } } }
   ])
 
-  Vue.set(printer, 'gcode_move', { speed_factor: 1, extrude_factor: 0.98, homing_origin: [0, 0, -0.045, 0] })
+  Vue.set(printer, 'gcode_move', { speed_factor: 1, extrude_factor: 0.98, homing_origin: [0, 0, -0.045, 0], gcode_position: [100, 87, 12.445, 0] })
   Vue.set(printer, 'print_stats', { filename: options.printing ? 'M1_bracket_PLA.gcode' : '', state: options.printing ? 'printing' : 'standby', total_duration: options.printing ? 2400 : 0, print_duration: options.printing ? 2300 : 0 })
   Vue.set(printer, 'current_file', {})
   Vue.set(printer, 'bed_mesh', { mesh_matrix: [[0]] })
