@@ -291,17 +291,20 @@ export default class SuiteSelector extends Vue {
 }
 
 .suite__product {
-  // KAN-9262: CONTROL in caps, in the MUON3D brand font, accent teal.
+  // Storyboard 2.1 (v20): Control in the sans at 19px/600, mixed case, its cap height
+  // matching MUON3D's and sharing its baseline. The colour stays the accent text
+  // (agreed deviation: the storyboard sets it in the text colour).
   color: var(--m3d-accent-text);
-  font: 16px/1 var(--m3d-font-display);
-  text-transform: uppercase;
+  font: 600 19px/1 var(--m3d-font-sans);
+  letter-spacing: -0.005em;
+  text-transform: none;
 }
 
 .suite__chevron {
   flex: none;
   width: 15px;
   height: 15px;
-  margin-left: 8px;
+  margin-left: 6px;
   opacity: 0;
   color: var(--m3d-text-muted);
   transition: opacity var(--m3d-motion-fast) var(--m3d-ease-standard),
