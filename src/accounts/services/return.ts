@@ -50,6 +50,11 @@ export function clientIdOf (query: SignInQuery): string | null {
   return typeof query.client === 'string' && query.client ? query.client : null
 }
 
+export function confirmReturn (query: SignInQuery): string | null {
+  const target = parseReturn(query)
+  return target?.startsWith('/authorize?') && returnClient(target) === query.client ? target : null
+}
+
 export function safeReturn (target: string | null, registeredClient: string | null): string {
   const parsed = target ? parseReturn({ return: target }) : null
   if (!parsed) return '/account'
