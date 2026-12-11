@@ -110,10 +110,10 @@ async function withNoPrinters (page: Page) {
   })
 }
 
-test('the page is All printers: a title, one muted line, and Boxwood printing now', async ({ page }) => {
+test('the page is Printers: a title, one muted line, and Boxwood printing now', async ({ page }) => {
   await openPrinters(page)
   await page.getByTestId('view-list').click()
-  await expect(page.getByTestId('page-title')).toHaveText('All printers')
+  await expect(page.getByTestId('page-title')).toHaveText('Printers')
   await expect(page.getByTestId('printers-summary')).toContainText('1 printer')
   await expect(page.getByTestId('printers-summary')).toContainText('1 printing')
   const now = page.getByTestId('printing-now')
