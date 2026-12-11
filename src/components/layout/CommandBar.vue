@@ -3,7 +3,7 @@
     v-model="open"
     max-width="660"
     :fullscreen="isMobileViewport"
-    content-class="command-bar__dialog"
+    :content-class="v3 ? 'command-bar__dialog command-bar__dialog--v3' : 'command-bar__dialog'"
     @keydown.esc="open = false"
   >
     <div
@@ -918,6 +918,22 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
 
   // Storyboard v3, frame 2.13: closer rows, the highlighted one tinted with the accent.
   .command-bar--v3 {
+    .command-bar__field {
+      height: 54px;
+      padding-block: 0;
+    }
+
+    .command-bar__close kbd {
+      display: inline-flex;
+      align-items: center;
+      height: 19px;
+    }
+
+    .command-bar__foot {
+      height: 37px;
+      padding-block: 0;
+    }
+
     .command-bar__row {
       min-height: 38px;
       gap: 12px;
@@ -935,7 +951,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     }
 
     .command-bar__label {
-      font-weight: 500;
+      font-weight: 400;
     }
 
     .command-bar__hint {
@@ -945,6 +961,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     .command-bar__group {
       padding: 10px 12px 4px;
       font-size: 10px;
+      text-transform: none;
     }
   }
 </style>
@@ -955,5 +972,9 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     margin-top: 12vh;
     overflow: visible;
     box-shadow: none;
+
+    &.command-bar__dialog--v3 {
+      margin-top: 70px;
+    }
   }
 </style>
