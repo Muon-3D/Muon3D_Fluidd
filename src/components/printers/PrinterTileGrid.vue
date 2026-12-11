@@ -370,9 +370,6 @@ export default class PrinterTileGrid extends Vue {
   @Prop({ type: String, default: 'all' })
   readonly filter!: GridFilter
 
-  @Prop({ type: Object, default: null })
-  readonly finishingKeys!: Set<string> | null
-
   @Prop({ type: Boolean, default: false })
   readonly showGhost!: boolean
 
@@ -476,7 +473,7 @@ export default class PrinterTileGrid extends Vue {
 
   /** What a search and status filter look at: status strip, then name, state, detail and group. */
   matches (tile: PrinterTile): boolean {
-    if (!matchesStatusFilter(tile, this.filter, this.finishingKeys ?? undefined)) return false
+    if (!matchesStatusFilter(tile, this.filter)) return false
     const q = this.query.trim().toLowerCase()
     if (!q) return true
     const words = [tile.name, tile.label, tile.state, tile.detail, tile.groupName ?? '', tile.entry.host ?? '', needsYou(tile.state) ? 'needs you' : '']

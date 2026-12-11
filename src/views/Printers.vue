@@ -81,7 +81,6 @@
 
     <template v-else-if="!showWelcome">
       <printers-header
-        :summary="summary"
         :search.sync="query"
         :view="view"
         :show-search="page.counts.printers > 1"
@@ -89,10 +88,7 @@
         :bluetooth-search="bluetoothSearch"
         :bluetooth-off="bluetoothOff"
         :bluetooth-why="bluetoothWhy"
-        :scanning="scanBusy"
         @update:view="setView"
-        @add="addSheetOpen = true"
-        @scan="onScan"
         @connect-bluetooth="onConnectOverBluetooth"
       />
       <printers-status-strip
@@ -179,7 +175,6 @@
         :variant="tileVariant"
         :query="query"
         :filter="statusFilter"
-        :finishing-keys="statusStrip.finishingKeys"
         :show-ghost="!account && view === 'cards'"
         :found-cards="foundCards"
         :home-grid="homeGrid && !!homeCards"
@@ -814,19 +809,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     }, 1000)
   }
 
-  /** "7 printers · 2 printing · 1 found on this network": one muted line. */
-  get summary (): string {
-    const c = this.page.counts
-    const parts = [c.printers === 1 ? '1 printer' : `${c.printers} printers`]
-    if (c.printing) parts.push(`${c.printing} printing`)
-    if (c.ready) parts.push(`${c.ready} ready`)
-    if (c.needsYou) parts.push(`${c.needsYou} ${c.needsYou === 1 ? 'needs' : 'need'} you`)
-    if (c.offline) parts.push(`${c.offline} offline`)
-    if (c.found) parts.push(`${c.found} found on this network`)
-    return parts.join(' · ')
-  }
-
-  /** Status strip counts and finishing-soon set (V3-SPEC §1.6). */
+  /** Status strip counts (storyboard 2.1). */
   get statusStrip (): StatusStripModel {
     const tiles = stripCandidateTiles(this.page.groups, this.page.offline, this.page.other)
     return buildStatusStrip(tiles)
@@ -834,7 +817,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   /** What a search and status strip filter look at. */
   matches (tile: PrinterTile): boolean {
-    if (!matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys)) return false
+    if (!matchesStatusFilter(tile, this.statusFilter)) return false
     const q = this.query.trim().toLowerCase()
     if (!q) return true
     const words = [tile.name, tile.label, tile.state, tile.detail, tile.groupName ?? '', tile.entry.host ?? '', needsYou(tile.state) ? 'needs you' : '']

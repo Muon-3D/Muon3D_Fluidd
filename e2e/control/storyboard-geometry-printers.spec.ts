@@ -37,6 +37,11 @@ const SB = {
   headGap: 14,
   segH: 32,
   btSize: 32,
+  // Frame 2.1 .cstrip: a 48 px band (14 top padding), 30 px chips, 8 px gaps.
+  stripH: 48,
+  stripTopPad: 14,
+  chipH: 30,
+  chipGap: 8,
   // Frame 2.10: rows are 60 px, the thumbnail a 44 px circle 10 px in.
   rowH: 60,
   rowThumb: 44,
@@ -73,8 +78,37 @@ async function open (page: Page, path = '/') {
   await expect(page.locator('[data-tid^="printer-tile-"]').first()).toBeVisible({ timeout: 30_000 })
 }
 
+async function expectStrip (page: Page) {
+  // Frame 2.1: the 48 px chip band under the header; All selected (600), the rest 500.
+  const strip = await box(page.getByTestId('printers-strip'))
+  near(strip.height, SB.stripH)
+  const title = await box(page.getByTestId('page-title'))
+  const all = page.getByTestId('strip-all')
+  const allBox = await box(all)
+  near(allBox.x, title.x)
+  near(allBox.y - strip.y, SB.stripTopPad)
+  near(allBox.height, SB.chipH)
+  await expect(all).toHaveAttribute('aria-pressed', 'true')
+  await expect(all).toHaveCSS('font-weight', '600')
+  await expect(all).toHaveText(/^All · \d+$/)
+  const chips = await page.locator('[data-tid^="strip-"]').all()
+  expect(chips.length).toBeGreaterThan(1)
+  let prev: { x: number, width: number } | null = null
+  for (const chip of chips) {
+    const b = await box(chip)
+    near(b.height, SB.chipH)
+    expect(b.y).toBe(allBox.y)
+    if (prev) near(b.x - (prev.x + prev.width), SB.chipGap)
+    prev = b
+    if ((await chip.getAttribute('data-tid')) !== 'strip-all') {
+      await expect(chip).toHaveCSS('font-weight', '500')
+    }
+  }
+}
+
 async function expectToolbar (page: Page) {
   const title = await box(page.getByTestId('page-title'))
+  await expectStrip(page)
   const seg = await box(page.locator('.phead .seg'))
   const bt = await box(page.getByTestId('connect-bluetooth'))
   const margin = phone(page) ? SB.marginPhone : SB.margin1440
@@ -94,9 +128,16 @@ async function expectToolbar (page: Page) {
   const mid = (b: { y: number, height: number }) => b.y + b.height / 2
   expect(Math.abs(mid(seg) - mid(title))).toBeLessThanOrEqual(1)
   expect(Math.abs(mid(bt) - mid(title))).toBeLessThanOrEqual(1)
-  // Search, Scan and Add printer sit right of them (Scan joins the left group on a phone, where the row wraps).
-  const add = await box(page.getByTestId('add-printer'))
-  expect(add.x + add.width).toBeGreaterThan(bt.x + bt.width)
+  // Search sits right of them; there is no summary line, Scan or Add printer (KAN-10113).
+  await expect(page.getByTestId('printers-summary')).toHaveCount(0)
+  await expect(page.getByTestId('scan-printers')).toHaveCount(0)
+  await expect(page.getByTestId('add-printer')).toHaveCount(0)
+  if (!phone(page)) {
+    const search = await box(page.getByTestId('printers-search'))
+    expect(search.x).toBeGreaterThan(bt.x + bt.width)
+  } else {
+    await expect(page.getByTestId('printers-search')).toBeHidden()
+  }
   await expect(page.getByTestId('view-bench')).toHaveCount(0)
 }
 

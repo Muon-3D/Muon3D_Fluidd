@@ -6,33 +6,26 @@
     aria-label="Filter printers by status"
     data-tid="printers-strip"
   >
-    <template v-for="(item, index) in items">
+    <button
+      v-for="item in items"
+      :key="item.id"
+      type="button"
+      class="pstrip__item"
+      :class="[
+        `pstrip__item--${item.tone}`,
+        { 'pstrip__item--active': value === item.id }
+      ]"
+      :aria-pressed="value === item.id ? 'true' : 'false'"
+      :data-tid="`strip-${item.id}`"
+      @click="onSelect(item.id)"
+    >
       <span
-        v-if="index > 0"
-        :key="`sep-${item.id}`"
-        class="pstrip__sep"
+        v-if="item.tone !== 'all'"
+        class="pstrip__dot"
         aria-hidden="true"
-      >·</span>
-      <button
-        :key="item.id"
-        type="button"
-        class="pstrip__item"
-        :class="[
-          `pstrip__item--${item.tone}`,
-          { 'pstrip__item--active': value === item.id }
-        ]"
-        :aria-pressed="value === item.id ? 'true' : 'false'"
-        :data-tid="`strip-${item.id}`"
-        @click="onSelect(item.id)"
-      >
-        <span
-          v-if="item.tone !== 'all'"
-          class="pstrip__dot"
-          aria-hidden="true"
-        />
-        <span>{{ item.label }}</span>
-      </button>
-    </template>
+      />
+      <span>{{ item.label }}</span>
+    </button>
   </div>
 </template>
 
@@ -41,9 +34,10 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { GridFilter, StripItem } from '@/services/printers-page/grid'
 
 /**
- * One-line status strip above the printer grid (V3-SPEC §1.6):
- * e.g. "2 printing · 1 finishing in 14 min · 1 needs attention · 3 idle".
- * Each item filters the grid; clicking the active filter returns to All.
+ * Status chips above the printer grid (storyboard 2.1): a 48 px band,
+ * e.g. "All · 3", "1 printing · done 15:47", "1 idle", "1 offline".
+ * Each chip filters the grid by state; All is the default, and clicking
+ * the active chip returns to All.
  */
 @Component({})
 export default class PrintersStatusStrip extends Vue {
@@ -61,26 +55,32 @@ export default class PrintersStatusStrip extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  // Storyboard 2.1 .cstrip: 48 px tall (14 + 30 + 4), 8 px gaps, chips 30 px.
+  // The page container already gives the 24 px side margin, so no side padding here.
+  // One row that scrolls sideways on a phone rather than wrapping.
   .pstrip {
+    box-sizing: border-box;
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    gap: 8px;
+    height: 48px;
+    padding: 14px 0 4px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
 
-  .pstrip__sep {
-    color: var(--m3d-text-subtle);
-    font-size: 13px;
-    user-select: none;
+    &::-webkit-scrollbar { display: none; }
   }
 
   .pstrip__item {
     display: inline-flex;
+    flex: none;
     align-items: center;
     gap: 7px;
     height: 30px;
     padding: 0 12px;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: 999px;
     background: var(--m3d-fill, var(--m3d-surface-2));
     color: var(--m3d-text);
@@ -91,7 +91,6 @@ export default class PrintersStatusStrip extends Vue {
     cursor: pointer;
     transition:
       background-color var(--m3d-motion-fast, 160ms) var(--m3d-ease-standard, ease),
-      border-color var(--m3d-motion-fast, 160ms) var(--m3d-ease-standard, ease),
       color var(--m3d-motion-fast, 160ms) var(--m3d-ease-standard, ease);
 
     &:hover {
@@ -104,9 +103,8 @@ export default class PrintersStatusStrip extends Vue {
     }
   }
 
+  // Selected (storyboard 2.1's All chip): same fill, weight 600 only.
   .pstrip__item--active {
-    border-color: var(--m3d-accent);
-    background: var(--m3d-accent-soft);
     font-weight: 600;
   }
 
@@ -120,8 +118,6 @@ export default class PrintersStatusStrip extends Vue {
 
   .pstrip__item--run .pstrip__dot { background: var(--m3d-accent); }
   .pstrip__item--ok .pstrip__dot { background: var(--m3d-success); }
-  .pstrip__item--warn .pstrip__dot { background: var(--m3d-warning); }
-  .pstrip__item--err .pstrip__dot { background: var(--m3d-danger); }
   .pstrip__item--off .pstrip__dot { background: var(--m3d-text-subtle); }
 
   @media (prefers-reduced-motion: reduce) {

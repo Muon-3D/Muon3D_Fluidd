@@ -1,7 +1,10 @@
 /**
- * KAN-9882, first half: the printers toolbar. Bluetooth, Grid / List and Scan for printers sit at the left; search and
- * Add printer at the right. On a phone search is not shown, and the left group keeps the first row. Nothing is sent
- * to a printer: the account's printers are stubbed.
+ * KAN-9882, first half, as changed by KAN-10113: the printers toolbar is the
+ * title, Grid / List and Bluetooth at the left and search at the right. There
+ * is no summary line, no Scan for printers and no Add printer button
+ * (storyboard 2.1); adding a printer by its address stays reachable from the
+ * "Can't find your printer?" popup under the cards. Nothing is sent to a
+ * printer: the account's printers are stubbed.
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
@@ -28,51 +31,63 @@ async function box (page: Page, tid: string) {
   return b!
 }
 
-test('Bluetooth, Grid / List and Scan are at the left; search and Add printer at the right', async ({ page }, info) => {
+test('title, Grid / List and Bluetooth at the left, search at the right, and no summary, Scan or Add printer', async ({ page }, info) => {
   await useNearbyPrinters(page, OPEN_PRINTER)
   await openWithPrinters(page)
-  const bluetooth = await box(page, 'connect-bluetooth')
+  await expect(page.getByTestId('printers-summary')).toHaveCount(0)
+  await expect(page.getByTestId('scan-printers')).toHaveCount(0)
+  await expect(page.getByTestId('add-printer')).toHaveCount(0)
+  const title = await box(page, 'page-title')
   const grid = await box(page, 'view-grid')
   const list = await box(page, 'view-list')
-  const scan = await box(page, 'scan-printers')
-  const add = await box(page, 'add-printer')
-  // In that order along the first row.
-  expect(bluetooth.x + bluetooth.width).toBeLessThanOrEqual(grid.x)
-  expect(list.x + list.width).toBeLessThanOrEqual(scan.x)
+  const bluetooth = await box(page, 'connect-bluetooth')
+  // In that order along the first row, on the title's line.
+  expect(title.x + title.width).toBeLessThanOrEqual(grid.x)
+  expect(list.x + list.width).toBeLessThanOrEqual(bluetooth.x)
+  const mid = (b: { y: number, height: number }) => b.y + b.height / 2
+  expect(Math.abs(mid(bluetooth) - mid(title))).toBeLessThanOrEqual(1)
   if (info.project.name === 'phone') {
     await expect(page.getByTestId('printers-search')).toBeHidden()
-    // The left group keeps its row; Add printer is under it, on the page's full width.
-    expect(Math.abs(bluetooth.y - scan.y)).toBeLessThan(8)
-    expect(add.y).toBeGreaterThan(scan.y)
     const viewport = page.viewportSize()!
-    for (const b of [bluetooth, grid, list, scan, add]) {
+    for (const b of [bluetooth, grid, list]) {
       expect(b.x).toBeGreaterThanOrEqual(0)
       expect(b.x + b.width).toBeLessThanOrEqual(viewport.width)
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   } else {
     const search = await box(page, 'printers-search')
-    expect(scan.x + scan.width).toBeLessThanOrEqual(search.x)
-    expect(search.x + search.width).toBeLessThanOrEqual(add.x)
-    // Add printer is the right-most control.
-    expect(add.x).toBeGreaterThan(search.x)
+    expect(bluetooth.x + bluetooth.width).toBeLessThanOrEqual(search.x)
+    // Search is the right-most control.
+    expect(search.x).toBeGreaterThan(list.x)
   }
   // Still working from there.
   await page.getByTestId('view-list').click()
   await expect(page.getByTestId('view-list')).toHaveAttribute('aria-pressed', 'true')
-  await page.getByTestId('add-printer').click()
-  await expect(page.getByTestId('add-printer-sheet')).toBeVisible()
+  // Add by address is still reachable without the header button: the
+  // "Can't find your printer?" popup under the cards takes an address.
+  await page.getByTestId('find-printer-link').click()
+  await page.getByTestId('find-address').fill('192.168.1.42')
+  await page.getByTestId('find-address-connect').click()
+  await expect(page.getByTestId('add-printer-dialog')).toBeVisible()
+  await expect(page.getByTestId('add-printer-address')).toHaveValue('192.168.1.42')
 })
 
-test('without Web Bluetooth the button is not offered and one quiet line says why, with the rest of the left group in place', async ({ page }) => {
+test('without Web Bluetooth the button is not offered and one quiet line says why, with the rest of the left group in place', async ({ page }, info) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: undefined })
   })
   await openWithPrinters(page)
   await expect(page.getByTestId('connect-bluetooth')).toHaveCount(0)
   await expect(page.getByTestId('bluetooth-needs-chrome')).toContainText("can't use Bluetooth")
+  await expect(page.getByTestId('printers-summary')).toHaveCount(0)
+  await expect(page.getByTestId('scan-printers')).toHaveCount(0)
+  await expect(page.getByTestId('add-printer')).toHaveCount(0)
   const grid = await box(page, 'view-grid')
-  const scan = await box(page, 'scan-printers')
-  expect(grid.x + grid.width).toBeLessThanOrEqual(scan.x)
   expect(grid.x).toBeLessThan(200)
+  if (info.project.name !== 'phone') {
+    const search = await box(page, 'printers-search')
+    expect(grid.x + grid.width).toBeLessThanOrEqual(search.x)
+  } else {
+    await expect(page.getByTestId('printers-search')).toBeHidden()
+  }
 })

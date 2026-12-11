@@ -151,9 +151,46 @@ test.describe('printer grid (I-864 / KAN-9179)', () => {
       // No signed-out ghost card when signed in.
       await expect(page.getByTestId('printer-ghost-card')).toHaveCount(0)
 
-      // Top status strip filters the grid.
+      // Top status strip filters the grid. Storyboard 2.1: a 48 px band,
+      // 30 px chips 8 px apart, All selected (600) and the rest 500.
       const strip = page.getByTestId('printers-strip')
       await expect(strip).toBeVisible()
+      await expect(page.getByTestId('printers-summary')).toHaveCount(0)
+      await expect(page.getByTestId('scan-printers')).toHaveCount(0)
+      await expect(page.getByTestId('add-printer')).toHaveCount(0)
+      const stripBox = await strip.boundingBox()
+      expect(stripBox).not.toBeNull()
+      expect(Math.abs(stripBox!.height - 48)).toBeLessThanOrEqual(2)
+      const titleBox = await page.getByTestId('page-title').boundingBox()
+      // Counts themselves are unit-tested (grid.spec); here the band's shape and
+      // label forms. (Elm/Cedar flip between ready and not reachable as their
+      // status reads land, so their chip counts move between runs.)
+      const chips = strip.locator('button[data-tid^="strip-"]')
+      const chipCount = await chips.count()
+      expect(chipCount).toBeGreaterThan(1)
+      await expect(strip.getByTestId('strip-all')).toHaveText(/^All · \d+$/)
+      await expect(strip.getByTestId('strip-all')).toHaveCSS('font-weight', '600')
+      let prev: { x: number, width: number } | null = null
+      let firstY = 0
+      for (let i = 0; i < chipCount; i++) {
+        const chipLocator = chips.nth(i)
+        const b = await chipLocator.boundingBox()
+        expect(b).not.toBeNull()
+        expect(Math.abs(b!.height - 30)).toBeLessThanOrEqual(2)
+        if (i === 0) {
+          firstY = b!.y
+          expect(Math.abs(b!.x - titleBox!.x)).toBeLessThanOrEqual(2)
+          expect(Math.abs((b!.y - stripBox!.y) - 14)).toBeLessThanOrEqual(2)
+        } else {
+          expect(b!.y).toBe(firstY)
+          expect(Math.abs(b!.x - (prev!.x + prev!.width) - 8)).toBeLessThanOrEqual(2)
+          const label = (await chipLocator.innerText()).trim()
+          expect(label).toMatch(/^\d+ (printing( · done (\d{2}:\d{2}|[A-Z][a-z]{2} \d{2}:\d{2}))?|idle|offline)$/)
+          await expect(chipLocator).toHaveCSS('font-weight', '500')
+        }
+        prev = b
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
       await strip.getByTestId('strip-offline').click()
       await expect(strip.getByTestId('strip-offline')).toHaveAttribute('aria-pressed', 'true')
       await expect(pine).toBeVisible()

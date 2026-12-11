@@ -1,7 +1,7 @@
 import { shortDuration } from '@/util/short-duration'
 import type { PrinterTile, TileGroup, TileJob, TileTone } from './model'
 
-export type GridFilter = 'all' | 'printing' | 'finishing' | 'attention' | 'idle' | 'offline'
+export type GridFilter = 'all' | 'printing' | 'idle' | 'offline'
 
 export interface StripItem {
   id: GridFilter;
@@ -12,7 +12,6 @@ export interface StripItem {
 
 export interface StatusStripModel {
   items: StripItem[];
-  finishingKeys: Set<string>;
 }
 
 export interface FinishClockData {
@@ -22,10 +21,7 @@ export interface FinishClockData {
   title: string;
 }
 
-/** Printers with <= 30 min left count as finishing soon when multiple prints run. */
-export const FINISHING_SOON_SEC = 30 * 60
-
-/** "14 min" or "2 h 5 min", used by the top strip and finish-clock tooltip. */
+/** "14 min" or "2 h 5 min", used by the finish-clock tooltip. */
 export function formatFinishMinutes (seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60))
   if (minutes < 60) return `${minutes} min`
@@ -47,29 +43,23 @@ export function formatLastSeen (lastSeenSec: number | null | undefined, nowMs: n
   return `last seen ${days} d ago`
 }
 
-/** Whether a tile falls into the "needs attention" bucket (paused, error, or locked). */
-export function isNeedsAttention (tile: Pick<PrinterTile, 'state'>): boolean {
-  return tile.state === 'error' || tile.state === 'paused' || tile.state === 'locked'
+const doneClock = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', hour12: false })
+const doneDay = new Intl.DateTimeFormat(undefined, { weekday: 'short' })
+
+/** "15:47" today, "Wed 15:47" another day: the done time in storyboard 2.1's printing chip. */
+export function formatDoneAt (deadlineMs: number, nowMs: number = Date.now()): string {
+  const date = new Date(deadlineMs)
+  const time = doneClock.format(date)
+  return date.toDateString() === new Date(nowMs).toDateString() ? time : `${doneDay.format(date)} ${time}`
 }
 
 /**
- * Top strip items above the printer grid (V3-SPEC §1.6):
- * e.g. "All · 7", "2 printing", "1 finishing in 14 min", "1 needs attention", "3 idle", "1 offline".
+ * Status strip chips above the printer grid (storyboard 2.1):
+ * "All · 3", "1 printing · done 15:47", "1 idle", "1 offline".
+ * The done time is said only when one printer is printing and its finish is known.
  */
-export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
+export function buildStatusStrip (tiles: PrinterTile[], nowMs: number = Date.now()): StatusStripModel {
   const printing = tiles.filter(t => t.state === 'printing')
-  const timed = printing.filter(t => t.job?.secondsLeft != null && t.job.secondsLeft > 0)
-  const soon = timed.filter(t => (t.job!.secondsLeft!) <= FINISHING_SOON_SEC)
-  let finishing: PrinterTile[] = []
-  if (soon.length) {
-    finishing = soon
-  } else if (timed.length) {
-    const minSec = Math.min(...timed.map(t => t.job!.secondsLeft!))
-    finishing = timed.filter(t => t.job!.secondsLeft === minSec)
-  }
-  const finishingKeys = new Set(finishing.map(t => t.key))
-
-  const attention = tiles.filter(isNeedsAttention)
   const idle = tiles.filter(t => t.state === 'ready')
   const offline = tiles.filter(t => t.state === 'offline' || t.state === 'unreachable')
 
@@ -78,24 +68,12 @@ export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
   ]
 
   if (printing.length) {
-    items.push({ id: 'printing', label: `${printing.length} printing`, count: printing.length, tone: 'run' })
-  }
-  if (finishing.length) {
-    const minSec = Math.min(...finishing.map(t => t.job!.secondsLeft!))
-    items.push({
-      id: 'finishing',
-      label: `${finishing.length} finishing in ${formatFinishMinutes(minSec)}`,
-      count: finishing.length,
-      tone: 'run'
-    })
-  }
-  if (attention.length) {
-    items.push({
-      id: 'attention',
-      label: `${attention.length} needs attention`,
-      count: attention.length,
-      tone: attention.some(t => t.state === 'error') ? 'err' : 'warn'
-    })
+    let label = `${printing.length} printing`
+    const secondsLeft = printing.length === 1 ? printing[0].job?.secondsLeft : null
+    if (secondsLeft != null && Number.isFinite(secondsLeft) && secondsLeft > 0) {
+      label += ` · done ${formatDoneAt(nowMs + secondsLeft * 1000, nowMs)}`
+    }
+    items.push({ id: 'printing', label, count: printing.length, tone: 'run' })
   }
   if (idle.length) {
     items.push({ id: 'idle', label: `${idle.length} idle`, count: idle.length, tone: 'ok' })
@@ -104,22 +82,17 @@ export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
     items.push({ id: 'offline', label: `${offline.length} offline`, count: offline.length, tone: 'off' })
   }
 
-  return { items, finishingKeys }
+  return { items }
 }
 
 /** True when a tile matches the active status strip filter. */
 export function matchesStatusFilter (
   tile: PrinterTile,
-  filter: GridFilter,
-  finishingKeys?: ReadonlySet<string>
+  filter: GridFilter
 ): boolean {
   switch (filter) {
     case 'all': return true
     case 'printing': return tile.state === 'printing'
-    case 'finishing':
-      if (finishingKeys) return finishingKeys.has(tile.key)
-      return tile.state === 'printing' && tile.job?.secondsLeft != null && tile.job.secondsLeft > 0
-    case 'attention': return isNeedsAttention(tile)
     case 'idle': return tile.state === 'ready'
     case 'offline': return tile.state === 'offline' || tile.state === 'unreachable'
   }
