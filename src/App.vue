@@ -118,6 +118,7 @@
 
         <bluetooth-pair-dialog />
         <approval-wait-host />
+        <share-host />
       </template>
     </v-main>
 
@@ -225,6 +226,7 @@ import ControlBanner from '@/components/layout/ControlBanner.vue'
     PrinterOpening,
     BluetoothPairDialog: () => import('@/components/muon-ble/BluetoothPairDialog.vue'),
     ApprovalWaitHost: () => import('@/components/muon-cloud/ApprovalWaitHost.vue'),
+    ShareHost: () => import('@/components/share/ShareHost.vue'),
     JobReadyDialog,
     SetupPartsDialog: () => import('@/components/setup/SetupPartsDialog.vue'),
     SpoolSelectionDialog,
