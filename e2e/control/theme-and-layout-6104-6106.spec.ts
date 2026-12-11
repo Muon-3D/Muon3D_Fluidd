@@ -148,20 +148,41 @@ test.describe('the Bluetooth icon (KAN-6104)', () => {
     return { id, name, model: 'M1', version: '1.0.0', linked_at: 1_700_000_000, last_seen: now, online: true, online_since: 1_700_000_000, role: 'operator' }
   }
 
-  /** The glyph's and the button fill's computed colours: which is lighter, and the WCAG ratio between them. */
+  /**
+   * The glyph's and the button fill's colours: which is lighter, and the WCAG ratio between them.
+   * The fill is the accent at 16% over the page (storyboard 2.1's .v7a-near: var(--k-tint) with a
+   * var(--k-accent) glyph), so the translucent fill is composited over its ancestors' backgrounds
+   * before the ratio is read. Colours come back as rgb() or color(srgb ...) depending on the browser.
+   */
   async function contrast (page: Page) {
     return page.getByTestId('connect-bluetooth').evaluate(button => {
-      const parse = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
+      const parse = (css: string): number[] => {
+        const nums = (css.match(/[\d.]+/g) ?? []).map(Number)
+        if (css.startsWith('color(srgb')) return [nums[0] * 255, nums[1] * 255, nums[2] * 255, nums[3] ?? 1]
+        return [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0, nums[3] ?? 1]
+      }
+      const over = (fg: number[], bg: number[]) => [fg[0] * fg[3] + bg[0] * (1 - fg[3]), fg[1] * fg[3] + bg[1] * (1 - fg[3]), fg[2] * fg[3] + bg[2] * (1 - fg[3]), 1]
       const channel = (c: number) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
       const lum = (rgb: number[]) => 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])
+      // The effective page colour behind the button: ancestors composited farthest-first until opaque.
+      const stack: number[][] = []
+      let node: HTMLElement | null = button.parentElement
+      while (node) {
+        const bg = parse(getComputedStyle(node).backgroundColor)
+        if (bg[3] > 0) stack.push(bg)
+        if (bg[3] === 1) break
+        node = node.parentElement
+      }
+      let backdrop = stack.length && stack[stack.length - 1][3] === 1 ? stack.pop()! : [255, 255, 255, 1]
+      for (const layer of stack.reverse()) backdrop = over(layer, backdrop)
       const glyph = button.querySelector('.v-icon')!
-      const fill = lum(parse(getComputedStyle(button).backgroundColor))
+      const fill = lum(over(parse(getComputedStyle(button).backgroundColor), backdrop))
       const ink = lum(parse(getComputedStyle(glyph).color))
       return { glyphLighter: ink > fill, ratio: (Math.max(fill, ink) + 0.05) / (Math.min(fill, ink) + 0.05) }
     })
   }
 
-  test('a dark glyph on the light fill in dark, a white glyph on the deep fill in light', async ({ page }) => {
+  test('a light glyph on the tinted fill in dark, a dark glyph on the pale tint in light', async ({ page }) => {
     await useNearbyPrinters(page, OPEN_PRINTER)
     await page.route(`${CONSOLE}/v1/printers`, route =>
       route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ printers: [cloudPrinter(OPEN_PRINTER.id, 'Alder')] }) }))
@@ -170,7 +191,8 @@ test.describe('the Bluetooth icon (KAN-6104)', () => {
     await expect(page.getByTestId('connect-bluetooth')).toBeEnabled()
 
     await expect(app(page)).toHaveClass(/theme--dark/)
-    await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(false)
+    // Storyboard 2.1's tinted circle: the accent glyph is the lighter of the pair in the dark.
+    await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(true)
     // The colours ease in: wait for the ratio, not one reading of it.
     await expect.poll(async () => (await contrast(page)).ratio).toBeGreaterThanOrEqual(4.5)
 
@@ -184,7 +206,8 @@ test.describe('the Bluetooth icon (KAN-6104)', () => {
     await ready(page)
     await expect(page.getByTestId('connect-bluetooth')).toBeEnabled()
     await expect(app(page)).toHaveClass(/theme--light/)
-    await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(true)
+    // In the light the same accent glyph is darker than its pale tint (storyboard 2.1 light).
+    await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(false)
     await expect.poll(async () => (await contrast(page)).ratio).toBeGreaterThanOrEqual(3)
   })
 })
