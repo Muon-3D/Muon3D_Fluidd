@@ -11,11 +11,10 @@ describe('L0 (style / copy / assets / docs)', () => {
     'src/scss/buttons.scss',
     'src/components/foo/style.css',
     'src/accounts/styles/x.sass',
-    'src/assets/logo.svg',
+    'src/assets/logo.png',
     'src/assets/fonts/a.woff2',
     'public/img/hero.png',
     'public/fonts/a.woff2',
-    'src/locales/de.yaml',
     'README.md',
     'CHANGELOG.md',
     'docs/faq.md',
@@ -25,7 +24,7 @@ describe('L0 (style / copy / assets / docs)', () => {
   })
 
   it('a mix of L0 files stays L0', () => {
-    expect(lane(['src/scss/a.scss', 'src/locales/en.yaml', 'docs/x.md'])).toBe('L0')
+    expect(lane(['src/scss/a.scss', 'public/img/a.png', 'docs/x.md'])).toBe('L0')
   })
 })
 
@@ -60,6 +59,75 @@ describe('L1 (UI component / view logic)', () => {
   })
 })
 
+describe('test-only changes are L1 (D-328)', () => {
+  it.each([
+    'src/components/foo/__tests__/Foo.spec.ts',
+    'src/utils/uploadChecksum.spec.ts',
+    'src/store/printer/getters.test.ts',
+    'src/api/__tests__/socket.spec.ts',
+    'src/services/library/__tests__/x.test.ts',
+    'e2e/control/motion-panel.spec.ts',
+    'e2e/accounts/login.spec.ts'
+  ])('%s is L1', (f) => {
+    expect(classifyFile(f).lane).toBe('L1')
+  })
+  it.each([
+    'src/components/foo/__tests__/fixtures/a.spec.ts',
+    'src/components/foo/__tests__/states.ts',
+    'src/components/foo/__mocks__/a.spec.ts',
+    'e2e/control/fixtures/a.spec.ts',
+    'e2e/fixtures.ts',
+    'e2e/global-setup.ts',
+    'e2e/mock/moonraker.py',
+    'e2e/fakes/routes.ts',
+    'e2e/playwright.config.ts',
+    'e2e/playwright.accounts.config.ts',
+    'vitest.config.ts',
+    'ci/foo.spec.ts'
+  ])('harness or config %s stays L2', (f) => {
+    expect(classifyFile(f).lane).toBe('L2')
+  })
+  it('only specs is L1; specs plus e2e specs is L1', () => {
+    expect(lane(['src/utils/a.spec.ts', 'e2e/x/b.spec.ts'])).toBe('L1')
+    expect(lane(['src/utils/a.spec.ts', 'docs/a.md'])).toBe('L1')
+  })
+  it('specs mixed with src changes take the highest lane', () => {
+    expect(lane(['src/utils/a.spec.ts', 'src/utils/a.ts'])).toBe('L2')
+    expect(lane(['src/views/A.vue', 'src/views/A.spec.ts'])).toBe('L1')
+    expect(lane(['e2e/x/b.spec.ts', 'e2e/fixtures.ts'])).toBe('L2')
+    expect(lane(['src/utils/a.spec.ts', 'src/store/a/actions.ts'])).toBe('L2')
+  })
+})
+
+describe('locale and SVG are L1, raster and fonts stay L0', () => {
+  it.each(['src/locales/de.yaml', 'src/locales/en.json', 'src/assets/logo.svg', 'public/img/a.svg', 'public/logo_btt.svg', 'docs/assets/a.svg'])('%s is L1', (f) => {
+    expect(classifyFile(f).lane).toBe('L1')
+  })
+  it.each(['src/assets/a.png', 'public/fonts/a.woff2', 'src/scss/a.scss', 'docs/a.md'])('%s is L0', (f) => {
+    expect(classifyFile(f).lane).toBe('L0')
+  })
+  it('a locale change next to a stylesheet is L1', () => {
+    expect(lane(['src/locales/en.yaml', 'src/scss/a.scss'])).toBe('L1')
+  })
+})
+
+describe('allow-list rules are exact-case; always-L2 stays case-insensitive', () => {
+  it.each([
+    'SRC/Components/x.vue',
+    'Src/Locales/x.json',
+    'src/Views/A.vue',
+    'SRC/scss/a.scss',
+    'src/utils/A.SPEC.ts',
+    'E2E/x/a.spec.ts'
+  ])('%s is L2', (f) => {
+    expect(classifyFile(f).lane).toBe('L2')
+  })
+  it('exact-case twin of a case-variant is not L2', () => {
+    expect(classifyFile('src/components/x.vue').lane).toBe('L1')
+    expect(classifyFile('src/locales/x.json').lane).toBe('L1')
+  })
+})
+
 describe('always L2', () => {
   it.each([
     '.github/workflows/build.yml',
@@ -78,7 +146,10 @@ describe('always L2', () => {
     'tsconfig.json',
     'tsconfig.app.json',
     'e2e/playwright.config.ts',
-    'e2e/control/foo.spec.ts',
+    'e2e/control/motion.ts',
+    'e2e/mock/moonraker.py',
+    'e2e/fakes/routes.ts',
+    'e2e/control/screenshots/a.png',
     'e2e/control/fixtures/a.css',
     '.eslintrc.cjs',
     '.env.production',
