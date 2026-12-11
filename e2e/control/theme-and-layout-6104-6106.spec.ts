@@ -174,7 +174,14 @@ test.describe('the Bluetooth icon (KAN-6104)', () => {
     // The colours ease in: wait for the ratio, not one reading of it.
     await expect.poll(async () => (await contrast(page)).ratio).toBeGreaterThanOrEqual(4.5)
 
-    await chooseTheme(page, 'light')
+    // On a printer-served page the account menu has no Theme pill, so light is chosen in Account > Appearance.
+    await page.goto('/account/appearance')
+    await ready(page)
+    await page.getByTestId('setting-theme-mode').getByRole('radio', { name: 'Light' }).click()
+    await expect(app(page)).toHaveClass(/theme--light/)
+    await page.goto('/')
+    await ready(page)
+    await expect(page.getByTestId('connect-bluetooth')).toBeEnabled()
     await expect(app(page)).toHaveClass(/theme--light/)
     await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(true)
     await expect.poll(async () => (await contrast(page)).ratio).toBeGreaterThanOrEqual(3)
