@@ -1,4 +1,10 @@
 app:
+  remote_access:
+    label: Távoli hozzáférés
+    reachable: Elérhető
+    unreachable: Jelenleg nem érhető el
+    not_available: Nem hozzáférhető
+    owner_share: Kérje meg a tulajdonost a megosztásra.
   bedmesh:
     label:
       active: aktív

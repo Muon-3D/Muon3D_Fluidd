@@ -1,4 +1,10 @@
 app:
+  remote_access:
+    label: Acesso remoto
+    reachable: Acessível
+    unreachable: Inacessível no momento
+    not_available: Não disponível
+    owner_share: Peça ao proprietário para compartilhá-la.
   bedmesh:
     label:
       active: ativo

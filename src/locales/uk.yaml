@@ -1,4 +1,10 @@
 app:
+  remote_access:
+    label: Віддалений доступ
+    reachable: На зв’язку
+    unreachable: Зараз немає зв’язку
+    not_available: Недоступно
+    owner_share: Попросіть власника поділитися принтером.
   bedmesh:
     label:
       active: активно

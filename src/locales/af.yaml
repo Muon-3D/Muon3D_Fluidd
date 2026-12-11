@@ -1,4 +1,10 @@
 app:
+  remote_access:
+    label: Afstandtoegang
+    reachable: Bereikbaar
+    unreachable: Tans onbereikbaar
+    not_available: Nie beskikbaar nie
+    owner_share: Vra die eienaar om dit te deel.
   bedmesh:
     label:
       active: aktief
