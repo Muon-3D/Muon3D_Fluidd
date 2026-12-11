@@ -62,6 +62,65 @@ for (const c of cases) {
   })
 }
 
+/**
+ * KAN-10111 (storyboard 2.1, 1280 frame): the search box is left-aligned after the
+ * suite lock-up, not centred (suite ends 246.8, box starts 264.8, an 18px gap; the
+ * ticket rounds this to x=262), it is 380px wide, and the Ctrl K chip is 16px tall
+ * with 11px text. Signed out, Sign in (28px tall) ends 18px before the ⋯ button,
+ * whose right edge is the bar's 20px padding.
+ */
+test.describe('search position, Ctrl K chip and Sign in (2.1)', () => {
+  test.use({ printerHosted: false, signedIn: true, serviceWorkers: 'block' })
+
+  test('the search box follows the lock-up at 1280px and the chip is 16px', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'desktop width')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('/')
+    await ready(page)
+    await page.evaluate(() => document.fonts.ready)
+    const geo = await page.evaluate(() => {
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect()
+      const chip = document.querySelector('.app-header__cmd-keys')!
+      const chipStyle = getComputedStyle(chip)
+      return {
+        suiteRight: box('.suite').right,
+        cmd: box('.app-header__cmd'),
+        chipHeight: chip.getBoundingClientRect().height,
+        chipSize: chipStyle.fontSize,
+        chipLine: chipStyle.lineHeight
+      }
+    })
+    expect(Math.abs(geo.cmd.right - geo.cmd.left - 380)).toBeLessThanOrEqual(1)
+    expect(Math.abs(geo.cmd.left - geo.suiteRight - 18)).toBeLessThanOrEqual(1)
+    expect(geo.cmd.left).toBeGreaterThanOrEqual(258)
+    expect(geo.cmd.left).toBeLessThanOrEqual(268)
+    expect(Math.abs(geo.chipHeight - 16)).toBeLessThanOrEqual(0.5)
+    expect(geo.chipSize).toBe('11px')
+    expect(geo.chipLine).toBe('16px')
+  })
+})
+
+test.describe('Sign in position signed out (2.1)', () => {
+  test.use({ printerHosted: false, signedIn: false, serviceWorkers: 'block' })
+
+  test('Sign in is 28px tall, 18px before the more button at the bar edge', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'desktop width')
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await withNoPrinters(page)
+    await page.goto('/')
+    await ready(page)
+    await expect(page.getByTestId('topbar-sign-in')).toBeVisible()
+    const geo = await page.evaluate(() => {
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect()
+      return { signIn: box('.muon-account__sign-in'), more: box('.muon-account__more') }
+    })
+    expect(Math.abs(geo.signIn.height - 28)).toBeLessThanOrEqual(1)
+    expect(Math.abs(geo.more.right - 1260)).toBeLessThanOrEqual(1)
+    expect(Math.abs(geo.more.left - geo.signIn.right - 18)).toBeLessThanOrEqual(1)
+    expect(Math.abs(geo.signIn.right - 1202)).toBeLessThanOrEqual(2)
+  })
+})
+
 test.describe('the longer search text at 1200 px', () => {
   test.use({ signedIn: true, serviceWorkers: 'block' })
 
