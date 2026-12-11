@@ -226,7 +226,7 @@ describe('HomeCardMenu', () => {
     const wrapper = mountMenu('idle', true, false)
     try {
       const share = wrapper.get(item('share'))
-      expect(share.attributes('aria-label')).toBe('Share, needs an account')
+      expect(share.attributes('aria-label')).toBe('Share…, needs an account')
       expect(share.find('[data-tid="card-menu-share-lock"]').exists()).toBe(true)
       await share.trigger('click')
       expect(wrapper.emitted('share')).toEqual([[]])
