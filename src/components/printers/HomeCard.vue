@@ -97,7 +97,7 @@
       class="hcard__more"
       aria-haspopup="menu"
       :aria-expanded="menuOpen ? 'true' : 'false'"
-      :aria-label="`More actions for ${tile.name}`"
+      :aria-label="$t('app.home_card_menu.more_actions', { name: tile.name }).toString()"
       :data-tid="`home-card-more-${tile.key}`"
     >
       ⋯
@@ -146,7 +146,7 @@ import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
-import type { HomeCardMenuAction, HomeCardMenuActionId, HomeCardMenuContext } from './home-card-menu'
+import { cloudControlBlocked, type HomeCardMenuAction, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
@@ -164,17 +164,17 @@ import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
   'open', 'pause', 'resume', 'start', 'share', 'rename', 'move',
-  'details', 'connection', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
+  'details', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
   'connect-local', 'connect-cloud', 'connect-bluetooth', 'retry-bluetooth'
 ]
 /** The printer's own actions the menu keeps (#631's link flow and the route rows), with their menu glyphs. */
-const PRINTER_ACTION_ICONS = {
-  link: 'link',
-  ask: 'lock',
-  'connect-local': 'wifi',
-  'connect-cloud': 'cloud',
-  'connect-bluetooth': 'bt',
-  'retry-bluetooth': 'bt'
+const CONNECTION_ACTIONS = {
+  link: { icon: 'link', label: 'link' },
+  ask: { icon: 'lock', label: 'ask' },
+  'connect-local': { icon: 'wifi', label: 'connect_local' },
+  'connect-cloud': { icon: 'cloud', label: 'connect_cloud' },
+  'connect-bluetooth': { icon: 'bt', label: 'connect_bluetooth' },
+  'retry-bluetooth': { icon: 'bt', label: 'retry_bluetooth' }
 } as const
 
 function homeCardPath (entry: DirectoryEntry) {
@@ -204,6 +204,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     onNetwork: facts.onThisNetwork,
     hasConnection: true,
     bleLinkOpen: facts.bluetoothLinkUp,
+    controlBlocked: cloudControlBlocked(entry.cloud),
     canLeave: !!entry.cloud && 'share_id' in entry.cloud && !!entry.cloud.share_id,
     canSave: entry.row?.action === 'open'
   }
@@ -250,13 +251,20 @@ function cardMenuContext (
   const { tile, menuContext } = card
   const { entry } = tile
   const actions = entry.section === 'found' ? view.foundActions(entry) : view.actionsFor(entry)
-  const printerActions = actions.flatMap((action): HomeCardMenuAction[] => {
-    const { id, label, disabled, hint } = action
-    return id in PRINTER_ACTION_ICONS
-      ? [{ id: id as keyof typeof PRINTER_ACTION_ICONS, label, disabled, hint, icon: PRINTER_ACTION_ICONS[id as keyof typeof PRINTER_ACTION_ICONS] }]
-      : []
+  const connectionActions = actions.flatMap((action): HomeCardMenuAction[] => {
+    const { id, icon, disabled, hint } = action
+    if (!(id in CONNECTION_ACTIONS)) return []
+    const key = id as keyof typeof CONNECTION_ACTIONS
+    const row = CONNECTION_ACTIONS[key]
+    return [{
+      id: key,
+      icon: row.icon,
+      label: key === 'connect-local' && icon === '$check' ? 'connected_locally' : row.label,
+      disabled,
+      hint
+    }]
   })
-  return { ...menuContext, printerActions, state: busy ? 'offline' : menuContext.state }
+  return { ...menuContext, connectionActions, state: busy ? 'offline' : menuContext.state }
 }
 
 async function homePrint (tile: PrinterTile, action: 'pause' | 'resume') {
@@ -338,9 +346,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'share':
       if (!view.account) { view.accountDialog = true; return }
       return openAccessPanel(view, entry)
-    // Neither Connection nor Details connects on its own terms: an unopened printer opens the way a click on
-    // the card does (Auto), and only then is its access panel shown. Connect locally is its own row.
-    case 'connection':
+    // Details opens the access panel after opening the printer via Auto.
     case 'details': return openAccessPanel(view, entry)
     case 'remove':
       if (await confirmHomeRemoval(tile, view.$confirm.bind(view))) view.remove(entry)
@@ -400,7 +406,6 @@ export default class HomeCard extends Vue {
 
   get menuListeners () {
     return Object.fromEntries(ACTIONS.map(action => [action, () => {
-      if (action === 'connection') this.setMenu(false)
       if (action === 'rename') this.renameOpen = true
       else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
       else this.$emit('action', { id: action } satisfies HomeCardAction)

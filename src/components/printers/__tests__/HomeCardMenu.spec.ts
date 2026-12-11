@@ -1,6 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cloudApi, CloudError } from '@/services/muon-cloud/api'
+import i18n from '@/plugins/i18n'
+import type { HomeCardMenuContext } from '../home-card-menu'
 import HomeCardMenu from '../HomeCardMenu.vue'
 import RenamePrinterDialog from '../RenamePrinterDialog.vue'
 
@@ -22,12 +24,31 @@ afterEach(() => {
 
 const item = (id: string) => `[data-tid="card-menu-${id}"]`
 
-function mountMenu (state = 'printing', value = true, signedIn = true) {
+function mountMenu (state = 'printing', value = true, signedIn = true, extra: Partial<HomeCardMenuContext> = {}) {
   return mount(HomeCardMenu, {
+    i18n,
     attachTo: fixture.lastElementChild as HTMLElement,
-    propsData: { name: 'Studio M1', value, opener, context: { kind: 'own', state, signedIn } }
+    propsData: { name: 'Studio M1', value, opener, context: { kind: 'own', state, signedIn, ...extra } }
   })
 }
+
+describe('HomeCardMenu for a cloud entry without operator or owner role (KAN-9761, KAN-9770)', () => {
+  it.each(['printing', 'paused'] as const)('renders no Pause or Resume item while %s', async state => {
+    const wrapper = mount(HomeCardMenu, {
+      i18n,
+      attachTo: fixture.lastElementChild as HTMLElement,
+      propsData: { name: 'Studio M1', value: true, opener, context: { kind: 'shared', state, signedIn: true, controlBlocked: true } }
+    })
+    try {
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find(item('pause')).exists()).toBe(false)
+      expect(wrapper.find(item('resume')).exists()).toBe(false)
+      expect(wrapper.find(item('move')).exists()).toBe(true)
+    } finally {
+      wrapper.destroy()
+    }
+  })
+})
 
 describe('HomeCardMenu', () => {
   it('menu keyboard', async () => {
@@ -154,6 +175,50 @@ describe('HomeCardMenu', () => {
       expect(wrapper.emitted('input')).toBeUndefined()
     } finally {
       wrapper.destroy()
+    }
+  })
+
+  it.each([{ width: 1440, flyout: true }, { width: 390, flyout: false }])('keeps Connection keyboard behavior at $width px', async ({ width, flyout }) => {
+    vi.stubGlobal('innerWidth', width)
+    const wrapper = mountMenu('idle', true, true, {
+      hasConnection: true,
+      connectionActions: [
+        { id: 'connect-local', icon: 'wifi', label: 'connect_local', disabled: true, hint: 'Not found on this network' },
+        { id: 'connect-cloud', icon: 'cloud', label: 'connect_cloud' }
+      ]
+    })
+    try {
+      await wrapper.vm.$nextTick()
+      const connection = wrapper.get(item('connection'))
+      const connectionButton = connection.element as HTMLButtonElement
+      connectionButton.focus()
+      expect(wrapper.find(item('connect-local')).exists()).toBe(false)
+      await connection.trigger('keydown', { key: 'ArrowRight' })
+      await wrapper.vm.$nextTick()
+      const submenu = wrapper.get('[data-tid="card-connection-menu"]')
+      expect(submenu.classes('home-card-menu__flyout')).toBe(flyout)
+      expect(wrapper.find('[data-tid="card-menu"]').exists()).toBe(flyout)
+      if (flyout) {
+        expect(connection.attributes('aria-expanded')).toBe('true')
+        expect(connection.attributes('aria-controls')).toBe(submenu.attributes('id'))
+      }
+      expect(wrapper.find(item('back')).exists()).toBe(false)
+      const local = submenu.get(item('connect-local'))
+      expect(document.activeElement).toBe(local.element)
+      expect(local.attributes('aria-disabled')).toBe('true')
+      expect(wrapper.get('#' + local.attributes('aria-describedby')).text()).toBe('Not found on this network')
+      await local.trigger('click')
+      expect(wrapper.emitted('connect-local')).toBeUndefined()
+      await local.trigger('keydown', { key: 'Escape' })
+      await wrapper.vm.$nextTick()
+      expect(document.activeElement).toBe(wrapper.get(item('connection')).element)
+      await wrapper.get(item('connection')).trigger('click')
+      await wrapper.get(item('connect-cloud')).trigger('click')
+      expect(wrapper.emitted()).toEqual({ input: [[false]], 'connect-cloud': [[]] })
+      expect(document.activeElement).toBe(opener)
+    } finally {
+      wrapper.destroy()
+      vi.unstubAllGlobals()
     }
   })
 

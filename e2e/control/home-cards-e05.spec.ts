@@ -48,8 +48,8 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
   await more(page).click()
   const menu = page.getByTestId('card-menu')
   await expect(menu).toBeVisible()
-  await expect(menu.getByRole('menuitem')).toHaveText([
-    /Open/, /Pause/, /Share…/, /Rename/, /Move to bench…/, /Link to my account/, /Connect locally/, /Connect over Bluetooth/, /Show on network/, /Connection/, /Remove from Control/
+  await expect(menu.locator('.home-card-menu__label')).toHaveText([
+    'Open', 'Pause', 'Share…', 'Rename', 'Move to bench…', 'Show on network', 'Connection', 'Remove from Control'
   ])
   if (!phone(page)) {
     const elapsed = await page.evaluate(() => {
@@ -60,6 +60,27 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
     expect(elapsed).toBeLessThan(100)
     test.info().annotations.push({ type: 'menu open', description: `${elapsed.toFixed(1)} ms` })
   }
+  await page.getByTestId('card-menu-connection').click()
+  const connection = page.getByTestId('card-connection-menu')
+  await expect(connection.locator('.home-card-menu__label')).toHaveText([
+    'Link to my account', 'Connect locally', 'Connect over Bluetooth'
+  ])
+  if (phone(page)) {
+    await expect(menu).toHaveCount(0)
+    await expect(connection).not.toHaveClass(/home-card-menu__flyout/)
+  } else {
+    await expect(menu).toBeVisible()
+    await expect(connection).toHaveClass(/home-card-menu__flyout/)
+    const [mainBox, connectionBox] = await Promise.all([menu.boundingBox(), connection.boundingBox()])
+    expect(mainBox).not.toBeNull()
+    expect(connectionBox).not.toBeNull()
+    expect(
+      connectionBox!.x >= mainBox!.x + mainBox!.width ||
+      connectionBox!.x + connectionBox!.width <= mainBox!.x
+    ).toBe(true)
+  }
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('card-menu-connection')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(more(page)).toBeFocused()
 })
@@ -103,6 +124,7 @@ test.describe('Bluetooth-carried printer', () => {
     await home(page)
     await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
     await more(page).click()
+    await page.getByTestId('card-menu-connection').click()
     await page.getByRole('menuitem', { name: 'Connect over Bluetooth', exact: true }).click()
     await expect.poll(() => page.evaluate(async id => {
       const { remoteRouteLabel } = await import(/* @vite-ignore */ '/src/services/muon-ble/link.ts' as string)
@@ -307,7 +329,7 @@ test.describe('themes', () => {
       await more(page).click()
       await expect(page.getByTestId('card-menu')).toBeVisible()
       // Axe reads colours as drawn: wait for the menu's fade-in to finish, or the note is measured part-way through it.
-      await expect(page.getByTestId('card-menu')).toHaveCSS('opacity', '1')
+      await expect(page.locator('.home-card-menu')).toHaveCSS('opacity', '1')
       await expectNoA11yViolations(page, { include: 'article.hcard' })
     }
     expect(bg.light).not.toBe(bg.dark)
@@ -330,7 +352,14 @@ test.describe('Start a print', () => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await home(page)
     await more(page).click()
-    await page.getByRole('menuitem', { name: /^Start a print/ }).click()
+    const menu = page.getByTestId('card-menu')
+    await expect(menu.locator('.home-card-menu__label')).toHaveText([
+      'Open', 'Start a print…', 'Share…', 'Rename', 'Move to bench…', 'Show on network', 'Connection', 'Remove from Control'
+    ])
+    for (const label of await menu.locator('.home-card-menu__label').all()) {
+      await expect(label).toHaveCSS('font-size', '13px')
+    }
+    await menu.getByRole('menuitem', { name: 'Start a print…', exact: true }).click()
     await expect(page).toHaveURL(/\/boxwood-367a\/jobs$/)
   })
 
