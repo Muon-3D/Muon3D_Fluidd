@@ -22,6 +22,14 @@ const where = (page: Page) => page.evaluate(async () => {
   return m.where()
 })
 
+/** Waits for the page to be where it should, and on a failure says where it ended (CI logs carry no trace). */
+async function settle (page: Page, expected: { apiUrl: string, socketOpen: boolean }, note = '') {
+  await expect.poll(() => where(page)).toMatchObject(expected).catch(async error => {
+    const text = await page.locator('body').innerText().catch(() => '')
+    throw new Error(`${error.message}\nexpected: ${JSON.stringify(expected)} ${note}\nwhere: ${JSON.stringify(await where(page).catch(() => null))}\npage: ${text.slice(0, 600)}`)
+  })
+}
+
 test('a click on Newt where Smew now answers stops with a plain line; Smew, saved at the same address, still opens', async ({ page }) => {
   // Whoever answers at the one address. It is Smew.
   let answering = SMEW
@@ -55,11 +63,11 @@ test('a click on Newt where Smew now answers stops with a plain line; Smew, save
   await newt.click()
   await expect(page.getByText(DIFFERENT).first()).toBeVisible()
   // Smew's page is never shown, and the printer Fluidd was on is still the one connected.
-  await expect.poll(() => where(page)).toMatchObject({ apiUrl: A, socketOpen: true })
+  await settle(page, { apiUrl: A, socketOpen: true }, 'after the refused click on Newt')
 
   // The printer that is really there opens as itself.
   await smew.click()
-  await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true })
+  await settle(page, { apiUrl: B, socketOpen: true }, 'after the click on Smew')
   await expect(page.getByTestId('printer-switch').first()).toContainText(/Smew/i)
 
   // And when Newt is the one back at the address, Newt opens.
@@ -67,7 +75,7 @@ test('a click on Newt where Smew now answers stops with a plain line; Smew, save
   await goToAllPrinters(page)
   await page.getByTestId('view-grid').click()
   await page.getByRole('link', { name: `Open ${NEWT.name}`, exact: true }).click()
-  await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true })
+  await settle(page, { apiUrl: B, socketOpen: true }, 'after Newt is back at the address')
   await expect(page.getByText(DIFFERENT)).toHaveCount(0)
 })
 
