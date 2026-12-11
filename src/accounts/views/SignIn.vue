@@ -374,7 +374,7 @@ import { setResetAddress } from '../services/reset'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
 import {
   clearPendingSession, finishSignIn, retryHandoff, signInIssue,
-  type AuthIssue, type MfaBack, type SignInSession
+  type AuthIssue, type MfaBack, type SignInMethod, type SignInSession
 } from '../services/session'
 
 export interface KnownAccount {
@@ -497,7 +497,7 @@ export default defineComponent({
     let knownTimer: number | undefined
     let clientLookupController: AbortController | undefined
     let pendingClient: Promise<void> | undefined
-    let pendingFinish: { session: SignInSession, method: Challenge['method'] } | null = null
+    let pendingFinish: { session: SignInSession, method: SignInMethod } | null = null
 
     function setTitle () {
       const heading = headings[screenName.value]
@@ -720,7 +720,7 @@ export default defineComponent({
       issue.value = feedback
     }
 
-    async function finish (session: SignInSession, method: Challenge['method'], go: Go, started: number) {
+    async function finish (session: SignInSession, method: SignInMethod, go: Go, started: number) {
       needsHandoff.value = true
       if (!clientChecked.value) {
         pendingFinish = { session, method }

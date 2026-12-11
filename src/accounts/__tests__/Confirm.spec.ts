@@ -1,6 +1,5 @@
 import { RouterLinkStub, shallowMount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { VueConstructor } from 'vue'
 import Confirm from '../views/Confirm.vue'
 import StaffOnly from '../views/StaffOnly.vue'
 import { getClient } from '../services/clients'
@@ -28,7 +27,7 @@ function problem (status: number, code: string) {
 async function open (
   response: Response,
   query: Record<string, string> = { client: 'admin', return: continuation },
-  component: VueConstructor = Confirm
+  component: typeof Confirm | typeof StaffOnly = Confirm
 ) {
   const fetch = vi.fn().mockResolvedValue(response)
   const replace = vi.fn().mockResolvedValue(undefined)
@@ -41,7 +40,7 @@ async function open (
   return { wrapper, replace, fetch }
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals() })
 
 describe('staff confirmation', () => {
   it('preserves the client and continuation for sign-in when there is no session', async () => {
