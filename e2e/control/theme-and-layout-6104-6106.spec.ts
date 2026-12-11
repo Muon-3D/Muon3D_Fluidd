@@ -148,20 +148,36 @@ test.describe('the Bluetooth icon (KAN-6104)', () => {
     return { id, name, model: 'M1', version: '1.0.0', linked_at: 1_700_000_000, last_seen: now, online: true, online_since: 1_700_000_000, role: 'operator' }
   }
 
-  /** The glyph's and the button fill's computed colours: which is lighter, and the WCAG ratio between them. */
+  /** Composite the translucent button fill over the page before measuring contrast. */
   async function contrast (page: Page) {
     return page.getByTestId('connect-bluetooth').evaluate(button => {
-      const parse = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
-      const channel = (c: number) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
-      const lum = (rgb: number[]) => 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])
-      const glyph = button.querySelector('.v-icon')!
-      const fill = lum(parse(getComputedStyle(button).backgroundColor))
-      const ink = lum(parse(getComputedStyle(glyph).color))
+      const ctx = document.createElement('canvas').getContext('2d')!
+      const paint = (color: string) => {
+        ctx.fillStyle = color
+        ctx.fillRect(0, 0, 1, 1)
+      }
+      const channel = (c: number) => {
+        const s = c / 255
+        return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4
+      }
+      const luminance = () => {
+        const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
+        return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+      }
+      const backgrounds = []
+      for (let el: Element | null = button; el; el = el.parentElement) {
+        backgrounds.unshift(getComputedStyle(el).backgroundColor)
+      }
+      paint('white')
+      for (const background of backgrounds) paint(background)
+      const fill = luminance()
+      paint(getComputedStyle(button.querySelector('.v-icon')!).color)
+      const ink = luminance()
       return { glyphLighter: ink > fill, ratio: (Math.max(fill, ink) + 0.05) / (Math.min(fill, ink) + 0.05) }
     })
   }
 
-  test('a dark glyph on the light fill in dark, a white glyph on the deep fill in light', async ({ page }) => {
+  test('the Bluetooth glyph contrasts with the tinted fill in both themes', async ({ page }) => {
     await useNearbyPrinters(page, OPEN_PRINTER)
     await page.route(`${CONSOLE}/v1/printers`, route =>
       route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ printers: [cloudPrinter(OPEN_PRINTER.id, 'Alder')] }) }))
@@ -170,21 +186,14 @@ test.describe('the Bluetooth icon (KAN-6104)', () => {
     await expect(page.getByTestId('connect-bluetooth')).toBeEnabled()
 
     await expect(app(page)).toHaveClass(/theme--dark/)
-    await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(false)
+    await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(true)
     // The colours ease in: wait for the ratio, not one reading of it.
     await expect.poll(async () => (await contrast(page)).ratio).toBeGreaterThanOrEqual(4.5)
 
-    // Light is chosen in Account > Appearance, which is the same on every origin (the menu's Theme pill is not
-    // on every page's menu).
-    await page.goto('/account/appearance')
-    await ready(page)
-    await page.getByTestId('setting-theme-mode').getByRole('radio', { name: 'Light' }).click()
-    await expect(app(page)).toHaveClass(/theme--light/)
-    await page.goto('/')
-    await ready(page)
+    await chooseTheme(page, 'light')
     await expect(page.getByTestId('connect-bluetooth')).toBeEnabled()
     await expect(app(page)).toHaveClass(/theme--light/)
-    await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(true)
+    await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(false)
     await expect.poll(async () => (await contrast(page)).ratio).toBeGreaterThanOrEqual(3)
   })
 })

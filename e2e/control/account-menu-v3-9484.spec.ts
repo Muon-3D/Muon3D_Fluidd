@@ -105,20 +105,24 @@ test.describe('2.8 the more menu, signed out', () => {
     await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
   })
 
-  for (const how of ['click', 'Enter'] as const) {
+  for (const how of ['pointer', 'Enter'] as const) {
     for (const [tid, label] of [['menu-help', 'Help centre'], ['menu-library', 'Library']] as const) {
-      test(`${label} opens a new tab and closes the menu (${how})`, async ({ page }) => {
+      test(`${label} opens a new tab and closes the menu (${how})`, async ({ page, hasTouch }) => {
         await visit(page)
         await visible(page, 'topbar-more').click()
         const menu = page.getByTestId('signed-out-menu')
         await expect(menu).toBeVisible()
+        const link = menu.getByTestId(tid)
+        const href = new URL((await link.getAttribute('href'))!, page.url()).href
+        // Keep the new-tab check independent of the external service.
+        await page.context().route(href, route => route.fulfill({ body: 'External page' }))
         const popup = page.context().waitForEvent('page')
-        if (how === 'click') await page.getByTestId(tid).click()
-        else {
-          await page.getByTestId(tid).focus()
-          await page.keyboard.press('Enter')
-        }
-        await (await popup).close()
+        if (how === 'Enter') await link.press('Enter')
+        else if (hasTouch) await link.tap()
+        else await link.click()
+        const tab = await popup
+        await expect(tab).toHaveURL(href)
+        await tab.close()
         await expect(menu).toBeHidden()
       })
     }

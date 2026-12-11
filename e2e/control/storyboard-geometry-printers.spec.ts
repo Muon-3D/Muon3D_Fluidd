@@ -46,6 +46,7 @@ const near = (a: number, b: number, tol = 2) => expect(Math.abs(a - b), `${a} vs
 const phone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 600
 
 async function box (l: Locator) {
+  await expect(l).toBeVisible()
   const b = await l.boundingBox()
   if (!b) throw new Error('not visible')
   return b
@@ -68,6 +69,13 @@ async function accountPrinters (page: Page) {
 }
 
 async function open (page: Page, path = '/') {
+  // The toolbar geometry includes Bluetooth even on runners without an adapter.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'bluetooth', {
+      configurable: true,
+      value: Object.assign(new EventTarget(), { getAvailability: async () => true, getDevices: async () => [] })
+    })
+  })
   await page.goto(path)
   await ready(page)
   await expect(page.locator('[data-tid^="printer-tile-"]').first()).toBeVisible({ timeout: 30_000 })

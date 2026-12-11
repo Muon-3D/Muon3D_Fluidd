@@ -20,7 +20,7 @@ async function home (page: Page, query = '') {
 }
 
 for (const theme of ['light', 'dark'] as Theme[]) {
-  test(`a printing card has the route icons as its bottom row and no heat or progress line (${theme})`, async ({ page }) => {
+  test(`a printing card has right-aligned route icons on the detail row and no heat or progress line (${theme})`, async ({ page }) => {
     await usePrinter(page)
     await useAppearance(page, theme)
     await home(page)
@@ -35,13 +35,16 @@ for (const theme of ['light', 'dark'] as Theme[]) {
     await expect(card.getByTestId('card-detail')).toBeVisible()
     await expect(card.getByTestId('timer-pill')).toBeVisible()
 
-    // The route icons are the last row inside the card body, below the detail line.
+    // The route icons share the detail row and align with the state pill.
     const icons = card.locator('[data-tid^="route-icons-"]')
     await expect(icons).toBeVisible()
     const detail = (await card.getByTestId('card-detail').boundingBox())!
     const row = (await icons.boundingBox())!
     const box = (await card.boundingBox())!
-    expect(row.y).toBeGreaterThanOrEqual(detail.y + detail.height - 1)
+    const pill = (await card.getByTestId('card-state-pill').boundingBox())!
+    expect(Math.abs(row.y + row.height / 2 - (detail.y + detail.height / 2))).toBeLessThanOrEqual(1)
+    expect(row.x).toBeGreaterThanOrEqual(detail.x + detail.width - 1)
+    expect(Math.abs(row.x + row.width - (pill.x + pill.width))).toBeLessThanOrEqual(1)
     expect(row.y + row.height).toBeLessThanOrEqual(box.y + box.height + 1)
     expect(box.y + box.height - (row.y + row.height)).toBeLessThan(24)
     // Not over the picture any more.
