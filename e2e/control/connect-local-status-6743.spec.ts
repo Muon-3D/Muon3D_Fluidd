@@ -10,8 +10,10 @@
  * The page is served at an https origin the way connect-direct-address-6283.spec.ts does. Desktop and phone run it;
  * every click is on the tile, which a phone has too.
  */
+import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
+import { cacheModules, isModule } from '../module-cache'
 import { lna, lanAsks, allowDirectHttp } from '../fakes/lna'
 import { CONSOLE } from '../fakes/console'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
@@ -26,14 +28,20 @@ const IP = '192.168.1.20'
 const MOCK = `http://localhost:${MOCK_PORT}`
 
 async function hostedPage (page: Page) {
+  const origin = `http://localhost:${VITE_PORT}`
+  await cacheModules(page.context(), origin, HOSTED, 0)
   await page.route(`${HOSTED}/**`, async route => {
     const url = new URL(route.request().url())
-    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
-    if (url.pathname !== '/config.json') return route.fulfill({ response })
-    const config = await response.json()
-    config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
-    config.endpoints = [MOCK]
-    return route.fulfill({ response, json: config })
+    const path = url.pathname + url.search
+    if (isModule(path)) return route.fallback()
+    if (url.pathname === '/config.json') {
+      const config = JSON.parse(readFileSync(new URL('../../public/config.json', import.meta.url), 'utf8'))
+      config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
+      config.endpoints = [MOCK]
+      return route.fulfill({ json: config })
+    }
+    const response = await route.fetch({ url: origin + path }).catch(() => null)
+    return response ? route.fulfill({ response }) : route.abort('failed')
   })
 }
 
@@ -57,9 +65,6 @@ async function otherSaved (page: Page) {
   })
 }
 
-/** Set once the page has started: from then on the secure name answers only when the spec lets it. */
-const armed = { on: false }
-
 const item = (page: Page, name: string) => page.locator('.v-list-item').getByText(name, { exact: true })
 
 /** Connect locally from the printer's menu: a picked route, held, so nothing else is tried behind it. */
@@ -73,7 +78,6 @@ const tileOf = (page: Page) => page.locator('article[data-tid^="printer-tile-"]'
 
 async function expectSpinnerThenReady (page: Page, release: () => void) {
   const tile = tileOf(page)
-  armed.on = true
   await tile.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).click()
   await expect(tile.getByTestId('tile-connecting')).toBeVisible()
   release()
@@ -85,8 +89,6 @@ async function expectSpinnerThenReady (page: Page, release: () => void) {
   await expect(tileOf(page)).toContainText('Ready')
   await expect(tileOf(page)).not.toContainText('Connecting')
 }
-
-test.beforeEach(() => { armed.on = false })
 
 test.describe('A local connect shows it is connecting, and the tile says Ready after', () => {
   test('by address: spinner while the printer is slow to answer, then Ready', async ({ page, account }) => {
@@ -121,8 +123,9 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await nearby(page, [])
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await lna(page, 'granted', IP)
+    const probeUrl = `https://${SECURE}/server/info`
     await page.route(/^https:\/\/[a-z2-7]{20}\.muonlan\.net\/.*/, async route => {
-      if (armed.on) await gate
+      if (route.request().url() === probeUrl && route.request().method() === 'GET') await gate
       await route.abort('connectionrefused')
     })
     await otherSaved(page)
@@ -130,10 +133,13 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await page.goto(`${HOSTED}/`)
     await ready(page)
     const tile = page.locator('.tile').filter({ hasText: ROUTE_PRINTER.name }).first()
-    armed.on = true
-    await connectLocally(page)
-    await expect(tile.getByTestId('tile-connecting')).toBeVisible()
-    release()
+    const probe = page.waitForRequest(request => request.url() === probeUrl && request.method() === 'GET')
+    try {
+      await Promise.all([probe, connectLocally(page)])
+      await expect(tile.getByTestId('tile-connecting')).toBeVisible()
+    } finally {
+      release()
+    }
     await expect(tile.getByTestId('tile-connecting')).toHaveCount(0)
     await expect(page.getByTestId('route-problem-line')).toBeVisible()
   })
