@@ -349,17 +349,6 @@
           </template>
           <app-user-menu @click="menu = false" />
         </template>
-        <button
-          type="button"
-          class="acct-menu__item"
-          role="menuitem"
-          @click="menu = false; about = true"
-        >
-          <frame-icon
-            name="info"
-            small
-          />About
-        </button>
       </div>
     </v-menu>
 
@@ -403,38 +392,8 @@
           @share="goShare"
           @close="menu = false"
         />
-        <button
-          type="button"
-          class="acct-menu__item"
-          role="menuitem"
-          @click="menu = false; about = true"
-        >
-          <frame-icon
-            name="info"
-            small
-          />About
-        </button>
       </div>
     </v-menu>
-    <m3-dialog
-      :value="about"
-      title="About"
-      max-width="400"
-      @close="about = false"
-    >
-      <p
-        data-tid="about-version"
-        :data-build-commit="buildCommit"
-      >
-        {{ $globals.PRODUCT_NAME }} Control v{{ version }}
-      </p>
-      <a
-        :href="licencesUrl"
-        target="_blank"
-        rel="noopener"
-      >Licences</a>
-    </m3-dialog>
-
     <user-password-dialog
       v-if="passwordDialog"
       v-model="passwordDialog"
@@ -500,10 +459,6 @@ export default class CloudAccountMenu extends Vue {
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
   menu = false
-  about = false
-  version = `${import.meta.env.VERSION}-${import.meta.env.HASH?.trim()}`
-  buildCommit = import.meta.env.BUILD_COMMIT
-  licencesUrl = `${import.meta.env.BASE_URL}licences.html`
   passwordDialog = false
   helpUrl = Globals.DOCS_ROOT
 
