@@ -31,13 +31,15 @@ test.describe('2.8 the more menu, signed out', () => {
     await expect(menu.getByTestId('account-staff-group')).toHaveCount(0)
   })
 
-  test('Share printers carries a lock and does nothing', async ({ page }) => {
+  test('Share printers is a live row: it closes the menu and sets ?share', async ({ page }) => {
     await visit(page)
     await visible(page, 'topbar-more').click()
     const row = page.getByTestId('menu-share')
-    await expect(row).toHaveAttribute('aria-disabled', 'true')
-    await expect(row).toHaveAttribute('data-state', 'locked')
-    await expect(row.getByTestId('menu-lock')).toHaveCount(1)
+    await expect(row).not.toHaveAttribute('aria-disabled', 'true')
+    await expect(row.getByTestId('menu-lock')).toHaveCount(0)
+    await row.click()
+    await expect(page.getByTestId('signed-out-menu')).toBeHidden()
+    await expect(page).toHaveURL(/[?&]share=1/)
   })
 
   test('the rows with no backend yet are not rendered (KAN-9519)', async ({ page }) => {
@@ -186,7 +188,7 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(page.getByTestId('account-card')).toBeHidden()
   })
 
-  test('an admin sees Admin and Fleet, and no Observability row (no URL yet)', async ({ page, account }) => {
+  test('an admin sees Admin and Fleet, and no Observability row (its link flag is off)', async ({ page, account }) => {
     account.staffRole = 'admin'
     await openMenu(page)
     await expect(page.getByTestId('account-staff-group')).toHaveText('Muon3D staff')

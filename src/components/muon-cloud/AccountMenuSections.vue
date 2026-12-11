@@ -38,8 +38,26 @@
       class="acct-menu__caps"
     >Printers</span>
     <template v-for="row in printerRows">
+      <button
+        v-if="row.id === 'share'"
+        :key="row.id"
+        type="button"
+        class="acct-menu__item"
+        role="menuitem"
+        data-tid="menu-share"
+        @click="share"
+      >
+        <frame-icon
+          :name="row.icon"
+          small
+        />{{ row.label }}<span
+          v-if="waiting"
+          class="acct-menu__badge"
+          :aria-label="`${waiting} waiting`"
+        >{{ waiting }}</span>
+      </button>
       <router-link
-        v-if="row.state === 'link'"
+        v-else-if="row.state === 'link'"
         :key="row.id"
         :to="row.to"
         class="acct-menu__item"
@@ -50,11 +68,7 @@
         <frame-icon
           :name="row.icon"
           small
-        />{{ row.label }}<span
-          v-if="row.id === 'share' && waiting"
-          class="acct-menu__badge"
-          :aria-label="`${waiting} waiting`"
-        >{{ waiting }}</span>
+        />{{ row.label }}
       </router-link>
       <span
         v-else
@@ -243,10 +257,16 @@ export default class AccountMenuSections extends Vue {
 
   get printerRows () {
     const state = printerRowStates(this.signedIn, !!this.accessTo)
+    // Share printers always works: it opens the share sheet signed in and the account-needed sheet signed out.
     return ([
       { id: 'share' as const, label: 'Share printers', icon: 'userPlus', state: state.share, to: this.accessTo ?? '' },
       { id: 'remote' as const, label: 'Remote access', icon: 'cloud', state: state.remote, to: '' }
-    ]).filter(row => printerRowVisible(row.id, row.state))
+    ]).filter(row => row.id === 'share' || printerRowVisible(row.id, row.state))
+  }
+
+  /** Share printers: the menu closes and the page opens the sheet (the account-needed sheet signed out, the share sheet signed in). */
+  share () {
+    this.$emit('share')
   }
 
   /** The menu scrolls, so the QR card is fixed beside the row; on a narrow screen it sits above the row instead. */
@@ -280,19 +300,22 @@ export default class AccountMenuSections extends Vue {
 </script>
 
 <style lang="scss">
+  // The first group sits under the header card with its own hairline and 3 px (frame 2.8).
   .ams {
     display: flex;
     flex-direction: column;
+    padding-top: 3px;
+    border-top: 1px solid var(--m3d-border);
   }
 
   .ams__row {
     display: flex;
     align-items: center;
-    gap: 12px;
-    min-height: 40px;
-    padding: 0 12px;
+    gap: 10px;
+    min-height: 32px;
+    padding: 0 10px;
     font-size: 14px;
-    font-weight: 500;
+    font-weight: 400;
 
     .frame-icon {
       color: var(--m3d-text-muted);
@@ -310,10 +333,18 @@ export default class AccountMenuSections extends Vue {
     font-size: 11px;
   }
 
+  // Theme (frame 2.8): a 46 px row, the label and a 144 x 30 pill at its top, 4 px in from the edge.
+  .ams__row--theme {
+    align-items: flex-start;
+    height: 46px;
+    padding: 5px 4px 0 10px;
+    font-size: 13px;
+    line-height: 30px;
+  }
+
   .ams__pill {
     display: inline-flex;
     margin-left: auto;
-    padding: 3px;
     border-radius: 999px;
     background: var(--m3d-surface-2);
   }
@@ -322,8 +353,12 @@ export default class AccountMenuSections extends Vue {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 44px;
-    height: 28px;
+    box-sizing: border-box;
+    width: 48px;
+    height: 30px;
+    border: 2px solid transparent;
+    border-width: 2px 1px;
+    background-clip: padding-box;
     border-radius: 999px;
     color: var(--m3d-text-muted);
     font-size: 12px;
