@@ -36,8 +36,10 @@
         <h3 :title="tile.name">
           {{ tile.name }}
         </h3>
-        <tone-pill :tone="pill.tone"
-          data-tid="card-state-pill">
+        <tone-pill
+          :tone="pill.tone"
+          data-tid="card-state-pill"
+        >
           {{ pill.label }}
         </tone-pill>
       </div>
@@ -112,6 +114,7 @@
       :name="tile.entry.name"
       :printer-id="tile.entry.cloud?.id"
       :local-api-url="tile.entry.saved[0]?.apiUrl"
+      :local-endpoint-id="tile.entry.saved[0] ? (tile.entry.saved[0].endpointId ?? '') : undefined"
       @input="renameOpen = false"
       @saved="refreshCards"
     />

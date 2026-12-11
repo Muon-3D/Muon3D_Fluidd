@@ -193,6 +193,7 @@ export function moveSavedTo (instance: InstanceConfig, id: string | null | undef
   for (const s of stale) {
     store.dispatch('config/relocateInstance', {
       apiUrl: s.apiUrl,
+      sameAs: s.endpointId ?? '',
       changes: { apiUrl: instance.apiUrl, socketUrl: instance.socketUrl, endpointId: s.endpointId ?? id }
     })
   }

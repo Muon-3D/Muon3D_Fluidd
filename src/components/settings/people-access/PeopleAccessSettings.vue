@@ -1006,6 +1006,7 @@ import { activeSlug } from '@/services/printer-pages'
 import { currentPrinterNewDevices } from '@/services/muon-access/newDevices'
 import { printerNameParts } from '@/util/printer-name'
 import type { InstanceConfig } from '@/store/config/types'
+import { entryAt } from '@/store/config/entry-at'
 import {
   ROLE_TABLE,
   ROLE_WORDS,
@@ -1145,7 +1146,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
     if (!apiUrl) return null
     if (isManagedApiUrl(apiUrl)) return cloudState.activePrinterId
     const instances = (this.$store.state.config.instances ?? []) as InstanceConfig[]
-    return instances.find(i => i.apiUrl === apiUrl)?.endpointId ?? null
+    return entryAt(instances, apiUrl)?.endpointId ?? null
   }
 
   /**

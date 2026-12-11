@@ -100,6 +100,8 @@ import PrintToPrintersDialog from '@/components/slicer/PrintToPrintersDialog.vue
 import { startSlicerHost, type SlicerHost } from '@/services/slicer-bridge/host'
 import { createPrintManySendDeps, type PrintManySendDeps } from '@/services/slicer-bridge/printManyRoutes'
 import { readFluiddSelection } from '@/services/slicer-bridge/fluidd'
+import { entryAt } from '@/store/config/entry-at'
+import type { InstanceConfig } from '@/store/config/types'
 import { configuredSlicerUrl, probeSlicer, resetSlicerProbe, slicerPresence, type SlicerPresence } from '@/services/slicer-bridge/slicerUrl'
 import { isBoundToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
 import type { ConfirmAnswer, ConfirmRequest } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
@@ -336,7 +338,8 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     this.manySendDeps = createPrintManySendDeps({
       http: this.$httpClient,
       remote: () => isBoundToPrinterTransport(this.$httpClient),
-      apiUrl: () => this.$store.state.config?.apiUrl
+      apiUrl: () => this.$store.state.config?.apiUrl,
+      endpointId: () => entryAt(this.$store.state.config?.instances as InstanceConfig[] | undefined, this.$store.state.config?.apiUrl)?.endpointId
     })
     this.host = startSlicerHost({
       frame,

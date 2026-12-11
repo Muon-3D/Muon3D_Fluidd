@@ -79,14 +79,24 @@ const addressKey = (apiUrl: string) => apiUrl.replace(/\/+$/, '').toLowerCase()
 
 /** The slug of a saved printer: learned, else from its .local name, its account entry, or its address. */
 export function slugForInstance (instance: InstanceConfig): string {
+  // A slug learned at an address is the open printer's: another printer saved at the same address (KAN-9809) keeps its own.
   const learned = printerPagesState.learned[addressKey(instance.apiUrl)]
-  if (learned) return learned
+  if (learned && ownsAddress(instance)) return learned
   const fromName = slugForMdnsHost(instance.mdnsHost)
   if (fromName) return fromName
   const account = instance.endpointId ? cloudState.printers.find(p => p.id === instance.endpointId) : undefined
   if (account) return slugForCloudPrinter(account)
   return slugForAddress(instance.name, instance.apiUrl)
 }
+
+/** Whether `instance` is the one saved entry at its address that the learned slug belongs to: the open one, or the only one. */
+function ownsAddress (instance: InstanceConfig): boolean {
+  const here = (store.state.config.instances as InstanceConfig[]).filter(i => addressKey(i.apiUrl) === addressKey(instance.apiUrl))
+  return here.length < 2 || openAmong(here) === instance
+}
+
+/** The open printer among entries saved at one address: the active one, else the first. */
+const openAmong = (here: InstanceConfig[]): InstanceConfig | undefined => here.find(i => i.active) ?? here[0]
 
 function savedInstances (): InstanceConfig[] {
   return (store.state.config.instances as InstanceConfig[]).filter(i => !isManagedApiUrl(i.apiUrl))
@@ -172,7 +182,7 @@ export function activeSlug (): string | null {
     const printer = reachablePrinters().find(p => p.id === id)
     return printer ? slugForCloudPrinter(printer) : null
   }
-  const instance = savedInstances().find(i => addressKey(i.apiUrl) === addressKey(apiUrl))
+  const instance = openAmong(savedInstances().filter(i => addressKey(i.apiUrl) === addressKey(apiUrl)))
   return instance ? slugForInstance(instance) : printerPagesState.learned[addressKey(apiUrl)] ?? slugForAddress('', apiUrl)
 }
 
@@ -254,10 +264,14 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
     // Kept with the saved printer, so the next visit knows its slug at once.
     const mdnsHost = mdnsHostFor(identity)
     const endpointId = typeof identity?.endpoint_id === 'string' && identity.endpoint_id ? identity.endpoint_id : undefined
-    const saved = savedInstances().find(i => addressKey(i.apiUrl) === addressKey(apiUrl))
+    // KAN-9809: two printers can be saved at one address. It is the entry already holding this printer's id, else one with
+    // no id yet; never an entry that names another printer (its id is not ours to overwrite).
+    const here = savedInstances().filter(i => addressKey(i.apiUrl) === addressKey(apiUrl))
+    const saved = here.find(i => endpointId && i.endpointId?.toLowerCase() === endpointId.toLowerCase()) ?? here.find(i => !i.endpointId)
     if (saved && ((mdnsHost && saved.mdnsHost !== mdnsHost) || (endpointId && saved.endpointId !== endpointId))) {
       store.commit('config/setUpdateInstanceName', {
         apiUrl: saved.apiUrl,
+        sameAs: saved.endpointId ?? '',
         ...(mdnsHost ? { mdnsHost } : {}),
         ...(endpointId ? { endpointId } : {})
       })
@@ -301,7 +315,8 @@ export function preferSavedPrinterFor (pathname: string, storageKey: string): vo
       .map(instance => ({ kind: 'local', slug: slugForInstance(instance), instance }))
     const target = resolveSlug(slug, targets)
     if (target?.kind !== 'local') return
-    for (const i of instances) i.active = i.apiUrl === target.instance.apiUrl
+    // Only the matched entry: two printers saved at one address (KAN-9809) are two entries.
+    for (const i of instances) i.active = i === target.instance
     localStorage.setItem(storageKey, JSON.stringify(instances))
   } catch { /* no storage, or not ours to parse */ }
 }
