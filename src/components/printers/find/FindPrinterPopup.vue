@@ -22,12 +22,15 @@
           ref="close"
           type="button"
           class="find__close"
-          :aria-label="$vuetify.breakpoint.xsOnly ? 'Back to printers' : 'Close'"
+          :aria-label="$vuetify.breakpoint.xsOnly ? 'Printers' : 'Close'"
           data-tid="find-close"
           @click="close"
         >
-          <frame-icon :name="$vuetify.breakpoint.xsOnly ? 'chevronLeft' : 'x'" />
-          <span v-if="$vuetify.breakpoint.xsOnly">Back to printers</span>
+          <span v-if="$vuetify.breakpoint.xsOnly">‹ Printers</span>
+          <frame-icon
+            v-else
+            name="x"
+          />
         </button>
       </div>
       <h2
@@ -40,7 +43,7 @@
         v-if="$vuetify.breakpoint.xsOnly"
         class="find__intro"
       >
-        Search for your printer nearby or on this network. If it doesn’t show up, work through the checks below.
+        Control looks for M1 printers over Bluetooth and on this network. Work down the list, then search again.
       </p>
 
       <div
@@ -294,7 +297,6 @@ export default class FindPrinterPopup extends Vue {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    height: 688px;
     max-height: calc(100dvh - 40px);
     padding: 22px 26px 16px;
     overflow-y: auto;
@@ -323,7 +325,7 @@ export default class FindPrinterPopup extends Vue {
   .find__title {
     margin: 0;
     padding-right: 44px;
-    font-size: 24px;
+    font-size: 21px;
     font-weight: 700;
   }
 

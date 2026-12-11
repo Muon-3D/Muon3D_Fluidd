@@ -13,7 +13,7 @@ describe('printer discovery popup', () => {
     try {
       const status = wrapper.find('[data-tid="find-status"]')
       expect(wrapper.find('h2').text()).toBe("Don't see your printer?")
-      expect(wrapper.find('.find__intro').exists()).toBe(true)
+      expect(wrapper.find('.find__intro').text()).toBe('Control looks for M1 printers over Bluetooth and on this network. Work down the list, then search again.')
       expect(status.attributes('data-phase')).toBe('searching')
       expect(wrapper.find('[data-tid="find-search-again"]').exists()).toBe(false)
 
@@ -25,7 +25,7 @@ describe('printer discovery popup', () => {
       expect(status.attributes('data-phase')).toBe('searching')
 
       const back = wrapper.find('[data-tid="find-close"]')
-      expect(back.text()).toBe('Back to printers')
+      expect(back.text()).toBe('‹ Printers')
       await back.trigger('click')
       expect(wrapper.emitted('input')).toEqual([[false]])
     } finally {
