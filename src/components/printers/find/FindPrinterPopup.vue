@@ -182,7 +182,6 @@ export default class FindPrinterPopup extends Vue {
   sawSearch = false
   timer: ReturnType<typeof setTimeout> | null = null
   focusTimer: ReturnType<typeof setTimeout> | null = null
-  opener: HTMLElement | null = null
 
   readonly appUrl = APP_LANDING_URL
   readonly helpUrl = HELP_URL
@@ -200,7 +199,6 @@ export default class FindPrinterPopup extends Vue {
   }
 
   mounted () {
-    this.opener = document.activeElement as HTMLElement | null
     // A search already running (the page's first look) is not restarted.
     if (this.searching) this.watchSearch()
     else this.search()
@@ -216,7 +214,6 @@ export default class FindPrinterPopup extends Vue {
   beforeDestroy () {
     if (this.timer) clearTimeout(this.timer)
     if (this.focusTimer) clearTimeout(this.focusTimer)
-    this.opener?.focus?.()
   }
 
   /** Starts a search through the page and follows it. */

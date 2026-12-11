@@ -65,7 +65,7 @@
       @look-nearby="onLookNearby"
       @address="instanceDialogOpen = true"
       @sign-in="accountDialog = true"
-      @find-printer="findOpen = true"
+      @find-printer="openFind"
     >
       <template #hint>
         <nearby-empty-hint
@@ -204,7 +204,7 @@
         @card-action="onCardAction"
         @quick-action="onQuickAction"
         @sign-in="accountDialog = true"
-        @find-printer="findOpen = true"
+        @find-printer="openFind"
         @action="onAction"
         @found-action="onFoundRow"
         @found-cancel="onFoundCancel"
@@ -527,6 +527,8 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   addSheetOpen = false
   addSheetMounted = false
   findOpen = false
+  /** The link that opened the find popup, so focus goes back to it. */
+  findTrigger: HTMLElement | null = null
   /** The IP address typed in the find popup, for the add-by-address dialog to start with. */
   instanceInitialUrl = ''
   dragging: string | null = null
@@ -1007,6 +1009,20 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   @Watch('instanceDialogOpen')
   onInstanceDialogClosed (open: boolean) {
     if (!open) this.instanceInitialUrl = ''
+  }
+
+  openFind (trigger?: HTMLElement) {
+    this.findTrigger = trigger ?? null
+    this.findOpen = true
+  }
+
+  @Watch('findOpen')
+  onFindClosed (open: boolean) {
+    if (open) return
+    const trigger = this.findTrigger
+    this.findTrigger = null
+    // After the dialog has gone, back to the link if it is still on the page.
+    this.$nextTick(() => { if (trigger?.isConnected) trigger.focus() })
   }
 
   onFindAddress (host: string) {

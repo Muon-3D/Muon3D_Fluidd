@@ -312,7 +312,7 @@
         type="button"
         class="find-link__btn"
         data-tid="find-printer-link"
-        @click="$emit('find-printer')"
+        @click="$emit('find-printer', $event.currentTarget)"
       >
         Can't find your printer?
       </button>
