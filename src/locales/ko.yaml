@@ -21,17 +21,6 @@ app:
       load: 프로파일 불러오기
       save: 캘리브레이션이 된 프로파일을 printer.cfg에 적용합니다
       copy_image: 베드 메쉬 이미지 복사
-  chart:
-    label:
-      current: 현재 온도
-      item: 항목
-      power: 전원
-      target: 목표 온도
-      rate_of_change: 변경
-    tooltip:
-      help: >-
-        <kbd>쉬프트키</kbd>를 누르고 있으면 확대됩니다.<br />항목을 클릭하면 그래프가 전환됩니다.<br /> 전원을 클릭하면 그래프가
-        전환됩니다.
   console:
     label:
       auto_scroll: 자동 스크롤
@@ -44,19 +33,10 @@ app:
         <kbd>&uarr;</kbd>와 <kbd>&darr;</kbd>를 사용합니다
   endpoint:
     error:
-      cant_connect: 문제가 발생하여 Fluidd가 대상에 연결할 수 없습니다. 이것이 올바른 장치 주소인가요?
       cors_error: CORS 정책에 의해 차단되었습니다. Moonraker 도움말을 참조하세요
       cors_note: >-
         이는 당신의 Moonraker 설정을 수정해야 함을 의미할 수 있습니다. <a href="%{url}" target="_blank">여기에서</a>
         다중 프린터 설정에 대한 문서를 참조하십시오
-    hint:
-      add_printer: 예) http://fluiddpi.local
-    msg:
-      trouble: '문제가 있습니까? 자세한 정보는 <a href="%{url}" target="_blank">여기를</a> 참조하십시오.'
-    tooltip:
-      endpoint_examples: >-
-        API URL을 입력하십시오.<br />몇가지 예시는 다음과 같습니다;<br />
-        <blockquote>http://fluidd.local, http://192.168.1.150</blockquote>
   endstop:
     label:
       open: 열림
@@ -75,7 +55,6 @@ app:
       dir_name: 폴더명
       disk_usage: 디스크 사용량
       diskinfo: 디스크 정보
-      downloaded: 다운로드 완료
       file_name: 파일명
       transfer_rate: 전송 속도
       uploaded: 업로드 완료
@@ -86,7 +65,6 @@ app:
     title:
       add_dir: 폴더 추가
       add_file: 파일 추가
-      download_file: 파일 검색 중
       rename_dir: 폴더명 변경
       rename_file: 파일명 변경
       upload_file: 파일 업로드
@@ -107,13 +85,8 @@ app:
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
       crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   gcode:
-    btn:
-      load_current_file: 현재 파일 불러오기
     label:
-      current_layer_height: 현재 레이어 높이
       follow_progress: 진행상황 따라가기
-      layer: 레이어
-      layers: 레이어들
       parsed: 분석완료
       show_extrusions: 압출 보이기
       show_moves: 움직임 보이기
@@ -127,15 +100,12 @@ app:
     msg:
       confirm: >-
         "%{filename}" 파일은 %{size}입니다. 시스템 리소스를 많이 사용할 수 있습니다. 확실합니까?
-    overlay:
-      drag_file_load: gcode파일을 여기로 <strong>드래그</strong>하세요
   general:
     btn:
       add: 추가
       add_dir: 폴더 추가
       add_file: 파일 추가
       add_printer: 프린터 추가
-      adjust_layout: 대시보드 레이아웃 조정
       all: 모두
       calibrate: 캘리브레이션
       cancel: 취소
@@ -144,14 +114,10 @@ app:
       config_reference: 설정 참조
       download: 다운로드
       edit: 수정
-      exit_layout: 레이아웃 모드 나가기
       extrude: 압출
-      heaters_off: 히터 꺼짐
       load_all: 전체 다운로드
-      more_information: 추가정보
       pause: 일시중지
       preheat: 예열
-      presets: 프리셋
       preview_gcode: Gcode 미리보기
       quad_gantry_level: 쿼드겐트리 레벨링
       reboot: 재부팅
@@ -161,11 +127,8 @@ app:
       rename: 이름 변경
       reprint: 재출력
       reset_file: 파일 초기화
-      reset_layout: 레이아웃 초기화
       restart_firmware: 펌웨어 재시작
-      restart_service: '%{service} 재시작'
       restart_service_klipper: Klipper 재시작
-      restart_service_moonraker: Moonraker 재시작
       resume: 재개
       retract: 리트랙션
       save: 저장
@@ -174,7 +137,6 @@ app:
       send: Send
       set_color: Set Color
       shutdown: 종료
-      socket_refresh: 강제 새로고침
       upload: 업로드
       upload_print: 업로드&출력
       view: 보기
@@ -184,16 +146,11 @@ app:
       reload: 리로드
       print: 인쇄
       delete: 삭제
-      socket_reconnect: 다시 연결
       logout: 로그아웃
       recover: 복구
-      reset_default_layout: 기본 레이아웃 재설정
       upload_folder: 폴더 업로드
       reset_stats: 통계 초기화
-      return_dashboard: 대시보드로 돌아가기
-      snooze: 일시정지
       go_to_file: 파일로 이동
-      set_default_layout: 기본 레이아웃으로 설정
       upload_files: 파일 업로드
       adjusted: 조정됨
       forgot_password: 비밀번호를 잊으셨나요?
@@ -205,7 +162,6 @@ app:
       filter: 필터
       refresh_metadata: 메타데이터 새로 고침
       thumbnail_size: 썸네일 크기
-      job_queue: 작업 대기열
       select_columns: 열 선택
       abort: 중단
       multiply: 곱하기
@@ -330,7 +286,6 @@ app:
       bed_screws_adjust: 현재 나사를 크게 조정해야 하는 경우 조정됨을 <b>클릭</b>하고, 그렇지 않은 경우 <b>수락</b>을
         클릭하여 계속합니다.
       rolledover_logs: '다음 애플리케이션 로그가 롤오버되었습니다: %{applications}'
-      welcome_back: 다시 오신 것을 환영합니다.<br>아래에서 로그인하여 프린터와 연결하세요.
       offline_ready: 이제 Fluidd가 오프라인에서 작동할 준비가 되었습니다.
       pending_configuration_sections_deleted: 삭제 대상으로 표시된 섹션은 다음과 같습니다
       needs_refresh: 새로운 콘텐츠를 사용하려면 <b>리로드</b> 버튼을 클릭하여 업데이트하세요.
@@ -338,7 +293,6 @@ app:
       error:
         arrayofnums: 숫자만 입력 가능합니다
         exists: 이미 존재합니다
-        invalid_url: 잘못된 URL
         max: 최대 %{max}
         min: 최소 %{min}
         min_or_0: 최소 %{min} or 0
@@ -392,33 +346,22 @@ app:
         filament_name: 필라멘트 이름
         nozzle_diameter: 노즐 직경
     title:
-      add_printer: 프린터 추가
       bedmesh: 베드 메쉬
       bedmesh_controls: 베드 메쉬 제어
       camera: 카메라
-      config_files: 설정 파일
       configure: 환경설정
       console: 명령어 창
       endstops: 엔드스탑
-      fans_outputs: 팬 컨트롤
       gcode_preview: Gcode 미리보기
       history: 작업 기록
-      home: 대시보드
       jobs: 작업
-      limits: 프린터 속도 제한
-      macros: 매크로
-      retract: 펌웨어 리트렉션
-      runout_sensors: 필라멘트 런아웃 센서
       settings: 설정
       stats: 프린터 상태
       system_overview: 시스템 정보
-      temperature: 온도
       tool: 툴헤드
       tune: 튜닝
       timelapse: 타임랩스
-      pending_configuration_changes: 보류 중인 구성 변경 사항
       add_chart: 차트 추가
-      other_files: 기타 파일
       not_found: 404 Not Found
       metrics_explorer: 메트릭스 탐색기
       edit_chart: 차트 편집
@@ -431,36 +374,15 @@ app:
       reload_klipper: Klipper 설정을 다시 불러 옵니다.
       reload_restart_klipper: Klipper 설정을 다시 불러오고, MCU를 재시작 합니다.
       restart_klipper: Klipper 시스템 서비스를 다시 시작합니다.
-      file_browser_configuration_help: 파일과 폴더를 여기에서 끌어다 놓아 구성 파일에 복사합니다
       managed_by_moonraker: moonraker 구성으로 관리
       run_collector: 집진기 실행
       rollover_logs: 롤오버 로그
-      file_browser_help: 브라우저 외부에서 파일이나 폴더를 끌어다 놓아 여기에 업로드하기<br>파일과 폴더를 하위 폴더 또는 "..."에
-        끌어다 놓아 이동합니다
       browse_metrics: 사용 가능한 메트릭스 찾아보기
-      notifications: 알림
-  printer:
-    state:
-      busy: 바쁨
-      complete: 완료
-      idle: 아이들
-      loading: 로딩중
-      paused: 일시정지
-      printing: 출력중
-      ready: 준비
-      standby: 대기
-      cancelled: 취소됨
-    title:
-      printer_status: 프린터 상태
   setting:
     btn:
       add_camera: 카메라 추가
-      add_thermal_preset: 설정온도 추가
       add_user: 사용자 추가
       reset: 초기화
-      select_theme: 테마 선택
-      add_filter: 필터 추가
-      add_category: 카테고리 추가
       add_metric: 메트릭 추가
     camera_type_options:
       mjpegadaptive: MJPEG 적응형
@@ -476,60 +398,21 @@ app:
       camera_flip_x: 수평 반전
       camera_flip_y: 수직 반전
       camera_stream_type: 스트림 유형
-      confirm_on_estop: 비상정지시 확인하기
-      dark_mode: 다크 모드
-      default_extrude_length: 기본 압출 길이
-      default_extrude_speed: 기본 압출 속도
-      default_toolhead_move_length: 기본 툴헤드 이동 길이
-      default_toolhead_xy_speed: 기본 툴헤드 XY 속도
-      default_toolhead_z_speed: 기본 툴헤드 Z 속도
-      draw_background: 배경 그리기
       enable: 활성화
       enable_notifications: 알림 활성화
-      extrusion_line_width: 압출 라인 폭
-      flip_horizontal: 수평 반전
-      flip_vertical: 수평반전
       fps_target: 목표 FPS
-      gcode_coords: G코드 좌표 사용
-      invert_x_control: X 반전 컨트롤
-      invert_y_control: Y 반전 컨트롤
-      invert_z_control: Z 반전 컨트롤
-      language: 표시 언어
-      move_line_width: 선 너비 이동
-      primary_color: 주 컬러
-      printer_name: 프린터 이름
       reset: 환경설정 초기화
-      retraction_icon_size: 리트랙선 아이콘 크기
-      show_animations: 애니메이션 보이기
-      theme_preset: 커뮤니티 프리셋
-      thermal_preset_name: 설정온도명칭
-      z_adjust_values: Z 조정 값
       camera_url_stream: 카메라 URL 스트림
       dotted: 점선
-      show_relative_humidity: 상대 습도 표시
-      show_chart: 차트 표시
-      auto_load_on_print_start: 인쇄 시작 시 파일 자동 로드
       none: 없음
-      show_bed_screws_adjust_dialog_automatically: 베드 나사 조정 대화 상자 자동 표시
-      draw_origin: 원점 그리기
-      auto_edit_extensions: 편집 모드에서 자동으로 열리는 확장 프로그램
-      save_and_restore_view_state: 보기 상태 저장 및 복원
       height: 높이
-      confirm_dirty_editor_close: 저장되지 않은 변경 사항으로 편집기를 닫을 때 확인 필요
-      confirm_on_power_device_change: 디바이스 전원 변경 시 확인 필요
-      sections_to_ignore_pending_configuration_changes: 보류 중인 구성 변경을 무시할 섹션
-      show_barometric_pressure: 기압 표시
       fill_opacity: 불투명도 채우기
       line_color: 선 색상
       optional: 선택 사항
       fps_idle_target: 초점이 맞지 않을 때의 FPS Target
       metrics: 매트릭스
       min: 최소
-      contains: 포함 사항
-      enable_xy_homing: XY Homing 활성화
-      filter: 필터 | 필터
       axes: 축
-      toolhead_move_distances: 툴 헤드 거리 값
       aspect_ratio_format: '[너비 : 높이]'
       collector: 집진기
       camera_fullscreen_action:
@@ -538,87 +421,32 @@ app:
         title: 전체 화면 실행
       line_style: 선 스타일
       show_legend: 범례 표시
-      show_upload_and_print: 상단 내비게이션에 업로드 및 인쇄 버튼 표시
       unit: 단위
-      show_code_lens: CodeLens 표시
-      thermal_preset_gcode: G코드
-      type: 타입
       last_result: 최종 결과
       right_y: 오른쪽 Y축
-      auto_follow_on_file_load: 파일 로드 진행 상황을 자동으로 추적
-      toolhead_control_style: 툴헤드 제어 스타일
       solid: 솔리드
-      starts_with: 시작은
       icon: 아이콘
       max: 최대
-      to_browser_local_storage: 로컬 저장소를 탐색하려면
-      default_min_layer_height: 기본 최소 레이어 높이
-      enable_diagnostics: 진단 활성화
-      to_browser_session_storage: 세션 저장소를 탐색하려면
       fill_color: 색 채우기
-      power_toggle_in_top_nav: 상단 내비게이션의 전원 전환
-      auto_load_mobile_on_print_start: 모바일 디바이스에서 파일 자동 로드
-      show_save_config_and_restart: 상단 내비게이션에 설정 저장 및 재시작 버튼
-      date_format: 날짜 형식
-      show_manual_probe_dialog_automatically: 수동 프로브 대화 상자 자동 표시
-      show_rate_of_change: 온도 변화율 표시
-      toolhead_xy_move_distances: 툴헤드 XY 거리 값
-      show_logo_on_background: 배경에 로고 표시
       camera_rotate_by: 회전시키다
       camera_url_snapshot: 카메라 URL 스냅샷
       left_y: 왼쪽 Y축
       dashed: 파선
       name: 이름
       title: 제목
-      text_sort_order: 텍스트 정렬 순서
       aspect_ratio: 화면비
       card: 카드
       never: 절대
-      confirm_on_save_config_and_restart: 저장하고 다시 시작하기 전에 보류 중인 구성 변경 사항 검토하기
-      force_move_toggle_warning: FORCE_MOVE 활성화 시 확인 필요
-      time_format: 시간 형식
-      expression: 표현방법
-      show_screws_tilt_adjust_dialog_automatically: 나사 기울기 조정 대화 상자 자동 표시
-      toolhead_z_move_distances: 툴헤드 Z 거리 값
-      show_gas_resistance: 가스 저항 표시
-    timer_options:
-      duration: 기간만
-      filament: 필라멘트로 추정
-      file: 파일로 추정
-      slicer: 슬라이서
     title:
       authentication: 인증
       camera: 카메라
       gcode_preview: Gcode 미리보기
-      general: 일반
       macros: 매크로
-      theme: 테마
-      thermal_presets: 온도설정
-      tool: 툴헤드
-      file_browser: 파일 탐색
-      file_editor: 파일 편집기
-      console: 콘솔
-    tooltip:
-      gcode_coords: 대시보드의 툴헤드 위치 대신에 G코드 위치를 사용합니다
-      theme_disclaimer: 이러한 테마에는 해당 소유자의 지적 재산인 브랜드 이름과 로고가 포함되어 있습니다.<br> 이러한 이름과
-        로고의 포함은 해당 브랜드의 허가를 받아 이루어졌습니다.<br> 그러나 이러한 테마는 해당 브랜드에서 공식적으로 유지 관리하지 않는다는
-        점에 유의하세요.<br> 테마와 관련된 문제나 문의 사항은 Fluidd 팀에 문의하시기 바랍니다.<br> 브랜드 이름과 로고의 사용은
-        장식 및 미적 목적으로만 사용되며, 해당 브랜드와의 공식적인 연관성이나 브랜드에 의한 보증을 암시하지 않습니다.
-      diagnostics_performance: '[BETA] 진단 정보 로깅이 성능에 영향을 줄 수 있음'
-      show_manual_probe_dialog_automatically: 수동 프로브 도구를 실행하는 경우 도우미 대화상자 자동 표시
-      show_screws_tilt_adjust_dialog_automatically: SCREWS_TILT_CALCULATE 도구를 실행하는
-        경우 자동으로 도우미 대화 상자를 표시
-      show_bed_screws_adjust_dialog_automatically: BED_SCREWS_ADJUST 도구를 실행하는 경우 자동으로
-        도우미 대화상자 표시
     camera_rotate_options:
       '270': 270°
       none: 없음
       '90': 90°
       '180': 180°
-  socket:
-    msg:
-      connecting: Moonraker에 접속중...
-      no_connection: Moonraker에 연결되지 않습니다. Moonraker의 상태를 확인하거나 새로고침 하십시오.
   system_info:
     label:
       capacity: 용량
@@ -668,7 +496,6 @@ app:
     title:
       screws_tilt_adjust: 스크류 기울기 조정
       bed_screws_adjust: 베드 스크류 조정
-      manual_probe: 수동 프로브
     label:
       stats_max_speed: <span class="secondary--text">레이어 높이가 </span> %{layerHeight}
         mm라고 가정할 때 <span class="secondary--text"> </span> 예상 최대 인쇄 속도는 %{estimatedMaxSpeed}
@@ -770,30 +597,13 @@ app:
       targetlength: 목표 길이
       previewimage: 썸네일 생성
       variable_fps_max: 최대 프레임 속도
-      mode_layermacro: 레이어 매크로
-      mode: 모드
-      park_custom_pos_y: 정차시 Y 위치
-      park_time: 정차시 시간
-      stream_delay_compensation: 지연 보상
       duplicatelastframe: 마지막 프레임 복제
       auto_render: 자동 렌더링
       output_framerate: 출력 프레임 속도
-      gcode_verbose: 자세한 Gcode
       enable: 활성화
-      park_travel_speed: 정차시 이동 속도
-      park_custom_pos_dz: 정차시 Z-Hop 위치
       variable_fps: 가변 FPS
-      park_retract_distance: 정차시 후퇴 거리
-      park_extrude_speed: 정차시 압출 속도
-      park_custom_pos_x: 정차시 X 위치
-      fw_retract: 펌웨어 철회 사용
       variable_fps_min: 최소 프레임 속도
-      parkhead: 정차시 헤드
-      hyperlapse_cycle: 하이퍼랩스 주기
       saveframes: 프레임 저장
-      mode_hyperlapse: 하이퍼랩스
-      park_extrude_distance: 정차시 압출 거리
-      park_retract_speed: 정차시 후퇴 속도
     btn:
       render: 렌더링
       save_frames: 프레임 저장
@@ -802,7 +612,6 @@ app:
       timelapse_status: 타임랩스 상태
       render_settings: 렌더링 설정
     label:
-      frames: '%{frames} 프레임 | %{frames} 프레임'
       length: '예상 길이: %{length}'
       frame: 프레임 | 프레임
     error:
@@ -820,7 +629,3 @@ app:
     msg:
       confirm_jobs: 확실합니까? 그러면 모든 작업이 지워집니다.
       confirm_stats: 확실합니까? 그러면 모든 정보가 지워집니다.
-      confirm: 확실하신가요? 이렇게 하면 모든 기록과 프린터 정보가 지워집니다
-  sensors:
-    title:
-      sensors: 센서

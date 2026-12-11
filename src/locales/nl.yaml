@@ -24,18 +24,6 @@ app:
       load: Laad profiel
       save: Slaat afgesteld profiel op naar printer.cfg
       copy_image: Kopieer bed mesh afbeelding
-  chart:
-    label:
-      current: Huidig
-      item: Item
-      power: Kracht
-      target: Doelwit
-      rate_of_change: Wijzig
-    tooltip:
-      help: >-
-        Houd <kbd>shift</kbd> ingedrukt om te zoomen.<br />Klik op een item om deze
-        aan of uit te schakelen in de grafiek.<br />Click a power to toggle in the
-        graph.
   console:
     label:
       auto_scroll: Automatisch scrollen
@@ -50,24 +38,11 @@ app:
         aanvullen<br />Gebruik <kbd>&uarr;</kbd> en<kbd>&darr;</kbd> voor geschiedenis
   endpoint:
     error:
-      cant_connect: >-
-        Er is iets mis, Fluidd kan niet met je doelwit communiceren. Ben je
-        zeker dat dit het juiste adres is?
       cors_error: blocked by CORS policy
       cors_note: >-
         Dit betekent dat er iets mis is met je moonraker instellingen.  Bekijk
         alsjeblieft de documentatie omtrent multiprinter configuraties <a href="%{url}"
         target="_blank">hier</a>
-    hint:
-      add_printer: V.B, http://fluiddpi.local
-    msg:
-      trouble: >-
-        Is er een probleem? <a href="%{url}" target="_blank">Kijk hier</a> voor
-        meer informatie.
-    tooltip:
-      endpoint_examples: >-
-        Geef je API URL in.<br />Een paar voorbeelden;<br
-        /><blockquote>http://fluidd.local, http://192.168.1.150</blockquote>
   endstop:
     label:
       open: OPEN
@@ -87,7 +62,6 @@ app:
       dir_name: Mapnaam
       disk_usage: Schijfgebruik
       diskinfo: Schijfinformatie
-      downloaded: Gedownload
       file_name: Bestandsnaam
       transfer_rate: Snelheid
       uploaded: Geüpload
@@ -98,7 +72,6 @@ app:
     title:
       add_dir: Map toevoegen
       add_file: Bestand toevoegen
-      download_file: Bestand downloaden
       rename_dir: Map hernoemen
       rename_file: Bestand hernoemen
       upload_file: Upload bestand | Bestanden uploaden
@@ -120,13 +93,8 @@ app:
       klipper_config: '%{klipperDomain}/Config_Reference.html#%{hash}'
       crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   gcode:
-    btn:
-      load_current_file: Laad huidig ​​bestand
     label:
-      current_layer_height: Huidige laaghoogte
       follow_progress: Volg voortgang
-      layer: Laag
-      layers: Lagen
       parsed: Geparsed
       show_extrusions: Toon extrusies
       show_moves: Toon bewegingen
@@ -143,15 +111,12 @@ app:
         voor uw systeem.
 
         Weet je het zeker?
-    overlay:
-      drag_file_load: <strong>Sleep</strong> hier een gcode bestand om te laden
   general:
     btn:
       add: Toevoegen
       add_dir: Map toevoegen
       add_file: Bestand toevoegen
       add_printer: Printer toevoegen
-      adjust_layout: Dashboard layout aanpassen
       all: Alles
       calibrate: Calibratie
       cancel: Annuleren
@@ -160,14 +125,10 @@ app:
       config_reference: Configuratieverwijzing
       download: Downloaden
       edit: Aanpassen
-      exit_layout: Sluit layoutmanager
       extrude: Extrude
-      heaters_off: Verwarmingen uit
       load_all: Alles laden
-      more_information: Meer informatie
       pause: Pauze
       preheat: Voorverwarmen
-      presets: Voorinstellingen
       preview_gcode: Voorbeeld van Gcode
       quad_gantry_level: QGL
       reboot: Herstart
@@ -177,11 +138,8 @@ app:
       rename: Hernoemen
       reprint: Herprinten
       reset_file: Reset bestand
-      reset_layout: Reset Layout
       restart_firmware: Firmware herstart
-      restart_service: Start %{service} opnieuw
       restart_service_klipper: Klipper herstart
-      restart_service_moonraker: Moonraker herstart
       resume: Verdergaan
       retract: Terugtrekken
       save: Opslaan
@@ -190,7 +148,6 @@ app:
       send: Verzenden
       set_color: Kleur instellen
       shutdown: Afsluiten
-      socket_refresh: Forceer verversen
       upload: Uploaden
       upload_print: Uploaden & Printen
       view: Bekijken
@@ -201,13 +158,9 @@ app:
       print: Print
       delete: Verwijder
       logout: Uitloggen
-      reset_default_layout: Reset Standaard Indeling
       upload_folder: Upload Map
       reset_stats: Reset Stats
-      return_dashboard: Ga terug naar het dashboard
-      snooze: Snooze
       go_to_file: Ga naar bestand
-      set_default_layout: Gebruik als Standaard Indeling
       upload_files: Bestanden Uploaden
       adjusted: Bijgesteld
       forgot_password: Wachtwoord vergeten?
@@ -223,8 +176,6 @@ app:
       abort: Afbreken
       recover: Herstel
       multiply: Vermenigvuldig
-      job_queue: Job Wachtrij
-      socket_reconnect: Verbind opnieuw
     error:
       app_setup_link: >-
         Fluidd opstart vereisten kan je <a target="_blank" href="%{url}">hier</a>
@@ -342,7 +293,6 @@ app:
       offline_ready: Fluidd is nu klaar om offline te werken.
       bed_screws_adjust: Klik <b>Aangepast</b> als een significante aanpassing nodig
         is voor de huidige schroef; anders, klik <b>Accepteer</b> om door te gaan.
-      welcome_back: Welkom terug.<br>Log hieronder in om je printer te beheren.
       pending_configuration_sections_deleted: De volgende secties zijn gemarkeerd
         om te verwijderen
       needs_refresh: Nieuwe content beschikbaar, klik op de <b>Herladen</b> knop om
@@ -351,7 +301,6 @@ app:
       error:
         arrayofnums: Alleen nummers
         exists: Bestaat al
-        invalid_url: Invalide URL
         max: Max %{max}
         min: Min %{min}
         min_or_0: Min %{min} or 0
@@ -414,33 +363,22 @@ app:
         time_added: Tijd Toegevoegd
         nozzle_diameter: Nozzle diameter
     title:
-      add_printer: Printer toevoegen
       bedmesh: Bed Mesh
       bedmesh_controls: Bed Mesh instellingen
       camera: Camera | Camera's
-      config_files: Configuratie Bestanden
       configure: Configureren
       console: Console
       endstops: Endstops
-      fans_outputs: Ventilators & Outputs
       gcode_preview: Gcode-voorbeeld
       history: Takenhistoriek
-      home: Dashbord
       jobs: Taken
-      limits: Printer Limieten
-      macros: Macros
-      retract: Firmwarematisch intrekken
-      runout_sensors: Runout Sensors
       settings: Instellingen
       stats: Printer Statistieken
       system: Systeem
       system_overview: Systeeminformatie
-      temperature: Temperaturen
       tool: Werktuig
       tune: Afstellen
-      other_files: Andere Bestanden
       timelapse: Tijdsverloop
-      pending_configuration_changes: Configuratie Wijzigingen In Behandeling
       add_chart: Voeg Grafiek Toe
       not_found: 404 Niet Gevonden
       edit_chart: Bewerk Grafiek
@@ -451,36 +389,14 @@ app:
       reload_klipper: Herlaad de klipper configuratie.
       reload_restart_klipper: Herlaad de klipper configuratie en herstart de MCUs.
       restart_klipper: Start klipper opnieuw op.
-      notifications: Notificaties
-      file_browser_configuration_help: Kopieer bestanden en mappen naar de Configuratie
-        Bestanden door ze vanaf hier daar naartoe te slepen
       managed_by_moonraker: Beheerd door je moonraker configuratie
       run_collector: Uitvoeren collector
-      file_browser_help: Sleep bestanden of mappen hier in de browser om deze up te
-        loaden<br>Verplaats bestanden en mappen door ze op submappen of ".." te slepen
       browse_metrics: Bekijk beschikbare statistieken
-  printer:
-    state:
-      busy: Bezig
-      complete: Klaar
-      idle: Wachtend
-      loading: Laden
-      paused: Gepauzeerd
-      printing: Printen
-      ready: Klaar
-      standby: Standby
-      cancelled: Geannuleerd
-    title:
-      printer_status: Printer Status
   setting:
     btn:
       add_camera: Camera toevoegen
-      add_thermal_preset: Voorkeur toevoegen
       add_user: Voeg gebruiker toe
       reset: Reset
-      select_theme: Selecteer Theme
-      add_filter: Filter Toevoegen
-      add_category: Categorie Toevoegen
     camera_type_options:
       mjpegadaptive: MJPEG Adaptive
       mjpegstream: MJPEG Stream
@@ -494,119 +410,45 @@ app:
       camera_flip_x: Flip horizontaal
       camera_flip_y: Flip vertikaal
       camera_stream_type: Stream type
-      confirm_on_estop: Weet je dit zeker?
-      dark_mode: Donker modus
-      default_extrude_length: Standaard extrudelengte
-      default_extrude_speed: Standaard extrudesnelheid
-      default_toolhead_move_length: Standaard werktuig beweeglengte
-      default_toolhead_xy_speed: Standaard xy-snelheid
-      default_toolhead_z_speed: Standaard z-snelheid
-      draw_background: Teken achtergrond
       enable: Inschakelen
       enable_notifications: Notificaties aanzetten
-      extrusion_line_width: Breedte extrusielijn
-      flip_horizontal: Horizontaal spiegelen
-      flip_vertical: Verticaal spiegelen
       fps_target: FPS Instelling
-      gcode_coords: Gebruik GCode coordinaten
-      invert_x_control: Inverteer X knop
-      invert_y_control: Inverteer Y knop
-      invert_z_control: Inverteer Z knop
-      language: Taalinstelling
-      move_line_width: Lijnbreedte verplaatsen
-      primary_color: Primaire kleur
-      printer_name: Printer Naam
       reset: Instellingen ongedaan maken
-      retraction_icon_size: Grootte van pictogram voor intrekken
-      show_animations: Toon animaties
-      theme_preset: Community thema
-      thermal_preset_gcode: GCode
-      thermal_preset_name: Voorkeursnaam
-      z_adjust_values: Z Aanpassingswaardes
       dotted: Gestippeld
-      show_relative_humidity: Toon relatieve vochtigheid
-      show_chart: Toon grafiek
-      auto_load_on_print_start: Laad bestand automatisch bij start printen
       none: Geen
-      show_bed_screws_adjust_dialog_automatically: Toon Bed Screws Aanpassen venster
-        automatisch
-      auto_edit_extensions: Extensies die automatisch worden geopend in edit mode
       height: Hoogte
-      confirm_dirty_editor_close: Vraag om bevestiging als de editor word gesloten
-        met niet opgeslagen wijzigingen
-      confirm_on_power_device_change: Vraag voor bevestiging als Device Power wijzigt
-      show_barometric_pressure: Toon barometrische druk
       line_color: Lijn kleur
       optional: Optioneel
       fps_idle_target: FPS Doel als er geen focus is
       min: Minimum
-      contains: Bevat
-      enable_xy_homing: Inschakelen XY Homing
-      filter: Filter | Filters
-      toolhead_move_distances: Toolhead afstandswaarden
       aspect_ratio_format: '[breedte : hoogte]'
       line_style: Lijn stijl
       show_legend: Toon legenda
-      show_upload_and_print: Toon Upload en Print knoppen in bovenste navigatie
       unit: Eenheid
-      show_code_lens: Toon CodeLens
-      type: Type
       last_result: Laatste resultaat
       right_y: Rechter Y-Axis
-      starts_with: Begint met
       icon: Icoon
       max: Maximum
-      to_browser_local_storage: Naar browser local storage
-      default_min_layer_height: Standaard minimum laag hoogte
-      to_browser_session_storage: Naar browser sessie storage
       fill_color: Vul kleur
-      auto_load_mobile_on_print_start: Laad bestand automatisch op mobiele apparaten
-      date_format: Datum formaat
-      show_manual_probe_dialog_automatically: Toon Manual Probe venster automatisch
-      toolhead_xy_move_distances: Toolhead XY afstandswaarden
-      show_logo_on_background: Toon logo op achtergrond
       camera_rotate_by: Roteer met
       left_y: Linker Y-Axis
       name: Naam
       title: Titel
-      text_sort_order: Tekst sorteer volgorde
       card: Kaart
       never: Nooit
-      time_format: Tijd formaat
-      expression: Expressie
-      toolhead_z_move_distances: Toolhead Z afstandswaarden
-      show_gas_resistance: Toon gas druk
       dashed: Gestreept
       camera_fullscreen_action:
         title: Volledig scherm actie
-    timer_options:
-      duration: Alleen tijdsduur
-      filament: Filamentschatting
-      file: Bestandsschatting
-      slicer: Slicer
     title:
       authentication: Authentificatie
       camera: Camera | Camera's
       gcode_preview: Gcode-voorbeeld
-      general: Algemeen
       macros: Macros
-      theme: Theme
-      thermal_presets: Temperatuurvoorkeuren
-      tool: Werktuig
-      console: Console
-    tooltip:
-      gcode_coords: Gebruik GCode positie in plaats van toolhead positie op het dashboard.
     camera_rotate_options:
       none: Geen
       '90': 90°
       '180': 180°
       '270': 270°
-  socket:
-    msg:
-      connecting: Verbinden met Moonraker...
-      no_connection: >-
-        Geen verbinding met Moonraker, controleer Moonraker status en/of
-        ververs.
   system_info:
     label:
       capacity: Capaciteit
@@ -652,8 +494,6 @@ app:
       select_tool: Selecteer tool %{tool}
       manual_probe: Handmatige Probe
       motors_off: Motors Uitschakelen
-    title:
-      manual_probe: Handmatige Probe
   version:
     btn:
       check_for_updates: Controleer voor updates
@@ -681,9 +521,6 @@ app:
       invalid: duidt op lokale veranderingen in je repo
       packages: Pakketten
       release_notes: Release notities
-  sensors:
-    title:
-      sensors: Sensoren
   spoolman:
     label:
       first_used: Eerst Gebruikt
@@ -755,13 +592,10 @@ app:
         front_left: Vooraan Links
       targetlength: Doel lengte
       previewimage: Genereer Thumbnail
-      mode_layermacro: Laag Macro
-      mode: Mode
       duplicatelastframe: Dupliceer laatste frames
       enable: Ingeschakeld
       saveframes: Frames Opslaan
     label:
-      frames: '%{frames} frame | %{frames} frames'
       length: 'Geschatte lengte: %{length}'
     title:
       render_settings: Render Instellingen
@@ -771,5 +605,3 @@ app:
     msg:
       confirm_jobs: Weet je het zeker? Dit zal alle opdrachten verwijderen.
       confirm_stats: Weet je het zeker? Dit zal alle statistieken wissen.
-      confirm: Weet je het zeker? Dit zal alle geschiedenis en printer statistieken
-        wissen

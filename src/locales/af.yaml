@@ -21,18 +21,6 @@ app:
       delete: Vee Profiel Uit
       load: Laai Profiel
       save: Stoor gekalibreerde profiel na printer.cfg
-  chart:
-    label:
-      current: Tans
-      item: Naam
-      power: Drywing
-      target: Teiken
-      rate_of_change: Verandering
-    tooltip:
-      help: >-
-        Hou shift in om te zoem.<br />Klik op 'n item om dit aan en af te skakel op
-        die grafiek.<br
-        />Klik 'n drywing om dit aan en af te skakel op die grafiek.
   console:
     label:
       auto_scroll: Rol outomaties aan
@@ -42,24 +30,11 @@ app:
       command: '''tab'' vir outo-voltooi, ''help'' vir opdragte ''pyltjies'' vir geskiedenis'
   endpoint:
     error:
-      cant_connect: >-
-        Iets is verkeerd, fluidd kan nie die bestemming bereik nie. Is jy
-        seker die adres is korrek?
       cors_error: geblok deur die CORS beleid
       cors_note: >-
         Dit mag wees dat die moonraker-konfigurasie opdateer moet word. Sien
         die dokumentasie vir multi-drukker opstellings <a href="%{url}"
         target="_blank">here</a>
-    hint:
-      add_printer: Bv., http://fluiddpi.local
-    msg:
-      trouble: >-
-        Sukkel jy? <a href="%{url}" target="_blank">Sien hier</a> vir meer
-        inligting.
-    tooltip:
-      endpoint_examples: >-
-        Voer jou API URL in.<br />Hier is voorbeelde;<br
-        /><blockquote>fluidd.local, https://192.168.1.150</blockquote>
   endstop:
     label:
       open: OOP
@@ -77,7 +52,6 @@ app:
       dir_name: Vouernaam
       disk_usage: Skyfverbruik
       diskinfo: Skyfinligting
-      downloaded: Afgelaai
       file_name: Lêernaam
       transfer_rate: Spoed
       uploaded: Opgelaai
@@ -95,7 +69,6 @@ app:
       add_dir: Voeg Vouer By
       add_file: Voeg Lêer By
       command_palette: Opdraglys
-      download_file: Lêer word afgelaai
       duplicate_dir: Dupliseer Vouer
       duplicate_file: Dupliseer Lêer
       go_to_file: Gaan na lêer
@@ -111,14 +84,9 @@ app:
       moonraker_telegram_bot_config: 'https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}'
       crowsnest_config: 'https://crowsnest.mainsail.xyz/configuration/%{hash}-section'
   gcode:
-    btn:
-      load_current_file: Laai Huidige Lêer
     label:
-      current_layer_height: Huidige laaghoogte
       exclude_object: Sluit voorwerp uit
       follow_progress: Volg vordering
-      layer: Laag
-      layers: Lae
       parsed: Ontleed
       show_current_layer: Wys die huidige laag
       show_extrusions: Wys ekstrusies
@@ -141,7 +109,6 @@ app:
       add_file: Voeg Lêer By
       add_printer: Voeg Drukker By
       add_to_queue: Plaas op die druklys
-      adjust_layout: Verander paneelskerm uitleg
       adjusted: Aangepas
       all: Alles
       auth_unsure: Onseker waarom jy hierdie sien?
@@ -155,20 +122,15 @@ app:
       download: Laai Af
       duplicate: Dupliseer
       edit: Verander
-      exit_layout: Maak uileg toe
       extrude: Druk Uit
       filter: Filter
       forgot_password: Wagwoord vergeet?
       go_to_file: Gaan na lêer
-      heaters_off: Verwarmers af
-      job_queue: Druklys
       load_all: Laai alles
       login: Teken in
       logout: Teken uit
-      more_information: Meer inligting
       pause: Pouse
       preheat: Voorverhit
-      presets: Voorafinstellings
       preview_gcode: Gcode-Voorskou
       print: Druk
       quad_gantry_level: QGL
@@ -182,15 +144,10 @@ app:
       rename: Herbenoem
       reprint: Druk weer
       reset_file: Maak Lêer Skoon
-      reset_layout: Stel terug na verstekuitleg
-      reset_default_layout: Herstel Verstekuitleg
       restart_firmware: Herlaai Fermware
-      restart_service: Herlaai %{service}
       restart_service_klipper: Herbegin Klipper
-      restart_service_moonraker: Herbegin Moonraker
       resume: Hervat
       retract: Trek terug
-      return_dashboard: Gaan terug na paneelskerm
       save: Stoor
       save_as: Stoor As
       save_restart: Stoor en herbegin
@@ -198,11 +155,7 @@ app:
       select_columns: Kies kolomme
       send: Stuur
       set_color: Stel Kleur
-      set_default_layout: Stel as Verstekuitleg
       shutdown: Skakel af
-      snooze: Slaap
-      socket_reconnect: Herkonnekteer
-      socket_refresh: Vervris
       thumbnail_size: Duimnaelgrootte
       upload: Laai op
       upload_files: Laai lêers Op
@@ -331,8 +284,6 @@ app:
       bed_screws_adjust: >-
         Klik <b>Aangepas</b> as 'n noemenswaardige verstelling van die huidige skroef
         nodig is; anders, klink <b>Aanvaar</b> om te begin.
-      welcome_back: >-
-        Welkom terug.<br>Teken hier onder in om in verbinding te bly met jou drukker.
       offline_ready: Fluidd is nou gereed om vanlyn te werk.
       needs_refresh: Nuwe inhoud beskikbaar, druk die <b>Herlaai</b> knoppie om op
         te dateer.
@@ -346,7 +297,6 @@ app:
         credentials: Ongeldige intekenbesonderhede
         exists: Bestaan reeds
         invalid_number: Ongeldige nommer
-        invalid_url: Ongeldige URL
         invalid_expression: Ongeldige uitdrukking
         max: Maks %{max}
         min: Min %{min}
@@ -401,36 +351,25 @@ app:
         total_duration: Totale tydsduur
     title:
       add_chart: Voeg Grafiek By
-      add_printer: Voeg Drukker By
       bedmesh: Bedmaas
       bedmesh_controls: Bedmaaskontrole
       camera: Kamera | Kameras
-      config_files: Konfigurasielêers
       configure: Konfigurasie
       console: Konsole
       diagnostics: Diagnostiek
       edit_chart: Verander Grafiek
       endstops: Endstoppe
-      fans_outputs: Waaiers & Uitrees
       gcode_preview: Gcode-Voorskou
       history: Geskiedenis
-      home: Tuis
       jobs: Druktake
       job_queue: Werkslys
-      limits: Drukkerlimiete
-      macros: Makro's
       metrics_explorer: Metriekverkenner
       not_found: 404 Nie gevind nie
-      other_files: Ander lêers
-      pending_configuration_changes: Hangende Konfigurasieveranderinge
-      retract: Fermware-Terugtrekking
       rollover_logs: Laat logs oorslaan
-      runout_sensors: Uitloopsensors
       settings: Instellings
       stats: Drukkerstatistiek
       system: Stelsel
       system_overview: Stelselinligting
-      temperature: Temperature
       timelapse: Timelapse
       tool: Druktuig
       tune: Stel in
@@ -438,7 +377,6 @@ app:
       browse_metrics: Deursoek beskikbare maatstawwe
       estop: Noodstop
       managed_by_moonraker: Bestuur deur jou moonraker-konfigurasie
-      notifications: Kennisgewings
       reload_klipper: Herlaai klipper-konfigurasie.
       reload_restart_klipper: Herlaai klipper-konfigurasie en herbegin MCU's.
       restart_klipper: Herbegin die klipper-stelseldiens.
@@ -446,33 +384,17 @@ app:
       rollover_logs: Laat logs oorslaan
   history:
     msg:
-      confirm: Is jy seker? Hierdie sal alle geskiedenis en drukkerstatistieke uitvee
       confirm_jobs: Is jy seker? Hierdie sal alle druktake uitvee.
       confirm_stats: Is jy seker? Hierdie sal alle statistieke uitvee.
   job_queue:
     msg:
       confirm: Is jy seker? Hierdie sal die hele drukker se werkslys uitvee.
-  printer:
-    state:
-      busy: Besig
-      cancelled: Gekanselleer
-      complete: Klaar
-      idle: Onaktief
-      loading: Laai tans
-      paused: Gepouseer
-      printing: Druk tans
-      ready: Gereed
-      standby: Op bystand
   setting:
     btn:
       add_camera: Voeg Kamera By
-      add_category: Voeg Kategorie By
-      add_filter: Voeg Filter By
       add_metric: Voeg Maatstaf By
-      add_thermal_preset: Voeg Voorafinstelling By
       add_user: Voeg Gebruiker By
       reset: Herstel
-      select_theme: Kies Tema
     camera_type_options:
       mjpegadaptive: MJPEG Aanpassend
       mjpegstream: MJPEG Stroom
@@ -490,10 +412,6 @@ app:
       all_on: Alles aan
       aspect_ratio: Beeldverhouding
       aspect_ratio_format: '[wydte : hoogte]'
-      auto_edit_extensions: Lêer-tipes om outomaties oop te maak
-      auto_follow_on_file_load: Volg vordering outmaties wanneer lêer gelaai word
-      auto_load_on_print_start: Laai lêer outomaties wanneer druktaak begin
-      auto_load_mobile_on_print_start: Laai lêer outomaties op mobiele toestelle
       axes: Asse
       camera_flip_x: Keer horisontaal om
       camera_flip_y: Keer vertikaal om
@@ -505,42 +423,16 @@ app:
       camera_stream_type: Stroomtipe
       card: Kaart
       collector: Versamelaar
-      confirm_on_estop: Bevestig 'n Noodstop
-      confirm_on_power_device_change: Bevestig toestelkragveranderinge
-      confirm_on_save_config_and_restart: Hersien hangende konfigurasieveranderinge
-        voor Stoor-en-Herlaai.
-      confirm_dirty_editor_close: Bevestig voordat redigeerder toegemaak word met
-        ongestoorde veranderinge
-      contains: Bevat
-      dark_mode: Donkermodus
       dashed: Gestippel
-      default_extrude_length: Verstek ekstrusielength
-      default_extrude_speed: Verstek ekstrusiespoed
-      default_min_layer_height: Verstel minimum laaghoogte
-      default_toolhead_move_length: Verstek druktuigbeweeglengte
-      default_toolhead_xy_speed: Verstek druktuig-XY-spoed
-      default_toolhead_z_speed: Verstek druktuig-Z-spoed
       dotted: Gestippel
-      draw_background: Teken Agtergrond
       enable: Skakel aan
-      enable_diagnostics: Skakel diagnostiek aan
       enable_notifications: Skakel kennisgewings aan
-      expression: Uitdrukking
-      extrusion_line_width: Ekstrusielynwydte
-      flip_horizontal: Keer Horisontaal Om
-      flip_vertical: Keer Vertikaal Om
       fill_color: Vulkleur
       fill_opacity: Vuldeursigtigheid
-      filter: Filter | Filters
       fps_target: FPS Teiken
       fps_idle_target: FPS Teiken wanneer uit fokus
       height: Hoogte
-      gcode_coords: Gebruik GCode-koordinate
       icon: Ikoon
-      invert_x_control: Keer X-beheer om
-      invert_y_control: Keer Y-beheer om
-      invert_z_control: Keer Z-beheer om
-      language: Vertoontaal
       last_result: Laaste resultaat
       left_y: Linker Y-As
       line_color: Lynkleur
@@ -548,76 +440,21 @@ app:
       min: Minimum
       max: Maximum
       metrics: Maatstawwe
-      move_line_width: Beweeg-lynwydte
       name: Naam
       never: Nooit
       none: Geen
       optional: Opsioneel
-      power_toggle_in_top_nav: Kragskakelaar in boonste navigasiebalk
-      primary_color: Primêre Kleur
-      printer_name: Drukkernaam
       reset: Herstel Instellings
-      retraction_icon_size: Terugtrekking-Ikoongrootte
       right_y: Linker Y-As
-      save_and_restore_view_state: Stoor en keer terug
-      show_animations: Wys animasies
-      show_barometric_pressure: Wys barometriese druk
-      show_code_lens: Wys CodeLens
-      show_gas_resistance: Wys gasweerstand
       show_legend: Wys verduideliking
-      show_rate_of_change: Wys temperatuur tempo-van-verandering
-      show_relative_humidity: Wys relatiewe humiditeit
-      show_save_config_and_restart: Toon Stoor-Konfigurasie-en-Herlaai knop in boonste
-        navigasiebalk
-      show_upload_and_print: Toon Laai-Op-en-Druk knop in boonste navigasiebalk
       solid: Solied
-      starts_with: Begin met
-      theme_preset: Gemeenskapsinstelling
-      thermal_preset_gcode: GCode
-      thermal_preset_name: Voorafinstellingnaam
       title: Titel
-      to_browser_local_storage: Na webblaaier se plaaslike stoorspasie
-      to_browser_session_storage: Na webblaaier se sessie-stoorspasie
-      toolhead_move_distances: Druktuig afstandwaardes
-      type: Tipe
       unit: Eenheid
-      z_adjust_values: Z-Verstelwaardes
-      date_format: Datumformaat
-      time_format: Tydformaat
-      text_sort_order: Tekssorteervolgorde
-      force_move_toggle_warning: Bevestig voordat FORCE_MOVE aangeskakel word
-      show_manual_probe_dialog_automatically: Wys Handmatige-probe-dialoog outomaties
-      show_bed_screws_adjust_dialog_automatically: Wys bedskroefverstelling-dialoog
-        outomaties
-    timer_options:
-      duration: Slegs Tydsduur
-      filament: Filamentskatting
-      file: Lêerskatting
-      slicer: Slicer
     title:
       authentication: Magtiging
-      console: Konsole
       camera: Kamera | Kameras
-      file_editor: Lêerredigeerder
       gcode_preview: Gcode-Voorskou
-      general: Algemeen
       macros: Makro's
-      theme: Tema
-      thermal_presets: Temperatuur-Voorafinstellings
-      tool: Druktuig
-    tooltip:
-      diagnostics_performance: '[BETA] Die loghou van diagnostieke inligting mag die
-        prestasie beïnvloed.'
-      gcode_coords: Gebruik GCode posisie i.p.v. druktuigposisie op paneelblad
-      show_manual_probe_dialog_automatically: Wys hulpdialoog outomaties wanneer 'n
-        probe met die hand uitgevoer word
-      show_bed_screws_adjust_dialog_automatically: Wys hulpdialoog outomaties wanneer
-        BED_SCREWS_ADJUST geloop word
-  socket:
-    msg:
-      connecting: Konnekteer tans aan moonraker...
-      no_connection: Geen moonraker-konneksie nie. Gaan moonraker-status na en / of
-        vervris.
   system_info:
     label:
       capacity: Kapasiteit
@@ -656,7 +493,6 @@ app:
       home_all: Almal
     title:
       bed_screws_adjust: Bedskroefverstelling
-      manual_probe: Handmatige Probe
     tooltip:
       absolute_positioning: Absolute Posisionering
       extruder_disabled: ekstruder gedeaktiveer, onder min_extrude_temp (%{min}<small>°C</small>)
@@ -720,7 +556,6 @@ app:
     error:
       newframe: Fout met neem van timelapse raam
     label:
-      frames: '%{frames} raam | %{frames} rame'
       length: 'Geskatte lengte: %{length}'
       frame: Raam | Rame
     title:
@@ -732,23 +567,7 @@ app:
       auto_render: Outovertoon
       crf: Konstantetempofaktor
       duplicatelastframe: Dupliseer laaste rame
-      fw_retract: Gebruik Fermware-terugtrekking
-      gcode_verbose: Verbose Gcode
-      mode: Modus
-      mode_layermacro: Laagmakro
-      mode_hyperlapse: Hiperlapse
-      hyperlapse_cycle: Hiperlapse Siklus
       output_framerate: Uittreeraamtempo
-      park_retract_distance: Parkeer-terugtrekafstand
-      park_retract_speed: Parkeer-terugtrekspoed
-      park_extrude_distance: Parkeer-ekstrusieafstand
-      park_extrude_speed: Parkeer-ekstrusiespoed
-      parkhead: Parkeer druktuig
-      park_time: Parkeertyd
-      park_travel_speed: Parkeerbewegingspoed
-      park_custom_pos_x: Parkeerposisie X
-      park_custom_pos_y: Parkeerposisie Y
-      park_custom_pos_dz: Parkeerposisie Z-Hop
       parkpos:
         label: Parkeerposisie
         custom: Pasgemaak
@@ -761,7 +580,6 @@ app:
         y_only: Beweeg slegs Y
       previewimage: Skep Duimnael
       saveframes: Stoor Rame
-      stream_delay_compensation: Vertragingkompensasie
       targetlength: Teikenlengte
       variable_fps: Veranderlike FPS
       variable_fps_min: Minimum Raamtempo

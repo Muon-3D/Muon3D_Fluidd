@@ -23,21 +23,11 @@ app:
       delete: Apagar perfil
       save: Salva perfil calibrado no arquivo printer.cfg
   endpoint:
-    msg:
-      trouble: Está com problemas? <a href="%{url}" target="_blank"> Veja aqui </a>
-        para mais informações.
     error:
       cors_error: bloqueado pela política CORS
       cors_note: Isso pode significar que você precisa modificar a configuração do
         moonraker. Consulte a documentação sobre configurações de várias impressoras
         <a href="%{url}" target="_blank"> aqui </a>
-      cant_connect: Algo está errado! O Fluidd não é possível encontrar o destino.
-        Tem a certeza de que este é o endereço correto?
-    hint:
-      add_printer: Ex., http://fluiddpi.local
-    tooltip:
-      endpoint_examples: 'Insira o URL da API. <br /> Alguns exemplos podem ser; <br
-        /> <blockquote> http: //fluidd.local, http://192.168.1.150 </blockquote>'
   file_system:
     label:
       transfer_rate: Taxa de transferência
@@ -46,7 +36,6 @@ app:
       dir_name: Nome diretório
       disk_usage: Disco usado
       diskinfo: Informações sobre o Disco
-      downloaded: Descarregado
       file_name: Nome arquivo
     title:
       add_dir: Adicionar diretório
@@ -55,7 +44,6 @@ app:
       devices: Dispositivos
       duplicate_dir: Duplicar diretório
       add_file: Adicionar arquivo
-      download_file: Recuperando arquivo
       duplicate_file: Duplicar arquivo
       go_to_file: Ir para arquivo
       rename_file: Renomear arquivo
@@ -87,15 +75,10 @@ app:
       drag_files_enqueue: <strong>Arrastar</strong> para aqui, arquivos para juntar
         à fila
   gcode:
-    btn:
-      load_current_file: Carregar arquivo atual
     label:
-      layer: Camada
-      layers: Camadas
       parsed: Analisado
       show_next_layer: Mostrar camada seguinte
       show_parts: Mostrar partes
-      current_layer_height: Altura da Camada Atual
       exclude_object: Excluir Objeto
       show_current_layer: Apresentar camada atual
       show_retractions: Mostrar retrações
@@ -107,9 +90,6 @@ app:
     msg:
       confirm: O arquivo "%{filename}" tem %{size}, o que pode consumir bastante recurso
         para o seu sistema. Tem a certeza?
-    overlay:
-      drag_file_load: <strong>Arraste</strong> um arquivo de gcode para aqui afim
-        de carregar
   general:
     btn:
       abort: Abortar
@@ -118,7 +98,6 @@ app:
       add_dir: Adicionar diretório
       add_file: Adicionar arquivo
       add_to_queue: Adicionar à Fila
-      adjust_layout: Ajuste o layout do painel
       clear_profile: Limpar Perfil
       close: Fechar
       config_reference: Referencias da configuração
@@ -128,10 +107,8 @@ app:
       download: Download
       duplicate: Duplicar
       edit: Editar
-      exit_layout: Sair do modo de layout
       filter: Filtrar
       extrude: Extrudar
-      heaters_off: Heaters desligados
       forgot_password: Esqueceu sua senha?
       go_to_file: Ir para arquivo
       remove: Remover
@@ -139,15 +116,11 @@ app:
       rename: Renomear
       reprint: Reimprimir
       reset_file: Limpar arquivo
-      reset_layout: Reiniciar layout
-      restart_service_moonraker: Reiniciar Moonraker
       resume: Retomar
       retract: Retração
       retry: Repetir
       save: Salvar
-      return_dashboard: Voltar ao painel
       shutdown: Desligar
-      set_default_layout: Escolher como Layout Padrão
       upload_files: Carregar Arquivos
       add_printer: Adicionar impressora
       adjusted: Ajustado
@@ -157,34 +130,26 @@ app:
       delete: Apagar
       load_all: Carregar tudo
       auth_unsure: Não sabe porque está vendo isto?
-      job_queue: Fila de Trabalho
       login: Login
       logout: Logout
-      more_information: Mais informações
       multiply: Multiplicar
       pause: Pausa
       preheat: Pré aquecer
       restart_firmware: Reiniciar firmware
-      restart_service: Reiniciar %{service}
       restart_service_klipper: Reiniciar Klipper
       save_as: Salvar como
       send: Enviar
       set_color: Escolher Cor
-      snooze: Suspender
-      socket_reconnect: Reconectar
-      socket_refresh: Forçar atualização
       thumbnail_size: Tamanho da miniatura
       upload: Envio
       upload_folder: Carregar Pasta
       view: Ver
-      reset_default_layout: Voltar para o Layout Padrão
       save_config_and_restart: Salvar a configuração e reiniciar
       select_columns: Selecionar colunas
       reset_stats: Reiniciar estatísticas
       save_restart: Salvar e Reiniciar
       upload_print: Envio e Impressão
       refresh_metadata: Atualizar Metadados
-      presets: Pre configuração
       refresh: Atualizar
       preview_gcode: Pré-visualizar Gcode
       quad_gantry_level: QGL
@@ -313,8 +278,6 @@ app:
     msg:
       password_changed: Senha trocada
       wrong_password: Oops, algo errado! Sua senha esta correta?
-      welcome_back: Bem-vindo de volta.<br>Faça login abaixo para manter contato com
-        sua impressora.
       offline_ready: Fluidd está pronto para trabalhar offline.
       needs_refresh: Novo conteúdo disponível, clique no botão <b>Recarregar</b> para
         atualizar.
@@ -352,7 +315,6 @@ app:
       error:
         arrayofnums: Apenas números
         exists: Já existe
-        invalid_url: URL inválido
         max: Max. %{max}
         min: Min. %{min}
         min_or_0: Min %{min} ou 0
@@ -392,23 +354,15 @@ app:
         time_added: Tempo adicionado
         time_in_queue: Tempo na fila
     title:
-      config_files: Arquivos de Configuração
-      add_printer: Adicionar impressora
       bedmesh: Malha da Cama
       bedmesh_controls: Controles da malha de cama
       camera: Câmera | Cameras
       configure: Configuração
       endstops: Fins de curso
-      fans_outputs: Ventoinhas e saídas
       history: Histórico trabalhos
-      home: Painel
       jobs: Trabalhos
-      limits: Limites da impressora
-      macros: Macros
-      runout_sensors: Sensores filamento
       settings: Definições
       stats: Estatísticas da impressora
-      temperature: Temperatura
       tool: Ferramenta
       tune: Afinação
       console: Console
@@ -419,9 +373,6 @@ app:
       job_queue: Fila de Trabalhos
       metrics_explorer: Explorador de Métricas
       not_found: 404 Não Encontrado
-      other_files: Outros arquivos
-      pending_configuration_changes: Alterações de configuração pendentes
-      retract: Retração pelo Firmware
       rollover_logs: Limpar logs
       system_overview: Informações do Sistema
       system: Sistema
@@ -432,32 +383,17 @@ app:
       restart_klipper: Reinicia o serviço do sistema klipper.
       browse_metrics: Navegue pelas métricas disponíveis
       managed_by_moonraker: Gerenciado pela sua configuração do moonraker
-      notifications: Notificações
-      file_browser_help: Arraste e solte arquivos ou pastas de fora do navegador para
-        carregá-los aqui<br>Mova arquivos e pastas arrastando e soltando-os em subpastas
-        ou ".."
-      file_browser_configuration_help: Copie arquivos e pastas para os Arquivos de
-        Configuração arrastando-os daqui e soltando-os ali
       run_collector: Executar coletor
       rollover_logs: Limpar Logs
   setting:
     btn:
-      add_thermal_preset: Adicionar Predefinição
       reset: Reset
-      select_theme: Selecionar tema
       add_camera: Adicionar Câmera
-      add_category: Adicionar categoria
       add_metric: Adicionar métrica
       add_user: Adicionar Usuário
-      restore: Restaurar
-      add_filter: Adicionar filtro
     title:
       camera: Camera | Cameras
-      general: Geral
       macros: Macros
-      theme: Tema
-      thermal_presets: Pré-ajustes térmicos
-      tool: Ferramentas
     camera_type_options:
       mjpegadaptive: MJPEG Adaptativo
       mjpegstream: MJPEG Stream
@@ -469,33 +405,11 @@ app:
       camera_flip_x: Girar horizontal
       camera_flip_y: Girar vertical
       camera_stream_type: Tipo do stream
-      dark_mode: Modo escuro
-      default_extrude_length: Comprimento de extrusão padrão
-      default_extrude_speed: Velocidade de extrusão padrão
-      default_toolhead_move_length: Comprimento de movimento da Cabeça de Impressão
-        padrão
-      default_toolhead_xy_speed: Velocidade XY da Cabeça de Impressão padrão
-      default_toolhead_z_speed: Velocidade Z da Cabeça de Impressão padrão
       enable: Habilitar
       enable_notifications: Ativar notificações
       fps_target: Frames por segundo
-      gcode_coords: Usar Coordenadas GCode
-      invert_x_control: Inverter controlo X
-      invert_y_control: Inverter controlo Y
-      invert_z_control: Inverter controlo Z
-      language: Mostrar Linguagem
-      primary_color: Cor principal
-      printer_name: Nome impressora
       reset: Redefinir as configurações
-      thermal_preset_name: Nome predefinição
-      z_adjust_values: Ajustar valores Z
       aspect_ratio: proporções de aspecto
-      auto_edit_extensions: Extensões para abrir automaticamente no modo de edição
-      auto_follow_on_file_load: Acompanhar automaticamente o progresso no carregamento
-        do arquivo
-      auto_load_on_print_start: Carregar arquivo automaticamente no início da impressão
-      auto_load_mobile_on_print_start: Carregar arquivo automaticamente em dispositivos
-        móveis
       axes: Eixos
       camera_fullscreen_action:
         embed: Incorporado
@@ -505,40 +419,10 @@ app:
       camera_url_stream: URL para Stream da câmera
       card: Cartão
       collector: Coletor
-      confirm_on_estop: Exigir confirmação na Parada de Emergência
-      confirm_on_save_config_and_restart: Revise as alterações de configuração pendentes
-        antes de salvar e reiniciar
-      confirm_dirty_editor_close: Exigir confirmação ao fechar o editor com alterações
-        não salvas
-      contains: Contém
       dashed: Tracejado
-      default_min_layer_height: Altura mínima padrão da camada
       dotted: Pontilhado
-      draw_background: Desenhar fundo
-      draw_origin: Desenhar origem
-      enable_diagnostics: Habilitar diagnósticos
-      enable_xy_homing: Habilitar XY Homing
-      expression: Expressão
-      extrusion_line_width: Largura da linha de extrusão
-      confirm_on_power_device_change: Exigir confirmação sobre alterações de energia
-        do dispositivo
-    timer_options:
-      file: Estimativa do ficheiro
-      slicer: Slicer
-      duration: Só duração
-      filament: Estimativas filamento
-    tooltip:
-      gcode_coords: Usar a posição GCode em vez da posição da toolhead no painel
     camera_rotate_options:
       none: Nenhum
-  socket:
-    msg:
-      connecting: A conectar ao moonraker...
-      no_connection: Sem coneção ao moonraker. Por favor verifique o estado do moonraker
-        e / ou faça atualizar.
-  sensors:
-    title:
-      sensors: Sensores
   console:
     label:
       flip_layout: Inverter layout
@@ -548,17 +432,6 @@ app:
       help: Introduza "help" para comandos<br />Carregue em <kbd>Tab</kbd> para auto
         complemento<br />Carregue em <kbd>&uarr;</kbd> e <kbd>&darr;</kbd> para o
         histórico
-  chart:
-    label:
-      power: Energia
-      target: Alvo
-      rate_of_change: Mudança
-      current: Atual
-      item: Nome
-    tooltip:
-      help: Mantenha a tecla <kbd>Shift</kbd> pressionada para aumentar o zoom. <br
-        /> Clique num item para alternar no gráfico. <br /> Clique em Ligar para alternar
-        no gráfico.
   endstop:
     label:
       triggered: ATIVADO
@@ -566,18 +439,7 @@ app:
     msg:
       subtitle: Use o botão de atualização para atualizar o status do fim de curso.
   printer:
-    state:
-      busy: Ocupado
-      complete: Completo
-      idle: Disponivel
-      loading: Carregando
-      paused: Pausado
-      printing: Imprimindo
-      ready: Pronto
-      standby: Aguardando
-      cancelled: Cancelado
     title:
-      printer_status: Status da impressora
       stepper_driver_overheating: O driver do motor de passo '%{name}' está superaquecendo
     msg:
       possible_print_failure: Isso pode levar a uma impressão com falha
@@ -611,7 +473,6 @@ app:
       release_notes: Notas de lançamento
   history:
     msg:
-      confirm: Tem certeza? Isso limpará todo o histórico e as estatísticas da impressora
       confirm_jobs: Tem certeza? Isso limpará todos os trabalhos.
       confirm_stats: Tem certeza? Isso limpará todas as estatísticas.
   job_queue:

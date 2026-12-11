@@ -23,20 +23,6 @@ app:
       load: Load Profile
       save: Commits calibrated profile to printer.cfg
       copy_image: Copy bed mesh image
-  chart:
-    label:
-      current: Actual
-      item: Name
-      power: Power
-      target: Target
-      rate_of_change: Change
-      signal: Signal
-      security: Security
-      unsecured: Unsecured
-    tooltip:
-      help: >-
-        Hold <kbd>Shift</kbd> to zoom.<br />Click an item to toggle in the
-        graph.<br />Click a power to toggle in the graph.
   console:
     label:
       auto_scroll: Auto scroll
@@ -48,9 +34,6 @@ app:
         />Use <kbd>&uarr;</kbd> and <kbd>&darr;</kbd> for history
   endpoint:
     error:
-      cant_connect: >-
-        Something went wrong, and the interface can't reach the destination. Are you
-        sure this is the correct address?
       blocked_by_page: >-
         This browser does not let %{host} reach printers on your network, so it
         cannot check this address. <a href="%{url}">Open the printer's own page</a>
@@ -66,17 +49,6 @@ app:
       cors_note: >-
         The printer may need its Moonraker configuration changed to allow this
         page. See <a href="%{url}" target="_blank">the Muon3D documentation</a>.
-    hint:
-      add_printer: Its IP address or its name, e.g. 192.168.1.150 or muon-boxwood-367a
-    msg:
-      found_printer: Found <strong>%{name}</strong> at %{host}.
-      trouble: >-
-        Having trouble? <a href="%{url}" target="_blank">See here</a> for more
-        information.
-    tooltip:
-      endpoint_examples: >-
-        Enter the printer's address.<br />For example:<br
-        /><blockquote>muon-boxwood-367a.local, http://192.168.1.150</blockquote>
   endstop:
     label:
       open: OPEN
@@ -96,7 +68,6 @@ app:
       dir_name: Directory name
       disk_usage: Disk Usage
       diskinfo: Disk Information
-      downloaded: Downloaded
       file_name: Filename
       transfer_rate: Transfer rate
       uploaded: Uploaded
@@ -112,7 +83,6 @@ app:
       add_file: Add File
       command_palette: Command Palette
       devices: Devices
-      download_file: Retrieving file
       duplicate_dir: Duplicate Directory
       duplicate_file: Duplicate File
       go_to_file: Go to file
@@ -130,14 +100,9 @@ app:
         https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}
       crowsnest_config: https://crowsnest.mainsail.xyz/configuration/%{hash}-section
   gcode:
-    btn:
-      load_current_file: Load Current File
     label:
-      current_layer_height: Current Layer Height
       exclude_object: Exclude Object
       follow_progress: Follow progress
-      layer: Layer
-      layers: Layers
       parsed: Parsed
       show_current_layer: Show current layer
       show_extrusions: Show extrusions
@@ -151,8 +116,6 @@ app:
       confirm: >-
         %{filename} is %{size}. Drawing a file this large can make this page
         slow for a while.
-    overlay:
-      drag_file_load: <strong>Drag</strong> a gcode file here to load
   general:
     btn:
       abort: Abort
@@ -162,7 +125,6 @@ app:
       add_file: Add File
       add_printer: Add printer
       add_to_queue: Add to Queue
-      adjust_layout: Adjust dashboard layout
       adjusted: Adjusted
       all: All
       auth_unsure: Unsure why you're seeing this?
@@ -178,22 +140,16 @@ app:
       download: Download
       duplicate: Duplicate
       edit: Edit
-      exit_layout: Exit layout mode
       extrude: Extrude
       filter: Filter
       forgot_password: Forgotten your password?
       go_to_file: Go to file
-      heaters_off: Heaters off
-      job_queue: Job Queue
       load_all: Load all
       login: Login
       logout: Logout
-      more: More
-      more_information: More information
       multiply: Multiply
       pause: Pause
       preheat: Preheat
-      presets: Presets
       preview_gcode: Preview Gcode
       print: Print
       quad_gantry_level: QGL
@@ -207,16 +163,11 @@ app:
       rename: Rename
       reprint: Re-Print
       reset_file: Clear File
-      reset_layout: Reset to Default Layout
-      reset_default_layout: Reset Default Layout
       restart_firmware: Firmware Restart
-      restart_service: Restart %{service}
       restart_service_klipper: Restart Klipper
-      restart_service_moonraker: Restart Moonraker
       resume: Resume
       retract: Retract
       retry: Retry
-      return_dashboard: Return to the dashboard
       save: Save
       save_as: Save As
       save_restart: Save & Restart
@@ -224,12 +175,7 @@ app:
       select_columns: Select columns
       send: Send
       set_color: Set Color
-      set_default_layout: Set as Default Layout
       shutdown: Shutdown
-      snooze: Snooze
-      socket_reconnect: Re-Connect
-      socket_try_now: Try now
-      socket_refresh: Force refresh
       thumbnail_size: Thumbnail size
       upload: Upload
       upload_files: Upload Files
@@ -239,13 +185,7 @@ app:
       reset_stats: Reset Stats
       connect: Connect
       disconnect: Disconnect
-      forget: Forget
-      back: Back
-      ok: Ok
       Proceed: Proceed
-      configuration:
-        advanced: Advanced
-      advanced: Advanced
     error:
       app_setup_link: >-
         Setup requirements can be found <a target="_blank"
@@ -382,7 +322,6 @@ app:
       bed_screws_adjust: >-
         Click <b>Adjusted</b> if a significant adjustment is necessary on the
         current screw; otherwise, click <b>Accept</b> to continue.
-      welcome_back: Welcome back.<br>Sign in below to stay in touch with your printer.
       offline_ready: This page is now saved on this device, so it opens even offline.
       needs_refresh: A new version of this page is ready. Reload to use it.
       pending_configuration_sections_deleted: The following sections are marked for deletion
@@ -396,7 +335,6 @@ app:
         credentials: Invalid credentials
         exists: Already exists
         invalid_number: Invalid Number
-        invalid_url: Invalid URL
         invalid_expression: Invalid Expression
         max: Max %{max}
         min: Min %{min}
@@ -459,64 +397,39 @@ app:
         total_duration: Total duration
     title:
       add_chart: Add Chart
-      add_printer: Add Printer
       bedmesh: Bed Mesh
       bedmesh_controls: Bed Mesh Controls
       camera: Camera | Cameras
-      config_files: Configuration Files
       configure: Configuration
       console: Console
       diagnostics: Diagnostics
       edit_chart: Edit Chart
       endstops: Endstops
-      fans_outputs: Fans & Outputs
       gcode_preview: Gcode Preview
       history: History
-      home: Home
       jobs: Jobs
       job_queue: Job Queue
-      limits: Printer Limits
-      macros: Quick commands
       metrics_explorer: Metrics Explorer
-      nav_machine: Machine
-      nav_print: Print
-      nav_system: System
       not_found: 404 Not Found
-      other_files: Other Files
-      pending_configuration_changes: Pending Configuration Changes
-      retract: Firmware Retraction
       rollover_logs: Rollover logs
-      runout_sensors: Runout Sensors
       settings: Settings
-      slice: Slice
       stats: Printer Stats
       system: System
       system_overview: System Information
-      temperature: Thermals
       timelapse: Timelapse
       tool: Tool
       tune: Tune
       wifi: Wifi
-      hotspot: Hotspot
     tooltip:
       browse_metrics: Browse available metrics
       estop: Emergency Stop
       managed_by_moonraker: Managed by your moonraker configuration
-      notifications: Notifications
       reload_klipper: Reloads klipper configuration.
       reload_restart_klipper: Reloads klipper configuration and restarts MCU's.
       restart_klipper: Restarts the klipper system service.
       run_collector: Run collector
       rollover_logs: Rollover logs
-      file_browser_help: >-
-        Drag and drop files or folders from outside the browser to upload them
-        here<br>Move files and folders by dragging and dropping them onto
-        sub-folders or ".."
-      file_browser_configuration_help: >-
-        Copy files and folders to the Configuration Files by dragging them from
-        here and dropping them there
     dev_mode:
-      enable-developer-mode: Enable Developer Mode
       modal-1: >-
         Developer Mode allows full access to all configuration settings,
         including core system parameters normally protected by the OEM.
@@ -530,31 +443,16 @@ app:
         malfunction caused by modified settings. The manufacturer accepts no
         liability for damage to the printer, connected equipment, or property
         resulting from custom configurations.
-      modal-warranty-liability: Warranty & Liability
       modal-checkbox-message: >-
         I understand the risks and accept full responsibility for any effects of
         changing system configuration.
-      backup-config: Backup Config
-      restore-defaults: Reset quick commands to defaults
-      manage-at-printer: Can only be changed at the printer
-      waiver-unavailable: >-
-        The printer's Developer Mode waiver could not be loaded, so it cannot be
-        accepted here. Developer Mode has not been changed.
       consent-expires: Waiting for confirmation at the printer. {seconds}s remaining.
-      consent-expired: >-
-        Nobody confirmed at the printer in time, so Developer Mode stays off. Try
-        again when you are next to the machine.
-      disable-developer-mode: Disable Devloper Mode
-      disable-modal-3: >-
-        Because Developer Mode was enabled, warranty may remain limited for
-        issues caused by custom configuration.
       disable-modal-2: >-
         Your current custom configuration will be saved so you can switch back
         later.
       disable-modal-1: You’re returning to the default configuration.
   history:
     msg:
-      confirm: Are you sure? This will clear all history, and printer statistics
       confirm_jobs: Are you sure? This will clear all jobs.
       confirm_stats: Are you sure? This will clear all stats.
   job_queue:
@@ -569,18 +467,7 @@ app:
         Queue jobs by dragging files from the Jobs and dropping them
         here<br>Adjust the order of queued jobs by dragging them up or down
   printer:
-    state:
-      busy: Busy
-      cancelled: Cancelled
-      complete: Complete
-      idle: Idle
-      loading: Loading
-      paused: Paused
-      printing: Printing
-      ready: Ready
-      standby: Standby
     title:
-      printer_status: Printer Status
       stepper_driver_overheating: Stepper driver '%{name}' is over-heating
     msg:
       possible_print_failure: This may lead to a failed print
@@ -589,15 +476,9 @@ app:
   setting:
     btn:
       add_camera: Add Camera
-      add_category: Add Category
-      add_filter: Add Filter
       add_metric: Add Metric
-      add_thermal_preset: Add Preset
       add_user: Add user
-      backup: Backup
       reset: Reset
-      restore: Restore
-      select_theme: Select Theme
     camera_type_options:
       mjpegadaptive: MJPEG Adaptive
       mjpegstream: MJPEG Stream
@@ -617,10 +498,6 @@ app:
       all_on: All on
       aspect_ratio: Aspect Ratio
       aspect_ratio_format: '[width : height]'
-      auto_edit_extensions: Extensions to automatically open in edit mode
-      auto_follow_on_file_load: Automatically follow progress on file load
-      auto_load_on_print_start: Automatically load file on print start
-      auto_load_mobile_on_print_start: Automatically load file on mobile devices
       axes: Axes
       camera_flip_x: Flip horizontally
       camera_flip_y: Flip vertically
@@ -634,48 +511,16 @@ app:
       camera_url_stream: Camera Url Stream
       card: Card
       collector: Collector
-      confirm_on_estop: Require confirm on Emergency Stop
-      confirm_on_power_device_change: Require confirm on Device Power changes
-      confirm_on_save_config_and_restart: Review Pending Configuration Changes before Save and Restart
-      confirm_dirty_editor_close: Require confirm when closing the editor with unsaved changes
-      contains: Contains
-      dark_mode: Dark mode
       dashed: Dashed
-      default_extrude_length: Default extrude length
-      default_extrude_speed: Default extrude speed
-      default_min_layer_height: Default minimum layer height
-      default_toolhead_move_length: Default toolhead move length
-      default_toolhead_xy_speed: Default toolhead XY speed
-      default_toolhead_z_speed: Default toolhead Z speed
       dotted: Dotted
-      draw_background: Draw Background
-      draw_origin: Draw origin
       enable: Enable
-      enable_diagnostics: Enable diagnostics
       enable_notifications: Enable notifications
-      enable_xy_homing: Enable XY Homing
-      expression: Expression
-      extrusion_line_width: Extrusion Line Width
-      flip_horizontal: Horizontal Flip
-      flip_vertical: Vertical Flip
       fill_color: Fill color
       fill_opacity: Fill opacity
-      filter: Filter | Filters
-      fluidd_settings_in_moonraker_db: Control settings in Moonraker database
       fps_target: FPS Target
       fps_idle_target: FPS Target when not in focus
       height: Height
-      hide_single_part_bounding_box: Hide part bounding box when printing a single part
-      gcode_coords: Use GCode Coordinates
       icon: Icon
-      interface_style: Interface style
-      interface_style_flat: Flat
-      interface_style_glass: Glass
-      invert_x_control: Invert X control
-      invert_y_control: Invert Y control
-      invert_z_control: Invert Z control
-      keyboard_shortcuts: Keyboard shortcuts
-      language: Display Language
       last_result: Last result
       left_y: Left Y-Axis
       line_color: Line color
@@ -683,100 +528,21 @@ app:
       min: Minimum
       max: Maximum
       metrics: Metrics
-      move_line_width: Move Line Width
       name: Name
       never: Never
       none: None
       optional: Optional
-      power_toggle_in_top_nav: Power toggle in top navigation
-      primary_color: Primary color
-      print_eta_calculation: Print ETA calculation
-      print_in_progress_layout: Print in Progress layout
-      print_progress_calculation: Print Progress calculation
-      printer_name: Printer Name
       reset: Reset settings
-      retraction_icon_size: Retraction Icon Size
       right_y: Right Y-Axis
-      save_and_restore_view_state: Save and restore view state
-      sections_to_ignore_pending_configuration_changes: Sections to ignore Pending Configuration Changes
-      show_animations: Show animations
-      show_barometric_pressure: Show barometric pressure
-      show_chart: Show chart
-      show_code_lens: Show CodeLens
-      show_gas_resistance: Show gas resistance
       show_legend: Show legend
-      show_logo_on_background: Show logo on background
-      show_rate_of_change: Show temperature rate of change
-      show_relative_humidity: Show relative humidity
-      show_save_config_and_restart: Save Config and Restart button in top navigation
-      show_upload_and_print: Show Upload and Print button in top navigation
       solid: Solid
-      starts_with: Starts with
-      theme_preset: Community preset
-      thermal_preset_gcode: GCode
-      thermal_preset_name: Preset Name
       title: Title
-      to_browser_local_storage: To browser local storage
-      to_browser_session_storage: To browser session storage
-      toolhead_control_style: Toolhead control style
-      toolhead_move_distances: Toolhead distance values
-      toolhead_xy_move_distances: Toolhead XY distance values
-      toolhead_z_move_distances: Toolhead Z distance values
-      type: Type
       unit: Unit
-      z_adjust_values: Z Adjust values
-      date_format: Date format
-      time_format: Time format
-      text_sort_order: Text sort order
-      force_move_toggle_warning: Require confirm when activating FORCE_MOVE
-      show_manual_probe_dialog_automatically: Show Manual Probe dialog automatically
-      show_bed_screws_adjust_dialog_automatically: Show Bed Screws Adjust dialog automatically
-      show_screws_tilt_adjust_dialog_automatically: Show Screws Tilt Adjust dialog automatically
-    timer_options:
-      absolute_file_position: Absolute file position
-      duration: Duration only
-      filament: Filament
-      file: File
-      relative_file_position: Relative file position
-      slicer: Slicer
-      slicer_m73: Slicer (M73)
     title:
       authentication: Authentication
-      console: Console
       camera: Camera | Cameras
-      file_browser: File Browser
-      file_editor: File Editor
       gcode_preview: Gcode Preview
-      general: General
       macros: Quick commands
-      theme: Theme
-      thermal_presets: Thermal Presets
-      tool: Tool
-    tooltip:
-      average_calculation: If more than one option is select, an average will be calculated
-      diagnostics_performance: '[BETA] Logging diagnostics info may impact performance'
-      gcode_coords: Use GCode position instead of toolhead position on dashboard
-      keyboard_shortcuts: >-
-        [BETA] Enable and press '?' to view the list of available keyboard
-        shortcuts
-      show_manual_probe_dialog_automatically: Automatically shows helper dialog if running a Manual Probe tool
-      show_bed_screws_adjust_dialog_automatically: Automatically shows helper dialog if running BED_SCREWS_ADJUST tool
-      show_screws_tilt_adjust_dialog_automatically: Automatically shows helper dialog if running SCREWS_TILT_CALCULATE tool
-      theme_disclaimer: >-
-        These themes feature brand names and logos that are the intellectual
-        property of their respective owners.<br> The inclusion of these names
-        and logos is done with permission from the brands.<br> However, please
-        note that these themes are not officially maintained by the respective
-        brands.<br> Any issues or inquiries related to the themes should be
-        directed to the Fluidd team.<br> The use of brand names and logos is for
-        decorative and aesthetic purposes only, and no official association with
-        or endorsement by the brands is implied.
-  socket:
-    msg:
-      connecting: Connecting to moonraker...
-      no_connection: No moonraker connection. Please check moonraker status and / or refresh.
-      stalled: Waiting for the printer. It hasn't answered for a few seconds, so what you see may be out of date.
-      retrying: Trying again. Control keeps trying until the printer answers.
   system_info:
     label:
       awake_time: awake time
@@ -830,7 +596,6 @@ app:
       home_all: All
     title:
       bed_screws_adjust: Bed Screws Adjust
-      manual_probe: Manual Probe
       screws_tilt_adjust: Screws Tilt Adjust
     tooltip:
       absolute_positioning: Absolute Positioning
@@ -896,7 +661,6 @@ app:
     error:
       newframe: Error taking timelapse frame
     label:
-      frames: '%{frames} frame | %{frames} frames'
       length: 'Estimated length: %{length}'
       frame: Frame | Frames
     title:
@@ -908,23 +672,7 @@ app:
       auto_render: Auto Render
       crf: Constant Rate Factor
       duplicatelastframe: Duplicate last frames
-      fw_retract: Use Firmware Retraction
-      gcode_verbose: Verbose Gcode
-      mode: Mode
-      mode_layermacro: Layer command
-      mode_hyperlapse: Hyperlapse
-      hyperlapse_cycle: Hyperlapse Cycle
       output_framerate: Output Framerate
-      park_retract_distance: Park Retraction Distance
-      park_retract_speed: Park Retraction Speed
-      park_extrude_distance: Park Extrude Distance
-      park_extrude_speed: Park Extrude Speed
-      parkhead: Park Head
-      park_time: Park Time
-      park_travel_speed: Park Travel Speed
-      park_custom_pos_x: Park Position X
-      park_custom_pos_y: Park Position Y
-      park_custom_pos_dz: Park Position Z-Hop
       parkpos:
         label: Park Position
         custom: Custom
@@ -937,7 +685,6 @@ app:
         y_only: Move Y only
       previewimage: Generate Thumbnail
       saveframes: Save Frames
-      stream_delay_compensation: Delay Compensation
       targetlength: Target Length
       variable_fps: Variable FPS
       variable_fps_min: Minimum Framerate
@@ -1008,29 +755,8 @@ app:
         Show a warning when the spool's filament type and the one selected in
         the slicer don't match
       remaining_filament_unit: Show remaining filament as
-  sensors:
-    title:
-      sensors: Sensors
-  keyboard_shortcuts:
-    title:
-      keyboard_shortcuts: Keyboard Shortcuts
-    label:
-      actions: Actions
-      cancel: Cancel
-      emergency_stop: Emergency stop
-      home_all: Home all
-      navigation: Navigation
-      open_keyboard_shortcut_help: Open keyboard shortcut help
-      pause: Pause
-      printing: Printing
-      tool: Tool
   wifi:
     hotspot_code_on_printer: Scan the code on {name}'s screen to join this hotspot.
-    security: Security
-    signal: Signal
-    data rate: Data Rate
-    channel: Channel
-    freqency: Freqency
     change: Change
     remote_read_only: The hotspot can only be changed on the printer's own network.
     state_unknown: This connection can't tell whether the hotspot is on. Choose Turn on or Turn off.
@@ -1039,7 +765,6 @@ app:
       too-short: Too short
       too-long: Too long
       invalid-character: Invalid character
-    data_rate: Data Rate
     join:
       title: Password for {ssid}
       empty_hint: Leave it empty if the printer has already saved this network.
@@ -1116,7 +841,6 @@ app:
       file: File | Files
       printer: Printer
       loaded: Loaded
-      plate_not_needed: The printer's last job left nothing on the plate, so there's nothing to check.
       save_note: Save to the printer keeps it in Jobs, to print later.
       upload_only: Save to the printer
       print: Print now
@@ -1222,7 +946,6 @@ app:
       generic: Couldn't send
     setup:
       title: Set up {name}
-      progress: '{n} of {total}'
       connecting:
         title: Connecting to your printer…
         stay_on_wifi: Make sure this phone is still on the Wi-Fi network {ssid}.

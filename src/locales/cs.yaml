@@ -20,16 +20,6 @@ app:
       delete: Smazat profil
       load: Načíst profil
       save: Vloží profil do printer.cfg
-  chart:
-    label:
-      current: Teplota
-      item: Název
-      power: Zatížení
-      target: Cílová
-    tooltip:
-      help: >-
-        Pro přiblížení podržte Shift.<br />Pro přepnutí grafu klikněte na
-        položku.<br/> Klikněte na výkon pro jeho zobrazení v grafu.
   console:
     label:
       auto_scroll: Automatický posun
@@ -38,24 +28,11 @@ app:
       command: '''tab'' pro autodoplňování, ''help'' pro příkazy ''šipky'' pro historii'
   endpoint:
     error:
-      cant_connect: >-
-        Něco se pokazilo a fluidd se nemůže připojit na cílovou adresu. Jste si
-        jistí že je adresa správně zadaná?
       cors_error: Zablokováno CORS politikou
       cors_note: >-
         To znamená, že bude třeba upravit konfiguraci moonrakeru. Prosím
         pročtěte si dokumentaci ohledně multi printer nastavení  <a
         href="%{url}" target="_blank">zde</a>
-    hint:
-      add_printer: Např. http://fluiddpi.local
-    msg:
-      trouble: >-
-        Nefunguje Vám něco? <a href="%{url}" target="_blank">Klikněte zde </a>
-        pro více informací.
-    tooltip:
-      endpoint_examples: >-
-        Vložte URL Vašeho API.<br />Příklad URL;<br /><blockquote>fluidd.local,
-        https://192.168.1.150</blockquote>
   endstop:
     label:
       open: OTEVŘEN
@@ -70,7 +47,6 @@ app:
       dir_name: Název adresáře
       disk_usage: Využití disku
       diskinfo: Informace o disku
-      downloaded: Staženo
       file_name: Název souboru
       transfer_rate: Přenosová rychlost
       uploaded: Nahráno
@@ -80,7 +56,6 @@ app:
     title:
       add_dir: Přidat adresář
       add_file: Přidat soubor
-      download_file: Přijímám soubor
       rename_dir: Přejmenovat adresář
       rename_file: Přejmenovat soubor
       upload_file: Nahrávám soubor | Nahrávám soubory
@@ -88,13 +63,8 @@ app:
       low_on_space: Málo místa na disku
       root_disabled: '{root} kořenový adresář není dostupný. Prosím zkontrolujte logy.'
   gcode:
-    btn:
-      load_current_file: Načíst aktuální soubor
     label:
-      current_layer_height: Současná výška vrstvy
       follow_progress: Sledovat průběh tisku
-      layer: Vrstva
-      layers: Vrstvy
       parsed: Analyzována(y)
       show_extrusions: Zobrazit extruzi
       show_moves: Zobrazit pohyby
@@ -111,7 +81,6 @@ app:
       add_dir: Přidat adresář
       add_file: Přidat soubor
       add_printer: Přidat tiskárnu
-      adjust_layout: Upravit rozložení dashboardu
       all: Vše
       calibrate: Kalibrovat
       cancel: Zrušit
@@ -120,14 +89,10 @@ app:
       config_reference: Konfigurační reference
       download: Stáhnout
       edit: Upravit
-      exit_layout: Uložit rozložení
       extrude: Extruze
-      heaters_off: Vypnout vyhřívání
       load_all: Načíst vše
-      more_information: Více informací
       pause: Pauza
       preheat: Předehřát
-      presets: Předvolby
       preview_gcode: Zobrazit Gcode
       quad_gantry_level: QGL
       reboot: Reboot
@@ -137,11 +102,8 @@ app:
       rename: Přejmenovat
       reprint: Vytisknout znovu
       reset_file: Vyčistit soubor
-      reset_layout: Resetovat rozložení
       restart_firmware: Restartovat firmware
-      restart_service: Restartovat %{service}
       restart_service_klipper: Restartovat Klipper
-      restart_service_moonraker: Restartovat Moonraker
       resume: Pokračovat
       retract: Retrakce
       save: Uložit
@@ -150,8 +112,6 @@ app:
       send: Odeslat
       set_color: Nastavit barvu
       shutdown: Vypnout
-      socket_reconnect: Připojit se znovu
-      socket_refresh: Vynutit obnovení
       upload: Nahrát
       upload_print: Nahrát a tisknout
       view: Zobrazení
@@ -237,7 +197,6 @@ app:
       error:
         arrayofnums: Pouze čísla
         exists: Již existuje
-        invalid_url: Neplatná URL
         max: Max %{max}
         min: Min %{min}
         min_or_0: Min %{min} nebo 0
@@ -271,28 +230,19 @@ app:
         status: Stav
         total_duration: Celková doba trvání
     title:
-      add_printer: Přidat tiskárnu
       bedmesh: Mesh podložky
       bedmesh_controls: Nastavení meshe podložky
       camera: Kamera | Kamery
-      config_files: Konfigurační soubory
       configure: Konfigurace
       console: Konzole
       endstops: Koncové spínače
-      fans_outputs: Větráky a výstupy
       gcode_preview: Zobrazení Gcode
       history: Historie
-      home: Domů
       jobs: Soubory
-      limits: Limity tiskárny
-      macros: Makra
-      retract: Retrakce firmware
-      runout_sensors: Runout senzory
       settings: Nastavení
       stats: Statistiky tiskárny
       system: Systém
       system_overview: Informace o systému
-      temperature: Teploty
       tool: Nástroj
       tune: Ladění
     tooltip:
@@ -300,23 +250,11 @@ app:
       reload_klipper: Obnoví konfiguraci klipperu.
       reload_restart_klipper: Obnoví konfiguraci klipperu a restartuje MCU.
       restart_klipper: Restartuje systémovou službu klipper.
-  printer:
-    state:
-      busy: Zaneprázdněn
-      complete: Kompletní
-      idle: Nečinný
-      loading: Nahrávání
-      paused: Pauza
-      printing: Tiskne
-      ready: Připraven
-      standby: Pohotovostní
   setting:
     btn:
       add_camera: Přidat kameru
-      add_thermal_preset: Přidat přednastavení
       add_user: Přidat uživatele
       reset: Resetovat
-      select_theme: Vybrat motiv
     camera_type_options:
       mjpegadaptive: MJPEG Adaptive
       mjpegstream: MJPEG Stream
@@ -327,57 +265,15 @@ app:
       camera_flip_x: Překlopit horizontálně
       camera_flip_y: Překlopit vertikálně
       camera_stream_type: Typ streamu
-      confirm_on_estop: Požadovat potvrzení při nouzovém zastavení
-      dark_mode: Tmavý režim
-      default_extrude_length: Výchozí délka extruze
-      default_extrude_speed: Výchozí rychlost extruze
-      default_toolhead_move_length: Výchozí délka pohybu nástroje
-      default_toolhead_xy_speed: Výchozí XY rychlost nástroje
-      default_toolhead_z_speed: Výchozí Z rychlost nástroje
-      draw_background: Vykreslovat pozadí
       enable: Povolit
       enable_notifications: Zapnout notifikace
-      extrusion_line_width: Šířka linky extruze
-      flip_horizontal: Překlopit horizontálně
-      flip_vertical: Překlopit vertikálně
       fps_target: Cílové FPS
-      gcode_coords: Použít souřadnice GCode
-      invert_x_control: Převrátit ovládání X
-      invert_y_control: Převrátit ovládání Y
-      invert_z_control: Převrátit ovládání Z
-      language: Jazyk rozhraní
-      move_line_width: Šírka linky pohybu
-      primary_color: Primární barva
-      printer_name: Název tiskárny
       reset: Resetovat nastavení
-      retraction_icon_size: Velikost ikony retrakce
-      show_animations: Zobrazovat animace
-      theme_preset: Komunitní přednastavení
-      thermal_preset_gcode: GCode
-      thermal_preset_name: Název přednastavení
-      z_adjust_values: Úpravy Z hodnot
-    timer_options:
-      duration: Pouze doba trvání
-      filament: Odhady filamentu
-      file: Odhady ze souboru
-      slicer: Slicer
     title:
       authentication: Authentikace
       camera: Kamera | Kamery
       gcode_preview: Zobrazení Gcode
-      general: Základní
       macros: Makra
-      theme: Téma
-      thermal_presets: Nastavení teplot
-      tool: Nástroj
-    tooltip:
-      gcode_coords: Použij pozici z GCode místo pozice nástroje na dashboardu
-  socket:
-    msg:
-      connecting: Připojuji se na moonraker...
-      no_connection: >-
-        Žádné připojení k moonrakeru. Zkontrolujte stav moonrakeru nebo jej
-        obnovte.
   system_info:
     label:
       capacity: Kapacita
