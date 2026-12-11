@@ -170,7 +170,7 @@ describe('the share sheet (frame 2.20, KAN-9365)', () => {
 
   it('says no one else yet, and closes with the button, the scrim and Escape from anywhere', async () => {
     const w = await mountSheet(full({ shares: ok([]), invites: ok([]) }))
-    expect(text(w, 'share-no-people')).toBe('No one else yet.')
+    expect(text(w, 'share-no-people')).toBe('No one else yet. People you invite appear here.')
     await w.find('[data-tid="share-close"]').trigger('click')
     await w.find('.sshare__scrim').trigger('click')
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
