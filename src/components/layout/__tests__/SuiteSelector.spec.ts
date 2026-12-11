@@ -26,7 +26,14 @@ describe('SuiteSelector', () => {
     const library = wrapper.find('[data-tid="suite-item-library"]')
     expect(library.exists()).toBe(true)
     expect(library.attributes('aria-label')).toBe('Library, opens in a new tab')
-    expect(library.find('[data-icon="external"]').exists()).toBe(true)
+    // Frame 2.1b: the external marker is the text glyph ↗, not an icon.
+    const external = library.find('.suite-menu__external')
+    expect(external.exists()).toBe(true)
+    expect(external.text()).toBe('↗')
+    expect(library.find('[data-icon="external"]').exists()).toBe(false)
+    for (const id of ['control', 'slicer', 'app']) {
+      expect(wrapper.find(`[data-tid="suite-item-${id}"] .suite-menu__external`).exists()).toBe(false)
+    }
 
     await library.trigger('click')
     expect(openSpy).toHaveBeenCalledWith('https://library.muon3d.com', '_blank', 'noopener')
