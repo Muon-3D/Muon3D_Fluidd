@@ -77,11 +77,11 @@
             small
             class="suite-menu__check"
           />
-          <frame-icon
+          <span
             v-if="product.kind === 'external'"
-            name="external"
             class="suite-menu__external"
-          />
+            aria-hidden="true"
+          >↗</span>
         </button>
         <div
           v-if="qrReady"
@@ -357,7 +357,8 @@ export default class SuiteSelector extends Vue {
 .suite-menu__heading {
   margin: 6px 10px 4px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 14px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--m3d-text-muted);
@@ -401,20 +402,22 @@ export default class SuiteSelector extends Vue {
 .suite-menu__name {
   font-size: 14px;
   font-weight: 600;
+  line-height: 18px;
 }
 
 .suite-menu__description {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 17px;
   color: var(--m3d-text-muted);
 }
 
 .suite-menu__check { color: var(--m3d-accent); }
 .suite-menu__external {
-  width: 13px;
-  height: 13px;
+  flex: none;
+  font-size: 13px;
   color: var(--m3d-text-muted);
 }
 
