@@ -16,6 +16,8 @@ import { mergePersonal, pickPersonal, systemPrefersDark, themeModeOf } from '@/s
 import { set } from 'lodash-es'
 import { isDarkFor, readAppearance, resolveAppearance, writeAppearance, type Appearance } from '@/services/settings/appearance'
 
+const LAN_PRINTERS_TIMEOUT_MS = 5000
+
 const parseLanInstances = (value: unknown): InstanceConfig[] => {
   if (typeof value !== 'object' || value == null || !('version' in value) || !('printers' in value)) return []
   const feed = value as { version: unknown; printers: unknown }
@@ -76,15 +78,21 @@ export const actions: ActionTree<ConfigState, RootState> = {
     // site, or any other host) has none, so it is never asked for there (it only logged a 404 in the console).
     // Control served by the printer, over http or on its own secure name, is unchanged.
     if (location.protocol === 'https:' && !isPrinterSecureOrigin()) return
+    // Startup awaits this optional file. Bound both the request and the body read.
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), LAN_PRINTERS_TIMEOUT_MS)
     try {
       const response = await fetch(`${import.meta.env.BASE_URL}muon/lan-printers.json`, {
-        cache: 'no-store'
+        cache: 'no-store',
+        signal: controller.signal
       })
       if (!response.ok) return
       const instances = parseLanInstances(await response.json())
       commit('setLanInstances', instances)
     } catch (error) {
       consola.debug('Local printer discovery is unavailable', error)
+    } finally {
+      clearTimeout(timer)
     }
   },
 
