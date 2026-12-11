@@ -1,6 +1,9 @@
 <template>
   <transition name="v-menu-transition">
-    <div v-if="value" class="home-card-menu">
+    <div
+      v-if="value"
+      class="home-card-menu"
+    >
       <div
         v-for="panel in panels"
         :id="panel.id"
@@ -38,7 +41,7 @@
                 :aria-disabled="row.disabled ? 'true' : undefined"
                 :aria-describedby="description(row) ? `${panel.id}-${row.id}-note` : undefined"
                 :aria-haspopup="row.id === 'connection' ? 'menu' : undefined"
-                :aria-expanded="row.id === 'connection' ? String(connectionOpen) : undefined"
+                :aria-expanded="row.id === 'connection' ? (connectionOpen ? 'true' : 'false') : undefined"
                 :aria-controls="row.id === 'connection' && connectionOpen ? connectionMenuId : undefined"
                 :aria-keyshortcuts="shortcut(row)"
                 @click="activate(row)"
@@ -55,7 +58,7 @@
                   v-if="row.id === 'connection'"
                   class="home-card-menu__hint"
                   aria-hidden="true"
-                >{{ flyoutLeft ? '‹' : '›' }}</span>
+                >{{ connectionOpen && flyoutLeft ? '‹' : '›' }}</span>
                 <kbd
                   v-else-if="row.hint && !row.disabled"
                   class="home-card-menu__hint"
@@ -141,8 +144,6 @@ export default class HomeCardMenu extends Vue {
   }
 
   mounted () {
-    this.onResize()
-    window.addEventListener('resize', this.onResize)
     this.bindOpener(this.opener)
     this.onValue(this.value)
   }
@@ -217,6 +218,8 @@ export default class HomeCardMenu extends Vue {
   onValue (open: boolean) {
     this.updateOpener()
     if (open) {
+      this.onResize()
+      window.addEventListener('resize', this.onResize)
       document.addEventListener('click', this.onOutsideClick)
       this.$nextTick(() => {
         if (this.value) this.focusAt(this.focusLast ? -1 : 0)
@@ -224,6 +227,7 @@ export default class HomeCardMenu extends Vue {
       })
     } else {
       this.connectionOpen = false
+      window.removeEventListener('resize', this.onResize)
       document.removeEventListener('click', this.onOutsideClick)
     }
   }
