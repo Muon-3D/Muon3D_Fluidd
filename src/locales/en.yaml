@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: Units
+    language: Language
+    slicer: Slicer
+    report: Send a report
+    whatsnew: What's new
   bedmesh:
     label:
       active: active
