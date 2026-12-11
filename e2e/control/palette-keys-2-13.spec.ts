@@ -79,11 +79,38 @@ test('Ctrl Enter on the Library result opens it in a new tab, here stays put', a
   await expect(page).toHaveURL(here)
 })
 
-test('the footer shows the keys and the Try hint (desktop only)', async ({ page, isMobile }) => {
-  test.skip(isMobile, 'a phone has no keyboard footer')
+test('frame 2.13 palette geometry, captions and keyboard hints', async ({ page, isMobile }) => {
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await openPalette(page, isMobile)
-  const foot = page.locator('.command-bar__foot')
+  const palette = page.getByTestId('command-bar')
+  const near = (actual: number, expected: number, label: string) => {
+    expect(Math.abs(actual - expected), `${label}: ${actual.toFixed(1)} vs storyboard ${expected}`).toBeLessThanOrEqual(2)
+  }
+
+  // Wait for the dialog's opening transform to finish before measuring its rendered boxes.
+  const top = isMobile ? 0 : 70
+  await expect.poll(async () => Math.abs((await palette.boundingBox())!.y - top)).toBeLessThanOrEqual(2)
+  near((await palette.locator('.command-bar__field').boundingBox())!.height, 54, 'input row height')
+
+  const captions = palette.locator('.command-bar__group')
+  await expect(captions.first()).toHaveText('Printers', { useInnerText: true })
+  await expect(captions.last()).toHaveText('Library ↗', { useInnerText: true })
+  const weights = await palette.locator('.command-bar__label').evaluateAll(labels =>
+    labels.map(label => getComputedStyle(label).fontWeight)
+  )
+  expect(weights.length).toBeGreaterThan(0)
+  expect([...new Set(weights)]).toEqual(['400'])
+
+  const esc = palette.getByText('Esc', { exact: true })
+  const foot = palette.locator('.command-bar__foot')
+  if (isMobile) {
+    await expect(esc).toHaveCount(0)
+    await expect(foot).toHaveCount(0)
+    return
+  }
+
+  near((await esc.boundingBox())!.height, 19, 'Esc chip height')
+  near((await foot.boundingBox())!.height, 37, 'footer height')
   await expect(foot).toContainText('move')
   await expect(foot).toContainText('open')
   await expect(foot).toContainText('new tab')
