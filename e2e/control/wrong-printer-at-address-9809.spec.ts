@@ -30,6 +30,35 @@ const where = (page: Page) => page.evaluate(() => {
 })
 
 /**
+ * What the page did, for a failure message only (KAN-9997): its errors, the requests still waiting, and its websockets. A run
+ * that is stuck on "Connecting…" says nothing about why from the store alone.
+ */
+type Report = () => string
+const watched = new WeakMap<Page, Report>()
+function watchPage (page: Page) {
+  const t0 = Date.now()
+  const at = () => `+${Date.now() - t0}ms`
+  const events: string[] = []
+  const note = (line: string) => { if (events.length < 40) events.push(`${at()} ${line.slice(0, 200)}`) }
+  const pending = new Map<unknown, { url: string, at: number }>()
+  page.on('pageerror', error => note(`pageerror ${error.message}`))
+  page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') note(`console.${message.type()} ${message.text()}`) })
+  page.on('request', request => pending.set(request, { url: `${request.method()} ${request.url()}`, at: Date.now() }))
+  page.on('requestfinished', request => pending.delete(request))
+  page.on('requestfailed', request => { pending.delete(request); note(`requestfailed ${request.url()} ${request.failure()?.errorText ?? ''}`) })
+  page.on('framenavigated', frame => { if (frame === page.mainFrame()) note(`navigated ${frame.url()}`) })
+  page.on('websocket', socket => {
+    note(`websocket open ${socket.url()}`)
+    socket.on('close', () => note(`websocket close ${socket.url()}`))
+    socket.on('socketerror', error => note(`websocket error ${socket.url()} ${error}`))
+  })
+  watched.set(page, () => {
+    const waiting = [...pending.values()].filter(r => !/\/(?:@vite|@fs)\/client|\/__vite_ping/.test(r.url)).map(r => `${Date.now() - r.at}ms ${r.url.slice(0, 120)}`)
+    return `waiting requests: ${waiting.length ? waiting.slice(0, 12).join(' | ') : 'none'}\nevents: ${events.length ? events.join(' | ') : 'none'}`
+  })
+}
+
+/**
  * For a failure message only: where the page is, with the open error and route from the e2e helper. Never throws and
  * never waits long, and a read that fails says why (a reload during the read, a stalled import) instead of being null.
  */
@@ -49,7 +78,7 @@ async function describePage (page: Page) {
   const timeout = new Promise<{ evaluateError: string }>(resolve => setTimeout(() => resolve({ evaluateError: 'no answer in 3 s' }), 3000))
   const where = await Promise.race([read, timeout])
   const text = await Promise.race([page.locator('body').innerText().catch(e => `(page text failed: ${String(e)})`), new Promise<string>(resolve => setTimeout(() => resolve('(page text: no answer in 3 s)'), 3000))])
-  return `where: ${JSON.stringify(where)}\npage: ${text.slice(0, 600)}`
+  return `where: ${JSON.stringify(where)}\n${watched.get(page)?.() ?? 'no watcher'}\npage: ${text.slice(0, 600)}`
 }
 
 /** Waits for the page to be where it should, and on a failure says where it ended (CI logs carry no trace). */
@@ -60,6 +89,7 @@ async function settle (page: Page, expected: { apiUrl: string, socketOpen: boole
 }
 
 test('a click on Newt where Smew now answers stops with a plain line; Smew, saved at the same address, still opens', async ({ page }) => {
+  watchPage(page)
   // Whoever answers at the one address. It is Smew.
   let answering = SMEW
   await page.route(`${B}/server/muon/identity`, r => r.fulfill({
@@ -121,6 +151,7 @@ for (const status of [404, 401] as const) {
     // not ours to rely on, so the answer follows the kind of request, not the order.
     // Only a fetch GET after the click can be the check (a search before it may read the printer too), and what it was
     // served is recorded: the test fails if the check never got `status`, so it cannot pass as a plain 404 test.
+    watchPage(page)
     let asked = 0
     let clicked = false
     let served: number | null = null
