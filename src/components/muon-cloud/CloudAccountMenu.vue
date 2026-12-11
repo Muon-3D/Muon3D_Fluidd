@@ -18,6 +18,7 @@
       bottom
       left
       offset-y
+      :close-on-content-click="false"
       nudge-bottom="8"
       min-width="320"
       max-width="352"
@@ -306,6 +307,7 @@
       bottom
       left
       offset-y
+      :close-on-content-click="false"
       nudge-bottom="8"
       min-width="320"
       max-width="352"

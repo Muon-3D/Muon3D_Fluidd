@@ -58,16 +58,39 @@ test.describe('2.8 the more menu, signed out', () => {
     await expect(page.getByTestId('account-keys')).toContainText('?')
   })
 
-  test('the Theme pill saves Light, and the menu shows it when opened again', async ({ page }) => {
+  test('the Theme pill changes the theme and the menu stays open on the chosen pill (KAN-9887)', async ({ page }) => {
     await visit(page)
     await visible(page, 'topbar-more').click()
-    await page.getByTestId('menu-theme-light').click()
-    // Changing the theme redraws the bar: open the menu again to read the saved choice.
-    await page.keyboard.press('Escape')
-    await expect(page.getByTestId('signed-out-menu')).toBeHidden()
+    const menu = page.getByTestId('signed-out-menu')
+    await expect(menu).toBeVisible()
+    for (const mode of ['light', 'dark', 'auto']) {
+      await page.getByTestId(`menu-theme-${mode}`).click()
+      await expect(menu).toBeVisible()
+      await expect(page.getByTestId(`menu-theme-${mode}`)).toHaveAttribute('aria-checked', 'true')
+      await expect(page.getByTestId(`menu-theme-${mode}`)).toBeFocused()
+    }
+  })
+
+  test('arrow keys on the Theme pill change the theme, keep the menu open and move focus', async ({ page }) => {
+    await visit(page)
     await visible(page, 'topbar-more').click()
+    const menu = page.getByTestId('signed-out-menu')
+    await page.getByTestId('menu-theme-light').click()
+    await page.keyboard.press('ArrowRight')
+    await expect(menu).toBeVisible()
+    await expect(page.getByTestId('menu-theme-dark')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('menu-theme-dark')).toBeFocused()
+    await page.keyboard.press('ArrowLeft')
+    await expect(menu).toBeVisible()
     await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
-    await expect(page.getByTestId('menu-theme-dark')).toHaveAttribute('aria-checked', 'false')
+    await expect(page.getByTestId('menu-theme-light')).toBeFocused()
+  })
+
+  test('another row still closes the menu', async ({ page }) => {
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    await page.getByTestId('menu-create-account').click()
+    await expect(page.getByTestId('signed-out-menu')).toBeHidden()
   })
 
   test('Create account opens the dialog on sign-up', async ({ page }) => {
