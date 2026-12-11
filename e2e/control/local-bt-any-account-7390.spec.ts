@@ -68,7 +68,7 @@ async function nearbyRoutes (page: Page, sighting: string | null) {
       await expect(row).toHaveCount(0)
       await page.getByRole('button', { name: 'More actions for Boxwood', exact: true }).click()
       await page.getByTestId('card-menu-connection').click()
-      const menu = page.getByTestId('card-menu')
+      const menu = page.getByTestId('card-connection-menu')
       for (const label of ['Connect locally', 'Connect over Bluetooth', 'Connect through Muon3D']) {
         await expect(menu.getByText(label, { exact: true })).toBeVisible()
       }

@@ -1,70 +1,77 @@
 <template>
   <transition name="v-menu-transition">
-    <div
-      v-if="value"
-      :id="menuId"
-      class="v-menu__content menuable__content__active home-card-menu"
-      role="menu"
-      :aria-label="menuLabel"
-      data-tid="card-menu"
-      @keydown.stop="onKey"
-    >
-      <div class="v-list">
-        <template v-for="row in rows">
-          <div
-            v-if="row.id === 'separator'"
-            :key="row.id"
-            class="home-card-menu__divider"
-            role="separator"
-          />
-          <div
-            v-else
-            :key="row.id"
-            role="none"
-          >
-            <button
-              type="button"
-              role="menuitem"
-              tabindex="-1"
-              class="v-list-item home-card-menu__item"
-              :class="{ 'home-card-menu__item--danger': row.danger, 'v-list-item--disabled': row.disabled }"
-              :data-action="row.id"
-              :data-tid="`card-menu-${row.id}`"
-              :aria-label="locked(row) ? text('account_needed', { action: label(row) }) : label(row)"
-              :aria-disabled="row.disabled ? 'true' : undefined"
-              :aria-describedby="description(row) ? `${menuId}-${row.id}-note` : undefined"
-              :aria-haspopup="row.id === 'connection' ? 'menu' : undefined"
-              :aria-keyshortcuts="shortcut(row)"
-              @click="activate(row)"
-            >
-              <frame-icon :name="row.icon" />
-              <span class="home-card-menu__label">{{ label(row) }}</span>
-              <frame-icon
-                v-if="locked(row)"
-                name="lock"
-                class="home-card-menu__lock"
-                data-tid="card-menu-share-lock"
-              />
-              <span
-                v-if="row.id === 'connection'"
-                class="home-card-menu__hint"
-                aria-hidden="true"
-              >›</span>
-              <kbd
-                v-else-if="row.hint && !row.disabled"
-                class="home-card-menu__hint"
-                aria-hidden="true"
-              >{{ hintText(row.hint) }}</kbd>
-            </button>
+    <div v-if="value" class="home-card-menu">
+      <div
+        v-for="panel in panels"
+        :id="panel.id"
+        :key="panel.id"
+        class="v-menu__content menuable__content__active home-card-menu__panel"
+        :class="{ 'home-card-menu__flyout': panel.flyout, 'home-card-menu__flyout--left': panel.flyout && flyoutLeft }"
+        :style="panel.flyout ? { top: flyoutTop + 'px', maxWidth: flyoutMaxWidth } : undefined"
+        role="menu"
+        :aria-label="text(panel.connection ? 'connection_actions' : 'printer_actions', { name })"
+        :data-tid="panel.connection ? 'card-connection-menu' : 'card-menu'"
+        @keydown.stop="onKey($event, panel.connection)"
+      >
+        <div class="v-list">
+          <template v-for="row in panel.rows">
             <div
-              v-if="description(row)"
-              :id="`${menuId}-${row.id}-note`"
-              class="home-card-menu__note"
+              v-if="row.id === 'separator'"
+              :key="row.id"
+              class="home-card-menu__divider"
+              role="separator"
+            />
+            <div
+              v-else
+              :key="row.id"
+              role="none"
             >
-              {{ description(row) }}
+              <button
+                type="button"
+                role="menuitem"
+                tabindex="-1"
+                class="v-list-item home-card-menu__item"
+                :class="{ 'home-card-menu__item--danger': row.danger, 'v-list-item--disabled': row.disabled }"
+                :data-action="row.id"
+                :data-tid="`card-menu-${row.id}`"
+                :aria-label="locked(row) ? text('account_needed', { action: label(row) }) : label(row)"
+                :aria-disabled="row.disabled ? 'true' : undefined"
+                :aria-describedby="description(row) ? `${panel.id}-${row.id}-note` : undefined"
+                :aria-haspopup="row.id === 'connection' ? 'menu' : undefined"
+                :aria-expanded="row.id === 'connection' ? String(connectionOpen) : undefined"
+                :aria-controls="row.id === 'connection' && connectionOpen ? connectionMenuId : undefined"
+                :aria-keyshortcuts="shortcut(row)"
+                @click="activate(row)"
+              >
+                <frame-icon :name="row.icon" />
+                <span class="home-card-menu__label">{{ label(row) }}</span>
+                <frame-icon
+                  v-if="locked(row)"
+                  name="lock"
+                  class="home-card-menu__lock"
+                  data-tid="card-menu-share-lock"
+                />
+                <span
+                  v-if="row.id === 'connection'"
+                  class="home-card-menu__hint"
+                  aria-hidden="true"
+                >{{ flyoutLeft ? '‹' : '›' }}</span>
+                <kbd
+                  v-else-if="row.hint && !row.disabled"
+                  class="home-card-menu__hint"
+                  aria-hidden="true"
+                >{{ hintText(row.hint) }}</kbd>
+              </button>
+              <div
+                v-if="description(row)"
+                :id="`${panel.id}-${row.id}-note`"
+                class="home-card-menu__note"
+              >
+                {{ description(row) }}
+              </div>
             </div>
-          </div>
-        </template>
+          </template>
+        </div>
       </div>
     </div>
   </transition>
@@ -107,30 +114,80 @@ export default class HomeCardMenu extends Vue {
   focusLast = false
   connectionOpen = false
 
-  get menuLabel () {
-    return this.text(this.connectionOpen ? 'connection_actions' : 'printer_actions', { name: this.name })
+  phone = false
+  flyoutLeft = false
+  flyoutTop = 0
+  flyoutMaxWidth = ''
+
+  get connectionMenuId () {
+    return `${this.menuId}-connection`
   }
 
-  get rows () {
-    return this.connectionOpen ? homeCardConnectionRows(this.context) : homeCardMenuRows(this.context)
+  get panels () {
+    const main = { id: this.menuId, connection: false, flyout: false, rows: homeCardMenuRows(this.context) }
+    if (!this.connectionOpen) return [main]
+    const connection = {
+      id: this.phone ? this.menuId : this.connectionMenuId,
+      connection: true,
+      flyout: !this.phone,
+      rows: homeCardConnectionRows(this.context)
+    }
+    return this.phone ? [connection] : [main, connection]
   }
 
-  get actions (): HomeCardMenuAction[] {
-    return this.rows.filter((row): row is HomeCardMenuAction => row.id !== 'separator')
-  }
-
-  menuButtons (): HTMLButtonElement[] {
-    return Array.from(this.$el.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+  menuButtons (connection: boolean): HTMLButtonElement[] {
+    const menu = connection && !this.phone ? this.connectionMenuId : this.menuId
+    return Array.from(this.$el.querySelectorAll<HTMLButtonElement>(`#${menu} [role="menuitem"]`))
   }
 
   mounted () {
+    this.onResize()
+    window.addEventListener('resize', this.onResize)
     this.bindOpener(this.opener)
     this.onValue(this.value)
   }
 
   beforeDestroy () {
+    window.removeEventListener('resize', this.onResize)
     this.bindOpener(undefined, this.opener)
     document.removeEventListener('click', this.onOutsideClick)
+  }
+
+  onResize () {
+    const phone = window.innerWidth < 600
+    const layoutChanged = this.phone !== phone
+    this.phone = phone
+    if (!this.connectionOpen) return
+    this.$nextTick(() => {
+      if (!this.value || !this.connectionOpen) return
+      this.positionFlyout()
+      if (layoutChanged) this.focusAt(0, true)
+    })
+  }
+
+  positionFlyout () {
+    if (this.phone) return
+    const bounds = this.$el.getBoundingClientRect()
+    const flyout = this.$el.querySelector<HTMLElement>(`#${this.connectionMenuId}`)
+    const trigger = this.connectionButton()
+    if (!flyout || !trigger) return
+
+    const leftSpace = bounds.left - 16
+    const rightSpace = window.innerWidth - bounds.right - 16
+    this.flyoutLeft = rightSpace < bounds.width && leftSpace > rightSpace
+    this.flyoutMaxWidth = `${this.flyoutLeft ? leftSpace : rightSpace}px`
+    this.$nextTick(() => this.positionFlyoutVertically(bounds, trigger, flyout))
+  }
+
+  positionFlyoutVertically (bounds: DOMRect, trigger: HTMLElement, flyout: HTMLElement) {
+    this.flyoutTop = Math.max(8 - bounds.top, Math.min(
+      trigger.getBoundingClientRect().top - bounds.top,
+      window.innerHeight - bounds.top - flyout.offsetHeight - 8
+    ))
+  }
+
+  connectionButton () {
+    return this.menuButtons(false).find(button => button.dataset.action === 'connection')
   }
 
   @Watch('opener')
@@ -172,7 +229,7 @@ export default class HomeCardMenu extends Vue {
   }
 
   onOutsideClick (event: MouseEvent) {
-    // Connection replaces the clicked row before the click reaches document.
+    // On phones the clicked row can be replaced before the click reaches document.
     const path = event.composedPath()
     if (!path.includes(this.$el) && !(this.opener && path.includes(this.opener))) {
       this.$emit('input', false)
@@ -200,8 +257,8 @@ export default class HomeCardMenu extends Vue {
     }
   }
 
-  focusAt (index: number) {
-    const buttons = this.menuButtons()
+  focusAt (index: number, connection = false) {
+    const buttons = this.menuButtons(connection)
     buttons[(index + buttons.length) % buttons.length]?.focus()
   }
 
@@ -239,8 +296,8 @@ export default class HomeCardMenu extends Vue {
 
   activate (row?: HomeCardMenuAction) {
     if (!row || row.disabled) return
-    if (row.id === 'connection' || row.id === 'back') {
-      this.showConnection(row.id === 'connection')
+    if (row.id === 'connection') {
+      this.showConnection(!this.connectionOpen)
       return
     }
     this.close()
@@ -251,15 +308,20 @@ export default class HomeCardMenu extends Vue {
     this.connectionOpen = open
     this.$nextTick(() => {
       if (!this.value) return
-      if (open) this.focusAt(0)
-      else this.menuButtons().find(button => button.dataset.action === 'connection')?.focus()
+      if (open) {
+        this.positionFlyout()
+        this.focusAt(0, true)
+      } else {
+        this.connectionButton()?.focus()
+      }
     })
   }
 
-  onKey (event: KeyboardEvent) {
+  onKey (event: KeyboardEvent, connection: boolean) {
     if (!this.value || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
-    const actions = this.actions
-    const current = this.menuButtons().findIndex(button => button === document.activeElement)
+    const rows = connection ? homeCardConnectionRows(this.context) : homeCardMenuRows(this.context)
+    const actions = rows.filter((row): row is HomeCardMenuAction => row.id !== 'separator')
+    const current = this.menuButtons(connection).findIndex(button => button === document.activeElement)
     const key = event.key
     const action = actions[current]
 
@@ -275,17 +337,17 @@ export default class HomeCardMenu extends Vue {
         else this.close()
         break
       case 'ArrowLeft':
-        if (!this.connectionOpen) return
+        if (!connection) return
         this.showConnection(false)
         break
-      case 'ArrowDown': this.focusAt(current + 1); break
-      case 'ArrowUp': this.focusAt(current < 0 ? -1 : current - 1); break
-      case 'Home': this.focusAt(0); break
-      case 'End': this.focusAt(actions.length - 1); break
+      case 'ArrowDown': this.focusAt(current + 1, connection); break
+      case 'ArrowUp': this.focusAt(current < 0 ? -1 : current - 1, connection); break
+      case 'Home': this.focusAt(0, connection); break
+      case 'End': this.focusAt(actions.length - 1, connection); break
       case 'Enter':
       case ' ': this.activate(action); break
       case 'ArrowRight':
-        if (action?.id === 'connection') this.activate(action)
+        if (action?.id === 'connection') this.showConnection(true)
         else return
         break
       default: {
@@ -297,7 +359,7 @@ export default class HomeCardMenu extends Vue {
           const after = current + 1
           const ordered = [...actions.slice(after), ...actions.slice(0, after)]
           const match = ordered.find(row => this.label(row).toLowerCase().startsWith(key.toLowerCase()))
-          if (match) this.focusAt(actions.indexOf(match))
+          if (match) this.focusAt(actions.indexOf(match), connection)
           else return
         } else return
       }
@@ -317,6 +379,24 @@ export default class HomeCardMenu extends Vue {
   max-width: calc(100% - 24px);
   overflow: visible;
   transform-origin: top right;
+
+  &__panel {
+    position: relative;
+    display: block;
+    width: 100%;
+    max-width: none;
+  }
+
+  &__flyout {
+    position: absolute;
+    left: calc(100% + 8px);
+    max-height: calc(100vh - 16px);
+
+    &--left {
+      right: calc(100% + 8px);
+      left: auto;
+    }
+  }
 
   &__item {
     width: 100%;

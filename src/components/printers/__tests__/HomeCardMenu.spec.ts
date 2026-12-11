@@ -178,7 +178,8 @@ describe('HomeCardMenu', () => {
     }
   })
 
-  it('opens Connection with the keyboard, keeps disabled routes inert, and returns focus on Escape', async () => {
+  it.each([{ width: 1440, flyout: true }, { width: 390, flyout: false }])('keeps Connection keyboard behavior at $width px', async ({ width, flyout }) => {
+    vi.stubGlobal('innerWidth', width)
     const wrapper = mountMenu('idle', true, true, {
       hasConnection: true,
       connectionActions: [
@@ -194,8 +195,16 @@ describe('HomeCardMenu', () => {
       expect(wrapper.find(item('connect-local')).exists()).toBe(false)
       await connection.trigger('keydown', { key: 'ArrowRight' })
       await wrapper.vm.$nextTick()
-      expect(document.activeElement).toBe(wrapper.get(item('back')).element)
-      const local = wrapper.get(item('connect-local'))
+      const submenu = wrapper.get('[data-tid="card-connection-menu"]')
+      expect(submenu.classes('home-card-menu__flyout')).toBe(flyout)
+      expect(wrapper.find('[data-tid="card-menu"]').exists()).toBe(flyout)
+      if (flyout) {
+        expect(connection.attributes('aria-expanded')).toBe('true')
+        expect(connection.attributes('aria-controls')).toBe(submenu.attributes('id'))
+      }
+      expect(wrapper.find(item('back')).exists()).toBe(false)
+      const local = submenu.get(item('connect-local'))
+      expect(document.activeElement).toBe(local.element)
       expect(local.attributes('aria-disabled')).toBe('true')
       expect(wrapper.get('#' + local.attributes('aria-describedby')).text()).toBe('Not found on this network')
       await local.trigger('click')
@@ -209,6 +218,7 @@ describe('HomeCardMenu', () => {
       expect(document.activeElement).toBe(opener)
     } finally {
       wrapper.destroy()
+      vi.unstubAllGlobals()
     }
   })
 

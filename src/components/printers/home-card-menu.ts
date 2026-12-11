@@ -18,7 +18,7 @@ export interface HomeCardMenuContext {
 
 export type HomeCardMenuActionId =
   | 'open' | 'pause' | 'resume' | 'start' | 'share' | 'rename' | 'move'
-  | 'details' | 'connection' | 'back' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
+  | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
   | 'link' | 'ask' | 'connect-local' | 'connect-cloud' | 'connect-bluetooth' | 'retry-bluetooth'
 
 export interface HomeCardMenuAction {
@@ -83,7 +83,12 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
   }
 
   rows.push({ id: 'details', icon: 'info', label: ctx.onNetwork ? 'show_on_network' : 'details' })
-  if (ctx.hasConnection || ctx.connectionActions?.length || canDisconnectBluetooth(ctx)) {
+  if (ctx.kind !== 'found' && ctx.bleLinkOpen) {
+    rows.push({ id: 'ble-disconnect', icon: 'bt', label: 'disconnect_bluetooth' })
+  }
+  const reconnect = ctx.connectionActions?.find(row => row.id === 'retry-bluetooth')
+  if (reconnect) rows.push(reconnect)
+  if (ctx.hasConnection || ctx.connectionActions?.some(row => row.id !== 'retry-bluetooth')) {
     rows.push({ id: 'connection', icon: 'wifi', label: 'connection' })
   }
 
@@ -101,18 +106,9 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
   return rows
 }
 
-function canDisconnectBluetooth (ctx: HomeCardMenuContext): boolean {
-  return ctx.kind !== 'found' && !!ctx.bleLinkOpen
-}
-
 export function homeCardConnectionRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
-  const rows: HomeCardMenuRow[] = [
-    { id: 'back', icon: 'chevronLeft', label: 'back' },
-    { id: 'separator' },
-    ...(ctx.connectionActions ?? [])
-  ]
-  if (canDisconnectBluetooth(ctx)) rows.push({ id: 'ble-disconnect', icon: 'bt', label: 'disconnect_bluetooth' })
+  const rows = ctx.connectionActions?.filter(row => row.id !== 'retry-bluetooth') ?? []
   // Details also opens the access panel. Keep that path available here for printers with no route actions.
-  if (rows.length === 2) rows.push({ id: 'details', icon: 'info', label: 'details' })
+  if (!rows.length) rows.push({ id: 'details', icon: 'info', label: 'details' })
   return rows
 }

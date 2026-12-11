@@ -153,20 +153,14 @@ describe('homeCardMenuRows', () => {
     expect(ids({ hasConnection: true }).slice(-4)).toEqual(['details', 'connection', 'separator', 'remove'])
   })
 
-  it('groups the route actions and Bluetooth disconnect inside Connection', () => {
+  it('puts Bluetooth disconnect and reconnect in the main menu after Details', () => {
     const connectLocal: HomeCardMenuAction = { id: 'connect-local', label: 'connect_local', icon: 'wifi', disabled: true }
-    const connection = { ...context, connectionActions: [connectLocal], bleLinkOpen: true }
-    expect(homeCardMenuRows(connection).map(row => row.id).slice(-4))
-      .toEqual(['details', 'connection', 'separator', 'remove'])
-    expect(homeCardConnectionRows(connection)).toEqual([
-      { id: 'back', icon: 'chevronLeft', label: 'back' },
-      { id: 'separator' },
-      connectLocal,
-      { id: 'ble-disconnect', icon: 'bt', label: 'disconnect_bluetooth' }
-    ])
-    expect(homeCardConnectionRows({ ...connection, kind: 'found' })).not.toContainEqual(
-      expect.objectContaining({ id: 'ble-disconnect' })
-    )
+    const reconnect: HomeCardMenuAction = { id: 'retry-bluetooth', label: 'retry_bluetooth', icon: 'bt' }
+    const connection = { ...context, connectionActions: [connectLocal, reconnect], bleLinkOpen: true }
+    expect(homeCardMenuRows(connection).map(row => row.id).slice(-6))
+      .toEqual(['details', 'ble-disconnect', 'retry-bluetooth', 'connection', 'separator', 'remove'])
+    expect(homeCardConnectionRows(connection)).toEqual([connectLocal])
+    expect(ids({ ...connection, kind: 'found' })).not.toContain('ble-disconnect')
   })
 })
 
@@ -202,7 +196,7 @@ describe('role gates before and after the menu reorder', () => {
         'move', 'details', 'connection', 'connect-local:disabled', 'connect-cloud', 'ble-disconnect'
       ]
       const currentAvailability = [...homeCardMenuRows(ctx), ...homeCardConnectionRows(ctx)]
-        .filter((row): row is HomeCardMenuAction => row.id !== 'separator' && row.id !== 'back')
+        .filter((row): row is HomeCardMenuAction => row.id !== 'separator')
         .map(row => row.disabled ? `${row.id}:disabled` : row.id)
       expect(currentAvailability.sort()).toEqual(oldAvailability.sort())
     }

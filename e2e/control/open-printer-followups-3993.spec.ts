@@ -48,7 +48,7 @@ async function foundTile (page: Page) {
   await expect(found).toContainText('Larch', { timeout: 30_000 })
   await found.getByRole('button', { name: /More actions/ }).click()
   await found.getByTestId('card-menu-connection').click()
-  return page.getByRole('menu')
+  return found.getByTestId('card-connection-menu')
 }
 
 test.describe('signed in', () => {
