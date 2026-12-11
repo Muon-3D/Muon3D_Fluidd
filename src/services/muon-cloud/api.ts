@@ -817,6 +817,11 @@ export const cloudApi = {
     request<{ notice: Notice }>('POST', `/v1/me/notices/${encodeURIComponent(id)}/read`),
   unlinkPrinter: (id: string) => request<{ ok: boolean }>('DELETE', `/v1/printers/${id}`),
   access: (id: string) => request<AccessHandoff>('POST', `/v1/printers/${id}/access`),
+  /**
+   * A LAN claim (v2, valid 120 s) for a printer, to post to its `/muon/session` (KAN-9775; muon-link-cloud KAN-9773).
+   * `404` not a member, `403` an agent session. Rate limited (120/min/account): ask only for a new session.
+   */
+  lanClaim: (printerId: string) => request<{ printer_id: string, version: number, role: string, claim: string, issued_at: number, expires_at: number }>('POST', `/v1/printers/${printerId}/lan-claim`, { version: 2 }),
   /** Claims the printer showing `code` on its screen. The code is the only way to link. */
   claim: (code: string) =>
     request<{ printer_id: string, name: string, state: LinkState, expires_at: number }>('POST', '/v1/links/claim', { code }),

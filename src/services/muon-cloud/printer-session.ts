@@ -1,0 +1,341 @@
+/**
+ * The printer session (KAN-9775, KAN-9771 phase 1). A printer with the muon-link gate decides what a LAN caller may do
+ * by the role in a session: signed in, Control gets a LAN claim from the account service, posts it to the printer's
+ * `POST /muon/session` and sends the answer as `X-Muon-Session` (HTTP). For the WebSocket it asks the printer for a
+ * one-shot ticket (`POST /muon/session/ws-ticket`) and puts only that on the upgrade as `muon_ticket=`.
+ * Contract: docs/LAN_GATE_CONTRACT.md in Muon-3D/muon-link PR 190.
+ *
+ * Rules that keep every other path as it is today:
+ * - Nothing is sent to a printer until a plain `GET /muon/session` (no custom headers, so no preflight) answered 200
+ *   with a JSON body that has the `gate` field. A 404, an HTML page (an old printer's nginx serves index.html), bad JSON,
+ *   an error, or a network/CORS failure means an old printer: no header, no query, the same requests as before.
+ * - A claim is asked for only when the address is bound to a printer id by an AUTHENTICATED source (setEndpointResolver:
+ *   the account service's nearby record, or a secure name whose certificate Muon issued). The printer's own answer to
+ *   /server/muon/identity is NOT one: any host on the LAN can say it is any printer, and would be handed that printer's
+ *   claim to replay.
+ * - Signed out: nothing is sent. An open printer then treats the caller as an open guest; a locked one shows discovery.
+ * - A session belongs to the account that asked for it: sign-out or another account forgets it.
+ * - The session and tickets are never logged and the session is never put in a URL.
+ */
+import { cloudApi, storedToken } from './api'
+import { currentAccount, onAccountCleared } from './account-events'
+
+type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
+
+export const SESSION_HEADER = 'X-Muon-Session'
+export const TICKET_QUERY = 'muon_ticket'
+const SESSION_PATH = '/muon/session'
+/** The probe answer is kept this long, then asked again. A reconnect asks again at once. */
+export const PROBE_TTL_MS = 5 * 60_000
+/** A probe that failed (not a clean 404) or a claim that was refused is not repeated sooner than this. */
+export const FAILURE_TTL_MS = 30_000
+/** A session is replaced this long before it expires, and in the background at this share of its life. */
+export const RENEW_BEFORE_MS = 60_000
+export const RENEW_AT = 0.8
+/** The most a request waits for a session to be minted; after that it goes without, and the mint carries on. */
+export const MINT_WAIT_MS = 2000
+const REQUEST_TIMEOUT_MS = 4000
+
+/** The gate's own error codes (contract s6). Only these are the gate speaking; anything else is Moonraker's. */
+export const GATE_ERROR_CODES: ReadonlySet<string> = new Set(['session_required', 'session_invalid', 'session_ambiguous'])
+export const isGateErrorCode = (code: unknown): boolean => typeof code === 'string' && GATE_ERROR_CODES.has(code)
+
+interface Held { token: string, expiresAt: number, account: string | null }
+
+/** Where the printer id of an address comes from: set once, by discovery.ts, from authenticated records only. */
+let resolveEndpoint: ((origin: string) => string | null | undefined) | null = null
+/** Loads that record when it is not there yet (the nearby list), once per account. */
+let loadBindings: (() => Promise<void>) | null = null
+let bindingsTried = false
+
+export function setEndpointResolver (resolver: ((origin: string) => string | null | undefined) | null, loader: (() => Promise<void>) | null = null) {
+  resolveEndpoint = resolver
+  loadBindings = loader
+}
+
+function endpointOf (origin: string): string | undefined {
+  const found = resolveEndpoint?.(origin)
+  return found ? found.toLowerCase() : undefined
+}
+
+const probes = new Map<string, { gate: boolean, until: number }>()
+const sessions = new Map<string, Held>()
+const refused = new Map<string, number>()
+const probing = new Map<string, Promise<boolean>>()
+const minting = new Map<string, Promise<string | null>>()
+const renewals = new Map<string, ReturnType<typeof setTimeout>>()
+const renewVia = new Map<string, Fetcher>()
+
+/** A v2 claim for a printer, from the account service (`POST /v1/printers/:id/lan-claim`, KAN-9773). A printer's id is its endpoint id. */
+export async function fetchLanClaim (endpointId: string): Promise<string | null> {
+  const answer = await cloudApi.lanClaim(endpointId)
+  return typeof answer?.claim === 'string' && answer.claim ? answer.claim : null
+}
+
+/**
+ * `fetch` for a LAN address as `lanFetch` (discovery.ts) sends it, without a printer session: the probe, the claim post,
+ * the ticket call. On an HTTPS page a plain-http request declares itself local (Chromium's Local Network Access).
+ */
+export function lanFetchNoSession (url: string, init: RequestInit = {}): Promise<Response> {
+  let plainHttp = false
+  try { plainHttp = new URL(url).protocol === 'http:' } catch { /* relative or unparsable: nothing added */ }
+  const local = location.protocol === 'https:' && plainHttp ? { targetAddressSpace: 'local' } : {}
+  return fetch(url, { ...init, ...local } as RequestInit)
+}
+
+export function originOf (url: string): string | null {
+  try {
+    const u = new URL(url)
+    const protocol = u.protocol === 'ws:' ? 'http:' : u.protocol === 'wss:' ? 'https:' : u.protocol
+    if (protocol !== 'http:' && protocol !== 'https:') return null
+    return `${protocol}//${u.host}`
+  } catch {
+    return null
+  }
+}
+
+function dropTimer (origin: string) {
+  const t = renewals.get(origin)
+  if (t !== undefined) clearTimeout(t)
+  renewals.delete(origin); renewVia.delete(origin)
+}
+
+/**
+ * Forgets what is known of a printer's gate and session (a reconnect, a gate close). No argument: everything, a refused
+ * claim included: that is for a sign-in change. A refused claim survives forgetting one printer, so a loop of
+ * reconnects never turns into a loop of claims.
+ */
+export function forgetPrinterSession (url?: string) {
+  if (url === undefined) {
+    probes.clear(); sessions.clear(); refused.clear(); probing.clear(); minting.clear()
+    for (const origin of [...renewals.keys()]) dropTimer(origin)
+    bindingsTried = false
+    return
+  }
+  const origin = originOf(url)
+  if (!origin) return
+  probes.delete(origin); sessions.delete(origin); probing.delete(origin); minting.delete(origin); dropTimer(origin)
+}
+
+onAccountCleared(() => forgetPrinterSession())
+
+/** For tests: forgets every session; the resolver is the caller's to set. */
+export function resetPrinterSessions () {
+  forgetPrinterSession()
+}
+
+async function timed (fetcher: Fetcher, url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  try {
+    return await fetcher(url, { ...init, signal: controller.signal, cache: 'no-store' })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+async function hasGate (origin: string, fetcher: Fetcher): Promise<boolean> {
+  const known = probes.get(origin)
+  if (known && known.until > Date.now()) return known.gate
+  let pending = probing.get(origin)
+  if (!pending) {
+    pending = (async () => {
+      let gate = false
+      let ttl = FAILURE_TTL_MS
+      try {
+        const response = await timed(fetcher, `${origin}${SESSION_PATH}`, {})
+        if (response.status === 404) { ttl = PROBE_TTL_MS } else if (response.ok) {
+          const body = await response.json().catch(() => null)
+          gate = !!body && typeof body === 'object' && 'gate' in body
+          ttl = PROBE_TTL_MS
+        }
+      } catch { /* an old printer, or one that cannot be reached now: today's requests */ }
+      probes.set(origin, { gate, until: Date.now() + ttl })
+      return gate
+    })().finally(() => probing.delete(origin))
+    probing.set(origin, pending)
+  }
+  return pending
+}
+
+function scheduleRenewal (origin: string, endpointId: string, expiresAt: number, fetcher: Fetcher) {
+  dropTimer(origin)
+  const wait = Math.max(0, (expiresAt - Date.now()) * RENEW_AT)
+  const timer = setTimeout(() => {
+    renewals.delete(origin)
+    if (!storedToken() || endpointOf(origin) !== endpointId) return
+    printerSessionFor(`${origin}/`, fetcher, true).catch(() => {})
+  }, wait)
+  ;(timer as unknown as { unref?: () => void }).unref?.()
+  renewals.set(origin, timer)
+  renewVia.set(origin, fetcher)
+}
+
+async function mint (origin: string, endpointId: string, fetcher: Fetcher): Promise<string | null> {
+  const account = currentAccount().id
+  try {
+    const claim = await fetchLanClaim(endpointId)
+    if (!claim || currentAccount().id !== account) return null
+    const response = await timed(fetcher, `${origin}${SESSION_PATH}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ claim })
+    })
+    if (!response.ok) return null
+    const body = await response.json().catch(() => null)
+    if (!body || typeof body.session !== 'string' || !body.session) return null
+    if (currentAccount().id !== account) return null
+    const expiresAt = typeof body.expires_at === 'number' ? body.expires_at * 1000 : Date.now() + 900_000
+    sessions.set(origin, { token: body.session, expiresAt, account })
+    scheduleRenewal(origin, endpointId, expiresAt, fetcher)
+    return body.session
+  } catch {
+    return null
+  }
+}
+
+function usable (held: Held | undefined, margin = 0): held is Held {
+  return !!held && held.account === currentAccount().id && held.expiresAt - margin > Date.now()
+}
+
+/** Whether a session could be had for `url` at all, with no network: its printer id is bound and someone is signed in. */
+export function mayHaveSession (url: string): boolean {
+  const origin = originOf(url)
+  return !!origin && !!endpointOf(origin) && !!storedToken()
+}
+
+/** Whether the record that binds `url` to a printer id still has to be loaded (signed in, once per account). */
+export function needsBindings (url: string): boolean {
+  const origin = originOf(url)
+  return !!origin && !!loadBindings && !bindingsTried && !endpointOf(origin) && !!storedToken()
+}
+
+async function endpointFor (origin: string): Promise<string | undefined> {
+  const known = endpointOf(origin)
+  if (known || !loadBindings || bindingsTried) return known
+  bindingsTried = true
+  try {
+    await Promise.race([loadBindings(), new Promise<void>(resolve => { setTimeout(resolve, MINT_WAIT_MS) })])
+  } catch { /* no record: no session */ }
+  return endpointOf(origin)
+}
+
+/**
+ * The session to send to the printer at `url`, or null: send nothing, exactly as before. `renew` replaces a session
+ * the printer has just refused, or one about to end.
+ */
+export async function printerSessionFor (url: string, fetcher: Fetcher, renew = false): Promise<string | null> {
+  const origin = originOf(url)
+  if (!origin || !storedToken()) return null
+  const held = sessions.get(origin)
+  if (!renew && usable(held, RENEW_BEFORE_MS)) return held.token
+  const endpointId = await endpointFor(origin)
+  if (!endpointId || !storedToken()) return null
+  if (!(await hasGate(origin, fetcher))) return null
+  if (!storedToken()) return null
+  const again = refused.get(origin)
+  if (again && again > Date.now()) return null
+  let pending = minting.get(origin)
+  if (!pending) {
+    sessions.delete(origin)
+    pending = mint(origin, endpointId, fetcher).then(token => {
+      if (token) refused.delete(origin)
+      else refused.set(origin, Date.now() + FAILURE_TTL_MS)
+      return token
+    }).finally(() => minting.delete(origin))
+    minting.set(origin, pending)
+  }
+  return pending
+}
+
+/** The session held now and still good, with no network (for the axios hook and for polls). Null when none. */
+export function heldSessionFor (url: string): string | null {
+  const origin = originOf(url)
+  const held = origin ? sessions.get(origin) : undefined
+  return usable(held) && storedToken() ? held.token : null
+}
+
+/** printerSessionFor, but a caller that cannot wait gets null at once and the mint runs on; others wait a short while. */
+async function sessionNow (url: string, fetcher: Fetcher, wait: boolean, signal?: AbortSignal | null): Promise<string | null> {
+  const held = heldSessionFor(url)
+  const origin = originOf(url)
+  if (held && origin && usable(sessions.get(origin), RENEW_BEFORE_MS)) return held
+  if (!mayHaveSession(url)) return null
+  const minted = printerSessionFor(url, fetcher)
+  if (!wait) {
+    minted.catch(() => {})
+    return held
+  }
+  const limit = new Promise<null>(resolve => {
+    setTimeout(() => resolve(null), MINT_WAIT_MS)
+    signal?.addEventListener('abort', () => resolve(null), { once: true })
+  })
+  return Promise.race([minted, limit])
+}
+
+async function gateCode (response: Response): Promise<string | null> {
+  if (response.status !== 401) return null
+  try {
+    const body = await response.clone().json()
+    return typeof body?.error === 'string' ? body.error : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * `fetcher(url, init)` with the session on it when there is one; a refused session is replaced once. `wait: false`
+ * (a discovery poll) never waits for a session to be minted: it sends what is held, and the mint runs in the background.
+ */
+export async function fetchWithSession (url: string, init: RequestInit, fetcher: Fetcher, opts: { wait?: boolean } = {}): Promise<Response> {
+  // The session endpoint itself, and requests that cannot carry a header, go as they are.
+  if (init.mode === 'no-cors' || url.includes(SESSION_PATH)) return fetcher(url, init)
+  const session = await sessionNow(url, fetcher, opts.wait !== false, init.signal)
+  if (!session) return fetcher(url, init)
+  const send = (token: string) => {
+    const headers = new Headers(init.headers)
+    headers.set(SESSION_HEADER, token)
+    return fetcher(url, { ...init, headers })
+  }
+  const response = await send(session)
+  if (await gateCode(response) !== 'session_invalid') return response
+  const origin = originOf(url)
+  if (origin) { sessions.delete(origin); dropTimer(origin) }
+  if (opts.wait === false) return response
+  const fresh = await printerSessionFor(url, fetcher, true)
+  return fresh ? send(fresh) : response
+}
+
+/**
+ * The WebSocket address for the next open. The session itself never goes in a URL: Control asks the printer for a
+ * one-shot ticket (`POST /muon/session/ws-ticket`, session in the header when there is one, none for an open guest) and
+ * puts only that ticket on the upgrade as `muon_ticket=`. A ticket is used once, so every open, reconnects included,
+ * asks for a fresh one. An old printer (no gate) or a refusal: the address unchanged.
+ */
+export async function socketUrlWithTicket (url: string, fetcher: Fetcher): Promise<string> {
+  const origin = originOf(url)
+  // Only a printer Control knows as a Muon printer can have the gate. Any other address, a plain Moonraker, opens as it
+  // always did, with no probe and no wait.
+  if (!origin || !(await endpointFor(origin)) || !(await hasGate(origin, fetcher))) return url
+  const ask = async (renew: boolean) => {
+    const session = await printerSessionFor(url, fetcher, renew)
+    const response = await timed(fetcher, `${origin}${SESSION_PATH}/ws-ticket`, {
+      method: 'POST',
+      ...(session ? { headers: { [SESSION_HEADER]: session } } : {})
+    })
+    return { response, session }
+  }
+  try {
+    let { response, session } = await ask(false)
+    if (session && await gateCode(response) === 'session_invalid') {
+      sessions.delete(origin);
+      ({ response } = await ask(true))
+    }
+    if (!response.ok) return url
+    const body = await response.json().catch(() => null)
+    if (!body || typeof body.ticket !== 'string' || !body.ticket) return url
+    return `${url}${url.includes('?') ? '&' : '?'}${TICKET_QUERY}=${encodeURIComponent(body.ticket)}`
+  } catch {
+    return url
+  }
+}
