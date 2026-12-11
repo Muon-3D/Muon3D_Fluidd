@@ -53,6 +53,11 @@ for (const theme of ['light', 'dark'] as Theme[]) {
     if (phone(page)) await route.tap()
     else await route.hover()
     await expect(page.getByRole('tooltip')).toBeVisible()
+
+    // Clicking a route icon does not open the card.
+    const before = page.url()
+    await route.click()
+    await expect(page).toHaveURL(before)
   })
 }
 

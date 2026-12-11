@@ -435,7 +435,18 @@ export default class HomeCard extends Vue {
     return cardStatePill(this.tile)
   }
 
+  /** Printers that report a percent but no time left (OctoPrint, Elegoo, the base adapter) have no timer pill: say it here. */
+  get percentSuffix () {
+    const percent = this.tile.job?.progress
+    if (!this.printing || this.secondsLeft !== null || typeof percent !== 'number' || !Number.isFinite(percent)) return ''
+    return ` · ${Math.max(0, Math.min(100, Math.round(percent)))}%`
+  }
+
   get detail () {
+    return this.baseDetail + this.percentSuffix
+  }
+
+  get baseDetail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
     if (this.offline) return this.tile.detail
     // The route is the route icons' to say; only the hotspot is told here, as it is not one of the icons.
