@@ -129,10 +129,11 @@ export default class SuiteSelector extends Vue {
     this.open = true
     this.$nextTick(() => {
       if (!this.open) return
-      this.items[index]?.focus()
+      this.items[index]?.focus({ preventScroll: true })
       const menu = this.$refs.menu as HTMLElement
 
-      // The enter transition inserts the menu with zero opacity.
+      // Measure as soon as the inserted menu is drawable. A fully transparent
+      // enter state still has to wait for the browser to update it.
       const measureVisible = () => {
         if (!this.open || menu !== this.$refs.menu) return
         if (getComputedStyle(menu).opacity === '0') {
@@ -142,7 +143,7 @@ export default class SuiteSelector extends Vue {
         const visible = performance.mark('e05:suite-menu-visible')
         performance.measure('e05:suite-menu-open', { start: start.startTime, end: visible.startTime })
       }
-      requestAnimationFrame(measureVisible)
+      measureVisible()
     })
   }
 
@@ -353,6 +354,10 @@ export default class SuiteSelector extends Vue {
   color: var(--m3d-text);
   font-family: var(--m3d-font-sans);
 }
+
+// Vuetify's enter class stays in place for two animation frames. Keep the
+// products readable on the first frame while the menu moves into position.
+.suite-switcher .suite-menu.v-menu-transition-enter { opacity: 1; }
 
 .suite-menu__heading {
   margin: 6px 10px 4px;

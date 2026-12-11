@@ -234,7 +234,13 @@ test.describe('cloud', () => {
   })
 
   test('2.1b click opens four products', async ({ page, isMobile }, info) => {
-    if (!isMobile) await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('scan-printers')).toHaveText('Scan for printers')
+    await page.evaluate(async () => {
+      // The idle prefetch can start after networkidle. Join the actual module work before timing the menu.
+      const { prefetchRoutes } = await import(/* @vite-ignore */ ['', 'src', 'services', 'startup', 'idle.ts'].join('/'))
+      await prefetchRoutes()
+      await document.fonts.ready
+    })
     await selector(page).click()
     await expect(menu(page)).toBeVisible()
     const rows = menu(page).getByRole('menuitem')

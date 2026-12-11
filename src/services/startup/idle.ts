@@ -33,7 +33,7 @@ export const NO_PREFETCH_PATHS = /^\/(?:setup|sign-in)(?:\/|$)/
  * GcodePreview and Configure are too heavy to fetch for a page the person
  * may never open.
  */
-export function prefetchRoutes (): void {
+export async function prefetchRoutes (): Promise<void> {
   if (NO_PREFETCH_PATHS.test(window.location.pathname)) return
   const pages = [
     () => import('@/views/Overview.vue'),
@@ -44,5 +44,5 @@ export function prefetchRoutes (): void {
     () => import('@/views/Maintenance.vue'),
     () => import('@/views/Tune.vue')
   ]
-  for (const load of pages) load().catch(() => {})
+  await Promise.all(pages.map(load => load().catch(() => {})))
 }
