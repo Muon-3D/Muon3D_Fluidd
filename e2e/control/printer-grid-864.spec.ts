@@ -89,7 +89,7 @@ async function attachThemeShots (page: Page, info: TestInfo, label: string, path
 }
 
 test.describe('printer grid (I-864 / KAN-9179)', () => {
-  test('renders 4:5 printer cards, hanging progress, finish clock, heat stripes and signed-out ghost card', async ({ page }) => {
+  test('renders 4:5 printer cards with no hanging progress or heat stripes, and the signed-out ghost card', async ({ page }) => {
     await usePrinter(page)
     await openPrinters(page)
 
@@ -99,7 +99,8 @@ test.describe('printer grid (I-864 / KAN-9179)', () => {
     const card = page.locator('[data-tid^="group-"] [data-tid^="printer-tile-"]').first()
     await expect(card).toBeVisible()
     await expect(card.getByTestId('card-state-pill')).toHaveText('Printing')
-    await expect(card.getByTestId('hanging-progress')).toBeVisible()
+    await expect(card.getByTestId('hanging-progress')).toHaveCount(0)
+    await expect(card.getByTestId('heat-stripes')).toHaveCount(0)
 
     // Signed out: ghost card explains remote printers appear after sign-in.
     const ghost = page.getByTestId('printer-ghost-card')

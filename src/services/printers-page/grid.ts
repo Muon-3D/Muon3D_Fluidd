@@ -25,9 +25,6 @@ export interface FinishClockData {
 /** Printers with <= 30 min left count as finishing soon when multiple prints run. */
 export const FINISHING_SOON_SEC = 30 * 60
 
-export const NOZZLE_HEAT_MAX = 300
-export const PLATE_HEAT_MAX = 120
-
 /** "14 min" or "2 h 5 min", used by the top strip and finish-clock tooltip. */
 export function formatFinishMinutes (seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60))
@@ -175,12 +172,6 @@ export function cardStatePill (tile: PrinterTile, nowMs: number = Date.now()): {
 export function unreachablePill (tile: PrinterTile, reportedAtMs?: number | null, nowMs: number = Date.now()): { label: string, tone: TileTone } {
   const seen = reportedAtMs ? formatLastSeen(reportedAtMs / 1000, nowMs) : null
   return { label: seen ? `Offline · ${seen}` : 'Not reachable', tone: 'off' }
-}
-
-/** Normalised 0..1 heat fraction for a 3 px heat stripe (0 when cold/unknown). */
-export function heatFraction (temp: number | null | undefined, maxTemp: number): number {
-  if (typeof temp !== 'number' || !Number.isFinite(temp) || temp <= 0) return 0
-  return Math.max(0.04, Math.min(1, temp / maxTemp))
 }
 
 /** Finish-clock ring readout when a print's time remaining is known. */

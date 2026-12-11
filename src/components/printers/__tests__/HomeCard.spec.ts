@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { shallowMount } from '@vue/test-utils'
 import * as routeChoice from '@/services/muon-cloud/route-choice'
-import { homeCardActions } from '../HomeCard.vue'
+import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import { homeCardMenuRows, type HomeCardMenuAction } from '../home-card-menu'
 import type { PrinterTile, TileState } from '@/services/printers-page/model'
 
@@ -71,5 +72,33 @@ describe('home card Details, Connection and Share', () => {
     const view = { openAccess } as unknown as Parameters<typeof homeCardActions.activate>[0]
     await homeCardActions.activate(view, printer, { id: 'details' })
     expect(openAccess).toHaveBeenCalledWith(printer.entry)
+  })
+})
+
+describe('home card detail line while printing', () => {
+  const job = (over: Record<string, unknown>) => ({ file: 'Cable_clips.gcode', progress: 42, secondsLeft: null, layer: null, layers: null, nozzle: null, bed: null, ...over })
+  const detail = (state: TileState, jobOver: Record<string, unknown> | null) => {
+    const printer = { ...tile(state), job: jobOver ? job(jobOver) : null } as PrinterTile
+    const wrapper = shallowMount(HomeCard, {
+      propsData: {
+        tile: printer,
+        facts: { signedIn: false },
+        menuContext: { kind: 'own', state: 'printing', signedIn: false },
+        href: '/boxwood'
+      },
+      stubs: { 'printer-still': true, 'timer-pill': true, 'route-icons': true, 'tone-pill': true, 'home-card-menu': true, 'v-progress-circular': true }
+    })
+    return wrapper.find('[data-tid="card-detail"]').text()
+  }
+
+  it('shows the percent when a print has a percent but no time left', () => {
+    expect(detail('printing', {})).toContain('42%')
+    expect(detail('paused', {})).toContain('42%')
+    expect(detail('printing', { progress: 0 })).toContain('0%')
+  })
+
+  it('leaves the percent to the timer pill when the time left is known, and says nothing when not printing', () => {
+    expect(detail('printing', { secondsLeft: 600 })).not.toContain('%')
+    expect(detail('ready', {})).not.toContain('%')
   })
 })

@@ -8,11 +8,8 @@ import {
   unreachablePill,
   finishClockData,
   formatLastSeen,
-  heatFraction,
   matchesStatusFilter,
-  NOZZLE_HEAT_MAX,
   parseViewQuery,
-  PLATE_HEAT_MAX,
   stripCandidateTiles,
   viewToQuery
 } from '../grid'
@@ -187,13 +184,7 @@ describe('card helpers and view query parsing', () => {
     expect(cardStatePill(makeTile('er', 'Workshop M1', 'error'))).toEqual({ label: 'Needs attention', tone: 'err' })
   })
 
-  it('computes heat stripe fractions and finish clock data', () => {
-    expect(heatFraction(null, NOZZLE_HEAT_MAX)).toBe(0)
-    expect(heatFraction(0, PLATE_HEAT_MAX)).toBe(0)
-    expect(heatFraction(210, NOZZLE_HEAT_MAX)).toBeCloseTo(0.7, 2)
-    expect(heatFraction(60, PLATE_HEAT_MAX)).toBeCloseTo(0.5, 2)
-    expect(heatFraction(400, NOZZLE_HEAT_MAX)).toBe(1)
-
+  it('computes finish clock data', () => {
     expect(finishClockData(null)).toBeNull()
     expect(finishClockData({ file: 'a.gcode', progress: 64, secondsLeft: 14 * 60, layer: null, layers: null, nozzle: 215, bed: 60 })).toEqual({
       label: '14m',
@@ -236,7 +227,7 @@ describe('PrintersStatusStrip component', () => {
 })
 
 describe('PrinterTileCard §1.6 card elements', () => {
-  it('renders hanging progress, finish clock, heat stripes and hover quick actions while printing', async () => {
+  it('renders the finish clock and hover quick actions, with no hanging progress or heat stripes, while printing', async () => {
     const tile = makeTile('p1', 'Workshop M1', 'printing', {
       job: { file: 'Cable_clips.gcode', progress: 64, secondsLeft: 14 * 60, layer: 100, layers: 160, nozzle: 215, bed: 60 },
       temps: { nozzle: 215, bed: 60 }
@@ -245,12 +236,11 @@ describe('PrinterTileCard §1.6 card elements', () => {
       propsData: { tile, variant: 'card' },
       stubs: { 'v-progress-circular': true, 'frame-icon': true, 'v-menu': true, 'v-list': true, 'v-list-item': true }
     })
-    expect(w.find('[data-tid="hanging-progress"]').text()).toContain('64%')
+    expect(w.find('[data-tid="hanging-progress"]').exists()).toBe(false)
+    expect(w.find('[data-tid="heat-stripes"]').exists()).toBe(false)
     expect(w.find('[data-tid="finish-clock"]').text()).toContain('14m')
     expect(w.find('[data-tid="card-state-pill"]').text()).toBe('Printing')
     expect(w.find('[data-tid="card-detail"]').text()).toContain('Cable_clips.gcode')
-    expect(w.find('[data-tid="heat-readout"]').text()).toContain('Nozzle 215°C')
-    expect(w.find('[data-tid="heat-readout"]').text()).toContain('Plate 60°C')
 
     await w.find('[data-tid="card-action-open"]').trigger('click')
     expect(w.emitted('open')).toHaveLength(1)
