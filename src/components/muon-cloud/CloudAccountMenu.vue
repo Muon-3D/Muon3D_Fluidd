@@ -335,7 +335,10 @@
           @sign-in="menu = false; openDialog('sign-in')"
           @sign-up="menu = false; openDialog('sign-up')"
         />
-        <account-menu-sections @keys="openKeys" />
+        <account-menu-sections
+          @keys="openKeys"
+          @close="menu = false"
+        />
       </div>
     </v-menu>
     <user-password-dialog

@@ -93,6 +93,35 @@ test.describe('2.8 the more menu, signed out', () => {
     await expect(page.getByTestId('signed-out-menu')).toBeHidden()
   })
 
+  test('the chosen theme is still ticked after closing and reopening the menu', async ({ page }) => {
+    await visit(page)
+    await visible(page, 'topbar-more').click()
+    await page.getByTestId('menu-theme-light').click()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('signed-out-menu')).toBeHidden()
+    await visible(page, 'topbar-more').click()
+    await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
+  })
+
+  for (const how of ['click', 'Enter'] as const) {
+    for (const [tid, label] of [['menu-help', 'Help centre'], ['menu-library', 'Library']] as const) {
+      test(`${label} opens a new tab and closes the menu (${how})`, async ({ page }) => {
+        await visit(page)
+        await visible(page, 'topbar-more').click()
+        const menu = page.getByTestId('signed-out-menu')
+        await expect(menu).toBeVisible()
+        const popup = page.context().waitForEvent('page')
+        if (how === 'click') await page.getByTestId(tid).click()
+        else {
+          await page.getByTestId(tid).focus()
+          await page.keyboard.press('Enter')
+        }
+        await (await popup).close()
+        await expect(menu).toBeHidden()
+      })
+    }
+  }
+
   test('Create account opens the dialog on sign-up', async ({ page }) => {
     await visit(page)
     await visible(page, 'topbar-more').click()
@@ -147,6 +176,14 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(menu.getByTestId('account-sign-out')).toHaveText(/^\s*Sign out\s*$/)
     await expect(menu.getByTestId('account-forget-device')).toContainText('Sign out and forget this device')
     await expect(page.getByTestId('account-library')).toHaveCount(0)
+  })
+
+  test('Manage your MUON3D account opens a new tab and closes the menu', async ({ page }) => {
+    await openMenu(page)
+    const popup = page.context().waitForEvent('page')
+    await page.getByTestId('account-open').click()
+    await (await popup).close()
+    await expect(page.getByTestId('account-card')).toBeHidden()
   })
 
   test('an admin sees Admin and Fleet, and no Observability row (no URL yet)', async ({ page, account }) => {
