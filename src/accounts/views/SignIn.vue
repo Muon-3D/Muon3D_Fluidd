@@ -347,7 +347,7 @@ import LinkSentScreen from '../components/screens/LinkSentScreen.vue'
 import OrDivider from '../components/OrDivider.vue'
 import ProviderGrid from '../components/ProviderGrid.vue'
 import TwoStepScreen, { signInFocus } from '../components/screens/TwoStepScreen.vue'
-import { ApiProblem, apiFetch } from '../services/api'
+import { ApiProblem, apiFetch, clearTokensNow } from '../services/api'
 import { getClient } from '../services/clients'
 import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
@@ -418,6 +418,8 @@ export default defineComponent({
     TwoStepScreen
   },
   setup () {
+    // A new sign-in is a new person until the console says otherwise: the last one's account tokens go (KAN-9877).
+    clearTokensNow()
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
     const hooks = inject(signInHooks, {})

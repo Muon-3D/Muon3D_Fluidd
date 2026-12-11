@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { homeCardMenuRows, type HomeCardMenuContext } from '../home-card-menu'
+import { canControlCloud, cloudControlBlocked, homeCardMenuRows, type HomeCardMenuContext } from '../home-card-menu'
 
 const context: HomeCardMenuContext = { kind: 'own', state: 'printing', signedIn: true }
 const rowsFor = (overrides: Partial<HomeCardMenuContext> = {}) => homeCardMenuRows({ ...context, ...overrides })
@@ -18,6 +18,60 @@ const printActions = [
   ['idle', { id: 'start', icon: 'play', label: 'Start a print…', hint: 'S' }],
   ['offline', { id: 'start', icon: 'play', label: 'Start', disabled: true }]
 ] as const
+
+describe('the card menu control gate is an allow-list for cloud entries (KAN-9761, KAN-9770)', () => {
+  const blocked = (role: string | null | undefined) => cloudControlBlocked({ role })
+
+  it.each([
+    ['viewer', 'viewer'], ['member', 'member'], ['undefined', undefined], ['null', null], ['empty', ''],
+    ['admin', 'admin'], ['random', 'random'], ['wrong case', 'Operator'], ['wrong case owner', 'OWNER']
+  ] as const)('has no Pause or Resume on a cloud entry whose role is %s, and keeps Open, Move and Details', (_name, role) => {
+    expect(blocked(role)).toBe(true)
+    for (const kind of ['shared', 'own'] as const) {
+      for (const state of ['printing', 'paused'] as const) {
+        const got = ids({ kind, state, controlBlocked: blocked(role) })
+        for (const id of ['pause', 'resume', 'stop']) expect(got).not.toContain(id)
+        expect(got).toEqual(expect.arrayContaining(['open', 'move', 'details']))
+      }
+    }
+  })
+
+  it.each([['operator'], ['owner']] as const)('keeps Pause and Resume for a cloud role of %s', role => {
+    expect(blocked(role)).toBe(false)
+    for (const kind of ['shared', 'own'] as const) {
+      expect(ids({ kind, state: 'printing', controlBlocked: blocked(role) })).toContain('pause')
+      expect(ids({ kind, state: 'paused', controlBlocked: blocked(role) })).toContain('resume')
+    }
+  })
+
+  it('never blocks a LAN-only entry (no cloud record), in any state', () => {
+    expect(cloudControlBlocked(null)).toBe(false)
+    expect(cloudControlBlocked(undefined)).toBe(false)
+    for (const state of ['printing', 'paused', 'idle', 'offline'] as const) {
+      const got = ids({ kind: 'own', state, controlBlocked: cloudControlBlocked(undefined) })
+      expect(got).toContain(printActions.find(([s]) => s === state)![1].id)
+    }
+  })
+
+  it('does not hide Start on a blocked cloud entry that is not printing', () => {
+    expect(ids({ kind: 'shared', state: 'idle', controlBlocked: true })).toContain('start')
+  })
+
+  it('leaves a Bluetooth-only entry as it was: a disabled Start', () => {
+    for (const state of ['printing', 'paused', 'idle'] as const) {
+      const rows = rowsFor({ kind: 'bt-only', state, controlBlocked: cloudControlBlocked(undefined) })
+      expect(rows).toContainEqual({ id: 'start', icon: 'play', label: 'Start a print…', disabled: true, hint: 'Over Bluetooth, start a stored job from its page' })
+    }
+  })
+
+  it('reads the role: only operator and owner may control', () => {
+    expect(canControlCloud({ role: 'operator' })).toBe(true)
+    expect(canControlCloud({ role: 'owner' })).toBe(true)
+    for (const role of ['viewer', 'member', '', 'admin', undefined, null]) expect(canControlCloud({ role })).toBe(false)
+    expect(canControlCloud({})).toBe(false)
+    expect(canControlCloud(null)).toBe(false)
+  })
+})
 
 describe('homeCardMenuRows', () => {
   it.each(printActions)('lists the full own %s menu', (state, action) => {

@@ -29,6 +29,15 @@
       </p>
     </ACard>
 
+    <p
+      v-if="loadError"
+      class="prv-copy prv-span-12"
+      role="alert"
+      data-tid="privacy-load-error"
+    >
+      We couldn't load this page. Sign in again to continue.
+    </p>
+
     <ACard
       title="Product updates by email"
       class="prv-span-6"
@@ -169,6 +178,7 @@ export default defineComponent({
   setup () {
     const page = useAccountPage()
     const prefs = ref<AccountPreferences | null>(null)
+    const loadError = ref(false)
     const exportsList = ref<AccountExportItem[]>([])
     const savingKey = ref('')
     const requestingExport = ref(false)
@@ -201,7 +211,11 @@ export default defineComponent({
 
     async function load () {
       const [p, ex] = await Promise.all([
-        accountsApi.preferences().catch(err => (isUnauthorized(err) ? (redirectToSignIn(), null) : null)),
+        accountsApi.preferences().catch(err => {
+          // Sent to sign-in, or refused a second trip within a minute: then say so, never a silent blank.
+          if (isUnauthorized(err) && !redirectToSignIn()) loadError.value = true
+          return null
+        }),
         accountsApi.exports().catch(() => [])
       ])
       prefs.value = p
@@ -267,6 +281,7 @@ export default defineComponent({
     return {
       page,
       prefs,
+      loadError,
       savingKey,
       autoReportsSupported,
       autoReportsValue,

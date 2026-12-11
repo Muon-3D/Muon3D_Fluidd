@@ -18,6 +18,21 @@ const routes: RouteConfig[] = [
   // After POST /logout the console sends the browser to `/` (its safe default); land on sign-in, not NotFound.
   { path: '/', redirect: '/signin' },
   { path: '/signin', name: 'SignIn', component: () => import('./views/SignIn.vue') },
+  // KAN-9877: where `/authorize` returns the account pages' own OAuth sign-in (client `accounts`). Never under /oauth/: nginx sends that to the console.
+  {
+    path: '/auth/callback',
+    // Synchronously, before the page's chunk is fetched or anything is rendered: what the address carries (`code`, `state`, `error`)
+    // is kept on the route and taken off the address. The page switches the referrer off (this file is in the first-paint bundle).
+    // The router writes the full path back to the address once it settles, so the guard redirects to the bare path too.
+    beforeEnter: (to, _from, next) => {
+      const q = location.search
+      if (!q) return next()
+      to.meta!.q = q
+      history.replaceState(history.state, '', to.path)
+      next({ path: to.path, replace: true })
+    },
+    component: () => import('./views/AuthCallback.vue')
+  },
   { path: '/signin/finish', name: 'SignInFinish', component: () => import('./views/SignInFinish.vue') },
   // KAN-9601: the mailed link (`#token=`) and the six-digit code both land here.
   { path: '/reset-password', component: () => import('./views/ResetPassword.vue') },

@@ -146,7 +146,7 @@ import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
-import type { HomeCardMenuAction, HomeCardMenuActionId, HomeCardMenuContext } from './home-card-menu'
+import { cloudControlBlocked, type HomeCardMenuAction, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
@@ -204,6 +204,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     onNetwork: facts.onThisNetwork,
     hasConnection: true,
     bleLinkOpen: facts.bluetoothLinkUp,
+    controlBlocked: cloudControlBlocked(entry.cloud),
     canLeave: !!entry.cloud && 'share_id' in entry.cloud && !!entry.cloud.share_id,
     canSave: entry.row?.action === 'open'
   }

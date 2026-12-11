@@ -1,0 +1,50 @@
+name: CI lane (advisory)
+
+# KAN-10047. Classifies the change into lane L0 / L1 / L2 and REPORTS it.
+# It gates nothing: no other workflow needs it, it must not be made a required
+# check, and the classifier reports L2 (never fails the job) on any error.
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - master
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches:
+      - develop
+
+permissions:
+  contents: read
+
+# Own group: never cancels or re-triggers another workflow's runs.
+concurrency:
+  group: ci-lane-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lane:
+    name: Classify lane
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      lane: ${{ steps.classify.outputs.lane }}
+      fail_safe: ${{ steps.classify.outputs.fail_safe }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed files
+        id: classify
+        continue-on-error: true
+        env:
+          BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          LABELS_JSON: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          # Any failure of the classifier itself is reported as L2.
+          node ci/classify.mjs --base "$BASE_SHA" --head HEAD --labels "$LABELS_JSON" --github \
+            || { echo "lane=L2" >> "$GITHUB_OUTPUT"; echo "fail_safe=true" >> "$GITHUB_OUTPUT"; echo "Classifier failed: reporting L2 (advisory)" >> "$GITHUB_STEP_SUMMARY"; }
+          exit 0

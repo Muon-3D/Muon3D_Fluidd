@@ -599,7 +599,7 @@ export default defineComponent({
         identities.value = idents
         providers.value = provs
       } catch (err) {
-        if (isUnauthorized(err)) return redirectToSignIn()
+        if (isUnauthorized(err) && redirectToSignIn()) return
         loadError.value = true
       }
     }
@@ -661,7 +661,7 @@ export default defineComponent({
         const res = await page.withReauth(reauth => accountsApi.removePasskey(target.id, reauth), 'Confirm it’s you to remove this passkey.')
         if (!res) return
         removeTarget.value = null
-        if (res.signed_out) return redirectToSignIn()
+        if (res.signed_out && redirectToSignIn()) return
         showToast({ kind: 'success', text: 'Passkey removed.' })
         await Promise.all([load(), page.refreshMe()])
       } catch (err) {
