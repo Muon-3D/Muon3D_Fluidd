@@ -2,7 +2,7 @@
  * @vitest-environment-options { "url": "https://control.muon3d.com/" }
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { base64url, challengeFor, newState, newVerifier } from '../pkce'
+import { base64url, challengeFor, newState, newVerifier } from '@/services/oauth/pkce'
 import {
   authorizeUrl,
   centralLoginEnabled,
