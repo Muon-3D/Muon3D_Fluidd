@@ -81,12 +81,11 @@ test('Connect opens the printer and closes the popup', async ({ page }) => {
   nearby.state.found = true
   await open(page)
   await expect(page.getByTestId('find-connect')).toBeVisible({ timeout: 30_000 })
-  const printerCalls = () => nearby.requests.filter(r => !r.endsWith('/server/muon/identity'))
-  const before = printerCalls().length
+  expect(new URL(page.url()).pathname).toBe('/')
   await page.getByTestId('find-connect').click()
   await expect(popup(page)).toHaveCount(0)
-  // The printer itself is asked for its Moonraker after the click: a background identity probe does not count.
-  await expect.poll(() => printerCalls().length).toBeGreaterThan(before)
+  // Only Connect moves the page off the printers list to the printer's own page (background probes never do).
+  await expect(page).toHaveURL(url => url.pathname !== '/', { timeout: 30_000 })
 })
 
 test('Esc closes it, and Tab stays inside it', async ({ page }) => {
