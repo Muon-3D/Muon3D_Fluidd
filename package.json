@@ -21,7 +21,7 @@
     "lint:fix": "eslint --ext .ts,.js,.vue ./src --fix",
     "bootstrap": "husky",
     "copy:host:config": "shx cp -f ./server/config.json ./dist/config.json",
-    "i18n-extract": "vue-i18n-extract use-config",
+    "i18n-extract": "node scripts/i18n-extract.cjs",
     "release": "standard-version",
     "release:major": "npm run release -- --release-as major",
     "release:minor": "npm run release -- --release-as minor",
