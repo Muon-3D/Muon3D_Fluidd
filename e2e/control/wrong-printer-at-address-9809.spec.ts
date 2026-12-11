@@ -17,9 +17,23 @@ const NEWT = { id: '78c8d690'.repeat(8), name: 'Newt EAD9' }
 const SMEW = { id: '9f8e7d6c'.repeat(8), name: 'Smew 9F8E' }
 const DIFFERENT = /This address now reaches a different printer/
 
+/**
+ * Where the page is. The address and the socket are read from the page's own store, with no module import: the import of
+ * the e2e helper (routeActions.ts) from inside the page failed for 15 s before the click on CI (`where: null`, KAN-9809,
+ * develop run 48691461551, #770, #771) while the app itself was drawn and connected, and it is not what these tests are
+ * about. The helper only adds detail for a failure message; if it cannot load, why is said, never swallowed.
+ */
 const where = (page: Page) => page.evaluate(async () => {
-  const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
-  return m.where()
+  const vm = (document.querySelector('.v-application') as unknown as { __vue__?: { $store?: { state: { config: { apiUrl: string }, socket: { open: boolean } } } } } | null)?.__vue__
+  const state = vm?.$store?.state
+  const base = state ? { apiUrl: state.config.apiUrl, socketOpen: !!state.socket.open } : { apiUrl: null, socketOpen: false, noStore: true }
+  try {
+    const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+    const { error, switching, mode } = m.where()
+    return { ...base, error, switching, mode }
+  } catch (e) {
+    return { ...base, helperError: String(e) }
+  }
 })
 
 /** Waits for the page to be where it should, and on a failure says where it ended (CI logs carry no trace). */
