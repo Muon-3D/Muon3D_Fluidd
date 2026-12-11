@@ -19,7 +19,7 @@ import LibraryPageMixin from '@/mixins/library-page'
 beforeEach(() => {
   vi.clearAllMocks()
   resetLibrary('fixture')
-  Object.assign(libraryState, { checked: true, promiseVersion: '2026-10-13' })
+  Object.assign(libraryState, { checked: true, promiseVersion: '2026-12-10' })
 })
 
 describe('Library consent surfaces', () => {
@@ -27,7 +27,7 @@ describe('Library consent surfaces', () => {
     const wrapper = mount(LibrarySettings, { stubs: { 'frame-icon': true, 'cloud-account-dialog': true } })
     expect(wrapper.findAll('.lib-set__promise li').wrappers.map(line => line.text())).toEqual(PROFILE_PROMISE)
     await wrapper.find('[data-tid="library-turn-on"]').trigger('click')
-    expect(turnLibraryOn).toHaveBeenCalledWith('2026-10-13')
+    expect(turnLibraryOn).toHaveBeenCalledWith('2026-12-10')
     wrapper.destroy()
   })
 
@@ -41,10 +41,10 @@ describe('Library consent surfaces', () => {
 
   it('confirms the exact current text on the Library page before sending consent', async () => {
     const confirm = vi.fn(async (message: string) => Boolean(message))
-    const page = { promise: { version: '2026-10-13', summary: `Keep your models in your account. ${PROFILE_PROMISE.join(' ')}` }, $confirm: confirm, act: (action: () => Promise<void>) => action() }
+    const page = { promise: { version: '2026-12-10', summary: `Keep your models in your account. ${PROFILE_PROMISE.join(' ')}` }, $confirm: confirm, act: (action: () => Promise<void>) => action() }
     await (LibraryPageMixin as any).options.methods.turnOn.call(page)
     expect(confirm.mock.calls[0][0]).toBe(page.promise.summary)
-    expect(turnLibraryOn).toHaveBeenCalledWith('2026-10-13')
+    expect(turnLibraryOn).toHaveBeenCalledWith('2026-12-10')
   })
 
   it('opens no confirmation on the Library page for an unknown version', async () => {
