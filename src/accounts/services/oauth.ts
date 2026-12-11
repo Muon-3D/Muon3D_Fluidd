@@ -12,15 +12,13 @@
 import { buildAuthorizeUrl } from '@/services/oauth/url'
 import { challengeFor, newState, newVerifier } from '@/services/oauth/pkce'
 import { ApiOffline, ApiProblem, apiFetch } from './api'
-import { ACCOUNTS_CLIENT_ID, CALLBACK_PATH, TRIP_KEY, dropCallbackReferrer, holdCallbackReferrer, mayTripToSignIn, session } from './oauth-trip'
+import { ACCOUNTS_CLIENT_ID, CALLBACK_PATH, REFRESH_KEY, TOKEN_KEY, TRIP_KEY, clearGeneration, clearTokensNow, dropCallbackReferrer, holdCallbackReferrer, mayTripToSignIn, memory, session } from './oauth-trip'
 
 export { ACCOUNTS_CLIENT_ID, CALLBACK_PATH, dropCallbackReferrer, holdCallbackReferrer, mayTripToSignIn }
 /** What the account pages need: every `/v1/me*` route, and printers with their shares and invites. */
 export const ACCOUNTS_SCOPE = 'account printers:read printers:write'
 
 /** Never `muon.cloud.*`: those are Control's names, and this origin's tokens are not Control's. */
-const TOKEN_KEY = 'muon.accounts.token'
-const REFRESH_KEY = 'muon.accounts.refresh'
 const PENDING_KEY = 'muon.accounts.authorize'
 
 // Tokens this origin once kept under Control's names are not read and are deleted.
@@ -28,8 +26,6 @@ try {
   window.localStorage.removeItem('muon.cloud.token')
   window.localStorage.removeItem('muon.cloud.refresh')
 } catch { /* no storage */ }
-
-const memory = new Map<string, string>()
 
 /**
  * The only `iss` a return may carry: the console sends one issuer for every client, control.muon3d.com today and
@@ -73,12 +69,7 @@ export function callbackUri (origin: string = window.location.origin): string {
 }
 
 /** Drops the tokens (sign-out, or a refresh the console refused). */
-export function clearAccountTokens () {
-  write(TOKEN_KEY, null)
-  write(REFRESH_KEY, null)
-  memory.delete(TOKEN_KEY)
-  memory.delete(REFRESH_KEY)
-}
+export const clearAccountTokens = clearTokensNow
 
 function storeTokens (access: string, refresh: string | null) {
   write(TOKEN_KEY, access)
@@ -129,9 +120,12 @@ async function refresh (): Promise<string | null> {
   return withRefreshLock(async () => {
     const current = read(REFRESH_KEY)
     if (current !== token) return current ? read(TOKEN_KEY) : null
+    const generation = clearGeneration()
     const answer = await postToken({ grant_type: 'refresh_token', refresh_token: token, client_id: ACCOUNTS_CLIENT_ID })
+    // A clear (sign-out, a new sign-in) while this was in flight wins: the old pair is not written back.
+    if (generation !== clearGeneration() || read(REFRESH_KEY) !== token) return null
     if (!answer) {
-      if (read(REFRESH_KEY) === token) clearAccountTokens()
+      clearAccountTokens()
       return null
     }
     storeTokens(answer.access_token, answer.refresh_token ?? null)
@@ -245,7 +239,8 @@ export async function endClientSession (): Promise<void> {
   try {
     const call = (bearer: string) => apiFetch('/v1/auth/sign-out', { method: 'POST', bearer })
     const run = async () => {
-      let token = read(TOKEN_KEY)
+      // Only a refresh token left: renew first, as for an expired one.
+      let token = read(TOKEN_KEY) ?? await refresh()
       if (!token) return
       try {
         await call(token)

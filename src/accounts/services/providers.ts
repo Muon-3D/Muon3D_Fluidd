@@ -1,4 +1,5 @@
 import { apiFetch } from './api'
+import { clearTokensNow } from './oauth-trip'
 
 export const providerNames = {
   google: 'Google',
@@ -45,6 +46,8 @@ interface StartOptions {
 }
 
 export function startProvider (id: ProviderId, intent: ProviderIntent, { returnTo, loginHint }: StartOptions = {}): void {
+  // A provider sign-in is a new sign-in: the last person's account tokens go first, with no dependence on the lazy OAuth chunk (KAN-9877).
+  clearTokensNow()
   const query = new URLSearchParams({ intent })
   // The console also validates the client against its registered clients.
   if (returnTo?.startsWith('/authorize?') && new URLSearchParams(returnTo.slice(11)).get('client_id')) {

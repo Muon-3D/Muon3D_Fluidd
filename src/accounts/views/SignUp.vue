@@ -192,6 +192,7 @@
 import type { Dictionary } from 'vue-router/types/router'
 import { computed, defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import AuthButton from '../components/AuthButton.vue'
+import { clearTokensNow } from '../services/oauth-trip'
 import AuthField from '../components/AuthField.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import Countdown from '../components/Countdown.vue'
@@ -225,7 +226,7 @@ export default defineComponent({
   },
   setup () {
     // A new sign-in is a new person until the console says otherwise: the last one's account tokens go (KAN-9877).
-    import('../services/oauth').then(m => m.clearAccountTokens()).catch(() => {})
+    clearTokensNow()
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
     const returnTo = parseReturn(query)

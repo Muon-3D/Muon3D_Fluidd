@@ -221,11 +221,15 @@ export function redirectToSignIn (go: (url: string) => void = url => window.loca
   return true
 }
 
-/** Calls that never carry the account token: the console refuses a client token on the last two, the first is anonymous. */
-const COOKIE_ONLY = /^\/v1\/(?:client-events|handoff|printers\/[^/?]+\/access)(?:[?#]|$)/
+/**
+ * Where the account token goes (an allow-list): the account, its printers, the config and this client's sign-out. Not
+ * `/v1/printers/:id/access` (the console refuses a client token there), not `/v1/handoff`, not `/v1/client-events`
+ * (anonymous): those go with the cookie only.
+ */
+const BEARER = /^\/v1\/(?:me|config|auth\/sign-out|printers(?!\/[^/?]+\/access(?:[?#]|$)))(?:[/?#]|$)/
 
 function req<T> (method: string, path: string, body?: unknown): Promise<T> {
-  if (COOKIE_ONLY.test(path)) return apiFetch<T>(path, { method, body })
+  if (!BEARER.test(path)) return apiFetch<T>(path, { method, body })
   // The OAuth code loads on the first authenticated call, not with the first paint.
   return import('./oauth').then(m => m.withAccountToken(bearer => apiFetch<T>(path, { method, body, bearer })))
 }

@@ -348,6 +348,7 @@ import OrDivider from '../components/OrDivider.vue'
 import ProviderGrid from '../components/ProviderGrid.vue'
 import TwoStepScreen, { signInFocus } from '../components/screens/TwoStepScreen.vue'
 import { ApiProblem, apiFetch } from '../services/api'
+import { clearTokensNow } from '../services/oauth-trip'
 import { getClient } from '../services/clients'
 import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
@@ -419,7 +420,7 @@ export default defineComponent({
   },
   setup () {
     // A new sign-in is a new person until the console says otherwise: the last one's account tokens go (KAN-9877).
-    import('../services/oauth').then(m => m.clearAccountTokens()).catch(() => {})
+    clearTokensNow()
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
     const hooks = inject(signInHooks, {})

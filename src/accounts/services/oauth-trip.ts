@@ -33,3 +33,26 @@ export function mayTripToSignIn (now: number = Date.now()): boolean {
   store?.setItem(TRIP_KEY, String(now))
   return true
 }
+
+/** Where the tokens are kept on an origin that does not persist them (plain http off loopback): this page load only. */
+export const memory = new Map<string, string>()
+export const TOKEN_KEY = 'muon.accounts.token'
+export const REFRESH_KEY = 'muon.accounts.refresh'
+let generation = 0
+/** Changes with every clear, so a refresh that began before one knows it must not store its answer. */
+export const clearGeneration = () => generation
+
+/**
+ * Drops both account tokens now, synchronously, with no dynamic import: a sign-in start must not depend on the lazy OAuth
+ * chunk loading (a tab left open across a deploy has a stale chunk name). Used by the sign-in and sign-up pages and by
+ * `startProvider`, so a second person never inherits the first person's token.
+ */
+export function clearTokensNow () {
+  generation++
+  memory.delete(TOKEN_KEY)
+  memory.delete(REFRESH_KEY)
+  try {
+    window.localStorage.removeItem(TOKEN_KEY)
+    window.localStorage.removeItem(REFRESH_KEY)
+  } catch { /* no storage */ }
+}

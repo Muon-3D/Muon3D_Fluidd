@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { accountsApi } from '@/accounts/services/account-api'
 import { ACCEPTED_ISSUERS, issuerOk, dropCallbackReferrer, holdCallbackReferrer, ACCOUNTS_SCOPE, callbackUri, clearAccountTokens, completeCallback, beginAuthorize, resetOAuthForTests, safeReturnPath } from '@/accounts/services/oauth'
+import { startProvider, type ProviderId } from '@/accounts/services/providers'
 import { retryHandoff, keepPendingSession, clearPendingSession, signOut, resetSignOutForTests } from '@/accounts/services/session'
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -143,6 +144,32 @@ describe('account pages OAuth (KAN-9877)', () => {
     expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
   })
 
+  it('startProvider drops the account tokens first, synchronously, with no OAuth chunk involved', () => {
+    localStorage.setItem('muon.accounts.token', 'account-a')
+    localStorage.setItem('muon.accounts.refresh', 'refresh-a')
+    // An unknown provider id never navigates, which is all this test needs.
+    startProvider('nope' as ProviderId, 'signin')
+    expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+    expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
+  })
+
+  it('a refresh that finishes after a clear does not write the old tokens back', async () => {
+    localStorage.setItem('muon.accounts.token', 'old')
+    localStorage.setItem('muon.accounts.refresh', 'r1')
+    let release!: (response: Response) => void
+    fetchMock
+      .mockResolvedValueOnce(json(401, { error: 'ended' }))
+      .mockImplementationOnce(() => new Promise<Response>(resolve => { release = resolve }))
+    const call = accountsApi.sessions().catch(error => error)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    // A new sign-in starts while the renewal is on the wire.
+    clearAccountTokens()
+    release(json(200, { access_token: 'new-a', refresh_token: 'r2' }))
+    expect(await call).toMatchObject({ status: 401 })
+    expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+    expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
+  })
+
   describe('sign-out', () => {
     let submit: MockInstance<[], void>
     beforeEach(() => {
@@ -182,6 +209,19 @@ describe('account pages OAuth (KAN-9877)', () => {
       expect(authorizationOf(fetchMock.mock.calls[2])?.Authorization).toBe('Bearer new')
       expect(submit).toHaveBeenCalledTimes(1)
       expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+    })
+
+    it('with only a refresh token left, renews first and then signs out', async () => {
+      localStorage.setItem('muon.accounts.refresh', 'r1')
+      fetchMock
+        .mockResolvedValueOnce(json(200, { access_token: 'new', refresh_token: 'r2' }))
+        .mockResolvedValueOnce(json(200, { ok: true }))
+      await signOut()
+      await flush()
+      expect(fetchMock.mock.calls[0][0]).toBe('/token')
+      expect(fetchMock.mock.calls[1][0]).toBe('/v1/auth/sign-out')
+      expect(authorizationOf(fetchMock.mock.calls[1])?.Authorization).toBe('Bearer new')
+      expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
     })
 
     it('a failed sign-out call, or a refused renewal, never blocks the logout or the local clear', async () => {
