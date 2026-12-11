@@ -879,7 +879,9 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     border-radius: 12px;
   }
 
-  // Search or run a command: a box in the middle, a button when narrow.
+  // Search or run a command: a box left-aligned after the lock-up (storyboard 2.1:
+  // the suite ends at 246.8 and the box starts at 264.8 in the 1280 frame, an 18px
+  // gap), a button when narrow. The actions take the auto margin instead.
   .app-header__cmd {
     display: flex;
     flex: 0 1 380px;
@@ -887,7 +889,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     gap: 10px;
     min-width: 40px;
     height: 40px;
-    margin: 0 auto;
+    // The toolbar's 12px gap plus these 6px is the storyboard's 18px.
+    margin-left: 6px;
     padding: 0 8px 0 14px;
     background: var(--m3d-surface);
     color: var(--m3d-text-subtle);
@@ -908,7 +911,21 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   .app-header__cmd-keys {
+    // Storyboard 2.1: the Ctrl K chip is 16px tall with 11px text (500/16px mono,
+    // 6px radius, 0 5px padding); the global kbd rules would make it ~23px.
     flex: none;
+    display: inline-flex;
+    align-items: center;
+    height: 16px;
+    padding: 0 5px;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: var(--m3d-fill, color-mix(in srgb, var(--m3d-text) 12%, transparent)) !important;
+    color: inherit !important;
+    font-family: var(--m3d-font-mono) !important;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 16px;
   }
 
   @media (max-width: 1199px) {
@@ -963,6 +980,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     flex: none;
     align-items: center;
     gap: 4px;
+    // The search box is left-aligned (2.1), so the actions keep to the right edge.
+    margin-left: auto;
 
     :deep(.v-btn.v-btn--fab.v-size--small),
     :deep(.v-btn.v-btn--icon) {
@@ -1000,6 +1019,12 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
       // The sign-in pill's edge is its ink, so give it the avatar's 4 px.
       :deep(.muon-account__sign-in) {
         margin-left: 4px;
+      }
+
+      // Storyboard 2.1 (1280 frame): Sign in ends at 1202 and the ⋯ button starts
+      // at 1220, an 18px gap; in the bar they touched.
+      :deep(.muon-account) {
+        gap: 18px;
       }
     }
 
