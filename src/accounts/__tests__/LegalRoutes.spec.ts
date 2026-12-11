@@ -1,5 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type Vue from 'vue'
+import type { ComponentOptions } from 'vue'
 import App from '../App.vue'
 import router from '../router'
 import { clearPendingSession, getPendingSession } from '../services/session'
@@ -10,7 +12,7 @@ const documents = [
 ]
 
 function mountAccounts () {
-  return mount(App, { router, stubs: ['ArtPanel'] })
+  return mount(App as unknown as ComponentOptions<Vue>, { router, stubs: ['ArtPanel'] })
 }
 
 describe('Accounts legal routes', () => {
@@ -55,7 +57,7 @@ describe('Accounts legal routes', () => {
 
     expect(link.attributes('target')).toBe('_blank')
     expect(getPendingSession()).toBeNull()
-    await router.push(link.attributes('href'))
+    await router.push(link.element.getAttribute('href')!)
     await wrapper.vm.$nextTick()
 
     expect(router.currentRoute.path).toBe(path)
