@@ -31,13 +31,15 @@ describe('the page header', () => {
     expect(no.find('[data-tid="bluetooth-needs-chrome"]').text()).toMatch(/can't use Bluetooth/)
   })
 
-  it('has one primary button, and says Add when it is pressed', async () => {
-    const w = shallowMount(PrintersHeader, { propsData: { summary: '7 printers', showSearch: true, showView: true } })
+  it('has the title and no summary line, Scan or Add printer button (storyboard 2.1)', async () => {
+    const w = shallowMount(PrintersHeader, { propsData: { showSearch: true, showView: true } })
     expect(w.find('h1').text()).toBe('Printers')
-    expect(w.find('[data-tid="printers-summary"]').text()).toBe('7 printers')
-    expect(w.findAll('.btn--primary')).toHaveLength(1)
-    await w.find('[data-tid="add-printer"]').trigger('click')
-    expect(w.emitted('add')).toHaveLength(1)
+    expect(w.find('[data-tid="printers-summary"]').exists()).toBe(false)
+    expect(w.find('[data-tid="scan-printers"]').exists()).toBe(false)
+    expect(w.find('[data-tid="add-printer"]').exists()).toBe(false)
+    expect(w.findAll('.btn--primary')).toHaveLength(0)
+    expect(w.text()).not.toContain('Scan for printers')
+    expect(w.text()).not.toContain('Add printer')
   })
 
   it('sends what is typed in search, and the view that is picked', async () => {

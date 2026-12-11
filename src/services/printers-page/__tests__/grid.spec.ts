@@ -54,7 +54,7 @@ function makeTile (key: string, name: string, state: TileState = 'ready', over: 
   }
 }
 
-describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
+describe('status strip counts and filtering (storyboard 2.1)', () => {
   const tiles: PrinterTile[] = [
     makeTile('p1', 'Workshop M1', 'printing', {
       job: { file: 'Cable_clips.gcode', progress: 64, secondsLeft: 14 * 60, layer: 142, layers: 220, nozzle: 215, bed: 60 }
@@ -69,72 +69,65 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
     makeTile('p7', 'Classroom M1', 'offline')
   ]
 
-  it('computes strip items with finishing-in-minutes, needs attention, idle and offline counts', () => {
+  it('computes strip items All, printing, idle and offline (storyboard 2.1)', () => {
     const strip = buildStatusStrip(tiles)
     expect(strip.items.map(i => [i.id, i.label, i.count])).toEqual([
       ['all', 'All · 7', 7],
       ['printing', '2 printing', 2],
-      ['finishing', '1 finishing in 14 min', 1],
-      ['attention', '1 needs attention', 1],
       ['idle', '3 idle', 3],
       ['offline', '1 offline', 1]
     ])
-    expect([...strip.finishingKeys]).toEqual(['p1'])
   })
 
-  it('picks the soonest printing printer when all prints have more than 30 min left', () => {
-    const longPrints = [
+  it('says the done time when one printer is printing and its finish is known', () => {
+    const one = [
       makeTile('a', 'Alpha', 'printing', {
-        job: { file: 'a.gcode', progress: 10, secondsLeft: 120 * 60, layer: null, layers: null, nozzle: 210, bed: 60 }
-      }),
-      makeTile('b', 'Beta', 'printing', {
-        job: { file: 'b.gcode', progress: 40, secondsLeft: 45 * 60, layer: null, layers: null, nozzle: 210, bed: 60 }
+        job: { file: 'a.gcode', progress: 10, secondsLeft: 14 * 60, layer: null, layers: null, nozzle: 210, bed: 60 }
       })
     ]
-    const strip = buildStatusStrip(longPrints)
-    expect(strip.items.find(i => i.id === 'finishing')).toMatchObject({
-      label: '1 finishing in 45 min',
-      count: 1
-    })
-    expect([...strip.finishingKeys]).toEqual(['b'])
+    // 11 Dec 2026, 15:33 local, plus 14 min: done 15:47 the same day.
+    const now = new Date(2026, 11, 11, 15, 33).getTime()
+    expect(buildStatusStrip(one, now).items).toEqual([
+      { id: 'all', label: 'All · 1', count: 1, tone: 'all' },
+      { id: 'printing', label: '1 printing · done 15:47', count: 1, tone: 'run' }
+    ])
   })
 
-  it('omits the finishing item when no printing printer reports secondsLeft', () => {
+  it('says no done time when the one printing printer reports no finish', () => {
     const noEta = [
       makeTile('a', 'Alpha', 'printing', {
         job: { file: 'a.gcode', progress: 30, secondsLeft: null, layer: null, layers: null, nozzle: 210, bed: 60 }
       })
     ]
     const strip = buildStatusStrip(noEta)
-    expect(strip.items.map(i => i.id)).toEqual(['all', 'printing'])
+    expect(strip.items.map(i => [i.id, i.label])).toEqual([
+      ['all', 'All · 1'],
+      ['printing', '1 printing']
+    ])
   })
 
   it('filters tiles accurately for each strip category', () => {
-    const strip = buildStatusStrip(tiles)
     const keysFor = (filter: Parameters<typeof matchesStatusFilter>[1]) =>
-      tiles.filter(t => matchesStatusFilter(t, filter, strip.finishingKeys)).map(t => t.key)
+      tiles.filter(t => matchesStatusFilter(t, filter)).map(t => t.key)
 
     expect(keysFor('all')).toEqual(['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7'])
     expect(keysFor('printing')).toEqual(['p1', 'p2'])
-    expect(keysFor('finishing')).toEqual(['p1'])
-    expect(keysFor('attention')).toEqual(['p3'])
     expect(keysFor('idle')).toEqual(['p4', 'p5', 'p6'])
     expect(keysFor('offline')).toEqual(['p7'])
   })
 
-  it('counts paused and locked printers under needs attention', () => {
+  it('counts paused, locked and error printers only under All', () => {
     const mixed = [
       makeTile('p1', 'One', 'paused'),
       makeTile('p2', 'Two', 'locked'),
       makeTile('p3', 'Three', 'error')
     ]
     const strip = buildStatusStrip(mixed)
-    expect(strip.items.find(i => i.id === 'attention')).toMatchObject({
-      label: '3 needs attention',
-      count: 3,
-      tone: 'err'
-    })
-    expect(mixed.filter(t => matchesStatusFilter(t, 'attention')).map(t => t.key)).toEqual(['p1', 'p2', 'p3'])
+    expect(strip.items.map(i => [i.id, i.label, i.count])).toEqual([
+      ['all', 'All · 3', 3]
+    ])
+    expect(mixed.filter(t => matchesStatusFilter(t, 'all')).map(t => t.key)).toEqual(['p1', 'p2', 'p3'])
+    expect(mixed.filter(t => matchesStatusFilter(t, 'printing')).map(t => t.key)).toEqual([])
   })
 
   it('deduplicates strip candidate tiles across groups, offline and other', () => {

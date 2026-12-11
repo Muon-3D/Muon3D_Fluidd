@@ -57,7 +57,8 @@ async function lookNearby (page: Page) {
   if (await page.getByRole('button', { name: 'Look nearby', exact: true }).isVisible()) {
     await page.getByRole('button', { name: 'Look nearby', exact: true }).click()
   } else {
-    await page.getByTestId('add-printer').click()
+    await page.getByTestId('find-printer-link').click()
+    await page.getByTestId('find-setup').click()
     await page.getByTestId('add-printer-sheet').getByTestId('look-nearby').click()
   }
 }
