@@ -521,7 +521,8 @@ test.describe('signed in', () => {
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
     await openPrinters(page)
     await expect(page.getByTestId('printers-summary')).toHaveCount(0)
-    await expect(page.getByTestId('strip-all')).toHaveText(/^All · \d+$/)
+    // The status strip carries the count: Elm and this run's mock printer (config.json), so two.
+    await expect(page.getByTestId('strip-all')).toHaveText('All · 2')
     await expect(page.getByTestId('sign-in')).toHaveCount(0)
   })
 })
