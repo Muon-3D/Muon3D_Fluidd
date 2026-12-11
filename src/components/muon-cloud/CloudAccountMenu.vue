@@ -21,7 +21,7 @@
       :close-on-content-click="false"
       nudge-bottom="8"
       min-width="320"
-      max-width="352"
+      max-width="320"
       content-class="muon-account__menu"
     >
       <template #activator="{ on, attrs }">
@@ -196,18 +196,22 @@
             class="acct-card"
             data-tid="account-card"
           >
-            <div
-              class="acct-card__banner"
-              aria-hidden="true"
-            />
-            <span class="acct-menu__avatar acct-card__avatar"><photo-face
-              :photo="photo"
-              :letter="initials"
-            /></span>
-            <span class="acct-card__names">
-              <b>{{ account.name }}</b>
-              <span>{{ account.email }}</span>
-            </span>
+            <div class="acct-card__banner">
+              <account-banner />
+            </div>
+            <div class="acct-card__who">
+              <span
+                class="acct-menu__avatar acct-card__avatar"
+                data-tid="account-card-avatar"
+              ><photo-face
+                :photo="photo"
+                :letter="initials"
+              /></span>
+              <span class="acct-card__names">
+                <b data-tid="account-card-name">{{ account.name }}</b>
+                <span data-tid="account-card-email">{{ account.email }}</span>
+              </span>
+            </div>
             <a
               :href="accountsAccountUrl"
               target="_blank"
@@ -230,6 +234,7 @@
             :waiting="waiting"
             :access-to="account && built('printers') ? accountTo('printers') : null"
             @keys="openKeys"
+            @share="goShare"
             @close="menu = false"
           />
           <!-- Muon3D staff only (KAN-5207): the console says who they are; nobody else sees this group. -->
@@ -240,7 +245,7 @@
               data-tid="account-staff-group"
             >Muon3D staff</span>
             <router-link
-              v-if="staffItems.includes('admin')"
+              v-if="staffItems.includes('admin') && !adminOnItsSite"
               to="/admin"
               class="acct-menu__item"
               role="menuitem"
@@ -253,8 +258,29 @@
               />Admin
             </router-link>
             <a
+              v-else-if="staffItems.includes('admin')"
+              :href="adminUrl"
+              target="_blank"
+              rel="noopener"
+              class="acct-menu__item"
+              role="menuitem"
+              data-tid="account-admin"
+              @click="menu = false"
+            >
+              <frame-icon
+                name="shield"
+                small
+              />Admin<frame-icon
+                name="external"
+                small
+                class="acct-menu__out"
+              />
+            </a>
+            <a
               v-if="staffItems.includes('fleet')"
               :href="fleetUrl"
+              target="_blank"
+              rel="noopener"
               class="acct-menu__item"
               role="menuitem"
               data-tid="account-fleet"
@@ -264,6 +290,25 @@
                 name="printers"
                 small
               />Fleet<frame-icon
+                name="external"
+                small
+                class="acct-menu__out"
+              />
+            </a>
+            <a
+              v-if="staffItems.includes('observability')"
+              :href="observabilityUrl"
+              target="_blank"
+              rel="noopener"
+              class="acct-menu__item"
+              role="menuitem"
+              data-tid="account-observability"
+              @click="menu = false"
+            >
+              <frame-icon
+                name="pulse"
+                small
+              />Observability<frame-icon
                 name="external"
                 small
                 class="acct-menu__out"
@@ -312,7 +357,7 @@
       :close-on-content-click="false"
       nudge-bottom="8"
       min-width="320"
-      max-width="352"
+      max-width="320"
       content-class="muon-account__menu"
     >
       <template #activator="{ on, attrs }">
@@ -339,6 +384,7 @@
         />
         <account-menu-sections
           @keys="openKeys"
+          @share="goShare"
           @close="menu = false"
         />
       </div>
@@ -361,7 +407,8 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudBaseUrl } from '@/services/muon-cloud/api'
 import { ACCOUNTS_ORIGIN } from '@/services/muon-cloud/accounts'
-import { FLEET_URL, staffMenuItems, staffRole } from '@/services/admin/membership'
+import { FLEET_URL, adminSiteLink, observabilityUrl, staffMenuItems, staffRole } from '@/services/admin/membership'
+import { ADMIN_URL } from '@/services/account/links'
 import { reachState, watchCloudReachable } from '@/services/muon-cloud/reachable'
 import { deletionState } from '@/services/muon-cloud/deletion'
 import type { InstanceConfig } from '@/store/config/types'
@@ -379,6 +426,7 @@ import CloudAccountDialog from './CloudAccountDialog.vue'
 import AccountMenuSections from './AccountMenuSections.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 import SignInCard from './SignInCard.vue'
+import AccountBanner from './AccountBanner.vue'
 import PhotoFace from '@/components/account/profile/PhotoFace.vue'
 import { forgetOwnAvatar, loadOwnAvatar, ownAvatar } from '@/services/account/avatar'
 import AppUserMenu from '@/components/layout/AppUserMenu.vue'
@@ -398,7 +446,7 @@ const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
  * printer's login is "This printer": who can use it, its password, and
  * locking it in this browser.
  */
-@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AppUserMenu, UserPasswordDialog, PhotoFace } })
+@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
 export default class CloudAccountMenu extends Vue {
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
@@ -522,6 +570,10 @@ export default class CloudAccountMenu extends Vue {
   }
 
   readonly fleetUrl = FLEET_URL
+  readonly adminUrl = ADMIN_URL
+  readonly observabilityUrl = observabilityUrl() ?? ''
+  /** Admin opens admin.muon3d.com in a new tab only once that site is live (flag); until then it is Control's own /admin. */
+  readonly adminOnItsSite = adminSiteLink()
 
   get staffItems () {
     return staffMenuItems(staffRole(this.account))
@@ -535,6 +587,12 @@ export default class CloudAccountMenu extends Vue {
   /** Account is its own top-level page, never under the printer that is open (Jack, 6 Nov). */
   accountTo (section: string): string {
     return section ? `/account/${section}` : '/account'
+  }
+
+  /** Share printers: `?share` opens the account-needed sheet signed out and the share sheet signed in (ShareHost). */
+  goShare () {
+    this.menu = false
+    Promise.resolve(this.$router.push({ query: { ...this.$route.query, share: '1' } })).catch(() => {})
   }
 
   openKeys () {
@@ -614,7 +672,7 @@ export default class CloudAccountMenu extends Vue {
 <style lang="scss">
   // Global: the menu mounts outside the header.
   .muon-account__menu {
-    border-radius: 12px !important;
+    border-radius: 14px !important;
     background: var(--m3d-surface) !important;
     box-shadow: var(--m3d-shadow-float, 0 8px 24px rgb(0 0 0 / 45%)), 0 0 0 1px var(--m3d-border-strong) !important;
   }
@@ -670,69 +728,90 @@ export default class CloudAccountMenu extends Vue {
     }
   }
 
-  // The signed-in header card: a banner strip, the picture over its edge, then who you are.
-  .acct-card {
+  // The signed-in header card (frame 2.9): the hanging contours across the top, the picture over its edge
+  // (18 px of the banner), then who you are, then Manage. Signed out (2.8) uses the same card and banner.
+  // (Also the account pages' card class: its side padding does not apply in the menu.)
+  .acct-menu .acct-card {
     display: flex;
     flex-direction: column;
-    margin-bottom: 6px;
+    margin-bottom: 4px;
+    padding: 0;
     overflow: hidden;
-    border-radius: 10px;
+    border-radius: 14px;
     background: var(--m3d-surface-2);
   }
 
   .acct-card__banner,
   .acct-signin__banner {
+    flex: none;
     height: 64px;
-    background:
-      repeating-radial-gradient(ellipse at 70% 120%, transparent 0 9px, color-mix(in srgb, var(--m3d-text) 16%, transparent) 9px 10px),
-      linear-gradient(180deg, color-mix(in srgb, var(--m3d-accent) 14%, var(--m3d-surface-2)), var(--m3d-surface-2));
+  }
+
+  .acct-card__who {
+    display: flex;
+    gap: 10px;
+    position: relative;
+    z-index: 1;
+    margin-top: -18px;
+    padding: 0 12px;
   }
 
   .acct-card__avatar {
-    margin: -24px 0 0 14px;
+    width: 52px;
+    height: 52px;
+    font-size: 19px;
     box-shadow: 0 0 0 3px var(--m3d-surface-2);
   }
 
   .acct-card__names {
     display: flex;
     flex-direction: column;
+    gap: 2px;
     min-width: 0;
-    padding: 6px 14px 0;
+    padding-top: 30px;
 
     b {
-      font-weight: 600;
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 18px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     span {
       overflow: hidden;
       color: var(--m3d-text-muted);
-      font-size: 13px;
+      font-size: 12.5px;
+      line-height: 15px;
       text-overflow: ellipsis;
+      white-space: nowrap;
     }
   }
 
   .acct-card__manage {
-    padding: 6px 14px 12px;
+    margin: 10px 12px 12px;
     color: var(--m3d-accent) !important;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 500;
+    line-height: 18px;
     text-decoration: none;
   }
 
   .acct-menu__item {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     width: 100%;
-    min-height: 40px;
-    padding: 0 12px;
+    min-height: 32px;
+    padding: 0 10px;
     border: 0;
     border-radius: 8px;
     background: transparent;
     color: var(--m3d-text) !important;
     font: inherit;
     font-size: 14px;
-    font-weight: 500;
+    font-weight: 400;
     text-align: left;
     text-decoration: none;
     cursor: pointer;
@@ -771,19 +850,19 @@ export default class CloudAccountMenu extends Vue {
     font-weight: 600;
   }
 
+  // A group edge (frame 2.8): a hairline, then 3 px above its first row and 2 px below its last.
   .acct-menu__rule {
     height: 1px;
-    margin: 6px 4px;
+    margin: 2px 0 3px;
     background: var(--m3d-border);
   }
 
   .acct-menu__caps {
-    padding: 8px 12px 4px;
-    color: var(--m3d-text-subtle);
-    font-size: 11px;
+    margin: 6px 10px 2px;
+    color: var(--m3d-text-muted);
+    font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    line-height: 16px;
   }
 
   .acct-menu__note {

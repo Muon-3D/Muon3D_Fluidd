@@ -22,18 +22,7 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
-
-const scenesPath = '/vendor/muon3d-scenes/'
-
-type SceneModule = { defineMuonScene: (options: { base: URL }) => void }
-
-async function registerScenesOnce (): Promise<void> {
-  if (customElements.get('muon-scene')) return
-  const base = new URL(scenesPath, window.location.origin)
-  const entry = new URL('element.js', base).href
-  const { defineMuonScene } = await import(/* @vite-ignore */ entry) as SceneModule
-  if (!customElements.get('muon-scene')) defineMuonScene({ base })
-}
+import { bannerStillUrl, mountBannerScene, registerScenesOnce } from '@/services/scenes/banner-scene'
 
 /**
  * The hanging contours at the top of every Control page, under the bar and
@@ -54,12 +43,8 @@ export default class ControlBanner extends Vue {
     return !!this.$store.state.config.uiSettings.theme.isDark
   }
 
-  get theme (): 'light' | 'dark' {
-    return this.dark ? 'dark' : 'light'
-  }
-
   get stillUrl (): string {
-    return `${scenesPath}stills/contours/banner-show-${this.theme}.webp`
+    return bannerStillUrl(this.dark)
   }
 
   mounted () {
@@ -82,16 +67,7 @@ export default class ControlBanner extends Vue {
   }
 
   mountScene () {
-    const host = this.$refs.host as HTMLElement | undefined
-    if (!host || host.firstChild) return
-    const scene = document.createElement('muon-scene')
-    scene.setAttribute('family', 'banner')
-    scene.setAttribute('step', 'show')
-    scene.setAttribute('crop', 'viewport')
-    scene.setAttribute('aria-hidden', 'true')
-    scene.setAttribute('role', 'presentation')
-    scene.className = 'control-banner__live'
-    host.appendChild(scene)
+    mountBannerScene(this.$refs.host as HTMLElement | undefined, 'control-banner__live')
   }
 }
 </script>

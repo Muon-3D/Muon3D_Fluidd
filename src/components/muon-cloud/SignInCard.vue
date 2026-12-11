@@ -3,10 +3,9 @@
     class="acct-card acct-signin"
     data-tid="signin-card"
   >
-    <div
-      class="acct-signin__banner"
-      aria-hidden="true"
-    />
+    <div class="acct-signin__banner">
+      <account-banner />
+    </div>
     <p class="acct-signin__text">
       Sign in to reach your printers from anywhere and share them
     </p>
@@ -33,26 +32,32 @@
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
+import AccountBanner from './AccountBanner.vue'
 
-/** The signed-out menu's header card (frame 2.8): the banner strip, why to sign in, and the two ways in. */
-@Component
+/** The signed-out menu's header card (frame 2.8): the hanging-contours banner, why to sign in, and the two ways in. */
+@Component({ components: { AccountBanner } })
 export default class SignInCard extends Vue {}
 </script>
 
 <style lang="scss">
-  .acct-signin__text {
-    margin: 10px 14px 8px;
+  // (Under .acct-menu so Vuetify's `.v-application p` bottom margin does not win.)
+  .acct-menu .acct-signin__text {
+    max-width: 178px;
+    margin: 8px 12px;
     color: var(--m3d-text);
-    font-size: 13.5px;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 18px;
   }
 
   .acct-signin__actions {
     display: flex;
-    gap: 8px;
-    padding: 0 14px 14px;
+    gap: 12px;
+    padding: 0 12px 12px;
 
     > * {
       flex: 1;
+      height: 32px !important;
     }
   }
 </style>
