@@ -143,6 +143,14 @@ test.describe('Bluetooth-carried printer', () => {
 
   test('R-142 a Bluetooth session shows the Bluetooth icon, never cloud', async ({ page }) => {
     await useNearbyPrinters(page, PAIRED_BEFORE)
+    // LAN discovery and Bluetooth are looking at the same printer.
+    await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: { result: {
+        name: 'Boxwood', display: 'Boxwood', derived_name: 'boxwood', suffix: '367a',
+        endpoint_id: PAIRED_BEFORE.id
+      } }
+    }))
     await page.addInitScript(({ port, endpointId }) => {
       localStorage.setItem('appInstances', JSON.stringify([{
         name: 'Boxwood',
