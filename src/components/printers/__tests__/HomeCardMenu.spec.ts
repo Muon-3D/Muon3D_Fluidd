@@ -184,21 +184,27 @@ describe('HomeCardMenu', () => {
     }
   })
 
-  it.each([{ width: 1440, flyout: true }, { width: 390, flyout: false }])('keeps Connection keyboard behavior at $width px', async ({ width, flyout }) => {
+  it.each([
+    { width: 1440, flyout: true, left: false },
+    { width: 1440, flyout: true, left: true },
+    { width: 390, flyout: false, left: false }
+  ])('keeps Connection keyboard behavior at $width px (left flyout: $left)', async ({ width, flyout, left }) => {
     vi.stubGlobal('innerWidth', width)
     const wrapper = mountMenu('idle', true, true, {
       hasConnection: true
     })
     try {
+      if (left) vi.spyOn(wrapper.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(1100, 0, 236, 32))
       await wrapper.vm.$nextTick()
       const connection = wrapper.get(item('connection'))
       const connectionButton = connection.element as HTMLButtonElement
       connectionButton.focus()
       expect(wrapper.find(item('connect-local')).exists()).toBe(false)
-      await connection.trigger('keydown', { key: 'ArrowRight' })
+      await connection.trigger('keydown', { key: left ? 'ArrowLeft' : 'ArrowRight' })
       await wrapper.vm.$nextTick()
       const submenu = wrapper.get('[data-tid="card-connection-menu"]')
       expect(submenu.classes('home-card-menu__flyout')).toBe(flyout)
+      expect(submenu.classes('home-card-menu__flyout--left')).toBe(left)
       expect(wrapper.find('[data-tid="card-menu"]').exists()).toBe(flyout)
       if (flyout) {
         expect(connection.attributes('aria-expanded')).toBe('true')
@@ -209,7 +215,7 @@ describe('HomeCardMenu', () => {
       expect(document.activeElement).toBe(auto.element)
       expect(submenu.get('[data-tid="connection-prefer-lan"]').attributes('aria-disabled')).toBe('true')
       expect(submenu.get('[data-tid="connection-badge-lan"]').text()).toBe('Unavailable')
-      await auto.trigger('keydown', { key: 'Escape' })
+      await auto.trigger('keydown', { key: left ? 'ArrowRight' : 'ArrowLeft' })
       await wrapper.vm.$nextTick()
       expect(document.activeElement).toBe(wrapper.get(item('connection')).element)
       await wrapper.get(item('connection')).trigger('click')

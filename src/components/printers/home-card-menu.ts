@@ -13,6 +13,7 @@ export interface HomeCardMenuContext {
   controlBlocked?: boolean
   canLeave?: boolean
   canSave?: boolean
+  canShare?: boolean
   canAsk?: boolean
   canReconnectBluetooth?: boolean
   connectionIcon?: string
@@ -76,10 +77,8 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
       rows.push({ ...printActions[ctx.state] })
     }
     if (ctx.kind === 'own') {
-      rows.push(
-        { id: 'share', icon: 'shared', label: 'share' },
-        { id: 'rename', icon: 'edit', label: 'rename', hint: 'F2' }
-      )
+      if (ctx.canShare !== false) rows.push({ id: 'share', icon: 'shared', label: 'share' })
+      rows.push({ id: 'rename', icon: 'edit', label: 'rename', hint: 'F2' })
     }
     rows.push({ id: 'move', icon: 'move', label: 'move' })
   }

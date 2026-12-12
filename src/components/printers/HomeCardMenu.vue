@@ -77,12 +77,12 @@
                   v-if="row.id === 'connection'"
                   class="home-card-menu__hint"
                   aria-hidden="true"
-                >{{ connectionOpen && flyoutLeft ? '‹' : '›' }}</span>
+                >{{ !phone && flyoutLeft ? '‹' : '›' }}</span>
                 <kbd
                   v-else-if="row.hint && !row.disabled"
                   class="home-card-menu__hint"
                   aria-hidden="true"
-                >{{ hintText(row.hint) }}</kbd>
+                >{{ row.hint }}</kbd>
               </button>
               <div
                 v-if="description(row)"
@@ -180,25 +180,23 @@ export default class HomeCardMenu extends Vue {
     const phone = window.innerWidth < 600
     const layoutChanged = this.phone !== phone
     this.phone = phone
-    if (!this.connectionOpen) return
     this.$nextTick(() => {
-      if (!this.value || !this.connectionOpen) return
+      if (!this.value) return
       this.positionFlyout()
-      if (layoutChanged) this.focusAt(0, true)
+      if (layoutChanged && this.connectionOpen) this.focusAt(0, true)
     })
   }
 
   positionFlyout () {
     if (this.phone) return
     const bounds = this.$el.getBoundingClientRect()
-    const flyout = this.$el.querySelector<HTMLElement>(`#${this.connectionMenuId}`)
-    const trigger = this.connectionButton()
-    if (!flyout || !trigger) return
-
     const leftSpace = bounds.left - 16
     const rightSpace = window.innerWidth - bounds.right - 16
     this.flyoutLeft = rightSpace < 424 && leftSpace > rightSpace
     this.flyoutMaxWidth = `${this.flyoutLeft ? leftSpace : rightSpace}px`
+    const flyout = this.$el.querySelector<HTMLElement>(`#${this.connectionMenuId}`)
+    const trigger = this.connectionButton()
+    if (!flyout || !trigger) return
     this.$nextTick(() => this.positionFlyoutVertically(bounds, trigger, flyout))
   }
 
@@ -307,11 +305,7 @@ export default class HomeCardMenu extends Vue {
 
   description (row: HomeCardMenuAction): string | undefined {
     if (row.note) return this.text(row.note, { owner: this.context.ownerName || this.text('owner') })
-    return row.disabled && row.hint ? this.hintText(row.hint) : undefined
-  }
-
-  hintText (hint: string): string {
-    return hint
+    return row.disabled ? row.hint : undefined
   }
 
   shortcut (row: HomeCardMenuAction): string | undefined {
@@ -345,10 +339,11 @@ export default class HomeCardMenu extends Vue {
 
   onKey (event: KeyboardEvent, connection: boolean) {
     if (!this.value || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
+    const opensLeft = !this.phone && this.flyoutLeft
     if (connection) {
       const buttons = this.connectionButtons()
       const index = buttons.findIndex(button => button === document.activeElement)
-      if (event.key === 'Escape' || event.key === 'ArrowLeft') {
+      if (event.key === 'Escape' || event.key === (opensLeft ? 'ArrowRight' : 'ArrowLeft')) {
         this.showConnection(false)
       } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         this.focusAt(index + (event.key === 'ArrowDown' ? 1 : -1), true)
@@ -382,7 +377,7 @@ export default class HomeCardMenu extends Vue {
       case 'End': this.focusAt(actions.length - 1, connection); break
       case 'Enter':
       case ' ': this.activate(action); break
-      case 'ArrowRight':
+      case opensLeft ? 'ArrowLeft' : 'ArrowRight':
         if (action?.id === 'connection') this.showConnection(true)
         else return
         break

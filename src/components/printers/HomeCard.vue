@@ -163,7 +163,7 @@ import { releaseBluetoothLink, wantsBluetoothFor } from '@/services/muon-ble/lin
 import { liveRouteOf } from '@/mixins/printer-entries'
 import type { ConnMode, ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
 import type Printers from '@/views/Printers.vue'
-import type { DirectoryEntry } from '@/services/muon-cloud/directory'
+import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileTone } from '@/services/printers-page/model'
 import { cardStatePill, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
@@ -205,7 +205,8 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     bleLinkOpen: facts.bluetoothLinkUp,
     controlBlocked: cloudControlBlocked(entry.cloud),
     canLeave: !!entry.cloud && 'share_id' in entry.cloud && !!entry.cloud.share_id,
-    canSave: entry.row?.action === 'open'
+    canSave: entry.row?.action === 'open',
+    canShare: canSharePrinter(entry)
   }
   return {
     tile,
@@ -341,7 +342,9 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
       if (entry.cloud && action.group) view.moveToGroup(entry.cloud.id, action.group)
       else if (!view.account) view.accountDialog = true
       return
-    case 'share': return openShare(entry.cloud?.id ?? entry.endpointId, tile.name)
+    case 'share':
+      if (canSharePrinter(entry)) openShare(entry.cloud?.id ?? entry.endpointId, tile.name)
+      return
     case 'details': return view.openCardEntry(entry, 'details')
     case 'remove':
       if (await confirmHomeRemoval(tile, view.$confirm.bind(view))) view.remove(entry)

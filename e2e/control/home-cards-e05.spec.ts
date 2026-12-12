@@ -67,6 +67,42 @@ test('J8 printer page Share keeps the unlinked printer as its target', async ({ 
   await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
 })
 
+test('a saved LAN printer linked to another account offers no Share on its card or page', async ({ page, isMobile }) => {
+  await home(page)
+  await page.evaluate(async port => {
+    const { discoveryState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/discovery.ts' as string)
+    const host = `localhost:${port}`
+    discoveryState.found = [{
+      host,
+      aliases: [host],
+      apiUrl: `http://${host}`,
+      name: 'muon-boxwood-367a',
+      endpointId: 'mockendpointboxwood367a',
+      entry: 'open',
+      link: { phase: 'linked', account: 'other-owner@example.test' }
+    }]
+    discoveryState.finishedAt = Date.now()
+  }, MOCK_PORT)
+
+  await more(page).click()
+  const menu = page.getByTestId('card-menu')
+  await menu.getByTestId('card-menu-connection').click()
+  await expect(page.getByTestId('connection-line-cloud')).toHaveText('Linked to another account.')
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByTestId('card-menu-share')).toHaveCount(0)
+  await menu.getByTestId('card-menu-open').click()
+
+  await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
+  await expect(page.getByTestId('overview-page')).toBeVisible()
+  await expect(page.getByTestId('printer-page-share')).toHaveCount(0)
+  if (!isMobile) {
+    await page.getByTestId('printer-page-menu-button').click()
+    await expect(page.getByRole('menuitem', { name: 'Access and protection' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Share…', exact: true })).toHaveCount(0)
+  }
+})
+
 test('J9 card Details opens this printer’s System details', async ({ page }) => {
   await home(page)
   await more(page).click()

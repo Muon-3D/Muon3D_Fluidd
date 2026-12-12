@@ -90,7 +90,7 @@ import { openShare } from '@/services/share/share-intent'
 import { activationState } from '@/services/muon-cloud/activate'
 import { lookForPrinters } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
-import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
+import { canSharePrinter, type CardAction, type DirectoryEntry } from '@/services/muon-cloud/directory'
 
 /** What the printer's own page offers from its menu: the routes it is not on, Retry Bluetooth, and its access settings. */
 const PAGE_ACTIONS = ['connect-local', 'connect-cloud', 'connect-bluetooth', 'retry-bluetooth', 'access']
@@ -107,7 +107,8 @@ export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
   readonly shareLabel = 'Share…'
 
   get canShare (): boolean {
-    return !!this.entry && !this.entry.cloud?.shared
+    const entry = this.entry
+    return !!entry && canSharePrinter(entry)
   }
 
   /** The printer this page is on: the account's, or one reached locally. */
@@ -137,7 +138,7 @@ export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
     const entry = this.entry
     if (!entry) return
     if (id === 'share') {
-      if (!entry.cloud?.shared) openShare(entry.cloud?.id ?? entry.endpointId, printerNameParts(entry.name).name)
+      if (canSharePrinter(entry)) openShare(entry.cloud?.id ?? entry.endpointId, printerNameParts(entry.name).name)
       return
     }
     return this.onAction(entry, id)
