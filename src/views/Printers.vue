@@ -91,6 +91,14 @@
         @update:view="setView"
         @connect-bluetooth="onConnectOverBluetooth"
       />
+      <!-- Storyboard 2.14: while a scan runs, the banner says so and offers an address. -->
+      <scan-banner
+        v-if="searching || scanBusy"
+        :count="page.found.length"
+        :network="scanNetwork || ''"
+        :started-at="searching ? scanStartedAt : 0"
+        @address="instanceDialogOpen = true"
+      />
       <printers-status-strip
         v-if="page.counts.printers > 0"
         v-model="statusFilter"
@@ -107,18 +115,6 @@
         @address="instanceDialogOpen = true"
       />
 
-      <p
-        v-if="searching && !page.found.length"
-        class="printers__looking"
-        data-tid="printers-looking"
-      >
-        <v-progress-circular
-          indeterminate
-          size="11"
-          width="2"
-        />
-        Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }} for printers…
-      </p>
       <p
         v-if="blockedByPage"
         class="note"
@@ -435,6 +431,7 @@ import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
 import AccessRequestDialog from '@/components/muon-access/AccessRequestDialog.vue'
 import PrintersHeader from '@/components/printers/PrintersHeader.vue'
 import PrintersStatusStrip from '@/components/printers/PrintersStatusStrip.vue'
+import ScanBanner from '@/components/printers/ScanBanner.vue'
 import PrintersSection from '@/components/printers/PrintersSection.vue'
 import { searchRunning } from '@/components/printers/find/find-state'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
@@ -487,6 +484,7 @@ function readView (): View {
     AccessRequestDialog,
     PrintersHeader,
     PrintersStatusStrip,
+    ScanBanner,
     PrintersSection,
     PrintersWelcome,
     NearbyEmptyHint,
@@ -830,6 +828,11 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   readonly pageIsSecure = pageIsSecure
+
+  /** When the running network sweep started, for the scan banner's elapsed time. */
+  get scanStartedAt (): number {
+    return discoveryState.startedAt
+  }
 
   /** The service's nearby list has been read (KAN-9478). */
   get nearbyChecked (): boolean {
@@ -1182,8 +1185,9 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     background: var(--m3d-surface-2);
     color: var(--m3d-text);
     font: inherit;
-    font-size: 20px;
-    font-weight: 700;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 20px;
   }
 
   // -- states -----------------------------------------------------------------
@@ -1211,18 +1215,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     height: 56px;
     border-radius: 16px;
     background: var(--m3d-surface-2);
-  }
-
-  p.printers__looking {
-    margin: 0;
-  }
-
-  .printers__looking {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--m3d-text-muted);
-    font-size: 13px;
   }
 
   .printers__secure {

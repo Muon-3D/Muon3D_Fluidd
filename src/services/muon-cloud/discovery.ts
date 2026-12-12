@@ -146,6 +146,8 @@ const FRESH_FOR_MS = 60_000
 
 export const discoveryState = Vue.observable({
   scanning: false,
+  /** When the running sweep started, for the scan banner's elapsed time. */
+  startedAt: 0,
   /** The network being swept now, for the progress line. */
   network: '' as string,
   found: [] as LanPrinter[],
@@ -774,6 +776,7 @@ function watchPage () {
 async function sweep (controller: AbortController) {
   const { signal } = controller
   discoveryState.scanning = true
+  discoveryState.startedAt = Date.now()
   try {
     const blocked = await pageBlocksLanIpv4()
     const known = knownHosts(blocked)

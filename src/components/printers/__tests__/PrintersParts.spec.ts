@@ -65,6 +65,9 @@ describe('a section', () => {
     expect(w.find('h2').text()).toBe('Lab')
     expect(w.find('[data-tid="section-count"]').text()).toBe('1')
     expect(w.text()).toContain('Walnut is printing, shown above')
+    // Storyboard 2.14/2.15c bench heading: name, · count, then the rule across.
+    expect(w.find('.psec__rule').exists()).toBe(true)
+    expect(w.find('.psec__count-wrap').text()).toContain('·')
   })
 })
 

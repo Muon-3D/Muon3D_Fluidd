@@ -205,23 +205,10 @@
     <!-- Found nearby, not yours yet: hidden when nothing is found. -->
     <printers-section
       v-if="foundShown.length"
-      title="Other printers on your network"
+      title="Found on this network"
       :count="foundShown.length"
       data-tid="found"
     >
-      <template #actions>
-        <span
-          v-if="searching"
-          class="printers__looking"
-        >
-          <v-progress-circular
-            indeterminate
-            size="11"
-            width="2"
-          />
-          Looking{{ scanNetwork ? ` on ${scanNetwork}` : '' }}…
-        </span>
-      </template>
       <div
         v-if="homeCardsOn && foundCards.length"
         :class="gridClass"
@@ -232,6 +219,19 @@
           v-bind="cardPropsFor(tile)"
           @action="$emit('card-action', tile, $event)"
         />
+        <!-- Storyboard 2.14: while a scan runs, a dashed slot keeps listening after the found cards. -->
+        <div
+          v-if="searching"
+          class="listening-slot"
+          data-tid="listening-slot"
+        >
+          <frame-icon
+            name="radar"
+            style="width:40px;height:40px;color:var(--m3d-accent)"
+          />
+          <b>Listening for more printers…</b>
+          <span>Printers that are off, or on another network, won’t answer here.</span>
+        </div>
       </div>
       <found-list
         v-if="foundRows.length"
@@ -695,14 +695,13 @@ export default class PrinterTileGrid extends Vue {
     box-shadow: 0 0 0 2px var(--m3d-accent), 0 0 0 10px var(--m3d-accent-soft);
   }
 
+  // Storyboard bench heading (2.14/2.15c): 17px/600 in a 20px-high line.
   .printers__group-name {
     margin: 0;
-    font-size: 20px;
-    font-weight: 700;
-  }
-
-  .printer-tile-grid--phone .printers__group-name {
     font-size: 17px;
+    font-weight: 600;
+    line-height: 20px;
+    letter-spacing: -0.01em;
   }
 
   .printers__rename {
@@ -714,8 +713,31 @@ export default class PrinterTileGrid extends Vue {
     background: var(--m3d-surface-2);
     color: var(--m3d-text);
     font: inherit;
-    font-size: 20px;
-    font-weight: 700;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+
+  // Storyboard 2.14 `.v7a-skel`: a dashed card-sized slot, 340 px high.
+  .listening-slot {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    min-height: 340px;
+    padding: 24px;
+    border: 1.5px dashed var(--m3d-border-strong);
+    border-radius: 22px;
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+    line-height: 18px;
+    text-align: center;
+
+    b {
+      color: var(--m3d-text);
+      font-weight: 600;
+    }
   }
 
   .drop-hint {
@@ -737,14 +759,6 @@ export default class PrinterTileGrid extends Vue {
   .printers__grid--row .drop-hint {
     min-height: 60px;
     border: 0;
-  }
-
-  .printers__looking {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--m3d-text-muted);
-    font-size: 13px;
   }
 
   .foreign-warning {

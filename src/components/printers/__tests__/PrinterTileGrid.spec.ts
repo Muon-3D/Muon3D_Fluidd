@@ -546,6 +546,44 @@ describe('PrinterTileGrid', () => {
     expect(w.find('.printer-tile-grid').exists()).toBe(false)
   })
 
+  it('heads the found printers "Found on this network" and keeps a listening slot after their cards while scanning (storyboard 2.14)', () => {
+    const foundTile = makeTile('found:hazel', 'Hazel', 'ready', {
+      entry: makeEntry('found:hazel', { section: 'found', host: '192.168.1.37', row: { key: 'hazel', name: 'Hazel', host: '192.168.1.37', meta: '', status: '', linked: false, canLink: false, action: 'open' } })
+    })
+    const page = makePage({ found: [foundTile] })
+    const stubs = { ...STUBS, 'home-card': true }
+    const scanning = mount(PrinterTileGrid, {
+      propsData: {
+        page,
+        mode: 'open',
+        homeGrid: true,
+        foundCards: [foundTile],
+        cardPropsFor: () => ({}),
+        searching: true
+      },
+      stubs
+    })
+    const found = scanning.find('[data-tid="found"]')
+    expect(found.find('h2').text()).toBe('Found on this network')
+    expect(found.find('[data-tid="section-count"]').text()).toBe('1')
+    const slot = scanning.find('[data-tid="listening-slot"]')
+    expect(slot.exists()).toBe(true)
+    expect(slot.text()).toContain('Listening for more printers…')
+    expect(slot.text()).toContain('Printers that are off, or on another network, won’t answer here.')
+
+    // No scan running: no slot. List rows: no slot either (2.14 draws it in the card grid).
+    const done = mount(PrinterTileGrid, {
+      propsData: { page, mode: 'open', homeGrid: true, foundCards: [foundTile], cardPropsFor: () => ({}), searching: false },
+      stubs
+    })
+    expect(done.find('[data-tid="listening-slot"]').exists()).toBe(false)
+    const rows = mount(PrinterTileGrid, {
+      propsData: { page, mode: 'open', searching: true },
+      stubs
+    })
+    expect(rows.find('[data-tid="listening-slot"]').exists()).toBe(false)
+  })
+
   it('prevents default on dragover/drop in open mode, but not in pick mode', async () => {
     const ready = makeTile('cloud:walnut', 'Walnut', 'ready')
     const page = makePage({ groups: [makeGroup('g1', 'Workshop', [ready], true)] })

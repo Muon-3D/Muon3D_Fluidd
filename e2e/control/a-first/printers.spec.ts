@@ -176,6 +176,7 @@ test('the sheet searches the network again: the console is asked again, and it s
 test('a printer found on this network is a row with Add, and the section is hidden when nothing is found', async ({ page }) => {
   await openPrinters(page)
   await expect(page.getByTestId('found')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Found on this network' })).toHaveCount(0)
   await expect(page.getByRole('heading', { name: 'Other printers on your network' })).toHaveCount(0)
 })
 
@@ -184,11 +185,75 @@ test('found on this network: one row with its address', async ({ page }) => {
   await openPrinters(page)
   await page.getByTestId('view-list').click()
   const found = page.getByTestId('found')
-  await expect(found.getByRole('heading', { name: 'Other printers on your network' })).toBeVisible()
+  await expect(found.getByRole('heading', { name: 'Found on this network' })).toBeVisible()
   await expect(found).toContainText('Hazel')
   await expect(found).toContainText(FOUND_HOST)
   await expect(page.getByTestId('printers-summary')).toHaveCount(0)
   await expect(page.getByTestId('strip-all')).toHaveText('All · 1')
+})
+
+test('while a scan runs: the banner counts who answered, Add by address opens the address dialog, the heading is 20px high and a listening slot follows the found card (storyboard 2.14)', async ({ page, isMobile }) => {
+  // Hold the LAN sweep open: every probe to a home-network address waits, so the scan is still running
+  // while the console's found printer is already listed. Registered first, so Hazel's own route below wins for her host.
+  await page.route(/^http:\/\/(?:192\.168\.|10\.)/, async route => {
+    await new Promise(resolve => setTimeout(resolve, 8000))
+    await route.abort()
+  })
+  await withFoundPrinter(page)
+  await openPrinters(page)
+  await page.getByTestId('view-grid').click()
+
+  const found = page.getByTestId('found')
+  const heading = found.getByRole('heading', { name: 'Found on this network' })
+  await expect(heading).toBeVisible()
+  await expect(found.getByTestId('section-count')).toHaveText(/^\d+$/)
+  // Storyboard 2.14 bench heading: a 20 px-high line (17px/600), count after it, rule after the count.
+  const headBox = await heading.boundingBox()
+  expect(headBox).not.toBeNull()
+  expect(Math.abs(headBox!.height - 20)).toBeLessThanOrEqual(2)
+  await expect(heading).toHaveCSS('font-size', isMobile ? '16px' : '17px')
+  await expect(heading).toHaveCSS('font-weight', '600')
+  const countBox = await found.locator('.psec__count-wrap').boundingBox()
+  const ruleBox = await found.locator('.psec__rule').boundingBox()
+  expect(countBox!.x).toBeGreaterThan(headBox!.x + headBox!.width - 2)
+  expect(ruleBox!.x).toBeGreaterThanOrEqual(countBox!.x + countBox!.width - 2)
+  expect(Math.abs(ruleBox!.height - 1)).toBeLessThanOrEqual(0.5)
+
+  const banner = page.getByTestId('scan-banner')
+  await expect(banner).toBeVisible()
+  await expect(banner).toContainText('Looking for M1 printers on this network…')
+  await expect(banner).toContainText('1 answered so far. Printers appear here as they answer.')
+  if (!isMobile) {
+    // Storyboard 2.14: a 66 px banner (12px padding over the 40px radar / two text lines).
+    const bannerBox = await banner.boundingBox()
+    expect(Math.abs(bannerBox!.height - 66)).toBeLessThanOrEqual(4)
+    await expect(banner.getByTestId('scan-banner-address')).toHaveText('Add by address')
+  }
+
+  const slot = page.getByTestId('listening-slot')
+  await expect(slot).toBeVisible()
+  await expect(slot).toContainText('Listening for more printers…')
+  await expect(slot).toContainText('Printers that are off, or on another network, won’t answer here.')
+  if (!isMobile) {
+    // Storyboard 2.14: a card-sized dashed slot, 340 px high, after the found card on the same row.
+    const slotBox = await slot.boundingBox()
+    expect(Math.abs(slotBox!.height - 340)).toBeLessThanOrEqual(4)
+    const cardBox = await found.locator('[data-tid^="printer-tile-"]').first().boundingBox()
+    expect(slotBox!.x).toBeGreaterThan(cardBox!.x + cardBox!.width - 4)
+    expect(Math.abs(slotBox!.y - cardBox!.y)).toBeLessThanOrEqual(4)
+  }
+
+  await banner.getByTestId('scan-banner-address').click()
+  await expect(page.getByTestId('add-printer-dialog')).toBeVisible()
+
+  // The scan ends: banner and listening slot go, the found printer stays.
+  await page.evaluate(async () => {
+    const { abortSweep } = await import(/* @vite-ignore */ '/src/services/muon-cloud/discovery.ts' as string)
+    abortSweep()
+  })
+  await expect(page.getByTestId('scan-banner')).toHaveCount(0)
+  await expect(page.getByTestId('listening-slot')).toHaveCount(0)
+  await expect(found).toBeVisible()
 })
 
 const pausedBoxwood = { print_stats: { state: 'paused' }, pause_resume: { is_paused: true } }
@@ -288,9 +353,12 @@ test.describe('found printers', () => {
     })
   })
 
-  test('the row keeps the printer detail line and a Looking cue shows while nothing is found yet', async ({ page }) => {
+  test('the row keeps the printer detail line and the scan banner shows while nothing is found yet', async ({ page }) => {
     await openPrinters(page)
-    await expect(page.getByTestId('printers-looking')).toContainText('Looking')
+    const banner = page.getByTestId('scan-banner')
+    await expect(banner).toContainText('Looking for M1 printers on this network…')
+    await expect(banner).toContainText('Printers appear here as they answer.')
+    await expect(banner.getByTestId('scan-banner-address')).toHaveText('Add by address')
     await expect(page.getByTestId('found')).toHaveCount(0)
   })
 
