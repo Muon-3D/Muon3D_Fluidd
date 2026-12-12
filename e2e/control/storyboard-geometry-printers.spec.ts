@@ -5,7 +5,8 @@
  * 2.14 (found cards) and 2.18 (mixed grid), read from the frame's own layout at 1440 px wide (the frames
  * are drawn on a 1280 px screen at 0.595 scale and are fluid, so each was laid out at 1440). The frames
  * draw a hanging print line, heat bars and a left gauge column on each card; those stay out (agreed), so
- * the picture box has its 10 px inset on both sides and the route icons are the last row of the body.
+ * the picture box has its 10 px inset on both sides and the route icons share the detail line,
+ * right-aligned (Jack, D-321).
  * Positions and sizes are within 2 px; order and alignment are exact.
  */
 import type { Locator, Page } from '@playwright/test'
@@ -68,6 +69,20 @@ async function accountPrinters (page: Page) {
 }
 
 async function open (page: Page, path = '/') {
+  // Storyboard 2.1's toolbar carries the Bluetooth icon, which Control rightly offers only where Web
+  // Bluetooth exists; this Chromium has none, so offer a quiet radio (no printer is advertised
+  // through it, so the page the tests measure is unchanged). The no-Bluetooth path is covered by
+  // printers-toolbar-9882.
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'bluetooth', {
+      configurable: true,
+      value: {
+        addEventListener: () => {},
+        getAvailability: async () => true,
+        getDevices: async () => []
+      }
+    })
+  })
   await page.goto(path)
   await ready(page)
   await expect(page.locator('[data-tid^="printer-tile-"]').first()).toBeVisible({ timeout: 30_000 })
