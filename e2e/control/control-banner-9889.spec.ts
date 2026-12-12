@@ -1,6 +1,6 @@
 /**
  * KAN-9889 (with 9888): the hanging contours sit under the bar, edge to edge and in the flow. The page shows
- * the still first and fetches the live scene when idle. KAN-10434 keeps the banner out of printer-scoped pages.
+ * the still first and fetches the live scene when idle. KAN-10434 removes the banner from printer Overview.
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
@@ -19,7 +19,7 @@ async function sitsUnderTheBar (page: Page) {
   const box = (await banner(page).boundingBox())!
   const view = page.viewportSize()!
   expect(Math.abs(box.y - (bar.y + bar.height))).toBeLessThanOrEqual(1)
-  // Edge to edge of the page.
+  // Edge to edge of the page: a printer's rail, when there is one, keeps its own column.
   const main = (await page.locator('.muon-main').boundingBox())!
   const rail = await page.locator('.muon-main').evaluate(el => parseFloat(getComputedStyle(el).paddingLeft))
   expect(Math.abs(box.x - (main.x + rail))).toBeLessThanOrEqual(1)
@@ -30,7 +30,7 @@ async function sitsUnderTheBar (page: Page) {
   expect(content.y).toBeGreaterThanOrEqual(box.y + box.height - 1)
 }
 
-test.describe('the banner is at the top of the printers list and account pages', () => {
+test.describe('pages with the banner', () => {
   test('All printers', async ({ page }) => {
     await page.goto('/printers')
     await ready(page)
@@ -45,6 +45,14 @@ test.describe('the banner is at the top of the printers list and account pages',
     await ready(page)
     await sitsUnderTheBar(page)
   })
+
+  for (const path of ['/console', '/jobs', '/settings', '/control']) {
+    test(`hosted printer page: ${path}`, async ({ page, open }) => {
+      await usePrinter(page, PRESETS.idleHomed())
+      await open(path)
+      await sitsUnderTheBar(page)
+    })
+  }
 
   test('it never covers a control: the first control under it can be clicked', async ({ page }) => {
     await page.goto('/')
@@ -101,21 +109,12 @@ test('the banner does not make the page scroll sideways', async ({ page }) => {
 })
 
 test.describe('the banner is left out where it does not belong', () => {
-  for (const [path, pageId] of [
-    ['', 'overview-page'],
-    ['/jobs', 'jobs-page'],
-    ['/console', 'console-page'],
-    ['/settings', 'settings-page'],
-    ['/control', 'control-page']
-  ]) {
-    test(`no banner on ${PRINTER}${path}`, async ({ page }) => {
-      await usePrinter(page, PRESETS.idleHomed())
-      await page.goto(`${PRINTER}${path}`)
-      await ready(page)
-      await expect(page.getByTestId(pageId)).toBeVisible()
-      await expect(banner(page)).toHaveCount(0)
-    })
-  }
+  test(`no banner on hosted ${PRINTER} Overview`, async ({ page, open }) => {
+    await usePrinter(page, PRESETS.idleHomed())
+    await open('/')
+    await expect(page.getByTestId('overview-page')).toBeVisible()
+    await expect(banner(page)).toHaveCount(0)
+  })
 
   for (const path of ['/sign-in', '/setup']) {
     test(`not on ${path}`, async ({ page }) => {
@@ -128,6 +127,15 @@ test.describe('the banner is left out where it does not belong', () => {
 
   test.describe('on a printer\'s own origin', () => {
     test.use({ printerHosted: true })
+
+    for (const [path, pageId] of [['/jobs', 'jobs-page'], ['/settings', 'settings-page']]) {
+      test(`no banner on ${PRINTER}${path}`, async ({ page, open }) => {
+        await usePrinter(page, PRESETS.idleHomed())
+        await open(path)
+        await expect(page.getByTestId(pageId)).toBeVisible()
+        await expect(banner(page)).toHaveCount(0)
+      })
+    }
 
     test('no banner, no scene element and no scene bytes', async ({ page }) => {
       const scenes: string[] = []
