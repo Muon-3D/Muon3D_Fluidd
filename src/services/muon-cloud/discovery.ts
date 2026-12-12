@@ -756,9 +756,16 @@ async function pool<T> (items: T[], work: (item: T) => Promise<void>, signal?: A
 export function knownHosts (blocked = !!discoveryState.blockedByPage): string[] {
   const instances: InstanceConfig[] = store.getters['config/getInstances'] ?? []
   const hosts = instances.map(i => {
-    const host = hostOf(i.apiUrl)
-    return blocked && host && isIpv4(host) ? (i.mdnsHost ?? null) : host
-  }).filter((h): h is string => !!h && !h.endsWith('.invalid'))
+    try {
+      const { host, hostname, port } = new URL(i.apiUrl)
+      if (hostname.endsWith('.invalid')) return null
+      if (!blocked || !isIpv4(hostname)) return host
+      if (!i.mdnsHost) return null
+      return port ? `${i.mdnsHost}:${port}` : i.mdnsHost
+    } catch {
+      return null
+    }
+  }).filter((h): h is string => !!h)
   if (isIpv4(location.hostname) && location.hostname !== '127.0.0.1') hosts.push(location.hostname)
   return [...new Set(hosts)]
 }
@@ -803,7 +810,8 @@ async function sweep (controller: AbortController) {
     // each refusal would read as a gateway answering.
     if (blocked || signal.aborted) return
 
-    const own = [...new Set(known.filter(isIpv4).map(h => h.split('.').slice(0, 3).join('.')))]
+    const knownNames = known.map(host => hostOf(apiUrlFor(host)))
+    const own = [...new Set(knownNames.filter((h): h is string => !!h && isIpv4(h)).map(h => h.split('.').slice(0, 3).join('.')))]
     discoveryState.network = 'this network'
     const answering = new Set<string>()
     // One address per slot, so the pool's bound holds for the two asked of each network too.

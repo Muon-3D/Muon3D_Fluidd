@@ -1,5 +1,5 @@
 /**
- * The "Can't find your printer?" popup (KAN-9886): what it says in each state, the seven checks in the order they
+ * The "Don't see your printer?" popup (KAN-9886): what it says in each state, the seven checks in the order they
  * most often fix it, and the one rule about the address. Pure, so the copy and the rules are testable.
  */
 

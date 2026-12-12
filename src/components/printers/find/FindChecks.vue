@@ -75,17 +75,23 @@
           Start setup ›
         </button>
       </div>
+      <printer-still
+        v-if="check.id === 'on'"
+        size="row"
+        eager
+      />
     </li>
   </ol>
 </template>
 
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
+import PrinterStill from '@/components/printers/PrinterStill.vue'
 import { APP_LANDING_URL } from '@/services/suite/app-links'
 import { addressProblem, checkAddress, FIND_CHECKS } from './find-state'
 
 /** The seven checks, in one vertical list: quiet numbered rows with a hairline between them. */
-@Component({})
+@Component({ components: { PrinterStill } })
 export default class FindChecks extends Vue {
   address = ''
   problem = ''
@@ -116,8 +122,9 @@ export default class FindChecks extends Vue {
   .checks__item {
     display: flex;
     gap: 12px;
-    align-items: flex-start;
-    padding: 10px 0;
+    align-items: center;
+    min-height: 54.6px;
+    padding: 2px 0;
     border-top: 1px solid var(--m3d-border);
 
     &:first-child { border-top: 0; }
@@ -127,8 +134,8 @@ export default class FindChecks extends Vue {
     display: grid;
     flex: none;
     place-items: center;
-    width: 26px;
-    height: 26px;
+    width: 30px;
+    height: 30px;
     border-radius: 999px;
     background: var(--m3d-surface-2);
     color: var(--m3d-text-muted);
@@ -140,16 +147,16 @@ export default class FindChecks extends Vue {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 3px;
+    gap: 0 8px;
     min-width: 0;
   }
 
-  .checks__title { font-size: 14px; font-weight: 600; }
+  .checks__title { font-size: 14px; font-weight: 600; line-height: 17px; }
 
   .checks__fix {
     color: var(--m3d-text-muted);
     font-size: 13px;
-    line-height: 18px;
+    line-height: 16px;
   }
 
   .checks__chips {
@@ -176,6 +183,7 @@ export default class FindChecks extends Vue {
     color: var(--m3d-accent);
     font: inherit;
     font-size: 13px;
+    font-weight: 500;
     text-align: left;
     text-decoration: underline;
     cursor: pointer;
@@ -200,6 +208,28 @@ export default class FindChecks extends Vue {
     color: var(--m3d-text);
     font-size: 13px;
     outline-offset: 2px;
+  }
+
+  @media (min-width: 600px) {
+    .checks__text:has(.checks__chips, .checks__addr, .checks__link) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: center;
+
+      > :last-child {
+        grid-area: 1 / 2 / span 2;
+        margin-top: 0;
+      }
+    }
+
+    .checks__field { width: 112px; }
+  }
+
+  @media (max-width: 599px) {
+    .checks__item {
+      align-items: flex-start;
+      padding: 8px 0 8px 10px;
+    }
   }
 
   .checks__btn {

@@ -1,4 +1,10 @@
 app:
+  remote_access:
+    label: Uzaktan erişim
+    reachable: Erişilebilir
+    unreachable: Şu anda erişilemiyor
+    not_available: Kullanılamıyor
+    owner_share: Sahibinden yazıcıyı paylaşmasını isteyin.
   bedmesh:
     label:
       active: aktif

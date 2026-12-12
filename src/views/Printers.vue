@@ -145,12 +145,12 @@
           :tile="printingNow[0]"
           variant="wide"
           :thumbnail="thumbnailFor(printingNow[0])"
-          :controllable="!!printingNow[0].entry.active"
+          :controllable="canControlPrintingNow(printingNow[0])"
           :busy="controlBusy"
           @open="openEntry(printingNow[0].entry)"
-          @pause="control(pausePrint)"
-          @resume="control(resumePrint)"
-          @stop="control(cancelPrint)"
+          @pause="controlPrintingNow(printingNow[0], pausePrint)"
+          @resume="controlPrintingNow(printingNow[0], resumePrint)"
+          @stop="controlPrintingNow(printingNow[0], cancelPrint)"
         />
         <div
           v-else
@@ -162,12 +162,12 @@
             :tile="tile"
             variant="card"
             :thumbnail="thumbnailFor(tile)"
-            :controllable="!!tile.entry.active"
+            :controllable="canControlPrintingNow(tile)"
             :busy="controlBusy"
             @open="openEntry(tile.entry)"
-            @pause="control(pausePrint)"
-            @resume="control(resumePrint)"
-            @stop="control(cancelPrint)"
+            @pause="controlPrintingNow(tile, pausePrint)"
+            @resume="controlPrintingNow(tile, resumePrint)"
+            @stop="controlPrintingNow(tile, cancelPrint)"
           />
         </div>
       </printers-section>
@@ -928,6 +928,15 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return this.view === 'list' ? 'row' : 'card'
   }
 
+  canControlPrintingNow (tile: PrinterTile): boolean {
+    return !!tile.entry.active && !cloudControlBlocked(tile.entry.cloud)
+  }
+
+  controlPrintingNow (tile: PrinterTile, action: () => unknown) {
+    if (!this.canControlPrintingNow(tile)) return
+    this.control(action)
+  }
+
   /** Pause, resume or stop the print on the printer Fluidd is on, once per click however fast it is clicked. */
   control (action: () => unknown) {
     if (this.controlBusy) return
@@ -1146,13 +1155,14 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     flex-direction: column;
     gap: 24px;
     width: 100%;
-    padding: 12px 24px 40px;
+    // The page's own container already gives the 24 px side margin of storyboard 2.1.
+    padding: 12px 0 40px;
     color: var(--m3d-text);
   }
 
   .printers--phone {
     gap: 20px;
-    padding: 4px 12px 24px;
+    padding: 4px 8px 24px;
   }
 
   .printers__grid {

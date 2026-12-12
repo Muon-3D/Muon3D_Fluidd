@@ -1,4 +1,10 @@
 app:
+  remote_access:
+    label: Accesso remoto
+    reachable: Raggiungibile
+    unreachable: Al momento irraggiungibile
+    not_available: Non disponibile
+    owner_share: Chiedi al proprietario di condividerla.
   bedmesh:
     label:
       box_scale: Scala Volume

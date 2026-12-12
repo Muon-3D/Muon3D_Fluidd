@@ -4,6 +4,7 @@ import * as routeChoice from '@/services/muon-cloud/route-choice'
 import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import { homeCardMenuRows, type HomeCardMenuAction } from '../home-card-menu'
 import type { PrinterTile, TileState } from '@/services/printers-page/model'
+import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 
 function tile (state: TileState): PrinterTile {
   return {
@@ -20,6 +21,32 @@ function tile (state: TileState): PrinterTile {
     groupName: null
   }
 }
+
+describe('home card print control', () => {
+  for (const [id, state, method] of [['pause', 'printing', 'pausePrint'], ['resume', 'paused', 'resumePrint']] as const) {
+    it.each([
+      ['viewer', false], [undefined, false], ['operator', true], ['owner', true], ['LAN-only', true]
+    ] as const)('checks role %s before ' + id, async (role, allowed) => {
+      const pausePrint = vi.fn()
+      const resumePrint = vi.fn()
+      const control = vi.fn(async (run: () => unknown) => run())
+      const view = { pausePrint, resumePrint, control }
+      const printer = activePrintTile(state, role, role !== 'LAN-only')
+      await homeCardActions.activate(view as unknown as Parameters<typeof homeCardActions.activate>[0], printer, { id })
+      expect(control).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      expect(view[method]).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      expect(view[method === 'pausePrint' ? 'resumePrint' : 'pausePrint']).not.toHaveBeenCalled()
+    })
+
+    it.each(['viewer', undefined])('refuses ' + id + ' before dispatch for a non-active card with role %s', async role => {
+      const control = vi.fn()
+      const printer = activePrintTile(state, role)
+      printer.entry.active = null
+      await homeCardActions.activate({ control } as unknown as Parameters<typeof homeCardActions.activate>[0], printer, { id })
+      expect(control).not.toHaveBeenCalled()
+    })
+  }
+})
 
 describe('home card Start print', () => {
   it('uses the same route-aware open as Open, with Jobs as its destination', async () => {

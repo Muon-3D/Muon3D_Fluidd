@@ -22,17 +22,32 @@ export const GRAFANA_ITEM_VISIBLE = false
 
 export const FLEET_URL = 'https://fleet.muon3d.com'
 
-/** Muon's own observability system (ADR decision 9). No URL yet (KAN-7213 provides it), so the row stays hidden. */
-export const OBSERVABILITY_URL: string | null = null
+export const OBSERVABILITY_SITE_URL = 'https://observe.muon3d.com'
+
+/**
+ * Muon's own observability product (ADR decision 9): its button stays out of the menu until
+ * VITE_CONTROL_OBSERVABILITY_LINK=true (default off), so nobody lands on a site that is not live yet.
+ */
+export function observabilityUrl (): string | null {
+  return import.meta.env.VITE_CONTROL_OBSERVABILITY_LINK === 'true' ? OBSERVABILITY_SITE_URL : null
+}
+
+/**
+ * The Admin button opens Control's own /admin page, as it always has, until admin.muon3d.com answers.
+ * VITE_CONTROL_ADMIN_SITE_LINK=true (default off) sends it to that site in a new tab instead.
+ */
+export function adminSiteLink (): boolean {
+  return import.meta.env.VITE_CONTROL_ADMIN_SITE_LINK === 'true'
+}
 
 export type StaffMenuItem = 'admin' | 'fleet' | 'observability' | 'grafana'
 
-/** The items of the "Muon3D staff" group this role may see. An admin gets Admin and Fleet, and Observability once it has a URL (the same gate as Fleet); a moderator gets Admin only (no Fleet, no Grafana). */
-export function staffMenuItems (role: StaffRole | null, observabilityUrl: string | null = OBSERVABILITY_URL): StaffMenuItem[] {
+/** The items of the "Muon3D staff" group this role may see. An admin gets Admin, Fleet and (flag on) Observability; a moderator gets Admin only (no Fleet, no Grafana). */
+export function staffMenuItems (role: StaffRole | null, observabilityLink: string | null = observabilityUrl()): StaffMenuItem[] {
   if (!role) return []
   const items: StaffMenuItem[] = ['admin']
   if (role === 'admin') items.push('fleet')
-  if (role === 'admin' && observabilityUrl) items.push('observability')
+  if (role === 'admin' && observabilityLink) items.push('observability')
   if (role === 'admin' && GRAFANA_ITEM_VISIBLE) items.push('grafana')
   return items
 }

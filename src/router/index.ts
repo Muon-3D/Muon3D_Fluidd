@@ -9,9 +9,9 @@ import { handleStaleChunk } from '@/util/asset-recovery'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { ADMIN_URL, accountsEmailLinkUrl, accountsSectionRedirectUrl } from '@/services/account/links'
+import { ADMIN_URL, accountSectionStaysInControl, accountsEmailLinkUrl, accountsSectionRedirectUrl } from '@/services/account/links'
 import { accountsOrigin, accountsSignInEnabled } from '@/services/muon-cloud/accounts'
-import { safeContinue, startCentralSignIn } from '@/services/muon-cloud/centralLogin'
+import { safeContinue, safeReturnTo, startCentralSignIn } from '@/services/muon-cloud/centralLogin'
 import Updating from '@/views/Updating.vue'
 import { isStaleChunkError, reloadForNewBuild } from '@/util/stale-build'
 
@@ -79,6 +79,15 @@ function foreignPageRedirect (to: Route): string | null {
   return foreignSlugNow(to.params.printer) && !['Overview', 'Jobs', 'Slice', 'Camera'].includes(String(to.name))
     ? `/${to.params.printer}`
     : null
+}
+
+function signInReturnTo (value: unknown): string {
+  if (typeof value !== 'string') return '/'
+  const path = safeReturnTo(value)
+  // Check the browser's normalized path as well, so dot segments cannot hide a sign-in loop.
+  const { pathname } = new URL(path, window.location.origin)
+  const authPath = /^\/(?:sign-in|callback|auth(?:\/|$)|(?:oauth2?|oidc|sso)\/callback|(?:authorize|handoff|logout)(?:\/|$))/i
+  return authPath.test(path) || authPath.test(pathname) ? '/' : path
 }
 
 /** One printer's pages: /boxwood-367a, /boxwood-367a/jobs (U1). */
@@ -479,6 +488,8 @@ const routes: Array<RouteConfig> = [
       // KAN-9664: Control has no account pages of its own; the accounts host serves them all.
       // A printer's own Control (the flag is ignored there) keeps today's page.
       if (!accountsSignInEnabled()) return next()
+      // KAN-9756: tokens, library, plan and appearance have no page on the accounts host; they stay here.
+      if (accountSectionStaysInControl(to.params.section)) return next()
       window.location.replace(accountsSectionRedirectUrl(to.params.section))
       next(false)
     },
@@ -517,7 +528,7 @@ const routes: Array<RouteConfig> = [
         window.location.replace(`${accountsOrigin()}${target}`)
       } else {
         try {
-          await startCentralSignIn({ silent: false, returnTo: '/' })
+          await startCentralSignIn({ silent: false, returnTo: signInReturnTo(to.query.returnTo) })
         } catch {
           return next()
         }

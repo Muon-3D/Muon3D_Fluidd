@@ -29,7 +29,7 @@ async function serveSlicer (page: Page, kind: 'present' | 'absent' | 'held') {
 
 const frame = (page: Page) => page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')
 
-test('the slicer is the page: under the bar, beside the rail, to the window\'s right and bottom edges', async ({ page, open, isMobile }) => {
+test('the slicer is the page: under the banner (or the bar), beside the rail, to the window\'s right and bottom edges', async ({ page, open, isMobile }) => {
   await serveSlicer(page, 'present')
   const printer = await usePrinter(page, PRESETS.idleHomed())
   await open('/slice')
@@ -44,7 +44,10 @@ test('the slicer is the page: under the bar, beside the rail, to the window\'s r
   const view = page.viewportSize()!
   const box = (await frame(page).boundingBox())!
   const bar = (await page.locator('.v-app-bar').first().boundingBox())!
-  expect(Math.abs(box.y - (bar.y + bar.height))).toBeLessThanOrEqual(1)
+  // Directly under the banner (KAN-9889), or under the bar where no banner shows.
+  const banner = page.getByTestId('control-banner')
+  const top = await banner.count() ? (await banner.boundingBox())! : bar
+  expect(Math.abs(box.y - (top.y + top.height))).toBeLessThanOrEqual(1)
   expect(Math.abs(box.x + box.width - view.width)).toBeLessThanOrEqual(1)
   expect(Math.abs(box.y + box.height - view.height)).toBeLessThanOrEqual(1)
   if (isMobile) expect(box.x).toBeLessThanOrEqual(1)

@@ -20,7 +20,7 @@ async function home (page: Page, query = '') {
 }
 
 for (const theme of ['light', 'dark'] as Theme[]) {
-  test(`a printing card has the route icons as its bottom row and no heat or progress line (${theme})`, async ({ page }) => {
+  test(`a printing card has the route icons on its detail line, right-aligned, and no heat or progress line (${theme})`, async ({ page }) => {
     await usePrinter(page)
     await useAppearance(page, theme)
     await home(page)
@@ -35,16 +35,20 @@ for (const theme of ['light', 'dark'] as Theme[]) {
     await expect(card.getByTestId('card-detail')).toBeVisible()
     await expect(card.getByTestId('timer-pill')).toBeVisible()
 
-    // The route icons are the last row inside the card body, below the detail line.
+    // Jack, D-321: the route icons share the detail line, right-aligned at its right edge (storyboard
+    // 2.1: .v7a-rts 72 x 22 at the detail line's right), not a row of their own at the bottom. The
+    // detail text truncates before them, and they are the last line: 16 px from the card's bottom.
     const icons = card.locator('[data-tid^="route-icons-"]')
     await expect(icons).toBeVisible()
     const detail = (await card.getByTestId('card-detail').boundingBox())!
     const row = (await icons.boundingBox())!
     const box = (await card.boundingBox())!
-    expect(row.y).toBeGreaterThanOrEqual(detail.y + detail.height - 1)
-    expect(row.y + row.height).toBeLessThanOrEqual(box.y + box.height + 1)
-    expect(box.y + box.height - (row.y + row.height)).toBeLessThan(24)
-    // Not over the picture any more.
+    const centre = (b: { y: number, height: number }) => b.y + b.height / 2
+    expect(Math.abs(centre(row) - centre(detail))).toBeLessThanOrEqual(1)
+    expect(row.x).toBeGreaterThanOrEqual(detail.x + detail.width)
+    expect(Math.abs(box.x + box.width - 14 - (row.x + row.width))).toBeLessThanOrEqual(2)
+    expect(Math.abs(box.y + box.height - (row.y + row.height) - 16)).toBeLessThanOrEqual(2)
+    // Not over the picture.
     const media = (await card.locator('.hcard__media').boundingBox())!
     expect(row.y).toBeGreaterThanOrEqual(media.y + media.height - 1)
 

@@ -1,4 +1,10 @@
 app:
+  remote_access:
+    label: Dostęp zdalny
+    reachable: Osiągalna
+    unreachable: Obecnie nieosiągalna
+    not_available: Niedostępna
+    owner_share: Poproś właściciela o udostępnienie.
   bedmesh:
     label:
       box_scale: Skala pudełka

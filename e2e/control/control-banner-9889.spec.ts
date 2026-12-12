@@ -1,0 +1,137 @@
+/**
+ * KAN-9889 (with 9888): the hanging contours sit under the bar on every Control page, edge to edge and in the
+ * flow, so they never cover a control; the bar itself has no theme switch. The page shows the still first and
+ * fetches the live scene when idle.
+ */
+import type { Page } from '@playwright/test'
+import { test, expect, ready } from '../fixtures'
+import { usePrinter, PRESETS } from './printer'
+import { chooseTheme } from './choose-theme'
+
+test.use({ serviceWorkers: 'block' })
+
+const banner = (page: Page) => page.getByTestId('control-banner')
+const still = (page: Page) => page.getByTestId('control-banner-still')
+
+/** The banner sits right under the bar, spans the page, and the page content starts at or below its bottom edge. */
+async function sitsUnderTheBar (page: Page) {
+  await expect(banner(page)).toBeVisible()
+  const bar = (await page.locator('.app-header').first().boundingBox())!
+  const box = (await banner(page).boundingBox())!
+  const view = page.viewportSize()!
+  expect(Math.abs(box.y - (bar.y + bar.height))).toBeLessThanOrEqual(1)
+  // Edge to edge of the page: a printer's rail, when there is one, keeps its own column.
+  const main = (await page.locator('.muon-main').boundingBox())!
+  const rail = await page.locator('.muon-main').evaluate(el => parseFloat(getComputedStyle(el).paddingLeft))
+  expect(Math.abs(box.x - (main.x + rail))).toBeLessThanOrEqual(1)
+  expect(box.x + box.width).toBeGreaterThanOrEqual(view.width - 20)
+  expect(box.height).toBeGreaterThanOrEqual(60)
+  await expect(banner(page)).toHaveCSS('pointer-events', 'none')
+  const content = (await page.locator('.muon-content').first().boundingBox())!
+  expect(content.y).toBeGreaterThanOrEqual(box.y + box.height - 1)
+}
+
+test.describe('the banner is at the top of every Control page', () => {
+  test('All printers', async ({ page }) => {
+    await page.goto('/')
+    await ready(page)
+    await sitsUnderTheBar(page)
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+  })
+
+  test('the account pages', async ({ page }) => {
+    await page.goto('/account/appearance')
+    await ready(page)
+    await sitsUnderTheBar(page)
+  })
+
+  for (const path of ['/', '/console', '/settings', '/jobs', '/control']) {
+    test(`a printer page: ${path}`, async ({ page, open }) => {
+      await usePrinter(page, PRESETS.idleHomed())
+      await open(path)
+      await sitsUnderTheBar(page)
+    })
+  }
+
+  test('it never covers a control: the first control under it can be clicked', async ({ page }) => {
+    await page.goto('/')
+    await ready(page)
+    await expect(banner(page)).toBeVisible()
+    const box = (await banner(page).boundingBox())!
+    const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-tid="control-banner"]') !== null, { x: 40, y: box.y + box.height / 2 })
+    // Pointer events pass through the banner to whatever is under it.
+    expect(hit).toBe(false)
+  })
+})
+
+test.describe('the still and the theme', () => {
+  test('the still follows the theme and the page keeps its grey background', async ({ page }) => {
+    await page.goto('/account/appearance')
+    await ready(page)
+    await expect(still(page)).toHaveAttribute('src', /stills\/contours\/banner-show-dark\.webp$/)
+    const darkBg = await banner(page).evaluate(el => getComputedStyle(el).backgroundColor)
+    expect(darkBg).toBe('rgb(20, 20, 20)')
+
+    await chooseTheme(page, 'light')
+    await expect(still(page)).toHaveAttribute('src', /stills\/contours\/banner-show-light\.webp$/)
+    expect(await banner(page).evaluate(el => getComputedStyle(el).backgroundColor)).toBe('rgb(242, 242, 247)')
+  })
+
+  test('the still and the scene files load from the app', async ({ page, request, baseURL }) => {
+    await page.goto('/')
+    await ready(page)
+    for (const file of ['element.js', 'stills/contours/banner-show-dark.webp', 'stills/contours/banner-show-light.webp']) {
+      const res = await request.get(`${baseURL}/vendor/muon3d-scenes/${file}`)
+      expect(res.status(), file).toBe(200)
+    }
+  })
+})
+
+test.describe('motion', () => {
+  test('under reduced motion the live scene holds still', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.goto('/')
+    await ready(page)
+    await expect(banner(page)).toBeVisible()
+    await expect(page.locator('muon-scene.control-banner__live')).toHaveCount(1, { timeout: 15_000 })
+    // 'reduced' draws one frame; the scene never reaches the 'live' (animating) state.
+    await page.waitForTimeout(1500)
+    expect(await page.locator('muon-scene.control-banner__live').getAttribute('data-state')).not.toBe('live')
+  })
+})
+
+test('the banner does not make the page scroll sideways', async ({ page }) => {
+  await page.goto('/')
+  await ready(page)
+  await expect(banner(page)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test.describe('the banner is left out where it does not belong', () => {
+  for (const path of ['/sign-in', '/setup']) {
+    test(`not on ${path}`, async ({ page }) => {
+      await page.goto(path)
+      await ready(page)
+      await expect(banner(page)).toHaveCount(0)
+      await expect(page.locator('muon-scene')).toHaveCount(0)
+    })
+  }
+
+  test.describe('on a printer\'s own origin', () => {
+    test.use({ printerHosted: true })
+
+    test('no banner, no scene element and no scene bytes', async ({ page }) => {
+      const scenes: string[] = []
+      page.on('request', request => {
+        if (request.url().includes('vendor/muon3d-scenes/')) scenes.push(request.url())
+      })
+      await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      await page.goto('/')
+      await ready(page)
+      await expect(banner(page)).toHaveCount(0)
+      await expect(page.locator('muon-scene')).toHaveCount(0)
+      await page.waitForLoadState('networkidle')
+      expect(scenes).toEqual([])
+    })
+  })
+})
