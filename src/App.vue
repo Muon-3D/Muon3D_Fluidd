@@ -178,6 +178,7 @@ import { bannerVisible, offlineScreen, type AuxUpdateStatus } from '@/services/u
 import { printerNameParts } from '@/util/printer-name'
 import { connectionView, type ConnectionView } from '@/services/connection/view'
 import { cloudState } from '@/services/muon-cloud/state'
+import { cloudControlBlocked } from '@/components/printers/home-card-menu'
 import { accountQuickKey } from '@/services/console/settings'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { activationState, activateCloudPrinter } from '@/services/muon-cloud/activate'
@@ -1023,7 +1024,10 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
         }
         break
 
-      case 'Shift+P':
+      case 'Shift+P': {
+        const held = cloudState.printers.find(p => p.id === cloudState.activePrinterId)
+        if (cloudControlBlocked(held)) return
+
         if (this.printerPrinting) {
           event.preventDefault()
 
@@ -1034,6 +1038,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
           this.resumePrint()
         }
         break
+      }
 
       case 'Shift+H':
         if (!this.printerPrinting) {
