@@ -337,6 +337,21 @@ test.describe('printer-served home', () => {
 })
 
 test.describe('themes', () => {
+  test('KAN-10454 the printer card actions panel is opaque in both themes', async ({ page }) => {
+    for (const theme of ['light', 'dark'] as const) {
+      await useAppearance(page, theme)
+      await home(page)
+      await expect(page.locator(`.v-application.theme--${theme}`)).toBeVisible()
+      await more(page).click()
+
+      const menu = boxwood(page).getByRole('menu', { name: 'Boxwood actions' })
+      await expect(menu).toBeVisible()
+      await expect(menu).toHaveCSS('opacity', '1')
+      await expect(menu).toHaveCSS('background-color', /^rgb\(/)
+      await expect(menu).toHaveCSS('backdrop-filter', 'none')
+    }
+  })
+
   test('light and dark', async ({ page }) => {
     const bg: Record<string, string> = {}
     for (const theme of ['light', 'dark'] as Theme[]) {
