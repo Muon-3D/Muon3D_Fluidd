@@ -3,7 +3,7 @@
  * KAN-10113 removed the header's Scan for printers button (storyboard 2.1 has none);
  * the empty state's Find printers on this network button still runs the same scan,
  * so these tests start from the empty state and furnish the console lists when Scan asks.
- * The scan banner that carries scanning on the full page is the next ticket.
+ * On the full page, scanning is carried by the scan banner (KAN-10114, storyboard 2.14).
  *
  * The console (account printers with their secure names, and the same-network list) and the https probe are
  * mocked; the Bluetooth radio is the fake from e2e/fakes/blePair.ts. No real printer is touched.
