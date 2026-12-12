@@ -415,8 +415,7 @@ import { afterFirstPaint } from '@/services/startup/idle'
 import { jobPicture } from '@/services/printers-page/pictures'
 import { savedUpdates, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
-import { printerHomePath, foreignSlugForId, activeSlug } from '@/services/printer-pages'
-import { scopedPath } from '@/router/printerPagePaths'
+import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
 import {
   needsYou,
@@ -613,7 +612,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     this.openEntry(tile.entry)
   }
 
-  /** Opened from here, a printer's own page follows. A card's Start print goes to Jobs itself (openCardEntry). */
+  /** Send a plain open to Overview. A card action that asks for a specific page handles the navigation itself. */
   afterOpen () {
     if (this.cardJobsKey) {
       this.cardJobsOpened = this.cardJobsAsk
@@ -623,10 +622,10 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   /**
-   * A card's open. For Start print the printer's Jobs page follows once it is open, unless another card open
-   * has been asked for since (a superseded open can still end true, so the latest ask wins).
+   * Open the requested printer before showing Jobs or System. A superseded open can still succeed,
+   * so only the latest card action gets to navigate.
    */
-  async openCardEntry (entry: DirectoryEntry, page?: 'jobs' | 'access') {
+  async openCardEntry (entry: DirectoryEntry, page?: 'jobs' | 'details') {
     if (!page) {
       // A plain open is the latest ask: an earlier Start print no longer takes the person to its Jobs page.
       this.cardJobsAsk++
@@ -646,14 +645,13 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     }
   }
 
-  pushCardPage (page: 'jobs' | 'access') {
+  pushCardPage (page: 'jobs' | 'details') {
     const home = printerHomePath()
     if (page === 'jobs') {
       this.$router.push(home !== '/' ? `${home}/jobs` : home).catch(() => {})
       return
     }
-    const hash = this.$store.getters['server/componentSupport']('muon_access') ? '#access' : '#protection'
-    this.$router.push({ path: scopedPath('/settings', activeSlug()), hash }).catch(() => {})
+    this.$router.push(home === '/' ? '/system' : `${home}/system`).catch(() => {})
   }
 
   get v3 () {

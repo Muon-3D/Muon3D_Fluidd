@@ -156,6 +156,7 @@ import { slugForCloudPrinter } from '@/services/printer-pages/slug'
 import { instanceFor, instanceForHost, lanFetch } from '@/services/muon-cloud/discovery'
 import { cloudPrinterConnection, cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { cloudApi, CloudError, type CloudAccount } from '@/services/muon-cloud/api'
+import { openShare } from '@/services/share/share-intent'
 import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
 import { releaseBluetoothLink, wantsBluetoothFor } from '@/services/muon-ble/link'
@@ -307,14 +308,7 @@ export interface HomeCardAction {
 
 type CardActionHandlers = Pick<Printers,
   '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
-  'openAccess' | 'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'moveToGroup' | 'remove'>
-
-/** The printer's access panel. An unopened printer is opened like a card click first; `openAccess` would hold the LAN route. */
-async function openAccessPanel (view: CardActionHandlers, entry: DirectoryEntry) {
-  if (entry.active) return view.openAccess(entry)
-  // The page shows the panel once the open succeeds, and only if no newer card open has overtaken it.
-  return view.openCardEntry(entry, 'access')
-}
+  'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'moveToGroup' | 'remove'>
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
   const entry = tile.entry
@@ -347,11 +341,8 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
       if (entry.cloud && action.group) view.moveToGroup(entry.cloud.id, action.group)
       else if (!view.account) view.accountDialog = true
       return
-    case 'share':
-      if (!view.account) { view.accountDialog = true; return }
-      return openAccessPanel(view, entry)
-    // Details opens the access panel after opening the printer via Auto.
-    case 'details': return openAccessPanel(view, entry)
+    case 'share': return openShare(entry.cloud?.id ?? entry.endpointId, tile.name)
+    case 'details': return view.openCardEntry(entry, 'details')
     case 'remove':
       if (await confirmHomeRemoval(tile, view.$confirm.bind(view))) view.remove(entry)
       return

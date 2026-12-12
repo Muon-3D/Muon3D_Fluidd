@@ -33,6 +33,45 @@ test('2.1 a click anywhere opens the printer', async ({ page }) => {
   }
 })
 
+test('J8 card Share opens the 2.20 sheet for the selected printer', async ({ page, account }) => {
+  account.printers = [
+    { id: 'another-printer', name: 'Another M1', online: true, model: 'M1', state: 'idle', role: 'operator' },
+    { id: 'workshop-printer', name: 'Workshop M1', online: true, model: 'M1', state: 'idle', role: 'operator' }
+  ]
+  account.shares['workshop-printer'] = [{
+    id: 'workshop-viewer', printer_id: 'workshop-printer', email: 'viewer@example.test', role: 'viewer', ends_at: null, created_at: 1
+  }]
+  await home(page)
+  await page.getByRole('button', { name: 'More actions for Workshop M1' }).click()
+  await page.getByTestId('card-menu-share').click()
+  await expect(page.getByTestId('share-title')).toHaveText('Share Workshop M1')
+  await expect(page.getByTestId('share-person-workshop-viewer')).toContainText('viewer@example.test')
+  await expect(page).toHaveURL(/\/$/)
+})
+
+test('J8 printer page Share keeps the unlinked printer as its target', async ({ page, account }) => {
+  account.printers = [{ id: 'another-printer', name: 'Another M1', online: true, model: 'M1', state: 'idle', role: 'operator' }]
+  await home(page)
+  await more(page).click()
+  await page.getByTestId('card-menu-open').click()
+  await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
+  await page.getByTestId('printer-page-menu-button').click()
+  await page.getByRole('menuitem', { name: 'Share…', exact: true }).click()
+  await expect(page.getByTestId('share-title')).toContainText('Share Boxwood')
+  await expect(page.getByTestId('share-unlinked')).toContainText('to your account in Connection')
+  await expect(page.getByTestId('share-invite-form')).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
+})
+
+test('J9 card Details opens this printer’s System details', async ({ page }) => {
+  await home(page)
+  await more(page).click()
+  await page.getByTestId('card-menu-details').click()
+  await expect(page).toHaveURL(new RegExp(`${PRINTER}/system$`))
+  await expect(page.getByTestId('system-summary')).toContainText('Boxwood')
+  await expect(page.getByTestId('system-facts')).toBeVisible()
+})
+
 test('2.1 cards have no Open or Start buttons', async ({ page }) => {
   await home(page)
   await expect(cards(page).getByRole('button', { name: /^(Open|Start|Pause)$/ })).toHaveCount(0)
@@ -108,7 +147,10 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
   await expect(connection.locator('.connection-row__name')).toHaveText([
     'Auto (recommended)', 'Local network', 'Muon3D Cloud', 'Bluetooth'
   ])
-  await expect(connection.getByTestId('connection-prefer-auto')).toHaveAttribute('aria-checked', 'true')
+  await expect(connection.getByTestId('connection-submenu')).toBeVisible()
+  await expect(connection.getByRole('radio', { name: 'Use Auto' })).toHaveAttribute('aria-checked', 'true')
+  await expect(connection.getByTestId('connection-badge-cloud')).toHaveText('Unavailable')
+  await expect(page).toHaveURL(/\/$/)
   await expect(connection.getByTestId('connection-action-cloud')).toHaveText('Link')
   if (phone(page)) {
     await expect(menu).toHaveCount(0)
@@ -258,6 +300,14 @@ test('2.18 no connection legend with a LAN printer and a cloud printer', async (
 
 test.describe('signed out', () => {
   test.use({ signedIn: false })
+
+  test('J8 signed-out card Share opens the account-needed sheet for that printer', async ({ page }) => {
+    await home(page)
+    await more(page).click()
+    await page.getByTestId('card-menu-share').click()
+    await expect(page.getByTestId('account-needed-title')).toContainText('Sign in to share Boxwood')
+    await expect(page).toHaveURL(/\/$/)
+  })
 
   test('2.1 ghost card when signed out', async ({ page }) => {
     await home(page)

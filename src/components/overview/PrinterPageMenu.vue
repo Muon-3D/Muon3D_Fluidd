@@ -27,10 +27,18 @@
           :key="a.id"
           :disabled="a.disabled"
           :data-action="a.id"
-          @click="onAction(entry, a.id)"
+          @click="onPageAction(a.id)"
         >
           <v-list-item-icon class="mr-3">
-            <v-icon small>
+            <frame-icon
+              v-if="a.id === 'share'"
+              name="shared"
+              small
+            />
+            <v-icon
+              v-else
+              small
+            >
               {{ a.icon }}
             </v-icon>
           </v-list-item-icon>
@@ -67,6 +75,7 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
+import { openShare } from '@/services/share/share-intent'
 import { activationState } from '@/services/muon-cloud/activate'
 import { lookForPrinters } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
@@ -98,7 +107,21 @@ export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
   }
 
   get actions (): CardAction[] {
-    return this.entry ? this.actionsFor(this.entry).filter(a => PAGE_ACTIONS.includes(a.id)) : []
+    const entry = this.entry
+    if (!entry) return []
+    const actions = this.actionsFor(entry).filter(a => PAGE_ACTIONS.includes(a.id))
+    if (!entry.cloud?.shared) actions.push({ id: 'share', label: 'Share…', icon: '' })
+    return actions
+  }
+
+  onPageAction (id: string) {
+    const entry = this.entry
+    if (!entry) return
+    if (id === 'share') {
+      if (!entry.cloud?.shared) openShare(entry.cloud?.id ?? entry.endpointId, entry.name)
+      return
+    }
+    return this.onAction(entry, id)
   }
 
   get message (): string {

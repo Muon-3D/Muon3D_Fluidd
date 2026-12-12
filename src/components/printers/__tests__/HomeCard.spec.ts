@@ -1,6 +1,6 @@
+import { closeShare, shareIntent } from '@/services/share/share-intent'
 import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
-import * as routeChoice from '@/services/muon-cloud/route-choice'
 import i18n from '@/plugins/i18n'
 import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import { homeCardMenuRows, type HomeCardMenuAction } from '../home-card-menu'
@@ -70,36 +70,26 @@ describe('home card Start print', () => {
 })
 
 describe('home card Details and Share', () => {
-  for (const [name, section] of [['a saved local card', 'local'], ['a found card', 'found']] as const) {
-    for (const id of ['details', 'share'] as const) {
-      it(`${id} on ${name} never connects or holds a route`, async () => {
-        const printer = tile('ready')
-        printer.entry = { ...printer.entry, section } as PrinterTile['entry']
-        const choose = vi.spyOn(routeChoice, 'chooseRouteMode')
-        const connectLocal = vi.fn()
-        const openAccess = vi.fn()
-        const openCardEntry = vi.fn(async () => true)
-        const push = vi.fn(async () => {})
-        const view = {
-          account: {}, connectLocal, openAccess, openCardEntry, $router: { push }, $store: { getters: { 'server/componentSupport': () => true } }
-        } as unknown as Parameters<typeof homeCardActions.activate>[0]
-        await homeCardActions.activate(view, printer, { id })
-        expect(connectLocal).not.toHaveBeenCalled()
-        expect(choose).not.toHaveBeenCalled()
-        expect(openAccess).not.toHaveBeenCalled()
-        expect(openCardEntry).toHaveBeenCalledWith(printer.entry, 'access')
-        expect(push).not.toHaveBeenCalled()
-      })
-    }
-  }
-
-  it('an open printer shows its access panel directly', async () => {
+  it.each(['local', 'found'] as const)('opens Details for a %s printer through the printer open flow', async section => {
     const printer = tile('ready')
-    printer.entry = { ...printer.entry, active: 'local' } as PrinterTile['entry']
-    const openAccess = vi.fn()
-    const view = { openAccess } as unknown as Parameters<typeof homeCardActions.activate>[0]
+    printer.entry = { ...printer.entry, section }
+    const openCardEntry = vi.fn()
+    const view = { openCardEntry } as unknown as Parameters<typeof homeCardActions.activate>[0]
     await homeCardActions.activate(view, printer, { id: 'details' })
-    expect(openAccess).toHaveBeenCalledWith(printer.entry)
+    expect(openCardEntry).toHaveBeenCalledWith(printer.entry, 'details')
+  })
+
+  it('opens the share intent for the selected printer without opening the printer', async () => {
+    const printer = tile('ready')
+    const openCardEntry = vi.fn()
+    const view = { openCardEntry } as unknown as Parameters<typeof homeCardActions.activate>[0]
+    try {
+      await homeCardActions.activate(view, printer, { id: 'share' })
+      expect(shareIntent).toMatchObject({ open: true, printerId: printer.entry.endpointId ?? null, printerName: printer.name })
+      expect(openCardEntry).not.toHaveBeenCalled()
+    } finally {
+      closeShare()
+    }
   })
 })
 
