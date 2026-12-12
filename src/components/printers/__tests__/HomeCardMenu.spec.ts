@@ -28,7 +28,9 @@ function mountMenu (state = 'printing', value = true, signedIn = true, extra: Pa
   return mount(HomeCardMenu, {
     i18n,
     attachTo: fixture.lastElementChild as HTMLElement,
-    propsData: { name: 'Studio M1', value, opener, context: { kind: 'own', state, signedIn, ...extra } }
+    propsData: { name: 'Studio M1', value, opener, context: { kind: 'own', state, signedIn, ...extra },
+      facts: { signedIn, linkedMine: true, bluetoothSupported: true, bleScan: { state: 'idle' }, sessionMode: 'auto', defaultMode: 'auto' }
+    }
   })
 }
 
@@ -181,11 +183,7 @@ describe('HomeCardMenu', () => {
   it.each([{ width: 1440, flyout: true }, { width: 390, flyout: false }])('keeps Connection keyboard behavior at $width px', async ({ width, flyout }) => {
     vi.stubGlobal('innerWidth', width)
     const wrapper = mountMenu('idle', true, true, {
-      hasConnection: true,
-      connectionActions: [
-        { id: 'connect-local', icon: 'wifi', label: 'connect_local', disabled: true, hint: 'Not found on this network' },
-        { id: 'connect-cloud', icon: 'cloud', label: 'connect_cloud' }
-      ]
+      hasConnection: true
     })
     try {
       await wrapper.vm.$nextTick()
@@ -203,19 +201,16 @@ describe('HomeCardMenu', () => {
         expect(connection.attributes('aria-controls')).toBe(submenu.attributes('id'))
       }
       expect(wrapper.find(item('back')).exists()).toBe(false)
-      const local = submenu.get(item('connect-local'))
-      expect(document.activeElement).toBe(local.element)
-      expect(local.attributes('aria-disabled')).toBe('true')
-      expect(wrapper.get('#' + local.attributes('aria-describedby')).text()).toBe('Not found on this network')
-      await local.trigger('click')
-      expect(wrapper.emitted('connect-local')).toBeUndefined()
-      await local.trigger('keydown', { key: 'Escape' })
+      const auto = submenu.get('[data-tid="connection-prefer-auto"]')
+      expect(document.activeElement).toBe(auto.element)
+      expect(submenu.get('[data-tid="connection-prefer-lan"]').attributes('aria-disabled')).toBe('true')
+      expect(submenu.get('[data-tid="connection-badge-lan"]').text()).toBe('Unavailable')
+      await auto.trigger('keydown', { key: 'Escape' })
       await wrapper.vm.$nextTick()
       expect(document.activeElement).toBe(wrapper.get(item('connection')).element)
       await wrapper.get(item('connection')).trigger('click')
-      await wrapper.get(item('connect-cloud')).trigger('click')
-      expect(wrapper.emitted()).toEqual({ input: [[false]], 'connect-cloud': [[]] })
-      expect(document.activeElement).toBe(opener)
+      await wrapper.get('[data-tid="connection-action-cloud"]').trigger('click')
+      expect(wrapper.emitted('connection-action')).toEqual([[{ route: 'cloud', kind: 'connect' }]])
     } finally {
       wrapper.destroy()
       vi.unstubAllGlobals()

@@ -752,6 +752,14 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     const busy = this.openingKey === tile.key
     return {
       ...card,
+      connectionFacts: {
+        ...card.connectionFacts,
+        linkedElsewhere: tile.entry.linkedTo === 'other',
+        canPrefer: !!(tile.entry.cloud?.id ?? tile.entry.endpointId),
+        canPair: !!(tile.entry.cloud?.id ?? tile.entry.endpointId ?? tile.entry.nearby?.advert),
+        attempt: (busy ? this.openingRoute : null) ?? card.connectionFacts.attempt,
+        bleScan: this.pairingCardKey === tile.key ? { state: 'pairing' } : card.connectionFacts.bleScan
+      },
       busy,
       canGroup: this.canGroup,
       href: this.$router.resolve(card.path).href,

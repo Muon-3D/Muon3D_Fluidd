@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canControlCloud, cloudControlBlocked, homeCardConnectionRows, homeCardMenuRows, type HomeCardMenuAction, type HomeCardMenuContext } from '../home-card-menu'
+import { canControlCloud, cloudControlBlocked, homeCardMenuRows, type HomeCardMenuAction, type HomeCardMenuContext } from '../home-card-menu'
 
 const context: HomeCardMenuContext = { kind: 'own', state: 'printing', signedIn: true }
 const rowsFor = (overrides: Partial<HomeCardMenuContext> = {}) => homeCardMenuRows({ ...context, ...overrides })
@@ -154,22 +154,16 @@ describe('homeCardMenuRows', () => {
   })
 
   it('puts Bluetooth disconnect and reconnect in the main menu after Details', () => {
-    const connectLocal: HomeCardMenuAction = { id: 'connect-local', label: 'connect_local', icon: 'wifi', disabled: true }
-    const reconnect: HomeCardMenuAction = { id: 'retry-bluetooth', label: 'retry_bluetooth', icon: 'bt' }
-    const connection = { ...context, connectionActions: [connectLocal, reconnect], bleLinkOpen: true }
-    expect(homeCardMenuRows(connection).map(row => row.id).slice(-6))
-      .toEqual(['details', 'ble-disconnect', 'retry-bluetooth', 'connection', 'separator', 'remove'])
-    expect(homeCardConnectionRows(connection)).toEqual([connectLocal])
-    expect(ids({ ...connection, kind: 'found' })).not.toContain('ble-disconnect')
+    const connection = { ...context, hasConnection: true }
+    expect(ids({ ...connection, bleLinkOpen: true }).slice(-5))
+      .toEqual(['details', 'ble-disconnect', 'connection', 'separator', 'remove'])
+    expect(ids({ ...connection, canReconnectBluetooth: true }).slice(-5))
+      .toEqual(['details', 'retry-bluetooth', 'connection', 'separator', 'remove'])
+    expect(ids({ ...connection, kind: 'found', bleLinkOpen: true })).not.toContain('ble-disconnect')
   })
 })
 
 describe('role gates before and after the menu reorder', () => {
-  const routeActions: HomeCardMenuAction[] = [
-    { id: 'connect-local', icon: 'wifi', label: 'connect_local', disabled: true },
-    { id: 'connect-cloud', icon: 'cloud', label: 'connect_cloud', disabled: false }
-  ]
-
   // Availability from the KAN-9770 menu before grouping. A Stop row is absent for every role.
   const before = {
     owner: { printing: ['pause'], paused: ['resume'], idle: ['start'], offline: ['start:disabled'] },
@@ -187,15 +181,14 @@ describe('role gates before and after the menu reorder', () => {
         canLeave: shared,
         controlBlocked: cloudControlBlocked({ role }),
         hasConnection: true,
-        bleLinkOpen: true,
-        connectionActions: routeActions
+        bleLinkOpen: true
       }
       const oldAvailability = [
         'open', ...before[role][state],
         ...(shared ? ['leave'] : ['share', 'rename', 'remove']),
-        'move', 'details', 'connection', 'connect-local:disabled', 'connect-cloud', 'ble-disconnect'
+        'move', 'details', 'connection', 'ble-disconnect'
       ]
-      const currentAvailability = [...homeCardMenuRows(ctx), ...homeCardConnectionRows(ctx)]
+      const currentAvailability = homeCardMenuRows(ctx)
         .filter((row): row is HomeCardMenuAction => row.id !== 'separator')
         .map(row => row.disabled ? `${row.id}:disabled` : row.id)
       expect(currentAvailability.sort()).toEqual(oldAvailability.sort())

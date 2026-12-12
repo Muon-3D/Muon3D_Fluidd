@@ -7,16 +7,33 @@
       <div
         v-for="panel in panels"
         :id="panel.id"
-        :key="panel.id"
+        :key="String(panel.connection)"
         class="v-menu__content menuable__content__active home-card-menu__panel"
         :class="{ 'home-card-menu__flyout': panel.flyout, 'home-card-menu__flyout--left': panel.flyout && flyoutLeft }"
         :style="panel.flyout ? { top: flyoutTop + 'px', maxWidth: flyoutMaxWidth } : undefined"
-        role="menu"
+        :tabindex="panel.connection ? -1 : undefined"
+        :role="panel.connection ? 'group' : 'menu'"
         :aria-label="text(panel.connection ? 'connection_actions' : 'printer_actions', { name })"
         :data-tid="panel.connection ? 'card-connection-menu' : 'card-menu'"
         @keydown.stop="onKey($event, panel.connection)"
       >
-        <div class="v-list">
+        <connection-submenu
+          v-if="panel.connection && facts"
+          :name="name"
+          :facts="facts"
+          :shared-by="context.ownerName"
+          @action="onConnectionAction"
+          @prefer="$emit('prefer', $event)"
+        />
+        <button
+          v-if="panel.connection && context.canAsk"
+          type="button"
+          class="v-list-item home-card-menu__item home-card-menu__label"
+          @click="askForAccess"
+        >
+          {{ text('ask') }}
+        </button>
+        <div v-if="!panel.connection" class="v-list">
           <template v-for="row in panel.rows">
             <div
               v-if="row.id === 'separator'"
@@ -34,13 +51,12 @@
                 role="menuitem"
                 tabindex="-1"
                 class="v-list-item home-card-menu__item"
-                :class="{ 'home-card-menu__item--danger': row.danger, 'v-list-item--disabled': row.disabled }"
+                :class="{ 'home-card-menu__item--open': row.id === 'open', 'home-card-menu__item--danger': row.danger, 'v-list-item--disabled': row.disabled }"
                 :data-action="row.id"
                 :data-tid="`card-menu-${row.id}`"
                 :aria-label="locked(row) ? text('account_needed', { action: label(row) }) : label(row)"
                 :aria-disabled="row.disabled ? 'true' : undefined"
                 :aria-describedby="description(row) ? `${panel.id}-${row.id}-note` : undefined"
-                :aria-haspopup="row.id === 'connection' ? 'menu' : undefined"
                 :aria-expanded="row.id === 'connection' ? (connectionOpen ? 'true' : 'false') : undefined"
                 :aria-controls="row.id === 'connection' && connectionOpen ? connectionMenuId : undefined"
                 :aria-keyshortcuts="shortcut(row)"
@@ -83,32 +99,20 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
-import { homeCardConnectionRows, homeCardMenuRows, type HomeCardMenuAction, type HomeCardMenuContext } from './home-card-menu'
-
-// Route availability comes from the shared printer actions. Translate their display reasons here.
-const reasonKeys = new Map([
-  ["This browser can't reach it from this page", 'blocked_by_page'],
-  ['Needs its secure address. Use Muon3D or Bluetooth', 'secure_address_needed'],
-  ['Connects on your network, in this tab', 'local_in_tab'],
-  ['Not found on this network', 'not_on_network'],
-  ['Not connected to Muon3D', 'cloud_offline'],
-  ['Not heard nearby yet', 'not_nearby'],
-  ['Linked to another account', 'linked_elsewhere'],
-  ['It wants access', 'access_needed'],
-  ["iPhone and iPad browsers can't use Bluetooth. Use the Muon app, or join the printer's hotspot.", 'bluetooth_ios'],
-  ['Bluetooth needs a secure page. Open control.muon3d.com to connect over Bluetooth.', 'bluetooth_insecure'],
-  ['Bluetooth is blocked inside this embedded page. Open Control in its own tab.', 'bluetooth_iframe'],
-  ['Turn on Bluetooth on this device, and allow Chrome to use it (Android: Settings › Apps › Chrome › Permissions › Nearby devices).', 'bluetooth_radio_off'],
-  ["This browser can't use Bluetooth. Use Chrome, Edge, Opera or Samsung Internet, or the Muon app.", 'bluetooth_unsupported']
-])
+import ConnectionSubmenu from '@/components/connection/ConnectionSubmenu.vue'
+import type { ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
+import type { ConnectionFacts } from '@/services/muon-cloud/connection-facts'
+import { homeCardMenuRows, type HomeCardMenuAction, type HomeCardMenuContext } from './home-card-menu'
 
 let nextMenuId = 0
 
-@Component({ components: { FrameIcon } })
+@Component({ components: { FrameIcon, ConnectionSubmenu } })
 export default class HomeCardMenu extends Vue {
   @Prop({ type: Boolean }) readonly value!: boolean
   @Prop({ type: String, required: true }) readonly name!: string
   @Prop({ type: Object, required: true }) readonly context!: HomeCardMenuContext
+
+  @Prop({ type: Object }) readonly facts?: ConnectionFacts
 
   /** The card supplies a native button. This menu manages its click and keyboard events. */
   @Prop() readonly opener?: HTMLButtonElement
@@ -133,14 +137,29 @@ export default class HomeCardMenu extends Vue {
       id: this.phone ? this.menuId : this.connectionMenuId,
       connection: true,
       flyout: !this.phone,
-      rows: homeCardConnectionRows(this.context)
+      rows: []
     }
     return this.phone ? [connection] : [main, connection]
   }
 
-  menuButtons (connection: boolean): HTMLButtonElement[] {
-    const menu = connection && !this.phone ? this.connectionMenuId : this.menuId
-    return Array.from(this.$el.querySelectorAll<HTMLButtonElement>(`#${menu} [role="menuitem"]`))
+  menuButtons (): HTMLButtonElement[] {
+    return Array.from(this.$el.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+  }
+
+  connectionButtons (): HTMLButtonElement[] {
+    return Array.from(this.$el.querySelectorAll<HTMLButtonElement>(
+      '[data-tid="card-connection-menu"] button:not([aria-disabled="true"])'
+    ))
+  }
+
+  askForAccess () {
+    this.close()
+    this.$emit('ask')
+  }
+
+  onConnectionAction (action: { route: ConnRoute, kind: RowActionKind }) {
+    if (action.kind !== 'connect' && action.kind !== 'pair') this.close()
+    this.$emit('connection-action', action)
   }
 
   mounted () {
@@ -175,7 +194,7 @@ export default class HomeCardMenu extends Vue {
 
     const leftSpace = bounds.left - 16
     const rightSpace = window.innerWidth - bounds.right - 16
-    this.flyoutLeft = rightSpace < bounds.width && leftSpace > rightSpace
+    this.flyoutLeft = rightSpace < 424 && leftSpace > rightSpace
     this.flyoutMaxWidth = `${this.flyoutLeft ? leftSpace : rightSpace}px`
     this.$nextTick(() => this.positionFlyoutVertically(bounds, trigger, flyout))
   }
@@ -188,7 +207,7 @@ export default class HomeCardMenu extends Vue {
   }
 
   connectionButton () {
-    return this.menuButtons(false).find(button => button.dataset.action === 'connection')
+    return this.menuButtons().find(button => button.dataset.action === 'connection')
   }
 
   @Watch('opener')
@@ -262,7 +281,7 @@ export default class HomeCardMenu extends Vue {
   }
 
   focusAt (index: number, connection = false) {
-    const buttons = this.menuButtons(connection)
+    const buttons = connection ? this.connectionButtons() : this.menuButtons()
     buttons[(index + buttons.length) % buttons.length]?.focus()
   }
 
@@ -289,8 +308,7 @@ export default class HomeCardMenu extends Vue {
   }
 
   hintText (hint: string): string {
-    const key = reasonKeys.get(hint)
-    return key ? this.text(key) : this.text('route_reason', { reason: hint })
+    return hint
   }
 
   shortcut (row: HomeCardMenuAction): string | undefined {
@@ -314,7 +332,8 @@ export default class HomeCardMenu extends Vue {
       if (!this.value) return
       if (open) {
         this.positionFlyout()
-        this.focusAt(0, true)
+        if (this.connectionButtons().length) this.focusAt(0, true)
+        else this.$el.querySelector<HTMLElement>('[data-tid="card-connection-menu"]')?.focus()
       } else {
         this.connectionButton()?.focus()
       }
@@ -323,9 +342,23 @@ export default class HomeCardMenu extends Vue {
 
   onKey (event: KeyboardEvent, connection: boolean) {
     if (!this.value || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
-    const rows = connection ? homeCardConnectionRows(this.context) : homeCardMenuRows(this.context)
+    if (connection) {
+      const buttons = this.connectionButtons()
+      const index = buttons.findIndex(button => button === document.activeElement)
+      if (event.key === 'Escape' || event.key === 'ArrowLeft') {
+        this.showConnection(false)
+      } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        this.focusAt(index + (event.key === 'ArrowDown' ? 1 : -1), true)
+      } else if (event.key === 'Tab') {
+        if (index < 0 || (event.shiftKey ? index === 0 : index === buttons.length - 1)) this.close()
+        return
+      } else return
+      event.preventDefault()
+      return
+    }
+    const rows = homeCardMenuRows(this.context)
     const actions = rows.filter((row): row is HomeCardMenuAction => row.id !== 'separator')
-    const current = this.menuButtons(connection).findIndex(button => button === document.activeElement)
+    const current = this.menuButtons().findIndex(button => button === document.activeElement)
     const key = event.key
     const action = actions[current]
 
@@ -339,10 +372,6 @@ export default class HomeCardMenu extends Vue {
       case 'Escape':
         if (this.connectionOpen) this.showConnection(false)
         else this.close()
-        break
-      case 'ArrowLeft':
-        if (!connection) return
-        this.showConnection(false)
         break
       case 'ArrowDown': this.focusAt(current + 1, connection); break
       case 'ArrowUp': this.focusAt(current < 0 ? -1 : current - 1, connection); break
@@ -394,12 +423,21 @@ export default class HomeCardMenu extends Vue {
   &__flyout {
     position: absolute;
     left: calc(100% + 8px);
+    width: 424px;
     max-height: calc(100vh - 16px);
+    overflow: auto;
 
     &--left {
       right: calc(100% + 8px);
       left: auto;
     }
+  }
+
+  &__panel[data-tid="card-connection-menu"]:not(&__flyout) {
+    width: min(424px, calc(100vw - 32px));
+    position: relative;
+    left: 100%;
+    transform: translateX(-100%);
   }
 
   &__item {
@@ -437,6 +475,10 @@ export default class HomeCardMenu extends Vue {
       height: 13px;
     }
 
+    &--open {
+      background: var(--m3d-fill);
+    }
+
     &--danger,
     &--danger .frame-icon {
       color: var(--m3d-danger);
@@ -448,7 +490,9 @@ export default class HomeCardMenu extends Vue {
   }
 
   &__hint {
-    margin-inline-start: auto;
+    position: relative;
+    left: 100%;
+    transform: translateX(-100%);
     padding: 0;
     background: none;
     color: var(--m3d-text-muted);

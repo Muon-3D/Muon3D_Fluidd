@@ -13,7 +13,9 @@ export interface HomeCardMenuContext {
   controlBlocked?: boolean
   canLeave?: boolean
   canSave?: boolean
-  connectionActions?: HomeCardMenuAction[]
+  canAsk?: boolean
+  canReconnectBluetooth?: boolean
+  connectionIcon?: string
 }
 
 export type HomeCardMenuActionId =
@@ -86,10 +88,11 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
   if (ctx.kind !== 'found' && ctx.bleLinkOpen) {
     rows.push({ id: 'ble-disconnect', icon: 'bt', label: 'disconnect_bluetooth' })
   }
-  const reconnect = ctx.connectionActions?.find(row => row.id === 'retry-bluetooth')
-  if (reconnect) rows.push(reconnect)
-  if (ctx.hasConnection || ctx.connectionActions?.some(row => row.id !== 'retry-bluetooth')) {
-    rows.push({ id: 'connection', icon: 'wifi', label: 'connection' })
+  if (ctx.canReconnectBluetooth) {
+    rows.push({ id: 'retry-bluetooth', icon: 'bt', label: 'retry_bluetooth' })
+  }
+  if (ctx.hasConnection) {
+    rows.push({ id: 'connection', icon: ctx.connectionIcon ?? 'wifi', label: 'connection' })
   }
 
   if (ctx.kind === 'own' || ctx.kind === 'bt-only') {
@@ -103,12 +106,5 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
       note: 'owner_only'
     })
   }
-  return rows
-}
-
-export function homeCardConnectionRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
-  const rows = ctx.connectionActions?.filter(row => row.id !== 'retry-bluetooth') ?? []
-  // Details also opens the access panel. Keep that path available here for printers with no route actions.
-  if (!rows.length) rows.push({ id: 'details', icon: 'info', label: 'details' })
   return rows
 }

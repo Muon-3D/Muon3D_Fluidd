@@ -45,6 +45,7 @@ export interface RouteRow {
   action: { kind: RowActionKind, label: string } | null;
   /** The route Prefer holds: its circle is filled. */
   preferred: boolean;
+  canPrefer?: boolean;
   /** Greyed (Unavailable): its circle can't be filled either. */
   unavailable: boolean;
   /** Outlined, as the Bluetooth row is while Chrome's chooser is open (2.16k). */
@@ -57,6 +58,7 @@ export interface AutoRow {
   badge: string | null;
   line: string;
   selected: boolean;
+  canPrefer?: boolean;
 }
 
 export interface ConnectionRowsInput {
@@ -65,6 +67,9 @@ export interface ConnectionRowsInput {
   linkedMine: boolean;
   shared: boolean;
   onThisNetwork: boolean;
+  linkedElsewhere?: boolean;
+  canPrefer?: boolean;
+  canPair?: boolean;
   relayReachable: boolean;
   relaySessionUp: boolean;
   bluetoothSupported: boolean;
@@ -128,6 +133,9 @@ function baseRow (route: ConnRoute, f: ConnectionRowsInput, options: ConnectionR
     if (!f.signedIn) {
       return { ...none, badge: { text: 'Unavailable', tone: 'unavailable' }, line: 'Sign in to use from anywhere.', action: { kind: 'sign-in', label: 'Sign in' }, unavailable: true }
     }
+    if (f.linkedElsewhere) {
+      return { ...none, badge: { text: 'Unavailable', tone: 'unavailable' }, line: 'Linked to another account.', action: null, unavailable: true }
+    }
     if (!f.linkedMine && !f.shared) {
       return { ...none, badge: { text: 'Unavailable', tone: 'unavailable' }, line: 'Link this printer to your account.', action: { kind: 'link', label: 'Link' }, unavailable: true }
     }
@@ -150,7 +158,7 @@ function baseRow (route: ConnRoute, f: ConnectionRowsInput, options: ConnectionR
     return { ...none, badge: { text: 'Connected', tone: 'connected' }, line: 'Paired, straight from this device.', action: null }
   }
   if (!f.bluetoothPaired) {
-    return { ...none, badge: { text: 'Unavailable', tone: 'unavailable' }, line: 'Not paired on this device.', action: { kind: 'pair', label: 'Pair' }, unavailable: true }
+    return { ...none, badge: { text: 'Unavailable', tone: 'unavailable' }, line: 'Not paired on this device.', action: f.canPair === false ? null : { kind: 'pair', label: 'Pair' }, unavailable: true }
   }
   return { ...none, line: 'Nearby, straight from this device.' }
 }
@@ -185,7 +193,7 @@ export function connectionModel (f: ConnectionRowsInput, options: ConnectionRows
       } else if (!f.drop && f.attempt === route) {
         badge = { text: 'Connecting', tone: 'connecting', spinner: true }
         line = `Trying ${ROUTE_LABEL[route]}…`
-        action = connectOnce
+        action = null
       } else if (queue.includes(route)) {
         const first = queue[0] === route
         const failing = ROUTE_LABEL[trying as ConnRoute]
@@ -204,7 +212,7 @@ export function connectionModel (f: ConnectionRowsInput, options: ConnectionRows
         line = `Not used. You chose ${ROUTE_LABEL[pick]}.`
       }
     }
-    return { route, label: ROUTE_LABEL[route], icon: ICONS[route], badge, line, action, preferred: pick === route, unavailable: off, focused }
+    return { route, label: ROUTE_LABEL[route], icon: ICONS[route], badge, line, action, preferred: pick === route, unavailable: off, focused, ...(f.canPrefer === false ? { canPrefer: false } : {}) }
   })
 
   const auto: AutoRow = {
@@ -213,7 +221,8 @@ export function connectionModel (f: ConnectionRowsInput, options: ConnectionRows
     line: pick === 'auto'
       ? 'Uses your network first, then Muon3D Cloud, then Bluetooth.'
       : `Off. You chose ${ROUTE_LABEL[pick]}. Fill this circle to go back to Auto.`,
-    selected: pick === 'auto'
+    selected: pick === 'auto',
+    ...(f.canPrefer === false ? { canPrefer: false } : {})
   }
 
   let lost: ConnectionModel['lost'] = null

@@ -105,7 +105,7 @@ test.describe('signed in', () => {
     const found = page.getByTestId('found')
     await found.getByRole('button', { name: /More actions/ }).click()
     await found.getByTestId('card-menu-connection').click()
-    await found.getByRole('menuitem', { name: 'Ask for access' }).click()
+    await found.getByRole('button', { name: 'Ask for access' }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await expect(page.getByTestId('access-code').or(page.getByTestId('access-outcome'))).toBeVisible()
   })

@@ -61,7 +61,7 @@
         </div>
         <route-icons
           class="hcard__routes"
-          :facts="facts"
+          :facts="connectionFacts"
           :printer-key="tile.key"
         />
       </div>
@@ -107,6 +107,9 @@
       :opener="opener"
       :name="tile.name"
       :context="menuContext"
+      :facts="facts"
+      @connection-action="onConnectionAction"
+      @prefer="onPreferRoute"
       @input="setMenu"
       v-on="menuListeners"
     />
@@ -146,7 +149,7 @@ import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
-import { cloudControlBlocked, type HomeCardMenuAction, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
+import { cloudControlBlocked, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
@@ -155,7 +158,9 @@ import { cloudPrinterConnection, cloudState, refreshPrinters } from '@/services/
 import { cloudApi, CloudError, type CloudAccount } from '@/services/muon-cloud/api'
 import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
-import { releaseBluetoothLink } from '@/services/muon-ble/link'
+import { releaseBluetoothLink, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { liveRouteOf } from '@/mixins/printer-entries'
+import type { ConnMode, ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
 import type Printers from '@/views/Printers.vue'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileTone } from '@/services/printers-page/model'
@@ -167,16 +172,6 @@ const ACTIONS: HomeCardMenuActionId[] = [
   'details', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
   'connect-local', 'connect-cloud', 'connect-bluetooth', 'retry-bluetooth'
 ]
-/** The printer's own actions the menu keeps (#631's link flow and the route rows), with their menu glyphs. */
-const CONNECTION_ACTIONS = {
-  link: { icon: 'link', label: 'link' },
-  ask: { icon: 'lock', label: 'ask' },
-  'connect-local': { icon: 'wifi', label: 'connect_local' },
-  'connect-cloud': { icon: 'cloud', label: 'connect_cloud' },
-  'connect-bluetooth': { icon: 'bt', label: 'connect_bluetooth' },
-  'retry-bluetooth': { icon: 'bt', label: 'retry_bluetooth' }
-} as const
-
 function homeCardPath (entry: DirectoryEntry) {
   const slug = entry.active ? activeSlug() : null
   if (slug) return printerPath(slug)
@@ -192,7 +187,9 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
   const status = entry.cloud && cloudState.status[entry.cloud.id]
   const offline = tile.state === 'offline' || (!online && !!entry.cloud && entry.active !== 'local' && !entry.lan?.health?.status?.reachable)
   const noAccess = !!entry.cloud && entry.active !== 'local' && status?.error === 'refused'
-  const facts = buildConnectionFacts(entry, { signedIn, status })
+  const connectionFacts = buildConnectionFacts(entry, { signedIn, status })
+  const facts = { ...connectionFacts }
+  const live = liveRouteOf(entry)
   if (offline) Object.assign(facts, { active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false })
   const menuContext: HomeCardMenuContext = {
     kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
@@ -203,6 +200,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     ownerName: tile.sharedBy ?? undefined,
     onNetwork: facts.onThisNetwork,
     hasConnection: true,
+    connectionIcon: live === 'ble' ? 'bt' : live === 'cloud' || facts.shared ? 'cloud' : 'wifi',
     bleLinkOpen: facts.bluetoothLinkUp,
     controlBlocked: cloudControlBlocked(entry.cloud),
     canLeave: !!entry.cloud && 'share_id' in entry.cloud && !!entry.cloud.share_id,
@@ -211,6 +209,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
   return {
     tile,
     facts,
+    connectionFacts,
     menuContext,
     eager,
     newlyFound,
@@ -251,20 +250,15 @@ function cardMenuContext (
   const { tile, menuContext } = card
   const { entry } = tile
   const actions = entry.section === 'found' ? view.foundActions(entry) : view.actionsFor(entry)
-  const connectionActions = actions.flatMap((action): HomeCardMenuAction[] => {
-    const { id, icon, disabled, hint } = action
-    if (!(id in CONNECTION_ACTIONS)) return []
-    const key = id as keyof typeof CONNECTION_ACTIONS
-    const row = CONNECTION_ACTIONS[key]
-    return [{
-      id: key,
-      icon: row.icon,
-      label: key === 'connect-local' && icon === '$check' ? 'connected_locally' : row.label,
-      disabled,
-      hint
-    }]
-  })
-  return { ...menuContext, connectionActions, state: busy ? 'offline' : menuContext.state }
+  return {
+    ...menuContext,
+    canAsk: actions.some(action => action.id === 'ask'),
+    canReconnectBluetooth: !menuContext.bleLinkOpen && (
+      !!entry.endpointId && wantsBluetoothFor(entry.endpointId) ||
+      actions.some(action => action.id === 'retry-bluetooth' && !action.disabled)
+    ),
+    state: busy ? 'offline' : menuContext.state
+  }
 }
 
 async function homePrint (tile: PrinterTile, action: 'pause' | 'resume') {
@@ -307,11 +301,13 @@ async function leaveHomePrinter (tile: PrinterTile, confirm: Vue['$confirm']) {
 export interface HomeCardAction {
   id: HomeCardMenuActionId
   group?: string
+  routeMode?: ConnMode
+  connection?: { route: ConnRoute, kind: RowActionKind }
 }
 
 type CardActionHandlers = Pick<Printers,
   '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
-  'openAccess' | 'control' | 'pausePrint' | 'resumePrint' | 'moveToGroup' | 'remove'>
+  'openAccess' | 'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'moveToGroup' | 'remove'>
 
 /** The printer's access panel. An unopened printer is opened like a card click first; `openAccess` would hold the LAN route. */
 async function openAccessPanel (view: CardActionHandlers, entry: DirectoryEntry) {
@@ -322,6 +318,13 @@ async function openAccessPanel (view: CardActionHandlers, entry: DirectoryEntry)
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
   const entry = tile.entry
+  if (action.routeMode) return view.preferCardRoute(entry, action.routeMode)
+  if (action.connection) {
+    const { route, kind } = action.connection
+    if (kind === 'sign-in') { view.accountDialog = true; return }
+    if (kind === 'link') return view.onFoundAction(entry, 'link')
+    return view.onFoundAction(entry, kind === 'pair' ? 'pair-ble-once' : `connect-${route}-once`)
+  }
   switch (action.id) {
     case 'open': return view.openCardEntry(entry)
     case 'start': return view.openCardEntry(entry, 'jobs')
@@ -384,6 +387,7 @@ let nextDescriptionId = 0
 export default class HomeCard extends Vue {
   @Prop({ type: Object, required: true }) readonly tile!: PrinterTile
   @Prop({ type: Object, required: true }) readonly facts!: ConnectionFacts
+  @Prop({ type: Object }) readonly connectionFacts?: ConnectionFacts
   @Prop({ type: Object, required: true }) readonly menuContext!: HomeCardMenuContext
   @Prop({ type: String, required: true }) readonly href!: string
   @Prop({ type: Boolean }) readonly busy!: boolean
@@ -411,6 +415,14 @@ export default class HomeCard extends Vue {
       else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
       else this.$emit('action', { id: action } satisfies HomeCardAction)
     }]))
+  }
+
+  onConnectionAction (connection: { route: ConnRoute, kind: RowActionKind }) {
+    this.$emit('action', { id: 'connection', connection } satisfies HomeCardAction)
+  }
+
+  onPreferRoute (routeMode: ConnMode) {
+    this.$emit('action', { id: 'connection', routeMode } satisfies HomeCardAction)
   }
 
   get moveGroups () {

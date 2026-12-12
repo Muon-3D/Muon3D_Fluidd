@@ -69,8 +69,8 @@ async function nearbyRoutes (page: Page, sighting: string | null) {
       await page.getByRole('button', { name: 'More actions for Boxwood', exact: true }).click()
       await page.getByTestId('card-menu-connection').click()
       const menu = page.getByTestId('card-connection-menu')
-      for (const label of ['Connect locally', 'Connect over Bluetooth', 'Connect through Muon3D']) {
-        await expect(menu.getByText(label, { exact: true })).toBeVisible()
+      for (const route of ['lan', 'ble', 'cloud']) {
+        await expect(menu.getByTestId(`connection-row-${route}`)).toBeVisible()
       }
       await page.keyboard.press('Escape')
       await page.keyboard.press('Escape')
@@ -82,12 +82,10 @@ async function nearbyRoutes (page: Page, sighting: string | null) {
     if (await card.count()) {
       await card.getByRole('button', { name: `More actions for ${name}`, exact: true }).click()
       await card.getByTestId('card-menu-connection').click()
-      for (const label of ['Connect locally', 'Connect over Bluetooth']) {
-        const item = card.getByRole('menuitem', { name: label, exact: true })
-        await expect(item).toBeVisible()
-        await expect(item).not.toHaveAttribute('aria-disabled', 'true')
-      }
-      await expect(card.getByRole('menuitem', { name: 'Connect through Muon3D', exact: true })).toHaveCount(0)
+      await expect(card.getByTestId('connection-row-lan')).toBeVisible()
+      await expect(card.getByTestId('connection-row-ble')).toBeVisible()
+      await expect(card.getByTestId('connection-badge-cloud')).toHaveText('Unavailable')
+      await expect(card.getByRole('button', { name: 'Connect Muon3D Cloud' })).toHaveCount(0)
       await page.keyboard.press('Escape')
       await page.keyboard.press('Escape')
       continue

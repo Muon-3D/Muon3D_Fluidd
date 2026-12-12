@@ -105,9 +105,11 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
   }
   await page.getByTestId('card-menu-connection').click()
   const connection = page.getByTestId('card-connection-menu')
-  await expect(connection.locator('.home-card-menu__label')).toHaveText([
-    'Link to my account', 'Connect locally', 'Connect over Bluetooth'
+  await expect(connection.locator('.connection-row__name')).toHaveText([
+    'Auto (recommended)', 'Local network', 'Muon3D Cloud', 'Bluetooth'
   ])
+  await expect(connection.getByTestId('connection-prefer-auto')).toHaveAttribute('aria-checked', 'true')
+  await expect(connection.getByTestId('connection-action-cloud')).toHaveText('Link')
   if (phone(page)) {
     await expect(menu).toHaveCount(0)
     await expect(connection).not.toHaveClass(/home-card-menu__flyout/)
@@ -168,7 +170,7 @@ test.describe('Bluetooth-carried printer', () => {
     await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
     await more(page).click()
     await page.getByTestId('card-menu-connection').click()
-    await page.getByRole('menuitem', { name: 'Connect over Bluetooth', exact: true }).click()
+    await page.getByTestId('connection-action-ble').click()
     await expect.poll(() => page.evaluate(async id => {
       const { remoteRouteLabel } = await import(/* @vite-ignore */ '/src/services/muon-ble/link.ts' as string)
       return remoteRouteLabel(id)
