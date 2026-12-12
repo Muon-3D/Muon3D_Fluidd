@@ -41,6 +41,7 @@ export default class ElegooCentauriAdapter extends SocketAdapter {
     } catch {
       return
     }
+    if (message === null) return
     const mainboard = message.MainboardID
     if (typeof mainboard === 'string' && mainboard) this.record.serial = mainboard
     const status = message.Status
