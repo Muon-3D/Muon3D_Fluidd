@@ -550,6 +550,8 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
     align-items: center;
     min-height: 24px;
     min-width: 24px;
+    // The route is still useful when the stale printer page disables its controls.
+    pointer-events: auto;
 
     &:focus-visible {
       outline: 3px solid var(--m3d-focus-ring);

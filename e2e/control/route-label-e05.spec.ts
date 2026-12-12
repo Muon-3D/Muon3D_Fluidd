@@ -111,8 +111,9 @@ test('KAN-10441 the printer header shows the local route in its tooltip', async 
   await usePrinter(page, PRESETS.idleHomed())
   await open('/')
   if (phone) {
-    await expect(page.getByTestId('page-title')).toContainText('Boxwood')
-    await expect(page.locator('.app-page-header')).not.toContainText('Connected locally')
+    const header = page.locator('.app-header')
+    await expect(header.getByRole('button', { name: 'Switch printer' })).toContainText('Boxwood')
+    await expect(header).not.toContainText('Connected locally')
     await open('/wifi')
     await expect(wifiPill(page)).toHaveText('Connected locally')
     await expect(page.getByTestId('wifi-route-icon')).toHaveAttribute('data-route-icon', 'lan')
