@@ -80,3 +80,16 @@ describe('the locked printer card (frame 2.15d, KAN-9365)', () => {
     expect((w.find('[data-tid="locked-ask"]').element as HTMLButtonElement).disabled).toBe(true)
   })
 })
+
+describe('Escape inside a dialog', () => {
+  it('is left to that dialog: it does not close the sheet', () => {
+    const w = mount(AccountNeededSheet as any, { propsData: { value: true, printerName: 'Workshop M1' }, stubs, attachTo: document.body })
+    const dialog = document.createElement('div')
+    dialog.className = 'v-dialog__content'
+    document.body.appendChild(dialog)
+    dialog.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(w.emitted('not-now')).toBeUndefined()
+    dialog.remove()
+    w.destroy()
+  })
+})

@@ -1,4 +1,10 @@
 app:
+  remote_access:
+    label: Acesso remoto
+    reachable: Acessível
+    unreachable: Inacessível de momento
+    not_available: Não disponível
+    owner_share: Peça ao proprietário para a partilhar.
   bedmesh:
     label:
       flat_surface: Mostrar plano raso

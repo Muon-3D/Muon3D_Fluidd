@@ -1,4 +1,10 @@
 app:
+  remote_access:
+    label: リモートアクセス
+    reachable: 接続可能
+    unreachable: 現在接続できません
+    not_available: 利用不可
+    owner_share: 所有者に共有を依頼してください。
   bedmesh:
     label:
       active: アクティブ
