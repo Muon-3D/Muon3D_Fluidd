@@ -343,6 +343,26 @@ describe('foreign adapters against local HTTP and WebSocket printers', () => {
     } finally { adapter.close() }
   })
 
+  it.each([
+    ['Offline', 'offline'],
+    ['Closed', 'offline'],
+    ['Error', 'error'],
+    ['Offline after error', 'error']
+  ])('maps the OctoPrint REST state %s to %s', async (text, state) => {
+    const fetch = vi.fn(async (url: string) => {
+      if (url.endsWith('/api/login')) return new Response('{}', { status: 403 })
+      if (url.endsWith('/api/printer')) return new Response(JSON.stringify({ state: { text, flags: {} } }))
+      return new Response('{}')
+    })
+    const adapter = createAdapter(recordFor('octoprint', 'octoprint.local'), null, {
+      fetch, WebSocket: NodeWebSocket as unknown as typeof WebSocket
+    })
+    try {
+      await adapter.connect()
+      expect(adapter.status).toMatchObject({ state, message: text })
+    } finally { adapter.close() }
+  })
+
   it.each(kinds)('%s maps printing, paused, idle and error states, then goes offline on close', async kind => {
     const fixture = await fakePrinter(kind)
     const adapter = createAdapter(recordFor(kind, fixture.host), null, {

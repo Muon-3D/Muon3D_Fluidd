@@ -111,9 +111,11 @@ export default class OctoPrintAdapter extends SocketAdapter {
       ])
       const state = printer.state ?? {}
       const flags = state.flags ?? {}
+      const offline = state.text === 'Offline' || state.text === 'Closed'
+      const connectionError = state.text === 'Error' || state.text === 'Offline after error'
       const temps = printer.temperature ?? {}
       this.setStatus({
-        state: flags.paused ? 'paused' : flags.error ? 'error' : flags.printing ? 'printing' : 'idle',
+        state: offline ? 'offline' : connectionError ? 'error' : flags.paused ? 'paused' : flags.error ? 'error' : flags.printing ? 'printing' : 'idle',
         message: state.text ?? null,
         file: job.job?.file?.path ?? job.job?.file?.name ?? null,
         progress: clampProgress(job.progress?.completion, true),
