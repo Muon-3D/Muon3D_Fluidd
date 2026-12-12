@@ -337,6 +337,13 @@
       </template>
     </p>
 
+    <router-link
+      to="/about"
+      class="cbtn printers__about"
+    >
+      About Control
+    </router-link>
+
     <add-printer-sheet
       v-if="addSheetOpen || addSheetMounted"
       v-model="addSheetOpen"
@@ -1151,6 +1158,10 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   .printers--phone {
     gap: 20px;
     padding: 4px 8px 24px;
+  }
+
+  .printers__about {
+    align-self: flex-start;
   }
 
   .printers__grid {
