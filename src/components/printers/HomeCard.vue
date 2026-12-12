@@ -255,7 +255,7 @@ function cardMenuContext (
     ...menuContext,
     canAsk: actions.some(action => action.id === 'ask'),
     canReconnectBluetooth: !menuContext.bleLinkOpen && (
-      !!entry.endpointId && wantsBluetoothFor(entry.endpointId) ||
+      (!!entry.endpointId && wantsBluetoothFor(entry.endpointId)) ||
       actions.some(action => action.id === 'retry-bluetooth' && !action.disabled)
     ),
     state: busy ? 'offline' : menuContext.state

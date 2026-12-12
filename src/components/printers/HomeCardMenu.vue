@@ -33,7 +33,10 @@
         >
           {{ text('ask') }}
         </button>
-        <div v-if="!panel.connection" class="v-list">
+        <div
+          v-if="!panel.connection"
+          class="v-list"
+        >
           <template v-for="row in panel.rows">
             <div
               v-if="row.id === 'separator'"

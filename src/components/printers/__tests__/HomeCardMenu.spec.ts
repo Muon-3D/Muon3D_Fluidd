@@ -28,7 +28,11 @@ function mountMenu (state = 'printing', value = true, signedIn = true, extra: Pa
   return mount(HomeCardMenu, {
     i18n,
     attachTo: fixture.lastElementChild as HTMLElement,
-    propsData: { name: 'Studio M1', value, opener, context: { kind: 'own', state, signedIn, ...extra },
+    propsData: {
+      name: 'Studio M1',
+      value,
+      opener,
+      context: { kind: 'own', state, signedIn, ...extra },
       facts: { signedIn, linkedMine: true, bluetoothSupported: true, bleScan: { state: 'idle' }, sessionMode: 'auto', defaultMode: 'auto' }
     }
   })
