@@ -526,11 +526,19 @@ export default class HomeCard extends Vue {
     background: var(--m3d-surface-2);
   }
 
-  // The still keeps its own 5:4 shape, centred in the box (never stretched), whatever the card's width.
+  // Centre the 5:4 still in the desktop well.
   .hcard__media :deep(.printer-still__img) {
     width: min(100%, 265px);
     height: auto;
     aspect-ratio: 5 / 4;
+  }
+
+  @media (max-width: 599px) {
+    .hcard__media :deep(.printer-still__img) {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
   }
 
   .hcard__timer {

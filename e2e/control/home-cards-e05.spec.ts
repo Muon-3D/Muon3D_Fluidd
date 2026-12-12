@@ -210,10 +210,14 @@ test('R-123/R-109 one still per theme, never stretched', async ({ page, account,
       await expect(image).toHaveAttribute('src', new RegExp(`m1-card-empty-${theme}\\.webp$`))
       await image.scrollIntoViewIfNeeded()
       await expect.poll(() => image.evaluate(img => Math.abs(img.naturalWidth / img.naturalHeight - 1.25))).toBeLessThanOrEqual(0.01)
-      await expect.poll(() => image.evaluate(img => {
-        const { width, height } = img.getBoundingClientRect()
-        return Math.abs(width / height - 1.25)
-      })).toBeLessThanOrEqual(0.01)
+      if (phone(page)) {
+        await expect(image).toHaveCSS('object-fit', 'cover')
+      } else {
+        await expect.poll(() => image.evaluate(img => {
+          const { width, height } = img.getBoundingClientRect()
+          return Math.abs(width / height - 1.25)
+        })).toBeLessThanOrEqual(0.01)
+      }
     }
   }
 })
