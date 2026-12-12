@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { test, expect, ready, goToAllPrinters, PRINTER } from '../fixtures'
+import { test, expect, ready, goToAllPrinters, waitForPrinterDiscovery, PRINTER } from '../fixtures'
 import { expectNoA11yViolations } from '../a11y'
 import { useAppearance, type Theme } from '../theme'
 import { PAIRED_BEFORE, useNearbyPrinters } from '../fakes/blePair'
@@ -118,6 +118,7 @@ test('2.1 timer pill has digits and the finish time', async ({ page }) => {
 
 test('KAN-10441 the card shows the active route in its tooltip', async ({ page }) => {
   await home(page)
+  await waitForPrinterDiscovery(page)
   await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
   const route = boxwood(page).getByTestId('route-icon-lan')
   await expect(route).toHaveClass(/route-ic--in-use/)
