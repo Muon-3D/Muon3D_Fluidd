@@ -10,7 +10,15 @@
       data-tid="account-notifications"
     >
       <p
-        v-if="unavailable"
+        v-if="loadError"
+        class="not-muted"
+        role="alert"
+        data-tid="notifications-load-error"
+      >
+        We couldn't load this page. Sign in again to continue.
+      </p>
+      <p
+        v-else-if="unavailable"
         class="not-muted"
       >
         Email notification preferences will appear here once enabled on the account service.
@@ -98,6 +106,7 @@ export default defineComponent({
     const page = useAccountPage()
     const prefs = ref<AccountPreferences | null>(null)
     const unavailable = ref(false)
+    const loadError = ref(false)
     const pendingKey = ref('')
 
     async function load () {
@@ -106,7 +115,11 @@ export default defineComponent({
         if (!res) unavailable.value = true
         else prefs.value = res
       } catch (err) {
-        if (isUnauthorized(err)) return redirectToSignIn()
+        if (isUnauthorized(err)) {
+          // Sent to sign-in, or refused a second trip within a minute: then say so, never a blank page.
+          if (!redirectToSignIn()) loadError.value = true
+          return
+        }
         unavailable.value = true
       }
     }
@@ -129,7 +142,7 @@ export default defineComponent({
     onMounted(load)
     watch(() => page.reloadKey.value, load)
 
-    return { prefs, unavailable, pendingKey, toggle }
+    return { prefs, unavailable, loadError, pendingKey, toggle }
   }
 })
 </script>

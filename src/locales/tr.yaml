@@ -1,4 +1,16 @@
 app:
+  account_menu:
+    units: "Birimler"
+    language: "Dil"
+    slicer: "Dilimleyici"
+    report: "Rapor gönder"
+    whatsnew: "Yenilikler"
+  remote_access:
+    label: Uzaktan erişim
+    reachable: Erişilebilir
+    unreachable: Şu anda erişilemiyor
+    not_available: Kullanılamıyor
+    owner_share: Sahibinden yazıcıyı paylaşmasını isteyin.
   bedmesh:
     label:
       active: aktif

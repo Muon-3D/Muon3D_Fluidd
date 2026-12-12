@@ -1,9 +1,10 @@
 import Vue from 'vue'
 import VueRouter, { type RouteConfig } from 'vue-router'
-import NotFound from '@/accounts/views/NotFound.vue'
 import { CONTROL_URL } from './services/links'
 
 Vue.use(VueRouter)
+
+const NotFound = () => import('./views/NotFound.vue')
 
 // A failed chunk load (offline, stale deploy) must not hang navigation: treat it as "no session" so the guard sends the person to sign-in.
 async function pendingSession () {
@@ -18,6 +19,21 @@ const routes: RouteConfig[] = [
   // After POST /logout the console sends the browser to `/` (its safe default); land on sign-in, not NotFound.
   { path: '/', redirect: '/signin' },
   { path: '/signin', name: 'SignIn', component: () => import('./views/SignIn.vue') },
+  // KAN-9877: where `/authorize` returns the account pages' own OAuth sign-in (client `accounts`). Never under /oauth/: nginx sends that to the console.
+  {
+    path: '/auth/callback',
+    // Synchronously, before the page's chunk is fetched or anything is rendered: what the address carries (`code`, `state`, `error`)
+    // is kept on the route and taken off the address. The page switches the referrer off (this file is in the first-paint bundle).
+    // The router writes the full path back to the address once it settles, so the guard redirects to the bare path too.
+    beforeEnter: (to, _from, next) => {
+      const q = location.search
+      if (!q) return next()
+      to.meta!.q = q
+      history.replaceState(history.state, '', to.path)
+      next({ path: to.path, replace: true })
+    },
+    component: () => import('./views/AuthCallback.vue')
+  },
   { path: '/signin/finish', name: 'SignInFinish', component: () => import('./views/SignInFinish.vue') },
   // KAN-9601: the mailed link (`#token=`) and the six-digit code both land here.
   { path: '/reset-password', component: () => import('./views/ResetPassword.vue') },
@@ -71,8 +87,8 @@ const routes: RouteConfig[] = [
       { path: 'notifications', name: 'AccountNotifications', component: () => import('./views/account/AccountNotificationsPage.vue') }
     ]
   },
-  { path: '/confirm', name: 'Confirm', component: NotFound },
-  { path: '/staff-only', name: 'StaffOnly', component: NotFound },
+  { path: '/confirm', name: 'Confirm', component: () => import('./views/Confirm.vue') },
+  { path: '/staff-only', name: 'StaffOnly', component: () => import('./views/StaffOnly.vue') },
   ...(import.meta.env.DEV || import.meta.env.VITE_ACCOUNTS_E2E
     ? [{ path: '/__layout', name: 'LayoutProbe', component: () => import('./views/__dev__/LayoutProbe.vue') }]
     : []),

@@ -4,6 +4,9 @@ import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import SignIn, { signInHooks, type KnownAccount } from '../views/SignIn.vue'
 
+// The lazy OAuth chunk is gone (a tab left open across a deploy): the sign-in page must still drop the old tokens.
+vi.mock('../services/oauth', () => { throw new Error('chunk 404') })
+
 const remembered: KnownAccount[] = [{
   handle: 'fixture-handle',
   name: 'Test Person',
@@ -202,6 +205,23 @@ it('without the SignInFinish route every provider tile is unavailable, even ones
       expect(box.element.tagName).toBe('SPAN')
       expect(box.attributes('aria-disabled')).toBe('true')
     }
+  } finally {
+    wrapper.destroy()
+  }
+})
+
+it('drops the account tokens on setup, synchronously, even when the OAuth chunk will not load', () => {
+  localStorage.setItem('muon.accounts.token', 'account-a')
+  localStorage.setItem('muon.accounts.refresh', 'refresh-a')
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({ providers: [] })))))
+  const wrapper = mount(SignIn as unknown as ComponentOptions<Vue>, {
+    mocks: { $route: { query: {} }, $router: { getRoutes: () => [] } },
+    stubs: ['ArtPanel', 'router-link']
+  })
+  try {
+    expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+    expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
   } finally {
     wrapper.destroy()
   }

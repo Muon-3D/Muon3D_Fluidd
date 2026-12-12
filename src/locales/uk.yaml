@@ -1,4 +1,16 @@
 app:
+  account_menu:
+    units: "Одиниці вимірювання"
+    language: "Мова"
+    slicer: "Слайсер"
+    report: "Надіслати звіт"
+    whatsnew: "Що нового"
+  remote_access:
+    label: Віддалений доступ
+    reachable: На зв’язку
+    unreachable: Зараз немає зв’язку
+    not_available: Недоступно
+    owner_share: Попросіть власника поділитися принтером.
   bedmesh:
     label:
       active: активно

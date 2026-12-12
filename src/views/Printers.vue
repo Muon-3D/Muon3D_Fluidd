@@ -450,6 +450,7 @@ import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import { controlHomeV3 } from '@/services/flags'
 import type { HomeCardAction } from '@/components/printers/HomeCard.vue'
 import PrintingNowCard from '@/components/printers/PrintingNowCard.vue'
+import { cloudControlBlocked } from '@/components/printers/home-card-menu'
 import type { FoundChoice } from '@/components/common/AddInstanceDialog.vue'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
 import { loadForeign, connectAll, forget as forgetForeign } from '@/services/foreign-printers/live'
@@ -956,6 +957,8 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   onQuickAction (tile: PrinterTile, action: 'pause' | 'resume' | 'start') {
+    // Defence in depth for the hidden Pause/Resume button (KAN-10019): a role that is not operator or owner, or an absent one, never pauses or resumes.
+    if ((action === 'pause' || action === 'resume') && cloudControlBlocked(tile.entry.cloud)) return
     if (action === 'pause') {
       if (tile.entry.active) return this.control(this.pausePrint)
       return this.openEntry(tile.entry)

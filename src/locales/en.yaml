@@ -1,10 +1,16 @@
 app:
   account_menu:
-    units: Units
-    language: Language
-    slicer: Slicer
-    report: Send a report
-    whatsnew: What's new
+    units: "Units"
+    language: "Language"
+    slicer: "Slicer"
+    report: "Send a report"
+    whatsnew: "What's new"
+  remote_access:
+    label: Remote access
+    reachable: Reachable
+    unreachable: Currently unreachable
+    not_available: Not available
+    owner_share: Ask the owner to share it.
   bedmesh:
     label:
       active: active

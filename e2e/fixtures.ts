@@ -68,6 +68,15 @@ export const test = base.extend<Options & Fixtures>({
     if (!process.env.E2E_NO_MODULE_CACHE) await cacheModules(context, new URL(baseURL!).origin)
     await use()
   }, { auto: true }],
+  // Control reads muon/lan-printers.json (the printer's own file) while it starts, and the page does not start until that
+  // read ends. Under e2e there is no such file: vite answers the unknown path with its html fallback, and when vite was
+  // slow to answer it the page stayed on its splash for the whole wait (KAN-10103, jack-1110 after its reload). The file
+  // is answered here, at once and from nowhere, as a printer with no discovery file would. A spec that wants printers
+  // found this way routes the file itself (page routes come before this one).
+  lanPrintersFile: [async ({ context }, use) => {
+    await context.route('**/muon/lan-printers.json', route => route.fulfill({ status: 404, contentType: 'text/plain', body: 'no discovery file' }))
+    await use()
+  }, { auto: true }],
   noWebgl: [async ({ page, webgl }, use) => {
     if (!webgl) {
       await page.addInitScript(() => {

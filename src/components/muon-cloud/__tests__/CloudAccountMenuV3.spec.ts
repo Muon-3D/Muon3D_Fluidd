@@ -6,7 +6,7 @@ import en from '@/locales/en.yaml'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CloudAccountMenu from '../CloudAccountMenu.vue'
 import AccountMenuSections from '../AccountMenuSections.vue'
-import { THEME_CHOICES, UNITS_LABEL, languageLabel, printerRowStates, printerRowVisible } from '@/services/account/menu-model'
+import { THEME_CHOICES, languageLabel } from '@/services/account/menu-model'
 import { LIBRARY_URL } from '@/services/suite/products'
 
 const cloud = vi.hoisted(() => ({ state: null as any }))
@@ -29,14 +29,14 @@ const i18n = new VueI18n({ locale: 'en', messages: { en } })
 const dispatch = vi.fn()
 const routerPush = vi.fn()
 
-function open (opts: { mode?: string, router?: VueRouter } = {}) {
+function open (opts: { mode?: string, router?: VueRouter, endpointId?: string } = {}) {
   return mount(CloudAccountMenu, {
     router: opts.router,
     i18n,
     mocks: {
       $store: {
         state: { config: { apiUrl: 'http://x', uiSettings: { theme: { isDark: true, mode: opts.mode ?? 'dark' }, general: { locale: 'en' } } }, socket: { open: false } },
-        getters: { 'config/getDisplayName': 'M1', 'config/getInstances': [], 'auth/getCurrentUser': null },
+        getters: { 'config/getDisplayName': 'M1', 'config/getInstances': opts.endpointId ? [{ apiUrl: 'http://x', endpointId: opts.endpointId }] : [], 'auth/getCurrentUser': null },
         dispatch
       },
       ...(opts.router ? {} : { $router: { push: routerPush } })
@@ -53,7 +53,7 @@ function open (opts: { mode?: string, router?: VueRouter } = {}) {
 
 const signIn = (staff_role?: unknown) => { cloud.state.account = { id: 'a', name: 'Sample Person', email: 'sample@example.test', created_at: 1, staff_role } }
 
-afterEach(() => { cloud.state.account = null; dispatch.mockClear(); routerPush.mockClear(); Vue.config.silent = false })
+afterEach(() => { cloud.state.account = null; cloud.state.printers = []; dispatch.mockClear(); routerPush.mockClear(); Vue.config.silent = false })
 
 describe('signed out menu (frame 2.8)', () => {
   it('offers a more button and the sign-in card with both ways in', () => {
@@ -76,7 +76,7 @@ describe('signed out menu (frame 2.8)', () => {
     expect(row.attributes('aria-disabled')).toBeUndefined()
     expect(row.classes()).not.toContain('ams__off')
     expect(row.element.tagName).toBe('BUTTON')
-    expect(w.find('[data-tid="menu-lock"]').exists()).toBe(false)
+    expect(row.find('[data-tid="menu-lock"]').exists()).toBe(true)
     row.trigger('click')
     expect(push).toHaveBeenCalledWith({ query: { share: '1' } })
     expect(w.find('[data-tid="account-sign-out"]').exists()).toBe(false)
@@ -185,29 +185,25 @@ describe('signed in menu (frame 2.9)', () => {
 })
 
 describe('storyboard menu rows', () => {
-  const destinations = [
-    ['menu-units', 'Units', '/settings#general'],
-    ['menu-language', 'Language', '/settings#general'],
-    ['menu-slicer', 'Slicer', '/settings#gcodePreview'],
-    ['menu-report', 'Send a report', '/system'],
-    ['menu-whatsnew', "What's new", '/settings#versions']
-  ]
-
   it.each([false, true])('keeps the storyboard order (signed in: %s)', signedIn => {
     if (signedIn) signIn()
     const w = open()
     const sections = w.find('[data-tid="account-menu-sections"]')
     expect(sections.findAll('[data-tid][role="menuitem"], [data-tid="menu-theme"]').wrappers.map(row => row.attributes('data-tid'))).toEqual([
-      'menu-theme', 'menu-units', 'menu-language', 'menu-share', 'menu-library', 'menu-slicer',
-      'menu-app', 'menu-help', 'menu-report', 'menu-whatsnew', 'account-keys'
+      'menu-theme', 'menu-language', 'menu-share', ...(signedIn ? ['menu-remote'] : []),
+      'menu-library', 'menu-app', 'menu-help', 'menu-whatsnew', 'account-keys'
     ])
-    expect(sections.find('[data-tid="menu-remote"]').exists()).toBe(false)
-    expect(sections.text()).not.toContain('Remote access')
+    for (const id of ['menu-units', 'menu-slicer', 'menu-report']) {
+      expect(sections.find(`[data-tid="${id}"]`).exists(), id).toBe(false)
+    }
     expect(sections.findAll('.acct-menu__caps').wrappers.map(c => c.text())).toEqual(['Printers', 'Apps', 'Help'])
     w.destroy()
   })
 
-  it.each(destinations)('%s navigates to its destination and closes the menu', async (id, label, destination) => {
+  it.each([
+    ['menu-language', 'Language', '/settings#general'],
+    ['menu-whatsnew', "What's new", '/settings#versions']
+  ])('%s navigates to its destination and closes the menu', async (id, label, destination) => {
     Vue.use(VueRouter)
     const router = new VueRouter({ mode: 'abstract' })
     const w = open({ router })
@@ -218,16 +214,6 @@ describe('storyboard menu rows', () => {
     expect(router.currentRoute.fullPath).toBe(destination)
     expect(w.findComponent(AccountMenuSections).emitted('close')).toEqual([[]])
     w.destroy()
-  })
-})
-
-describe('printer row model', () => {
-  it('can be switched back on', () => {
-    expect(printerRowVisible('remote', 'inert', false)).toBe(true)
-    expect(printerRowVisible('remote', 'locked')).toBe(false)
-    expect(printerRowVisible('share', 'inert')).toBe(false)
-    expect(printerRowVisible('share', 'link')).toBe(true)
-    expect(printerRowVisible('share', 'locked')).toBe(true)
   })
 })
 
@@ -269,17 +255,61 @@ describe('the Theme pill', () => {
 })
 
 describe('menu model', () => {
-  it('states Units and Language', () => {
-    expect(UNITS_LABEL).toBe('°C · mm')
+  it('labels the saved language', () => {
     expect(languageLabel('en')).toBe('English')
     expect(languageLabel('default')).toBe('Same as this device')
   })
-  it('locks the Printers rows only when signed out', () => {
-    expect(printerRowStates(false, true)).toEqual({ share: 'locked', remote: 'locked' })
-    expect(printerRowStates(true, true)).toEqual({ share: 'link', remote: 'inert' })
-    expect(printerRowStates(true, false).share).toBe('inert')
-  })
   it('keeps the sections component importable on its own', () => {
     expect(AccountMenuSections).toBeTruthy()
+  })
+})
+
+describe('Remote access for the selected printer', () => {
+  const endpointId = 'selected-printer'
+  const selected = { id: endpointId, online: true, shared: false }
+  const remote = '[data-tid="menu-remote"]'
+
+  it('omits the row when signed out even if a printer record is present', () => {
+    cloud.state.printers = [selected]
+    const w = open({ endpointId })
+    expect(w.find(remote).exists()).toBe(false)
+    w.destroy()
+  })
+
+  it('asks for an owner share when the selected printer is outside the account', () => {
+    signIn()
+    cloud.state.printers = [{ ...selected, id: 'different-printer' }]
+    const w = open({ endpointId })
+    const row = w.find(remote)
+    expect(row.text()).toContain('Not available')
+    expect(row.text()).toContain('Ask the owner to share it.')
+    expect(row.attributes('aria-disabled')).toBe('true')
+    expect(row.element.tagName).toBe('SPAN')
+    w.destroy()
+  })
+
+  it('shows reachability and links the owner to the existing access settings', async () => {
+    signIn()
+    cloud.state.printers = [selected]
+    const w = open({ endpointId })
+    const row = w.find(remote)
+    expect(row.text()).toContain('Reachable')
+    expect(row.element.tagName).toBe('A')
+    cloud.state.printers = [{ ...selected, online: false }]
+    await Vue.nextTick()
+    expect(row.text()).toContain('Currently unreachable')
+    expect(row.element.tagName).toBe('A')
+    w.destroy()
+  })
+
+  it('shows reachability read-only for a shared operator', () => {
+    signIn()
+    cloud.state.printers = [{ ...selected, shared: true, role: 'operator' }]
+    const w = open({ endpointId })
+    const row = w.find(remote)
+    expect(row.text()).toContain('Reachable')
+    expect(row.attributes('aria-disabled')).toBe('true')
+    expect(row.element.tagName).toBe('SPAN')
+    w.destroy()
   })
 })

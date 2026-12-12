@@ -1,4 +1,16 @@
 app:
+  account_menu:
+    units: "الوحدات"
+    language: "اللغة"
+    slicer: "برنامج التقطيع"
+    report: "إرسال تقرير"
+    whatsnew: "ما الجديد"
+  remote_access:
+    label: الوصول عن بُعد
+    reachable: يمكن الوصول
+    unreachable: يتعذّر الوصول حاليًا
+    not_available: غير متاح
+    owner_share: اطلب من المالك مشاركتها.
   bedmesh:
     label:
       box_scale: مقياس الصندوق

@@ -12,17 +12,16 @@ async function openPalette (page: Page, path = '/') {
   await expect(page.getByTestId('command-bar')).toBeVisible()
 }
 
-// Headings are drawn in capitals by CSS (innerText gives "LIBRARY ↗"), so compare without case.
-const headings = async (page: Page) => (await page.locator('.command-bar__group').allInnerTexts()).map(h => h.trim().toLowerCase())
+const headings = async (page: Page) => (await page.locator('.command-bar__group').allInnerTexts()).map(h => h.trim())
 
 test('Printers first, then Help, then Library (new tab); none of the old group names', async ({ page }) => {
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await openPalette(page)
   const found = await headings(page)
-  expect(found[0]).toBe('printers')
-  expect(found).toContain('help')
-  expect(found.at(-1)).toBe('library ↗')
-  for (const old of ['do', 'jobs', 'quick commands']) expect(found).not.toContain(old)
+  expect(found[0]).toBe('Printers')
+  expect(found).toContain('Help')
+  expect(found.at(-1)).toBe('Library ↗')
+  for (const old of ['do', 'jobs', 'quick commands']) expect(found.map(heading => heading.toLowerCase())).not.toContain(old)
 })
 
 test('Library opens library.muon3d.com in a new tab and leaves this one where it is', async ({ page, context }) => {
@@ -40,6 +39,6 @@ test('Actions and Files on printers on a printer page', async ({ page }) => {
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await openPalette(page, `${PRINTER}/`)
   const found = await headings(page)
-  expect(found).toContain('actions')
-  expect(found.indexOf('printers')).toBeLessThan(found.indexOf('actions'))
+  expect(found).toContain('Actions')
+  expect(found.indexOf('Printers')).toBeLessThan(found.indexOf('Actions'))
 })

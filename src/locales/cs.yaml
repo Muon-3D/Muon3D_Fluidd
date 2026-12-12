@@ -1,4 +1,16 @@
 app:
+  account_menu:
+    units: "Jednotky"
+    language: "Jazyk"
+    slicer: "Slicer"
+    report: "Odeslat hlášení"
+    whatsnew: "Co je nového"
+  remote_access:
+    label: Vzdálený přístup
+    reachable: Dostupná
+    unreachable: Momentálně nedostupná
+    not_available: Není k dispozici
+    owner_share: Požádejte vlastníka o sdílení.
   bedmesh:
     label:
       box_scale: Měřítko boxu

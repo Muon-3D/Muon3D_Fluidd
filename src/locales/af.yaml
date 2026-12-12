@@ -1,4 +1,16 @@
 app:
+  account_menu:
+    units: "Eenhede"
+    language: "Taal"
+    slicer: "Snyprogram"
+    report: "Stuur ’n verslag"
+    whatsnew: "Wat is nuut"
+  remote_access:
+    label: Afstandtoegang
+    reachable: Bereikbaar
+    unreachable: Tans onbereikbaar
+    not_available: Nie beskikbaar nie
+    owner_share: Vra die eienaar om dit te deel.
   bedmesh:
     label:
       active: aktief

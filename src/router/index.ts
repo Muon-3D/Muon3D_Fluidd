@@ -37,7 +37,6 @@ const MacroCategorySettings = () => import('@/components/settings/macros/MacroCa
 const Camera = () => import('@/components/foreign/CameraRoute.vue')
 const NotFound = () => import('@/views/NotFound.vue')
 const Login = () => import('@/views/Login.vue')
-const Icons = () => import('@/views/Icons.vue')
 const LinkLanding = () => import('@/views/LinkLanding.vue')
 const JoinLanding = () => import('@/views/JoinLanding.vue')
 const PrintHandoff = () => import('@/views/PrintHandoff.vue')
@@ -602,11 +601,6 @@ const routes: Array<RouteConfig> = [
     meta: {
       fillHeight: true
     }
-  },
-  {
-    path: '/icons',
-    name: 'Icons',
-    component: Icons
   },
   {
     // /slicer is the network's, not Control's: the printer's nginx serves the

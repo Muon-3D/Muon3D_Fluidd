@@ -1,4 +1,16 @@
 app:
+  account_menu:
+    units: "Eenheden"
+    language: "Taal"
+    slicer: "Slicer"
+    report: "Een rapport sturen"
+    whatsnew: "Wat is er nieuw"
+  remote_access:
+    label: Toegang op afstand
+    reachable: Bereikbaar
+    unreachable: Momenteel onbereikbaar
+    not_available: Niet beschikbaar
+    owner_share: Vraag de eigenaar om de printer te delen.
   bedmesh:
     label:
       box_scale: Schaal

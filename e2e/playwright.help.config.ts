@@ -16,7 +16,7 @@ export default defineConfig({
   use: {
     baseURL: HELP_ORIGIN,
     testIdAttribute: 'data-tid',
-    trace: 'retain-on-failure',
+    trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     colorScheme: 'dark',
     locale: 'en-GB',

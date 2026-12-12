@@ -1,4 +1,16 @@
 app:
+  account_menu:
+    units: "Merske enote"
+    language: "Jezik"
+    slicer: "Rezalnik"
+    report: "Pošlji poročilo"
+    whatsnew: "Kaj je novega"
+  remote_access:
+    label: Oddaljeni dostop
+    reachable: Dosegljiv
+    unreachable: Trenutno nedosegljiv
+    not_available: Ni na voljo
+    owner_share: Prosite lastnika, naj ga deli.
   bedmesh:
     label:
       active: aktivno

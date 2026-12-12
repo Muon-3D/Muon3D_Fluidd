@@ -1,4 +1,16 @@
 app:
+  account_menu:
+    units: "Unidades"
+    language: "Idioma"
+    slicer: "Laminador"
+    report: "Enviar un informe"
+    whatsnew: "Novedades"
+  remote_access:
+    label: Acceso remoto
+    reachable: Accesible
+    unreachable: Inaccesible por ahora
+    not_available: No disponible
+    owner_share: Pide al propietario que la comparta.
   bedmesh:
     label:
       box_scale: Escala de la caja

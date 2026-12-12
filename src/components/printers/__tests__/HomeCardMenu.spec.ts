@@ -29,6 +29,23 @@ function mountMenu (state = 'printing', value = true, signedIn = true) {
   })
 }
 
+describe('HomeCardMenu for a cloud entry without operator or owner role (KAN-9761, KAN-9770)', () => {
+  it.each(['printing', 'paused'] as const)('renders no Pause or Resume item while %s', async state => {
+    const wrapper = mount(HomeCardMenu, {
+      attachTo: fixture.lastElementChild as HTMLElement,
+      propsData: { name: 'Studio M1', value: true, opener, context: { kind: 'shared', state, signedIn: true, controlBlocked: true } }
+    })
+    try {
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find(item('pause')).exists()).toBe(false)
+      expect(wrapper.find(item('resume')).exists()).toBe(false)
+      expect(wrapper.find(item('move')).exists()).toBe(true)
+    } finally {
+      wrapper.destroy()
+    }
+  })
+})
+
 describe('HomeCardMenu', () => {
   it('menu keyboard', async () => {
     const wrapper = mountMenu()

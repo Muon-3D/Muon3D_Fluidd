@@ -1,13 +1,13 @@
 /**
  * Typed HTTP client for the account pages on `accounts.muon3d.com`.
  *
- * Uses `apiFetch` (same-origin session cookie), keeping the accounts bundle
+ * Uses `apiFetch` with the account pages' own bearer token (`oauth.ts`; the console never reads its cookie on `/v1`), keeping the accounts bundle
  * free of Vuetify, Moonraker, and Control's
  * Vuex store. Only existing console endpoints are required; optional future
  * endpoints return `null` on 404/405/501 so callers render their empty or
  * disabled state cleanly.
  */
-import { ApiOffline, ApiProblem, apiFetch } from './api'
+import { ApiOffline, ApiProblem, apiFetch, mayTripToSignIn } from './api'
 
 export { ApiOffline, ApiProblem }
 
@@ -208,13 +208,29 @@ export function isUnauthorized (error: unknown): boolean {
   return error instanceof ApiProblem && error.status === 401
 }
 
-export function redirectToSignIn (go: (url: string) => void = url => window.location.assign(url)): void {
+/** Goes to sign-in, unless this tab was just sent there (KAN-9877: never a loop). True when it went. */
+export function redirectToSignIn (go: (url: string) => void = url => window.location.assign(url)): boolean {
+  if (!mayTripToSignIn()) return false
   const ret = `${window.location.pathname}${window.location.search}`
-  go(`/signin?client=accounts&return=${encodeURIComponent(ret)}`)
+  // Sign-in hands off to `/authorize`, which comes back to `/auth/callback` with a code for this tab's PKCE state.
+  import('./oauth').then(m => m.beginAuthorize(ret, false)).then(
+    url => go(`/signin?client=accounts&return=${encodeURIComponent(url.slice(window.location.origin.length))}`),
+    () => go(`/signin?client=accounts&return=${encodeURIComponent(ret)}`)
+  )
+  return true
 }
 
+/**
+ * Where the account token goes (an allow-list): the account, its printers, the config and this client's sign-out. Not
+ * `/v1/printers/:id/access` (the console refuses a client token there), not `/v1/handoff`, not `/v1/client-events`
+ * (anonymous): those go with the cookie only.
+ */
+const BEARER = /^\/v1\/(?:me|config|auth\/sign-out|printers(?!\/[^/?]+\/access(?:[?#]|$)))(?:[/?#]|$)/
+
 function req<T> (method: string, path: string, body?: unknown): Promise<T> {
-  return apiFetch<T>(path, { method, body })
+  if (!BEARER.test(path)) return apiFetch<T>(path, { method, body })
+  // The OAuth code loads on the first authenticated call, not with the first paint.
+  return import('./oauth').then(m => m.withAccountToken(bearer => apiFetch<T>(path, { method, body, bearer })))
 }
 
 async function optionalReq<T> (method: string, path: string): Promise<T | null> {

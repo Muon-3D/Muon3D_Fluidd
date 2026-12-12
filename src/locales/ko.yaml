@@ -1,4 +1,16 @@
 app:
+  account_menu:
+    units: "단위"
+    language: "언어"
+    slicer: "슬라이서"
+    report: "보고서 보내기"
+    whatsnew: "새로운 기능"
+  remote_access:
+    label: 원격 액세스
+    reachable: 연결 가능
+    unreachable: 현재 연결할 수 없음
+    not_available: 사용 불가
+    owner_share: 소유자에게 공유를 요청하세요.
   bedmesh:
     label:
       box_scale: 박스 크기

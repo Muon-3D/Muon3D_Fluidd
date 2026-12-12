@@ -8,20 +8,6 @@
       :to="{ path: settingsPath, hash: '#general' }"
       class="acct-menu__item"
       role="menuitem"
-      data-tid="menu-units"
-      @click.native="$emit('close')"
-    >
-      <frame-icon
-        name="thermometer"
-        small
-      />
-      <span class="ams__label">{{ $t('app.account_menu.units') }}</span>
-      <span class="ams__value">{{ unitsLabel }}</span>
-    </router-link>
-    <router-link
-      :to="{ path: settingsPath, hash: '#general' }"
-      class="acct-menu__item"
-      role="menuitem"
       data-tid="menu-language"
       @click.native="$emit('close')"
     >
@@ -29,7 +15,7 @@
         name="monitor"
         small
       />
-      <span class="ams__label">{{ $t('app.account_menu.language') }}</span>
+      <span>{{ $t('app.account_menu.language') }}</span>
       <span class="ams__value">{{ language }}</span>
     </router-link>
 
@@ -40,7 +26,7 @@
       class="acct-menu__item"
       role="menuitem"
       data-tid="menu-share"
-      @click="$emit('share')"
+      @click="share"
     >
       <frame-icon
         name="userPlus"
@@ -49,8 +35,19 @@
         v-if="waiting"
         class="acct-menu__badge"
         :aria-label="`${waiting} waiting`"
-      >{{ waiting }}</span>
+      >{{ waiting }}</span><frame-icon
+        v-if="shareLocked"
+        name="lock"
+        small
+        class="acct-menu__out"
+        data-tid="menu-lock"
+      />
     </button>
+    <account-menu-remote-access
+      :access="remoteAccess"
+      :to="remoteTo"
+      @close="$emit('close')"
+    />
 
     <div class="acct-menu__rule" />
     <span class="acct-menu__caps">Apps</span>
@@ -72,18 +69,6 @@
         class="acct-menu__out"
       />
     </a>
-    <router-link
-      :to="{ path: settingsPath, hash: '#gcodePreview' }"
-      class="acct-menu__item"
-      role="menuitem"
-      data-tid="menu-slicer"
-      @click.native="$emit('close')"
-    >
-      <frame-icon
-        name="slice"
-        small
-      />{{ $t('app.account_menu.slicer') }}<span class="acct-menu__key">on each printer</span>
-    </router-link>
     <div
       class="ams__app"
       @mouseenter="showQr"
@@ -141,18 +126,6 @@
       />
     </a>
     <router-link
-      :to="systemPath"
-      class="acct-menu__item"
-      role="menuitem"
-      data-tid="menu-report"
-      @click.native="$emit('close')"
-    >
-      <frame-icon
-        name="alert"
-        small
-      />{{ $t('app.account_menu.report') }}
-    </router-link>
-    <router-link
       :to="{ path: settingsPath, hash: '#versions' }"
       class="acct-menu__item"
       role="menuitem"
@@ -162,7 +135,8 @@
       <frame-icon
         name="bolt"
         small
-      />{{ $t('app.account_menu.whatsnew') }}
+      />
+      <span>{{ $t('app.account_menu.whatsnew') }}</span>
     </router-link>
     <button
       type="button"
@@ -181,26 +155,30 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
+import type { Location } from 'vue-router'
 import { Globals } from '@/globals'
 import { LIBRARY_URL, MUON_APP_URL, appLinkFor } from '@/services/suite/products'
-import { UNITS_LABEL, languageLabel } from '@/services/account/menu-model'
+import { languageLabel } from '@/services/account/menu-model'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
+import AccountMenuRemoteAccess, { type RemoteAccess } from './AccountMenuRemoteAccess.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 
 /**
  * The shared middle of the account menu, signed out (frame 2.8) and signed in (frame 2.9):
- * Theme, Units, Language, then the Printers, Apps and Help groups. The header card, the
+ * Theme, Language, then the Printers, Apps and Help groups. The header card, the
  * staff group and the sign-out rows belong to the menu itself.
  */
-@Component({ components: { AccountMenuTheme, QrCode: () => import('@/components/ui/AppQrCode.vue') } })
+@Component({ components: { AccountMenuTheme, AccountMenuRemoteAccess, QrCode: () => import('@/components/ui/AppQrCode.vue') } })
 export default class AccountMenuSections extends Vue {
   /** Requests waiting on the Share printers row (Account › Printers and access). */
   @Prop({ type: Number, default: 0 }) readonly waiting!: number
+  @Prop({ type: Boolean, default: false }) readonly shareLocked!: boolean
+  @Prop({ type: Object, default: null }) readonly remoteAccess!: RemoteAccess | null
+  @Prop({ type: Object, default: null }) readonly remoteTo!: Location | null
 
   qr = false
   qrStyle: Record<string, string> = {}
-  unitsLabel = UNITS_LABEL
   libraryUrl = LIBRARY_URL
   helpUrl = Globals.DOCS_ROOT
 
@@ -208,16 +186,17 @@ export default class AccountMenuSections extends Vue {
     return typeof navigator === 'undefined' ? MUON_APP_URL : appLinkFor(navigator.userAgent)
   }
 
-  get language (): string {
-    return languageLabel(this.$store.state.config?.uiSettings?.general?.locale)
-  }
-
   get settingsPath (): string {
     return scopedPath('/settings', activeSlug())
   }
 
-  get systemPath (): string {
-    return scopedPath('/system', activeSlug())
+  get language (): string {
+    return languageLabel(this.$store.state.config?.uiSettings?.general?.locale)
+  }
+
+  /** Share printers: the menu closes and the page opens the sheet (the account-needed sheet signed out, the share sheet signed in). */
+  share () {
+    this.$emit('share')
   }
 
   /** The menu scrolls, so the QR card is fixed beside the row; on a narrow screen it sits above the row instead. */
@@ -322,6 +301,20 @@ export default class AccountMenuSections extends Vue {
   .ams__pill-btn--on {
     background: var(--m3d-text);
     color: var(--m3d-surface);
+  }
+
+  /* Locked row: out-specify the global .acct-menu__item hover/focus rules. */
+  .acct-menu__item.ams__off {
+    cursor: default;
+    opacity: 0.6;
+
+    &:hover,
+    &:focus,
+    &:focus-visible,
+    &:active {
+      background: transparent;
+      cursor: default;
+    }
   }
 
   .ams__app {

@@ -192,6 +192,7 @@
 import type { Dictionary } from 'vue-router/types/router'
 import { computed, defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import AuthButton from '../components/AuthButton.vue'
+import { clearTokensNow, ApiProblem, apiFetch } from '../services/api'
 import AuthField from '../components/AuthField.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import Countdown from '../components/Countdown.vue'
@@ -199,7 +200,6 @@ import InlineAlert from '../components/InlineAlert.vue'
 import OrDivider from '../components/OrDivider.vue'
 import ProviderGrid from '../components/ProviderGrid.vue'
 import StrengthMeter from '../components/StrengthMeter.vue'
-import { ApiProblem, apiFetch } from '../services/api'
 import { getClient } from '../services/clients'
 import { HELP_URL } from '../services/links'
 import { queryNotice, type Notice } from '../services/notices'
@@ -224,6 +224,8 @@ export default defineComponent({
     AuthButton, AuthField, AuthLayout, Countdown, InlineAlert, OrDivider, ProviderGrid, StrengthMeter
   },
   setup () {
+    // A new sign-in is a new person until the console says otherwise: the last one's account tokens go (KAN-9877).
+    clearTokensNow()
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
     const returnTo = parseReturn(query)
