@@ -46,25 +46,6 @@
           $bluetooth
         </v-icon>
       </button>
-      <div class="phead__right">
-        <label
-          v-if="showSearch"
-          class="phead__search"
-        >
-          <frame-icon
-            name="search"
-            small
-          />
-          <input
-            type="search"
-            :value="search"
-            placeholder="Search printers"
-            aria-label="Search printers"
-            data-tid="printers-search"
-            @input="onInput"
-          >
-        </label>
-      </div>
     </div>
     <p
       v-if="!bluetoothSearch"
@@ -83,21 +64,16 @@ import type { BluetoothWhy } from '@/services/muon-ble/unavailable'
 
 /**
  * The page header (v3 section 2): one toolbar row (storyboard 2.1): the title,
- * Grid / List and the Bluetooth icon on the left, search on the right. There is
- * no summary line, Scan or Add printer button (KAN-10113): adding a printer by
- * its address stays reachable from the "Can't find your printer?" popup and the
- * command palette, and the scan banner carries it on the page itself next.
+ * Grid / List and the Bluetooth icon. There is no summary line, Scan or Add
+ * printer button (KAN-10113), and no search field on the right (KAN-10432):
+ * adding a printer by its address stays reachable from the "Can't find your
+ * printer?" popup and the command palette, and the scan banner carries it on
+ * the page itself next.
  */
 @Component({ components: { BluetoothWhyText } })
 export default class PrintersHeader extends Vue {
-  @Prop({ type: String, default: '' })
-  readonly search!: string
-
   @Prop({ type: String, default: 'cards' })
   readonly view!: 'cards' | 'list'
-
-  @Prop({ type: Boolean })
-  readonly showSearch?: boolean
 
   @Prop({ type: Boolean })
   readonly showView?: boolean
@@ -112,16 +88,12 @@ export default class PrintersHeader extends Vue {
   /** Why Bluetooth cannot be used here, said plainly. */
   @Prop({ type: Object, default: null })
   readonly bluetoothWhy!: BluetoothWhy | null
-
-  onInput (event: Event) {
-    this.$emit('update:search', (event.target as HTMLInputElement).value)
-  }
 }
 </script>
 
 <style lang="scss" scoped>
   // Storyboard 2.1 toolbar: one 52 px row, items centred on the title, 14 px apart:
-  // title, Grid / List, the Bluetooth icon; the rest of the row is ours, at the right.
+  // title, Grid / List, the Bluetooth icon. Nothing at the right (KAN-10432).
   .phead {
     display: flex;
     flex-direction: column;
@@ -171,43 +143,9 @@ export default class PrintersHeader extends Vue {
     .v-icon { color: inherit !important; }
   }
 
-  .phead__right {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-left: auto;
-  }
-
   .phead__quiet {
     margin: 0;
     color: var(--m3d-text-muted);
     font-size: 13px;
-  }
-
-  .phead__search {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 240px;
-    height: 32px;
-    padding: 0 14px;
-    border-radius: 999px;
-    background: var(--m3d-surface-2);
-    color: var(--m3d-text-muted);
-
-    input {
-      flex: 1 1 auto;
-      min-width: 0;
-      outline: none;
-      background: transparent;
-      color: var(--m3d-text);
-      font-size: 13px;
-    }
-  }
-
-  // Phone: search goes (the mockup).
-  @media (max-width: 699px) {
-    .phead__search { display: none; }
-    .phead__right { width: 100%; margin-left: 0; }
   }
 </style>
