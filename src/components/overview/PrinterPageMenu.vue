@@ -75,6 +75,7 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
+import { printerNameParts } from '@/util/printer-name'
 import { openShare } from '@/services/share/share-intent'
 import { activationState } from '@/services/muon-cloud/activate'
 import { lookForPrinters } from '@/services/muon-cloud/discovery'
@@ -118,7 +119,7 @@ export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
     const entry = this.entry
     if (!entry) return
     if (id === 'share') {
-      if (!entry.cloud?.shared) openShare(entry.cloud?.id ?? entry.endpointId, entry.name)
+      if (!entry.cloud?.shared) openShare(entry.cloud?.id ?? entry.endpointId, printerNameParts(entry.name).name)
       return
     }
     return this.onAction(entry, id)
