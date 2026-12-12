@@ -64,6 +64,18 @@ describe('SuiteSelector', () => {
     openSpy.mockRestore()
   })
 
+  it('Slicer opens the slicer this build points at (VUE_MUON_SLICER_URL)', async () => {
+    vi.stubEnv('VUE_MUON_SLICER_URL', 'https://slicer.example.test/embed.html')
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const { wrapper } = selector()
+
+    await wrapper.find('[data-tid="suite-selector"]').trigger('click')
+    await wrapper.find('[data-tid="suite-item-slicer"]').trigger('click')
+    expect(openSpy).toHaveBeenCalledWith('https://slicer.example.test/', '_blank', 'noopener')
+    openSpy.mockRestore()
+    vi.unstubAllEnvs()
+  })
+
   it.each([
     [{ name: 'Library (no printer)', path: '/library' }, 'control'],
     [{ name: 'Slice (no printer)', path: '/slice' }, 'slicer'],
