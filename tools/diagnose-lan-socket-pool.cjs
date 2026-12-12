@@ -1,3 +1,5 @@
+// KAN-10103 diagnostic: reproduces LAN-sweep socket-pool stalls against a loopback server and counts stalls in Chromium's net log.
+// Usage: node tools/diagnose-lan-socket-pool.cjs [mode] [path-to-discovery.ts]. See PR #814 for the write-up.
 const http = require('node:http'),
   { chromium } = require('playwright'),
   esbuild = require('esbuild')
