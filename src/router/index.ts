@@ -396,6 +396,12 @@ const routes: Array<RouteConfig> = [
     }
   },
   {
+    path: '/about',
+    name: 'About',
+    component: () => import('@/components/settings/AboutSettings.vue'),
+    meta: { printerIndependent: true }
+  },
+  {
     // The fleet is the Printers page now.
     path: '/fleet',
     redirect: '/'

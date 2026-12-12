@@ -67,7 +67,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: 'gcodePreview', label: 'G-code preview and 3D', anchors: ['gcodePreview'], icon: 'jobs', blurb: 'The 3D printer on Overview, and how the G-code preview draws a print', keywords: ['layers', '3d', 'render', 'preview', 'model', 'detail', 'glass', 'animations', 'motion', 'camera', 'opens on'] },
   { id: 'developer', label: 'Developer mode', anchors: ['developer'], icon: 'code', blurb: 'For people building on the printer', keywords: ['dev', 'developer', 'configuration'] },
   { id: 'system', label: 'System', anchors: ['networking'], icon: 'chip', blurb: "Restart, logs and the printer's health", keywords: ['restart', 'reboot', 'logs', 'shutdown', 'host', 'networking', 'address', 'endpoint', 'interfaces', 'muon.local'], page: '/system' },
-  { id: 'about', label: 'About', anchors: ['about'], icon: 'info', blurb: 'The Control version and open-source licences' }
+  { id: 'about', label: 'About', anchors: ['about'], icon: 'info', blurb: 'The Control version and open-source licences', keywords: ['version', 'licence', 'license', 'gpl', 'open source', 'build', 'commit'] }
 ]
 
 /** The sections that show, each only where the printer has what it sets. */

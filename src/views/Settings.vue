@@ -139,22 +139,7 @@
           <toolhead-settings v-if="shows('toolhead')" />
           <gcode-preview-settings v-if="shows('gcodePreview')" />
           <developer-mode-settings v-if="shows('developer')" />
-          <section
-            v-if="shows('about')"
-            id="about"
-          >
-            <p
-              data-tid="about-version"
-              :data-build-commit="buildCommit"
-            >
-              {{ controlVersion }}
-            </p>
-            <a
-              :href="licencesUrl"
-              target="_blank"
-              rel="noopener"
-            >Licences</a>
-          </section>
+          <about-settings v-if="shows('about')" />
         </template>
       </div>
     </div>
@@ -165,7 +150,6 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import BrowserMixin from '@/mixins/browser'
-import { Globals } from '@/globals'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 import { MOVED_TO_ACCOUNT, SECTION_COMPONENTS, accessCards, type AccessCards, searchSettingsSections, settingsSectionFor, visibleSettingsSections, type SettingsSection } from '@/services/settings/sections'
@@ -190,6 +174,7 @@ import ProtectionSettings from '@/components/settings/ProtectionSettings.vue'
 import PeopleAccessSettings from '@/components/settings/people-access/PeopleAccessSettings.vue'
 import WifiPage from '@/views/Wifi.vue'
 import DeveloperModeSettings from '@/components/settings/DeveloperModeSettings.vue'
+import AboutSettings from '@/components/settings/AboutSettings.vue'
 import { devModeState, refreshDevMode } from '@/services/dev-mode/state'
 import SystemPage from '@/views/System.vue'
 
@@ -207,6 +192,7 @@ const countOrNone = (count: number) => count ? String(count) : 'none'
     WifiPage,
     SystemPage,
     DeveloperModeSettings,
+    AboutSettings,
     ProtectionSettings,
     PeopleAccessSettings,
     SpoolmanSettings,
@@ -226,10 +212,6 @@ const countOrNone = (count: number) => count ? String(count) : 'none'
   }
 })
 export default class Settings extends Mixins(StateMixin, BrowserMixin) {
-  controlVersion = `${Globals.PRODUCT_NAME} Control v${import.meta.env.VERSION}-${import.meta.env.HASH?.trim()}`
-  buildCommit = import.meta.env.BUILD_COMMIT ?? ''
-  licencesUrl = `${import.meta.env.BASE_URL}licences.html`
-
   created () {
     // Settings › Library moved to the account (KAN-532): an old address goes there.
     const moved = MOVED_TO_ACCOUNT[this.$route.hash.replace(/^#/, '')]
