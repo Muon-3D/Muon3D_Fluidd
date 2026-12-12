@@ -1,14 +1,18 @@
 import { mount } from '@vue/test-utils'
 import { expect, it } from 'vitest'
+import type { CreateElement } from 'vue'
+import { Component, Mixins } from 'vue-property-decorator'
 import CameraMixin from '../camera'
 
+@Component
+class CameraHost extends Mixins(CameraMixin) {
+  render (h: CreateElement) {
+    return h('img', { ref: 'streamingElement', style: this.cameraStyle })
+  }
+}
+
 it('builds a complete rotation transform for the camera style', () => {
-  const Host = CameraMixin.extend({
-    render (h) {
-      return h('img', { ref: 'streamingElement', style: this.cameraStyle })
-    }
-  })
-  const wrapper = mount(Host, {
+  const wrapper = mount(CameraHost, {
     propsData: { camera: { rotation: 90, flip_horizontal: false, flip_vertical: false } }
   })
 
