@@ -5,7 +5,7 @@
         class="phead__title"
         data-tid="page-title"
       >
-        All printers
+        Printers
       </h1>
       <div
         v-if="showView"

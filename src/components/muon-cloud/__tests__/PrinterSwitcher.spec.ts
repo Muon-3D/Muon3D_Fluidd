@@ -130,6 +130,7 @@ describe('PrinterSwitcher', () => {
       const w = await open({ cloud: [], local: [], found: [] })
       expect(w.find('[data-tid="find-printer"]').exists()).toBe(true)
       expect(w.find('[data-tid="all-printers"]').exists()).toBe(true)
+      expect(w.find('[data-tid="all-printers"]').text()).toContain('All printers')
       expect(w.find('[data-tid="enter-address"]').text()).toContain('Add a printer')
       w.destroy()
     })

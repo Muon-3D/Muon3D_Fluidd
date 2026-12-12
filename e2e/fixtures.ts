@@ -155,7 +155,7 @@ export async function goToAllPrinters (page: Page) {
   }
   await expect(sheet).toBeHidden()
   await expect.poll(() => new URL(page.url()).pathname).toBe('/')
-  const heading = page.getByRole('heading', { name: 'All printers', exact: true })
+  const heading = page.getByRole('heading', { name: 'Printers', exact: true })
   const emptyHeading = page.getByTestId('printers-welcome').getByRole('heading', { name: 'No printers yet', exact: true })
   await expect(heading.or(emptyHeading)).toBeVisible()
 }
