@@ -104,6 +104,15 @@ test('one camera: its picture fills a wide tile, with no chips, the header line 
   }
 })
 
+test('a rotated camera applies a quarter turn to the rendered stream', async ({ page, open }) => {
+  await withCameras(page, [webcam('chamber', 'Chamber', { rotation: 90 })])
+  await open('/camera')
+
+  const image = page.getByTestId('camera-tile').locator('img')
+  await expect(image).toBeVisible()
+  await expect(image).toHaveCSS('transform', /^matrix\(0, [0-9.]+, -[0-9.]+, 0, 0, 0\)$/)
+})
+
 test('the stream\'s details: in the side tile, or the tile\'s ··· menu on a phone, without the address\'s secrets', async ({ page, open, isMobile }) => {
   await withCameras(page, [webcam('chamber', 'Chamber', { stream_url: 'http://viewer:hunter2@camera.e2e/chamber/stream?token=abc' })])
   await open('/camera')
