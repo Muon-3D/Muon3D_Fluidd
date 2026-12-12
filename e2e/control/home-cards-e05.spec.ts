@@ -117,6 +117,17 @@ test('2.1 cards have no Open or Start buttons', async ({ page }) => {
   await expect(cards(page).getByRole('button', { name: /^(Open|Start|Pause)$/ })).toHaveCount(0)
 })
 
+test('KAN-10455 the card offers Connect locally while Boxwood is connected over LAN', async ({ page }) => {
+  await home(page)
+  await expect(boxwood(page).getByTestId('route-icon-lan')).toHaveAttribute('data-state', 'in-use')
+  await more(page).click()
+  const local = page.getByTestId('card-menu').getByRole('menuitem', { name: /^Connect locally/ })
+  await expect(local).toBeEnabled()
+  await expect(local).not.toHaveAccessibleDescription('Not found on this network')
+  await local.click()
+  await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
+})
+
 test('KAN-10026 a viewer watching a print has no Pause or Stop and Shift+P sends no pause', async ({ page, account }) => {
   const id = 'mockendpointboxwood367a'
   account.printers.push({
@@ -237,6 +248,14 @@ test.describe('Bluetooth-carried printer', () => {
 
   test('R-142 a Bluetooth session shows the Bluetooth icon, never cloud', async ({ page }) => {
     await useNearbyPrinters(page, PAIRED_BEFORE)
+    // LAN discovery and Bluetooth are looking at the same printer.
+    await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: { result: {
+        name: 'Boxwood', display: 'Boxwood', derived_name: 'boxwood', suffix: '367a',
+        endpoint_id: PAIRED_BEFORE.id
+      } }
+    }))
     await page.addInitScript(({ port, endpointId }) => {
       localStorage.setItem('appInstances', JSON.stringify([{
         name: 'Boxwood',
@@ -451,6 +470,21 @@ test.describe('printer-served home', () => {
 })
 
 test.describe('themes', () => {
+  test('KAN-10454 the printer card actions panel is opaque in both themes', async ({ page }) => {
+    for (const theme of ['light', 'dark'] as const) {
+      await useAppearance(page, theme)
+      await home(page)
+      await expect(page.locator(`.v-application.theme--${theme}`)).toBeVisible()
+      await more(page).click()
+
+      const menu = boxwood(page).getByRole('menu', { name: 'Boxwood actions' })
+      await expect(menu).toBeVisible()
+      await expect(menu).toHaveCSS('opacity', '1')
+      await expect(menu).toHaveCSS('background-color', /^rgb\(/)
+      await expect(menu).toHaveCSS('backdrop-filter', 'none')
+    }
+  })
+
   test('light and dark', async ({ page }) => {
     const bg: Record<string, string> = {}
     for (const theme of ['light', 'dark'] as Theme[]) {
