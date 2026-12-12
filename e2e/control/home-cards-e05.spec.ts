@@ -49,14 +49,18 @@ test('J8 card Share opens the 2.20 sheet for the selected printer', async ({ pag
   await expect(page).toHaveURL(/\/$/)
 })
 
-test('J8 printer page Share keeps the unlinked printer as its target', async ({ page, account }) => {
+test('J8 printer page Share keeps the unlinked printer as its target', async ({ page, account, isMobile }) => {
   account.printers = [{ id: 'another-printer', name: 'Another M1', online: true, model: 'M1', state: 'idle', role: 'operator' }]
   await home(page)
   await more(page).click()
   await page.getByTestId('card-menu-open').click()
   await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
-  await page.getByTestId('printer-page-menu-button').click()
-  await page.getByRole('menuitem', { name: 'Share…', exact: true }).click()
+  if (isMobile) {
+    await page.getByTestId('printer-page-share').click()
+  } else {
+    await page.getByTestId('printer-page-menu-button').click()
+    await page.getByRole('menuitem', { name: 'Share…', exact: true }).click()
+  }
   await expect(page.getByTestId('share-title')).toContainText('Share Boxwood')
   await expect(page.getByTestId('share-unlinked')).toContainText('to your account in Connection')
   await expect(page.getByTestId('share-invite-form')).toHaveCount(0)
