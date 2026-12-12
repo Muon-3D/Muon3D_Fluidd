@@ -29,68 +29,29 @@
       <span class="ams__value">{{ language }}</span>
     </div>
 
-    <div
-      v-if="printerRows.length"
-      class="acct-menu__rule"
+    <div class="acct-menu__rule" />
+    <span class="acct-menu__caps">Printers</span>
+    <button
+      type="button"
+      class="acct-menu__item"
+      role="menuitem"
+      data-tid="menu-share"
+      @click="share"
+    >
+      <frame-icon
+        name="userPlus"
+        small
+      />Share printers<span
+        v-if="waiting"
+        class="acct-menu__badge"
+        :aria-label="`${waiting} waiting`"
+      >{{ waiting }}</span>
+    </button>
+    <account-menu-remote-access
+      :access="remoteAccess"
+      :to="remoteTo"
+      @close="$emit('close')"
     />
-    <span
-      v-if="printerRows.length"
-      class="acct-menu__caps"
-    >Printers</span>
-    <template v-for="row in printerRows">
-      <button
-        v-if="row.id === 'share'"
-        :key="row.id"
-        type="button"
-        class="acct-menu__item"
-        role="menuitem"
-        data-tid="menu-share"
-        @click="share"
-      >
-        <frame-icon
-          :name="row.icon"
-          small
-        />{{ row.label }}<span
-          v-if="waiting"
-          class="acct-menu__badge"
-          :aria-label="`${waiting} waiting`"
-        >{{ waiting }}</span>
-      </button>
-      <router-link
-        v-else-if="row.state === 'link'"
-        :key="row.id"
-        :to="row.to"
-        class="acct-menu__item"
-        role="menuitem"
-        :data-tid="`menu-${row.id}`"
-        @click.native="$emit('close')"
-      >
-        <frame-icon
-          :name="row.icon"
-          small
-        />{{ row.label }}
-      </router-link>
-      <span
-        v-else
-        :key="row.id"
-        class="acct-menu__item ams__off"
-        role="menuitem"
-        aria-disabled="true"
-        :data-tid="`menu-${row.id}`"
-        :data-state="row.state"
-      >
-        <frame-icon
-          :name="row.icon"
-          small
-        />{{ row.label }}<frame-icon
-          v-if="row.state === 'locked'"
-          name="lock"
-          small
-          class="acct-menu__out"
-          data-tid="menu-lock"
-        />
-      </span>
-    </template>
 
     <div class="acct-menu__rule" />
     <span class="acct-menu__caps">Apps</span>
@@ -221,9 +182,11 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
+import type { Location } from 'vue-router'
 import { Globals } from '@/globals'
 import { LIBRARY_URL, MUON_APP_URL, appLinkFor } from '@/services/suite/products'
-import { INERT_ROWS_HIDDEN, UNITS_LABEL, languageLabel, printerRowStates, printerRowVisible } from '@/services/account/menu-model'
+import { INERT_ROWS_HIDDEN, UNITS_LABEL, languageLabel } from '@/services/account/menu-model'
+import AccountMenuRemoteAccess, { type RemoteAccess } from './AccountMenuRemoteAccess.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 
 /**
@@ -231,13 +194,12 @@ import AccountMenuTheme from './AccountMenuTheme.vue'
  * Theme, Units, Language, then the Printers, Apps and Help groups. The header card, the
  * staff group and the sign-out rows belong to the menu itself.
  */
-@Component({ components: { AccountMenuTheme, QrCode: () => import('@/components/ui/AppQrCode.vue') } })
+@Component({ components: { AccountMenuTheme, AccountMenuRemoteAccess, QrCode: () => import('@/components/ui/AppQrCode.vue') } })
 export default class AccountMenuSections extends Vue {
-  @Prop({ type: Boolean, default: false }) readonly signedIn!: boolean
   /** Requests waiting on the Share printers row (Account › Printers and access). */
   @Prop({ type: Number, default: 0 }) readonly waiting!: number
-  /** Where Share printers goes when signed in, or null when that page is not built. */
-  @Prop({ type: String, default: null }) readonly accessTo!: string | null
+  @Prop({ type: Object, default: null }) readonly remoteAccess!: RemoteAccess | null
+  @Prop({ type: Object, default: null }) readonly remoteTo!: Location | null
 
   qr = false
   /** The rows with no backend yet show only when INERT_ROWS_HIDDEN is off (KAN-9519). */
@@ -253,15 +215,6 @@ export default class AccountMenuSections extends Vue {
 
   get language (): string {
     return languageLabel(this.$store.state.config?.uiSettings?.general?.locale)
-  }
-
-  get printerRows () {
-    const state = printerRowStates(this.signedIn, !!this.accessTo)
-    // Share printers always works: it opens the share sheet signed in and the account-needed sheet signed out.
-    return ([
-      { id: 'share' as const, label: 'Share printers', icon: 'userPlus', state: state.share, to: this.accessTo ?? '' },
-      { id: 'remote' as const, label: 'Remote access', icon: 'cloud', state: state.remote, to: '' }
-    ]).filter(row => row.id === 'share' || printerRowVisible(row.id, row.state))
   }
 
   /** Share printers: the menu closes and the page opens the sheet (the account-needed sheet signed out, the share sheet signed in). */

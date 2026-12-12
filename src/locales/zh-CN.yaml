@@ -43,6 +43,12 @@ app:
     bluetooth_unsupported: "This browser can't use Bluetooth. Use Chrome, Edge, Opera or Samsung Internet, or the Muon app."
     route_reason: "{reason}"
 
+  remote_access:
+    label: 远程访问
+    reachable: 可连接
+    unreachable: 暂时无法连接
+    not_available: 不可用
+    owner_share: 请让所有者共享此打印机。
   bedmesh:
     label:
       active: 激活

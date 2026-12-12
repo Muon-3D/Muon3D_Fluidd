@@ -143,6 +143,11 @@
               small
             />Keyboard shortcuts<span class="acct-menu__key">?</span>
           </button>
+          <account-menu-remote-access
+            :access="remoteAccess"
+            :to="remoteAccess?.owner ? accessTo : null"
+            @close="menu = false"
+          />
           <template v-if="printerConnected">
             <div class="acct-menu__rule" />
             <span class="acct-menu__caps">This printer</span>
@@ -230,9 +235,9 @@
             @sign-up="menu = false; openDialog('sign-up')"
           />
           <account-menu-sections
-            :signed-in="!!account"
             :waiting="waiting"
-            :access-to="account && built('printers') ? accountTo('printers') : null"
+            :remote-access="remoteAccess"
+            :remote-to="remoteAccess?.owner ? accessTo : null"
             @keys="openKeys"
             @share="goShare"
             @close="menu = false"
@@ -405,6 +410,8 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
+import { printerRelayReachable } from '@/services/muon-cloud/connection-facts'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { cloudBaseUrl } from '@/services/muon-cloud/api'
 import { ACCOUNTS_ORIGIN } from '@/services/muon-cloud/accounts'
 import { FLEET_URL, adminSiteLink, observabilityUrl, staffMenuItems, staffRole } from '@/services/admin/membership'
@@ -423,6 +430,7 @@ import { accountState, loadApprovals } from '@/services/account/state'
 import { EventBus } from '@/eventBus'
 import { Globals } from '@/globals'
 import CloudAccountDialog from './CloudAccountDialog.vue'
+import AccountMenuRemoteAccess, { type RemoteAccess } from './AccountMenuRemoteAccess.vue'
 import AccountMenuSections from './AccountMenuSections.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 import SignInCard from './SignInCard.vue'
@@ -446,7 +454,7 @@ const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
  * printer's login is "This printer": who can use it, its password, and
  * locking it in this browser.
  */
-@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
+@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuRemoteAccess, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
 export default class CloudAccountMenu extends Vue {
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
@@ -489,6 +497,17 @@ export default class CloudAccountMenu extends Vue {
     const instances = (this.$store.getters['config/getInstances'] ?? []) as InstanceConfig[]
     const id = entryAt(instances, this.$store.state.config.apiUrl)?.endpointId
     return !!id && cloudState.printers.some(p => p.id === id && p.shared === false)
+  }
+
+  get remoteAccess (): RemoteAccess | null {
+    if (!this.account) return null
+    const apiUrl = this.$store.state.config.apiUrl
+    const instances = (this.$store.getters['config/getInstances'] ?? []) as InstanceConfig[]
+    const id = isManagedApiUrl(apiUrl) ? cloudState.activePrinterId : entryAt(instances, apiUrl)?.endpointId
+    const printer = id ? cloudState.printers.find(p => p.id === id) : undefined
+    if (!printer) return { owner: false, status: 'not_available' }
+    // People and access treats records from older consoles without a shared flag as owned.
+    return { owner: !printer.shared, status: printerRelayReachable(printer) ? 'reachable' : 'unreachable' }
   }
 
   /** The printer keeps this login's password itself (not a system login). */
@@ -582,11 +601,6 @@ export default class CloudAccountMenu extends Vue {
   built (id: AccountSectionId): boolean {
     if (deletionState.deleteAfter !== null && !['privacy', 'delete'].includes(id)) return false
     return ACCOUNT_SECTIONS.some(s => s.id === id && s.built)
-  }
-
-  /** Account is its own top-level page, never under the printer that is open (Jack, 6 Nov). */
-  accountTo (section: string): string {
-    return section ? `/account/${section}` : '/account'
   }
 
   /** Share printers: `?share` opens the account-needed sheet signed out and the share sheet signed in (ShareHost). */

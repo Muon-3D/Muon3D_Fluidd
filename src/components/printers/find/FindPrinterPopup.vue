@@ -14,22 +14,37 @@
       data-tid="find-printer"
       @keydown.tab="trapTab"
     >
-      <button
-        ref="close"
-        type="button"
-        class="find__close"
-        aria-label="Close"
-        data-tid="find-close"
-        @click="close"
+      <div
+        class="find__top"
+        data-tid="find-top-bar"
       >
-        <frame-icon name="x" />
-      </button>
+        <button
+          ref="close"
+          type="button"
+          class="find__close"
+          :aria-label="$vuetify.breakpoint.xsOnly ? 'Printers' : 'Close'"
+          data-tid="find-close"
+          @click="close"
+        >
+          <span v-if="$vuetify.breakpoint.xsOnly">‹ Printers</span>
+          <frame-icon
+            v-else
+            name="x"
+          />
+        </button>
+      </div>
       <h2
         id="find-title"
         class="find__title"
       >
-        Can't find your printer?
+        Don't see your printer?
       </h2>
+      <p
+        v-if="$vuetify.breakpoint.xsOnly"
+        class="find__intro"
+      >
+        Control looks for M1 printers over Bluetooth and on this network. Work down the list, then search again.
+      </p>
 
       <div
         class="find__status"
@@ -125,7 +140,13 @@
           :href="helpUrl"
           target="_blank"
           rel="noopener"
-        >Troubleshooting guide</a>
+        >
+          Troubleshooting guide
+          <frame-icon
+            name="external"
+            small
+          />
+        </a>
         ·
         <a
           :href="helpUrl"
@@ -155,7 +176,7 @@ export interface FindFound {
 const SETTLE_MS = 1500
 
 /**
- * "Can't find your printer?" (KAN-9886): a popup over the printers page. It asks the page to search as soon as it
+ * "Don't see your printer?" (KAN-9886): a popup over the printers page. It asks the page to search as soon as it
  * opens, shows what the search is doing, and lists the seven checks. Everything it does goes through the page's own
  * handlers (search, Bluetooth chooser, connect, address); it connects nothing itself.
  */
@@ -262,19 +283,31 @@ export default class FindPrinterPopup extends Vue {
 }
 </script>
 
+<style lang="scss">
+  .find-dialog:not(.v-dialog--fullscreen) {
+    align-self: flex-start;
+    max-height: calc(100% - 40px);
+    margin: 20px 24px;
+  }
+</style>
+
 <style lang="scss" scoped>
   .find {
     position: relative;
     display: flex;
     flex-direction: column;
     gap: 12px;
-    min-height: 100%;
+    max-height: calc(100dvh - 40px);
     padding: 22px 26px 16px;
     overflow-y: auto;
     border-radius: 24px;
     background: var(--m3d-surface);
     color: var(--m3d-text);
   }
+
+  .find > * { flex-shrink: 0; }
+
+  .find__top { position: absolute; inset: 0 0 auto; }
 
   .find__close {
     position: absolute;
@@ -293,7 +326,7 @@ export default class FindPrinterPopup extends Vue {
     margin: 0;
     padding-right: 44px;
     font-size: 21px;
-    font-weight: 600;
+    font-weight: 700;
   }
 
   .find__status {
@@ -343,6 +376,8 @@ export default class FindPrinterPopup extends Vue {
     &--primary:hover { background: var(--m3d-accent); filter: brightness(1.08); }
   }
 
+  a.find__btn { font-weight: 500; }
+
   .find__found {
     display: flex;
     flex-direction: column;
@@ -373,19 +408,53 @@ export default class FindPrinterPopup extends Vue {
   .find__checks--dim { opacity: 0.55; transition: opacity 0.2s; }
 
   .find__foot {
-    margin: 0;
+    margin: auto 0 0;
     padding-top: 10px;
     border-top: 1px solid var(--m3d-border);
     color: var(--m3d-text-muted);
     font-size: 13px;
 
-    a { color: var(--m3d-accent); }
+    a { color: var(--m3d-accent); font-weight: 500; }
+    .frame-icon { vertical-align: middle; }
   }
 
   @media (max-width: 599px) {
     .find {
-      padding: 16px 16px 24px;
+      height: 100%;
+      max-height: none;
+      padding: 0 16px 24px;
       border-radius: 0;
+    }
+
+    .find__top {
+      position: static;
+      display: flex;
+      align-items: center;
+      height: 64px;
+    }
+
+    .find__close {
+      position: static;
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+      width: auto;
+      height: 44px;
+      background: none;
+      color: var(--m3d-accent);
+      font-size: 14px;
+      font-weight: 500;
+    }
+
+    .find__title {
+      padding: 0;
+      font-size: 22px;
+    }
+
+    .find__intro {
+      margin: 0;
+      color: var(--m3d-text-muted);
+      font-size: 14px;
     }
 
     .find__status-actions { width: 100%; }

@@ -43,6 +43,12 @@ app:
     bluetooth_unsupported: "This browser can't use Bluetooth. Use Chrome, Edge, Opera or Samsung Internet, or the Muon app."
     route_reason: "{reason}"
 
+  remote_access:
+    label: Vzdálený přístup
+    reachable: Dostupná
+    unreachable: Momentálně nedostupná
+    not_available: Není k dispozici
+    owner_share: Požádejte vlastníka o sdílení.
   bedmesh:
     label:
       box_scale: Měřítko boxu

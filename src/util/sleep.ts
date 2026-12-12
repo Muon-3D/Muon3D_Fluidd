@@ -1,6 +1,8 @@
 import consola from 'consola'
 
 const sleep = (ms: number, signal?: AbortSignal) => {
+  if (signal?.aborted) return Promise.reject(new Error('AbortError'))
+
   const debug = (message: string, ...args: unknown[]) => consola.debug(`[sleep] ${message}`, ...args)
 
   return new Promise((resolve, reject) => {

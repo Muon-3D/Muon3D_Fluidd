@@ -27,7 +27,7 @@ export default defineConfig({
   use: {
     testIdAttribute: 'data-tid',
     baseURL: `http://localhost:${YEAR_PORT}`,
-    trace: 'retain-on-failure',
+    trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     colorScheme: 'dark'
   },

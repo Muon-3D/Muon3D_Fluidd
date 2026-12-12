@@ -43,6 +43,12 @@ app:
     bluetooth_unsupported: "This browser can't use Bluetooth. Use Chrome, Edge, Opera or Samsung Internet, or the Muon app."
     route_reason: "{reason}"
 
+  remote_access:
+    label: Accès à distance
+    reachable: Accessible
+    unreachable: Inaccessible pour le moment
+    not_available: Non disponible
+    owner_share: Demandez au propriétaire de la partager.
   bedmesh:
     label:
       box_scale: Amplifier la visualisation

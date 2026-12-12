@@ -4,7 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { checkCentralSession, prepareAuthorize, signOutCentral } from '../centralLogin'
 import { storedToken, storedRefreshToken } from '../api'
-import { challengeFor } from '../pkce'
+import { challengeFor } from '@/services/oauth/pkce'
 
 const ORIGIN = 'https://app.muon3d.com'
 
