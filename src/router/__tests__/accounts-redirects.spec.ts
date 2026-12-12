@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import router from '@/router'
 import { ADMIN_URL, accountsEmailLinkUrl, accountsSectionRedirectUrl } from '@/services/account/links'
+import * as centralLogin from '@/services/muon-cloud/centralLogin'
 
 // KAN-9664: Control keeps no sign-in or account pages of its own; each goes to accounts.muon3d.com.
 type Guard = (to: unknown, from: unknown, next: (to?: unknown) => void) => unknown
@@ -87,5 +88,61 @@ describe('a printer\'s own Control is unchanged', () => {
     const next = vi.fn()
     guardOf(path)(router.resolve(path).route, {}, next)
     expect(next).toHaveBeenCalledWith()
+  })
+})
+
+describe('the sign-in return target on control.muon3d.com', () => {
+  beforeEach(atControl)
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['/sign-in?returnTo=%2Fprinters%2Fabc', '/printers/abc'],
+    ['/sign-in?returnTo=%2Fprinters%2Fabc%3Ftab%3Djobs%23queue', '/printers/abc?tab=jobs#queue'],
+    ...[
+      '//evil.example',
+      'https://evil.example',
+      '/sign-in?returnTo=/x',
+      '\\evil',
+      '/callback',
+      '/auth/callback?code=old',
+      '/printers/../SIGN-IN',
+      '/authorize?client_id=x'
+    ].map(value => [`/sign-in?returnTo=${encodeURIComponent(value)}`, '/']),
+    ['/sign-in?returnTo=%2Ffirst&returnTo=%2Fsecond', '/'],
+    ['/sign-in', '/']
+  ])('%s passes %s to central sign-in', async (path, returnTo) => {
+    const start = vi.spyOn(centralLogin, 'startCentralSignIn').mockResolvedValue()
+    const next = vi.fn()
+    await guardOf(path)(router.resolve(path).route, {}, next)
+    expect(start).toHaveBeenCalledWith({ silent: false, returnTo })
+    expect(next).toHaveBeenCalledWith(false)
+  })
+})
+
+describe('the accounts sign-in off-switch on control.muon3d.com', () => {
+  beforeEach(() => {
+    atControl()
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([
+    ['/sign-in', 'Sign in'],
+    ['/account/security', 'Account (no printer)'],
+    ['/admin', 'Admin']
+  ])('%s opens its own page', async (path, name) => {
+    const next = vi.fn()
+    const { route } = router.resolve(path)
+    await guardOf(path)(route, {}, next)
+    expect(route.name).toBe(name)
+    expect(next).toHaveBeenCalledWith()
+    expect(window.location.replace).not.toHaveBeenCalled()
   })
 })
