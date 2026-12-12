@@ -454,24 +454,32 @@ test.describe('signed in', () => {
     await expect(cedar).toBeVisible()
     // Both boxes are read in one go, in the same frame. Read one after the other, a section above them
     // (Printing now, with its picture) that settles in between moves the page and the two no longer compare.
-    const boxes = (prefix: string) => page.evaluate(prefix => ['p-elm', 'p-cedar'].map(id => {
-      const r = document.querySelector(`[data-tid="group-g1"] [data-tid="${prefix}-cloud:${id}"]`)!.getBoundingClientRect()
-      return { x: r.x, y: r.y, width: r.width, height: r.height }
-    }), prefix)
-    const grid = await boxes('printer-tile')
+    const boxes = async () => {
+      let measured: Array<{ x: number, y: number, width: number, height: number }> = []
+      await expect.poll(async () => {
+        measured = await group.locator('[data-tid="printer-tile-cloud:p-elm"], [data-tid="printer-tile-cloud:p-cedar"]').evaluateAll(tiles =>
+          tiles.map(tile => {
+            const { x, y, width, height } = tile.getBoundingClientRect()
+            return { x, y, width, height }
+          }))
+        return measured.filter(box => box.width > 0 && box.height > 0).length
+      }).toBe(2)
+      return measured
+    }
+    const grid = await boxes()
     expect(Math.abs(grid[0].y - grid[1].y)).toBeLessThan(4)
     expect(grid[1].x).toBeGreaterThan(grid[0].x + grid[0].width - 4)
     await page.getByTestId('view-list').click()
     await expect(page.getByTestId('view-list')).toHaveAttribute('aria-pressed', 'true')
     await expect(group.getByTestId('printer-tile-cloud:p-cedar')).toBeVisible()
-    const rows = await boxes('printer-tile')
+    const rows = await boxes()
     expect(Math.abs(rows[0].x - rows[1].x)).toBeLessThan(4)
     expect(rows[1].y).toBeGreaterThan(rows[0].y + rows[0].height - 4)
     expect(rows[0].height).toBeLessThan(grid[0].height)
     await page.getByTestId('view-grid').click()
     await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
     await expect(cedar).toBeVisible()
-    const back = await boxes('printer-tile')
+    const back = await boxes()
     expect(Math.abs(back[1].y - back[0].y)).toBeLessThan(4)
     expect(back[1].x).toBeGreaterThan(back[0].x + back[0].width - 4)
   })
