@@ -61,7 +61,7 @@
         </div>
         <route-icons
           class="hcard__routes"
-          :facts="connectionFacts"
+          :facts="facts"
           :printer-key="tile.key"
         />
       </div>
@@ -107,7 +107,7 @@
       :opener="opener"
       :name="tile.name"
       :context="menuContext"
-      :facts="facts"
+      :facts="connectionFacts ?? facts"
       @connection-action="onConnectionAction"
       @prefer="onPreferRoute"
       @input="setMenu"

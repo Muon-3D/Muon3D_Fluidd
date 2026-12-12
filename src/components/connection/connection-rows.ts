@@ -133,7 +133,7 @@ function baseRow (route: ConnRoute, f: ConnectionRowsInput, options: ConnectionR
     if (!f.signedIn) {
       return { ...none, badge: { text: 'Unavailable', tone: 'unavailable' }, line: 'Sign in to use from anywhere.', action: { kind: 'sign-in', label: 'Sign in' }, unavailable: true }
     }
-    if (f.linkedElsewhere) {
+    if (f.linkedElsewhere && !f.shared && !f.linkedMine) {
       return { ...none, badge: { text: 'Unavailable', tone: 'unavailable' }, line: 'Linked to another account.', action: null, unavailable: true }
     }
     if (!f.linkedMine && !f.shared) {
@@ -193,7 +193,7 @@ export function connectionModel (f: ConnectionRowsInput, options: ConnectionRows
       } else if (!f.drop && f.attempt === route) {
         badge = { text: 'Connecting', tone: 'connecting', spinner: true }
         line = `Trying ${ROUTE_LABEL[route]}…`
-        action = null
+        action = connectOnce
       } else if (queue.includes(route)) {
         const first = queue[0] === route
         const failing = ROUTE_LABEL[trying as ConnRoute]
