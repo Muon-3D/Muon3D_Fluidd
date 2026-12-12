@@ -2,8 +2,9 @@
   <span
     v-if="model.offline"
     class="route-icons route-icons--offline"
+    :class="{ 'route-icons--empty': hideOfflineLabel }"
     :data-tid="`route-icons-${printerKey}`"
-  >Offline</span>
+  >{{ hideOfflineLabel ? '' : 'Offline' }}</span>
   <span
     v-else
     class="route-icons"
@@ -135,6 +136,9 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
   @Prop({ type: String, required: true })
   readonly printerKey!: string
 
+  @Prop({ type: Boolean })
+  readonly hideOfflineLabel!: boolean
+
   get model () {
     return routeIcons(this.facts)
   }
@@ -195,6 +199,10 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
   .route-icons--offline,
   .route-ic {
     color: var(--m3d-text-muted);
+  }
+
+  .route-icons--empty {
+    padding: 0;
   }
 
   .route-ic {

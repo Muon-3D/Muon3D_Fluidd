@@ -63,6 +63,7 @@
           class="hcard__routes"
           :facts="facts"
           :printer-key="tile.key"
+          :hide-offline-label="offline"
         />
       </div>
       <div
@@ -159,7 +160,7 @@ import { releaseBluetoothLink } from '@/services/muon-ble/link'
 import type Printers from '@/views/Printers.vue'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileTone } from '@/services/printers-page/model'
-import { cardStatePill, unreachablePill } from '@/services/printers-page/grid'
+import { cardStatePill, formatLastSeen, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
@@ -216,6 +217,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     newlyFound,
     offline,
     noAccess,
+    lastFile: tile.job?.file || status?.filename || entry.lan?.health?.status?.filename,
     path: homeCardPath(entry),
     reportedAt: entry.active ? undefined : (status?.reachable ? status : entry.lan?.health?.status)?.updatedAt
   }
@@ -387,6 +389,7 @@ export default class HomeCard extends Vue {
   @Prop({ type: Boolean }) readonly newlyFound!: boolean
   @Prop({ type: Boolean }) readonly offline!: boolean
   @Prop({ type: Boolean }) readonly noAccess!: boolean
+  @Prop({ type: String }) readonly lastFile?: string
   @Prop({ type: Number }) readonly reportedAt?: number
 
   readonly descriptionId = `home-card-time-${++nextDescriptionId}`
@@ -437,8 +440,8 @@ export default class HomeCard extends Vue {
   get pill (): { label: string, tone: TileTone } {
     if (this.noAccess) return { label: 'No access', tone: 'warn' }
     if (this.busy) return { label: 'Connecting', tone: 'run' }
+    if (this.offline) return { label: 'Offline', tone: 'off' }
     if (this.tile.state === 'unreachable') return unreachablePill(this.tile, this.reportedAt)
-    if (this.offline && this.tile.state !== 'offline') return cardStatePill({ ...this.tile, state: 'offline' })
     return cardStatePill(this.tile)
   }
 
@@ -455,7 +458,11 @@ export default class HomeCard extends Vue {
 
   get baseDetail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
-    if (this.offline) return this.tile.detail
+    if (this.offline) {
+      const lastSeen = formatLastSeen(this.tile.entry.cloud?.last_seen)?.replace(/^l/, 'L')
+      const detail = [lastSeen, this.lastFile].filter(Boolean).join(' · ')
+      return detail || (this.tile.detail === 'Offline' ? '' : this.tile.detail)
+    }
     // The route is the route icons' to say; only the hotspot is told here, as it is not one of the icons.
     if (this.tile.state === 'ready' && /hotspot/i.test(this.tile.detail)) return `Ready · ${this.tile.detail}`
     // Frame 2.18: where it is, from what the tile and the facts already hold.
