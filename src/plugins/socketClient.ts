@@ -18,6 +18,7 @@ import {
   type PrinterSocket
 } from '@/services/managed-transport'
 import axios from 'axios'
+import { forgetPrinterSession, lanFetchNoSession, mayHaveSession, needsBindings, printerSessionFor, socketUrlWithTicket } from '@/services/muon-cloud/printer-session'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
@@ -205,6 +206,15 @@ export class WebSocketClient {
     this.closing = false
     this.cancelRetry()
 
+    // The printer session (KAN-9775): on a printer with the gate, the session goes on the HTTP calls below and a
+    // one-shot ticket on the upgrade. An old printer, or no gate: nothing is added. A retry starts from a fresh probe.
+    if (this.reconnectCount > 0) forgetPrinterSession(target)
+    // Only a printer Control can ask a claim for waits here; every other connect starts the token call at once.
+    if (mayHaveSession(target) || needsBindings(target)) {
+      await printerSessionFor(target, lanFetchNoSession)
+      if (attempt !== this.attempt || target !== this.url) return
+    }
+
     let token: string | null
     try {
       const response = await httpClientActions.accessOneshotTokenGet({ timeout: TOKEN_TIMEOUT_MS })
@@ -228,7 +238,9 @@ export class WebSocketClient {
     if (this.store) this.store.dispatch('socket/onSocketConnecting', true)
     let socket: WebSocket
     try {
-      socket = new WebSocket(token === null ? this.url : `${this.url}?token=${token}`)
+      const ticketed = await socketUrlWithTicket(this.url, lanFetchNoSession)
+      if (attempt !== this.attempt || target !== this.url) return
+      socket = new WebSocket(token === null ? ticketed : `${ticketed}${ticketed.includes('?') ? '&' : '?'}token=${token}`)
     } catch {
       // A browser that won't open this address (mixed content, a bad URL): try again later.
       this.reconnect()
@@ -311,7 +323,7 @@ export class WebSocketClient {
   private onConnectionClose (connection: PrinterSocket, event: SocketCloseEvent) {
     if (this.connection !== connection) return
 
-    consola.debug(`${this.logPrefix} Connection closed:`, event)
+    consola.debug(`${this.logPrefix} Connection closed:`, event.code, event.reason)
     this.probing = false
     clearTimeout(this.pingTimeout)
     clearTimeout(this.deadTimeout)
@@ -323,6 +335,14 @@ export class WebSocketClient {
       this.store.dispatch('socket/onSocketClose', { code: event.code, reason: event.reason, wasClean: asked })
     }
     if (asked) return
+    // The gate closes a socket whose session ran out with 1008. The session was renewed in the background, so the next
+    // open takes a fresh ticket at once, with no backoff: a quiet reconnect, not an outage.
+    if (event.code === 1008 && !this.transportReconnect && this.reconnectEnabled) {
+      this.connection = null
+      this.reconnectCount = 0
+      this.connect()
+      return
+    }
     if (this.transportReconnect) {
       this.reconnectTransport(this.transportReconnect)
     } else {
@@ -333,7 +353,7 @@ export class WebSocketClient {
   private onConnectionError (connection: PrinterSocket, event: unknown) {
     if (this.connection !== connection) return
 
-    consola.error(`${this.logPrefix} Connection error:`, event)
+    consola.error(`${this.logPrefix} Connection error`)
     if (this.store) this.store.dispatch('socket/onSocketError', event)
   }
 

@@ -35,6 +35,7 @@ import Vue from 'vue'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudApi } from './api'
+import { fetchWithSession, lanFetchNoSession, originOf, setEndpointResolver } from './printer-session'
 import { onAccountCleared } from './account-events'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 
@@ -421,6 +422,29 @@ function hostOf (url: string): string | null {
 }
 
 /**
+ * The printer id an address is bound to, for asking the account service for a claim (KAN-9775). Only an AUTHENTICATED
+ * binding counts: the nearby record the service built from what the printer reported over its own cloud link (this
+ * address is one of its local addresses, or it is its secure name), or a secure name (its certificate is Muon's) that a
+ * saved printer was opened by. A printer's own /server/muon/identity answer never counts: any host on the LAN can say
+ * it is any printer, and would be handed that printer's claim to replay.
+ */
+function boundPrinterId (origin: string): string | null {
+  let url: URL
+  try { url = new URL(origin) } catch { return null }
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  for (const p of discoveryState.cloud) {
+    if (p.secureName && p.secureName.toLowerCase() === host) return p.printerId
+    if (p.localAddrs.some(a => hostOf(`http://${a}`)?.toLowerCase().replace(/^\[|\]$/g, '') === host)) return p.printerId
+  }
+  if (url.protocol === 'https:' && host.endsWith('.muonlan.net')) {
+    return store.state?.config?.instances?.find((i: InstanceConfig) => originOf(i.apiUrl) === origin)?.endpointId ?? null
+  }
+  return null
+}
+
+setEndpointResolver(boundPrinterId, () => (discoveryState.cloudChecked ? Promise.resolve() : refreshCloudNearby()))
+
+/**
  * `fetch` for an address on the LAN. On an HTTPS page it declares a plain-http
  * request local, which Chromium's Local Network Access needs before it lets
  * the request through mixed-content blocking. An https: URL is left alone: it
@@ -431,17 +455,8 @@ function hostOf (url: string): string | null {
  * by itself when an https URL resolves to a private address. A relative or
  * unparsable URL gets nothing added.
  */
-export function lanFetch (url: string, init: RequestInit = {}): Promise<Response> {
-  const local = location.protocol === 'https:' && isPlainHttp(url) ? { targetAddressSpace: 'local' } : {}
-  return fetch(url, { ...init, ...local } as RequestInit)
-}
-
-function isPlainHttp (url: string): boolean {
-  try {
-    return new URL(url).protocol === 'http:'
-  } catch {
-    return false
-  }
+export function lanFetch (url: string, init: RequestInit = {}, opts: { wait?: boolean } = {}): Promise<Response> {
+  return fetchWithSession(url, init, lanFetchNoSession, opts)
 }
 
 async function getJson (url: string, init: RequestInit = {}, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal): Promise<any> {
@@ -451,7 +466,8 @@ async function getJson (url: string, init: RequestInit = {}, timeout = PROBE_TIM
   if (signal?.aborted) controller.abort()
   else signal?.addEventListener('abort', stop, { once: true })
   try {
-    const response = await lanFetch(url, { ...init, signal: controller.signal, cache: 'no-store' })
+    // A poll never waits for a session to be minted (no false offline): it sends the one held.
+    const response = await lanFetch(url, { ...init, signal: controller.signal, cache: 'no-store' }, { wait: false })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     const body = await response.json()
     return body?.result ?? body
