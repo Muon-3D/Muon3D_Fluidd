@@ -474,9 +474,13 @@ export function buildAccessories (
   // The mast and the bed it carries: straight up out of its socket, then over and set down to the printer's left.
   const mast = ud.mastYaw as THREE.Object3D | undefined
   const mastRest = mast?.position.clone() ?? new THREE.Vector3()
-  const wholeBox = new THREE.Box3().setFromObject(model)
   const mastBox = mast ? new THREE.Box3().setFromObject(mast) : new THREE.Box3()
-  const mastAside = new THREE.Vector3(wholeBox.min.x - 30 - mastBox.max.x, wholeBox.min.y - mastBox.min.y, 0)
+  const mastAside = new THREE.Vector3()
+  if (!mastBox.isEmpty()) {
+    const wholeBox = new THREE.Box3().setFromObject(model)
+    mastAside.set(wholeBox.min.x - 30 - mastBox.max.x, wholeBox.min.y - mastBox.min.y, 0)
+    plateOffBox.union(mastBox.translate(mastAside))
+  }
   const MAST_LIFT = 70
   const mastLifted = new THREE.Vector3(0, MAST_LIFT, 0)
   const mastShift = new THREE.Vector3()
@@ -499,7 +503,7 @@ export function buildAccessories (
   return {
     carrier,
     cargo,
-    plateOffBox: plateOffBox.clone().union(mastBox.clone().translate(mastAside)),
+    plateOffBox,
     plateOff: () => Math.max(offAmount, columnOff),
     apply (frame, partGone) {
       applyColumn(frame)
