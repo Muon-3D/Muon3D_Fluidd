@@ -59,6 +59,24 @@ async function openCardConnectionMenu (page: Page, name: string) {
   await page.getByTestId('card-menu-connection').click()
 }
 
+async function hearNearby (page: Page) {
+  const heard = await page.evaluate(async () => {
+    const actions = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+    return actions.hearNearby()
+  })
+  expect(heard).toBe(true)
+}
+
+async function preferBluetooth (page: Page) {
+  // A preference can be held after this browser knows the printer. An unpaired
+  // printer offers Pair in the Connection panel first.
+  await hearNearby(page)
+  await openCardConnectionMenu(page, ROUTE_PRINTER.name)
+  const prefer = page.getByTestId('connection-prefer-ble')
+  await expect(prefer).toBeEnabled()
+  await prefer.click()
+}
+
 /**
  * Opens the printer's menu: the three dots on its own page, or, on a phone where the page has
  * none, the printer's card in the switcher. Both list the same routes.
@@ -97,8 +115,7 @@ test.beforeEach(async ({ page, account }) => {
 
 test('the printer menu lists the routes it is not on, and follows the route it is on', async ({ page, isMobile }) => {
   await allPrinters(page)
-  await openCardConnectionMenu(page, ROUTE_PRINTER.name)
-  await page.getByTestId('connection-prefer-ble').click()
+  await preferBluetooth(page)
   await expect.poll(() => lastRoute(page)).toBe('ble')
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'ble' })
 
@@ -120,8 +137,7 @@ test('the printer menu lists the routes it is not on, and follows the route it i
 
 test('Connect locally is open on Bluetooth when the printer answers on the network, and holds the local route', async ({ page, isMobile }) => {
   await allPrinters(page)
-  await openCardConnectionMenu(page, ROUTE_PRINTER.name)
-  await page.getByTestId('connection-prefer-ble').click()
+  await preferBluetooth(page)
   await expect.poll(() => lastRoute(page)).toBe('ble')
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true })
 
@@ -141,8 +157,7 @@ test('Connect locally is open on Bluetooth when the printer answers on the netwo
 
 test('after Connect locally the local route stays in the menu, marked as the current route (I-881, KAN-9192)', async ({ page, isMobile }) => {
   await allPrinters(page)
-  await openCardConnectionMenu(page, ROUTE_PRINTER.name)
-  await page.getByTestId('connection-prefer-ble').click()
+  await preferBluetooth(page)
   await expect.poll(() => lastRoute(page)).toBe('ble')
   await reachOnLan(page)
   await pageMenu(page, isMobile)
@@ -201,10 +216,7 @@ test.describe('another account, or none, changes only the Muon3D route', () => {
     await ready(page)
     await goToAllPrinters(page)
     // This page has heard the printer over Bluetooth (Look nearby), and it is on no account here.
-    expect(await page.evaluate(async () => {
-      const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
-      return m.hearNearby()
-    })).toBe(true)
+    await hearNearby(page)
     await foundOnLan(page, ROUTE_PRINTER.id, ROUTE_PRINTER.name)
     const found = page.getByTestId('found')
     await found.getByRole('button', { name: /More actions/ }).click()
