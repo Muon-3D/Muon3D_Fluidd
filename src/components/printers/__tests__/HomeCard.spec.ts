@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { shallowMount } from '@vue/test-utils'
+import { mount, shallowMount } from '@vue/test-utils'
 import * as routeChoice from '@/services/muon-cloud/route-choice'
+import { FRAME_STATES } from '@/components/connection/__tests__/states'
 import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import { homeCardMenuRows, type HomeCardMenuAction } from '../home-card-menu'
 import type { PrinterTile, TileState } from '@/services/printers-page/model'
@@ -70,7 +71,7 @@ describe('home card Start print', () => {
 
 describe('home card Details, Connection and Share', () => {
   for (const [name, section] of [['a saved local card', 'local'], ['a found card', 'found']] as const) {
-    for (const id of ['details', 'connection', 'share'] as const) {
+    for (const id of ['details', 'share'] as const) {
       it(`${id} on ${name} never connects or holds a route`, async () => {
         const printer = tile('ready')
         printer.entry = { ...printer.entry, section } as PrinterTile['entry']
@@ -91,6 +92,32 @@ describe('home card Details, Connection and Share', () => {
       })
     }
   }
+
+  it.each([
+    ['action-cloud', 'connect-cloud'],
+    ['prefer-ble', 'connect-bluetooth'],
+    ['prefer-auto', 'connect-auto']
+  ])('opens Connection without navigating and dispatches %s once', async (button, id) => {
+    const wrapper = mount(HomeCard, {
+      propsData: {
+        tile: tile('ready'),
+        facts: FRAME_STATES['2.16a'].facts,
+        menuContext: { kind: 'own', state: 'idle', signedIn: true, hasConnection: true },
+        href: '/boxwood'
+      },
+      stubs: { 'printer-still': true, 'route-icons': true, 'tone-pill': true }
+    })
+    try {
+      await wrapper.vm.$nextTick()
+      await wrapper.get('.hcard__more').trigger('click')
+      await wrapper.get('[data-tid="card-menu-connection"]').trigger('click')
+      expect(wrapper.emitted('action')).toBeUndefined()
+      await wrapper.get(`[data-tid="connection-${button}"]`).trigger('click')
+      expect(wrapper.emitted('action')).toEqual([[{ id }]])
+    } finally {
+      wrapper.destroy()
+    }
+  })
 
   it('an open printer shows its access panel directly', async () => {
     const printer = tile('ready')

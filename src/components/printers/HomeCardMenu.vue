@@ -4,12 +4,24 @@
       v-if="value"
       :id="menuId"
       class="v-menu__content menuable__content__active home-card-menu"
-      role="menu"
+      :class="{ 'home-card-menu--connection': connectionOpen }"
+      :role="connectionOpen ? 'group' : 'menu'"
       :aria-label="`${name} actions`"
       data-tid="card-menu"
       @keydown.stop="onKey"
     >
-      <div class="v-list">
+      <connection-submenu
+        v-if="connectionOpen && facts"
+        :name="name"
+        :facts="facts"
+        :shared-by="context.ownerName"
+        @prefer="pick($event)"
+        @action="pick($event.route, $event.kind)"
+      />
+      <div
+        v-else
+        class="v-list"
+      >
         <template v-for="row in rows">
           <div
             v-if="row.id === 'separator'"
@@ -72,16 +84,21 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import ConnectionSubmenu from '@/components/connection/ConnectionSubmenu.vue'
+import type { ConnectionRowsInput, ConnMode, RowActionKind } from '@/components/connection/connection-rows'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import { homeCardMenuRows, type HomeCardMenuAction, type HomeCardMenuContext } from './home-card-menu'
 
 let nextMenuId = 0
 
-@Component({ components: { FrameIcon } })
+@Component({ components: { FrameIcon, ConnectionSubmenu } })
 export default class HomeCardMenu extends Vue {
   @Prop({ type: Boolean }) readonly value!: boolean
   @Prop({ type: String, required: true }) readonly name!: string
   @Prop({ type: Object, required: true }) readonly context!: HomeCardMenuContext
+
+  @Prop({ type: Object }) readonly facts?: ConnectionRowsInput
+  connectionOpen = false
 
   /** The card supplies a native button. This menu manages its click and keyboard events. */
   @Prop() readonly opener?: HTMLButtonElement
@@ -144,12 +161,14 @@ export default class HomeCardMenu extends Vue {
         this.focusLast = false
       })
     } else {
+      this.connectionOpen = false
       document.removeEventListener('click', this.onOutsideClick)
     }
   }
 
   onOutsideClick (event: MouseEvent) {
-    if (event.target instanceof Node && !this.$el.contains(event.target) && !this.opener?.contains(event.target)) {
+    // Opening Connection replaces the clicked button before this document listener runs.
+    if (event.target instanceof Node && !event.composedPath().includes(this.$el) && !this.opener?.contains(event.target)) {
       this.$emit('input', false)
     }
   }
@@ -200,12 +219,30 @@ export default class HomeCardMenu extends Vue {
 
   activate (row?: HomeCardMenuAction) {
     if (!row || row.disabled) return
-    if (row.id !== 'connection') this.close()
+    if (row.id === 'connection') {
+      this.connectionOpen = true
+      this.$nextTick(() => this.$el.querySelector<HTMLElement>('[aria-checked="true"]')?.focus())
+      return
+    }
+    this.close()
     this.$emit(row.id)
+  }
+
+  pick (mode: ConnMode, kind: RowActionKind = 'connect') {
+    this.close()
+    this.$emit('pick', mode, kind)
   }
 
   onKey (event: KeyboardEvent) {
     if (!this.value || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
+    if (this.connectionOpen) {
+      if (event.key === 'Escape' || event.key === 'ArrowLeft') {
+        event.preventDefault()
+        this.connectionOpen = false
+        this.$nextTick(() => this.$el.querySelector<HTMLElement>('[data-action="connection"]')?.focus())
+      }
+      return
+    }
     const actions = this.actions
     const current = this.buttons.findIndex(button => button === document.activeElement)
     const key = event.key
@@ -258,6 +295,10 @@ export default class HomeCardMenu extends Vue {
   max-width: calc(100% - 24px);
   overflow: visible;
   transform-origin: top right;
+
+  &--connection {
+    width: 420px;
+  }
 
   &__item {
     width: 100%;
