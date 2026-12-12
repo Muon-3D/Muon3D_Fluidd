@@ -37,6 +37,7 @@ interface Fixtures {
   cpuThrottle: void;
   noWebgl: void;
   moduleCache: void;
+  drainRoutes: void;
   models: ModelServiceState;
   account: ConsoleState;
   open: (path: string) => Promise<void>;
@@ -113,6 +114,13 @@ export const test = base.extend<Options & Fixtures>({
     await useConsole(page)
     if (signedIn) await signIn(page)
     await use(state)
+  }, { auto: true }],
+  drainRoutes: [async ({ context }, use) => {
+    await use()
+    // route.fulfill({ response }) still needs the body held by the context after route.fetch().
+    // Drain page handlers first so they can still fall back to context routes before disposal.
+    await Promise.all(context.pages().map(page => page.unrouteAll({ behavior: 'wait' })))
+    if (!context.isClosed()) await context.unrouteAll({ behavior: 'wait' })
   }, { auto: true }],
   open: async ({ page }, use) => {
     await use(async (path: string) => {
