@@ -105,6 +105,7 @@
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { isNavigationFailure } from 'vue-router'
 import { appLinkFor, MUON_APP_URL, SUITE_PRODUCTS, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
+import { configuredSlicerLinkBase } from '@/services/slicer-bridge/slicerUrl'
 
 @Component({
   components: { SuiteQrCode: () => import('@/components/ui/AppQrCode.vue') }
@@ -196,7 +197,10 @@ export default class SuiteSelector extends Vue {
   async select (product: SuiteProduct) {
     this.close(true)
     if (product.kind === 'external' || product.kind === 'app') {
-      const href = product.kind === 'app' ? appLinkFor(navigator.userAgent) : product.href
+      const href = product.kind === 'app'
+        ? appLinkFor(navigator.userAgent)
+        // The slicer this build points at (VUE_MUON_SLICER_URL's origin), else the hosted one.
+        : product.id === 'slicer' ? configuredSlicerLinkBase() : product.href
       window.open(href, '_blank', 'noopener')
     } else if (this.$route.path !== product.href) {
       try {

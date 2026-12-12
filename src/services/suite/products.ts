@@ -9,6 +9,7 @@ export interface SuiteProduct {
   href: string
 }
 
+/** The hosted slicer. The suite menu opens VUE_MUON_SLICER_URL's origin instead when a build sets one (slicerLinkBase). */
 export const SLICER_URL = 'https://slicer.muon3d.com/'
 export const LIBRARY_URL = 'https://library.muon3d.com'
 export const MUON_APP_URL = 'https://muon3d.com/app'
