@@ -1,7 +1,25 @@
 import { describe, expect, it } from 'vitest'
-import { parseKnobs, parsePermissions, permissionsPath, switchPath, valueLabel } from '../api'
+import { parseKnobs, parsePermissions, permissionsPath, refusal, switchPath, valueLabel } from '../api'
 import * as permissionsApi from '../api'
 import { applyChanges } from '../apply'
+
+describe('refusal', () => {
+  it('reads the message and code from detail', () => {
+    expect(refusal({ detail: { code: 'permission_restricted', message: 'Only the owner.', allowed: 'the owner' } })).toEqual({ message: 'Only the owner.', code: 'permission_restricted' })
+  })
+
+  it('reads a string error code alongside the detail message', () => {
+    expect(refusal({ error: 'owner_only', detail: { message: 'Only the owner.' } })).toEqual({ message: 'Only the owner.', code: 'owner_only' })
+  })
+
+  it('reads an older error message and defaults the missing code', () => {
+    expect(refusal({ error: { message: 'Only at the printer' } })).toEqual({ message: 'Only at the printer', code: '' })
+  })
+
+  it('uses the default message and code when the printer gives neither', () => {
+    expect(refusal({})).toEqual({ message: "The printer didn't take that change.", code: '' })
+  })
+})
 
 describe('security permissions', () => {
   it('never reports a bare 202 consent response as applied or saved', async () => {

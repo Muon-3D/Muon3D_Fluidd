@@ -51,9 +51,23 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
     expect(r.sent).toHaveLength(56)
   })
 
+  it('can redeem at 60 seconds when the printer expiry is ten minutes in the past', async () => {
+    const pending = { status: 409, data: { detail: { code: 'confirmation_pending' } } }
+    const r = run([
+      { status: 202, data: { ...ASK.data as object, expires_at: new Date(-600000).toISOString() } },
+      ...Array.from({ length: 29 }, () => pending),
+      { status: 200, data: {} }
+    ])
+    expect(await r.result).toEqual({ saved: [KNOB], refused: [], expired: false, stopped: false })
+    expect(r.sent).toHaveLength(31)
+  })
+
   it.each([
+    [9, 125000],
+    [10, 15000],
     [120, 125000],
-    [600, 180000],
+    [180, 180000],
+    [600, 125000],
     ['invalid', 125000]
   ])('reports the instruction and effective deadline for expiry %s', async (expiresAt, deadline) => {
     const onAsk = vi.fn()

@@ -67,12 +67,17 @@ export function consentOf (reply: Reply): { challengeId: string } | null {
 }
 
 const DEFAULT_WAIT_MS = 125000
+const MIN_EXPIRY_OFFSET_MS = 10000
 const MAX_WAIT_MS = 180000
 const EXPIRY_GRACE_MS = 5000
 
 function confirmationDeadline (expiresAt: unknown, now: number, waitMs: number): number {
   const expiryMs = typeof expiresAt === 'number' ? expiresAt * 1000 : Date.parse(typeof expiresAt === 'string' ? expiresAt : '')
-  return Number.isFinite(expiryMs) ? Math.min(expiryMs + EXPIRY_GRACE_MS, now + MAX_WAIT_MS) : now + waitMs
+  // The expiry comes from the printer's wall clock, which can differ from the browser's.
+  if (expiryMs >= now + MIN_EXPIRY_OFFSET_MS && expiryMs <= now + MAX_WAIT_MS) {
+    return Math.min(expiryMs + EXPIRY_GRACE_MS, now + MAX_WAIT_MS)
+  }
+  return now + waitMs
 }
 
 function firstRefusalMessage (data: Record<string, unknown>): string {
