@@ -28,18 +28,33 @@ export default class OctoPrintAdapter extends SocketAdapter {
   async connect (): Promise<void> {
     const key = this.credentials?.apiKey
     this.readCamera().catch(() => {})
+    let login
     try {
-      const login = await fetchJson(this.deps, httpUrl(this.record.host, '/api/login'), {
+      login = await fetchJson(this.deps, httpUrl(this.record.host, '/api/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ passive: true })
       }, key)
-      this.sessionAuth = `${login.name}:${login.session}`
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) return this.connectViaPolling()
+    }
+    if (typeof login?.name !== 'string' || !login.name.trim() ||
+      typeof login.session !== 'string' || !login.session.trim()) {
+      const message = 'Invalid OctoPrint login response: expected a name and session'
+      this.setStatus({ state: 'error', message })
+      throw new Error(message)
+    }
+    this.sessionAuth = `${login.name}:${login.session}`
+    try {
       await this.openSocket(`ws://${this.record.host}/sockjs/websocket`)
     } catch {
-      this.startPolling()
-      await this.poll()
+      await this.connectViaPolling()
     }
+  }
+
+  private async connectViaPolling () {
+    this.startPolling()
+    await this.poll()
   }
 
   protected onMessage (data: string) {
