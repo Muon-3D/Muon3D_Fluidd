@@ -457,11 +457,12 @@ test.describe('signed in', () => {
     const boxes = async () => {
       let measured: Array<{ x: number, y: number, width: number, height: number }> = []
       await expect.poll(async () => {
-        measured = await group.locator('[data-tid="printer-tile-cloud:p-elm"], [data-tid="printer-tile-cloud:p-cedar"]').evaluateAll(tiles =>
-          tiles.map(tile => {
-            const { x, y, width, height } = tile.getBoundingClientRect()
-            return { x, y, width, height }
-          }))
+        measured = await page.evaluate(() => ['p-elm', 'p-cedar'].flatMap(id => {
+          const tile = document.querySelector(`[data-tid="group-g1"] [data-tid="printer-tile-cloud:${id}"]`)
+          if (!tile) return []
+          const { x, y, width, height } = tile.getBoundingClientRect()
+          return [{ x, y, width, height }]
+        }))
         return measured.filter(box => box.width > 0 && box.height > 0).length
       }).toBe(2)
       return measured
