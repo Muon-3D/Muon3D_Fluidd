@@ -107,7 +107,9 @@
       :opener="opener"
       :name="tile.name"
       :context="menuContext"
+      :facts="connectionFacts"
       @input="setMenu"
+      @pick="pickRoute"
       v-on="menuListeners"
     />
     <rename-printer-dialog
@@ -141,6 +143,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
+import { routeInUse, type ConnMode, type RowActionKind } from '@/components/connection/connection-rows'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
@@ -155,6 +158,8 @@ import { cloudPrinterConnection, cloudState, refreshPrinters } from '@/services/
 import { cloudApi, CloudError, type CloudAccount } from '@/services/muon-cloud/api'
 import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
+import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
+import { chooseRelay } from '@/services/secure-origin/hosted'
 import { releaseBluetoothLink } from '@/services/muon-ble/link'
 import type Printers from '@/views/Printers.vue'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -164,7 +169,7 @@ import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
   'open', 'pause', 'resume', 'start', 'share', 'rename', 'move',
-  'details', 'connection', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
+  'details', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
   'connect-local', 'connect-cloud', 'connect-bluetooth', 'retry-bluetooth'
 ]
 /** The printer's own actions the menu keeps (#631's link flow and the route rows), with their menu glyphs. */
@@ -298,7 +303,7 @@ async function leaveHomePrinter (tile: PrinterTile, confirm: Vue['$confirm']) {
 }
 
 export interface HomeCardAction {
-  id: HomeCardMenuActionId
+  id: HomeCardMenuActionId | 'connect-auto' | 'sign-in'
   group?: string
 }
 
@@ -320,6 +325,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'start': return view.openCardEntry(entry, 'jobs')
     case 'link':
     case 'ask':
+    case 'connect-auto':
     case 'connect-local':
     case 'connect-cloud':
     case 'connect-bluetooth':
@@ -340,9 +346,9 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'share':
       if (!view.account) { view.accountDialog = true; return }
       return openAccessPanel(view, entry)
-    // Neither Connection nor Details connects on its own terms: an unopened printer opens the way a click on
-    // the card does (Auto), and only then is its access panel shown. Connect locally is its own row.
-    case 'connection':
+    case 'sign-in':
+      view.accountDialog = true
+      return
     case 'details': return openAccessPanel(view, entry)
     case 'remove':
       if (await confirmHomeRemoval(tile, view.$confirm.bind(view))) view.remove(entry)
@@ -402,11 +408,34 @@ export default class HomeCard extends Vue {
 
   get menuListeners () {
     return Object.fromEntries(ACTIONS.map(action => [action, () => {
-      if (action === 'connection') this.setMenu(false)
       if (action === 'rename') this.renameOpen = true
       else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
       else this.$emit('action', { id: action } satisfies HomeCardAction)
     }]))
+  }
+
+  get connectionFacts () {
+    // Hosted Control can also reach a secure LAN name without a discovered host.
+    const local = this.menuContext.printerActions?.find(action => action.id === 'connect-local')
+    return local && !local.disabled && !this.facts.onThisNetwork
+      ? { ...this.facts, onThisNetwork: true }
+      : this.facts
+  }
+
+  pickRoute (mode: ConnMode, kind: RowActionKind) {
+    // Reopening a live route drops its socket and, for Bluetooth, hangs up the link.
+    const live = routeInUse(this.facts) ?? (this.facts.bluetoothLinkUp ? 'ble' : null)
+    if (kind === 'connect' && mode === live && this.facts.drop?.route !== mode) {
+      const id = this.tile.entry.cloud?.id ?? this.tile.entry.endpointId
+      if (id && this.facts.sessionMode !== mode) {
+        chooseRouteMode(id, mode)
+        if (mode === 'cloud') chooseRelay(id)
+      }
+      return
+    }
+    const actions = { auto: 'connect-auto', lan: 'connect-local', cloud: 'connect-cloud', ble: 'connect-bluetooth' } as const
+    const id = kind === 'sign-in' || kind === 'link' ? kind : actions[mode]
+    this.$emit('action', { id } satisfies HomeCardAction)
   }
 
   get moveGroups () {
