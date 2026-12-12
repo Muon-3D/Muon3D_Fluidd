@@ -100,6 +100,19 @@ test.describe('Connect locally', () => {
         const after = await routeCounts(page)
         expect(after.linkEvents).toEqual(before.linkEvents)
         expect(after.sessionEvents.slice(before.sessionEvents.length)).toContainEqual(expect.objectContaining({ route: 'ble', event: 'socket-close' }))
+
+        await goToAllPrinters(page)
+        await page.getByTestId('view-grid').click()
+        const options = page.getByRole('button', { name: `More actions for ${ROUTE_PRINTER.name}`, exact: true })
+        await options.click()
+        const disconnect = page.getByRole('menuitem', { name: 'Disconnect Bluetooth', exact: true })
+        await expect(disconnect).toBeVisible()
+        await disconnect.click()
+        await expect.poll(async () => (await links(page)).up).toBe(0)
+        await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: route, carrying: false })
+        await options.click()
+        await expect(page.getByTestId('card-menu-connection')).toBeVisible()
+        await expect(disconnect).toHaveCount(0)
       })
     }
 
