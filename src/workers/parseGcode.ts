@@ -17,7 +17,14 @@ const getArgsFromGcodeCommandArgs = (gcodeCommandArgs: string) => {
 const getArgsFromMacroCommandArgs = (macroCommandArgs: string) => {
   const args: Record<string, string> = {}
 
-  for (const entry of shlex.split(macroCommandArgs)) {
+  let entries: string[]
+  try {
+    entries = shlex.split(macroCommandArgs)
+  } catch {
+    entries = macroCommandArgs.split(/\s+/).filter(Boolean)
+  }
+
+  for (const entry of entries) {
     const eqIndex = entry.indexOf('=')
     const key = entry.substring(0, eqIndex)
     const value = entry.substring(eqIndex + 1)
@@ -104,7 +111,19 @@ const parseGcode = (gcode: string, sendProgress: (filePosition: number) => void)
           break
         case 'EXCLUDE_OBJECT_DEFINE':
           if ('polygon' in args && args.polygon) {
-            const polygonData = JSON.parse(args.polygon) as [number, number][]
+            let polygonData: unknown
+
+            try {
+              polygonData = JSON.parse(args.polygon)
+            } catch {
+              break
+            }
+
+            if (!Array.isArray(polygonData) || !polygonData.every(point => (
+              Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)
+            ))) {
+              break
+            }
 
             const part: Part = {
               polygon: polygonData
@@ -170,7 +189,9 @@ const parseGcode = (gcode: string, sendProgress: (filePosition: number) => void)
           } satisfies LinearMove
 
           if (fwretraction.z !== 0) {
-            move.z = decimalRound(toolhead.z + fwretraction.z)
+            move.z = positioningMode === 'relative'
+              ? fwretraction.z
+              : decimalRound(toolhead.z + fwretraction.z)
           }
           break
         case 'G11':
@@ -180,7 +201,9 @@ const parseGcode = (gcode: string, sendProgress: (filePosition: number) => void)
           } satisfies LinearMove
 
           if (fwretraction.z !== 0) {
-            move.z = decimalRound(toolhead.z - fwretraction.z)
+            move.z = positioningMode === 'relative'
+              ? -fwretraction.z
+              : decimalRound(toolhead.z - fwretraction.z)
           }
           break
         case 'G90':
@@ -214,7 +237,8 @@ const parseGcode = (gcode: string, sendProgress: (filePosition: number) => void)
       if (move) {
         if (toolhead.f > 0) move.f = toolhead.f
 
-        if (extrusionMode === 'absolute' && move.e !== undefined) {
+        // Firmware retraction already supplies extrusion deltas.
+        if (extrusionMode === 'absolute' && move.e !== undefined && command !== 'G10' && command !== 'G11') {
           const extrusionLength = decimalRound(move.e - toolhead.e)
 
           toolhead.e = move.e
@@ -240,7 +264,7 @@ const parseGcode = (gcode: string, sendProgress: (filePosition: number) => void)
           if (['x', 'y', 'i', 'j'].some(x => isKeyOf(x, m) && m[x] !== 0)) {
             const layer: Layer = {
               z: toolhead.z,
-              move: moves.length - 1,
+              move: Math.max(0, moves.length - 1),
               filePosition: toolhead.filePosition
             }
 
