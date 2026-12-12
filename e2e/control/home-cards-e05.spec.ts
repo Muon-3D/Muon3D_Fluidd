@@ -117,6 +117,8 @@ test('2.1 timer pill has digits and the finish time', async ({ page }) => {
 })
 
 test('KAN-10451 the timer description is clipped but still describes the printer link', async ({ page }) => {
+  // Idle prefetch of Settings pulls in account styles and can mask the first-paint bug.
+  await page.route('**/src/views/Settings.vue*', route => route.abort())
   await home(page)
   const card = boxwood(page)
   await expect(card.getByTestId('timer-remaining')).toBeVisible()
