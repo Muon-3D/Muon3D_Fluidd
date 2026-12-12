@@ -193,6 +193,14 @@ describe('palette keyboard (Storyboard v3 frame 2.13)', () => {
     expect(old.find('.command-bar__foot').text()).toContain('Enter')
     expect(old.find('.command-bar__try').exists()).toBe(false)
   })
+
+  it('the way home is named Printers, and typing its old name still finds it', async () => {
+    const { wrapper } = await opened('all printers')
+    const row = wrapper.find('[data-tid=command-go-printers]')
+    expect(row.exists()).toBe(true)
+    expect(row.text()).toContain('Printers')
+    expect(row.text()).not.toContain('All printers')
+  })
 })
 
 describe('ago', () => {
