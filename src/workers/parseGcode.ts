@@ -170,7 +170,9 @@ const parseGcode = (gcode: string, sendProgress: (filePosition: number) => void)
           } satisfies LinearMove
 
           if (fwretraction.z !== 0) {
-            move.z = decimalRound(toolhead.z + fwretraction.z)
+            move.z = positioningMode === 'relative'
+              ? fwretraction.z
+              : decimalRound(toolhead.z + fwretraction.z)
           }
           break
         case 'G11':
@@ -180,7 +182,9 @@ const parseGcode = (gcode: string, sendProgress: (filePosition: number) => void)
           } satisfies LinearMove
 
           if (fwretraction.z !== 0) {
-            move.z = decimalRound(toolhead.z - fwretraction.z)
+            move.z = positioningMode === 'relative'
+              ? -fwretraction.z
+              : decimalRound(toolhead.z - fwretraction.z)
           }
           break
         case 'G90':
