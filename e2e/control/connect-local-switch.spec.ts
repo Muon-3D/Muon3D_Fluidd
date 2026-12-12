@@ -4,7 +4,7 @@ import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { CONSOLE } from '../fakes/console'
 import { PAIRED_BEFORE, pairEvents, useNearbyPrinters } from '../fakes/blePair'
-import { reachOnLan, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
+import { reachOnLan, routeCounts, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { PRESETS, usePrinter } from './printer'
 
 test.use({ serviceWorkers: 'block' })
@@ -77,6 +77,32 @@ async function discoverSecond (page: Page) {
 test.describe('Connect locally', () => {
   test.describe('signed in on the cloud route', () => {
     test.use({ signedIn: true })
+    for (const route of ['lan', 'cloud'] as const) {
+      test(`BLE heartbeat continues after connecting over ${route} (KAN-10442)`, async ({ page, account, isMobile }) => {
+        await routes(page, account)
+        await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+        await onCloud(page)
+        await menu(page, isMobile)
+        await item(page, 'Connect over Bluetooth').click()
+        await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, carrying: true, mode: 'ble' })
+        const before = await routeCounts(page)
+        if (route === 'lan') await reachOnLan(page)
+        await menu(page, isMobile)
+        await item(page, route === 'lan' ? 'Connect locally' : 'Connect through Muon3D').click()
+        await expect.poll(() => where(page)).toMatchObject({
+          socketOpen: true, mode: route, carrying: false, activeCloud: route === 'lan' ? null : ROUTE_PRINTER.id
+        })
+        if (route === 'cloud') await expect.poll(async () => (await routeCounts(page)).routes.at(-1)).toBe('cloud')
+        // Count replies to QUIC keep-alives after the new socket is live.
+        const ticks = () => page.evaluate(() => (window as any).__e2eRoute.heard as number)
+        const start = await ticks()
+        await expect.poll(ticks).toBeGreaterThanOrEqual(start + 2)
+        const after = await routeCounts(page)
+        expect(after.linkEvents).toEqual(before.linkEvents)
+        expect(after.sessionEvents.slice(before.sessionEvents.length)).not.toContainEqual(expect.objectContaining({ route: 'ble', event: 'close' }))
+      })
+    }
+
     for (const surface of ['page', 'tile'] as const) {
       test(`the ${surface} menu moves the running session onto LAN`, async ({ page, account, isMobile }) => {
         await routes(page, account)

@@ -3,7 +3,8 @@ import PrinterEntriesMixin from '../printer-entries'
 import * as cloudStateModule from '@/services/muon-cloud/state'
 import { activateCloudPrinter, activateLocalPrinter } from '@/services/muon-cloud/activate'
 import { chooseRouteMode, routeMode } from '@/services/muon-cloud/route-choice'
-import { stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { EID, fakeEndpoint, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
+import { bluetoothCarrying, bluetoothRouteFor, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 
 vi.mock('@/services/muon-cloud/activate', async importOriginal => ({
@@ -66,6 +67,30 @@ describe('choosing the way in (KAN-1253)', () => {
 
   const component = (busy: boolean) => ({
     run: async (_key: string, work: () => Promise<boolean>) => { if (!busy) await work() }
+  })
+
+  it('keeps hearing BLE heartbeat ticks after connecting through Muon3D (KAN-10442)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const printer = fakePrinter()
+      const { endpoint, links } = fakeEndpoint(EID)
+      useBluetoothFor(EID, printer.device)
+      await bluetoothRouteFor(endpoint, EID)
+      setInterval(() => printer.notify(new Uint8Array([7])), 5000)
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(bluetoothCarrying(EID)).toBe(true)
+      await connectCloud.call(component(false), { ...entry(true, true), endpointId: EID, cloud: { id: EID, online: true } as DirectoryEntry['cloud'] }, 'relay')
+      expect(activate).toHaveBeenCalledWith(EID)
+      expect(wantsBluetoothFor(EID)).toBe(false)
+      const before = links[0].received.length
+      await vi.advanceTimersByTimeAsync(20000)
+      expect(links[0].received).toHaveLength(before + 4)
+      expect(bluetoothCarrying(EID)).toBe(false)
+      printer.drop()
+    } finally {
+      stopUsingBluetoothFor(EID)
+      vi.useRealTimers()
+    }
   })
 
   it('connect-cloud undoes an earlier Bluetooth choice and drops the open connection', async () => {
