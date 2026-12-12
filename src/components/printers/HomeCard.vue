@@ -143,7 +143,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
-import type { ConnMode, RowActionKind } from '@/components/connection/connection-rows'
+import { routeInUse, type ConnMode, type RowActionKind } from '@/components/connection/connection-rows'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
@@ -158,6 +158,8 @@ import { cloudPrinterConnection, cloudState, refreshPrinters } from '@/services/
 import { cloudApi, CloudError, type CloudAccount } from '@/services/muon-cloud/api'
 import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
+import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
+import { chooseRelay } from '@/services/secure-origin/hosted'
 import { releaseBluetoothLink } from '@/services/muon-ble/link'
 import type Printers from '@/views/Printers.vue'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -421,6 +423,16 @@ export default class HomeCard extends Vue {
   }
 
   pickRoute (mode: ConnMode, kind: RowActionKind) {
+    // Reopening a live route drops its socket and, for Bluetooth, hangs up the link.
+    const live = routeInUse(this.facts) ?? (this.facts.bluetoothLinkUp ? 'ble' : null)
+    if (kind === 'connect' && mode === live && this.facts.drop?.route !== mode) {
+      const id = this.tile.entry.cloud?.id ?? this.tile.entry.endpointId
+      if (id && this.facts.sessionMode !== mode) {
+        chooseRouteMode(id, mode)
+        if (mode === 'cloud') chooseRelay(id)
+      }
+      return
+    }
     const actions = { auto: 'connect-auto', lan: 'connect-local', cloud: 'connect-cloud', ble: 'connect-bluetooth' } as const
     const id = kind === 'sign-in' || kind === 'link' ? kind : actions[mode]
     this.$emit('action', { id } satisfies HomeCardAction)
