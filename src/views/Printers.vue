@@ -145,12 +145,12 @@
           :tile="printingNow[0]"
           variant="wide"
           :thumbnail="thumbnailFor(printingNow[0])"
-          :controllable="!!printingNow[0].entry.active"
+          :controllable="canControlPrintingNow(printingNow[0])"
           :busy="controlBusy"
           @open="openEntry(printingNow[0].entry)"
-          @pause="control(pausePrint)"
-          @resume="control(resumePrint)"
-          @stop="control(cancelPrint)"
+          @pause="controlPrintingNow(printingNow[0], pausePrint)"
+          @resume="controlPrintingNow(printingNow[0], resumePrint)"
+          @stop="controlPrintingNow(printingNow[0], cancelPrint)"
         />
         <div
           v-else
@@ -162,12 +162,12 @@
             :tile="tile"
             variant="card"
             :thumbnail="thumbnailFor(tile)"
-            :controllable="!!tile.entry.active"
+            :controllable="canControlPrintingNow(tile)"
             :busy="controlBusy"
             @open="openEntry(tile.entry)"
-            @pause="control(pausePrint)"
-            @resume="control(resumePrint)"
-            @stop="control(cancelPrint)"
+            @pause="controlPrintingNow(tile, pausePrint)"
+            @resume="controlPrintingNow(tile, resumePrint)"
+            @stop="controlPrintingNow(tile, cancelPrint)"
           />
         </div>
       </printers-section>
@@ -926,6 +926,15 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   /** Grid or List, on every size. */
   get tileVariant (): 'card' | 'row' {
     return this.view === 'list' ? 'row' : 'card'
+  }
+
+  canControlPrintingNow (tile: PrinterTile): boolean {
+    return !!tile.entry.active && !cloudControlBlocked(tile.entry.cloud)
+  }
+
+  controlPrintingNow (tile: PrinterTile, action: () => unknown) {
+    if (!this.canControlPrintingNow(tile)) return
+    this.control(action)
   }
 
   /** Pause, resume or stop the print on the printer Fluidd is on, once per click however fast it is clicked. */
