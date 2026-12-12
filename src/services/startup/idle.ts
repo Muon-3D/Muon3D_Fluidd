@@ -34,7 +34,9 @@ export const NO_PREFETCH_PATHS = /^\/(?:setup|sign-in)(?:\/|$)/
  * may never open.
  */
 export function prefetchRoutes (): void {
-  if (NO_PREFETCH_PATHS.test(window.location.pathname)) return
+  // Only built routes are chunks. On Vite's dev server these imports fan
+  // out into hundreds of module requests while the printer is connecting.
+  if (import.meta.env.DEV || NO_PREFETCH_PATHS.test(window.location.pathname)) return
   const pages = [
     () => import('@/views/Overview.vue'),
     () => import('@/views/Jobs.vue'),
