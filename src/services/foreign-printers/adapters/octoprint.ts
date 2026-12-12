@@ -49,6 +49,7 @@ export default class OctoPrintAdapter extends SocketAdapter {
     } catch {
       return
     }
+    if (message === null) return
     const current = message.current ?? message.history
     if (!current) return
     const state = current.state ?? {}

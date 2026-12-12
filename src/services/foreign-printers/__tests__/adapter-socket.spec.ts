@@ -1,0 +1,61 @@
+import { expect, it, vi } from 'vitest'
+import { createAdapter } from '../adapters'
+import type { DirectKind, ForeignPrinterRecord } from '../types'
+
+vi.mock('@/services/muon-cloud/discovery', () => ({ lanFetch: vi.fn() }))
+
+function setup (kind: DirectKind, login: unknown = { name: 'local', session: 'session' }) {
+  const sockets: FakeSocket[] = []
+
+  class FakeSocket {
+    static readonly OPEN = 1
+    static readonly CLOSING = 2
+
+    readyState = 0
+    onopen: (() => void) | null = null
+    onmessage: ((event: { data: string }) => void) | null = null
+    send = vi.fn()
+
+    constructor () {
+      sockets.push(this)
+      queueMicrotask(() => {
+        this.readyState = FakeSocket.OPEN
+        this.onopen?.()
+      })
+    }
+
+    close () { this.readyState = 3 }
+
+    message (data: string) { this.onmessage?.({ data }) }
+  }
+
+  const record: ForeignPrinterRecord = {
+    id: kind,
+    kind,
+    name: kind,
+    host: '192.168.1.50',
+    via: 'direct',
+    formFactor: 'bed-slinger',
+    credentialsRef: null,
+    addedAt: 0
+  }
+  const fetch = vi.fn(async (url: string) =>
+    new Response(JSON.stringify(url.endsWith('/api/login') ? login : {}))
+  )
+  const adapter = createAdapter(record, null, { fetch, WebSocket: FakeSocket as unknown as typeof WebSocket })
+  return { adapter, sockets }
+}
+
+const kinds: DirectKind[] = ['creality', 'elegoo-cc', 'moonraker', 'octoprint']
+
+it.each(kinds)('%s ignores a null WebSocket frame without changing status', async kind => {
+  const { adapter, sockets } = setup(kind)
+  try {
+    await adapter.connect()
+    const status = adapter.status
+    expect(() => sockets[0].message('null')).not.toThrow()
+    expect(adapter.status).toBe(status)
+  } finally {
+    adapter.close()
+  }
+})
