@@ -38,6 +38,17 @@ test('2.1 cards have no Open or Start buttons', async ({ page }) => {
   await expect(cards(page).getByRole('button', { name: /^(Open|Start|Pause)$/ })).toHaveCount(0)
 })
 
+test('KAN-10455 the card offers Connect locally while Boxwood is connected over LAN', async ({ page }) => {
+  await home(page)
+  await expect(boxwood(page).getByTestId('route-icon-lan')).toHaveAttribute('data-state', 'in-use')
+  await more(page).click()
+  const local = page.getByTestId('card-menu').getByRole('menuitem', { name: /^Connect locally/ })
+  await expect(local).toBeEnabled()
+  await expect(local).not.toHaveAccessibleDescription('Not found on this network')
+  await local.click()
+  await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
+})
+
 test('KAN-10026 a viewer watching a print has no Pause or Stop and Shift+P sends no pause', async ({ page, account }) => {
   const id = 'mockendpointboxwood367a'
   account.printers.push({
