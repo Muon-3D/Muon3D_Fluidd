@@ -72,13 +72,14 @@ export default class PrintersSection extends Vue {
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 10px;
-    min-height: 32px;
   }
 
+  // Storyboard bench heading (2.14/2.15c): 17px/600 in a 20px-high line.
   .psec__name {
     margin: 0;
     font-size: 17px;
     font-weight: 600;
+    line-height: 20px;
     letter-spacing: -0.01em;
   }
 
@@ -87,7 +88,7 @@ export default class PrintersSection extends Vue {
   .psec__count-wrap {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 4px;
     color: var(--m3d-text-muted);
     font-size: 13px;
     font-weight: 500;
@@ -111,7 +112,7 @@ export default class PrintersSection extends Vue {
     flex: 1 1 24px;
     height: 1px;
     background: var(--m3d-accent-line, var(--m3d-border));
-    opacity: 0.7;
+    opacity: 0.6;
   }
 
   @media (max-width: 699px) {
