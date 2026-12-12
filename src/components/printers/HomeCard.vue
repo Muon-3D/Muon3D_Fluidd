@@ -159,8 +159,8 @@ import { publicAvatarUrl } from '@/services/account/avatar'
 import { releaseBluetoothLink } from '@/services/muon-ble/link'
 import type Printers from '@/views/Printers.vue'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
-import type { PrinterTile, TileTone } from '@/services/printers-page/model'
-import { cardStatePill, formatLastSeen, unreachablePill } from '@/services/printers-page/grid'
+import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
+import { cardStatePill, formatLastSeenAge, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
@@ -217,7 +217,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     newlyFound,
     offline,
     noAccess,
-    lastFile: tile.job?.file || status?.filename || entry.lan?.health?.status?.filename,
+    lastFile: jobName(tile.job?.file || status?.filename || entry.lan?.health?.status?.filename || null),
     path: homeCardPath(entry),
     reportedAt: entry.active ? undefined : (status?.reachable ? status : entry.lan?.health?.status)?.updatedAt
   }
@@ -389,7 +389,7 @@ export default class HomeCard extends Vue {
   @Prop({ type: Boolean }) readonly newlyFound!: boolean
   @Prop({ type: Boolean }) readonly offline!: boolean
   @Prop({ type: Boolean }) readonly noAccess!: boolean
-  @Prop({ type: String }) readonly lastFile?: string
+  @Prop({ type: String }) readonly lastFile?: string | null
   @Prop({ type: Number }) readonly reportedAt?: number
 
   readonly descriptionId = `home-card-time-${++nextDescriptionId}`
@@ -459,9 +459,10 @@ export default class HomeCard extends Vue {
   get baseDetail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
     if (this.offline) {
-      const lastSeen = formatLastSeen(this.tile.entry.cloud?.last_seen)?.replace(/^l/, 'L')
+      const age = formatLastSeenAge(this.tile.entry.cloud?.last_seen)
+      const lastSeen = age ? `Last seen ${age}` : null
       const detail = [lastSeen, this.lastFile].filter(Boolean).join(' · ')
-      return detail || (this.tile.detail === 'Offline' ? '' : this.tile.detail)
+      return detail || (/^Offline(?: · on this network)?$/.test(this.tile.detail) ? '' : this.tile.detail)
     }
     // The route is the route icons' to say; only the hotspot is told here, as it is not one of the icons.
     if (this.tile.state === 'ready' && /hotspot/i.test(this.tile.detail)) return `Ready · ${this.tile.detail}`

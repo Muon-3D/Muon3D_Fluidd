@@ -194,12 +194,12 @@ test.describe('printer grid (I-864 / KAN-9179)', () => {
         const { cloudState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/state.ts' as string)
         cloudState.status = {
           ...cloudState.status,
-          'p-pine': { reachable: false, error: 'offline', filename: 'Cable_clips.gcode', updatedAt: Date.now() }
+          'p-pine': { reachable: false, error: 'offline', filename: 'prints/2026/Cable_clips.gcode', updatedAt: Date.now() }
         }
       })
 
       await expect(pine.getByTestId('card-state-pill')).toHaveText('Offline')
-      await expect(pine.getByTestId('card-detail')).toHaveText('Last seen 2 h ago · Cable_clips.gcode')
+      await expect(pine.getByTestId('card-detail')).toHaveText('Last seen 2 h ago · Cable_clips')
       await expect(pine.getByText('Offline', { exact: true })).toHaveCount(1)
     })
 

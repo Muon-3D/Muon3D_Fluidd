@@ -7,7 +7,7 @@ import {
   cardStatePill,
   unreachablePill,
   finishClockData,
-  formatLastSeen,
+  formatLastSeenAge,
   matchesStatusFilter,
   parseViewQuery,
   stripCandidateTiles,
@@ -166,8 +166,8 @@ describe('card helpers and view query parsing', () => {
   it('formats offline pill with relative last seen and degrades gracefully when unknown', () => {
     const now = 1_700_000_000_000
     const twoHoursAgo = Math.floor(now / 1000) - 2 * 3600
-    expect(formatLastSeen(twoHoursAgo, now)).toBe('last seen 2 h ago')
-    expect(formatLastSeen(0, now)).toBeNull()
+    expect(formatLastSeenAge(twoHoursAgo, now)).toBe('2 h ago')
+    expect(formatLastSeenAge(0, now)).toBeNull()
 
     const offlineKnown = makeTile('off1', 'Classroom M1', 'offline', {
       entry: makeEntry('off1', {
