@@ -12,3 +12,10 @@ describe('binarySearch on a single item', () => {
     expect(binarySearch([10], item => 5 - item, true)).toBe(0)
   })
 })
+
+describe('binarySearch on an empty array', () => {
+  it('returns -1 in exact mode and keeps the approximate fallback', () => {
+    expect(binarySearch([], () => 0)).toBe(-1)
+    expect(binarySearch([], () => 0, true)).toBe(0)
+  })
+})

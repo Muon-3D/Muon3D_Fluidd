@@ -3,9 +3,8 @@ import type { ArcMove, Move, Point } from '@/store/gcodePreview/types'
 type BinarySearchComparer<T> = (item: T, index: number, array: T[]) => number
 
 export const binarySearch = <T>(arr: T[], comp: BinarySearchComparer<T>, approx = false): number => {
-  if (arr.length === 0 || (approx && arr.length === 1)) {
-    return 0
-  }
+  if (arr.length === 0) return approx ? 0 : -1
+  if (approx && arr.length === 1) return 0
 
   let index = Math.floor(arr.length / 2)
   let topBound = arr.length - 1
