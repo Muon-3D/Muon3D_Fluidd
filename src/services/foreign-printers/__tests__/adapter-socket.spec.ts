@@ -4,8 +4,9 @@ import type { DirectKind, ForeignPrinterRecord } from '../types'
 
 vi.mock('@/services/muon-cloud/discovery', () => ({ lanFetch: vi.fn() }))
 
-function setup (kind: DirectKind, login = '{"name":"local","session":"session"}') {
+function setup (kind: DirectKind, login = new Response('{"name":"local","session":"session"}')) {
   const sockets: FakeSocket[] = []
+  const send = vi.fn()
 
   class FakeSocket {
     static readonly OPEN = 1
@@ -14,7 +15,7 @@ function setup (kind: DirectKind, login = '{"name":"local","session":"session"}'
     readyState = 0
     onopen: (() => void) | null = null
     onmessage: ((event: { data: string }) => void) | null = null
-    send = vi.fn()
+    send = send
 
     constructor () {
       sockets.push(this)
@@ -40,10 +41,10 @@ function setup (kind: DirectKind, login = '{"name":"local","session":"session"}'
     addedAt: 0
   }
   const fetch = vi.fn(async (url: string) =>
-    new Response(url.endsWith('/api/login') ? login : '{}')
+    url.endsWith('/api/login') ? login : new Response('{}')
   )
   const adapter = createAdapter(record, null, { fetch, WebSocket: FakeSocket as unknown as typeof WebSocket })
-  return { adapter, sockets }
+  return { adapter, sockets, send, fetch }
 }
 
 const kinds: DirectKind[] = ['creality', 'elegoo-cc', 'moonraker', 'octoprint']
@@ -60,6 +61,19 @@ it.each(kinds)('%s ignores a null WebSocket frame without changing status', asyn
   }
 })
 
+async function expectOctoPrintPolling (login: Response) {
+  const { adapter, sockets, send, fetch } = setup('octoprint', login)
+  try {
+    await expect(adapter.connect()).resolves.toBeUndefined()
+    expect(sockets).toHaveLength(0)
+    expect(send).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledWith('http://192.168.1.50/api/job', expect.anything())
+    expect(fetch).toHaveBeenCalledWith('http://192.168.1.50/api/printer', expect.anything())
+  } finally {
+    adapter.close()
+  }
+}
+
 it.each([
   '{}',
   'null',
@@ -68,16 +82,10 @@ it.each([
   '{"name":123,"session":"session"}',
   '{"name":"local","session":" "}',
   '{'
-])('OctoPrint rejects malformed login body %s without opening a socket', async login => {
-  const { adapter, sockets } = setup('octoprint', login)
-  try {
-    await expect(adapter.connect()).rejects.toThrow('Invalid OctoPrint login response: expected a name and session')
-    expect(sockets).toHaveLength(0)
-    expect(adapter.status).toMatchObject({
-      state: 'error',
-      message: 'Invalid OctoPrint login response: expected a name and session'
-    })
-  } finally {
-    adapter.close()
-  }
+])('OctoPrint polls after receiving malformed login body %s', async body => {
+  await expectOctoPrintPolling(new Response(body))
+})
+
+it('OctoPrint polls after receiving HTTP 204 from login', async () => {
+  await expectOctoPrintPolling(new Response(null, { status: 204 }))
 })
