@@ -78,7 +78,7 @@
             class="suite-menu__check"
           />
           <span
-            v-if="product.kind === 'external'"
+            v-if="product.kind === 'external' && !isCurrent(product)"
             class="suite-menu__external"
             aria-hidden="true"
           >↗</span>
