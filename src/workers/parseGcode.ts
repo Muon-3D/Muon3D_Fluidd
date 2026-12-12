@@ -32,13 +32,13 @@ const parseLine = (line: string) => {
     .trim()
     .split(';', 2)[0]
 
-  const [, gcodeCommand, gcodeCommandArgs = ''] = clearedLine
-    .split(/^([gm]\d+)\s*/i)
+  const [, gcodeLetter, gcodeNumber, gcodeCommandArgs = ''] = clearedLine
+    .split(/^([gm])0*(\d+)\s*/i)
 
-  if (gcodeCommand) {
+  if (gcodeLetter) {
     return {
       type: 'gcode' as const,
-      command: gcodeCommand.toUpperCase(),
+      command: gcodeLetter.toUpperCase() + gcodeNumber,
       args: getArgsFromGcodeCommandArgs(gcodeCommandArgs)
     }
   }
