@@ -253,6 +253,7 @@ test('KAN-10440 the card keeps local and Muon3D icons after connecting over Blue
   await item(page, 'Connect over Bluetooth').click()
   await expect.poll(() => lastRoute(page)).toBe('ble')
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'ble' })
+  await expect(page).toHaveURL(/\/boxwood-367a(\/|$)/)
   await goToAllPrinters(page)
   await expect(card.getByTestId('route-icon-ble')).toHaveAttribute('data-state', 'in-use')
   await expect(local).toBeVisible()

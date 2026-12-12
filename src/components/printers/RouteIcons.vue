@@ -18,9 +18,9 @@
       <button
         type="button"
         class="route-ic"
-        :class="{ 'route-ic--in-use': icon.inUse }"
+        :class="{ 'route-ic--in-use': icon.state === 'in-use' }"
         :data-tid="`route-icon-${icon.key}`"
-        :data-state="icon.inUse ? 'in-use' : 'available'"
+        :data-state="icon.state"
         :aria-label="`${icon.name}, ${icon.word}`"
         :aria-describedby="openTooltip === icon.key ? tooltipId : undefined"
         @pointerenter="hoverTooltip($event, icon.key)"
@@ -142,9 +142,9 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
   get icons () {
     return this.model.icons.map(({ key, state }) => ({
       key,
-      inUse: state === 'in-use',
+      state,
       name: ROUTE_NAMES[key],
-      word: state === 'available' ? 'available' : key === 'ble' ? 'connected' : 'in use',
+      word: state !== 'in-use' ? state : key === 'ble' ? 'connected' : 'in use',
       copy: CONNECTION_COPY[connectionKind(key, this.facts.shared)]
     }))
   }
@@ -213,6 +213,10 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
       width: 14px;
       height: 14px;
     }
+  }
+
+  .route-ic[data-state='unavailable'] {
+    color: var(--m3d-text-subtle);
   }
 
   .route-ic--in-use {
