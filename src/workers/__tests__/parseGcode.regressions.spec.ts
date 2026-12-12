@@ -17,4 +17,19 @@ describe('parseGcode regressions', () => {
     const { layers } = parseGcode(gcode, () => {})
     expect(layers).toEqual([{ z: 0, move: 0, filePosition: gcode.indexOf('G1') }])
   })
+
+  it.each(['notjson', 'null', '{}', '[null]', '[[1]]', '\'[[1,"2"]]\''])(
+    'skips a malformed polygon (%s) and keeps parsing',
+    polygon => {
+      const gcode = [
+        `EXCLUDE_OBJECT_DEFINE POLYGON=${polygon}`,
+        'G1 X10',
+        'EXCLUDE_OBJECT_DEFINE POLYGON=[[0,0],[10,0],[10,20]]'
+      ].join('\n')
+      const { moves, parts } = parseGcode(gcode, () => {})
+
+      expect(moves).toEqual([{ x: 10, filePosition: gcode.indexOf('G1') }])
+      expect(parts).toEqual([{ polygon: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 20 }] }])
+    }
+  )
 })

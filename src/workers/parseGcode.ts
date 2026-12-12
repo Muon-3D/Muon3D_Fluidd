@@ -104,7 +104,19 @@ const parseGcode = (gcode: string, sendProgress: (filePosition: number) => void)
           break
         case 'EXCLUDE_OBJECT_DEFINE':
           if ('polygon' in args && args.polygon) {
-            const polygonData = JSON.parse(args.polygon) as [number, number][]
+            let polygonData: unknown
+
+            try {
+              polygonData = JSON.parse(args.polygon)
+            } catch {
+              break
+            }
+
+            if (!Array.isArray(polygonData) || !polygonData.every(point => (
+              Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)
+            ))) {
+              break
+            }
 
             const part: Part = {
               polygon: polygonData
