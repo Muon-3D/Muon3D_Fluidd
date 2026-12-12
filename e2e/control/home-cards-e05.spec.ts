@@ -482,6 +482,12 @@ test.describe('themes', () => {
       await expect(menu).toHaveCSS('opacity', '1')
       await expect(menu).toHaveCSS('background-color', /^rgb\(/)
       await expect(menu).toHaveCSS('backdrop-filter', 'none')
+
+      await menu.getByRole('menuitem', { name: 'Connection' }).click()
+      const connection = boxwood(page).getByTestId('card-connection-menu')
+      await expect(connection).toBeVisible()
+      await expect(connection).toHaveCSS('background-color', /^rgb\(/)
+      await expect(connection).toHaveCSS('backdrop-filter', 'none')
     }
   })
 
