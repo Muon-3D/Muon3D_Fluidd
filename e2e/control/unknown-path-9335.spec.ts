@@ -1,11 +1,11 @@
 /**
- * KAN-9335: an unknown top-level path (/printers, /nowhere) is a plain not-found page with a way back to
+ * KAN-9335: an unknown top-level path is a plain not-found page with a way back to
  * All printers. It was read as a printer id and showed the printer-unreachable card ("Can't reach ...").
  * (A name ending in a dash and four characters, like /no-such-page, has a printer's shape and is treated as one.)
  */
 import { test, expect, ready } from '../fixtures'
 
-for (const path of ['/printers', '/nowhere']) {
+for (const path of ['/nowhere', '/unknown-printers']) {
   test(`${path} shows not-found, not the printer error`, async ({ page }) => {
     await page.goto(path)
     await ready(page)

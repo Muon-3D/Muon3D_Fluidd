@@ -1,10 +1,9 @@
 /**
- * KAN-9889 (with 9888): the hanging contours sit under the bar on every Control page, edge to edge and in the
- * flow, so they never cover a control; the bar itself has no theme switch. The page shows the still first and
- * fetches the live scene when idle.
+ * KAN-9889 (with 9888): the hanging contours sit under the bar, edge to edge and in the flow. The page shows
+ * the still first and fetches the live scene when idle. KAN-10434 keeps the banner out of printer-scoped pages.
  */
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, PRINTER } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 import { chooseTheme } from './choose-theme'
 
@@ -20,7 +19,7 @@ async function sitsUnderTheBar (page: Page) {
   const box = (await banner(page).boundingBox())!
   const view = page.viewportSize()!
   expect(Math.abs(box.y - (bar.y + bar.height))).toBeLessThanOrEqual(1)
-  // Edge to edge of the page: a printer's rail, when there is one, keeps its own column.
+  // Edge to edge of the page.
   const main = (await page.locator('.muon-main').boundingBox())!
   const rail = await page.locator('.muon-main').evaluate(el => parseFloat(getComputedStyle(el).paddingLeft))
   expect(Math.abs(box.x - (main.x + rail))).toBeLessThanOrEqual(1)
@@ -31,10 +30,12 @@ async function sitsUnderTheBar (page: Page) {
   expect(content.y).toBeGreaterThanOrEqual(box.y + box.height - 1)
 }
 
-test.describe('the banner is at the top of every Control page', () => {
+test.describe('the banner is at the top of the printers list and account pages', () => {
   test('All printers', async ({ page }) => {
-    await page.goto('/')
+    await page.goto('/printers')
     await ready(page)
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.locator('.printers')).toBeVisible()
     await sitsUnderTheBar(page)
     await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
   })
@@ -44,14 +45,6 @@ test.describe('the banner is at the top of every Control page', () => {
     await ready(page)
     await sitsUnderTheBar(page)
   })
-
-  for (const path of ['/', '/console', '/settings', '/jobs', '/control']) {
-    test(`a printer page: ${path}`, async ({ page, open }) => {
-      await usePrinter(page, PRESETS.idleHomed())
-      await open(path)
-      await sitsUnderTheBar(page)
-    })
-  }
 
   test('it never covers a control: the first control under it can be clicked', async ({ page }) => {
     await page.goto('/')
@@ -108,6 +101,22 @@ test('the banner does not make the page scroll sideways', async ({ page }) => {
 })
 
 test.describe('the banner is left out where it does not belong', () => {
+  for (const [path, pageId] of [
+    ['', 'overview-page'],
+    ['/jobs', 'jobs-page'],
+    ['/console', 'console-page'],
+    ['/settings', 'settings-page'],
+    ['/control', 'control-page']
+  ]) {
+    test(`no banner on ${PRINTER}${path}`, async ({ page }) => {
+      await usePrinter(page, PRESETS.idleHomed())
+      await page.goto(`${PRINTER}${path}`)
+      await ready(page)
+      await expect(page.getByTestId(pageId)).toBeVisible()
+      await expect(banner(page)).toHaveCount(0)
+    })
+  }
+
   for (const path of ['/sign-in', '/setup']) {
     test(`not on ${path}`, async ({ page }) => {
       await page.goto(path)
