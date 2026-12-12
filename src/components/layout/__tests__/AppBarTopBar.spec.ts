@@ -32,9 +32,6 @@ function bar (computed: Record<string, unknown> = {}, hosted = false) {
       printerPaused: () => false,
       uploadTooltip: () => '',
       gcodeAccept: () => '',
-      places: () => [],
-      placeName: () => 'Printers',
-      onLibrary: () => false,
       onHome: () => false,
       ...computed
     },
