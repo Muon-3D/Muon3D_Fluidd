@@ -49,7 +49,8 @@ test.describe('Notifications', () => {
     account.preferences = null
     await open('/account/notifications')
     await expect(page.getByTestId('notify-soon')).toContainText('Email choices come soon')
-    for (const cell of await page.locator('[role="switch"]:not([data-tid="theme-toggle"])').all()) await expect(cell).toBeDisabled()
+    // KAN-9888: no header theme switch (a switch) stands over this page any more, so every switch here is the page's, disabled.
+    for (const cell of await page.locator('[role="switch"]').all()) await expect(cell).toBeDisabled()
     await expect(page.getByRole('alert')).toHaveCount(0)
     expect(account.seen.filter(s => s.startsWith('PUT'))).toEqual([])
   })

@@ -61,6 +61,18 @@ describe('the top bar', () => {
     expect(w.find('[aria-label="Keyboard shortcuts"]').exists()).toBe(false)
   })
 
+  // KAN-9888: the theme switch is gone from the bar, desktop and phone alike; it lives in the account menu.
+  it.each([
+    { phone: false, printerFrame: true },
+    { phone: false, printerFrame: false },
+    { phone: true, printerFrame: true },
+    { phone: true, printerFrame: false }
+  ])('has no theme toggle in the header (phone: $phone, printer: $printerFrame)', ({ phone, printerFrame }) => {
+    const w = bar({ phone: () => phone, printerFrame: () => printerFrame })
+    expect(w.find('[data-tid="theme-toggle"]').exists()).toBe(false)
+    expect(w.find('themetoggle-stub').exists()).toBe(false)
+  })
+
   it('has Quick actions and the E-STOP on a printer', () => {
     const w = bar()
     expect(w.find('quickactionsmenu-stub').exists()).toBe(true)

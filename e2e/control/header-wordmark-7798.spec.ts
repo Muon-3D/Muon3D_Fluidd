@@ -75,8 +75,13 @@ for (const origin of ['printer-served', 'hosted'] as const) {
         }
         await ready(page)
         await expect(page.getByTestId(hosted ? 'suite-selector' : 'header-brand')).toBeVisible()
-        // Dark is the default; the header's switch makes it light.
-        if (theme === 'light') await page.getByTestId('theme-toggle').click()
+        // KAN-9888: no theme control in the header; Dark is the default and the account menu makes it light.
+        await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+        if (theme === 'light') {
+          await page.locator('[data-tid="topbar-more"]:visible').first().click()
+          await expect(page.getByTestId('signed-out-menu')).toBeVisible()
+          await page.getByTestId('menu-theme-light').click()
+        }
         await expect(page.locator('.v-application')).toHaveClass(new RegExp(`theme--${theme}`))
       })
 

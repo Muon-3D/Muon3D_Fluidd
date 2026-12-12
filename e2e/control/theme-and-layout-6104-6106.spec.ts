@@ -1,14 +1,16 @@
 /**
  * KAN-6104, 6105, 6106 (Jack, 24 Nov): the Bluetooth icon is readable on its
- * button in both themes; a sun/moon switch at the top right of the bar flips
- * light and dark, on a phone too; the theme lives in Account settings and the
- * layout in the printer's settings. Desktop and phone both run every test.
+ * button in both themes; light and dark flip, on a phone too; the theme lives
+ * in Account settings and the layout in the printer's settings. KAN-9888: the
+ * header switch is gone (storyboard 2.1/2.1f have none) — Theme is in the
+ * account menu. Desktop and phone both run every test.
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { CONSOLE, serveConsoleHere } from '../fakes/console'
 import { OPEN_PRINTER, useNearbyPrinters } from '../fakes/blePair'
 import { usePrinter, PRESETS } from './printer'
+import { useAppearance } from '../theme'
 
 const app = (page: Page) => page.locator('.v-application').first()
 const stored = (page: Page) => page.evaluate(() => localStorage.getItem('muon3d.appearance'))
@@ -21,50 +23,88 @@ async function savedSettings (page: Page, value: Record<string, unknown>) {
   }))
 }
 
-test.describe('the light/dark switch (KAN-6105)', () => {
-  // On a phone the bar of an open printer is full beside STOP, so the switch is on the pages that are not a printer's.
+test.describe('the light/dark switch, in the account menu (KAN-6105, KAN-9888)', () => {
+  // Signed out here: the ⋯ button (topbar-more) opens the menu that holds Theme.
   const toggleHere = async (page: Page) => {
     await page.goto('/account/appearance')
     await ready(page)
   }
+  const openMenu = async (page: Page) => {
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+    await page.locator('[data-tid="topbar-more"]:visible').first().click()
+    await expect(page.getByTestId('signed-out-menu')).toBeVisible()
+    await expect(page.getByTestId('menu-theme')).toBeVisible()
+  }
+  const closeMenu = async (page: Page) => {
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('signed-out-menu')).toBeHidden()
+  }
+  /** Choose in the menu, close it (the redraw closes it anyway), reopen and read the saved choice back. */
+  const chooseTheme = async (page: Page, mode: 'light' | 'dark') => {
+    await openMenu(page)
+    await page.getByTestId(`menu-theme-${mode}`).click()
+    await expect(app(page)).toHaveClass(new RegExp(`theme--${mode}`))
+    await closeMenu(page)
+    await openMenu(page)
+    await expect(page.getByTestId(`menu-theme-${mode}`)).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId(`menu-theme-${mode === 'light' ? 'dark' : 'light'}`)).toHaveAttribute('aria-checked', 'false')
+    await closeMenu(page)
+  }
+
+  test('KAN-9888: no theme control in the header, desktop and phone; the account menu still changes it', async ({ page }) => {
+    await page.goto('/')
+    await ready(page)
+    await expect(page.locator('.app-header').getByTestId('theme-toggle')).toHaveCount(0)
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+    await expect(app(page)).toHaveClass(/theme--dark/)
+    await chooseTheme(page, 'light')
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+  })
 
   test('flips the theme and is still flipped after a reload', async ({ page }) => {
     await toggleHere(page)
-    const toggle = page.getByTestId('theme-toggle')
-    await expect(toggle).toBeVisible()
     await expect(app(page)).toHaveClass(/theme--dark/)
-    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
 
-    await toggle.click()
-    await expect(app(page)).toHaveClass(/theme--light/)
-    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await chooseTheme(page, 'light')
 
     await page.reload()
     await ready(page)
     await expect(app(page)).toHaveClass(/theme--light/)
-    await expect(page.getByTestId('theme-toggle')).toHaveAttribute('aria-checked', 'false')
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+    await openMenu(page)
+    await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('menu-theme-dark')).toHaveAttribute('aria-checked', 'false')
+    await closeMenu(page)
 
-    await page.getByTestId('theme-toggle').click()
-    await expect(app(page)).toHaveClass(/theme--dark/)
+    await chooseTheme(page, 'dark')
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
   })
 
-  test('light is the thumb on the left with the sun, dark on the right with the moon', async ({ page }) => {
+  test('the pill marks the choice it shows: Light left of Dark, the on button follows the theme', async ({ page }) => {
     await toggleHere(page)
-    const toggle = page.getByTestId('theme-toggle')
-    const side = async () => {
-      const track = (await toggle.locator('.theme-toggle__track').boundingBox())!
-      const thumb = (await toggle.locator('.theme-toggle__thumb').boundingBox())!
-      return (thumb.x + thumb.width / 2) < (track.x + track.width / 2) ? 'left' : 'right'
-    }
-    await expect.poll(side).toBe('right')
-    await toggle.click()
-    await expect(app(page)).toHaveClass(/theme--light/)
-    await expect.poll(side).toBe('left')
+    await openMenu(page)
+    const light = page.getByTestId('menu-theme-light')
+    const dark = page.getByTestId('menu-theme-dark')
+    await expect(dark).toHaveAttribute('aria-checked', 'true')
+    await expect(dark).toHaveClass(/ams__pill-btn--on/)
+    await expect(light).not.toHaveClass(/ams__pill-btn--on/)
+    const lightBox = (await light.boundingBox())!
+    const darkBox = (await dark.boundingBox())!
+    expect(lightBox.x).toBeLessThan(darkBox.x)
+    await closeMenu(page)
+
+    await chooseTheme(page, 'light')
+    await openMenu(page)
+    await expect(page.getByTestId('menu-theme-light')).toHaveClass(/ams__pill-btn--on/)
+    await expect(page.getByTestId('menu-theme-dark')).not.toHaveClass(/ams__pill-btn--on/)
+    await closeMenu(page)
   })
 
-  test('sits at the right of the bar, inside the screen', async ({ page }) => {
+  test('the ⋯ that holds Theme sits at the right of the bar, inside the screen', async ({ page }) => {
     await toggleHere(page)
-    const box = (await page.getByTestId('theme-toggle').boundingBox())!
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+    const box = (await page.locator('[data-tid="topbar-more"]:visible').first().boundingBox())!
     const viewport = page.viewportSize()!
     expect(box.y).toBeLessThan(80)
     expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
@@ -74,31 +114,31 @@ test.describe('the light/dark switch (KAN-6105)', () => {
   test('has no motion when the person asks for none', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await toggleHere(page)
-    const thumb = page.getByTestId('theme-toggle').locator('.theme-toggle__thumb')
-    await expect(thumb).toBeVisible()
-    expect(await thumb.evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s')
+    await openMenu(page)
+    const choice = page.getByTestId('menu-theme-light')
+    await expect(choice).toBeVisible()
+    expect(await choice.evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s')
+    await choice.click()
+    await expect(app(page)).toHaveClass(/theme--light/)
+    await closeMenu(page)
   })
 
   test('does the same as Account > Appearance, which shows it', async ({ page }) => {
     await toggleHere(page)
     const mode = page.getByTestId('setting-theme-mode')
     await expect(mode.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true')
-    await page.getByTestId('theme-toggle').click()
-    await expect(app(page)).toHaveClass(/theme--light/)
+    await chooseTheme(page, 'light')
     await expect(mode.getByRole('radio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true')
   })
 
-  test('with a printer open: on a computer the switch is in the bar; on a phone it is left out and STOP and the bar buttons fit', async ({ page, open, isMobile }) => {
+  test('with a printer open: no theme control in the bar on a computer or a phone, and STOP and the bar buttons fit', async ({ page, open }) => {
     await usePrinter(page, PRESETS.idleHomed())
     await open('/')
     const viewport = page.viewportSize()!
     const estop = page.getByTestId('estop').first()
     await expect(estop).toBeVisible()
-    if (isMobile) {
-      await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
-    } else {
-      await expect(page.getByTestId('theme-toggle')).toBeVisible()
-    }
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+    await expect(page.locator('.app-header').getByTestId('theme-toggle')).toHaveCount(0)
     // Every button in the bar is whole on screen, and none sits on another.
     const boxes: Array<{ x: number, y: number, width: number, height: number }> = []
     const buttons = page.locator('.app-header button:visible, .app-header a:visible')
@@ -208,7 +248,12 @@ test.describe('the Bluetooth icon (KAN-6104)', () => {
     // The colours ease in: wait for the ratio, not one reading of it.
     await expect.poll(async () => (await contrast(page)).ratio).toBeGreaterThanOrEqual(4.5)
 
-    await page.getByTestId('theme-toggle').click()
+    // KAN-9888: no header switch to click — and this signed-in, printer-served menu carries no Theme
+    // pill — so seed the light appearance for the next load, as e2e/theme.ts does for other specs.
+    await useAppearance(page, 'light')
+    await page.reload()
+    await ready(page)
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
     await expect(app(page)).toHaveClass(/theme--light/)
     await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(true)
     await expect.poll(async () => (await contrast(page)).ratio).toBeGreaterThanOrEqual(3)

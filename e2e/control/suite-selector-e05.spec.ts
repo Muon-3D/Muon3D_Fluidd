@@ -335,7 +335,9 @@ test.describe('cloud', () => {
       await expect(page.getByTestId('topbar-sign-in')).toBeInViewport({ ratio: 1 })
       for (const width of [390, 375, 360, 320]) {
         await page.setViewportSize({ width, height: 844 })
-        for (const id of ['command-bar-open', 'notices-bell', 'theme-toggle', 'topbar-sign-in']) {
+        // KAN-9888: the header carries no theme control at any phone width; Theme is in the ⋯ menu.
+        await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+        for (const id of ['command-bar-open', 'notices-bell', 'topbar-sign-in']) {
           await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 })
         }
       }
