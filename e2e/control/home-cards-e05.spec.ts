@@ -68,21 +68,11 @@ test('J8 printer page Share keeps the unlinked printer as its target', async ({ 
 })
 
 test('a saved LAN printer linked to another account offers no Share on its card or page', async ({ page, isMobile }) => {
+  await page.route(`http://localhost:${MOCK_PORT}/server/muon/link`, route => route.fulfill({
+    json: { result: { phase: 'linked', account: 'other-owner@example.test' } },
+    headers: { 'access-control-allow-origin': '*' }
+  }))
   await home(page)
-  await page.evaluate(async port => {
-    const { discoveryState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/discovery.ts' as string)
-    const host = `localhost:${port}`
-    discoveryState.found = [{
-      host,
-      aliases: [host],
-      apiUrl: `http://${host}`,
-      name: 'muon-boxwood-367a',
-      endpointId: 'mockendpointboxwood367a',
-      entry: 'open',
-      link: { phase: 'linked', account: 'other-owner@example.test' }
-    }]
-    discoveryState.finishedAt = Date.now()
-  }, MOCK_PORT)
 
   await more(page).click()
   const menu = page.getByTestId('card-menu')
@@ -117,14 +107,20 @@ test('2.1 cards have no Open or Start buttons', async ({ page }) => {
   await expect(cards(page).getByRole('button', { name: /^(Open|Start|Pause)$/ })).toHaveCount(0)
 })
 
-test('KAN-10455 the card offers Connect locally while Boxwood is connected over LAN', async ({ page }) => {
+test('KAN-10455 discovers the saved LAN port and shows the active network route', async ({ page }) => {
+  const probe = page.waitForResponse(response => response.ok() &&
+    response.url() === `http://localhost:${MOCK_PORT}/server/muon/link`)
   await home(page)
+  await probe
   await expect(boxwood(page).getByTestId('route-icon-lan')).toHaveAttribute('data-state', 'in-use')
   await more(page).click()
-  const local = page.getByTestId('card-menu').getByRole('menuitem', { name: /^Connect locally/ })
-  await expect(local).toBeEnabled()
-  await expect(local).not.toHaveAccessibleDescription('Not found on this network')
-  await local.click()
+  const menu = page.getByTestId('card-menu')
+  await menu.getByRole('menuitem', { name: 'Connection' }).click()
+  const connection = page.getByTestId('card-connection-menu')
+  await expect(connection.getByTestId('connection-badge-lan')).toHaveText('Active')
+  await expect(connection.getByTestId('connection-line-lan')).toHaveText('Direct, on this network.')
+  await page.keyboard.press('Escape')
+  await menu.getByRole('menuitem', { name: 'Open', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
 })
 
