@@ -93,13 +93,13 @@ test.describe('Connect locally', () => {
           socketOpen: true, mode: route, carrying: false, activeCloud: route === 'lan' ? null : ROUTE_PRINTER.id
         })
         if (route === 'cloud') await expect.poll(async () => (await routeCounts(page)).routes.at(-1)).toBe('cloud')
-        // Count replies to QUIC keep-alives after the new socket is live.
-        const ticks = () => page.evaluate(() => (window as any).__e2eRoute.heard as number)
+        // Count BLE PONGs after the new socket is live.
+        const ticks = () => page.evaluate(() => (window as any).__e2eRoute.pongs as number)
         const start = await ticks()
         await expect.poll(ticks).toBeGreaterThanOrEqual(start + 2)
         const after = await routeCounts(page)
         expect(after.linkEvents).toEqual(before.linkEvents)
-        expect(after.sessionEvents.slice(before.sessionEvents.length)).not.toContainEqual(expect.objectContaining({ route: 'ble', event: 'close' }))
+        expect(after.sessionEvents.slice(before.sessionEvents.length)).toContainEqual(expect.objectContaining({ route: 'ble', event: 'socket-close' }))
       })
     }
 

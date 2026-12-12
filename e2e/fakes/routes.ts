@@ -240,7 +240,10 @@ class Link {
     await new Promise(resolve => this.waiters.push(resolve))
     return this.closed ? undefined : new Uint8Array([0x4b])
   }
-  onSegment () { S().heard++ }
+  onSegment (bytes) {
+    S().heard++
+    if (bytes[0] === 0x70 && bytes[4] === 3) S().pongs++
+  }
   retryHandshake () { return true }
   isClosed () { return this.closed }
   onDisconnected () { this.close() }
@@ -339,6 +342,7 @@ export async function useAllRoutes (page: Page, account: ConsoleState) {
       dials: 0,
       closes: 0,
       heard: 0,
+      pongs: 0,
       routes: [] as string[],
       sessionEvents: [],
       linkEvents: [],
@@ -391,6 +395,8 @@ export async function useAllRoutes (page: Page, account: ConsoleState) {
         setTimeout(() => {
           if (!connected || state.silent) return
           const bytes = new Uint8Array(segment as ArrayBuffer)
+          // blelink control PING carries a four-byte nonce, echoed by PONG.
+          if (bytes.length === 9 && bytes[0] === 0x70 && bytes[2] === 5 && bytes[3] === 0 && bytes[4] === 2) bytes[4] = 3
           tx.value = new DataView(bytes.slice().buffer)
           tx.dispatchEvent(new Event('characteristicvaluechanged'))
         }, 5)

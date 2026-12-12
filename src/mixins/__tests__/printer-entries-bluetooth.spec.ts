@@ -76,17 +76,26 @@ describe('choosing the way in (KAN-1253)', () => {
       const { endpoint, links } = fakeEndpoint(EID)
       useBluetoothFor(EID, printer.device)
       await bluetoothRouteFor(endpoint, EID)
-      setInterval(() => printer.notify(new Uint8Array([7])), 5000)
-      await vi.advanceTimersByTimeAsync(6000)
+      await vi.advanceTimersByTimeAsync(100)
+      printer.notify(new Uint8Array([7]))
+      await vi.advanceTimersByTimeAsync(1500)
       expect(bluetoothCarrying(EID)).toBe(true)
       await connectCloud.call(component(false), { ...entry(true, true), endpointId: EID, cloud: { id: EID, online: true } as DirectoryEntry['cloud'] }, 'relay')
       expect(activate).toHaveBeenCalledWith(EID)
       expect(wantsBluetoothFor(EID)).toBe(false)
-      const before = links[0].received.length
-      await vi.advanceTimersByTimeAsync(20000)
-      expect(links[0].received).toHaveLength(before + 4)
+      const pings = () => printer.written.filter(bytes => bytes[0] === 0x70 && bytes[4] === 2)
+      for (let tick = 1; tick <= 4; tick++) {
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(pings()).toHaveLength(tick)
+        const pong = pings()[tick - 1].slice()
+        pong[4] = 3
+        printer.notify(pong)
+        expect(links[0].received.at(-1)).toEqual(pong)
+      }
       expect(bluetoothCarrying(EID)).toBe(false)
       printer.drop()
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(pings()).toHaveLength(4)
     } finally {
       stopUsingBluetoothFor(EID)
       vi.useRealTimers()
