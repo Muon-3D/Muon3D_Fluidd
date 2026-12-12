@@ -1,7 +1,7 @@
 import getFilePaths from './get-file-paths'
 import type { FileChangeItem, KlipperFile, KlipperFileWithMeta, AppFile, AppFileWithMeta } from '@/store/files/types'
 
-function fileExtension (filename: string): string {
+export function fileExtension (filename: string): string {
   const dot = filename.lastIndexOf('.')
   return dot === -1 ? '' : filename.slice(dot + 1)
 }
