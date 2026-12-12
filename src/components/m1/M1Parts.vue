@@ -158,13 +158,12 @@
       />
     </div>
     <m1-screen
-      v-if="screenOpen && interactive"
-      ref="screen"
+      v-if="screenOpen && holdsPart"
       :from="screenFrom"
       :reduced-motion="reducedMotion"
       :viewer="zoomedIn ? viewer : null"
       @turn="viewer && viewer.turnKnob($event)"
-      @close="screenOpen = false"
+      @close="closeScreen"
     />
   </div>
 </template>
@@ -581,13 +580,7 @@ export default class M1Parts extends Mixins(ControlMixin) {
       return
     }
     if (!start || this.dragged || e.button !== 0) return
-    // The printer's screen open: a click on the model's screen or knob presses the knob (the knob sits under the live screen,
-    // so the press is the picture's); a click anywhere else leaves the screen.
-    if (this.screenOpen) {
-      if (this.viewer?.knobAt(e.clientX, e.clientY) || this.viewer?.pick(e.clientX, e.clientY) === 'screen') this.viewer.pressKnob()
-      else (this.$refs.screen as { close?: () => void } | undefined)?.close?.()
-      return
-    }
+    if (this.screenOpen) return
     // A click or a tap: the knob, if it is under it, is pressed in for a moment; then select what is under it, or clear on empty stage.
     if (this.viewer?.knobAt(e.clientX, e.clientY)) this.viewer.pressKnob()
     const part = this.viewer?.pick(e.clientX, e.clientY) ?? null
@@ -704,7 +697,20 @@ export default class M1Parts extends Mixins(ControlMixin) {
 
   /** The screen open: the camera flies in to it (not with reduced motion: then the screen just opens). */
   get zoomedIn (): boolean {
-    return this.screenOpen && this.interactive && !this.reducedMotion
+    return this.screenOpen && this.holdsPart && !this.reducedMotion
+  }
+
+  @Watch('holdsPart')
+  onHoldsPart (holds: boolean) {
+    if (!holds && this.screenOpen) this.closeScreen()
+  }
+
+  closeScreen (outside = false) {
+    if (outside) {
+      this.deselect()
+      this.hovered = null
+    }
+    this.screenOpen = false
   }
 
   @Watch('zoomedIn')
@@ -737,7 +743,7 @@ export default class M1Parts extends Mixins(ControlMixin) {
     this.selected = part
     // A click on the screen goes into it: the printer's own screen, flown in from where it is on the model.
     if (part === 'screen' && this.interactive) {
-      this.screenFrom = this.anchor ?? this.viewer?.anchor('screen') ?? null
+      this.screenFrom = this.viewer?.anchor('screen') ?? null
       this.screenOpen = true
     }
     this.focusIndex = PART_IDS.indexOf(part)

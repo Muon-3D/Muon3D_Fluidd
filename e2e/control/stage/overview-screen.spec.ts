@@ -149,7 +149,7 @@ test('the screen opens the printer\'s own screen; only allowed calls reach the p
   await expect(page.getByTestId('m1-parts-label')).toHaveAttribute('data-part', 'screen')
 })
 
-test('it zooms in from the screen on the model, and Done or a click outside fly back out', async ({ page, open }) => {
+test('it zooms in from the screen on the model, and one click or tap outside fully exits (KAN-7496)', async ({ page, open, hasTouch }) => {
   // Three flights in and three out, each a few software-WebGL frames on a loaded CI runner.
   test.slow()
   const printer = await usePrinter(page, PRESETS.idleHomed(), STILL)
@@ -173,8 +173,13 @@ test('it zooms in from the screen on the model, and Done or a click outside fly 
   await page.getByTestId('m1-use-screen').click()
   await expect(screen).toHaveAttribute('data-phase', 'open')
   const box = (await screen.boundingBox())!
-  await page.mouse.click(box.x + 12, box.y + box.height * 0.6)
+  const x = box.x + 12
+  const y = box.y + box.height * 0.6
+  if (hasTouch) await page.touchscreen.tap(x, y)
+  else await page.mouse.click(x, y)
   await expect(screen).toHaveCount(0)
+  await expect(page.getByTestId('m1-parts')).toHaveAttribute('data-view', 'free')
+  await expect(page.getByTestId('m1-parts-label')).toHaveCount(0)
   // The stub's own jog went out by name, through moveBy; flying in and out sent nothing.
   expect(printer.moves().every(l => l === 'G1 X10 F7800')).toBe(true)
 })
@@ -270,6 +275,49 @@ test('with no max_temp known for a heater, the screen cannot heat it', async ({ 
   const results = await stubResults(page)
   for (const r of results) expect(r).toMatchObject({ ok: false, error: { message: 'This printer has not said how hot that heater may go.' } })
   expect(printer.gcode.some(l => l.includes('SET_HEATER_TEMPERATURE'))).toBe(false)
+})
+
+test('heat leaves the same panel open and it stays aligned on re-entry (KAN-7495)', async ({ page, open }) => {
+  test.slow()
+  const idle = heated({ extruder: { max_temp: 300 }, heater_bed: { max_temp: 110 } })
+  const printer = await usePrinter(page, idle, STILL)
+  await servePanel(page, STUB_HEAT)
+  await open('/')
+  await ready(page)
+  const parts = page.getByTestId('m1-parts')
+  const screen = page.getByTestId('m1-screen')
+  const frame = page.getByTestId('m1-screen-frame')
+  async function checkAlignment () {
+    await expect(screen).toHaveAttribute('data-camera', 'on')
+    await expect(parts).toHaveAttribute('data-view', 'screen')
+    await expect.poll(async () => {
+      const stage = await parts.boundingBox()
+      const panel = await frame.boundingBox()
+      if (!stage || !panel) return Infinity
+      return Math.max(
+        Math.abs(panel.x + panel.width / 2 - (stage.x + stage.width / 2)),
+        Math.abs(panel.y + panel.height / 2 - (stage.y + stage.height / 2)),
+        Math.abs(panel.width - 0.62 * Math.min(stage.width, stage.height))
+      )
+    }).toBeLessThan(2)
+  }
+
+  await clickScreen(page)
+  await expect.poll(() => printer.gcode).toContain('SET_HEATER_TEMPERATURE HEATER=extruder TARGET=250')
+  await checkAlignment()
+  await frame.evaluate(el => el.setAttribute('data-original-frame', 'yes'))
+  // Klipper can report Printing in idle_timeout while it handles G-code without an active print.
+  printer.report({ ...idle, idle_timeout: { state: 'Printing' }, extruder: { temperature: 25, target: 250, power: 1 } })
+  await expect(parts).toHaveAttribute('data-interactive', 'off')
+  await expect(frame).toHaveAttribute('data-original-frame', 'yes')
+  await checkAlignment()
+
+  await page.getByTestId('m1-screen-done').click()
+  await expect(screen).toHaveCount(0)
+  printer.report(idle)
+  await expect(parts).toHaveAttribute('data-interactive', 'on')
+  await clickScreen(page)
+  await checkAlignment()
 })
 
 // Hosted Control serves no /panel/ of its own: the screen is fetched from the printer over its route and framed from memory

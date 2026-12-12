@@ -6,7 +6,6 @@
     :data-phase="phase"
     :data-camera="ring ? 'on' : 'off'"
     :style="{ ...flight, ...ringStyle }"
-    @click.self="close"
     @wheel="onWheel"
   >
     <div class="m1-screen__strip">
@@ -22,7 +21,7 @@
         type="button"
         class="m1-screen__done"
         data-tid="m1-screen-done"
-        @click="close"
+        @click="close()"
       >
         Exit
       </button>
@@ -104,6 +103,7 @@ import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { NOTIFY_ACTIONS, PANEL_NAVIGATE_PATH, PANEL_STATE_PATH, gcodeRefusal, refusalNote } from '@/services/panel-embed/allow'
 import { KnobWheel } from '@/services/m1-3d/knob'
+import type { ScreenCircle, M1Viewer } from '@/services/m1-3d/viewer'
 
 /** The zoom in from the model's screen, and back out to it, ms. */
 const FLY_MS = 380
@@ -167,10 +167,11 @@ export default class M1Screen extends Mixins(ControlMixin) {
    * own, top-down, and the live screen sits exactly on its disc, with the model's knob beside it (Jack, 11 Nov).
    */
   @Prop({ type: Object, default: null })
-  readonly viewer!: { screenCircle: () => { x: number, y: number, r: number } | null } | null
+  readonly viewer!: Pick<M1Viewer, 'watchScreenCircle'> | null
 
   /** The screen's disc as the camera will have it once it has flown in: centre and radius in the stage's pixels. */
-  ring: { x: number, y: number, r: number } | null = null
+  ring: ScreenCircle | null = null
+  stopCircle: (() => void) | null = null
 
   /** 'in' before the zoom starts, 'open', then 'out' while it flies back. */
   phase: 'in' | 'open' | 'out' = 'in'
@@ -235,7 +236,8 @@ export default class M1Screen extends Mixins(ControlMixin) {
 
   async mounted () {
     document.addEventListener('keydown', this.onKey)
-    this.ring = this.viewer?.screenCircle() ?? null
+    document.addEventListener('click', this.onOutsideClick, true)
+    this.onViewer(this.viewer)
     this.flight = this.flyFrom()
     // The next frame, so the zoom starts from the screen on the model.
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -269,11 +271,23 @@ export default class M1Screen extends Mixins(ControlMixin) {
   loadPercent: number | null = null
 
   /** Esc, Done or a click outside: fly back out to the model, then close. */
-  close () {
+  close (outside = false) {
     if (this.phase === 'out') return
     this.phase = 'out'
     clearTimeout(this.flyTimer)
-    this.flyTimer = window.setTimeout(() => this.$emit('close'), this.reducedMotion ? 0 : FLY_MS)
+    this.flyTimer = window.setTimeout(() => this.$emit('close', outside), this.reducedMotion ? 0 : FLY_MS)
+  }
+
+  onOutsideClick (e: MouseEvent) {
+    const target = e.target as Node | null
+    if (!target || target === this.$el || !this.$el.contains(target)) this.close(true)
+  }
+
+  @Watch('viewer')
+  onViewer (viewer: M1Screen['viewer']) {
+    this.stopCircle?.()
+    this.ring = null
+    this.stopCircle = viewer?.watchScreenCircle(circle => { this.ring = circle }) ?? null
   }
 
   /** The note in the strip: what was refused, and why. It stays until it is clicked away or the screen is left, so it can be read. */
@@ -366,6 +380,8 @@ export default class M1Screen extends Mixins(ControlMixin) {
     clearTimeout(this.helloTimer)
     clearTimeout(this.flyTimer)
     document.removeEventListener('keydown', this.onKey)
+    document.removeEventListener('click', this.onOutsideClick, true)
+    this.stopCircle?.()
     this.stopActions?.()
     bridges.get(this)?.dispose()
     bridges.delete(this)
@@ -656,7 +672,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
 
   /*
    * The camera has flown in to the model's own screen, straight down: the stage is left clear (the model's screen and its
-   * knob are what is framed, and a scroll or a click there goes to the knob), and the live screen sits on the disc. It
+   * knob are what is framed), and the live screen sits on the disc. It
    * fades in as the camera arrives, and goes at once on the way out.
    */
   .m1-screen--camera {
