@@ -89,7 +89,7 @@
     <span
       v-if="secondsLeft !== null"
       :id="descriptionId"
-      class="sr-only"
+      class="d-sr-only"
     >{{ description }}</span>
     <button
       ref="more"
