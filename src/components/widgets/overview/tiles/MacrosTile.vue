@@ -111,7 +111,7 @@
       max-width="860"
       @close="dialog = false"
     >
-      <control-macros />
+      <control-macros v-if="dialog" />
     </tile-dialog>
   </tile-shell>
 </template>

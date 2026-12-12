@@ -1,6 +1,7 @@
 import Vue from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createGraph } from '@/services/charts/engine'
 import ThermalGraph from '../ThermalGraph.vue'
 
 const handle = vi.hoisted(() => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() }))
@@ -170,6 +171,36 @@ describe('drawing', () => {
     await Vue.nextTick()
     expect(renders).toBe(1)
     wrapper.destroy()
+  })
+
+  it('loads the engine only on first intersection and draws samples collected offscreen', async () => {
+    let intersect!: (visible: boolean) => void
+    vi.stubGlobal('IntersectionObserver', class {
+      constructor (notify: (entries: { isIntersecting: boolean }[]) => void) {
+        intersect = visible => notify([{ isIntersecting: visible }])
+      }
+
+      observe () {}
+      disconnect () {}
+    })
+    vi.mocked(createGraph).mockClear()
+    const o = makeStore()
+    const wrapper = await mountGraph(o)
+    try {
+      intersect(false)
+      o.emit('charts/setChartEntry', { type: 'chart', data: sample(Date.now()) })
+      vi.advanceTimersByTime(1000)
+      expect(createGraph).not.toHaveBeenCalled()
+      intersect(true)
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(handle.setOption.mock.calls.at(-1)![0].series[0].data).toHaveLength(1)
+      intersect(false)
+      intersect(true)
+      expect(createGraph).toHaveBeenCalledTimes(1)
+    } finally {
+      wrapper.destroy()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('does not draw while the page is hidden, and catches up when it shows', async () => {

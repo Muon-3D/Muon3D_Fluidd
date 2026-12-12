@@ -159,21 +159,31 @@ export default class ThermalGraph extends Vue {
 
   mounted () {
     const state = live.get(this)!
-    createGraph(this.$refs.plot as HTMLElement).then(handle => {
-      if (state.destroyed) { handle.dispose(); return }
-      state.handle = handle
-      this.draw()
-    }).catch(() => { /* No canvas (an old browser): the legend still works. */ })
+    let started = false
+    const start = () => {
+      if (started || state.destroyed) return
+      started = true
+      createGraph(this.$refs.plot as HTMLElement).then(handle => {
+        if (state.destroyed) { handle.dispose(); return }
+        state.handle = handle
+        this.draw()
+      }).catch(() => { /* No canvas (an old browser): the legend still works. */ })
+    }
     state.timer = window.setInterval(() => this.tick(), TICK_MS)
     document.addEventListener('visibilitychange', this.onVisibility)
     if (typeof IntersectionObserver !== 'undefined') {
+      // A phone can mount the entire Overview with the graph well below
+      // the fold. Wait for visibility before requesting the chart modules.
+      state.inView = false
       state.observer = new IntersectionObserver(entries => {
+        if (state.destroyed) return
         const was = this.shouldDraw()
         state.inView = entries[entries.length - 1]?.isIntersecting !== false
+        if (state.inView) start()
         if (!was && this.shouldDraw()) this.tick()
       })
       state.observer.observe(this.$el)
-    }
+    } else start()
     if (typeof ResizeObserver !== 'undefined') {
       state.resizer = new ResizeObserver(() => { state.handle?.resize(); this.scheduleDraw() })
       state.resizer.observe(this.$refs.plot as HTMLElement)
