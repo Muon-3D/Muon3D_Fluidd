@@ -36,7 +36,6 @@ const PrinterConnection = () => import('@/views/PrinterConnection.vue')
 const Camera = () => import('@/components/foreign/CameraRoute.vue')
 const NotFound = () => import('@/views/NotFound.vue')
 const Login = () => import('@/views/Login.vue')
-const Icons = () => import('@/views/Icons.vue')
 const LinkLanding = () => import('@/views/LinkLanding.vue')
 const JoinLanding = () => import('@/views/JoinLanding.vue')
 const PrintHandoff = () => import('@/views/PrintHandoff.vue')
@@ -595,11 +594,6 @@ const routes: Array<RouteConfig> = [
     }
   },
   {
-    path: '/icons',
-    name: 'Icons',
-    component: Icons
-  },
-  {
     // /slicer is the network's, not Control's: the printer's nginx serves the
     // Muon3D Slicer there (http://muon3d.local/slicer, the one address typed
     // to slice and print on a printer). A link or push to it inside Control
@@ -615,6 +609,10 @@ const routes: Array<RouteConfig> = [
       next(false)
       window.location.replace((to.path === '/slicer' ? '/slicer/' : to.path) + to.fullPath.slice(to.path.length).split('#')[0])
     }
+  },
+  {
+    path: '/settings/macros/:id',
+    redirect: { path: '/settings', hash: '#macros' }
   },
   ...LEGACY_PRINTER_PAGES.map(path => ({ path, redirect: toPrinterPage })),
   ...printerRoutes,

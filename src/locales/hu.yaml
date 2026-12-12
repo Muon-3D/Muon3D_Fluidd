@@ -544,8 +544,6 @@ app:
       '270': 270°
       none: Nincs
     label:
-      all_off: Minden kikapcsolva
-      all_on: Minden bekapcsolva
       aspect_ratio: Képarány
       aspect_ratio_format: '[szélesség : magasság]'
       auto_edit_extensions: Szerkesztési módban automatikusan megnyíló bővítmények

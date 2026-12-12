@@ -43,8 +43,15 @@ describe("a printer's pages", () => {
     expect(route.params.printer).toBe(path.split('/')[1])
   })
 
-  test.each(['/link', '/join', '/sign-in', '/setup', '/fleet', '/login', '/icons'])('%s is not a printer', (path) => {
+  test.each(['/link', '/join', '/sign-in', '/setup', '/fleet', '/login'])('%s is not a printer', (path) => {
     expect(router.resolve(path).route.params.printer).toBeUndefined()
+  })
+
+  it('does not open the old icons gallery', () => {
+    const route = router.resolve('/icons').route
+    expect(route.name).toBe('404')
+    expect(route.matched[0].path).toBe('*')
+    expect(route.params.printer).toBeUndefined()
   })
 
   it('opens Printers at the root', () => {
@@ -64,6 +71,13 @@ describe('an old address without a printer', () => {
   ])('%s goes to the same page of the printer Fluidd is on: %s', (path, to) => {
     setActiveSlugSource(() => 'walnut-8987')
     expect(router.resolve(path).route.fullPath).toBe(to)
+  })
+
+  it('redirects an old macro category bookmark to the Macros settings panel', () => {
+    setActiveSlugSource(() => 'walnut-8987')
+    const route = router.resolve('/settings/macros/abc').route
+    expect(route.name).toBe('Settings')
+    expect(route.fullPath).toBe('/walnut-8987/settings#macros')
   })
 
   it('goes to Printers when Fluidd is on no printer', () => {

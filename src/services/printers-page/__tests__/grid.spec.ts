@@ -28,7 +28,7 @@ function makeEntry (key: string, over: Partial<DirectoryEntry> = {}): DirectoryE
     host: '10.0.0.5',
     active: null,
     linkedTo: 'mine',
-    cloud: { id: key, name: key, model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: true, online_since: null },
+    cloud: { id: key, name: key, model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: true, online_since: null, role: 'operator' },
     saved: [],
     ...over
   }

@@ -471,8 +471,6 @@ app:
       iframe: HTTP 페이지
       webrtc_camera_streamer: WebRTC (카메라 스트리머)
     label:
-      all_off: 모두 끄기
-      all_on: 모두 켜기
       camera_flip_x: 수평 반전
       camera_flip_y: 수직 반전
       camera_stream_type: 스트림 유형

@@ -498,8 +498,6 @@ app:
       webrtc_camera_streamer: WebRTC (カメラストリーマー)
       webrtc_go2rtc: WebRTC (go2rtc)
     label:
-      all_off: すべてオフ
-      all_on: すべてオン
       aspect_ratio: アスペクト比
       aspect_ratio_format: '[幅 : 高さ]'
       auto_edit_extensions: 拡張機能を編集モードで自動的に開く

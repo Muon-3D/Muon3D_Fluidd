@@ -395,8 +395,6 @@ app:
       mjpegstream: MJPEG Stream
       video: IP Camera
     label:
-      all_off: Tudo Off
-      all_on: Tudo On
       camera_flip_x: Virar horizontal
       camera_flip_y: Virar vertical
       camera_stream_type: Tipo stream

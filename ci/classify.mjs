@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // CI lane classifier (KAN-10047). ADVISORY: reports a lane, gates nothing.
 //
-//   L0  style / copy / assets / docs only
-//   L1  UI component / view logic
+//   L0  style / images / fonts / docs only (no executable or text-asserted content)
+//   L1  UI component / view logic, locale copy, SVG, and test-only specs (D-328)
 //   L2  everything else (full suite)
 //
 // Rules are ALLOW-LISTS. A file is L0 or L1 only if it matches an allow rule
-// and no always-L2 rule. Anything unknown is L2. The highest lane wins.
+// and no always-L2 rule. Allow-list rules match the EXACT-case path; always-L2
+// rules match the lower-cased path. Anything unknown is L2. The highest lane wins.
 // Any error, empty/unreadable diff, `ci:full` label or oversized diff is L2.
 //
 // Usage:
@@ -24,7 +25,7 @@ const RANK = { L0: 0, L1: 1, L2: 2 }
 
 const lc = (s) => s.toLowerCase()
 
-// Always L2, checked first, on the lower-cased path.
+// Hard always-L2, checked first, on the lower-cased path. Nothing overrides these.
 const ALWAYS_L2 = [
   ['workflows and repo automation (.github/**)', (p) => p.startsWith('.github/')],
   ['CI tooling incl. the classifier (ci/**)', (p) => p.startsWith('ci/')],
@@ -36,12 +37,27 @@ const ALWAYS_L2 = [
     /(^|\/)tsconfig[^/]*\.json$/.test(p) ||
     /(^|\/)\.eslintrc[^/]*$/.test(p) || /(^|\/)\.eslintignore$/.test(p) ||
     /(^|\/)(dockerfile|openapitools\.json|budgets[^/]*\.json)$/.test(p)],
+  ['test fixtures / mocks / fakes / harness / setup', (p) => /(^|\/)(__fixtures__|fixtures|__mocks__|mocks|mock|fakes|__snapshots__)\//.test(p) || /(^|\/)[^/]*\.(fixture|mock)s?\.[a-z]+$/.test(p) || /(^|\/)(setup|global-setup)\.[a-z]+$/.test(p)]
+]
+
+// Test-only allow rules (D-328). Evaluated after the hard rules above (so
+// fixtures/mocks/config stay L2) and BEFORE the directory rules below, so a
+// spec file under src/api, src/store, src/router or e2e is still test-only.
+// Exact-case match. Harness files (e2e/*.ts helpers, e2e mock server, non-spec
+// files under __tests__) match nothing here and stay L2.
+const TEST_RULES = [
+  ['unit test spec (src/**/*.spec|test.ts, src/**/__tests__/**/*.spec|test.ts)', (p) => /^src\/.+\.(spec|test)\.(ts|tsx|js|mjs)$/.test(p)],
+  ['e2e spec (e2e/**/*.spec.ts)', (p) => /^e2e\/.+\.spec\.ts$/.test(p)]
+]
+
+// Directory-level always-L2 (lower-cased path), after the test-only rules.
+const DIR_L2 = [
   ['API layer (src/api/**, src/aux_api/**)', (p) => p.startsWith('src/api/') || p.startsWith('src/aux_api/')],
   ['store (src/store/**)', (p) => p.startsWith('src/store/')],
   ['router (src/router/**)', (p) => p.startsWith('src/router/')],
-  ['e2e (e2e/**)', (p) => p.startsWith('e2e/')],
+  ['e2e harness (e2e/** non-spec: helpers, mock server, config)', (p) => p.startsWith('e2e/')],
+  ['test harness (non-spec file under __tests__)', (p) => /(^|\/)__tests__\//.test(p)],
   ['tests dir (tests/**)', (p) => p.startsWith('tests/')],
-  ['test fixtures / mocks / setup', (p) => /(^|\/)(__fixtures__|fixtures|__mocks__|mocks|__snapshots__)\//.test(p) || /(^|\/)[^/]*\.(fixture|mock)s?\.[a-z]+$/.test(p) || /(^|\/)(setup|global-setup)\.[a-z]+$/.test(p)],
   ['workers / service worker', (p) => p.startsWith('src/workers/') || /^src\/sw[^/]*\.ts$/.test(p)]
 ]
 
@@ -61,18 +77,22 @@ function sensitive (p) {
   return SENSITIVE_TOKENS.find((t) => toks.includes(t))
 }
 
-const MEDIA = '(svg|png|jpg|jpeg|gif|webp|ico|woff2)'
+// SVG is deliberately NOT here: it can carry <script> and event handlers (see L1_RULES).
+const MEDIA = '(png|jpg|jpeg|gif|webp|ico|woff2)'
 // L0 allow-list: [description, predicate]
 const L0_RULES = [
   ['stylesheet (css/scss/sass)', (p) => /\.(css|scss|sass)$/.test(p) && (p.startsWith('src/') || p.startsWith('docs/') || p.startsWith('public/'))],
-  ['image / font asset under src/assets, src/scss, public/img, public/fonts', (p) => new RegExp(`^(src/assets|src/scss|public/img|public/fonts)/.+\\.${MEDIA}$`).test(p)],
-  ['locale copy (src/locales/**)', (p) => /^src\/locales\/[^/]+\.(yaml|yml|json)$/.test(p)],
+  ['raster image / font under src/assets, src/scss, public/img, public/fonts', (p) => new RegExp(`^(src/assets|src/scss|public/img|public/fonts)/.+\\.${MEDIA}$`).test(p)],
   ['markdown', (p) => /\.md$/.test(p)],
   ['docs (docs/** docs-only extensions)', (p) => new RegExp(`^docs/.+\\.(md|txt|css|scss|${MEDIA.slice(1, -1)})$`).test(p)]
 ]
 
 // L1 allow-list (UI logic), subject to the sensitive-path check.
 const L1_RULES = [
+  // Locale strings can break text-asserting e2e and are rendered via v-html in places.
+  ['locale copy (src/locales/**)', (p) => /^src\/locales\/[^/]+\.(yaml|yml|json)$/.test(p), false],
+  // SVG can carry script / event handlers; not safe as L0. Not sensitive-gated (assets).
+  ['SVG asset (under src/assets, src/scss, public, docs)', (p) => /^(src\/assets|src\/scss|public|docs)\/.+\.svg$/.test(p), false],
   ['UI component (src/components/**/*.vue|ts)', (p) => /^src\/components\/.+\.(vue|ts)$/.test(p)],
   ['UI view (src/views/**/*.vue|ts)', (p) => /^src\/views\/.+\.(vue|ts)$/.test(p)]
 ]
@@ -88,15 +108,22 @@ export function classifyFile (raw) {
   if (!p || p.startsWith('/') || /^[a-z]:/.test(p) || p.split('/').includes('..') || p.startsWith('"') || p.includes('\0')) {
     return { file: orig, lane: 'L2', reason: 'unreadable or unsafe path' }
   }
+  const ep = norm(orig) // exact-case path for allow-list rules
   for (const [name, fn] of ALWAYS_L2) {
     if (fn(p)) return { file: orig, lane: 'L2', reason: `always L2: ${name}` }
   }
-  for (const [name, fn] of L0_RULES) {
-    if (fn(p)) return { file: orig, lane: 'L0', reason: name }
+  for (const [name, fn] of TEST_RULES) {
+    if (fn(ep)) return { file: orig, lane: 'L1', reason: `test-only: ${name}` }
   }
-  for (const [name, fn] of L1_RULES) {
-    if (fn(p)) {
-      const s = sensitive(p)
+  for (const [name, fn] of DIR_L2) {
+    if (fn(p)) return { file: orig, lane: 'L2', reason: `always L2: ${name}` }
+  }
+  for (const [name, fn] of L0_RULES) {
+    if (fn(ep)) return { file: orig, lane: 'L0', reason: name }
+  }
+  for (const [name, fn, gate = true] of L1_RULES) {
+    if (fn(ep)) {
+      const s = gate ? sensitive(p) : undefined
       if (s) return { file: orig, lane: 'L2', reason: `sensitive path keyword "${s}" under ${name}` }
       return { file: orig, lane: 'L1', reason: name }
     }
