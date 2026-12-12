@@ -15,7 +15,7 @@
  * port of the parts of Iroh_BLE's `blelink-web.js` that muon-link-web's link
  * object supports.
  */
-import Vue from 'vue'
+import Vue, { shallowRef } from 'vue'
 import { onEndpointReplacing, relaySessionUp, relaySessionUpSince } from '@/services/muon-cloud/endpoint-hooks'
 import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold } from './nearby'
 import {
@@ -656,16 +656,17 @@ export function releaseBluetoothLink (printerId: string): Promise<void> {
 // KAN-10442: the page can move to LAN or cloud while the same printer's
 // radio link continues exchanging PING/PONG independently of QUIC.
 const HEARTBEAT_MS = 5000
-let background: BleLinkHandle | null = null
+// Observe ownership changes without making the radio handle itself reactive.
+const background = shallowRef<BleLinkHandle | null>(null)
 
 export function backgroundBluetoothFor (printerId: string): boolean {
-  return background?.printerId === printerId.toLowerCase() && background.isOpen()
+  return background.value?.printerId === printerId.toLowerCase() && background.value.isOpen()
 }
 
 export function closeBackgroundBluetooth (except?: string): Promise<void> {
-  if (!background || background.printerId === except?.toLowerCase()) return Promise.resolve()
-  const link = background
-  background = null
+  if (!background.value || background.value.printerId === except?.toLowerCase()) return Promise.resolve()
+  const link = background.value
+  background.value = null
   return link.disconnect().catch(() => {})
 }
 
@@ -680,20 +681,20 @@ export function leaveBluetoothRoute (printerId: string) {
     return
   }
   closeBackgroundBluetooth()
-  background = link
+  background.value = link
   pinOn(route.pinnedOn, id, false)
   routes.delete(id)
   forgetRouteState(id)
   const since = Date.now()
   const heartbeat = setInterval(() => {
-    if (background !== link) return
+    if (background.value !== link) return
     const heard = link.lastHeardAt?.() ?? 0
     if (Date.now() - Math.max(since, heard) > SILENT_DROP_MS) closeBackgroundBluetooth()
     else link.ping()
   }, HEARTBEAT_MS)
   link.closed.then(() => {
     clearInterval(heartbeat)
-    if (background === link) background = null
+    if (background.value === link) background.value = null
     if (routes.get(id)?.device !== route.device) dropBluetoothHold(route.device)
   })
 }

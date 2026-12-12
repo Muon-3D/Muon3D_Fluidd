@@ -1,6 +1,6 @@
 import { heardRecently } from '@/services/muon-ble/heard'
 import {
-  bluetoothCarrying, bluetoothDeviceFor, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening
+  backgroundBluetoothFor, bluetoothCarrying, bluetoothDeviceFor, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening
 } from '@/services/muon-ble/link'
 import { isPrinter, nearbyState } from '@/services/muon-ble/nearby'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
@@ -72,7 +72,7 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
   const now = sources.now ?? Date.now()
   const nearby = entry.nearby ?? (id ? nearbyState.printers.find(printer => isPrinter(printer, id)) : undefined)
   const carrying = !!id && bluetoothCarrying(id)
-  const linkUp = !!id && bluetoothLinkUp(id)
+  const linkUp = !!id && (bluetoothLinkUp(id) || backgroundBluetoothFor(id))
   const dropped = !!id && !!bluetoothDropped(id)
   const sessionUp = sources.signedIn && !!id &&
     (dropped ? relaySessionUpSince(id, bluetoothDroppedAt(id)) : relaySessionUp(id))
