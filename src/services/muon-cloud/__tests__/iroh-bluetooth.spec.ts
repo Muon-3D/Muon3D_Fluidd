@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { dialPrinter } from '../iroh'
-import { stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothDropped, leaveBluetoothRoute, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
 import { EID, fakeEndpoint, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 
 afterEach(() => stopUsingBluetoothFor(EID))
@@ -43,6 +43,25 @@ describe('dialPrinter', () => {
     const other = { ...endpoint(async id => ({ printerId: () => id })), connectAs: vi.fn(async (id: string) => ({ printerId: () => id })) }
     await dialPrinter(other, 'f'.repeat(64))
     expect(other.connectAs.mock.calls[0]).toHaveLength(5)
+  })
+
+  it('dials cloud explicitly while BLE is still up and retires a silent radio without dropping cloud', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const printer = fakePrinter()
+      const ep = endpoint(async id => ({ printerId: () => id }))
+      useBluetoothFor(EID, printer.device)
+      await dialPrinter(ep, EID)
+      leaveBluetoothRoute(EID)
+      await dialPrinter(ep, EID)
+      expect(ep.connect).toHaveBeenLastCalledWith(EID, 'cloud')
+      expect(printer.calls).not.toContain('disconnect')
+      await vi.advanceTimersByTimeAsync(21000)
+      expect(printer.calls).toContain('disconnect')
+      expect(bluetoothDropped(EID)).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('dials through the relay alone for any other printer', async () => {

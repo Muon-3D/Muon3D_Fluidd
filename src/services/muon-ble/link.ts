@@ -90,6 +90,8 @@ export interface BleLinkHandle {
   /** The printer's EndpointId, as `HELLO` and `INFO` both claimed it. */
   printerId: string;
   info: BleInfo;
+  /** Send a link-level heartbeat while QUIC runs elsewhere. */
+  ping (): void;
   /** Hangs up: `BYE`, then the GATT connection. Safe to call more than once. */
   disconnect (): Promise<void>;
   /** Resolves once the GATT connection is gone, whoever ended it. */
@@ -231,6 +233,7 @@ export async function openBleLink (
   let disconnecting: Promise<void> | null = null
   const handle: BleLinkHandle = {
     printerId: '',
+    ping () {},
     info: null as unknown as BleInfo,
     disconnect () {
       disconnecting ??= (async () => {
@@ -317,12 +320,30 @@ export async function openBleLink (
     const canWithoutResponse = typeof rx.writeValueWithoutResponse === 'function' &&
       rx.properties?.writeWithoutResponse !== false
     let withResponse = !canWithoutResponse
+    // The bundled BleLink exposes no ping method. blelink-proto v1 (segment.rs,
+    // control.rs) defines a single control segment with BEGIN and END, a
+    // five-byte payload, type PING and a little-endian u32 nonce.
+    let seq = 0
+    let writing = false
+    let pingWrite: Promise<void> | null = null
+    handle.ping = () => {
+      if (writing || pingWrite || !radioUp || disconnecting || l.isClosed()) return
+      const frame = new Uint8Array([0x70, seq++, 5, 0, 2, 0, 0, 0, 0])
+      new DataView(frame.buffer).setUint32(5, Date.now(), true)
+      pingWrite = write(rx, frame, withResponse)
+        .then(() => { lastTraffic = Date.now() })
+        .catch(() => { if (gatt.connected === false) onGone() })
+        .finally(() => { pingWrite = null })
+    }
     ;(async () => {
       let failures = 0
       for (;;) {
         const segment = await l.nextSegment()
         if (segment === undefined) break
+        if (pingWrite) await pingWrite
         if (!radioUp) continue
+        // Don't interleave a control message with a fragmented datagram.
+        writing = true
         try {
           await write(rx, segment, withResponse)
           lastTraffic = Date.now()
@@ -334,6 +355,9 @@ export async function openBleLink (
           log(`bluetooth: RX write failed (${failures}): ${(error as Error)?.message ?? error}`)
           if (gatt.connected === false) onGone()
           else if (failures >= MAX_WRITE_FAILURES) l.onDisconnected()
+        } finally {
+          if (segment.length >= 2) seq = segment[1] + 1
+          writing = segment.length >= 2 && (segment[0] & 0x10) === 0
         }
       }
       resolveDrained()
@@ -384,6 +408,7 @@ const routes = new Map<string, { device: BleDevice, link: BleLinkHandle | null, 
 /** Links whose endpoint is being replaced: their closing is not a drop of their printer's route (#370). */
 const replacedLinks = new WeakSet<object>()
 onEndpointReplacing(() => {
+  closeBackgroundBluetooth()
   for (const route of routes.values()) if (route.link) replacedLinks.add(route.link)
 })
 
@@ -616,6 +641,7 @@ export function wantsBluetoothFor (printerId: string): boolean {
  * choice, so the next open or a retry brings the link up again.
  */
 export function releaseBluetoothLink (printerId: string): Promise<void> {
+  if (backgroundBluetoothFor(printerId)) return closeBackgroundBluetooth()
   const route = routes.get(printerId.toLowerCase())
   if (!route?.link) return Promise.resolve()
   const hangingUp = route.link.disconnect().catch(() => {})
@@ -627,7 +653,53 @@ export function releaseBluetoothLink (printerId: string): Promise<void> {
   return hangingUp
 }
 
+// KAN-10442: the page can move to LAN or cloud while the same printer's
+// radio link continues exchanging PING/PONG independently of QUIC.
+const HEARTBEAT_MS = 5000
+let background: BleLinkHandle | null = null
+
+export function backgroundBluetoothFor (printerId: string): boolean {
+  return background?.printerId === printerId.toLowerCase() && background.isOpen()
+}
+
+export function closeBackgroundBluetooth (except?: string): Promise<void> {
+  if (!background || background.printerId === except?.toLowerCase()) return Promise.resolve()
+  const link = background
+  background = null
+  return link.disconnect().catch(() => {})
+}
+
+/** Remove the route choice and pin without disconnecting a healthy link. */
+export function leaveBluetoothRoute (printerId: string) {
+  const id = printerId.toLowerCase()
+  const route = routes.get(id)
+  if (!route) return
+  const link = route.link
+  if (!link?.isOpen() || bluetoothDropped(id) || bluetoothFellBack(id)) {
+    stopUsingBluetoothFor(id)
+    return
+  }
+  closeBackgroundBluetooth()
+  background = link
+  pinOn(route.pinnedOn, id, false)
+  routes.delete(id)
+  forgetRouteState(id)
+  const since = Date.now()
+  const heartbeat = setInterval(() => {
+    if (background !== link) return
+    const heard = link.lastHeardAt?.() ?? 0
+    if (Date.now() - Math.max(since, heard) > SILENT_DROP_MS) closeBackgroundBluetooth()
+    else link.ping()
+  }, HEARTBEAT_MS)
+  link.closed.then(() => {
+    clearInterval(heartbeat)
+    if (background === link) background = null
+    if (routes.get(id)?.device !== route.device) dropBluetoothHold(route.device)
+  })
+}
+
 export function stopUsingBluetoothFor (printerId: string) {
+  if (backgroundBluetoothFor(printerId)) closeBackgroundBluetooth()
   const id = printerId.toLowerCase()
   const route = routes.get(id)
   pinOn(route?.pinnedOn, id, false)
@@ -646,6 +718,7 @@ export async function bluetoothRouteFor (endpoint: unknown, printerId: string, o
   const route = routes.get(printerId.toLowerCase())
   if (!route || !takesBleLinks(endpoint)) return null
   const id = printerId.toLowerCase()
+  if (backgroundBluetoothFor(id)) await closeBackgroundBluetooth()
   // The person chose Bluetooth: keep the session on the radio while it is up,
   // not only as a fallback behind the relay (D-080, Jack 5 Nov 2026).
   if (route.pinnedOn !== endpoint) {
