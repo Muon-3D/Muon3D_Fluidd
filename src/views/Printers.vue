@@ -81,9 +81,7 @@
 
     <template v-else-if="!showWelcome">
       <printers-header
-        :search.sync="query"
         :view="view"
-        :show-search="page.counts.printers > 1"
         :show-view="!!page.counts.printers"
         :bluetooth-search="bluetoothSearch"
         :bluetooth-off="bluetoothOff"

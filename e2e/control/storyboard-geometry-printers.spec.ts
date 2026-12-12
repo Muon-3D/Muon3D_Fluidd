@@ -128,16 +128,12 @@ async function expectToolbar (page: Page) {
   const mid = (b: { y: number, height: number }) => b.y + b.height / 2
   expect(Math.abs(mid(seg) - mid(title))).toBeLessThanOrEqual(1)
   expect(Math.abs(mid(bt) - mid(title))).toBeLessThanOrEqual(1)
-  // Search sits right of them; there is no summary line, Scan or Add printer (KAN-10113).
+  // There is no summary line, Scan or Add printer (KAN-10113), and no search field (KAN-10432).
   await expect(page.getByTestId('printers-summary')).toHaveCount(0)
   await expect(page.getByTestId('scan-printers')).toHaveCount(0)
   await expect(page.getByTestId('add-printer')).toHaveCount(0)
-  if (!phone(page)) {
-    const search = await box(page.getByTestId('printers-search'))
-    expect(search.x).toBeGreaterThan(bt.x + bt.width)
-  } else {
-    await expect(page.getByTestId('printers-search')).toBeHidden()
-  }
+  await expect(page.getByTestId('printers-search')).toHaveCount(0)
+  await expect(page.getByRole('searchbox', { name: 'Search printers' })).toHaveCount(0)
   await expect(page.getByTestId('view-bench')).toHaveCount(0)
 }
 

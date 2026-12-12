@@ -373,30 +373,18 @@ test.describe('signed in', () => {
     expect(heads.at(-1)?.trim()).toBe('Offline')
   })
 
-  test('search narrows every section, says so when nothing matches, and clears', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'The phone has no search field (the mockup drops it)')
+  test('there is no search field on the printers page, in either view (KAN-10432)', async ({ page }) => {
     await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)])
     await openPrinters(page)
+    await expect(page.getByTestId('view-grid')).toBeVisible()
+    await expect(page.getByTestId('printers-search')).toHaveCount(0)
+    await expect(page.getByRole('searchbox', { name: 'Search printers' })).toHaveCount(0)
+    await expect(page.getByPlaceholder('Search printers')).toHaveCount(0)
     await page.getByTestId('view-list').click()
-    const find = page.getByRole('searchbox', { name: 'Search printers' })
-    await find.fill('pine')
-    await expect(page.getByTestId('offline')).toBeVisible()
-    await expect(page.getByTestId('printing-now')).toHaveCount(0)
-    await find.fill('zzzz')
-    await expect(page.getByTestId('printers-none')).toContainText('No printer matches')
-    await page.getByRole('button', { name: 'Clear search' }).click()
     await expect(page.getByTestId('printing-now')).toBeVisible()
     await expect(page.getByTestId('offline')).toBeVisible()
-  })
-
-  test('search also finds a printer by its state', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'The phone has no search field (the mockup drops it)')
-    await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)])
-    await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    await page.getByRole('searchbox', { name: 'Search printers' }).fill('printing')
-    await expect(page.getByTestId('printing-now')).toBeVisible()
-    await expect(page.getByTestId('offline')).toHaveCount(0)
+    await expect(page.getByTestId('printers-search')).toHaveCount(0)
+    await expect(page.getByRole('searchbox', { name: 'Search printers' })).toHaveCount(0)
   })
 
   test('your groups are sections: the name, a count and the printers in it', async ({ page }) => {
