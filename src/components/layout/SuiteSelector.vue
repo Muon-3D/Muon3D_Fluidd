@@ -77,11 +77,11 @@
             small
             class="suite-menu__check"
           />
-          <frame-icon
-            v-if="product.kind === 'external'"
-            name="external"
+          <span
+            v-if="product.kind === 'external' && !isCurrent(product)"
             class="suite-menu__external"
-          />
+            aria-hidden="true"
+          >↗</span>
         </button>
         <div
           v-if="qrReady"
@@ -105,6 +105,7 @@
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { isNavigationFailure } from 'vue-router'
 import { appLinkFor, MUON_APP_URL, SUITE_PRODUCTS, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
+import { configuredSlicerLinkBase } from '@/services/slicer-bridge/slicerUrl'
 
 @Component({
   components: { SuiteQrCode: () => import('@/components/ui/AppQrCode.vue') }
@@ -196,7 +197,10 @@ export default class SuiteSelector extends Vue {
   async select (product: SuiteProduct) {
     this.close(true)
     if (product.kind === 'external' || product.kind === 'app') {
-      const href = product.kind === 'app' ? appLinkFor(navigator.userAgent) : product.href
+      const href = product.kind === 'app'
+        ? appLinkFor(navigator.userAgent)
+        // The slicer this build points at (VUE_MUON_SLICER_URL's origin), else the hosted one.
+        : product.id === 'slicer' ? configuredSlicerLinkBase() : product.href
       window.open(href, '_blank', 'noopener')
     } else if (this.$route.path !== product.href) {
       try {
@@ -357,7 +361,8 @@ export default class SuiteSelector extends Vue {
 .suite-menu__heading {
   margin: 6px 10px 4px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 14px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--m3d-text-muted);
@@ -401,20 +406,22 @@ export default class SuiteSelector extends Vue {
 .suite-menu__name {
   font-size: 14px;
   font-weight: 600;
+  line-height: 18px;
 }
 
 .suite-menu__description {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 17px;
   color: var(--m3d-text-muted);
 }
 
 .suite-menu__check { color: var(--m3d-accent); }
 .suite-menu__external {
-  width: 13px;
-  height: 13px;
+  flex: none;
+  font-size: 13px;
   color: var(--m3d-text-muted);
 }
 

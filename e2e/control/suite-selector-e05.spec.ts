@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { expectNoA11yViolations } from '../a11y'
 import { useAppearance, type Theme } from '../theme'
@@ -244,6 +244,7 @@ test.describe('cloud', () => {
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
     await expect(page.getByTestId('suite-item-library')).toHaveAccessibleName(/opens in a new tab$/)
+    await expect(page.getByTestId('suite-item-slicer')).toHaveAccessibleName(/opens in a new tab$/)
     const { width, scroll, client } = await menu(page).evaluate(el => ({
       width: el.offsetWidth, scroll: el.scrollWidth, client: el.clientWidth
     }))
@@ -273,6 +274,77 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeHidden()
   })
 
+  // Frame 2.1b (audit line 8): the menu is 298x252, rows 54, heading weight 500, description
+  // 12.5px, and the external marker is the ↗ text glyph at x=272 (menu-relative). Heights are
+  // exact (name 18 + description 17 under the 36 px tile); width and the glyph's left edge
+  // carry the rendered font's +-2 px.
+  test('2.1b menu sizes and the ↗ glyph', async ({ page }) => {
+    await selector(page).click()
+    await expect(menu(page)).toBeVisible()
+    await expect(menu(page)).toHaveCSS('opacity', '1')
+    // The enter transition scales the menu in: measure only once it has settled at full height.
+    await expect.poll(async () => Math.abs((await menu(page).boundingBox())!.height - 252)).toBeLessThanOrEqual(1)
+
+    const box = (await menu(page).boundingBox())!
+    const near = (actual: number, expected: number, label: string, tol = 1) => {
+      expect(Math.abs(actual - expected), `${label}: ${actual.toFixed(1)} vs storyboard ${expected}`).toBeLessThanOrEqual(tol)
+    }
+    const rel = async (target: Locator) => {
+      const b = (await target.boundingBox())!
+      return { x: b.x - box.x, y: b.y - box.y, w: b.width, h: b.height, right: b.x + b.width - box.x }
+    }
+    near(box.width, 298, 'menu width', 2)
+    near(box.height, 252, 'menu height')
+
+    const heading = menu(page).locator('.suite-menu__heading')
+    await expect(heading).toHaveCSS('font-weight', '500')
+    await expect(heading).toHaveCSS('font-size', '11px')
+    await expect(heading).toHaveCSS('line-height', '14px')
+    const head = await rel(heading)
+    near(head.x, 16, 'heading left')
+    near(head.y, 12, 'heading top')
+    near(head.h, 14, 'heading height')
+
+    const rows = menu(page).getByRole('menuitem')
+    expect(await rows.count()).toBe(4)
+    for (let i = 0; i < 4; i++) {
+      const row = await rel(rows.nth(i))
+      near(row.x, 6, `row ${i} left`)
+      near(row.y, 30 + i * 54, `row ${i} top`)
+      near(row.w, box.width - 12, `row ${i} width`)
+      near(row.h, 54, `row ${i} height`)
+      const tile = await rel(rows.nth(i).locator('.suite-menu__tile'))
+      near(tile.x, 16, `row ${i} tile left`)
+      near(tile.y, row.y + 9, `row ${i} tile top`)
+      near(tile.w, 36, `row ${i} tile width`)
+      near(tile.h, 36, `row ${i} tile height`)
+      const copy = await rel(rows.nth(i).locator('.suite-menu__copy'))
+      near(copy.x, 64, `row ${i} copy left`)
+      await expect(rows.nth(i).locator('.suite-menu__name')).toHaveCSS('font-size', '14px')
+      await expect(rows.nth(i).locator('.suite-menu__name')).toHaveCSS('line-height', '18px')
+      await expect(rows.nth(i).locator('.suite-menu__description')).toHaveCSS('font-size', '12.5px')
+      await expect(rows.nth(i).locator('.suite-menu__description')).toHaveCSS('line-height', '17px')
+    }
+
+    const check = await rel(page.getByTestId('suite-item-control').locator('.suite-menu__check'))
+    near(check.w, 16, 'check width')
+    near(check.h, 16, 'check height')
+    near(check.right, box.width - 16, 'check right edge')
+
+    for (const id of ['slicer', 'library']) {
+      const glyph = page.getByTestId(`suite-item-${id}`).locator('.suite-menu__external')
+      await expect(glyph).toHaveText('↗')
+      await expect(glyph.locator('svg')).toHaveCount(0)
+      await expect(glyph).toHaveCSS('font-size', '13px')
+      const arrow = await rel(glyph)
+      near(arrow.x, 272, `${id} external glyph left`, 2)
+      near(arrow.right, box.width - 16, `${id} external glyph right edge`)
+    }
+    for (const id of ['control', 'app']) {
+      await expect(page.getByTestId(`suite-item-${id}`).locator('.suite-menu__external')).toHaveCount(0)
+    }
+  })
+
   test('2.1b Library opens a new tab', async ({ page, context }) => {
     await context.route('https://library.muon3d.com/**', route => route.fulfill({ contentType: 'text/html', body: '' }))
     const current = page.url()
@@ -284,12 +356,15 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeHidden()
   })
 
-  test('2.1b Slicer stays in this tab', async ({ page, context }) => {
+  test('2.1b Slicer opens a new tab', async ({ page, context }) => {
+    await context.route('https://slicer.muon3d.com/**', route => route.fulfill({ contentType: 'text/html', body: '' }))
+    const current = page.url()
     await selector(page).click()
+    const popup = page.waitForEvent('popup')
     await page.getByTestId('suite-item-slicer').click()
-    await expect(page).toHaveURL(/\/slice$/)
-    await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
-    expect(context.pages()).toHaveLength(1)
+    await expect(await popup).toHaveURL(/^https:\/\/slicer\.muon3d\.com\/?$/)
+    await expect(page).toHaveURL(current)
+    await expect(menu(page)).toBeHidden()
   })
 
   test('2.1b keyboard', async ({ page }) => {
@@ -347,14 +422,17 @@ test.describe('cloud', () => {
   })
 })
 
-test('2.1b Slicer stays in this tab from a printer page', async ({ page, context }) => {
-  await serveSlicer(page)
+test('2.1b Slicer opens a new tab from a printer page', async ({ page, context }) => {
+  await context.route('https://slicer.muon3d.com/**', route => route.fulfill({ contentType: 'text/html', body: '' }))
   await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   await visit(page, `${PRINTER}/jobs`)
+  const current = page.url()
   await selector(page).click()
+  const popup = page.waitForEvent('popup')
   await page.getByTestId('suite-item-slicer').click()
-  await expect(page).toHaveURL(new RegExp(`${PRINTER}/slice$`))
-  expect(context.pages()).toHaveLength(1)
+  await expect(await popup).toHaveURL(/^https:\/\/slicer\.muon3d\.com\/?$/)
+  await expect(page).toHaveURL(current)
+  await expect(menu(page)).toBeHidden()
 })
 
 test.describe('signed in', () => {
