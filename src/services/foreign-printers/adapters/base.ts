@@ -46,11 +46,11 @@ export async function fetchJson (
 }
 
 export function temp (id: ForeignTemp['id'], actual: unknown, target: unknown): ForeignTemp | null {
-  if (typeof actual !== 'number') return null
+  if (typeof actual !== 'number' || !Number.isFinite(actual)) return null
   return {
     id,
     actual,
-    target: typeof target === 'number' ? target : null
+    target: typeof target === 'number' && Number.isFinite(target) ? target : null
   }
 }
 

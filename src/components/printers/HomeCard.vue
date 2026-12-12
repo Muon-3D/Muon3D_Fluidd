@@ -326,6 +326,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'retry-bluetooth': return view.onFoundAction(entry, action.id)
     case 'pause':
     case 'resume': {
+      if (cloudControlBlocked(entry.cloud)) return
       const command = action.id
       return view.control(async () => {
         if (entry.active) return command === 'pause' ? view.pausePrint() : view.resumePrint()

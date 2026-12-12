@@ -652,7 +652,7 @@
     >
       Sign in to manage people on {{ printerName }}: who's in, invites and links are kept with the owner's account.
       <router-link
-        to="/sign-in"
+        :to="signInTo"
         class="pa-lnk"
       >
         Sign in
@@ -992,6 +992,7 @@ import {
   type Capability
 } from '@/services/muon-access/api'
 import { cloudApi, type CloudPrinter } from '@/services/muon-cloud/api'
+import { accountsSignInEnabled } from '@/services/muon-cloud/accounts'
 import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
@@ -1622,6 +1623,12 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
   /** Signed out on a printer an account owns: the owner's groups need the owner signed in. */
   get signInHint (): boolean {
     return !cloudState.account && this.state?.owner.kind === 'account'
+  }
+
+  get signInTo () {
+    return accountsSignInEnabled()
+      ? { path: '/sign-in', query: { returnTo: this.$route.fullPath } }
+      : '/sign-in'
   }
 
   /** The one-line state of this person's own request (KAN-5976). */
