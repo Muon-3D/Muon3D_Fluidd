@@ -214,7 +214,8 @@ const parseGcode = (gcode: string, sendProgress: (filePosition: number) => void)
       if (move) {
         if (toolhead.f > 0) move.f = toolhead.f
 
-        if (extrusionMode === 'absolute' && move.e !== undefined) {
+        // Firmware retraction already supplies extrusion deltas.
+        if (extrusionMode === 'absolute' && move.e !== undefined && command !== 'G10' && command !== 'G11') {
           const extrusionLength = decimalRound(move.e - toolhead.e)
 
           toolhead.e = move.e
