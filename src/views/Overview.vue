@@ -36,17 +36,35 @@
             Done
           </button>
         </template>
-        <button
-          v-else
-          type="button"
-          class="overview__btn"
-          data-tid="edit-open"
-          @click="startEdit"
-        >
-          Edit
-        </button>
+        <template v-else>
+          <button
+            type="button"
+            class="overview__btn"
+            @click="detailsOpen = true"
+          >
+            Details
+          </button>
+          <button
+            type="button"
+            class="overview__btn"
+            data-tid="edit-open"
+            @click="startEdit"
+          >
+            Edit
+          </button>
+        </template>
       </div>
     </div>
+
+    <printer-details-dialog
+      v-if="detailsOpen"
+      :name="shownName"
+      :suffix="printerSuffix"
+      :model="printerModel"
+      :status="statusText"
+      :host="$store.state.printer.printer.info?.hostname"
+      @close="detailsOpen = false"
+    />
 
     <p
       v-if="editing"
@@ -289,6 +307,8 @@
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import { printerNameParts } from '@/util/printer-name'
+import PrinterStatusMixin from '@/mixins/printer-status'
 import DevGuardMixin from '@/mixins/dev-guard'
 import { cloudState } from '@/services/muon-cloud/state'
 import PlateClearBar from '@/components/ui/PlateClearBar.vue'
@@ -321,8 +341,14 @@ const SPRING = 'overview-spring'
  * sit and how big they are is this person's saved layout (services/overview),
  * changed with Edit. While editing the tiles are inert: nothing is sent to the printer.
  */
-@Component({ components: { MachineFaultBar, PlateClearBar } })
-export default class Overview extends Mixins(DevGuardMixin) {
+@Component({
+  components: {
+    MachineFaultBar,
+    PlateClearBar,
+    PrinterDetailsDialog: () => import('@/components/printers/PrinterDetailsDialog.vue')
+  }
+})
+export default class Overview extends Mixins(DevGuardMixin, PrinterStatusMixin) {
   layout: OverviewLayout = defaultLayout(overviewTiles)
   draft: OverviewLayout | null = null
   drag: Drag | null = null
@@ -335,12 +361,22 @@ export default class Overview extends Mixins(DevGuardMixin) {
   /** Where each tile was before the layout changed, so it can glide to where it is now. */
   private rects = new Map<string, DOMRect>()
   private shape = ''
+  detailsOpen = false
   sheet = false
   query = ''
   category: WidgetCategory | null = null
   picked: Record<string, string> = {}
   readonly categories = widgetCategories
   private stopDrag: (() => void) | null = null
+
+  get printerSuffix () {
+    return printerNameParts(this.nameKnown ? this.displayName : this.$route.params.printer || '').suffix
+  }
+
+  get printerModel () {
+    const id = cloudState.activePrinterId ?? this.$store.getters['config/getCurrentInstance']?.endpointId
+    return cloudState.printers.find(printer => printer.id === id)?.model
+  }
 
   /** The widgets this printer has: a Muon printer has Z offset only in developer mode. */
   get defs (): OverviewTileDef[] {

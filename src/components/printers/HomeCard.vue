@@ -110,6 +110,16 @@
       @input="setMenu"
       v-on="menuListeners"
     />
+    <printer-details-dialog
+      v-if="detailsOpen"
+      :name="tile.name"
+      :suffix="tile.suffix"
+      :model="tile.entry.cloud?.model"
+      :status="pill.label"
+      :host="tile.entry.host"
+      :shared-by="tile.sharedBy"
+      @close="detailsOpen = false"
+    />
     <rename-printer-dialog
       v-if="renameOpen"
       :value="true"
@@ -340,10 +350,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'share':
       if (!view.account) { view.accountDialog = true; return }
       return openAccessPanel(view, entry)
-    // Neither Connection nor Details connects on its own terms: an unopened printer opens the way a click on
-    // the card does (Auto), and only then is its access panel shown. Connect locally is its own row.
-    case 'connection':
-    case 'details': return openAccessPanel(view, entry)
+    case 'connection': return openAccessPanel(view, entry)
     case 'remove':
       if (await confirmHomeRemoval(tile, view.$confirm.bind(view))) view.remove(entry)
       return
@@ -372,6 +379,7 @@ let nextDescriptionId = 0
     RouteIcons,
     TimerPill,
     TonePill,
+    PrinterDetailsDialog: () => import('./PrinterDetailsDialog.vue'),
     RenamePrinterDialog: () => import('./RenamePrinterDialog.vue'),
     M3Dialog: () => import('@/components/ui/M3Dialog.vue')
   }
@@ -394,6 +402,7 @@ export default class HomeCard extends Vue {
   opener: HTMLButtonElement | null = null
   menuOpen = false
   moveOpen = false
+  detailsOpen = false
   renameOpen = false
 
   mounted () {
@@ -403,7 +412,8 @@ export default class HomeCard extends Vue {
   get menuListeners () {
     return Object.fromEntries(ACTIONS.map(action => [action, () => {
       if (action === 'connection') this.setMenu(false)
-      if (action === 'rename') this.renameOpen = true
+      if (action === 'details') this.detailsOpen = true
+      else if (action === 'rename') this.renameOpen = true
       else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
       else this.$emit('action', { id: action } satisfies HomeCardAction)
     }]))

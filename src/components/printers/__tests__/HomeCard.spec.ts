@@ -70,7 +70,7 @@ describe('home card Start print', () => {
 
 describe('home card Details, Connection and Share', () => {
   for (const [name, section] of [['a saved local card', 'local'], ['a found card', 'found']] as const) {
-    for (const id of ['details', 'connection', 'share'] as const) {
+    for (const id of ['connection', 'share'] as const) {
       it(`${id} on ${name} never connects or holds a route`, async () => {
         const printer = tile('ready')
         printer.entry = { ...printer.entry, section } as PrinterTile['entry']
@@ -92,12 +92,28 @@ describe('home card Details, Connection and Share', () => {
     }
   }
 
+  it('shows Details on the card without dispatching an open or connection action', async () => {
+    const wrapper = shallowMount(HomeCard, {
+      propsData: {
+        tile: tile('offline'),
+        facts: { signedIn: false },
+        menuContext: { kind: 'own', state: 'offline', signedIn: false },
+        href: '/boxwood'
+      },
+      stubs: { 'printer-details-dialog': true }
+    })
+    wrapper.findComponent({ name: 'HomeCardMenu' }).vm.$emit('details')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('printer-details-dialog-stub').exists()).toBe(true)
+    expect(wrapper.emitted('action')).toBeUndefined()
+  })
+
   it('an open printer shows its access panel directly', async () => {
     const printer = tile('ready')
     printer.entry = { ...printer.entry, active: 'local' } as PrinterTile['entry']
     const openAccess = vi.fn()
     const view = { openAccess } as unknown as Parameters<typeof homeCardActions.activate>[0]
-    await homeCardActions.activate(view, printer, { id: 'details' })
+    await homeCardActions.activate(view, printer, { id: 'connection' })
     expect(openAccess).toHaveBeenCalledWith(printer.entry)
   })
 })
