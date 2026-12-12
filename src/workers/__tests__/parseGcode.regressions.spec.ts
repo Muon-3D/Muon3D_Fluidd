@@ -11,4 +11,10 @@ describe('parseGcode regressions', () => {
     const { moves } = parseGcode('G1 Z10\nM207 S0.5 Z2\nG91\nG10\nG11', () => {})
     expect(moves.map(move => move.z)).toEqual([10, 12, 10])
   })
+
+  it('points the first layer to move zero when printing starts on the first move', () => {
+    const gcode = 'SET_PRINT_STATS_INFO CURRENT_LAYER=1\nG1 X10 E5'
+    const { layers } = parseGcode(gcode, () => {})
+    expect(layers).toEqual([{ z: 0, move: 0, filePosition: gcode.indexOf('G1') }])
+  })
 })

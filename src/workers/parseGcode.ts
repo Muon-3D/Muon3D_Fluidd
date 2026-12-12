@@ -245,7 +245,7 @@ const parseGcode = (gcode: string, sendProgress: (filePosition: number) => void)
           if (['x', 'y', 'i', 'j'].some(x => isKeyOf(x, m) && m[x] !== 0)) {
             const layer: Layer = {
               z: toolhead.z,
-              move: moves.length - 1,
+              move: Math.max(0, moves.length - 1),
               filePosition: toolhead.filePosition
             }
 
