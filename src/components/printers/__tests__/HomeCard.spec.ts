@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { mount, shallowMount } from '@vue/test-utils'
 import * as routeChoice from '@/services/muon-cloud/route-choice'
-import { FRAME_STATES } from '@/components/connection/__tests__/states'
+import * as hosted from '@/services/secure-origin/hosted'
+import { facts } from '@/components/connection/__tests__/states'
 import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import { homeCardMenuRows, type HomeCardMenuAction } from '../home-card-menu'
 import type { PrinterTile, TileState } from '@/services/printers-page/model'
@@ -93,25 +94,58 @@ describe('home card Details, Connection and Share', () => {
     }
   }
 
-  it.each([
-    ['action-cloud', 'connect-cloud'],
-    ['prefer-ble', 'connect-bluetooth'],
-    ['prefer-auto', 'connect-auto']
-  ])('opens Connection without navigating and dispatches %s once', async (button, id) => {
+  async function openConnection (state = facts()) {
+    const printer = tile('ready')
+    printer.entry.endpointId = 'boxwood'
     const wrapper = mount(HomeCard, {
       propsData: {
-        tile: tile('ready'),
-        facts: FRAME_STATES['2.16a'].facts,
+        tile: printer,
+        facts: state,
         menuContext: { kind: 'own', state: 'idle', signedIn: true, hasConnection: true },
         href: '/boxwood'
       },
       stubs: { 'printer-still': true, 'route-icons': true, 'tone-pill': true }
     })
+    await wrapper.vm.$nextTick()
+    await wrapper.get('.hcard__more').trigger('click')
+    await wrapper.get('[data-tid="card-menu-connection"]').trigger('click')
+    expect(wrapper.emitted('action')).toBeUndefined()
+    return wrapper
+  }
+
+  it.each([
+    ['lan', facts()],
+    ['cloud', facts({ active: 'cloud', relaySessionUp: true })],
+    ['ble', facts({ active: 'cloud', bluetoothCarrying: true, bluetoothLinkUp: true })]
+  ] as const)('a live %s tap only holds Auto and leaves a held route alone', async (mode, state) => {
+    const choose = vi.spyOn(routeChoice, 'chooseRouteMode').mockImplementation(() => {})
+    const relay = vi.spyOn(hosted, 'chooseRelay').mockImplementation(() => {})
+    const wrapper = await openConnection(state)
     try {
-      await wrapper.vm.$nextTick()
+      await wrapper.get(`[data-tid="connection-row-${mode}"]`).trigger('click')
+      expect(wrapper.emitted('action')).toBeUndefined()
+      expect(choose).toHaveBeenCalledWith('boxwood', mode)
+      await wrapper.setProps({ facts: { ...state, sessionMode: mode } })
       await wrapper.get('.hcard__more').trigger('click')
       await wrapper.get('[data-tid="card-menu-connection"]').trigger('click')
+      await wrapper.get(`[data-tid="connection-prefer-${mode}"]`).trigger('click')
       expect(wrapper.emitted('action')).toBeUndefined()
+      expect(choose).toHaveBeenCalledTimes(1)
+      expect(relay).toHaveBeenCalledTimes(mode === 'cloud' ? 1 : 0)
+    } finally {
+      wrapper.destroy()
+      choose.mockRestore()
+      relay.mockRestore()
+    }
+  })
+
+  it.each([
+    ['action-cloud', 'connect-cloud'],
+    ['prefer-ble', 'connect-bluetooth'],
+    ['prefer-auto', 'connect-auto']
+  ])('opens Connection without navigating and dispatches %s once', async (button, id) => {
+    const wrapper = await openConnection()
+    try {
       await wrapper.get(`[data-tid="connection-${button}"]`).trigger('click')
       expect(wrapper.emitted('action')).toEqual([[{ id }]])
     } finally {
