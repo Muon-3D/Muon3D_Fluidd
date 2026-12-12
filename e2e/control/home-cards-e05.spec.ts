@@ -116,15 +116,22 @@ test('2.1 timer pill has digits and the finish time', async ({ page }) => {
   await expect(pill.locator('svg circle')).toHaveCount(0)
 })
 
-test('2.1 route icons say how Control reaches it', async ({ page }) => {
+test('KAN-10441 the card shows the active route in its tooltip', async ({ page }) => {
   await home(page)
   await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
   const route = boxwood(page).getByTestId('route-icon-lan')
   await expect(route).toHaveClass(/route-ic--in-use/)
-  await expect(boxwood(page)).toContainText('Wi-Fi · this network')
+  await expect(boxwood(page)).not.toContainText('Wi-Fi · this network')
+  await expect(boxwood(page).getByRole('tooltip')).toHaveCount(0)
   if (phone(page)) await route.tap()
   else await route.hover()
-  await expect(page.getByRole('tooltip').filter({ hasText: 'Direct on this network. Everything works: camera, uploads and every control.' })).toBeVisible()
+  const tooltip = boxwood(page).getByRole('tooltip')
+  await expect(tooltip).toBeVisible()
+  const bounds = (await tooltip.boundingBox())!
+  expect(bounds.x).toBeGreaterThanOrEqual(0)
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(page.viewportSize()!.width)
+  await expect(tooltip).toContainText('Local network · in use')
+  await expect(tooltip).toContainText('Direct on this network. Everything works: camera, uploads and every control.')
 })
 
 test.describe('Bluetooth-carried printer', () => {
@@ -159,9 +166,12 @@ test.describe('Bluetooth-carried printer', () => {
     const icon = boxwood(page).getByRole('button', { name: 'Bluetooth, connected' })
     await expect(icon).toHaveAttribute('data-tid', 'route-icon-ble')
     await expect(icon).toHaveClass(/route-ic--in-use/)
-    await expect(boxwood(page)).toContainText('Bluetooth')
+    await expect(boxwood(page)).not.toContainText('Bluetooth')
     await expect(boxwood(page)).not.toContainText(/\bCloud\b|through Muon3D/)
     await expect(boxwood(page).getByTestId('route-icon-cloud')).toHaveCount(0)
+    if (phone(page)) await icon.tap()
+    else await icon.hover()
+    await expect(boxwood(page).getByRole('tooltip')).toContainText('Bluetooth · connected')
   })
 })
 

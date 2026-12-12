@@ -63,6 +63,7 @@
           class="hcard__routes"
           :facts="facts"
           :printer-key="tile.key"
+          :hotspot-route="hotspotRoute"
         />
       </div>
       <div
@@ -453,11 +454,14 @@ export default class HomeCard extends Vue {
     return this.baseDetail + this.percentSuffix
   }
 
+  get hotspotRoute () {
+    return this.tile.state === 'ready' && this.tile.detail.startsWith('Through hotspot') ? this.tile.detail : ''
+  }
+
   get baseDetail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
     if (this.offline) return this.tile.detail
-    // The route is the route icons' to say; only the hotspot is told here, as it is not one of the icons.
-    if (this.tile.state === 'ready' && /hotspot/i.test(this.tile.detail)) return `Ready · ${this.tile.detail}`
+    if (this.tile.state === 'nearby' && this.facts.bluetoothCarrying) return ''
     // Frame 2.18: where it is, from what the tile and the facts already hold.
     const place = placeLine(this.tile, this.facts)
     if (place) return place
