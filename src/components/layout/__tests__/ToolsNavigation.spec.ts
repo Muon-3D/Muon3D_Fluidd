@@ -102,6 +102,23 @@ describe('Tools navigation', () => {
     wrapper.destroy()
   })
 
+  it('names the way home Printers in the rail, in phone More and in the palette (storyboard v3)', async () => {
+    const rail = show(AppRail)
+    expect(rail.find('[data-tid="rail-all-printers"]').props('label')).toBe('Printers')
+    expect(rail.find('[data-tid="rail-all-printers"]').props('to')).toBe('/')
+    rail.destroy()
+    const phone = show(AppTabBar)
+    await phone.find('[data-tid="tab-more"]').trigger('click')
+    expect(phone.find('[data-tid="more-all-printers"]').text()).toBe('Printers')
+    expect(phone.find('[data-tid="more-all-printers"]').attributes('href')).toBe('/')
+    phone.destroy()
+    const palette = show(CommandBar)
+    const go = (palette.vm as CommandBar).goCommands.find(c => c.id === 'go-printers')!
+    expect(go.label).toBe('Printers')
+    expect(go.to).toBe('/')
+    palette.destroy()
+  })
+
   it.each(['console', 'files'])('opens %s from the palette', async id => {
     const wrapper = show(CommandBar, native, false, '/hazel-1234')
     const command = (wrapper.vm as CommandBar).goCommands.find(c => c.id === `go-${id}`)!
