@@ -1,6 +1,11 @@
 import getFilePaths from './get-file-paths'
 import type { FileChangeItem, KlipperFile, KlipperFileWithMeta, AppFile, AppFileWithMeta } from '@/store/files/types'
 
+function fileExtension (filename: string): string {
+  const dot = filename.lastIndexOf('.')
+  return dot === -1 ? '' : filename.slice(dot + 1)
+}
+
 /**
  * Takes file change item and formats to represent an app file.
  */
@@ -11,7 +16,7 @@ export default (root: string, file: FileChangeItem | KlipperFile | KlipperFileWi
     return {
       type: 'file',
       filename: paths.filename,
-      extension: paths.filename.split('.').pop() || '',
+      extension: fileExtension(paths.filename),
       name: paths.filename,
       path: paths.path,
       size: file.size,
@@ -24,7 +29,7 @@ export default (root: string, file: FileChangeItem | KlipperFile | KlipperFileWi
     ...file,
     type: 'file',
     filename: paths.filename,
-    extension: paths.filename.split('.').pop() || '',
+    extension: fileExtension(paths.filename),
     name: paths.filename,
     path: paths.path,
     modified: new Date(file.modified).getTime()
