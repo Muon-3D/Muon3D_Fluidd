@@ -10,10 +10,6 @@
         Overview
       </h1>
       <div class="overview__actions">
-        <printer-page-menu
-          v-if="!editing && isMobileViewport && !foreignPrinter"
-          share-only
-        />
         <template v-if="editing">
           <button
             type="button"
@@ -294,9 +290,6 @@
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import DevGuardMixin from '@/mixins/dev-guard'
-import BrowserMixin from '@/mixins/browser'
-import PrinterPageMenu from '@/components/overview/PrinterPageMenu.vue'
-import { isForeignSlug } from '@/services/printer-pages'
 import { cloudState } from '@/services/muon-cloud/state'
 import PlateClearBar from '@/components/ui/PlateClearBar.vue'
 import MachineFaultBar from '@/components/ui/MachineFaultBar.vue'
@@ -328,8 +321,8 @@ const SPRING = 'overview-spring'
  * sit and how big they are is this person's saved layout (services/overview),
  * changed with Edit. While editing the tiles are inert: nothing is sent to the printer.
  */
-@Component({ components: { MachineFaultBar, PlateClearBar, PrinterPageMenu } })
-export default class Overview extends Mixins(DevGuardMixin, BrowserMixin) {
+@Component({ components: { MachineFaultBar, PlateClearBar } })
+export default class Overview extends Mixins(DevGuardMixin) {
   layout: OverviewLayout = defaultLayout(overviewTiles)
   draft: OverviewLayout | null = null
   drag: Drag | null = null
@@ -355,8 +348,6 @@ export default class Overview extends Mixins(DevGuardMixin, BrowserMixin) {
   }
 
   get editing (): boolean { return this.draft !== null }
-
-  get foreignPrinter (): boolean { return isForeignSlug(this.$route?.params?.printer) }
 
   /** A different printer or account starts every tile afresh, so nothing half-typed crosses over. */
   get contextKey (): string {

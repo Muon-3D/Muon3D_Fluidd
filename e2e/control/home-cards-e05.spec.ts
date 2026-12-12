@@ -49,18 +49,20 @@ test('J8 card Share opens the 2.20 sheet for the selected printer', async ({ pag
   await expect(page).toHaveURL(/\/$/)
 })
 
-test('J8 printer page Share keeps the unlinked printer as its target', async ({ page, account, isMobile }) => {
+test('J8 desktop Share targets the unlinked printer and the phone Overview has no Share', async ({ page, account, isMobile }) => {
   account.printers = [{ id: 'another-printer', name: 'Another M1', online: true, model: 'M1', state: 'idle', role: 'operator' }]
   await home(page)
   await more(page).click()
   await page.getByTestId('card-menu-open').click()
   await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
   if (isMobile) {
-    await page.getByTestId('printer-page-share').click()
-  } else {
-    await page.getByTestId('printer-page-menu-button').click()
-    await page.getByRole('menuitem', { name: 'Share…', exact: true }).click()
+    const overview = page.getByTestId('overview-page')
+    await expect(overview).toBeVisible()
+    await expect(overview.getByRole('button', { name: 'Share…', exact: true })).toHaveCount(0)
+    return
   }
+  await page.getByTestId('printer-page-menu-button').click()
+  await page.getByRole('menuitem', { name: 'Share…', exact: true }).click()
   await expect(page.getByTestId('share-title')).toContainText('Share Boxwood')
   await expect(page.getByTestId('share-unlinked')).toContainText('to your account in Connection')
   await expect(page.getByTestId('share-invite-form')).toHaveCount(0)
@@ -84,9 +86,11 @@ test('a saved LAN printer linked to another account offers no Share on its card 
   await menu.getByTestId('card-menu-open').click()
 
   await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
-  await expect(page.getByTestId('overview-page')).toBeVisible()
-  await expect(page.getByTestId('printer-page-share')).toHaveCount(0)
-  if (!isMobile) {
+  const overview = page.getByTestId('overview-page')
+  await expect(overview).toBeVisible()
+  if (isMobile) {
+    await expect(overview.getByRole('button', { name: 'Share…', exact: true })).toHaveCount(0)
+  } else {
     await page.getByTestId('printer-page-menu-button').click()
     await expect(page.getByRole('menuitem', { name: 'Access and protection' })).toBeVisible()
     await expect(page.getByRole('menuitem', { name: 'Share…', exact: true })).toHaveCount(0)

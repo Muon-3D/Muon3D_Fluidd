@@ -1,20 +1,10 @@
 <template>
   <div
-    v-if="entry && (shareOnly ? canShare : actions.length)"
+    v-if="entry && actions.length"
     class="page-menu"
     data-tid="printer-page-menu"
   >
-    <button
-      v-if="shareOnly"
-      type="button"
-      class="page-menu__share"
-      data-tid="printer-page-share"
-      @click="onPageAction('share')"
-    >
-      {{ shareLabel }}
-    </button>
     <v-menu
-      v-else
       left
       offset-y
     >
@@ -62,7 +52,7 @@
       </v-list>
     </v-menu>
     <v-snackbar
-      :value="!shareOnly && !!message"
+      :value="!!message"
       :timeout="-1"
       color="surface"
       data-tid="printer-page-menu-note"
@@ -83,7 +73,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Mixins, Prop } from 'vue-property-decorator'
+import { Component, Mixins } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { printerNameParts } from '@/util/printer-name'
 import { openShare } from '@/services/share/share-intent'
@@ -102,8 +92,6 @@ const PAGE_ACTIONS = ['connect-local', 'connect-cloud', 'connect-bluetooth', 're
  */
 @Component({})
 export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
-  @Prop({ type: Boolean }) readonly shareOnly!: boolean
-
   readonly shareLabel = 'Share…'
 
   get canShare (): boolean {
@@ -123,7 +111,7 @@ export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
   }
 
   mounted () {
-    if (!this.shareOnly) afterFirstPaint(() => this.look())
+    afterFirstPaint(() => this.look())
   }
 
   get actions (): CardAction[] {
@@ -156,19 +144,6 @@ export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
 </script>
 
 <style lang="scss" scoped>
-  .page-menu__share {
-    min-height: 40px;
-    padding-inline: 18px;
-    border-radius: var(--m3d-radius-pill);
-    background: var(--m3d-fill);
-    color: var(--m3d-text);
-    font-size: 14px;
-    font-weight: 600;
-
-    &:hover { background: var(--m3d-fill-2); }
-    &:focus-visible { outline: 2px solid var(--m3d-focus-ring); outline-offset: 2px; }
-  }
-
   .page-menu__button {
     display: inline-flex;
     align-items: center;
