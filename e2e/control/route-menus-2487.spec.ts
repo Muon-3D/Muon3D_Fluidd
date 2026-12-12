@@ -162,7 +162,10 @@ test('after Connect locally the local route stays in the menu, marked as the cur
   await reachOnLan(page)
   await pageMenu(page, isMobile)
   await item(page, 'Connect locally').click()
-  await expect.poll(async () => (await where(page)).mode).toBe('lan')
+  await expect.poll(() => where(page)).toMatchObject({
+    mode: 'lan', apiUrl: `http://localhost:${MOCK_PORT}`, socketOpen: true
+  })
+  if (isMobile) await expect(page.locator('.printer-switch__sheet.v-dialog--active')).toHaveCount(0)
 
   await pageMenu(page, isMobile)
   await expect(route(page, ID.local)).toBeVisible()
