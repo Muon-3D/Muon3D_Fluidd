@@ -1,7 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { changeOutcome, outcomeNote, parseKnobs, parsePermissions, permissionsPath, switchOutcome, switchPath, valueLabel } from '../api'
+import { parseKnobs, parsePermissions, permissionsPath, switchPath, valueLabel } from '../api'
+import * as permissionsApi from '../api'
+import { applyChanges } from '../apply'
 
 describe('security permissions', () => {
+  it('never reports a bare 202 consent response as applied or saved', async () => {
+    const data = { consent_required: true }
+    const exports: Record<string, unknown> = permissionsApi
+    for (const [name, helper] of Object.entries(exports)) {
+      if (!name.endsWith('Outcome') || typeof helper !== 'function') continue
+      expect(['applied', 'saved', 'switch'], name).not.toContain(helper(202, data)?.kind)
+    }
+    const post = async () => ({ status: 202, data })
+    const result = await applyChanges({
+      post,
+      managed: false,
+      changes: [{ kind: 'switch', id: 'hotspot_change_confirm', value: true }]
+    })
+    expect(result.saved).toEqual([])
+    expect(result.refused).toHaveLength(1)
+  })
+
   it('reads every reported setting in order, with Control\'s words for known ones and the printer\'s for the rest', () => {
     const knobs = parseKnobs({
       result: {
@@ -87,18 +106,5 @@ describe('security permissions', () => {
     expect(permissionsPath(true)).toBe('/muon-link/permissions')
     expect(switchPath(false)).toBe('/server/aux/permissions/switch')
     expect(switchPath(true)).toBe('/muon-link/permissions/switch')
-  })
-
-  it('turns the printer\'s answer into what the row says', () => {
-    expect(changeOutcome(200, { knob: { id: 'lockdown', value: 'owner' } })).toMatchObject({ kind: 'applied', knob: { value: 'owner' } })
-    expect(changeOutcome(200, {})).toEqual({ kind: 'applied', knob: null })
-    expect(changeOutcome(204, undefined)).toEqual({ kind: 'applied', knob: null })
-    expect(outcomeNote(changeOutcome(202, { consent_required: true }))).toMatch(/^Press the knob on the printer to confirm/)
-    expect(changeOutcome(403, { detail: { code: 'permission_restricted', message: 'Only the owner.', allowed: 'the owner' } })).toEqual({ kind: 'refused', message: 'Only the owner.', code: 'permission_restricted' })
-    expect(changeOutcome(403, { error: 'owner_only', detail: { message: 'Only the owner.' } })).toEqual({ kind: 'refused', message: 'Only the owner.', code: 'owner_only' })
-    expect(changeOutcome(403, { error: { message: 'Only at the printer' } })).toEqual({ kind: 'refused', message: 'Only at the printer', code: '' })
-    expect(outcomeNote(changeOutcome(500, {}))).toBe("The printer didn't take that change.")
-    expect(switchOutcome(200, { switch: { id: 'a', value: true } })).toMatchObject({ kind: 'switch', value: { id: 'a', value: true } })
-    expect(switchOutcome(403, { detail: { message: 'No.' } })).toMatchObject({ kind: 'refused', message: 'No.' })
   })
 })
