@@ -265,9 +265,9 @@ const printerRoutes: Array<RouteConfig> = [
  * shortcut): the same page of the printer Fluidd is on, or Printers when it
  * is on none.
  */
-const toPrinterPage = (to: Route) => {
+const toPrinterPage = ({ path, query, hash }: Pick<Route, 'path' | 'query' | 'hash'>) => {
   const slug = activeSlugNow()
-  return slug ? { path: `/${slug}${to.path}`, query: to.query, hash: to.hash } : '/'
+  return slug ? { path: `/${slug}${path}`, query, hash } : '/'
 }
 
 /**
@@ -612,7 +612,7 @@ const routes: Array<RouteConfig> = [
   },
   {
     path: '/settings/macros/:id',
-    redirect: { path: '/settings', hash: '#macros' }
+    redirect: to => toPrinterPage({ path: '/settings', query: to.query, hash: '#macros' })
   },
   ...LEGACY_PRINTER_PAGES.map(path => ({ path, redirect: toPrinterPage })),
   ...printerRoutes,
