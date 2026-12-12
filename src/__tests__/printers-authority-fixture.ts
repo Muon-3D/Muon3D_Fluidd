@@ -11,17 +11,41 @@ export type ActivePrintState = 'printing' | 'paused'
 export function activePrintTile (state: ActivePrintState, role?: string, cloud = true): PrinterTile {
   const key = cloud ? 'cloud:hazel' : 'local:hazel'
   const share = {
-    id: 'hazel', name: 'Hazel', model: 'M1', version: 'test', linked_at: 0, last_seen: 0,
-    online_since: null, online: true, shared: true, role
+    id: 'hazel',
+    name: 'Hazel',
+    model: 'M1',
+    version: 'test',
+    linked_at: 0,
+    last_seen: 0,
+    online_since: null,
+    online: true,
+    shared: true,
+    role
   } as CloudPrinter
   return {
     key,
     entry: {
-      key, section: cloud ? 'cloud' : 'local', name: 'Hazel', endpointId: 'hazel', health: state,
-      detail: '', host: null, active: cloud ? 'cloud' : 'local', linkedTo: 'unknown',
-      cloud: cloud ? share : undefined, saved: []
+      key,
+      section: cloud ? 'cloud' : 'local',
+      name: 'Hazel',
+      endpointId: 'hazel',
+      health: state,
+      detail: '',
+      host: null,
+      active: cloud ? 'cloud' : 'local',
+      linkedTo: 'unknown',
+      cloud: cloud ? share : undefined,
+      saved: []
     },
-    name: 'Hazel', suffix: null, state, tone: 'run', label: state, detail: '', remote: cloud, job: null, groupName: null
+    name: 'Hazel',
+    suffix: null,
+    state,
+    tone: 'run',
+    label: state,
+    detail: '',
+    remote: cloud,
+    job: null,
+    groupName: null
   }
 }
 
@@ -38,8 +62,15 @@ export async function mountPrintingNow (tile: PrinterTile, mobile: boolean) {
     vuetify: new Vuetify(),
     computed: {
       page: () => ({
-        welcome: false, counts: { printers: 1, printing: 1, ready: 0, needsYou: 0, offline: 0, found: 0 },
-        printingNow: [tile], groups: [], offline: [], other: [], found: [], cloud: [], local: []
+        welcome: false,
+        counts: { printers: 1, printing: 1, ready: 0, needsYou: 0, offline: 0, found: 0 },
+        printingNow: [tile],
+        groups: [],
+        offline: [],
+        other: [],
+        found: [],
+        cloud: [],
+        local: []
       }),
       isMobileViewport: () => mobile
     },
