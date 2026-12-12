@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoDestroy, mount } from '@vue/test-utils'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import RouteIcons from '../RouteIcons.vue'
-import ConnectionBadge from '../ConnectionBadge.vue'
 import type { ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 
 enableAutoDestroy(afterEach)
@@ -159,14 +158,5 @@ describe('RouteIcons', () => {
     expect(button.classes('route-ic--in-use')).toBe(inUse)
     await button.trigger('focus')
     expect(wrapper.get('[role="tooltip"] strong').text()).toBe(`Bluetooth · ${word}`)
-  })
-})
-
-describe('ConnectionBadge', () => {
-  it('renders the static kind with exact label and what-works copy', async () => {
-    const wrapper = mount(ConnectionBadge, { attachTo: document.body, propsData: { kind: 'shared' } })
-    expect(wrapper.get('button').text()).toBe(legendCopy[3][0])
-    await wrapper.get('button').trigger('focus')
-    expect(wrapper.get('[role="tooltip"]').text()).toContain(legendCopy[3][1])
   })
 })

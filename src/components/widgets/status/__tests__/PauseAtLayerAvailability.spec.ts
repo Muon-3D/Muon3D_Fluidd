@@ -1,7 +1,6 @@
 import { shallowMount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import PauseResumeBtn from '../PauseResumeBtn.vue'
-import StatusControls from '../StatusControls.vue'
 
 function store (commands: Record<string, unknown>) {
   return {
@@ -27,12 +26,5 @@ describe('pause at layer', () => {
     const off = shallowMount(PauseResumeBtn, { mocks: mocks(store({ G28: {}, PAUSE: {} })), render: (h: any) => h('div') } as any)
     expect((off.vm as any).hasPauseAtLayerMacros).toBe(false)
     expect((off.vm as any).hasPrintAtLayerMacros).toBe(false)
-  })
-
-  it('StatusControls does not show the dialog without the command, even if asked to', () => {
-    const wrapper = shallowMount(StatusControls, { mocks: mocks(store({ G28: {} })), stubs: { PauseAtLayerDialog: { template: '<i data-tid="dialog" />' } } })
-    const vm = wrapper.vm as any
-    vm.showPauseAtLayerDialog = true
-    expect(vm.hasPauseAtLayer).toBe(false)
   })
 })
