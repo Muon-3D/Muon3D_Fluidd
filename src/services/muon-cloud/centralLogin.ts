@@ -255,8 +255,10 @@ const NO_AUTO_TRIP = /^\/(?:sign-in|sign-out|signed-out|setup)(?:\/|$)/
 export function shouldRedirectToAccounts (location: Pick<Location, 'origin' | 'protocol' | 'hostname' | 'search' | 'pathname'> = window.location): boolean {
   if (!accountsSignInEnabled(location) || !cloudSessionAllowed(location)) return false
   if (storedToken() || storedRefreshToken()) return false
+  // Early capture scrubs the callback URL and clears the pending request before startup.
+  if (early) return false
   const store = session()
-  if (store?.getItem(SILENT_KEY) || store?.getItem(PENDING_KEY)) return false
+  if (store?.getItem(SILENT_KEY) || store?.getItem(PENDING_KEY) || store?.getItem(RETURNED_KEY) != null) return false
   if (readSignedOut()) return false
   const query = new URLSearchParams(location.search)
   for (const name of ['code', 'error', 'state', 'iss']) if (query.has(name)) return false

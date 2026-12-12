@@ -170,6 +170,29 @@ describe('the return from accounts', () => {
     expect(takeCallbackOnce().outcome).toBe('none')
   })
 
+  it('does not start silent sign-in after capturing the first code from explicit sign-in', async () => {
+    const state = await trip()
+    back(`code=abc&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
+    captureCallbackEarly()
+    expect(window.location.search).toBe('?sort=recent')
+    expect(sessionStorage.getItem(PENDING)).toBeNull()
+    const shouldRedirect = shouldRedirectToAccounts()
+    expect(takeCallbackOnce()).toMatchObject({ outcome: 'code', code: 'abc' })
+    expect(shouldRedirect).toBe(false)
+    expect(shouldRedirectToAccounts()).toBe(false)
+  })
+
+  it('does not start silent sign-in while a captured error is waiting for the app', async () => {
+    const state = await trip()
+    back(`error=access_denied&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
+    captureCallbackEarly()
+    expect(window.location.search).toBe('?sort=recent')
+    const shouldRedirect = shouldRedirectToAccounts()
+    expect(takeCallbackOnce()).toMatchObject({ outcome: 'error' })
+    expect(shouldRedirect).toBe(false)
+    expect(shouldRedirectToAccounts()).toBe(true)
+  })
+
   it('refuses a replay: the second return finds nothing pending', async () => {
     const state = await trip()
     const search = back(`code=abc&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
