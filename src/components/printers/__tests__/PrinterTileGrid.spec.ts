@@ -614,4 +614,45 @@ describe('PrinterTileGrid', () => {
     expect(pickW.emitted('drag-over')).toBeUndefined()
     expect(pickW.emitted('drop')).toBeUndefined()
   })
+
+  it('puts the ghost card last in the last group, with Sign in as a text link that still emits sign-in (storyboard 2.1)', async () => {
+    const page = makePage({
+      groups: [
+        makeGroup('g1', 'Workshop', [makeTile('cloud:walnut', 'Walnut', 'ready')], true),
+        makeGroup('g2', 'Classroom', [makeTile('cloud:elm', 'Elm', 'ready')], true)
+      ]
+    })
+    const w = mount(PrinterTileGrid, {
+      propsData: { page, mode: 'open', showGhost: true, actionsFor: () => menuActions },
+      stubs: STUBS
+    })
+
+    // One ghost only, in the last group, after its saved printer in the grid.
+    const ghosts = w.findAll('[data-tid="printer-ghost-card"]')
+    expect(ghosts.length).toBe(1)
+    const ghost = ghosts.at(0)
+    expect(ghost.text()).toContain('Printers on other networks appear when you sign in')
+    expect(w.find('[data-tid="group-g1"]').find('[data-tid="printer-ghost-card"]').exists()).toBe(false)
+    const gridChildren = w.find('[data-tid="group-g2"] .printers__grid').element.children
+    expect(gridChildren[gridChildren.length - 1]).toBe(ghost.element)
+
+    // Sign in is a text link (no button styling) but keeps the button's
+    // accessible name, keyboard reachability and sign-in emission.
+    const signIn = ghost.find('[data-tid="sign-in"]')
+    expect(signIn.element.tagName).toBe('BUTTON')
+    expect(signIn.classes()).toContain('ghost-card__sign-in')
+    expect(signIn.classes()).not.toContain('btn')
+    expect(signIn.classes()).not.toContain('btn--sm')
+    expect(signIn.text()).toBe('Sign in')
+    expect(signIn.attributes('disabled')).toBeUndefined()
+    await signIn.trigger('click')
+    expect(w.emitted('sign-in')).toHaveLength(1)
+
+    // Signed in (showGhost off): no ghost card at all.
+    const signedIn = mount(PrinterTileGrid, {
+      propsData: { page, mode: 'open', showGhost: false, actionsFor: () => menuActions },
+      stubs: STUBS
+    })
+    expect(signedIn.find('[data-tid="printer-ghost-card"]').exists()).toBe(false)
+  })
 })

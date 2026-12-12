@@ -196,7 +196,71 @@ test.describe('signed out', () => {
     await home(page)
     const ghost = page.getByTestId('printer-ghost-card')
     await expect(ghost).toContainText('Printers on other networks appear when you sign in')
-    await expect(ghost.getByRole('button', { name: 'Sign in' })).toBeVisible()
+    const signIn = ghost.getByTestId('sign-in')
+    await expect(signIn).toBeVisible()
+    await expect(signIn).toHaveText('Sign in')
+
+    // Storyboard 2.1: the ghost is last in its grid, right of the saved printer
+    // cards on the same row when there is room (stacked below them on a phone,
+    // one column), and the same size as a printer card: 292x334 at the frame's
+    // 1280 width, its neighbour card's height in the app's 310px card row here.
+    const geometry = await page.evaluate(() => {
+      const el = document.querySelector('[data-tid="printer-ghost-card"]')!
+      const grid = el.closest('.printers__grid')!
+      const box = (node: Element) => {
+        const r = node.getBoundingClientRect()
+        return { x: r.x, y: r.y, width: r.width, height: r.height }
+      }
+      return {
+        ghost: box(el),
+        cards: [...grid.querySelectorAll('article[data-tid^="printer-tile-"]')].map(box),
+        lastInGrid: grid.lastElementChild === el
+      }
+    })
+    expect(geometry.cards.length).toBeGreaterThan(0)
+    expect(geometry.lastInGrid).toBe(true)
+    const card = geometry.cards[geometry.cards.length - 1]
+    expect(Math.abs(geometry.ghost.width - card.width)).toBeLessThanOrEqual(2)
+    expect(Math.abs(geometry.ghost.height - card.height)).toBeLessThanOrEqual(2)
+    if (phone(page)) {
+      expect(Math.abs(geometry.ghost.x - card.x)).toBeLessThanOrEqual(2)
+      expect(geometry.ghost.y).toBeGreaterThan(card.y + card.height - 2)
+    } else {
+      expect(Math.abs(geometry.ghost.y - card.y)).toBeLessThanOrEqual(2)
+      expect(Math.abs(geometry.ghost.x - (card.x + card.width) - 16)).toBeLessThanOrEqual(2)
+    }
+
+    // Sign in is a text link (storyboard 2.1 `.kl.ksmall`): 12.5px/500, an
+    // 18px-high line, in the accent text colour, with no button chrome.
+    await expect(signIn).toHaveCSS('font-size', '12.5px')
+    await expect(signIn).toHaveCSS('font-weight', '500')
+    await expect(signIn).toHaveCSS('line-height', '18px')
+    await expect(signIn).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(signIn).toHaveCSS('border-top-width', '0px')
+    const signInBox = await signIn.boundingBox()
+    expect(signInBox).not.toBeNull()
+    expect(Math.abs(signInBox!.height - 18)).toBeLessThanOrEqual(2)
+    const colours = await signIn.evaluate(el => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--m3d-accent-text)'
+      document.body.append(probe)
+      const accent = getComputedStyle(probe).color
+      probe.remove()
+      return { link: getComputedStyle(el).color, accent }
+    })
+    expect(colours.link).toBe(colours.accent)
+  })
+
+  test('2.1 ghost Sign in opens the sign-in dialog, from the keyboard too', async ({ page }) => {
+    await home(page)
+    const signIn = page.getByTestId('printer-ghost-card').getByTestId('sign-in')
+    await signIn.focus()
+    await expect(signIn).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await home(page)
+    await signIn.click()
+    await expect(page.getByRole('dialog')).toBeVisible()
   })
 })
 

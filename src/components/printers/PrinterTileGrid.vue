@@ -120,7 +120,7 @@
             viewBox="0 0 64 64"
             fill="none"
             stroke="currentColor"
-            stroke-width="1.3"
+            stroke-width="1.2"
             stroke-linecap="round"
             stroke-linejoin="round"
             aria-hidden="true"
@@ -145,7 +145,7 @@
           </p>
           <button
             type="button"
-            class="btn btn--sm"
+            class="ghost-card__sign-in"
             data-tid="sign-in"
             @click="$emit('sign-in')"
           >
@@ -168,7 +168,7 @@
           viewBox="0 0 64 64"
           fill="none"
           stroke="currentColor"
-          stroke-width="1.3"
+          stroke-width="1.2"
           stroke-linecap="round"
           stroke-linejoin="round"
           aria-hidden="true"
@@ -193,7 +193,7 @@
         </p>
         <button
           type="button"
-          class="btn btn--sm"
+          class="ghost-card__sign-in"
           data-tid="sign-in"
           @click="$emit('sign-in')"
         >
@@ -662,33 +662,57 @@ export default class PrinterTileGrid extends Vue {
     }
   }
 
+  // Storyboard 2.1 `.pc.ghost`: last in the grid, stretching to the card row's
+  // height so it is the same size as a printer card beside it. The 310 px floor
+  // is a HomeCard's height (10 padding + 212 picture + 78 meta + 10 padding),
+  // for when the ghost is alone on its row (phone, or wrapped past the row end).
   .ghost-card {
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 12px;
-    aspect-ratio: 4 / 5;
-    min-height: 320px;
+    align-self: stretch;
+    gap: 10px;
+    min-height: 310px;
     padding: 24px;
-    border: 1.5px dashed var(--m3d-border-strong);
-    border-radius: 14px;
+    border: 1px dashed var(--m3d-border-strong);
+    border-radius: var(--m3d-radius-md);
     background: transparent;
     color: var(--m3d-text-muted);
     text-align: center;
   }
 
   .ghost-card__icon {
-    width: 56px;
-    height: 56px;
+    width: 64px;
+    height: 64px;
     color: var(--m3d-text-subtle);
   }
 
   .ghost-card__text {
-    max-width: 210px;
+    max-width: 200px;
     margin: 0;
     font-size: 14px;
     line-height: 1.45;
+  }
+
+  // Storyboard 2.1 `.kl.ksmall`: Sign in as a text link, 12.5px/500 in an
+  // 18px-high line. The element stays a real button (same handler, accessible
+  // name, keyboard reachable); only the button styling goes.
+  .ghost-card__sign-in {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--m3d-accent-text);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    line-height: 18px;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 3px solid var(--m3d-focus-ring);
+      outline-offset: 2px;
+    }
   }
 
   .printers__section--drop {

@@ -207,11 +207,15 @@ test.describe('Printers home against the storyboard', () => {
     if (!phone(page)) {
       const cards = await page.locator('.printers__grid--card article[data-tid^="printer-tile-"]').all()
       expect(cards.length).toBeGreaterThan(0)
-      // Five columns of 265.6 px, the ghost card the next in the row, 16 px apart.
+      // Five columns of 265.6 px, the ghost card last in the row, 16 px apart
+      // and the same size as a printer card (storyboard 2.1: 292x334 beside a
+      // 292x334 card at the frame's width; here the app's card height).
       const ghost = await box(page.getByTestId('printer-ghost-card'))
       const first = await box(cards[0])
       near(ghost.x - (first.x + first.width), SB.gridGap)
       expect(ghost.y).toBe(first.y)
+      near(ghost.width, first.width)
+      near(ghost.height, first.height)
     }
   })
 
