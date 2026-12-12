@@ -128,7 +128,7 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
     vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ name: 'Sloe' })))
     const sweep = discoverPrinters(true, { nearby: false })
     await vi.advanceTimersByTimeAsync(0)
-    expect(calls.filter(c => c.url.startsWith('http://sloe.local/'))).toHaveLength(2)
+    expect(calls.filter(c => c.url.startsWith('http://sloe.local:7125/'))).toHaveLength(2)
     for (const fn of store.listeners) fn({ type: 'socket/setSocketConnecting', payload: true })
     expect(inFlight).toBe(0)
     await sweep
