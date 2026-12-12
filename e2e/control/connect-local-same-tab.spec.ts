@@ -103,6 +103,11 @@ async function optionsOf (page: Page, name: string) {
 }
 
 test.describe('Connect locally from the hosted page', () => {
+  test.afterEach(async ({ page }) => {
+    // Let in-flight hostedPage fetches finish fulfilling before Playwright disposes their responses.
+    await page.unrouteAll({ behavior: 'wait' })
+  })
+
   test('Boxwood on the same Wi-Fi with a secure name: Connect locally connects IN PLACE, the address stays, no popup', async ({ page, context, account }) => {
     const pages: string[] = []
     context.on('page', p => pages.push(p.url()))
