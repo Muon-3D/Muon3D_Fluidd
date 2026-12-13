@@ -625,6 +625,10 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     border-bottom: 1px solid var(--m3d-border) !important;
     background-color: var(--m3d-bg) !important;
 
+    .muon-shell--banner & {
+      background-color: color-mix(in srgb, var(--m3d-bg) 65%, transparent) !important;
+    }
+
     :deep(.v-toolbar__content) {
       gap: 12px;
       padding: 0 20px;

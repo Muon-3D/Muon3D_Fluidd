@@ -25,9 +25,8 @@ import { Component, Vue } from 'vue-property-decorator'
 import { bannerStillUrl, mountBannerScene, registerScenesOnce } from '@/services/scenes/banner-scene'
 
 /**
- * The hanging contours at the top of every Control page, under the bar and
- * edge to edge, fading into the page (KAN-9889). It sits in the flow, so it
- * never covers a control. Nothing is fetched until the page is idle (the still,
+ * The hanging contours on Control pages with a banner extend behind the bar
+ * and fade into the page (KAN-9889). Nothing is fetched until the page is idle (the still,
  * then the live scene), so first paint does not wait for it; the banner's box
  * is reserved from the start, so nothing moves when it arrives.
  * The scene itself holds still under reduced motion.
@@ -76,7 +75,9 @@ export default class ControlBanner extends Vue {
 .control-banner {
   position: relative;
   width: 100%;
-  height: var(--muon-banner-height, 96px);
+  // Fill the space behind the fixed bar and keep the banner's lower edge in place.
+  height: calc(var(--muon-banner-height, 96px) + var(--muon-banner-overlap, 0px));
+  margin-top: calc(-1 * var(--muon-banner-overlap, 0px));
   overflow: hidden;
   pointer-events: none;
   background: var(--m3d-bg);
