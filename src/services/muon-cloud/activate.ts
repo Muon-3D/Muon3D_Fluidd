@@ -25,7 +25,7 @@ import { forgetAddress, rememberAddresses } from './known-addresses'
 import { connectedByAddress, rememberByAddress } from './direct-address-state'
 import { forgetGrantedRole, grantedRoleFor, readGrantedRole } from '@/services/muon-ble/granted-role'
 import { carriedByBluetooth } from '@/services/muon-ble/carried'
-import { releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { closeBackgroundBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { permittedPrinterFor } from '@/services/muon-ble/nearby'
 import { pairableRefusal, type PairableRefusal } from '@/services/muon-ble/refusal'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
@@ -141,7 +141,8 @@ async function oneAtATime<T> (mine: number, work: () => Promise<T>): Promise<T> 
 }
 
 async function releaseCurrent (nextPrinterId?: string) {
-  if (!current) return
+  const closing = closeBackgroundBluetooth(nextPrinterId)
+  if (!current) return closing
   const previous = current
   current = null
   Vue.$socket?.releaseTransportSocket(true)
@@ -153,6 +154,7 @@ async function releaseCurrent (nextPrinterId?: string) {
     stopUsingBluetoothFor(previous.printerId)
     await hangingUp
   }
+  await closing
 }
 
 /**
@@ -422,7 +424,13 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       return false
     }
     return await oneAtATime(mine, async () => {
-      await releaseCurrent()
+      const target = printerId ?? instance.endpointId ?? undefined
+      if (target && wantsBluetoothFor(target)) {
+        leaveBluetoothRoute(target)
+        dropCloudConnection(target)
+      }
+      if (current && current.printerId === target) forgetGrantedRole(current.printerId)
+      await releaseCurrent(target)
       if (superseded()) throw new SwitchSuperseded()
       setActiveCloudPrinter(null)
       forgetManagedInstance()

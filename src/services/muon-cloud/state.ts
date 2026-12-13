@@ -32,7 +32,7 @@ import { announceAccount, confirmedAccountId, confirmToken, currentAccount, iden
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 import { deletionState } from './deletion'
 import { forgetOwnAvatar } from '@/services/account/avatar'
-import { bluetoothCarrying, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothCarrying, closeBackgroundBluetooth, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
 import { mayDialBluetooth, noteBluetoothFailure, noteBluetoothSuccess } from '@/services/muon-ble/retry'
@@ -468,6 +468,7 @@ export async function borrowCloudPrinter (printerId: string): Promise<PrinterTra
 
 async function pollAll () {
   if (deletionState.deleteAfter !== null) {
+    closeBackgroundBluetooth()
     for (const connection of statusConnections.values()) connection.then(c => c.close()).catch(() => {})
     statusConnections.clear()
     if (Object.keys(cloudState.status).length) cloudState.status = {}
@@ -610,6 +611,7 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   forgetOwnAvatar()
   forgetSecureReach()
   stopPolling()
+  closeBackgroundBluetooth()
   sessionAbort.abort()
   sessionAbort = new AbortController()
   endpointRegistration = null

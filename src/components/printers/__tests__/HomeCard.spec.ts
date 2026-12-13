@@ -1,4 +1,7 @@
 import { closeShare, shareIntent } from '@/services/share/share-intent'
+import { computed } from 'vue'
+import { EID, fakeEndpoint, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
+import { bluetoothLinkUp, bluetoothRouteFor, leaveBluetoothRoute, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
 import { describe, expect, it, vi } from 'vitest'
 import { mount, shallowMount } from '@vue/test-utils'
 import * as routeChoice from '@/services/muon-cloud/route-choice'
@@ -119,6 +122,21 @@ describe('home card Connection', () => {
     }
   })
 
+  it('connects when the Bluetooth link is up and no route is active (KAN-10442)', async () => {
+    const choose = vi.spyOn(routeChoice, 'chooseRouteMode').mockImplementation(() => {})
+    const wrapper = await openConnection(facts({
+      active: null, sessionMode: 'auto', relaySessionUp: false, bluetoothLinkUp: true, bluetoothCarrying: false
+    }))
+    try {
+      await wrapper.get('[data-tid="connection-badge-ble"]').trigger('click')
+      expect(wrapper.emitted('action')).toEqual([[{ id: 'connection', routeMode: 'ble' }]])
+      expect(choose).not.toHaveBeenCalled()
+    } finally {
+      wrapper.destroy()
+      choose.mockRestore()
+    }
+  })
+
   it.each([
     ['action-cloud', { connection: { route: 'cloud', kind: 'connect' } }],
     ['prefer-ble', { routeMode: 'ble' }],
@@ -184,5 +202,29 @@ describe('home card detail line while printing', () => {
   it('leaves the percent to the timer pill when the time left is known, and says nothing when not printing', () => {
     expect(detail('printing', { secondsLeft: 600 })).not.toContain('%')
     expect(detail('ready', {})).not.toContain('%')
+  })
+})
+
+describe('background Bluetooth on the printer card (KAN-10442)', () => {
+  it.each(['local', 'cloud'] as const)('shows the link and lets the user disconnect it while on %s', async active => {
+    const printer = fakePrinter()
+    const card = tile('ready')
+    Object.assign(card.entry, { active, endpointId: EID, host: 'boxwood.local' })
+    const model = computed(() => homeCardActions.homeCardModel(card, true, true, false, false))
+    const disconnect = () => homeCardMenuRows(model.value.menuContext).find(row => row.id === 'ble-disconnect')
+    try {
+      useBluetoothFor(EID, printer.device)
+      await bluetoothRouteFor(fakeEndpoint().endpoint, EID)
+      leaveBluetoothRoute(EID)
+      expect(bluetoothLinkUp(EID)).toBe(false)
+      expect(model.value.facts).toMatchObject({ active, bluetoothLinkUp: true, bluetoothCarrying: false })
+      expect(disconnect()).toMatchObject({ label: 'disconnect_bluetooth' })
+      await homeCardActions.activate({} as Parameters<typeof homeCardActions.activate>[0], card, { id: 'ble-disconnect' })
+      expect(printer.calls).toContain('disconnect')
+      expect(model.value.facts.bluetoothLinkUp).toBe(false)
+      expect(disconnect()).toBeUndefined()
+    } finally {
+      stopUsingBluetoothFor(EID)
+    }
   })
 })

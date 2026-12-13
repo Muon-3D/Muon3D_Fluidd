@@ -20,6 +20,8 @@ vi.mock('@/services/managed-session/httpTransportBinding', () => ({ bindHttpClie
 const ble = vi.hoisted(() => ({
   wantsBluetoothFor: vi.fn<[string], boolean>(() => false),
   releaseBluetoothLink: vi.fn<[string], Promise<void>>(async () => {}),
+  closeBackgroundBluetooth: vi.fn(async () => {}),
+  leaveBluetoothRoute: vi.fn(),
   stopUsingBluetoothFor: vi.fn()
 }))
 vi.mock('@/services/muon-ble/link', () => ble)
@@ -77,6 +79,20 @@ describe('switching printers', () => {
     await expect(next).resolves.toBe(true)
     expect(init.appInit).toHaveBeenCalledOnce()
     expect(socket.connect).toHaveBeenCalledOnce()
+  })
+
+  it('moves the same printer to LAN without hanging up its Bluetooth link (KAN-10442)', async () => {
+    cloud.borrowCloudPrinter.mockResolvedValue(transport())
+    init.appInit.mockResolvedValue(loaded(walnut.apiUrl))
+    await activateCloudPrinter('walnut')
+    vi.clearAllMocks()
+    ble.wantsBluetoothFor.mockReturnValue(true)
+    await expect(activateLocalPrinter(walnut, 'walnut')).resolves.toBe(true)
+    expect(ble.leaveBluetoothRoute).toHaveBeenCalledWith('walnut')
+    expect(ble.closeBackgroundBluetooth).toHaveBeenCalledWith('walnut')
+    expect(ble.releaseBluetoothLink).not.toHaveBeenCalled()
+    expect(ble.stopUsingBluetoothFor).not.toHaveBeenCalled()
+    expect(socket.releaseTransportSocket).toHaveBeenCalledWith(true)
   })
 
   it('does not disconnect a new Bluetooth link when reopening the same printer', async () => {
