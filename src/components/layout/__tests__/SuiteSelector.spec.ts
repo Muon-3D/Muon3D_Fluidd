@@ -26,12 +26,54 @@ describe('SuiteSelector', () => {
     const library = wrapper.find('[data-tid="suite-item-library"]')
     expect(library.exists()).toBe(true)
     expect(library.attributes('aria-label')).toBe('Library, opens in a new tab')
-    expect(library.find('[data-icon="external"]').exists()).toBe(true)
+    // Frame 2.1b: the external marker is the text glyph ↗, not an icon.
+    const external = library.find('.suite-menu__external')
+    expect(external.exists()).toBe(true)
+    expect(external.text()).toBe('↗')
+    expect(library.find('[data-icon="external"]').exists()).toBe(false)
+    for (const id of ['control', 'app']) {
+      expect(wrapper.find(`[data-tid="suite-item-${id}"] .suite-menu__external`).exists()).toBe(false)
+    }
 
     await library.trigger('click')
     expect(openSpy).toHaveBeenCalledWith('https://library.muon3d.com', '_blank', 'noopener')
     expect(push).not.toHaveBeenCalled()
     openSpy.mockRestore()
+  })
+
+  it('Slicer is an external link to slicer.muon3d.com in a new tab', async () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const { wrapper, push } = selector()
+
+    await wrapper.find('[data-tid="suite-selector"]').trigger('click')
+    const slicer = wrapper.find('[data-tid="suite-item-slicer"]')
+    expect(slicer.exists()).toBe(true)
+    expect(slicer.attributes('aria-label')).toBe('Slicer, opens in a new tab')
+    // Frame 2.1b: Slicer carries the same ↗ text glyph as Library.
+    const external = slicer.find('.suite-menu__external')
+    expect(external.exists()).toBe(true)
+    expect(external.text()).toBe('↗')
+    expect(slicer.find('[data-icon="external"]').exists()).toBe(false)
+    for (const id of ['control', 'app']) {
+      expect(wrapper.find(`[data-tid="suite-item-${id}"] .suite-menu__external`).exists()).toBe(false)
+    }
+
+    await slicer.trigger('click')
+    expect(openSpy).toHaveBeenCalledWith('https://slicer.muon3d.com/', '_blank', 'noopener')
+    expect(push).not.toHaveBeenCalled()
+    openSpy.mockRestore()
+  })
+
+  it('Slicer opens the slicer this build points at (VUE_MUON_SLICER_URL)', async () => {
+    vi.stubEnv('VUE_MUON_SLICER_URL', 'https://slicer.example.test/embed.html')
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null)
+    const { wrapper } = selector()
+
+    await wrapper.find('[data-tid="suite-selector"]').trigger('click')
+    await wrapper.find('[data-tid="suite-item-slicer"]').trigger('click')
+    expect(openSpy).toHaveBeenCalledWith('https://slicer.example.test/', '_blank', 'noopener')
+    openSpy.mockRestore()
+    vi.unstubAllEnvs()
   })
 
   it.each([
@@ -47,5 +89,8 @@ describe('SuiteSelector', () => {
       expect(row.attributes('aria-current')).toBe(id === currentId ? 'page' : undefined)
       expect(row.find('[data-icon="check"]').exists()).toBe(id === currentId)
     }
+    // The current row carries the check instead of the ↗ (storyboard 2.1b):
+    // Slicer shows the glyph everywhere except on the Slice page itself.
+    expect(wrapper.find('[data-tid="suite-item-slicer"] .suite-menu__external').exists()).toBe(currentId !== 'slicer')
   })
 })
