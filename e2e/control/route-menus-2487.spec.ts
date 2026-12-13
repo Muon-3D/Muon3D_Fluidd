@@ -54,8 +54,27 @@ async function allPrinters (page: Page) {
   await expect(page.getByText('Connecting...')).toHaveCount(0, { timeout: 30_000 })
 }
 
-async function openCardMenu (page: Page, name: string) {
+async function openCardConnectionMenu (page: Page, name: string) {
   await page.getByRole('button', { name: `More actions for ${name}`, exact: true }).click()
+  await page.getByTestId('card-menu-connection').click()
+}
+
+async function hearNearby (page: Page) {
+  const heard = await page.evaluate(async () => {
+    const actions = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+    return actions.hearNearby()
+  })
+  expect(heard).toBe(true)
+}
+
+async function preferBluetooth (page: Page) {
+  // A preference can be held after this browser knows the printer. An unpaired
+  // printer offers Pair in the Connection panel first.
+  await hearNearby(page)
+  await openCardConnectionMenu(page, ROUTE_PRINTER.name)
+  const prefer = page.getByTestId('connection-prefer-ble')
+  await expect(prefer).toBeEnabled()
+  await prefer.click()
 }
 
 /**
@@ -96,8 +115,7 @@ test.beforeEach(async ({ page, account }) => {
 
 test('the printer menu lists the routes it is not on, and follows the route it is on', async ({ page, isMobile }) => {
   await allPrinters(page)
-  await openCardMenu(page, ROUTE_PRINTER.name)
-  await item(page, 'Connect over Bluetooth').click()
+  await preferBluetooth(page)
   await expect.poll(() => lastRoute(page)).toBe('ble')
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'ble' })
 
@@ -119,8 +137,7 @@ test('the printer menu lists the routes it is not on, and follows the route it i
 
 test('Connect locally is open on Bluetooth when the printer answers on the network, and holds the local route', async ({ page, isMobile }) => {
   await allPrinters(page)
-  await openCardMenu(page, ROUTE_PRINTER.name)
-  await item(page, 'Connect over Bluetooth').click()
+  await preferBluetooth(page)
   await expect.poll(() => lastRoute(page)).toBe('ble')
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true })
 
@@ -140,13 +157,15 @@ test('Connect locally is open on Bluetooth when the printer answers on the netwo
 
 test('after Connect locally the local route stays in the menu, marked as the current route (I-881, KAN-9192)', async ({ page, isMobile }) => {
   await allPrinters(page)
-  await openCardMenu(page, ROUTE_PRINTER.name)
-  await item(page, 'Connect over Bluetooth').click()
+  await preferBluetooth(page)
   await expect.poll(() => lastRoute(page)).toBe('ble')
   await reachOnLan(page)
   await pageMenu(page, isMobile)
   await item(page, 'Connect locally').click()
-  await expect.poll(async () => (await where(page)).mode).toBe('lan')
+  await expect.poll(() => where(page)).toMatchObject({
+    mode: 'lan', apiUrl: `http://localhost:${MOCK_PORT}`, socketOpen: true
+  })
+  if (isMobile) await expect(page.locator('.printer-switch__sheet.v-dialog--active')).toHaveCount(0)
 
   await pageMenu(page, isMobile)
   await expect(route(page, ID.local)).toBeVisible()
@@ -154,21 +173,15 @@ test('after Connect locally the local route stays in the menu, marked as the cur
   await expect(route(page, ID.local)).toHaveClass(greyed)
 })
 
-test('the main menu of a printer that is not open lists all three, with the unavailable one greyed and why', async ({ page }) => {
+test('the Connection section of a printer that is not open lists all three, with the unavailable one greyed and why', async ({ page }) => {
   await allPrinters(page)
-  await openCardMenu(page, SLOE.name)
-  // One read of the open menu, so a redraw between checks cannot split the answer.
-  await expect.poll(() => page.locator('.menuable__content__active [data-action]').evaluateAll(els => els.map(el => ({
-    id: (el as HTMLElement).dataset.action,
-    greyed: el.classList.contains('v-list-item--disabled'),
-    // The reason is the note under the row, outside the button.
-    text: el.parentElement?.textContent ?? ''
-  })).filter(i => i.id?.startsWith('connect-')))).toMatchObject([
-    // Not found on this network: greyed, with a line saying so.
-    { id: ID.local, greyed: true, text: expect.stringMatching(/network|this page/i) },
-    { id: ID.cloud, greyed: false },
-    { id: ID.bluetooth, greyed: false }
-  ])
+  await openCardConnectionMenu(page, SLOE.name)
+  const panel = page.getByTestId('card-connection-menu')
+  await expect(panel.getByTestId('connection-badge-lan')).toHaveText('Unavailable')
+  await expect(panel.getByTestId('connection-line-lan')).toContainText('network')
+  await expect(panel.getByTestId('connection-badge-cloud')).toHaveText(/Available|Standby/)
+  await expect(panel.getByTestId('connection-row-ble')).toBeVisible()
+  await expect(panel.getByTestId('connection-action-ble')).toHaveText('Pair')
 })
 
 test('a known printer shows on the network before any session is opened to it', async ({ page }) => {
@@ -179,8 +192,8 @@ test('a known printer shows on the network before any session is opened to it', 
     discovery.discoveryState.finishedAt = Date.now()
   }, [MOCK_PORT, SLOE.id, SLOE.name] as const)
   await expect(page.getByText('on this network', { exact: false }).first()).toBeVisible()
-  await openCardMenu(page, SLOE.name)
-  await expect(route(page, ID.local)).not.toHaveClass(greyed)
+  await openCardConnectionMenu(page, SLOE.name)
+  await expect(page.getByTestId('connection-action-lan')).toHaveText('Connect')
 })
 
 test.describe('another account, or none, changes only the Muon3D route', () => {
@@ -206,14 +219,12 @@ test.describe('another account, or none, changes only the Muon3D route', () => {
     await ready(page)
     await goToAllPrinters(page)
     // This page has heard the printer over Bluetooth (Look nearby), and it is on no account here.
-    expect(await page.evaluate(async () => {
-      const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
-      return m.hearNearby()
-    })).toBe(true)
+    await hearNearby(page)
     await foundOnLan(page, ROUTE_PRINTER.id, ROUTE_PRINTER.name)
     const found = page.getByTestId('found')
     await found.getByRole('button', { name: /More actions/ }).click()
-    await found.getByRole('menuitem', { name: 'Connect over Bluetooth', exact: true }).click()
+    await found.getByTestId('card-menu-connection').click()
+    await found.getByTestId('connection-prefer-ble').click()
     await expect.poll(() => lastRoute(page)).toBe('ble')
     await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'ble' })
   })

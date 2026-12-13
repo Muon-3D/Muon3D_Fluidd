@@ -27,7 +27,7 @@ import { InlineSvgPlugin } from 'vue-inline-svg'
 // Init.
 import { appInit } from './init'
 import { initCloud } from './services/muon-cloud/state'
-import { checkCentralSession, setPageBusyCheck } from './services/muon-cloud/centralLogin'
+import { checkCentralSession, setPageBusyCheck, shouldRedirectToAccounts, startCentralSignIn } from './services/muon-cloud/centralLogin'
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
 import {
@@ -163,7 +163,15 @@ const mountApp = () => {
 if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?:\/|$)/.test(window.location.pathname) && !isHostedControl(window.location.hostname))) {
   Vue.use(SocketPlugin, { url: '', store })
   mountApp()
+} else if (shouldRedirectToAccounts()) {
+  // KAN-10459: this document is leaving. Keep the loader up and let the callback
+  // start Control once. If preparing the redirect fails, stay usable signed out.
+  startCentralSignIn({ silent: true }, url => window.location.replace(url)).catch(() => startApp())
 } else {
+  startApp()
+}
+
+function startApp () {
   // The cookie check and appInit run independently: even a stalled console
   // must not hold up mounting the app. initCloud adopts its result later.
   const sessionCheck = checkCentralSession()
