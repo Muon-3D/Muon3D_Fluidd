@@ -35,9 +35,16 @@ async function withAddress (page: Page, answer: 'down' | 'not-a-printer' | 'muon
   return state
 }
 
+/** The Add sheet, reached the KAN-10113 way: "Can't find your printer?" then Start setup. */
+async function openSheet (page: Page) {
+  await page.getByTestId('find-printer-link').click()
+  await page.getByTestId('find-setup').click()
+  await expect(page.getByTestId('add-printer-sheet')).toBeVisible()
+}
+
 async function openAddressDialog (page: Page) {
   await openPrinters(page)
-  await page.getByTestId('add-printer').click()
+  await openSheet(page)
   await page.getByTestId('add-printer-sheet').getByTestId('enter-address').click()
   await expect(page.getByTestId('add-printer-dialog')).toBeVisible()
 }
@@ -140,7 +147,7 @@ test.describe('Bluetooth and network search in the Add sheet', () => {
   test('Bluetooth off: the row is there with a Turn on Bluetooth search button that asks the browser', async ({ page }) => {
     await withBluetooth(page, { radio: false })
     await openPrinters(page)
-    await page.getByTestId('add-printer').click()
+    await openSheet(page)
     const sheet = page.getByTestId('add-printer-sheet')
     await expect(sheet.getByTestId('bluetooth-row')).toBeVisible()
     await expect(sheet.getByTestId('bluetooth-off')).toContainText('Turn on Bluetooth on this device')
@@ -155,7 +162,7 @@ test.describe('Bluetooth and network search in the Add sheet', () => {
       Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: undefined })
     })
     await openPrinters(page)
-    await page.getByTestId('add-printer').click()
+    await openSheet(page)
     const sheet = page.getByTestId('add-printer-sheet')
     await expect(sheet.getByTestId('bluetooth-row')).toBeVisible()
     await expect(sheet.getByTestId('bluetooth-unavailable')).toContainText("This browser can't use Bluetooth")
@@ -164,7 +171,7 @@ test.describe('Bluetooth and network search in the Add sheet', () => {
 
   test('the network row has a Search this network button that searches again', async ({ page }) => {
     await openPrinters(page)
-    await page.getByTestId('add-printer').click()
+    await openSheet(page)
     const button = page.getByTestId('add-printer-sheet').getByTestId('search-again')
     await expect(button).toHaveText('Search this network')
     await expect(button).toBeVisible()
