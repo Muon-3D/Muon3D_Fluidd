@@ -30,7 +30,10 @@
       class="muon-main"
       :style="customBackgroundImageStyle"
     >
-      <control-banner v-if="showBanner" />
+      <control-banner
+        v-if="showBanner"
+        :style="{ '--muon-banner-overlap': `${headerHeight}px` }"
+      />
       <!-- <pre>authenticated {{ authenticated }}, socketConnected {{ socketConnected }}, apiConnected {{ apiConnected }}</pre> -->
       <v-container
         fluid
@@ -566,7 +569,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   /**
-   * The contours under the bar are for hosted Control pages outside the managed console and printer frame
+   * The contours behind the bar are for hosted Control pages outside the managed console and printer frame
    * (KAN-10434). The hosted-suite gate also keeps scene requests off a printer's own origin.
    */
   get showBanner (): boolean {

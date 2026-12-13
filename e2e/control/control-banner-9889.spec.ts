@@ -25,19 +25,20 @@ async function expectHangingContoursScene (page: Page) {
   await expect(scene(page)).toHaveAttribute('crop', 'viewport')
 }
 
-/** The banner sits right under the bar, spans the page, and the page content starts at or below its bottom edge. */
-async function sitsUnderTheBar (page: Page) {
+async function sitsBehindTheBar (page: Page) {
   await expect(banner(page)).toBeVisible()
-  const bar = (await page.locator('.app-header').first().boundingBox())!
+  const header = page.locator('.app-header')
+  await expect(header).toHaveCSS('background-color', / \/ 0\.65\)$/)
+  const bar = (await header.boundingBox())!
   const box = (await banner(page).boundingBox())!
   const view = page.viewportSize()!
-  expect(Math.abs(box.y - (bar.y + bar.height))).toBeLessThanOrEqual(1)
+  expect(Math.abs(box.y - bar.y)).toBeLessThanOrEqual(1)
   // Edge to edge of the page: a printer's rail, when there is one, keeps its own column.
   const main = (await page.locator('.muon-main').boundingBox())!
   const rail = await page.locator('.muon-main').evaluate(el => parseFloat(getComputedStyle(el).paddingLeft))
   expect(Math.abs(box.x - (main.x + rail))).toBeLessThanOrEqual(1)
   expect(box.x + box.width).toBeGreaterThanOrEqual(view.width - 20)
-  expect(box.height).toBeGreaterThanOrEqual(60)
+  expect(box.y + box.height - (bar.y + bar.height)).toBeGreaterThanOrEqual(60)
   await expect(banner(page)).toHaveCSS('pointer-events', 'none')
   const content = (await page.locator('.muon-content').first().boundingBox())!
   expect(content.y).toBeGreaterThanOrEqual(box.y + box.height - 1)
@@ -49,24 +50,22 @@ test.describe('pages with the banner', () => {
     await page.goto('/')
     await ready(page)
     await expect(page.locator('.printers')).toBeVisible()
-    await sitsUnderTheBar(page)
+    await sitsBehindTheBar(page)
     await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
   })
 
   test('the account pages', async ({ page }) => {
     await page.goto('/account/appearance')
     await ready(page)
-    await sitsUnderTheBar(page)
+    await sitsBehindTheBar(page)
   })
 
-  test('it never covers a control: the first control under it can be clicked', async ({ page }) => {
+  test('the top bar remains clickable over the banner', async ({ page }) => {
     await page.goto('/')
     await ready(page)
     await expect(banner(page)).toBeVisible()
-    const box = (await banner(page).boundingBox())!
-    const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-tid="control-banner"]') !== null, { x: 40, y: box.y + box.height / 2 })
-    // Pointer events pass through the banner to whatever is under it.
-    expect(hit).toBe(false)
+    await page.getByTestId('command-bar-open').click()
+    await expect(page.getByTestId('command-bar')).toBeVisible()
   })
 })
 
