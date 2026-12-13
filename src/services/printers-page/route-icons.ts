@@ -47,7 +47,6 @@ export interface RouteIcon {
 
 export interface RouteIconsModel {
   icons: RouteIcon[];
-  label: string | null;
   offline: boolean;
 }
 
@@ -111,9 +110,6 @@ export function routeIcons (facts: ConnectionFacts): RouteIconsModel {
   }
   return {
     icons,
-    label: connected && icons.some(icon => icon.state === 'in-use')
-      ? CONNECTION_COPY[connectionKind(connected, facts.shared)].label
-      : null,
     offline: icons.length === 0
   }
 }

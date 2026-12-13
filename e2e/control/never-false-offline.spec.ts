@@ -100,7 +100,7 @@ test('KAN-3154: a signed-out saved Bluetooth printer stays reachable without adv
   })
   await page.getByTestId('view-grid').click()
   await expect(tile(page)).toBeVisible()
-  await expect(tile(page)).toContainText('Bluetooth')
+  await expect(tile(page).getByTestId('route-icon-ble')).toHaveAttribute('data-state', 'in-use')
   await expect(tile(page)).not.toContainText('Offline')
 })
 

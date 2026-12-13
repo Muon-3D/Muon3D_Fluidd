@@ -29,6 +29,20 @@ function tile (state: TileState): PrinterTile {
   }
 }
 
+function mountCard (printer: PrinterTile, offline = false) {
+  return shallowMount(HomeCard, {
+    i18n,
+    propsData: {
+      tile: printer,
+      offline,
+      facts: { signedIn: false },
+      menuContext: { kind: 'own', state: 'printing', signedIn: false },
+      href: '/boxwood'
+    },
+    stubs: { 'printer-still': true, 'timer-pill': true, 'route-icons': true, 'tone-pill': true, 'home-card-menu': true, 'v-progress-circular': true }
+  })
+}
+
 describe('home card print control', () => {
   for (const [id, state, method] of [['pause', 'printing', 'pausePrint'], ['resume', 'paused', 'resumePrint']] as const) {
     it.each([
@@ -180,17 +194,7 @@ describe('home card detail line while printing', () => {
   const job = (over: Record<string, unknown>) => ({ file: 'Cable_clips.gcode', progress: 42, secondsLeft: null, layer: null, layers: null, nozzle: null, bed: null, ...over })
   const detail = (state: TileState, jobOver: Record<string, unknown> | null) => {
     const printer = { ...tile(state), job: jobOver ? job(jobOver) : null } as PrinterTile
-    const wrapper = shallowMount(HomeCard, {
-      i18n,
-      propsData: {
-        tile: printer,
-        facts: { signedIn: false },
-        menuContext: { kind: 'own', state: 'printing', signedIn: false },
-        href: '/boxwood'
-      },
-      stubs: { 'printer-still': true, 'timer-pill': true, 'route-icons': true, 'tone-pill': true, 'home-card-menu': true, 'v-progress-circular': true }
-    })
-    return wrapper.find('[data-tid="card-detail"]').text()
+    return mountCard(printer).find('[data-tid="card-detail"]').text()
   }
 
   it('shows the percent when a print has a percent but no time left', () => {
@@ -202,6 +206,33 @@ describe('home card detail line while printing', () => {
   it('leaves the percent to the timer pill when the time left is known, and says nothing when not printing', () => {
     expect(detail('printing', { secondsLeft: 600 })).not.toContain('%')
     expect(detail('ready', {})).not.toContain('%')
+  })
+})
+
+describe('KAN-10441 home card detail in every state', () => {
+  const cases = [
+    ['printing', 'Printing · 42% · via Bluetooth', 'Printing · 42%'],
+    ['paused', 'Paused · connected locally', 'Paused'],
+    ['ready', 'Remote, through Muon3D', 'Ready'],
+    ['error', 'Heater fault · via Bluetooth · on this network', 'Heater fault'],
+    ['locked', 'Needs access · connected locally', 'Needs access'],
+    ['connecting', 'Connecting through Muon3D…', ''],
+    ['connecting', 'Connecting through Muon3D...', ''],
+    ['connecting', 'Available through Muon3D', ''],
+    ['reconnecting', 'Reconnecting… · on this network', 'Reconnecting…'],
+    ['unreachable', 'No answer yet. Try again in a moment.', 'No answer yet. Try again in a moment.'],
+    ['offline', 'Last seen yesterday · on this network', 'Last seen yesterday'],
+    ['nearby', 'Connected · via Bluetooth', 'Connected'],
+    ['here', 'Reading its status', 'Reading its status'],
+    ['new', 'Ready to set up', 'Ready to set up']
+  ] as const satisfies ReadonlyArray<readonly [TileState, string, string]>
+
+  it.each(cases)('renders a route-free %s card for detail %s', (state, detail, expected) => {
+    const card = mountCard({ ...tile(state), detail }, state === 'offline')
+    const line = card.find('[data-tid="card-detail"]')
+    expect(card.text()).not.toMatch(/through Muon3D|· (?:on this network|connected locally|via Bluetooth)/i)
+    expect(line.text()).toBe(expected)
+    expect(line.attributes('title')).toBe(expected)
   })
 })
 

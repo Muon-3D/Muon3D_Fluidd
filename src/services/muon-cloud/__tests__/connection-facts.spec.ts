@@ -113,7 +113,6 @@ describe('buildConnectionFacts', () => {
         { key: 'cloud', state: 'available' },
         { key: 'ble', state: 'in-use' }
       ],
-      label: 'Bluetooth',
       offline: false
     })
   })
@@ -139,7 +138,6 @@ describe('buildConnectionFacts', () => {
     expect(relaySessionUp(cloud.id)).toBe(via === 'relay')
     expect(routeIcons(facts)).toEqual({
       icons: [{ key: 'cloud', state: 'available' }],
-      label: null,
       offline: false
     })
   })

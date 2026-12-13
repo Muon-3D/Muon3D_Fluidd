@@ -50,14 +50,44 @@
           v-if="subtitle"
           class="app-page-header__subtitle"
         >
-          <frame-icon
-            v-if="subtitleRouteIcon"
-            :name="subtitleRouteIcon"
-            small
-            data-tid="subtitle-route-icon"
-            :data-route-icon="subtitleRouteIcon"
-          />{{ subtitle }}
+          {{ subtitle }}
         </p>
+        <div
+          v-else-if="subtitleRouteIcon"
+          class="app-page-header__subtitle"
+        >
+          <span
+            class="route-tooltip-anchor"
+            @pointerleave="leaveTooltip($event, 'header')"
+          >
+            <button
+              type="button"
+              class="app-page-header__route"
+              data-tid="subtitle-route-icon"
+              :data-route-icon="subtitleRouteIcon"
+              :aria-label="subtitleRouteLabel"
+              :aria-describedby="openTooltip === 'header' ? tooltipId : undefined"
+              @pointerenter="hoverTooltip($event, 'header')"
+              @pointerdown="prepareTooltip($event, 'header')"
+              @pointercancel="cancelTouchTooltip"
+              @focus="focusTooltip('header')"
+              @blur="blurTooltip('header')"
+              @click="tapTooltip($event, 'header')"
+              @keydown.esc="escapeTooltip"
+            >
+              <frame-icon
+                :name="subtitleRouteIcon"
+                small
+              />
+            </button>
+            <span
+              v-if="openTooltip === 'header'"
+              :id="tooltipId"
+              class="route-tooltip v-tooltip__content"
+              role="tooltip"
+            >{{ subtitleRouteLabel }}</span>
+          </span>
+        </div>
       </div>
       <div class="app-page-header__actions">
         <control-actions v-if="currentSection && currentSection.id === 'control' && !isMobileViewport" />
@@ -174,6 +204,7 @@ import { chartsPage } from '@/services/charts/page-state'
 import { effectiveRange, rangeText } from '@/services/charts/model'
 import { jobsPage } from '@/services/jobs/page-state'
 import TonePill from '@/components/printers/TonePill.vue'
+import { RouteTooltip } from '@/components/printers/RouteIcons.vue'
 import PrinterStatusMixin from '@/mixins/printer-status'
 import { cloudState } from '@/services/muon-cloud/state'
 import { networkRouteIcon, networkRouteLabel } from '@/services/hotspot/model'
@@ -191,7 +222,7 @@ import { FOREIGN_STATE_LABELS, FOREIGN_STATE_TONES, type ForeignStatus } from '@
  * Timelapse).
  */
 @Component({ components: { FilesActions, ChartsActions, ConsoleActions, CameraActions, JobsActions, TimelapseActions, PreviewActions, ControlActions, OverviewActions, PrinterPageMenu, MaintenanceActions, TonePill } })
-export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, PrinterStatusMixin) {
+export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, PrinterStatusMixin, RouteTooltip) {
   get foreignRecord () {
     const slug = this.$route.params.printer
     return isForeignSlug(slug) ? foreignRecordForSlug(slug) : undefined
@@ -344,13 +375,15 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
     return this.$filters.prettyCase(this.printerState || 'ready')
   }
 
-  /** The overview subtitle's route icon: the LAN on this network, Wi-Fi only through the printer's hotspot (KAN-9221). */
   get subtitleRouteIcon (): 'bluetooth' | 'cloud' | 'wifi' | 'lan' | null {
-    if (!this.overviewHome || this.foreignRecord) return null
-    // While a print runs the line names the job, not the route: no route icon.
-    const file = this.$store.state.printer.printer.print_stats?.filename as string | undefined
-    if ((this.printerPrinting || this.printerPaused) && file) return null
+    if (!this.overviewHome || this.foreignRecord || this.isMobileViewport) return null
     return cloudState.activePrinterId ? remoteRouteIcon(cloudState.activePrinterId) : networkRouteIcon()
+  }
+
+  get subtitleRouteLabel (): string {
+    return cloudState.activePrinterId
+      ? remoteRouteLabel(cloudState.activePrinterId)
+      : networkRouteLabel() + byAddressSuffix(this.$store.state.config.apiUrl)
   }
 
   get subtitle (): string {
@@ -393,14 +426,13 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
     if (this.overviewHome) {
       if (this.foreignRecord) return ''
       const file = this.$store.state.printer.printer.print_stats?.filename as string | undefined
-      const route = cloudState.activePrinterId ? remoteRouteLabel(cloudState.activePrinterId) : networkRouteLabel() + byAddressSuffix(this.$store.state.config.apiUrl)
       if ((this.printerPrinting || this.printerPaused) && file) {
         const duration = this.$store.state.printer.printer.print_stats?.total_duration as number | undefined
         const started = duration ? new Date(Date.now() - duration * 1000) : null
         const at = started ? ` · started ${String(started.getHours()).padStart(2, '0')}:${String(started.getMinutes()).padStart(2, '0')}` : ''
         return `${jobName(file)}${at}`
       }
-      return route
+      return ''
     }
     if (this.currentPage === '/settings') {
       const section = this.settingsSection
@@ -511,6 +543,21 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
     margin: 0;
     color: var(--m3d-text-muted);
     font-size: 14px;
+  }
+
+  .app-page-header__route {
+    display: inline-flex;
+    align-items: center;
+    // Keep the Overview header the same height as a line of subtitle text.
+    min-height: 1lh;
+    min-width: 24px;
+    // The route is still useful when the stale printer page disables its controls.
+    pointer-events: auto;
+
+    &:focus-visible {
+      outline: 3px solid var(--m3d-focus-ring);
+      outline-offset: 2px;
+    }
   }
 
   .app-page-header__title {

@@ -2,12 +2,12 @@
  * KAN-4371: small fixes from the Opus review of train 17.1 (Army demo, offline, hotspot + Bluetooth), as the person sees them.
  *
  * - The hotspot badge over the phone's tab bar is not a button: a tap on it reaches what is under it.
- * - "Through hotspot" is on the printer reached through its own hotspot only, not on every local card.
+ * - Only the printer reached through its own hotspot describes that route (in its tooltip since KAN-10441).
  *
  * (The grant retry and the 8 s `/v1/me` timeout have no screen of their own: unit specs in muon-ble/__tests__/granted-role-retry.spec.ts
  * and muon-cloud/__tests__/me-timeout.spec.ts.) The printers are the shared mock and page.route fakes; no real printer is asked.
  */
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters, PRINTER } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
@@ -70,8 +70,17 @@ test.describe('the hotspot badge on the phone tab bar (KAN-9222)', () => {
   })
 })
 
+async function openLocalTooltip (card: Locator, isMobile: boolean) {
+  const icon = card.getByTestId('route-icon-lan')
+  if (isMobile) await icon.tap()
+  else await icon.hover()
+  const tooltip = card.getByRole('tooltip')
+  await expect(tooltip).toBeVisible()
+  return tooltip
+}
+
 test.describe('"Through hotspot" is for the printer reached through its own hotspot', () => {
-  test('two local printers: only the one the printer says is on its hotspot is labelled', async ({ page }) => {
+  test('two local printers: only the hotspot route tooltip says Through hotspot', async ({ page, isMobile }) => {
     await twoLocalPrinters(page)
     await stations(page, { up: true, count: 1, auto_off_at: null, requester_on_ap: true })
     await page.goto(PRINTER)
@@ -81,13 +90,14 @@ test.describe('"Through hotspot" is for the printer reached through its own hots
     await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
     const tiles = homeCards(page)
     await expect(tiles.first()).toBeVisible()
-    await expect(tiles.filter({ hasText: /Boxwood/i })).toContainText('Through hotspot')
+    const boxwood = tiles.filter({ hasText: /Boxwood/i })
     await expect(tiles.filter({ hasText: /Sloe/i })).toBeVisible()
-    await expect(tiles.filter({ hasText: /Sloe/i })).not.toContainText('Through hotspot')
-    await expect(tiles.filter({ hasText: 'Through hotspot' })).toHaveCount(1)
+    await expect(tiles.filter({ hasText: 'Through hotspot' })).toHaveCount(0)
+    const tooltip = await openLocalTooltip(boxwood, isMobile)
+    await expect(tooltip).toContainText('Through hotspot')
   })
 
-  test('on this network: no card says Through hotspot', async ({ page }) => {
+  test('on this network: the local route tooltip describes a direct connection', async ({ page, isMobile }) => {
     await twoLocalPrinters(page)
     await stations(page, { up: true, count: 1, auto_off_at: null, requester_on_ap: false })
     await page.goto(PRINTER)
@@ -95,7 +105,12 @@ test.describe('"Through hotspot" is for the printer reached through its own hots
     await expect(page.locator('[data-tid="hotspot-count"]')).toBeVisible()
     await goToAllPrinters(page)
     const cards = homeCards(page)
-    await expect(cards.filter({ hasText: /Boxwood/i })).toContainText('Wi-Fi · this network')
+    const boxwood = cards.filter({ hasText: /Boxwood/i })
+    await expect(boxwood).toBeVisible()
+    await expect(boxwood).not.toContainText('Wi-Fi · this network')
     await expect(cards.filter({ hasText: 'Through hotspot' })).toHaveCount(0)
+    const tooltip = await openLocalTooltip(boxwood, isMobile)
+    await expect(tooltip).toContainText('Direct on this network')
+    await expect(tooltip).not.toContainText('Through hotspot')
   })
 })

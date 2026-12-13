@@ -63,6 +63,7 @@
           class="hcard__routes"
           :facts="facts"
           :printer-key="tile.key"
+          :hotspot-route="hotspotRoute"
         />
       </div>
       <div
@@ -480,16 +481,24 @@ export default class HomeCard extends Vue {
     return this.baseDetail + this.percentSuffix
   }
 
+  get hotspotRoute () {
+    return this.tile.state === 'ready' && this.tile.detail.startsWith('Through hotspot') ? this.tile.detail : ''
+  }
+
+  get routeFreeTileDetail () {
+    const detail = this.tile.detail.replace(/(?: · (?:on this network|connected locally|via Bluetooth))+$/, '')
+    return /^(?:Connecting through Muon3D(?:…|\.\.\.)|Available through Muon3D)$/.test(detail) ? '' : detail
+  }
+
   get baseDetail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
-    if (this.offline) return this.tile.detail
-    // The route is the route icons' to say; only the hotspot is told here, as it is not one of the icons.
-    if (this.tile.state === 'ready' && /hotspot/i.test(this.tile.detail)) return `Ready · ${this.tile.detail}`
+    if (this.offline) return this.routeFreeTileDetail
+    if (this.tile.state === 'nearby' && this.facts.bluetoothCarrying) return ''
     // Frame 2.18: where it is, from what the tile and the facts already hold.
     const place = placeLine(this.tile, this.facts)
     if (place) return place
     if (this.tile.state === 'ready') return 'Ready'
-    return this.tile.job?.file || this.tile.detail
+    return this.tile.job?.file || this.routeFreeTileDetail
   }
 
   get sharerPhoto () {
