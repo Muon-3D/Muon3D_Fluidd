@@ -1,6 +1,8 @@
 /**
- * KAN-9889 (with 9888): the hanging contours sit under the bar, edge to edge and in the flow. The page shows
- * the still first and fetches the live scene when idle. KAN-10434 removes the banner from printer-framed pages.
+ * KAN-9889 (with 9888): the hanging contours sit under the bar, edge to edge and in the flow; the bar itself
+ * has no theme switch. The page shows the still first and fetches the live scene when idle. KAN-10434 removes the
+ * banner from printer-framed pages. The mounted scene is asserted by its attributes (the pinned hanging contours:
+ * family=banner, scene=contours, step=show, crop=viewport), not by pixels.
  */
 import type { Page } from '@playwright/test'
 import { PRINTER_PAGE_PATHS } from '../../src/router/printerPagePaths'
@@ -12,6 +14,16 @@ test.use({ serviceWorkers: 'block' })
 
 const banner = (page: Page) => page.getByTestId('control-banner')
 const still = (page: Page) => page.getByTestId('control-banner-still')
+const scene = (page: Page) => page.locator('muon-scene.control-banner__live')
+
+/** The live scene the banner mounts once idle: the hanging contours, pinned by attribute. */
+async function expectHangingContoursScene (page: Page) {
+  await expect(scene(page)).toHaveCount(1, { timeout: 15_000 })
+  await expect(scene(page)).toHaveAttribute('family', 'banner')
+  await expect(scene(page)).toHaveAttribute('scene', 'contours')
+  await expect(scene(page)).toHaveAttribute('step', 'show')
+  await expect(scene(page)).toHaveAttribute('crop', 'viewport')
+}
 
 /** The banner sits right under the bar, spans the page, and the page content starts at or below its bottom edge. */
 async function sitsUnderTheBar (page: Page) {
@@ -29,6 +41,7 @@ async function sitsUnderTheBar (page: Page) {
   await expect(banner(page)).toHaveCSS('pointer-events', 'none')
   const content = (await page.locator('.muon-content').first().boundingBox())!
   expect(content.y).toBeGreaterThanOrEqual(box.y + box.height - 1)
+  await expectHangingContoursScene(page)
 }
 
 test.describe('pages with the banner', () => {
