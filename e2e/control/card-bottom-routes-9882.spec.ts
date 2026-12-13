@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { test, expect, ready } from '../fixtures'
+import { test, expect, ready, waitForPrinterDiscovery } from '../fixtures'
 import { useAppearance, type Theme } from '../theme'
 import { usePrinter } from './printer'
 
@@ -24,6 +24,7 @@ for (const theme of ['light', 'dark'] as Theme[]) {
     await usePrinter(page)
     await useAppearance(page, theme)
     await home(page)
+    await waitForPrinterDiscovery(page)
     const card = boxwood(page)
 
     // Gone: heat stripes and the hanging progress line with its percent.

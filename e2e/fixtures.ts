@@ -10,7 +10,7 @@
  *   test('…', async ({ page, models, open }) => { await open('/library?view=discover') })
  */
 import { readFileSync } from 'node:fs'
-import { test as base, expect, type Page } from '@playwright/test'
+import { test as base, expect, type BrowserContext, type Page } from '@playwright/test'
 import { modelService, serveModels, type ModelServiceState } from './fakes/models'
 import { consoleState, serveConsole, signIn, useConsole, type ConsoleState } from './fakes/console'
 import { MOCK_PORT } from './ports'
@@ -37,9 +37,22 @@ interface Fixtures {
   cpuThrottle: void;
   noWebgl: void;
   moduleCache: void;
+  drainRoutes: void;
   models: ModelServiceState;
   account: ConsoleState;
   open: (path: string) => Promise<void>;
+}
+
+// unrouteAll removes the handlers before waiting. Some (wifi-join-6404) deliberately never
+// answer, so let context teardown abort outstanding requests after a short grace period.
+async function drainRoutes (target: Page | BrowserContext) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<void>(resolve => { timer = setTimeout(resolve, 5_000) })
+  try {
+    await Promise.race([target.unrouteAll({ behavior: 'wait' }), deadline])
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 export const test = base.extend<Options & Fixtures>({
@@ -114,6 +127,13 @@ export const test = base.extend<Options & Fixtures>({
     if (signedIn) await signIn(page)
     await use(state)
   }, { auto: true }],
+  drainRoutes: [async ({ context }, use) => {
+    await use()
+    // route.fulfill({ response }) still needs the body held by the context after route.fetch().
+    // Drain page handlers first so they can still fall back to context routes before disposal.
+    await Promise.all(context.pages().map(drainRoutes))
+    if (!context.isClosed()) await drainRoutes(context)
+  }, { auto: true }],
   open: async ({ page }, use) => {
     await use(async (path: string) => {
       const printerPage = path.startsWith('/') && !path.startsWith(PRINTER) && !path.startsWith('/print')
@@ -128,6 +148,15 @@ export async function ready (page: Page) {
   await expect(page.locator('.v-application')).toBeVisible({ timeout: 60_000 })
   // index.html's loader (#muon-loader) goes once the first route is drawn.
   await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: 60_000 })
+}
+
+// The first scan adds a progress row above the cards until it finishes.
+export async function waitForPrinterDiscovery (page: Page) {
+  await page.evaluate(async () => {
+    const { discoverPrinters } = await import(/* @vite-ignore */ '/src/services/muon-cloud/discovery.ts' as string)
+    await discoverPrinters(false, { nearby: false })
+  })
+  await expect(page.getByTestId('printers-looking')).toHaveCount(0)
 }
 
 /** Go home within the app so the current printer connection and test fakes survive. */

@@ -18,9 +18,9 @@
       <button
         type="button"
         class="route-ic"
-        :class="{ 'route-ic--in-use': icon.inUse }"
+        :class="{ 'route-ic--in-use': icon.state === 'in-use' }"
         :data-tid="`route-icon-${icon.key}`"
-        :data-state="icon.inUse ? 'in-use' : 'available'"
+        :data-state="icon.state"
         :aria-label="`${icon.name}, ${icon.word}`"
         :aria-describedby="openTooltip === icon.key ? tooltipId : undefined"
         @pointerenter="hoverTooltip($event, icon.key)"
@@ -31,7 +31,7 @@
         @click.stop="tapTooltip($event, icon.key)"
         @keydown.esc="escapeTooltip"
       >
-        <frame-icon :name="icon.copy.icon" />
+        <frame-icon :name="icon.glyph" />
       </button>
       <span
         v-if="openTooltip === icon.key"
@@ -40,10 +40,9 @@
         role="tooltip"
       >
         <strong>{{ icon.name }} · {{ icon.word }}</strong>
-        {{ icon.copy.description }}
+        {{ icon.description }}
       </span>
     </span>
-    <span v-if="model.label">{{ model.label }}</span>
   </span>
 </template>
 
@@ -135,18 +134,26 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
   @Prop({ type: String, required: true })
   readonly printerKey!: string
 
+  @Prop({ type: String, default: '' })
+  readonly hotspotRoute!: string
+
   get model () {
     return routeIcons(this.facts)
   }
 
   get icons () {
-    return this.model.icons.map(({ key, state }) => ({
-      key,
-      inUse: state === 'in-use',
-      name: ROUTE_NAMES[key],
-      word: state === 'available' ? 'available' : key === 'ble' ? 'connected' : 'in use',
-      copy: CONNECTION_COPY[connectionKind(key, this.facts.shared)]
-    }))
+    return this.model.icons.map(({ key, state }) => {
+      const copy = CONNECTION_COPY[connectionKind(key, this.facts.shared)]
+      const hotspot = key === 'lan' && state === 'in-use' && this.hotspotRoute
+      return {
+        key,
+        state,
+        name: ROUTE_NAMES[key],
+        word: state !== 'in-use' ? state : key === 'ble' ? 'connected' : 'in use',
+        glyph: copy.icon,
+        description: hotspot || copy.description
+      }
+    })
   }
 }
 </script>
@@ -172,6 +179,18 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
     strong {
       display: block;
       font-weight: 600;
+    }
+  }
+
+  html[data-m3d-style='glass'] .route-icons {
+    // Place the tooltip under the whole row so it fits at the card's right edge.
+    .route-tooltip-anchor {
+      position: static;
+    }
+
+    .route-tooltip.v-tooltip__content {
+      inset-inline-start: auto;
+      inset-inline-end: 0;
     }
   }
 </style>
@@ -213,6 +232,10 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
       width: 14px;
       height: 14px;
     }
+  }
+
+  .route-ic[data-state='unavailable'] {
+    color: var(--m3d-text-subtle);
   }
 
   .route-ic--in-use {

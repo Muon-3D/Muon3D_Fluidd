@@ -42,7 +42,7 @@ import { isPrinter, lookNearby, nearbyState, permittedPrinterFor, type NearbyPri
 import { scanForPrinters, scanState } from '@/services/scan'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { bleRetryState, retryBluetooth } from '@/services/muon-ble/retry'
-import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { beginOpen, chooseRouteMode, endOpen, routeMode, type Route, type RouteMode } from '@/services/muon-cloud/route-choice'
 import { routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route-menu'
 import type { BleDevice } from '@/services/muon-ble/webBluetooth'
@@ -85,7 +85,7 @@ function printerSaidAddr (e: DirectoryEntry): string | null {
 }
 
 /** How Connect locally would reach this printer from this page (KAN-2529). */
-function localRouteOf (e: DirectoryEntry): LocalRoute {
+export function localRouteOf (e: DirectoryEntry): LocalRoute {
   const id = e.cloud?.id ?? e.endpointId
   const nearby = (id ? nearbyOf(id) : undefined) ?? e.beside
   return localRoute({
@@ -195,7 +195,7 @@ async function openManagedRoute (e: DirectoryEntry, route?: 'relay' | BleDevice,
   if (auto && routeMode(id) !== 'auto') return false
   if (!route || route === 'relay') {
     if (route === 'relay' && hold) chooseRelay(id)
-    stopUsingBluetoothFor(id)
+    leaveBluetoothRoute(id)
   } else {
     useBluetoothFor(id, route)
     // Another try gets a fresh link: the old one can look open while it
@@ -536,6 +536,16 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     this.routeProblem = null
     this.askMuonLocal = false
     switch (id) {
+      case 'connect-auto': {
+        const printerId = idOf(e)
+        if (printerId) {
+          chooseRouteMode(printerId, 'auto')
+          clearRelayChoice(printerId)
+        }
+        // An already open printer is now managed by the Auto controller.
+        if (!e.active && !e.cloud && e.host) return this.connectLocal(e, true)
+        return this.openEntry(e)
+      }
       case 'connect-local': return this.connectLocal(e)
       case 'connect-cloud': return this.connectCloud(e, 'relay')
       case 'retry-bluetooth':
@@ -919,7 +929,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (direct.ok && id) {
         rememberAddresses(id, [direct.host])
         clearRelayChoice(id)
-        stopUsingBluetoothFor(id)
+        leaveBluetoothRoute(id)
       }
       return direct.ok
     }, false, 'lan')
@@ -951,7 +961,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           if (!result.ok && result.why === 'stale') wentStale = true
           if (result.ok && id) {
             clearRelayChoice(id)
-            stopUsingBluetoothFor(id)
+            leaveBluetoothRoute(id)
           }
           return result.ok
         }, false, 'lan')
@@ -1008,7 +1018,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
       if (result.ok && id) {
         clearRelayChoice(id)
-        if (routeMode(id) === 'auto') stopUsingBluetoothFor(id)
+        if (routeMode(id) === 'auto') leaveBluetoothRoute(id)
       }
       return result.ok
     }, false, 'lan')
@@ -1046,13 +1056,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const id = e.cloud?.id ?? e.endpointId
     if (id && !auto && hold) chooseRouteMode(id, 'lan')
     return this.run(e.key, async () => {
-      if (e.endpointId && !auto) {
-        stopUsingBluetoothFor(e.endpointId)
-        dropCloudConnection(e.endpointId)
-      }
       if (await activateLocalPrinter(instance, id)) {
-        if (auto && e.endpointId && routeMode(id) === 'auto') {
-          stopUsingBluetoothFor(e.endpointId)
+        if (e.endpointId && (!auto || routeMode(id) === 'auto')) {
+          leaveBluetoothRoute(e.endpointId)
           dropCloudConnection(e.endpointId)
         }
         return true

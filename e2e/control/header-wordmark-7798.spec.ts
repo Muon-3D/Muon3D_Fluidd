@@ -119,9 +119,10 @@ for (const origin of ['printer-served', 'hosted'] as const) {
           const { product } = await look(page, true)
           await expect(page.getByTestId('suite-selector')).toHaveText(/MUON3D\s*Control/)
           await expect(page.getByTestId('header-brand')).toHaveCount(0)
-          // KAN-9262: on a phone (390 px) CONTROL is hidden so the bar fits; MUON3D stands alone.
+          // On a phone (390 px) Control is hidden so the bar fits; MUON3D stands alone.
           if (isMobile) await expect(page.locator('.suite__product')).toBeHidden()
-          else expect(product.size).toBe('16px')
+          // KAN-10111 (storyboard 2.1): Control is 19px/600 mixed case in the sans.
+          else expect(product.size).toBe('19px')
         })
       } else {
         test('MUON3D and Control share a baseline', async ({ page, isMobile }) => {

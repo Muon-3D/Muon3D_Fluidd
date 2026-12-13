@@ -56,7 +56,7 @@ export interface ApprovingEndpoint<Session> {
     onPending: (notice: { code: string, expiresIn?: number }) => void,
     onClosed: (reason?: string) => void,
     onMismatch?: undefined,
-    route?: 'bluetooth'
+    route?: 'bluetooth' | 'cloud'
   ) => Promise<Session>;
 }
 
@@ -80,8 +80,8 @@ export async function connectWithApproval<Session> (
   endpoint: ApprovingEndpoint<Session>,
   printerId: string,
   name: string,
-  /** Held explicitly when given (Bluetooth): the dial must not fall back to "auto", which includes the relay. */
-  route?: 'bluetooth'
+  /** Keep the dial on the selected route when both radio and relay are available. */
+  route?: 'bluetooth' | 'cloud'
 ): Promise<Session | null> {
   if (typeof endpoint.connectAs !== 'function') return null
   let sawPending!: (symbols: string) => void

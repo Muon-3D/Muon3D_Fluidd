@@ -13,7 +13,7 @@ import type {
   ManagedIrohRelay,
   PrinterSocket
 } from '@/services/managed-transport'
-import { bluetoothCarrying, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
+import { backgroundBluetoothFor, bluetoothCarrying, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
 import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFileSize, isLongBluetoothUpload, watchBluetoothUpload } from '@/services/muon-ble/upload'
 import { EventBus } from '@/eventBus'
 import { pinnedBluetoothError } from '@/services/muon-ble/refusal'
@@ -463,7 +463,8 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
   // is never tried for it.
   if (!wantsBluetoothFor(printerId) && !cloudRouteOpen(printerId)) throw new Error(NO_CLOUD_ROUTE)
   // An explicit Bluetooth choice is held as the route: "auto" includes the relay, which offline stalls.
-  const route = wantsBluetoothFor(printerId) ? 'bluetooth' as const : undefined
+  // Auto could select the still-live radio again after a cloud switch.
+  const route = wantsBluetoothFor(printerId) ? 'bluetooth' : backgroundBluetoothFor(printerId) ? 'cloud' : undefined
   const printer = await connectWithApproval(endpoint, printerId, 'Muon3D Control', route) ?? await (route ? endpoint.connect(printerId, route) : endpoint.connect(printerId))
   if (link) {
     if (!link.isOpen()) {

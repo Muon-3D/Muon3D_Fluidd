@@ -85,7 +85,7 @@ async function printerWith (page: Page, { owner = true, refuse, bare = false, cl
     if (knob) knob.value = body.value
     return bare ? route.fulfill({ status: 200, json: {} }) : route.fulfill({ json: { knob } })
   })
-  return { posts, switchPosts, reads: () => reads }
+  return { state, posts, switchPosts, reads: () => reads }
 }
 
 /** Edits are staged until Save: save, and wait for the printer to have applied them. */
@@ -206,6 +206,63 @@ test('a refusal shows the printer\'s own words (detail.message) and keeps the va
   await page.getByRole('switch', { name: 'Confirm hotspot changes at the printer' }).click()
   await page.getByTestId('security-save').click()
   await expect(page.getByTestId('security-save-note')).toContainText(message)
+})
+
+test('a remote Save waits for confirmation and redeems the same change before saying Saved', async ({ page, open }) => {
+  const { state } = await printerWith(page, { claimed: true })
+  const instruction = 'Press the knob to confirm this change.'
+  const challengeId = 'security-save-challenge'
+  const change = { kind: 'knob', id: 'plate_clear', value: 'owner' }
+  const requests: unknown[] = []
+  let confirmed = false
+  await page.route('**/server/aux/permissions/apply', route => {
+    requests.push(route.request().postDataJSON())
+    if (requests.length === 1) {
+      const expiresAt = new Date(Date.now() + 120000).toISOString()
+      return route.fulfill({ status: 202, json: { consent_required: true, challenge_id: challengeId, expires_at: expiresAt, instruction } })
+    }
+    if (requests.length === 2 || !confirmed) {
+      return route.fulfill({ status: 409, json: { detail: { code: 'confirmation_pending' } } })
+    }
+    state.knobs.find((knob: { id: string }) => knob.id === change.id).value = change.value
+    return route.fulfill({ status: 200, json: { applied: true } })
+  })
+
+  await open('/settings#security')
+  const select = row(page, change.id).getByRole('combobox')
+  await select.selectOption(change.value)
+  await page.getByTestId('security-save').click()
+  await expect(page.getByTestId('security-confirming')).toContainText(instruction)
+  await expect(page.getByTestId('security-stop-waiting')).toBeVisible()
+  await expect(page.getByTestId('security-save-note')).toHaveCount(0)
+  confirmed = true
+  await expect(page.getByTestId('security-save-note')).toHaveText('Saved.', { timeout: 10000 })
+  expect(requests[0]).toEqual({ changes: [change] })
+  expect(requests.length).toBeGreaterThanOrEqual(3)
+  for (const request of requests.slice(1)) expect(request).toEqual({ changes: [change], challenge_id: challengeId })
+  await expect(page.getByTestId('security-save-bar')).toHaveCount(0)
+  await expect(select).toHaveValue(change.value)
+})
+
+test('a refusal on the printer shows its message and keeps the edit staged', async ({ page, open }) => {
+  await printerWith(page, { claimed: true })
+  const message = 'The person at the printer refused this change.'
+  await page.route('**/server/aux/permissions/apply', route => {
+    if (!route.request().postDataJSON().challenge_id) {
+      return route.fulfill({ status: 202, json: { consent_required: true, challenge_id: 'refused-challenge' } })
+    }
+    return route.fulfill({ status: 403, json: { detail: { code: 'confirmation_refused', message } } })
+  })
+
+  await open('/settings#security')
+  const select = row(page, 'plate_clear').getByRole('combobox')
+  await select.selectOption('owner')
+  await page.getByTestId('security-save').click()
+  await expect(page.getByTestId('security-save-note')).toHaveText(message)
+  await expect(page.getByTestId('security-save-count')).toContainText('1 change not saved')
+  await expect(select).toHaveValue('owner')
+  await page.getByTestId('security-discard').click()
+  await expect(select).toHaveValue('owner_and_shared')
 })
 
 test('a change taken without the setting in the answer is read again from the printer', async ({ page, open }) => {

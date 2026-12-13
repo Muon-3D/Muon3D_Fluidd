@@ -246,3 +246,26 @@ test.describe('another account, or none, changes only the Muon3D route', () => {
     })
   })
 })
+
+test('KAN-10440 the card keeps local and Muon3D icons after connecting over Bluetooth', async ({ page }) => {
+  await page.addInitScript(({ port, id }) => {
+    localStorage.setItem('appInstances', JSON.stringify([{
+      name: 'Boxwood', mdnsHost: 'muon-boxwood-367a.local', apiUrl: `http://localhost:${port}`,
+      socketUrl: `ws://localhost:${port}/websocket`, endpointId: id, active: true
+    }]))
+  }, { port: MOCK_PORT, id: ROUTE_PRINTER.id })
+  await allPrinters(page)
+  const card = page.getByTestId(`printer-tile-cloud:${ROUTE_PRINTER.id}`)
+  const local = card.getByTestId('route-icon-lan')
+  const cloud = card.getByTestId('route-icon-cloud')
+  await expect(local).toBeVisible()
+  await expect(cloud).toBeVisible()
+  await preferBluetooth(page)
+  await expect.poll(() => lastRoute(page)).toBe('ble')
+  await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'ble' })
+  await expect(page).toHaveURL(/\/boxwood-367a(\/|$)/)
+  await goToAllPrinters(page)
+  await expect(card.getByTestId('route-icon-ble')).toHaveAttribute('data-state', 'in-use')
+  await expect(local).toBeVisible()
+  await expect(cloud).toBeVisible()
+})

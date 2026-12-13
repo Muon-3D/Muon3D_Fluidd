@@ -63,6 +63,7 @@
           class="hcard__routes"
           :facts="facts"
           :printer-key="tile.key"
+          :hotspot-route="hotspotRoute"
         />
       </div>
       <div
@@ -89,7 +90,7 @@
     <span
       v-if="secondsLeft !== null"
       :id="descriptionId"
-      class="sr-only"
+      class="d-sr-only"
     >{{ description }}</span>
     <button
       ref="more"
@@ -160,8 +161,10 @@ import { openShare } from '@/services/share/share-intent'
 import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
 import { releaseBluetoothLink, wantsBluetoothFor } from '@/services/muon-ble/link'
-import { liveRouteOf } from '@/mixins/printer-entries'
-import type { ConnMode, ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
+import { liveRouteOf, localRouteOf } from '@/mixins/printer-entries'
+import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
+import { chooseRelay } from '@/services/secure-origin/hosted'
+import { routeInUse, type ConnMode, type ConnRoute, type RowActionKind } from '@/components/connection/connection-rows'
 import type Printers from '@/views/Printers.vue'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileTone } from '@/services/printers-page/model'
@@ -190,6 +193,8 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
   const noAccess = !!entry.cloud && entry.active !== 'local' && status?.error === 'refused'
   const connectionFacts = buildConnectionFacts(entry, { signedIn, status })
   const facts = { ...connectionFacts }
+  // Hosted Control can offer a secure LAN name even without a discovered host.
+  if (!connectionFacts.onThisNetwork && localRouteOf(entry).kind === 'secure') connectionFacts.onThisNetwork = true
   const live = liveRouteOf(entry)
   if (offline) Object.assign(facts, { active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false })
   const menuContext: HomeCardMenuContext = {
@@ -313,6 +318,7 @@ type CardActionHandlers = Pick<Printers,
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
   const entry = tile.entry
+  if (action.routeMode === 'auto') return view.onFoundAction(entry, 'connect-auto')
   if (action.routeMode) return view.preferCardRoute(entry, action.routeMode)
   if (action.connection) {
     const { route, kind } = action.connection
@@ -416,6 +422,18 @@ export default class HomeCard extends Vue {
   }
 
   onPreferRoute (routeMode: ConnMode) {
+    this.setMenu(false)
+    // Reopening a live route drops its socket and, for Bluetooth, hangs up the link.
+    const facts = this.connectionFacts ?? this.facts
+    const live = routeInUse(facts)
+    if (routeMode === live && facts.drop?.route !== routeMode) {
+      const id = this.tile.entry.cloud?.id ?? this.tile.entry.endpointId
+      if (id && facts.sessionMode !== routeMode) {
+        chooseRouteMode(id, routeMode)
+        if (routeMode === 'cloud') chooseRelay(id)
+      }
+      return
+    }
     this.$emit('action', { id: 'connection', routeMode } satisfies HomeCardAction)
   }
 
@@ -463,16 +481,24 @@ export default class HomeCard extends Vue {
     return this.baseDetail + this.percentSuffix
   }
 
+  get hotspotRoute () {
+    return this.tile.state === 'ready' && this.tile.detail.startsWith('Through hotspot') ? this.tile.detail : ''
+  }
+
+  get routeFreeTileDetail () {
+    const detail = this.tile.detail.replace(/(?: · (?:on this network|connected locally|via Bluetooth))+$/, '')
+    return /^(?:Connecting through Muon3D(?:…|\.\.\.)|Available through Muon3D)$/.test(detail) ? '' : detail
+  }
+
   get baseDetail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
-    if (this.offline) return this.tile.detail
-    // The route is the route icons' to say; only the hotspot is told here, as it is not one of the icons.
-    if (this.tile.state === 'ready' && /hotspot/i.test(this.tile.detail)) return `Ready · ${this.tile.detail}`
+    if (this.offline) return this.routeFreeTileDetail
+    if (this.tile.state === 'nearby' && this.facts.bluetoothCarrying) return ''
     // Frame 2.18: where it is, from what the tile and the facts already hold.
     const place = placeLine(this.tile, this.facts)
     if (place) return place
     if (this.tile.state === 'ready') return 'Ready'
-    return this.tile.job?.file || this.tile.detail
+    return this.tile.job?.file || this.routeFreeTileDetail
   }
 
   get sharerPhoto () {
@@ -536,11 +562,19 @@ export default class HomeCard extends Vue {
     background: var(--m3d-surface-2);
   }
 
-  // The still keeps its own 5:4 shape, centred in the box (never stretched), whatever the card's width.
+  // Centre the 5:4 still in the desktop well.
   .hcard__media :deep(.printer-still__img) {
     width: min(100%, 265px);
     height: auto;
     aspect-ratio: 5 / 4;
+  }
+
+  @media (max-width: 599px) {
+    .hcard__media :deep(.printer-still__img) {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
   }
 
   .hcard__timer {
