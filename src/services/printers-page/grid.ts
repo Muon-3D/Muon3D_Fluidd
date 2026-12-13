@@ -34,17 +34,17 @@ export function formatFinishMinutes (seconds: number): string {
   return rest ? `${hours} h ${rest} min` : `${hours} h`
 }
 
-/** "last seen 2 h ago", "last seen 14 min ago", "last seen 3 d ago", or null when unknown. */
-export function formatLastSeen (lastSeenSec: number | null | undefined, nowMs: number = Date.now()): string | null {
+/** "2 h ago", "14 min ago", "3 d ago", or null when last seen is unknown. */
+export function formatLastSeenAge (lastSeenSec: number | null | undefined, nowMs: number = Date.now()): string | null {
   if (!lastSeenSec || lastSeenSec <= 0) return null
   const deltaSec = Math.max(0, Math.floor(nowMs / 1000 - lastSeenSec))
-  if (deltaSec < 60) return 'last seen just now'
+  if (deltaSec < 60) return 'just now'
   const minutes = Math.round(deltaSec / 60)
-  if (minutes < 60) return `last seen ${minutes} min ago`
+  if (minutes < 60) return `${minutes} min ago`
   const hours = Math.round(minutes / 60)
-  if (hours < 48) return `last seen ${hours} h ago`
+  if (hours < 48) return `${hours} h ago`
   const days = Math.round(hours / 24)
-  return `last seen ${days} d ago`
+  return `${days} d ago`
 }
 
 /** Whether a tile falls into the "needs attention" bucket (paused, error, or locked). */
@@ -156,8 +156,8 @@ export function cardStatePill (tile: PrinterTile, nowMs: number = Date.now()): {
     case 'error': return { label: 'Needs attention', tone: 'err' }
     case 'locked': return { label: 'Needs attention', tone: 'warn' }
     case 'offline': {
-      const seen = formatLastSeen(tile.entry.cloud?.last_seen, nowMs)
-      return { label: seen ? `Offline · ${seen}` : 'Offline', tone: 'off' }
+      const age = formatLastSeenAge(tile.entry.cloud?.last_seen, nowMs)
+      return { label: age ? `Offline · last seen ${age}` : 'Offline', tone: 'off' }
     }
     case 'unreachable': return { label: tile.stalled ? 'Not reachable' : 'Offline', tone: 'off' }
     default: return { label: tile.label, tone: tile.tone }
@@ -170,8 +170,8 @@ export function cardStatePill (tile: PrinterTile, nowMs: number = Date.now()): {
  * heard of the printer, not when it answered, so it is never used here.
  */
 export function unreachablePill (tile: PrinterTile, reportedAtMs?: number | null, nowMs: number = Date.now()): { label: string, tone: TileTone } {
-  const seen = reportedAtMs ? formatLastSeen(reportedAtMs / 1000, nowMs) : null
-  return { label: seen ? `Offline · ${seen}` : 'Not reachable', tone: 'off' }
+  const age = reportedAtMs ? formatLastSeenAge(reportedAtMs / 1000, nowMs) : null
+  return { label: age ? `Offline · last seen ${age}` : 'Not reachable', tone: 'off' }
 }
 
 /** Finish-clock ring readout when a print's time remaining is known. */

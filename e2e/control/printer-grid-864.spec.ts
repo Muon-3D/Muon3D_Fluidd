@@ -145,7 +145,8 @@ test.describe('printer grid (I-864 / KAN-9179)', () => {
 
       // Offline card inside a bench dims its still to 35% and shows last seen.
       const pine = workshop.getByTestId('printer-tile-cloud:p-pine')
-      await expect(pine.getByTestId('card-state-pill')).toContainText('Offline · last seen 2 h ago')
+      await expect(pine.getByTestId('card-state-pill')).toHaveText('Offline')
+      await expect(pine.getByTestId('card-detail')).toHaveText('Last seen 2 h ago')
       await expect(pine.locator('.printer-still--offline')).toHaveCSS('opacity', '0.35')
 
       // No signed-out ghost card when signed in.
@@ -179,6 +180,27 @@ test.describe('printer grid (I-864 / KAN-9179)', () => {
       await openPrinters(page, '/?view=grid')
       await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.printers__grid--card').first()).toBeVisible()
+    })
+
+    test('KAN-10452 shows Offline once and puts last seen and the last file in the card detail', async ({ page }) => {
+      await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false, 2 * 3600)])
+      await openPrinters(page)
+
+      const pine = page.getByTestId('offline').getByTestId('printer-tile-cloud:p-pine')
+      await expect(pine.getByTestId('card-detail')).toHaveText('Last seen 2 h ago')
+
+      // The status cache keeps the printer's last reported filename after it goes offline.
+      await page.evaluate(async () => {
+        const { cloudState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/state.ts' as string)
+        cloudState.status = {
+          ...cloudState.status,
+          'p-pine': { reachable: false, error: 'offline', filename: 'prints/2026/Cable_clips.gcode', updatedAt: Date.now() }
+        }
+      })
+
+      await expect(pine.getByTestId('card-state-pill')).toHaveText('Offline')
+      await expect(pine.getByTestId('card-detail')).toHaveText('Last seen 2 h ago · Cable_clips')
+      await expect(pine.getByText('Offline', { exact: true })).toHaveCount(1)
     })
 
     test('captures desktop and phone screenshots in dark and light themes', async ({ page }, info) => {

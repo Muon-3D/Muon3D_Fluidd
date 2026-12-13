@@ -64,6 +64,7 @@
           :facts="facts"
           :printer-key="tile.key"
           :hotspot-route="hotspotRoute"
+          :hide-offline-label="offline"
         />
       </div>
       <div
@@ -167,8 +168,8 @@ import { chooseRelay } from '@/services/secure-origin/hosted'
 import { routeInUse, type ConnMode, type ConnRoute, type RowActionKind } from '@/components/connection/connection-rows'
 import type Printers from '@/views/Printers.vue'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
-import type { PrinterTile, TileTone } from '@/services/printers-page/model'
-import { cardStatePill, unreachablePill } from '@/services/printers-page/grid'
+import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
+import { cardStatePill, formatLastSeenAge, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
@@ -222,6 +223,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     newlyFound,
     offline,
     noAccess,
+    lastFile: jobName(tile.job?.file || status?.filename || entry.lan?.health?.status?.filename || null),
     path: homeCardPath(entry),
     reportedAt: entry.active ? undefined : (status?.reachable ? status : entry.lan?.health?.status)?.updatedAt
   }
@@ -396,6 +398,7 @@ export default class HomeCard extends Vue {
   @Prop({ type: Boolean }) readonly newlyFound!: boolean
   @Prop({ type: Boolean }) readonly offline!: boolean
   @Prop({ type: Boolean }) readonly noAccess!: boolean
+  @Prop({ type: String }) readonly lastFile?: string | null
   @Prop({ type: Number }) readonly reportedAt?: number
 
   readonly descriptionId = `home-card-time-${++nextDescriptionId}`
@@ -465,8 +468,8 @@ export default class HomeCard extends Vue {
   get pill (): { label: string, tone: TileTone } {
     if (this.noAccess) return { label: 'No access', tone: 'warn' }
     if (this.busy) return { label: 'Connecting', tone: 'run' }
+    if (this.offline) return { label: 'Offline', tone: 'off' }
     if (this.tile.state === 'unreachable') return unreachablePill(this.tile, this.reportedAt)
-    if (this.offline && this.tile.state !== 'offline') return cardStatePill({ ...this.tile, state: 'offline' })
     return cardStatePill(this.tile)
   }
 
@@ -492,7 +495,13 @@ export default class HomeCard extends Vue {
 
   get baseDetail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
-    if (this.offline) return this.routeFreeTileDetail
+    if (this.offline) {
+      const age = formatLastSeenAge(this.tile.entry.cloud?.last_seen)
+      const lastSeen = age ? `Last seen ${age}` : null
+      const detail = [lastSeen, this.lastFile].filter(Boolean).join(' · ')
+      const fallback = this.routeFreeTileDetail
+      return detail || (fallback === 'Offline' ? '' : fallback)
+    }
     if (this.tile.state === 'nearby' && this.facts.bluetoothCarrying) return ''
     // Frame 2.18: where it is, from what the tile and the facts already hold.
     const place = placeLine(this.tile, this.facts)

@@ -190,11 +190,11 @@ describe('home card Details and Share', () => {
   })
 })
 
-describe('home card detail line while printing', () => {
+describe('home card detail line', () => {
   const job = (over: Record<string, unknown>) => ({ file: 'Cable_clips.gcode', progress: 42, secondsLeft: null, layer: null, layers: null, nozzle: null, bed: null, ...over })
-  const detail = (state: TileState, jobOver: Record<string, unknown> | null) => {
-    const printer = { ...tile(state), job: jobOver ? job(jobOver) : null } as PrinterTile
-    return mountCard(printer).find('[data-tid="card-detail"]').text()
+  const detail = (state: TileState, jobOver: Record<string, unknown> | null, fallback = '') => {
+    const printer = { ...tile(state), detail: fallback, job: jobOver ? job(jobOver) : null } as PrinterTile
+    return mountCard(printer, state === 'offline').find('[data-tid="card-detail"]').text()
   }
 
   it('shows the percent when a print has a percent but no time left', () => {
@@ -206,6 +206,12 @@ describe('home card detail line while printing', () => {
   it('leaves the percent to the timer pill when the time left is known, and says nothing when not printing', () => {
     expect(detail('printing', { secondsLeft: 600 })).not.toContain('%')
     expect(detail('ready', {})).not.toContain('%')
+  })
+
+  it('omits a repeated offline label when last seen and file are unknown', () => {
+    expect(detail('offline', null, 'Offline')).toBe('')
+    expect(detail('offline', null, 'Offline · on this network')).toBe('')
+    expect(detail('offline', null, 'Not found on this network')).toBe('Not found on this network')
   })
 })
 
