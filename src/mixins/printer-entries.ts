@@ -43,7 +43,7 @@ import { scanForPrinters, scanState } from '@/services/scan'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { bleRetryState, retryBluetooth } from '@/services/muon-ble/retry'
 import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
-import { beginOpen, chooseRouteMode, endOpen, routeMode, type Route } from '@/services/muon-cloud/route-choice'
+import { beginOpen, chooseRouteMode, endOpen, routeMode, type Route, type RouteMode } from '@/services/muon-cloud/route-choice'
 import { routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route-menu'
 import type { BleDevice } from '@/services/muon-ble/webBluetooth'
 import { besideAddrs, connectInPlace, localFailure, ownPageUrl, LOCAL_ACCESS_BLOCKED, NOT_ON_YOUR_NETWORK, REBINDING_FIX, REBINDING_LINE, type InPlaceResult, type LocalFailure } from '@/services/muon-cloud/connect-in-place'
@@ -188,13 +188,13 @@ let runCounter = 0
  * records no choice, so nothing becomes held and later plain Connects behave as
  * before (#370).
  */
-async function openManagedRoute (e: DirectoryEntry, route?: 'relay' | BleDevice, auto = false): Promise<boolean> {
+async function openManagedRoute (e: DirectoryEntry, route?: 'relay' | BleDevice, auto = false, hold = !auto): Promise<boolean> {
   // A printer off the account has no Muon3D route, but Bluetooth reaches it as anyone's (KAN-2487).
   const id = idOf(e)
   if (!id || (!e.cloud && (!route || route === 'relay'))) return false
   if (auto && routeMode(id) !== 'auto') return false
   if (!route || route === 'relay') {
-    if (route === 'relay' && !auto) chooseRelay(id)
+    if (route === 'relay' && hold) chooseRelay(id)
     stopUsingBluetoothFor(id)
   } else {
     useBluetoothFor(id, route)
@@ -283,6 +283,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   /** A found tile on an https page, waiting for sign-in to open through the account. */
   pendingOpen: DirectoryEntry | null = null
   busyKey: string | null = null
+  openingRoute: Route | null = null
+  pairingCardKey: string | null = null
   /**
    * The row a local connect is on from the click to its end. The secure-name probe, the by-address try and the
    * routes after them are separate runs, and the row dropped its spinner between them (KAN-6743).
@@ -541,6 +543,28 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         return this.connectOverBluetooth(e)
       case 'connect-bluetooth':
         return this.connectOverBluetooth(e)
+      case 'connect-lan-once': return this.connectLocal(e, false, true, false)
+      case 'connect-cloud-once': return this.connectCloud(e, 'relay', false, false)
+      case 'connect-ble-once': return this.connectOverBluetooth(e, undefined, false, false)
+      case 'pair-ble-once': {
+        if (this.pairingCardKey) return
+        this.pairingCardKey = e.key
+        // The chooser updates the nearby record in place. Compare the selection with the original identity.
+        const expected = e.nearby && { ...e.nearby }
+        let device: NearbyPrinter | null
+        try {
+          device = await lookNearby()
+        } finally {
+          this.pairingCardKey = null
+        }
+        if (!device) return
+        const id = idOf(e)
+        if (!(id ? isPrinter(device, id) : expected && device.endpointId && isPrinter(expected, device.endpointId))) {
+          this.notice = `That device isn't ${e.name}. Choose ${e.name} in the Bluetooth list.`
+          return
+        }
+        return this.connectOverBluetooth(e, device, false, false)
+      }
       case 'connect': return this.openFoundEntry(e)
       case 'pair-bluetooth': return this.pairNearby(e, true)
       case 'link': return this.link(e)
@@ -548,6 +572,20 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       case 'access': return this.openAccess(e)
       case 'ask': return this.askForAccess(e)
     }
+  }
+
+  preferCardRoute (e: DirectoryEntry, mode: RouteMode) {
+    const id = idOf(e)
+    if (!id) return
+    chooseRouteMode(id, mode)
+    if (mode === 'auto') {
+      clearRelayChoice(id)
+      return
+    }
+    if (liveRouteOf(e) === mode) return
+    if (mode === 'lan') return this.connectLocal(e)
+    if (mode === 'cloud') return this.connectCloud(e, 'relay')
+    return this.connectOverBluetooth(e)
   }
 
   // -- opening ---------------------------------------------------------------
@@ -562,7 +600,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    * Muon3D. It takes over from an open already in flight (activateCloudPrinter
    * supersedes the earlier dial) instead of hitting the busy guard.
    */
-  async run (key: string, work: () => Promise<boolean>, supersede = false) {
+  async run (key: string, work: () => Promise<boolean>, supersede = false, route: Route | null = null) {
     if (this.busyKey && !supersede) {
       // KAN-1279: this used to return without a word, so a row whose earlier
       // open never settled looked dead: no spinner change, nothing logged.
@@ -573,6 +611,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const mine = ++runCounter
     noteOpenStarted()
     this.busyKey = key
+    this.openingRoute = route
     beginOpen()
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
@@ -596,7 +635,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       endOpen()
       clearTimeout(timer)
       // A run that was taken over leaves the row to the run that took over.
-      if (mine === runCounter) this.busyKey = null
+      if (mine === runCounter) {
+        this.busyKey = null
+        this.openingRoute = null
+      }
     }
   }
 
@@ -611,6 +653,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     ++runCounter
     noteOpenStarted()
     this.busyKey = null
+    this.openingRoute = null
   }
 
   /** Opens any printer the way its group does: the account's, a saved one, or one found here. */
@@ -626,7 +669,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    * link and the connect. A printer that refuses this browser as a stranger
    * goes straight into pairing, and the connect continues once paired.
    */
-  async connectOverBluetooth (e: DirectoryEntry, chosen?: NearbyPrinter, auto = false): Promise<boolean | undefined> {
+  async connectOverBluetooth (e: DirectoryEntry, chosen?: NearbyPrinter, auto = false, hold?: boolean): Promise<boolean | undefined> {
     const id = idOf(e)
     if (!id) {
       if (auto || !e.nearby) return
@@ -637,7 +680,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         this.notice = `That device isn't ${e.name}. Choose ${e.name} in the Bluetooth list.`
         return
       }
-      return this.connectOverBluetooth({ ...e, endpointId: picked.endpointId }, picked)
+      return this.connectOverBluetooth({ ...e, endpointId: picked.endpointId }, picked, auto, hold)
     }
     let heard = chosen ?? e.nearby ?? await permittedPrinterFor(id).catch(() => null)
     if (!heard) {
@@ -654,7 +697,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     if (!cloudState.printers.some(p => p.id === id)) rememberBluetoothOnly(id, heard.display || heard.localName || e.name)
     retryBluetooth(id)
-    const opened = await this.connectCloud(e, heard.device, auto)
+    const opened = await (hold === undefined
+      ? this.connectCloud(e, heard.device, auto)
+      : this.connectCloud(e, heard.device, auto, hold))
     if (activationState.pairing === id) {
       // The printer would not hold this browser for Accept or Reject: the code is the way in, so the wait's outcome goes.
       activationState.approval = null
@@ -692,7 +737,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       dropCloudConnection(id)
       await activateCloudPrinter(id)
       return true
-    }, true)
+    }, true, 'ble')
     if (activationState.pairing === id) await startPairing(id)
   }
 
@@ -724,7 +769,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
           if (!result.ok && result.why === 'stale') wentStale = true
           return result.ok
-        })
+        }, false, 'lan')
         // Another open or a Remove came during the probe: nothing more from this one.
         if (wentStale) return false
         if (routeMode(id) !== 'auto') return false
@@ -821,11 +866,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    * Bluetooth choice no longer waits on the service for this printer, and a
    * connection already open is dropped so this dial uses the chosen route.
    */
-  connectCloud (e: DirectoryEntry, route?: 'relay' | BleDevice, auto = false) {
+  connectCloud (e: DirectoryEntry, route?: 'relay' | BleDevice, auto = false, hold = !auto) {
     const id = idOf(e)
     if (!id || (!e.cloud && (!route || route === 'relay'))) return
-    if (route && !auto) chooseRouteMode(id, route === 'relay' ? 'cloud' : 'ble')
-    return Promise.resolve(this.run(e.key, () => openManagedRoute(e, route, auto), !!route)).then(opened => {
+    if (route && hold) chooseRouteMode(id, route === 'relay' ? 'cloud' : 'ble')
+    return Promise.resolve(this.run(e.key, () => openManagedRoute(e, route, auto, hold), !!route, route && route !== 'relay' ? 'ble' : 'cloud')).then(opened => {
       // A picked route is held: no other is tried, and the person is told and offered the rest.
       if (opened === false && route && !auto) {
         this.failRoute(e, route === 'relay' ? 'cloud' : 'bluetooth',
@@ -877,7 +922,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         stopUsingBluetoothFor(id)
       }
       return direct.ok
-    })
+    }, false, 'lan')
     if (this.notice === LNA_PREPROMPT) this.notice = null
     return direct
   }
@@ -890,7 +935,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    * it stays held, says so and offers the other routes as buttons. Not picked (a plain click on a found printer) it is
    * Auto: this network, then Muon3D, then Bluetooth, then the question about muon3d.local.
    */
-  async connectLocalFromHostedPage (e: DirectoryEntry, route: LocalRoute, picked = true): Promise<boolean | undefined> {
+  async connectLocalFromHostedPage (e: DirectoryEntry, route: LocalRoute, picked = true, hold = picked): Promise<boolean | undefined> {
     this.holdKey = e.key
     try {
       const id = e.cloud?.id ?? e.endpointId
@@ -898,7 +943,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       let wentStale = false
       // Busy: run says "Still opening" itself, and that stays the answer.
       const busy = !!this.busyKey
-      if (picked && id && !busy) chooseRouteMode(id, 'lan')
+      if (hold && id && !busy) chooseRouteMode(id, 'lan')
       if (route.kind === 'secure') {
         await this.run(e.key, async () => {
           const generation = currentOpenGeneration()
@@ -909,7 +954,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
             stopUsingBluetoothFor(id)
           }
           return result.ok
-        })
+        }, false, 'lan')
         if (wentStale) return
         if (result.ok) return true
       }
@@ -966,7 +1011,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         if (routeMode(id) === 'auto') stopUsingBluetoothFor(id)
       }
       return result.ok
-    })
+    }, false, 'lan')
     if (ran === undefined || result.ok) return ran
     // The secure name did not answer. With a live session still up (the probe fails before anything is torn down)
     // it stays as it is; with none, Muon3D then Bluetooth carry it, as an automatic open does.
@@ -976,11 +1021,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     return false
   }
 
-  connectLocal (e: DirectoryEntry, auto = false, picked = true) {
+  connectLocal (e: DirectoryEntry, auto = false, picked = true, hold = picked) {
     if (auto && routeMode(idOf(e)) !== 'auto') return false
     // An automatic move never opens a tab or leaves the page: only a person's Connect locally does.
     if (!auto && mayTrySecureName()) {
-      return this.connectLocalFromHostedPage(e, this.localRouteFor(e), picked)
+      return this.connectLocalFromHostedPage(e, this.localRouteFor(e), picked, hold)
     }
     // An automatic move on the hosted page can't dial a plain local address (the browser blocks it). Where the
     // printer's secure name is reachable it is opened in place, from Muon3D or from nothing: never through Muon3D,
@@ -999,7 +1044,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       return
     }
     const id = e.cloud?.id ?? e.endpointId
-    if (id && !auto) chooseRouteMode(id, 'lan')
+    if (id && !auto && hold) chooseRouteMode(id, 'lan')
     return this.run(e.key, async () => {
       if (e.endpointId && !auto) {
         stopUsingBluetoothFor(e.endpointId)
@@ -1013,7 +1058,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         return true
       }
       return auto && (!id || routeMode(id) === 'auto') ? openManagedRoute(e, undefined, true) : false
-    }, true)
+    }, true, 'lan')
   }
 
   openLocalEntry (e: DirectoryEntry) {

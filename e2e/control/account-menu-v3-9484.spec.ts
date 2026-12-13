@@ -15,6 +15,16 @@ async function visit (page: Page, path = '/') {
   await ready(page)
 }
 
+// A popup's first document belongs to the new tab. Route it on the context
+// before activation so the page event never waits on a live external site.
+async function expectNewTab (page: Page, url: string, activate: () => Promise<void>) {
+  await page.context().route(url, route => route.fulfill({ contentType: 'text/html', body: '<title>Menu destination</title>' }))
+  const [tab] = await Promise.all([page.context().waitForEvent('page'), activate()])
+  await expect(tab).toHaveURL(url)
+  await expect(tab).toHaveTitle('Menu destination')
+  await tab.close()
+}
+
 test.describe('2.8 the more menu, signed out', () => {
   test('opens the sign-in card, Theme and the three groups', async ({ page }) => {
     await visit(page)
@@ -109,19 +119,22 @@ test.describe('2.8 the more menu, signed out', () => {
   })
 
   for (const how of ['click', 'Enter'] as const) {
-    for (const [tid, label] of [['menu-help', 'Help centre'], ['menu-library', 'Library']] as const) {
+    for (const [tid, label, url] of [
+      ['menu-help', 'Help centre', 'https://muon3d.com/docs'],
+      ['menu-library', 'Library', 'https://library.muon3d.com/']
+    ] as const) {
       test(`${label} opens a new tab and closes the menu (${how})`, async ({ page }) => {
         await visit(page)
         await visible(page, 'topbar-more').click()
         const menu = page.getByTestId('signed-out-menu')
         await expect(menu).toBeVisible()
-        const popup = page.context().waitForEvent('page')
-        if (how === 'click') await page.getByTestId(tid).click()
-        else {
-          await page.getByTestId(tid).focus()
-          await page.keyboard.press('Enter')
-        }
-        await (await popup).close()
+        await expectNewTab(page, url, async () => {
+          if (how === 'click') await page.getByTestId(tid).click()
+          else {
+            await page.getByTestId(tid).focus()
+            await page.keyboard.press('Enter')
+          }
+        })
         await expect(menu).toBeHidden()
       })
     }
@@ -187,9 +200,7 @@ test.describe('2.9 the avatar menu, signed in', () => {
 
   test('Manage your MUON3D account opens a new tab and closes the menu', async ({ page }) => {
     await openMenu(page)
-    const popup = page.context().waitForEvent('page')
-    await page.getByTestId('account-open').click()
-    await (await popup).close()
+    await expectNewTab(page, 'https://accounts.muon3d.com/account', () => page.getByTestId('account-open').click())
     await expect(page.getByTestId('account-card')).toBeHidden()
   })
 

@@ -3,6 +3,7 @@ import type { AppDirectory, AppFileWithMeta, FileBrowserEntry, FilesState, RootP
 import type { RootState } from '../types'
 import type { HistoryItem } from '../history/types'
 import { SupportedImageFormats, SupportedMarkdownFormats, SupportedVideoFormats } from '@/globals'
+import { fileExtension } from '@/util/format-as-file'
 
 export const getters: GetterTree<FilesState, RootState> = {
   /**
@@ -55,14 +56,16 @@ export const getters: GetterTree<FilesState, RootState> = {
           ...file,
           type: 'file',
           name: file.filename,
-          extension: file.filename.split('.').pop() || '',
+          extension: fileExtension(file.filename),
           path: pathNoRoot,
           modified: new Date(file.modified).getTime(),
           history
         }
 
         if (timelapseThumbnailFiles && item.extension !== 'jpg') {
-          const expectedThumbnailFile = `${item.filename.slice(0, -(item.extension.length + 1))}.jpg`
+          const dot = item.filename.lastIndexOf('.')
+          const thumbnailStem = dot === -1 ? item.filename : item.filename.slice(0, dot)
+          const expectedThumbnailFile = `${thumbnailStem}.jpg`
 
           if (timelapseThumbnailFiles.has(expectedThumbnailFile)) {
             item.thumbnails = [
@@ -183,7 +186,7 @@ export const getters: GetterTree<FilesState, RootState> = {
         ...file,
         type: 'file',
         name: file.filename,
-        extension: file.filename.split('.').pop() || '',
+        extension: fileExtension(file.filename),
         path: pathNoRoot,
         modified: new Date(file.modified).getDate(),
         history
