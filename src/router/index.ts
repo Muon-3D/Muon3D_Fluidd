@@ -396,10 +396,6 @@ const routes: Array<RouteConfig> = [
     }
   },
   {
-    path: '/printers',
-    redirect: '/'
-  },
-  {
     // The fleet is the Printers page now.
     path: '/fleet',
     redirect: '/'

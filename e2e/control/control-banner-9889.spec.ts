@@ -1,8 +1,9 @@
 /**
  * KAN-9889 (with 9888): the hanging contours sit under the bar, edge to edge and in the flow. The page shows
- * the still first and fetches the live scene when idle. KAN-10434 removes the banner from printer Overview.
+ * the still first and fetches the live scene when idle. KAN-10434 removes the banner from printer-framed pages.
  */
 import type { Page } from '@playwright/test'
+import { PRINTER_PAGE_PATHS } from '../../src/router/printerPagePaths'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 import { chooseTheme } from './choose-theme'
@@ -32,9 +33,8 @@ async function sitsUnderTheBar (page: Page) {
 
 test.describe('pages with the banner', () => {
   test('All printers', async ({ page }) => {
-    await page.goto('/printers')
+    await page.goto('/')
     await ready(page)
-    await expect(page).toHaveURL(/\/$/)
     await expect(page.locator('.printers')).toBeVisible()
     await sitsUnderTheBar(page)
     await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
@@ -45,14 +45,6 @@ test.describe('pages with the banner', () => {
     await ready(page)
     await sitsUnderTheBar(page)
   })
-
-  for (const path of ['/console', '/jobs', '/settings', '/control']) {
-    test(`hosted printer page: ${path}`, async ({ page, open }) => {
-      await usePrinter(page, PRESETS.idleHomed())
-      await open(path)
-      await sitsUnderTheBar(page)
-    })
-  }
 
   test('it never covers a control: the first control under it can be clicked', async ({ page }) => {
     await page.goto('/')
@@ -115,6 +107,15 @@ test.describe('the banner is left out where it does not belong', () => {
     await expect(page.getByTestId('overview-page')).toBeVisible()
     await expect(banner(page)).toHaveCount(0)
   })
+
+  for (const path of [...PRINTER_PAGE_PATHS, '/print', '/library/example', '/settings/macros/0']) {
+    test(`no banner on hosted ${PRINTER}${path}`, async ({ page, open }) => {
+      await usePrinter(page, PRESETS.idleHomed())
+      await open(`${PRINTER}${path}`)
+      await expect(page).toHaveURL(`${PRINTER}${path}`)
+      await expect(banner(page)).toHaveCount(0)
+    })
+  }
 
   for (const path of ['/sign-in', '/setup']) {
     test(`not on ${path}`, async ({ page }) => {
