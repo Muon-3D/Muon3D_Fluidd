@@ -342,8 +342,6 @@ app:
       mjpegstream: بث MJPEG
       video: IP الكامير
     label:
-      all_off: ايقاف الكل
-      all_on: تشغيل الكل
       camera_flip_x: عكس افقي
       camera_flip_y: عكس عمودي
       camera_stream_type: نوع البث

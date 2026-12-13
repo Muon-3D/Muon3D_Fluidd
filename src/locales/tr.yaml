@@ -585,8 +585,6 @@ app:
       '270': 270°
       none: Hiçbiri
     label:
-      all_off: Hepsi Kapalı
-      all_on: Hepsi Açık
       aspect_ratio: En Boy Oranı
       aspect_ratio_format: '[genişlik : yükseklik]'
       auto_edit_extensions: Otomatik düzenleme modunda açılacak uzantılar

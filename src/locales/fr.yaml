@@ -556,8 +556,6 @@ app:
       hlsstream: Flux HLS
       webrtc_mediamtx: WebRTC (MediaMTX)
     label:
-      all_off: Tout éteindre
-      all_on: Tout allumer
       camera_flip_x: Retourner horizontalement
       camera_flip_y: Retourner verticalement
       camera_stream_type: Type de flux

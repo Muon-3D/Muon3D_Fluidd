@@ -520,8 +520,6 @@ app:
       iframe: HTTP pagina
       webrtc_camera_streamer: WebRTC (camera-streamer)
     label:
-      all_off: Alles uit
-      all_on: Alles aan
       camera_flip_x: Flip horizontaal
       camera_flip_y: Flip vertikaal
       camera_stream_type: Stream type

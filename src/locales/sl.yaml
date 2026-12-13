@@ -556,8 +556,6 @@ app:
       '270': 270°
       none: Brez
     label:
-      all_off: Izklopi vse
-      all_on: Vklopi vse
       aspect_ratio: Razmerje
       aspect_ratio_format: '[širina : višina]'
       auto_edit_extensions: Razširitve naj se samodejno odprejo v urejevalnem načinu

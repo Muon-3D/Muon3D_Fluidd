@@ -33,7 +33,6 @@ const Timelapse = () => import('@/views/Timelapse.vue')
 const Configure = () => import('@/views/Configure.vue')
 const Settings = () => import('@/views/Settings.vue')
 const PrinterConnection = () => import('@/views/PrinterConnection.vue')
-const MacroCategorySettings = () => import('@/components/settings/macros/MacroCategorySettings.vue')
 const Camera = () => import('@/components/foreign/CameraRoute.vue')
 const NotFound = () => import('@/views/NotFound.vue')
 const Login = () => import('@/views/Login.vue')
@@ -247,14 +246,7 @@ const printerRoutes: Array<RouteConfig> = [
     path: `${P}/settings`,
     name: 'Settings',
     component: Settings,
-    ...defaultRouteConfig,
-    children: [
-      {
-        path: 'macros/:categoryId',
-        name: 'Macros',
-        component: MacroCategorySettings
-      }
-    ]
+    ...defaultRouteConfig
   },
   {
     // Settings > Printers > name > Connection (KAN-9362): flat and printer-scoped, like Wi-Fi and System.
@@ -282,9 +274,9 @@ const printerRoutes: Array<RouteConfig> = [
  * shortcut): the same page of the printer Fluidd is on, or Printers when it
  * is on none.
  */
-const toPrinterPage = (to: Route) => {
+const toPrinterPage = ({ path, query, hash }: Pick<Route, 'path' | 'query' | 'hash'>) => {
   const slug = activeSlugNow()
-  return slug ? { path: `/${slug}${to.path}`, query: to.query, hash: to.hash } : '/'
+  return slug ? { path: `/${slug}${path}`, query, hash } : '/'
 }
 
 /**
@@ -304,7 +296,6 @@ const toLibraryOfActivePrinter: NavigationGuard = (to, from, next) => {
 // exports without one; the Library is the account's).
 const LEGACY_PRINTER_PAGES = [
   ...PRINTER_PAGE_PATHS.filter(path => !['/slice', '/camera', '/library', '/account'].includes(path)),
-  '/settings/macros/:categoryId',
   '/camera',
   '/camera/:cameraId'
 ]
@@ -629,6 +620,10 @@ const routes: Array<RouteConfig> = [
       next(false)
       window.location.replace((to.path === '/slicer' ? '/slicer/' : to.path) + to.fullPath.slice(to.path.length).split('#')[0])
     }
+  },
+  {
+    path: '/settings/macros/:id',
+    redirect: to => toPrinterPage({ path: '/settings', query: to.query, hash: '#macros' })
   },
   ...LEGACY_PRINTER_PAGES.map(path => ({ path, redirect: toPrinterPage })),
   ...printerRoutes,
