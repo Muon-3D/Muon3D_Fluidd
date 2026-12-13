@@ -3,16 +3,16 @@ import type { Change } from './staging'
 
 /**
  * Save (KAN-9231, the MuonOS contract of KAN-9311). A remote change applies
- * nothing until someone confirms on the printer's own screen: the printer
+ * nothing until Control redeems a confirmation from the printer's screen: it
  * answers 202 `{consent_required, challenge_id, expires_at, instruction}`
  * (through Moonraker it may be a 200 `{result: {consent_required, ...}}`).
  * Control then sends the same body plus `challenge_id` about every 2 s:
- *   409 not pressed yet (so does 429), keep waiting · 200 applied · 403 refused at the
- *   panel · 410 or 404 the request ran out.
+ *   409 pending or 429 keep waiting · 200 applied · 409 mismatch or 403 refused
+ *   · 410 or 404 the request ran out.
  * `POST <permissions>/apply {changes:[{kind,id,value}]}` takes every change of
  * one Save under one challenge; a printer without it (404) is sent the
  * per-change routes instead. A plain 200 with no consent fields is saved
- * at once: that is a printer that has not got the panel step yet.
+ * at once, including Wi-Fi and hotspot-only batches on an Open printer.
  */
 export interface Reply { status: number, data: unknown }
 export type Post = (path: string, body: Record<string, unknown>) => Promise<Reply>
@@ -30,12 +30,19 @@ export interface ApplyResult {
   stopped: boolean;
 }
 
+export interface ConfirmationInfo {
+  instruction?: string;
+  deadline: number;
+  index: number;
+  total: number;
+}
+
 export interface ApplyOptions {
   post: Post;
   managed: boolean;
   changes: Change[];
   /** The printer is asking on its screen: show "confirm on the printer". */
-  onAsk?: () => void;
+  onAsk?: (info: ConfirmationInfo) => void;
   /** Said by the person: stop waiting. */
   cancelled?: () => boolean;
   /** The printer's wording for a change, for a refusal. */
@@ -59,28 +66,56 @@ export function consentOf (reply: Reply): { challengeId: string } | null {
   return { challengeId: typeof id === 'string' || typeof id === 'number' ? String(id) : '' }
 }
 
+const DEFAULT_WAIT_MS = 125000
+const MIN_EXPIRY_OFFSET_MS = 10000
+const MAX_WAIT_MS = 180000
+const EXPIRY_GRACE_MS = 5000
+
+function confirmationDeadline (expiresAt: unknown, now: number, waitMs: number): number {
+  const expiryMs = typeof expiresAt === 'number' ? expiresAt * 1000 : Date.parse(typeof expiresAt === 'string' ? expiresAt : '')
+  // The expiry comes from the printer's wall clock, which can differ from the browser's.
+  if (expiryMs >= now + MIN_EXPIRY_OFFSET_MS && expiryMs <= now + MAX_WAIT_MS) {
+    return Math.min(expiryMs + EXPIRY_GRACE_MS, now + MAX_WAIT_MS)
+  }
+  return now + waitMs
+}
+
+function firstRefusalMessage (data: Record<string, unknown>): string {
+  const { code, message } = refusal(data)
+  if (code === 'confirmations_waiting') return "Another confirmation is already waiting on the printer's screen. Answer it there, then Save again."
+  if (code === 'confirmation_unavailable') return "The printer can't ask for a confirmation right now. Try again in a moment."
+  return message
+}
+
 const wire = (c: Change) => ({ kind: c.kind, id: c.id, value: c.value })
 
 /** One request that may ask on the panel: sends it, and waits out the challenge. */
-async function runOne (path: string, body: Record<string, unknown>, o: Required<Pick<ApplyOptions, 'post' | 'pollMs' | 'waitMs' | 'sleep' | 'now'>> & Pick<ApplyOptions, 'onAsk' | 'cancelled'>): Promise<ApplyOutcome | { kind: 'missing' }> {
+async function runOne (path: string, body: Record<string, unknown>, o: Required<Pick<ApplyOptions, 'post' | 'pollMs' | 'waitMs' | 'sleep' | 'now'>> & Pick<ApplyOptions, 'onAsk' | 'cancelled'>, index: number, total: number): Promise<ApplyOutcome | { kind: 'missing' }> {
   let reply = await o.post(path, body)
-  // No such route (or not for this method): a printer without the batch, or one that answers 403/405 for it.
+  // This route or method is missing. The caller can fall back if this was a batch.
   if (reply.status === 404 || reply.status === 405) return { kind: 'missing' }
   const ask = consentOf(reply)
   if (ask && !ask.challengeId) return { kind: 'refused', message: 'The printer asked to confirm but did not say how. Nothing changed.' }
   if (!ask) {
     if (reply.status >= 200 && reply.status < 300) return { kind: 'saved' }
-    return { kind: 'refused', message: refusal(unwrap(reply.data)).message }
+    return { kind: 'refused', message: firstRefusalMessage(unwrap(reply.data)) }
   }
-  o.onAsk?.()
-  const until = o.now() + o.waitMs
-  while (o.now() < until) {
-    await o.sleep(o.pollMs)
+  const { expires_at: expiresAt, instruction: rawInstruction } = unwrap(reply.data)
+  const instruction = typeof rawInstruction === 'string' ? rawInstruction.trim().slice(0, 200) || undefined : undefined
+  const deadline = confirmationDeadline(expiresAt, o.now(), o.waitMs)
+  o.onAsk?.({ instruction, deadline, index, total })
+  while (o.now() < deadline) {
+    await o.sleep(Math.min(o.pollMs, Math.max(0, deadline - o.now())))
     if (o.cancelled?.()) return { kind: 'stopped' }
+    if (o.now() >= deadline) break
     reply = await o.post(path, { ...body, challenge_id: ask.challengeId })
-    if (reply.status === 409 || reply.status === 429) continue // not pressed yet, or the printer asks to slow down
+    if (reply.status === 429) continue
+    if (reply.status === 409) {
+      const { code, message } = refusal(unwrap(reply.data))
+      if (!code || code === 'confirmation_pending') continue
+      return { kind: 'refused', message }
+    }
     if (reply.status === 410 || reply.status === 404) return { kind: 'expired' }
-    if (reply.status === 403) return { kind: 'refused', message: refusal(unwrap(reply.data)).message }
     if (reply.status >= 200 && reply.status < 300) {
       if (!consentOf(reply)) return { kind: 'saved' }
       continue // still asking (a printer answering 200 while waiting)
@@ -95,7 +130,7 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
   const o = {
     post: opts.post,
     pollMs: opts.pollMs ?? 2000,
-    waitMs: opts.waitMs ?? 90000,
+    waitMs: opts.waitMs ?? DEFAULT_WAIT_MS,
     sleep: opts.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))),
     now: opts.now ?? Date.now,
     onAsk: opts.onAsk,
@@ -103,7 +138,7 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
   }
   const out: ApplyResult = { saved: [], refused: [], expired: false, stopped: false }
   const labelOf = opts.labelOf ?? ((c: Change) => c.id)
-  const batch = await runOne(`${permissionsPath(opts.managed)}/apply`, { changes: opts.changes.map(wire) }, o)
+  const batch = await runOne(`${permissionsPath(opts.managed)}/apply`, { changes: opts.changes.map(wire) }, o, 1, 1)
   if (batch.kind !== 'missing') {
     if (batch.kind === 'saved') out.saved = [...opts.changes]
     else if (batch.kind === 'refused') out.refused.push(batch.message)
@@ -111,10 +146,10 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
     else out.stopped = true
     return out
   }
-  for (const c of opts.changes) {
+  for (const [i, c] of opts.changes.entries()) {
     if (o.cancelled?.()) { out.stopped = true; break }
     const path = c.kind === 'knob' ? permissionsPath(opts.managed) : switchPath(opts.managed)
-    const r = await runOne(path, { id: c.id, value: c.value }, o)
+    const r = await runOne(path, { id: c.id, value: c.value }, o, i + 1, opts.changes.length)
     if (r.kind === 'saved') out.saved.push(c)
     else if (r.kind === 'refused') out.refused.push(`${labelOf(c)}: ${r.message}`)
     else if (r.kind === 'missing') out.refused.push(`${labelOf(c)}: The printer didn't take that change.`)

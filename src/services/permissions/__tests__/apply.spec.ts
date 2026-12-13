@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { applyChanges, consentOf, saveNoteFor, type Reply } from '../apply'
 import type { Change } from '../staging'
 
@@ -38,6 +38,70 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
     expect(r.asked()).toBe(1)
     expect(r.sent.map(s => s.body.challenge_id)).toEqual([undefined, 'c1', 'c1', 'c1'])
     expect(r.sent.every(s => s.path === '/server/aux/permissions/apply')).toBe(true)
+  })
+
+  it.each([new Date(120000).toISOString(), 120])('can redeem at 110 seconds with expiry %s', async (expiresAt) => {
+    const pending = { status: 409, data: { detail: { code: 'confirmation_pending' } } }
+    const r = run([
+      { status: 202, data: { ...ASK.data as object, expires_at: expiresAt } },
+      ...Array.from({ length: 54 }, () => pending),
+      { status: 200, data: {} }
+    ])
+    expect(await r.result).toMatchObject({ saved: [KNOB], expired: false })
+    expect(r.sent).toHaveLength(56)
+  })
+
+  it('can redeem at 60 seconds when the printer expiry is ten minutes in the past', async () => {
+    const pending = { status: 409, data: { detail: { code: 'confirmation_pending' } } }
+    const r = run([
+      { status: 202, data: { ...ASK.data as object, expires_at: new Date(-600000).toISOString() } },
+      ...Array.from({ length: 29 }, () => pending),
+      { status: 200, data: {} }
+    ])
+    expect(await r.result).toEqual({ saved: [KNOB], refused: [], expired: false, stopped: false })
+    expect(r.sent).toHaveLength(31)
+  })
+
+  it.each([
+    [9, 125000],
+    [10, 15000],
+    [120, 125000],
+    [180, 180000],
+    [600, 125000],
+    ['invalid', 125000]
+  ])('reports the instruction and effective deadline for expiry %s', async (expiresAt, deadline) => {
+    const onAsk = vi.fn()
+    const replies = [
+      { status: 200, data: { result: { ...ASK.data as object, expires_at: expiresAt } } },
+      { status: 200, data: {} }
+    ]
+    await applyChanges({
+      post: async () => replies.shift()!,
+      managed: false,
+      changes: [KNOB],
+      onAsk,
+      sleep: async () => {},
+      now: () => 0
+    })
+    expect(onAsk.mock.calls).toEqual([[{ instruction: 'Press the knob', deadline, index: 1, total: 1 }]])
+  })
+
+  it('stops on a confirmation mismatch and passes through the printer message', async () => {
+    const message = 'This confirmation is for a different change. Please ask again.'
+    const r = run([ASK, { status: 409, data: { detail: { code: 'confirmation_mismatch', message } } }])
+    expect(await r.result).toEqual({ saved: [], refused: [message], expired: false, stopped: false })
+    expect(r.sent).toHaveLength(2)
+  })
+
+  it.each([
+    [429, 'confirmations_waiting', "Another confirmation is already waiting on the printer's screen. Answer it there, then Save again."],
+    [503, 'confirmation_unavailable', "The printer can't ask for a confirmation right now. Try again in a moment."]
+  ])('explains a first-POST %i with code %s', async (status, code, note) => {
+    const r = run([{ status, data: { detail: { code, message: 'Printer response' } } }])
+    const result = await r.result
+    expect(saveNoteFor(result)).toBe(note)
+    expect(result.saved).toEqual([])
+    expect(r.sent).toHaveLength(1)
   })
 
   it('Moonraker answers the ask as a 200 with the consent fields in result', async () => {

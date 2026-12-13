@@ -153,7 +153,7 @@ export function isAuthCallback (search: string): boolean {
 /** Whether to try a background `prompt=none` check on this load. */
 export function shouldTrySilentSignIn (location: Pick<Location, 'origin' | 'protocol' | 'hostname' | 'search' | 'pathname'> = window.location): boolean {
   if (!centralLoginEnabled(location)) return false
-  // Through accounts there is no hidden fetch: the cookie is on another origin. See `checkCentralSession`.
+  // Through accounts there is no hidden fetch: the cookie is on another origin. The entry point handles that navigation before mounting.
   if (accountsSignInEnabled(location)) return false
   // The silent check is a same-origin fetch of the console's `/authorize`; a
   // printer's address is another origin, so it signs in with a top-level trip.
@@ -177,13 +177,6 @@ export function shouldTrySilentSignIn (location: Pick<Location, 'origin' | 'prot
  * A failed/unsupported check leaves the app usable and never navigates.
  */
 export async function checkCentralSession (): Promise<void> {
-  if (accountsSignInEnabled()) {
-    if (!shouldRedirectToAccounts()) return
-    // Once per tab: whatever comes back, this tab does not ask again until a sign-in succeeds.
-    session()?.setItem(SILENT_KEY, '1')
-    await startCentralSignIn({ silent: true })
-    return
-  }
   if (!shouldTrySilentSignIn() || session()?.getItem(PENDING_KEY)) return
   session()?.setItem(SILENT_KEY, '1')
   await silentSignIn(null)
@@ -257,13 +250,15 @@ const NO_AUTO_TRIP = /^\/(?:sign-in|sign-out|signed-out|setup)(?:\/|$)/
 /**
  * Through accounts: whether this load should go to `/authorize?prompt=none` now. Only with no token of any kind
  * (a refresh token keeps a session alive on its own), no trip pending or already made by this tab, no sign-out
- * in the last quarter hour, and not on a return from `/authorize`.
+ * in the last quarter hour, and no current callback or successful return in the last minute.
  */
 export function shouldRedirectToAccounts (location: Pick<Location, 'origin' | 'protocol' | 'hostname' | 'search' | 'pathname'> = window.location): boolean {
   if (!accountsSignInEnabled(location) || !cloudSessionAllowed(location)) return false
   if (storedToken() || storedRefreshToken()) return false
+  // Early capture scrubs the callback URL and clears the pending request before startup.
+  if (early) return false
   const store = session()
-  if (store?.getItem(SILENT_KEY) || store?.getItem(PENDING_KEY)) return false
+  if (store?.getItem(SILENT_KEY) || store?.getItem(PENDING_KEY) || returnedRecently(store)) return false
   if (readSignedOut()) return false
   const query = new URLSearchParams(location.search)
   for (const name of ['code', 'error', 'state', 'iss']) if (query.has(name)) return false
@@ -370,6 +365,11 @@ export const ACCESS_DENIED_MESSAGE = 'This account cannot use this printer. Sign
 /** Least time between a return from sign-in and the next automatic trip. */
 export const RESIGNIN_GAP_MS = 60000
 
+function returnedRecently (store: Storage | null, now = Date.now()): boolean {
+  const returned = Number(store?.getItem(RETURNED_KEY) ?? 0)
+  return !!returned && now - returned < RESIGNIN_GAP_MS
+}
+
 /**
  * A printer's address holds no refresh token, so when its 15-minute access
  * token runs out or is refused the page signs in again with a top-level trip.
@@ -381,8 +381,7 @@ export const RESIGNIN_GAP_MS = 60000
  */
 export async function signInAgainOnPrinterOrigin (now: number = Date.now(), go?: (url: string) => void, busy: () => Promise<boolean> = uploadInProgress): Promise<boolean> {
   if (!isPrinterSecureOrigin() || !centralLoginEnabled()) return false
-  const returned = Number(session()?.getItem(RETURNED_KEY) ?? 0)
-  if (returned && now - returned < RESIGNIN_GAP_MS) return false
+  if (returnedRecently(session(), now)) return false
   if (await busy()) return false
   await startCentralSignIn({ silent: false }, go)
   return true
