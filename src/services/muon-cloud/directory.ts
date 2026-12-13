@@ -97,6 +97,10 @@ export interface DirectoryEntry {
   foreign?: { record: ForeignPrinterRecord, status: ForeignStatus | null };
 }
 
+export function canSharePrinter (entry: DirectoryEntry): boolean {
+  return !entry.cloud?.shared && entry.linkedTo !== 'other'
+}
+
 /** The printer Fluidd is connected to locally, read from its own socket. */
 export interface LocalLive {
   apiUrl: string;

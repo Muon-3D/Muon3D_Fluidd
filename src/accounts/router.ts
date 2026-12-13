@@ -1,9 +1,10 @@
 import Vue from 'vue'
 import VueRouter, { type RouteConfig } from 'vue-router'
-import NotFound from '@/accounts/views/NotFound.vue'
 import { CONTROL_URL } from './services/links'
 
 Vue.use(VueRouter)
+
+const NotFound = () => import('./views/NotFound.vue')
 
 // A failed chunk load (offline, stale deploy) must not hang navigation: treat it as "no session" so the guard sends the person to sign-in.
 async function pendingSession () {
@@ -57,7 +58,7 @@ const routes: RouteConfig[] = [
   },
   { path: '/link', name: 'Link', component: () => import('./views/Link.vue') },
   { path: '/link/cancelled', name: 'LinkCancelled', component: () => import('./views/LinkCancelled.vue') },
-  { path: '/legal/:doc', name: 'LegalPage', component: NotFound },
+  { path: '/legal/:doc', name: 'LegalPage', component: () => import('./views/LegalDocPage.vue'), props: true },
   {
     path: '/sign-in',
     redirect: to => ({ path: '/signin', query: to.query, hash: to.hash })
@@ -86,8 +87,8 @@ const routes: RouteConfig[] = [
       { path: 'notifications', name: 'AccountNotifications', component: () => import('./views/account/AccountNotificationsPage.vue') }
     ]
   },
-  { path: '/confirm', name: 'Confirm', component: NotFound },
-  { path: '/staff-only', name: 'StaffOnly', component: NotFound },
+  { path: '/confirm', name: 'Confirm', component: () => import('./views/Confirm.vue') },
+  { path: '/staff-only', name: 'StaffOnly', component: () => import('./views/StaffOnly.vue') },
   ...(import.meta.env.DEV || import.meta.env.VITE_ACCOUNTS_E2E
     ? [{ path: '/__layout', name: 'LayoutProbe', component: () => import('./views/__dev__/LayoutProbe.vue') }]
     : []),

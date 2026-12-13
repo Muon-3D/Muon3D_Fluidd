@@ -138,4 +138,10 @@ describe('knownHosts', () => {
     // Elm's name was never learned, so there is nothing to ask that would get through.
     expect(knownHosts(true)).toEqual(['muon-walnut-8987.local', 'muon-boxwood-367a.local'])
   })
+
+  it('keeps the saved port for both IP and .local probes', () => {
+    instances.list = [{ apiUrl: 'http://192.168.1.31:7125', mdnsHost: 'muon-walnut-8987.local' }]
+    expect(knownHosts(false)).toContain('192.168.1.31:7125')
+    expect(knownHosts(true)).toContain('muon-walnut-8987.local:7125')
+  })
 })

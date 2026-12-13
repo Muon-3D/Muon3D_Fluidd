@@ -11,6 +11,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
+import { chooseTheme } from './choose-theme'
 
 test.use({ printerHosted: true, serviceWorkers: 'block' })
 
@@ -75,8 +76,8 @@ for (const origin of ['printer-served', 'hosted'] as const) {
         }
         await ready(page)
         await expect(page.getByTestId(hosted ? 'suite-selector' : 'header-brand')).toBeVisible()
-        // Dark is the default; the header's switch makes it light.
-        if (theme === 'light') await page.getByTestId('theme-toggle').click()
+        // Dark is the default; the account menu's Theme pill makes it light.
+        if (theme === 'light') await chooseTheme(page, 'light')
         await expect(page.locator('.v-application')).toHaveClass(new RegExp(`theme--${theme}`))
       })
 

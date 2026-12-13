@@ -153,7 +153,7 @@ export function isAuthCallback (search: string): boolean {
 /** Whether to try a background `prompt=none` check on this load. */
 export function shouldTrySilentSignIn (location: Pick<Location, 'origin' | 'protocol' | 'hostname' | 'search' | 'pathname'> = window.location): boolean {
   if (!centralLoginEnabled(location)) return false
-  // Through accounts there is no hidden fetch: the cookie is on another origin. See `checkCentralSession`.
+  // Through accounts there is no hidden fetch: the cookie is on another origin. The entry point handles that navigation before mounting.
   if (accountsSignInEnabled(location)) return false
   // The silent check is a same-origin fetch of the console's `/authorize`; a
   // printer's address is another origin, so it signs in with a top-level trip.
@@ -177,13 +177,6 @@ export function shouldTrySilentSignIn (location: Pick<Location, 'origin' | 'prot
  * A failed/unsupported check leaves the app usable and never navigates.
  */
 export async function checkCentralSession (): Promise<void> {
-  if (accountsSignInEnabled()) {
-    if (!shouldRedirectToAccounts()) return
-    // Once per tab: whatever comes back, this tab does not ask again until a sign-in succeeds.
-    session()?.setItem(SILENT_KEY, '1')
-    await startCentralSignIn({ silent: true })
-    return
-  }
   if (!shouldTrySilentSignIn() || session()?.getItem(PENDING_KEY)) return
   session()?.setItem(SILENT_KEY, '1')
   await silentSignIn(null)

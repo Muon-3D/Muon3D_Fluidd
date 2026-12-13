@@ -28,9 +28,12 @@ interface FakeAccount {
   twoStep: boolean
   passkeys: Array<{ id: string, name: string, created_at: number, last_used_at?: number | null }>
   verified: boolean
+  staff?: boolean
   created_at?: number
   deletion?: { requested_at: number, scheduled_for: number } | null
 }
+
+const admin = { id: 'admin', label: 'Admin', home_uri: 'https://admin.muon3d.com/' }
 
 export class AccountsFake {
   static readonly legacyRoutes = [
@@ -60,6 +63,9 @@ export class AccountsFake {
   knownDelay = 0
   suspended = false
   signedIn?: FakeAccount
+  signedInWith: 'password' | 'passkey' = 'password'
+  signedInAt = new Date().toISOString()
+  lastPasskeyAt: string | null = null
   awaitingCode?: FakeAccount
   linkEmail = ''
   handoffs: string[] = []
@@ -178,6 +184,14 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     }
     return route.fulfill(response)
   })
+  await page.route(url => url.pathname === AUTH + 'confirm-context', route => {
+    const request = route.request()
+    if (request.headers().authorization) {
+      return route.fulfill(errorResponse(false, 400, 'bearer_refused', 'confirm-context takes a browser session'))
+    }
+    const client = new URL(request.url()).searchParams.get('client')
+    return route.fulfill(accountsResponse(state, request.method(), AUTH + 'confirm-context', { client }))
+  })
   for (const path of ['/v1/me', '/v1/me/passkey-prompt', '/v1/handoff', '/v1/config']) {
     await page.route(path, route => {
       const request = route.request()
@@ -264,9 +278,11 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
       const next = new URL(route.request().url()).searchParams.get('next') ?? '/'
       state.cookieSession = true
       const target = next.startsWith('/') && !next.startsWith('//') ? next : '/'
-      // The browser's next hop is `GET /authorize` (a redirect chain is not routed again here, so answer it in one go).
-      if (target.startsWith('/authorize?')) {
-        await route.fulfill(authorizeAnswer(state, new URL(target, route.request().url())))
+      // Inline existing OAuth callback fixtures. For Admin, the spec observes
+      // the browser's actual navigation to the authorize path.
+      const destination = new URL(target, route.request().url())
+      if (destination.pathname === '/authorize' && destination.searchParams.get('client_id') !== admin.id) {
+        await route.fulfill(authorizeAnswer(state, destination))
         return
       }
       await route.fulfill({ status: 303, headers: { location: target } })
@@ -281,6 +297,10 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
 function authorizeAnswer (state: AccountsFake, url: URL) {
   const q = url.searchParams
   state.authorizeCalls.push(url.search)
+  if (q.get('client_id') === admin.id) {
+    const status = state.browserSession && state.signedIn?.staff && passkeyFresh(state) ? 200 : 403
+    return { status, contentType: 'text/plain', body: status === 200 ? 'Admin authorization' : 'Staff passkey required' }
+  }
   const redirect = `${url.origin}/auth/callback`
   if (q.get('client_id') !== 'accounts' || q.get('redirect_uri') !== redirect || q.get('code_challenge_method') !== 'S256' || !q.get('code_challenge')) {
     return { status: 400, contentType: 'text/plain', body: 'invalid_request' }
@@ -354,6 +374,33 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
 
   const data = (body ?? {}) as Record<string, unknown>
   switch (call) {
+    case 'GET /v1/auth/confirm-context': {
+      if (data.client !== admin.id) return errorResponse(false, 400, 'unknown_client', 'Unknown staff client')
+      const account = state.browserSession && state.signedIn
+      if (!account) return errorResponse(false, 401, 'no_session', 'Sign in first')
+      return json(200, {
+        client: admin,
+        account: { display_name: account.name, email: account.email, initial: account.name.charAt(0) },
+        signed_in: { method: state.signedInWith, at: state.signedInAt },
+        last_passkey_at: state.lastPasskeyAt,
+        passkey_fresh: passkeyFresh(state),
+        has_passkey: account.passkeys.length > 0,
+        staff: account.staff === true
+      }, { 'Cache-Control': 'no-store' })
+    }
+    case 'POST /v1/auth/passkey/options':
+      return json(200, {
+        ceremony_id: 'fixture-passkey-ceremony',
+        options: { publicKey: { challenge: 'YWNjb3VudHM', userVerification: 'required' } }
+      })
+    case 'POST /v1/auth/passkey': {
+      const credential = data.credential as { id?: string, response?: { signature?: string } } | undefined
+      const account = state.accounts.find(candidate => candidate.passkeys.some(key => key.id === credential?.id))
+      if (data.ceremony_id !== 'fixture-passkey-ceremony' || !credential?.response?.signature || !account) {
+        return errorResponse(true, 401, 'invalid_credentials', 'Passkey sign-in failed')
+      }
+      return signIn(state, account, 'passkey')
+    }
     case 'POST /v1/auth/sign-in': {
       const account = state.accounts.find(account => account.email === data.email && account.password === data.password)
       if (!account) return errorResponse(true, 401, 'invalid_credentials', 'wrong email or password')
@@ -619,8 +666,16 @@ function accountProfile (account: FakeAccount) {
   }
 }
 
-function signIn (state: AccountsFake, account: FakeAccount) {
+function passkeyFresh (state: AccountsFake) {
+  return state.signedInWith === 'passkey' && state.lastPasskeyAt !== null &&
+    Date.now() - Date.parse(state.lastPasskeyAt) < 3600_000
+}
+
+function signIn (state: AccountsFake, account: FakeAccount, method: AccountsFake['signedInWith'] = 'password') {
   state.signedIn = account
+  state.signedInWith = method
+  state.signedInAt = new Date().toISOString()
+  state.lastPasskeyAt = method === 'passkey' ? state.signedInAt : null
   state.awaitingCode = undefined
   return json(200, { token: 'fixture-session', account: accountProfile(account) })
 }

@@ -58,7 +58,6 @@
         >
           <frame-icon name="library" />
         </router-link>
-        <theme-toggle v-if="!printerFrame" />
         <cloud-account-menu v-if="!printerFrame" />
       </div>
 
@@ -180,8 +179,6 @@
 
         <notices-bell :printer="printerNotices" />
 
-        <theme-toggle />
-
         <cloud-account-menu />
       </div>
 
@@ -246,7 +243,6 @@ import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
 import AppUploadAndPrintBtn from './AppUploadAndPrintBtn.vue'
 import PrinterSwitchButton from './PrinterSwitchButton.vue'
 import QuickActionsMenu from './QuickActionsMenu.vue'
-import ThemeToggle from './ThemeToggle.vue'
 import FrameMixin from '@/mixins/frame'
 import ServicesMixin from '@/mixins/services'
 import FilesMixin, { uploadErrorText } from '@/mixins/files'
@@ -274,7 +270,6 @@ import type { Device } from '@/store/power/types'
     AppUploadAndPrintBtn,
     PrinterSwitchButton,
     QuickActionsMenu,
-    ThemeToggle,
     // Keep the explicit async import separate from the auto-registered component.
     CloudSuiteSelector: () => import('./SuiteSelector.vue')
   }
@@ -695,8 +690,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
 
     .app-header__icon,
-    .app-header__actions :deep(.muon-notices__bell),
-    .app-header__actions :deep(.theme-toggle) {
+    .app-header__actions :deep(.muon-notices__bell) {
       width: 36px;
       min-width: 36px;
     }
@@ -1003,16 +997,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     @media (min-width: 600px) {
       gap: 8px;
 
-      // The bell's glyph sits further inside its 40 px square than the avatar's initials do, so the same 8 px gap
-      // reads wider on the bell's side. Pull the toggle toward the bell, and give the sign-in pill (whose
-      // edge is its ink) the avatar's 4 px, until the toggle shows 12 px of air on both sides. Only when the bell
-      // is there: with no bell (signed out on the hosted home) the toggle follows the search button, whose
-      // glyph is sized like the toggle's neighbours and needs no pull.
-      :deep(.muon-notices__bell + .theme-toggle),
-      :deep(:has(> .muon-notices__bell) + .theme-toggle) {
-        margin-left: -6px;
-      }
-
+      // The sign-in pill's edge is its ink, so give it the avatar's 4 px.
       :deep(.muon-account__sign-in) {
         margin-left: 4px;
       }
