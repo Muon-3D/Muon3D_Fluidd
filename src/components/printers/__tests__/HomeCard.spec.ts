@@ -218,7 +218,7 @@ describe('background Bluetooth on the printer card (KAN-10442)', () => {
       leaveBluetoothRoute(EID)
       expect(bluetoothLinkUp(EID)).toBe(false)
       expect(model.value.facts).toMatchObject({ active, bluetoothLinkUp: true, bluetoothCarrying: false })
-      expect(disconnect()).toMatchObject({ label: 'Disconnect Bluetooth' })
+      expect(disconnect()).toMatchObject({ label: 'disconnect_bluetooth' })
       await homeCardActions.activate({} as Parameters<typeof homeCardActions.activate>[0], card, { id: 'ble-disconnect' })
       expect(printer.calls).toContain('disconnect')
       expect(model.value.facts.bluetoothLinkUp).toBe(false)
