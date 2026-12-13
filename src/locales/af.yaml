@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "Eenhede"
+    language: "Taal"
+    slicer: "Snyprogram"
+    report: "Stuur ’n verslag"
+    whatsnew: "Wat is nuut"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

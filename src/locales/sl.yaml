@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "Merske enote"
+    language: "Jezik"
+    slicer: "Rezalnik"
+    report: "Pošlji poročilo"
+    whatsnew: "Kaj je novega"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

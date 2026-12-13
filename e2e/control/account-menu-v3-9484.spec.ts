@@ -33,6 +33,8 @@ test.describe('2.8 the more menu, signed out', () => {
     const menu = page.getByTestId('signed-out-menu')
     await expect(menu).toBeVisible()
     await expect(menu.getByTestId('signin-card')).toContainText('Sign in to reach your printers from anywhere and share them')
+    await expect(menu.locator('.acct-signin__text')).toHaveCSS('font-size', '13px')
+    await expect(menu.locator('.acct-signin__text')).toHaveCSS('font-weight', '500')
     await expect(menu.getByTestId('menu-sign-in')).toHaveText('Sign in')
     await expect(menu.getByTestId('menu-create-account')).toHaveText('Create account')
     await expect(menu.getByTestId('menu-theme').getByRole('radio')).toHaveCount(3)
@@ -46,17 +48,18 @@ test.describe('2.8 the more menu, signed out', () => {
     await visible(page, 'topbar-more').click()
     const row = page.getByTestId('menu-share')
     await expect(row).not.toHaveAttribute('aria-disabled', 'true')
-    await expect(row.getByTestId('menu-lock')).toHaveCount(0)
+    await expect(row.getByTestId('menu-lock')).toBeVisible()
     await row.click()
     await expect(page.getByTestId('signed-out-menu')).toBeHidden()
     await expect(page).toHaveURL(/[?&]share=1/)
   })
 
-  test('the rows with no backend yet are not rendered (KAN-9519)', async ({ page }) => {
+  test('shows Language and What’s new while keeping the held and signed-out rows hidden', async ({ page }) => {
     await visit(page)
     await visible(page, 'topbar-more').click()
     await expect(page.getByTestId('signed-out-menu')).toBeVisible()
-    for (const id of ['menu-remote', 'menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']) await expect(page.getByTestId(id)).toHaveCount(0)
+    for (const id of ['menu-remote', 'menu-units', 'menu-slicer', 'menu-report']) await expect(page.getByTestId(id)).toHaveCount(0)
+    for (const id of ['menu-language', 'menu-whatsnew']) await expect(page.getByTestId(id)).toBeVisible()
   })
 
   test('Library is an external link; Help centre is external', async ({ page }) => {
@@ -185,7 +188,8 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(card.getByTestId('account-open')).toContainText('Manage your MUON3D account')
     await expect(page.getByTestId('menu-lock')).toHaveCount(0)
     await expect(page.getByTestId('menu-remote')).toContainText('Not available')
-    for (const id of ['menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']) await expect(page.getByTestId(id)).toHaveCount(0)
+    for (const id of ['menu-units', 'menu-slicer', 'menu-report']) await expect(page.getByTestId(id)).toHaveCount(0)
+    for (const id of ['menu-language', 'menu-whatsnew']) await expect(page.getByTestId(id)).toBeVisible()
     await expect(page.getByTestId('menu-theme').getByRole('radio')).toHaveCount(3)
     await expect(page.getByTestId('menu-library')).toHaveAttribute('href', 'https://library.muon3d.com')
     const menu = page.locator('.acct-menu')
@@ -247,12 +251,18 @@ test.describe('no Library links in Control', () => {
 test.describe('the account menu on a printer\'s own page', () => {
   test.use({ signedIn: true })
 
-  test('the Theme pill is there: Light keeps the menu open, ticked, and the page goes light', async ({ page }) => {
+  test('the signed-in printer menu shares Light, Dark and Auto and applies the chosen theme', async ({ page }) => {
     await visit(page, '/account')
     await visible(page, 'account').click()
-    const pill = page.getByTestId('menu-theme')
+    const menu = page.getByRole('menu', { name: 'Account', exact: true })
+    await expect(menu.getByTestId('account-manage')).toBeVisible()
+    await expect(menu.getByTestId('account-card')).toHaveCount(0)
+    const pill = menu.getByTestId('menu-theme')
     await expect(pill).toBeVisible()
-    await expect(page.getByTestId('account-card')).toHaveCount(0)
+    await expect(pill.getByRole('radio')).toHaveCount(3)
+    for (const mode of ['Light', 'Dark', 'Auto']) {
+      await expect(pill.getByRole('radio', { name: mode, exact: true })).toBeVisible()
+    }
     await page.getByTestId('menu-theme-dark').click()
     await expect(page.locator('.v-application')).toHaveClass(/theme--dark/)
     await page.getByTestId('menu-theme-light').click()

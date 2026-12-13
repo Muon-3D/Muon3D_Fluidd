@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "Eenheden"
+    language: "Taal"
+    slicer: "Slicer"
+    report: "Een rapport sturen"
+    whatsnew: "Wat is er nieuw"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "Jednotky"
+    language: "Jazyk"
+    slicer: "Slicer"
+    report: "Odeslat hlášení"
+    whatsnew: "Co je nového"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

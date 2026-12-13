@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "단위"
+    language: "언어"
+    slicer: "슬라이서"
+    report: "보고서 보내기"
+    whatsnew: "새로운 기능"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

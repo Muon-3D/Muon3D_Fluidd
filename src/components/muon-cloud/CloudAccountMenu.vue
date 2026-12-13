@@ -388,6 +388,7 @@
           @sign-up="menu = false; openDialog('sign-up')"
         />
         <account-menu-sections
+          share-locked
           @keys="openKeys"
           @share="goShare"
           @close="menu = false"

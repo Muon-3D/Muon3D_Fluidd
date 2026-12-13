@@ -4,30 +4,20 @@
     data-tid="account-menu-sections"
   >
     <account-menu-theme />
-    <div
-      v-if="showInert"
-      class="ams__row ams__row--quiet"
-      data-tid="menu-units"
-    >
-      <frame-icon
-        name="thermometer"
-        small
-      />
-      <span class="ams__label">Units</span>
-      <span class="ams__value">{{ unitsLabel }}</span>
-    </div>
-    <div
-      v-if="showInert"
-      class="ams__row ams__row--quiet"
+    <router-link
+      :to="{ path: settingsPath, hash: '#general' }"
+      class="acct-menu__item"
+      role="menuitem"
       data-tid="menu-language"
+      @click.native="$emit('close')"
     >
       <frame-icon
         name="monitor"
         small
       />
-      <span class="ams__label">Language</span>
+      <span>{{ $t('app.account_menu.language') }}</span>
       <span class="ams__value">{{ language }}</span>
-    </div>
+    </router-link>
 
     <div class="acct-menu__rule" />
     <span class="acct-menu__caps">Printers</span>
@@ -45,7 +35,13 @@
         v-if="waiting"
         class="acct-menu__badge"
         :aria-label="`${waiting} waiting`"
-      >{{ waiting }}</span>
+      >{{ waiting }}</span><frame-icon
+        v-if="shareLocked"
+        name="lock"
+        small
+        class="acct-menu__out"
+        data-tid="menu-lock"
+      />
     </button>
     <account-menu-remote-access
       :access="remoteAccess"
@@ -73,18 +69,6 @@
         class="acct-menu__out"
       />
     </a>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
-      role="menuitem"
-      aria-disabled="true"
-      data-tid="menu-slicer"
-    >
-      <frame-icon
-        name="slice"
-        small
-      />Slicer<span class="acct-menu__key">on each printer</span>
-    </span>
     <div
       class="ams__app"
       @mouseenter="showQr"
@@ -141,30 +125,19 @@
         class="acct-menu__out"
       />
     </a>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
+    <router-link
+      :to="{ path: settingsPath, hash: '#versions' }"
+      class="acct-menu__item"
       role="menuitem"
-      aria-disabled="true"
-      data-tid="menu-report"
-    >
-      <frame-icon
-        name="alert"
-        small
-      />Send a report
-    </span>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
-      role="menuitem"
-      aria-disabled="true"
       data-tid="menu-whatsnew"
+      @click.native="$emit('close')"
     >
       <frame-icon
         name="bolt"
         small
-      />What's new
-    </span>
+      />
+      <span>{{ $t('app.account_menu.whatsnew') }}</span>
+    </router-link>
     <button
       type="button"
       class="acct-menu__item"
@@ -185,32 +158,36 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { Location } from 'vue-router'
 import { Globals } from '@/globals'
 import { LIBRARY_URL, MUON_APP_URL, appLinkFor } from '@/services/suite/products'
-import { INERT_ROWS_HIDDEN, UNITS_LABEL, languageLabel } from '@/services/account/menu-model'
+import { languageLabel } from '@/services/account/menu-model'
+import { scopedPath } from '@/router/printerPagePaths'
+import { activeSlug } from '@/services/printer-pages'
 import AccountMenuRemoteAccess, { type RemoteAccess } from './AccountMenuRemoteAccess.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 
 /**
  * The shared middle of the account menu, signed out (frame 2.8) and signed in (frame 2.9):
- * Theme, Units, Language, then the Printers, Apps and Help groups. The header card, the
+ * Theme, Language, then the Printers, Apps and Help groups. The header card, the
  * staff group and the sign-out rows belong to the menu itself.
  */
 @Component({ components: { AccountMenuTheme, AccountMenuRemoteAccess, QrCode: () => import('@/components/ui/AppQrCode.vue') } })
 export default class AccountMenuSections extends Vue {
   /** Requests waiting on the Share printers row (Account › Printers and access). */
   @Prop({ type: Number, default: 0 }) readonly waiting!: number
+  @Prop({ type: Boolean, default: false }) readonly shareLocked!: boolean
   @Prop({ type: Object, default: null }) readonly remoteAccess!: RemoteAccess | null
   @Prop({ type: Object, default: null }) readonly remoteTo!: Location | null
 
   qr = false
-  /** The rows with no backend yet show only when INERT_ROWS_HIDDEN is off (KAN-9519). */
-  showInert = !INERT_ROWS_HIDDEN
   qrStyle: Record<string, string> = {}
-  unitsLabel = UNITS_LABEL
   libraryUrl = LIBRARY_URL
   helpUrl = Globals.DOCS_ROOT
 
   get appUrl (): string {
     return typeof navigator === 'undefined' ? MUON_APP_URL : appLinkFor(navigator.userAgent)
+  }
+
+  get settingsPath (): string {
+    return scopedPath('/settings', activeSlug())
   }
 
   get language (): string {

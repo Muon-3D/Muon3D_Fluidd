@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "Одиниці вимірювання"
+    language: "Мова"
+    slicer: "Слайсер"
+    report: "Надіслати звіт"
+    whatsnew: "Що нового"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

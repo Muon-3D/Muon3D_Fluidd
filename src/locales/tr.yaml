@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "Birimler"
+    language: "Dil"
+    slicer: "Dilimleyici"
+    report: "Rapor gönder"
+    whatsnew: "Yenilikler"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

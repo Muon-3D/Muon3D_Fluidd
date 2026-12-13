@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "Unidades"
+    language: "Idioma"
+    slicer: "Fatiador"
+    report: "Enviar um relatório"
+    whatsnew: "Novidades"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "Jednostki"
+    language: "Język"
+    slicer: "Slicer"
+    report: "Wyślij zgłoszenie"
+    whatsnew: "Co nowego"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

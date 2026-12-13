@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "Unités"
+    language: "Langue"
+    slicer: "Logiciel de tranchage"
+    report: "Envoyer un rapport"
+    whatsnew: "Nouveautés"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

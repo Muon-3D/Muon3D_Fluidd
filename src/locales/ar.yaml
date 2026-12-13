@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "الوحدات"
+    language: "اللغة"
+    slicer: "برنامج التقطيع"
+    report: "إرسال تقرير"
+    whatsnew: "ما الجديد"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

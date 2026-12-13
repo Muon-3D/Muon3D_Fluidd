@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "單位"
+    language: "語言"
+    slicer: "切片軟件"
+    report: "傳送報告"
+    whatsnew: "最新消息"
   home_card_menu:
     open: "Open"
     start: "Start a print…"

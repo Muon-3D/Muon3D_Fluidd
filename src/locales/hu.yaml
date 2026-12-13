@@ -1,4 +1,10 @@
 app:
+  account_menu:
+    units: "Mértékegységek"
+    language: "Nyelv"
+    slicer: "Szeletelő"
+    report: "Jelentés küldése"
+    whatsnew: "Újdonságok"
   home_card_menu:
     open: "Open"
     start: "Start a print…"
