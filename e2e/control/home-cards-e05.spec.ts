@@ -232,6 +232,19 @@ test('2.1 timer pill has digits and the finish time', async ({ page }) => {
   await expect(pill.locator('svg circle')).toHaveCount(0)
 })
 
+test('KAN-10451 the timer description is clipped but still describes the printer link', async ({ page }) => {
+  // Idle prefetch of Settings pulls in account styles and can mask the first-paint bug.
+  await page.route('**/src/views/Settings.vue*', route => route.abort())
+  await home(page)
+  const card = boxwood(page)
+  await expect(card.getByTestId('timer-remaining')).toBeVisible()
+  const description = /\d+ hours? \d+ minutes? left, finishes at/
+  await expect(card.getByRole('link', { name: 'Open Boxwood' })).toHaveAccessibleDescription(description)
+  const text = card.getByText(description)
+  await expect(text).toHaveCSS('position', 'absolute')
+  await expect(text).toHaveCSS('clip', 'rect(0px, 0px, 0px, 0px)')
+})
+
 test('2.1 route icons say how Control reaches it', async ({ page }) => {
   await home(page)
   await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
