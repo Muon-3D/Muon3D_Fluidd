@@ -617,8 +617,8 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     const list: Command[] = [{
       id: 'go-printers',
       group: 'Go to',
-      label: 'All printers',
-      words: 'home fleet printers',
+      label: 'Printers',
+      words: 'home fleet printers all printers',
       keys: ['G', ALL_PRINTERS_KEY.toUpperCase()],
       icon: 'printers',
       suggested: !this.printerFrame,

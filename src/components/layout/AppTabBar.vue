@@ -100,7 +100,7 @@
             @click.native="more = false"
           >
             <frame-icon name="printers" />
-            <span class="app-more__label">All printers</span>
+            <span class="app-more__label">Printers</span>
             <frame-icon
               name="chevronRight"
               small

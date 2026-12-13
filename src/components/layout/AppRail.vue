@@ -15,7 +15,7 @@
       <app-rail-link
         to="/"
         icon="printers"
-        label="All printers"
+        label="Printers"
         :keys="keysFor(allPrintersKey)"
         :compact="compact"
         data-tid="rail-all-printers"

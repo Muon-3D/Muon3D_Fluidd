@@ -33,7 +33,7 @@ describe('the page header', () => {
 
   it('has one primary button, and says Add when it is pressed', async () => {
     const w = shallowMount(PrintersHeader, { propsData: { summary: '7 printers', showSearch: true, showView: true } })
-    expect(w.find('h1').text()).toBe('All printers')
+    expect(w.find('h1').text()).toBe('Printers')
     expect(w.find('[data-tid="printers-summary"]').text()).toBe('7 printers')
     expect(w.findAll('.btn--primary')).toHaveLength(1)
     await w.find('[data-tid="add-printer"]').trigger('click')
