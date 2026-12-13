@@ -89,3 +89,38 @@ test('Sign in still works when clicked', async ({ page, open }) => {
   // Signed in: the issued token is stored (the phone's avatar lives in the More sheet, so check the session itself).
   await expect.poll(() => page.evaluate(() => localStorage.getItem('muon.cloud.token'))).toBe('issued-access')
 })
+
+test('KAN-10459: a fresh home visit shows the loader through Accounts and mounts printers only on return', async ({ page }) => {
+  await page.route('**/config.json', async route => {
+    const response = await route.fetch()
+    const config = await response.json()
+    config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
+    config.endpoints = []
+    await route.fulfill({ response, json: config })
+  })
+  const fake = await noSession(page)
+  const navs = watchNavigations(page)
+  // Record the outgoing document even when the issuer answers before the first paint.
+  await page.addInitScript(() => {
+    if (location.search) return
+    addEventListener('pagehide', () => {
+      // appInit consumes the config before Vue mounts.
+      sessionStorage.setItem('outgoing', JSON.stringify({
+        configUntouched: !!window.__muonHostConfig,
+        loader: !!document.querySelector('#muon-loader'),
+        welcome: !!document.querySelector('[data-tid="printers-welcome"]')
+      }))
+    })
+  })
+  await Promise.all([
+    page.waitForURL(url => url.searchParams.get('error') === 'login_required', { waitUntil: 'commit' }),
+    page.goto('/', { waitUntil: 'commit' })
+  ])
+  const outgoing = await page.evaluate(() => JSON.parse(sessionStorage.getItem('outgoing')!))
+  await expect(page.getByTestId('printers-welcome')).toBeVisible()
+  await expect(page.getByTestId('suite-selector').or(page.getByTestId('header-brand'))).toBeVisible()
+  await expect(page).toHaveURL(`${ORIGIN}/`)
+  expect(fake.asked.map(q => q.get('prompt'))).toEqual(['none'])
+  expect(navs).toEqual(['/', '/accounts/authorize', '/'])
+  expect(outgoing).toEqual({ configUntouched: true, loader: true, welcome: false })
+})

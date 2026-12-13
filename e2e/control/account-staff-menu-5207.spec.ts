@@ -21,16 +21,18 @@ const openMenu = async (page: Page, open: (path: string) => Promise<unknown>) =>
 
 test('an admin account sees Admin and Fleet; Fleet opens fleet.muon3d.com in a new tab', async ({ page, open, account, context }) => {
   account.staffRole = 'admin'
-  await page.route('https://fleet.muon3d.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Fleet</title><p>Fleet</p>' }))
+  await context.route('https://fleet.muon3d.com/', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Fleet</title><p>Fleet</p>' }))
   await openMenu(page, open)
   await expect(page.getByTestId('account-staff-group')).toHaveText('Muon3D staff')
   await expect(page.getByTestId('account-admin')).toBeVisible()
   await expect(page.getByTestId('account-fleet')).toBeVisible()
   await expect(page.getByText('Grafana')).toHaveCount(0)
-  const popup = context.waitForEvent('page')
-  await page.getByTestId('account-fleet').click()
-  const tab = await popup
-  await tab.waitForURL(/^https:\/\/fleet\.muon3d\.com\//)
+  const [tab] = await Promise.all([
+    context.waitForEvent('page'),
+    page.getByTestId('account-fleet').click()
+  ])
+  await expect(tab).toHaveURL('https://fleet.muon3d.com/')
+  await expect(tab).toHaveTitle('Fleet')
   await tab.close()
   expect(new URL(page.url()).pathname).toBe('/account')
 })

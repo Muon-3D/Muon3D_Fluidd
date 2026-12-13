@@ -13,13 +13,16 @@ export interface ShareIntent {
   open: boolean;
   /** The printer to share (a console printer id), or null for "the one open here, else the first you own". */
   printerId: string | null;
+  /** The displayed name when a card or printer page asked to share this specific printer. */
+  printerName: string | null;
 }
 
-export const shareIntent = Vue.observable<ShareIntent>({ open: false, printerId: null })
+export const shareIntent = Vue.observable<ShareIntent>({ open: false, printerId: null, printerName: null })
 
 /** Open Share. Call it from a button's click; no route change is needed. */
-export function openShare (printerId: string | null = null): void {
+export function openShare (printerId: string | null = null, printerName: string | null = null): void {
   shareIntent.printerId = printerId
+  shareIntent.printerName = printerName
   shareIntent.open = true
 }
 
