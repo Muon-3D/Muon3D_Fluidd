@@ -25,7 +25,7 @@ async function connectAlder (page: Page) {
   await expect(page).toHaveURL(/\/alder-6601(\/|$)/)
 }
 
-/** Nothing is saved, so Printers lists the one found over Bluetooth as a row under "Other printers". */
+/** Nothing is saved, so Printers lists the one found over Bluetooth as a row under "Found on this network". */
 async function benchTile (page: Page) {
   const tile = alder(page)
   await expect(tile).toBeVisible({ timeout: 30_000 })

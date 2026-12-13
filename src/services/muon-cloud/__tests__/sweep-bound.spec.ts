@@ -71,6 +71,15 @@ afterEach(async () => {
 })
 
 describe('the LAN sweep is bounded (KAN-2724)', () => {
+  it('stamps when the sweep started, for the scan banner elapsed time (KAN-10114)', async () => {
+    const sweep = discoverPrinters(true, { nearby: false })
+    await vi.advanceTimersByTimeAsync(100)
+    expect(discoveryState.scanning).toBe(true)
+    expect(discoveryState.startedAt).toBeGreaterThan(0)
+    await settle(sweep)
+    expect(discoveryState.scanning).toBe(false)
+  })
+
   it('never has more than 16 probes in flight, over a whole range of silent addresses', async () => {
     await settle(discoverPrinters(true, { nearby: false }))
     expect(calls.filter(isRange).length).toBeGreaterThan(400)
