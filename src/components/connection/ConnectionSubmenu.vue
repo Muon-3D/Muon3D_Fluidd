@@ -75,7 +75,7 @@ export default class ConnectionSubmenu extends Vue {
 
   &--menu {
     position: static;
-    width: 420px;
+    width: 424px;
     max-width: 100%;
     overflow: visible;
   }

@@ -12,11 +12,12 @@
       @create-account="ask('sign-up')"
     />
     <share-sheet
-      v-else-if="target"
+      v-else-if="target || namedPrinterUnavailable"
+      :key="target ? target.id : printerName"
       :value="true"
-      :printer-id="target.id"
-      :printer-name="target.name"
-      :owner="owner"
+      :printer-id="target ? target.id : ''"
+      :printer-name="printerName"
+      :owner="target ? owner : null"
       @input="close"
     />
     <cloud-account-dialog
@@ -70,15 +71,20 @@ export default class ShareHost extends Vue {
     return cloudState.printers.filter(p => !p.shared)
   }
 
-  /** The asked-for printer, else the one open here, else the one chosen last, else the first you own. */
+  /** A specific Share request stays on that printer, even when it is unlinked. */
   get target (): CloudPrinter | null {
     const owned = this.owned
     const byId = (id?: string | null) => (id ? owned.find(p => p.id === id) : undefined)
-    return byId(this.intent.printerId) ?? byId(this.instance?.endpointId) ?? byId(cloudState.activePrinterId) ?? owned[0] ?? null
+    if (this.intent.printerId || this.intent.printerName) return byId(this.intent.printerId) ?? null
+    return byId(this.instance?.endpointId) ?? byId(cloudState.activePrinterId) ?? owned[0] ?? null
   }
 
   get printerName (): string {
-    return this.target?.name || this.instance?.name || 'your printer'
+    return this.target?.name || this.intent.printerName || this.instance?.name || 'your printer'
+  }
+
+  get namedPrinterUnavailable (): boolean {
+    return !!this.intent.printerName && !!cloudState.printersAsOf && !this.target
   }
 
   ask (mode: 'sign-in' | 'sign-up') {
@@ -112,10 +118,11 @@ export default class ShareHost extends Vue {
   @Watch('account')
   @Watch('owned')
   onNothing () {
-    if (!this.intent.open || !this.account || this.target) return
+    if (!this.intent.open || !this.account || this.target || this.intent.printerName) return
     // The list may still be loading right after sign-in: only a read that has landed counts.
     if (!cloudState.printersAsOf) return
-    EventBus.bus.$emit('flashMessage', { text: 'You have no printer of your own to share yet. Add one, then share it from here.', type: 'primary', open: true, timeout: 8000 })
+    const text = this.intent.printerId ? 'This printer is unavailable to share.' : 'You have no printer of your own to share yet. Add one, then share it from here.'
+    EventBus.bus.$emit('flashMessage', { text, type: 'primary', open: true, timeout: 8000 })
     this.close()
   }
 

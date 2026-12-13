@@ -33,19 +33,98 @@ test('2.1 a click anywhere opens the printer', async ({ page }) => {
   }
 })
 
+test('J8 card Share opens the 2.20 sheet for the selected printer', async ({ page, account }) => {
+  account.printers = [
+    { id: 'another-printer', name: 'Another M1', online: true, model: 'M1', state: 'idle', role: 'operator' },
+    { id: 'workshop-printer', name: 'Workshop M1', online: true, model: 'M1', state: 'idle', role: 'operator' }
+  ]
+  account.shares['workshop-printer'] = [{
+    id: 'workshop-viewer', printer_id: 'workshop-printer', email: 'viewer@example.test', role: 'viewer', ends_at: null, created_at: 1
+  }]
+  await home(page)
+  await page.getByRole('button', { name: 'More actions for Workshop M1' }).click()
+  await page.getByTestId('card-menu-share').click()
+  await expect(page.getByTestId('share-title')).toHaveText('Share Workshop M1')
+  await expect(page.getByTestId('share-person-workshop-viewer')).toContainText('viewer@example.test')
+  await expect(page).toHaveURL(/\/$/)
+})
+
+test('J8 desktop Share targets the unlinked printer and the phone Overview has no Share', async ({ page, account, isMobile }) => {
+  account.printers = [{ id: 'another-printer', name: 'Another M1', online: true, model: 'M1', state: 'idle', role: 'operator' }]
+  await home(page)
+  await more(page).click()
+  await page.getByTestId('card-menu-open').click()
+  await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
+  if (isMobile) {
+    const overview = page.getByTestId('overview-page')
+    await expect(overview).toBeVisible()
+    await expect(overview.getByRole('button', { name: 'Share…', exact: true })).toHaveCount(0)
+    return
+  }
+  await page.getByTestId('printer-page-menu-button').click()
+  await page.getByRole('menuitem', { name: 'Share…', exact: true }).click()
+  await expect(page.getByTestId('share-title')).toContainText('Share Boxwood')
+  await expect(page.getByTestId('share-unlinked')).toContainText('to your account in Connection')
+  await expect(page.getByTestId('share-invite-form')).toHaveCount(0)
+  await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
+})
+
+test('a saved LAN printer linked to another account offers no Share on its card or page', async ({ page, isMobile }) => {
+  await page.route(`http://localhost:${MOCK_PORT}/server/muon/link`, route => route.fulfill({
+    json: { result: { phase: 'linked', account: 'other-owner@example.test' } },
+    headers: { 'access-control-allow-origin': '*' }
+  }))
+  await home(page)
+
+  await more(page).click()
+  const menu = page.getByTestId('card-menu')
+  await menu.getByTestId('card-menu-connection').click()
+  await expect(page.getByTestId('connection-line-cloud')).toHaveText('Linked to another account.')
+  await page.keyboard.press('Escape')
+  await expect(menu).toBeVisible()
+  await expect(menu.getByTestId('card-menu-share')).toHaveCount(0)
+  await menu.getByTestId('card-menu-open').click()
+
+  await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
+  const overview = page.getByTestId('overview-page')
+  await expect(overview).toBeVisible()
+  if (isMobile) {
+    await expect(overview.getByRole('button', { name: 'Share…', exact: true })).toHaveCount(0)
+  } else {
+    await page.getByTestId('printer-page-menu-button').click()
+    await expect(page.getByRole('menuitem', { name: 'Access and protection' })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: 'Share…', exact: true })).toHaveCount(0)
+  }
+})
+
+test('J9 card Details opens this printer’s System details', async ({ page }) => {
+  await home(page)
+  await more(page).click()
+  await page.getByTestId('card-menu-details').click()
+  await expect(page).toHaveURL(new RegExp(`${PRINTER}/system$`))
+  await expect(page.getByTestId('system-summary')).toContainText('Boxwood')
+  await expect(page.getByTestId('system-facts')).toBeVisible()
+})
+
 test('2.1 cards have no Open or Start buttons', async ({ page }) => {
   await home(page)
   await expect(cards(page).getByRole('button', { name: /^(Open|Start|Pause)$/ })).toHaveCount(0)
 })
 
-test('KAN-10455 the card offers Connect locally while Boxwood is connected over LAN', async ({ page }) => {
+test('KAN-10455 discovers the saved LAN port and shows the active network route', async ({ page }) => {
+  const probe = page.waitForResponse(response => response.ok() &&
+    response.url() === `http://localhost:${MOCK_PORT}/server/muon/link`)
   await home(page)
+  await probe
   await expect(boxwood(page).getByTestId('route-icon-lan')).toHaveAttribute('data-state', 'in-use')
   await more(page).click()
-  const local = page.getByTestId('card-menu').getByRole('menuitem', { name: /^Connect locally/ })
-  await expect(local).toBeEnabled()
-  await expect(local).not.toHaveAccessibleDescription('Not found on this network')
-  await local.click()
+  const menu = page.getByTestId('card-menu')
+  await menu.getByRole('menuitem', { name: 'Connection' }).click()
+  const connection = page.getByTestId('card-connection-menu')
+  await expect(connection.getByTestId('connection-badge-lan')).toHaveText('Active')
+  await expect(connection.getByTestId('connection-line-lan')).toHaveText('Direct, on this network.')
+  await page.keyboard.press('Escape')
+  await menu.getByRole('menuitem', { name: 'Open', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(`${PRINTER}$`))
 })
 
@@ -102,8 +181,8 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
   await more(page).click()
   const menu = page.getByTestId('card-menu')
   await expect(menu).toBeVisible()
-  await expect(menu.getByRole('menuitem')).toHaveText([
-    /Open/, /Pause/, /Share…/, /Rename/, /Move to bench…/, /Link to my account/, /Connect locally/, /Connect over Bluetooth/, /Show on network/, /Connection/, /Remove from Control/
+  await expect(menu.locator('.home-card-menu__label')).toHaveText([
+    'Open', 'Pause', 'Share…', 'Rename', 'Move to bench…', 'Show on network', 'Connection', 'Remove from Control'
   ])
   if (!phone(page)) {
     const elapsed = await page.evaluate(() => {
@@ -114,6 +193,32 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
     expect(elapsed).toBeLessThan(100)
     test.info().annotations.push({ type: 'menu open', description: `${elapsed.toFixed(1)} ms` })
   }
+  await page.getByTestId('card-menu-connection').click()
+  const connection = page.getByTestId('card-connection-menu')
+  await expect(connection.locator('.connection-row__name')).toHaveText([
+    'Auto (recommended)', 'Local network', 'Muon3D Cloud', 'Bluetooth'
+  ])
+  await expect(connection.getByTestId('connection-submenu')).toBeVisible()
+  await expect(connection.getByRole('radio', { name: 'Use Auto' })).toHaveAttribute('aria-checked', 'true')
+  await expect(connection.getByTestId('connection-badge-cloud')).toHaveText('Unavailable')
+  await expect(page).toHaveURL(/\/$/)
+  await expect(connection.getByTestId('connection-action-cloud')).toHaveText('Link')
+  if (phone(page)) {
+    await expect(menu).toHaveCount(0)
+    await expect(connection).not.toHaveClass(/home-card-menu__flyout/)
+  } else {
+    await expect(menu).toBeVisible()
+    await expect(connection).toHaveClass(/home-card-menu__flyout/)
+    const [mainBox, connectionBox] = await Promise.all([menu.boundingBox(), connection.boundingBox()])
+    expect(mainBox).not.toBeNull()
+    expect(connectionBox).not.toBeNull()
+    expect(
+      connectionBox!.x >= mainBox!.x + mainBox!.width ||
+      connectionBox!.x + connectionBox!.width <= mainBox!.x
+    ).toBe(true)
+  }
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('card-menu-connection')).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(more(page)).toBeFocused()
 })
@@ -165,7 +270,8 @@ test.describe('Bluetooth-carried printer', () => {
     await home(page)
     await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
     await more(page).click()
-    await page.getByRole('menuitem', { name: 'Connect over Bluetooth', exact: true }).click()
+    await page.getByTestId('card-menu-connection').click()
+    await page.getByTestId('connection-action-ble').click()
     await expect.poll(() => page.evaluate(async id => {
       const { remoteRouteLabel } = await import(/* @vite-ignore */ '/src/services/muon-ble/link.ts' as string)
       return remoteRouteLabel(id)
@@ -253,6 +359,14 @@ test('2.18 no connection legend with a LAN printer and a cloud printer', async (
 
 test.describe('signed out', () => {
   test.use({ signedIn: false })
+
+  test('J8 signed-out card Share opens the account-needed sheet for that printer', async ({ page }) => {
+    await home(page)
+    await more(page).click()
+    await page.getByTestId('card-menu-share').click()
+    await expect(page.getByTestId('account-needed-title')).toContainText('Sign in to share Boxwood')
+    await expect(page).toHaveURL(/\/$/)
+  })
 
   test('2.1 ghost card when signed out', async ({ page }) => {
     await home(page)
@@ -368,6 +482,12 @@ test.describe('themes', () => {
       await expect(menu).toHaveCSS('opacity', '1')
       await expect(menu).toHaveCSS('background-color', /^rgb\(/)
       await expect(menu).toHaveCSS('backdrop-filter', 'none')
+
+      await menu.getByRole('menuitem', { name: 'Connection' }).click()
+      const connection = boxwood(page).getByTestId('card-connection-menu')
+      await expect(connection).toBeVisible()
+      await expect(connection).toHaveCSS('background-color', /^rgb\(/)
+      await expect(connection).toHaveCSS('backdrop-filter', 'none')
     }
   })
 
@@ -384,7 +504,7 @@ test.describe('themes', () => {
       await more(page).click()
       await expect(page.getByTestId('card-menu')).toBeVisible()
       // Axe reads colours as drawn: wait for the menu's fade-in to finish, or the note is measured part-way through it.
-      await expect(page.getByTestId('card-menu')).toHaveCSS('opacity', '1')
+      await expect(page.locator('.home-card-menu')).toHaveCSS('opacity', '1')
       await expectNoA11yViolations(page, { include: 'article.hcard' })
     }
     expect(bg.light).not.toBe(bg.dark)
@@ -407,7 +527,14 @@ test.describe('Start a print', () => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await home(page)
     await more(page).click()
-    await page.getByRole('menuitem', { name: /^Start a print/ }).click()
+    const menu = page.getByTestId('card-menu')
+    await expect(menu.locator('.home-card-menu__label')).toHaveText([
+      'Open', 'Start a print…', 'Share…', 'Rename', 'Move to bench…', 'Show on network', 'Connection', 'Remove from Control'
+    ])
+    for (const label of await menu.locator('.home-card-menu__label').all()) {
+      await expect(label).toHaveCSS('font-size', '13px')
+    }
+    await menu.getByRole('menuitem', { name: 'Start a print…', exact: true }).click()
     await expect(page).toHaveURL(/\/boxwood-367a\/jobs$/)
   })
 
