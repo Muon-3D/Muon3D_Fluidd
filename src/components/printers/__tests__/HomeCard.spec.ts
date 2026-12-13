@@ -122,6 +122,21 @@ describe('home card Connection', () => {
     }
   })
 
+  it('connects when the Bluetooth link is up and no route is active (KAN-10442)', async () => {
+    const choose = vi.spyOn(routeChoice, 'chooseRouteMode').mockImplementation(() => {})
+    const wrapper = await openConnection(facts({
+      active: null, sessionMode: 'auto', relaySessionUp: false, bluetoothLinkUp: true, bluetoothCarrying: false
+    }))
+    try {
+      await wrapper.get('[data-tid="connection-badge-ble"]').trigger('click')
+      expect(wrapper.emitted('action')).toEqual([[{ id: 'connection', routeMode: 'ble' }]])
+      expect(choose).not.toHaveBeenCalled()
+    } finally {
+      wrapper.destroy()
+      choose.mockRestore()
+    }
+  })
+
   it.each([
     ['action-cloud', { connection: { route: 'cloud', kind: 'connect' } }],
     ['prefer-ble', { routeMode: 'ble' }],
