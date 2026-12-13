@@ -20,6 +20,7 @@ import { browserEndpoint, IrohPrinter } from '@/services/muon-cloud/iroh'
 import { cloudState } from '@/services/muon-cloud/state'
 import { registerEndpointBusy } from '@/services/muon-cloud/endpoint-hooks'
 import { SETUP_PATH, type SetupTransport } from '@/services/muon-setup/client'
+import { PENDING_TIMEOUT_MS, SETTLE_TIMEOUT_MS, isPendingState, isUndecidedState, settleIntervalFor } from '@/services/muon-setup/types'
 import type { SetupState } from '@/services/muon-setup/types'
 import { openBleLink, takesBleLinks, type BleCapableEndpoint, type BleLinkHandle } from './link'
 import type { NearbyPrinter } from './nearby'
@@ -67,6 +68,18 @@ export interface ConnectForSetupOptions {
   /** The tab's endpoint; the console's by default. */
   endpoint?: () => Promise<unknown>;
   log?: (line: string) => void;
+  /** For tests: waits between reads while the state is undecided. */
+  sleep?: (ms: number) => Promise<void>;
+  /** Aborted by the dialog on close or unmount: ends the wait and releases the link at once. */
+  signal?: AbortSignal;
+  /** For tests: the clock, in ms. */
+  now?: () => number;
+  /**
+   * The undecided stretch's clock, kept by the caller across redials: when
+   * the printer first answered undecided, and whether it ever said `pending`.
+   * Filled in here; reset by the caller once a settled state is seen.
+   */
+  settle?: { from: number | null, pending: boolean };
 }
 
 const ENDPOINT_START_MS = 15_000
@@ -97,6 +110,23 @@ export function bluetoothSetupOpen (): boolean {
   return openSetups > 0
 }
 registerEndpointBusy(bluetoothSetupOpen)
+
+/**
+ * Waits `ms`, or until `signal` aborts. The abort listener is removed again
+ * when the wait ends, so a long loop of waits leaves none behind.
+ */
+export function abortableSleep (ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>(resolve => {
+    if (signal?.aborted) return resolve()
+    const done = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal?.addEventListener('abort', done, { once: true })
+  })
+}
 
 export async function connectForSetup (printer: NearbyPrinter, options: ConnectForSetupOptions = {}): Promise<BleSetupResult> {
   const log = options.log ?? (() => {})
@@ -151,14 +181,46 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
     const transport = new IrohPrinter(session)
     // A read only: it carries the code to the printer's screen, and gives a
     // lookalike nothing it could use.
-    const answer = await transport.fetch(SETUP_PATH)
+    let answer = await transport.fetch(SETUP_PATH)
     if (answer.status === 401 || answer.status === 403) {
       await hangUp()
       return { ok: false, reason: 'set-up', message: `${name} is set up already.` }
     }
-    const json = await answer.json().catch(() => null) as { result?: SetupState } | SetupState | null
-    const state = (json && 'result' in json ? json.result : json) as SetupState | null
-    if (!answer.ok || !state || typeof state.rev !== 'number') {
+    const parse = async (response: Response) => {
+      const json = await response.json().catch(() => null) as { result?: SetupState } | SetupState | null
+      return (json && 'result' in json ? json.result : json) as SetupState | null
+    }
+    let state = await parse(answer)
+    // `pending` (a migration is being decided), `unknown` (Aux is down) or a
+    // value from the future: ask again, for a bounded time (KAN-1504).
+    // `pending` may last 12 minutes, anything else 30 s; `pending` arriving
+    // during an `unknown` stretch switches to the longer cap. The clock is the
+    // wall clock, so the reads count too, and `options.settle` (kept by the
+    // dialog) carries it across redials: a redial never restarts the cap.
+    const signal = options.signal
+    const sleep = options.sleep ?? ((ms: number) => abortableSleep(ms, signal))
+    const now = options.now ?? Date.now
+    const settle = options.settle ?? { from: null, pending: false }
+    for (;;) {
+      if (!answer.ok || !isUndecidedState(state)) break
+      settle.from ??= now()
+      if (isPendingState(state)) settle.pending = true
+      const elapsed = now() - settle.from
+      if (elapsed >= (settle.pending ? PENDING_TIMEOUT_MS : SETTLE_TIMEOUT_MS)) break
+      await sleep(settleIntervalFor(elapsed))
+      // The dialog closed or hung up meanwhile: release the link now.
+      if (signal?.aborted) {
+        await hangUp()
+        return { ok: false, reason: 'unreachable', message: `Setting up ${name} was cancelled.` }
+      }
+      answer = await transport.fetch(SETUP_PATH)
+      if (answer.status === 401 || answer.status === 403) {
+        await hangUp()
+        return { ok: false, reason: 'set-up', message: `${name} is set up already.` }
+      }
+      state = await parse(answer)
+    }
+    if (!answer.ok || !state || isUndecidedState(state) || typeof state.rev !== 'number') {
       await hangUp()
       return { ok: false, reason: 'unreachable', message: `${name} answered, but not with its setup.` }
     }
