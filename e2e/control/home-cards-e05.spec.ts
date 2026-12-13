@@ -18,6 +18,7 @@ const cards = (page: Page) => page.locator('article[data-tid^="printer-tile-"]')
 const boxwood = (page: Page) => cards(page).filter({ hasText: 'Boxwood' })
 const more = (page: Page) => boxwood(page).getByRole('button', { name: /More actions/ })
 const phone = (page: Page) => (page.viewportSize()?.width ?? 1440) < 600
+const connectedVia = /through Muon3D|· (?:on this network|connected locally|via Bluetooth)/i
 
 async function home (page: Page) {
   await page.goto('/')
@@ -123,6 +124,7 @@ test('KAN-10441 the card shows the active route in its tooltip', async ({ page }
   const route = boxwood(page).getByTestId('route-icon-lan')
   await expect(route).toHaveClass(/route-ic--in-use/)
   await expect(boxwood(page)).not.toContainText('Wi-Fi · this network')
+  await expect(boxwood(page)).not.toContainText(connectedVia)
   await expect(boxwood(page).getByRole('tooltip')).toHaveCount(0)
   if (phone(page)) await route.tap()
   else await route.hover()
@@ -168,7 +170,8 @@ test.describe('Bluetooth-carried printer', () => {
     await expect(icon).toHaveAttribute('data-tid', 'route-icon-ble')
     await expect(icon).toHaveClass(/route-ic--in-use/)
     await expect(boxwood(page)).not.toContainText('Bluetooth')
-    await expect(boxwood(page)).not.toContainText(/\bCloud\b|through Muon3D/)
+    await expect(boxwood(page)).not.toContainText(/\bCloud\b/)
+    await expect(boxwood(page)).not.toContainText(connectedVia)
     await expect(boxwood(page).getByTestId('route-icon-cloud')).toHaveCount(0)
     if (phone(page)) await icon.tap()
     else await icon.hover()
@@ -241,6 +244,44 @@ test('2.18 no connection legend with a LAN printer and a cloud printer', async (
   })
   await home(page)
   await expect(page.getByTestId('connection-legend')).toHaveCount(0)
+})
+
+test('KAN-10441 cloud cards omit route text while connecting and reconnecting', async ({ page, account }) => {
+  const lastSeen = Math.floor(Date.now() / 1000)
+  account.printers.push(
+    { id: 'relay-m1', name: 'Relay M1', model: 'M1', state: 'idle', online: true, last_seen: lastSeen },
+    { id: 'nearby-m1', name: 'Nearby M1', model: 'M1', state: 'idle', online: false, last_seen: lastSeen }
+  )
+  const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
+  await page.route(`${CONSOLE}/v1/links/nearby`, route => route.fulfill({
+    headers,
+    json: { printers: [{ printer_id: 'nearby-m1', name: 'Nearby M1', model: 'M1', linked: true }] }
+  }))
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route(`${CONSOLE}/v1/printers/relay-m1/access`, async route => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
+    await pending
+    await route.fulfill({ status: 403, headers, json: { error: 'refused' } })
+  })
+
+  try {
+    await home(page)
+    const relay = cards(page).filter({ hasText: 'Relay M1' })
+    await expect(relay.getByTestId('card-state-pill')).toHaveText('Connecting')
+    await expect(relay.getByTestId('tile-connecting')).toBeVisible()
+    await expect(relay).not.toContainText(connectedVia)
+    await expect.poll(() => page.evaluate(async () => {
+      const { discoveryState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/discovery.ts' as string)
+      return discoveryState.cloud.some((printer: { printerId: string }) => printer.printerId === 'nearby-m1')
+    })).toBe(true)
+    const nearby = cards(page).filter({ hasText: 'Nearby M1' })
+    await expect(nearby.getByTestId('card-state-pill')).toHaveText('Reconnecting…')
+    await expect(nearby.getByTestId('card-detail')).toHaveText('Reconnecting…')
+    await expect(nearby).not.toContainText(connectedVia)
+  } finally {
+    release()
+  }
 })
 
 test.describe('signed out', () => {
