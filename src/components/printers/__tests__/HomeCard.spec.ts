@@ -1,4 +1,7 @@
 import { closeShare, shareIntent } from '@/services/share/share-intent'
+import { computed } from 'vue'
+import { EID, fakeEndpoint, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
+import { bluetoothLinkUp, bluetoothRouteFor, leaveBluetoothRoute, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
 import { describe, expect, it, vi } from 'vitest'
 import { mount, shallowMount } from '@vue/test-utils'
 import * as routeChoice from '@/services/muon-cloud/route-choice'
@@ -24,6 +27,20 @@ function tile (state: TileState): PrinterTile {
     job: null,
     groupName: null
   }
+}
+
+function mountCard (printer: PrinterTile, offline = false) {
+  return shallowMount(HomeCard, {
+    i18n,
+    propsData: {
+      tile: printer,
+      offline,
+      facts: { signedIn: false },
+      menuContext: { kind: 'own', state: 'printing', signedIn: false },
+      href: '/boxwood'
+    },
+    stubs: { 'printer-still': true, 'timer-pill': true, 'route-icons': true, 'tone-pill': true, 'home-card-menu': true, 'v-progress-circular': true }
+  })
 }
 
 describe('home card print control', () => {
@@ -119,6 +136,21 @@ describe('home card Connection', () => {
     }
   })
 
+  it('connects when the Bluetooth link is up and no route is active (KAN-10442)', async () => {
+    const choose = vi.spyOn(routeChoice, 'chooseRouteMode').mockImplementation(() => {})
+    const wrapper = await openConnection(facts({
+      active: null, sessionMode: 'auto', relaySessionUp: false, bluetoothLinkUp: true, bluetoothCarrying: false
+    }))
+    try {
+      await wrapper.get('[data-tid="connection-badge-ble"]').trigger('click')
+      expect(wrapper.emitted('action')).toEqual([[{ id: 'connection', routeMode: 'ble' }]])
+      expect(choose).not.toHaveBeenCalled()
+    } finally {
+      wrapper.destroy()
+      choose.mockRestore()
+    }
+  })
+
   it.each([
     ['action-cloud', { connection: { route: 'cloud', kind: 'connect' } }],
     ['prefer-ble', { routeMode: 'ble' }],
@@ -162,18 +194,7 @@ describe('home card detail line', () => {
   const job = (over: Record<string, unknown>) => ({ file: 'Cable_clips.gcode', progress: 42, secondsLeft: null, layer: null, layers: null, nozzle: null, bed: null, ...over })
   const detail = (state: TileState, jobOver: Record<string, unknown> | null, fallback = '') => {
     const printer = { ...tile(state), detail: fallback, job: jobOver ? job(jobOver) : null } as PrinterTile
-    const wrapper = shallowMount(HomeCard, {
-      i18n,
-      propsData: {
-        tile: printer,
-        offline: state === 'offline',
-        facts: { signedIn: false },
-        menuContext: { kind: 'own', state: 'printing', signedIn: false },
-        href: '/boxwood'
-      },
-      stubs: { 'printer-still': true, 'timer-pill': true, 'route-icons': true, 'tone-pill': true, 'home-card-menu': true, 'v-progress-circular': true }
-    })
-    return wrapper.find('[data-tid="card-detail"]').text()
+    return mountCard(printer, state === 'offline').find('[data-tid="card-detail"]').text()
   }
 
   it('shows the percent when a print has a percent but no time left', () => {
@@ -191,5 +212,56 @@ describe('home card detail line', () => {
     expect(detail('offline', null, 'Offline')).toBe('')
     expect(detail('offline', null, 'Offline · on this network')).toBe('')
     expect(detail('offline', null, 'Not found on this network')).toBe('Not found on this network')
+  })
+})
+
+describe('KAN-10441 home card detail in every state', () => {
+  const cases = [
+    ['printing', 'Printing · 42% · via Bluetooth', 'Printing · 42%'],
+    ['paused', 'Paused · connected locally', 'Paused'],
+    ['ready', 'Remote, through Muon3D', 'Ready'],
+    ['error', 'Heater fault · via Bluetooth · on this network', 'Heater fault'],
+    ['locked', 'Needs access · connected locally', 'Needs access'],
+    ['connecting', 'Connecting through Muon3D…', ''],
+    ['connecting', 'Connecting through Muon3D...', ''],
+    ['connecting', 'Available through Muon3D', ''],
+    ['reconnecting', 'Reconnecting… · on this network', 'Reconnecting…'],
+    ['unreachable', 'No answer yet. Try again in a moment.', 'No answer yet. Try again in a moment.'],
+    ['offline', 'Last seen yesterday · on this network', 'Last seen yesterday'],
+    ['nearby', 'Connected · via Bluetooth', 'Connected'],
+    ['here', 'Reading its status', 'Reading its status'],
+    ['new', 'Ready to set up', 'Ready to set up']
+  ] as const satisfies ReadonlyArray<readonly [TileState, string, string]>
+
+  it.each(cases)('renders a route-free %s card for detail %s', (state, detail, expected) => {
+    const card = mountCard({ ...tile(state), detail }, state === 'offline')
+    const line = card.find('[data-tid="card-detail"]')
+    expect(card.text()).not.toMatch(/through Muon3D|· (?:on this network|connected locally|via Bluetooth)/i)
+    expect(line.text()).toBe(expected)
+    expect(line.attributes('title')).toBe(expected)
+  })
+})
+
+describe('background Bluetooth on the printer card (KAN-10442)', () => {
+  it.each(['local', 'cloud'] as const)('shows the link and lets the user disconnect it while on %s', async active => {
+    const printer = fakePrinter()
+    const card = tile('ready')
+    Object.assign(card.entry, { active, endpointId: EID, host: 'boxwood.local' })
+    const model = computed(() => homeCardActions.homeCardModel(card, true, true, false, false))
+    const disconnect = () => homeCardMenuRows(model.value.menuContext).find(row => row.id === 'ble-disconnect')
+    try {
+      useBluetoothFor(EID, printer.device)
+      await bluetoothRouteFor(fakeEndpoint().endpoint, EID)
+      leaveBluetoothRoute(EID)
+      expect(bluetoothLinkUp(EID)).toBe(false)
+      expect(model.value.facts).toMatchObject({ active, bluetoothLinkUp: true, bluetoothCarrying: false })
+      expect(disconnect()).toMatchObject({ label: 'disconnect_bluetooth' })
+      await homeCardActions.activate({} as Parameters<typeof homeCardActions.activate>[0], card, { id: 'ble-disconnect' })
+      expect(printer.calls).toContain('disconnect')
+      expect(model.value.facts.bluetoothLinkUp).toBe(false)
+      expect(disconnect()).toBeUndefined()
+    } finally {
+      stopUsingBluetoothFor(EID)
+    }
   })
 })

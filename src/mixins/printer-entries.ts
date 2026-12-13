@@ -42,7 +42,7 @@ import { isPrinter, lookNearby, nearbyState, permittedPrinterFor, type NearbyPri
 import { scanForPrinters, scanState } from '@/services/scan'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { bleRetryState, retryBluetooth } from '@/services/muon-ble/retry'
-import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { beginOpen, chooseRouteMode, endOpen, routeMode, type Route, type RouteMode } from '@/services/muon-cloud/route-choice'
 import { routeMenuItems, type RouteMenuFacts } from '@/services/muon-cloud/route-menu'
 import type { BleDevice } from '@/services/muon-ble/webBluetooth'
@@ -195,7 +195,7 @@ async function openManagedRoute (e: DirectoryEntry, route?: 'relay' | BleDevice,
   if (auto && routeMode(id) !== 'auto') return false
   if (!route || route === 'relay') {
     if (route === 'relay' && hold) chooseRelay(id)
-    stopUsingBluetoothFor(id)
+    leaveBluetoothRoute(id)
   } else {
     useBluetoothFor(id, route)
     // Another try gets a fresh link: the old one can look open while it
@@ -929,7 +929,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (direct.ok && id) {
         rememberAddresses(id, [direct.host])
         clearRelayChoice(id)
-        stopUsingBluetoothFor(id)
+        leaveBluetoothRoute(id)
       }
       return direct.ok
     }, false, 'lan')
@@ -961,7 +961,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           if (!result.ok && result.why === 'stale') wentStale = true
           if (result.ok && id) {
             clearRelayChoice(id)
-            stopUsingBluetoothFor(id)
+            leaveBluetoothRoute(id)
           }
           return result.ok
         }, false, 'lan')
@@ -1018,7 +1018,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
       if (result.ok && id) {
         clearRelayChoice(id)
-        if (routeMode(id) === 'auto') stopUsingBluetoothFor(id)
+        if (routeMode(id) === 'auto') leaveBluetoothRoute(id)
       }
       return result.ok
     }, false, 'lan')
@@ -1056,13 +1056,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const id = e.cloud?.id ?? e.endpointId
     if (id && !auto && hold) chooseRouteMode(id, 'lan')
     return this.run(e.key, async () => {
-      if (e.endpointId && !auto) {
-        stopUsingBluetoothFor(e.endpointId)
-        dropCloudConnection(e.endpointId)
-      }
       if (await activateLocalPrinter(instance, id)) {
-        if (auto && e.endpointId && routeMode(id) === 'auto') {
-          stopUsingBluetoothFor(e.endpointId)
+        if (e.endpointId && (!auto || routeMode(id) === 'auto')) {
+          leaveBluetoothRoute(e.endpointId)
           dropCloudConnection(e.endpointId)
         }
         return true

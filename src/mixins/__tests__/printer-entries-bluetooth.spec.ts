@@ -3,7 +3,8 @@ import PrinterEntriesMixin from '../printer-entries'
 import * as cloudStateModule from '@/services/muon-cloud/state'
 import { activateCloudPrinter, activateLocalPrinter } from '@/services/muon-cloud/activate'
 import { chooseRouteMode, routeMode } from '@/services/muon-cloud/route-choice'
-import { stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { EID, fakeEndpoint, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
+import { bluetoothCarrying, bluetoothRouteFor, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 
 vi.mock('@/services/muon-cloud/activate', async importOriginal => ({
@@ -66,6 +67,39 @@ describe('choosing the way in (KAN-1253)', () => {
 
   const component = (busy: boolean) => ({
     run: async (_key: string, work: () => Promise<boolean>) => { if (!busy) await work() }
+  })
+
+  it('keeps hearing BLE heartbeat ticks after connecting through Muon3D (KAN-10442)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const printer = fakePrinter()
+      const { endpoint, links } = fakeEndpoint(EID)
+      useBluetoothFor(EID, printer.device)
+      await bluetoothRouteFor(endpoint, EID)
+      await vi.advanceTimersByTimeAsync(100)
+      printer.notify(new Uint8Array([7]))
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(bluetoothCarrying(EID)).toBe(true)
+      await connectCloud.call(component(false), { ...entry(true, true), endpointId: EID, cloud: { id: EID, online: true } as DirectoryEntry['cloud'] }, 'relay')
+      expect(activate).toHaveBeenCalledWith(EID)
+      expect(wantsBluetoothFor(EID)).toBe(false)
+      const pings = () => printer.written.filter(bytes => bytes[0] === 0x70 && bytes[4] === 2)
+      for (let tick = 1; tick <= 4; tick++) {
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(pings()).toHaveLength(tick)
+        const pong = pings()[tick - 1].slice()
+        pong[4] = 3
+        printer.notify(pong)
+        expect(links[0].received.at(-1)).toEqual(pong)
+      }
+      expect(bluetoothCarrying(EID)).toBe(false)
+      printer.drop()
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(pings()).toHaveLength(4)
+    } finally {
+      stopUsingBluetoothFor(EID)
+      vi.useRealTimers()
+    }
   })
 
   it('connect-cloud undoes an earlier Bluetooth choice and drops the open connection', async () => {

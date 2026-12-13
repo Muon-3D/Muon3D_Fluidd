@@ -38,7 +38,7 @@ describe('PrinterStill', () => {
     expect(lightImgs.at(0).attributes('src')).not.toContain('-dark')
   })
 
-  it('object-fit contain and 1000 by 800 attributes', () => {
+  it('sets the intrinsic dimensions and image loading attributes', () => {
     const wrapper = mount(PrinterStill, {
       mocks: { $store: makeStore(true) }
     })
@@ -49,7 +49,6 @@ describe('PrinterStill', () => {
     expect(img.attributes('decoding')).toBe('async')
     expect(img.attributes('loading')).toBe('lazy')
     expect(img.attributes('alt')).toBe('')
-    expect((img.element as HTMLImageElement).style.objectFit).toBe('contain')
 
     const eagerWrapper = mount(PrinterStill, {
       propsData: { eager: true },

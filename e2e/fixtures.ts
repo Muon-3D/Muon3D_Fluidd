@@ -150,6 +150,15 @@ export async function ready (page: Page) {
   await expect(page.locator('#muon-loader')).toHaveCount(0, { timeout: 60_000 })
 }
 
+// The first scan adds a progress row above the cards until it finishes.
+export async function waitForPrinterDiscovery (page: Page) {
+  await page.evaluate(async () => {
+    const { discoverPrinters } = await import(/* @vite-ignore */ '/src/services/muon-cloud/discovery.ts' as string)
+    await discoverPrinters(false, { nearby: false })
+  })
+  await expect(page.getByTestId('printers-looking')).toHaveCount(0)
+}
+
 /** Go home within the app so the current printer connection and test fakes survive. */
 export async function goToAllPrinters (page: Page) {
   const sheet = page.locator('.printer-switch__sheet.v-dialog--active')

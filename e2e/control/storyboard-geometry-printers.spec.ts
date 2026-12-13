@@ -187,6 +187,24 @@ test.describe('Printers home against the storyboard', () => {
     }
   })
 
+  test('the phone card picture fills its well', async ({ page }) => {
+    await usePrinter(page)
+    await open(page)
+    const well = page.locator('article[data-tid^="printer-tile-"] .hcard__media').first()
+    const picture = well.locator('img')
+    await picture.scrollIntoViewIfNeeded()
+    await expect.poll(() => picture.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0)
+    await expect(picture).toHaveCSS('object-fit', phone(page) ? 'cover' : 'contain')
+    if (phone(page)) {
+      const wellBox = await box(well)
+      const pictureBox = await box(picture)
+      near(pictureBox.x, wellBox.x)
+      near(pictureBox.y, wellBox.y)
+      near(pictureBox.width, wellBox.width)
+      near(pictureBox.height, wellBox.height)
+    }
+  })
+
   test.describe('signed in', () => {
     test.use({ signedIn: true })
 

@@ -63,6 +63,7 @@
           class="hcard__routes"
           :facts="facts"
           :printer-key="tile.key"
+          :hotspot-route="hotspotRoute"
           :hide-offline-label="offline"
         />
       </div>
@@ -427,7 +428,7 @@ export default class HomeCard extends Vue {
     this.setMenu(false)
     // Reopening a live route drops its socket and, for Bluetooth, hangs up the link.
     const facts = this.connectionFacts ?? this.facts
-    const live = routeInUse(facts) ?? (facts.bluetoothLinkUp ? 'ble' : null)
+    const live = routeInUse(facts)
     if (routeMode === live && facts.drop?.route !== routeMode) {
       const id = this.tile.entry.cloud?.id ?? this.tile.entry.endpointId
       if (id && facts.sessionMode !== routeMode) {
@@ -483,21 +484,30 @@ export default class HomeCard extends Vue {
     return this.baseDetail + this.percentSuffix
   }
 
+  get hotspotRoute () {
+    return this.tile.state === 'ready' && this.tile.detail.startsWith('Through hotspot') ? this.tile.detail : ''
+  }
+
+  get routeFreeTileDetail () {
+    const detail = this.tile.detail.replace(/(?: · (?:on this network|connected locally|via Bluetooth))+$/, '')
+    return /^(?:Connecting through Muon3D(?:…|\.\.\.)|Available through Muon3D)$/.test(detail) ? '' : detail
+  }
+
   get baseDetail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
     if (this.offline) {
       const age = formatLastSeenAge(this.tile.entry.cloud?.last_seen)
       const lastSeen = age ? `Last seen ${age}` : null
       const detail = [lastSeen, this.lastFile].filter(Boolean).join(' · ')
-      return detail || (/^Offline(?: · on this network)?$/.test(this.tile.detail) ? '' : this.tile.detail)
+      const fallback = this.routeFreeTileDetail
+      return detail || (fallback === 'Offline' ? '' : fallback)
     }
-    // The route is the route icons' to say; only the hotspot is told here, as it is not one of the icons.
-    if (this.tile.state === 'ready' && /hotspot/i.test(this.tile.detail)) return `Ready · ${this.tile.detail}`
+    if (this.tile.state === 'nearby' && this.facts.bluetoothCarrying) return ''
     // Frame 2.18: where it is, from what the tile and the facts already hold.
     const place = placeLine(this.tile, this.facts)
     if (place) return place
     if (this.tile.state === 'ready') return 'Ready'
-    return this.tile.job?.file || this.tile.detail
+    return this.tile.job?.file || this.routeFreeTileDetail
   }
 
   get sharerPhoto () {
@@ -561,11 +571,19 @@ export default class HomeCard extends Vue {
     background: var(--m3d-surface-2);
   }
 
-  // The still keeps its own 5:4 shape, centred in the box (never stretched), whatever the card's width.
+  // Centre the 5:4 still in the desktop well.
   .hcard__media :deep(.printer-still__img) {
     width: min(100%, 265px);
     height: auto;
     aspect-ratio: 5 / 4;
+  }
+
+  @media (max-width: 599px) {
+    .hcard__media :deep(.printer-still__img) {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
   }
 
   .hcard__timer {
