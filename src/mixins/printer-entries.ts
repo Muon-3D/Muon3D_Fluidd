@@ -85,7 +85,7 @@ function printerSaidAddr (e: DirectoryEntry): string | null {
 }
 
 /** How Connect locally would reach this printer from this page (KAN-2529). */
-function localRouteOf (e: DirectoryEntry): LocalRoute {
+export function localRouteOf (e: DirectoryEntry): LocalRoute {
   const id = e.cloud?.id ?? e.endpointId
   const nearby = (id ? nearbyOf(id) : undefined) ?? e.beside
   return localRoute({
@@ -536,6 +536,16 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     this.routeProblem = null
     this.askMuonLocal = false
     switch (id) {
+      case 'connect-auto': {
+        const printerId = idOf(e)
+        if (printerId) {
+          chooseRouteMode(printerId, 'auto')
+          clearRelayChoice(printerId)
+        }
+        // An already open printer is now managed by the Auto controller.
+        if (!e.active && !e.cloud && e.host) return this.connectLocal(e, true)
+        return this.openEntry(e)
+      }
       case 'connect-local': return this.connectLocal(e)
       case 'connect-cloud': return this.connectCloud(e, 'relay')
       case 'retry-bluetooth':

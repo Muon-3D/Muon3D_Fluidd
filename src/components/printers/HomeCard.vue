@@ -160,8 +160,10 @@ import { openShare } from '@/services/share/share-intent'
 import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
 import { releaseBluetoothLink, wantsBluetoothFor } from '@/services/muon-ble/link'
-import { liveRouteOf } from '@/mixins/printer-entries'
-import type { ConnMode, ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
+import { liveRouteOf, localRouteOf } from '@/mixins/printer-entries'
+import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
+import { chooseRelay } from '@/services/secure-origin/hosted'
+import { routeInUse, type ConnMode, type ConnRoute, type RowActionKind } from '@/components/connection/connection-rows'
 import type Printers from '@/views/Printers.vue'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileTone } from '@/services/printers-page/model'
@@ -190,6 +192,8 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
   const noAccess = !!entry.cloud && entry.active !== 'local' && status?.error === 'refused'
   const connectionFacts = buildConnectionFacts(entry, { signedIn, status })
   const facts = { ...connectionFacts }
+  // Hosted Control can offer a secure LAN name even without a discovered host.
+  if (!connectionFacts.onThisNetwork && localRouteOf(entry).kind === 'secure') connectionFacts.onThisNetwork = true
   const live = liveRouteOf(entry)
   if (offline) Object.assign(facts, { active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false })
   const menuContext: HomeCardMenuContext = {
@@ -313,6 +317,7 @@ type CardActionHandlers = Pick<Printers,
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
   const entry = tile.entry
+  if (action.routeMode === 'auto') return view.onFoundAction(entry, 'connect-auto')
   if (action.routeMode) return view.preferCardRoute(entry, action.routeMode)
   if (action.connection) {
     const { route, kind } = action.connection
@@ -416,6 +421,18 @@ export default class HomeCard extends Vue {
   }
 
   onPreferRoute (routeMode: ConnMode) {
+    this.setMenu(false)
+    // Reopening a live route drops its socket and, for Bluetooth, hangs up the link.
+    const facts = this.connectionFacts ?? this.facts
+    const live = routeInUse(facts) ?? (facts.bluetoothLinkUp ? 'ble' : null)
+    if (routeMode === live && facts.drop?.route !== routeMode) {
+      const id = this.tile.entry.cloud?.id ?? this.tile.entry.endpointId
+      if (id && facts.sessionMode !== routeMode) {
+        chooseRouteMode(id, routeMode)
+        if (routeMode === 'cloud') chooseRelay(id)
+      }
+      return
+    }
     this.$emit('action', { id: 'connection', routeMode } satisfies HomeCardAction)
   }
 
