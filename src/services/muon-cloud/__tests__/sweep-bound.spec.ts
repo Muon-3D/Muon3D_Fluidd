@@ -83,14 +83,14 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
     const range = calls.filter(isRange)
     expect(range.length).toBeGreaterThan(0)
     for (const c of range) expect(c.abortedAt! - c.startedAt).toBe(1500)
-    const saved = calls.find(c => c.url.startsWith('http://sloe.local/server/muon/identity'))!
+    const saved = calls.find(c => c.url.startsWith('http://sloe.local:7125/server/muon/identity'))!
     expect(saved.abortedAt! - saved.startedAt).toBe(3000)
   })
 
   it('probes every saved printer before the first address of the range', async () => {
     await settle(discoverPrinters(true, { nearby: false }))
     const firstRange = calls.findIndex(isRange)
-    const saved = ['http://sloe.local/server/muon/identity', 'http://192.168.1.5/server/muon/identity']
+    const saved = ['http://sloe.local:7125/server/muon/identity', 'http://192.168.1.5/server/muon/identity']
     for (const url of saved) {
       const i = calls.findIndex(c => c.url.startsWith(url))
       expect(i).toBeGreaterThanOrEqual(0)
@@ -122,6 +122,16 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
     expect(inFlight).toBe(0)
     expect(discoveryState.scanning).toBe(false)
     expect(discoveryState.finishedAt).toBe(0)
+  })
+
+  it('cancels link and health reads when a connection supersedes discovery', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ name: 'Sloe' })))
+    const sweep = discoverPrinters(true, { nearby: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls.filter(c => c.url.startsWith('http://sloe.local:7125/'))).toHaveLength(2)
+    for (const fn of store.listeners) fn({ type: 'socket/setSocketConnecting', payload: true })
+    expect(inFlight).toBe(0)
+    await sweep
   })
 
   it('leaving the page aborts the sweep', async () => {

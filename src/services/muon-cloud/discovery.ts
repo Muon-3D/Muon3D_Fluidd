@@ -452,7 +452,18 @@ async function getJson (url: string, init: RequestInit = {}, timeout = PROBE_TIM
   else signal?.addEventListener('abort', stop, { once: true })
   try {
     const response = await lanFetch(url, { ...init, signal: controller.signal, cache: 'no-store' })
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    if (!response.ok) {
+      // Keep the worker and its deadline until the body ends. Chromium can
+      // keep draining a cancelled response after the worker moves on.
+      // Discard chunks without buffering the error page or losing its status.
+      const reader = response.body?.getReader()
+      if (reader) {
+        try {
+          while (!(await reader.read()).done) { /* discard */ }
+        } catch { /* The status is known even if the body timed out. */ }
+      }
+      throw new Error(`HTTP ${response.status}`)
+    }
     const body = await response.json()
     return body?.result ?? body
   } finally {
@@ -492,9 +503,9 @@ export function lanPrinterAt (target: string): LanPrinter {
  * version (`unreachable`). Both used to read as `unavailable`, which told
  * people to update a printer that was already on the newest build.
  */
-export async function lanLinkStatus (apiUrl: string): Promise<LanLinkStatus> {
+export async function lanLinkStatus (apiUrl: string, signal?: AbortSignal): Promise<LanLinkStatus> {
   try {
-    const s = await getJson(`${apiUrl}/server/muon/link`, {}, 3000)
+    const s = await getJson(`${apiUrl}/server/muon/link`, {}, 3000, signal)
     return s && typeof s.phase === 'string' ? s : { phase: 'unsupported' }
   } catch (error) {
     return { phase: error instanceof Error && error.message === 'HTTP 404' ? 'unsupported' : 'unreachable' }
@@ -515,7 +526,11 @@ export async function probe (host: string, timeout = PROBE_TIMEOUT_MS, signal?: 
   const name = String(identity.display || identity.name || host)
   const endpointId = typeof identity.endpoint_id === 'string' && identity.endpoint_id ? identity.endpoint_id : null
   const mdnsHost = mdnsHostFor(identity)
-  const [link, health] = await Promise.all([lanLinkStatus(apiUrl), printerHealth(apiUrl)])
+  const [link, health] = await Promise.all([
+    lanLinkStatus(apiUrl, signal),
+    printerHealth(apiUrl, PROBE_TIMEOUT_MS, signal)
+  ])
+  if (signal?.aborted) return null
   const entry = identity.entry === 'open' ? 'open' as const : undefined
   return { host, apiUrl, name, endpointId, mdnsHost, link, ...(entry ? { entry } : {}), health: health ?? undefined }
 }
@@ -525,10 +540,10 @@ export async function probe (host: string, timeout = PROBE_TIMEOUT_MS, signal?: 
  * answered. A printer that answers with 401 or 403 is there but `locked`:
  * it wants a password, or its access rules refuse this browser.
  */
-export async function printerHealth (apiUrl: string, timeout = PROBE_TIMEOUT_MS): Promise<LanHealth | null> {
+export async function printerHealth (apiUrl: string, timeout = PROBE_TIMEOUT_MS, signal?: AbortSignal): Promise<LanHealth | null> {
   const checkedAt = Date.now()
   try {
-    const result = await getJson(`${apiUrl}${STATUS_QUERY}`, {}, timeout)
+    const result = await getJson(`${apiUrl}${STATUS_QUERY}`, {}, timeout, signal)
     const webhooks = result?.status?.webhooks ?? {}
     const job = result?.status?.print_stats?.state
     const status: PrinterStatus = { reachable: true, ...statusFrom(result?.status ?? {}), updatedAt: checkedAt }
@@ -683,6 +698,8 @@ async function answersQuickly (host: string, signal?: AbortSignal): Promise<bool
   else signal?.addEventListener('abort', stop, { once: true })
   try {
     await lanFetch(`http://${host}/`, { mode: 'no-cors', signal: controller.signal, cache: 'no-store' })
+    // We only need the headers. An opaque response exposes no body to cancel.
+    controller.abort()
     return true
   } catch {
     return !signal?.aborted && performance.now() - started < GATEWAY_ANSWERS_WITHIN_MS
@@ -739,9 +756,16 @@ async function pool<T> (items: T[], work: (item: T) => Promise<void>, signal?: A
 export function knownHosts (blocked = !!discoveryState.blockedByPage): string[] {
   const instances: InstanceConfig[] = store.getters['config/getInstances'] ?? []
   const hosts = instances.map(i => {
-    const host = hostOf(i.apiUrl)
-    return blocked && host && isIpv4(host) ? (i.mdnsHost ?? null) : host
-  }).filter((h): h is string => !!h && !h.endsWith('.invalid'))
+    try {
+      const { host, hostname, port } = new URL(i.apiUrl)
+      if (hostname.endsWith('.invalid')) return null
+      if (!blocked || !isIpv4(hostname)) return host
+      if (!i.mdnsHost) return null
+      return port ? `${i.mdnsHost}:${port}` : i.mdnsHost
+    } catch {
+      return null
+    }
+  }).filter((h): h is string => !!h)
   if (isIpv4(location.hostname) && location.hostname !== '127.0.0.1') hosts.push(location.hostname)
   return [...new Set(hosts)]
 }
@@ -786,7 +810,8 @@ async function sweep (controller: AbortController) {
     // each refusal would read as a gateway answering.
     if (blocked || signal.aborted) return
 
-    const own = [...new Set(known.filter(isIpv4).map(h => h.split('.').slice(0, 3).join('.')))]
+    const knownNames = known.map(host => hostOf(apiUrlFor(host)))
+    const own = [...new Set(knownNames.filter((h): h is string => !!h && isIpv4(h)).map(h => h.split('.').slice(0, 3).join('.')))]
     discoveryState.network = 'this network'
     const answering = new Set<string>()
     // One address per slot, so the pool's bound holds for the two asked of each network too.

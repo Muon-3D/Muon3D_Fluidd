@@ -108,18 +108,26 @@ describe('buildConnectionFacts', () => {
     expect(relaySessionUp(cloud.id)).toBe(true)
     expect(facts.relayReachable).toBe(true)
     expect(routeIcons(facts)).toEqual({
-      icons: [{ key: 'cloud', state: 'available' }, { key: 'ble', state: 'in-use' }],
+      icons: [
+        { key: 'lan', state: 'unavailable' },
+        { key: 'cloud', state: 'available' },
+        { key: 'ble', state: 'in-use' }
+      ],
       offline: false
     })
   })
 
-  it('does not list the cloud when Bluetooth is carrying and is the only reachable status', () => {
+  it('marks cloud unavailable when only Bluetooth is reachable on a shared printer', () => {
     cloudState.status[cloud.id] = { reachable: true, via: 'bluetooth', updatedAt: sources.now }
     vi.mocked(bluetoothCarrying).mockReturnValue(true)
     const facts = buildConnectionFacts(entry({ active: 'cloud', cloud: { ...cloud, online: false } }), sources)
 
     expect(relaySessionUp(cloud.id)).toBe(false)
-    expect(routeIcons(facts).icons).toEqual([{ key: 'ble', state: 'in-use' }])
+    expect(routeIcons(facts).icons).toEqual([
+      { key: 'lan', state: 'unavailable' },
+      { key: 'cloud', state: 'unavailable' },
+      { key: 'ble', state: 'in-use' }
+    ])
   })
 
   it.each(['bluetooth', 'relay'] as const)('lists the cloud as available after a Bluetooth drop with a %s status from the time of the drop', via => {

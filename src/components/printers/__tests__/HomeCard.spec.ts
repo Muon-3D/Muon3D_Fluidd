@@ -1,6 +1,10 @@
+import { closeShare, shareIntent } from '@/services/share/share-intent'
 import { describe, expect, it, vi } from 'vitest'
-import { shallowMount } from '@vue/test-utils'
+import { mount, shallowMount } from '@vue/test-utils'
 import * as routeChoice from '@/services/muon-cloud/route-choice'
+import * as hosted from '@/services/secure-origin/hosted'
+import { facts } from '@/components/connection/__tests__/states'
+import i18n from '@/plugins/i18n'
 import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import { homeCardMenuRows, type HomeCardMenuAction } from '../home-card-menu'
 import type { PrinterTile, TileState } from '@/services/printers-page/model'
@@ -24,6 +28,7 @@ function tile (state: TileState): PrinterTile {
 
 function mountCard (printer: PrinterTile, offline = false) {
   return shallowMount(HomeCard, {
+    i18n,
     propsData: {
       tile: printer,
       offline,
@@ -81,37 +86,89 @@ describe('home card Start print', () => {
   })
 })
 
-describe('home card Details, Connection and Share', () => {
-  for (const [name, section] of [['a saved local card', 'local'], ['a found card', 'found']] as const) {
-    for (const id of ['details', 'connection', 'share'] as const) {
-      it(`${id} on ${name} never connects or holds a route`, async () => {
-        const printer = tile('ready')
-        printer.entry = { ...printer.entry, section } as PrinterTile['entry']
-        const choose = vi.spyOn(routeChoice, 'chooseRouteMode')
-        const connectLocal = vi.fn()
-        const openAccess = vi.fn()
-        const openCardEntry = vi.fn(async () => true)
-        const push = vi.fn(async () => {})
-        const view = {
-          account: {}, connectLocal, openAccess, openCardEntry, $router: { push }, $store: { getters: { 'server/componentSupport': () => true } }
-        } as unknown as Parameters<typeof homeCardActions.activate>[0]
-        await homeCardActions.activate(view, printer, { id })
-        expect(connectLocal).not.toHaveBeenCalled()
-        expect(choose).not.toHaveBeenCalled()
-        expect(openAccess).not.toHaveBeenCalled()
-        expect(openCardEntry).toHaveBeenCalledWith(printer.entry, 'access')
-        expect(push).not.toHaveBeenCalled()
-      })
-    }
+describe('home card Connection', () => {
+  async function openConnection (state = facts()) {
+    const printer = tile('ready')
+    printer.entry.endpointId = 'boxwood'
+    const wrapper = mount(HomeCard, {
+      i18n,
+      propsData: {
+        tile: printer,
+        facts: state,
+        menuContext: { kind: 'own', state: 'idle', signedIn: true, hasConnection: true },
+        href: '/boxwood'
+      },
+      stubs: { 'printer-still': true, 'route-icons': true, 'tone-pill': true }
+    })
+    await wrapper.vm.$nextTick()
+    await wrapper.get('.hcard__more').trigger('click')
+    await wrapper.get('[data-tid="card-menu-connection"]').trigger('click')
+    expect(wrapper.emitted('action')).toBeUndefined()
+    return wrapper
   }
 
-  it('an open printer shows its access panel directly', async () => {
+  it.each([
+    ['lan', facts()],
+    ['cloud', facts({ active: 'cloud', relaySessionUp: true })],
+    ['ble', facts({ active: 'cloud', bluetoothCarrying: true, bluetoothLinkUp: true })]
+  ] as const)('a live %s tap only holds Auto and leaves a held route alone', async (mode, state) => {
+    const choose = vi.spyOn(routeChoice, 'chooseRouteMode').mockImplementation(() => {})
+    const relay = vi.spyOn(hosted, 'chooseRelay').mockImplementation(() => {})
+    const wrapper = await openConnection(state)
+    try {
+      await wrapper.get(`[data-tid="connection-row-${mode}"]`).trigger('click')
+      expect(wrapper.emitted('action')).toBeUndefined()
+      expect(choose).toHaveBeenCalledWith('boxwood', mode)
+      await wrapper.setProps({ facts: { ...state, sessionMode: mode } })
+      await wrapper.get('.hcard__more').trigger('click')
+      await wrapper.get('[data-tid="card-menu-connection"]').trigger('click')
+      await wrapper.get(`[data-tid="connection-prefer-${mode}"]`).trigger('click')
+      expect(wrapper.emitted('action')).toBeUndefined()
+      expect(choose).toHaveBeenCalledTimes(1)
+      expect(relay).toHaveBeenCalledTimes(mode === 'cloud' ? 1 : 0)
+    } finally {
+      wrapper.destroy()
+      choose.mockRestore()
+      relay.mockRestore()
+    }
+  })
+
+  it.each([
+    ['action-cloud', { connection: { route: 'cloud', kind: 'connect' } }],
+    ['prefer-ble', { routeMode: 'ble' }],
+    ['prefer-auto', { routeMode: 'auto' }]
+  ] as const)('opens Connection without navigating and dispatches %s once', async (button, action) => {
+    const wrapper = await openConnection()
+    try {
+      await wrapper.get(`[data-tid="connection-${button}"]`).trigger('click')
+      expect(wrapper.emitted('action')).toEqual([[{ id: 'connection', ...action }]])
+    } finally {
+      wrapper.destroy()
+    }
+  })
+})
+
+describe('home card Details and Share', () => {
+  it.each(['local', 'found'] as const)('opens Details for a %s printer through the printer open flow', async section => {
     const printer = tile('ready')
-    printer.entry = { ...printer.entry, active: 'local' } as PrinterTile['entry']
-    const openAccess = vi.fn()
-    const view = { openAccess } as unknown as Parameters<typeof homeCardActions.activate>[0]
+    printer.entry = { ...printer.entry, section }
+    const openCardEntry = vi.fn()
+    const view = { openCardEntry } as unknown as Parameters<typeof homeCardActions.activate>[0]
     await homeCardActions.activate(view, printer, { id: 'details' })
-    expect(openAccess).toHaveBeenCalledWith(printer.entry)
+    expect(openCardEntry).toHaveBeenCalledWith(printer.entry, 'details')
+  })
+
+  it('opens the share intent for the selected printer without opening the printer', async () => {
+    const printer = tile('ready')
+    const openCardEntry = vi.fn()
+    const view = { openCardEntry } as unknown as Parameters<typeof homeCardActions.activate>[0]
+    try {
+      await homeCardActions.activate(view, printer, { id: 'share' })
+      expect(shareIntent).toMatchObject({ open: true, printerId: printer.entry.endpointId ?? null, printerName: printer.name })
+      expect(openCardEntry).not.toHaveBeenCalled()
+    } finally {
+      closeShare()
+    }
   })
 })
 

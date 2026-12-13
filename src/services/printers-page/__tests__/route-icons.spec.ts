@@ -77,7 +77,11 @@ describe('routeIcons', () => {
 
   it('R-142 a Bluetooth session is never shown as cloud', () => {
     expect(routeIcons(facts({ ...relay, active: 'cloud', relaySessionUp: true, bluetoothCarrying: true }))).toEqual({
-      icons: [{ key: 'cloud', state: 'available' }, { key: 'ble', state: 'in-use' }],
+      icons: [
+        { key: 'lan', state: 'unavailable' },
+        { key: 'cloud', state: 'available' },
+        { key: 'ble', state: 'in-use' }
+      ],
       offline: false
     })
   })

@@ -3,8 +3,8 @@ import type { PermissionKnob, PermissionSwitch } from './api'
 /**
  * Settings > Security keeps the owner's edits staged until Save (KAN-9231):
  * nothing is sent while a row is changed, and Save sends every staged change
- * at once. The printer then asks for its own confirmation on the panel
- * (a 202, see changeOutcome) and applies the change when someone confirms.
+ * at once. If the printer asks for panel confirmation (202), applyChanges
+ * redeems the challenge before the printer applies the change.
  */
 export interface Staged {
   knobs: Record<string, string>;

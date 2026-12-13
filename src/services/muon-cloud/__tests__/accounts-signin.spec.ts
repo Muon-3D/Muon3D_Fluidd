@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accountsOrigin, accountsSignInEnabled } from '../accounts'
-import { captureCallbackEarly, centralLoginEnabled, prepareAuthorize, shouldRedirectToAccounts, signOutCentral, startCentralSignIn, takeCallback, takeCallbackOnce } from '../centralLogin'
+import { captureCallbackEarly, centralLoginEnabled, prepareAuthorize, RESIGNIN_GAP_MS, shouldRedirectToAccounts, signOutCentral, startCentralSignIn, takeCallback, takeCallbackOnce } from '../centralLogin'
 import { cloudApi, authServerUrl, storeRefreshToken, storeToken } from '../api'
 
 const CONTROL = 'https://control.muon3d.com'
@@ -28,6 +28,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   window.history.replaceState(null, '', '/')
+  takeCallbackOnce()
+  sessionStorage.clear()
+  localStorage.clear()
 })
 
 describe('the flag and the origin gate', () => {
@@ -168,6 +171,52 @@ describe('the return from accounts', () => {
     expect(sessionStorage.getItem(PENDING)).toBeNull()
     expect(takeCallbackOnce()).toMatchObject({ outcome: 'code', code: 'abc' })
     expect(takeCallbackOnce().outcome).toBe('none')
+  })
+
+  it('does not start silent sign-in after capturing the first code from explicit sign-in', async () => {
+    const state = await trip()
+    back(`code=abc&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
+    captureCallbackEarly()
+    expect(window.location.search).toBe('?sort=recent')
+    expect(sessionStorage.getItem(PENDING)).toBeNull()
+    const shouldRedirect = shouldRedirectToAccounts()
+    expect(takeCallbackOnce()).toMatchObject({ outcome: 'code', code: 'abc' })
+    expect(shouldRedirect).toBe(false)
+    expect(shouldRedirectToAccounts()).toBe(false)
+  })
+
+  it('allows silent sign-in after tokens are cleared and the return cooldown expires', async () => {
+    const returnedAt = Date.now()
+    const now = vi.spyOn(Date, 'now').mockReturnValue(returnedAt)
+    const state = await trip()
+    back(`code=abc&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
+    captureCallbackEarly()
+    expect(takeCallbackOnce()).toMatchObject({ outcome: 'code', code: 'abc' })
+
+    storeToken('t')
+    storeRefreshToken('r')
+    now.mockReturnValue(returnedAt + RESIGNIN_GAP_MS - 1)
+    storeToken(null)
+    storeRefreshToken(null)
+    expect(shouldRedirectToAccounts()).toBe(false)
+
+    now.mockReturnValue(returnedAt + RESIGNIN_GAP_MS)
+    expect(shouldRedirectToAccounts()).toBe(true)
+    const go = vi.fn()
+    await startCentralSignIn({ silent: true }, go)
+    expect(go).toHaveBeenCalledTimes(1)
+    expect(new URL(go.mock.calls[0][0]).searchParams.get('prompt')).toBe('none')
+  })
+
+  it('does not start silent sign-in while a captured error is waiting for the app', async () => {
+    const state = await trip()
+    back(`error=access_denied&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
+    captureCallbackEarly()
+    expect(window.location.search).toBe('?sort=recent')
+    const shouldRedirect = shouldRedirectToAccounts()
+    expect(takeCallbackOnce()).toMatchObject({ outcome: 'error' })
+    expect(shouldRedirect).toBe(false)
+    expect(shouldRedirectToAccounts()).toBe(true)
   })
 
   it('refuses a replay: the second return finds nothing pending', async () => {
