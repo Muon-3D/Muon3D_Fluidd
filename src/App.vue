@@ -566,12 +566,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   /**
-   * The contours under the bar (KAN-9889): Control as the hosted suite, and not the sign-in, setup and sign-out
-   * pages. Never on a printer's own origin, where a running scene would take the printer's compute and fetch bytes
-   * it does not need (gated as the bar's v3 is).
+   * The contours under the bar are for hosted Control pages outside the managed console and printer frame
+   * (KAN-10434). The hosted-suite gate also keeps scene requests off a printer's own origin.
    */
   get showBanner (): boolean {
-    return !this.managedConsoleRoute && controlHomeV3(this.$store.getters['config/getHostConfig'])
+    return !this.managedConsoleRoute && !this.printerFrame && controlHomeV3(this.$store.getters['config/getHostConfig'])
   }
 
   get managedConsoleRoute (): boolean {
