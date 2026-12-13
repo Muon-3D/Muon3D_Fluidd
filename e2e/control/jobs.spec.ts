@@ -146,6 +146,8 @@ test('the file that is printing cannot be renamed, moved or deleted', async ({ p
 
 test('Upload opens the file picker with the printer files accepted', async ({ page, open }) => {
   await open('/jobs')
+  // The header can accept clicks before the lazy-loaded Jobs view starts watching uploadTick.
+  await expect(page.getByTestId('jobs-upload-input')).toBeAttached()
   const chooser = page.waitForEvent('filechooser')
   await page.getByTestId('jobs-upload').click()
   expect((await chooser).isMultiple()).toBe(true)
