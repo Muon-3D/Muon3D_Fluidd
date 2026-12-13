@@ -292,16 +292,25 @@ test.describe('Bluetooth-carried printer', () => {
     await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await home(page)
     await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
+    // Discover the paired device so the card offers a route preference. The one-time
+    // Connect action leaves Auto free to use the same printer's LAN route.
+    const nearbyId = await page.evaluate(async () => {
+      const { lookNearby } = await import(/* @vite-ignore */ '/src/services/muon-ble/nearby.ts' as string)
+      return (await lookNearby())?.endpointId
+    })
+    expect(nearbyId).toBe(PAIRED_BEFORE.id)
     await more(page).click()
     await page.getByTestId('card-menu-connection').click()
-    await page.getByTestId('connection-action-ble').click()
+    await page.getByTestId('connection-prefer-ble').click()
+    // The radio can carry traffic before opening the printer finishes navigating.
+    await expect(page.getByTestId('overview-page')).toBeVisible()
     await expect.poll(() => page.evaluate(async id => {
       const { remoteRouteLabel } = await import(/* @vite-ignore */ '/src/services/muon-ble/link.ts' as string)
       return remoteRouteLabel(id)
     }, PAIRED_BEFORE.id)).toBe('Via Bluetooth')
     await page.evaluate(async () => {
       const { default: router } = await import(/* @vite-ignore */ '/src/router/index.ts' as string)
-      if (router.currentRoute.path !== '/') await router.push('/')
+      await router.push('/')
     })
     await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
     const icon = boxwood(page).getByRole('button', { name: 'Bluetooth, connected' })
