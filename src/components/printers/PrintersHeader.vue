@@ -1,74 +1,70 @@
 <template>
   <header class="phead">
-    <div class="phead__titles">
+    <div class="phead__bar">
       <h1
         class="phead__title"
         data-tid="page-title"
       >
         All printers
       </h1>
+      <div
+        v-if="showView"
+        class="seg"
+        role="group"
+        aria-label="View"
+      >
+        <button
+          type="button"
+          :class="{ on: view === 'cards' }"
+          :aria-pressed="view === 'cards' ? 'true' : 'false'"
+          data-tid="view-grid"
+          @click="$emit('update:view', 'cards')"
+        >
+          Grid
+        </button>
+        <button
+          type="button"
+          :class="{ on: view === 'list' }"
+          :aria-pressed="view === 'list' ? 'true' : 'false'"
+          data-tid="view-list"
+          @click="$emit('update:view', 'list')"
+        >
+          List
+        </button>
+      </div>
+      <button
+        v-if="bluetoothSearch"
+        type="button"
+        class="phead__bt"
+        data-tid="connect-bluetooth"
+        aria-label="Connect over Bluetooth"
+        title="Connect over Bluetooth"
+        :disabled="bluetoothOff"
+        @click="$emit('connect-bluetooth')"
+      >
+        <v-icon small>
+          $bluetooth
+        </v-icon>
+      </button>
+      <button
+        type="button"
+        class="btn btn--sm"
+        data-tid="scan-printers"
+        :disabled="scanning"
+        @click="$emit('scan')"
+      >
+        <frame-icon
+          name="search"
+          small
+        />
+        {{ scanning ? 'Scanning…' : 'Scan for printers' }}
+      </button>
       <p
         class="phead__summary"
         data-tid="printers-summary"
       >
         {{ summary }}
       </p>
-    </div>
-    <div class="phead__bar">
-      <div class="phead__left">
-        <button
-          v-if="bluetoothSearch"
-          type="button"
-          class="btn btn--primary btn--icon"
-          data-tid="connect-bluetooth"
-          aria-label="Connect over Bluetooth"
-          title="Connect over Bluetooth"
-          :disabled="bluetoothOff"
-          @click="$emit('connect-bluetooth')"
-        >
-          <v-icon small>
-            $bluetooth
-          </v-icon>
-        </button>
-        <div
-          v-if="showView"
-          class="seg"
-          role="group"
-          aria-label="View"
-        >
-          <button
-            type="button"
-            :class="{ on: view === 'cards' }"
-            :aria-pressed="view === 'cards' ? 'true' : 'false'"
-            data-tid="view-grid"
-            @click="$emit('update:view', 'cards')"
-          >
-            Grid
-          </button>
-          <button
-            type="button"
-            :class="{ on: view === 'list' }"
-            :aria-pressed="view === 'list' ? 'true' : 'false'"
-            data-tid="view-list"
-            @click="$emit('update:view', 'list')"
-          >
-            List
-          </button>
-        </div>
-        <button
-          type="button"
-          class="btn"
-          data-tid="scan-printers"
-          :disabled="scanning"
-          @click="$emit('scan')"
-        >
-          <frame-icon
-            name="search"
-            small
-          />
-          {{ scanning ? 'Scanning…' : 'Scan for printers' }}
-        </button>
-      </div>
       <div class="phead__right">
         <label
           v-if="showSearch"
@@ -89,7 +85,7 @@
         </label>
         <button
           type="button"
-          class="btn btn--primary"
+          class="btn btn--sm btn--primary"
           data-tid="add-printer"
           @click="$emit('add')"
         >
@@ -117,8 +113,8 @@ import BluetoothWhyText from './BluetoothWhyText.vue'
 import type { BluetoothWhy } from '@/services/muon-ble/unavailable'
 
 /**
- * The page header (v3 section 2): the title, one muted line saying what is
- * here, then the toolbar: Bluetooth, Grid / List and Scan on the left,
+ * The page header (v3 section 2): one toolbar row (storyboard 2.1): the title,
+ * Grid / List and the Bluetooth icon on the left, then Scan and a muted summary,
  * search and the one primary, Add printer, on the right (KAN-9882).
  */
 @Component({ components: { BluetoothWhyText } })
@@ -160,50 +156,74 @@ export default class PrintersHeader extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  // Storyboard 2.1 toolbar: one 52 px row, items centred on the title, 14 px apart:
+  // title, Grid / List, the Bluetooth icon; the rest of the row is ours, at the right.
   .phead {
     display: flex;
     flex-direction: column;
-    gap: 16px;
-  }
-
-  .phead__titles {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  .phead__title {
-    margin: 0;
-    font-size: 28px;
-    font-weight: 700;
-    line-height: 1.1;
-    letter-spacing: -0.015em;
-  }
-
-  .phead__summary {
-    margin: 0;
-    color: var(--m3d-text-muted);
-    font-size: 14px;
+    gap: 8px;
   }
 
   .phead__bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px 16px;
+    gap: 10px 14px;
+    min-height: 52px;
+    padding-top: 8px;
   }
 
-  .phead__left,
+  .phead__title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 24px;
+    letter-spacing: -0.01em;
+  }
+
+  .phead .seg {
+    padding: 2px;
+    border-radius: 999px;
+
+    button {
+      height: 28px;
+      padding: 0 12px;
+      border-radius: 999px;
+    }
+  }
+
+  .phead__bt {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border-radius: 999px;
+    background: var(--m3d-accent-soft);
+    color: var(--m3d-accent);
+
+    &:disabled { opacity: 0.5; cursor: default; }
+    .v-icon { color: inherit !important; }
+  }
+
+  .phead__summary {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    color: var(--m3d-text-muted);
+    font-size: 13px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
   .phead__right {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
+    margin-left: auto;
   }
-
-  .phead__right { margin-left: auto; }
 
   .phead__quiet {
     margin: 0;
@@ -216,9 +236,9 @@ export default class PrintersHeader extends Vue {
     align-items: center;
     gap: 8px;
     width: 240px;
-    height: 40px;
+    height: 32px;
     padding: 0 14px;
-    border-radius: 14px;
+    border-radius: 999px;
     background: var(--m3d-surface-2);
     color: var(--m3d-text-muted);
 
@@ -228,23 +248,15 @@ export default class PrintersHeader extends Vue {
       outline: none;
       background: transparent;
       color: var(--m3d-text);
-      font-size: 14px;
+      font-size: 13px;
     }
   }
 
-  // The Bluetooth button is the icon alone (KAN-2530): a square, not a labelled button.
-  .phead .btn--icon {
-    width: 40px;
-    min-width: 40px;
-    padding: 0;
-    justify-content: center;
-  }
-
-  // Phone: search goes (the mockup); the left group keeps its row and Add takes the full row under it.
+  // Phone: search goes (the mockup); the summary goes with it, and Add takes the full row under the toolbar.
   @media (max-width: 699px) {
-    .phead__search { display: none; }
-    .phead__left,
-    .phead__right { width: 100%; }
+    .phead__search,
+    .phead__summary { display: none; }
+    .phead__right { width: 100%; margin-left: 0; }
     .phead__right .btn { flex: 1 1 auto; }
   }
 </style>

@@ -47,7 +47,8 @@ async function foundTile (page: Page) {
   const found = page.getByTestId('found')
   await expect(found).toContainText('Larch', { timeout: 30_000 })
   await found.getByRole('button', { name: /More actions/ }).click()
-  return page.getByRole('menu')
+  await found.getByTestId('card-menu-connection').click()
+  return found.getByTestId('card-connection-menu')
 }
 
 test.describe('signed in', () => {
@@ -56,14 +57,14 @@ test.describe('signed in', () => {
   test('an Open printer linked to another account offers no Ask for access', async ({ page }) => {
     await foundPrinterOfAnotherAccount(page, 'open')
     const menu = await foundTile(page)
-    await expect(menu.getByRole('menuitem').first()).toBeVisible()
+    await expect(menu.getByTestId('connection-prefer-auto')).toBeVisible()
     await expect(page.getByText('Ask for access')).toHaveCount(0)
   })
 
   test('control: a protected printer linked to another account keeps Ask its owner', async ({ page }) => {
     await foundPrinterOfAnotherAccount(page, 'protected')
     const menu = await foundTile(page)
-    await expect(menu.getByRole('menuitem', { name: 'Ask for access' })).toBeVisible()
+    await expect(menu.getByRole('button', { name: 'Ask for access' })).toBeVisible()
   })
 })
 

@@ -263,7 +263,8 @@ test.describe('found printers', () => {
     await openPrinters(page)
     const found = page.getByTestId('found')
     await found.getByRole('button', { name: /More actions/ }).click()
-    await found.getByRole('menuitem', { name: 'Link to my account' }).click()
+    await found.getByTestId('card-menu-connection').click()
+    await found.getByRole('button', { name: 'Sign in Muon3D Cloud' }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await expect(page.getByRole('dialog')).not.toContainText('Link a printer to your account')
   })
@@ -277,7 +278,8 @@ test.describe('found printers', () => {
       await openPrinters(page)
       const found = page.getByTestId('found')
       await found.getByRole('button', { name: /More actions/ }).click()
-      await found.getByRole('menuitem', { name: 'Link to my account' }).click()
+      await found.getByTestId('card-menu-connection').click()
+      await found.getByRole('button', { name: 'Link Muon3D Cloud' }).click()
       await expect(page.getByRole('dialog')).toContainText('Link a printer to your account')
     })
   })
@@ -452,24 +454,33 @@ test.describe('signed in', () => {
     await expect(cedar).toBeVisible()
     // Both boxes are read in one go, in the same frame. Read one after the other, a section above them
     // (Printing now, with its picture) that settles in between moves the page and the two no longer compare.
-    const boxes = (prefix: string) => page.evaluate(prefix => ['p-elm', 'p-cedar'].map(id => {
-      const r = document.querySelector(`[data-tid="group-g1"] [data-tid="${prefix}-cloud:${id}"]`)!.getBoundingClientRect()
-      return { x: r.x, y: r.y, width: r.width, height: r.height }
-    }), prefix)
-    const grid = await boxes('printer-tile')
+    const boxes = async () => {
+      let measured: Array<{ x: number, y: number, width: number, height: number }> = []
+      await expect.poll(async () => {
+        measured = await page.evaluate(() => ['p-elm', 'p-cedar'].flatMap(id => {
+          const tile = document.querySelector(`[data-tid="group-g1"] [data-tid="printer-tile-cloud:${id}"]`)
+          if (!tile) return []
+          const { x, y, width, height } = tile.getBoundingClientRect()
+          return [{ x, y, width, height }]
+        }))
+        return measured.filter(box => box.width > 0 && box.height > 0).length
+      }).toBe(2)
+      return measured
+    }
+    const grid = await boxes()
     expect(Math.abs(grid[0].y - grid[1].y)).toBeLessThan(4)
     expect(grid[1].x).toBeGreaterThan(grid[0].x + grid[0].width - 4)
     await page.getByTestId('view-list').click()
     await expect(page.getByTestId('view-list')).toHaveAttribute('aria-pressed', 'true')
     await expect(group.getByTestId('printer-tile-cloud:p-cedar')).toBeVisible()
-    const rows = await boxes('printer-tile')
+    const rows = await boxes()
     expect(Math.abs(rows[0].x - rows[1].x)).toBeLessThan(4)
     expect(rows[1].y).toBeGreaterThan(rows[0].y + rows[0].height - 4)
     expect(rows[0].height).toBeLessThan(grid[0].height)
     await page.getByTestId('view-grid').click()
     await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
     await expect(cedar).toBeVisible()
-    const back = await boxes('printer-tile')
+    const back = await boxes()
     expect(Math.abs(back[1].y - back[0].y)).toBeLessThan(4)
     expect(back[1].x).toBeGreaterThan(back[0].x + back[0].width - 4)
   })
@@ -510,10 +521,18 @@ test.describe('signed in', () => {
     await expect(page.getByRole('menuitem').first()).toBeVisible()
   })
 
-  test('with an account there is no Sign in line', async ({ page }) => {
+  test('with an account there is no Sign in line', async ({ page, isMobile }) => {
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
     await openPrinters(page)
-    await expect(page.getByTestId('printers-summary')).toBeVisible()
+    // The count line rides in the toolbar row on a computer; on a phone the row has no room for
+    // it (785 hides it, as it hides search), and the status strip carries the count instead:
+    // Elm and this run's mock printer (config.json), so two.
+    if (isMobile) {
+      await expect(page.getByTestId('printers-summary')).toBeHidden()
+      await expect(page.getByTestId('strip-all')).toHaveText('All · 2')
+    } else {
+      await expect(page.getByTestId('printers-summary')).toBeVisible()
+    }
     await expect(page.getByTestId('sign-in')).toHaveCount(0)
   })
 })

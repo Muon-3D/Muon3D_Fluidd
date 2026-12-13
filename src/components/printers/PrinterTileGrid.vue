@@ -314,7 +314,7 @@
         data-tid="find-printer-link"
         @click="$emit('find-printer', $event.currentTarget)"
       >
-        Can't find your printer?
+        Don't see your printer?
       </button>
     </p>
   </div>
@@ -638,6 +638,7 @@ export default class PrinterTileGrid extends Vue {
     color: var(--m3d-text-muted);
     font: inherit;
     font-size: 13px;
+    font-weight: 500;
     text-decoration: underline;
     cursor: pointer;
 

@@ -4,6 +4,7 @@ import {
 } from '@/services/muon-ble/link'
 import { isPrinter, nearbyState } from '@/services/muon-ble/nearby'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
+import type { CloudPrinter } from './api'
 import type { DirectoryEntry } from './directory'
 import { relaySessionUp, relaySessionUpSince } from './endpoint-hooks'
 import { localRoute, type LocalRouteInput } from './local-route'
@@ -49,6 +50,22 @@ export interface ConnectionSources {
   now?: number;
 }
 
+/** A relay session or online console presence is evidence that the remote route is up. */
+export function relayRouteReachable (
+  printer: DirectoryEntry['cloud'],
+  sessionUp: boolean,
+  cloudReachable = reachState.reachable,
+  now = Date.now()
+): boolean {
+  return sessionUp || (cloudReachable && !!printer && consolePresence(printer, now) === 'online')
+}
+
+export function printerRelayReachable (printer: CloudPrinter): boolean {
+  const id = printer.id
+  const sessionUp = bluetoothDropped(id) ? relaySessionUpSince(id, bluetoothDroppedAt(id)) : relaySessionUp(id)
+  return relayRouteReachable(printer, sessionUp)
+}
+
 /** Read the existing route facts without probing or starting a connection. */
 export function buildConnectionFacts (entry: DirectoryEntry, sources: ConnectionSources): ConnectionFacts {
   const id = entry.endpointId ?? entry.cloud?.id
@@ -63,9 +80,6 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
   const shared = sources.signedIn && entry.cloud?.shared === true
   const local = sources.localRouteInput && localRoute(sources.localRouteInput)
   const knownLocal = !!local && local.kind !== 'none' && !(local.kind === 'page' && local.unconfirmed)
-  const relayPresent = !!entry.cloud && consolePresence(entry.cloud, now) === 'online'
-  // Console presence is evidence of availability. An active relay route needs a relay read.
-  const canReachRelay = (sources.cloudReachable ?? reachState.reachable) && relayPresent
   const paired = !!(nearby?.endpointId || nearby?.held || (id && bluetoothDeviceFor(id)))
   const heard = heardRecently(nearby, sources.now ?? nearbyState.now)
   const retry = sources.retry
@@ -79,7 +93,7 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
     linkedMine,
     shared,
     onThisNetwork: entry.active === 'local' || !!entry.host || knownLocal,
-    relayReachable: (linkedMine || shared) && (sessionUp || canReachRelay),
+    relayReachable: (linkedMine || shared) && relayRouteReachable(entry.cloud, sessionUp, sources.cloudReachable, now),
     relaySessionUp: sessionUp,
     bluetoothSupported: sources.bluetoothSupported ?? bluetoothSupport().supported,
     bluetoothPaired: paired,

@@ -451,6 +451,12 @@ $glass: "html[data-m3d-style='glass']";
     backdrop-filter: var(--m3d-glass-filter);
     box-shadow: var(--m3d-glass-rim), var(--m3d-glass-edge), var(--m3d-shadow-float) !important;
 
+    &.home-card-menu__panel {
+      background-color: var(--m3d-raised) !important;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
     > .v-card,
     > .v-list,
     > .v-sheet,
