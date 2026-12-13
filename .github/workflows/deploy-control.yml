@@ -81,6 +81,20 @@ jobs:
           DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
+          deploy_host=187.6.167.136
+          # Probe TCP because the SSH key is restricted to the deploy command.
+          retry_delays=(10 30 60)
+          for attempt in 1 2 3 4; do
+            if timeout 20s bash -c ": > \"/dev/tcp/\$1/22\"" bash "$deploy_host" 2>/dev/null; then
+              break
+            fi
+            printf 'SSH reachability probe failed (attempt %d/4) for %s:22.\n' "$attempt" "$deploy_host" >&2
+            if (( attempt == 4 )); then
+              exit 1
+            fi
+            sleep "${retry_delays[attempt - 1]}"
+          done
+
           umask 077
           key="${RUNNER_TEMP}/deploy_key"; kh="${RUNNER_TEMP}/known_hosts"
           trap 'rm -f "$key" "$kh"' EXIT
@@ -89,7 +103,7 @@ jobs:
           chmod 600 "$key" "$kh"
           ssh -T -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
               -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$kh" \
-              deploy@187.6.167.136 "deploy ${SITE} ${GITHUB_SHA}" < "${RUNNER_TEMP}/site.tgz"
+              deploy@"$deploy_host" "deploy ${SITE} ${GITHUB_SHA}" < "${RUNNER_TEMP}/site.tgz"
 
       - name: Save the asset store
         if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
