@@ -176,6 +176,14 @@ describe('routes for a printer you do not own', () => {
     expect(connectOverBluetooth).not.toHaveBeenCalled()
   })
 
+  it.each(['auto', 'lan'] as const)('connecting once over Bluetooth preserves the %s preference', async mode => {
+    chooseRouteMode(EID, mode)
+    const run = vi.fn()
+    await methods.connectCloud.call({ run }, saved, { id: 'dev' }, false, false)
+    expect(routeMode(EID)).toBe(mode)
+    expect(run).toHaveBeenCalledWith(saved.key, expect.any(Function), true, 'ble')
+  })
+
   it('choosing Bluetooth for it holds Bluetooth, with no account', async () => {
     const connect = vi.fn()
     const device = { id: 'dev' }

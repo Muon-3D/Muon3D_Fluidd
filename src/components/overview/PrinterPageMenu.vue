@@ -27,10 +27,18 @@
           :key="a.id"
           :disabled="a.disabled"
           :data-action="a.id"
-          @click="onAction(entry, a.id)"
+          @click="onPageAction(a.id)"
         >
           <v-list-item-icon class="mr-3">
-            <v-icon small>
+            <frame-icon
+              v-if="a.id === 'share'"
+              name="shared"
+              small
+            />
+            <v-icon
+              v-else
+              small
+            >
               {{ a.icon }}
             </v-icon>
           </v-list-item-icon>
@@ -67,10 +75,12 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
+import { printerNameParts } from '@/util/printer-name'
+import { openShare } from '@/services/share/share-intent'
 import { activationState } from '@/services/muon-cloud/activate'
 import { lookForPrinters } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
-import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
+import { canSharePrinter, type CardAction, type DirectoryEntry } from '@/services/muon-cloud/directory'
 
 /** What the printer's own page offers from its menu: the routes it is not on, Retry Bluetooth, and its access settings. */
 const PAGE_ACTIONS = ['connect-local', 'connect-cloud', 'connect-bluetooth', 'retry-bluetooth', 'access']
@@ -82,6 +92,13 @@ const PAGE_ACTIONS = ['connect-local', 'connect-cloud', 'connect-bluetooth', 're
  */
 @Component({})
 export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
+  readonly shareLabel = 'Share…'
+
+  get canShare (): boolean {
+    const entry = this.entry
+    return !!entry && canSharePrinter(entry)
+  }
+
   /** The printer this page is on: the account's, or one reached locally. */
   get entry (): DirectoryEntry | null {
     const d = this.directory
@@ -98,7 +115,21 @@ export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
   }
 
   get actions (): CardAction[] {
-    return this.entry ? this.actionsFor(this.entry).filter(a => PAGE_ACTIONS.includes(a.id)) : []
+    const entry = this.entry
+    if (!entry) return []
+    const actions = this.actionsFor(entry).filter(a => PAGE_ACTIONS.includes(a.id))
+    if (this.canShare) actions.push({ id: 'share', label: this.shareLabel, icon: '' })
+    return actions
+  }
+
+  onPageAction (id: string) {
+    const entry = this.entry
+    if (!entry) return
+    if (id === 'share') {
+      if (canSharePrinter(entry)) openShare(entry.cloud?.id ?? entry.endpointId, printerNameParts(entry.name).name)
+      return
+    }
+    return this.onAction(entry, id)
   }
 
   get message (): string {

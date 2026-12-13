@@ -42,7 +42,14 @@
       </header>
 
       <p
-        v-if="loading"
+        v-if="!printerId"
+        class="sshare__note"
+        data-tid="share-unlinked"
+      >
+        Link {{ printerName }} to your account in Connection to share it.
+      </p>
+      <p
+        v-else-if="loading"
         class="sshare__note"
         data-tid="share-loading"
       >
@@ -284,6 +291,7 @@
       </section>
 
       <footer
+        v-if="printerId"
         class="sshare__legend"
         data-tid="share-legend"
       >
@@ -310,8 +318,7 @@ let nextId = 0
  * The share sheet (storyboard 2.20, KAN-9365): who a printer is shared with,
  * what each person can do, invites, and "anyone with the link". It reads and
  * writes only through `services/sharing/api`; a part whose route the console
- * does not have is hidden. Not yet opened from a card or menu (that waits for
- * the v3 home cards): open it with `value`, listen for `input` to close.
+ * does not have is hidden. Open it with `value` and listen for `input` to close.
  */
 @Component({ components: { FrameIcon } })
 export default class ShareSheet extends Vue {
@@ -379,11 +386,16 @@ export default class ShareSheet extends Vue {
 
   @Watch('printerId')
   onPrinter () {
+    this.sharing = null
     if (this.value) this.load()
   }
 
   async load () {
     const generation = ++this.generation
+    if (!this.printerId) {
+      this.loading = false
+      return
+    }
     this.loading = !this.sharing
     const loaded = await sharing.loadSharing(this.printerId)
     if (generation !== this.generation) return
