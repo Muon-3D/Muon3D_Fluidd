@@ -74,6 +74,12 @@ describe('RouteIcons', () => {
       .toBe(glyph.element.innerHTML)
   })
 
+  it('keeps both alternatives without claiming a connection when only Bluetooth is up', () => {
+    const wrapper = routes({ signedIn: true, linkedMine: true, bluetoothCarrying: true })
+    expect(wrapper.findAll('button').wrappers.map(button => button.attributes('aria-label')))
+      .toEqual(['Local network, unavailable', 'Muon3D cloud, unavailable', 'Bluetooth, connected'])
+  })
+
   it('tooltip text on focus', async () => {
     const wrapper = routes({ active: 'local', onThisNetwork: true })
     const button = wrapper.get('button')

@@ -42,7 +42,7 @@ export function connectionKind (route: Route, shared: boolean): ConnectionKind {
 
 export interface RouteIcon {
   key: Route;
-  state: 'in-use' | 'available';
+  state: 'in-use' | 'available' | 'unavailable';
 }
 
 export interface RouteIconsModel {
@@ -98,8 +98,17 @@ const LISTED_CHIPS = new Set(['Active', 'Held', 'Standby', 'Available', 'Connect
 
 export function routeIcons (facts: ConnectionFacts): RouteIconsModel {
   const connected = connectedRoute(facts)
-  const icons = AUTO_ORDER.filter(route => LISTED_CHIPS.has(chipFor(route, facts, connected)))
-    .map<RouteIcon>(key => ({ key, state: key === connected ? 'in-use' : 'available' }))
+  // BLE takes over the live session. Keep the linked printer's other routes visible
+  // even when discovery or relay presence can no longer confirm availability.
+  const keepAlternatives = facts.bluetoothCarrying && facts.signedIn && (facts.linkedMine || facts.shared)
+  const icons: RouteIcon[] = []
+  for (const key of AUTO_ORDER) {
+    if (LISTED_CHIPS.has(chipFor(key, facts, connected))) {
+      icons.push({ key, state: key === connected ? 'in-use' : 'available' })
+    } else if (keepAlternatives && key !== 'ble') {
+      icons.push({ key, state: 'unavailable' })
+    }
+  }
   return {
     icons,
     label: connected && icons.some(icon => icon.state === 'in-use')
