@@ -37,7 +37,8 @@ async function localRouteAction (page: Page, surface: 'page' | 'tile', isMobile:
   await goToAllPrinters(page)
   await page.getByTestId('view-grid').click()
   await page.getByRole('button', { name: `More actions for ${ROUTE_PRINTER.name}`, exact: true }).click()
-  return page.getByRole('menuitem', { name: /^Connect locally/ })
+  await page.getByTestId('card-menu-connection').click()
+  return page.getByTestId('connection-prefer-lan')
 }
 
 async function routes (page: Page, account: Parameters<typeof useAllRoutes>[1]) {

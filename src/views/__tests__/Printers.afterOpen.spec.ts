@@ -8,8 +8,8 @@ vi.mock('@/services/printer-pages', async importOriginal => ({
 
 type Methods = {
   afterOpen: (this: unknown) => void
-  openCardEntry: (this: unknown, entry: { key: string }, page?: 'jobs' | 'access') => Promise<unknown>
-  pushCardPage: (this: unknown, page: 'jobs' | 'access') => void
+  openCardEntry: (this: unknown, entry: { key: string }, page?: 'jobs' | 'details') => Promise<unknown>
+  pushCardPage: (this: unknown, page: 'jobs' | 'details') => void
 }
 const methods = (Printers as unknown as { options: { methods: Methods } }).options.methods
 
@@ -22,10 +22,9 @@ function view (openEntry: () => Promise<unknown>, extra: Record<string, unknown>
     openingKey: null,
     openEntry,
     $router: { push },
-    $store: { getters: { 'server/componentSupport': () => true } },
     ...extra
   }
-  ctx.pushCardPage = (page: 'jobs' | 'access') => methods.pushCardPage.call(ctx, page)
+  ctx.pushCardPage = (page: 'jobs' | 'details') => methods.pushCardPage.call(ctx, page)
   return { push, ctx }
 }
 
@@ -81,12 +80,12 @@ describe('Printers afterOpen and openCardEntry', () => {
     expect(push).toHaveBeenCalledWith('/boxwood-367a/jobs')
   })
 
-  it('the access panel follows only the latest card open', async () => {
+  it('the System details page follows only the latest card open', async () => {
     const ok = view(async () => true)
-    await methods.openCardEntry.call(ok.ctx, { key: 'a' }, 'access')
-    expect(ok.push).toHaveBeenCalledWith(expect.objectContaining({ hash: '#access' }))
+    await methods.openCardEntry.call(ok.ctx, { key: 'a' }, 'details')
+    expect(ok.push).toHaveBeenCalledWith('/boxwood-367a/system')
     const overtaken = view(async () => { overtaken.ctx.cardJobsAsk = (overtaken.ctx.cardJobsAsk as number) + 1; return true })
-    await methods.openCardEntry.call(overtaken.ctx, { key: 'a' }, 'access')
+    await methods.openCardEntry.call(overtaken.ctx, { key: 'a' }, 'details')
     expect(overtaken.push).not.toHaveBeenCalled()
   })
 })
