@@ -28,6 +28,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   window.history.replaceState(null, '', '/')
+  takeCallbackOnce()
+  sessionStorage.clear()
+  localStorage.clear()
 })
 
 describe('the flag and the origin gate', () => {
