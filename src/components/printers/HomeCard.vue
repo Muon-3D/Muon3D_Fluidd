@@ -425,7 +425,7 @@ export default class HomeCard extends Vue {
     this.setMenu(false)
     // Reopening a live route drops its socket and, for Bluetooth, hangs up the link.
     const facts = this.connectionFacts ?? this.facts
-    const live = routeInUse(facts) ?? (facts.bluetoothLinkUp ? 'ble' : null)
+    const live = routeInUse(facts)
     if (routeMode === live && facts.drop?.route !== routeMode) {
       const id = this.tile.entry.cloud?.id ?? this.tile.entry.endpointId
       if (id && facts.sessionMode !== routeMode) {
