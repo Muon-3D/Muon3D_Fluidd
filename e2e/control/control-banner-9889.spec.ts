@@ -1,6 +1,8 @@
 /**
- * KAN-9889 (with 9888): the hanging contours sit under the bar, edge to edge and in the flow. The page shows
- * the still first and fetches the live scene when idle. KAN-10434 removes the banner from printer-framed pages.
+ * KAN-9889 (with 9888): the hanging contours sit under the bar, edge to edge and in the flow; the bar itself
+ * has no theme switch. The page shows the still first and fetches the live scene when idle. KAN-10434 removes the
+ * banner from printer-framed pages. The mounted scene is asserted by its attributes (the pinned hanging contours:
+ * family=banner, scene=contours, step=show, crop=viewport), not by pixels.
  */
 import type { Page } from '@playwright/test'
 import { PRINTER_PAGE_PATHS } from '../../src/router/printerPagePaths'
@@ -12,23 +14,39 @@ test.use({ serviceWorkers: 'block' })
 
 const banner = (page: Page) => page.getByTestId('control-banner')
 const still = (page: Page) => page.getByTestId('control-banner-still')
+const scene = (page: Page) => page.locator('muon-scene.control-banner__live')
 
-/** The banner sits right under the bar, spans the page, and the page content starts at or below its bottom edge. */
-async function sitsUnderTheBar (page: Page) {
+/** The live scene the banner mounts once idle: the hanging contours, pinned by attribute. */
+async function expectHangingContoursScene (page: Page) {
+  await expect(scene(page)).toHaveCount(1, { timeout: 15_000 })
+  await expect(scene(page)).toHaveAttribute('family', 'banner')
+  await expect(scene(page)).toHaveAttribute('scene', 'contours')
+  await expect(scene(page)).toHaveAttribute('step', 'show')
+  await expect(scene(page)).toHaveAttribute('crop', 'viewport')
+}
+
+async function sitsBehindTheBar (page: Page) {
   await expect(banner(page)).toBeVisible()
-  const bar = (await page.locator('.app-header').first().boundingBox())!
+  const header = page.locator('.app-header')
+  // At the top of the page the bar is clear, with no line across the banner (storyboard 2.8/2.9).
+  await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(header).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)')
+  const bar = (await header.boundingBox())!
   const box = (await banner(page).boundingBox())!
   const view = page.viewportSize()!
-  expect(Math.abs(box.y - (bar.y + bar.height))).toBeLessThanOrEqual(1)
+  expect(Math.abs(box.y - bar.y)).toBeLessThanOrEqual(1)
   // Edge to edge of the page: a printer's rail, when there is one, keeps its own column.
   const main = (await page.locator('.muon-main').boundingBox())!
   const rail = await page.locator('.muon-main').evaluate(el => parseFloat(getComputedStyle(el).paddingLeft))
   expect(Math.abs(box.x - (main.x + rail))).toBeLessThanOrEqual(1)
   expect(box.x + box.width).toBeGreaterThanOrEqual(view.width - 20)
-  expect(box.height).toBeGreaterThanOrEqual(60)
+  expect(box.y + box.height - (bar.y + bar.height)).toBeGreaterThanOrEqual(60)
   await expect(banner(page)).toHaveCSS('pointer-events', 'none')
+  // The fade is a mask over the whole banner, not an overlay.
+  expect(await banner(page).evaluate(el => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage)).toContain('linear-gradient')
   const content = (await page.locator('.muon-content').first().boundingBox())!
   expect(content.y).toBeGreaterThanOrEqual(box.y + box.height - 1)
+  await expectHangingContoursScene(page)
 }
 
 test.describe('pages with the banner', () => {
@@ -36,24 +54,38 @@ test.describe('pages with the banner', () => {
     await page.goto('/')
     await ready(page)
     await expect(page.locator('.printers')).toBeVisible()
-    await sitsUnderTheBar(page)
+    await sitsBehindTheBar(page)
     await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+  })
+
+  test('once the page scrolls, the bar takes its 65% tint and its line back', async ({ page }) => {
+    await page.goto('/')
+    await ready(page)
+    await expect(banner(page)).toBeVisible()
+    const header = page.locator('.app-header')
+    await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    // Make sure the page can scroll, whatever the mock shows.
+    await page.evaluate(() => { document.body.style.minHeight = `${window.innerHeight * 3}px` })
+    await page.evaluate(() => window.scrollTo(0, 200))
+    await expect(header).toHaveCSS('background-color', / \/ 0\.65\)$/)
+    await expect(header).not.toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)')
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(header).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)')
   })
 
   test('the account pages', async ({ page }) => {
     await page.goto('/account/appearance')
     await ready(page)
-    await sitsUnderTheBar(page)
+    await sitsBehindTheBar(page)
   })
 
-  test('it never covers a control: the first control under it can be clicked', async ({ page }) => {
+  test('the top bar remains clickable over the banner', async ({ page }) => {
     await page.goto('/')
     await ready(page)
     await expect(banner(page)).toBeVisible()
-    const box = (await banner(page).boundingBox())!
-    const hit = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest('[data-tid="control-banner"]') !== null, { x: 40, y: box.y + box.height / 2 })
-    // Pointer events pass through the banner to whatever is under it.
-    expect(hit).toBe(false)
+    await page.getByTestId('command-bar-open').click()
+    await expect(page.getByTestId('command-bar')).toBeVisible()
   })
 })
 

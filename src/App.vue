@@ -6,6 +6,7 @@
     :class="{
       'no-pointer-events': dragState,
       'muon-shell--banner': showBanner,
+      'muon-shell--scrolled': pageScrolled,
       'muon-shell--tabbed': showTabBar,
       'muon-shell--rail': showRail
     }"
@@ -30,7 +31,10 @@
       class="muon-main"
       :style="customBackgroundImageStyle"
     >
-      <control-banner v-if="showBanner" />
+      <control-banner
+        v-if="showBanner"
+        :style="{ '--muon-banner-overlap': `${headerHeight}px` }"
+      />
       <!-- <pre>authenticated {{ authenticated }}, socketConnected {{ socketConnected }}, apiConnected {{ apiConnected }}</pre> -->
       <v-container
         fluid
@@ -566,7 +570,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   /**
-   * The contours under the bar are for hosted Control pages outside the managed console and printer frame
+   * The contours behind the bar are for hosted Control pages outside the managed console and printer frame
    * (KAN-10434). The hosted-suite gate also keeps scene requests off a printer's own origin.
    */
   get showBanner (): boolean {
@@ -834,7 +838,16 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     this.reconnectPrinter()
   }
 
+  /** The page has scrolled off its top: the bar over the banner takes its tint and line back (KAN-9889). */
+  pageScrolled = false
+
+  onPageScroll () {
+    this.pageScrolled = (window.scrollY || document.documentElement.scrollTop || 0) > 0
+  }
+
   mounted () {
+    window.addEventListener('scroll', this.onPageScroll, { passive: true })
+    this.onPageScroll()
     this.stopNetworkWatch = onNetworkBack(() => this.onNetworkReturned())
     this.mountedAt = performance.now()
     // The loader's 6 s hold on 'connecting' needs a tick even when nothing changes.
@@ -881,6 +894,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   beforeDestroy () {
+    window.removeEventListener('scroll', this.onPageScroll)
     this.stopNetworkWatch?.()
     this.afterPrintRunner.stop()
     window.removeEventListener('dragover', this.handleDragOver)
