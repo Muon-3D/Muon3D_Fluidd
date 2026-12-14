@@ -81,16 +81,9 @@ export default class ControlBanner extends Vue {
   overflow: hidden;
   pointer-events: none;
   background: var(--m3d-bg);
-}
-
-// The banner dissolves into the page below it.
-.control-banner::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 0;
-  z-index: 1;
-  height: 32px;
-  background: linear-gradient(to bottom, transparent, var(--m3d-bg));
+  // The banner dissolves into the page below it (storyboard 2.8/2.9).
+  -webkit-mask-image: linear-gradient(#000 38%, transparent);
+  mask-image: linear-gradient(#000 38%, transparent);
 }
 
 .control-banner__still,

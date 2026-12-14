@@ -28,7 +28,9 @@ async function expectHangingContoursScene (page: Page) {
 async function sitsBehindTheBar (page: Page) {
   await expect(banner(page)).toBeVisible()
   const header = page.locator('.app-header')
-  await expect(header).toHaveCSS('background-color', / \/ 0\.65\)$/)
+  // At the top of the page the bar is clear, with no line across the banner (storyboard 2.8/2.9).
+  await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(header).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)')
   const bar = (await header.boundingBox())!
   const box = (await banner(page).boundingBox())!
   const view = page.viewportSize()!
@@ -40,6 +42,8 @@ async function sitsBehindTheBar (page: Page) {
   expect(box.x + box.width).toBeGreaterThanOrEqual(view.width - 20)
   expect(box.y + box.height - (bar.y + bar.height)).toBeGreaterThanOrEqual(60)
   await expect(banner(page)).toHaveCSS('pointer-events', 'none')
+  // The fade is a mask over the whole banner, not an overlay.
+  expect(await banner(page).evaluate(el => getComputedStyle(el).maskImage || getComputedStyle(el).webkitMaskImage)).toContain('linear-gradient')
   const content = (await page.locator('.muon-content').first().boundingBox())!
   expect(content.y).toBeGreaterThanOrEqual(box.y + box.height - 1)
   await expectHangingContoursScene(page)
@@ -52,6 +56,22 @@ test.describe('pages with the banner', () => {
     await expect(page.locator('.printers')).toBeVisible()
     await sitsBehindTheBar(page)
     await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+  })
+
+  test('once the page scrolls, the bar takes its 65% tint and its line back', async ({ page }) => {
+    await page.goto('/')
+    await ready(page)
+    await expect(banner(page)).toBeVisible()
+    const header = page.locator('.app-header')
+    await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    // Make sure the page can scroll, whatever the mock shows.
+    await page.evaluate(() => { document.body.style.minHeight = `${window.innerHeight * 3}px` })
+    await page.evaluate(() => window.scrollTo(0, 200))
+    await expect(header).toHaveCSS('background-color', / \/ 0\.65\)$/)
+    await expect(header).not.toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)')
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(header).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(header).toHaveCSS('border-bottom-color', 'rgba(0, 0, 0, 0)')
   })
 
   test('the account pages', async ({ page }) => {
