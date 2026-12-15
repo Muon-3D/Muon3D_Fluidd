@@ -249,7 +249,8 @@ class Endpoint {
     S().paired.push(id)
     return this.connect(id)
   }
-  async beginPairing (id) {
+  async beginPairing (id, label) {
+    log('panel label ' + label)
     log('beginPairing ' + nameOf(id))
     return {
       comparison: () => COMPARE,
