@@ -163,7 +163,7 @@ describe('Connect over Bluetooth with the cloud saying the printer is offline (K
     expect(sessions[0].regrantable).toBe(true)
   })
 
-  it.each([true, false])("online with the printer list not loaded yet, still asks for the grant (ready %s)", async ready => {
+  it.each([true, false])('online with the printer list not loaded yet, still asks for the grant (ready %s)', async ready => {
     vi.stubGlobal('navigator', { ...navigator, onLine: true })
     cloudState.printers = []
     cloudState.ready = ready
