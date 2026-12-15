@@ -99,6 +99,10 @@ test('a staged update says it installs on the next restart', async ({ page, open
 test('Restart now to update is off and says why while printing or hot, and restarts once idle and cool', async ({ page, open }) => {
   const printer = await usePrinter(page, { ...PRESETS.idleHomed(), print_stats: { state: 'printing' }, idle_timeout: { state: 'Printing' } })
   await printerChoices(page, STAGED)
+  await page.route('**/server/aux/update/install', route => route.fulfill({ status: 404 }))
+  await page.route('**/server/aux/update/status', route => route.fulfill({
+    json: printer.called('machine.update.client').length ? { ...STAGED, state: 'installing' } : STAGED
+  }))
   await open('/settings#versions')
   const restart = page.getByTestId('software-restart')
   await expect(restart).toBeDisabled()
@@ -198,9 +202,53 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     await expect(page.getByTestId('software-install')).toBeEnabled()
   })
 
+  test('shows the printer audit log and the remaining staging work in the confirmation', async ({ page, open }) => {
+    await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+    await printerChoices(page, { ...READY, channel: null, release: { channel: 'stable' }, stage: { state: 'staging', progress: 42, last_attempt_at: new Date(Date.now() - 600000).toISOString() } })
+    const entries = [
+      { state: 'pending', to_version: '2.0', at: '2026-11-03T12:00:00Z' },
+      { state: 'installed', to_version: '1.0', at: '2026-11-02T12:00:00Z', channel: 'beta' }
+    ]
+    await page.route('**/server/aux/update/history', route => route.fulfill({ json: { result: { entries } } }))
+    await open('/settings#versions')
+    await expect(page.getByTestId('software-channel-value')).toHaveText('Not reported')
+    await expect(page.getByTestId('software-history-row')).toHaveCount(1)
+    await expect(page.getByTestId('software-history-row')).toContainText('Installed · Beta')
+    await expect(page.getByTestId('software-how-long')).toContainText('42% written')
+    await page.getByTestId('software-install').click()
+    await expect(page.getByTestId('software-install-dialog')).toContainText('42% written')
+    await expect(page.getByTestId('software-install-dialog')).toContainText('minutes left at this rate')
+  })
+
+  test('a lost knob challenge stays on Settings and never starts another install', async ({ page, open }) => {
+    const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+    await printerChoices(page, READY)
+    const requests: unknown[] = []
+    await page.route('**/server/aux/update/install', route => {
+      requests.push(route.request().postDataJSON())
+      return requests.length === 1
+        ? route.fulfill({ json: { result: { consent_required: true, challenge_id: 'c1' } } })
+        : route.fulfill({ status: 404 })
+    })
+    await open('/settings#versions')
+    await page.getByTestId('software-install').click()
+    await page.getByTestId('software-install-go').click()
+    await page.getByTestId('software-knob-pressed').click()
+    await expect(page.getByTestId('software-install-refusal')).toContainText('Press Install again')
+    await expect(page.getByTestId('software-install')).toBeEnabled()
+    expect(requests).toEqual([{}, { challenge_id: 'c1' }])
+    expect(printer.called('machine.update.client')).toEqual([])
+    await expect(page).toHaveURL(/settings/)
+  })
+
   test('Install now: the dialog offers now (after this print needs a print), Not now sends nothing, Install starts it', async ({ page, open }) => {
     const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
     await printerChoices(page, READY)
+    const requests: unknown[] = []
+    await page.route('**/server/aux/update/install', route => {
+      requests.push(route.request().postDataJSON())
+      return route.fulfill({ json: { result: { state: 'installing' } } })
+    })
     await open('/settings#versions')
     await page.getByTestId('software-install').click()
     const dialog = page.getByTestId('software-install-dialog')
@@ -209,11 +257,13 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     await expect(dialog.getByTestId('software-install-after')).toBeDisabled()
     await expect(dialog.getByTestId('software-install-after')).toContainText('Nothing is printing.')
     await dialog.getByTestId('software-install-cancel').click()
+    expect(requests).toEqual([])
     expect(printer.called('machine.update.client')).toEqual([])
 
     await page.getByTestId('software-install').click()
     await page.getByTestId('software-install-dialog').getByTestId('software-install-go').click()
-    await expect.poll(() => printer.called('machine.update.client').length).toBe(1)
+    await expect.poll(() => requests.length).toBe(1)
+    expect(printer.called('machine.update.client')).toEqual([])
     await expect(page).toHaveURL(/\/updating/)
   })
 

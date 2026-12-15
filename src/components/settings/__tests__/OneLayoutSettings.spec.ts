@@ -315,6 +315,8 @@ describe('Settings in one layout', () => {
     await (wrapper.vm as any).install()
     expect(update).toHaveBeenCalledOnce()
     expect(update).toHaveBeenCalledWith('muonos')
+    expect(installStarted).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('has not confirmed')
     wrapper.destroy()
   })
 
@@ -325,6 +327,22 @@ describe('Settings in one layout', () => {
     await (wrapper.vm as any).install()
     expect((wrapper.vm as any).$httpClient.post).toHaveBeenCalledWith('/server/aux/update/install', {}, expect.any(Object))
     expect(update).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('does not fall back on another printer if the selection changes during the request', async () => {
+    const update = vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true))
+    const vm = wrapper.vm as any
+    vm.$httpClient.post.mockImplementationOnce(async () => {
+      state.target = 'printer-b'
+      return { status: 404 }
+    })
+    await vm.install()
+    expect(vm.$httpClient.post).toHaveBeenCalledOnce()
+    expect(update).not.toHaveBeenCalled()
+    expect(installStarted).not.toHaveBeenCalled()
     wrapper.destroy()
   })
 
@@ -378,6 +396,8 @@ describe('Settings in one layout', () => {
 
   it.each([
     [403, 'Refused at the printer'],
+    [404, 'Missing challenge'],
+    [405, 'Unsupported confirmation'],
     [409, 'Refusing to start an update while the printer is printing'],
     [409, 'No such confirmation for an install; ask again.'],
     [429, 'Too many confirmations'],
@@ -387,6 +407,8 @@ describe('Settings in one layout', () => {
     vm.$httpClient.post.mockResolvedValue({ status, data: { error: { message } } })
     await vm.knobPressed()
     expect(vm.knob).toBeNull()
+    expect(SocketActions.machineUpdateClient).not.toHaveBeenCalled()
+    expect(installStarted).not.toHaveBeenCalled()
     expect(wrapper.find('[data-tid="software-install-refusal"]').text()).toContain('Press Install again')
     wrapper.destroy()
   })

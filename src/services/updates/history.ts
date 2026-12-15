@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import type { AuxUpdateStatus } from './model'
+import { parseChannel, type AuxUpdateStatus, type OtaChannel } from './model'
 
 /**
  * Settings › Updates history: the installs and roll-backs this printer
@@ -11,6 +11,7 @@ export type HistoryOutcome = 'updated' | 'rolled_back' | 'failed'
 export interface HistoryEntry {
   version: string | null;
   outcome: HistoryOutcome;
+  channel?: OtaChannel | null;
   /** When it ended, ms. */
   at: number;
 }
@@ -53,11 +54,11 @@ const OUTCOMES: HistoryOutcome[] = ['updated', 'rolled_back', 'failed']
 export function parseHistory (list: unknown): HistoryEntry[] | null {
   if (!Array.isArray(list)) return null
   return list
-    .map(item => {
-      const i = (item ?? {}) as { version?: string, outcome?: string, finished_at?: string }
+    .map((item): HistoryEntry | null => {
+      const i = (item ?? {}) as { channel?: unknown, version?: string, outcome?: string, finished_at?: string }
       const at = i.finished_at ? Date.parse(i.finished_at) : NaN
       if (!OUTCOMES.includes(i.outcome as HistoryOutcome) || !Number.isFinite(at)) return null
-      return { version: i.version ?? null, outcome: i.outcome as HistoryOutcome, at }
+      return { channel: parseChannel(i.channel), version: i.version ?? null, outcome: i.outcome as HistoryOutcome, at }
     })
     .filter((e): e is HistoryEntry => !!e)
     .sort((a, b) => b.at - a.at)
@@ -66,7 +67,10 @@ export function parseHistory (list: unknown): HistoryEntry[] | null {
 
 /** The printer's own list on /update/status (`history`), when it reports one. */
 export function printerHistory (status: AuxUpdateStatus | null): HistoryEntry[] | null {
-  return parseHistory((status as { history?: unknown } | null)?.history)
+  const rows = (status as { history?: unknown } | null)?.history
+  const parsed = parseHistory(rows)
+  // An undated outcome can still be recovered from the audit log's 'at'.
+  return Array.isArray(rows) && rows.length && !parsed?.length ? null : parsed
 }
 
 export const HISTORY_PATH = '/server/aux/update/history'
@@ -81,13 +85,13 @@ const STATE_OUTCOME: Record<string, HistoryOutcome> = { installed: 'updated', ro
 export function parseEntries (list: unknown): HistoryEntry[] | null {
   if (!Array.isArray(list)) return null
   return list
-    .map(item => {
-      const i = (item ?? {}) as { to_version?: string, state?: string, finished_at?: string | null, at?: string | null }
-      const outcome = STATE_OUTCOME[i.state ?? '']
+    .map((item): HistoryEntry | null => {
+      const i = (item ?? {}) as { channel?: unknown, to_version?: string, state?: string, finished_at?: string | null, at?: string | null }
+      const outcome = i.state && Object.prototype.hasOwnProperty.call(STATE_OUTCOME, i.state) ? STATE_OUTCOME[i.state] : null
       const when = i.finished_at ?? i.at
       const at = when ? Date.parse(when) : NaN
       if (!outcome || !Number.isFinite(at)) return null
-      return { version: i.to_version ?? null, outcome, at }
+      return { channel: parseChannel(i.channel), version: i.to_version ?? null, outcome, at }
     })
     .filter((e): e is HistoryEntry => !!e)
     .sort((a, b) => b.at - a.at)
