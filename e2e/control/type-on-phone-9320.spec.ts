@@ -45,6 +45,7 @@ const status = (page: Page) => page.getByTestId('type-status')
 test('types into the open keyboard: the whole text, debounced, then Send', async ({ page }) => {
   const fake = await fakePrinter(page, kb())
   await open(page)
+  await expect(page).toHaveTitle('Control · Type on your phone')
   await expect(page.locator('h1')).toHaveText('Name your printer')
   await expect(page.getByText('Printer name', { exact: true })).toBeVisible()
   await expect(input(page)).toBeEnabled()

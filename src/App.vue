@@ -209,7 +209,9 @@ import ControlBanner from '@/components/layout/ControlBanner.vue'
 @Component<App>({
   metaInfo () {
     return {
-      ...(this.sliceRoute ? {} : { title: this.pageTitle }),
+      // Let the slicer own its file title. Other standalone pages can
+      // supply a translated title and still share the product prefix.
+      ...(this.sliceRoute ? {} : { title: this.pageTitle, titleTemplate: 'Control · %s' }),
       link: this.pageIcon,
       meta: this.pageMeta
     }
@@ -652,13 +654,15 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   get pageTitle () {
     const slug = this.$route.params.printer
-    const page = slug ? pageLabel(pageOfRoute(this.$route)) ?? this.$route.name : this.$route.name
+    const routeName = (this.$route.name || '').replace(/ \(no printer\)$/, '')
+    const fallback = routeName.startsWith('Help') ? 'Help' : routeName.startsWith('Warranty') ? 'Warranty' : routeName
+    const page = slug ? pageLabel(pageOfRoute(this.$route)) ?? fallback : fallback
     const printer = !slug || this.managedConsoleRoute
       ? ''
       : this.foreignPrinterRoute
         ? foreignRecordForSlug(slug)?.name ?? 'Other printer'
         : shownPrinterName(this.$store.getters['config/getDisplayName'] || '', slug)
-    return ['Control', printer, page].filter(Boolean).join(' · ')
+    return [printer, page].filter(Boolean).join(' · ')
   }
 
   get pageIcon (): LinkPropertyHref[] {

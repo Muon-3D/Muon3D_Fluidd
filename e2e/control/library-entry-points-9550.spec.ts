@@ -37,5 +37,6 @@ test('the /library route still loads when opened directly', async ({ page }) => 
   await page.goto('/library', { waitUntil: 'commit' })
   await ready(page)
   await expect(page).toHaveURL(/\/library$/)
+  await expect(page).toHaveTitle('Control · Library')
   await expect(page.getByTestId('library-page')).toBeVisible()
 })
