@@ -165,8 +165,10 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
     const path = c.kind === 'knob' ? permissionsPath(opts.managed) : switchPath(opts.managed)
     const r = await runOne(path, { id: c.id, value: c.value }, o, i + 1, opts.changes.length)
     if (r.kind === 'saved') out.saved.push(c)
-    else if (r.kind === 'busy') { out.refused.push(r.message); break }
-    else if (r.kind === 'refused') out.refused.push(`${labelOf(c)}: ${r.message}`)
+    else if (r.kind === 'busy') {
+      out.refused.push(r.message)
+      break
+    } else if (r.kind === 'refused') out.refused.push(`${labelOf(c)}: ${r.message}`)
     else if (r.kind === 'missing') out.refused.push(`${labelOf(c)}: The printer didn't take that change.`)
     else {
       if (r.kind === 'expired') out.expired = true
