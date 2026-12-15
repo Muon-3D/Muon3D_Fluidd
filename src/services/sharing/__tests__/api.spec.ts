@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cancelInvite, changeLevel, invite, LINK_DEFAULT, linkOff, linkOn, loadSharing, removePerson, resendInvite } from '../api'
+import { cancelInvite, changeLevel, invite, LINK_DEFAULT, linkOff, linkOn, loadShares, loadSharing, removePerson, resendInvite } from '../api'
 import type { PrinterInvite, PrinterShare } from '@/services/account/api'
 
 const BASE = 'https://control.example.test'
@@ -47,6 +47,15 @@ describe('the sharing adapter (KAN-9365)', () => {
     expect(s.shares.ok).toBe(true)
     expect(s.invites).toMatchObject({ ok: false, unsupported: true })
     expect(s.links).toMatchObject({ ok: false, unsupported: true })
+  })
+
+  it('lists only the people with one GET, for an owner card', async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { shares: [SHARE] }))
+    expect(await loadShares('p1')).toEqual({ ok: true, value: [SHARE] })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(call(0).url).toBe(`${BASE}/v1/printers/p1/shares`)
+    fetchMock.mockResolvedValueOnce(reply(501, ''))
+    expect(await loadShares('p1')).toMatchObject({ ok: false, unsupported: true })
   })
 
   it('does not call a real refusal unsupported, and shows the console\'s words', async () => {

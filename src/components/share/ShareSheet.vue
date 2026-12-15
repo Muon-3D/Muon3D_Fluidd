@@ -308,6 +308,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import { SHARE_LEVELS, WRITABLE_SHARE_LEVELS, shareLevelLabel, shareLevelOf, type ShareLevel, type ShareLevelInfo } from '@/services/people-access/model'
 import * as sharing from '@/services/sharing/api'
+import { forgetSharedWith } from '@/services/sharing/shared-with-cache'
 import type { Result, Sharing } from '@/services/sharing/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
 import type { InviteLink, PrinterInvite, PrinterShare } from '@/services/account/api'
@@ -427,11 +428,14 @@ export default class ShareSheet extends Vue {
   /** Runs one change, says what happened, and reads the list again so the sheet shows what the console now has. */
   async act<T> (label: string, call: () => Promise<Result<T>>, done: string): Promise<boolean> {
     if (this.busy) return false
+    const printerId = this.printerId
     this.busy = label
     this.problem = ''
     this.message = ''
     const r = await call()
     this.busy = ''
+    if (r.ok) forgetSharedWith(printerId)
+    if (printerId !== this.printerId) return false
     if (!r.ok) {
       this.problem = r.unsupported ? "This printer's service can't do that yet." : r.message
       return false
