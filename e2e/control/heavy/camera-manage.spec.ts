@@ -1,5 +1,5 @@
 /**
- * Settings > Cameras: a list of cameras with a thumbnail, their stream type,
+ * Camera settings (the camera page's, KAN-9232): a list of cameras with a thumbnail, their stream type,
  * rotation and flips as pills, a show/hide switch and an order that is saved
  * on the printer; a camera opens into a detail view led by a preview.
  *
@@ -70,7 +70,7 @@ const savedOrder = (printer: PrinterHandle) =>
   printer.called('server.database.post_item').filter(p => p.key === 'uiSettings.general.cameraOrder').map(p => p.value)
 
 async function openCameras (page: Page, open: (path: string) => Promise<void>) {
-  await open('/settings#camera')
+  await open('/camera?manage=1')
   await expect(page.getByTestId('cameras-settings')).toBeVisible()
 }
 
