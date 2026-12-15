@@ -50,6 +50,7 @@
           data-tid="setting-model"
         >{{ model }}</span>
       </div>
+      <panel-brightness v-if="$store.getters['server/isMuonPrinter'] === true" />
     </div>
 
     <h2 class="gs__gt">
@@ -554,6 +555,7 @@ import { cloneDeep, merge } from 'lodash-es'
 import { readFileAsTextAsync } from '@/util/file-system-entry'
 import { EventBus } from '@/eventBus'
 import { isFluiddContent, toFluiddContent } from '@/util/fluidd-content'
+import PanelBrightness from './PanelBrightness.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
@@ -575,7 +577,7 @@ interface PendingRestore {
 }
 
 @Component({
-  components: { ToggleSwitch, SegPicker, M3Dialog }
+  components: { PanelBrightness, ToggleSwitch, SegPicker, M3Dialog }
 })
 export default class GeneralSettings extends Mixins(StateMixin) {
   serial: string | null = null
