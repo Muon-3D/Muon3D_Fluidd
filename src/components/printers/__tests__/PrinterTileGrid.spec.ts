@@ -95,12 +95,11 @@ function makeTile (key: string, name: string, state: TileState = 'ready', over: 
 }
 
 function makeGroup (id: string, name: string, tiles: PrinterTile[], editable = false): TileGroup {
-  return { id, name, tiles, summary: `${tiles.length} printers`, summaryTone: 'ok', editable }
+  return { id, name, tiles, editable }
 }
 
 function makePage (over: Partial<PrintersPage> = {}): PrintersPage {
   return {
-    printingNow: [],
     groups: [],
     found: [],
     offline: [],
@@ -237,7 +236,7 @@ describe('PrinterTileGrid', () => {
     expect(tileEl.attributes('role')).toBe('button')
     expect(tileEl.attributes('draggable')).toBe('true')
     expect(w.find('button[aria-label="Options for Walnut"]').exists()).toBe(true)
-    expect(w.find('button[aria-label="Group options"]').exists()).toBe(true)
+    expect(w.find('button[aria-label="Group options"]').exists()).toBe(false)
 
     await tileEl.trigger('click')
     expect(w.emitted('open')).toEqual([[ready.entry]])

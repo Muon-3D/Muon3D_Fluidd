@@ -2,13 +2,13 @@
   <div
     v-if="hasAny"
     class="printer-tile-grid"
-    :class="{ 'printer-tile-grid--phone': mobile }"
+    :class="{ 'printer-tile-grid--phone': mobile, 'printer-tile-grid--cards': !isPick && variant === 'card' }"
   >
     <printers-section
       v-for="(g, gIndex) in shownGroups"
       :key="g.id"
       :count="groupTiles[g.id].length"
-      :note="groupNote(g)"
+      :style="!isPick && variant === 'card' ? groupStyle(g) : undefined"
       :class="{ 'printers__section--drop': !isPick && dropTarget === g.id }"
       :data-tid="`group-${g.id}`"
       @dragover.native="onGroupDragOver(g, $event)"
@@ -16,54 +16,12 @@
       @drop.native="onGroupDrop(g, $event)"
     >
       <template #title>
-        <input
-          v-if="!isPick && renaming === g.id"
-          ref="rename"
-          class="printers__rename"
-          :value="renameDraft"
-          aria-label="Group name"
-          @input="$emit('group-rename-input', $event)"
-          @keydown.enter="$emit('group-rename-finish', g.id)"
-          @keydown.esc="$emit('group-rename-cancel')"
-          @blur="$emit('group-rename-finish', g.id)"
-        >
         <h2
-          v-else
           class="printers__group-name"
         >
           {{ g.name }}
         </h2>
       </template>
-      <template #actions>
-        <v-menu
-          v-if="!isPick && g.editable"
-          left
-          offset-y
-        >
-          <template #activator="{ on, attrs }">
-            <button
-              type="button"
-              class="icon-btn"
-              aria-label="Group options"
-              v-bind="attrs"
-              v-on="on"
-            >
-              <frame-icon name="more" />
-            </button>
-          </template>
-          <v-list dense>
-            <v-list-item @click="$emit('group-rename-start', g.id)">
-              <v-list-item-title>Rename</v-list-item-title>
-            </v-list-item>
-            <v-list-item @click="$emit('group-remove', g.id)">
-              <v-list-item-title class="error--text">
-                Remove group
-              </v-list-item-title>
-            </v-list-item>
-          </v-list>
-        </v-menu>
-      </template>
-
       <div :class="gridClass">
         <template v-if="homeCardsOn">
           <home-card
@@ -205,7 +163,7 @@
     <!-- Found nearby, not yours yet: hidden when nothing is found. -->
     <printers-section
       v-if="foundShown.length"
-      title="Other printers on your network"
+      :title="isPick ? 'Other printers on your network' : 'Nearby, not saved'"
       :count="foundShown.length"
       data-tid="found"
     >
@@ -321,7 +279,7 @@
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { needsYou, type PrintersPage, type PrinterTile, type TileGroup } from '@/services/printers-page/model'
 import { matchesStatusFilter, type GridFilter } from '@/services/printers-page/grid'
@@ -370,7 +328,7 @@ export default class PrinterTileGrid extends Vue {
   @Prop({ type: String, default: 'all' })
   readonly filter!: GridFilter
 
-  @Prop({ type: Object, default: null })
+  @Prop({ type: Set, default: null })
   readonly finishingKeys!: Set<string> | null
 
   @Prop({ type: Boolean, default: false })
@@ -405,12 +363,6 @@ export default class PrinterTileGrid extends Vue {
 
   @Prop({ type: String, default: null })
   readonly dropTarget!: string | null
-
-  @Prop({ type: String, default: null })
-  readonly renaming!: string | null
-
-  @Prop({ type: String, default: '' })
-  readonly renameDraft!: string
 
   @Prop({ type: Boolean, default: false })
   readonly searching!: boolean
@@ -495,7 +447,7 @@ export default class PrinterTileGrid extends Vue {
       if (this.groupTiles[g.id].length) return true
       if (this.isPick) return false
       if (this.query || this.filter !== 'all') return false
-      // Yours stay (to rename, remove or drop into); "Not in a group" only while dragging.
+      // Yours stay (to drop into); "Not in a group" only while dragging.
       return g.editable || (g.id === 'ungrouped' && !!this.dragging)
     })
   }
@@ -539,11 +491,12 @@ export default class PrinterTileGrid extends Vue {
     return !!(this.shownGroups.length || this.foundShown.length || this.otherShown.length || this.offlineShown.length)
   }
 
-  /** "1 printing · 2 ready", and for your own groups how to rearrange them. */
-  groupNote (g: TileGroup): string {
-    let note = g.tiles.length ? g.summary : ''
-    if (!this.isPick && g.editable && !this.mobile) note = [note, 'drag printers in or out'].filter(Boolean).join(' · ')
-    return note
+  groupStyle (group: TileGroup) {
+    const count = this.groupTiles[group.id].length
+    const ghost = this.showGhostInGroup && group === this.shownGroups[this.shownGroups.length - 1]
+    // Share any remaining row width in proportion to the number of card slots.
+    const slots = Math.max(1, count + Number(ghost))
+    return { flexBasis: `${slots * 276 - 16}px`, flexGrow: slots }
   }
 
   dropHint (g: TileGroup): string {
@@ -553,19 +506,6 @@ export default class PrinterTileGrid extends Vue {
 
   get gridClass (): string {
     return `printers__grid printers__grid--${this.variant}`
-  }
-
-  @Watch('renaming', { immediate: true })
-  onRenaming (id: string | null) {
-    if (!id || this.isPick) return
-    this.$nextTick(() => {
-      const ref = this.$refs.rename
-      const input = Array.isArray(ref) ? ref[0] : ref
-      if (input instanceof HTMLInputElement) {
-        input.focus()
-        input.select()
-      }
-    })
   }
 
   onGroupDragOver (g: TileGroup, event: Event) {
@@ -623,6 +563,14 @@ export default class PrinterTileGrid extends Vue {
     min-width: 0;
   }
 
+  .printer-tile-grid--cards {
+    flex-flow: row wrap;
+    column-gap: 16px;
+    align-items: flex-start;
+
+    > * { flex: 1 1 100%; }
+  }
+
   .printer-tile-grid--phone {
     gap: 22px;
   }
@@ -649,7 +597,7 @@ export default class PrinterTileGrid extends Vue {
 
   .printers__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
     gap: 16px;
     align-items: start;
   }
@@ -707,19 +655,6 @@ export default class PrinterTileGrid extends Vue {
 
   .printer-tile-grid--phone .printers__group-name {
     font-size: 17px;
-  }
-
-  .printers__rename {
-    min-width: 0;
-    padding: 2px 8px;
-    border: 0;
-    border-radius: 8px;
-    outline: 2px solid var(--m3d-accent);
-    background: var(--m3d-surface-2);
-    color: var(--m3d-text);
-    font: inherit;
-    font-size: 20px;
-    font-weight: 700;
   }
 
   .drop-hint {
