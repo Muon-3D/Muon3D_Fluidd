@@ -1,6 +1,7 @@
 <template>
   <div
     class="acct-band"
+    :class="{ 'acct-band--custom': bannerUrl }"
     data-tid="account-band"
   >
     <div
@@ -8,14 +9,15 @@
       aria-hidden="true"
     />
     <img
-      v-if="stillUrl && !stillBroken"
+      v-if="bannerUrl || (stillUrl && !stillBroken)"
       class="acct-band__still"
-      :src="stillUrl"
+      :src="bannerUrl || stillUrl"
       alt=""
       decoding="async"
       @error="stillBroken = true"
     >
     <muon-scene
+      v-if="!bannerUrl"
       class="acct-band__scene"
       family="banner"
       step="show"
@@ -94,6 +96,7 @@ export default defineComponent({
   props: {
     name: { type: String, default: '' },
     email: { type: String, default: '' },
+    bannerUrl: { type: String, default: '' },
     avatarUrl: { type: String, default: '' },
     createdAt: { type: Number, default: 0 },
     printerCount: { type: Number, default: null as unknown as number }
@@ -201,6 +204,12 @@ export default defineComponent({
   transition: opacity 200ms var(--m3d-ease-standard);
 }
 
+.acct-band--custom .acct-band__still { object-position: center; }
+.acct-band--custom .acct-band__who {
+  background: var(--m3d-bg);
+  padding: 6px 12px;
+  border-radius: 12px;
+}
 .acct-band__who {
   position: absolute;
   left: 32px;

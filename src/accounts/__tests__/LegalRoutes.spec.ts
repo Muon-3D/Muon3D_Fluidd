@@ -7,7 +7,7 @@ import router from '../router'
 import { clearPendingSession, getPendingSession } from '../services/session'
 
 const documents = [
-  { path: '/legal/terms', heading: 'Terms' },
+  { path: '/legal/terms', heading: 'Terms of service' },
   { path: '/legal/privacy', heading: 'Privacy notice' }
 ]
 
@@ -37,8 +37,8 @@ describe('Accounts legal routes', () => {
     wrapper = mountAccounts()
 
     expect(router.currentRoute.path).toBe(path)
-    expect(wrapper.find('main.auth-page h1').text()).toBe(heading)
-    expect(wrapper.find('main.auth-page').text()).toContain('This document is being finalised.')
+    await vi.waitFor(() => expect(wrapper!.find('main h1').text()).toBe(heading))
+    expect(wrapper.find('main').text()).toContain('Draft.')
     expect(fetch).not.toHaveBeenCalled()
   })
 
@@ -61,6 +61,6 @@ describe('Accounts legal routes', () => {
     await wrapper.vm.$nextTick()
 
     expect(router.currentRoute.path).toBe(path)
-    expect(wrapper.find('h1').text()).toBe(heading)
+    await vi.waitFor(() => expect(wrapper!.find('h1').text()).toBe(heading))
   })
 })

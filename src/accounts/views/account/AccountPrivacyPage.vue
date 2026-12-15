@@ -83,7 +83,7 @@
           size="sm"
           write
           :loading="requestingExport"
-          :disabled="exportPending"
+          :disabled="loadingExports || exportPending"
           data-tid="privacy-request-download"
           @click="requestDownload"
         >
@@ -182,6 +182,8 @@ export default defineComponent({
     const exportsList = ref<AccountExportItem[]>([])
     const savingKey = ref('')
     const requestingExport = ref(false)
+    const loadingExports = ref(true)
+    let loadGeneration = 0
     const deleteOpen = ref(false)
     const deleteConfirmed = ref(false)
     const deletingBusy = ref(false)
@@ -210,6 +212,8 @@ export default defineComponent({
     const deleteDateText = computed(() => fullDateText(Math.floor(Date.now() / 1000) + 14 * 86_400))
 
     async function load () {
+      const generation = ++loadGeneration
+      loadingExports.value = true
       const [p, ex] = await Promise.all([
         accountsApi.preferences().catch(err => {
           // Sent to sign-in, or refused a second trip within a minute: then say so, never a silent blank.
@@ -218,6 +222,8 @@ export default defineComponent({
         }),
         accountsApi.exports().catch(() => [])
       ])
+      if (generation !== loadGeneration) return
+      loadingExports.value = false
       prefs.value = p
       exportsList.value = ex ?? []
     }
@@ -286,6 +292,7 @@ export default defineComponent({
       autoReportsSupported,
       autoReportsValue,
       requestingExport,
+      loadingExports,
       exportPending,
       exportNote,
       deleteOpen,

@@ -259,3 +259,67 @@ forEachTheme(theme => {
     expect(state.loggedOut).toBe(1)
   })
 })
+
+forEachTheme(() => {
+  test('6.3 ending other sessions asks first and leaves this device signed in', async ({ page }) => {
+    const state = await openAccount(page, '/account/sessions')
+    await page.locator('[data-tid="sign-out-everywhere-btn"]').click()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    expect(state.sessions).toHaveLength(3)
+    await page.locator('[data-tid="sign-out-everywhere-btn"]').click()
+    await page.locator('[data-tid="confirm-sign-out-everywhere"]').click()
+    await expect(page.locator('[data-tid="session-row"]')).toHaveCount(1)
+    expect(state.sessions.map(s => s.id)).toEqual(['ses-1'])
+  })
+
+  test('6.6 export reports progress and deletion requires confirmation', async ({ page }) => {
+    const state = await openAccount(page, '/account/privacy')
+    await page.locator('[data-tid="privacy-request-download"]').click()
+    await expect(page.locator('[data-tid="privacy-export-status"]')).toContainText('Preparing your download')
+    expect(state.exports).toHaveLength(1)
+    await page.locator('[data-tid="privacy-delete-btn"]').click()
+    const submit = page.locator('[data-tid="delete-confirm-submit"]')
+    await expect(submit).toBeDisabled()
+    await page.locator('[data-tid="delete-confirm-checkbox"]').check()
+    await expect(submit).toBeEnabled()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    expect(state.signedIn?.deletion).toBeFalsy()
+  })
+
+  test('Notifications saves sharing alerts for the signed-in account', async ({ page }) => {
+    const state = await openAccount(page, '/account/notifications')
+    const shared = page.getByRole('switch', { name: 'Shared printers email' })
+    await expect(shared).toHaveAttribute('aria-checked', 'true')
+    await shared.click()
+    await expect.poll(() => state.preferences.email_shared_with_you).toBe(false)
+    await page.reload()
+    await expect(shared).toHaveAttribute('aria-checked', 'false')
+  })
+
+  test('6.7 creates a token and dismisses the only secret view', async ({ page }) => {
+    await openAccount(page, '/account/tokens')
+    await page.locator('[data-tid="tokens-make"]').click()
+    await page.locator('[data-tid="tokens-name"]').fill('Workshop dashboard')
+    await page.locator('[data-tid="tokens-create"]').click()
+    await expect(page.locator('[data-tid="tokens-secret"]')).toHaveText('fixture-shown-once')
+    await page.locator('[data-tid="tokens-done"]').click()
+    await expect(page.locator('[data-tid="token-row"]')).toContainText('Workshop dashboard')
+    await expect(page.locator('body')).not.toContainText('fixture-shown-once')
+  })
+
+  test('2.9b/c previews and saves a private picture and banner', async ({ page }) => {
+    const state = await openAccount(page, '/account/profile')
+    const buffer = await page.locator('[data-tid="account-band-avatar"]').screenshot()
+    for (const kind of ['picture', 'banner']) {
+      await page.getByLabel('Choose Profile ' + kind).setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer })
+      const dialog = page.getByRole('dialog')
+      await expect(dialog.getByRole('img')).toBeVisible()
+      await dialog.getByRole('button', { name: 'Save' }).click()
+      await expect(dialog).toHaveCount(0)
+      expect(state.uiPreferences[kind]).toMatch(/^data:image\/jpeg;base64,/)
+    }
+    await page.reload()
+    await expect(page.locator('[data-tid="account-band"] img[src^="data:image/jpeg"]')).toHaveCount(2)
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+  })
+})

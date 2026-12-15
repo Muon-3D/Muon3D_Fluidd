@@ -42,6 +42,8 @@ export class AccountsFake {
   ] as const
 
   accounts: FakeAccount[] = []
+  uiPreferences: Record<string, unknown> = {}
+  tokens: Record<string, unknown>[] = []
   known: KnownAccount[] = []
   // Mirrors GET /v1/auth/providers today: only Google has a console adapter
   // (Apple is draft muon-link-cloud #236; GitHub and Microsoft have none).
@@ -224,9 +226,10 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
       state.seen.push(`GET ${url.pathname}${url.search}`)
       return route.fulfill(activityLogResponse(state, url.searchParams))
     }
-    return route.fulfill(accountsResponse(state, request.method(), url.pathname, safeJson(request)))
+    const path = url.pathname === '/v1/me/sessions' && request.method() === 'DELETE' ? url.pathname + url.search : url.pathname
+    return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
   })
-  for (const pattern of ['/v1/printers', '/v1/printers/**']) {
+  for (const pattern of ['/v1/tokens', '/v1/printers', '/v1/printers/**']) {
     await page.route(pattern, route => {
       const request = route.request()
       const path = new URL(request.url()).pathname
@@ -485,6 +488,16 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'POST /v1/auth/password/forgot':
       if (typeof data.email !== 'string') return errorResponse(true, 400, 'bad_request', 'email required')
       return json(200, { ok: true })
+    case 'GET /v1/me/ui-preferences': return json(200, state.uiPreferences)
+    case 'PATCH /v1/me/ui-preferences':
+      Object.assign(state.uiPreferences, data)
+      return json(200, state.uiPreferences)
+    case 'GET /v1/tokens': return json(200, { tokens: state.tokens })
+    case 'POST /v1/tokens': {
+      const row = { ...data, id: 'fixture', prefix: 'demo', status: 'active', created_at: 1796000000, expires_at: 1799000000, last_used_at: null }
+      state.tokens.push(row)
+      return json(200, { ...row, token: 'fixture-shown-once' })
+    }
     case 'GET /v1/me': {
       if (state.suspended) return json(403, { error: 'account suspended', staff_suspended: true })
       const me = state.consoleAuth && state.bearerAccount ? state.bearerAccount : state.signedIn
@@ -528,7 +541,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return state.activity ? json(200, state.activity) : errorResponse(false, 404, 'not_found', 'Not found')
     case 'GET /v1/me/sessions':
       return json(200, { sessions: state.sessions })
-    case 'POST /v1/me/sessions/sign-out-others': {
+    case 'DELETE /v1/me/sessions?scope=others': {
       const before = state.sessions.length
       state.sessions = state.sessions.filter(s => Boolean(s.current))
       return json(200, { ok: true, ended: before - state.sessions.length })
