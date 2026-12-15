@@ -60,9 +60,7 @@ const printActions: Record<HomeCardMenuContext['state'], HomeCardMenuAction> = {
 export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
   const rows: HomeCardMenuRow[] = [{ id: 'open', icon: 'open', label: 'open', hint: '↵' }]
 
-  if (ctx.kind === 'found') {
-    if (ctx.canSave) rows.push({ id: 'save', icon: 'download', label: 'save' })
-  } else {
+  if (ctx.kind !== 'found') {
     const running = ctx.state === 'printing' || ctx.state === 'paused'
     if (ctx.kind === 'bt-only') {
       rows.push({

@@ -151,6 +151,20 @@ export const mutations: MutationTree<ConfigState> = {
     Vue.set(state, 'instances', instances)
   },
 
+  // A discovered printer can be saved without changing the active connection.
+  setSaveNearbyInstance (state, printer: InstanceConfig) {
+    const stored: InstanceConfig[] = JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]')
+    const same = (item: InstanceConfig) => printer.endpointId && item.endpointId
+      ? printer.endpointId.toLowerCase() === item.endpointId.toLowerCase()
+      : printer.apiUrl === item.apiUrl
+    if (state.instances.some(same)) return
+    const instance = stored.find(same) ?? { ...printer, active: false }
+    if (!stored.includes(instance)) {
+      localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([...stored, instance]))
+    }
+    Vue.set(state, 'instances', [...state.instances, instance])
+  },
+
   setLanInstances (state, payload: InstanceConfig[]) {
     Vue.set(state, 'lanInstances', payload)
   },

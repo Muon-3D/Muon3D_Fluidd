@@ -135,6 +135,17 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
   }
 
   onFoundAction (e: DirectoryEntry, id: string) {
+    if (id === 'save') {
+      if (e.section !== 'found' || e.row?.action !== 'open') return
+      const instance = this.localInstance(e)
+      if (!instance) return
+      try {
+        this.$store.commit('config/setSaveNearbyInstance', instance)
+      } catch {
+        this.notice = `Could not save ${e.name} in this browser.`
+      }
+      return
+    }
     if (id === 'set-up' || id === 'nearby-info') return this.openFoundEntry(e)
     return this.onAction(e, id)
   }

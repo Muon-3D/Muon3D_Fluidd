@@ -14,10 +14,7 @@
       @click="open"
       @keydown="onLinkKey"
     />
-    <div
-      class="hcard__media"
-      aria-hidden="true"
-    >
+    <div class="hcard__media">
       <printer-still
         :offline="offline || noAccess"
         :eager="eager"
@@ -30,6 +27,16 @@
         :paused="tile.state === 'paused'"
         @description="description = $event"
       />
+      <button
+        v-if="menuContext.kind === 'found' && menuContext.canSave"
+        type="button"
+        class="hcard__save"
+        :aria-label="`Save ${tile.name}`"
+        data-tid="found-save"
+        @click="$emit('action', { id: 'save' })"
+      >
+        + Save
+      </button>
     </div>
     <div class="hcard__meta">
       <div class="hcard__title">
@@ -211,7 +218,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     bleLinkOpen: facts.bluetoothLinkUp,
     controlBlocked: cloudControlBlocked(entry.cloud),
     canLeave: !!entry.cloud && 'share_id' in entry.cloud && !!entry.cloud.share_id,
-    canSave: entry.row?.action === 'open',
+    canSave: entry.row?.action === 'open' && !!(entry.lan || entry.host),
     canShare: canSharePrinter(entry)
   }
   return {
@@ -315,7 +322,7 @@ export interface HomeCardAction {
 }
 
 type CardActionHandlers = Pick<Printers,
-  '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
+  '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'onFoundAction' |
   'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'moveToGroup' | 'remove'>
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
@@ -331,6 +338,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
   switch (action.id) {
     case 'open': return view.openCardEntry(entry)
     case 'start': return view.openCardEntry(entry, 'jobs')
+    case 'save':
     case 'link':
     case 'ask':
     case 'connect-local':
@@ -360,7 +368,6 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'leave':
       view.notice = await leaveHomePrinter(tile, view.$confirm.bind(view))
       return
-    case 'save': return view.openFoundEntry(entry)
     case 'ble-disconnect':
       if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
   }
@@ -557,7 +564,7 @@ export default class HomeCard extends Vue {
     border-radius: inherit;
   }
 
-  .hcard__link:focus-visible, .hcard__more:focus-visible {
+  .hcard__link:focus-visible, .hcard__more:focus-visible, .hcard__save:focus-visible {
     outline: 3px solid var(--m3d-focus-ring);
     outline-offset: 2px;
   }
@@ -584,6 +591,23 @@ export default class HomeCard extends Vue {
       height: 100%;
       object-fit: cover;
     }
+  }
+
+  .hcard__save {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 12px 0 9px;
+    border-radius: 99px;
+    background: var(--m3d-surface);
+    color: var(--m3d-text);
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 1px 0 var(--m3d-border);
   }
 
   .hcard__timer {

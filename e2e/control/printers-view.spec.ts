@@ -92,7 +92,7 @@ test('the default Grid has the printing printer before switching to List', async
   await expect(printing).toContainText('Printing')
   await expect(printing.getByTestId('timer-pill')).toBeVisible()
   await page.getByTestId('view-list').click()
-  await expect(page.getByTestId('printing-now')).toContainText('Boxwood')
+  await expect(page.getByTestId('group-ungrouped')).toContainText('Boxwood')
 })
 
 test.describe('signed in', () => {
@@ -104,6 +104,8 @@ test.describe('signed in', () => {
     await openPrinters(page)
     const found = page.getByTestId('found')
     await found.getByRole('button', { name: /More actions/ }).click()
+    await expect(found.getByTestId('card-menu-save')).toHaveCount(0)
+    await expect(found.getByTestId('card-menu-ask')).toHaveCount(0)
     await found.getByTestId('card-menu-connection').click()
     await found.getByRole('button', { name: 'Ask for access' }).click()
     await expect(page.getByRole('dialog')).toBeVisible()

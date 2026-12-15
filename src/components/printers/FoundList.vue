@@ -57,7 +57,7 @@
         {{ a.label }}
       </button>
       <button
-        v-if="showPrimary(tile)"
+        v-if="showPrimary(tile) && !(firstRun && canSave(tile))"
         type="button"
         class="btn btn--sm btn--primary"
         :disabled="busyKey === tile.key || primary(tile).disabled"
@@ -82,6 +82,17 @@
           $bluetooth
         </v-icon>
         {{ primary(tile).label }}
+      </button>
+      <button
+        v-if="canSave(tile)"
+        :class="{ 'btn--primary': firstRun }"
+        type="button"
+        class="btn btn--sm"
+        data-tid="found-save"
+        :aria-label="`${firstRun ? 'Add' : 'Save'} ${tile.name}`"
+        @click="$emit('action', tile, 'save')"
+      >
+        {{ firstRun ? 'Add' : 'Save' }}
       </button>
     </div>
   </div>
@@ -228,6 +239,9 @@ export default class FoundList extends Vue {
   @Prop({ type: Array, required: true })
   readonly tiles!: PrinterTile[]
 
+  @Prop({ type: Boolean })
+  readonly firstRun?: boolean
+
   /** The actions a printer offers, by tile. */
   @Prop({ type: Function, required: true })
   readonly actionsFor!: (tile: PrinterTile) => CardAction[]
@@ -316,8 +330,13 @@ export default class FoundList extends Vue {
     return this.busyKey === tile.key ? this.stepsFor(tile) : null
   }
 
+  canSave (tile: PrinterTile): boolean {
+    return tile.entry.row?.action === 'open' && !!(tile.entry.lan || tile.entry.host)
+  }
+
   secondary (tile: PrinterTile): CardAction[] {
     const list = this.actionsFor(tile).filter(a => a.id !== 'connect')
+    if (this.firstRun && this.canSave(tile)) return list.filter(a => a.id === 'ask')
     if (!this.isPick) return list
     return list.filter(a => a.id === 'ask' || a.id === 'connect-bluetooth')
   }
@@ -332,6 +351,12 @@ export default class FoundList extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  .row:not(.row--pick-item) {
+    flex-wrap: wrap;
+
+    .row__text { flex: 1 1 140px; }
+  }
+
   .row__pick {
     display: flex;
     flex: 1 1 0;

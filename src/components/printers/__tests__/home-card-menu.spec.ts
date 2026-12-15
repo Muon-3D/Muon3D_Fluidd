@@ -123,10 +123,9 @@ describe('homeCardMenuRows', () => {
   })
 
   const found = { kind: 'found', canSave: true, hasConnection: true } as const
-  const save = { id: 'save', icon: 'download', label: 'save' }
 
   it.each(['printing', 'paused', 'idle', 'offline'] as const)('lists the full found %s menu', state => {
-    expect(rowsFor({ ...found, state })).toStrictEqual([open, save, details, connection])
+    expect(rowsFor({ ...found, state })).toStrictEqual([open, details, connection])
   })
 
   it.each([
@@ -135,13 +134,13 @@ describe('homeCardMenuRows', () => {
   ] as const)('lists found actions with onNetwork=%s while Bluetooth is open', (onNetwork, label) => {
     expect(rowsFor({ ...found, onNetwork, bleLinkOpen: true })).toStrictEqual([
       open,
-      save,
       { ...details, label },
       connection
     ])
   })
 
-  it('keeps Save off until enabled', () => {
+  it('keeps Save on the picture and Ask under Connection', () => {
+    expect(ids({ ...found, canAsk: true })).toEqual(['open', 'details', 'connection'])
     expect(ids({ kind: 'found' })).toEqual(['open', 'details'])
   })
 
