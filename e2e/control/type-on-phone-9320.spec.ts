@@ -69,6 +69,7 @@ test('Send retries a refused edit before accepting the field', async ({ page }) 
   await open(page)
   await input(page).fill('Shop')
   await expect(status(page)).toHaveText('Printer is busy, try again')
+  fake.fail = null
   await page.getByTestId('type-send').click()
   await expect(status(page)).toHaveText('Sent')
   expect(fake.calls.map(c => c.method)).toEqual([
