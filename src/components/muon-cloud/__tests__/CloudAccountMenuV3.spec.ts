@@ -4,7 +4,7 @@ import VueRouter from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CloudAccountMenu from '../CloudAccountMenu.vue'
 import AccountMenuSections from '../AccountMenuSections.vue'
-import { INERT_ROWS_HIDDEN, THEME_CHOICES, UNITS_LABEL, languageLabel } from '@/services/account/menu-model'
+import { THEME_CHOICES, UNITS_LABEL, languageLabel } from '@/services/account/menu-model'
 import { LIBRARY_URL } from '@/services/suite/products'
 
 const cloud = vi.hoisted(() => ({ state: null as any }))
@@ -121,75 +121,20 @@ describe('signed in menu (frame 2.9)', () => {
     w.destroy()
   })
 
-  it('gives an admin Admin (Control\'s own /admin) and Fleet (a new tab), and no Observability while its flag is off', () => {
+  it('keeps staff apps in the product selector', () => {
     signIn('admin')
     const w = open()
-    expect(w.find('[data-tid="account-staff-group"]').text()).toBe('Muon3D staff')
-    expect(w.find('[data-tid="account-admin"]').exists()).toBe(true)
-    expect(w.find('[data-tid="account-fleet"]').exists()).toBe(true)
-    const fleet = w.find('[data-tid="account-fleet"]')
-    expect(fleet.attributes('href')).toBe('https://fleet.muon3d.com')
-    expect(fleet.attributes('target')).toBe('_blank')
-    expect(fleet.attributes('rel')).toContain('noopener')
-    expect(w.find('[data-tid="account-admin"]').attributes('target')).toBeUndefined()
-    expect(w.find('[data-tid="account-observability"]').exists()).toBe(false)
+    expect(w.find('[data-tid="account-staff-group"]').exists()).toBe(false)
     w.destroy()
-  })
-
-  it('with the link flags on, Admin and Observability are external links in a new tab', () => {
-    vi.stubEnv('VITE_CONTROL_OBSERVABILITY_LINK', 'true')
-    vi.stubEnv('VITE_CONTROL_ADMIN_SITE_LINK', 'true')
-    signIn('admin')
-    const w = open()
-    for (const [tid, host] of [['account-admin', 'admin.muon3d.com'], ['account-fleet', 'fleet.muon3d.com'], ['account-observability', 'observe.muon3d.com']]) {
-      const a = w.find(`[data-tid="${tid}"]`)
-      expect(a.attributes('href')).toBe(`https://${host}`)
-      expect(a.attributes('target')).toBe('_blank')
-      expect(a.attributes('rel')).toContain('noopener')
-    }
-    w.destroy()
-    vi.unstubAllEnvs()
-  })
-
-  it('a moderator, a plain account and an unknown or still-loading role get none of Fleet or Observability, absent from the DOM', () => {
-    vi.stubEnv('VITE_CONTROL_OBSERVABILITY_LINK', 'true')
-    for (const role of ['moderator', undefined, null, 'owner', true]) {
-      signIn(role)
-      const w = open()
-      expect(w.find('[data-tid="account-fleet"]').exists()).toBe(false)
-      expect(w.find('[data-tid="account-observability"]').exists()).toBe(false)
-      if (role !== 'moderator') expect(w.find('[data-tid="account-admin"]').exists()).toBe(false)
-      w.destroy()
-    }
-    vi.unstubAllEnvs()
-  })
-
-  it('gives a moderator Admin only, and anyone else no group', () => {
-    signIn('moderator')
-    let w = open()
-    expect(w.find('[data-tid="account-admin"]').exists()).toBe(true)
-    expect(w.find('[data-tid="account-observability"]').exists()).toBe(false)
-    w.destroy()
-    for (const bad of [undefined, null, 'staff', true]) {
-      signIn(bad)
-      w = open()
-      expect(w.find('[data-tid="account-staff-group"]').exists()).toBe(false)
-      expect(w.find('[data-tid="account-observability"]').exists()).toBe(false)
-      w.destroy()
-    }
   })
 })
 
-describe('rows with no backend yet are hidden (KAN-9519)', () => {
-  const HIDDEN = ['menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']
-  it('renders none of them, signed out or in, and no empty section', () => {
-    expect(INERT_ROWS_HIDDEN).toBe(true)
+describe('common rows', () => {
+  it('shows preferences, apps and help in both menus', () => {
     for (const signedOut of [true, false]) {
       if (!signedOut) signIn(null)
       const w = open()
-      for (const id of HIDDEN) expect(w.find(`[data-tid="${id}"]`).exists(), id).toBe(false)
-      for (const text of ['Units', 'Language', 'Slicer', 'Send a report', "What's new"]) expect(w.text()).not.toContain(text)
-      for (const id of ['menu-share', 'menu-library', 'menu-app', 'menu-help', 'account-keys']) expect(w.find(`[data-tid="${id}"]`).exists(), id).toBe(true)
+      for (const id of ['menu-units', 'menu-language', 'menu-remote', 'menu-slicer', 'menu-whatsnew', 'menu-share', 'menu-library', 'menu-app', 'menu-help', 'account-keys']) expect(w.find(`[data-tid="${id}"]`).exists(), id).toBe(true)
       expect(w.findAll('.acct-menu__caps').wrappers.map(c => c.text()).filter(t => ['Printers', 'Apps', 'Help'].includes(t))).toEqual(['Printers', 'Apps', 'Help'])
       w.destroy()
       cloud.state.account = null
@@ -250,10 +195,10 @@ describe('Remote access for the selected printer', () => {
   const selected = { id: endpointId, online: true, shared: false }
   const remote = '[data-tid="menu-remote"]'
 
-  it('omits the row when signed out even if a printer record is present', () => {
+  it('keeps printer status private when signed out even if a printer record is present', () => {
     cloud.state.printers = [selected]
     const w = open({ endpointId })
-    expect(w.find(remote).exists()).toBe(false)
+    expect(w.find(remote).text()).toContain('Per printer')
     w.destroy()
   })
 

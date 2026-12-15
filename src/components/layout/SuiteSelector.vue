@@ -103,8 +103,10 @@
 
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
+import { cloudState } from '@/services/muon-cloud/state'
+import { staffRole } from '@/services/admin/membership'
 import { isNavigationFailure } from 'vue-router'
-import { appLinkFor, MUON_APP_URL, SUITE_PRODUCTS, type SuiteProduct, type SuiteProductId } from '@/services/suite/products'
+import { appLinkFor, MUON_APP_URL, suiteProducts, type SuiteProduct } from '@/services/suite/products'
 
 @Component({
   components: { SuiteQrCode: () => import('@/components/ui/AppQrCode.vue') }
@@ -113,7 +115,10 @@ export default class SuiteSelector extends Vue {
   open = false
   qrReady = false
   qrOnLeft = false
-  readonly products = SUITE_PRODUCTS
+  get products () {
+    return suiteProducts(staffRole(cloudState.account))
+  }
+
   readonly appUrl = MUON_APP_URL
 
   show (index: number) {
@@ -146,16 +151,8 @@ export default class SuiteSelector extends Vue {
     })
   }
 
-  // Library is a separate app (opens library.muon3d.com), so it is never the current product here.
-  get activeProductId (): SuiteProductId {
-    const name = this.$route?.name
-    const path = this.$route?.path ?? '/'
-    if (name ? name.startsWith('Slice') : (path === '/slice' || path.startsWith('/slice/'))) return 'slicer'
-    return 'control'
-  }
-
   isCurrent (product: SuiteProduct): boolean {
-    return product.id === this.activeProductId
+    return product.id === 'control'
   }
 
   get items (): HTMLButtonElement[] {
@@ -202,7 +199,7 @@ export default class SuiteSelector extends Vue {
       try {
         await this.$router.push(product.href)
       } catch (error) {
-        // /slice can redirect to the selected printer, and route guards may cancel a switch.
+        // Route guards may cancel a product switch.
         if (!isNavigationFailure(error)) throw error
       }
     }
@@ -352,6 +349,11 @@ export default class SuiteSelector extends Vue {
   transform-origin: top left;
   color: var(--m3d-text);
   font-family: var(--m3d-font-sans);
+
+  @media (max-height: 600px) {
+    max-height: calc(100vh - 80px);
+    overflow-y: auto;
+  }
 }
 
 .suite-menu__heading {
@@ -437,7 +439,7 @@ export default class SuiteSelector extends Vue {
 }
 
 @media (pointer: fine) and (min-width: 520px) {
-  [data-tid='suite-item-app']:is(:hover, :focus) + .suite-menu__qr {
+  [data-tid='suite-item-app']:is(:hover, :focus) ~ .suite-menu__qr {
     display: grid;
   }
 }

@@ -19,6 +19,3 @@ export function languageLabel (code: string | undefined | null): string {
   const found = SupportedLocales.find(l => l.code === code)
   return found ? found.name : 'Same as this device'
 }
-
-/** Rows with no backend yet (KAN-9519): Units, Language, Slicer, Send a report and What's new. */
-export const INERT_ROWS_HIDDEN = true

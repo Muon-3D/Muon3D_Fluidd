@@ -5,7 +5,6 @@
   >
     <account-menu-theme />
     <div
-      v-if="showInert"
       class="ams__row ams__row--quiet"
       data-tid="menu-units"
     >
@@ -17,7 +16,6 @@
       <span class="ams__value">{{ unitsLabel }}</span>
     </div>
     <div
-      v-if="showInert"
       class="ams__row ams__row--quiet"
       data-tid="menu-language"
     >
@@ -47,7 +45,20 @@
         :aria-label="`${waiting} waiting`"
       >{{ waiting }}</span>
     </button>
+    <span
+      v-if="!remoteAccess"
+      class="ams__row ams__row--quiet"
+      data-tid="menu-remote"
+    >
+      <frame-icon
+        name="cloud"
+        small
+      />
+      <span class="ams__label">Remote access</span>
+      <span class="ams__value">Per printer</span>
+    </span>
     <account-menu-remote-access
+      v-else
       :access="remoteAccess"
       :to="remoteTo"
       @close="$emit('close')"
@@ -73,18 +84,24 @@
         class="acct-menu__out"
       />
     </a>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
+    <a
+      :href="slicerUrl"
+      target="_blank"
+      rel="noopener"
+      class="acct-menu__item"
       role="menuitem"
-      aria-disabled="true"
       data-tid="menu-slicer"
+      @click="$emit('close')"
     >
       <frame-icon
         name="slice"
         small
-      />Slicer<span class="acct-menu__key">on each printer</span>
-    </span>
+      />Slicer<span class="ams__value">On each printer</span><frame-icon
+        name="external"
+        small
+        class="acct-menu__out"
+      />
+    </a>
     <div
       class="ams__app"
       @mouseenter="showQr"
@@ -141,30 +158,25 @@
         class="acct-menu__out"
       />
     </a>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
+    <button
+      type="button"
+      class="acct-menu__item"
       role="menuitem"
-      aria-disabled="true"
-      data-tid="menu-report"
-    >
-      <frame-icon
-        name="alert"
-        small
-      />Send a report
-    </span>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
-      role="menuitem"
-      aria-disabled="true"
+      :aria-expanded="news"
       data-tid="menu-whatsnew"
+      @click="news = !news"
     >
       <frame-icon
         name="bolt"
         small
       />What's new
-    </span>
+    </button>
+    <p
+      v-if="news"
+      class="acct-menu__note"
+    >
+      Printing timers now appear on printer cards. Save nearby printers from their pictures and switch apps from the Control menu.
+    </p>
     <button
       type="button"
       class="acct-menu__item"
@@ -184,8 +196,8 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { Location } from 'vue-router'
 import { Globals } from '@/globals'
-import { LIBRARY_URL, MUON_APP_URL, appLinkFor } from '@/services/suite/products'
-import { INERT_ROWS_HIDDEN, UNITS_LABEL, languageLabel } from '@/services/account/menu-model'
+import { SLICER_URL, LIBRARY_URL, MUON_APP_URL, appLinkFor } from '@/services/suite/products'
+import { UNITS_LABEL, languageLabel } from '@/services/account/menu-model'
 import AccountMenuRemoteAccess, { type RemoteAccess } from './AccountMenuRemoteAccess.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 
@@ -202,10 +214,10 @@ export default class AccountMenuSections extends Vue {
   @Prop({ type: Object, default: null }) readonly remoteTo!: Location | null
 
   qr = false
-  /** The rows with no backend yet show only when INERT_ROWS_HIDDEN is off (KAN-9519). */
-  showInert = !INERT_ROWS_HIDDEN
   qrStyle: Record<string, string> = {}
   unitsLabel = UNITS_LABEL
+  news = false
+  slicerUrl = SLICER_URL
   libraryUrl = LIBRARY_URL
   helpUrl = Globals.DOCS_ROOT
 

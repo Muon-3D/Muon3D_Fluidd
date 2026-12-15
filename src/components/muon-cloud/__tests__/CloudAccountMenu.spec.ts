@@ -1,4 +1,4 @@
-import { shallowMount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CloudAccountMenu from '../CloudAccountMenu.vue'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -13,10 +13,11 @@ vi.mock('../CloudAccountDialog.vue', () => ({ default: { template: '<div />' } }
 vi.mock('../LinkPrinterDialog.vue', () => ({ default: { template: '<div />' } }))
 
 function open (endpointId: string | null) {
-  return shallowMount(CloudAccountMenu, {
+  return mount(CloudAccountMenu, {
     mocks: {
+      $t: (key: string) => key,
       $store: {
-        state: { config: { apiUrl: 'http://sample.local' }, socket: { open: true } },
+        state: { config: { uiSettings: { general: { locale: 'en' } }, apiUrl: 'http://sample.local' }, socket: { open: true } },
         getters: {
           'config/getDisplayName': 'Sample M1',
           'config/getInstances': [{ apiUrl: 'http://sample.local', endpointId }],
@@ -27,7 +28,10 @@ function open (endpointId: string | null) {
     stubs: {
       'v-menu': { template: '<div><slot name="activator" :on="{}" :attrs="{}" /><slot /></div>' },
       'router-link': { template: '<a><slot /></a>' },
-      'frame-icon': true
+      'frame-icon': true,
+      AccountBanner: true,
+      PhotoFace: true,
+      AccountMenuTheme: true
     }
   })
 }
