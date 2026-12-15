@@ -172,13 +172,13 @@ function keyedOrSentence (key: string, sep: string, value: string, before: strin
 
 function redactKeyed (line: string): string {
   line = line.replace(HEADER, (whole, key: string, sep: string) => whole.endsWith(REDACTED) ? whole : `${key}${sep}${REDACTED}`)
-  line = line.replace(USERINFO_PASSWORD, `$1${REDACTED}@`).replace(USERINFO, `$1${REDACTED}@`).replace(APP_URL, `$1${REDACTED}`)
+  if (line.includes('://')) line = line.replace(USERINFO_PASSWORD, `$1${REDACTED}@`).replace(USERINFO, `$1${REDACTED}@`).replace(APP_URL, `$1${REDACTED}`)
   if (/\bcurl\b/i.test(line)) line = line.replace(CURL_USER, (_whole, lead: string, flag: string, gap: string) => `${lead}${flag}${gap}${REDACTED}`)
   line = line.replace(WPA_PASSPHRASE, (_whole, cmd: string, g1: string, _a: string, g2: string) => `${cmd}${g1}${REDACTED}${g2}${REDACTED}`)
   line = line.replace(PIN, (_whole, key: string, sep: string) => `${key}${sep}${REDACTED}`)
   line = keyedReplace(line, KEYED, keyedOrSentence)
   line = keyedReplace(line, KEYED_START, keyedOrSentence)
-  line = keyedReplace(line, KEYED_CAMEL, keyedValue)
+  line = keyedReplace(line, KEYED_CAMEL, (key, sep, value, _before, kind) => keyedValue(key, sep, value, kind))
   line = line.replace(SPACED_QUOTED, (_whole, key: string, gap: string) => `${key}${gap}${REDACTED}`)
   line = line.replace(SPACED_NAME, (whole, key: string, gap: string, value: string) =>
     value === REDACTED || SIGNATURE_WORDS.has(value.toLowerCase()) ? whole : `${key}${gap}${REDACTED}`)
@@ -289,7 +289,7 @@ export function redact (line: string): string {
   out = out.replace(MAC, REDACTED)
   out = redactTokens(out)
   out = redactUnlabelled(out)
-  out = out.replace(EMAIL, REDACTED)
+  if (out.includes('@')) out = out.replace(EMAIL, REDACTED)
   out = out.replace(SERIAL, REDACTED)
   return redactIpv4(out)
 }

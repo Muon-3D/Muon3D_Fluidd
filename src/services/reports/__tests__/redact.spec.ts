@@ -382,7 +382,7 @@ describe('redact', () => {
 describe('camel-case report fields', () => {
   it.each(['userKeys', 'deviceKey2', 'wifiSsids', 'wifiSSID', 'hostKEY', 'userTOKEN', 'hostKEYS_3'])('masks %s in plain text and JSON', key => {
     expect(redact(`${key}=example123`)).toBe(`${key}=[redacted]`)
-    expect(redact(`{"${key}":"example123"}`)).not.toContain('example123')
+    expect(redact(`{"${key}":"example123"}`)).toBe(`{"${key}":"[redacted]"}`)
   })
 
   it.each(['userKeys', 'hostKEYS', 'wifiSSIDs-2'])('masks the whole %s array', key => {
