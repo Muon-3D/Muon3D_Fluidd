@@ -63,6 +63,20 @@ test('types into the open keyboard: the whole text, debounced, then Send', async
   expect(page.url()).not.toContain('Shop')
 })
 
+test('Send retries a refused edit before accepting the field', async ({ page }) => {
+  const fake = await fakePrinter(page, kb())
+  fake.fail = 'busy'
+  await open(page)
+  await input(page).fill('Shop')
+  await expect(status(page)).toHaveText('Printer is busy, try again')
+  await page.getByTestId('type-send').click()
+  await expect(status(page)).toHaveText('Sent')
+  expect(fake.calls.map(c => c.method)).toEqual([
+    'server.muon.panel.keyboard_text', 'server.muon.panel.keyboard_text', 'server.muon.panel.keyboard_submit'
+  ])
+  expect(fake.calls[1].params).toEqual({ k: K, text: 'Shop' })
+})
+
 test('max_len is enforced on the phone too', async ({ page }) => {
   await fakePrinter(page, kb({ max_len: 5 }))
   await open(page)

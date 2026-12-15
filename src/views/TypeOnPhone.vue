@@ -35,6 +35,7 @@
               class="muon-type__input"
               :type="masked ? 'password' : 'text'"
               :disabled="!open"
+              :readonly="sending"
               autocomplete="off"
               autocapitalize="off"
               autocorrect="off"
@@ -132,6 +133,7 @@ export default class TypeOnPhone extends Vue {
   private sender: KeyboardSender | null = null
   private timer: number | null = null
   private stopped = false
+  private retryEdit = false
 
   get open (): boolean {
     return !!this.target && isOpenFor(this.keyboard, this.target.k)
@@ -274,6 +276,7 @@ export default class TypeOnPhone extends Vue {
     this.sender?.cancel()
     this.text = ''
     this.reveal = false
+    this.retryEdit = false
     this.failure = null
     this.sent = false
   }
@@ -292,6 +295,8 @@ export default class TypeOnPhone extends Vue {
     this.sending = true
     this.failureMinLen = this.keyboard?.minLen ?? 0
     try {
+      // Retry a refused edit before asking the panel to accept the field.
+      if (this.retryEdit) this.sender.setText(this.text)
       await this.sender.submit()
     } finally {
       this.sending = false
@@ -301,6 +306,7 @@ export default class TypeOnPhone extends Vue {
   onResult (result: SendResult, what: 'text' | 'submit') {
     if (this.stopped) return
     this.failureMinLen = this.keyboard?.minLen ?? this.failureMinLen
+    this.retryEdit = what === 'text' && !result.ok
     if (result.ok) {
       this.failure = null
       this.sent = what === 'submit'
