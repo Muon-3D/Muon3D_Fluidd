@@ -87,3 +87,22 @@ for (const mode of ['ble', 'cloud'] as const) {
     if (ble) expect(await links()).toBe(1)
   })
 }
+
+for (const route of ['lan', 'ble'] as const) {
+  test(`the ${route} icon opens that route directly`, async ({ page }) => {
+    await startOnRoute(page, 'cloud')
+    await reachOnLan(page)
+    if (route === 'ble') await page.evaluate(async () => {
+      const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+      await m.hearNearby()
+    })
+    await page.getByTestId('view-grid').click()
+    const card = page.locator('article').filter({ hasText: ROUTE_PRINTER.name })
+    await card.getByTestId(`route-icon-${route}`).click()
+    await expect.poll(() => where(page)).toMatchObject({
+      socketOpen: true,
+      carrying: route === 'ble',
+      activeCloud: route === 'lan' ? null : ROUTE_PRINTER.id
+    })
+  })
+}

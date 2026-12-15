@@ -48,6 +48,13 @@ const legendCopy = [
 describe('RouteIcons', () => {
   afterEach(() => { vi.useRealTimers() })
 
+  it('emits the specific LAN or Bluetooth route without opening the parent card', async () => {
+    const wrapper = routes({ onThisNetwork: true, bluetoothPaired: true, bluetoothHeard: true })
+    await wrapper.get('[data-tid="route-icon-lan"]').trigger('click')
+    await wrapper.get('[data-tid="route-icon-ble"]').trigger('click')
+    expect(wrapper.emitted('connect')).toEqual([['lan'], ['ble']])
+  })
+
   it('renders icons in fixed order', () => {
     const wrapper = routes({
       active: 'local',

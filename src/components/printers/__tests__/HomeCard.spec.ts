@@ -44,14 +44,14 @@ function mountCard (printer: PrinterTile, offline = false) {
 }
 
 describe('home card print control', () => {
-  for (const [id, state, method] of [['pause', 'printing', 'pausePrint'], ['resume', 'paused', 'resumePrint']] as const) {
+  for (const [id, state, method] of [['pause', 'printing', 'pausePrint'], ['resume', 'paused', 'resumePrint'], ['stop', 'printing', 'cancelPrint']] as const) {
     it.each([
       ['viewer', false], [undefined, false], ['operator', true], ['owner', true], ['LAN-only', true]
     ] as const)('checks role %s before ' + id, async (role, allowed) => {
       const pausePrint = vi.fn()
       const resumePrint = vi.fn()
       const control = vi.fn(async (run: () => unknown) => run())
-      const view = { pausePrint, resumePrint, control }
+      const view = { pausePrint, resumePrint, cancelPrint: vi.fn(), control }
       const printer = activePrintTile(state, role, role !== 'LAN-only')
       await homeCardActions.activate(view as unknown as Parameters<typeof homeCardActions.activate>[0], printer, { id })
       expect(control).toHaveBeenCalledTimes(allowed ? 1 : 0)

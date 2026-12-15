@@ -65,6 +65,7 @@
           :printer-key="tile.key"
           :hotspot-route="hotspotRoute"
           :hide-offline-label="offline"
+          @connect="connectIcon"
         />
       </div>
       <div
@@ -170,7 +171,7 @@ import { releaseBluetoothLink, wantsBluetoothFor } from '@/services/muon-ble/lin
 import { liveRouteOf, localRouteOf } from '@/mixins/printer-entries'
 import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
 import { chooseRelay } from '@/services/secure-origin/hosted'
-import { routeInUse, type ConnMode, type ConnRoute, type RowActionKind } from '@/components/connection/connection-rows'
+import { connectionModel, routeInUse, type ConnMode, type ConnRoute, type RowActionKind } from '@/components/connection/connection-rows'
 import type Printers from '@/views/Printers.vue'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
@@ -178,7 +179,7 @@ import { cardStatePill, formatLastSeenAge, lastSeenSeconds, unreachablePill } fr
 import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
-  'open', 'pause', 'resume', 'start', 'share', 'rename', 'move',
+  'open', 'pause', 'resume', 'stop', 'start', 'share', 'rename', 'move',
   'details', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
   'connect-local', 'connect-cloud', 'connect-bluetooth', 'retry-bluetooth'
 ]
@@ -210,7 +211,6 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
       : tile.state === 'printing' || tile.state === 'paused' ? tile.state : tile.state === 'ready' ? 'idle' : 'offline',
     signedIn,
     ownerName: tile.sharedBy ?? undefined,
-    onNetwork: facts.onThisNetwork,
     hasConnection: true,
     connectionIcon: live === 'ble' ? 'bt' : live === 'cloud' || facts.shared ? 'cloud' : 'wifi',
     bleLinkOpen: facts.bluetoothLinkUp,
@@ -275,7 +275,7 @@ function cardMenuContext (
   }
 }
 
-async function homePrint (tile: PrinterTile, action: 'pause' | 'resume') {
+async function homePrint (tile: PrinterTile, action: 'pause' | 'resume' | 'cancel') {
   const { lan, cloud } = tile.entry
   const path = `/printer/print/${action}`
   const options = { method: 'POST' }
@@ -285,7 +285,7 @@ async function homePrint (tile: PrinterTile, action: 'pause' | 'resume') {
       : cloud ? await (await cloudPrinterConnection(cloud.id)).fetch(path, options) : null
     if (response?.ok) return null
   } catch { /* report the same message when the route is unavailable */ }
-  return `Could not ${action} ${tile.name}.`
+  return `Could not ${action === 'cancel' ? 'stop' : action} ${tile.name}.`
 }
 
 function confirmHomeRemoval (tile: PrinterTile, confirm: Vue['$confirm']) {
@@ -321,7 +321,7 @@ export interface HomeCardAction {
 
 type CardActionHandlers = Pick<Printers,
   '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
-  'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'moveToGroup' | 'remove'>
+  'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
   const entry = tile.entry
@@ -351,6 +351,21 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
         view.notice = await homePrint(tile, command)
       })
     }
+    case 'stop':
+      if (cloudControlBlocked(entry.cloud)) return
+      return view.control(async () => {
+        if (entry.active) return view.cancelPrint()
+        const confirmed = await view.$confirm(`Stop the print on ${tile.name}? This cannot be undone.`, {
+          title: 'Cancel this print?', buttonTrueText: 'Cancel the print', buttonFalseText: 'Keep printing', danger: true
+        })
+        if (!confirmed) return
+        // A role may change while the confirmation is open.
+        if (entry.cloud) {
+          const current = cloudState.printers.find(p => p.id === entry.cloud?.id)
+          if (!current || cloudControlBlocked(current)) return
+        }
+        view.notice = await homePrint(tile, 'cancel')
+      })
     case 'move':
       if (entry.cloud && action.group) view.moveToGroup(entry.cloud.id, action.group)
       else if (!view.account) view.accountDialog = true
@@ -424,6 +439,15 @@ export default class HomeCard extends Vue {
       else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
       else this.$emit('action', { id: action } satisfies HomeCardAction)
     }]))
+  }
+
+  connectIcon (route: ConnRoute) {
+    if (this.busy || this.noAccess) return
+    const row = connectionModel(this.connectionFacts ?? this.facts).routes.find(row => row.route === route)
+    if (route === 'ble' && this.facts.bluetoothLinkUp && !this.facts.bluetoothCarrying) {
+      return this.onConnectionAction({ route, kind: 'connect' })
+    }
+    if (row?.action) this.onConnectionAction({ route, kind: row.action.kind })
   }
 
   onConnectionAction (connection: { route: ConnRoute, kind: RowActionKind }) {

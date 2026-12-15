@@ -183,7 +183,7 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
   const menu = page.getByTestId('card-menu')
   await expect(menu).toBeVisible()
   await expect(menu.locator('.home-card-menu__label')).toHaveText([
-    'Open', 'Pause', 'Share…', 'Rename', 'Move to bench…', 'Show on network', 'Connection', 'Remove from Control'
+    'Open', 'Pause', 'Stop print…', 'Share…', 'Rename', 'Move to bench…', 'Details', 'Networking', 'Remove from Control'
   ])
   if (!phone(page)) {
     const elapsed = await page.evaluate(() => {
@@ -607,7 +607,7 @@ test.describe('Start a print', () => {
     await more(page).click()
     const menu = page.getByTestId('card-menu')
     await expect(menu.locator('.home-card-menu__label')).toHaveText([
-      'Open', 'Start a print…', 'Share…', 'Rename', 'Move to bench…', 'Show on network', 'Connection', 'Remove from Control'
+      'Open', 'Start a print…', 'Share…', 'Rename', 'Move to bench…', 'Details', 'Networking', 'Remove from Control'
     ])
     for (const label of await menu.locator('.home-card-menu__label').all()) {
       await expect(label).toHaveCSS('font-size', '13px')

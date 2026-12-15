@@ -29,7 +29,7 @@
         @pointercancel="cancelTouchTooltip"
         @focus="focusTooltip(icon.key)"
         @blur="blurTooltip(icon.key)"
-        @click.stop="tapTooltip($event, icon.key)"
+        @click.stop="tapTooltip($event, icon.key); $emit('connect', icon.key)"
         @keydown.esc="escapeTooltip"
       >
         <frame-icon :name="icon.glyph" />
