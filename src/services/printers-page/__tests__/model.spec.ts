@@ -6,7 +6,7 @@ import type { CloudPrinter } from '@/services/muon-cloud/api'
 import type { ForeignPrinterRecord, ForeignStatus } from '@/services/foreign-printers/types'
 import { hotspotState } from '@/services/hotspot/model'
 import { directAddressState } from '@/services/muon-cloud/direct-address-state'
-import { ConnectingWatch, CONNECTING_LIMIT_MS, groupSummary, jobName, printersPage, ROUTE_HOLD_MS, RouteLabelHold, type PageSources, type PrinterTile } from '../model'
+import { ConnectingWatch, CONNECTING_LIMIT_MS, jobName, printersPage, ROUTE_HOLD_MS, RouteLabelHold, type PageSources, type PrinterTile } from '../model'
 
 function entry (key: string, fields: Partial<DirectoryEntry>): DirectoryEntry {
   return {
@@ -54,14 +54,14 @@ describe('the Printers page', () => {
     expect(page.groups[0].tiles[0]).toMatchObject({ label: 'Reconnecting…', job: { file: 'part.gcode', progress: 42 } })
     expect(page.offline).toHaveLength(0)
   })
-  it('welcomes when nothing is saved, linked or found, signed out', () => {
+  it('welcomes with no saved printers, signed in or out', () => {
     expect(printersPage(sources({})).welcome).toBe(true)
-    expect(printersPage(sources({ signedIn: true })).welcome).toBe(false)
+    expect(printersPage(sources({ signedIn: true })).welcome).toBe(true)
   })
 
-  it('does not welcome once a printer turns up on this network', () => {
+  it('keeps discovery results in the first-run panel', () => {
     const page = printersPage(sources({ directory: { cloud: [], local: [], found: [entry('found:a', { section: 'found', name: 'Rowan · 9F1D' })] } }))
-    expect(page.welcome).toBe(false)
+    expect(page.welcome).toBe(true)
     expect(page.found).toHaveLength(1)
   })
 
@@ -143,7 +143,7 @@ describe('the Printers page', () => {
       }
     }))
 
-    expect(page.printingNow).toEqual([])
+    expect(page.groups).toEqual([])
     expect(page.other[0]).toMatchObject({ state: 'printing', label: '62%', job: { progress: 62, file: 'bracket.gcode' } })
     expect(page.counts).toMatchObject({ printers: 1, printing: 1 })
   })
@@ -169,9 +169,9 @@ describe('the Printers page', () => {
     expect(page.groups.map(g => g.name)).toEqual(['Classroom'])
   })
 
-  it('lists printers saved in this browser in a group of their own', () => {
+  it('includes local printers in Your printers', () => {
     const page = printersPage(sources({ directory: { cloud: [], local: [entry('local:a', { name: 'muon-hazel-52be' })], found: [] } }))
-    expect(page.groups.map(g => g.name)).toEqual(['Saved in this browser'])
+    expect(page.groups.map(g => g.name)).toEqual(['Your printers'])
   })
 
   it('keeps an offline printer in its group, in order, marked Offline (I-133)', () => {
@@ -203,18 +203,17 @@ describe('the Printers page', () => {
     expect(names(page.offline)).toEqual(['Elm'])
   })
 
-  it('shows a printing printer in Printing now and keeps it in its group', () => {
+  it('keeps a printing printer in its group', () => {
     const page = printersPage(sources({
       signedIn: true,
       directory: { cloud: [cloudEntry('b', 'muon-boxwood-367a', { health: 'printing' })], local: [], found: [] },
       groups: [{ id: 'g1', name: 'Workshop', printers: ['b'] }],
       status: { b: { reachable: true, filename: 'prints/ngmi_stamp.gcode', progress: 0.42, printDuration: 600, updatedAt: 1 } }
     }))
-    expect(names(page.printingNow)).toEqual(['Boxwood'])
-    expect(page.printingNow[0].groupName).toBe('Workshop')
-    expect(page.printingNow[0].label).toBe('42%')
-    expect(page.printingNow[0].detail).toBe('ngmi_stamp')
-    expect(page.printingNow[0].job?.secondsLeft).toBeCloseTo(600 / 0.42 - 600)
+    expect(page.groups[0].tiles[0].groupName).toBe('Workshop')
+    expect(page.groups[0].tiles[0].label).toBe('42%')
+    expect(page.groups[0].tiles[0].detail).toBe('ngmi_stamp')
+    expect(page.groups[0].tiles[0].job?.secondsLeft).toBeCloseTo(600 / 0.42 - 600)
     expect(names(page.groups[0].tiles)).toEqual(['Boxwood'])
   })
 
@@ -223,8 +222,8 @@ describe('the Printers page', () => {
       directory: { cloud: [], local: [entry('local:a', { name: 'muon-boxwood-367a', health: 'printing', active: 'local' })], found: [] },
       activeJob: { file: 'bracket.gcode', progress: 99, secondsLeft: 60, layer: 27, layers: 63, nozzle: 215, bed: 60 }
     }))
-    expect(page.printingNow[0].job?.layer).toBe(27)
-    expect(page.printingNow[0].label).toBe('99%')
+    expect(page.groups[0].tiles[0].job?.layer).toBe(27)
+    expect(page.groups[0].tiles[0].label).toBe('99%')
   })
 
   it('says "Through hotspot" only on the local printer that is reached through its hotspot, not on every local card', () => {
@@ -240,7 +239,7 @@ describe('the Printers page', () => {
           found: []
         }
       }))
-      const tiles = page.groups.flatMap(g => g.tiles).concat(page.printingNow)
+      const tiles = page.groups.flatMap(g => g.tiles)
       const detail = (name: string) => tiles.find(t => t.name === name)?.detail
       expect(detail('Boxwood')).toBe('Through hotspot')
       expect(detail('Walnut')).toBe('On this network')
@@ -255,7 +254,7 @@ describe('the Printers page', () => {
       const page = printersPage(sources({
         directory: { cloud: [], local: [entry('local:b', { name: 'muon-walnut-8987', active: 'local', host: '192.168.1.40' })], found: [] }
       }))
-      const tile = page.groups.flatMap(g => g.tiles).concat(page.printingNow).find(t => t.name === 'Walnut')
+      const tile = page.groups.flatMap(g => g.tiles).find(t => t.name === 'Walnut')
       expect(tile?.detail).toBe('Connected locally')
     } finally {
       vi.unstubAllGlobals()
@@ -349,22 +348,6 @@ describe('the Printers page', () => {
   })
 })
 
-describe('a group\'s summary', () => {
-  const tile = (state: PrinterTile['state']) => ({ state } as PrinterTile)
-
-  it('puts anyone needing you first', () => {
-    expect(groupSummary([tile('ready'), tile('paused')])).toEqual({ text: '1 needs you', tone: 'warn' })
-  })
-
-  it('says all ready when they are', () => {
-    expect(groupSummary([tile('ready'), tile('ready')])).toEqual({ text: 'All ready', tone: 'ok' })
-  })
-
-  it('counts printing and ready', () => {
-    expect(groupSummary([tile('printing'), tile('ready'), tile('ready')])).toEqual({ text: '1 printing · 2 ready', tone: 'run' })
-  })
-})
-
 describe('a job\'s name', () => {
   it('drops the folders and the G-code extension', () => {
     expect(jobName('prints/ngmi_stamp.gcode')).toBe('ngmi_stamp')
@@ -407,13 +390,13 @@ describe('a printer found on this network, printing', () => {
     } as never
   })
 
-  it('leads the page with its job, progress, layer, temperatures and spool, before anyone opens it', () => {
+  it('shows a nearby printer with its job, progress, layer, temperatures and spool, before anyone opens it', () => {
     // 14 Oct: Walnut showed only its name and "Printing" until Jack
     // connected to it and came back.
     const page = printersPage(sources({ directory: { cloud: [], local: [], found: [walnut] } }))
 
-    expect(names(page.printingNow)).toEqual(['Walnut'])
-    expect(page.printingNow[0].job).toEqual({
+    expect(names(page.found)).toEqual(['Walnut'])
+    expect(page.found[0].job).toEqual({
       file: 'Harry/tray_v2_PETG.gcode',
       progress: 56,
       secondsLeft: expect.any(Number),
@@ -425,8 +408,8 @@ describe('a printer found on this network, printing', () => {
       bedTarget: 80,
       material: { name: 'PETG', colour: '#2F63C6' }
     })
-    expect(page.printingNow[0].label).toBe('56%')
-    expect(page.printingNow[0].detail).toBe('tray_v2_PETG')
+    expect(page.found[0].label).toBe('56%')
+    expect(page.found[0].detail).toBe('tray_v2_PETG')
   })
 
   it('shows a cloud printer that the service cannot reach from what this network says', () => {
@@ -435,7 +418,7 @@ describe('a printer found on this network, printing', () => {
       directory: { cloud: [boxwood], local: [], found: [] },
       status: { b: { reachable: false, error: 'reconnecting', updatedAt: 1 } }
     }))
-    expect(page.printingNow[0].job).toMatchObject({ file: 'Harry/tray_v2_PETG.gcode', progress: 56 })
+    expect(page.groups[0].tiles[0].job).toMatchObject({ file: 'Harry/tray_v2_PETG.gcode', progress: 56 })
   })
 })
 
@@ -445,7 +428,7 @@ describe('tile job temperatures', () => {
       directory: { cloud: [cloudEntry('c', 'Cedar', { health: 'printing' })], local: [], found: [] },
       status: { c: { reachable: true, state: 'printing', filename: 'a.gcode', progress: 0.04, extruder: { temperature: 180, target: 220 }, bed: { temperature: 60, target: 60 }, updatedAt: 1 } as never }
     }))
-    expect(page.printingNow[0].job).toMatchObject({ nozzle: 180, nozzleTarget: 220, bed: 60, bedTarget: 60 })
+    expect(page.groups[0].tiles[0].job).toMatchObject({ nozzle: 180, nozzleTarget: 220, bed: 60, bedTarget: 60 })
   })
 })
 

@@ -67,21 +67,17 @@ export interface TileGroup {
   id: string;
   name: string;
   tiles: PrinterTile[];
-  /** "1 printing · 2 ready", "All ready", "1 needs you". */
-  summary: string;
-  summaryTone: TileTone;
-  /** One of your account's groups, which can be renamed, removed and dropped into. */
+  /** One of your account's groups, which accepts drops. */
   editable: boolean;
 }
 
 export interface PrintersPage {
-  printingNow: PrinterTile[];
   groups: TileGroup[];
   found: PrinterTile[];
   offline: PrinterTile[];
   other: PrinterTile[];
   counts: { printers: number, printing: number, ready: number, needsYou: number, offline: number, found: number };
-  /** Nothing saved, linked or found: the page welcomes. */
+  /** Until the first printer is saved, discovery stays in the first-run panel. */
   welcome: boolean;
 }
 
@@ -389,36 +385,11 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   }
 }
 
-/** "1 printing · 2 ready", or "All ready", or "1 needs you" first when any do. */
-export function groupSummary (tiles: PrinterTile[]): { text: string, tone: TileTone } {
-  if (!tiles.length) return { text: 'Empty', tone: 'off' }
-  const count = (f: (t: PrinterTile) => boolean) => tiles.filter(f).length
-  const needing = count(t => needsYou(t.state))
-  const printing = count(t => t.state === 'printing')
-  const ready = count(t => t.state === 'ready')
-  if (needing) return { text: `${needing} needs you`, tone: 'warn' }
-  if (ready === tiles.length) return { text: 'All ready', tone: 'ok' }
-  const parts: string[] = []
-  if (printing) parts.push(`${printing} printing`)
-  if (ready) parts.push(`${ready} ready`)
-  const rest = tiles.length - printing - ready
-  if (rest) parts.push(`${rest} other`)
-  return { text: parts.join(' · '), tone: printing ? 'run' : 'off' }
-}
-
 function group (id: string, name: string, tiles: PrinterTile[], editable: boolean): TileGroup {
-  const summary = groupSummary(tiles)
-  return { id, name, tiles, summary: summary.text, summaryTone: summary.tone, editable }
+  return { id, name, tiles, editable }
 }
 
-/**
- * The Printers page from what this browser knows: what is printing now,
- * your groups, what was found on this network and is not yours yet, and
- * what is offline (U6: Found and Offline fill themselves). A printer that
- * is printing shows in Printing now and stays in its group; an offline one
- * stays in its group too, marked Offline (I-133), and one in no group is
- * listed under Offline.
- */
+/** Each printer appears once. Named groups retain their offline members (I-133). */
 export function printersPage (src: PageSources): PrintersPage {
   const groups: TileGroup[] = []
   const offline: PrinterTile[] = []
@@ -450,7 +421,7 @@ export function printersPage (src: PageSources): PrintersPage {
   // tagged with who shared it.
   const shared = cloud.filter(e => !grouped.has(e.key) && !!e.cloud?.shared)
   shared.forEach(e => grouped.add(e.key))
-  const ungrouped = cloud.filter(e => !grouped.has(e.key))
+  const ungrouped = [...cloud.filter(e => !grouped.has(e.key)), ...src.directory.local]
   // Kept, even empty, while groups hold printers: it is where a printer is
   // dragged to take it out of its group.
   if (ungrouped.length || (src.groups.length && cloud.length > shared.length)) {
@@ -460,21 +431,13 @@ export function printersPage (src: PageSources): PrintersPage {
   if (shared.length) {
     groups.push(group('shared', 'Shared with you', place(shared.map(e => tileFor(e, src, null)), true), false))
   }
-  if (src.directory.local.length) {
-    groups.push(group('saved', 'Saved in this browser', place(src.directory.local.map(e => tileFor(e, src, null))), false))
-  }
-
   const found = src.directory.found.map(e => tileFor(e, src, null))
   const other = (src.directory.foreign ?? src.foreign ?? []).map(e => tileFor(e, src, null))
   const allKnown = [...all, ...other]
-  // A printer found on this network that is printing leads too: it is
-  // printing now, whoever's it is.
-  const printingNow = [...all, ...found].filter(t => t.state === 'printing' || t.state === 'paused')
   const count = (f: (t: PrinterTile) => boolean) => allKnown.filter(f).length
   src.connecting?.sweep()
 
   return {
-    printingNow,
     groups: groups.filter(g => g.tiles.length || g.editable || g.id === 'ungrouped'),
     found,
     offline,
@@ -487,6 +450,6 @@ export function printersPage (src: PageSources): PrintersPage {
       offline: count(t => t.state === 'offline'),
       found: found.length
     },
-    welcome: !allKnown.length && !found.length && !src.signedIn
+    welcome: !allKnown.length
   }
 }

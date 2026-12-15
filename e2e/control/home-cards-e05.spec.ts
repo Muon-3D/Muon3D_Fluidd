@@ -151,10 +151,10 @@ test('KAN-10026 a viewer watching a print has no Pause or Stop and Shift+P sends
 
   await home(page)
   await page.getByTestId('view-list').click()
-  const card = page.getByTestId(`printing-now-cloud:${id}`)
-  await expect(card.getByTestId('printing-now-open')).toBeVisible()
-  await expect(card.getByTestId('printing-now-pause')).toHaveCount(0)
-  await expect(card.getByTestId('printing-now-stop')).toHaveCount(0)
+  const card = page.getByTestId(`printer-tile-cloud:${id}`)
+  await expect(card).toBeVisible()
+  await expect(card.getByRole('button', { name: /Pause|Stop print/ })).toHaveCount(0)
+  await expect(page.getByTestId('printing-now')).toHaveCount(0)
 
   // Keep the fixture's socket, but select its account entry for the app shortcut.
   await page.evaluate(async id => {
@@ -542,7 +542,7 @@ test.describe('printer-served home', () => {
     await page.goto('/')
     await ready(page)
     await expect(page.locator('.hcard')).toHaveCount(0)
-    await expect(page.getByTestId('printing-now')).toBeVisible()
+    await expect(page.getByTestId('printing-now')).toHaveCount(0)
     await expect(page.locator('[data-tid^="printer-tile-"]').filter({ hasText: 'Boxwood' })).toBeVisible()
   })
 })

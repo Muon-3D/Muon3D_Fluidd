@@ -49,14 +49,14 @@ describe.each([['signed out', false], ['signed in to an account with no printers
     const p = page({ found: [lan] as never }, signedIn)
     expect(p.found).toHaveLength(1)
     expect(p.found[0].state).not.toBe('offline')
-    expect(p.welcome).toBe(false)
+    expect(p.welcome).toBe(true)
   })
 
   it('lists a printer found only over Bluetooth that nobody saved', () => {
     const p = page({ nearby: [advert] }, signedIn)
     expect(p.found).toHaveLength(1)
     expect(p.found[0].state).not.toBe('offline')
-    expect(p.welcome).toBe(false)
+    expect(p.welcome).toBe(true)
   })
 })
 
