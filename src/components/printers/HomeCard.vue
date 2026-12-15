@@ -169,7 +169,7 @@ import { routeInUse, type ConnMode, type ConnRoute, type RowActionKind } from '@
 import type Printers from '@/views/Printers.vue'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
-import { cardStatePill, formatLastSeenAge, unreachablePill } from '@/services/printers-page/grid'
+import { cardStatePill, formatLastSeenAge, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
@@ -496,7 +496,7 @@ export default class HomeCard extends Vue {
   get baseDetail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
     if (this.offline) {
-      const age = formatLastSeenAge(this.tile.entry.cloud?.last_seen)
+      const age = formatLastSeenAge(lastSeenSeconds(this.tile))
       const lastSeen = age ? `Last seen ${age}` : null
       const detail = [lastSeen, this.lastFile].filter(Boolean).join(' · ')
       const fallback = this.routeFreeTileDetail

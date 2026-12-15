@@ -113,6 +113,7 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
       signedIn: !!this.account,
       routeHold,
       connecting: connectingWatch,
+      lastContact: discoveryState.lastContact,
       unread: discoveryState.unread
     })
     // One timer for the soonest tile to run out, not one per tile.

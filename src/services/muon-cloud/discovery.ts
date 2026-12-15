@@ -55,6 +55,7 @@ export interface LanLinkStatus {
 
 /** A printer the Muon3D service sees behind this browser's public address. */
 export interface CloudNearbyPrinter {
+  access?: 'open' | 'locked' | 'yours';
   printerId: string;
   name: string;
   model: string;
@@ -67,6 +68,8 @@ export interface CloudNearbyPrinter {
 }
 
 export interface LanPrinter {
+  /** Duration of this search up to the first answer, never a later health refresh. */
+  answerMs?: number;
   /** The address the printer answered on last. */
   host: string;
   /**
@@ -146,6 +149,9 @@ const FRESH_FOR_MS = 60_000
 
 export const discoveryState = Vue.observable({
   scanning: false,
+  startedAt: 0,
+  /** Last LAN answers survive the loss of a route, only for this browser session. */
+  lastContact: {} as Record<string, number>,
   /** The network being swept now, for the progress line. */
   network: '' as string,
   found: [] as LanPrinter[],
@@ -200,6 +206,7 @@ let nearbyAccount = 0
 
 onAccountCleared(() => {
   const account = ++nearbyAccount
+  discoveryState.lastContact = {}
   discoveryState.cloud = []
   discoveryState.cloudChecked = false
   // The session installs the next token synchronously after notifying the listeners.
@@ -213,11 +220,12 @@ type NearbyRow = Awaited<ReturnType<typeof cloudApi.nearby>>['printers'][number]
 function toCloudNearby (p: NearbyRow): CloudNearbyPrinter {
   return {
     printerId: p.printer_id,
+    access: p.access,
     name: p.name,
     model: p.model,
     linked: !!p.linked,
-    localAddrs: p.local_addrs ?? [],
-    secureName: p.secure_name ?? null
+    localAddrs: p.access === 'locked' ? [] : p.local_addrs ?? [],
+    secureName: p.access === 'locked' ? null : p.secure_name ?? null
   }
 }
 
@@ -233,6 +241,9 @@ export function mergeNearby (v4: NearbyRow[], v6: NearbyRow[]): NearbyRow[] {
       byId.set(row.printer_id, { ...row, local_addrs: [...new Set(row.local_addrs ?? [])] })
       continue
     }
+    // IPv6 is anonymous. Keep the authenticated answer when it has access.
+    seen.access ??= row.access
+    if (seen.access === 'locked') continue
     seen.local_addrs = [...new Set([...(seen.local_addrs ?? []), ...(row.local_addrs ?? [])])]
     if (!seen.secure_name && row.secure_name) seen.secure_name = row.secure_name
     if (!seen.wt && row.wt) seen.wt = row.wt
@@ -308,7 +319,7 @@ async function reachableFirst (printer: CloudNearbyPrinter, account: number): Pr
  * showed only its name until it was opened).
  */
 async function foundThroughService (printer: CloudNearbyPrinter, account: number) {
-  if (pageIsSecure()) return
+  if (pageIsSecure() || printer.access === 'locked') return
   if (discoveryState.found.some(l => l.endpointId === printer.printerId)) return
   const host = printer.localAddrs.length > 1 ? await reachableFirst(printer, account) : printer.localAddrs[0]
   if (account !== nearbyAccount || !host || discoveryState.found.some(l => l.endpointId === printer.printerId)) return
@@ -715,16 +726,18 @@ export function lanAddresses (printer: LanPrinter): string[] {
 }
 
 function remember (printer: LanPrinter) {
+  if (printer.health) Vue.set(discoveryState.lastContact, printer.endpointId || printer.apiUrl, printer.health.checkedAt)
   // One row per printer: the same EndpointId at another address is the same
   // printer, and keeps both addresses.
   const i = discoveryState.found.findIndex(p =>
     lanAddresses(p).includes(printer.host) || (!!printer.endpointId && p.endpointId === printer.endpointId))
   if (i < 0) {
-    discoveryState.found.push({ ...printer, aliases: [printer.host] })
+    const answerMs = discoveryState.scanning ? Date.now() - discoveryState.startedAt : undefined
+    discoveryState.found.push({ ...printer, answerMs, aliases: [printer.host] })
     return
   }
   const aliases = [...new Set([...lanAddresses(discoveryState.found[i]), printer.host])]
-  discoveryState.found.splice(i, 1, { ...printer, aliases })
+  discoveryState.found.splice(i, 1, { ...printer, aliases, answerMs: discoveryState.found[i].answerMs })
 }
 
 /** An address stopped answering. The printer leaves the list when none of its addresses answer. */
@@ -797,9 +810,13 @@ function watchPage () {
 
 async function sweep (controller: AbortController) {
   const { signal } = controller
+  if (signal.aborted) return
+  for (const printer of discoveryState.found) printer.answerMs = undefined
+  discoveryState.startedAt = Date.now()
   discoveryState.scanning = true
   try {
     const blocked = await pageBlocksLanIpv4()
+    if (signal.aborted) return
     const known = knownHosts(blocked)
     discoveryState.network = 'printers you have added'
     await pool(known, async host => {
@@ -865,7 +882,7 @@ export function discoverPrinters (force = false, { nearby = true }: { nearby?: b
   }
   if (nearby) refreshCloudNearby().catch(() => {})
   // An explicit search starts over: the one running is stopped, not joined.
-  if (running && !force) return running
+  if (running && !force && !sweepAbort?.signal.aborted) return running
   if (!force && Date.now() - discoveryState.finishedAt < FRESH_FOR_MS) return Promise.resolve()
   watchPage()
   abortSweep()
@@ -1011,6 +1028,7 @@ export function refreshLanStatus (): Promise<void> {
   readingStatus = Promise.all(discoveryState.found.map(async p => {
     const health = await printerHealth(p.apiUrl)
     if (!health) return
+    Vue.set(discoveryState.lastContact, p.endpointId || p.apiUrl, health.checkedAt)
     const i = discoveryState.found.findIndex(f => f.apiUrl === p.apiUrl)
     if (i >= 0) discoveryState.found.splice(i, 1, { ...discoveryState.found[i], health })
   })).then(() => {}).finally(() => { readingStatus = null })

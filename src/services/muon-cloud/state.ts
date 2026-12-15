@@ -417,6 +417,7 @@ async function pollOne (printer: CloudPrinter) {
       reachable: presence === 'online',
       error: presence === 'online' ? undefined : presence,
       ...statusFrom(s),
+      lastContactAt: Date.now(),
       via: overBluetooth ? 'bluetooth' : 'relay',
       updatedAt: Date.now()
     } as PrinterStatus)
