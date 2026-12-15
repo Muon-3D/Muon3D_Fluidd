@@ -245,7 +245,7 @@ export default class Settings extends Mixins(StateMixin, BrowserMixin) {
     return null
   }
 
-  /** The section shown: the anchor's, Macros for a category, else the first on a wider screen. */
+  /** The section shown: the anchor's, else the first on a wider screen. */
   get current (): SettingsSection | null {
     if (this.ownPage) return this.sections.find(s => s.id === this.ownPage) ?? null
     const section = settingsSectionFor(this.$route.hash, this.sections)
