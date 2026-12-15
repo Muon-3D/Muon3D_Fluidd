@@ -7,7 +7,6 @@ app:
     share: "Share…"
     rename: "Rename"
     move: "Move to bench…"
-    show_on_network: "Show on network"
     details: "Details"
     connection: "Connection"
     remove: "Remove from Control"

@@ -1,3 +1,4 @@
+import { ConnectTiming } from '@/services/muon-ble/timing'
 import type { ActionTree } from 'vuex'
 import type { PrinterState } from './types'
 import type { RootState } from '../types'
@@ -154,6 +155,8 @@ export const actions: ActionTree<PrinterState, RootState> = {
 
   async onPrinterObjectsSubscribe ({ commit, dispatch }, payload) {
     // Initial printer status
+    const active = cloudState.activePrinterId
+    if (active && payload.status) ConnectTiming.firstStatus(active, bluetoothCarrying(active))
     const status = payload.status
 
     if ('screws_tilt_adjust' in status) {
