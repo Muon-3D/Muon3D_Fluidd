@@ -140,7 +140,27 @@ describe('Slice', () => {
     expect(sent).toEqual(['MUON_SET_FILAMENT MATERIAL=PETG COLOUR="#1A2B3C" SOURCE=file'])
     sent.length = 0
     vm.takeMaterial({ material: 'PLA', colour: '#e8a53b' })
+    vm.takeMaterial({ material: 'PLA', colour: '#invalid' })
+    vm.takeMaterial({ material: 'unknown', colour: '#123456' })
     expect(sent).toEqual([])
+    wrapper.destroy()
+  })
+
+  it('keeps the spool name and source during a print, even on a colour change', async () => {
+    const pla = { name: 'PLA' }
+    const setFilament = vi.fn()
+    const wrapper = await mountSlice(undefined, {
+      computed: {
+        materialChoices: () => [pla],
+        loadedMaterial: () => pla,
+        hasFilamentRecord: () => true,
+        printerPrinting: () => true,
+        printerPaused: () => false
+      },
+      methods: { setFilament }
+    })
+    ;(wrapper.vm as any).takeMaterial({ material: 'PLA', colour: '#123456' })
+    expect(setFilament).not.toHaveBeenCalled()
     wrapper.destroy()
   })
 

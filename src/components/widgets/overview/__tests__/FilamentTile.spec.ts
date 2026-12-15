@@ -21,8 +21,7 @@ describe('FilamentTile', () => {
 
   it('is one row: the type and a colour icon from what is loaded', () => {
     const store = tileStore()
-    store.state.config.uiSettings.general.loadedMaterial = 'PLA'
-    store.state.config.uiSettings.general.loadedMaterialColour = '#80D6D1'
+    Vue.set(store.state.printer.printer, 'save_variables', { variables: { muon_filament: { v: 1, loaded: true, material: 'PLA', colour: '#80D6D1' } } })
     Vue.set(store.getters, 'config/getTempPresets', [{ id: 1, name: 'PLA', gcode: '', values: { extruder: { active: true, type: 'heater', value: 215 }, heater_bed: { active: true, type: 'heater', value: 60 } } }])
     const w = mountIt(store)
     expect(w.findAll('[data-tid="filament-row"]')).toHaveLength(1)
