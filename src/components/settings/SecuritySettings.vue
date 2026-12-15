@@ -247,6 +247,7 @@
     <p
       v-if="saveNote"
       class="sec__note sec__note--warn"
+      role="status"
       data-tid="security-save-note"
     >
       {{ saveNote }}
@@ -277,7 +278,7 @@ import {
 } from '@/services/permissions/api'
 import { PRESETS, currentPreset, planFor, presetLabel, type PresetId } from '@/services/permissions/presets'
 import { keep } from '@/services/gates/state'
-import { emptyStaged, pendingChanges, stageKnob, stageSwitch, withStaged, type Change, type Staged } from '@/services/permissions/staging'
+import { allApplied, emptyStaged, pendingChanges, stageKnob, stageSwitch, withStaged, type Change, type Staged } from '@/services/permissions/staging'
 import { applyChanges, saveNoteFor, type ApplyResult, type ConfirmationInfo } from '@/services/permissions/apply'
 import { accessViewer, type AccessViewer } from '@/services/people-access/model'
 import { currentPrinterAccess, type AccessState } from '@/services/muon-access/api'
@@ -399,10 +400,12 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
    * nothing is lost; a printer that applies at once is simply saved.
    */
   async save () {
-    if (this.saving || this.waiting) return
+    if (!this.mayEdit || this.locked) return
     const changes = this.pending
     if (!changes.length) return
+    const key = this.printerKey
     const token = ++this.waitToken
+    const cancelled = () => token !== this.waitToken || key !== this.printerKey || !this.mayEdit
     this.saving = 'save'
     this.saveNote = ''
     let result: ApplyResult
@@ -415,16 +418,21 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
         managed: this.managed,
         changes,
         labelOf: c => (c.kind === 'knob' ? this.knobs?.find(k => k.id === c.id)?.label : this.switches.find(s => s.id === c.id)?.label) ?? c.id,
-        onAsk: info => { if (token === this.waitToken) this.showConfirmation(info) },
-        cancelled: () => token !== this.waitToken
+        onAsk: info => { if (!cancelled()) this.showConfirmation(info) },
+        cancelled
       })
     } catch {
       result = { saved: [], refused: ["The printer didn't answer. Try again."], expired: false, stopped: false }
     }
     if (token !== this.waitToken) return // Stop waiting, Discard or leaving the page took over
-    this.saving = ''
     this.clearConfirmation()
     await this.load()
+    if (token !== this.waitToken || key !== this.printerKey) return
+    this.saving = ''
+    if (result.stopped || !this.mayEdit) return
+    if (result.expired && this.knobs && allApplied(this.knobs, this.switches, changes)) {
+      result = { saved: changes, refused: [], expired: false, stopped: false }
+    }
     // What was saved is no longer staged. A refusal, or a change nobody confirmed, stays staged so nothing is lost.
     const next = emptyStaged()
     for (const c of changes.filter(c => !result.saved.includes(c))) {
@@ -465,6 +473,8 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
 
   @Watch('printerKey')
   onPrinterChange () {
+    this.loadSeq++
+    this.loaded = false
     this.waitToken++ // a Save in flight stops: its next request would go to the other printer
     this.saving = ''
     this.clearConfirmation()
@@ -478,6 +488,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   }
 
   beforeDestroy () {
+    this.loadSeq++
     this.waitToken++
     this.clearConfirmation()
   }
@@ -518,21 +529,27 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     return k.value === k.defaultValue ? base : `${base} Now set to ${valueLabel(k.value)}.`
   }
 
+  private loadSeq = 0
+
   async load () {
-    if (this.access === null) currentPrinterAccess().get().then(a => { this.access = a }).catch(() => { /* no access settings: nobody is shown as owner */ })
+    const seq = ++this.loadSeq
+    const printer = this.printerKey
+    const key = activeSlug()
+    const current = () => seq === this.loadSeq && printer === this.printerKey
+    if (this.access === null) currentPrinterAccess().get().then(a => { if (current()) this.access = a }).catch(() => { /* no access settings: nobody is shown as owner */ })
     try {
       const r = await this.$httpClient.get(permissionsPath(this.managed), { validateStatus: () => true })
+      if (!current()) return
       const list = r.status >= 200 && r.status < 300 ? parsePermissions(r.data) : null
       this.knobs = list ? list.knobs : null
       this.switches = list ? list.switches : []
       this.claimed = list ? list.claimed : null
       // The rest of Control hides what a non-owner may not do from these same values.
-      const key = activeSlug()
-      if (key !== null && list) keep('perms', key, Object.fromEntries(list.knobs.map(k => [k.id, k.value])))
+      if (key !== null && key === activeSlug() && list) keep('perms', key, Object.fromEntries(list.knobs.map(k => [k.id, k.value])))
     } catch {
-      this.knobs = null
+      if (current()) this.knobs = null
     } finally {
-      this.loaded = true
+      if (current()) this.loaded = true
     }
   }
 

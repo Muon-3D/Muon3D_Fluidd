@@ -272,6 +272,25 @@ describe('Security settings routes', () => {
       }
     })
 
+    it('drops a late list after switching away and back to the same address', async () => {
+      const { wrapper, http } = mounted('http://boxwood.local')
+      await settle()
+      let finish!: () => void
+      http.get.mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ status: 200, data: { ...LIST, knobs: [] } })
+      }))
+      const vm = wrapper.vm as any
+      const stale = vm.load()
+      vm.$store.state.config.apiUrl = 'http://sloe.local'
+      await settle()
+      vm.$store.state.config.apiUrl = 'http://boxwood.local'
+      await settle()
+      finish()
+      await stale
+      expect(vm.knobs[0].id).toBe('wifi_change')
+      wrapper.destroy()
+    })
+
     it('switching printers drops a Save in flight and what was staged, and reads the new printer', async () => {
       vi.useFakeTimers()
       try {

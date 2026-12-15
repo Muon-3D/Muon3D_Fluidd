@@ -20,6 +20,7 @@ export type Post = (path: string, body: Record<string, unknown>) => Promise<Repl
 export type ApplyOutcome =
   | { kind: 'saved' }
   | { kind: 'refused', message: string }
+  | { kind: 'busy', message: string }
   | { kind: 'expired' }
   | { kind: 'stopped' }
 
@@ -80,9 +81,11 @@ function confirmationDeadline (expiresAt: unknown, now: number, waitMs: number):
   return now + waitMs
 }
 
+const BUSY = "Another confirmation is already waiting on the printer's screen. Answer it there, then Save again."
+
 function firstRefusalMessage (data: Record<string, unknown>): string {
   const { code, message } = refusal(data)
-  if (code === 'confirmations_waiting') return "Another confirmation is already waiting on the printer's screen. Answer it there, then Save again."
+  if (code === 'confirmations_waiting') return BUSY
   if (code === 'confirmation_unavailable') return "The printer can't ask for a confirmation right now. Try again in a moment."
   return message
 }
@@ -92,8 +95,9 @@ const wire = (c: Change) => ({ kind: c.kind, id: c.id, value: c.value })
 /** One request that may ask on the panel: sends it, and waits out the challenge. */
 async function runOne (path: string, body: Record<string, unknown>, o: Required<Pick<ApplyOptions, 'post' | 'pollMs' | 'waitMs' | 'sleep' | 'now'>> & Pick<ApplyOptions, 'onAsk' | 'cancelled'>, index: number, total: number): Promise<ApplyOutcome | { kind: 'missing' }> {
   let reply = await o.post(path, body)
+  if (reply.status === 429) return { kind: 'busy', message: BUSY }
   // This route or method is missing. The caller can fall back if this was a batch.
-  if (reply.status === 404 || reply.status === 405) return { kind: 'missing' }
+  if ((reply.status === 404 && refusal(unwrap(reply.data)).code !== 'unknown_permission') || reply.status === 405) return { kind: 'missing' }
   const ask = consentOf(reply)
   if (ask && !ask.challengeId) return { kind: 'refused', message: 'The printer asked to confirm but did not say how. Nothing changed.' }
   if (!ask) {
@@ -101,18 +105,28 @@ async function runOne (path: string, body: Record<string, unknown>, o: Required<
     return { kind: 'refused', message: firstRefusalMessage(unwrap(reply.data)) }
   }
   const { expires_at: expiresAt, instruction: rawInstruction } = unwrap(reply.data)
-  const instruction = typeof rawInstruction === 'string' ? rawInstruction.trim().slice(0, 200) || undefined : undefined
+  const instruction = typeof rawInstruction === 'string' && !rawInstruction.includes('challenge_id') ? rawInstruction.trim().slice(0, 200) || undefined : undefined
   const deadline = confirmationDeadline(expiresAt, o.now(), o.waitMs)
   o.onAsk?.({ instruction, deadline, index, total })
+  let delay = o.pollMs
   while (o.now() < deadline) {
-    await o.sleep(Math.min(o.pollMs, Math.max(0, deadline - o.now())))
+    await o.sleep(Math.min(delay, Math.max(0, deadline - o.now())))
     if (o.cancelled?.()) return { kind: 'stopped' }
     if (o.now() >= deadline) break
     reply = await o.post(path, { ...body, challenge_id: ask.challengeId })
-    if (reply.status === 429) continue
+    if (reply.status === 429) {
+      delay = Math.min(delay * 2, 8000)
+      continue
+    }
+    delay = o.pollMs
     if (reply.status === 409) {
-      const { code, message } = refusal(unwrap(reply.data))
-      if (!code || code === 'confirmation_pending') continue
+      const data = unwrap(reply.data)
+      const { code, message } = refusal(data)
+      // Older proxies may preserve only the text of the conflict.
+      const reason = typeof data.detail === 'string' ? data.detail : message
+      if (code === 'confirmation_pending') continue
+      if (!code && !/mismatch|different (caller|change|body)|does not match/i.test(reason)) continue
+      if (!code) return { kind: 'refused', message: 'The printer asked about a different change. Check your edits and save again.' }
       return { kind: 'refused', message }
     }
     if (reply.status === 410 || reply.status === 404) return { kind: 'expired' }
@@ -141,7 +155,7 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
   const batch = await runOne(`${permissionsPath(opts.managed)}/apply`, { changes: opts.changes.map(wire) }, o, 1, 1)
   if (batch.kind !== 'missing') {
     if (batch.kind === 'saved') out.saved = [...opts.changes]
-    else if (batch.kind === 'refused') out.refused.push(batch.message)
+    else if (batch.kind === 'refused' || batch.kind === 'busy') out.refused.push(batch.message)
     else if (batch.kind === 'expired') out.expired = true
     else out.stopped = true
     return out
@@ -151,6 +165,7 @@ export async function applyChanges (opts: ApplyOptions): Promise<ApplyResult> {
     const path = c.kind === 'knob' ? permissionsPath(opts.managed) : switchPath(opts.managed)
     const r = await runOne(path, { id: c.id, value: c.value }, o, i + 1, opts.changes.length)
     if (r.kind === 'saved') out.saved.push(c)
+    else if (r.kind === 'busy') { out.refused.push(r.message); break }
     else if (r.kind === 'refused') out.refused.push(`${labelOf(c)}: ${r.message}`)
     else if (r.kind === 'missing') out.refused.push(`${labelOf(c)}: The printer didn't take that change.`)
     else {
