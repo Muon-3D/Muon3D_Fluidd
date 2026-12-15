@@ -1,3 +1,4 @@
+import { canStop, viewerStopAllowed } from '@/services/recovery/viewer-stop'
 import Vue from 'vue'
 import { mount, shallowMount, type Wrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -288,6 +289,19 @@ describe('Control authority matrix: printers tile card Pause/Resume (flag off)',
           stubs: { 'v-menu': true, 'v-list': true, 'v-list-item': true, 'v-list-item-title': true }
         })
         expect(w.find('[data-tid="card-action-primary"]').exists(), `${state} [${scenario}]`).toBe(scenario === 'operator' || scenario === 'owner')
+      })
+    }
+  }
+})
+
+describe('Emergency stop by grant and current path', () => {
+  for (const role of ['viewer', 'operator', 'owner', 'support']) {
+    for (const path of ['local', 'ble', 'relay', 'direct_wan', undefined]) {
+      it(`${role} on ${path}`, () => {
+        for (const enabled of [false, true]) {
+          const allowed = viewerStopAllowed({ current_path: path, viewer_estop_local: enabled })
+          expect(canStop(role === 'viewer', allowed)).toBe(role !== 'viewer' || (enabled && (path === 'local' || path === 'ble')))
+        }
       })
     }
   }
