@@ -79,6 +79,7 @@
 </template>
 
 <script lang="ts">
+import { allowsCredentials } from '@/services/printer-credentials'
 import { Component, Mixins } from 'vue-property-decorator'
 import { watch } from 'vue'
 import type { Route, NavigationGuardNext } from 'vue-router'
@@ -324,17 +325,19 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     const frame = this.$refs.frame as HTMLIFrameElement | undefined
     if (this.foreignPrinter || !url || !frame || this.host || this.closed) return
     let storage: Storage | undefined
-    try { storage = window.sessionStorage } catch { /* storage is optional */ }
-    this.stopSignIn = listenForSlicerSignIn({
-      target: window,
-      frame,
-      url,
-      storage,
-      address: () => `${window.location.pathname}${window.location.search}${window.location.hash}`,
-      accountStatus: status => this.host?.bridge.accountStatus(status),
-      reload: () => { frame.src = url.href },
-      leaving: value => { this.signInLeaving = value }
-    })
+    try { if (allowsCredentials()) storage = window.sessionStorage } catch { /* storage is optional */ }
+    this.stopSignIn = allowsCredentials()
+      ? listenForSlicerSignIn({
+        target: window,
+        frame,
+        url,
+        storage,
+        address: () => `${window.location.pathname}${window.location.search}${window.location.hash}`,
+        accountStatus: status => this.host?.bridge.accountStatus(status),
+        reload: () => { frame.src = url.href },
+        leaving: value => { this.signInLeaving = value }
+      })
+      : null
     this.manySendDeps = createPrintManySendDeps({
       http: this.$httpClient,
       remote: () => isBoundToPrinterTransport(this.$httpClient),

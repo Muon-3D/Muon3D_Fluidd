@@ -29,7 +29,15 @@ afterEach(async () => {
 })
 
 describe('foreign printer credentials', () => {
-  it('supports session credentials on a plain HTTP origin without randomUUID or SubtleCrypto', async () => {
+  it('refuses existing and new credentials on a plain HTTP printer', async () => {
+    vi.stubGlobal('location', new URL('http://printer.local'))
+    session.set('muon3d.foreign.secret.old', '{}')
+    await expect(getCredentials('old')).resolves.toBeNull()
+    await expect(saveForeign(record, { apiKey: 'fixture' }, { remember: false })).rejects.toThrow(/HTTPS/)
+  })
+
+  it('supports session credentials on loopback without randomUUID or SubtleCrypto', async () => {
+    vi.stubGlobal('location', new URL('http://localhost'))
     vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
     const saved = await saveForeign(record, { apiKey: 'session-only' }, { remember: false })
     expect(saved.id).toMatch(/^[a-f0-9-]{36}$/)

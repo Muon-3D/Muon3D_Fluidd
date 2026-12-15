@@ -1,3 +1,4 @@
+import { allowsCredentials } from '@/services/printer-credentials'
 import Vue from 'vue'
 import type { ActionTree } from 'vuex'
 import type { AuthState } from './types'
@@ -43,6 +44,7 @@ export const actions: ActionTree<AuthState, RootState> = {
       .then(response => response.data.result.users)
       .then((users) => commit('setUsers', users))
 
+    if (!allowsCredentials()) return
     // Load our current API key.
     await httpClientActions.accessApiKeyGet()
       .then(response => response.data.result)
@@ -53,6 +55,13 @@ export const actions: ActionTree<AuthState, RootState> = {
    * Init auth status / tokens.
    */
   async initAuth ({ commit, rootState, rootGetters }) {
+    if (!allowsCredentials()) {
+      delete httpClientActions.defaults.headers.common.Authorization
+      commit('setToken', null)
+      commit('setRefreshToken', null)
+      if (!rootState.config.apiUrl) commit('setAuthenticated', true)
+      return
+    }
     // No known API?
     // This is likely a new setup with no known instances yet. Set auth to true
     // and move on until we know more.
@@ -100,6 +109,7 @@ export const actions: ActionTree<AuthState, RootState> = {
    */
   async refreshTokens ({ commit, rootGetters }) {
     const keys = rootGetters['config/getTokenKeys']
+    if (!allowsCredentials()) return
     const refresh_token = localStorage.getItem(keys['refresh-token'])
 
     try {
@@ -139,6 +149,7 @@ export const actions: ActionTree<AuthState, RootState> = {
   },
 
   async login ({ commit, rootGetters }, { username, password, source }) {
+    if (!allowsCredentials()) throw new Error('Open Control over HTTPS to sign in.')
     const keys = rootGetters['config/getTokenKeys']
 
     try {
@@ -223,7 +234,7 @@ export const actions: ActionTree<AuthState, RootState> = {
    */
   async checkTrust ({ dispatch, commit, rootGetters }) {
     const keys = rootGetters['config/getTokenKeys']
-    const token = localStorage.getItem(keys['user-token'])
+    const token = allowsCredentials() && localStorage.getItem(keys['user-token'])
 
     // Clear the token.
     delete httpClientActions.defaults.headers.common.Authorization
@@ -235,7 +246,7 @@ export const actions: ActionTree<AuthState, RootState> = {
       const user = response.data.result
 
       // Re-apply the token.
-      httpClientActions.defaults.headers.common.Authorization = `Bearer ${token}`
+      if (token) httpClientActions.defaults.headers.common.Authorization = `Bearer ${token}`
 
       // no error, so must be trusted. partial logout.
       dispatch('logout', { partial: true })

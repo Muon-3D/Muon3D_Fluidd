@@ -1,5 +1,6 @@
 // A return from accounts is taken off the address before anything else runs (KAN-7197).
 import './services/muon-cloud/early-callback'
+import './services/scrub-printer-credentials'
 
 // Styles
 import '@/scss/global.scss'

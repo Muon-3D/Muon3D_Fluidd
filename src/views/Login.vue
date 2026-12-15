@@ -9,7 +9,11 @@
       cols="12"
     >
       <v-card class="login-card">
+        <p v-if="!canSignIn">
+          Open Control over HTTPS to sign in to this printer.
+        </p>
         <v-form
+          v-else
           @submit.prevent="handleLogin"
         >
           <div class="login-head">
@@ -106,6 +110,7 @@
 </template>
 
 <script lang="ts">
+import { allowsCredentials } from '@/services/printer-credentials'
 import { Component, Vue } from 'vue-property-decorator'
 import { appInit } from '@/init'
 import { consola } from 'consola'
@@ -113,6 +118,7 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 
 @Component({})
 export default class Login extends Vue {
+  canSignIn = allowsCredentials()
   username = ''
   password = ''
   error = false
@@ -123,14 +129,14 @@ export default class Login extends Vue {
   async mounted () {
     // A cloud printer has no Moonraker login, and muon-link refuses
     // /access/* to every remote role: asking only raised "Server error".
-    if (isManagedApiUrl(this.$store.state.config.apiUrl)) return
+    if (!this.canSignIn || isManagedApiUrl(this.$store.state.config.apiUrl)) return
     const authInfo = await this.$store.dispatch('auth/getAuthInfo')
     this.source = authInfo.defaultSource ?? this.source
     this.availableSources = authInfo.availableSources ?? this.availableSources
   }
 
   async handleLogin () {
-    if (isManagedApiUrl(this.$store.state.config.apiUrl)) return
+    if (!this.canSignIn || isManagedApiUrl(this.$store.state.config.apiUrl)) return
     this.error = false
     this.loading = true
     try {

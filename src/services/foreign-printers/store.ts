@@ -1,3 +1,4 @@
+import { allowsCredentials } from '@/services/printer-credentials'
 import type { ForeignCredentials, ForeignKind, ForeignPrinterRecord, FormFactor } from './types'
 import { localHost } from './address'
 import { v4 as uuidv4 } from 'uuid'
@@ -148,6 +149,7 @@ export async function saveForeign (
   creds: ForeignCredentials | null,
   opts: { remember: boolean }
 ): Promise<ForeignPrinterRecord> {
+  if (hasCredentials(creds) && !allowsCredentials()) throw new Error('Open Control over HTTPS to use a key.')
   const host = localHost(rec.host)
   if (hasCredentials(creds) && opts.remember && !crypto.subtle) {
     throw new Error('Remembering encrypted keys needs HTTPS. Leave Remember off to use this session.')
@@ -189,7 +191,7 @@ export async function updateForeign (id: string, patch: Partial<ForeignPrinterRe
 }
 
 export async function getCredentials (ref: string | null): Promise<ForeignCredentials | null> {
-  if (!ref) return null
+  if (!ref || !allowsCredentials()) return null
   const db = await openDatabase()
   const secret = await requestValue(db.transaction('secrets', 'readonly').objectStore('secrets').get(ref)) as StoredSecret | undefined
   if (secret) {
