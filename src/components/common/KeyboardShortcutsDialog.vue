@@ -138,7 +138,7 @@ export default class KeyboardShortcutsDialog extends Mixins(BrowserMixin) {
         title: 'Anywhere',
         rows: [
           { keys: ['?'], what: 'This sheet' },
-          { keys: this.commandKeys, what: searchLabel(this.$store.getters['config/getHostConfig']) },
+          { keys: this.commandKeys, what: searchLabel() },
           { keys: ['G', 'P'], what: 'All printers' },
           { keys: ['G', 'B'], what: 'Your Library' },
           { keys: ['G', 'A'], what: 'Your account' },

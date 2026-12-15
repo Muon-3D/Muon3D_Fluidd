@@ -21,7 +21,6 @@
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
 import { consola } from 'consola'
-import { EventBus } from '@/eventBus'
 import M3Toast from '@/components/ui/M3Toast.vue'
 import { activationState } from '@/services/muon-cloud/activate'
 import { applyUpdateWhenIdle } from '@/util/service-worker-update'
@@ -38,7 +37,6 @@ export default class RegisterServiceWorker extends Vue {
 
   onOfflineReady () {
     consola.debug('[PWA] ready for offline work')
-    EventBus.$emit(this.$tc('app.general.msg.offline_ready'), { timeout: 5000 })
   }
 
   onNeedRefresh () {

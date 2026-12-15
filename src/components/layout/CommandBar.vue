@@ -235,7 +235,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   get searchText (): string {
-    return searchLabel(this.$store.getters['config/getHostConfig'])
+    return searchLabel()
   }
 
   get keysOn (): boolean {
@@ -400,9 +400,14 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       label: 'Add a printer',
       words: 'new connect find scan pair',
       icon: 'plus',
-      // The page reads ?addPrinter=1 once as it opens, so this is a fresh load of it.
-      run: () => { window.location.assign(this.$router.resolve('/?addPrinter=1').href) }
+      run: () => {
+        if (this.$route.path === '/') EventBus.bus.$emit('printers-add')
+        else window.location.assign(this.$router.resolve('/?addPrinter=1').href)
+      }
     })
+    if (this.$route?.path === '/') {
+      list.push({ id: 'scan-printers', group: 'Actions', label: 'Scan for printers', words: 'nearby network bluetooth', icon: 'search', run: () => { EventBus.bus.$emit('printers-scan') } })
+    }
     if (helpEnabled()) {
       list.push({ id: 'help', group: 'Help', label: 'Help', words: 'support warranty assistant', icon: 'help', run: () => this.go('/help') })
     }
@@ -816,7 +821,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   .command-bar__row--on {
-    background: var(--m3d-surface-2);
+    background: var(--m3d-accent-soft);
   }
 
   .command-bar__icon {
@@ -944,10 +949,6 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       width: 28px;
       height: 28px;
       border-radius: 14px;
-    }
-
-    .command-bar__row--on {
-      background: var(--m3d-accent-soft);
     }
 
     .command-bar__label {

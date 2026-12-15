@@ -28,8 +28,8 @@ export function controlHomeV3 (
 }
 
 /** What the search box, its palette and the shortcuts sheet call the command palette (Storyboard v3 frame 2.1). */
-export function searchLabel (hostConfig: HostConfigLike | null | undefined): string {
-  return controlHomeV3(hostConfig) ? 'Search printers, files and actions' : 'Search or run a command'
+export function searchLabel (): string {
+  return 'Search printers, files and actions'
 }
 
 /**

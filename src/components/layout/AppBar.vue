@@ -49,15 +49,6 @@
           <frame-icon name="search" />
         </button>
         <notices-bell :printer="printerNotices" />
-        <router-link
-          v-if="!v3 && !printerFrame && !onLibrary"
-          to="/library"
-          class="app-header__icon"
-          aria-label="Library"
-          data-tid="header-library"
-        >
-          <frame-icon name="library" />
-        </router-link>
         <cloud-account-menu v-if="!printerFrame" />
       </div>
 
@@ -99,28 +90,21 @@
       </router-link>
 
       <printer-switch-button v-if="printerFrame" />
-      <!-- No printer chosen: the places that need none, so the Library is one click from home. -->
       <nav
-        v-else-if="!v3"
+        v-else
         class="app-header__places"
         aria-label="Muon3D"
         data-tid="header-places"
       >
         <router-link
-          v-for="place in shownPlaces"
-          :key="place.to"
-          :to="place.to"
+          to="/"
           class="app-header__place"
-          :class="{ 'app-header__place--on': place.on }"
-          :aria-current="place.on ? (place.to === $route.path ? 'page' : 'true') : undefined"
-          :data-tid="`header-place-${place.id}`"
+          :class="{ 'app-header__place--on': onHome }"
+          :aria-current="onHome ? 'page' : undefined"
+          data-tid="header-place-printers"
         >
-          {{ place.name }}
+          Printers
         </router-link>
-        <span
-          v-if="!places.some(place => place.on)"
-          class="app-header__place app-header__place--on"
-        >{{ placeName }}</span>
       </nav>
 
       <button
@@ -312,40 +296,13 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     return !this.sectionContext.foreign && this.printerFrame
   }
 
-  /** A page with no printer names itself: Printers, Fleet, Slice. */
-  get placeName (): string {
-    if (this.$route.path === '/') return 'Printers'
-    if (this.$route.name === 'Slice (no printer)') return 'Slice'
-    if (this.$route.name?.startsWith('Library')) return 'Library'
-    if (this.$route.name?.startsWith('Account')) return 'Account'
-    return this.$route.name ?? ''
-  }
-
-  /** All printers (`/`): the brand link is the current page there, since no other place in the bar is (KAN-7821). */
   get onHome (): boolean {
     return this.$route?.path === '/'
   }
 
-  get onLibrary (): boolean {
-    return this.$route.name?.startsWith('Library') ?? false
-  }
-
-  /** Where you can go without choosing a printer. */
-  get places (): Array<{ id: string, name: string, to: string, on: boolean }> {
-    return [
-      { id: 'printers', name: 'Printers', to: '/', on: this.$route.path === '/' },
-      { id: 'library', name: 'Library', to: '/library', on: this.onLibrary }
-    ]
-  }
-
-  /** On All printers the brand already goes there: the page does not title itself in the bar (KAN-7798). */
-  get shownPlaces () {
-    return this.places.filter(place => !(place.id === 'printers' && place.on))
-  }
-
   /** Storyboard v3 (frame 2.1): the box says what it finds. */
   get searchText (): string {
-    return searchLabel(this.$store.getters['config/getHostConfig'])
+    return searchLabel()
   }
 
   openCommands () {
@@ -611,6 +568,10 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
+  body:has(.command-bar__dialog.v-dialog--active) .app-header .app-header__cmd {
+    box-shadow: 0 0 0 1.5px var(--m3d-accent);
+  }
+
   // A sheet's scrim must not cover STOP: while one is open on a phone, the
   // top bar stands above the scrim. The sheet rises from the bottom, so the
   // two never overlap.
@@ -719,7 +680,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
         gap: 0;
       }
 
-      :deep(.muon-account__sign-in.v-btn.v-size--small) {
+      :deep(.muon-account__sign-in) {
         min-width: 0;
         padding-inline: 4px;
       }
@@ -762,7 +723,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
         gap: 0;
       }
 
-      :deep(.muon-account__sign-in.v-btn.v-size--small) {
+      :deep(.muon-account__sign-in) {
         min-width: 0;
         padding-inline: 4px;
       }
@@ -891,7 +852,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     border-radius: 12px;
   }
 
-  // Search or run a command: a box in the middle, a button when narrow.
+  // Search or run a command: a box after Printers, a button when narrow.
   .app-header__cmd {
     display: flex;
     flex: 0 1 380px;
@@ -899,7 +860,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     gap: 10px;
     min-width: 40px;
     height: 40px;
-    margin: 0 auto;
+    margin-right: auto;
     padding: 0 8px 0 14px;
     background: var(--m3d-surface);
     color: var(--m3d-text-subtle);

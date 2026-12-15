@@ -64,8 +64,6 @@ function bar (state: ConfigState, printerFrame: boolean) {
       uploadTooltip: () => '',
       gcodeAccept: () => '',
       places: () => [{ id: 'printers', name: 'Printers', to: '/', on: false }],
-      placeName: () => 'Printers',
-      onLibrary: () => false,
       onHome: () => false
     },
     mocks: {
@@ -107,7 +105,7 @@ describe('the hosted header across the store reset on a reconnect (KAN-9452)', (
       expect(w.find('[data-tid="suite-selector"]').exists()).toBe(true)
       expect(w.find('[data-tid="header-brand"]').exists()).toBe(false)
       expect(w.find('[data-tid="header-library"]').exists()).toBe(false)
-      expect(w.find('[data-tid^="header-place-"]').exists()).toBe(false)
+      expect(w.find('[data-tid="header-place-printers"]').exists()).toBe(!printerFrame)
     })
   }
 })
