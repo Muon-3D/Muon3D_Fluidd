@@ -96,6 +96,7 @@ test('an older muon-link says it cannot change Wi-Fi over this connection', asyn
   await setNetworkMode(page, 'older')
   await page.getByTestId('wifi-refresh').click()
   await expect(page.getByTestId('wifi-route-problem')).toContainText("can't change Wi-Fi over this connection yet")
+  await expect(page.getByTestId('wifi-route-problem')).toContainText("open Control at the printer's own address")
 })
 
 test("an owner's turned-off route says so", async ({ page }) => {
