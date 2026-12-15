@@ -3,9 +3,9 @@
  *
  * - On one printer, the menu's Connect over Bluetooth opens the same chooser as the top-right button
  *   (KAN-3589: a filter on that printer's EndpointId matched nothing in Chrome), and is the only Bluetooth item.
- * - The big Connect over Bluetooth button on All printers lists only Muon printers
+ * - The Find nearby printers button on All printers lists only Muon printers
  *   (the service filter, nothing else); a dismissed chooser does nothing.
- * - Where there is no Web Bluetooth, one quiet line says why.
+ * - Where there is no Web Bluetooth, the help menu explains why.
  *
  * Runs on the desktop (1440x900) and phone (390x844) projects. A fake
  * `navigator.bluetooth` records what the page asked of `requestDevice`.
@@ -166,11 +166,11 @@ test('the Find nearby printers button lists only Muon printers', async ({ page }
 test('a dismissed chooser from the toolbar does nothing and shows no error', async ({ page }) => {
   await withBluetooth(page, null)
   await openPrinters(page)
-  const before = await page.getByTestId('group-ungrouped').innerText()
+  const before = await page.getByTestId('strip-all').innerText()
   await page.getByTestId('connect-bluetooth').click()
   await expect.poll(async () => (await asks(page)).length).toBe(1)
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByTestId('group-ungrouped')).toHaveText(before)
+  await expect(page.getByTestId('strip-all')).toHaveText(before)
   await expect(page.getByText("Couldn't read the printer over Bluetooth")).toHaveCount(0)
   await expect(page.getByTestId('connect-bluetooth')).toBeEnabled()
 })
