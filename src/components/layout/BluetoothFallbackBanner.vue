@@ -82,7 +82,9 @@ import {
 import { nearbyState } from '@/services/muon-ble/nearby'
 import { webBluetooth } from '@/services/muon-ble/webBluetooth'
 import {
+  AUTO_ORDER,
   autoMove,
+  autoRetry,
   autoRetryDelay,
   beginOpen,
   dropChoices,
@@ -431,6 +433,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   @Watch('accountId')
   onAccountChanged () {
+    autoRetry.current = null
+    this.lastLive = null
     this.autoSeen = null
     this.lastLook = null
   }
@@ -544,6 +548,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   autoTick () {
+    autoRetry.current = null
     // No network on this device: nothing to probe. The 'online' event starts it again.
     if (!networkState.online) return
     this.trackHeld()
@@ -568,7 +573,21 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       this.lastDiscover = now
       discoverPrinters(false, { nearby: false }).catch(() => {})
     }
-    const to = autoMove(current, this.availability(id))
+    const available = this.availability(id)
+    const to = autoMove(current, available)
+    // Count the socket's own grace window only, never a manual hold or an initial dial.
+    if (!route && current && this.lastLive && !this.awaitingLive[id.toLowerCase()]) {
+      // A better route can take over before the grace ends, after its settle delay.
+      const grace = this.lastLive.at + AUTO_DROP_GRACE_MS
+      const since = this.pendingMove?.to === to ? this.pendingMove.since : now
+      const until = to ? Math.min(grace, Math.max(since + AUTO_SETTLE_MS, this.moveNotBefore[id.toLowerCase()] ?? 0)) : grace
+      autoRetry.current = {
+        id: id.toLowerCase(),
+        route: current,
+        secondsLeft: Math.max(0, Math.ceil((until - now) / 1000)),
+        fallback: AUTO_ORDER.filter(r => r !== current && available[r])
+      }
+    }
     if (!to) {
       this.pendingMove = null
       return
@@ -632,6 +651,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   beforeDestroy () {
+    autoRetry.current = null
     if (this.autoTimer) clearInterval(this.autoTimer)
     this.stopNetworkWatch?.()
     webBluetooth()?.removeEventListener('availabilitychanged', this.onAvailability)

@@ -39,6 +39,40 @@ async function openConnection (page: Page) {
   await expect(page.getByTestId('connection-submenu')).toBeVisible()
 }
 
+test('Auto counts down in Connection when the live cloud socket drops', async ({ page }) => {
+  await startOnRoute(page, 'cloud')
+  await openConnection(page)
+  await page.getByTestId('connection-prefer-auto').click()
+  await expect.poll(() => where(page)).toMatchObject({ mode: 'auto', socketOpen: true })
+  await expect(page).toHaveURL(/\/boxwood-367a$/)
+  await goToAllPrinters(page)
+  await openConnection(page)
+  // Let the Auto controller observe the live route before cutting it.
+  await expect(page.getByTestId('connection-badge-cloud')).toHaveText('Active')
+  await page.waitForTimeout(1500)
+  await page.evaluate(() => (window as any).__e2eRoute.cloud(false))
+  const banner = page.getByTestId('lost-connection-text')
+  await expect(banner).toHaveText(/^Lost connection · reconnecting over Muon3D Cloud… [1-9]\d? s$/)
+  const first = await banner.innerText()
+  await expect(banner).not.toHaveText(first)
+  await expect(banner).toBeVisible()
+})
+
+test('Reconnect Bluetooth reuses the remembered device from the card menu', async ({ page }) => {
+  await startOnRoute(page, 'cloud')
+  await page.evaluate(async () => {
+    const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+    await m.hearNearby()
+  })
+  await page.getByTestId('view-grid').click()
+  await page.getByRole('button', { name: `More actions for ${ROUTE_PRINTER.name}`, exact: true }).click()
+  const chooserCount = () => page.evaluate(() => (window as any).__e2eRoute.chooserAsks)
+  const before = await chooserCount()
+  await page.getByRole('menuitem', { name: 'Reconnect Bluetooth' }).click()
+  await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'ble', carrying: true })
+  expect(await chooserCount()).toBe(before)
+})
+
 for (const mode of ['lan', 'cloud', 'ble'] as const) {
   test(`card Connection switches to ${mode} and holds it`, async ({ page }) => {
     // Start on a different transport so merely recording a preference cannot pass.

@@ -3,7 +3,7 @@ import { mount as vueMount } from '@vue/test-utils'
 import BluetoothFallbackBanner from '../BluetoothFallbackBanner.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothDropped, noteBluetoothDropped, noteBluetoothFellBack, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
-import { autoRetryDelay, chooseRouteMode, noteUserOpen, routeMode } from '@/services/muon-cloud/route-choice'
+import { autoRetry, autoRetryDelay, chooseRouteMode, noteUserOpen, routeMode } from '@/services/muon-cloud/route-choice'
 import { clearRelayChoice, relayChosen } from '@/services/secure-origin/hosted'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { EID, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
@@ -293,6 +293,31 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     expect(connectLocal).not.toHaveBeenCalled()
     expect(inPlace).not.toHaveBeenCalled()
     expect(connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('publishes the remaining LAN grace for this printer and clears it on recovery', async () => {
+    const { vm } = setup({ hostedPage: true, apiUrl: LAN_URL, active: EID, open: true, cloud: true })
+    vm.availability = () => ({ lan: false, cloud: true, ble: true })
+    await seconds(2)
+    store.state.socket.open = false
+    await seconds(12)
+    expect(autoRetry.current).toEqual({ id: EID, route: 'lan', secondsLeft: 3, fallback: ['cloud', 'ble'] })
+    await seconds(1)
+    expect(autoRetry.current?.secondsLeft).toBe(2)
+    store.state.socket.open = true
+    await seconds(1)
+    expect(autoRetry.current).toBeNull()
+  })
+
+  it('counts the shorter settle period when a better route is ready', async () => {
+    const { vm } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, lan: false, cloud: true })
+    await seconds(2)
+    store.state.socket.open = false
+    vm.availability = () => ({ lan: true, cloud: false, ble: false })
+    await seconds(1)
+    expect(autoRetry.current).toMatchObject({ route: 'cloud', secondsLeft: 3, fallback: ['lan'] })
+    await seconds(1)
+    expect(autoRetry.current?.secondsLeft).toBe(2)
   })
 
   it('a stale activePrinterId with a live LAN socket still reads as lan, and nothing is re-activated', async () => {
