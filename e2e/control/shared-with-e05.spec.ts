@@ -109,3 +109,16 @@ test('2.18 the card draws before the people are read', async ({ page, account })
   release()
   await expect(card(page, 'Workshop M1').getByTestId('shared-with-label')).toHaveText('Shared with 1')
 })
+
+test('List opens sharing for the selected owner printer without opening its dashboard', async ({ page, account }) => {
+  account.printers.push(OWNED, SHARED_TO_ME)
+  account.shares[OWNED.id] = [person(1)]
+  await home(page, OWNED.name)
+  await page.getByTestId('view-list').click()
+  const row = page.getByRole('row').filter({ hasText: OWNED.name })
+  await row.getByRole('button', { name: `Options for ${OWNED.name}` }).click()
+  await page.locator('.v-list-item').getByText('Share…', { exact: true }).click()
+  await expect(page.getByTestId('share-title')).toHaveText(`Share ${OWNED.name}`)
+  await expect(page.getByTestId('share-person-s1')).toContainText('Alex')
+  await expect(page).toHaveURL(/view=list/)
+})

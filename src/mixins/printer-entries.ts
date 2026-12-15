@@ -579,7 +579,11 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       case 'connect': return this.openFoundEntry(e)
       case 'pair-bluetooth': return this.pairNearby(e, true)
       case 'link': return this.link(e)
-      case 'remove': return this.remove(e)
+      case 'remove':
+        if (await this.$confirm(`Control forgets ${e.name} in this browser.`, {
+          title: `Remove ${e.name}?`, buttonTrueText: 'Remove', danger: true
+        })) return this.remove(e)
+        return
       case 'access': return this.openAccess(e)
       case 'ask': return this.askForAccess(e)
     }

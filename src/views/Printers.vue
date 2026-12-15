@@ -193,7 +193,7 @@
         :show-ghost="!account && view === 'cards'"
         :found-cards="foundCards"
         :requests="requests"
-        :home-grid="homeGrid && !!homeCards"
+        :home-grid="v3 && !!homeCards"
         :card-props-for="cardPropsFor"
         :control-busy="controlBusy"
         :mobile="isMobileViewport"
@@ -680,7 +680,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return this.v3 && this.view === 'cards'
   }
 
-  @Watch('homeGrid', { immediate: true })
+  @Watch('v3', { immediate: true })
   async loadHomeCards (enabled: boolean) {
     if (enabled && !this.homeCards) this.homeCards = (await import('@/components/printers/HomeCard.vue')).homeCardActions
   }

@@ -64,7 +64,18 @@
         </v-menu>
       </template>
 
-      <div :class="gridClass">
+      <home-list
+        v-if="homeCardsOn && variant === 'row'"
+        :tiles="groupTiles[g.id]"
+        :card-props-for="cardPropsFor"
+        :actions-for="actionsFor"
+        @option="onOption"
+        @card-action="onCardAction"
+      />
+      <div
+        v-else
+        :class="gridClass"
+      >
         <template v-if="homeCardsOn">
           <home-card
             v-for="tile in groupTiles[g.id]"
@@ -362,6 +373,7 @@ import OfflineList from './OfflineList.vue'
     OtherPrinters,
     OfflineList,
     LockedPrinterCard: () => import('@/components/share/LockedPrinterCard.vue'),
+    HomeList: () => import('./HomeList.vue'),
     HomeCard: () => import('./HomeCard.vue')
   }
 })
@@ -460,6 +472,14 @@ export default class PrinterTileGrid extends Vue {
 
   /** The tile the current press started on: a scroll between press and dragstart can retarget the native dragstart to a neighbour under the cursor. */
   pressedTile: PrinterTile | null = null
+
+  onOption (entry: DirectoryEntry, action: string) {
+    this.$emit('action', entry, action)
+  }
+
+  onCardAction (tile: PrinterTile, action: unknown) {
+    this.$emit('card-action', tile, action)
+  }
 
   get isPick (): boolean {
     return this.mode === 'pick'
