@@ -9,7 +9,8 @@ import { handleStaleChunk } from '@/util/asset-recovery'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { ADMIN_URL, accountSectionStaysInControl, accountsEmailLinkUrl, accountsSectionRedirectUrl } from '@/services/account/links'
+import { carriedQueryAndHash, withQueryAndHash } from '@/services/account/redirect-suffix'
+import { ADMIN_URL, accountPageUrl, accountsEmailLinkUrl } from '@/services/account/links'
 import { accountsOrigin, accountsSignInEnabled } from '@/services/muon-cloud/accounts'
 import { safeContinue, safeReturnTo, startCentralSignIn } from '@/services/muon-cloud/centralLogin'
 import Updating from '@/views/Updating.vue'
@@ -477,20 +478,23 @@ const routes: Array<RouteConfig> = [
       printerIndependent: true
     }
   },
-  // Your account (KAN-532): always top-level, with or without a printer open. Lazy.
-  // When the accounts host cut-over flag is enabled, redirect to accounts.muon3d.com/account
-  // except for Appearance (stays in Control) and email links (handled above).
+  {
+    path: '/settings/:section(appearance|library|plan|community)',
+    name: 'Account settings',
+    props: true,
+    component: () => import('@/views/ControlPreferences.vue'),
+    meta: { printerIndependent: true }
+  },
+  // Account management is independent of the sign-in rollout and the active printer.
   {
     path: '/account/:section?',
     name: 'Account (no printer)',
-    component: () => import('@/views/Account.vue'),
     beforeEnter: (to, _from, next) => {
-      // KAN-9664: Control has no account pages of its own; the accounts host serves them all.
-      // A printer's own Control (the flag is ignored there) keeps today's page.
-      if (!accountsSignInEnabled()) return next()
-      // KAN-9756: tokens, library, plan and appearance have no page on the accounts host; they stay here.
-      if (accountSectionStaysInControl(to.params.section)) return next()
-      window.location.replace(accountsSectionRedirectUrl(to.params.section))
+      const target = accountPageUrl(to.params.section)
+      if (target.startsWith('/settings/')) {
+        return next({ path: target, query: to.query, hash: to.hash, replace: true })
+      }
+      window.location.replace(withQueryAndHash(target, carriedQueryAndHash(to)))
       next(false)
     },
     meta: {

@@ -254,8 +254,6 @@ import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import { describeLibraryError, type Preferences, type StorageKind } from '@/services/library/api'
 import { bytesText, dayText } from '@/services/library/format'
-import { activeSlug } from '@/services/printer-pages'
-import { scopedPath } from '@/router/printerPagePaths'
 import { libraryPromise, PROMISE_TITLE, PROMISE_URL } from '@/services/library/promise'
 import {
   libraryState,
@@ -334,7 +332,7 @@ export default class LibrarySettings extends Vue {
   }
 
   get profileLink (): string {
-    return scopedPath('/account/profile', activeSlug())
+    return '/settings/community'
   }
 
   preference (name: Switch): boolean {

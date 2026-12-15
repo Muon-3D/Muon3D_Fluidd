@@ -26,7 +26,7 @@ async function openProfile (page: Page, account: ConsoleState, models: ModelServ
   models.community ??= fakeCommunity()
   await page.addInitScript(([url]) => { localStorage.setItem('muon.cloud.url', url) }, [ORIGIN])
   await page.route(`${ORIGIN}/v1/**`, route => answerConsole(route, account))
-  await page.goto(`/account/profile${query}`)
+  await page.goto(`/settings/community${query}`)
   await ready(page)
   await expect(page.getByTestId('account-profile')).toBeVisible()
 }
@@ -357,7 +357,7 @@ test('on a phone or a desktop, nothing runs off the edge of the page', async ({ 
   expect(overflow).toBeLessThanOrEqual(1)
 })
 
-test('signing out mid-edit leaves no profile, draft or "Updating" behind', async ({ page, account, models, isMobile }) => {
+test('signing out mid-edit leaves no profile, draft or "Updating" behind', async ({ page, account, models }) => {
   account.identity = { ...ADULT, identity_public: true }
   models.community = fakeCommunity({ identity_public: true })
   await openProfile(page, account, models)
@@ -367,7 +367,7 @@ test('signing out mid-edit leaves no profile, draft or "Updating" behind', async
   await expect(page.getByTestId('profile-updating')).toBeVisible()
   await page.getByTestId('profile-about-change').click()
   await page.getByTestId('profile-about-input').fill('A draft')
-  if (isMobile) await page.getByTestId('account-pane').getByRole('link', { name: 'Account', exact: true }).click()
+  await page.locator('[data-tid="account"]:visible').first().click()
   await page.getByTestId('account-sign-out').click()
   await expect(page.getByTestId('account-profile')).toHaveCount(0)
   await expect(page.getByTestId('profile-updating')).toHaveCount(0)
@@ -379,7 +379,7 @@ test.describe('signed out', () => {
 
   test('asks to sign in, with no profile on show', async ({ page }) => {
     await page.addInitScript(([url]) => { localStorage.setItem('muon.cloud.url', url) }, [ORIGIN])
-    await page.goto('/account/profile')
+    await page.goto('/settings/community')
     await ready(page)
     await expect(page.getByTestId('account-signed-out')).toBeVisible()
     await expect(page.getByTestId('account-profile')).toHaveCount(0)

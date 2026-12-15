@@ -6,8 +6,6 @@
  * passkey button, the account's forms) stay off.
  */
 import { mount } from '@vue/test-utils'
-import Vue from 'vue'
-import VueRouter from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '' } }, getters: {} } }))
@@ -62,19 +60,8 @@ describe('the printer secure origin', () => {
     wrapper.destroy()
   })
 
-  it('Account shows "opens on the console", not the account forms', async () => {
-    state.cloudState.account = { id: 'a1' }
-    Vue.use(VueRouter)
-    const Account = (await import('../Account.vue')).default
-    const wrapper = mount(Account, {
-      router: new VueRouter({ routes: [{ path: '/account', component: { render: (h: any) => h('div') } }] }),
-      mocks: { $vuetify: { breakpoint: { mobile: false } }, $store: { getters: { 'config/getDisplayName': 'Boxwood' }, state: {} } },
-      stubs: { 'router-link': { template: '<a><slot /></a>' }, 'frame-icon': true }
-    })
-    await settle()
-    expect((wrapper.vm as any).consoleHere).toBe(false)
-    expect(wrapper.find('[data-tid="account-elsewhere"]').exists()).toBe(true)
-    expect(wrapper.find('[data-tid="account-elsewhere"]').text()).toContain('Your account opens on')
-    wrapper.destroy()
+  it('keeps account forms on the accounts host on a printer origin', async () => {
+    const { accountPageUrl } = await import('@/services/account/links')
+    expect(accountPageUrl()).toBe('https://accounts.muon3d.com/account')
   })
 })

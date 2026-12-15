@@ -4,31 +4,6 @@
     data-tid="account-menu-sections"
   >
     <account-menu-theme />
-    <div
-      v-if="showInert"
-      class="ams__row ams__row--quiet"
-      data-tid="menu-units"
-    >
-      <frame-icon
-        name="thermometer"
-        small
-      />
-      <span class="ams__label">Units</span>
-      <span class="ams__value">{{ unitsLabel }}</span>
-    </div>
-    <div
-      v-if="showInert"
-      class="ams__row ams__row--quiet"
-      data-tid="menu-language"
-    >
-      <frame-icon
-        name="monitor"
-        small
-      />
-      <span class="ams__label">Language</span>
-      <span class="ams__value">{{ language }}</span>
-    </div>
-
     <div class="acct-menu__rule" />
     <span class="acct-menu__caps">Printers</span>
     <button
@@ -73,18 +48,6 @@
         class="acct-menu__out"
       />
     </a>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
-      role="menuitem"
-      aria-disabled="true"
-      data-tid="menu-slicer"
-    >
-      <frame-icon
-        name="slice"
-        small
-      />Slicer<span class="acct-menu__key">on each printer</span>
-    </span>
     <div
       class="ams__app"
       @mouseenter="showQr"
@@ -141,30 +104,6 @@
         class="acct-menu__out"
       />
     </a>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
-      role="menuitem"
-      aria-disabled="true"
-      data-tid="menu-report"
-    >
-      <frame-icon
-        name="alert"
-        small
-      />Send a report
-    </span>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
-      role="menuitem"
-      aria-disabled="true"
-      data-tid="menu-whatsnew"
-    >
-      <frame-icon
-        name="bolt"
-        small
-      />What's new
-    </span>
     <button
       type="button"
       class="acct-menu__item"
@@ -185,13 +124,12 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { Location } from 'vue-router'
 import { Globals } from '@/globals'
 import { LIBRARY_URL, MUON_APP_URL, appLinkFor } from '@/services/suite/products'
-import { INERT_ROWS_HIDDEN, UNITS_LABEL, languageLabel } from '@/services/account/menu-model'
 import AccountMenuRemoteAccess, { type RemoteAccess } from './AccountMenuRemoteAccess.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 
 /**
  * The shared middle of the account menu, signed out (frame 2.8) and signed in (frame 2.9):
- * Theme, Units, Language, then the Printers, Apps and Help groups. The header card, the
+ * Theme, then the Printers, Apps and Help groups. The header card, the
  * staff group and the sign-out rows belong to the menu itself.
  */
 @Component({ components: { AccountMenuTheme, AccountMenuRemoteAccess, QrCode: () => import('@/components/ui/AppQrCode.vue') } })
@@ -202,19 +140,12 @@ export default class AccountMenuSections extends Vue {
   @Prop({ type: Object, default: null }) readonly remoteTo!: Location | null
 
   qr = false
-  /** The rows with no backend yet show only when INERT_ROWS_HIDDEN is off (KAN-9519). */
-  showInert = !INERT_ROWS_HIDDEN
   qrStyle: Record<string, string> = {}
-  unitsLabel = UNITS_LABEL
   libraryUrl = LIBRARY_URL
   helpUrl = Globals.DOCS_ROOT
 
   get appUrl (): string {
     return typeof navigator === 'undefined' ? MUON_APP_URL : appLinkFor(navigator.userAgent)
-  }
-
-  get language (): string {
-    return languageLabel(this.$store.state.config?.uiSettings?.general?.locale)
   }
 
   /** Share printers: the menu closes and the page opens the sheet (the account-needed sheet signed out, the share sheet signed in). */
@@ -279,13 +210,6 @@ export default class AccountMenuSections extends Vue {
     flex: none;
   }
 
-  .ams__value {
-    margin-left: auto;
-    color: var(--m3d-text-subtle);
-    font-family: var(--m3d-font-mono);
-    font-size: 11px;
-  }
-
   // Theme (frame 2.8): a 46 px row, the label and a 144 x 30 pill at its top, 4 px in from the edge.
   .ams__row--theme {
     align-items: flex-start;
@@ -324,20 +248,6 @@ export default class AccountMenuSections extends Vue {
   .ams__pill-btn--on {
     background: var(--m3d-text);
     color: var(--m3d-surface);
-  }
-
-  /* Locked row: out-specify the global .acct-menu__item hover/focus rules. */
-  .acct-menu__item.ams__off {
-    cursor: default;
-    opacity: 0.6;
-
-    &:hover,
-    &:focus,
-    &:focus-visible,
-    &:active {
-      background: transparent;
-      cursor: default;
-    }
   }
 
   .ams__app {
