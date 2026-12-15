@@ -636,3 +636,32 @@ test.describe('Start a print', () => {
     await expect(page).toHaveURL(/\/boxwood-367a\/jobs$/)
   })
 })
+
+test('nearby locked printers offer only a permission request in Grid and List', async ({ page }) => {
+  const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' }
+  const id = 'd4'.repeat(32)
+  await page.route('**/v1/links/nearby', route => route.fulfill({
+    headers,
+    json: { printers: [
+      { printer_id: id, name: 'Locked Studio', model: 'M1', linked: true, access: 'locked', local_addrs: [] },
+      { printer_id: 'a7'.repeat(32), name: 'Open Workshop', model: 'M1', linked: false, access: 'open', local_addrs: ['192.168.1.8'] }
+    ] }
+  }))
+  let requests = 0
+  await page.route(`**/v1/printers/${id}/access-requests`, route => {
+    if (route.request().method() === 'POST') requests++
+    return route.fulfill({ headers, json: { status: 'pending', id: 'request1' } })
+  })
+  await home(page)
+  const nearby = page.getByTestId('found')
+  await expect(nearby).toContainText('Nearby, not saved')
+  await expect(nearby).toContainText('Open Workshop')
+  const locked = nearby.locator('article').filter({ hasText: 'Locked Studio' })
+  await expect(locked.getByRole('button')).toHaveCount(1)
+  await locked.getByRole('button', { name: 'Ask for permission' }).click()
+  await expect(locked.getByTestId('locked-ask')).toHaveText('Asked. Waiting for the owner')
+  await page.getByTestId('view-list').click()
+  await expect(page.getByTestId('home-list').getByRole('row').filter({ hasText: 'Boxwood' })).toHaveCount(1)
+  await expect(locked.getByTestId('locked-ask')).toBeDisabled()
+  expect(requests).toBe(1)
+})

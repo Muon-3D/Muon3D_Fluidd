@@ -205,7 +205,7 @@
     <!-- Found nearby, not yours yet: hidden when nothing is found. -->
     <printers-section
       v-if="foundShown.length"
-      title="Other printers on your network"
+      title="Nearby, not saved"
       :count="foundShown.length"
       data-tid="found"
     >
@@ -213,6 +213,7 @@
         <span
           v-if="searching"
           class="printers__looking"
+          role="status"
         >
           <v-progress-circular
             indeterminate
@@ -223,7 +224,7 @@
         </span>
       </template>
       <div
-        v-if="homeCardsOn && foundCards.length"
+        v-if="homeCardsOn && variant === 'card' && foundCards.length"
         :class="gridClass"
       >
         <home-card
@@ -233,9 +234,24 @@
           @action="$emit('card-action', tile, $event)"
         />
       </div>
+      <div
+        v-if="lockedTiles.length"
+        class="printers__grid printers__grid--card"
+      >
+        <locked-printer-card
+          v-for="tile in lockedTiles"
+          :key="tile.key"
+          :name="tile.name"
+          :printer-key="tile.key"
+          :asked="requests[tile.entry.endpointId ?? ''] === 'asked'"
+          :busy="requests[tile.entry.endpointId ?? ''] === 'sending'"
+          @ask="$emit('request-access', tile)"
+        />
+      </div>
       <found-list
         v-if="foundRows.length"
         :tiles="foundRows"
+        :cards="homeCardsOn && variant === 'card'"
         :actions-for="foundActionsFor"
         :busy-key="openingKey"
         :steps-for="connectSteps"
@@ -285,7 +301,7 @@
       data-tid="offline"
     >
       <div
-        v-if="homeCardsOn"
+        v-if="homeCardsOn && variant === 'card'"
         :class="gridClass"
       >
         <home-card
@@ -345,6 +361,7 @@ import OfflineList from './OfflineList.vue'
     FoundList,
     OtherPrinters,
     OfflineList,
+    LockedPrinterCard: () => import('@/components/share/LockedPrinterCard.vue'),
     HomeCard: () => import('./HomeCard.vue')
   }
 })
@@ -520,10 +537,19 @@ export default class PrinterTileGrid extends Vue {
     return this.homeGrid && !this.isPick
   }
 
+  @Prop({ type: Object, default: () => ({}) })
+  readonly requests!: Record<string, string>
+
+  get lockedTiles () {
+    return this.isPick ? [] : this.foundShown.filter(tile => tile.entry.beside?.access === 'locked')
+  }
+
   get foundRows (): PrinterTile[] {
     // Bluetooth setup and pairing still use the found list's actions and progress.
-    if (!this.homeCardsOn) return this.foundShown
-    const cards = new Set(this.foundCards.map(tile => tile.key))
+    const cards = new Set(this.lockedTiles.map(tile => tile.key))
+    if (this.homeCardsOn && this.variant === 'card') {
+      for (const tile of this.foundCards) cards.add(tile.key)
+    }
     return this.foundShown.filter(tile => !cards.has(tile.key))
   }
 

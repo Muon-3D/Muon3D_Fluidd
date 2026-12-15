@@ -65,7 +65,7 @@ describe('the locked printer card (frame 2.15d, KAN-9365)', () => {
     expect(w.find('[data-tid="locked-chip"]').text()).toContain('Locked by its owner')
     expect(w.text()).toContain('The owner of this printer has to share it with you.')
     expect(w.findAll('button')).toHaveLength(1)
-    expect(w.find('[data-tid="locked-ask"]').text()).toBe('Ask for access')
+    expect(w.find('[data-tid="locked-ask"]').text()).toBe('Ask for permission')
     expect(w.text()).not.toMatch(/°|%|Nozzle|Plate/)
   })
 

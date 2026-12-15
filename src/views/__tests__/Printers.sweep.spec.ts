@@ -4,6 +4,7 @@ import VueRouter from 'vue-router'
 import store from '@/store'
 
 const discovery = vi.hoisted(() => ({
+  abortSweep: vi.fn(),
   discoverPrinters: vi.fn(async () => {}),
   refreshCloudNearby: vi.fn(async () => {}),
   refreshKnownPrinters: vi.fn(async () => {}),
@@ -52,6 +53,7 @@ describe('the Printers page on its first load', () => {
     // The console was asked already: once a mount, not twice (Codex on #79).
     expect(discovery.discoverPrinters).toHaveBeenCalledWith(false, { nearby: false })
     wrapper.destroy()
+    expect(discovery.abortSweep).toHaveBeenCalledOnce()
   })
 
   it('re-reads the known printers every 15 s while open, and stops when the page is left (KAN-9445)', () => {

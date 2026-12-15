@@ -1,20 +1,22 @@
 <template>
   <div
     v-if="!isPick"
-    class="rows"
+    :class="cards ? 'printers__grid printers__grid--card' : 'rows'"
     data-tid="found-list"
   >
     <div
       v-for="tile in tiles"
       :key="tile.key"
-      class="row"
+      :class="cards ? 'nearby-card' : 'row'"
       :data-tid="`found-${tile.key}`"
     >
+      <printer-still v-if="cards" />
       <span
+        v-else
         class="row__icon"
         :class="{ 'row__icon--accent': tile.state === 'new' }"
       >
-        <frame-icon name="wifi" />
+        <frame-icon :name="tile.entry.nearby && !tile.entry.host ? 'bt' : 'wifi'" />
       </span>
       <div class="row__text">
         <span class="row__title">{{ tile.name }}</span>
@@ -216,6 +218,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
 import type { PrinterTile } from '@/services/printers-page/model'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
+import PrinterStill from './PrinterStill.vue'
 import TonePill from './TonePill.vue'
 
 /**
@@ -223,7 +226,7 @@ import TonePill from './TonePill.vue'
  * the one thing to do with it on the row (Open, Set it up, What is this?),
  * and the rest beside it. The page hides the whole list when nothing is found.
  */
-@Component({ components: { TonePill } })
+@Component({ components: { TonePill, PrinterStill } })
 export default class FoundList extends Vue {
   @Prop({ type: Array, required: true })
   readonly tiles!: PrinterTile[]
@@ -253,6 +256,8 @@ export default class FoundList extends Vue {
 
   @Prop({ type: Function, default: null })
   readonly warningFor!: ((tile: PrinterTile) => string | null) | null
+
+  @Prop({ type: Boolean }) readonly cards!: boolean
 
   get isPick (): boolean {
     return this.mode === 'pick'
@@ -332,6 +337,20 @@ export default class FoundList extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  .nearby-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 8px 8px 16px;
+    background: var(--m3d-surface);
+    border-radius: var(--m3d-radius-md);
+
+    .row__text { display: grid; gap: 4px; padding: 0 8px; }
+    .row__title { font-weight: 600; }
+    .row__sub { color: var(--m3d-text-muted); }
+  }
+
   .row__pick {
     display: flex;
     flex: 1 1 0;
@@ -353,7 +372,21 @@ export default class FoundList extends Vue {
   }
 
   .row--disabled {
-    .row__pick {
+    .nearby-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 8px 8px 16px;
+    background: var(--m3d-surface);
+    border-radius: var(--m3d-radius-md);
+
+    .row__text { display: grid; gap: 4px; padding: 0 8px; }
+    .row__title { font-weight: 600; }
+    .row__sub { color: var(--m3d-text-muted); }
+  }
+
+  .row__pick {
       cursor: default;
     }
 

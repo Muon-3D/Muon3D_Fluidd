@@ -512,6 +512,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   }
 
   foundActions (e: DirectoryEntry): CardAction[] {
+    if (e.beside?.access === 'locked') return []
     const actions: CardAction[] = []
     if (e.row?.action === 'open') actions.push({ id: 'connect', label: 'Connect', icon: '$lan', disabled: !e.host })
     if (e.row?.canLink) actions.push({ id: 'link', label: 'Link to my account', icon: '$linkPrinter' })

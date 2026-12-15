@@ -171,7 +171,7 @@ test('the sheet searches the network again: the console is asked again, and it s
 test('a printer found on this network is a row with Add, and the section is hidden when nothing is found', async ({ page }) => {
   await openPrinters(page)
   await expect(page.getByTestId('found')).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: 'Other printers on your network' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Nearby, not saved' })).toHaveCount(0)
 })
 
 test('found on this network: one row with its address', async ({ page }) => {
@@ -179,7 +179,7 @@ test('found on this network: one row with its address', async ({ page }) => {
   await openPrinters(page)
   await page.getByTestId('view-list').click()
   const found = page.getByTestId('found')
-  await expect(found.getByRole('heading', { name: 'Other printers on your network' })).toBeVisible()
+  await expect(found.getByRole('heading', { name: 'Nearby, not saved' })).toBeVisible()
   await expect(found).toContainText('Hazel')
   await expect(found).toContainText(FOUND_HOST)
   await expect(page.getByTestId('printers-summary')).toContainText('1 found on this network')
