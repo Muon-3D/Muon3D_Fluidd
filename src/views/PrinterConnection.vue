@@ -1,16 +1,41 @@
 <template>
-  <printer-connection-page
-    :name="source ? source.name : 'this printer'"
-    :facts="source ? source.facts : null"
-    :shared-by="source ? source.sharedBy : undefined"
-    :settings-to="settingsTo"
-    @action="onAction"
-    @prefer="onPrefer"
-  />
+  <div>
+    <printer-connection-page
+      :name="source ? source.name : 'this printer'"
+      :facts="source ? source.facts : null"
+      :shared-by="source ? source.sharedBy : undefined"
+      :settings-to="settingsTo"
+      @action="routeAction"
+      @prefer="onPrefer"
+    />
+    <p
+      v-if="notice || routeProblem"
+      role="status"
+    >
+      {{ notice || routeProblem?.line }}
+    </p>
+    <cloud-account-dialog
+      v-if="accountDialog"
+      v-model="accountDialog"
+      @signed-in="onSignedIn"
+    />
+    <link-printer-dialog
+      v-if="linkDialog"
+      v-model="linkDialog"
+      :initial-printer-id="linkPrinterId"
+      :initial-host="linkHost"
+    />
+  </div>
 </template>
 
 <script lang="ts">
-import { Component, Vue } from 'vue-property-decorator'
+import { Component, Mixins, Watch } from 'vue-property-decorator'
+import PrinterEntriesMixin from '@/mixins/printer-entries'
+import { connectedEndpointId } from '@/services/people-access/identity'
+import { isActiveSlug } from '@/services/printer-pages'
+import { buildConnectionFacts } from '@/services/muon-cloud/connection-facts'
+import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
+import LinkPrinterDialog from '@/components/muon-cloud/LinkPrinterDialog.vue'
 import PrinterConnectionPage from '@/components/connection/PrinterConnectionPage.vue'
 import { connectionSourceFor, type ConnectionSource } from '@/components/connection/connection-source'
 import type { ConnMode, ConnRoute, RowActionKind } from '@/components/connection/connection-rows'
@@ -20,21 +45,61 @@ import type { ConnMode, ConnRoute, RowActionKind } from '@/components/connection
  * like the other printer pages. A thin route view: it asks the connection
  * source for the printer's facts and hands them to the page.
  */
-@Component({ components: { PrinterConnectionPage } })
-export default class PrinterConnection extends Vue {
+@Component({ components: { PrinterConnectionPage, CloudAccountDialog, LinkPrinterDialog } })
+export default class PrinterConnection extends Mixins(PrinterEntriesMixin) {
   get slug (): string {
     return String(this.$route.params.printer ?? '')
   }
 
+  reportedId: string | null = null
+  private readSeq = 0
+
+  @Watch('slug')
+  @Watch('$store.state.config.apiUrl')
+  async readIdentity () {
+    const seq = ++this.readSeq
+    this.reportedId = null
+    if (!this.$store || !this.localLive || !isActiveSlug(this.slug)) return
+    const id = await connectedEndpointId()
+    if (seq === this.readSeq) this.reportedId = id
+  }
+
+  mounted () {
+    this.readIdentity()
+  }
+
   get source (): ConnectionSource | null {
-    return connectionSourceFor(this.slug)
+    const provided = connectionSourceFor(this.slug)
+    if (provided || !this.$store || !isActiveSlug(this.slug)) return provided
+    const { cloud, local, found } = this.directory
+    const active = [...cloud, ...local, ...found].find(e => e.active)
+    if (!active) return null
+    if (active.active === 'local' && active.endpointId && this.reportedId && active.endpointId.toLowerCase() !== this.reportedId) return null
+    const entry = active.active === 'local' && this.reportedId ? { ...active, endpointId: this.reportedId } : active
+    const facts = buildConnectionFacts(entry, { signedIn: !!this.account, attempt: this.openingRoute ?? undefined })
+    const identified = !!(entry.endpointId || entry.cloud?.id)
+    return {
+      name: entry.name,
+      facts: {
+        ...facts,
+        linkedElsewhere: entry.linkedTo === 'other',
+        canPair: identified,
+        canPrefer: identified,
+        bleScan: this.pairingCardKey === entry.key ? { state: 'pairing' } : facts.bleScan
+      },
+      onAction: (route, kind) => {
+        if (kind === 'sign-in') this.accountDialog = true
+        else this.onAction(entry, kind === 'link' ? 'link' : kind === 'pair' ? 'pair-ble-once' : `connect-${route}-once`)
+      },
+      onPrefer: mode => this.preferCardRoute(entry, mode)
+    }
   }
 
   get settingsTo (): string {
     return `/${this.slug}/settings`
   }
 
-  onAction ({ route, kind }: { route: ConnRoute, kind: RowActionKind }) {
+  routeAction ({ route, kind }: { route: ConnRoute, kind: RowActionKind }) {
     this.source?.onAction?.(route, kind)
   }
 
