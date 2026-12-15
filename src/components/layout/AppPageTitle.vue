@@ -549,6 +549,7 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
     display: inline-flex;
     align-items: center;
     // Keep the Overview header the same height as a line of subtitle text.
+    min-height: 24px;
     min-height: 1lh;
     min-width: 24px;
     // The route is still useful when the stale printer page disables its controls.

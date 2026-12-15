@@ -68,6 +68,13 @@ test.describe('on a computer', () => {
     await expect(page.locator('.printer-switch__menu:visible')).toHaveCount(0, { timeout: 5000 })
   })
 
+  test('a frame dialog uses the slow step for opacity and scale', async ({ page, open }) => {
+    await open('/')
+    await page.evaluate(() => document.documentElement.removeAttribute('data-m3d-style'))
+    await page.getByTestId('command-bar-open').first().click()
+    await expect(page.locator('.command-bar__dialog')).toHaveCSS('transition-duration', '0.34s, 0.34s')
+  })
+
   test('a dialog arrives from just under full size on a gentle spring, not from half size', async ({ page, open }, info) => {
     await open('/')
     const search = page.getByTestId('command-bar-open').first()
