@@ -110,8 +110,8 @@ test('Settings shows what changed while the printer was out of reach', async ({ 
 test('All printers shows what changed while the printer was out of reach', async ({ page }) => {
   const printer = await usePrinter(page, IDLE, { ticks: false })
   await page.goto('/')
-  await expect(page.getByTestId('page-title')).toHaveText('All printers', { timeout: 60_000 })
-  await expect(page.getByTestId('printers-summary')).toContainText('1 ready')
+  const group = page.getByTestId('group-ungrouped')
+  await expect(group).toContainText('Ready', { timeout: 60_000 })
   const same = await dropAndRecover(page, printer, () => {
     printer.state.status = overlay(IDLE, {
       idle_timeout: { state: 'Printing' },
@@ -119,8 +119,8 @@ test('All printers shows what changed while the printer was out of reach', async
       virtual_sdcard: { is_active: true, progress: 0.4, file_path: 'recovered.gcode' }
     })
   })
-  await expect(page.getByTestId('printers-summary')).toContainText('1 printing')
-  await expect(page.getByTestId('printing-now')).toContainText('Boxwood')
+  await expect(group).toContainText('Printing')
+  await expect(group).toContainText('Boxwood')
   await expect(page.getByRole('alert')).toHaveCount(0)
   await same()
 })

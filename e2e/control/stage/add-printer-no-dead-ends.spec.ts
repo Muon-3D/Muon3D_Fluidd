@@ -7,6 +7,7 @@
  * Nothing here touches a real printer: every address is a made-up one whose
  * requests are routed or aborted by the test, and Web Bluetooth is a fake.
  */
+import { printerCommand } from '../printer-command'
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../../fixtures'
 
@@ -37,7 +38,7 @@ async function withAddress (page: Page, answer: 'down' | 'not-a-printer' | 'muon
 
 async function openAddressDialog (page: Page) {
   await openPrinters(page)
-  await page.getByTestId('add-printer').click()
+  await printerCommand(page, 'Add a printer')
   await page.getByTestId('add-printer-sheet').getByTestId('enter-address').click()
   await expect(page.getByTestId('add-printer-dialog')).toBeVisible()
 }
@@ -140,7 +141,7 @@ test.describe('Bluetooth and network search in the Add sheet', () => {
   test('Bluetooth off: the row is there with a Turn on Bluetooth search button that asks the browser', async ({ page }) => {
     await withBluetooth(page, { radio: false })
     await openPrinters(page)
-    await page.getByTestId('add-printer').click()
+    await printerCommand(page, 'Add a printer')
     const sheet = page.getByTestId('add-printer-sheet')
     await expect(sheet.getByTestId('bluetooth-row')).toBeVisible()
     await expect(sheet.getByTestId('bluetooth-off')).toContainText('Turn on Bluetooth on this device')
@@ -155,7 +156,7 @@ test.describe('Bluetooth and network search in the Add sheet', () => {
       Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: undefined })
     })
     await openPrinters(page)
-    await page.getByTestId('add-printer').click()
+    await printerCommand(page, 'Add a printer')
     const sheet = page.getByTestId('add-printer-sheet')
     await expect(sheet.getByTestId('bluetooth-row')).toBeVisible()
     await expect(sheet.getByTestId('bluetooth-unavailable')).toContainText("This browser can't use Bluetooth")
@@ -164,7 +165,7 @@ test.describe('Bluetooth and network search in the Add sheet', () => {
 
   test('the network row has a Search this network button that searches again', async ({ page }) => {
     await openPrinters(page)
-    await page.getByTestId('add-printer').click()
+    await printerCommand(page, 'Add a printer')
     const button = page.getByTestId('add-printer-sheet').getByTestId('search-again')
     await expect(button).toHaveText('Search this network')
     await expect(button).toBeVisible()

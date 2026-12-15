@@ -6,6 +6,7 @@
  *
  * Desktop 1440x900 and phone 390x844. Nothing here touches a printer.
  */
+import { printerCommand } from './printer-command'
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 
@@ -28,13 +29,15 @@ test('an insecure page says it needs a secure page and links control.muon3d.com 
     Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false })
   })
   await openPrinters(page)
+  await page.getByTestId('bluetooth-help').click()
   const line = page.getByTestId('bluetooth-needs-chrome')
   await expect(line).toContainText('Bluetooth needs a secure page. Open control.muon3d.com to connect over Bluetooth.')
   await expect(line).not.toContainText('Chrome or Edge')
   const link = line.getByTestId('bluetooth-secure-link')
   await expect(link).toHaveAttribute('href', 'https://control.muon3d.com/')
   await expect(link).toHaveAttribute('target', '_self')
-  await page.getByTestId('add-printer').click()
+  await page.keyboard.press('Escape')
+  await printerCommand(page, 'Add a printer')
   await expect(page.getByTestId('add-printer-sheet').getByTestId('bluetooth-unavailable')).toContainText('Bluetooth needs a secure page')
 })
 
@@ -45,6 +48,7 @@ test('an iPhone browser says iPhone and iPad browsers cannot use Bluetooth, even
     Object.defineProperty(navigator, 'platform', { configurable: true, value: 'iPhone' })
   }, IPHONE_CHROME)
   await openPrinters(page)
+  await page.getByTestId('bluetooth-help').click()
   const line = page.getByTestId('bluetooth-needs-chrome')
   await expect(line).toContainText("iPhone and iPad browsers can't use Bluetooth. Use the Muon app, or join the printer's hotspot.")
   await expect(line).not.toContainText('Chrome or Edge')
@@ -58,6 +62,7 @@ test('an iPad that claims to be a Mac gets the iPhone and iPad line too', async 
     Object.defineProperty(navigator, 'maxTouchPoints', { configurable: true, value: 5 })
   })
   await openPrinters(page)
+  await page.getByTestId('bluetooth-help').click()
   await expect(page.getByTestId('bluetooth-needs-chrome')).toContainText("iPhone and iPad browsers can't use Bluetooth")
 })
 

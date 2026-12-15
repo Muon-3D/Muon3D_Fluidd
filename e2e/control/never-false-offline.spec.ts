@@ -1,3 +1,4 @@
+import { printerCommand } from './printer-command'
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
@@ -57,7 +58,7 @@ async function lookNearby (page: Page) {
   if (await page.getByRole('button', { name: 'Look nearby', exact: true }).isVisible()) {
     await page.getByRole('button', { name: 'Look nearby', exact: true }).click()
   } else {
-    await page.getByTestId('add-printer').click()
+    await printerCommand(page, 'Add a printer')
     await page.getByTestId('add-printer-sheet').getByTestId('look-nearby').click()
   }
 }

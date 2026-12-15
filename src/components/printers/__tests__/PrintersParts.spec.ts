@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { mount, shallowMount } from '@vue/test-utils'
+import { shallowMount } from '@vue/test-utils'
 import PrintersHeader from '../PrintersHeader.vue'
 import PrintersSection from '../PrintersSection.vue'
 import FoundList from '../FoundList.vue'
 import PrintersWelcome from '../PrintersWelcome.vue'
 import AddPrinterSheet from '../AddPrinterSheet.vue'
 import OfflineList from '../OfflineList.vue'
-import PrintingNowCard from '../PrintingNowCard.vue'
 
 const found = (over: Record<string, unknown> = {}) => ({
   key: 'found:hazel',
@@ -20,32 +19,22 @@ const found = (over: Record<string, unknown> = {}) => ({
 }) as never
 
 describe('the page header', () => {
-  it('shows Connect over Bluetooth only where Web Bluetooth exists, else one quiet line (KAN-2470)', async () => {
+  it('shows Connect over Bluetooth only where Web Bluetooth exists, else a help menu (KAN-2470)', async () => {
     const yes = shallowMount(PrintersHeader, { propsData: { bluetoothSearch: true } })
     expect(yes.find('[data-tid="connect-bluetooth"]').text()).toBe('$bluetooth')
     await yes.find('[data-tid="connect-bluetooth"]').trigger('click')
     expect(yes.emitted('connect-bluetooth')).toHaveLength(1)
     expect(yes.find('[data-tid="bluetooth-needs-chrome"]').exists()).toBe(false)
-    const no = mount(PrintersHeader, { propsData: { bluetoothSearch: false } })
+    const no = shallowMount(PrintersHeader, { propsData: { bluetoothSearch: false } })
     expect(no.find('[data-tid="connect-bluetooth"]').exists()).toBe(false)
-    expect(no.find('[data-tid="bluetooth-needs-chrome"]').text()).toMatch(/can't use Bluetooth/)
+    const local = shallowMount(PrintersHeader, { propsData: { printerServed: true } })
+    await local.find('[data-tid="add-printer"]').trigger('click')
+    expect(local.emitted('add')).toHaveLength(1)
   })
 
-  it('has one primary button, and says Add when it is pressed', async () => {
-    const w = shallowMount(PrintersHeader, { propsData: { summary: '7 printers', showSearch: true, showView: true } })
-    expect(w.find('h1').text()).toBe('All printers')
-    expect(w.find('[data-tid="printers-summary"]').text()).toBe('7 printers')
-    expect(w.findAll('.btn--primary')).toHaveLength(1)
-    await w.find('[data-tid="add-printer"]').trigger('click')
-    expect(w.emitted('add')).toHaveLength(1)
-  })
-
-  it('sends what is typed in search, and the view that is picked', async () => {
-    const w = shallowMount(PrintersHeader, { propsData: { showSearch: true, showView: true } })
-    const input = w.find('input')
-    ;(input.element as HTMLInputElement).value = 'elm'
-    await input.trigger('input')
-    expect(w.emitted('update:search')![0]).toEqual(['elm'])
+  it('keeps view selection without duplicate search or add controls', async () => {
+    const w = shallowMount(PrintersHeader, { propsData: { showView: true } })
+    expect(w.find('h1, input, .btn').exists()).toBe(false)
     await w.find('[data-tid="view-list"]').trigger('click')
     expect(w.emitted('update:view')![0]).toEqual(['list'])
   })
@@ -137,26 +126,10 @@ describe('the offline row', () => {
   })
 })
 
-describe('the printing card', () => {
-  const printing = (label: string, state = 'printing') => ({ key: 'a', name: 'Boxwood', state, tone: 'run', label, detail: 'bracket', remote: false, groupName: null, job: { file: 'bracket.gcode', progress: 44, secondsLeft: 600 } }) as never
-  const mountCard = (propsData: Record<string, unknown>) => shallowMount(PrintingNowCard, { propsData, stubs: { 'v-icon': true, 'frame-icon': true } })
-
-  it('reads its pill from the label: Paused for a paused print, Printing when the label is the percent', () => {
-    expect(mountCard({ tile: printing('Paused', 'paused'), variant: 'card' }).findComponent({ name: 'TonePill' }).text()).toBe('Paused')
-    expect(mountCard({ tile: printing('44%'), variant: 'card' }).findComponent({ name: 'TonePill' }).text()).toBe('Printing')
-  })
-
-  it('waits while a control is busy, so a second click is not sent', () => {
-    const w = mountCard({ tile: printing('44%'), variant: 'card', controllable: true, busy: true })
-    expect(w.find('[data-tid="printing-now-pause"]').attributes('disabled')).toBeDefined()
-    expect(w.find('[data-tid="printing-now-stop"]').attributes('disabled')).toBeDefined()
-  })
-})
-
 describe('the empty state', () => {
   it('names what is missing, and asks to search again, add by address and sign in', async () => {
     const w = shallowMount(PrintersWelcome, { propsData: { bluetoothSearch: true }, stubs: { 'v-progress-circular': true } })
-    expect(w.find('h1').text()).toBe('No printers yet')
+    expect(w.find('h1').text()).toBe('Your first print hangs from here.')
     await w.find('[data-tid="search-again"]').trigger('click')
     await w.find('[data-tid="enter-address"]').trigger('click')
     await w.find('[data-tid="sign-in"]').trigger('click')
