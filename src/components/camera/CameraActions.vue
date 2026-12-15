@@ -29,6 +29,7 @@
       Timelapse
     </router-link>
     <v-menu
+      v-if="!isMobileViewport || access === 'owner'"
       offset-y
       left
     >
@@ -59,6 +60,7 @@
           </v-list-item-title>
         </v-list-item>
         <v-list-item
+          v-if="access === 'owner'"
           :to="settingsTo"
           data-tid="camera-more-settings"
         >
@@ -71,6 +73,7 @@
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
+import { cameraAccess } from '@/services/camera/access'
 import BrowserMixin from '@/mixins/browser'
 import { EventBus } from '@/eventBus'
 import { activeSlug } from '@/services/printer-pages'
@@ -96,6 +99,8 @@ export default class CameraActions extends Mixins(BrowserMixin) {
   get timelapseTo (): string {
     return scopedPath('/timelapse', activeSlug())
   }
+
+  get access () { return cameraAccess(this.$store) }
 
   get settingsTo (): string {
     return `${scopedPath('/settings', activeSlug())}#camera`

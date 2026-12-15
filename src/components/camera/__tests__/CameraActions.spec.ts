@@ -3,12 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import CameraActions from '../CameraActions.vue'
 import { EventBus } from '@/eventBus'
 
-function mountActions (cameras: unknown[], timelapse = false, phone = false) {
+function mountActions (cameras: unknown[], timelapse = false, phone = false, access: 'checking' | 'locked' | 'owner' = 'owner') {
   return shallowMount(CameraActions, {
     mocks: {
       $vuetify: { breakpoint: { mobile: false } },
       $store: {
         getters: {
+          'server/isMuonPrinter': access === 'checking' ? null : true,
+          'protection/isLocked': access === 'locked',
           'webcams/getEnabledWebcams': cameras,
           'server/componentSupport': (name: string) => name === 'timelapse' && timelapse
         }
@@ -28,6 +30,10 @@ function mountActions (cameras: unknown[], timelapse = false, phone = false) {
 
 describe('Camera header actions', () => {
   afterEach(() => { vi.restoreAllMocks() })
+
+  it.each(['checking', 'locked'] as const)('hides settings while access is %s', access => {
+    expect(mountActions([{ uid: 'front' }], false, false, access).find('[data-tid="camera-more-settings"]').exists()).toBe(false)
+  })
 
   it('shows nothing when the printer has no camera', () => {
     expect(mountActions([]).find('.camera-actions').exists()).toBe(false)

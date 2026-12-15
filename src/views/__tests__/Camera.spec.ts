@@ -30,6 +30,7 @@ function mountCamera (cameras: WebcamConfig[], cameraId = cameras[0]?.uid, phone
       $store: {
         getters: {
           'webcams/getEnabledWebcams': cameras,
+          'server/isMuonPrinter': true,
           'server/componentSupport': () => false,
           'config/getDisplayName': 'M1'
         },
