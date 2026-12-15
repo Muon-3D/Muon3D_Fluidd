@@ -1,3 +1,5 @@
+import { Globals } from '@/globals'
+
 export interface PrinterNameParts {
   /** The name people use: Boxwood, Workshop One. */
   name: string;
@@ -27,4 +29,10 @@ export function printerNameParts (raw: string): PrinterNameParts {
   const m = MUON_NAME.exec(text) ?? SLUG_NAME.exec(text)
   if (!m) return { name: text, suffix: null }
   return { name: titleWords(m[1]), suffix: m[2].toUpperCase() }
+}
+
+/** Keep the tab, heading and printer switch in sync even without a reply. */
+export function shownPrinterName (displayName: string, slug?: string): string {
+  const name = displayName.trim()
+  return printerNameParts(name && name !== Globals.PRODUCT_NAME ? name : slug || name).name
 }

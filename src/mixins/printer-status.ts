@@ -4,7 +4,7 @@ import { pageOfRoute } from '@/router/printerPagePaths'
 import { printerStatusWord } from '@/util/printer-status-word'
 import { startup } from '@/services/startup/heard'
 import { Globals } from '@/globals'
-import { printerNameParts } from '@/util/printer-name'
+import { shownPrinterName } from '@/util/printer-name'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { hasReachableRoute } from '@/services/muon-cloud/directory'
@@ -82,9 +82,7 @@ export default class PrinterStatusMixin extends Mixins(StateMixin) {
    * address in Control (/boxwood-367a/ is Boxwood), which came from its name.
    */
   get shownName (): string {
-    if (this.nameKnown) return printerNameParts(this.displayName).name
-    const slug = this.$route?.params?.printer
-    return slug ? printerNameParts(slug).name : this.displayName
+    return shownPrinterName(this.displayName, this.$route?.params?.printer)
   }
 
   get printerReachable (): boolean {
