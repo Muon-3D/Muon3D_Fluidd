@@ -362,11 +362,15 @@ export function buildAccurateAccessories (root: THREE.Object3D, cargo: THREE.Obj
     const headScene = root.worldToLocal(restWorld.clone())
     let guardFailed = false
     const accept = (box: THREE.Box3) => {
-      const ok = box.distanceToPoint(headScene) <= CONNECTOR_GUARD_MM
+      // A renumbered carriage mesh can include the joint and still span the entire head.
+      const size = box.getSize(new THREE.Vector3())
+      const ok = box.distanceToPoint(headScene) <= CONNECTOR_GUARD_MM && Math.max(size.x, size.y, size.z) <= 60
       if (!ok) guardFailed = true
       return ok
     }
     const connector = sleeve?.isMesh ? splitConnector(root, sleeve, { accept, cap: true }) : null
+    const cap = connector && root.getObjectByName(SOCKET_CAP_NODE)
+    if (cap) cap.visible = false
     if (!connector) missing.push(ACCURATE_CONNECTOR_MESH)
     if (guardFailed) console.warn(`m1-3d: ${ACCURATE_CONNECTOR_MESH} cut piece is not at ${ACCURATE_ACCESSORY_NODES.hoseHead}; the tube connector stays on the toolhead`)
     const backing = root.getObjectByName(ACCURATE_CONNECTOR_BACKING) as THREE.Mesh | undefined
@@ -405,6 +409,7 @@ export function buildAccurateAccessories (root: THREE.Object3D, cargo: THREE.Obj
       hoseHead.position.copy(head.worldToLocal(end))
       // The connector goes where the hose's end goes: the same shift, in the carriage's own frame.
       const still = pull === 0 && away <= 0
+      if (cap) cap.visible = !still
       for (const part of parts) {
         const home = part === connector ? sleeve! : backing!
         if (still) part.position.copy(home.position)

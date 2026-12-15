@@ -116,7 +116,19 @@ test('Control served by the printer asks its own origin for the screen first', a
     asked.push(route.request().url())
     return route.fulfill({ status: 200, contentType: 'text/html', headers: { 'access-control-allow-origin': '*' }, body: STUB })
   })
-  await open('/')
+  // Withhold the live scene until the first usable frame, even on a fast machine.
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/m1/M1Live.vue*', async route => {
+    await held
+    await route.continue()
+  })
+  try {
+    await open('/')
+    await expect(page.getByTestId('overview-stage').locator('.printer-stage img')).toBeVisible()
+  } finally {
+    release()
+  }
   await expect(page.getByTestId('m1-live')).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
   await openScreen(page)
   await expect(page.getByTestId('m1-screen-frame')).toBeAttached()
