@@ -495,8 +495,6 @@ app:
       video: IP Câmera
       iframe: Página HTTP
     label:
-      all_off: Tudo Desligado
-      all_on: Tudo Ligado
       camera_flip_x: Girar horizontal
       camera_flip_y: Girar vertical
       camera_stream_type: Tipo do stream

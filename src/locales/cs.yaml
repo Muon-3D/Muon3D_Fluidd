@@ -353,8 +353,6 @@ app:
       mjpegstream: MJPEG Stream
       video: IP Camera
     label:
-      all_off: Vše vypnout
-      all_on: Vše zapnout
       camera_flip_x: Překlopit horizontálně
       camera_flip_y: Překlopit vertikálně
       camera_stream_type: Typ streamu

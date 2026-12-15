@@ -579,8 +579,6 @@ app:
       180: 180°
       270: 270°
     label:
-      all_off: Alle aus
-      all_on: Alle an
       aspect_ratio: Seitenverhältnis
       aspect_ratio_format: '[Breite : Höhe]'
       auto_edit_extensions: Erweiterungen, die automatisch im Bearbeitungsmodus geöffnet

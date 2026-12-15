@@ -454,8 +454,6 @@ app:
       mjpegstream: MJPEG Stream
       video: Cámara IP
     label:
-      all_off: Apagar todo
-      all_on: Encender todo
       axes: Ejes
       camera_flip_x: Voltear horizontalmente
       camera_flip_y: Voltear verticalmente

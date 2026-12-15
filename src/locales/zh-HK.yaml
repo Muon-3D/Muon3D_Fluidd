@@ -472,8 +472,6 @@ app:
       '270': 270度
       none: 不旋轉
     label:
-      all_off: 全部禁用
-      all_on: 全部啟用
       aspect_ratio: 縱橫比
       aspect_ratio_format: '[寬度：高度]'
       auto_edit_extensions: 自動進入編輯模式的文件類型

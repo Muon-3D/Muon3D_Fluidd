@@ -517,8 +517,6 @@ app:
       '270': 270°
       none: Geen
     label:
-      all_off: Alles af
-      all_on: Alles aan
       aspect_ratio: Beeldverhouding
       aspect_ratio_format: '[wydte : hoogte]'
       auto_edit_extensions: Lêer-tipes om outomaties oop te maak

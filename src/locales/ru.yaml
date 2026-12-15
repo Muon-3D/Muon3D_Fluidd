@@ -578,8 +578,6 @@ app:
       '270': 270°
       none: Нет
     label:
-      all_off: Выкл. всё
-      all_on: Вкл. всё
       aspect_ratio: Соотношение сторон
       aspect_ratio_format: '[ширина : высота]'
       auto_edit_extensions: Автооткрытие файлов с заданным расширением в режиме редактирования
