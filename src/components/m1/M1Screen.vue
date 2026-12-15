@@ -225,18 +225,32 @@ export default class M1Screen extends Mixins(ControlMixin) {
 
   readonly knobWheel = new KnobWheel()
 
-  /** A scroll on the strip or the stage around the screen turns the model's knob (the picture only); the embedded screen's own scroll is its own. */
   onWheel (e: WheelEvent) {
-    if (!this.ring) return
     e.preventDefault()
     const detents = this.knobWheel.turn(e.deltaY, e.deltaMode)
-    if (detents) this.$emit('turn', detents)
+    if (detents) this.turn(detents)
+  }
+
+  turn (steps: number) {
+    this.$emit('turn', steps)
+    bridges.get(this)?.turn(steps)
+  }
+
+  private resize?: ResizeObserver
+
+  @Watch('viewer')
+  align () {
+    this.ring = this.viewer?.screenCircle() ?? null
+    this.flight = this.flyFrom()
   }
 
   async mounted () {
     document.addEventListener('keydown', this.onKey)
-    this.ring = this.viewer?.screenCircle() ?? null
-    this.flight = this.flyFrom()
+    this.align()
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resize = new ResizeObserver(() => this.align())
+      this.resize.observe(this.$el)
+    }
     // The next frame, so the zoom starts from the screen on the model.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (this.phase === 'in') this.phase = 'open'
@@ -363,6 +377,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
   }
 
   beforeDestroy () {
+    this.resize?.disconnect()
     clearTimeout(this.helloTimer)
     clearTimeout(this.flyTimer)
     document.removeEventListener('keydown', this.onKey)
@@ -465,6 +480,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
   rpcRefusal (method: string, params?: Record<string, unknown>): string {
     switch (method) {
       case 'printer.emergency_stop':
+        if (this.mayStop === false) return 'Emergency stop is unavailable on this connection.'
         return this.authenticated && this.socketConnected && this.klippyReady ? '' : this.controlLock || this.notReadyReason
       case 'printer.gcode.script':
         if (!this.controlReady) return this.controlLock
