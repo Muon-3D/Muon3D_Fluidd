@@ -42,9 +42,10 @@
         :disabled="bluetoothOff"
         @click="$emit('connect-bluetooth')"
       >
-        <v-icon small>
-          $bluetooth
-        </v-icon>
+        <frame-icon
+          name="bluetooth"
+          small
+        />
       </button>
       <button
         type="button"

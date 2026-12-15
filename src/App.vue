@@ -186,6 +186,7 @@ import { printerNameParts } from '@/util/printer-name'
 import { connectionView, type ConnectionView } from '@/services/connection/view'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
+import { accountAppearance } from '@/services/settings/account-appearance'
 import { accountQuickKey } from '@/services/console/settings'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { activationState, activateCloudPrinter } from '@/services/muon-cloud/activate'
@@ -331,6 +332,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   @Watch('personalKey', { immediate: true })
   onPersonalKey (key: string | null) {
+    accountAppearance.switchTo(key ? cloudState.account?.id ?? null : null, () => this.$store.dispatch('config/applyAppearance'))
     this.$store.dispatch('config/applyPersonal', key)
   }
 
