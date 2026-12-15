@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clientIdOf, parseReturn, safeReturn } from '../return'
+import { clientIdOf, isStepUp, parseReturn, safeReturn } from '../return'
 
 describe('sign-in return', () => {
   const target = '/authorize?client_id=fluidd&state=abc'
@@ -28,6 +28,13 @@ describe('sign-in return', () => {
     expect(clientIdOf({ client: 'fluidd' })).toBe('fluidd')
     expect(safeReturn(target, null)).toBe('/account')
     expect(safeReturn(target, 'fluidd')).toBe(target)
+  })
+
+  it('skips optional enrollment during fresh authentication', () => {
+    expect(isStepUp({ return: target })).toBe(false)
+    expect(isStepUp({ flow: 'test' })).toBe(true)
+    expect(isStepUp({ return: target + '&max_age=0' })).toBe(true)
+    expect(isStepUp({ return: target + '&prompt=consent+login' })).toBe(true)
   })
 
   it('missing return gives /account', () => {

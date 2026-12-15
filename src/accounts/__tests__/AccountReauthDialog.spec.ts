@@ -77,6 +77,25 @@ describe('AccountReauthDialog', () => {
     w.destroy()
   })
 
+  it('ignores a passkey result after cancellation and reopening', async () => {
+    const calls = stubReauthFetch()
+    let finish!: () => void
+    vi.mocked(usePasskey).mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({}) }))
+    const w = mount(AccountReauthDialog as unknown as ComponentOptions<Vue>, {
+      propsData: { open: true, hasPassword: true, hasPasskey: true }
+    })
+    expect(w.find('form').exists()).toBe(false)
+    await w.find('[data-tid="reauth-passkey"]').trigger('click')
+    await flush()
+    await w.setProps({ open: false })
+    await w.setProps({ open: true })
+    finish()
+    await flush()
+    expect(calls).toEqual(['/v1/me/reauth/passkey/options'])
+    expect(w.emitted('submit')).toBeUndefined()
+    w.destroy()
+  })
+
   it('a password account submits the form once with its password', async () => {
     const w = mount(AccountReauthDialog as unknown as ComponentOptions<Vue>, {
       propsData: { open: true, hasPassword: true, hasPasskey: false, needsCode: true, reason: 'Confirm to continue.' }

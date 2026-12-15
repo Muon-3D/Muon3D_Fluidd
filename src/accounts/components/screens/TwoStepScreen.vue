@@ -1,5 +1,56 @@
 <template>
   <AuthScreens
+    v-if="waiting && approval"
+    key="approval"
+    initial-screen="approval"
+    :track-history="false"
+  >
+    <BackButton
+      :disabled="finished"
+      @click="cancelApproval"
+    />
+    <h1
+      ref="prompt"
+      class="auth-h1"
+      tabindex="-1"
+    >
+      Check your Muon3D app
+    </h1>
+    <InlineAlert
+      v-if="approvalError"
+      variant="danger"
+    >
+      {{ approvalError }}
+    </InlineAlert>
+    <p
+      v-else-if="finished"
+      role="status"
+    >
+      Sign-in approved.
+    </p>
+    <template v-else>
+      <p class="auth-text">
+        Choose this number in the app to approve your sign-in.
+      </p>
+      <strong class="auth-h1">{{ approval.number }}</strong>
+    </template>
+    <AuthButton
+      v-if="denied"
+      @click="cancelApproval"
+    >
+      Back to sign in
+    </AuthButton>
+    <AuthButton
+      v-else-if="!finished"
+      variant="secondary"
+      @click="fallback"
+    >
+      Use another way
+    </AuthButton>
+    <slot name="feedback" />
+  </AuthScreens>
+  <AuthScreens
+    v-else
     v-slot="{ screen, show, back }"
     initial-screen="code"
     history-key="accountsTwoStep"
@@ -99,11 +150,20 @@
     >
       {{ screen === 'code' ? 'Use a recovery code' : 'Use your authenticator app instead' }}
     </AuthButton>
+    <AuthButton
+      v-if="approval"
+      variant="link"
+      :disabled="busy || finished"
+      @click="$emit('change')"
+    >
+      Sign in with a passkey or email instead
+    </AuthButton>
   </AuthScreens>
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, inject, onBeforeUnmount, onMounted, ref, type InjectionKey, type PropType, type Ref } from 'vue'
+import { computed, defineComponent, inject, nextTick, onBeforeUnmount, onMounted, ref, type InjectionKey, type PropType, type Ref } from 'vue'
+import { checkApproval, type AppApproval } from '../../services/app-approval'
 import AccountChip from '../AccountChip.vue'
 import AuthButton from '../AuthButton.vue'
 import AuthField from '../AuthField.vue'
@@ -128,6 +188,7 @@ export default defineComponent({
   name: 'TwoStepScreen',
   components: { AccountChip, AuthButton, AuthField, AuthScreens, BackButton, CodeBoxes, Countdown, InlineAlert },
   props: {
+    approval: { type: Object as PropType<AppApproval>, default: undefined },
     mfaToken: { type: String, required: true },
     method: { type: String as PropType<SignInMethod>, required: true },
     origin: { type: String as PropType<Origin>, required: true },
@@ -160,6 +221,64 @@ export default defineComponent({
     let current = true
     let retryDeadline = 0
 
+    const waiting = ref(!!props.approval)
+    const approvalError = ref('')
+    const denied = ref(false)
+    const prompt = ref<HTMLElement>()
+    let timer: number
+    let expiry: number
+    const controller = new AbortController()
+
+    function stopApproval () {
+      controller.abort()
+      window.clearTimeout(timer)
+      window.clearTimeout(expiry)
+    }
+
+    function cancelApproval () {
+      stopApproval()
+      emit('cancel')
+    }
+
+    function fallback () {
+      if (denied.value || finished.value) return
+      stopApproval()
+      waiting.value = false
+      nextTick(() => boxes.value?.focusBox(0))
+      document.title = heading('code') + ' · MUON3D'
+    }
+
+    function expire () {
+      stopApproval()
+      approvalError.value = 'The request expired. Use another way to sign in.'
+    }
+
+    async function poll () {
+      if (!props.approval || controller.signal.aborted) return
+      if (Date.now() >= props.approval.expiresAt) return expire()
+      try {
+        const result = await checkApproval(props.mfaToken, controller.signal)
+        if (controller.signal.aborted) return
+        if (Date.now() >= props.approval.expiresAt || result === 'expired') return expire()
+        if (result === 'pending') {
+          timer = window.setTimeout(poll, 3000)
+          return
+        }
+        stopApproval()
+        if (result === 'denied') {
+          denied.value = true
+          approvalError.value = 'Sign-in denied. Start again to sign in.'
+        } else {
+          finished.value = true
+          emit('done', result)
+        }
+      } catch {
+        if (controller.signal.aborted) return
+        stopApproval()
+        approvalError.value = 'Couldn’t reach the app. Use another way to sign in.'
+      }
+    }
+
     function setScreen (next: string, direction?: 'forward' | 'back') {
       screen = next
       focusHeadingNext.value = direction === 'back'
@@ -177,7 +296,13 @@ export default defineComponent({
     }
 
     onMounted(() => {
-      document.title = heading(screen) + ' · MUON3D'
+      if (props.approval) {
+        document.title = 'Check your Muon3D app · MUON3D'
+        prompt.value?.focus()
+        expiry = window.setTimeout(expire, Math.max(0, props.approval.expiresAt - Date.now()))
+        timer = window.setTimeout(poll, 1500)
+        window.addEventListener('pagehide', stopApproval)
+      } else document.title = heading(screen) + ' · MUON3D'
       if (!signInDesktop) {
         desktop.value = window.matchMedia?.('(pointer: fine) and (min-width: 1024px)').matches ?? false
         if (desktop.value) boxes.value?.focusBox(0)
@@ -185,6 +310,8 @@ export default defineComponent({
       window.addEventListener('online', online)
     })
     onBeforeUnmount(() => {
+      stopApproval()
+      window.removeEventListener('pagehide', stopApproval)
       current = false
       window.removeEventListener('online', online)
     })
@@ -239,6 +366,12 @@ export default defineComponent({
     }
 
     return {
+      waiting,
+      approvalError,
+      denied,
+      prompt,
+      cancelApproval,
+      fallback,
       boxes,
       code,
       recovery,

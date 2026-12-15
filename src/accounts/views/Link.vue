@@ -53,12 +53,14 @@
 
     <TwoStepScreen
       v-else-if="state === 'mfa' && challenge"
+      :approval="challenge.approval"
       :mfa-token="challenge.token"
       :received-at="challenge.receivedAt"
       method="link"
       origin="link"
       :masked-email="info?.masked_email || ''"
       @back="backToSignIn"
+      @change="toSignIn"
       @cancel="state = 'card'"
       @done="signedIn"
     />
@@ -169,6 +171,7 @@
 </template>
 
 <script lang="ts">
+import { readApproval, type AppApproval } from '../services/app-approval'
 import { computed, defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue'
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
@@ -235,7 +238,7 @@ export default defineComponent({
     const cancelling = ref(false)
     const resent = ref(false)
     const limitSeconds = ref(60)
-    const challenge = ref<{ token: string, receivedAt: number } | null>(null)
+    const challenge = ref<{ approval?: AppApproval, token: string, receivedAt: number } | null>(null)
     let session: SignInSession | null = null
     let mounted = true
 
@@ -295,7 +298,7 @@ export default defineComponent({
       } catch (error) {
         if (!mounted) return
         if (error instanceof ApiProblem && error.status === 403 && typeof error.ext.mfa_token === 'string' && error.ext.mfa_token) {
-          challenge.value = { token: error.ext.mfa_token, receivedAt: Date.now() }
+          challenge.value = { approval: readApproval(error.ext.app_approval), token: error.ext.mfa_token, receivedAt: Date.now() }
           state.value = 'mfa'
         } else if (error instanceof ApiProblem && error.status === 401) {
           failure.value = 'link_unknown'

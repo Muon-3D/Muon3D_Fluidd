@@ -114,17 +114,24 @@ export function provideAccountPage (): AccountPageState {
   }
 
   async function withReauth<T> (fn: (body: ReauthBody) => Promise<T>, reason = 'Confirm it’s you to continue.'): Promise<T | undefined> {
+    if (!me.value || writesDisabled.value || reauth.value.open) return
+    const account = me.value.account.id
+    const requirePasskey = (me.value.sign_in?.passkeys ?? 0) > 0
+    const confirmed = async () => {
+      const body = await askReauth(reason)
+      if (!body || writesDisabled.value || me.value?.account.id !== account) return
+      return fn(body)
+    }
     try {
+      if (requirePasskey) return await confirmed()
       return await fn({})
     } catch (err) {
       if (isUnauthorized(err)) {
         reportFirstLoadError(err)
         return undefined
       }
-      if (!isReauthRequired(err)) throw err
-      const body = await askReauth(reason)
-      if (!body) return undefined
-      return await fn(body)
+      if (requirePasskey || !isReauthRequired(err)) throw err
+      return confirmed()
     }
   }
 

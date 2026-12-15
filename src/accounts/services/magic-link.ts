@@ -1,3 +1,4 @@
+import { readApproval, type AppApproval } from './app-approval'
 import { ApiProblem, apiFetch } from './api'
 import type { SignInSession } from './session'
 
@@ -23,7 +24,7 @@ export async function requestLink (email: string, clientId: string | null, conti
 
 export type CodeAnswer =
   | { kind: 'session', session: SignInSession }
-  | { kind: 'mfa', token: string }
+  | { kind: 'mfa', token: string, approval?: AppApproval }
 
 /** A 403 carrying an mfa_token is a normal answer here; every other failure is thrown. */
 export async function redeemCode (requestId: string, code: string): Promise<CodeAnswer> {
@@ -35,7 +36,7 @@ export async function redeemCode (requestId: string, code: string): Promise<Code
     return { kind: 'session', session }
   } catch (error) {
     if (error instanceof ApiProblem && error.status === 403 && typeof error.ext.mfa_token === 'string' && error.ext.mfa_token) {
-      return { kind: 'mfa', token: error.ext.mfa_token }
+      return { kind: 'mfa', token: error.ext.mfa_token, approval: readApproval(error.ext.app_approval) }
     }
     throw error
   }
