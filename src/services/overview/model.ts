@@ -4,7 +4,7 @@ import { colourName } from '@/services/control/model'
 export interface HeaterTile {
   temperature: number;
   target: number;
-  status: 'off' | 'heating' | 'cooling' | 'at temperature';
+  status: 'unknown' | 'off' | 'heating' | 'cooling' | 'at temperature';
   /** 0 to 1, how far it has come from cold to its target, for the bar under it. */
   progress: number;
 }
@@ -13,6 +13,7 @@ export interface HeaterTile {
 export const HEATER_DEADBAND_C = 2
 
 export function heaterTile (temperature: number, target: number, ambient = 22): HeaterTile {
+  if (!Number.isFinite(temperature) || !Number.isFinite(target)) return { temperature, target, status: 'unknown', progress: 0 }
   if (!target) return { temperature, target: 0, status: 'off', progress: 0 }
   const progress = Math.min(1, Math.max(0, (temperature - ambient) / Math.max(1, target - ambient)))
   if (Math.abs(temperature - target) <= HEATER_DEADBAND_C) return { temperature, target, status: 'at temperature', progress: 1 }
