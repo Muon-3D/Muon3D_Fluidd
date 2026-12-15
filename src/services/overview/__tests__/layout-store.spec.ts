@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { savedLayouts, saveServerLayout } from '@/services/layout/layout-access'
 import { overviewTiles } from '@/components/widgets/overview/registry'
 import { defaultLayout, layoutKey, serverLayoutKey, type TileDefault } from '../layout'
 import { evenTopRow, loadLayout, saveLayout } from '../layout-store'
@@ -26,6 +27,27 @@ describe('saving and loading the Overview layout', () => {
     expect(loadLayout({ accountId: 'acc-1', printerId: 'walnut' }, undefined, storage, defs)).toEqual(defaultLayout(defs))
   })
 
+  it('shares one Moonraker key across routes, isolated by page and account', () => {
+    const layouts: Record<string, unknown> = {}
+    const store = {
+      state: { config: { uiSettings: { overview: { layouts } } } },
+      dispatch: (type: string, payload?: unknown) => {
+        const { path, value, server } = payload as { path: string, value: unknown, server: boolean }
+        expect(type).toBe('config/saveByPath')
+        expect(server).toBe(true)
+        expect(path.split('.')).toHaveLength(4)
+        layouts[path.split('.')[3]] = value
+      }
+    }
+    const account = { ...ctx, accountId: 'a.b' }
+    const changed = { ...account, printerId: 'new-address' }
+    saveServerLayout(store, 'overview', account, saveLayout(account, mine, memory()))
+    const retrieve = (c: typeof ctx) => loadLayout(c, savedLayouts(store, 'overview', c), memory(), defs)
+    expect(retrieve(changed)).toEqual(mine)
+    expect(retrieve({ ...changed, accountId: 'a_b' })).toEqual(defaultLayout(defs))
+    expect(savedLayouts(store, 'control', account)).toBeUndefined()
+  })
+
   it('returns the copy to send to the printer settings', () => {
     const record = saveLayout(ctx, mine, memory(), 123)
     expect(record).toEqual({ version: 2, savedAt: 123, ...mine })
@@ -44,8 +66,8 @@ describe('saving and loading the Overview layout', () => {
     saveLayout(ctx, mine, storage, 9_999_999_999_999)
     const server = saveLayout(ctx, defaultLayout(defs), memory(), 1)
     expect(loadLayout(ctx, { [serverLayoutKey('acc-1', 'boxwood')]: server }, storage, defs)).toEqual(defaultLayout(defs))
-    // With no copy on the printer, this browser's copy is used.
-    expect(loadLayout(ctx, {}, storage, defs)).toEqual(mine)
+    // Offline now uses the last good server copy.
+    expect(loadLayout(ctx, {}, storage, defs)).toEqual(defaultLayout(defs))
   })
 
   it('ignores a bad copy and uses the other one, or the default', () => {
