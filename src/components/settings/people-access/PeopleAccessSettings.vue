@@ -1117,6 +1117,8 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
 
   /** Nothing known: no owner, role, rules or lists, so nothing owner-only shows. */
   forget () {
+    this.readSeq++
+    this.acceptRequests = null
     this.state = null
     this.capabilities = {}
     this.reportedEndpoint = null
@@ -1343,7 +1345,10 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
     return parts.join(' · ')
   }
 
+  private readSeq = 0
+
   async refresh () {
+    const seq = ++this.readSeq
     const key = this.printerKey
     this.loading = true
     let state: AccessState | null = null
@@ -1361,7 +1366,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
     }
     if (cloudState.account) await refreshPrinters().catch(() => {})
     const reported = await endpoint
-    if (key !== this.printerKey) return
+    if (key !== this.printerKey || seq !== this.readSeq) return
     this.reportedEndpoint = reported
     this.state = state
     this.capabilities = capabilities
@@ -1369,14 +1374,15 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
     this.loading = false
     this.renderKey++
     await this.loadAcceptRequests(key)
-    await this.refreshCloud()
+    if (seq === this.readSeq) await this.refreshCloud()
   }
 
   /** Asked only of a browser that may change the rules; an older printer or a refusal leaves the switch out. */
   async loadAcceptRequests (key = this.printerKey) {
+    const seq = this.readSeq
     let held: boolean | null = null
     if (this.canManage) held = await this.newDevices.get().catch(() => null)
-    if (key === this.printerKey) this.acceptRequests = held
+    if (seq === this.readSeq && key === this.printerKey) this.acceptRequests = held
   }
 
   /** Nothing changes on screen until the printer says so; a refusal shows its words. */
@@ -1389,6 +1395,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
 
   /** The console's people, invites, links and requests for this printer: its owner's only. */
   async refreshCloud () {
+    const seq = this.readSeq
     const key = this.printerKey
     const p = this.cloudPrinter
     if (!p || p.shared || this.viewer !== 'owner') return
@@ -1398,7 +1405,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
       accountApi.invites(p.id).then(r => r.invites).catch(() => []),
       accountApi.links(p.id).then(r => r.links).catch(() => [])
     ])
-    if (key !== this.printerKey) return
+    if (key !== this.printerKey || seq !== this.readSeq) return
     this.shares = shares
     this.invites = invites
     this.links = links
