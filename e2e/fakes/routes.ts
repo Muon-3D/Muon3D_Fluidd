@@ -125,7 +125,7 @@ function networkAnswer (method, bare, path, body) {
     return json(403, { error: 'path_disabled', detail: { code: 'path_disabled', setting: 'network_from_relay', message: 'turned off' } })
   }
   if (method === 'GET' && tail === '/wifi/scan') {
-    if (query) return json(400, { error: 'bad_request', detail: 'this route takes no query' })
+    if (query && query !== '?force=true') return json(400, { error: 'bad_request', detail: 'unexpected scan query' })
     return json(200, net.scan)
   }
   if (method === 'GET' && tail === '/wifi/ap/stations') {
