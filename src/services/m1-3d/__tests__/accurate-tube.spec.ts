@@ -177,11 +177,26 @@ describe('the toolhead removed: faces across the cut, the socket cap and the gua
     expect(box.getSize(new THREE.Vector3()).x).toBeGreaterThan(20)
     expect(((cap.material as THREE.MeshStandardMaterial).color.getHex())).toBeLessThan(0x202020)
     // Not rebuilt per frame, and it does not travel with the hose.
+    expect(cap.visible).toBe(false)
+    acc.apply(frame(false), false)
+    expect(cap.visible).toBe(true)
+    acc.apply(frame(true), false)
+    expect(cap.visible).toBe(false)
     const before = cap.matrix.clone()
     acc.apply(frame(false), false)
     acc.apply(frame(true, 'attach', 0.4), false)
     expect(carriage.children.filter(c => c.name === SOCKET_CAP_NODE)).toHaveLength(1)
     expect(cap.position.distanceTo(new THREE.Vector3().setFromMatrixPosition(before))).toBe(0)
+  })
+
+  it('rejects a piece which touches the joint but spans the carriage', () => {
+    const { root, sleeve } = scene()
+    sleeve.geometry.attributes.position.setX(8, -120)
+    const count = sleeve.geometry.index!.count
+    const acc = buildAccurateAccessories(root, new THREE.Group())
+    expect(acc.missing).toContain(ACCURATE_CONNECTOR_MESH)
+    expect(sleeve.geometry.index!.count).toBe(count)
+    expect(root.getObjectByName(SOCKET_CAP_NODE)).toBeUndefined()
   })
 
   it('skips the cut and warns when the cut piece is far from the hose head, leaving the model as it was', () => {

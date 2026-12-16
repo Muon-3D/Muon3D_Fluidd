@@ -71,6 +71,7 @@
                 </div>
               </dl>
               <router-link
+                v-if="access === 'owner'"
                 :to="settingsTo"
                 class="cbtn cbtn--wide"
               >
@@ -208,6 +209,7 @@
           Lights off makes the picture dark
         </p>
         <router-link
+          v-if="access === 'owner'"
           :to="settingsTo"
           class="cbtn cbtn--wide"
           data-tid="camera-settings"
@@ -226,8 +228,13 @@
         <frame-icon name="camera" />
       </span>
       <b>This printer has no camera set up</b>
-      <span>Plug one in, then add it in Settings › Cameras to watch your prints here.</span>
+      <span
+        v-if="access === 'checking'"
+        role="status"
+      >Checking who may add a camera…</span>
+      <span v-else-if="access === 'owner'">Plug one in, then add it in Settings › Cameras to watch your prints here.</span>
       <router-link
+        v-if="access === 'owner'"
         :to="addTo"
         class="cbtn cbtn--primary"
       >
@@ -239,6 +246,7 @@
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import { cameraAccess } from '@/services/camera/access'
 import BrowserMixin from '@/mixins/browser'
 import OverviewMixin from '@/mixins/overview'
 import CameraItem from '@/components/widgets/camera/CameraItem.vue'
@@ -338,6 +346,8 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   cameraTo (camera: WebcamConfig): string {
     return scopedPath(`/camera/${encodeURI(camera.uid)}`, activeSlug())
   }
+
+  get access () { return cameraAccess(this.$store) }
 
   get settingsTo (): string {
     return this.addTo

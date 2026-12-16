@@ -79,8 +79,6 @@ export const defaultState = (): ConfigState => {
         overviewCameraToggle: true,
         thumbnailSize: 32,
         colorPickerValueRange: 'absolute',
-        loadedMaterial: null,
-        loadedMaterialColour: null,
         pinnedMaterials: null,
         quickCommands: null
       },

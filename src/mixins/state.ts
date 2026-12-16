@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { canStop, confirmViewerStop, stopAccess, stopGeneration } from '@/services/recovery/viewer-stop'
 import { SocketActions } from '@/api/socketActions'
 import { Component } from 'vue-property-decorator'
 
@@ -139,7 +140,13 @@ RESTORE_GCODE_STATE NAME=_ui_retract`
     this.$store.dispatch('console/onAddConsoleEntry', { message, type: 'command' })
   }
 
+  get mayStop (): boolean {
+    return canStop(stopAccess.viewer, stopAccess.allowed)
+  }
+
   async emergencyStop () {
+    if (!this.mayStop) return
+    const generation = stopGeneration()
     const confirmOnEstop = this.$store.state.config.uiSettings.general.confirmOnEstop
 
     const result = (
@@ -150,7 +157,8 @@ RESTORE_GCODE_STATE NAME=_ui_retract`
       )
     )
 
-    if (result) {
+    if (result && this.mayStop && generation === stopGeneration()) {
+      if (stopAccess.viewer && (!(await confirmViewerStop()) || !stopAccess.allowed)) return
       SocketActions.printerEmergencyStop()
     }
   }

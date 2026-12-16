@@ -1,6 +1,6 @@
 /**
  * KAN-9460 (Jack, 9 Dec 2026): the hotend and bed tiles are one section, current -> [target box];
- * red while heating, blue while cooling (outside a 2 °C deadband), a press on the tile focuses the target.
+ * orange while heating, blue while cooling (outside a 2 °C deadband), a press on the tile focuses the target.
  */
 import { test, expect } from '../fixtures'
 import type { Page } from '@playwright/test'
@@ -13,7 +13,7 @@ test.beforeEach(async ({ page }) => {
 const tileOf = (page: Page, kind: 'hotend' | 'bed') => page.locator(`[data-tile="${kind}"]`)
 
 for (const [kind, key] of [['hotend', 'extruder'], ['bed', 'heater_bed']] as const) {
-  test(`${kind}: red while heating, blue while cooling, plain at target and when off`, async ({ page, open }) => {
+  test(`${kind}: orange while heating, blue while cooling, plain at target and when off`, async ({ page, open }) => {
     const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
     await open('/')
     const root = page.locator(`.ht:has([data-tile="${kind}"]), [data-tile="${kind}"].ht`).first()
@@ -40,7 +40,10 @@ for (const [kind, key] of [['hotend', 'extruder'], ['bed', 'heater_bed']] as con
     const value = await tile.getByTestId('heater-value').boundingBox()
     const target = await box.boundingBox()
     expect(target!.x).toBeGreaterThan(value!.x)
-    await tile.getByTestId('heater-body').click({ position: { x: 4, y: 4 } })
+    await box.click()
+    await expect(tile.getByTestId('heater-off')).toHaveCount(0)
+    await tile.locator('.ot__bar').click()
+    await expect(tile.getByTestId('heater-off')).toBeVisible()
     if (!await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) await expect(box).toBeFocused()
     await box.fill(kind === 'bed' ? '70' : '230')
     await box.press('Enter')
