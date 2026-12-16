@@ -16,7 +16,13 @@ export function policyRefusedText (text: unknown): boolean {
   return typeof text === 'string' && /not on the remote allowlist|unlisted endpoints are owner-only by default|only the owner is forwarded/i.test(text)
 }
 
-/** A JSON-RPC or HTTP error that is muon-link's Owner-only policy refusal (any code, the words decide). */
+// A route policy can also refuse every role. Keep that broader test separate
+// from the Owner-only wording used by Bluetooth admission.
+export function routePolicyText (text: unknown): boolean {
+  return policyRefusedText(text) || (typeof text === 'string' && /policy refused|denied for every role|permission_restricted/i.test(text))
+}
+
+/** A JSON-RPC or HTTP error that is muon-link's route policy refusal (any code, the words decide). */
 export function policyRefusal (error: unknown): boolean {
   const e = error as { message?: unknown, error?: unknown, response?: { data?: unknown } } | null
   if (!e) return false
@@ -26,5 +32,5 @@ export function policyRefusal (error: unknown): boolean {
   const data = e.response?.data as { error?: unknown } | string | undefined
   return [e.message, typeof e.error === 'string' ? e.error : (e.error as { message?: unknown } | undefined)?.message,
     typeof data === 'string' ? data : typeof data?.error === 'string' ? data.error : (data?.error as { message?: unknown } | undefined)?.message]
-    .some(policyRefusedText)
+    .some(routePolicyText)
 }

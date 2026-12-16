@@ -1,4 +1,4 @@
-import { requestRefused } from './refusal'
+import { policyRefusal, requestRefused, routePolicyText } from './refusal'
 import type {
   AuthorizedManagedRelaySession,
   ManagedIrohEndpoint,
@@ -108,8 +108,11 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
     try {
       const response = await (await relay).fetch(path, init, progress)
       this.assertOpen()
-      if (response.status === 401 || response.status === 403) this.noteRefused(relay)
-      else if (this.relayUpAt > 0 && Date.now() - this.relayUpAt >= STABLE_AFTER_MS) {
+      if (response.status === 401 || response.status === 403) {
+        // Inspect a copy so the caller still receives the printer's original explanation.
+        const policy = response.status === 403 && await response.clone().text().then(routePolicyText, () => false)
+        if (!policy) this.noteRefused(relay)
+      } else if (this.relayUpAt > 0 && Date.now() - this.relayUpAt >= STABLE_AFTER_MS) {
         // An answer from a relay that has stayed up: the path is good, so failed dials stop counting.
         this.failedDials = 0
         this.flaps = 0
@@ -121,8 +124,9 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
       // caller of a shared relay, including the dashboard socket.
       if (init?.signal?.aborted) throw error
       // A permission refusal is an answer, not a dead path: the relay stays.
-      if (requestRefused(error)) {
-        this.noteRefused(relay)
+      const denied = policyRefusal(error)
+      if (denied || requestRefused(error)) {
+        if (!denied) this.noteRefused(relay)
         this.updateStatus('connected', 'IdleStatus')
         throw error
       }

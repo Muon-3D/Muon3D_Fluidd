@@ -13,7 +13,7 @@ import type {
   ManagedIrohRelay,
   PrinterSocket
 } from '@/services/managed-transport'
-import { backgroundBluetoothFor, bluetoothCarrying, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
+import { backgroundBluetoothFor, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
 import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFileSize, isLongBluetoothUpload, watchBluetoothUpload } from '@/services/muon-ble/upload'
 import { stopRouteChanged } from '@/services/recovery/viewer-stop'
 import { EventBus } from '@/eventBus'
@@ -216,7 +216,8 @@ export function freshBrowserEndpoint (relayUrl: string): Promise<WasmEndpoint> {
  */
 export async function endpointForDial (relayUrl: string, printerId: string): Promise<WasmEndpoint> {
   const id = printerId.toLowerCase()
-  if (wantsBluetoothFor(id) && dialed.has(id)) {
+  // A redial on a working radio already has the intended path. Rebinding would destroy it.
+  if (wantsBluetoothFor(id) && dialed.has(id) && !(bluetoothLinkUp(id) && bluetoothCarrying(id))) {
     // Closing the endpoint would cut a pairing or a setup in progress: not now.
     if (endpointBusy()) throw new Error(REBIND_BUSY_MESSAGE)
     const fresh = await freshBrowserEndpoint(relayUrl)
