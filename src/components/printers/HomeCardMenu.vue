@@ -433,6 +433,8 @@ export default class HomeCardMenu extends Vue {
 
   &__panel[data-tid="card-connection-menu"]:not(&__flyout) {
     width: min(424px, calc(100vw - 32px));
+    max-height: calc(100vh - 16px);
+    overflow: auto;
     position: relative;
     left: 100%;
     transform: translateX(-100%);

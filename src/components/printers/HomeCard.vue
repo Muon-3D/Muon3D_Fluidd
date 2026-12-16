@@ -176,7 +176,7 @@ import { placeLine } from './card-place-line'
 const ACTIONS: HomeCardMenuActionId[] = [
   'open', 'pause', 'resume', 'start', 'share', 'rename', 'move',
   'details', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
-  'connect-local', 'connect-cloud', 'connect-bluetooth', 'retry-bluetooth'
+  'retry-bluetooth'
 ]
 function homeCardPath (entry: DirectoryEntry) {
   const slug = entry.active ? activeSlug() : null
@@ -206,7 +206,6 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
       : tile.state === 'printing' || tile.state === 'paused' ? tile.state : tile.state === 'ready' ? 'idle' : 'offline',
     signedIn,
     ownerName: tile.sharedBy ?? undefined,
-    onNetwork: facts.onThisNetwork,
     hasConnection: true,
     connectionIcon: live === 'ble' ? 'bt' : live === 'cloud' || facts.shared ? 'cloud' : 'wifi',
     bleLinkOpen: facts.bluetoothLinkUp,
@@ -335,9 +334,6 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'start': return view.openCardEntry(entry, 'jobs')
     case 'link':
     case 'ask':
-    case 'connect-local':
-    case 'connect-cloud':
-    case 'connect-bluetooth':
     case 'retry-bluetooth': return view.onFoundAction(entry, action.id)
     case 'pause':
     case 'resume': {
