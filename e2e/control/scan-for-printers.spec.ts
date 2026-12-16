@@ -150,7 +150,7 @@ test.describe('signed out, a printer beside this browser (KAN-5459)', () => {
 })
 
 test.describe('signed out, empty welcome', () => {
-  test.use({ signedIn: false })
+  test.use({ signedIn: false, configuredPrinter: false })
 
   test('Scan is in the welcome and says what it tried when nothing is found', async ({ page }) => {
     // A browser without Web Bluetooth (Firefox, Safari): the scan says so in one line.
@@ -159,7 +159,9 @@ test.describe('signed out, empty welcome', () => {
     await page.goto('/')
     await ready(page)
 
-    await page.getByTestId('scan-printers').click()
+    const welcome = page.getByTestId('printers-welcome')
+    await expect(welcome).toBeVisible()
+    await welcome.getByTestId('scan-printers').click()
 
     await expect(page.getByTestId('scan-empty')).toContainText('No printers found. Tried:')
     await expect(page.getByTestId('scan-empty')).toContainText('the Muon3D list of printers on this network')
