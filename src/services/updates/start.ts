@@ -55,7 +55,8 @@ export async function startInstall (post: Post, challengeId?: string): Promise<S
   if (r.status >= 200 && r.status < 300) {
     const body = r.data && typeof r.data === 'object' && 'result' in r.data ? r.data.result : r.data
     if (body && typeof body === 'object' && (('ok' in body && body.ok === false) ||
-      ('state' in body && body.state === 'failed') || ('error' in body && body.error && !('state' in body)))) {
+      ('state' in body && body.state === 'failed') ||
+      ('state' in body && body.state === 'idle' && 'install' in body && (body.install as { phase?: unknown } | null)?.phase === 'failed') || ('error' in body && body.error && !('state' in body)))) {
       return { kind: 'refused', message: messageOf(body) || 'The printer could not start the update.', status: r.status }
     }
     return { kind: 'started' }

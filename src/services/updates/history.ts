@@ -65,12 +65,39 @@ export function parseHistory (list: unknown): HistoryEntry[] | null {
     .slice(0, HISTORY_MAX)
 }
 
-/** The printer's own list on /update/status (`history`), when it reports one. */
-export function printerHistory (status: AuxUpdateStatus | null): HistoryEntry[] | null {
-  const rows = (status as { history?: unknown } | null)?.history
+function statusRows (status: AuxUpdateStatus | null) {
+  return (status as { history?: unknown } | null)?.history
+}
+
+function undated (row: { outcome?: HistoryOutcome, finished_at?: string | null } | null) {
+  return !!row?.outcome && OUTCOMES.includes(row.outcome) &&
+    (!row.finished_at || !Number.isFinite(Date.parse(row.finished_at)))
+}
+
+export function needsHistoryAudit (status: AuxUpdateStatus | null): boolean {
+  const rows = statusRows(status)
+  return !Array.isArray(rows) || rows.some(undated) || (!!rows.length && !parseHistory(rows)?.length)
+}
+
+/** Keep dated status rows even when the audit route fails or only returns part of the log. */
+export function printerHistory (status: AuxUpdateStatus | null, audit?: HistoryEntry[] | null): HistoryEntry[] | null {
+  const rows = statusRows(status)
   const parsed = parseHistory(rows)
-  // An undated outcome can still be recovered from the audit log's 'at'.
-  return Array.isArray(rows) && rows.length && !parsed?.length ? null : parsed
+  if (!parsed || !Array.isArray(rows) || !rows.length) return parsed
+  if (!parsed.length) return null
+  if (!audit) return parsed
+  // A version can be tried more than once. Consume only unmatched audit
+  // entries, one per missing outcome, without replacing status metadata.
+  const missing = rows.filter(undated)
+  for (const entry of audit) {
+    if (!missing.length) break
+    if (parsed.some(row => row.version === entry.version && row.outcome === entry.outcome && row.at === entry.at)) continue
+    const index = missing.findIndex(row => row.version === entry.version && row.outcome === entry.outcome)
+    if (index < 0) continue
+    missing.splice(index, 1)
+    parsed.push(entry)
+  }
+  return parsed.sort((a, b) => b.at - a.at).slice(0, HISTORY_MAX)
 }
 
 export const HISTORY_PATH = '/server/aux/update/history'

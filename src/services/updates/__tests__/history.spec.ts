@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchPrinterHistory, HISTORY_MAX, historyLine, loadHistory, printerHistory, recordOutcome, updateHistory } from '../history'
+import { fetchPrinterHistory, HISTORY_MAX, historyLine, loadHistory, needsHistoryAudit, printerHistory, recordOutcome, updateHistory } from '../history'
 
 describe('update history', () => {
   beforeEach(() => {
@@ -54,6 +54,16 @@ describe('printer history (KAN-9228)', () => {
     expect(printerHistory({ state: 'idle' } as never)).toBeNull()
     expect(printerHistory({ history: [{ ...rows[0], finished_at: null }] } as never)).toBeNull()
     expect(printerHistory({ state: 'idle', history: [] } as never)).toEqual([])
+  })
+  it('fills only missing outcomes and keeps dated rows if the audit log fails', () => {
+    const status = { history: [rows[0], { ...rows[0], finished_at: null }] } as never
+    const dated = Date.parse(rows[0].finished_at)
+    expect(needsHistoryAudit(status)).toBe(true)
+    expect(needsHistoryAudit({ history: rows } as never)).toBe(false)
+    expect(printerHistory(status, null)?.map(row => row.at)).toEqual([dated])
+    const entry = { version: '1', outcome: 'updated' as const, at: dated }
+    const audit = [entry, { ...entry, at: dated - 1 }, { ...entry, at: dated - 2 }]
+    expect(printerHistory(status, audit)?.map(row => row.at)).toEqual([dated, dated - 1])
   })
   it('falls back to /update/history, bare, as { history } or inside { result }', async () => {
     const get = (data: unknown, status = 200) => vi.fn(async () => ({ status, data }))

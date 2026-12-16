@@ -6,6 +6,7 @@ import { SocketActions } from '@/api/socketActions'
 import GeneralSettings from '../GeneralSettings.vue'
 import SoftwareSettings from '../SoftwareSettings.vue'
 import Settings from '@/views/Settings.vue'
+import { legacyStarts } from '@/services/updates/legacy'
 import { updateWatch, installStarted } from '@/services/updates/watch'
 
 import { BOXWOOD_STAGED } from '@/services/updates/__tests__/fixtures/boxwood-staged'
@@ -16,6 +17,7 @@ vi.mock('@/services/updates/watch', () => ({
 vi.mock('@/services/dev-mode/state', () => ({ devModeState: {}, refreshDevMode: vi.fn() }))
 
 afterEach(() => {
+  legacyStarts.pending = []
   localStorage.clear()
   vi.clearAllMocks()
 })
@@ -317,6 +319,9 @@ describe('Settings in one layout', () => {
     expect(update).toHaveBeenCalledWith('muonos')
     expect(installStarted).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('has not confirmed')
+    await (wrapper.vm as any).install()
+    expect(update).toHaveBeenCalledOnce()
+    expect((wrapper.vm as any).$httpClient.post).toHaveBeenCalledOnce()
     wrapper.destroy()
   })
 

@@ -427,6 +427,7 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { SocketActions } from '@/api/socketActions'
 import { ACTIVE_PHASES, bannerVisible, channelLabel, channelOf, channelSourceOf, commitPending, installEstimate, isStaged, stagedUnverified, versionLabel } from '@/services/updates/model'
+import { awaitLegacyStart, legacyPending } from '@/services/updates/legacy'
 import { currentOutcome, installStarted, poll, updateWatch } from '@/services/updates/watch'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
@@ -438,7 +439,7 @@ import LockedRow from '@/components/settings/gates/LockedRow.vue'
 import MuonGatesMixin from '@/mixins/muon-gates'
 import { afterPrint, cancelAfterPrint, loadAfterPrint, otaComponent, queueAfterPrint, type QueuedInstall } from '@/services/updates/after-print'
 import { startInstall, type StartResult } from '@/services/updates/start'
-import { fetchPrinterHistory, historyLine, loadHistory, printerHistory, updateHistory, type HistoryEntry } from '@/services/updates/history'
+import { fetchPrinterHistory, historyLine, loadHistory, needsHistoryAudit, printerHistory, updateHistory, type HistoryEntry } from '@/services/updates/history'
 import {
   AUTO_INSTALL_PATH, AUTO_OFF_TEXT, AUTO_ON_TEXT, KNOB_TEXT, PRESENCE_PATH, STAGED_TEXT,
   anyHot, flagOf, needsKnob, restartBlocked, stagedReady, type PolicyStatus
@@ -524,7 +525,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     this.fetchedHistory = null
     loadAfterPrint(this.watchedPrinter)
     loadHistory(this.watchedPrinter)
-    if (printerHistory(this.status) === null) this.loadPrinterHistory()
+    if (needsHistoryAudit(this.status)) this.loadPrinterHistory()
   }
 
   get watchedPrinter (): string {
@@ -573,6 +574,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
 
   /** Install… opens: everything but "printing", which offers "after this print" instead. */
   get askBlocked (): string {
+    if (this.waitingForStart) return this.waitingForStart
     if (this.printerJobRunning && this.available && this.commandControlAvailable && this.klippyConnected && !this.active) return ''
     return this.installBlocked
   }
@@ -628,7 +630,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   // -- history ------------------------------------------------------------------
 
   get history (): HistoryEntry[] {
-    return printerHistory(this.status) ?? this.fetchedHistory ?? (updateHistory.printer === this.watchedPrinter ? updateHistory.entries : [])
+    return printerHistory(this.status, this.fetchedHistory) ?? this.fetchedHistory ?? (updateHistory.printer === this.watchedPrinter ? updateHistory.entries : [])
   }
 
   entryVersion (entry: HistoryEntry): string {
@@ -708,6 +710,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   get restartWhy (): string {
+    if (this.waitingForStart) return this.waitingForStart
     return restartBlocked({
       status: this.status,
       canControl: this.commandControlAvailable,
@@ -811,6 +814,12 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     return installEstimate(this.status, this.printerName)
   }
 
+  get waitingForStart (): string {
+    return legacyPending(this.watchedPrinter, this.status?.target_version ?? null)
+      ? 'Update requested. The printer has not confirmed the start yet. Use Check now to refresh its status.'
+      : ''
+  }
+
   starting = false
 
   canSend (snapshot: InstallSnapshot): boolean {
@@ -838,13 +847,10 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
         return { kind: 'refused', status: 409, message: 'The printer could not confirm this update.' }
       }
       SocketActions.machineUpdateClient(snapshot.component)
+      awaitLegacyStart(this.watchedPrinter, snapshot.to)
       await poll()
       if (snapshot.target !== this.commandTarget) return null
-      // The socket has no acknowledgement. The normal status watcher will
-      // show a delayed start even if this first read was too early.
-      if (!this.active) {
-        this.installRefusal = 'Update requested. The printer has not confirmed the start yet. Check its status before trying again.'
-      } else {
+      if (this.active) {
         this.$router.push(this.updatingTo).catch(() => undefined)
       }
       return null
@@ -954,6 +960,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   get installBlocked (): string {
+    if (this.waitingForStart) return this.waitingForStart
     if (!this.commandControlAvailable) return 'Connect to a printer you can control first.'
     if (!this.klippyConnected) return 'Klipper is not connected.'
     if (this.printerBusyOnly) return 'Not while the printer is busy.'

@@ -33,6 +33,10 @@ describe('startInstall (KAN-9228)', () => {
     expect((await startInstall(post(200, { error: { message: 'Busy' } }))).kind).toBe('refused')
     expect((await startInstall(post(200, { result: { ok: false } }))).kind).toBe('refused')
   })
+  it('refuses an idle response with a failed install phase', async () => {
+    const result = { state: 'idle', install: { phase: 'failed' }, error: 'No update available' }
+    expect(await startInstall(post(200, { result }))).toEqual({ kind: 'refused', message: result.error, status: 200 })
+  })
   it('a printer without the route falls back to the socket call', async () => {
     expect(await startInstall(post(404))).toEqual({ kind: 'fallback' })
     expect(await startInstall(post(405))).toEqual({ kind: 'fallback' })
