@@ -203,8 +203,14 @@ export default class HomeCardMenu extends Vue {
   positionFlyoutVertically (bounds: DOMRect, trigger: HTMLElement, flyout: HTMLElement) {
     this.flyoutTop = Math.max(8 - bounds.top, Math.min(
       trigger.getBoundingClientRect().top - bounds.top,
-      window.innerHeight - bounds.top - flyout.offsetHeight - 8
+      window.innerHeight - bounds.top - flyout.offsetHeight - this.bottomClearance()
     ))
+  }
+
+  /** Room kept under the flyout: the page footer overlays the bottom of the viewport and would swallow clicks. */
+  bottomClearance () {
+    const footer = document.querySelector<HTMLElement>('footer.footer')
+    return 8 + (footer ? footer.offsetHeight : 0)
   }
 
   connectionButton () {
