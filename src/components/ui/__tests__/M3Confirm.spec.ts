@@ -172,6 +172,8 @@ describe('M3Confirm', () => {
     const ok = tid(wrapper, 'confirm-ok')
     expect(ok.text()).toBe('Start print')
     expect(ok.attributes('disabled')).toBe('disabled')
+    // The disabled Start print says why: it points at the hint beside it.
+    expect(ok.attributes('aria-describedby')).toBe(tid(wrapper, 'preprint-hint').attributes('id'))
 
     // Refuses choose(true) while unticked.
     ;(wrapper.vm as any).choose(true)
@@ -191,6 +193,7 @@ describe('M3Confirm', () => {
     expect(tid(wrapper, 'preprint-all').attributes('aria-checked')).toBe('true')
     expect(tid(wrapper, 'preprint-hint').text()).toBe('All three are ticked. You are good to go.')
     expect(ok.attributes('disabled')).toBeUndefined()
+    expect(ok.attributes('aria-describedby')).toBeUndefined()
 
     await ok.trigger('click')
     vi.advanceTimersByTime(CLOSE_MS)

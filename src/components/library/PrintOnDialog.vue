@@ -106,6 +106,7 @@
         :loaded="loadedNow"
       />
       <p
+        id="print-on-hint"
         class="print-on__why"
         data-tid="print-on-hint"
       >
@@ -166,6 +167,7 @@
         type="button"
         class="lib-btn lib-btn--pri"
         :disabled="!canGo"
+        :aria-describedby="!canGo && chosenRow && chosenRow.action === 'print' ? 'print-on-hint' : undefined"
         data-tid="print-on-print"
         @click="go('print')"
       >

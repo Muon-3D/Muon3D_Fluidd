@@ -72,6 +72,9 @@ describe('PrePrintChecklist', () => {
     expect(tid(wrapper, 'preprint-count').text()).toBe('2 of 3 checked')
     expect(all.attributes('aria-checked')).toBe('mixed')
     expect(all.text()).toBe('Confirm all')
+    // 2.12b: a dash for "some", not a tick.
+    expect(all.classes()).toContain('pp-all--mixed')
+    expect(all.classes()).not.toContain('pp-all--on')
     await all.trigger('click')
     expect(wrapper.emitted('input')?.[1]).toEqual([{ plate: true, material: true, clean: true }])
 
@@ -135,5 +138,14 @@ describe('PrePrintChecklist', () => {
     expect(tid(empty, 'preprint-loaded-dot').exists()).toBe(false)
     expect(tid(empty, 'preprint-material-loaded').text()).toContain('Nothing loaded')
     empty.destroy()
+  })
+
+  it('announces the count politely, and Confirm all is a real checkbox (2.12b, 2.12c)', () => {
+    const w = renderChecklist()
+    const count = tid(w, 'preprint-count')
+    expect(count.attributes('role')).toBe('status')
+    expect(count.attributes('aria-live')).toBe('polite')
+    expect(tid(w, 'preprint-all').attributes('role')).toBe('checkbox')
+    w.destroy()
   })
 })

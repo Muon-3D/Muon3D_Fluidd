@@ -57,6 +57,7 @@
     <template #actions>
       <span
         v-if="preprint"
+        :id="hintId"
         class="m3-confirm__hint"
         data-tid="preprint-hint"
       >
@@ -75,6 +76,7 @@
         class="cbtn"
         :class="danger ? 'cbtn--danger' : 'cbtn--primary'"
         :disabled="confirmDisabled"
+        :aria-describedby="preprint && confirmDisabled ? hintId : undefined"
         data-tid="confirm-ok"
         @click="choose(true)"
       >
@@ -104,6 +106,8 @@ export const CLOSE_MS = 220
  * `preprint`, the three-item pre-print checklist (R-152) is shown instead and
  * the button stays off until all three are ticked.
  */
+let hintCount = 0
+
 @Component({ components: { M3Dialog, PlateCheck, PlateClearNotice, PrePrintChecklist, ToggleSwitch } })
 export default class M3Confirm extends Vue {
   @Prop({ type: String, default: '' })
@@ -187,6 +191,9 @@ export default class M3Confirm extends Vue {
   get dialogWidth (): number {
     return this.width ?? (this.preprint ? 620 : 440)
   }
+
+  /** The line beside Start print that says why it is off; the disabled button points at it. */
+  readonly hintId = `m3-confirm-hint-${++hintCount}`
 
   get preprintReady (): boolean {
     return allState(this.preprintChecks) === true
