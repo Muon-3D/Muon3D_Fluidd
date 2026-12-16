@@ -1,0 +1,231 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type Vue from 'vue'
+import type { ComponentOptions } from 'vue'
+import { computed, defineComponent, h, provide, ref } from 'vue'
+import { ACCOUNT_PAGE_KEY, type AccountPageState } from '../views/account/page-state'
+import AccountTokensPage from '../views/account/AccountTokensPage.vue'
+import type { AccountToken, CreatedAccountToken } from '../services/account-api'
+
+const SECRET = 'mpat_SECRETSECRETSECRETSECRETSECRETSECRETSECRET1'
+
+const api = vi.hoisted(() => ({
+  tokens: vi.fn(),
+  createToken: vi.fn(),
+  revokeToken: vi.fn()
+}))
+
+vi.mock('../services/account-api', async importOriginal => {
+  const actual = await importOriginal<typeof import('../services/account-api')>()
+  return { ...actual, accountsApi: { ...actual.accountsApi, ...api } }
+})
+
+function token (over: Partial<AccountToken> = {}): AccountToken {
+  return {
+    id: 't1',
+    name: 'ci-laptop',
+    prefix: 'mpat_Ab3',
+    last4: 'wxyz',
+    scope: 'permissions',
+    apps: ['cli'],
+    permissions: ['printers:read'],
+    expires_at: Math.floor(Date.now() / 1000) + 40 * 86_400,
+    created_at: 1_790_000_000,
+    last_used_at: null,
+    status: 'active',
+    ...over
+  }
+}
+
+function ctx (withReauth?: AccountPageState['withReauth']): AccountPageState {
+  return {
+    me: ref(null),
+    printers: ref([]),
+    printersLoaded: ref(true),
+    loading: ref(false),
+    online: ref(true),
+    writesDisabled: computed(() => false),
+    deleting: computed(() => false),
+    firstLoadError: ref(null),
+    reloadKey: ref(0),
+    reauth: ref({ open: false, needsCode: false, reason: '' }),
+    reportFirstLoadError: vi.fn(),
+    retry: vi.fn(),
+    refreshMe: vi.fn(async () => {}),
+    refreshPrinters: vi.fn(async () => {}),
+    withReauth: withReauth ?? (vi.fn(async fn => fn({})) as AccountPageState['withReauth']),
+    submitReauth: vi.fn(),
+    cancelReauth: vi.fn()
+  }
+}
+
+const mounted: Array<{ destroy: () => void }> = []
+
+async function mountPage (state = ctx()) {
+  const Host = defineComponent({
+    setup () {
+      provide(ACCOUNT_PAGE_KEY, state)
+      return () => h(AccountTokensPage as ComponentOptions<Vue>)
+    }
+  })
+  const w = mount(Host as unknown as ComponentOptions<Vue>, { attachTo: document.body })
+  mounted.push(w)
+  await settle()
+  return w
+}
+
+const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); await new Promise(resolve => setTimeout(resolve, 0)) }
+const tid = (id: string) => `[data-tid="${id}"]`
+
+async function startMaking (w: ReturnType<typeof mount>) {
+  await w.find(tid('tokens-make')).trigger('click')
+  await w.find(tid('tokens-name')).setValue('ci-laptop')
+}
+
+describe('API & tokens page', () => {
+  beforeEach(() => {
+    api.tokens.mockResolvedValue({ tokens: [token()], limit: 25 })
+    api.createToken.mockResolvedValue({ ...token(), token: SECRET } as CreatedAccountToken)
+    api.revokeToken.mockResolvedValue({ id: 't1', revoked: true })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    mounted.splice(0).forEach(w => w.destroy()) // each page takes its beforeunload guard with it
+    vi.clearAllMocks()
+    document.body.innerHTML = ''
+  })
+
+  it('lists tokens without any secret', async () => {
+    const w = await mountPage()
+    const row = w.find(tid('token-row'))
+    expect(row.text()).toContain('ci-laptop')
+    expect(row.text()).toContain('mpat_…wxyz')
+    expect(row.text()).toContain('Never used')
+    expect(row.text()).toContain('In 40 days')
+    expect(w.find(tid('tokens-count')).text()).toBe('1 of 25 tokens.')
+    expect(w.html()).not.toContain(SECRET)
+  })
+
+  it('says there are none yet', async () => {
+    api.tokens.mockResolvedValue({ tokens: [], limit: 25 })
+    const w = await mountPage()
+    expect(w.text()).toContain('No tokens yet')
+  })
+
+  it('makes a token with the chosen apps, permissions and days', async () => {
+    const w = await mountPage()
+    await startMaking(w)
+    expect(w.find(tid('tokens-summary')).text()).toBe('Works in CLI or script · can read printers')
+    await w.find('form').trigger('submit')
+    await settle()
+    expect(api.createToken).toHaveBeenCalledTimes(1)
+    expect(api.createToken.mock.calls[0][0]).toEqual({ name: 'ci-laptop', expires_in_days: 90, apps: ['cli'], permissions: ['printers:read'] })
+  })
+
+  it('sends the second factor with the make call when the console asks for it', async () => {
+    const withReauth = vi.fn(async (fn: (r: object) => Promise<unknown>) => fn({ password: 'pw', code: '123456' }))
+    const w = await mountPage(ctx(withReauth as never))
+    await startMaking(w)
+    await w.find(tid('tokens-perm-printers:control')).setChecked(true)
+    await w.find('form').trigger('submit')
+    await settle()
+    expect(w.find(tid('tokens-form')).exists() || w.find(tid('tokens-fresh')).exists()).toBe(true)
+    expect(api.createToken.mock.calls[0][1]).toEqual({ password: 'pw', code: '123456' })
+  })
+
+  describe('the token, shown once', () => {
+    async function made () {
+      const w = await mountPage()
+      await startMaking(w)
+      await w.find('form').trigger('submit')
+      await settle()
+      return w
+    }
+
+    it('shows the secret in a read-only block, not a text box, with what it can use and how to try it', async () => {
+      const w = await made()
+      const secret = w.find(tid('tokens-secret'))
+      expect(secret.element.tagName).toBe('CODE')
+      expect(secret.text()).toBe(SECRET)
+      expect(w.find(tid('tokens-fresh')).find('input').exists()).toBe(false)
+      expect(w.find(tid('tokens-fresh')).text()).toContain("If you lose it, it can't be shown again.")
+      expect(w.find(tid('tokens-try')).text()).toContain('/v1/printers')
+      expect(w.text()).toContain('Listed from now on as mpat_…wxyz')
+    })
+
+    it('copies, says so for 2 s, and on a clipboard failure selects the text and says what to press', async () => {
+      const writeText = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('no'))
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+      const w = await made()
+      vi.useFakeTimers()
+      try {
+        await w.find(tid('tokens-copy')).trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        expect(writeText).toHaveBeenCalledWith(SECRET)
+        expect(w.find(tid('tokens-copy-status')).text()).toBe('Token copied')
+        await vi.advanceTimersByTimeAsync(2000)
+        expect(w.find(tid('tokens-copy-status')).exists()).toBe(false)
+        await w.find(tid('tokens-copy')).trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        expect(w.find(tid('tokens-copy-status')).text()).toMatch(/^Press (Ctrl\+C|⌘C) to copy$/)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('asks before closing it: the × and Escape keep it open until the person chooses', async () => {
+      const w = await made()
+      const unload = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(unload)
+      expect(unload.defaultPrevented).toBe(true)
+      await w.find('.a-sheet__close').trigger('click')
+      await settle()
+      expect(w.find(tid('tokens-close-guard')).text()).toContain("Close without saving? The token can't be shown again.")
+      expect(w.find(tid('tokens-secret')).exists()).toBe(true)
+      await w.find(tid('tokens-keep-open')).trigger('click')
+      expect(w.find(tid('tokens-close-guard')).exists()).toBe(false)
+      await w.find('.a-sheet-scrim').trigger('keydown.esc')
+      await settle()
+      expect(w.find(tid('tokens-close-guard')).exists()).toBe(true)
+      await w.find(tid('tokens-close-anyway')).trigger('click')
+      await settle()
+      expect(w.find(tid('tokens-secret')).exists()).toBe(false)
+      expect(w.html()).not.toContain(SECRET)
+      const after = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(after)
+      expect(after.defaultPrevented).toBe(false)
+    })
+
+    it("I've saved it closes at once with no guard, and the secret never reaches the console, storage or the list", async () => {
+      const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(k => vi.spyOn(console, k).mockImplementation(() => {}))
+      const w = await made()
+      await w.find(tid('tokens-done')).trigger('click')
+      await settle()
+      expect(w.find(tid('tokens-close-guard')).exists()).toBe(false)
+      expect(w.find(tid('tokens-secret')).exists()).toBe(false)
+      expect(w.html()).not.toContain(SECRET)
+      for (const spy of spies) expect(JSON.stringify(spy.mock.calls)).not.toContain(SECRET)
+      expect(JSON.stringify(localStorage)).not.toContain(SECRET)
+      expect(JSON.stringify(sessionStorage)).not.toContain(SECRET)
+      expect(JSON.stringify(api.tokens.mock.results)).not.toContain(SECRET)
+      spies.forEach(spy => spy.mockRestore())
+    })
+
+    it('forgets the secret when the page goes away', async () => {
+      const w = await made()
+      expect(w.html()).toContain(SECRET)
+      w.destroy()
+      expect(document.body.innerHTML).not.toContain(SECRET)
+    })
+  })
+
+  it('revokes after a confirm, and says so', async () => {
+    const w = await mountPage()
+    await w.find(tid('token-revoke-t1')).trigger('click')
+    await settle()
+    expect(document.body.textContent).toContain('Revoke “ci-laptop”?')
+    await w.find(tid('tokens-revoke-confirm')).trigger('click')
+    await settle()
+    expect(api.revokeToken).toHaveBeenCalledWith('t1')
+  })
+})
