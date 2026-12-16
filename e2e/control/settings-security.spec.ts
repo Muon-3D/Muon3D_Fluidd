@@ -359,3 +359,44 @@ test('switching printers drops an outstanding Security answer and keeps the new 
   await expect(select).toHaveValue('owner_and_shared')
   await expect(page.getByTestId('security-save-note')).toHaveCount(0)
 })
+
+for (const status of [200, 409]) {
+  test(`same-address LAN switch drops Security confirmation after a late ${status}`, async ({ page, open }) => {
+    const { state } = await printerWith(page)
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    const challenges: string[] = []
+    await page.route('**/server/aux/permissions/apply', async route => {
+      const { challenge_id: challenge } = route.request().postDataJSON()
+      if (!challenge) return route.fulfill({ status: 202, json: { consent_required: true, challenge_id: 'printer-a' } })
+      challenges.push(challenge)
+      await pending
+      await route.fulfill({ status, json: status === 200 ? { applied: true } : { detail: { code: 'confirmation_pending' } } })
+    })
+    await open('/settings#security')
+    const select = row(page, 'plate_clear').getByRole('combobox')
+    await select.selectOption('owner')
+    const redeem = page.waitForRequest(r => r.url().endsWith('/permissions/apply') && r.postDataJSON()?.challenge_id === 'printer-a')
+    await page.getByTestId('security-save').click()
+    await expect(page.getByTestId('security-confirming')).toBeVisible()
+    const request = await redeem
+    state.knobs.find((k: { id: string }) => k.id === 'plate_clear').value = 'owner_at_printer'
+    await page.evaluate(async () => {
+      const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+      store.commit('config/setUpdateInstanceName', { apiUrl: store.state.config.apiUrl, endpointId: 'printer-b', name: 'Sloe' })
+    })
+    try {
+      await expect(select).toHaveValue('owner_at_printer')
+      await expect(page.getByTestId('security-save-bar')).toHaveCount(0)
+    } finally {
+      release()
+    }
+    await (await request.response())!.finished()
+    // Observe a full redemption interval after the delayed response.
+    await page.waitForTimeout(2500)
+    expect(challenges).toEqual(['printer-a'])
+    await expect(page.getByTestId('security-save-note')).toHaveCount(0)
+    await expect(page.getByTestId('security-confirming')).toHaveCount(0)
+    await expect(select).toHaveValue('owner_at_printer')
+  })
+}

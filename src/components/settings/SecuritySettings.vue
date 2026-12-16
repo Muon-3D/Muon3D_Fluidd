@@ -282,6 +282,8 @@ import { allApplied, emptyStaged, pendingChanges, stageKnob, stageSwitch, withSt
 import { applyChanges, saveNoteFor, type ApplyResult, type ConfirmationInfo } from '@/services/permissions/apply'
 import { accessViewer, type AccessViewer } from '@/services/people-access/model'
 import { currentPrinterAccess, type AccessState } from '@/services/muon-access/api'
+import { entryAt } from '@/store/config/entry-at'
+import type { InstanceConfig } from '@/store/config/types'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activeSlug } from '@/services/printer-pages'
 
@@ -468,7 +470,10 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
 
   /** Which printer these answers belong to; a switch drops everything read, staged or being saved. */
   get printerKey (): string {
-    return `${this.$store.state.config.apiUrl ?? ''}|${cloudState.activePrinterId ?? ''}`
+    const { apiUrl, instances } = this.$store.state.config
+    // Two LAN printers can share an address. Use the active saved entry there.
+    const endpointId = apiUrl && !this.managed ? entryAt<InstanceConfig>(instances, apiUrl)?.endpointId : null
+    return JSON.stringify([apiUrl, cloudState.activePrinterId, endpointId])
   }
 
   @Watch('printerKey')
