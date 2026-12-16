@@ -405,7 +405,7 @@ import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { cloudApi, type CloudPrinter } from '@/services/muon-cloud/api'
 import { deletionState } from '@/services/muon-cloud/deletion'
 import { confirmAccount } from '@/services/account/confirmation'
-import { storedToken } from '@/services/muon-cloud/api'
+import { sessionStamp } from '@/services/muon-cloud/api'
 import { accountApi } from '@/services/account/api'
 import { accountState, describe, loadMe } from '@/services/account/state'
 import { dayText, listText, type AccountSectionId } from '@/services/account/model'
@@ -597,8 +597,8 @@ export default class AccountDelete extends Vue {
 
   private async submitDeletion (passkey: boolean) {
     if (!this.grace || this.scheduled || this.busy || !this.dialog || this.step !== 2 || !this.typedOk || this.owned.length || (passkey && !this.hasPasskey)) return
-    const token = storedToken()
-    const current = () => this.alive && this.dialog && this.step === 2 && storedToken() === token && !document.hidden
+    const token = sessionStamp()
+    const current = () => this.alive && this.dialog && this.step === 2 && sessionStamp() === token && !document.hidden
     if (!current()) return
     this.busy = true
     this.dialogError = ''
@@ -616,7 +616,7 @@ export default class AccountDelete extends Vue {
         this.dialogError = error instanceof DOMException && error.name === 'NotAllowedError'
           ? 'Passkey confirmation was cancelled. Your account is unchanged.'
           : describe(error)
-      } else if (this.alive && this.dialog && this.step === 2 && storedToken() !== token) {
+      } else if (this.alive && this.dialog && this.step === 2 && sessionStamp() !== token) {
         // A passkey prompt can outlive this tab's session. Explain why the
         // destructive request stopped rather than silently leaving the wizard.
         this.dialogError = 'The account changed. Open this action again.'

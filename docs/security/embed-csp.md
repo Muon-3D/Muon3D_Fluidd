@@ -133,7 +133,15 @@ The whole handshake must fit inside `HELLO_WAIT_MS` (8 s) and work with the `fra
 
 The fallback, if `document.write` proves fragile in a browser: the shell makes a nested `srcdoc` frame. That frame inherits the shell's policy, but `bridge.ts` must then accept the grandchild window, which is a security change to the bridge with its own read.
 
-## Diagnostics: `/embed/eval.html` (KAN-11324, step 1)
+## Diagnostics: `/embed/eval.html` (KAN-11324, then KAN-11330)
+
+**What shipped first, and why it differs (KAN-11324).**
+- **The frame:** KAN-11324 ships the sandbox as a `srcdoc` frame (`src/plugins/sandboxedEval.ts`), with `sandbox="allow-scripts"` and its own `<meta>` policy: a hash-only script plus `'unsafe-eval'`, `connect-src 'none'`.
+- **Why not `/embed/eval.html`:** a printer's nginx sends `X-Frame-Options: DENY` outside `/slicer/`, so a URL frame would break Diagnostics on every printer-served Control until a MuonOS release.
+- **Where collectors run:** in a dedicated `blob:` worker inside that frame (the frame's policy adds `worker-src blob:`, and the worker inherits the rest, so it has no network). The frame's own script only relays. A worker has no DOM, so a collector can't navigate the frame (`location`, a meta refresh, a link or a form). The frame terminates the worker after 800 ms, and a hung collector no longer blocks Control's page.
+- **The protocol:** Control names the frame with its own origin. The frame says ready to that origin only, and takes a `MessageChannel` port only from its parent at that origin. Everything after that goes over the port.
+- **The catch:** a `srcdoc` frame **inherits Control's page policy** as well as its own. Once a page policy on hosted Control leaves out `'unsafe-eval'` (steps 4 and 5, KAN-11332), the evaluator would never start.
+- **The gate:** steps 4 and 5 are therefore gated on **KAN-11330**, the move to `/embed/eval.html` with its own header as described below, landing first.
 
 The same-origin frame is replaced by `/embed/eval.html`, framed with `sandbox="allow-scripts"` and never `allow-same-origin`. Only an opaque-origin frame closes the escape. A Worker from a URL on Control's origin would not: it keeps Control's origin, so it can reach IndexedDB, the Cache API, BroadcastChannel and credentialed fetch.
 
@@ -188,10 +196,10 @@ On hosted Control an http camera is mixed content and stays blocked. The shell s
 
 Each step ships on its own.
 
-1. **KAN-11324:** `/embed/eval.html`, the protocol above, and async `sandboxedEval`. No policy change. Rolled back by a code revert.
+1. **KAN-11324:** the collector sandbox (a `srcdoc` frame for now, see Diagnostics), the protocol above, and async `sandboxedEval`. No policy change. Rolled back by a code revert. **KAN-11330** then moves it to `/embed/eval.html` with its own header, once the servers send one for `/embed/`.
 2. **`/embed/m1-screen.html` and `/embed/camera.html`.** Headers go in `muon-ops`, and in the MuonOS template plus its `muon-tls` copy. Control switches the M1 frame from `srcdoc` to the shell and the iframe camera to its shell. Rolled back by a code revert (the old frames come back).
 3. **The reporting collector** at `observe.muon3d.com/csp` (a muon-observe ticket).
-4. **The page policy in report-only mode on hosted Control**, behind the switch below. It runs until a full release shows zero violations from first-party embeds (M1, Diagnostics, slicer, Library, every camera type, transport, editor, 3D) on the CI route crawl and in the collected reports.
+4. **The page policy in report-only mode on hosted Control**, behind the switch below. **Gated on KAN-11330:** until then the srcdoc evaluator inherits this policy, which has no `'unsafe-eval'`. It runs until a full release shows zero violations from first-party embeds (M1, Diagnostics, slicer, Library, every camera type, transport, editor, 3D) on the CI route crawl and in the collected reports.
 5. **Enforce** by flipping the switch. Cameras already moved in step 2, so enforcing breaks no first-party embed.
 6. **Later, optional:** Trusted Types (`require-trusted-types-for 'script'`, Chromium only), report-only first.
 7. **Later, optional:** move WebAssembly into URL workers so the page can drop `'wasm-unsafe-eval'`.

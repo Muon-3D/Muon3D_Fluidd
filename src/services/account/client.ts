@@ -11,7 +11,8 @@
  * 404 or 405 and no JSON error. `AccountError.missing` says so, and the
  * pages show "Coming soon" there instead of an error.
  */
-import { CloudError, INSECURE_ORIGIN_MESSAGE, carryConfirmation, cloudBaseUrl, cloudSessionAllowed, refreshOutcome, sessionRefused, storeRefreshToken, storeToken, storedToken } from '@/services/muon-cloud/api'
+import { CloudError, INSECURE_ORIGIN_MESSAGE, bearerFor, carryConfirmation, cloudBaseUrl, cloudHeaders, cloudSessionAllowed, refreshOutcome, sameOriginCredentials, sessionRefused, sessionStamp, storeRefreshToken, storeToken, storedToken } from '@/services/muon-cloud/api'
+import { cookieMode } from '@/services/muon-cloud/session'
 import { deletionRevision, observeDeletion } from '@/services/muon-cloud/deletion'
 
 export class AccountError extends CloudError {
@@ -75,6 +76,8 @@ export function endsSession (answer: unknown): boolean {
  * a page the console serves takes without any option (same origin).
  */
 export function adoptRekeyedSession (data: unknown, sameAccount = true) {
+  // The cookie session is the console's to rotate (`Set-Cookie`): there is no token to take, and none is ever stored (KAN-9666).
+  if (cookieMode()) return
   const session = (data as { session?: { access_token?: unknown, refresh_token?: unknown } | null } | null)?.session
   if (!session || typeof session.access_token !== 'string' || !session.access_token) return
   const before = storedToken()
@@ -90,12 +93,15 @@ async function send (method: string, path: string, body: unknown, token: string 
   // no password, no token and no reset request leaves it.
   if (!cloudSessionAllowed()) throw new AccountError(INSECURE_ORIGIN_MESSAGE, 0)
   const headers: Record<string, string> = {}
-  if (token) headers.authorization = `Bearer ${token}`
+  const bearer = bearerFor(token)
+  if (bearer) headers.authorization = `Bearer ${bearer}`
+  else Object.assign(headers, cloudHeaders())
   if (body !== undefined) headers['content-type'] = 'application/json'
   try {
     return await fetch(`${cloudBaseUrl()}${path}`, {
       method,
       headers,
+      ...sameOriginCredentials(),
       body: body === undefined ? undefined : JSON.stringify(body)
     })
   } catch {
@@ -132,28 +138,28 @@ async function refreshedOrEnded (sent: string): Promise<boolean> {
 export async function accountRequest<T> (method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
   let startedAt = deletionRevision()
   const ownToken = options.token !== undefined
-  let token = ownToken ? options.token ?? null : storedToken()
+  let token = ownToken ? options.token ?? null : sessionStamp()
   let response = await send(method, path, body, token)
   // A central-login access token lasts 15 minutes. Retry reads only: after a
   // mutation answers 401 its outcome is not safe to infer or repeat.
   if (response.status === 401 && method === 'GET' && !ownToken && token !== null) {
-    const current = storedToken()
+    const current = sessionStamp()
     if (current && (current !== token || await refreshedOrEnded(token))) {
-      token = storedToken()
+      token = sessionStamp()
       startedAt = deletionRevision()
       response = await send(method, path, body, token)
     }
   }
   if (!response.ok) {
     const error = await errorOf(response)
-    if (!ownToken && token !== null && token === storedToken()) observeDeletion(method, path, response.status, error.body, startedAt)
+    if (!ownToken && token !== null && token === sessionStamp()) observeDeletion(method, path, response.status, error.body, startedAt)
     throw error
   }
   if (options.raw) return response as unknown as T
   const text = await response.text()
   try {
     const data = text ? JSON.parse(text) : {}
-    const now = storedToken()
+    const now = sessionStamp()
     if ((!ownToken || options.adopt) && token !== null && token === now) {
       if (!ownToken) observeDeletion(method, path, response.status, data, startedAt)
       adoptRekeyedSession(data, !ownToken)

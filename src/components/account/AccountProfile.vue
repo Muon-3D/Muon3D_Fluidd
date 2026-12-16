@@ -593,7 +593,7 @@ import ProfileAvatar from './profile/ProfileAvatar.vue'
 import { forgetOwnAvatar, loadOwnAvatar, ownAvatar, removeOwnAvatar, setOwnAvatar } from '@/services/account/avatar'
 import ProfilePreviews from './profile/ProfilePreviews.vue'
 import { cloudState } from '@/services/muon-cloud/state'
-import { storedToken } from '@/services/muon-cloud/api'
+import { sessionStamp } from '@/services/muon-cloud/api'
 import { accountState, describe, loadMe, renameAccount } from '@/services/account/state'
 import { communityApi, type CommunityIdentity, type CommunityProfile } from '@/services/account/community'
 import { initialsOf } from '@/services/account/model'
@@ -801,7 +801,7 @@ export default class AccountProfile extends Vue {
 
   async load () {
     const mine = ++this.generation
-    const token = storedToken()
+    const token = sessionStamp()
     this.loading = !this.identity
     this.failed = ''
     this.libraryError = ''
@@ -812,7 +812,7 @@ export default class AccountProfile extends Vue {
       if (identity.declared_age !== null && identity.can_community) {
         try {
           const profile = await communityApi.profile()
-          if (mine !== this.generation || token !== storedToken()) return
+          if (mine !== this.generation || token !== sessionStamp()) return
           this.setProfile(profile)
           this.loadPhoto()
         } catch (error) {

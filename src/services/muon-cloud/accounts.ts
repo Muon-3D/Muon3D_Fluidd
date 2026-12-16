@@ -14,7 +14,8 @@ import { isPrinterSecureOrigin } from '@/services/secure-origin'
 export const ACCOUNTS_ORIGIN = 'https://accounts.muon3d.com'
 const CONTROL_ORIGIN = 'https://control.muon3d.com'
 
-function e2eOrigin (): string {
+/** The one extra origin an e2e build treats as a console page (empty in every other build). */
+export function e2eOrigin (): string {
   return (import.meta.env.VITE_CONTROL_ACCOUNTS_E2E_ORIGIN as string | undefined) || ''
 }
 
