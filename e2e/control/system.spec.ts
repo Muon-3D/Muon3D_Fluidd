@@ -441,7 +441,7 @@ test.describe('Updating', () => {
     // Verifying, last heard of three hours ago: past any restart budget (the unit tests cover clearing it and a reload).
     await page.addInitScript(([k, seen]) => {
       localStorage.setItem(k, JSON.stringify({ jobId: null, phase: 'verifying', from: null, to: '0.9.4', progress: null, seenAt: seen, lostAt: null, budgetMs: 1_200_000 }))
-    }, ['muon3d.update.boxwood-367a', Date.now() - 3 * 3_600_000] as const)
+    }, ['muon3d.update.mockendpointboxwood367a', Date.now() - 3 * 3_600_000] as const)
     await open('/')
     await expect(page.getByTestId('overview-page').or(page.getByTestId('page-title')).first()).toBeVisible()
     await expect(page.getByTestId('update-banner')).toHaveCount(0)
@@ -776,7 +776,7 @@ test.describe('An update staged on the spare slot (real Boxwood status)', () => 
     await page.route('**/server/aux/update/status', route => route.fulfill({ status: 403, json: { error: { code: 403, message: 'Forbidden by policy' } } }))
     await page.addInitScript(([k, seen]) => {
       localStorage.setItem(k, JSON.stringify({ jobId: 'j1', phase: 'installing', from: '0.9.3', to: '0.9.4', progress: 40, seenAt: seen, lostAt: seen, budgetMs: 1_200_000 }))
-    }, ['muon3d.update.boxwood-367a', Date.now() - 3 * 3_600_000] as const)
+    }, ['muon3d.update.mockendpointboxwood367a', Date.now() - 3 * 3_600_000] as const)
     await open('/updating')
     await page.getByTestId('updating-leave').click()
     // The page's own content, which is there at both sizes (the phone header has no page-title).

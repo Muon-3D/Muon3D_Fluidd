@@ -177,7 +177,8 @@ import UploadProgress from './components/jobs/UploadProgress.vue'
 import ConnectingScreen from './components/layout/ConnectingScreen.vue'
 import UpdatingScreen from './components/updates/UpdatingScreen.vue'
 import UpdateBanner from './components/updates/UpdateBanner.vue'
-import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
+import { settingsPrinter } from '@/services/settings/printer'
+import { installStarted, printerLost, stopWatching, updateSession, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent } from '@/services/updates/after-print'
 import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
 import { SocketActions } from '@/api/socketActions'
@@ -430,11 +431,22 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   /** A load straight onto a printer's page can connect before the route has its printer. */
   @Watch('printerFrame')
   onPrinterFrame (frame: boolean) {
-    if (frame && this.socketConnected) this.watchPrinterUpdates()
+    if (frame && this.socketConnected && !updateSession().current()) this.watchPrinterUpdates()
+  }
+
+  get settingsSession () {
+    return settingsPrinter(this.$store)
+  }
+
+  @Watch('settingsSession')
+  onSettingsSession () {
+    stopWatching()
+    this.afterPrintRunner.stop()
+    if (this.socketConnected && this.printerFrame) this.watchPrinterUpdates()
   }
 
   watchPrinterUpdates () {
-    watchUpdates(activeSlug() ?? String(this.$store.state.config.apiUrl ?? ''), url => this.$httpClient.get(url, { validateStatus: () => true }), !!this.cloudPrinter)
+    watchUpdates(this.settingsSession, url => this.$httpClient.get(url, { validateStatus: () => true }), !!this.cloudPrinter)
   }
 
   /** "Install after this print": what it waits on. */
@@ -444,7 +456,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   @Watch('afterPrintKey')
   onAfterPrint () {
-    if (!updateWatch.printer || !updateWatch.answered) return
+    if (!updateSession().current() || !updateWatch.answered) return
     const queued = loadAfterPrint(updateWatch.printer)
     if (!queued) return
     const due = afterPrintDue(queued, this.printerState, updateWatch.status, Date.now())
@@ -456,6 +468,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   /** Sends the queued install through the printer's own route, waits for the knob, records it only once it really started (KAN-9342). */
   afterPrintRunner = createAfterPrintRunner({
+    session: updateSession,
     post: (url, body, config) => this.$httpClient.post(url, body, config),
     status: async () => {
       const r = await this.$httpClient.get('/server/aux/update/status', { validateStatus: () => true })
@@ -463,7 +476,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       return ('result' in r.data ? (r.data as { result: AuxUpdateStatus }).result : r.data) as AuxUpdateStatus
     },
     fallback: () => SocketActions.machineUpdateClient(otaComponent(this.$store.state.version.version_info)),
-    started: (from, to) => installStarted(from, to),
+    started: installStarted,
     notify: (text, type) => EventBus.bus.$emit('flashMessage', { text, type, open: true, timeout: type === 'warning' ? 60000 : 15000 })
   })
 
@@ -480,7 +493,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     if (this.foreignPrinterRoute) return false
     const r = updateWatch.remembered
     return bannerVisible(r, updateWatch.now, updateWatch.answered) && this.printerFrame && this.socketConnected &&
-      this.$route.name !== 'Updating' && updateWatch.printer === (activeSlug() ?? '')
+      this.$route.name !== 'Updating' && updateWatch.printer === this.settingsSession.storageKey
   }
 
   get recoveryActive (): boolean {
@@ -564,7 +577,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       printerIndependent: this.managedConsoleRoute || this.printerIndependentRoute,
       otherPrinter: this.otherPrinterRoute,
       cloudPresence: presence === 'online' ? null : presence,
-      updating: !this.socketConnected && updateWatch.printer === (activeSlug() ?? '')
+      updating: !this.socketConnected && updateWatch.printer === this.settingsSession.storageKey
         ? offlineScreen(updateWatch.remembered, updateWatch.now, updateWatch.answered)
         : null
     })
@@ -892,6 +905,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   beforeDestroy () {
     window.removeEventListener('scroll', this.onPageScroll)
     this.stopNetworkWatch?.()
+    stopWatching()
     this.afterPrintRunner.stop()
     window.removeEventListener('dragover', this.handleDragOver)
     window.removeEventListener('dragenter', this.handleDragOver)

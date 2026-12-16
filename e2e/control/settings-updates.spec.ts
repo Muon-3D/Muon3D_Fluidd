@@ -241,6 +241,47 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     await expect(page.getByTestId('software-queued')).toHaveCount(0)
   })
 
+  test('a printer switch while waiting for the knob cannot record A’s install on B', async ({ page, open }) => {
+    const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL, ...PRINTING })
+    await printerChoices(page, { ...READY, current_version: 'v1', target_version: 'v2' })
+    await page.route('**/server/aux/update/install', route => route.fulfill({ json: { consent_required: true, challenge_id: 'A' } }))
+    await open('/settings#versions')
+    await page.getByTestId('software-install').click()
+    await page.getByTestId('software-install-go').click()
+    await expect(page.getByTestId('software-queued')).toBeVisible()
+    printer.report({ print_stats: { state: 'complete' }, idle_timeout: { state: 'Idle' }, virtual_sdcard: { is_active: false, progress: 1 } })
+    await expect(page.getByTestId('after-print-knob')).toBeVisible()
+
+    // Hold stop()'s reconciliation until the same LAN address belongs to B.
+    const onB = { state: 'idle', current_version: 'v2', session: null }
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    let reads = 0
+    await page.route('**/server/aux/update/status', async route => {
+      if (++reads === 1) await held
+      await route.fulfill({ json: onB })
+    })
+    await page.evaluate(() => {
+      const { socket } = (document.querySelector('.v-application') as any).__vue__.$store.state
+      socket.open = false
+    })
+    await expect.poll(() => reads).toBe(1)
+    await page.evaluate(() => {
+      const { config, socket } = (document.querySelector('.v-application') as any).__vue__.$store.state
+      const a = config.instances.find((p: any) => p.active && p.apiUrl === config.apiUrl)
+      if (!a?.endpointId) throw new Error('Missing mock printer A')
+      config.instances = [{ ...a, active: false }, { ...a, endpointId: 'b'.repeat(64), name: 'Printer B', active: true }]
+      socket.open = true
+    })
+    await expect.poll(() => reads).toBeGreaterThan(1)
+    await expect(page.getByTestId('software-state')).toHaveText('Up to date')
+    const finished = page.waitForEvent('requestfinished', req => req.url().endsWith('/server/aux/update/status'))
+    release()
+    await finished
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    expect(await page.evaluate(() => Object.entries(localStorage).filter(([key]) => key.startsWith('muon3d.update.')))).toEqual([])
+  })
+
   test('a queued install can be cancelled and is then never sent', async ({ page, open }) => {
     const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL, ...PRINTING })
     await printerChoices(page, READY)
