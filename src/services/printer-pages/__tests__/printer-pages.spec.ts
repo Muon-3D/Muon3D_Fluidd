@@ -139,16 +139,20 @@ describe('the printer an address names', () => {
 describe('a page opened before the printer said who it is', () => {
   it('keeps a temporary identity separate from a saved printer at the same address', async () => {
     const apiUrl = 'http://192.168.1.153'
-    store.state.config.apiUrl = apiUrl
-    printerPagesState.learned = { [apiUrl]: 'boxwood-367a' }
-    localSession.instance = instance(apiUrl, { temporary: true, mdnsHost: 'muon-hazel-41c2.local' })
-    expect(activeSlug()).toBe('hazel-41c2')
+    const { apiUrl: previousUrl, socketUrl, authKey, discovered } = store.state.config
     const read = vi.spyOn(httpClientActions, 'get').mockResolvedValueOnce({ data: { result: { name: 'Ash', suffix: '41c2' } } } as never)
-    await learnActiveIdentity()
-    read.mockRestore()
-    expect(activeSlug()).toBe('ash-41c2')
-    expect(printerPagesState.learned[apiUrl]).toBe('boxwood-367a')
-    store.state.config.apiUrl = ''
+    try {
+      store.commit('config/setInitApiConfig', instance(apiUrl))
+      printerPagesState.learned = { [apiUrl]: 'boxwood-367a' }
+      localSession.instance = instance(apiUrl, { temporary: true, mdnsHost: 'muon-hazel-41c2.local' })
+      expect(activeSlug()).toBe('hazel-41c2')
+      await learnActiveIdentity()
+      expect(activeSlug()).toBe('ash-41c2')
+      expect(printerPagesState.learned[apiUrl]).toBe('boxwood-367a')
+    } finally {
+      read.mockRestore()
+      store.commit('config/setInitApiConfig', { apiUrl: previousUrl, socketUrl, authKey, discovered })
+    }
   })
 
   it("stays the printer's page once it has, so the address is corrected rather than opened as another printer", () => {
