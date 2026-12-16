@@ -76,9 +76,11 @@ test('Jobs shows what changed while the printer was out of reach', async ({ page
   await expect(page.getByTestId('jobs-row')).toHaveCount(2)
   const same = await dropAndRecover(page, printer, () => {
     names = ['alpha.gcode', 'bravo.gcode', 'charlie.gcode']
-    printer.state.status = overlay(IDLE, PAUSED)
+    // Pause a listed job. An unlisted active file can appear as a fourth row.
+    printer.state.status = overlay(IDLE, { ...PAUSED, print_stats: { ...PAUSED.print_stats, filename: 'bravo.gcode' } })
   })
   await expect(page.getByTestId('jobs-row')).toHaveCount(3)
+  await expect(page.getByTestId('jobs-row').filter({ hasText: 'Charlie' })).toBeVisible()
   await expect(page.getByTestId('printer-switch')).toContainText('Paused')
   await expect(page.getByTestId('connection-reconnecting')).toBeHidden()
   await same()
