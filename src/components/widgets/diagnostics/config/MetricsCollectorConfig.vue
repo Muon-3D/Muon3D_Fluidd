@@ -68,7 +68,7 @@
 <script lang="ts">
 import { Component, Vue, Prop, Ref } from 'vue-property-decorator'
 import type { Metric } from '@/store/diagnostics/types'
-import sandboxedEval, { SupersededError, type CollectorValue } from '@/plugins/sandboxedEval'
+import sandboxedEval, { SupersededError, dropSandbox, type CollectorValue } from '@/plugins/sandboxedEval'
 import StateExplorer from '@/components/widgets/diagnostics/StateExplorer.vue'
 import type { VTextArea } from '@/types'
 
@@ -89,6 +89,11 @@ export default class MetricsCollectorConfig extends Vue {
 
   result: CollectorValue = '-'
   browserOpen = false
+
+  beforeDestroy () {
+    // The preview's sandbox goes with the editor (KAN-11324): nothing a collector started keeps running.
+    dropSandbox('collector-preview')
+  }
 
   async runCollector () {
     let data: CollectorValue

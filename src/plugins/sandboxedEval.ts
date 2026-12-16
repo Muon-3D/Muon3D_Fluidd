@@ -8,21 +8,30 @@
  * Control's window. Its own policy (a <meta> CSP) also gives it no network.
  *
  * The frame is `srcdoc`, not a URL: a printer's nginx sends `X-Frame-Options: DENY` outside /slicer/, so a URL frame
- * would break Diagnostics on every printer-served Control until a MuonOS release. KAN-11303 moves it to a URL with its
- * own header once both servers send one.
+ * would break Diagnostics on every printer-served Control until a MuonOS release. A srcdoc frame inherits Control's
+ * page policy as well as its own, so KAN-11330 (a URL, /embed/eval.html, with its own header) must land before any
+ * page policy on Control drops 'unsafe-eval' (KAN-11332 is gated on it; docs/security/embed-csp.md).
+ *
+ * The handshake: the frame says ready on its window; Control checks that it came from that frame's window with the
+ * opaque origin "null", and hands it one end of a MessageChannel. Everything after that goes over the channel, so a
+ * document the frame navigates to never receives the printer status or gets an answer applied. A second ready, or a
+ * second `load`, ends the frame.
  *
  * What crosses: Control posts `{type, id, printer, collectors}` (structured data; a JSON copy of the printer status
  * and the collector texts, never code built from them, and nothing from Control's storage). The frame answers
- * `{type, id, results}`. Control takes an answer only from that frame's window with the opaque origin "null", only
- * for the request in flight, and keeps only one value per collector it asked for, of type number, string, boolean
- * or null. At most one request per feature is in flight; a newer one replaces any that is waiting. An answer that
+ * `{type, id, results}`. Control takes the answer only for the request in flight, and keeps only one value per
+ * collector it asked for, of type number, string (at most 1000 characters), boolean or null. At most one request per
+ * feature is in flight; a newer one replaces any that is waiting. An answer that
  * hasn't come within a second of being sent (the clock starts only once the frame has said it is ready) removes the
  * frame, and so does a second `load` (the frame navigated itself). Any request still waiting is then refused, and the
  * next one makes a new frame, at once after one failure, then after a rest that doubles with each failure in a row.
- * The status tick doesn't run in a background tab (store/printer/actions.ts).
+ * The status tick doesn't run in a background tab, and drops its sandbox there and when Diagnostics is off
+ * (store/printer/actions.ts); the collector preview drops its own when it closes.
  *
- * Limit: on browsers that run a sandboxed frame on the page's own thread, a collector that never returns still
- * freezes the page; the timeout can't interrupt it (it was so before too).
+ * Limits: on browsers that run a sandboxed frame on the page's own thread, a collector that never returns still
+ * freezes the page; the timeout can't interrupt it (it was so before too). A collector can still send the printer
+ * status it was given (no token or store data, which never cross) out by navigating its frame or over WebRTC, which
+ * neither the sandbox nor CSP covers; accepted, and a page policy's frame-src narrows the first (KAN-11332).
  */
 
 export type CollectorValue = number | string | boolean | null
@@ -43,10 +52,12 @@ export const EVAL_READY_TIMEOUT_MS = 5000
 export const EVAL_BACKOFF_BASE_MS = 2000
 export const EVAL_BACKOFF_MAX_MS = 60000
 const MAX_ERROR_LENGTH = 200
+const MAX_VALUE_LENGTH = 1000
 
 export const REQUEST = 'muon-eval'
 export const RESULT = 'muon-eval-result'
 export const READY = 'muon-eval-ready'
+export const PORT = 'muon-eval-port'
 
 /**
  * The frame's only script. Collectors run through a function made here, so they see `printer` and the frame's own
@@ -57,9 +68,7 @@ export const EVALUATOR_SCRIPT = `(function () {
   var host = window.parent;
   if (host === window) return;
   var run = new Function('printer', '__collector', 'return eval(__collector)');
-  window.addEventListener('message', function (e) {
-    if (e.source !== host) return;
-    var d = e.data;
+  function answer (port, d) {
     if (!d || d.type !== '${REQUEST}' || typeof d.id !== 'number' || !Array.isArray(d.collectors)) return;
     var results = [];
     for (var i = 0; i < d.collectors.length; i++) {
@@ -73,12 +82,19 @@ export const EVALUATOR_SCRIPT = `(function () {
         results.push({ e: String(err && err.message ? err.message : err) });
       }
     }
-    host.postMessage({ type: '${RESULT}', id: d.id, results: results }, '*');
-  });
+    port.postMessage({ type: '${RESULT}', id: d.id, results: results });
+  }
+  function onPort (e) {
+    if (e.source !== host || !e.data || e.data.type !== '${PORT}' || !e.ports || !e.ports[0]) return;
+    window.removeEventListener('message', onPort);
+    var port = e.ports[0];
+    port.onmessage = function (m) { answer(port, m.data); };
+  }
+  window.addEventListener('message', onPort);
   host.postMessage({ type: '${READY}' }, '*');
 })();`
 
-export const EVALUATOR_HASH = 'sha256-w8J5hQTkBoiu7TGlAF0q1JNFtGyfqoMDgBA1PnSGsds='
+export const EVALUATOR_HASH = 'sha256-7381OKSMaxZ45xomVzdkrDUc8PHdqhvj1mcVafyvYO8='
 
 export const EVALUATOR_POLICY = `default-src 'none'; script-src '${EVALUATOR_HASH}' 'unsafe-eval'; connect-src 'none'; img-src 'none'; style-src 'none'; font-src 'none'; media-src 'none'; frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'`
 
@@ -100,7 +116,8 @@ export function readResults (collectors: string[], results: unknown[]): Collecto
     if (r && typeof r === 'object' && Object.prototype.hasOwnProperty.call(r, 'v')) {
       const v = r.v
       if (typeof v === 'number') return { ok: true, value: Number.isFinite(v) ? v : null }
-      if (v === null || typeof v === 'string' || typeof v === 'boolean') return { ok: true, value: v }
+      if (typeof v === 'string') return { ok: true, value: v.slice(0, MAX_VALUE_LENGTH) }
+      if (v === null || typeof v === 'boolean') return { ok: true, value: v }
     }
     if (r && typeof r === 'object' && typeof r.e === 'string') return { ok: false, error: r.e.slice(0, MAX_ERROR_LENGTH) }
     return { ok: false, error: 'The collector gave no usable answer' }
@@ -109,7 +126,8 @@ export function readResults (collectors: string[], results: unknown[]): Collecto
 
 class Evaluator {
   private frame: HTMLIFrameElement | null = null
-  private opening: Promise<Window> | null = null
+  private opening: Promise<MessagePort> | null = null
+  private port: MessagePort | null = null
   private busy = false
   private waiting: Job | null = null
   private nextId = 1
@@ -143,12 +161,12 @@ class Evaluator {
   }
 
   private async send (job: Job): Promise<CollectorOutcome[]> {
-    const win = await this.open()
+    const port = await this.open()
     const id = this.nextId++
     return new Promise((resolve, reject) => {
       const done = () => {
         clearTimeout(timer)
-        window.removeEventListener('message', onMessage)
+        port.onmessage = null
         this.abortInFlight = null
       }
       const timer = setTimeout(() => {
@@ -156,8 +174,7 @@ class Evaluator {
         this.fail()
         reject(new Error('The collectors took too long and were stopped'))
       }, EVAL_TIMEOUT_MS)
-      const onMessage = (e: MessageEvent) => {
-        if (!fromFrame(e, win)) return
+      port.onmessage = (e: MessageEvent) => {
         const d = e.data
         if (!d || d.type !== RESULT || d.id !== id || !Array.isArray(d.results)) return
         done()
@@ -168,13 +185,11 @@ class Evaluator {
         done()
         reject(err)
       }
-      window.addEventListener('message', onMessage)
-      // An opaque origin can't be named as a target, so '*': it goes to this frame's window alone.
-      win.postMessage({ type: REQUEST, id, printer: job.printer, collectors: job.collectors }, '*')
+      port.postMessage({ type: REQUEST, id, printer: job.printer, collectors: job.collectors })
     })
   }
 
-  private open (): Promise<Window> {
+  private open (): Promise<MessagePort> {
     if (this.opening) return this.opening
     const frame = document.createElement('iframe')
     frame.setAttribute('sandbox', EVAL_SANDBOX)
@@ -190,17 +205,23 @@ class Evaluator {
       if (++loads > 1 && this.frame === frame) this.fail()
     })
     this.frame = frame
-    const opening = new Promise<Window>((resolve, reject) => {
+    const opening = new Promise<MessagePort>((resolve, reject) => {
+      let port: MessagePort | null = null
       const timer = setTimeout(() => {
-        window.removeEventListener('message', onReady)
         if (this.frame === frame) this.fail()
         reject(new Error('The collector sandbox did not start'))
       }, EVAL_READY_TIMEOUT_MS)
       const onReady = (e: MessageEvent) => {
-        if (this.frame !== frame || !fromFrame(e, frame.contentWindow) || e.data?.type !== READY) return
+        if (this.frame !== frame) return window.removeEventListener('message', onReady)
+        if (!fromFrame(e, frame.contentWindow) || e.data?.type !== READY) return
+        // A second ready is a new document in the frame (it navigated): never trust it again.
+        if (port) return this.fail()
         clearTimeout(timer)
-        window.removeEventListener('message', onReady)
-        resolve(frame.contentWindow as Window)
+        const channel = new MessageChannel()
+        port = this.port = channel.port1
+        // An opaque origin can't be named as a target, so '*': it goes to this frame's window alone, which is checked above.
+        frame.contentWindow?.postMessage({ type: PORT }, '*', [channel.port2])
+        resolve(port)
       }
       window.addEventListener('message', onReady)
     })
@@ -223,6 +244,8 @@ class Evaluator {
     const waiting = this.waiting
     this.abortInFlight = null
     this.waiting = null
+    this.port?.close()
+    this.port = null
     this.frame?.remove()
     this.frame = null
     this.opening = null
@@ -244,6 +267,12 @@ export default function sandboxedEval (feature: string, printer: unknown, collec
   let evaluator = evaluators.get(feature)
   if (!evaluator) evaluators.set(feature, evaluator = new Evaluator())
   return evaluator.run(printer, collectors)
+}
+
+/** Removes the sandbox kept for `feature`, refusing anything in flight or waiting; the next call makes a new one. */
+export function dropSandbox (feature: string) {
+  evaluators.get(feature)?.destroy()
+  evaluators.delete(feature)
 }
 
 /** Tests only: drops every sandbox. */

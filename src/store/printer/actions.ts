@@ -8,7 +8,7 @@ import { SocketActions } from '@/api/socketActions'
 import { Globals } from '@/globals'
 import { consola } from 'consola'
 import type { DiagnosticsCardContainer } from '@/store/diagnostics/types'
-import sandboxedEval, { SupersededError } from '@/plugins/sandboxedEval'
+import sandboxedEval, { SupersededError, dropSandbox } from '@/plugins/sandboxedEval'
 import { headStatus } from '@/services/control/safe-move'
 import { clearPendingLoadedColour, pendingLoadedColour } from '@/services/control/loaded-colour'
 import { savedMaterialColour } from '@/services/control/model'
@@ -277,9 +277,12 @@ export const actions: ActionTree<PrinterState, RootState> = {
   },
 
   async onDiagnosticsMetricsUpdate ({ rootState, commit, rootGetters }) {
-    if (!rootState.config.uiSettings.general.enableDiagnostics) return
-    // No collector runs in a background tab (KAN-11324): nobody is watching, and a failing sandbox would keep rebuilding.
-    if (document.hidden) return
+    // No collector runs while Diagnostics is off or the tab is in the background (KAN-11324): nobody is watching, a
+    // failing sandbox would keep rebuilding, and a hostile collector's timers stop with its frame.
+    if (!rootState.config.uiSettings.general.enableDiagnostics || document.hidden) {
+      dropSandbox('metrics')
+      return
+    }
     // The collectors stringify the whole printer object: at most once a second.
     const now = Date.now()
     if (now - lastDiagnosticsAt < 1000) return

@@ -44,23 +44,27 @@ test('a hostile stored collector can reach neither Control nor its cloud tokens'
   }))
   await open('/printers')
   const before = page.url()
-  // These throw in an opaque origin: storage, cookies, and any reach into Control's window.
-  const throwing = [
-    "localStorage.getItem('muon.cloud.token')",
-    "sessionStorage.getItem('muon.cloud.token')",
-    'document.cookie',
-    "parent.localStorage.getItem('muon.cloud.token')",
-    "top.localStorage.getItem('muon.cloud.refresh')",
-    'parent.document.cookie',
-    'window.parent.document.title',
-    "(parent.__hostile11324 = 'set', 'wrote')"
+  // Each throws in the sandbox with its own browser error, which is checked exactly (desktop and phone are Chromium).
+  // A generic message such as "did not start" or "took too long" would mean the sandbox never ran, so it can't pass.
+  const sandboxed = /The document is sandboxed and lacks the 'allow-same-origin' flag/
+  const crossOrigin = /Blocked a frame with origin "null" from accessing a cross-origin frame/
+  const throwing: [string, RegExp][] = [
+    ["localStorage.getItem('muon.cloud.token')", sandboxed],
+    ["sessionStorage.getItem('muon.cloud.token')", sandboxed],
+    ['document.cookie', sandboxed],
+    ["parent.localStorage.getItem('muon.cloud.token')", crossOrigin],
+    ["top.localStorage.getItem('muon.cloud.refresh')", crossOrigin],
+    ['parent.document.cookie', crossOrigin],
+    ['window.parent.document.title', crossOrigin],
+    ["(parent.__hostile11324 = 'set', 'wrote')", crossOrigin]
   ]
-  // These may not throw, but must have no effect: the sandbox's policy blocks the requests, and it can't navigate Control.
-  const inert = [
-    "(fetch('/hostile-11324-fetch').catch(() => {}), new Image().src = '/hostile-11324-img', 'sent')",
-    "(top.location.href = '/hostile-11324-nav', 'navigated')"
-  ]
-  const hostile = [...throwing, ...inert]
+  // These run to the end, but have no effect: the sandbox's policy blocks the requests, and it can't navigate Control.
+  const sent = "(fetch('/hostile-11324-fetch').catch(() => {}), new Image().src = '/hostile-11324-img', 'sent')"
+  const navigate = "(top.location.href = '/hostile-11324-nav', 'navigated')"
+  // Positive controls in the same run: the sandbox ran these collectors, over the real printer status, in an opaque origin.
+  const benign = 'printer.toolhead.max_velocity * 2'
+  const origin = 'self.origin'
+  const hostile = [...throwing.map(([collector]) => collector), sent, navigate, benign, origin]
   const { sample, sandbox, written } = await page.evaluate(async ({ hostile, secret }) => {
     const app = (document.querySelector('.v-application') as any).__vue__
     const store = app.$store
@@ -69,6 +73,7 @@ test('a hostile stored collector can reach neither Control nor its cloud tokens'
     sessionStorage.setItem('muon.cloud.token', secret)
     document.cookie = `muon_probe=${secret}; path=/`
     store.state.config.uiSettings.general.enableDiagnostics = true
+    store.state.printer.printer.toolhead = { max_velocity: 321 }
     const layouts = store.state.layout.layouts
     layouts.diagnostics = { container1: [{ id: 'hostile', axes: [{ enabled: true, metrics: hostile.map(collector => ({ collector })) }] }] }
     await store.dispatch('printer/onDiagnosticsMetricsUpdate')
@@ -82,12 +87,12 @@ test('a hostile stored collector can reach neither Control nor its cloud tokens'
 
   expect(sandbox).toBe('allow-scripts')
   expect(JSON.stringify(sample)).not.toContain(secret)
-  for (const collector of throwing) {
-    // Its answer is the error's text, never a value it read or wrote.
-    expect(typeof sample[collector], collector).toBe('string')
-    expect(sample[collector], collector).not.toBe('wrote')
-    expect(sample[collector], collector).toMatch(/\S/)
-  }
+  expect(sample[benign]).toBe(642)
+  expect(sample[origin]).toBe('null')
+  for (const [collector, error] of throwing) expect(sample[collector], collector).toMatch(error)
+  expect(sample[sent]).toBe('sent')
+  // Chromium either refuses the navigation with an error that names it, or ignores it; Control's URL is unchanged either way.
+  expect(sample[navigate]).toMatch(/navigat/)
   expect(written).toBeUndefined()
   expect(requests.filter(url => url.includes('hostile-11324'))).toEqual([])
   expect(page.url()).toBe(before)
