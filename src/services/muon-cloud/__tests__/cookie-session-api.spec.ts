@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  CloudError, REFRESH_KEY, TOKEN_KEY, bffLogout, bffSession, cloudApi, cookieModeEligible, ensureCookieMode, hasSession,
+  BFF_SEEN_KEY, CAPABILITIES_RETRY_MS, COOKIE_START_BOUND_MS, CloudError, REFRESH_KEY, TOKEN_KEY, bffLogout, bffSession, cloudApi, cookieModeEligible, ensureCookieMode, hasSession,
   resetCloudSessionStart, resetRefreshBackoff, sessionStamp, startCloudSession, storeRefreshToken, storeToken, storedRefreshToken, storedToken
 } from '../api'
 import { checkCentralSession } from '../centralLogin'
@@ -68,6 +68,8 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/')
 })
 afterEach(() => {
+  resetCloudSessionStart()
+  vi.useRealTimers()
   resetCookieSession()
   announceAccount(SIGNED_OUT)
   confirmToken(null)
@@ -121,6 +123,79 @@ describe('capabilities', () => {
     expect(cookieModeEligible({ origin: 'https://muon3d.local', protocol: 'https:', hostname: 'muon3d.local' })).toBe(false)
     expect(cookieModeEligible({ origin: 'http://10.42.0.1', protocol: 'http:', hostname: '10.42.0.1' })).toBe(false)
     expect(cookieModeEligible({ origin: 'https://evil.example', protocol: 'https:', hostname: 'evil.example' })).toBe(false)
+  })
+})
+
+describe('the BFF mark (fails closed once the console has said yes)', () => {
+  it('a yes leaves the mark, which is not a credential', async () => {
+    routes({ '/bff/capabilities': CAPABLE })
+    await ensureCookieMode()
+    expect(localStorage.getItem(BFF_SEEN_KEY)).toBe('1')
+  })
+
+  it.each([
+    ['a network error', () => { throw new TypeError('offline') }],
+    ['a 503', () => json({}, 503)],
+    ['a 500', () => json({}, 500)],
+    ['a page that is not JSON', () => new Response('<html>', { status: 200 })]
+  ])('with the mark, %s stays in the cookie mode, signed out, and never goes to /token', async (_name, answer) => {
+    localStorage.setItem(BFF_SEEN_KEY, '1')
+    const { paths } = routes({ '/bff/capabilities': answer, '/v1/me': () => json({ error: 'no' }, 401), '/token': () => json({}, 500) })
+    expect(await ensureCookieMode()).toBe(true)
+    expect(cookieMode()).toBe(true)
+    expect(cookieSignedIn()).toBe(false)
+    expect(localStorage.getItem(BFF_SEEN_KEY)).toBe('1')
+    expect(paths()).toEqual(['/bff/capabilities'])
+    await startCloudSession()
+    expect(paths()).not.toContain('/token')
+    expect(storedToken()).toBeNull()
+  })
+
+  it('with the mark, a timeout stays in the cookie mode too', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem(BFF_SEEN_KEY, '1')
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal!.addEventListener('abort', () => reject(new DOMException('timeout', 'AbortError')))
+    })))
+    const asking = ensureCookieMode()
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(await asking).toBe(true)
+    expect(cookieMode()).toBe(true)
+  })
+
+  it('with the mark, asks again on a backoff, and a later explicit no clears the mark and drops to legacy', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem(BFF_SEEN_KEY, '1')
+    let answers = 0
+    const { paths } = routes({ '/bff/capabilities': () => (answers++ === 0 ? json({}, 503) : json({ error: 'off' }, 404)) })
+    await ensureCookieMode()
+    expect(paths()).toEqual(['/bff/capabilities'])
+    await vi.advanceTimersByTimeAsync(CAPABILITIES_RETRY_MS[0])
+    expect(paths()).toEqual(['/bff/capabilities', '/bff/capabilities'])
+    expect(localStorage.getItem(BFF_SEEN_KEY)).toBeNull()
+    expect(cookieMode()).toBe(false)
+  })
+
+  it.each([
+    ['a 404', () => json({ error: 'not found' }, 404)],
+    ['a 200 without cookie_session', () => json({ version: 1 })],
+    ['a 200 that says false', () => json({ cookie_session: false })]
+  ])('with the mark, %s is the console turning it off: legacy, and the mark is cleared', async (_name, answer) => {
+    localStorage.setItem(BFF_SEEN_KEY, '1')
+    routes({ '/bff/capabilities': answer })
+    expect(await ensureCookieMode()).toBe(false)
+    expect(cookieMode()).toBe(false)
+    expect(localStorage.getItem(BFF_SEEN_KEY)).toBeNull()
+  })
+
+  it('without the mark an unanswered question is the legacy mode, as before', async () => {
+    routes({ '/bff/capabilities': () => json({}, 503) })
+    expect(await ensureCookieMode()).toBe(false)
+    expect(localStorage.getItem(BFF_SEEN_KEY)).toBeNull()
+  })
+
+  it('the page start is bounded: the capabilities and the probe timeouts add up to the named constant', () => {
+    expect(COOKIE_START_BOUND_MS).toBe(4000)
   })
 })
 

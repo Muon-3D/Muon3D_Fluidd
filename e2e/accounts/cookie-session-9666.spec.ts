@@ -27,12 +27,18 @@ test('with the BFF on, sign-in goes to /bff/session and no token is ever stored'
   const tokenCalls: string[] = []
   let signedIn = false
   const consoleHeaders: Array<Record<string, string>> = []
+  const meAfterSignIn: Array<{ status: number, authorization: string | undefined }> = []
 
   await page.route(`${ORIGIN}/bff/capabilities`, route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ cookie_session: true, version: 1 }) }))
   await page.route(`${ORIGIN}/bff/session`, route => {
     sessions.push({ body: route.request().postDataJSON(), csrf: route.request().headers()['x-muon-csrf'] })
     signedIn = true
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ account: account.account, expires_at: 2_000_000_000, idle_expires_at: 1_900_000_000 }) })
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'set-cookie': '__Host-muon3d_control=session-value; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=2592000' },
+      body: JSON.stringify({ account: account.account, expires_at: 2_000_000_000, idle_expires_at: 1_900_000_000 })
+    })
   })
   // No cookie session until /bff/session made it: the console answers 401 to a bare /v1/me, as the real one does.
   await page.route(`${ORIGIN}/v1/me`, route => (signedIn
@@ -47,8 +53,18 @@ test('with the BFF on, sign-in goes to /bff/session and no token is ever stored'
   page.on('request', request => {
     if (request.url().startsWith(`${ORIGIN}/v1/`)) consoleHeaders.push(request.headers())
   })
+  page.on('response', response => {
+    // After /bff/session made the session: an authenticated GET /v1/me, as the page sends it.
+    if (signedIn && response.url() === `${ORIGIN}/v1/me`) meAfterSignIn.push({ status: response.status(), authorization: response.request().headers().authorization })
+  })
+  const sessionResponse = page.waitForResponse(response => response.url() === `${ORIGIN}/bff/session`)
 
   await open('/')
+  // The cookie the console sets is HttpOnly (and Secure, SameSite=Strict): the header reached the browser, and script cannot read it.
+  const setCookie = (await (await sessionResponse).allHeaders())['set-cookie']
+  expect(setCookie).toContain('HttpOnly')
+  expect(setCookie).toContain('Secure')
+  expect(setCookie).toContain('SameSite=Strict')
   await expect.poll(() => sessions.length).toBe(1)
   expect(sessions[0].body.code).toBe('code-bff')
   expect(sessions[0].body.redirect_uri).toBe(`${ORIGIN}/`)
@@ -57,6 +73,11 @@ test('with the BFF on, sign-in goes to /bff/session and no token is ever stored'
   // The account loads through the cookie: calls to the console after sign-in carry no bearer.
   await expect.poll(() => consoleHeaders.filter(headers => headers['x-muon-csrf'] === '1').length).toBeGreaterThan(0)
   for (const headers of consoleHeaders) expect(headers.authorization).toBeUndefined()
+
+  await expect.poll(() => meAfterSignIn.length).toBeGreaterThan(0)
+  expect(meAfterSignIn[0].status).toBe(200)
+  for (const me of meAfterSignIn) expect(me.authorization).toBeUndefined()
+  expect(await page.evaluate(() => document.cookie)).not.toContain('muon')
 
   const kept = await storage(page)
   expect(kept.access).toBeNull()

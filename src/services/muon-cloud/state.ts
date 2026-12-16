@@ -14,6 +14,7 @@ import {
   bffLogout,
   bffSession,
   endCookieSession,
+  pendingCloudStart,
   sessionStamp,
   storeRefreshToken,
   currentSessionId,
@@ -952,6 +953,9 @@ async function completeCentralSignIn (): Promise<string | null> {
 export async function initCloud (sessionCheck?: Promise<void>): Promise<string | null> {
   await sessionCheck
   // The cookie mode was decided at page start (main.ts, `startCloudSession`), before this runs (KAN-9666).
+  // The page start may still be settling when the app began (main.ts does not wait past its bound): the same promise, itself bounded.
+  const starting = pendingCloudStart()
+  if (starting) await starting.catch(() => {})
   if (cookieMode()) watchOtherTabs()
   const returnTo = await completeCentralSignIn()
   const token = sessionStamp()

@@ -368,32 +368,91 @@ export function cookieModeEligible (location: Pick<Location, 'origin' | 'protoco
 let capabilities: Promise<boolean> | null = null
 
 /**
+ * A non-secret mark (not a credential) that this browser has seen the console answer `cookie_session: true`. Once it is
+ * there, a capabilities question that gets no answer (a timeout, a network error, a 5xx) must not send the page back
+ * to the legacy `/token` flow: that is the downgrade an attacker who can drop one request would want. Only an explicit
+ * answer that the console has it off (a 404, or a 200 without `cookie_session: true`) clears it.
+ */
+export const BFF_SEEN_KEY = 'muon.cloud.bff'
+
+/** The waits between asks while the capabilities could not be answered and the mark says the console has the cookie session. */
+export const CAPABILITIES_RETRY_MS = [2000, 5000, 15000, 60000]
+
+type CapabilitiesAnswer = 'yes' | 'no' | 'unknown'
+
+async function askCapabilities (): Promise<CapabilitiesAnswer> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), CAPABILITIES_TIMEOUT_MS)
+  try {
+    const response = await fetch(`${window.location.origin}/bff/capabilities`, {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { accept: 'application/json' },
+      signal: controller.signal
+    })
+    if (response.status === 404) return 'no'
+    if (response.status !== 200) return 'unknown'
+    let body: { cookie_session?: unknown } | null
+    try {
+      body = await response.json() as { cookie_session?: unknown } | null
+    } catch {
+      // A 200 that is not JSON (a captive portal, a proxy's page) is not the console speaking.
+      return 'unknown'
+    }
+    return body?.cookie_session === true ? 'yes' : 'no'
+  } catch {
+    return 'unknown'
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+let capabilitiesRetry: ReturnType<typeof setTimeout> | null = null
+
+function retryCapabilities (attempt: number) {
+  if (capabilitiesRetry !== null) return
+  capabilitiesRetry = setTimeout(() => {
+    capabilitiesRetry = null
+    askCapabilities().then((answer) => {
+      if (answer === 'yes') return
+      if (answer === 'no') {
+        // The console really turned it off: the mark goes. A tab that has a cookie session keeps it until it ends.
+        writeStorage(BFF_SEEN_KEY, null)
+        if (!cookieSignedIn()) setCookieMode(false)
+        return
+      }
+      retryCapabilities(attempt + 1)
+    }).catch(() => retryCapabilities(attempt + 1))
+  }, CAPABILITIES_RETRY_MS[Math.min(attempt, CAPABILITIES_RETRY_MS.length - 1)])
+}
+
+/**
  * Asks the console once per page load whether it speaks the cookie session. Only on an eligible origin; anywhere
- * else, and on any answer but `200 {"cookie_session": true}` (a 404, an older console, a network error, a page
- * that is not JSON), the page signs in the old way. Never rejects, and gives up after `CAPABILITIES_TIMEOUT_MS`.
+ * else the page signs in the old way. `200 {"cookie_session": true}` turns the cookie mode on and leaves the BFF mark.
+ * A 404 or a 200 without it is the console saying no: the old way, and the mark is cleared. No answer (a timeout,
+ * a network error, a 5xx, a page that is not JSON) is the old way only for a browser that never saw the console say
+ * yes; with the mark set it stays in the cookie mode, signed out until the console answers, and asks again on a
+ * backoff (never `/token`). Never rejects, and gives up on one ask after `CAPABILITIES_TIMEOUT_MS`.
  */
 export function ensureCookieMode (): Promise<boolean> {
   if (!capabilities) {
     capabilities = (async () => {
       if (!cookieModeEligible()) return false
-      const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(), CAPABILITIES_TIMEOUT_MS)
-      try {
-        const response = await fetch(`${window.location.origin}/bff/capabilities`, {
-          method: 'GET',
-          credentials: 'same-origin',
-          cache: 'no-store',
-          headers: { accept: 'application/json' },
-          signal: controller.signal
-        })
-        if (response.status !== 200) return false
-        const body = await response.json() as { cookie_session?: unknown }
-        return body?.cookie_session === true
-      } catch {
-        return false
-      } finally {
-        clearTimeout(timer)
+      const answer = await askCapabilities()
+      if (answer === 'yes') {
+        writeStorage(BFF_SEEN_KEY, '1')
+        return true
       }
+      if (answer === 'no') {
+        writeStorage(BFF_SEEN_KEY, null)
+        return false
+      }
+      if (readStorage(BFF_SEEN_KEY) === '1') {
+        retryCapabilities(0)
+        return true
+      }
+      return false
     })().then((enabled) => {
       setCookieMode(enabled)
       if (enabled) removeLegacyTokenKeys()
@@ -406,21 +465,34 @@ export function ensureCookieMode (): Promise<boolean> {
 /** For tests: ask again. */
 export function resetCapabilities (): void {
   capabilities = null
+  if (capabilitiesRetry !== null) clearTimeout(capabilitiesRetry)
+  capabilitiesRetry = null
 }
 
 let started: Promise<void> | null = null
+
+/** How long the page start waits on `GET /v1/me` for a cookie session (the capabilities have `CAPABILITIES_TIMEOUT_MS`). */
+export const COOKIE_PROBE_TIMEOUT_MS = 1500
+
+/**
+ * The most the page start (capabilities, then the `/v1/me` probe) can wait: one ask of each, no retries, no refresh.
+ * main.ts starts the app when this has passed even if the promise has not settled, so mounting never waits longer, and
+ * `initCloud` waits for the same promise (bounded by the same two timeouts). 2.5 s + 1.5 s = 4 s.
+ */
+export const COOKIE_START_BOUND_MS = CAPABILITIES_TIMEOUT_MS + COOKIE_PROBE_TIMEOUT_MS
 
 /**
  * Page start for the cookie mode (KAN-9666): the capabilities (once), and, where they say yes, whether this browser
  * already holds a cookie session (`GET /v1/me`, no refresh, no retry), so a load does not make a trip to accounts
  * for a person who is signed in. Only the hosted console origins ever ask anything; every other page resolves at once.
+ * At most `COOKIE_START_BOUND_MS`.
  */
 export function startCloudSession (): Promise<void> {
   if (!started) {
     started = (async () => {
       if (!await ensureCookieMode()) return
       try {
-        const me = await request<MeAnswer>('GET', '/v1/me', undefined, null, false, undefined, ME_TIMEOUT_MS)
+        const me = await request<MeAnswer>('GET', '/v1/me', undefined, null, false, undefined, COOKIE_PROBE_TIMEOUT_MS)
         if (!cookieSignedIn() && me.account?.id) markCookieSignedIn(me.account)
       } catch { /* no cookie session (401), or the console could not be reached: signed out for now */ }
     })()
@@ -428,10 +500,15 @@ export function startCloudSession (): Promise<void> {
   return started
 }
 
+/** The page start, if it has begun (main.ts begins it); null otherwise. Lets `initCloud` wait for it without starting it. */
+export function pendingCloudStart (): Promise<void> | null {
+  return started
+}
+
 /** For tests: start again. */
 export function resetCloudSessionStart (): void {
   started = null
-  capabilities = null
+  resetCapabilities()
 }
 
 /** Whether any legacy token key sits in this browser's storage (a session from before the cookie). */
