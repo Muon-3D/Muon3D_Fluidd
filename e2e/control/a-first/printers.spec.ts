@@ -83,6 +83,9 @@ async function withFoundPrinter (page: Page, { name = 'muon-hazel-41c2', status 
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     requests.push(`${route.request().method()} ${url.pathname}`)
+    if (url.pathname === '/server/database/item') {
+      return route.fulfill({ headers, json: { result: { namespace: 'fluidd', value: {} } } })
+    }
     if (url.pathname === '/server/muon/identity') {
       return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ name, display: name, endpoint_id: 'hazel-41c2', derived_name: 'hazel', suffix: '41c2' }) })
     }
@@ -211,18 +214,27 @@ test('Save moves a nearby printer into the grid without opening it', async ({ pa
 })
 
 test.describe('found printers', () => {
-  test('Open on a found row goes to that printer: the page asks it for its Moonraker', async ({ page }) => {
-    const found = await withFoundPrinter(page)
-    await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    const row = page.getByTestId('found').getByTestId('found-connect')
-    await expect(row).toHaveText(/Open/)
-    const before = found.requests.length
-    await row.click()
-    await expect.poll(() => found.requests.slice(before).length).toBeGreaterThan(0)
-    // It opens the printer rather than saving it quietly: the row's own request is for its server.
-    expect(found.requests.some(r => r.includes('/server/'))).toBe(true)
-  })
+  for (const view of ['list', 'grid']) {
+    test(`Open on a found ${view} printer connects without saving it`, async ({ page }) => {
+      const found = await withFoundPrinter(page)
+      await openPrinters(page)
+      const nearby = page.getByTestId('found')
+      if (view === 'list') {
+        await page.getByTestId('view-list').click()
+        await nearby.getByTestId('found-connect').click()
+      } else {
+        await nearby.getByRole('link', { name: /Open Hazel/ }).click()
+      }
+      await expect(page).toHaveURL(/\/hazel-41c2/)
+      expect(found.requests).toContain('GET /server/database/item')
+      await page.goBack()
+      await expect(nearby).toContainText('Hazel')
+      await page.reload()
+      await expect(nearby).toContainText('Hazel')
+      await expect(page.getByTestId('group-ungrouped')).toContainText('Boxwood')
+      await expect(page.getByTestId('group-ungrouped')).not.toContainText('Hazel')
+    })
+  }
 
   test('Link to my account signed out asks to sign in first', async ({ page }) => {
     await withFoundPrinter(page)
@@ -237,6 +249,23 @@ test.describe('found printers', () => {
 
   test.describe('signed in', () => {
     test.use({ signedIn: true })
+
+    test('a saved local printer moves into Workshop and stays after reload', async ({ page }) => {
+      const writes = await withAccountPrinters(page, [], [{ id: 'g1', name: 'Workshop', printers: [] }])
+      await withFoundPrinter(page)
+      await openPrinters(page)
+      await page.getByRole('button', { name: 'Save Hazel' }).first().click()
+      const local = page.getByTestId('group-ungrouped')
+      const workshop = page.getByTestId('group-g1')
+      await local.locator('.hcard').filter({ hasText: 'Hazel' }).getByRole('button', { name: /More actions/ }).click()
+      await local.getByTestId('card-menu-move').click()
+      await page.getByRole('dialog').getByText('Workshop').click()
+      await expect(workshop).toContainText('Hazel')
+      await page.reload()
+      await expect(workshop).toContainText('Hazel')
+      await expect(local).not.toContainText('Hazel')
+      expect(writes).toEqual([])
+    })
 
     test('Link to my account opens the link dialog for that printer', async ({ page }) => {
       await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
@@ -277,7 +306,14 @@ test('first run keeps live results beside the first-run picture until Add', asyn
   const imageBox = (await picture.boundingBox())!
   const results = (await panel.boundingBox())!
   if (isMobile) expect(imageBox.y).toBeGreaterThan(results.y)
-  else expect(imageBox.x).toBeGreaterThanOrEqual(results.x + results.width - 1)
+  else {
+    const { width, height } = page.viewportSize()!
+    expect(imageBox.x).toBeGreaterThanOrEqual(results.x + results.width - 1)
+    expect(imageBox.x).toBeCloseTo(width * 0.44, 1)
+    expect(imageBox.x + imageBox.width).toBeCloseTo(width, 1)
+    expect(imageBox.y).toBe(0)
+    expect(imageBox.height).toBe(height)
+  }
   await panel.getByRole('button', { name: 'Add Hazel' }).click()
   await expect(welcome).toHaveCount(0)
   await expect(page.getByTestId('group-ungrouped')).toContainText('Hazel')

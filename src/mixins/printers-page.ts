@@ -106,6 +106,7 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
     }
     const page = printersPage({
       directory,
+      accountId: this.account?.id,
       groups: this.account && !this.deletionPending ? cloudState.layout.groups : [],
       status: cloudState.status,
       activeJob: this.activeJob,

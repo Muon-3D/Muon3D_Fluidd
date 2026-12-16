@@ -370,7 +370,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // already held other printers never adds it). It is the live session all the same: without it the tile took the
     // account's status read, which has none, and sat on a grey Connecting beside a connected printer.
     const live = localSession.instance
-    if (live && live.apiUrl === this.$store.state.config.apiUrl && !saved.some(i => i.apiUrl === live.apiUrl)) {
+    if (live && !live.temporary && live.apiUrl === this.$store.state.config.apiUrl && !saved.some(i => i.apiUrl === live.apiUrl)) {
       return [...saved, live]
     }
     return saved
@@ -776,7 +776,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         // In place, from the click: no address change (KAN-5459).
         await this.run(e.key, async () => {
           const generation = currentOpenGeneration()
-          result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
+          result = await connectInPlace({ temporary: e.section === 'found', name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
           if (!result.ok && result.why === 'stale') wentStale = true
           return result.ok
         }, false, 'lan')
@@ -919,6 +919,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     await this.run(e.key, async () => {
       direct = await connectByAddress({
+        temporary: e.section === 'found',
         addrs: [...besideAddrs(id), e.host, printerSaidAddr(e), ...(e.saved ?? []).map(s => hostOf(s.apiUrl)), ...knownAddresses(id)],
         label: e.name,
         printerId: id,
@@ -927,7 +928,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         onAsking: () => { this.notice = LNA_PREPROMPT }
       })
       if (direct.ok && id) {
-        rememberAddresses(id, [direct.host])
+        if (e.section !== 'found') rememberAddresses(id, [direct.host])
         clearRelayChoice(id)
         leaveBluetoothRoute(id)
       }
@@ -957,7 +958,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (route.kind === 'secure') {
         await this.run(e.key, async () => {
           const generation = currentOpenGeneration()
-          result = await connectInPlace({ name: route.name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
+          result = await connectInPlace({ temporary: e.section === 'found', name: route.name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
           if (!result.ok && result.why === 'stale') wentStale = true
           if (result.ok && id) {
             clearRelayChoice(id)
@@ -1015,7 +1016,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const id = e.cloud?.id ?? e.endpointId
     let result: InPlaceResult = { ok: false, why: 'unreachable' }
     const ran = await this.run(e.key, async () => {
-      result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
+      result = await connectInPlace({ temporary: e.section === 'found', name, label: e.name, endpointId: e.endpointId, printerId: id })
       if (result.ok && id) {
         clearRelayChoice(id)
         if (routeMode(id) === 'auto') leaveBluetoothRoute(id)
@@ -1056,7 +1057,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const id = e.cloud?.id ?? e.endpointId
     if (id && !auto && hold) chooseRouteMode(id, 'lan')
     return this.run(e.key, async () => {
-      if (await activateLocalPrinter(instance, id)) {
+      if (await activateLocalPrinter(e.section === 'found' ? { ...instance, temporary: true } : instance, id)) {
         if (e.endpointId && (!auto || routeMode(id) === 'auto')) {
           leaveBluetoothRoute(e.endpointId)
           dropCloudConnection(e.endpointId)

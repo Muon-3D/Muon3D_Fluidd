@@ -62,6 +62,14 @@ describe('the instance', () => {
 })
 
 describe('connecting in place', () => {
+  it('opens a temporary secure name without changing the saved route', async () => {
+    vi.stubGlobal('fetch', answers())
+    const before = localStorage.getItem('muonByAddress')
+    expect(await connectInPlace({ name: NAME, label: 'Sloe', printerId: 'p1', temporary: true })).toEqual({ ok: true })
+    expect(activate.local).toHaveBeenCalledWith(expect.objectContaining({ temporary: true }), 'p1')
+    expect(localStorage.getItem('muonByAddress')).toBe(before)
+  })
+
   it('a name that answers connects in place: the socket is wss://<name>/websocket and the address does not change', async () => {
     vi.stubGlobal('fetch', answers())
     const before = window.location.href

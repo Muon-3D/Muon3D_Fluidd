@@ -355,7 +355,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
       })
     }
     case 'move':
-      if (entry.cloud && action.group) view.moveToGroup(entry.cloud.id, action.group)
+      if (action.group) view.moveToGroup(entry, action.group)
       else if (!view.account) view.accountDialog = true
       return
     case 'share':
@@ -422,7 +422,7 @@ export default class HomeCard extends Vue {
   get menuListeners () {
     return Object.fromEntries(ACTIONS.map(action => [action, () => {
       if (action === 'rename') this.renameOpen = true
-      else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
+      else if (action === 'move' && this.canGroup) this.moveOpen = true
       else this.$emit('action', { id: action } satisfies HomeCardAction)
     }]))
   }

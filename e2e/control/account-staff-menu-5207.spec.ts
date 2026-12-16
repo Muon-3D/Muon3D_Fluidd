@@ -4,7 +4,7 @@
  * field yet, sees no group at all. No passkey prompt decides any of it.
  */
 import type { Page } from '@playwright/test'
-import { test, expect } from '../fixtures'
+import { test, expect, ready } from '../fixtures'
 import { serveConsoleHere } from '../fakes/console'
 
 test.use({ signedIn: true })
@@ -60,3 +60,29 @@ for (const [label, value] of [['a console without the field', undefined], ['null
     await expect(page.getByTestId('suite-item-fleet')).toHaveCount(0)
   })
 }
+
+test.describe('printer-hosted navigation', () => {
+  test.use({ printerHosted: true })
+
+  for (const role of ['admin', 'moderator', null] as const) {
+    test(`printer-hosted ${role ?? 'ordinary'} account has only its staff destinations`, async ({ page, account }) => {
+      account.staffRole = role
+      await page.goto('/')
+      await ready(page)
+      await expect(page.getByTestId('account').first()).toBeVisible()
+      await expect(page.getByTestId('view-list')).toBeVisible()
+      await expect(page.getByTestId('add-printer')).toHaveCount(0)
+      if (!role) {
+        await expect(page.getByTestId('suite-selector')).toHaveCount(0)
+        await page.getByTestId('account').first().click()
+        await expect(page.getByTestId('account-card')).toBeVisible()
+        await expect(page.getByRole('menuitem', { name: /Admin|Fleet/ })).toHaveCount(0)
+        return
+      }
+      await page.getByTestId('suite-selector').click()
+      await expect(page.getByTestId('suite-item-admin')).toBeVisible()
+      if (role === 'admin') await expect(page.getByTestId('suite-item-fleet')).toBeVisible()
+      else await expect(page.getByTestId('suite-item-fleet')).toHaveCount(0)
+    })
+  }
+})

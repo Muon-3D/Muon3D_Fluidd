@@ -22,6 +22,7 @@ import { httpClientActions } from '@/api/httpClientActions'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { connectedByAddress } from '@/services/muon-cloud/direct-address-state'
+import { localSession } from '@/services/muon-cloud/local-session'
 import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { wantsBluetoothFor } from '@/services/muon-ble/link'
@@ -182,6 +183,10 @@ export function activeSlug (): string | null {
     const printer = reachablePrinters().find(p => p.id === id)
     return printer ? slugForCloudPrinter(printer) : null
   }
+  const live = localSession.instance
+  if (live?.temporary && live.apiUrl === apiUrl) {
+    return live.learnedSlug ?? slugForMdnsHost(live.mdnsHost) ?? slugForAddress(live.name, apiUrl)
+  }
   const instance = openAmong(savedInstances().filter(i => addressKey(i.apiUrl) === addressKey(apiUrl)))
   return instance ? slugForInstance(instance) : printerPagesState.learned[addressKey(apiUrl)] ?? slugForAddress('', apiUrl)
 }
@@ -260,6 +265,12 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
       return active
     }
     rememberAlias(before, slug)
+    // A temporary printer can share an address with a different saved printer.
+    const live = localSession.instance
+    if (live?.temporary && live.apiUrl === apiUrl) {
+      Vue.set(live, 'learnedSlug', slug)
+      return slug
+    }
     Vue.set(printerPagesState.learned, addressKey(apiUrl), slug)
     // Kept with the saved printer, so the next visit knows its slug at once.
     const mdnsHost = mdnsHostFor(identity)

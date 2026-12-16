@@ -27,9 +27,7 @@ describe('the page header', () => {
     expect(yes.find('[data-tid="bluetooth-needs-chrome"]').exists()).toBe(false)
     const no = shallowMount(PrintersHeader, { propsData: { bluetoothSearch: false } })
     expect(no.find('[data-tid="connect-bluetooth"]').exists()).toBe(false)
-    const local = shallowMount(PrintersHeader, { propsData: { printerServed: true } })
-    await local.find('[data-tid="add-printer"]').trigger('click')
-    expect(local.emitted('add')).toHaveLength(1)
+    expect(no.find('[data-tid="add-printer"]').exists()).toBe(false)
   })
 
   it('keeps view selection without duplicate search or add controls', async () => {

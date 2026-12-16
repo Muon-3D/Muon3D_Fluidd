@@ -55,8 +55,8 @@ async function menu (page: Page) {
 }
 
 async function lookNearby (page: Page) {
-  if (await page.getByRole('button', { name: 'Look nearby', exact: true }).isVisible()) {
-    await page.getByRole('button', { name: 'Look nearby', exact: true }).click()
+  if (await page.getByRole('button', { name: 'Use Bluetooth (Nearby)', exact: true }).isVisible()) {
+    await page.getByRole('button', { name: 'Use Bluetooth (Nearby)', exact: true }).click()
   } else {
     await printerCommand(page, 'Add a printer')
     await page.getByTestId('add-printer-sheet').getByTestId('look-nearby').click()
@@ -70,10 +70,10 @@ for (const saved of [false, true]) {
     if (saved) await savedPrinter(page)
     await open(page)
     await lanFound(page)
-    const printer = saved ? tile(page) : page.getByTestId('found')
+    const printer = saved ? tile(page) : page.getByTestId('found-list')
     await expect(printer).toBeVisible()
     if (saved) await expect(printer).toContainText('Ready')
-    else await expect(printer.getByRole('link', { name: 'Open Boxwood', exact: true })).toBeVisible()
+    else await expect(printer.getByRole('button', { name: 'Add Boxwood', exact: true })).toBeVisible()
     await expect(printer).not.toContainText('Offline')
   })
 }
@@ -208,7 +208,7 @@ test.describe('off-account nearby printers', () => {
     account.printers = []
     await useNearbyPrinters(page, NOT_PAIRED_HERE, { advertise: true })
     await open(page)
-    await page.getByRole('button', { name: 'Look nearby' }).click()
+    await page.getByRole('button', { name: 'Use Bluetooth (Nearby)' }).click()
     await setPairingGate(page, false)
     const printer = page.getByTestId('found-list')
     await expect(printer).toContainText('Sloe')
@@ -223,7 +223,7 @@ test('Pair this browser remembers the admitted printer name and navigates to it'
   await useNearbyPrinters(page, NOT_PAIRED_HERE, { advertise: true })
   await usePrinter(page, PRESETS.idleHomed())
   await open(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await page.getByRole('button', { name: 'Use Bluetooth (Nearby)' }).click()
   await setPairingGate(page, true)
   await page.getByRole('button', { name: 'Pair over Bluetooth', exact: true }).click()
   const sheet = page.getByTestId('ble-sheet')

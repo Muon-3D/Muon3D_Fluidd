@@ -4,12 +4,12 @@
     clipped-left
     flat
     class="app-header"
-    :class="{ 'app-header--phone': phone, 'app-header--suite': v3, 'app-header--printer': printerFrame }"
+    :class="{ 'app-header--phone': phone, 'app-header--suite': showSuite, 'app-header--printer': printerFrame }"
     color="transparent"
     extension-height="46"
     :height="phone ? $globals.HEADER_HEIGHT_PHONE : $globals.HEADER_HEIGHT"
   >
-    <cloud-suite-selector v-if="v3" />
+    <cloud-suite-selector v-if="showSuite" />
 
     <!-- A phone: the printer you're on, its alerts, and STOP. -->
     <template v-if="phone">
@@ -18,7 +18,7 @@
         phone
       />
       <router-link
-        v-else-if="!v3"
+        v-else-if="!showSuite"
         to="/"
         class="app-header__brand app-header__brand--grow"
         aria-label="MUON3D Control, all printers"
@@ -72,7 +72,7 @@
     <!-- A computer: where you are, what the printer is doing, how to stop it. -->
     <template v-else>
       <router-link
-        v-if="!v3"
+        v-if="!showSuite"
         to="/"
         class="app-header__brand"
         aria-label="MUON3D Control, all printers"
@@ -217,6 +217,8 @@
 </template>
 
 <script lang="ts">
+import { staffRole } from '@/services/admin/membership'
+import { cloudState } from '@/services/muon-cloud/state'
 import { controlHomeV3, searchLabel } from '@/services/flags'
 import { activeSlug } from '@/services/printer-pages'
 import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
@@ -261,8 +263,8 @@ import type { Device } from '@/store/power/types'
 export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin, BrowserMixin) {
   pendingChangesDialogOpen = false
 
-  get v3 () {
-    return controlHomeV3(this.$store.getters['config/getHostConfig'])
+  get showSuite () {
+    return controlHomeV3(this.$store.getters['config/getHostConfig']) || !!staffRole(cloudState.account)
   }
 
   get phone (): boolean {

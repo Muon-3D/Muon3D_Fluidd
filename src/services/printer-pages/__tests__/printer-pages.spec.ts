@@ -6,6 +6,7 @@ import type { ForeignPrinterRecord } from '@/services/foreign-printers/types'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
 import { httpClientActions } from '@/api/httpClientActions'
 import { cloudState } from '@/services/muon-cloud/state'
+import { localSession } from '@/services/muon-cloud/local-session'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { slugForCloudPrinter } from '../slug'
@@ -43,6 +44,7 @@ const local = (slug: string, apiUrl: string, extra: Partial<InstanceConfig> = {}
 const cloud = (slug: string, printerId: string): PrinterTarget => ({ kind: 'cloud', slug, printerId })
 
 afterEach(() => {
+  localSession.instance = null
   printerPagesState.learned = {}
   printerPagesState.aliases = {}
   localStorage.clear()
@@ -135,6 +137,20 @@ describe('the printer an address names', () => {
 })
 
 describe('a page opened before the printer said who it is', () => {
+  it('keeps a temporary identity separate from a saved printer at the same address', async () => {
+    const apiUrl = 'http://192.168.1.153'
+    store.state.config.apiUrl = apiUrl
+    printerPagesState.learned = { [apiUrl]: 'boxwood-367a' }
+    localSession.instance = instance(apiUrl, { temporary: true, mdnsHost: 'muon-hazel-41c2.local' })
+    expect(activeSlug()).toBe('hazel-41c2')
+    const read = vi.spyOn(httpClientActions, 'get').mockResolvedValueOnce({ data: { result: { name: 'Ash', suffix: '41c2' } } } as never)
+    await learnActiveIdentity()
+    read.mockRestore()
+    expect(activeSlug()).toBe('ash-41c2')
+    expect(printerPagesState.learned[apiUrl]).toBe('boxwood-367a')
+    store.state.config.apiUrl = ''
+  })
+
   it("stays the printer's page once it has, so the address is corrected rather than opened as another printer", () => {
     store.state.config.apiUrl = 'http://192.168.1.153'
     const before = activeSlug() as string

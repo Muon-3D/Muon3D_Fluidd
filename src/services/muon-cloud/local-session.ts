@@ -6,4 +6,4 @@ import type { InstanceConfig } from '@/store/config/types'
  * this browser had none saved before, so the directory reads it from here: otherwise a printer that is connected
  * showed the account's idle "Connecting" (KAN-6743).
  */
-export const localSession = Vue.observable({ instance: null as InstanceConfig | null })
+export const localSession = Vue.observable({ instance: null as (InstanceConfig & { learnedSlug?: string }) | null })

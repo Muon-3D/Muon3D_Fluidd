@@ -250,6 +250,10 @@ export interface InstanceConfig extends ApiConfig {
   name: string;
   active: boolean;
   discovered?: boolean;
+  /** A nearby Open is session-only until the user chooses Save. */
+  temporary?: boolean;
+  /** Browser-only group membership, keyed by account id. */
+  localGroups?: Record<string, string>;
   /**
    * The printer's Iroh EndpointId, from `/server/muon/identity` (KAN-403).
    * It names the printer, not the address, so a saved printer that moves to

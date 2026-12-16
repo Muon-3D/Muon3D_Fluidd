@@ -164,7 +164,7 @@ export default class PrintersWelcome extends Vue {
 <style lang="scss" scoped>
   .welcome {
     display: grid;
-    grid-template-columns: minmax(440px, 44%) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 44%) minmax(0, 1fr);
     min-height: calc(100vh - 200px);
   }
 
@@ -174,7 +174,7 @@ export default class PrintersWelcome extends Vue {
     align-items: flex-start;
     gap: 16px;
     min-width: 0;
-    padding: 48px 0 0 40px;
+    padding: 48px 24px 0 40px;
 
     h1 {
       margin: 0;
@@ -218,6 +218,17 @@ export default class PrintersWelcome extends Vue {
   .welcome__actions { display: flex; flex-wrap: wrap; gap: 8px; }
   .welcome__find { color: var(--m3d-text-muted); text-decoration: underline; }
   .welcome__signin { color: var(--m3d-accent); }
+
+  @media (min-width: 860px) {
+    .welcome__picture {
+      position: fixed;
+      top: 0;
+      right: 0;
+      width: 56vw;
+      height: 100vh;
+      pointer-events: none;
+    }
+  }
 
   @media (max-width: 859px) {
     .welcome { grid-template-columns: minmax(0, 1fr); }

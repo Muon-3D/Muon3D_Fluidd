@@ -95,14 +95,12 @@
 
     <template v-else-if="!showWelcome">
       <printers-header
-        :printer-served="!v3"
         :view="view"
         :show-view="!!page.counts.printers"
         :bluetooth-search="bluetoothSearch"
         :bluetooth-off="bluetoothOff"
         :bluetooth-why="bluetoothWhy"
         @update:view="setView"
-        @add="openAddSheet"
         @connect-bluetooth="onConnectOverBluetooth"
       />
       <printers-status-strip
@@ -943,7 +941,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin) {
   }
 
   onDragStart (tile: PrinterTile) {
-    this.dragging = tile.entry.cloud?.id ?? null
+    this.dragging = tile.key
   }
 
   onDragEnd () {
@@ -957,13 +955,24 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin) {
 
   /** Into one of your groups, or out of them all onto Not in a group. */
   onDrop (g: TileGroup) {
-    const id = this.dragging
+    const entry = this.page.groups.flatMap(group => group.tiles).find(tile => tile.key === this.dragging)?.entry
     this.onDragEnd()
-    if (!id || !(g.editable || g.id === 'ungrouped')) return
-    this.moveToGroup(id, g.id)
+    if (!entry || !(g.editable || g.id === 'ungrouped')) return
+    this.moveToGroup(entry, g.id)
   }
 
-  moveToGroup (id: string, group: string) {
+  moveToGroup (entry: DirectoryEntry, group: string) {
+    if (!this.canGroup || !this.account) return
+    if (!entry.cloud) {
+      // Never send browser addresses or unlinked printers to the account layout.
+      try {
+        this.$store.commit('config/setLocalGroup', { saved: entry.saved, accountId: this.account.id, group })
+      } catch {
+        this.notice = `Could not move ${entry.name} in this browser.`
+      }
+      return
+    }
+    const id = entry.cloud.id
     const groups = cloudState.layout.groups.map(x => ({ ...x, printers: x.printers.filter(p => p !== id) }))
     const target = groups.find(x => x.id === group)
     if (target) target.printers.push(id)

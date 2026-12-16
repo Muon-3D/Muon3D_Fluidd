@@ -83,6 +83,7 @@ export interface PrintersPage {
 
 export interface PageSources {
   directory: Directory;
+  accountId?: string;
   /** The account's groups, by cloud printer id (U6). */
   groups: Array<{ id: string, name: string, printers: string[] }>;
   /** Live state of the account's printers, read over Iroh. */
@@ -413,6 +414,11 @@ export function printersPage (src: PageSources): PrintersPage {
     const members = g.printers
       .map(id => cloud.find(e => e.cloud?.id === id))
       .filter((e): e is DirectoryEntry => !!e && !grouped.has(e.key))
+    const accountId = src.accountId
+    if (accountId) {
+      members.push(...src.directory.local.filter(e =>
+        !grouped.has(e.key) && e.saved.some(s => s.localGroups?.[accountId] === g.id)))
+    }
     members.forEach(e => grouped.add(e.key))
     groups.push(group(g.id, g.name, place(members.map(e => tileFor(e, src, g.name)), true), true))
   }
@@ -421,10 +427,10 @@ export function printersPage (src: PageSources): PrintersPage {
   // tagged with who shared it.
   const shared = cloud.filter(e => !grouped.has(e.key) && !!e.cloud?.shared)
   shared.forEach(e => grouped.add(e.key))
-  const ungrouped = [...cloud.filter(e => !grouped.has(e.key)), ...src.directory.local]
+  const ungrouped = [...cloud, ...src.directory.local].filter(e => !grouped.has(e.key))
   // Kept, even empty, while groups hold printers: it is where a printer is
   // dragged to take it out of its group.
-  if (ungrouped.length || (src.groups.length && cloud.length > shared.length)) {
+  if (ungrouped.length || (src.groups.length && cloud.length + src.directory.local.length > shared.length)) {
     const name = src.groups.length ? 'Not in a group' : 'Your printers'
     groups.push(group('ungrouped', name, place(ungrouped.map(e => tileFor(e, src, null))), false))
   }

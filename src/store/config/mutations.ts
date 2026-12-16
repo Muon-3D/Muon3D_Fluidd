@@ -124,6 +124,12 @@ export const mutations: MutationTree<ConfigState> = {
       instances = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY])
     }
 
+    if (apiConfig && 'temporary' in apiConfig && apiConfig.temporary) {
+      // The previous active printer remains the startup choice, but is no longer live.
+      Vue.set(state, 'instances', instances.map(i => ({ ...i, active: false })))
+      return
+    }
+
     // KAN-9809: two printers saved at one address (two laptop hotspots) are told apart by their id: the one that opened
     // is the entry at that address with its id, else one with no id yet; never another printer's entry.
     const wantId = (apiConfig as InstanceConfig | undefined)?.endpointId?.toLowerCase()
@@ -163,6 +169,21 @@ export const mutations: MutationTree<ConfigState> = {
       localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([...stored, instance]))
     }
     Vue.set(state, 'instances', [...state.instances, instance])
+  },
+
+  setLocalGroup (state, { saved, accountId, group }: { saved: InstanceConfig[], accountId: string, group: string }) {
+    // Update every saved address of this printer together, preserving other accounts and the startup selection.
+    const update = (instances: InstanceConfig[]) => instances.map(instance => {
+      if (!saved.some(s => s.apiUrl === instance.apiUrl &&
+        s.endpointId?.toLowerCase() === instance.endpointId?.toLowerCase())) return instance
+      const localGroups = { ...instance.localGroups }
+      if (group === 'ungrouped') delete localGroups[accountId]
+      else localGroups[accountId] = group
+      return { ...instance, localGroups }
+    })
+    const stored = JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]')
+    localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(update(stored)))
+    Vue.set(state, 'instances', update(state.instances))
   },
 
   setLanInstances (state, payload: InstanceConfig[]) {

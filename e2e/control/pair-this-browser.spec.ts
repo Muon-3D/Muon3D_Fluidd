@@ -21,7 +21,7 @@ async function heardNearby (page: import('@playwright/test').Page) {
   await useNearbyPrinters(page, NOT_PAIRED_HERE, { advertise: true })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await page.getByRole('button', { name: 'Use Bluetooth (Nearby)' }).click()
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
 }
 

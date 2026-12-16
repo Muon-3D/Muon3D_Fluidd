@@ -79,15 +79,6 @@
           </button>
         </v-card>
       </v-menu>
-      <button
-        v-if="printerServed"
-        type="button"
-        class="cbtn"
-        data-tid="add-printer"
-        @click="$emit('add')"
-      >
-        Add printer
-      </button>
     </div>
   </header>
 </template>
@@ -102,9 +93,6 @@ import type { BluetoothWhy } from '@/services/muon-ble/unavailable'
 export default class PrintersHeader extends Vue {
   helpOpen = false
   appUrl = appLinkFor(navigator.userAgent)
-
-  @Prop({ type: Boolean })
-  readonly printerServed?: boolean
 
   @Prop({ type: String, default: 'cards' })
   readonly view!: 'cards' | 'list'

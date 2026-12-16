@@ -135,6 +135,15 @@ describe('connectByAddress', () => {
     expect(told.mock.invocationCallOrder[0]).toBeLessThan(fetchLan.mock.invocationCallOrder[0])
   })
 
+  it('opens a temporary address without making it the reload route', async () => {
+    fetchLan.mockResolvedValue(identity())
+    activate.mockResolvedValue(true)
+    const before = localStorage.getItem('muonByAddress')
+    expect(await connectByAddress({ ...o, temporary: true, addrs: ['192.168.1.29'] })).toEqual({ ok: true, host: '192.168.1.29' })
+    expect(activate).toHaveBeenCalledWith(expect.objectContaining({ temporary: true }), ID)
+    expect(localStorage.getItem('muonByAddress')).toBe(before)
+  })
+
   it('connects in place over http and ws, sends nothing of the account, and records the address', async () => {
     fetchLan.mockResolvedValue(identity())
     activate.mockResolvedValue(true)

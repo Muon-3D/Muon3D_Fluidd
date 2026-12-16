@@ -169,6 +169,20 @@ describe('the Printers page', () => {
     expect(page.groups.map(g => g.name)).toEqual(['Classroom'])
   })
 
+  it('shows local membership only for the account that assigned it, once across addresses', () => {
+    const printer = { name: 'Hazel', active: false, socketUrl: 'ws://hazel.local/websocket', localGroups: { alice: 'g1' } }
+    const saved = ['http://hazel.local', 'http://192.168.1.1'].map(apiUrl => ({ ...printer, apiUrl }))
+    const local = [entry('local:a', { name: 'Hazel', saved })]
+    const page = (accountId: string) => printersPage(sources({
+      signedIn: true,
+      accountId,
+      directory: { cloud: [], local, found: [] },
+      groups: [{ id: 'g1', name: 'Workshop', printers: [] }]
+    }))
+    expect(page('alice').groups.map(g => names(g.tiles))).toEqual([['Hazel'], []])
+    expect(page('bob').groups.map(g => names(g.tiles))).toEqual([[], ['Hazel']])
+  })
+
   it('includes local printers in Your printers', () => {
     const page = printersPage(sources({ directory: { cloud: [], local: [entry('local:a', { name: 'muon-hazel-52be' })], found: [] } }))
     expect(page.groups.map(g => g.name)).toEqual(['Your printers'])

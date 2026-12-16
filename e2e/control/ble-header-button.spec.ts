@@ -54,10 +54,12 @@ test('signed out and offline, once a printer is listed the header button connect
   await useNearbyPrinters(page, OPEN_PRINTER, { advertise: true })
   await page.route(`${CONSOLE}/**`, route => route.abort('internetdisconnected'))
   await page.route('https://relay.*/**', route => route.abort('internetdisconnected'))
+  // A saved printer makes the header available. Discovery alone stays on the welcome screen.
+  await page.addInitScript(endpointId => localStorage.setItem('appInstances', JSON.stringify([
+    { name: 'Alder', endpointId, apiUrl: 'http://alder.local', socketUrl: 'ws://alder.local/websocket', active: false }
+  ])), OPEN_PRINTER.id)
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
-  await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
   await setPairingGate(page, true)
   await press(page)
 })
