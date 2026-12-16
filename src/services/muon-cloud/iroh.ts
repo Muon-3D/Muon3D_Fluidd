@@ -16,6 +16,7 @@ import type {
 } from '@/services/managed-transport'
 import { backgroundBluetoothFor, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
 import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFileSize, isLongBluetoothUpload, watchBluetoothUpload } from '@/services/muon-ble/upload'
+import { stopRouteChanged } from '@/services/recovery/viewer-stop'
 import { EventBus } from '@/eventBus'
 import { pinnedBluetoothError } from '@/services/muon-ble/refusal'
 import { CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, cloudSessionAllowed, cloudTokensPersist } from './api'
@@ -55,6 +56,7 @@ interface WasmSocket {
 }
 
 interface WasmPrinter {
+  nextRouteEvent? (): Promise<unknown>;
   printerId (): string;
   /** SEC-7's comparison value of this connection, "F6Q TDH" (muon-link#33 on). */
   comparison? (): string;
@@ -366,6 +368,20 @@ export class IrohPrinter implements ManagedIrohRelay {
 
   constructor (printer: WasmPrinter) {
     this.printer = printer
+    if (printer.nextRouteEvent) this.watchRoutes()
+  }
+
+  private async watchRoutes () {
+    const id = this.printer.printerId()
+    try {
+      while (!this.ended && this.printer.nextRouteEvent) {
+        await this.printer.nextRouteEvent()
+        if (!this.ended) stopRouteChanged(id)
+      }
+    } catch {
+      // The route stream ends with its session.
+      if (!this.ended) stopRouteChanged(id, false)
+    }
   }
 
   private assertRoute () {
@@ -440,6 +456,7 @@ export class IrohPrinter implements ManagedIrohRelay {
   }
 
   close () {
+    this.ended = true
     this.printer.close()
   }
 }

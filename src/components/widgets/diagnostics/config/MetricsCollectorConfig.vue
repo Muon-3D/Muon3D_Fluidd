@@ -68,7 +68,7 @@
 <script lang="ts">
 import { Component, Vue, Prop, Ref } from 'vue-property-decorator'
 import type { Metric } from '@/store/diagnostics/types'
-import sandboxedEval from '@/plugins/sandboxedEval'
+import sandboxedEval, { SupersededError, dropSandbox, type CollectorValue } from '@/plugins/sandboxedEval'
 import StateExplorer from '@/components/widgets/diagnostics/StateExplorer.vue'
 import type { VTextArea } from '@/types'
 
@@ -87,21 +87,24 @@ export default class MetricsCollectorConfig extends Vue {
   @Ref('textarea')
   readonly textArea!: VTextArea
 
-  result = '-'
+  result: CollectorValue = '-'
   browserOpen = false
 
-  runCollector () {
-    let data
-    try {
-      data = sandboxedEval(`
-        const printer = ${JSON.stringify(this.$store.state.printer.printer)}
-        return JSON.stringify(eval(${JSON.stringify(this.metric.collector)}))
-      `)
+  beforeDestroy () {
+    // The preview's sandbox goes with the editor (KAN-11324): nothing a collector started keeps running.
+    dropSandbox('collector-preview')
+  }
 
-      if (typeof data !== 'string') throw new Error('Metrics collector returned invalid data')
-      data = JSON.parse(data)
+  async runCollector () {
+    let data: CollectorValue
+    try {
+      // A plain JSON copy: structured data for the sandbox, never code built from it (KAN-11324).
+      const printer = JSON.parse(JSON.stringify(this.$store.state.printer.printer))
+      const [outcome] = await sandboxedEval('collector-preview', printer, [this.metric.collector])
+      data = outcome.ok ? outcome.value : outcome.error
     } catch (err) {
-      data = (err instanceof Error && err.message) ?? 'Unknown Error'
+      if (err instanceof SupersededError) return
+      data = (err instanceof Error && err.message) || 'Unknown Error'
     }
 
     if (typeof data === 'number') data = Math.round(data * 1000) / 1000

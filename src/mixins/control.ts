@@ -298,15 +298,8 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return !!printer && typeof printer === 'object' && 'save_variables' in printer
   }
 
-  /**
-   * The material loaded: the one the printer remembers (the panel and this
-   * page set the same save_variables muon_material), else, on a printer
-   * that can't remember one, the one set here.
-   */
   get loadedMaterial (): MaterialChoice | null {
-    const name = this.savesMaterial
-      ? savedMaterialName(this.$store?.state?.printer?.printer?.save_variables?.variables)
-      : (this.$store?.state?.config?.uiSettings?.general?.loadedMaterial as string | null | undefined) ?? null
+    const name = savedMaterialName(this.$store?.state?.printer?.printer?.save_variables?.variables)
     const choice = loadedChoice(this.materialChoices, name)
     const colour = this.loadedColour
     return choice && colour ? { ...choice, colour } : choice
@@ -343,22 +336,10 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return fileFilament(this.$store.state.printer.printer.current_file)
   }
 
-  /**
-   * The loaded filament's colour as last confirmed by the printer (or local
-   * settings when the printer has no [save_variables]).
-   */
   get confirmedLoadedColour (): string | null {
-    return this.savesMaterial
-      ? savedMaterialColour(this.$store?.state?.printer?.printer?.save_variables?.variables)
-      : normaliseColour(this.$store?.state?.config?.uiSettings?.general?.loadedMaterialColour)
+    return savedMaterialColour(this.$store?.state?.printer?.printer?.save_variables?.variables)
   }
 
-  /**
-   * The loaded filament's colour, when someone has said it: the printer's
-   * save_variables muon_material_colour (set here, on Control and from the
-   * slicer), else, on a printer that can't remember one, the one set here.
-   * Null when nobody has: a material's swatch is not its colour.
-   */
   get loadedColour (): string | null {
     const confirmed = this.confirmedLoadedColour
     const printer = this.$store?.state?.printer?.printer
@@ -394,13 +375,13 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     const record = readFilamentRecord(this.$store?.state?.printer?.printer?.save_variables?.variables)
     const material = change.material ?? this.loadedMaterial?.name ?? (record?.loaded ? record.material : null)
     if (!material) {
-      EventBus.$emit('Pick a material first.', { type: 'error', timeout: 6000 })
+      if (source === 'user') EventBus.$emit('Pick a material first.', { type: 'error', timeout: 6000 })
       return false
     }
     const colour = change.colour !== undefined ? change.colour : this.loadedColour
     const command = muonSetFilamentCommand({ material, colour, source })
     if (!command) {
-      EventBus.$emit('That material or colour cannot be set: use up to 16 letters, digits, _ + . - and a six-digit colour.', { type: 'error', timeout: 8000 })
+      if (source === 'user') EventBus.$emit('That material or colour cannot be set: use up to 16 letters, digits, _ + . - and a six-digit colour.', { type: 'error', timeout: 8000 })
       return false
     }
     this.sendGcode(command)
@@ -414,8 +395,6 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     }
     if (this.savesMaterial) {
       this.sendGcode(saveMaterialCommand(choice.name))
-    } else {
-      this.$store.dispatch('config/saveByPath', { path: 'uiSettings.general.loadedMaterial', value: choice.name, server: true })
     }
   }
 
@@ -435,8 +414,6 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       } else {
         this.sendGcode(saveMaterialColourCommand(hex))
       }
-    } else {
-      this.$store.dispatch('config/saveByPath', { path: 'uiSettings.general.loadedMaterialColour', value: hex, server: true })
     }
   }
 

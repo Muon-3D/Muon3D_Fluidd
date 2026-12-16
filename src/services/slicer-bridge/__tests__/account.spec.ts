@@ -11,7 +11,7 @@ import { createAssertionCache } from '@/services/library/assertion'
 import { announceAccount, currentAccount, onAccountChange, onAccountCleared, SIGNED_OUT } from '@/services/muon-cloud/account-events'
 import { fakeMoonraker, newPrinter } from './moonraker'
 
-vi.mock('@/services/muon-cloud/api', () => ({ cloudApi: {}, CloudError: class {}, storedToken: () => 'session' }))
+vi.mock('@/services/muon-cloud/api', () => ({ cloudApi: {}, CloudError: class {}, storedToken: () => 'session', sessionStamp: () => 'session' }))
 
 const JACK = { signedIn: true, id: 'acct-jack', name: 'Jack' }
 const HARRY = { signedIn: true, id: 'acct-harry', name: 'harry@example.test' }

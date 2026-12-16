@@ -191,6 +191,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Vue } from 'vue-property-decorator'
 import consola from 'consola'
 import { useAuxApi } from '@/aux_api/useAuxApi'
@@ -357,10 +358,14 @@ export default class DeveloperModeSettings extends Vue {
 
   /** Asks the printer who may ask, and for the waiver turning on agrees to. Asks nothing of its screen. */
   async refreshAsking () {
+    const { current } = settingsPrinter(this.$store)
     try {
-      this.asking = await whoMayAsk()
+      const asking = await whoMayAsk()
+      if (!current()) return
+      this.asking = asking
       this.askingError = ''
     } catch (err) {
+      if (!current()) return
       consola.debug('Cannot ask this printer for a developer-mode change:', err)
       this.asking = null
       this.askingError = this.describe(err)
@@ -412,12 +417,15 @@ export default class DeveloperModeSettings extends Vue {
    * completes it; a request nobody answers just expires.
    */
   async ask (enabled: boolean) {
+    const { current } = settingsPrinter(this.$store)
     this.errorMessage = ''
     this.loading = true
     let asked
     try {
       asked = await requestChange(enabled)
+      if (!current()) return
     } catch (err) {
+      if (!current()) return
       this.loading = false
       if (this.missingOwnerConfirmation(err)) {
         this.errorMessage = 'This printer software does not support owner confirmation yet. Developer mode was not changed.'
@@ -462,6 +470,7 @@ export default class DeveloperModeSettings extends Vue {
    * rather than waited on in silence.
    */
   async pollConsent () {
+    const { current } = settingsPrinter(this.$store)
     const pending = this.pending
     if (!pending || this.loading || this.reading) return
     let answer
@@ -470,8 +479,10 @@ export default class DeveloperModeSettings extends Vue {
       answer = pending.challengeId
         ? await readAnswer(pending.challengeId, pending.enabled)
         : await watchState(pending.enabled)
+      if (!current() || pending !== this.pending) return
       this.pollFailures = 0
     } catch (err) {
+      if (!current()) return
       this.pollFailures++
       if (this.pollFailures >= 4) this.errorMessage = `The printer isn't saying whether its screen was answered: ${this.describe(err)}`
       return
@@ -501,6 +512,7 @@ export default class DeveloperModeSettings extends Vue {
       this.stopWaiting()
       this.changeDialog = false
     } catch (err) {
+      if (!current()) return
       // Not confirmed yet after all (428): keep waiting rather than saying anything went wrong.
       if (confirmationRequired(err)) {
         this.loading = false
@@ -510,7 +522,7 @@ export default class DeveloperModeSettings extends Vue {
       await this.refused(err)
     } finally {
       this.loading = false
-      await refreshDevMode()
+      if (current()) await refreshDevMode()
     }
   }
 
@@ -540,16 +552,18 @@ export default class DeveloperModeSettings extends Vue {
   }
 
   async restoreDefaults () {
+    const { current } = settingsPrinter(this.$store)
     const ok = await this.$confirm('Your copy of the configuration is backed up, then replaced with the Muon3D defaults, and Klipper restarts.', {
       title: 'Start again from the defaults?',
       buttonTrueText: 'Back up and replace',
       danger: true
     })
-    if (!ok) return
+    if (!ok || !current()) return
     this.loading = true
     try {
       await this.api.refreshDevModeConfigDevModeRefreshPost()
     } catch (err) {
+      if (!current()) return
       this.notify('Start again from the defaults', err)
     } finally {
       this.loading = false
@@ -557,11 +571,14 @@ export default class DeveloperModeSettings extends Vue {
   }
 
   async backupConfig () {
+    const { current } = settingsPrinter(this.$store)
     this.loading = true
     try {
       await this.api.manualBackupDevModeBackupPost()
+      if (!current()) return
       this.$store.dispatch('notifications/pushNotification', { title: 'Config backed up', description: 'In the config folder, under backups.', type: 'success' })
     } catch (err) {
+      if (!current()) return
       this.notify('Back up the config', err)
     } finally {
       this.loading = false

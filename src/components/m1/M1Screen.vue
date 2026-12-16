@@ -104,6 +104,7 @@ import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { NOTIFY_ACTIONS, PANEL_NAVIGATE_PATH, PANEL_STATE_PATH, gcodeRefusal, refusalNote } from '@/services/panel-embed/allow'
 import { KnobWheel } from '@/services/m1-3d/knob'
+import { canStop, confirmViewerStop, stopAccess } from '@/services/recovery/viewer-stop'
 
 /** The zoom in from the model's screen, and back out to it, ms. */
 const FLY_MS = 380
@@ -225,18 +226,32 @@ export default class M1Screen extends Mixins(ControlMixin) {
 
   readonly knobWheel = new KnobWheel()
 
-  /** A scroll on the strip or the stage around the screen turns the model's knob (the picture only); the embedded screen's own scroll is its own. */
   onWheel (e: WheelEvent) {
-    if (!this.ring) return
     e.preventDefault()
     const detents = this.knobWheel.turn(e.deltaY, e.deltaMode)
-    if (detents) this.$emit('turn', detents)
+    if (detents) this.turn(detents)
+  }
+
+  turn (steps: number) {
+    this.$emit('turn', steps)
+    bridges.get(this)?.turn(steps)
+  }
+
+  private resize?: ResizeObserver
+
+  @Watch('viewer')
+  align () {
+    this.ring = this.viewer?.screenCircle() ?? null
+    this.flight = this.flyFrom()
   }
 
   async mounted () {
     document.addEventListener('keydown', this.onKey)
-    this.ring = this.viewer?.screenCircle() ?? null
-    this.flight = this.flyFrom()
+    this.align()
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resize = new ResizeObserver(() => this.align())
+      this.resize.observe(this.$el)
+    }
     // The next frame, so the zoom starts from the screen on the model.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (this.phase === 'in') this.phase = 'open'
@@ -289,7 +304,11 @@ export default class M1Screen extends Mixins(ControlMixin) {
     this.handshakeConnectionId = (this.$store.state.socket.connectionId as number | null) ?? null
     bridges.set(this, new PanelBridge(frame, {
       rpc: async (method, params) => {
-        const why = this.rpcRefusal(method, params)
+        let why = this.rpcRefusal(method, params)
+        if (!why && method === 'printer.emergency_stop' && stopAccess.viewer) {
+          if (!(await confirmViewerStop()) || !stopAccess.allowed) why = 'Emergency stop is unavailable on this connection.'
+          else why = this.rpcRefusal(method, params)
+        }
         if (why) { this.say(why); throw new Error(why) }
         const result = await this.$socket.emit(method, { params })
         if (result === undefined) throw new Error('The printer refused that.')
@@ -363,6 +382,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
   }
 
   beforeDestroy () {
+    this.resize?.disconnect()
     clearTimeout(this.helloTimer)
     clearTimeout(this.flyTimer)
     document.removeEventListener('keydown', this.onKey)
@@ -465,6 +485,7 @@ export default class M1Screen extends Mixins(ControlMixin) {
   rpcRefusal (method: string, params?: Record<string, unknown>): string {
     switch (method) {
       case 'printer.emergency_stop':
+        if (this.mayStop === false || !canStop(stopAccess.viewer, stopAccess.allowed)) return 'Emergency stop is unavailable on this connection.'
         return this.authenticated && this.socketConnected && this.klippyReady ? '' : this.controlLock || this.notReadyReason
       case 'printer.gcode.script':
         if (!this.controlReady) return this.controlLock

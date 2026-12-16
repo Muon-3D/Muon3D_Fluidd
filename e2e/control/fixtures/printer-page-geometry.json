@@ -49,6 +49,7 @@
       "text": {
         "app-rail": [
           "all printers",
+          "camera",
           "connected locally",
           "console",
           "control",
@@ -61,6 +62,7 @@
           "g p",
           "g s",
           "g t",
+          "g v",
           "jobs",
           "maintenance",
           "overview",
@@ -168,6 +170,7 @@
       "text": {
         "app-rail": [
           "all printers",
+          "camera",
           "connected locally",
           "console",
           "control",
@@ -180,6 +183,7 @@
           "g p",
           "g s",
           "g t",
+          "g v",
           "jobs",
           "maintenance",
           "overview",
