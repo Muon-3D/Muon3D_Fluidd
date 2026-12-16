@@ -1,11 +1,25 @@
 /** Product settings that remain in Control. Notifications are on Accounts. */
-import { test, expect } from '../fixtures'
-import { serveConsoleHere } from '../fakes/console'
+import { test, expect, ready } from '../fixtures'
+import { CONSOLE, serveConsoleHere } from '../fakes/console'
 
 test.use({ signedIn: true })
 
-test.beforeEach(async ({ page, account, baseURL }) => {
-  await serveConsoleHere(page, account, new URL(baseURL!).origin)
+test.beforeEach(async ({ page, account, baseURL, printerHosted }) => {
+  if (!printerHosted) await serveConsoleHere(page, account, new URL(baseURL!).origin)
+})
+
+test.describe('printer-hosted Control', () => {
+  test.use({ printerHosted: true })
+
+  test('Library settings link directly to the console without local controls', async ({ page }) => {
+    await page.goto('/account/library')
+    await ready(page)
+    const link = page.getByTestId('account-open-console')
+    await expect(link).toBeVisible()
+    await expect(link).toHaveAttribute('href', `${CONSOLE}/settings/library`)
+    await expect(page.getByTestId('library-settings')).toHaveCount(0)
+    await expect(page.getByTestId('account-pane').locator('a[href^="/library"]')).toHaveCount(0)
+  })
 })
 
 test.describe('Library and storage', () => {

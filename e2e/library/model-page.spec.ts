@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures'
+import { serveConsoleHere } from '../fakes/console'
 import { serveCatalogue } from './catalogue-fixture'
 
 test('project-only models have a primary Slice and print handoff', async ({ page, models, open }) => {
@@ -61,7 +62,8 @@ test.describe('model page', () => {
     await report.close()
   })
 
-  test('history with the Library off says to turn it on, links to the settings, and has no Try again', async ({ page, models, open }) => {
+  test('history with the Library off says to turn it on, links to the settings, and has no Try again', async ({ page, models, open, account, baseURL }) => {
+    await serveConsoleHere(page, account, new URL(baseURL!).origin)
     await page.route('**/v1/library/publications/*/context', route => route.fulfill({ status: 403, json: { error: { code: 'consent_required', message: 'Turn on your Library.' } } }))
     await open(`/library?view=discover&print=${models.publications[10].id}`)
     const history = page.getByTestId('library-print-history')

@@ -12,7 +12,7 @@
       Back to printer
     </router-link>
     <account-appearance v-if="section === 'appearance'" />
-    <library-settings v-else-if="section === 'library'" />
+    <library-settings v-else-if="consoleHere && section === 'library'" />
     <p v-else-if="!ready">
       Loading…
     </p>
@@ -25,6 +25,7 @@
     </router-link>
     <a
       v-else-if="!consoleHere"
+      data-tid="account-open-console"
       :href="consoleUrl"
     >Open settings on Control</a>
     <account-plan
