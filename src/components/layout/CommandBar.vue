@@ -175,6 +175,7 @@ import { preprintFor } from '@/services/jobs/preprint'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { printerNameParts } from '@/util/printer-name'
 import { presetCommands, presetSummary } from '@/util/temperature-preset'
+import { confirmViewerStop, stopAccess, stopGeneration } from '@/services/recovery/viewer-stop'
 
 /** Enough G-code files to find one by name, without listing a whole archive. */
 const MAX_JOBS = 300
@@ -508,12 +509,14 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
 
   async paletteEmergencyStop (target: string): Promise<boolean> {
     if (!this.mayStop) return false
+    const generation = stopGeneration()
     const confirmOnEstop = this.$store.state.config.uiSettings.general.confirmOnEstop
     if (confirmOnEstop && !(await this.$confirm(
       'Everything stops at once: the print, the heaters and the motors. The printer then has to restart before it can do anything else.',
       { title: 'Stop the printer now?', buttonTrueText: 'Stop now', buttonFalseText: 'Keep going', danger: true }
     ))) return false
-    return this.runPaletteCommand(target, () => SocketActions.printerEmergencyStop(), () => this.mayStop, false)
+    const allowed = target === this.paletteTarget() && this.inPrinter && this.commandControlAvailable && this.mayStop && generation === stopGeneration() && (!stopAccess.viewer || (await confirmViewerStop() && stopAccess.allowed))
+    return this.runPaletteCommand(target, () => SocketActions.printerEmergencyStop(), () => allowed && this.mayStop, false)
   }
 
   async restartCommand (firmware: boolean): Promise<boolean> {
