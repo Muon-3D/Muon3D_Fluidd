@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MOVED_TO_ACCOUNT, SETTINGS_SECTIONS, openSettingsSection, searchSettingsSections, settingsSectionFor, visibleSettingsSections } from '../sections'
+import { MOVED_TO_ACCOUNT, REMOVED_SECTION_REDIRECTS, SETTINGS_SECTIONS, openSettingsSection, searchSettingsSections, settingsSectionFor, visibleSettingsSections } from '../sections'
 import { readFileSync } from 'node:fs'
 import { PAGE_KEYS } from '@/router/printerSections'
 
@@ -11,7 +11,7 @@ const ids = (c: typeof simple) => visibleSettingsSections(c).map(s => s.id)
 describe("Settings' sections", () => {
   it('shows every supported settings section', () => {
     const expected = [
-      'general', 'network', 'access', 'security', 'updates', 'cameras', 'materials', 'macros',
+      'general', 'connection', 'network', 'access', 'security', 'updates', 'materials', 'macros',
       'console', 'files', 'toolhead', 'gcodePreview', 'developer', 'system'
     ]
     expect(ids(simple)).toEqual(expected)
@@ -19,12 +19,13 @@ describe("Settings' sections", () => {
 
   it('adds only the sections backed by printer capabilities', () => {
     expect(ids(withTimelapse)).toEqual([
-      'general', 'network', 'access', 'security', 'updates', 'cameras', 'materials', 'macros', 'timelapse',
+      'general', 'connection', 'network', 'access', 'security', 'updates', 'materials', 'macros', 'timelapse',
       'console', 'files', 'toolhead', 'gcodePreview', 'developer', 'system'
     ])
   })
 
   it('leave out Updates and People without the printer parts behind them', () => {
+    expect(ids({ components: ['muon_protection'] })).toContain('connection')
     expect(ids({ components: [] })).not.toContain('updates')
     expect(ids({ components: [] })).not.toContain('access')
     expect(ids({ components: ['update_manager', 'authorization'] })).not.toContain('security')
@@ -64,7 +65,8 @@ describe('the section an address opens', () => {
     expect(openSettingsSection('#versions', { components: ['update_manager'] })?.label).toBe('Updates')
     expect(openSettingsSection('#versions', { components: [] })).toBeNull()
     expect(openSettingsSection('#timelapse', simple)).toBeNull()
-    expect(openSettingsSection('#camera', { components: [] })?.id).toBe('cameras')
+    expect(openSettingsSection('#camera', { components: [] })).toBeNull()
+    expect(REMOVED_SECTION_REDIRECTS.camera).toEqual({ path: '/camera', query: { manage: '1' } })
   })
 })
 

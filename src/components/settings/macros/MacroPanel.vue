@@ -429,6 +429,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import MacroCategoryDialog from './MacroCategoryDialog.vue'
@@ -483,7 +484,8 @@ export default class MacroPanel extends Mixins(StateMixin) {
   }
 
   mounted () {
-    refreshDevMode().then(() => this.load())
+    const { current } = settingsPrinter(this.$store)
+    refreshDevMode().then(() => { if (current()) this.load() })
   }
 
   beforeDestroy () {
@@ -521,7 +523,9 @@ export default class MacroPanel extends Mixins(StateMixin) {
   async load () {
     this.error = ''
     try {
-      this.places = await macroPlacesOn(this.root)
+      const { current } = settingsPrinter(this.$store)
+      const places = await macroPlacesOn(this.root)
+      if (current()) this.places = places
     } catch {
       this.error = 'The printer didn\'t list its config files, so where each command is written isn\'t known yet.'
     }
@@ -816,7 +820,9 @@ export default class MacroPanel extends Mixins(StateMixin) {
       title: 'New section',
       name: '',
       save: async (name: string) => {
+        const { current } = settingsPrinter(this.$store)
         await this.$store.dispatch('macros/addCategory', name)
+        if (!current()) return
         const made = [...(this.$store.state.macros.categories as MacroCategory[])].reverse().find(c => c.name === name)
         if (moving?.length && made) this.moveTo(moving, made.id)
       }

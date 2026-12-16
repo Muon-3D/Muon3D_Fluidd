@@ -3,16 +3,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import CameraActions from '../CameraActions.vue'
 import { EventBus } from '@/eventBus'
 
-function mountActions (cameras: unknown[], timelapse = false, phone = false, access: 'checking' | 'locked' | 'owner' = 'owner') {
+/**
+ * `loaded` false is server.info not yet loaded; `hasProtection` (default: a status was given) is the printer listing
+ * `muon_protection`, so a protected printer with `status` null is still checking.
+ */
+function mountActions (cameras: unknown[], timelapse = false, phone = false, locked = false, status: unknown = null, loaded = true, hasProtection = status !== null) {
   return shallowMount(CameraActions, {
     mocks: {
       $vuetify: { breakpoint: { mobile: false } },
       $store: {
+        state: { protection: { status } },
         getters: {
-          'server/isMuonPrinter': access === 'checking' ? null : true,
-          'protection/isLocked': access === 'locked',
+          'protection/isLocked': locked,
+          'server/isMuonPrinter': loaded ? true : null,
           'webcams/getEnabledWebcams': cameras,
-          'server/componentSupport': (name: string) => name === 'timelapse' && timelapse
+          'server/componentSupport': (name: string) => name === 'timelapse' ? timelapse : name === 'muon_protection' && hasProtection
         }
       }
     },
@@ -31,8 +36,34 @@ function mountActions (cameras: unknown[], timelapse = false, phone = false, acc
 describe('Camera header actions', () => {
   afterEach(() => { vi.restoreAllMocks() })
 
-  it.each(['checking', 'locked'] as const)('hides settings while access is %s', access => {
-    expect(mountActions([{ uid: 'front' }], false, false, access).find('[data-tid="camera-more-settings"]').exists()).toBe(false)
+  // The gate came from develop (#868): on a phone the ··· menu holds only the camera settings, so it hides unless this browser may manage cameras.
+  // Develop's checking case (hides settings while access is checking) is kept below, on desktop and phone.
+  const front = [{ uid: 'front' }]
+  const checking = {
+    'server.info not loaded': () => mountActions(front, false, false, false, null, false),
+    'protection status not yet read': () => mountActions(front, false, false, false, null, true, true)
+  }
+  const checkingOnPhone = {
+    'server.info not loaded': () => mountActions(front, false, true, false, null, false),
+    'protection status not yet read': () => mountActions(front, false, true, false, null, true, true)
+  }
+
+  it('hides the ··· menu on a phone while locked', () => {
+    expect(mountActions(front, false, true, true).find('[data-tid="camera-more"]').exists()).toBe(false)
+  })
+
+  it.each(Object.keys(checkingOnPhone))('hides the ··· menu on a phone while access is checking (%s)', key => {
+    expect(checkingOnPhone[key as keyof typeof checkingOnPhone]().find('[data-tid="camera-more"]').exists()).toBe(false)
+  })
+
+  it.each(Object.keys(checking))('on desktop, hides Camera settings but keeps Full screen while access is checking (%s)', key => {
+    const w = checking[key as keyof typeof checking]()
+    expect(w.find('[data-tid="camera-more-settings"]').exists()).toBe(false)
+    expect(w.find('[data-tid="camera-fullscreen"]').exists()).toBe(true)
+  })
+
+  it('shows the ··· menu on a phone to the owner of a printer without protection', () => {
+    expect(mountActions(front, false, true, false, null).find('[data-tid="camera-more"]').exists()).toBe(true)
   })
 
   it('shows nothing when the printer has no camera', () => {
@@ -55,7 +86,7 @@ describe('Camera header actions', () => {
     await wrapper.get('[data-tid="camera-snapshot"]').trigger('click')
     await wrapper.get('[data-tid="camera-fullscreen"]').trigger('click')
     expect(emit.mock.calls.map(call => call[0])).toEqual(['camera-snapshot', 'camera-fullscreen'])
-    expect(wrapper.get('[data-tid="camera-more-settings"]').attributes('data-to')).toBe('/settings#camera')
+    expect(wrapper.get('[data-tid="camera-more-settings"]').attributes('data-to')).toBe('/camera?manage=1')
     expect(wrapper.get('[data-tid="camera-fullscreen"]').text()).toContain('F')
   })
 
@@ -71,5 +102,10 @@ describe('Camera header actions', () => {
     expect(wrapper.find('[data-tid="camera-fullscreen"]').exists()).toBe(false)
     expect(wrapper.find('[data-tid="camera-timelapse"]').exists()).toBe(true)
     expect(wrapper.find('[data-tid="camera-more-settings"]').exists()).toBe(true)
+  })
+
+  it('offers the camera settings only to a browser that may change cameras', () => {
+    expect(mountActions([{ uid: 'front' }], false, false, true, { level: 1 }).find('[data-tid="camera-more-settings"]').exists()).toBe(false)
+    expect(mountActions([{ uid: 'front' }], false, false, false, { level: 1 }).find('[data-tid="camera-more-settings"]').exists()).toBe(true)
   })
 })

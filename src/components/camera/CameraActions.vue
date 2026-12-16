@@ -29,7 +29,7 @@
       Timelapse
     </router-link>
     <v-menu
-      v-if="!isMobileViewport || access === 'owner'"
+      v-if="!isMobileViewport || canManage"
       offset-y
       left
     >
@@ -60,7 +60,7 @@
           </v-list-item-title>
         </v-list-item>
         <v-list-item
-          v-if="access === 'owner'"
+          v-if="canManage"
           :to="settingsTo"
           data-tid="camera-more-settings"
         >
@@ -73,11 +73,11 @@
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
-import { cameraAccess } from '@/services/camera/access'
 import BrowserMixin from '@/mixins/browser'
 import { EventBus } from '@/eventBus'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
+import { cameraAccessOf, isCameraOwner } from '@/router/printerSections'
 
 /**
  * Camera's actions in the page header: Snapshot, Timelapse (when the
@@ -100,10 +100,13 @@ export default class CameraActions extends Mixins(BrowserMixin) {
     return scopedPath('/timelapse', activeSlug())
   }
 
-  get access () { return cameraAccess(this.$store) }
+  /** This browser may change cameras, as the camera page asks it: not locked out, and who may is known. */
+  get canManage (): boolean {
+    return isCameraOwner(this.$store.getters['protection/isLocked'] as boolean, cameraAccessOf(this.$store))
+  }
 
   get settingsTo (): string {
-    return `${scopedPath('/settings', activeSlug())}#camera`
+    return `${scopedPath('/camera', activeSlug())}?manage=1`
   }
 
   send (event: string) {

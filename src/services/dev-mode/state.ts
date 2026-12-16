@@ -33,7 +33,7 @@ export interface DevModeState {
   checking: boolean;
 }
 
-export const devModeState: DevModeState = Vue.observable({
+const initial: DevModeState = {
   enabled: null,
   canManage: false,
   guardArmed: true,
@@ -41,7 +41,13 @@ export const devModeState: DevModeState = Vue.observable({
   otpFuse: null,
   everEnabled: false,
   checking: false
-})
+}
+
+export const devModeState: DevModeState = Vue.observable({ ...initial })
+
+export function resetDevMode () {
+  Object.assign(devModeState, initial)
+}
 
 let loggedFailureEpoch = -1
 
@@ -54,9 +60,11 @@ type Status = DevModeStatus & { otp_record_armed?: boolean }
  * value) can use the answer instead.
  */
 export async function refreshDevMode (): Promise<boolean | null> {
+  const epoch = gateState.epoch
   devModeState.checking = true
   try {
     const { data } = await useAuxApi().devMode.getDevModeStatusDevModeGet()
+    if (epoch !== gateState.epoch) return null
     const status = data as Status | undefined
     // A 200 text/html from the SPA location carries no state: not an answer.
     if (typeof status?.enabled !== 'boolean') throw new Error('unexpected /server/aux/dev_mode payload')
@@ -68,10 +76,12 @@ export async function refreshDevMode (): Promise<boolean | null> {
     devModeState.canManage = true
     return status.enabled
   } catch (err) {
+    if (epoch !== gateState.epoch) return null
     consola.debug('Developer mode is not manageable from this client:', err)
     devModeState.canManage = false
     try {
       const response = await httpClientActions.serverMuonDevModeGet()
+      if (epoch !== gateState.epoch) return null
       const enabled = response.data?.result?.enabled
       if (typeof enabled === 'boolean') {
         devModeState.enabled = enabled
@@ -87,7 +97,7 @@ export async function refreshDevMode (): Promise<boolean | null> {
       }
     }
   } finally {
-    devModeState.checking = false
+    if (epoch === gateState.epoch) devModeState.checking = false
   }
   return null
 }

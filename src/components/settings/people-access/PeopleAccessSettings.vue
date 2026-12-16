@@ -975,6 +975,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import MuonGatesMixin from '@/mixins/muon-gates'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
@@ -1006,8 +1007,6 @@ import PhotoFace from '@/components/account/profile/PhotoFace.vue'
 import { activeSlug } from '@/services/printer-pages'
 import { currentPrinterNewDevices } from '@/services/muon-access/newDevices'
 import { printerNameParts } from '@/util/printer-name'
-import type { InstanceConfig } from '@/store/config/types'
-import { entryAt } from '@/store/config/entry-at'
 import {
   ROLE_TABLE,
   ROLE_WORDS,
@@ -1060,7 +1059,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
   dialogError = ''
   form = { email: '', role: 'viewer', until: '' }
   inviteMode: 'email' | 'link' = 'email'
-  linkForm: { lifetime: '1h' | '1d' | '7d' | 'none', maxUses: 1 | 5 | 25 | null, role: string, approveEach: boolean } = { lifetime: '1d', maxUses: null, role: 'viewer', approveEach: false }
+  linkForm: { lifetime: '1h' | '1d' | '7d' | 'none', maxUses: 1 | 5 | 25 | null, role: string, approveEach: boolean } = { lifetime: '7d', maxUses: 1, role: 'viewer', approveEach: false }
   madeLink: InviteLink | null = null
   readonly LINK_LASTS = [
     { value: '1h', label: '1 hour' }, { value: '1d', label: '1 day' }, { value: '7d', label: '7 days' }, { value: 'none', label: 'Until I end it' }
@@ -1085,6 +1084,10 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
   /** The ask dialog is mounted only while open, so closing it withdraws the request. */
   askingOpen = false
 
+  beforeDestroy () {
+    this.readSeq++
+  }
+
   mounted () {
     this.refresh()
   }
@@ -1095,7 +1098,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
    * an answer that arrives for the previous printer is ignored.
    */
   get printerKey (): string {
-    return `${this.$store.state.config.apiUrl ?? ''}|${this.cloudPrinterId ?? ''}`
+    return settingsPrinter(this.$store).key
   }
 
   /** This session reaches the printer through the managed route (/muon-link), not the LAN. */
@@ -1117,6 +1120,12 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
 
   /** Nothing known: no owner, role, rules or lists, so nothing owner-only shows. */
   forget () {
+    this.readSeq++
+    this.busy = false
+    this.message = ''
+    this.dialogError = ''
+    this.madeLink = null
+    this.acceptRequests = null
     this.state = null
     this.capabilities = {}
     this.reportedEndpoint = null
@@ -1143,11 +1152,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
 
   /** The account's printer Fluidd is on: through Muon3D, or a saved one that said its EndpointId. */
   get cloudPrinterId (): string | null {
-    const apiUrl: string = this.$store.state.config.apiUrl
-    if (!apiUrl) return null
-    if (isManagedApiUrl(apiUrl)) return cloudState.activePrinterId
-    const instances = (this.$store.state.config.instances ?? []) as InstanceConfig[]
-    return entryAt(instances, apiUrl)?.endpointId ?? null
+    return settingsPrinter(this.$store).endpointId
   }
 
   /**
@@ -1343,7 +1348,10 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
     return parts.join(' · ')
   }
 
+  private readSeq = 0
+
   async refresh () {
+    const seq = ++this.readSeq
     const key = this.printerKey
     this.loading = true
     let state: AccessState | null = null
@@ -1359,9 +1367,10 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
       capabilities = {}
       printerError = (error as Error).message
     }
+    if (seq !== this.readSeq || key !== settingsPrinter(this.$store).key) return
     if (cloudState.account) await refreshPrinters().catch(() => {})
     const reported = await endpoint
-    if (key !== this.printerKey) return
+    if (key !== settingsPrinter(this.$store).key || seq !== this.readSeq) return
     this.reportedEndpoint = reported
     this.state = state
     this.capabilities = capabilities
@@ -1369,26 +1378,36 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
     this.loading = false
     this.renderKey++
     await this.loadAcceptRequests(key)
-    await this.refreshCloud()
+    if (seq === this.readSeq && key === settingsPrinter(this.$store).key) await this.refreshCloud()
   }
 
   /** Asked only of a browser that may change the rules; an older printer or a refusal leaves the switch out. */
   async loadAcceptRequests (key = this.printerKey) {
+    const seq = this.readSeq
     let held: boolean | null = null
     if (this.canManage) held = await this.newDevices.get().catch(() => null)
-    if (key === this.printerKey) this.acceptRequests = held
+    if (seq === this.readSeq && key === settingsPrinter(this.$store).key) this.acceptRequests = held
   }
 
   /** Nothing changes on screen until the printer says so; a refusal shows its words. */
   async saveAcceptRequests (value: boolean) {
+    const key = this.printerKey
+    const seq = this.readSeq
+    const current = () => seq === this.readSeq && key === settingsPrinter(this.$store).key
     await this.run(async () => {
-      this.acceptRequests = await this.newDevices.set(value)
+      try {
+        const held = await this.newDevices.set(value)
+        if (current()) this.acceptRequests = held
+      } catch (error) {
+        if (current()) throw error
+      }
     })
-    this.renderKey++
+    if (current()) this.renderKey++
   }
 
   /** The console's people, invites, links and requests for this printer: its owner's only. */
   async refreshCloud () {
+    const seq = this.readSeq
     const key = this.printerKey
     const p = this.cloudPrinter
     if (!p || p.shared || this.viewer !== 'owner') return
@@ -1398,36 +1417,40 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
       accountApi.invites(p.id).then(r => r.invites).catch(() => []),
       accountApi.links(p.id).then(r => r.links).catch(() => [])
     ])
-    if (key !== this.printerKey) return
+    if (key !== settingsPrinter(this.$store).key || seq !== this.readSeq) return
     this.shares = shares
     this.invites = invites
     this.links = links
   }
 
   async run (what: () => Promise<unknown>, done?: string, inDialog = false): Promise<boolean> {
+    const { current } = settingsPrinter(this.$store)
     this.busy = true
     this.message = ''
     this.dialogError = ''
     try {
       await what()
+      if (!current()) return false
       if (done) this.message = done
       return true
     } catch (error) {
+      if (!current()) return false
       const text = isMissing(error) ? 'Not available yet.' : describe(error)
       if (inDialog) this.dialogError = text
       else this.message = text
       return false
     } finally {
-      this.busy = false
+      if (current()) this.busy = false
     }
   }
 
   /** A printer setting: says plainly when the printer did not take it, then shows what it holds. */
   async apply (change: () => Promise<boolean>) {
+    const { current } = settingsPrinter(this.$store)
     await this.run(async () => {
       if (!await change()) throw new Error('Not changed: only the owner can change this.')
     })
-    await this.refresh()
+    if (current()) await this.refresh()
   }
 
   changeEntry (entry: string) {
@@ -1450,7 +1473,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
   openInvite () {
     this.form = { email: '', role: 'viewer', until: '' }
     this.inviteMode = 'email'
-    this.linkForm = { lifetime: '1d', maxUses: null, role: 'viewer', approveEach: false }
+    this.linkForm = { lifetime: '7d', maxUses: 1, role: 'viewer', approveEach: false }
     this.madeLink = null
     this.dialogError = ''
     this.dialog = 'invite'
@@ -1529,21 +1552,24 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
     })
     if (!sure || !this.stillOn(key, p.id)) return
     await this.run(() => accountApi.removeShare(p.id, row.id), `${row.email} can't use ${p.name} any more.`)
-    this.refreshCloud()
+    if (key === settingsPrinter(this.$store).key) this.refreshCloud()
   }
 
   async answer (request: JoinApproval, allow: boolean) {
+    const key = this.printerKey
     const who = request.requester?.name || request.requester?.email || 'Someone'
     await this.run(() => accountApi.answerApproval(request.id, allow), allow ? `${who} can use ${this.printerName} now.` : 'Refused.')
+    if (key !== settingsPrinter(this.$store).key) return
     await loadApprovals().catch(() => {})
-    this.refreshCloud()
+    if (key === settingsPrinter(this.$store).key) this.refreshCloud()
   }
 
   async resend (invite: PrinterInvite) {
     const p = this.cloudPrinter
     if (!p) return
+    const key = this.printerKey
     await this.run(() => accountApi.sendInvite(p.id, invite.email, invite.role, invite.ends_at), `Invitation sent to ${invite.email}.`)
-    this.refreshCloud()
+    if (key === settingsPrinter(this.$store).key) this.refreshCloud()
   }
 
   async cancelInvite (invite: PrinterInvite) {
@@ -1557,7 +1583,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
     })
     if (!sure || !this.stillOn(key, p.id)) return
     await this.run(() => accountApi.withdrawInvite(p.id, invite.id), 'Invite cancelled.')
-    this.refreshCloud()
+    if (key === settingsPrinter(this.$store).key) this.refreshCloud()
   }
 
   async endLink (link: InviteLink) {
@@ -1567,17 +1593,19 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
       buttonTrueText: 'End link',
       danger: true
     })
-    if (!sure || key !== this.printerKey) return
+    if (!sure || key !== settingsPrinter(this.$store).key) return
     await this.run(() => accountApi.revokeLink(link.printer_id, link.id), 'That invite link no longer works. People who joined with it keep their access.')
-    this.refreshCloud()
+    if (key === settingsPrinter(this.$store).key) this.refreshCloud()
   }
 
   async copy (text: string) {
+    const { current } = settingsPrinter(this.$store)
     try {
       await navigator.clipboard.writeText(text)
+      if (!current()) return
       this.message = 'Link copied.'
     } catch {
-      this.message = "Copying didn't work in this browser."
+      if (current()) this.message = "Copying didn't work in this browser."
     }
   }
 
@@ -1610,7 +1638,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
 
   /** After a confirm: still the same printer, still that account printer. A switch while it was open cancels the action. */
   stillOn (key: string, printerId: string): boolean {
-    return key === this.printerKey && this.cloudPrinter?.id === printerId
+    return key === settingsPrinter(this.$store).key && this.cloudPrinter?.id === printerId
   }
 
   /** The printer lets this browser ask its own screen to change who can get in (protection: ask). */
@@ -1645,21 +1673,25 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
   }
 
   async requestAccess () {
+    const { current } = settingsPrinter(this.$store)
     const id = this.reportedEndpoint
     if (!id) return
     const sent = await this.run(async () => {
       const answer = await accountApi.requestAccess(id)
+      if (!current()) return
       this.askId = answer.id
       this.askState = 'pending'
     }, 'Request sent.')
-    if (!sent) this.askState = 'idle'
+    if (current() && !sent) this.askState = 'idle'
   }
 
   async checkAccessRequest () {
+    const { current } = settingsPrinter(this.$store)
     const id = this.askId
     if (!id) return
     await this.run(async () => {
       const { approval } = await accountApi.approval(id)
+      if (!current()) return
       this.askState = approval.state
       if (approval.state === 'allowed') this.refreshCloud()
     })

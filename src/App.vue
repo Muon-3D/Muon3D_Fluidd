@@ -177,6 +177,10 @@ import UploadProgress from './components/jobs/UploadProgress.vue'
 import ConnectingScreen from './components/layout/ConnectingScreen.vue'
 import UpdatingScreen from './components/updates/UpdatingScreen.vue'
 import UpdateBanner from './components/updates/UpdateBanner.vue'
+import { resetGates } from '@/services/gates/state'
+import { resetDevMode } from '@/services/dev-mode/state'
+import { refusedHere } from '@/services/wifi/panel-only'
+import { settingsPrinter } from '@/services/settings/printer'
 import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent } from '@/services/updates/after-print'
 import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
@@ -558,6 +562,17 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   @Watch('$store.state.config.apiUrl')
   onPrinterChanged () {
     this.wasConnected = this.socketConnected
+  }
+
+  get settingsSession () {
+    return settingsPrinter(this.$store)
+  }
+
+  @Watch('settingsSession')
+  onSettingsPrinterChanged () {
+    resetGates()
+    resetDevMode()
+    refusedHere.disconnect = refusedHere.hotspotOff = refusedHere.hotspotEdit = false
   }
 
   /** What the connection shows: the page, a bar over it, or a screen of its own (services/connection/view). */
