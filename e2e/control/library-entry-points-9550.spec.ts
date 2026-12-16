@@ -26,7 +26,9 @@ test('the command bar offers the external Library only, and the shortcuts sheet 
   await page.keyboard.type('library')
   const bar = page.getByTestId('command-bar')
   await expect(bar).toContainText('library.muon3d.com')
-  await expect(bar).not.toContainText('Go to')
+  // Account settings stay a "Go to" entry; only the embedded Library must be gone.
+  await expect(bar).not.toContainText('Your Library')
+  await expect(bar.locator('[href^="/library"]')).toHaveCount(0)
   await page.keyboard.press('Escape')
   await page.keyboard.press('?')
   const sheet = page.getByTestId('keyboard-shortcuts')

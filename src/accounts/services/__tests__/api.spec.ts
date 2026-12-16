@@ -37,12 +37,7 @@ describe('accounts apiFetch', () => {
     fetchMock.mockResolvedValueOnce(new Response(bytes, { headers: { 'Content-Type': 'application/zip' } }))
     const options = { method: 'POST', responseType: 'zip' } as const
     const file = await apiFetch<Blob>('/v1/me/exports/id/download', options)
-    const contents = await new Promise<ArrayBuffer>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(reader.result as ArrayBuffer)
-      reader.onerror = () => reject(reader.error)
-      reader.readAsArrayBuffer(file)
-    })
+    const contents = await file.arrayBuffer()
     expect(new Uint8Array(contents)).toEqual(bytes)
     fetchMock.mockResolvedValueOnce(new Response('<html/>', { headers: { 'Content-Type': 'text/html' } }))
     await expect(apiFetch('/v1/me/exports/id/download', options)).rejects.toThrow('Expected a ZIP export')
