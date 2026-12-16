@@ -68,7 +68,8 @@ test.describe('model page', () => {
     await expect(history).toContainText('Turn on Library saving to keep a private history of your prints of this model.')
     await expect(history.getByRole('button', { name: 'Try again' })).toHaveCount(0)
     await history.getByRole('link', { name: 'Library settings' }).click()
-    await expect(page).toHaveURL(/\/account\/library/)
+    await expect(page).toHaveURL(/\/settings\/library$/)
+    await expect(page.getByTestId('library-settings')).toBeVisible()
   })
 
   test('history failure retries, empty history is distinct and others see only the pinned version', async ({ page, models, open }) => {
