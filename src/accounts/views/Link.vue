@@ -3,8 +3,13 @@
     v-slot="{ fadeOutAndGo }"
     :step="scene"
   >
+    <PasskeyOffer
+      v-if="offerRound"
+      :round="offerRound"
+      @done="completeOffer"
+    />
     <div
-      v-if="state === 'loading'"
+      v-else-if="state === 'loading'"
       class="link-skeleton"
       aria-hidden="true"
     >
@@ -178,6 +183,7 @@ import AuthLayout from '../components/AuthLayout.vue'
 import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
 import ProductTile from '../components/ProductTile.vue'
+import PasskeyOffer from '../components/screens/PasskeyOffer.vue'
 import TwoStepScreen from '../components/screens/TwoStepScreen.vue'
 import { ApiProblem, apiFetch } from '../services/api'
 import { HELP_URL } from '../services/links'
@@ -219,7 +225,7 @@ function relativeTime (iso: string): string {
 
 export default defineComponent({
   name: 'LinkLanding',
-  components: { AuthButton, AuthLayout, Countdown, InlineAlert, ProductTile, TwoStepScreen },
+  components: { AuthButton, AuthLayout, Countdown, InlineAlert, PasskeyOffer, ProductTile, TwoStepScreen },
   setup () {
     const vm = getCurrentInstance()!.proxy
 
@@ -286,7 +292,7 @@ export default defineComponent({
         else { state.value = 'failed'; fail(error) }
       }
     })
-    onBeforeUnmount(() => { mounted = false })
+    onBeforeUnmount(() => { mounted = false; completeOffer() })
 
     async function redeem () {
       if (busy.value || cancelling.value) return
@@ -344,6 +350,20 @@ export default defineComponent({
       })
     }
 
+    const offerRound = ref<1 | 2 | null>(null)
+    let resolveOffer: (() => void) | undefined
+    function offer (round: 1 | 2) {
+      return new Promise<void>(resolve => {
+        resolveOffer = resolve
+        offerRound.value = round
+      })
+    }
+    function completeOffer () {
+      offerRound.value = null
+      resolveOffer?.()
+      resolveOffer = undefined
+    }
+
     async function open (go: (url: string) => void) {
       if (!session || busy.value) return
       busy.value = true
@@ -354,6 +374,7 @@ export default defineComponent({
           go,
           next: safeReturn(continuePath, registered),
           stepUp: false,
+          offer,
           verify: () => { vm.$router.push('/signup/verify') }
         })
       } catch (error) {
@@ -388,6 +409,8 @@ export default defineComponent({
     }
 
     return {
+      offerRound,
+      completeOffer,
       backToSignIn,
       busy,
       cancel,

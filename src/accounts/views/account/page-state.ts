@@ -116,6 +116,9 @@ export function provideAccountPage (): AccountPageState {
   async function withReauth<T> (fn: (body: ReauthBody) => Promise<T>, reason = 'Confirm it’s you to continue.'): Promise<T | undefined> {
     if (!me.value || writesDisabled.value || reauth.value.open) return
     const account = me.value.account.id
+    // Passkey step-up covers every change, recovery-code replacement included, for any account that
+    // has a passkey. An account with none cannot be asked for one (that keeps first passkey setup possible),
+    // so it falls back to the server's own reauth challenge (password / code), never to no check at all.
     const requirePasskey = (me.value.sign_in?.passkeys ?? 0) > 0
     const confirmed = async () => {
       const body = await askReauth(reason)
