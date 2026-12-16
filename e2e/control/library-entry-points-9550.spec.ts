@@ -100,10 +100,11 @@ test.describe('printer-hosted Control', () => {
     await expect(link).toHaveAttribute('target', '_blank')
   })
 
-  test('Library settings on the printer direct users to their console account', async ({ page }) => {
+  test('Library settings on the printer direct users to their console settings', async ({ page }) => {
     await page.goto('/account/library')
     await ready(page)
-    await expect(page.getByTestId('account-open-console')).toHaveAttribute('href', /\/account$/)
+    // #865: /account/library is now /settings/library, and the printer links to the same page on the console.
+    await expect(page.getByTestId('account-open-console')).toHaveAttribute('href', /\/settings\/library$/)
     await expect(page.locator('a[href^="/library"]')).toHaveCount(0)
   })
 

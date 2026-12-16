@@ -66,7 +66,7 @@
               <frame-icon
                 name="info"
                 small
-              />You're on {{ printerName }}'s own page. Manage your account on accounts.muon3d.com. Your Library opens on {{ consoleHost }}.
+              />You're on {{ printerName }}'s own page. Manage your account on accounts.muon3d.com.
             </p>
             <a
               :href="accountsAccountUrl"
@@ -395,7 +395,6 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerRelayReachable } from '@/services/muon-cloud/connection-facts'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { cloudBaseUrl } from '@/services/muon-cloud/api'
 import { accountsOrigin } from '@/services/muon-cloud/accounts'
 import { FLEET_URL, adminSiteLink, observabilityUrl, staffMenuItems, staffRole } from '@/services/admin/membership'
 import { ADMIN_URL } from '@/services/account/links'
@@ -450,20 +449,8 @@ export default class CloudAccountMenu extends Vue {
     return !consoleServesPage()
   }
 
-  get consoleHost (): string {
-    try {
-      return new URL(cloudBaseUrl()).host
-    } catch {
-      return 'control.muon3d.com'
-    }
-  }
-
   get accountsAccountUrl (): string {
     return `${accountsOrigin()}/account`
-  }
-
-  consoleUrl (path: string): string {
-    return `${cloudBaseUrl()}${path}`
   }
 
   get printerName (): string {
