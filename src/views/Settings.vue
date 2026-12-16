@@ -138,6 +138,7 @@
           <toolhead-settings v-if="shows('toolhead')" />
           <gcode-preview-settings v-if="shows('gcodePreview')" />
           <developer-mode-settings v-if="shows('developer')" />
+          <about-settings v-if="shows('about')" />
         </template>
       </div>
     </div>
@@ -172,6 +173,7 @@ import ProtectionSettings from '@/components/settings/ProtectionSettings.vue'
 import PeopleAccessSettings from '@/components/settings/people-access/PeopleAccessSettings.vue'
 import WifiPage from '@/views/Wifi.vue'
 import DeveloperModeSettings from '@/components/settings/DeveloperModeSettings.vue'
+import AboutSettings from '@/components/settings/AboutSettings.vue'
 import { devModeState, refreshDevMode } from '@/services/dev-mode/state'
 import SystemPage from '@/views/System.vue'
 
@@ -189,6 +191,7 @@ const countOrNone = (count: number) => count ? String(count) : 'none'
     WifiPage,
     SystemPage,
     DeveloperModeSettings,
+    AboutSettings,
     ProtectionSettings,
     PeopleAccessSettings,
     SpoolmanSettings,

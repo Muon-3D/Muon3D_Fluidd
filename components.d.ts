@@ -22,7 +22,6 @@ declare module 'vue' {
     AppDraggable: typeof import('./src/components/ui/AppDraggable.vue')['default']
     AppDragOverlay: typeof import('./src/components/ui/AppDragOverlay.vue')['default']
     AppFocusableContainer: typeof import('./src/components/ui/AppFocusableContainer.vue')['default']
-    AppFooter: typeof import('./src/components/layout/AppFooter.vue')['default']
     AppGlassIcon: typeof import('./src/components/ui/AppGlassIcon.vue')['default']
     AppInlineHelp: typeof import('./src/components/ui/AppInlineHelp.vue')['default']
     AppIroColorPicker: typeof import('./src/components/ui/AppIroColorPicker.vue')['default']
