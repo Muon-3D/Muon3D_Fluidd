@@ -278,6 +278,8 @@ export const actions: ActionTree<PrinterState, RootState> = {
 
   async onDiagnosticsMetricsUpdate ({ rootState, commit, rootGetters }) {
     if (!rootState.config.uiSettings.general.enableDiagnostics) return
+    // No collector runs in a background tab (KAN-11324): nobody is watching, and a failing sandbox would keep rebuilding.
+    if (document.hidden) return
     // The collectors stringify the whole printer object: at most once a second.
     const now = Date.now()
     if (now - lastDiagnosticsAt < 1000) return

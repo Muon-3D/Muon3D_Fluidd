@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import sandboxedEval, {
+  EVAL_BACKOFF_BASE_MS,
   EVAL_READY_TIMEOUT_MS,
   EVAL_SANDBOX,
   EVAL_TIMEOUT_MS,
@@ -85,7 +86,7 @@ describe('the sandbox frame', () => {
   })
 
   it('is an opaque-origin, script-only sandbox: never allow-same-origin', async () => {
-    void sandboxedEval('metrics', {}, ['1']).catch(() => {})
+    sandboxedEval('metrics', {}, ['1']).catch(() => {})
     const { frame } = frames[0]
     expect(EVAL_SANDBOX).toBe('allow-scripts')
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts')
@@ -156,6 +157,45 @@ describe('what Control sends and accepts', () => {
     await expect(second).resolves.toEqual([{ ok: true, value: 1 }])
   })
 
+  it('starts the one-second clock only once the frame says it is ready', async () => {
+    vi.useFakeTimers()
+    const result = sandboxedEval('metrics', {}, ['1'])
+    await vi.advanceTimersByTimeAsync(EVAL_READY_TIMEOUT_MS - 1000)
+    const { win, message } = await readyAndRequest()
+    await vi.advanceTimersByTimeAsync(EVAL_TIMEOUT_MS - 1)
+    post({ type: RESULT, id: message.id, results: [{ v: 1 }] }, win)
+    await expect(result).resolves.toEqual([{ ok: true, value: 1 }])
+    expect(frames[0].removed).not.toHaveBeenCalled()
+  })
+
+  it('refuses a waiting request on a rebuild, and rests before rebuilding after repeated failures', async () => {
+    vi.useFakeTimers()
+    const tooLong = 'The collectors took too long and were stopped'
+    const first = sandboxedEval('metrics', {}, ['1']).catch(err => err)
+    await readyAndRequest()
+    const waiting = sandboxedEval('metrics', {}, ['2']).catch(err => err)
+    await vi.advanceTimersByTimeAsync(EVAL_TIMEOUT_MS)
+    expect((await first).message).toBe(tooLong)
+    expect((await waiting).message).toBe('The collector sandbox was reset')
+
+    // One failure: rebuilt at once.
+    const second = sandboxedEval('metrics', {}, ['3']).catch(err => err)
+    expect(frames).toHaveLength(2)
+    await readyAndRequest(1)
+    await vi.advanceTimersByTimeAsync(EVAL_TIMEOUT_MS)
+    expect((await second).message).toBe(tooLong)
+
+    // Two in a row: it rests, and makes no frame meanwhile.
+    expect((await sandboxedEval('metrics', {}, ['4']).catch(err => err)).message).toBe('The collector sandbox failed; trying again in 2 s')
+    expect(frames).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(EVAL_BACKOFF_BASE_MS)
+    const third = sandboxedEval('metrics', {}, ['5'])
+    expect(frames).toHaveLength(3)
+    const { win, message } = await readyAndRequest(2)
+    post({ type: RESULT, id: message.id, results: [{ v: 5 }] }, win)
+    await expect(third).resolves.toEqual([{ ok: true, value: 5 }])
+  })
+
   it('keeps one request in flight: a newer one replaces any that is waiting', async () => {
     const first = sandboxedEval('metrics', {}, ['1'])
     const { win, message } = await readyAndRequest()
@@ -185,8 +225,8 @@ describe('what Control sends and accepts', () => {
   })
 
   it('keeps a sandbox per feature', async () => {
-    void sandboxedEval('metrics', {}, ['1']).catch(() => {})
-    void sandboxedEval('collector-preview', {}, ['1']).catch(() => {})
+    sandboxedEval('metrics', {}, ['1']).catch(() => {})
+    sandboxedEval('collector-preview', {}, ['1']).catch(() => {})
     expect(frames).toHaveLength(2)
   })
 })

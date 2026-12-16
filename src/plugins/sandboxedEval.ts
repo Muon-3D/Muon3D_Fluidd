@@ -16,8 +16,10 @@
  * `{type, id, results}`. Control takes an answer only from that frame's window with the opaque origin "null", only
  * for the request in flight, and keeps only one value per collector it asked for, of type number, string, boolean
  * or null. At most one request per feature is in flight; a newer one replaces any that is waiting. An answer that
- * hasn't come in a second removes the frame, and the next request makes a new one. So does a second `load` (the
- * frame navigated itself).
+ * hasn't come within a second of being sent (the clock starts only once the frame has said it is ready) removes the
+ * frame, and so does a second `load` (the frame navigated itself). Any request still waiting is then refused, and the
+ * next one makes a new frame, at once after one failure, then after a rest that doubles with each failure in a row.
+ * The status tick doesn't run in a background tab (store/printer/actions.ts).
  *
  * Limit: on browsers that run a sandboxed frame on the page's own thread, a collector that never returns still
  * freezes the page; the timeout can't interrupt it (it was so before too).
@@ -37,6 +39,9 @@ export class SupersededError extends Error {
 export const EVAL_SANDBOX = 'allow-scripts'
 export const EVAL_TIMEOUT_MS = 1000
 export const EVAL_READY_TIMEOUT_MS = 5000
+/** After a second failure in a row the sandbox rests before it is rebuilt: 2 s, doubling to at most a minute. */
+export const EVAL_BACKOFF_BASE_MS = 2000
+export const EVAL_BACKOFF_MAX_MS = 60000
 const MAX_ERROR_LENGTH = 200
 
 export const REQUEST = 'muon-eval'
@@ -109,12 +114,16 @@ class Evaluator {
   private waiting: Job | null = null
   private nextId = 1
   private abortInFlight: ((err: Error) => void) | null = null
+  private failures = 0
+  private restUntil = 0
 
   run (printer: unknown, collectors: string[]): Promise<CollectorOutcome[]> {
     return new Promise((resolve, reject) => {
+      const rest = this.restUntil - Date.now()
+      if (rest > 0) return reject(new Error(`The collector sandbox failed; trying again in ${Math.ceil(rest / 1000)} s`))
       if (this.waiting) this.waiting.reject(new SupersededError())
       this.waiting = { printer, collectors, resolve, reject }
-      void this.pump()
+      this.pump().catch(() => {})
     })
   }
 
@@ -129,7 +138,7 @@ class Evaluator {
       job.reject(err)
     } finally {
       this.busy = false
-      void this.pump()
+      this.pump().catch(() => {})
     }
   }
 
@@ -144,7 +153,7 @@ class Evaluator {
       }
       const timer = setTimeout(() => {
         done()
-        this.destroy()
+        this.fail()
         reject(new Error('The collectors took too long and were stopped'))
       }, EVAL_TIMEOUT_MS)
       const onMessage = (e: MessageEvent) => {
@@ -152,6 +161,7 @@ class Evaluator {
         const d = e.data
         if (!d || d.type !== RESULT || d.id !== id || !Array.isArray(d.results)) return
         done()
+        this.failures = 0
         resolve(readResults(job.collectors, d.results))
       }
       this.abortInFlight = (err: Error) => {
@@ -177,13 +187,13 @@ class Evaluator {
     let loads = 0
     frame.addEventListener('load', () => {
       // The first load is the evaluator; another means the frame navigated itself: never trust it again.
-      if (++loads > 1 && this.frame === frame) this.destroy()
+      if (++loads > 1 && this.frame === frame) this.fail()
     })
     this.frame = frame
     const opening = new Promise<Window>((resolve, reject) => {
       const timer = setTimeout(() => {
         window.removeEventListener('message', onReady)
-        if (this.frame === frame) this.destroy()
+        if (this.frame === frame) this.fail()
         reject(new Error('The collector sandbox did not start'))
       }, EVAL_READY_TIMEOUT_MS)
       const onReady = (e: MessageEvent) => {
@@ -199,13 +209,26 @@ class Evaluator {
     return opening
   }
 
+  /** A timeout, a frame that never started, or one that navigated: rebuild, resting first after repeated failures. */
+  private fail () {
+    this.failures++
+    const rest = this.failures < 2 ? 0 : Math.min(EVAL_BACKOFF_BASE_MS * 2 ** (this.failures - 2), EVAL_BACKOFF_MAX_MS)
+    this.restUntil = Date.now() + rest
+    this.destroy()
+  }
+
+  /** Removes the frame and refuses whatever was in flight or waiting for it. */
   destroy () {
     const abort = this.abortInFlight
+    const waiting = this.waiting
     this.abortInFlight = null
+    this.waiting = null
     this.frame?.remove()
     this.frame = null
     this.opening = null
-    abort?.(new Error('The collector sandbox was reset'))
+    const reset = new Error('The collector sandbox was reset')
+    abort?.(reset)
+    waiting?.reject(reset)
   }
 }
 
