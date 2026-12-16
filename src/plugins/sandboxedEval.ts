@@ -223,9 +223,9 @@ class Evaluator {
     if (port !== this.port) throw resetError()
     const id = this.nextId++
     return new Promise((resolve, reject) => {
-      let timer: ReturnType<typeof setTimeout> | undefined
+      const clock: { timer?: ReturnType<typeof setTimeout> } = {}
       const done = () => {
-        clearTimeout(timer)
+        clearTimeout(clock.timer)
         port.onmessage = null
         if (this.abort === stop) this.abort = null
       }
@@ -247,7 +247,7 @@ class Evaluator {
         // Not structured-cloneable, or the port is gone: nothing was sent, and nothing is left behind.
         return stop(err instanceof Error ? err : new Error(String(err)))
       }
-      timer = setTimeout(() => {
+      clock.timer = setTimeout(() => {
         done()
         this.fail()
         reject(new Error('The collectors took too long and were stopped'))
@@ -291,9 +291,9 @@ class Evaluator {
     }
     let resolve!: (port: MessagePort) => void
     let reject!: (err: Error) => void
-    const opening = new Promise<MessagePort>((res, rej) => {
-      resolve = res
-      reject = rej
+    const opening = new Promise<MessagePort>((_resolve, _reject) => {
+      resolve = _resolve
+      reject = _reject
     })
     const timer = setTimeout(() => {
       cancel(new Error('The collector sandbox did not start'))
