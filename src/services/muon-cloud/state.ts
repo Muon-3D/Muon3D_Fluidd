@@ -10,7 +10,11 @@ import {
   cloudApi,
   CloudError,
   setSessionHooks,
-  storedToken,
+  adoptCookieSession,
+  bffLogout,
+  bffSession,
+  endCookieSession,
+  sessionStamp,
   storeRefreshToken,
   currentSessionId,
   forgetSessionId,
@@ -21,6 +25,7 @@ import {
   type CloudPrinter,
   type AccessHandoff
 } from './api'
+import { announceToOtherTabs, cookieMode, cookieSignedIn, markCookieSignedIn, onOtherTabs } from './session'
 import { watchFocus } from './focus-check'
 import { centralLoginEnabled, clearSilentAttempt, holdSilentSignIn, redirectUri, signInAgainOnPrinterOrigin, signOutCentral, takeCallbackOnce } from './centralLogin'
 import { cloudUnreachable } from './outage'
@@ -289,7 +294,7 @@ function sessionFrom (grant: AccessHandoff): AuthorizedManagedRelaySession {
 
 /** The console is a route only for a signed-in account's own printer (KAN-7616). */
 function accountMayHavePrinter (printerId: string): boolean {
-  if (!cloudState.account && !storedToken()) return false
+  if (!cloudState.account && !sessionStamp()) return false
   // Off the account only once the list really loaded (printersAsOf): `ready` is also set when it failed.
   return !(cloudState.printersAsOf > 0 && !cloudState.printers.some(p => p.id === printerId))
 }
@@ -619,6 +624,8 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   polling.clear()
   storeToken(null)
   storeRefreshToken(null)
+  // The cookie session has no token to clear: this tab just stops being signed in (a new generation).
+  if (cookieMode()) endCookieSession()
   for (const c of statusConnections.values()) c.then(p => p.close()).catch(() => {})
   statusConnections.clear()
   cloudState.account = null
@@ -696,7 +703,7 @@ function watchSessionEnd (accountId: string) {
  * stored one). The id written is the connection's, never whatever is current now. Exported for tests.
  */
 export function publishEnded (reason: string | undefined, sessionId: string | null, token: string): boolean {
-  if (storedToken() !== token) return false
+  if (sessionStamp() !== token) return false
   const why = reason ?? 'signed_out'
   try {
     localStorage.setItem(ENDED_KEY, JSON.stringify({ reason: why, session_id: sessionId ?? currentSessionId(cloudState.account?.id), at: Date.now() }))
@@ -729,13 +736,51 @@ try {
   window.addEventListener('storage', (event) => {
     if (event.key === ENDED_KEY) return endedElsewhere(event.newValue)
     if (event.key !== TOKEN_KEY && event.key !== null) return
-    if (!storedToken()) {
+    // The cookie session keeps nothing in storage: other tabs speak through the BroadcastChannel (below).
+    if (cookieMode()) return
+    if (!sessionStamp()) {
       if (cloudState.account) dropSession()
       return
     }
     reconcileStoredSession().catch(() => {})
   })
 } catch { /* no window */ }
+
+/**
+ * KAN-9666: in the cookie mode the tabs of a browser share one cookie and no storage. A tab that signs in or out says
+ * so on the BroadcastChannel (a kind of change, never an account or a credential); the others drop their state, or ask
+ * the console whose session the cookie now is.
+ */
+async function reconcileCookieSession (): Promise<void> {
+  let me: Awaited<ReturnType<typeof cloudApi.meWithoutRefresh>>
+  try {
+    me = await cloudApi.meWithoutRefresh()
+  } catch (error) {
+    // The cookie is gone or ended: this tab is signed out too. Anything else (offline, a failing console) says nothing.
+    if (error instanceof CloudError && error.status === 401 && (cloudState.account || cookieSignedIn())) await dropSession()
+    return
+  }
+  if (cookieSignedIn() && cloudState.account?.id === me.account.id) {
+    confirmToken(sessionStamp())
+    return
+  }
+  const wasSignedIn = cloudState.account !== null
+  markCookieSignedIn(me.account)
+  await adoptSession(sessionStamp() ?? '', me.account, !wasSignedIn)
+}
+
+function heardFromOtherTab (message: { type: 'signed-out' | 'session-changed' }) {
+  if (!cookieMode()) return
+  if (message.type === 'signed-out') {
+    if (cloudState.account || cookieSignedIn()) dropSession().catch(() => {})
+  } else {
+    reconcileCookieSession().catch(() => {})
+  }
+}
+
+function watchOtherTabs () {
+  onOtherTabs(heardFromOtherTab)
+}
 
 // KAN-1389: a tab that comes back checks its session still stands (a refusal then reaches sessionRefused through api.ts's hook).
 watchFocus(() => cloudState.account !== null, () => cloudApi.me())
@@ -756,7 +801,7 @@ export function reconcileStoredSession (): Promise<void> {
 
 async function reconcileOnce (): Promise<void> {
   for (;;) {
-    const token = storedToken()
+    const token = sessionStamp()
     if (!token) return stopReconcileRetry()
     let me: Awaited<ReturnType<typeof cloudApi.me>>
     try {
@@ -765,12 +810,12 @@ async function reconcileOnce (): Promise<void> {
       if (error instanceof CloudError && error.status === 401) {
         stopReconcileRetry()
         await sessionRefused()
-      } else if (storedToken() && isTransient(error)) {
+      } else if (sessionStamp() && isTransient(error)) {
         scheduleReconcileRetry()
       }
       return
     }
-    const now = storedToken()
+    const now = sessionStamp()
     if (!now) return stopReconcileRetry()
     // Another token since the question was asked: its account is asked afresh, never paired with this answer.
     if (now !== token) continue
@@ -801,7 +846,7 @@ let reconcileAttempts = 0
 
 function scheduleReconcileRetry () {
   if (reconcileTimer !== null) return
-  const token = storedToken()
+  const token = sessionStamp()
   if (!token || confirmedAccountId(token)) return
   const wait = RECONCILE_RETRY_MS[Math.min(reconcileAttempts, RECONCILE_RETRY_MS.length - 1)]
   reconcileAttempts++
@@ -820,7 +865,7 @@ function stopReconcileRetry () {
 
 try {
   window.addEventListener('online', () => {
-    const token = storedToken()
+    const token = sessionStamp()
     if (!token || confirmedAccountId(token)) return
     if (reconcileTimer !== null) { clearTimeout(reconcileTimer); reconcileTimer = null }
     reconcileStoredSession().catch(() => {})
@@ -834,10 +879,10 @@ setSessionHooks({
   refused: (reason) => { sessionRefused(false, reason).catch(() => {}) },
   check: () => { reconcileStoredSession().catch(() => {}) },
   async recovered () {
-    const asked = storedToken()
+    const asked = sessionStamp()
     try {
       const me = await cloudApi.meWithoutRefresh()
-      const token = storedToken()
+      const token = sessionStamp()
       if (!token) return false
       // Another token since /me was asked (another tab): its account is asked afresh, never paired with this answer.
       if (token !== asked) {
@@ -875,9 +920,15 @@ async function completeCentralSignIn (): Promise<string | null> {
       return null
     case 'code':
       try {
-        const session = await cloudApi.exchangeCode(result.code, redirectUri(), result.verifier)
-        storeToken(session.access_token)
-        storeRefreshToken(session.refresh_token)
+        if (cookieMode()) {
+          // The console sets the cookie and answers the account: no token reaches this page (KAN-9666).
+          const made = await bffSession(result.code, result.verifier, redirectUri())
+          adoptCookieSession(made.account)
+        } else {
+          const session = await cloudApi.exchangeCode(result.code, redirectUri(), result.verifier)
+          storeToken(session.access_token)
+          storeRefreshToken(session.refresh_token)
+        }
         clearSilentAttempt()
       } catch (error) {
         cloudState.error = (error as Error).message
@@ -900,12 +951,14 @@ async function completeCentralSignIn (): Promise<string | null> {
  */
 export async function initCloud (sessionCheck?: Promise<void>): Promise<string | null> {
   await sessionCheck
+  // The cookie mode was decided at page start (main.ts, `startCloudSession`), before this runs (KAN-9666).
+  if (cookieMode()) watchOtherTabs()
   const returnTo = await completeCentralSignIn()
-  const token = storedToken()
+  const token = sessionStamp()
   if (token) {
     try {
       const me = await cloudApi.me()
-      const currentToken = storedToken()
+      const currentToken = sessionStamp()
       // The account /me named belongs to the token it was asked with. Another token now (another tab, a recovery)
       // is asked about afresh, never paired with this answer.
       if (currentToken === token) await adoptSession(currentToken, me.account)
@@ -956,6 +1009,12 @@ export async function signOut (): Promise<boolean> {
     await dropSession(true)
     forgetBrowserKey()
     setActiveCloudPrinter(null)
+    // The cookie session: the memory is cleared (above), the other tabs are told, and the console ends the cookie
+    // (best effort) before the accounts logout below ends the browser session it hangs from.
+    if (cookieMode()) {
+      announceToOtherTabs('signed-out')
+      await bffLogout()
+    }
     // On a printer's own address the session is this page's (client
     // `printer-local`, a token in memory); the console's browser session is
     // not, and the console refuses a logout post from here (KAN-2756). So

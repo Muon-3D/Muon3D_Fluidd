@@ -98,7 +98,7 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import { AdminError, newCommandId, staffCommand, type AdminAccount } from '@/services/admin/client'
-import { storedToken } from '@/services/muon-cloud/api'
+import { sessionStamp } from '@/services/muon-cloud/api'
 @Component
 export default class AdminAccountActions extends Vue {
   @Prop({ required: true }) readonly account!: AdminAccount
@@ -123,8 +123,8 @@ export default class AdminAccountActions extends Vue {
 
   async act (action: string) {
     if (this.busy || this.reason.trim().length < 8) { this.message = 'Give a short reason before continuing.'; return }
-    const token = storedToken()
-    const current = () => this.alive && token === storedToken() && !document.hidden
+    const token = sessionStamp()
+    const current = () => this.alive && token === sessionStamp() && !document.hidden
     this.uncertain = false; this.busy = true; this.message = 'Confirm this action with your passkey…'
     try {
       await staffCommand({ command: newCommandId(), action, target: this.account.id, version: this.account.admin_version!, reason: this.reason, details: {} }, true, current)
