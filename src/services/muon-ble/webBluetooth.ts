@@ -16,6 +16,7 @@
  * where the browser supports that.
  */
 
+import { ConnectTiming } from './timing'
 import { bluetoothWhy } from './unavailable'
 
 /** The service every Muon printer advertises (Iroh_BLE `SERVICE_UUID`). */
@@ -209,10 +210,10 @@ export function gattDroppedMessage (advertised: string | null | undefined): stri
 }
 
 /** Reads a device's `INFO` over a GATT connection this function opens and closes; a dropped server is retried. */
-export async function readInfo (device: BleDevice, pausesMs: number[] = GATT_DROP_RETRY_MS): Promise<BleInfo> {
+export async function readInfo (device: BleDevice, pausesMs: number[] = GATT_DROP_RETRY_MS, timing?: ConnectTiming): Promise<BleInfo> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await readInfoOnce(device)
+      return await readInfoOnce(device, timing)
     } catch (error) {
       if (!isGattDrop(error)) throw error
       if (attempt >= pausesMs.length) throw new Error(gattDroppedMessage(device.name))
@@ -221,19 +222,45 @@ export async function readInfo (device: BleDevice, pausesMs: number[] = GATT_DRO
   }
 }
 
-async function readInfoOnce (device: BleDevice): Promise<BleInfo> {
+class InfoTimeout extends Error {}
+
+async function readInfoOnce (device: BleDevice, timing?: ConnectTiming): Promise<BleInfo> {
   const gatt = device.gatt
   if (!gatt) throw new Error('The printer offered no GATT connection.')
-  const server = await gatt.connect()
-  try {
+  let connected = false
+  let expired = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const read = async () => {
+    timing?.begin()
+    const server = await gatt.connect()
+    if (expired) throw new InfoTimeout()
+    connected = true
+    timing?.end('gatt')
     const service = await server.getPrimaryService(MUON_BLE_SERVICE)
+    if (expired) throw new InfoTimeout()
     const characteristic = await service.getCharacteristic(MUON_BLE_INFO)
+    if (expired) throw new InfoTimeout()
     const value = await characteristic.readValue()
     const info = decodeInfo(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
     if (!info) throw new Error('The printer answered with an INFO value this page does not understand.')
     return info
+  }
+  // Bound the post-chooser GATT operation, never the person's time choosing.
+  try {
+    return await Promise.race([
+      read(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          expired = true
+          reject(new InfoTimeout('Bluetooth timed out while reading printer information.'))
+        }, 20_000)
+      })
+    ])
   } finally {
-    gatt.disconnect()
+    clearTimeout(timer)
+    // Finish the attempt before any retry delay, including a dropped connection.
+    timing?.end(connected ? 'discovery' : 'gatt')
+    if (connected || expired) gatt.disconnect()
   }
 }
 
@@ -246,13 +273,13 @@ const INFO_RETRY_MS = 1000
  * first connection; the person then had to click Connect over Bluetooth a
  * second time (KAN-1396). An INFO value this page cannot read is not retried.
  */
-async function readInfoAfterPairing (device: BleDevice): Promise<BleInfo> {
+async function readInfoAfterPairing (device: BleDevice, timing?: ConnectTiming): Promise<BleInfo> {
   try {
-    return await readInfo(device)
+    return await readInfo(device, undefined, timing)
   } catch (error) {
-    if (/INFO value/.test((error as Error)?.message ?? '')) throw error
+    if (error instanceof InfoTimeout || /INFO value/.test((error as Error)?.message ?? '')) throw error
     await new Promise(resolve => setTimeout(resolve, INFO_RETRY_MS))
-    return readInfo(device)
+    return readInfo(device, undefined, timing)
   }
 }
 
@@ -310,8 +337,12 @@ export function chooserOptions (target?: ChooserTarget | null): Record<string, u
 export async function choosePrinter (target?: ChooserTarget | null): Promise<ChosenPrinter> {
   const bt = webBluetooth()
   if (!bt) throw new Error('This browser has no Web Bluetooth.')
+  const timing = ConnectTiming.chooser()
   const device = await bt.requestDevice(chooserOptions(target))
-  return { device, name: device.name ?? '', info: await readInfoAfterPairing(device) }
+  timing?.end('chooser')
+  const info = await readInfoAfterPairing(device, timing)
+  timing?.picked(device)
+  return { device, name: device.name ?? '', info }
 }
 
 /** True when the person dismissed the chooser. */

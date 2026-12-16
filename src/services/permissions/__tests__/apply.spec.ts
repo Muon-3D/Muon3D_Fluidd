@@ -21,7 +21,7 @@ function run (replies: Reply[], changes: Change[] = [KNOB], extra: { cancelAfter
     now: () => t,
     waitMs: extra.waitMs
   })
-  return { result, sent, asked: () => asked }
+  return { result, sent, elapsed: () => t, asked: () => asked }
 }
 
 describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
@@ -84,6 +84,18 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
       now: () => 0
     })
     expect(onAsk.mock.calls).toEqual([[{ instruction: 'Press the knob', deadline, index: 1, total: 1 }]])
+  })
+
+  it('stops on a conflict when the proxy retained only the mismatch text', async () => {
+    const r = run([ASK, { status: 409, data: { detail: 'A different caller opened this confirmation.' } }])
+    expect((await r.result).refused[0]).toContain('different change')
+    expect(r.sent).toHaveLength(2)
+  })
+
+  it('never splits a rejected batch into separate writes', async () => {
+    const r = run([{ status: 404, data: { detail: { code: 'unknown_permission', message: 'Unknown setting' } } }], [KNOB, SWITCH])
+    expect((await r.result).refused).toEqual(['Unknown setting'])
+    expect(r.sent).toHaveLength(1)
   })
 
   it('stops on a confirmation mismatch and passes through the printer message', async () => {
@@ -165,10 +177,17 @@ describe('applyChanges (KAN-9231, the KAN-9311 contract)', () => {
     expect(consentOf({ status: 200, data: { applied: true } })).toBeNull()
   })
 
+  it('a full panel queue stops a legacy batch before another prompt', async () => {
+    const r = run([{ status: 404, data: {} }, { status: 429, data: {} }], [KNOB, SWITCH])
+    expect(saveNoteFor(await r.result)).toContain('already waiting')
+    expect(r.sent).toHaveLength(2)
+  })
+
   it('429 while waiting is keep waiting, within the cap', async () => {
     const r = run([ASK, { status: 429, data: {} }, { status: 200, data: {} }])
     expect((await r.result).saved).toEqual([KNOB])
     expect(r.sent).toHaveLength(3)
+    expect(r.elapsed()).toBe(6000)
   })
 
   it('a 202 without a challenge_id is an error, never re-sent with an empty one', async () => {

@@ -10,6 +10,7 @@ export function panelStore () {
   })
   const extruder = Vue.observable<any>({ temperature: 215, can_extrude: true, min_extrude_temp: 170, pressure_advance: 0.076, config: { max_extrude_only_velocity: 20, max_extrude_only_distance: 50 } })
   const getters = Vue.observable<Record<string, any>>({
+    'server/componentSupport': () => false,
     'auth/getAuthenticated': true,
     'socket/getConnectionState': true,
     'socket/getApiConnected': true,

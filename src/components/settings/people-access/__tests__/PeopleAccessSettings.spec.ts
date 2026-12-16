@@ -584,6 +584,27 @@ describe('Allow new devices to ask (I-170, KAN-1374)', () => {
     w.destroy()
   })
 
+  it('ignores a save that finishes after reconnecting to the same printer', async () => {
+    asOwner()
+    let finish!: (held: boolean) => void
+    newDevices.get.mockResolvedValue(true)
+    newDevices.set.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const w = open()
+    await settle(); await settle()
+    await sw(w).trigger('click')
+    expect(newDevices.set).toHaveBeenCalledWith(false)
+    const getters = w.vm.$store.getters as Record<string, unknown>
+    getters['socket/getConnectionState'] = false
+    await settle()
+    getters['socket/getConnectionState'] = true
+    await settle(); await settle()
+    expect(newDevices.get).toHaveBeenCalledTimes(2)
+    finish(false)
+    await settle()
+    expect((w.vm as any).acceptRequests).toBe(true)
+    w.destroy()
+  })
+
   it('is not asked of, and not shown to, a browser that may not change the rules', async () => {
     asMember('operator')
     const w = open()

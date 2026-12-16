@@ -9,10 +9,11 @@ const caps = vi.hoisted(() => vi.fn())
 const dev = vi.hoisted(() => ({ refresh: vi.fn(), state: { enabled: null as boolean | null } }))
 vi.mock('@/services/muon-access/api', () => ({ currentPrinterAccess: () => ({ capabilities: caps }) }))
 vi.mock('@/services/dev-mode/state', () => ({ devModeState: dev.state, refreshDevMode: dev.refresh }))
-vi.mock('@/services/printer-pages', async () => {
+vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'A' }))
+vi.mock('@/services/settings/printer', async () => {
   const V = (await import('vue')).default
-  const slug = V.observable({ v: 'A' as string | null })
-  return { activeSlug: () => slug.v, __slug: slug }
+  const selection = V.observable({ v: 'A' as string | null })
+  return { selectedSettingsKey: () => selection.v, __selection: selection }
 })
 
 const { default: LockedRow } = await import('../LockedRow.vue')
@@ -20,7 +21,7 @@ const { default: CanManageAccess } = await import('../CanManageAccess.vue')
 const { default: MuonGatesMixin } = await import('@/mixins/muon-gates')
 const { resetGates } = await import('@/services/gates')
 const { getters } = await import('@/store/server/getters')
-const slug = ((await import('@/services/printer-pages')) as any).__slug as { v: string | null }
+const selection = ((await import('@/services/settings/printer')) as any).__selection as { v: string | null }
 
 const localVue = createLocalVue()
 localVue.use(VueRouter)
@@ -39,7 +40,7 @@ afterEach(() => {
 })
 
 beforeEach(() => {
-  slug.v = 'A'
+  selection.v = 'A'
   resetGates()
   caps.mockReset()
   caps.mockResolvedValue({})
@@ -149,7 +150,7 @@ describe('CanManageAccess', () => {
 
     caps.mockReset()
     caps.mockImplementation(() => new Promise(() => {})) // B has not answered
-    slug.v = 'B'
+    selection.v = 'B'
     resetGates()
     await settle()
     expect(shown(w)).toBe(false)
@@ -160,7 +161,7 @@ describe('CanManageAccess', () => {
     const w = gate(makeStore(['muon_access']))
     await settle()
     caps.mockResolvedValue({ protection: 'ask' })
-    slug.v = 'B'
+    selection.v = 'B'
     resetGates()
     await settle()
     expect(caps).toHaveBeenCalledTimes(2)
@@ -226,7 +227,7 @@ describe('devModeEnabled on the mixin', () => {
     expect(vm.devModeEnabled).toBe(true)
 
     dev.refresh.mockImplementation(async () => null) // B cannot be reached; the global keeps A's true
-    slug.v = 'B'
+    selection.v = 'B'
     resetGates()
     await settle()
     expect(vm.devModeEnabled).toBe(false)

@@ -30,7 +30,7 @@ function mounted (apiUrl: string, post: (url: string, body: unknown) => unknown 
     computed: { isMuonPrinter: () => true, canManageAccess: () => true },
     mocks: {
       $httpClient: http,
-      $store: { state: Vue.observable({ config: { apiUrl } }), getters: { 'config/getDisplayName': 'Boxwood' } }
+      $store: { state: Vue.observable({ config: { apiUrl } }), getters: { 'config/getDisplayName': 'Boxwood', 'server/componentSupport': () => false } }
     },
     stubs: { 'locked-row': { props: ['label', 'reasonText'], template: '<div data-tid="locked-row"><span data-tid="locked-row-label">{{ label }}</span></div>' }, 'can-manage-access': { template: '<div><slot /></div>' }, 'toggle-switch': { props: ['value', 'label'], template: '<button role="switch" :aria-label="label" @click="$emit(\'input\', !value)" />' } }
   })
@@ -270,6 +270,25 @@ describe('Security settings routes', () => {
       } finally {
         vi.useRealTimers()
       }
+    })
+
+    it('drops a late list after switching away and back to the same address', async () => {
+      const { wrapper, http } = mounted('http://boxwood.local')
+      await settle()
+      let finish!: () => void
+      http.get.mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ status: 200, data: { ...LIST, knobs: [] } })
+      }))
+      const vm = wrapper.vm as any
+      const stale = vm.load()
+      vm.$store.state.config.apiUrl = 'http://sloe.local'
+      await settle()
+      vm.$store.state.config.apiUrl = 'http://boxwood.local'
+      await settle()
+      finish()
+      await stale
+      expect(vm.knobs[0].id).toBe('wifi_change')
+      wrapper.destroy()
     })
 
     it('switching printers drops a Save in flight and what was staged, and reads the new printer', async () => {

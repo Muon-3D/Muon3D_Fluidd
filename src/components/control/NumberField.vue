@@ -146,6 +146,11 @@ export default class NumberField extends Vue {
       margin-top: 6px;
       border: 0;
       outline: none;
+
+      /* KAN-9744: the box shows the one focus ring (focus-within); the global :focus-visible ring on the input would be a second. */
+      &:focus-visible {
+        outline: none;
+      }
       background: transparent;
       color: var(--m3d-text);
       font: inherit;

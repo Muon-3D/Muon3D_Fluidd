@@ -10,7 +10,7 @@ import { relaySessionUp, relaySessionUpSince } from './endpoint-hooks'
 import { localRoute, type LocalRouteInput } from './local-route'
 import { consolePresence } from './presence'
 import { reachState } from './reachable'
-import { routeMode, type Route, type RouteMode } from './route-choice'
+import { autoRetry, routeMode, type Route, type RouteMode } from './route-choice'
 import type { PrinterStatus } from './status'
 
 export interface ConnectionFacts {
@@ -30,7 +30,7 @@ export interface ConnectionFacts {
   bluetoothParked: boolean;
   bluetoothLinkUp: boolean;
   attempt: Route | null;
-  drop: { route: Route, secondsLeft: number | null } | null;
+  drop: { route: Route, secondsLeft: number | null, fallback?: Route[] } | null;
   sessionMode: RouteMode;
   defaultMode: RouteMode;
 }
@@ -82,10 +82,13 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
   const knownLocal = !!local && local.kind !== 'none' && !(local.kind === 'page' && local.unconfirmed)
   const paired = !!(nearby?.endpointId || nearby?.held || (id && bluetoothDeviceFor(id)))
   const heard = heardRecently(nearby, sources.now ?? nearbyState.now)
+  const sessionMode = routeMode(id)
+  const current = autoRetry.current
+  const liveRetry = current && current.id === id?.toLowerCase() && sessionMode === 'auto' ? current : null
   const retry = sources.retry
   const drop = retry
     ? { route: retry.route, secondsLeft: Math.max(0, Math.ceil((retry.until - now) / 1000)) }
-    : dropped ? { route: 'ble' as const, secondsLeft: null } : null
+    : liveRetry ?? (dropped ? { route: 'ble' as const, secondsLeft: null } : null)
 
   return {
     active: entry.active,
@@ -105,7 +108,7 @@ export function buildConnectionFacts (entry: DirectoryEntry, sources: Connection
     bluetoothLinkUp: linkUp,
     attempt: sources.attempt !== undefined ? sources.attempt : id && bluetoothOpening(id) ? 'ble' : null,
     drop,
-    sessionMode: routeMode(id),
+    sessionMode,
     defaultMode: sources.preferredMode ?? 'auto'
   }
 }

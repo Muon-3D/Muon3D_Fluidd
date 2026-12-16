@@ -39,6 +39,7 @@ test('Pair this browser is offered on a printer heard nearby and opens the code 
   await sheet.getByTestId('pair-submit').click()
   await expect.poll(() => pairEvents(page), { timeout: 30_000 }).toContain(`paired ${NAME}`)
   const events = await pairEvents(page)
+  expect(events).toContainEqual(expect.stringMatching(/^panel label Control: Chrome on (Linux|Windows|a Mac|Android)$/))
   expect(events).toContain(`beginPairing ${NAME}`)
   expect(events.indexOf(`submitCode ${PANEL_CODE}`)).toBeGreaterThan(events.indexOf(`beginPairing ${NAME}`))
 })

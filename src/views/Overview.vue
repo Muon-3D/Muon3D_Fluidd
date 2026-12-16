@@ -360,7 +360,7 @@ export default class Overview extends Mixins(DevGuardMixin) {
 
   /** What this printer's settings hold, which fills in after the page opens. */
   get savedLayouts (): Record<string, unknown> | undefined {
-    return savedLayouts(this.$store, 'overview')
+    return savedLayouts(this.$store, 'overview', this.context)
   }
 
   get current (): OverviewLayout { return this.draft ?? this.layout }

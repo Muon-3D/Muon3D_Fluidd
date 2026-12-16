@@ -164,7 +164,7 @@ import type { MoonrakerRootFile } from '@/store/files/types'
 import { GROUPS, V3_GROUPS, ago, highlight, rankCommands, type Command, type CommandGroup, type Segment } from '@/services/command-bar/rank'
 import { controlHomeV3, helpEnabled, searchLabel } from '@/services/flags'
 import { LIBRARY_URL } from '@/services/suite/products'
-import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, visiblePages, visibleSections } from '@/router/printerSections'
+import { ACCOUNT_KEY, ALL_PRINTERS_KEY, visiblePages, visibleSections } from '@/router/printerSections'
 import { accountSections } from '@/services/account/model'
 import { activeSlug, foreignRecordForSlug, knownPrinters, printerHomePath, printerPath, samePageFor } from '@/services/printer-pages'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -175,6 +175,7 @@ import { preprintFor } from '@/services/jobs/preprint'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { printerNameParts } from '@/util/printer-name'
 import { presetCommands, presetSummary } from '@/util/temperature-preset'
+import { confirmViewerStop, stopAccess, stopGeneration } from '@/services/recovery/viewer-stop'
 
 /** Enough G-code files to find one by name, without listing a whole archive. */
 const MAX_JOBS = 300
@@ -371,7 +372,6 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     }
     const on = this.printerName ? `on ${this.printerName}` : ''
     const list: Command[] = all
-      .filter(command => command.id !== 'go-library')
       .map(command => ({
         ...command,
         group: group(command),
@@ -465,7 +465,7 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       list.push({ id: 'firmware-restart', group: 'Do', label: 'Firmware restart', words: 'firmware_restart mcu', icon: 'refresh', run: () => this.restartCommand(true) })
     }
     if (this.inPrinter && this.commandControlAvailable) {
-      list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', run: () => this.paletteEmergencyStop(target) })
+      if (this.mayStop) list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', run: () => this.paletteEmergencyStop(target) })
       if (!this.restartRefusal) {
         list.push({ id: 'reboot', group: 'Do', label: "Restart the printer's computer", words: 'reboot host power', icon: 'power', run: () => this.hostCommand('reboot', target) })
         list.push({ id: 'shutdown', group: 'Do', label: "Shut down the printer's computer", words: 'shutdown host power off', icon: 'power', run: () => this.hostCommand('shutdown', target) })
@@ -508,12 +508,15 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   async paletteEmergencyStop (target: string): Promise<boolean> {
+    if (!this.mayStop) return false
+    const generation = stopGeneration()
     const confirmOnEstop = this.$store.state.config.uiSettings.general.confirmOnEstop
     if (confirmOnEstop && !(await this.$confirm(
       'Everything stops at once: the print, the heaters and the motors. The printer then has to restart before it can do anything else.',
       { title: 'Stop the printer now?', buttonTrueText: 'Stop now', buttonFalseText: 'Keep going', danger: true }
     ))) return false
-    return this.runPaletteCommand(target, () => SocketActions.printerEmergencyStop(), () => true, false)
+    const allowed = target === this.paletteTarget() && this.inPrinter && this.commandControlAvailable && this.mayStop && generation === stopGeneration() && (!stopAccess.viewer || (await confirmViewerStop() && stopAccess.allowed))
+    return this.runPaletteCommand(target, () => SocketActions.printerEmergencyStop(), () => allowed && this.mayStop, false)
   }
 
   async restartCommand (firmware: boolean): Promise<boolean> {
@@ -624,14 +627,6 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       suggested: !this.printerFrame,
       to: '/',
       run: () => this.go('/')
-    }, {
-      id: 'go-library',
-      group: 'Go to',
-      label: 'Library',
-      words: 'library saved prints projects',
-      keys: ['G', LIBRARY_KEY.toUpperCase()],
-      icon: 'library',
-      run: () => this.go('/library')
     }, ...this.accountCommands]
     if (!activeSlug() && !this.sectionContext.foreign) return list
     for (const section of visibleSections(this.sectionContext)) {

@@ -125,7 +125,7 @@ function networkAnswer (method, bare, path, body) {
     return json(403, { error: 'path_disabled', detail: { code: 'path_disabled', setting: 'network_from_relay', message: 'turned off' } })
   }
   if (method === 'GET' && tail === '/wifi/scan') {
-    if (query) return json(400, { error: 'bad_request', detail: 'this route takes no query' })
+    if (query && query !== '?force=true') return json(400, { error: 'bad_request', detail: 'unexpected scan query' })
     return json(200, net.scan)
   }
   if (method === 'GET' && tail === '/wifi/ap/stations') {
@@ -285,10 +285,10 @@ export const MuonEndpoint = { async create () { return new Endpoint() } }
 
 /**
  * The printer is on the account, online through Muon3D, and this browser can
- * pick it over Bluetooth. It is not on this page's network until
- * `reachOnLan` says so.
+ * pick it over Bluetooth. Set `lan` to start with a configured address, or
+ * use `reachOnLan` to discover it later.
  */
-export async function useAllRoutes (page: Page, account: ConsoleState) {
+export async function useAllRoutes (page: Page, account: ConsoleState, { lan = false } = {}) {
   // Nothing here is about the 3D model, and the overview behind a sheet or a menu draws it all the time: on software
   // GL (a CI runner, headless Chromium) that keeps the page's main thread busy for seconds at a time, so a sliding
   // sheet is never still, a click is never "stable", and the page answers a request seconds late (measured 14 Nov,
@@ -326,12 +326,12 @@ export async function useAllRoutes (page: Page, account: ConsoleState) {
   await page.route(/^http:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/, route => {
     setTimeout(() => { route.abort('timedout').catch(() => {}) }, 3_500)
   })
-  // No address for the printer: it is found on this network only when a test says so.
+  // By default the printer is found only when a test calls reachOnLan.
   await page.route('**/config.json', async route => {
     const response = await route.fetch()
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
-    config.endpoints = []
+    config.endpoints = lan ? [`http://localhost:${MOCK_PORT}`] : []
     await route.fulfill({ response, json: config })
   })
   await page.addInitScript(([id]) => {

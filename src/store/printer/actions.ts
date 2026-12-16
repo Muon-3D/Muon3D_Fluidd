@@ -1,3 +1,4 @@
+import { ConnectTiming } from '@/services/muon-ble/timing'
 import type { ActionTree } from 'vuex'
 import type { PrinterState } from './types'
 import type { RootState } from '../types'
@@ -7,7 +8,7 @@ import { SocketActions } from '@/api/socketActions'
 import { Globals } from '@/globals'
 import { consola } from 'consola'
 import type { DiagnosticsCardContainer } from '@/store/diagnostics/types'
-import sandboxedEval from '@/plugins/sandboxedEval'
+import sandboxedEval, { SupersededError, dropSandbox } from '@/plugins/sandboxedEval'
 import { headStatus } from '@/services/control/safe-move'
 import { clearPendingLoadedColour, pendingLoadedColour } from '@/services/control/loaded-colour'
 import { savedMaterialColour } from '@/services/control/model'
@@ -154,6 +155,8 @@ export const actions: ActionTree<PrinterState, RootState> = {
 
   async onPrinterObjectsSubscribe ({ commit, dispatch }, payload) {
     // Initial printer status
+    const active = cloudState.activePrinterId
+    if (active && payload.status) ConnectTiming.firstStatus(active, bluetoothCarrying(active))
     const status = payload.status
 
     if ('screws_tilt_adjust' in status) {
@@ -274,7 +277,12 @@ export const actions: ActionTree<PrinterState, RootState> = {
   },
 
   async onDiagnosticsMetricsUpdate ({ rootState, commit, rootGetters }) {
-    if (!rootState.config.uiSettings.general.enableDiagnostics) return
+    // No collector runs while Diagnostics is off or the tab is in the background (KAN-11324): nobody is watching, a
+    // failing sandbox would keep rebuilding, and a hostile collector's timers stop with its frame.
+    if (!rootState.config.uiSettings.general.enableDiagnostics || document.hidden) {
+      dropSandbox('metrics')
+      return
+    }
     // The collectors stringify the whole printer object: at most once a second.
     const now = Date.now()
     if (now - lastDiagnosticsAt < 1000) return
@@ -289,29 +297,19 @@ export const actions: ActionTree<PrinterState, RootState> = {
       .flat()
 
     const collectors = Array.from(new Set(metrics.map(metric => metric.collector)))
-    let data
+    let data: Record<string, unknown>
 
     try {
-      data = sandboxedEval(`
-      const printer = ${JSON.stringify(rootState.printer.printer)}
-      const collectors = ${JSON.stringify(collectors)}
-      const result = { }
-
-      for (const collector of collectors) {
-        try {
-          result[collector] = eval(collector)
-        } catch (err) {
-          result[collector] = err.message
-        }
-      }
-
-      return JSON.stringify(result) // in order to only return serializable data
-    `, 'metrics')
-
-      if (typeof data !== 'string') throw new Error('Metrics collector returned invalid data')
-      data = JSON.parse(data)
+      // A plain JSON copy: structured data for the sandbox, never code built from it (KAN-11324).
+      const printer = JSON.parse(JSON.stringify(rootState.printer.printer))
+      const outcomes = await sandboxedEval('metrics', printer, collectors)
+      data = Object.fromEntries(collectors.map((collector, i) => {
+        const outcome = outcomes[i]
+        return [collector, outcome.ok ? outcome.value : outcome.error]
+      }))
     } catch (err) {
-      data = Object.fromEntries(collectors.map(collector => [collector, (err instanceof Error && err.message) ?? 'Unknown Error']))
+      if (err instanceof SupersededError) return
+      data = Object.fromEntries(collectors.map(collector => [collector, (err instanceof Error && err.message) || 'Unknown Error']))
     }
 
     data.date = new Date()

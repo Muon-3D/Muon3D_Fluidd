@@ -66,7 +66,7 @@
               <frame-icon
                 name="info"
                 small
-              />You're on {{ printerName }}'s own page. Your account settings, passkeys and Library open on {{ consoleHost }}.
+              />You're on {{ printerName }}'s own page. Your account settings and passkeys open on {{ consoleHost }}.
             </p>
             <a
               :href="consoleUrl('/account')"
@@ -81,23 +81,6 @@
                 name="user"
                 small
               />Manage your account<frame-icon
-                name="external"
-                small
-                class="acct-menu__out"
-              />
-            </a>
-            <a
-              :href="consoleUrl('/library')"
-              target="_blank"
-              rel="noopener"
-              class="acct-menu__item"
-              role="menuitem"
-              @click="menu = false"
-            >
-              <frame-icon
-                name="library"
-                small
-              />Your Library<frame-icon
                 name="external"
                 small
                 class="acct-menu__out"
@@ -445,7 +428,7 @@ const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
 
 /**
  * The person (the canvas's "Header account menu"): their Muon3D account and
- * its pages, the Library, linking a printer, the keys and help, and signing
+ * its pages, linking a printer, the keys and help, and signing
  * out; then the printer's own login when it has one (password, accounts,
  * log out).
  *

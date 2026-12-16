@@ -82,7 +82,9 @@ import {
 import { nearbyState } from '@/services/muon-ble/nearby'
 import { webBluetooth } from '@/services/muon-ble/webBluetooth'
 import {
+  AUTO_ORDER,
   autoMove,
+  autoRetry,
   autoRetryDelay,
   beginOpen,
   dropChoices,
@@ -148,7 +150,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   lastReturn = 0
   autoTimer: ReturnType<typeof setInterval> | null = null
   /** The move auto mode is waiting to make, and since when. */
-  pendingMove: { to: Route, since: number } | null = null
+  pendingMove: { id: string, to: Route, since: number } | null = null
   lastDiscover = 0
 
   get reason (): string | null {
@@ -431,6 +433,8 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
 
   @Watch('accountId')
   onAccountChanged () {
+    autoRetry.current = null
+    this.lastLive = null
     this.autoSeen = null
     this.lastLook = null
   }
@@ -544,6 +548,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   autoTick () {
+    autoRetry.current = null
     // No network on this device: nothing to probe. The 'online' event starts it again.
     if (!networkState.online) return
     this.trackHeld()
@@ -555,7 +560,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     })
     // The relay went away under the session: the account's list does not know yet, so keep off it for a while.
     const route = id ? this.currentRoute(id) : null
-    if (id && this.lastLook?.id === id && this.lastLook.route === 'cloud' && route === null) noteRelayLost(id)
+    // Opening LAN deliberately closes the relay before the local socket comes up.
+    if (id && this.lastLook?.id === id && this.lastLook.route === 'cloud' && route === null &&
+      this.openingRoute !== 'lan' && this.awaitingLive[id.toLowerCase()]?.to !== 'lan') noteRelayLost(id)
     this.lastLook = id ? { id, route } : null
     if (!id || this.busyKey || activationState.switching || this.retrying || this.loginPending) {
       this.pendingMove = null
@@ -568,22 +575,32 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       this.lastDiscover = now
       discoverPrinters(false, { nearby: false }).catch(() => {})
     }
-    const to = autoMove(current, this.availability(id))
-    if (!to) {
-      this.pendingMove = null
-      return
+    const available = this.availability(id)
+    const key = id.toLowerCase()
+    // Let a fallback settle during socket grace. Only an upgrade may dial early.
+    const upgrade = autoMove(current, available)
+    const to = upgrade ?? autoMove(route, available)
+    const lost = !route && this.lastLive?.id.toLowerCase() === key && !this.awaitingLive[key] ? this.lastLive : null
+    const grace = lost ? lost.at + AUTO_DROP_GRACE_MS : 0
+    if (!to) this.pendingMove = null
+    else if (this.pendingMove?.id !== key || this.pendingMove.to !== to) {
+      this.pendingMove = { id: key, to, since: now }
     }
-    if (this.pendingMove?.to !== to) {
-      this.pendingMove = { to, since: now }
-      return
+    const until = this.pendingMove
+      ? Math.max(this.pendingMove.since + AUTO_SETTLE_MS, this.moveNotBefore[key] ?? 0, upgrade ? 0 : grace)
+      : grace
+    if (lost && (!to || now < until)) {
+      autoRetry.current = {
+        id: key,
+        route: lost.route,
+        secondsLeft: until > now ? Math.ceil((until - now) / 1000) : null,
+        fallback: AUTO_ORDER.filter(r => r !== lost.route && available[r])
+      }
     }
-    if (now - this.pendingMove.since < AUTO_SETTLE_MS) return
+    if (!to || now < until || (!upgrade && current)) return
     this.pendingMove = null
     const e = this.entryFor(id)
     if (!e) return
-    // One connect probe per backoff step: a failed try holds the next one back.
-    const key = id.toLowerCase()
-    if (now < (this.moveNotBefore[key] ?? 0)) return
     // A different target than the last one is a fresh start; only the same one repeated backs off.
     if (this.lastMoveTo[key] !== to) Vue.delete(this.moveFailures, key)
     this.lastMoveTo[key] = to
@@ -632,6 +649,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   }
 
   beforeDestroy () {
+    autoRetry.current = null
     if (this.autoTimer) clearInterval(this.autoTimer)
     this.stopNetworkWatch?.()
     webBluetooth()?.removeEventListener('availabilitychanged', this.onAvailability)

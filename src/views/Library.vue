@@ -176,7 +176,7 @@ import Vue from 'vue'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import BrowserMixin from '@/mixins/browser'
 import LibraryPageMixin from '@/mixins/library-page'
-import { storedToken } from '@/services/muon-cloud/api'
+import { sessionStamp } from '@/services/muon-cloud/api'
 import { cloudState } from '@/services/muon-cloud/state'
 import MuonLibrary, { type LibraryPrintRequest, type LibraryTab } from '@/components/library/v2/MuonLibrary.vue'
 import LibrarySharePage from '@/components/library/v2/LibrarySharePage.vue'
@@ -471,7 +471,7 @@ export default class Library extends Mixins(LibraryPageMixin, BrowserMixin) {
 
   /** Your Library is there only signed in (or while a saved session is restored); signed out it's Discover alone (KAN-735). */
   get mineShown (): boolean {
-    return this.signedIn || (!cloudState.ready && !!storedToken())
+    return this.signedIn || (!cloudState.ready && !!sessionStamp())
   }
 
   /**

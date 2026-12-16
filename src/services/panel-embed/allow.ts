@@ -1,3 +1,4 @@
+import { setFilamentOk } from '@/services/control/filament-record'
 import type { Verb, AuxMethod } from './protocol'
 
 /**
@@ -193,33 +194,6 @@ function saveVariableOk (line: string): boolean {
   if (keys.length !== 2 || keys.filter(k => k === 'VARIABLE').length !== 1 || keys.filter(k => k === 'VALUE').length !== 1) return false
   const name = /VARIABLE\s*=\s*(\S+)/i.exec(rest)?.[1] ?? ''
   return /^muon_[a-z0-9_]+$/i.test(name)
-}
-
-/**
- * MUON_SET_FILAMENT's parameters, the same patterns as Klipper's own client_allow (Muon3D_Klipper #192, ca505c07),
- * anchored here: MATERIAL "[A-Za-z0-9_+.-]{1,16}", COLOUR "#?[0-9A-Fa-f]{6}", NAME "[A-Za-z0-9 _+.(),/&:-]{0,40}",
- * SOURCE "user|spool|file". Klipper upper-cases the command word and the parameter names, so they are compared
- * upper-case; the values are checked exactly as written.
- */
-const FILAMENT_PARAMS: Record<string, RegExp> = {
-  MATERIAL: /^[A-Za-z0-9_+.-]{1,16}$/,
-  COLOUR: /^#?[0-9A-Fa-f]{6}$/,
-  NAME: /^[A-Za-z0-9 _+.(),/&:-]{0,40}$/,
-  SOURCE: /^(?:user|spool|file)$/
-}
-
-/** MUON_SET_FILAMENT: MATERIAL required, COLOUR/NAME/SOURCE optional, each once, no other key, no free text, no comment. */
-function setFilamentOk (line: string): boolean {
-  const m = /^MUON_SET_FILAMENT((?:\s+[A-Za-z_]+=(?:"[^"]*"|[^\s"';*]+))*)\s*$/i.exec(line.trim())
-  if (!m) return false
-  const seen = new Set<string>()
-  for (const t of m[1].matchAll(/([A-Za-z_]+)=(?:"([^"]*)"|(\S+))/g)) {
-    const key = t[1].toUpperCase()
-    const value = t[2] ?? t[3]
-    if (seen.has(key) || !FILAMENT_PARAMS[key]?.test(value)) return false
-    seen.add(key)
-  }
-  return seen.has('MATERIAL')
 }
 
 /** MUON_CLEAR_FILAMENT takes no argument at all. */

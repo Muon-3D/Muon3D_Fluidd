@@ -332,6 +332,7 @@ describe('channel and estimate (KAN-9228)', () => {
     expect(channelOf({ state: 'idle', channel: '  ' } as AuxUpdateStatus)).toBeNull()
     expect(channelOf({ state: 'idle', channel: 'nightly' } as AuxUpdateStatus)).toBeNull()
     expect(channelOf(null)).toBeNull()
+    expect(channelOf({ state: 'idle', channel: null, release: { channel: 'stable' } } as AuxUpdateStatus)).toBeNull()
     // present, null and absent for the channel and its source (MuonOS #635 contract)
     expect(channelOf({ state: 'idle', channel: null, release: { channel: null } } as unknown as AuxUpdateStatus)).toBeNull()
     expect(channelSourceOf({ state: 'idle', channel_source: 'legacy' } as unknown as AuxUpdateStatus)).toBe('legacy')
@@ -342,9 +343,23 @@ describe('channel and estimate (KAN-9228)', () => {
     expect(channelLabel('test')).toBe('Test')
     expect(channelLabel(null)).toBeNull()
   })
+  it('estimates remaining write time only when progress and elapsed time are usable', () => {
+    const now = Date.parse('2026-12-01T10:10:00Z')
+    const estimate = (progress: number, start = '2026-12-01T10:00:00Z') =>
+      installEstimate({ stage: { state: 'staging', progress, last_attempt_at: start } }, 'Newt', now)
+    expect(estimate(50)).toContain('About 10 minutes left')
+    expect(estimate(95)).toContain('About 1 minute left')
+    expect(estimate(0)).not.toContain('left')
+    expect(estimate(99.9)).toContain('99% written')
+    expect(estimate(100)).not.toContain('left')
+    expect(estimate(50, '2026-12-01T10:20:00Z')).not.toContain('left')
+    expect(estimate(50, 'invalid')).not.toContain('left')
+    expect(estimate(NaN)).not.toContain('NaN')
+  })
   it('estimates: staged is a restart, staging shows progress, else 10 to 40 minutes', () => {
     const staged = { state: 'idle', update_available: true, stage: { state: 'staged' }, install: { phase: 'idle' } } as AuxUpdateStatus
     expect(installEstimate(staged, 'Newt')).toMatch(/only needs a restart/)
+    expect(installEstimate({ ...staged, target_version: '2', stage: { state: 'staged', version: '1' } }, 'Newt')).toContain('10 to 40 minutes')
     expect(installEstimate({ state: 'idle', stage: { state: 'staging', progress: 42 } } as AuxUpdateStatus, 'Newt')).toMatch(/42% written/)
     expect(installEstimate({ state: 'idle' } as AuxUpdateStatus, 'Newt')).toMatch(/10 to 40 minutes/)
   })
