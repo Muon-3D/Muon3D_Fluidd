@@ -33,7 +33,7 @@
         data-tid="connect-bluetooth"
         aria-label="Find nearby printers"
         title="Find nearby printers"
-        :disabled="bluetoothOff"
+        :disabled="bluetoothOff || connecting"
         @click="$emit('connect-bluetooth')"
       >
         <v-icon small>
