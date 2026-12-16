@@ -86,7 +86,7 @@
             label="Password"
             :type="showPassword ? 'text' : 'password'"
             :autocomplete="mode === 'sign-in' ? 'current-password' : 'new-password'"
-            :hint="mode === 'sign-up' ? 'At least 8 characters' : ''"
+            :hint="mode === 'sign-up' ? 'At least 10 characters' : ''"
             :append-icon="showPassword ? icons.eyeOff : icons.eye"
             outlined
             dense

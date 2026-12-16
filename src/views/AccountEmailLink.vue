@@ -75,7 +75,7 @@
                     data-tid="email-link-password"
                   >
                 </span>
-                <span class="acct-field__note">At least 8 characters.</span>
+                <span class="acct-field__note">At least 10 characters.</span>
               </label>
               <label class="acct-field">
                 <span class="acct-field__label">The same again</span>
@@ -243,8 +243,8 @@ export default class AccountEmailLink extends Vue {
 
   async reset () {
     this.error = ''
-    if (this.password.length < 8) {
-      this.error = 'Use at least 8 characters.'
+    if (this.password.length < 10) {
+      this.error = 'Use at least 10 characters.'
       return
     }
     if (this.password !== this.again) {

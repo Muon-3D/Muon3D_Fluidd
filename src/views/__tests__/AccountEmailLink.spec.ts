@@ -68,6 +68,20 @@ describe('the pages the console\'s emails open', () => {
     expect(tid(w, 'email-link-done').exists()).toBe(true)
   })
 
+  it('asks for at least 10 characters for a new password (KAN-9555), and sends nothing shorter', async () => {
+    const { w } = open('/account/reset-password', 't3')
+    await tid(w, 'email-link-password').setValue('ninechars')
+    await tid(w, 'email-link-again').setValue('ninechars')
+    await w.find('form').trigger('submit')
+    expect(resetPassword).not.toHaveBeenCalled()
+    expect(tid(w, 'email-link-error').text()).toBe('Use at least 10 characters.')
+    await tid(w, 'email-link-password').setValue('tencharsok')
+    await tid(w, 'email-link-again').setValue('tencharsok')
+    await w.find('form').trigger('submit')
+    await settle()
+    expect(resetPassword).toHaveBeenCalledWith('t3', 'tencharsok')
+  })
+
   it('asks for nothing with no token', () => {
     const { w } = open('/account/reset-password')
     expect(tid(w, 'email-link-error').text()).toContain('That link is incomplete')
