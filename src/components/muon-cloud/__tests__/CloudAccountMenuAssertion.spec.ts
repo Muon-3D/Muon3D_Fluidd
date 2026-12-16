@@ -8,7 +8,7 @@ import { forgetOwnAvatar } from '@/services/account/avatar'
 
 vi.mock('@/services/muon-cloud/api', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/services/muon-cloud/api')>()
-  return { ...real, storedToken: () => 'console-token', cloudApi: { ...real.cloudApi, assertion: vi.fn() } }
+  return { ...real, storedToken: () => 'console-token', sessionStamp: () => 'console-token', cloudApi: { ...real.cloudApi, assertion: vi.fn() } }
 })
 vi.mock('@/services/muon-cloud/account-events', async (importOriginal) => {
   const real = await importOriginal<typeof import('@/services/muon-cloud/account-events')>()

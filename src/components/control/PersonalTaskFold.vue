@@ -37,7 +37,7 @@ import TaskFold from './TaskFold.vue'
 import { ControlPreferenceStore, REMEMBER_CONTROL_FOLDS, type PreferenceContext } from '@/services/control/preferences'
 import { controlPreferenceStore } from '@/services/account/control-preferences'
 import { cloudState } from '@/services/muon-cloud/state'
-import { storedToken } from '@/services/muon-cloud/api'
+import { sessionStamp } from '@/services/muon-cloud/api'
 
 @Component({ components: { TaskFold } })
 export default class PersonalTaskFold extends Vue {
@@ -55,7 +55,7 @@ export default class PersonalTaskFold extends Vue {
   get open (): boolean { return this.store.isSelected(this.context()) && this.store.state.folds[this.foldKey] === true }
 
   context (): PreferenceContext {
-    return { accountId: cloudState.account?.id ?? null, printerId: this.printerId || null, token: cloudState.account ? storedToken() : null }
+    return { accountId: cloudState.account?.id ?? null, printerId: this.printerId || null, token: cloudState.account ? sessionStamp() : null }
   }
 
   @Watch('identity', { immediate: true })

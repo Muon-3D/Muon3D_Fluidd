@@ -3,7 +3,7 @@ import { modelsAssertion } from './assertion'
 import { MODELS_URL } from './api'
 import { cloudState, reconcileStoredSession } from '@/services/muon-cloud/state'
 import { confirmedAccountId, currentAccount } from '@/services/muon-cloud/account-events'
-import { storedToken } from '@/services/muon-cloud/api'
+import { sessionStamp } from '@/services/muon-cloud/api'
 import type { InstanceConfig } from '@/store/config/types'
 import { entryAt } from '@/store/config/entry-at'
 import { printerNameParts } from '@/util/printer-name'
@@ -46,7 +46,7 @@ export function rememberLibraryFile (path: string, start: Pick<RunStart, 'gcode_
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /** The account a run is reported for: the one /me confirmed for the stored token, else nobody (account-events.ts). */
-const confirmedOwner = (): string | null => confirmedAccountId(storedToken())
+const confirmedOwner = (): string | null => confirmedAccountId(sessionStamp())
 
 /** The account a report is for when it is made: the confirmed one, else the one shown (asked about before it is used). */
 const reportOwner = (): string | null => confirmedOwner() ?? currentAccount().id
@@ -62,7 +62,7 @@ export const CONFIRMATION_WAIT_MS = 10_000
 async function settledOwner (expect: string | null): Promise<string | null> {
   const known = confirmedOwner()
   if (known) return expect === null || known === expect ? known : null
-  if (!storedToken()) return null
+  if (!sessionStamp()) return null
   const shown = currentAccount().id
   if (expect !== null && shown !== null && shown !== expect) return null
   let timer: ReturnType<typeof setTimeout> | undefined

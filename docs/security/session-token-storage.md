@@ -1,12 +1,37 @@
 # Design note: console session-token storage
 
-Status: proposed. Scope: Control's Muon3D console session, not Moonraker authentication or the passkey-confirmed staff proof.
+Status: **option A chosen and implemented for hosted Control (KAN-9666)**. Scope: Control's Muon3D console session, not Moonraker authentication or the passkey-confirmed staff proof.
+
+## Decision (KAN-9666): option A, an HttpOnly BFF cookie, hosted Control only
+
+Hosted Control (`control.muon3d.com`, `app.muon3d.com`, where `cloudBaseUrl()` equals the page origin) keeps its console session in the `__Host-muon3d_control` HttpOnly cookie that the console sets. No access or refresh token reaches script there. The server half is `docs/control-bff.md` in muon-link-cloud (`GET /bff/capabilities`, `POST /bff/session`, `POST /bff/logout`, the cookie on `/v1/*`, its CSRF rules and lifetimes); this repo is the client.
+
+Why A, not the B this note first recommended:
+
+* KAN-9666 asks for a BFF cookie (Jack's answer 7 on the ticket).
+* B still leaves a script-readable bearer: an XSS steals the roughly 15-minute access token and acts with it. A leaves nothing to steal. CSRF is answered by the server: `Sec-Fetch-Site` / `Origin` on every call, plus `X-Muon-CSRF: 1` on unsafe methods and on the two `/bff` POSTs.
+* The Library stays assertion-based: model calls send the short-lived audience-bound assertion with credentials omitted, never the cookie. `services/account/credits.ts`, `community.ts` and `library/*` already work that way; the Library does not become a proxy.
+* A's objection (the cookie cannot reach a `.local` printer page) does not apply: printer pages are not hosted Control. They keep today's memory-only tokens (a printer's secure address) or the legacy path, unchanged. The LAN bridge of B is not needed.
+
+How the client does it (`src/services/muon-cloud/session.ts`, `api.ts`, `centralLogin.ts`, `state.ts`):
+
+* **Mode.** Once per page load, only on an eligible origin (`cookieModeEligible`), `GET /bff/capabilities` (2.5 s). `200 {"cookie_session": true}` is cookie mode; a 404, an older console, a network error or anything else is the legacy mode, exactly as before. `main.ts` asks before it decides on a trip to accounts, and an ineligible page (every printer origin) resolves at once.
+* **Memory only.** The session owner holds a signed-in flag, the account and a monotonic `generation`. `storedToken()` answers null, `storeToken`/`storeRefreshToken` write nothing, and `muon.cloud.token` / `muon.cloud.refresh` are never written. Calls carry no `Authorization`, send same-origin credentials and `X-Muon-CSRF: 1`; the session-events stream does the same.
+* **Identity guards.** `sessionStamp()` is the token in the legacy mode and `gen:<n>` in cookie mode (null signed out). Every guard that compared `storedToken()` compares it now (account reauth, confirmation, admin, deletion, library assertion cache and run reports, session stream). A stamp is not a credential and is never sent: `bearerFor()` is null for one.
+* **Sign-in.** The callback's code and the silent `prompt=none` code go to `POST /bff/session` `{code, code_verifier, redirect_uri}` instead of `/token`; the answer's account is adopted and the generation moves.
+* **401.** Once per burst (the shared `navigator.locks` / BroadcastChannel lock): `GET /v1/me` first (another tab may have renewed the cookie), else the silent `prompt=none` and `/bff/session`, then the request is replayed once, where it was replayed before. If that fails the session is over, announced, and the tab is signed out. Through accounts the hidden fetch is not possible (its cookie is on another origin), so a refused cookie ends the session and the next load's top-level trip makes a new one.
+* **Sign-out.** Memory is cleared, the other tabs are told, `POST /bff/logout` (best effort), then the accounts `/logout` form as before.
+* **Other tabs.** `BroadcastChannel('muon.cloud.session')` carries only `{type: 'signed-out' | 'session-changed'}`. A tab that hears `signed-out` drops its state; one that hears `session-changed` asks `/v1/me`. `public/auth/logout.js` still deletes the legacy keys (older tabs and bundles) and also broadcasts `signed-out`.
+* **Migration.** On a capable origin the old keys are deleted on sight, whatever happens next, and a silent `prompt=none` -> `/bff/session` carries the person over where it can run. The old pair is **not** revoked with `POST /v1/auth/sign-out`: for a session `POST /token` issued, the console ends the browser session it came from and every session issued from it (`auth::sign_out`), and the new cookie session hangs from that same browser session, so it would end too. The old pair is deleted unspent and ages out.
+* **Tests.** `src/services/muon-cloud/__tests__/cookie-session-api.spec.ts` and `cookie-session-state.spec.ts`; the legacy specs are unchanged in what they assert.
+
+The text below is the analysis that preceded the decision. Its line references describe the legacy (pre-cookie) code and are kept for the compatibility window; current anchors are `api.ts` (`TOKEN_KEY`:19, `readStorage`/`writeStorage`:158-175, `cloudBaseUrl`:195, `storedToken`:330, `ensureCookieMode`:375, `sessionStamp`:458, `bffSession`:505, `refreshOutcome`:791, `cookieRefreshOutcome`:854, `request`:913), `centralLogin.ts` (`silentSignIn`:202, `recoverCookieSession`:310, `signOutCentral`:477) and `state.ts` (`completeCentralSignIn`:915, `signOut`:1007).
 
 ## Current design
 
 ### Token acquisition and storage
 
-Control defines `muon.cloud.token` and `muon.cloud.refresh` as the access- and refresh-token keys (`src/services/muon-cloud/api.ts:12-18`). Its storage wrapper reads and writes `localStorage`; storage errors are ignored (`src/services/muon-cloud/api.ts:111-126`). Consequently either token is readable by every script executing on that origin. A private-mode write failure does not actually provide the comment's claimed tab session: no in-memory fallback exists.
+Control defines `muon.cloud.token` and `muon.cloud.refresh` as the access- and refresh-token keys (`src/services/muon-cloud/api.ts:19-21`). Its storage wrapper reads and writes `localStorage`; storage errors are ignored (`src/services/muon-cloud/api.ts:158-175`). Consequently either token is readable by every script executing on that origin. A private-mode write failure does not actually provide the comment's claimed tab session: no in-memory fallback exists.
 
 There are two sign-in paths.
 
@@ -48,7 +73,9 @@ This is the smallest change and preserves reload, LAN, multiple-tab observation,
 
 They do not remove the core risk: any successful same-origin script execution, compromised dependency, extension with page access, or injection can read and exfiltrate the long-lived refresh token. Shortening refresh lifetime harms LAN/offline usability without preventing immediate theft. Rotation remains racy across tabs, CSP deployment differs between the Rust console and printer web servers, and CSP cannot protect against an allowed script becoming malicious. This is hardening, not a storage boundary.
 
-## Recommendation
+## Recommendation (superseded by the decision above)
+
+This note first chose B. KAN-9666 chose A for hosted Control instead; B's migration steps below are not being built. The reasoning is kept.
 
 Choose B. It removes the durable bearer from JavaScript without forcing all Control and model traffic through a BFF, preserves the existing assertion boundary for `models.muon3d.com`, and gives a deliberate path for LAN Control. Accept that cloud account restoration after a reload is online-only. Do not use `SameSite=None` credentialed refresh from `.local` pages.
 
@@ -65,4 +92,4 @@ Choose B. It removes the durable bearer from JavaScript without forcing all Cont
 9. Compatibility window: deploy console support first, then at least one full supported Control/printer release cycle (recommended 90 days) in dual mode. Measure capability uptake, legacy `/token` refresh use, LAN bridge failures, cookie blocking, and logout propagation. Roll back by disabling client opt-in, not by reissuing exposed refresh tokens.
 10. After the window, stop issuing browser refresh tokens in JSON, reject the legacy body refresh grant for client `fluidd`, delete legacy localStorage values on sight, and later remove front-channel token-key cleanup once all supported builds are past it. Keep CSP hardening in every mode.
 
-The baseline unit test records today's two localStorage keys and their removal on sign-out (`src/services/muon-cloud/__tests__/session-restore.spec.ts`). It should change only when step 5 lands.
+The legacy-mode baseline unit test records today's two localStorage keys and their removal on sign-out (`src/services/muon-cloud/__tests__/session-restore.spec.ts`); it is unchanged because the legacy mode is unchanged.

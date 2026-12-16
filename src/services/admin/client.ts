@@ -1,4 +1,5 @@
-import { cloudBaseUrl, storedToken, refreshSession } from '@/services/muon-cloud/api'
+import { bearerFor, cloudBaseUrl, cloudHeaders, refreshSession, sessionStamp } from '@/services/muon-cloud/api'
+import { cookieMode } from '@/services/muon-cloud/session'
 import { usePasskey } from '@/services/account/webauthn'
 import { MODELS_AUDIENCE, MODELS_SERVICE_URL } from '@/services/library/transport'
 
@@ -22,15 +23,16 @@ export function adminAvailable (page = window.location.href, console = cloudBase
 
 const FLEET_NOT_ON = 'Fleet sign-in is not turned on yet.'
 
-async function send<T> (origin: string, path: string, token: string, body: unknown): Promise<T> {
+/** `viaCookie`: the console's own cookie session (KAN-9666): no Authorization, the CSRF mark, same-origin credentials. */
+async function send<T> (origin: string, path: string, token: string | null, body: unknown, viaCookie = false): Promise<T> {
   let response: Response
   try {
     response = await fetch(`${origin}${path}`, {
       method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      headers: viaCookie ? { ...cloudHeaders(), 'content-type': 'application/json' } : { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify(body),
       cache: 'no-store',
-      credentials: 'omit',
+      credentials: viaCookie ? 'same-origin' : 'omit',
       redirect: 'error',
       referrerPolicy: 'no-referrer'
     })
@@ -53,13 +55,13 @@ async function send<T> (origin: string, path: string, token: string, body: unkno
 
 async function consoleRequest<T> (path: string, body: unknown, retry401 = true): Promise<T> {
   if (!adminAvailable()) throw new AdminError('Open staff tools on Control.', 403)
-  let token = storedToken()
+  let token = sessionStamp()
   if (!token) throw new AdminError('Sign in to use staff tools.', 401, true)
-  try { return await send<T>(cloudBaseUrl(), path, token, body) } catch (error) {
+  try { return await send<T>(cloudBaseUrl(), path, bearerFor(token), body, cookieMode()) } catch (error) {
     if (!retry401 || !(error instanceof AdminError) || error.status !== 401 || !await refreshSession()) throw error
-    token = storedToken()
+    token = sessionStamp()
     if (!token) throw error
-    return await send<T>(cloudBaseUrl(), path, token, body)
+    return await send<T>(cloudBaseUrl(), path, bearerFor(token), body, cookieMode())
   }
 }
 

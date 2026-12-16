@@ -17,7 +17,8 @@ const consoleError = vi.hoisted(() => {
 vi.mock('@/services/muon-cloud/api', () => ({
   cloudApi: { assertion: consoleError.assertion },
   CloudError: consoleError.CloudError,
-  storedToken: () => 'session'
+  storedToken: () => 'session',
+  sessionStamp: () => 'session'
 }))
 
 const save = {

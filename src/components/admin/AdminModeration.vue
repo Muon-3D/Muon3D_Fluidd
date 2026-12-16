@@ -343,7 +343,7 @@
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import { AdminError, newCommandId, staffCommand, isStaffMutation, sourceBlob, type SourceFile, type CaseSummary, type CaseDetail, type Reservation, type CommandResult } from '@/services/admin/client'
-import { storedToken } from '@/services/muon-cloud/api'
+import { sessionStamp } from '@/services/muon-cloud/api'
 
 @Component
 export default class AdminModeration extends Vue {
@@ -374,10 +374,10 @@ export default class AdminModeration extends Vue {
     if (!review?.publication) return
     const result = await this.request('source', review.id, review.version, { file: file.id })
     if (!result?.source) return
-    const revision = this.revision; const token = storedToken()
+    const revision = this.revision; const token = sessionStamp()
     try {
       const blob = await sourceBlob(result.source, file, review.publication.manifest)
-      if (!this.alive || revision !== this.revision || document.hidden || storedToken() !== token) return
+      if (!this.alive || revision !== this.revision || document.hidden || sessionStamp() !== token) return
       if (this.sourceDownloads[file.id]) URL.revokeObjectURL(this.sourceDownloads[file.id])
       this.$set(this.sourceDownloads, file.id, URL.createObjectURL(blob))
       this.message = 'Source verified. Download and inspect the complete file before accepting.'
@@ -389,10 +389,10 @@ export default class AdminModeration extends Vue {
     if (!review?.profile) return
     const result = await this.request('source', review.id, review.version, { profile_digest: review.profile.digest })
     if (!result?.source) return
-    const revision = this.revision; const token = storedToken()
+    const revision = this.revision; const token = sessionStamp()
     try {
       const blob = await sourceBlob(result.source, result.source.file, review.profile.digest)
-      if (!this.alive || revision !== this.revision || document.hidden || storedToken() !== token) return
+      if (!this.alive || revision !== this.revision || document.hidden || sessionStamp() !== token) return
       if (this.sourceDownloads['profile-avatar']) URL.revokeObjectURL(this.sourceDownloads['profile-avatar'])
       this.$set(this.sourceDownloads, 'profile-avatar', URL.createObjectURL(blob))
       this.message = 'Profile photo verified. Download and inspect it before restoration.'
@@ -424,8 +424,8 @@ export default class AdminModeration extends Vue {
   async request (action: string, target: string, version = 0, details: Record<string, unknown> = {}): Promise<CommandResult | null> {
     if (this.busy || this.reason.trim().length < 8) { this.message = 'Give a short reason before continuing.'; return null }
     const revision = ++this.revision
-    const token = storedToken()
-    const current = () => this.alive && revision === this.revision && storedToken() === token && !document.hidden
+    const token = sessionStamp()
+    const current = () => this.alive && revision === this.revision && sessionStamp() === token && !document.hidden
     this.uncertain = false; this.busy = true; this.message = isStaffMutation(action) ? 'Confirm this decision with your passkey…' : 'Loading…'
     try {
       const result = await staffCommand({ command: newCommandId(), action, target, version, reason: this.reason, details }, false, current)
