@@ -56,6 +56,39 @@ test.describe('printer-hosted Control', () => {
     await expect(page.locator('a[href^="/library"]')).toHaveCount(0)
   })
 
+  test('Slice opens the external Library and keeps the current plate open', async ({ page, open, context }) => {
+    await usePrinter(page, PRESETS.idleHomed())
+    await context.route('https://library.muon3d.com/**', route => route.fulfill({ body: 'Library' }))
+    await page.route('**/slicer/embed.html*', route => route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><meta name="muon3d-embed-hosts" content="'self'">
+        <button disabled>Open from Library</button>
+        <script>
+          const nonce = crypto.randomUUID().replaceAll('-', '')
+          const button = document.querySelector('button')
+          addEventListener('message', event => {
+            if (event.source !== parent || event.data.type !== 'welcome' || event.data.nonce !== nonce) return
+            clearInterval(timer)
+            const port = event.ports[0]
+            button.onclick = () => port.postMessage({ v: 1, id: 1, op: 'library.browse', params: { printer: null } })
+            button.disabled = false
+          })
+          const timer = setInterval(() => parent.postMessage({
+            protocol: 'printer-bridge', type: 'hello', versions: [1], app: 'slicer',
+            appVersion: '1', nonce, features: ['library']
+          }, location.origin), 100)
+        </script>`
+    }))
+    await open('/slice')
+    const browse = page.frameLocator('iframe[title="Muon3D Slicer"]').getByRole('button', { name: 'Open from Library' })
+    await expect(browse).toBeEnabled()
+    const popup = page.waitForEvent('popup', { timeout: 15000 })
+    await browse.click()
+    await expect(await popup).toHaveURL('https://library.muon3d.com/')
+    await expect(page).toHaveURL(/\/boxwood-367a\/slice$/)
+    await expect(browse).toBeVisible()
+  })
+
   test('Print next opens the external Library in a new tab', async ({ page, open }) => {
     await usePrinter(page, PRESETS.idleHomed(), { database: true })
     await open('/')
