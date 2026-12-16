@@ -115,6 +115,17 @@ export const mutations: MutationTree<ConfigState> = {
     state.hostConfig.themePresets = payload.themePresets
   },
 
+  setSaveInstance (state, instance: InstanceConfig) {
+    const instances: InstanceConfig[] = JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]')
+    const id = instance.endpointId?.toLowerCase()
+    if (instances.some(saved => id && saved.endpointId
+      ? saved.endpointId.toLowerCase() === id
+      : saved.apiUrl === instance.apiUrl)) return
+    instances.push({ ...instance, active: false })
+    localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
+    Vue.set(state, 'instances', instances)
+  },
+
   setInitInstances (state, payload: InitConfig) {
     let instances: InstanceConfig[] = []
     const apiConfig = payload.apiConfig
@@ -122,6 +133,12 @@ export const mutations: MutationTree<ConfigState> = {
     const uiSettings = state.uiSettings
     if (Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage) {
       instances = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY])
+    }
+
+    if ('temporary' in apiConfig && apiConfig.temporary) {
+      instances.forEach(instance => { instance.active = false })
+      Vue.set(state, 'instances', instances)
+      return
     }
 
     // KAN-9809: two printers saved at one address (two laptop hotspots) are told apart by their id: the one that opened

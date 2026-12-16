@@ -725,19 +725,20 @@ export function lanAddresses (printer: LanPrinter): string[] {
   return printer.aliases?.length ? printer.aliases : [printer.host]
 }
 
-function remember (printer: LanPrinter) {
+function remember (printer: LanPrinter, sweep?: AbortController) {
   if (printer.health) Vue.set(discoveryState.lastContact, printer.endpointId || printer.apiUrl, printer.health.checkedAt)
   // One row per printer: the same EndpointId at another address is the same
   // printer, and keeps both addresses.
   const i = discoveryState.found.findIndex(p =>
     lanAddresses(p).includes(printer.host) || (!!printer.endpointId && p.endpointId === printer.endpointId))
+  const answerMs = discoveryState.found[i]?.answerMs ??
+    (sweep && sweep === sweepAbort ? Date.now() - discoveryState.startedAt : undefined)
   if (i < 0) {
-    const answerMs = discoveryState.scanning ? Date.now() - discoveryState.startedAt : undefined
     discoveryState.found.push({ ...printer, answerMs, aliases: [printer.host] })
     return
   }
   const aliases = [...new Set([...lanAddresses(discoveryState.found[i]), printer.host])]
-  discoveryState.found.splice(i, 1, { ...printer, aliases, answerMs: discoveryState.found[i].answerMs })
+  discoveryState.found.splice(i, 1, { ...printer, aliases, answerMs })
 }
 
 /** An address stopped answering. The printer leaves the list when none of its addresses answer. */
@@ -817,11 +818,14 @@ async function sweep (controller: AbortController) {
   try {
     const blocked = await pageBlocksLanIpv4()
     if (signal.aborted) return
+    // Range scans skip cached addresses. Recheck them in the bounded first pass.
+    const cached = blocked ? [] : discoveryState.found.flatMap(lanAddresses)
     const known = knownHosts(blocked)
+    const targets = [...new Set([...known, ...cached])]
     discoveryState.network = 'printers you have added'
-    await pool(known, async host => {
+    await pool(targets, async host => {
       const printer = await probe(host, PROBE_TIMEOUT_MS, signal)
-      if (printer && !signal.aborted) remember(printer)
+      if (printer && !signal.aborted) remember(printer, controller)
     }, signal)
     // Every probe of an IPv4 address would be refused before it was sent, and
     // each refusal would read as a gateway answering.
@@ -842,7 +846,7 @@ async function sweep (controller: AbortController) {
       ...COMMON_NETWORKS.filter(n => answering.has(n)),
       WINDOWS_HOTSPOT_NETWORK
     ])]
-    const seen = new Set(discoveryState.found.flatMap(lanAddresses))
+    const seen = new Set(targets)
     const hosts: string[] = []
     for (const network of networks) {
       for (let i = 1; i < 255; i++) {
@@ -853,7 +857,7 @@ async function sweep (controller: AbortController) {
     await pool(hosts, async host => {
       discoveryState.network = `${host.slice(0, host.lastIndexOf('.'))}.x`
       const printer = await probe(host, RANGE_PROBE_TIMEOUT_MS, signal)
-      if (printer && !signal.aborted) remember(printer)
+      if (printer && !signal.aborted) remember(printer, controller)
     }, signal)
   } finally {
     // A sweep that was replaced leaves the state to the one that replaced it.

@@ -6,6 +6,7 @@ import type { ForeignPrinterRecord } from '@/services/foreign-printers/types'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
 import { httpClientActions } from '@/api/httpClientActions'
 import { cloudState } from '@/services/muon-cloud/state'
+import { localSession } from '@/services/muon-cloud/local-session'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { slugForCloudPrinter } from '../slug'
@@ -485,6 +486,21 @@ describe('an identity learned at an address two printers share (KAN-9809)', () =
       expect(slugForInstance(store.state.config.instances[1])).toBe('smew-9f8e')
     } finally {
       printerPagesState.learned = {}
+    }
+  })
+
+  it('keeps a temporary printer’s slug separate from a saved printer at the same address', async () => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [instance(AT, { name: 'Newt', mdnsHost: 'muon-newt-ead9.local' })]
+    localSession.instance = instance(AT, { name: 'Smew', endpointId: SMEW_ID, temporary: true })
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: smewIdentity } } as never)
+    try {
+      await learnActiveIdentity()
+      expect(activeSlug()).toBe('smew-9f8e')
+      expect(slugForInstance(store.state.config.instances[0])).toBe('newt-ead9')
+      expect(store.state.config.instances[0].endpointId).toBeUndefined()
+    } finally {
+      localSession.instance = null
     }
   })
 

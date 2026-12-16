@@ -83,8 +83,9 @@ async function withFoundPrinter (page: Page, { name = 'muon-hazel-41c2', status 
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     requests.push(`${route.request().method()} ${url.pathname}`)
+    if (url.pathname === '/server/database/item') return route.fulfill({ headers, json: { result: { value: {} } } })
     if (url.pathname === '/server/muon/identity') {
-      return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ name, display: name, endpoint_id: 'hazel-41c2', derived_name: 'hazel', suffix: '41c2' }) })
+      return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ result: { name, display: name, endpoint_id: 'hazel-41c2', derived_name: 'hazel', suffix: '41c2' } }) })
     }
     return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ result: { status: FOUND_STATUS[status] } }) })
   })
@@ -245,6 +246,65 @@ test.describe('printing now: the card controls', () => {
 })
 
 test.describe('found printers', () => {
+  for (const view of ['grid', 'list']) {
+    test(`Nearby ${view}: Open leaves the printer unsaved`, async ({ page }) => {
+      await withFoundPrinter(page, { name: 'Hazel' })
+      await openPrinters(page)
+      if (view === 'list') await page.getByTestId('view-list').click()
+      const nearby = page.getByTestId('found')
+      await expect(nearby.getByTestId('found-save')).toBeVisible()
+      const open = view === 'list' ? nearby.getByTestId('found-connect') : nearby.getByRole('link', { name: /Open/ })
+      await open.click()
+      await expect(page).toHaveURL(/\/hazel-41c2$/)
+      expect(await page.evaluate(() => localStorage.appInstances)).not.toContain(FOUND_HOST)
+    })
+
+    test(`Nearby ${view}: Save survives reload without opening`, async ({ page }) => {
+      const found = await withFoundPrinter(page)
+      await openPrinters(page)
+      if (view === 'list') await page.getByTestId('view-list').click()
+      await page.getByTestId('found').getByRole('button', { name: 'Save', exact: true }).click()
+      await expect(page.getByTestId('found')).toHaveCount(0)
+      await expect(page).toHaveURL(/\/(?:\?.*)?$/)
+      expect(found.requests.some(r => r.includes('/server/database'))).toBe(false)
+      await page.reload()
+      await ready(page)
+      const instances = await page.evaluate(() => JSON.parse(localStorage.appInstances))
+      expect(instances).toContainEqual(expect.objectContaining({ apiUrl: 'http://' + FOUND_HOST, active: false }))
+      await expect(page.getByTestId('found')).toHaveCount(0)
+      await expect(page.getByText(/hazel/i).first()).toBeVisible()
+    })
+  }
+
+  test.describe('operator', () => {
+    test.use({ signedIn: true })
+
+    test('Grid Stop dismisses safely and confirms once for the selected non-active printer', async ({ page, account }) => {
+      account.printers = [{ id: 'hazel-41c2', name: 'Hazel', model: 'M1', role: 'operator', online: true, state: 'printing' }]
+      const current = await withBoxwood(page)
+      const found = await withFoundPrinter(page, { name: 'Hazel', status: 'printing' })
+      await openPrinters(page)
+      await expect(page.getByTestId('printer-tile-cloud:hazel-41c2').getByTestId('route-icon-lan')).toBeVisible()
+      const more = page.getByRole('button', { name: 'More actions for Hazel' })
+      const stop = async () => {
+        await more.click()
+        await page.getByTestId('card-menu-stop').click()
+        await expect(page.getByText(/Stop the print on Hazel/)).toBeVisible()
+      }
+      const cancels = () => found.requests.filter(r => r === 'POST /printer/print/cancel')
+      await stop()
+      await page.getByTestId('confirm-cancel').click()
+      await expect(page.getByText('Cancel this print?')).toBeHidden()
+      await page.waitForTimeout(1300) // Control debounces repeated commands for 1.2 seconds.
+      expect(cancels()).toEqual([])
+      await stop()
+      expect(cancels()).toEqual([])
+      await page.getByTestId('confirm-ok').click()
+      await expect.poll(cancels).toHaveLength(1)
+      expect(current.called('printer.print.cancel')).toHaveLength(0)
+    })
+  })
+
   test('Open on a found row goes to that printer: the page asks it for its Moonraker', async ({ page }) => {
     const found = await withFoundPrinter(page)
     await openPrinters(page)

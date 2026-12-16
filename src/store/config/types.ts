@@ -249,6 +249,8 @@ export interface ApiConfig {
 export interface InstanceConfig extends ApiConfig {
   name: string;
   active: boolean;
+  /** Opened from Nearby without choosing Save. Never persist this instance. */
+  temporary?: boolean;
   discovered?: boolean;
   /**
    * The printer's Iroh EndpointId, from `/server/muon/identity` (KAN-403).

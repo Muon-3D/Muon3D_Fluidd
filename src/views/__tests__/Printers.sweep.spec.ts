@@ -34,6 +34,20 @@ vi.mock('@/services/muon-ble/nearby', () => ({
 const { default: Printers } = await import('../Printers.vue')
 
 describe('the Printers page on its first load', () => {
+  it('announces only current replies, including a zero millisecond answer', () => {
+    const localVue = createLocalVue()
+    localVue.use(VueRouter)
+    const foundShown = [undefined, 0, 400].map((answerMs, i) => ({ entry: { lan: { host: 'printer' + i, answerMs } } }))
+    const wrapper = shallowMount(Printers, {
+      localVue,
+      router: new VueRouter({ mode: 'abstract', routes: [] }),
+      computed: { isMobileViewport: () => false, showWelcome: () => false, searching: () => true, foundShown: () => foundShown },
+      mocks: { $store: store, $vuetify: { breakpoint: { mobile: false } } }
+    })
+    expect(wrapper.get('[data-tid="mdns-answers"]').text()).toBe('printer1 answered in under 0.1 s · printer2 answered in 0.4 s')
+    wrapper.destroy()
+  })
+
   it('asks the console which printers are here at once, and sweeps the network only after the first paint', () => {
     // 14 Oct: every load of app.muon3d.com sent 500+ LAN requests while the
     // page was still loading.
@@ -79,4 +93,7 @@ describe('the Printers page on its first load', () => {
   })
 })
 
-afterEach(() => { vi.useRealTimers() })
+afterEach(() => {
+  vi.useRealTimers()
+  vi.clearAllMocks()
+})

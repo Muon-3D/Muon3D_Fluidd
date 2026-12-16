@@ -88,6 +88,15 @@
           :title="`from ${tile.sharedBy}`"
         >from {{ tile.sharedBy }}</span>
       </div>
+      <button
+        v-if="menuContext.canSave"
+        type="button"
+        class="btn btn--sm hcard__save"
+        data-tid="found-save"
+        @click="menuListeners.save()"
+      >
+        Save
+      </button>
       <shared-with-row
         :printer-id="tile.entry.cloud?.id"
         :owner="ownsCloudPrinter"
@@ -216,7 +225,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     bleLinkOpen: facts.bluetoothLinkUp,
     controlBlocked: cloudControlBlocked(entry.cloud),
     canLeave: !!entry.cloud && 'share_id' in entry.cloud && !!entry.cloud.share_id,
-    canSave: entry.row?.action === 'open',
+    canSave: entry.row?.action === 'open' && !!entry.host,
     canShare: canSharePrinter(entry)
   }
   return {
@@ -380,7 +389,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'leave':
       view.notice = await leaveHomePrinter(tile, view.$confirm.bind(view))
       return
-    case 'save': return view.openFoundEntry(entry)
+    case 'save': return view.onFoundAction(entry, 'save')
     case 'ble-disconnect':
       if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
   }
@@ -585,6 +594,8 @@ export default class HomeCard extends Vue {
 
   .hcard:hover, .hcard:focus-within, .hcard--menu { z-index: 3; }
   .hcard--found { box-shadow: 0 0 0 1.5px var(--m3d-accent); transition: none; }
+
+  .hcard__save { position: relative; z-index: 2; }
 
   .hcard__link {
     position: absolute;

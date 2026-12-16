@@ -927,7 +927,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     if (!this.searching) return []
     return this.foundShown.flatMap(({ entry }) => {
       const lan = entry.lan
-      if (!lan) return []
+      if (lan?.answerMs == null) return []
       return [[lan.mdnsHost || lan.host, answeredLabel(lan.answerMs)].filter(Boolean).join(' ')]
     })
   }

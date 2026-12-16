@@ -370,7 +370,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     // already held other printers never adds it). It is the live session all the same: without it the tile took the
     // account's status read, which has none, and sat on a grey Connecting beside a connected printer.
     const live = localSession.instance
-    if (live && live.apiUrl === this.$store.state.config.apiUrl && !saved.some(i => i.apiUrl === live.apiUrl)) {
+    if (live && !live.temporary && live.apiUrl === this.$store.state.config.apiUrl && !saved.some(i => i.apiUrl === live.apiUrl)) {
       return [...saved, live]
     }
     return saved
@@ -515,6 +515,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (e.beside?.access === 'locked') return []
     const actions: CardAction[] = []
     if (e.row?.action === 'open') actions.push({ id: 'connect', label: 'Connect', icon: '$lan', disabled: !e.host })
+    if (e.row?.action === 'open' && e.host) actions.push({ id: 'save', label: 'Save', icon: '$download' })
     if (e.row?.canLink) actions.push({ id: 'link', label: 'Link to my account', icon: '$linkPrinter' })
     const ask = this.askAction(e)
     if (ask) actions.push(ask)
@@ -575,6 +576,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
           return
         }
         return this.connectOverBluetooth(e, device, false, false)
+      }
+      case 'save': {
+        if (e.section !== 'found' || e.row?.action !== 'open' || !e.host || e.beside?.access === 'locked') return
+        const instance = this.localInstance(e)
+        if (instance) this.$store.commit('config/setSaveInstance', instance)
+        return
       }
       case 'connect': return this.openFoundEntry(e)
       case 'pair-bluetooth': return this.pairNearby(e, true)
@@ -924,6 +931,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     await this.run(e.key, async () => {
       direct = await connectByAddress({
+        temporary: e.section === 'found',
         addrs: [...besideAddrs(id), e.host, printerSaidAddr(e), ...(e.saved ?? []).map(s => hostOf(s.apiUrl)), ...knownAddresses(id)],
         label: e.name,
         printerId: id,
@@ -962,7 +970,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (route.kind === 'secure') {
         await this.run(e.key, async () => {
           const generation = currentOpenGeneration()
-          result = await connectInPlace({ name: route.name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
+          result = await connectInPlace({ name: route.name, temporary: e.section === 'found', label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
           if (!result.ok && result.why === 'stale') wentStale = true
           if (result.ok && id) {
             clearRelayChoice(id)
@@ -1061,7 +1069,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const id = e.cloud?.id ?? e.endpointId
     if (id && !auto && hold) chooseRouteMode(id, 'lan')
     return this.run(e.key, async () => {
-      if (await activateLocalPrinter(instance, id)) {
+      const target = e.section === 'found' ? { ...instance, temporary: true } : instance
+      if (await activateLocalPrinter(target, id)) {
         if (e.endpointId && (!auto || routeMode(id) === 'auto')) {
           leaveBluetoothRoute(e.endpointId)
           dropCloudConnection(e.endpointId)
