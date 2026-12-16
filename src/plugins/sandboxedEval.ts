@@ -1,19 +1,23 @@
-import DiagnosticsWorker from '@/workers/diagnostics.worker.ts?worker'
+const frames: {[feature: string]: any} = {}
 
-/** Use the same JSON snapshot and collector semantics for charts and previews. */
-export default async function collectMetrics (printer: object, collectors: string[]) {
-  const worker = new DiagnosticsWorker()
-  let timeout: ReturnType<typeof setTimeout> | undefined
-  try {
-    const json = await new Promise<string>((resolve, reject) => {
-      timeout = setTimeout(() => reject(new Error('Metrics collector timed out')), 5000)
-      worker.onmessage = ({ data }) => resolve(data)
-      worker.onerror = event => reject(new Error(event.message || 'Metrics collector failed'))
-      worker.postMessage({ snapshot: JSON.stringify(printer), collectors })
-    })
-    return JSON.parse(json)
-  } finally {
-    clearTimeout(timeout)
-    worker.terminate()
-  }
+export default function (code: string, feature?: string): any {
+  let frame
+  if (feature) {
+    if (frames[feature]) frame = frames[feature]
+    else if (!frames[feature]) frames[feature] = frame = createFrame()
+  } else frame = createFrame()
+
+  const result = (new (frame.contentWindow as any).Function(code))()
+
+  if (!feature) frame.remove()
+  return result
+}
+
+export function createFrame () {
+  const frame = document.createElement('iframe')
+
+  frame.style.display = 'none'
+  document.body.appendChild(frame) // needed for contentWindow
+
+  return frame
 }

@@ -69,9 +69,7 @@ function muonStripCacheBust (env) {
 }
 `
 
-// Keep release-specific URLs outside the script text so the nginx CSP hash
-// survives asset name changes. Read them synchronously before the first paint.
-const bootstrap = (entry: string, styles: string[]) => `<script data-assets="${encodeURIComponent(JSON.stringify({ entry, styles }))}">
+const bootstrap = (entry: string, styles: string[]) => `<script>
 (function () {
   ${assetRecoverySource}
   var realEnv = function () {
@@ -79,9 +77,8 @@ const bootstrap = (entry: string, styles: string[]) => `<script data-assets="${e
   }
   window.muonAssetRecovery = function () { return muonAssetRecovery(realEnv()) }
   muonStripCacheBust(realEnv())
-  var assets = JSON.parse(decodeURIComponent(document.currentScript.dataset.assets))
-  var ENTRY = assets.entry
-  var CSS = assets.styles
+  var ENTRY = ${JSON.stringify(entry)}
+  var CSS = ${JSON.stringify(styles)}
   function progress (p) {
     var l = document.getElementById('muon-loader')
     if (l) l.style.setProperty('--muon-loader-progress', p)

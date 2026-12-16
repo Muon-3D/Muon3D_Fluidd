@@ -7,7 +7,7 @@ import { SocketActions } from '@/api/socketActions'
 import { Globals } from '@/globals'
 import { consola } from 'consola'
 import type { DiagnosticsCardContainer } from '@/store/diagnostics/types'
-import collectMetrics from '@/plugins/sandboxedEval'
+import sandboxedEval from '@/plugins/sandboxedEval'
 import { headStatus } from '@/services/control/safe-move'
 import { clearPendingLoadedColour, pendingLoadedColour } from '@/services/control/loaded-colour'
 import { savedMaterialColour } from '@/services/control/model'
@@ -289,18 +289,32 @@ export const actions: ActionTree<PrinterState, RootState> = {
       .flat()
 
     const collectors = Array.from(new Set(metrics.map(metric => metric.collector)))
-    const printer = rootState.printer.printer
     let data
 
     try {
-      data = await collectMetrics(printer, collectors)
+      data = sandboxedEval(`
+      const printer = ${JSON.stringify(rootState.printer.printer)}
+      const collectors = ${JSON.stringify(collectors)}
+      const result = { }
+
+      for (const collector of collectors) {
+        try {
+          result[collector] = eval(collector)
+        } catch (err) {
+          result[collector] = err.message
+        }
+      }
+
+      return JSON.stringify(result) // in order to only return serializable data
+    `, 'metrics')
+
+      if (typeof data !== 'string') throw new Error('Metrics collector returned invalid data')
+      data = JSON.parse(data)
     } catch (err) {
       data = Object.fromEntries(collectors.map(collector => [collector, (err instanceof Error && err.message) ?? 'Unknown Error']))
     }
 
-    // A newer sample or a printer reset can overtake a slow collector.
-    if (lastDiagnosticsAt !== now || printer !== rootState.printer.printer || !rootState.config.uiSettings.general.enableDiagnostics) return
-    data.date = new Date(now)
+    data.date = new Date()
 
     commit('charts/setChartEntry', {
       type: 'diagnostics',
