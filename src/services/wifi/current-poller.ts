@@ -1,6 +1,5 @@
 import consola from 'consola'
 import store from '@/store'
-import { settingsPrinter } from '@/services/settings/printer'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { useAuxApi } from '@/aux_api/useAuxApi'
@@ -40,6 +39,7 @@ let unwatch: (() => void) | null = null
 
 const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
 const connected = () => store.getters['socket/getConnectionState'] === true
+const printerKey = () => `${store.state.config?.apiUrl ?? ''}|${cloudState.activePrinterId ?? ''}`
 
 /** A remote route (Muon3D or Bluetooth) does not ask: its SSID would be a guess (KAN-9221). */
 const remote = () => !!cloudState.activePrinterId
@@ -66,15 +66,14 @@ export async function pollWifiCurrentOnce (): Promise<void> {
   if (discoveryState.scanning && wifiCurrentState.known) return
   inFlight = true
   const gen = generation
-  const { current } = settingsPrinter(store)
   try {
     // `update=false`: read what the printer knows, no rescan; it also tells this light poll from a join's own probe.
     const response = await useAuxApi().wifi.wifiCurrentWifiCurrentGet(false, { timeout: WIFI_CURRENT_TIMEOUT_MS })
-    if (!current() || gen !== generation) return
+    if (gen !== generation) return
     const data = response.data as { ssid?: string | null } | string | null
     setWifiCurrent(typeof data === 'string' ? data : data?.ssid ?? '')
   } catch (e) {
-    if (!current() || gen !== generation) return
+    if (gen !== generation) return
     forgetWifiCurrent()
     consola.debug('[wifi] current poll failed', e)
   } finally {
@@ -126,7 +125,7 @@ export function startWifiCurrentPoll (): () => void {
   users++
   if (users === 1) {
     document.addEventListener('visibilitychange', onVisibility)
-    unwatch = store.watch(() => `${connected()}|${settingsPrinter(store).generation}|${remote()}|${locked()}`, onLineChanged)
+    unwatch = store.watch(() => `${connected()}|${printerKey()}|${locked()}`, onLineChanged)
     settleThenPoll()
   }
   let stopped = false

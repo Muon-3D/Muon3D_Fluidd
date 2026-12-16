@@ -137,7 +137,7 @@ class Printer {
       const json = (status, value) => ({ status, headers: ['content-type', 'application/json'], body: text(value) })
       if (net.mode === 'not_found') return json(404, { error: 'not_found' })
       if (method === 'GET' && tail === '/wifi/scan') {
-        if (rawQuery && rawQuery !== 'force=true') return json(400, { error: 'bad_request', detail: 'unexpected scan query' })
+        if (rawQuery) return json(400, { error: 'bad_request', detail: 'this route takes no query' })
         return json(200, net.scan)
       }
       if (method === 'GET' && tail === '/wifi/saved') return json(200, net.saved)

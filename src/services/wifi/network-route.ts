@@ -17,10 +17,9 @@ export const MANAGED_NETWORK_PREFIX = '/muon-link/network'
 
 type Method = 'GET' | 'POST' | 'DELETE'
 
-/** The Aux API route, its method, and whether muon-link takes `?ssid=` on it (the scan flag travels in Axios params). */
+/** The Aux API route, its method, and whether muon-link takes `?ssid=` on it (the scan takes no query at all). */
 const ROUTES: Array<{ method: Method, path: string, ssid?: true, link?: string }> = [
   { method: 'GET', path: '/wifi/scan' },
-  { method: 'GET', path: '/wifi/device/status' },
   { method: 'GET', path: '/wifi/saved' },
   { method: 'GET', path: '/wifi/current' },
   { method: 'POST', path: '/wifi/connect' },

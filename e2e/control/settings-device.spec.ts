@@ -21,34 +21,6 @@ test('General reads the panel floor and sends just the saved level', async ({ pa
   expect(writes).toEqual([{ brightness: 30 }])
 })
 
-test('Wi-Fi collapses while off and Search again requests a fresh scan', async ({ page, open }) => {
-  await usePrinter(page)
-  const calls: string[] = []
-  await page.route('**/wifi/device/status', route => route.fulfill({
-    json: calls.at(-1) === 'down' ? { state: 'disconnected', user_disconnected: true } : { state: 'connected' }
-  }))
-  await page.route('**/wifi/device/{up,down}', route => {
-    const status = route.request().url().split('/').pop()!
-    calls.push(status)
-    return route.fulfill({ json: { status } })
-  })
-  await open('/wifi')
-  const toggle = page.getByTestId('wifi-toggle')
-  await expect(page.getByTestId('wifi-connected-name')).toBeVisible()
-  await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-checked', 'false')
-  await expect(page.getByTestId('wifi-networks')).toHaveCount(0)
-  await expect(page.getByTestId('wifi-refresh')).toHaveCount(0)
-  await toggle.click()
-  await expect(page.getByTestId('wifi-networks')).toBeVisible()
-  const search = page.getByRole('button', { name: 'Search again' })
-  await expect(search).toBeEnabled()
-  const scan = page.waitForRequest(r => r.url().includes('/wifi/scan') && new URL(r.url()).searchParams.get('force') === 'true')
-  await search.click()
-  await scan
-  expect(calls).toEqual(['down', 'up'])
-})
-
 test('Connection opens for the active printer and Pair launches the chooser', async ({ page, open }) => {
   await usePrinter(page)
   await page.addInitScript(() => {
@@ -65,23 +37,6 @@ test('Connection opens for the active printer and Pair launches the chooser', as
   await page.getByTestId('connection-action-ble').click()
   await expect(page.locator('body')).toHaveAttribute('data-chooser', 'shown')
   await expect(page.getByTestId('connection-action-ble')).toHaveText('Pair')
-})
-
-test('Wi-Fi restores On when a successful Off command disagrees with status', async ({ page, open }) => {
-  await usePrinter(page)
-  const calls: string[] = []
-  await page.route('**/wifi/device/{status,down}', route => {
-    const action = route.request().url().split('/').pop()!
-    calls.push(action)
-    return route.fulfill({ json: action === 'down' ? { status: 'down' } : { state: 'connected' } })
-  })
-  await open('/wifi')
-  const toggle = page.getByTestId('wifi-toggle')
-  await toggle.click()
-  await expect(page.getByTestId('wifi-box').getByRole('alert')).toContainText('Try again')
-  await expect(toggle).toHaveAttribute('aria-checked', 'true')
-  await expect(toggle).toBeEnabled()
-  expect(calls).toEqual(['status', 'down', 'status'])
 })
 
 test.describe('signed-in Connection', () => {

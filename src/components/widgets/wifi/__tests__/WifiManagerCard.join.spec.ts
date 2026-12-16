@@ -13,6 +13,7 @@ const wifiDetails = vi.fn()
 const wifiConnect = vi.fn()
 const wifiCurrent = vi.fn()
 const openapi = vi.fn()
+const basePath = vi.fn(() => 'http://printer-a/server/aux')
 
 vi.mock('@/aux_api/useAuxApi', () => ({
   useAuxApi: () => ({
@@ -24,7 +25,8 @@ vi.mock('@/aux_api/useAuxApi', () => ({
       wifiCurrentWifiCurrentGet: wifiCurrent
     },
     ap: { wifiStatusWifiApDeviceStatusGet: vi.fn() },
-    openapi
+    openapi,
+    basePath
   })
 }))
 
@@ -38,11 +40,10 @@ const emit = vi.fn()
 vi.mock('@/eventBus', () => ({ EventBus: { $emit: (...args: unknown[]) => emit(...args) } }))
 
 const dispatch = vi.fn()
-const store = { getters: { 'protection/isLocked': false }, state: { printer: { printer: { info: {} } } }, dispatch }
 const mocks = () => ({
   $t: (key: string) => key,
   $route: { name: 'Overview' },
-  $store: store
+  $store: { getters: { 'protection/isLocked': false }, state: { printer: { printer: { info: {} } } }, dispatch }
 })
 
 const status = (code: number, data: unknown = {}) => Object.assign(new Error(`Request failed with status code ${code}`), { response: { status: code, data } })
@@ -62,6 +63,7 @@ beforeEach(() => {
   wifiSaved.mockResolvedValue({ data: [{ name: 'Workshop', uuid: 'u1', device: 'wlan0' }] })
   wifiDetails.mockRejectedValue(status(404, { detail: "Connection profile 'x' not found" }))
   openapi.mockResolvedValue({ data: { paths: { '/wifi/scan': {} } } })
+  basePath.mockReturnValue('http://printer-a/server/aux')
 })
 
 afterEach(() => {

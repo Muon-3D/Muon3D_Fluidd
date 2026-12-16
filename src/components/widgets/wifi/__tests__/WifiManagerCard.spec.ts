@@ -5,9 +5,6 @@ import { printerTransportBinding } from '@/services/managed-session/httpTranspor
 import { refusedHere } from '@/services/wifi/panel-only'
 
 const wifiScan = vi.fn()
-const deviceStatus = vi.fn()
-const deviceDown = vi.fn()
-const deviceUp = vi.fn()
 const wifiDetails = vi.fn()
 const wifiConnect = vi.fn()
 const wifiCurrent = vi.fn()
@@ -20,9 +17,6 @@ vi.mock('@/aux_api/useAuxApi', () => ({
   useAuxApi: () => ({
     wifi: {
       wifiScanWifiScanGet: wifiScan,
-      wifiStatusWifiDeviceStatusGet: deviceStatus,
-      wifiDeviceDownWifiDeviceDownPost: deviceDown,
-      wifiDeviceUpWifiDeviceUpPost: deviceUp,
       getDetailsWifiShowGet: wifiDetails,
       wifiConnectWifiConnectPost: wifiConnect,
       wifiCurrentWifiCurrentGet: wifiCurrent,
@@ -99,26 +93,6 @@ describe('WifiManagerCard under network protection (SEC-8)', () => {
     expect(wrapper.find('[data-tid=wifi-networks]').exists()).toBe(true)
     expect(wifiScan).toHaveBeenCalledTimes(1)
     wrapper.destroy()
-  })
-
-  it('skips scans while off, searches on power-up and rolls back a refused toggle', async () => {
-    deviceStatus.mockResolvedValueOnce({ data: { state: 'disconnected', user_disconnected: true } })
-    deviceStatus.mockResolvedValueOnce({ data: { state: 'connected' } })
-    deviceUp.mockResolvedValueOnce({ data: { status: 'up' } })
-    deviceDown.mockRejectedValueOnce(new Error('offline'))
-    const wrapper = shallowMount(WifiManagerCard, { mocks: mocks() })
-    await vi.advanceTimersByTimeAsync(11000)
-    expect(wifiScan).not.toHaveBeenCalled()
-    expect(wrapper.find('[data-tid=wifi-networks]').exists()).toBe(false)
-    const vm = wrapper.vm as any
-    await vm.toggleDevice(true)
-    await vi.advanceTimersByTimeAsync(0)
-    expect(wifiScan).toHaveBeenCalledWith(true, { params: { force: true } })
-    const down = vm.toggleDevice(false)
-    expect(vm.powered).toBe(false)
-    await down
-    expect(vm.powered).toBe(true)
-    expect(wrapper.get('[role=alert]').text()).toContain('Could not switch')
   })
 
   it('asks for the level again when a scan is refused', async () => {

@@ -351,7 +351,6 @@
 </template>
 
 <script lang="ts">
-import { settingsPrinter } from '@/services/settings/printer'
 import { Vue, Component, Prop, Watch } from 'vue-property-decorator'
 import { useAuxApi } from '@/aux_api/useAuxApi'
 import { PANEL_ONLY_NOTE, classifyRefusal, fallsBack, hotspotChangeBody, isPanelOnlyRefusal, panelOnlyMessage, refusedHere, routeFor } from '@/services/wifi/panel-only'
@@ -365,7 +364,8 @@ import { useHotspotCheck } from '@/aux_api/useHotspotCheck'
 import type { VForm } from '@/types'
 import { EventBus } from '@/eventBus'
 import { moonrakerErrorMessage } from '@/store/protection/helpers'
-import { NmcliDropped, NmcliOwner, isDropped, nmcli } from '@/services/wifi/nmcli-queue'
+import { NmcliDropped, NmcliOwner, isDropped, nmcli, nmcliPrinterKey } from '@/services/wifi/nmcli-queue'
+import { cloudState } from '@/services/muon-cloud/state'
 import { isBusy } from '@/services/wifi/scan-retry'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { autoOffIn, connectedFor, dbmLevel, hotspotQrValue, hotspotState } from '@/services/hotspot/model'
@@ -448,6 +448,15 @@ export default class HotspotManagerCard extends Vue {
     return printerTransportBinding.remote
   }
 
+  @Watch('remote')
+  onRemoteChanged () {
+    // What one route said about the hotspot says nothing about the other.
+    this.hotspotProblem = null
+    this.deviceStatus = null
+    this.apCredentials = null
+    this.fetchConfig()
+  }
+
   /** Why this connection cannot show or change the hotspot, from the last answer; null when it can (or has not been asked). */
   hotspotProblem: ManagedNetworkProblem | null = null
 
@@ -521,7 +530,7 @@ export default class HotspotManagerCard extends Vue {
   private nmcliOwner = new NmcliOwner()
 
   get nmcliPrinter (): string {
-    return settingsPrinter(this.$store).key
+    return nmcliPrinterKey(this.remote, this.auxApi.basePath?.(), cloudState.activePrinterId)
   }
 
   private nmcliOwnerPrinter = ''
@@ -539,26 +548,14 @@ export default class HotspotManagerCard extends Vue {
 
   @Watch('nmcliPrinter')
   onNmcliPrinterChanged () {
-    if (this.destroyed) return
-    this.ownerForPrinter()
-    this.showToggleWarningDialog = false
-    this.showChangeWarningDialog = false
-    this.toggleTarget = null
-    this.requestedApState = null
-    this.toggling = this.applying = this.editing = this.apState = false
-    this.refusal = this.hotspotProblem = this.deviceStatus = this.apCredentials = null
-    this.delayedEditing = false
-    this.form = { ssid: '', password: '', securityEnabled: true }
-    this.original = { ...this.form }
-    this.fetchConfig()
+    if (!this.destroyed) this.ownerForPrinter()
   }
 
   /** An nmcli-backed Aux call, in this printer's queue. */
   private aux<T> (call: () => Promise<T>, options: { delays?: number[] } = {}): Promise<T> {
     if (this.destroyed) return Promise.reject(new NmcliDropped())
     const owner = this.ownerForPrinter()
-    const { current } = settingsPrinter(this.$store)
-    return nmcli(() => current() ? call() : Promise.reject(new NmcliDropped()), { ...options, printer: this.nmcliOwnerPrinter, owner })
+    return nmcli(call, { ...options, printer: this.nmcliOwnerPrinter, owner })
   }
 
   deviceStatus: Device | null = null
@@ -655,18 +652,16 @@ export default class HotspotManagerCard extends Vue {
 
   /** Over Bluetooth or Muon3D: muon-link's hotspot read gives the name and whether it needs a password; no device status. */
   private async fetchRemoteConfig () {
-    const { current } = settingsPrinter(this.$store)
     try {
       const [response, secretAccess] = await Promise.all([
         this.aux(() => this.auxApi.ap.apShowCredentialsWifiApShowGet()),
         readSecretAccess()
       ])
-      if (!current() || this.destroyed) return
       this.apCredentials = this.withSecretRule(response.data, secretAccess)
       this.hotspotProblem = null
       this.resetForm()
     } catch (e) {
-      if (!current() || this.destroyed || isDropped(e)) return
+      if (isDropped(e)) return
       console.error('Failed to load hotspot config', e)
       this.hotspotProblem = managedNetworkProblem(e, 'the hotspot')
       if (this.hotspotProblem || this.takePermissionRefusal(e)) return
@@ -686,7 +681,6 @@ export default class HotspotManagerCard extends Vue {
   }
 
   private async fetchConfig () {
-    const { current } = settingsPrinter(this.$store)
     if (this.locked) return
     if (this.remote) return this.fetchRemoteConfig()
     try {
@@ -695,12 +689,11 @@ export default class HotspotManagerCard extends Vue {
         this.aux(() => this.auxApi.ap.apShowCredentialsWifiApShowGet()),
         readSecretAccess()
       ])
-      if (!current() || this.destroyed) return
       this.applyDeviceStatus(statusResponse.data)
       this.apCredentials = this.withSecretRule(credentialsResponse.data, secretAccess)
       this.resetForm()
     } catch (e) {
-      if (!current() || this.destroyed || isDropped(e)) return
+      if (isDropped(e)) return
       console.error('Failed to load hotspot config', e)
       if ((e as any)?.response?.status === 403) {
         // A load nobody asked for, refused by network protection. The card
@@ -713,11 +706,9 @@ export default class HotspotManagerCard extends Vue {
   }
 
   private async refreshStatus () {
-    const { current } = settingsPrinter(this.$store)
     if (this.locked || this.remote) return
     try {
       const response = await this.aux(() => this.auxApi.ap.wifiStatusWifiApDeviceStatusGet())
-      if (!current() || this.destroyed) return
       this.applyDeviceStatus(response.data)
     } catch (_) {
       // Dropping the hotspot can briefly drop Fluidd's request transport too.
@@ -760,7 +751,6 @@ export default class HotspotManagerCard extends Vue {
   }
 
   async applyChanges () {
-    const { current } = settingsPrinter(this.$store)
     if (!this.apCredentials) return
     this.applying = true
     try {
@@ -774,22 +764,19 @@ export default class HotspotManagerCard extends Vue {
       // Over a managed route there is no /wifi/ap/modify: muon-link takes /change only.
       if (this.remote || (route.kind === 'call' && route.path === '/wifi/ap/change')) {
         await this.changeAtPrinter()
-        if (!current() || this.destroyed) return
         this.applying = false
         this.toggleEditing()
         return
       }
       try {
         await this.aux(() => this.auxApi.ap.apModifyWifiApModifyPost(payload))
-        if (!current() || this.destroyed) return
       } catch (e) {
-        if (!current() || this.destroyed || isDropped(e)) return
+        if (isDropped(e)) return
         // A printer with MuonOS #492 lets only its own screen use /wifi/ap/modify.
         // An older one answers it; this runs only on a 403 or 404.
         if (!fallsBack(e)) throw e
         refusedHere.hotspotEdit = true
         await this.changeAtPrinter()
-        if (!current() || this.destroyed) return
         this.applying = false
         this.toggleEditing()
         return
@@ -797,13 +784,11 @@ export default class HotspotManagerCard extends Vue {
       // on success, commit new “original” snapshot
       // this.original = { ...this.form }
       await this.fetchConfig() // re-fetch to get the latest config
-      if (!current() || this.destroyed) return
       // Re-activate once so NetworkManager applies the saved profile. This is
       // also the only activation request when the hotspot was previously off.
       await this.changeHotspotState(true)
-      if (!current() || this.destroyed) return
     } catch (e) {
-      if (!current() || this.destroyed || isDropped(e)) return
+      if (isDropped(e)) return
       console.error('Failed to apply hotspot config', e)
       if (this.takePermissionRefusal(e)) {
         this.applying = false
@@ -822,7 +807,6 @@ export default class HotspotManagerCard extends Vue {
    * and the new name or key applies when they confirm. Nothing changes here.
    */
   private async changeAtPrinter () {
-    const { current } = settingsPrinter(this.$store)
     const body = hotspotChangeBody(this.form, this.original.ssid, this.original.securityEnabled)
     if (!body) {
       // /wifi/ap/change cannot make a hotspot open.
@@ -831,13 +815,12 @@ export default class HotspotManagerCard extends Vue {
     }
     try {
       await this.aux(() => this.auxApi.apChange(body))
-      if (!current() || this.destroyed) return
       EventBus.$emit(
         this.remote ? this.$t('app.wifi.hotspot_sent').toString() : 'Press the knob on the printer to confirm. The hotspot changes when you do.',
         { type: 'primary', timeout: 10000 }
       )
     } catch (e) {
-      if (!current() || this.destroyed || isDropped(e)) return
+      if (isDropped(e)) return
       const problem = this.remote ? managedNetworkProblem(e, 'the hotspot') : null
       if (problem) {
         EventBus.$emit(problem.message, { type: 'error', timeout: 8000 })
@@ -947,7 +930,6 @@ export default class HotspotManagerCard extends Vue {
   }
 
   private async changeHotspotState (wantsOn?: boolean) {
-    const { current } = settingsPrinter(this.$store)
     // guard: need credentials and not already toggling
     if (!this.apCredentials || this.toggling) return
 
@@ -967,7 +949,7 @@ export default class HotspotManagerCard extends Vue {
         await this.aux(() => this.auxApi.ap.apDownWifiApDownPost())
       }
     } catch (e) {
-      if (!current() || this.destroyed || isDropped(e)) return
+      if (isDropped(e)) return
       this.requestedApState = null
       this.apState = this.deviceStatus?.state === 'connected'
       console.error('Hotspot toggle failed', e)
@@ -991,7 +973,7 @@ export default class HotspotManagerCard extends Vue {
       if ((e as any)?.response?.status === 403) this.$store.dispatch('protection/onRefused')
       EventBus.$emit(`${this.$t('app.wifi.msg.hotspot.toggle_error')} ${this.errorText(e)}`, { type: 'error', timeout: 5000 })
     } finally {
-      if (current()) this.toggling = false
+      this.toggling = false
     }
   }
 
@@ -1027,9 +1009,9 @@ export default class HotspotManagerCard extends Vue {
   delayedEditing: boolean = this.editing
   @Watch('editing')
   onEditingChanged (newVal: boolean) {
-    const { current } = settingsPrinter(this.$store)
+    // set a new one
     window.setTimeout(() => {
-      if (current() && !this.destroyed) this.delayedEditing = newVal
+      this.delayedEditing = newVal
     }, 100)
   }
 
