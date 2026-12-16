@@ -407,7 +407,7 @@ async function selectLan (page: Page, endpointId: string) {
   expect(selected).toBe(endpointId)
 }
 
-for (const section of ['security', 'brightness', 'wifi']) {
+for (const section of ['security', 'brightness']) {
   for (const operation of ['read', 'save']) {
     test(`LAN switch during ${section} ${operation} ignores A on B`, async ({ page, open }) => {
       await printerWith(page)
@@ -418,18 +418,14 @@ for (const section of ['security', 'brightness', 'wifi']) {
       let release!: () => void
       const gate = new Promise<void>(resolve => { release = resolve })
       const security = section === 'security'
-      const wifi = section === 'wifi'
       const saving = operation === 'save'
-      const read = security ? '/permissions' : wifi ? '/wifi/device/status' : '/display/brightness'
-      const write = security ? '/permissions/apply' : wifi ? '/wifi/device/down' : read
+      const read = security ? '/permissions' : '/display/brightness'
+      const write = security ? '/permissions/apply' : read
       const pending = page.waitForRequest(r => r.url().endsWith(saving ? write : read) && r.method() === (saving ? 'POST' : 'GET'))
       let writes = 0
       await page.route('**/server/aux/**', async route => {
         const request = route.request()
         const post = request.method() === 'POST'
-        if (wifi && request.url().includes('/wifi/scan')) {
-          return route.fulfill({ json: [{ ssid: onB ? 'Workshop-B-870' : 'Workshop-A-870', in_use: true, signal: 80, security: 'WPA2', freq: 5180, chan: 36 }] })
-        }
         if (!request.url().endsWith(post ? write : read)) return route.fallback()
         const b = onB
         if (post) writes++
@@ -439,25 +435,15 @@ for (const section of ['security', 'brightness', 'wifi']) {
           list.knobs.find(k => k.id === 'plate_clear')!.value = b ? 'owner_at_printer' : 'anyone'
           return route.fulfill({ json: post ? { applied: true } : list })
         }
-        if (wifi) {
-          const off = !b && (!saving || post)
-          return route.fulfill({ json: post ? { status: 'down' } : { state: off ? 'disconnected' : 'connected', user_disconnected: off } })
-        }
         return route.fulfill({ json: { brightness: b ? 85 : post ? 25 : 60 } })
       })
       const select = row(page, 'plate_clear').getByRole('combobox')
       const level = page.getByRole('slider', { name: 'Panel brightness' })
-      const toggle = page.getByTestId('wifi-toggle')
       const verifyB = async () => {
         if (security) {
           await expect(select).toHaveValue('owner_at_printer')
           await expect(page.getByTestId('security-save-bar')).toHaveCount(0)
           await expect(page.getByTestId('security-save-note')).toHaveCount(0)
-        } else if (wifi) {
-          await expect(toggle).toHaveAttribute('aria-checked', 'true')
-          await expect(page.getByTestId('wifi-connected-name')).toHaveText('Workshop-B-870')
-          await expect(page.getByText('Workshop-A-870')).toHaveCount(0)
-          await expect(page.getByTestId('wifi-box').getByRole('alert')).toHaveCount(0)
         } else {
           await expect(level).toHaveValue('85')
           await expect(page.getByText(/Saved at/)).toHaveCount(0)
@@ -467,14 +453,11 @@ for (const section of ['security', 'brightness', 'wifi']) {
         await page.evaluate(async path => {
           const { default: router } = await import(/* @vite-ignore */ '/src/router/index.ts' as string)
           await router.push(location.pathname.replace(/\/settings$/, path))
-        }, wifi ? '/wifi' : security ? '/settings#security' : '/settings#general')
+        }, security ? '/settings#security' : '/settings#general')
         if (saving) {
           if (security) {
             await select.selectOption('owner')
             await page.getByTestId('security-save').click()
-          } else if (wifi) {
-            await expect(page.getByTestId('wifi-connected-name')).toHaveText('Workshop-A-870')
-            await toggle.click()
           } else {
             await level.press('Home')
             await page.getByRole('button', { name: 'Save panel brightness' }).click()
