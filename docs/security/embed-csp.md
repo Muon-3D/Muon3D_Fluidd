@@ -18,7 +18,7 @@ The rule this note proposes is simple. An embed that needs a looser policy than 
 | Embed | What it loads, and from where | How it is framed today |
 |---|---|---|
 | M1 screen (`src/components/m1/M1Screen.vue:66-76`) | One self-contained HTML file (MuonUI's embed build) with inline JS, CSS and data: images. Control fetches it from the printer over the active route (LAN or relay) and keeps it in memory. It has no network of its own: all traffic goes over one MessagePort to `services/panel-embed/bridge.ts`, behind an allowlist. | `srcdoc` with `sandbox="allow-scripts"` (opaque origin "null") and `referrerpolicy="no-referrer"` |
-| Diagnostics collectors (`src/plugins/sandboxedEval.ts`, called from `store/printer/actions.ts:298` and `MetricsCollectorConfig.vue:96`) | Collector expressions from the user's Diagnostics layout, run with `eval` and `new Function` over a JSON copy of the printer status | A hidden same-origin `about:blank` frame. **This frame is not sandboxed**: the code runs with Control's origin and can reach `parent`. |
+| Diagnostics collectors (`src/plugins/sandboxedEval.ts`, called from `store/printer/actions.ts:298` and `MetricsCollectorConfig.vue:96`) | Collector expressions from the user's Diagnostics layout, run with `eval` and `new Function` over a JSON copy of the printer status | A hidden same-origin `about:blank` frame. **This frame is not sandboxed**: the code runs with Control's origin and can reach `parent` (filed as KAN-11324). |
 | Slicer (`src/views/Slice.vue:16-24`) | `embed.html`, its JS and WASM, plus a blob: worker. By default it comes from Control's own origin at `/slicer/embed.html`. A build can set `VUE_MUON_SLICER_URL` to another origin. | A URL frame. On the same origin there is no sandbox; on another origin it gets `CROSS_ORIGIN_SANDBOX`. It already has its own enforced policy header: `muon-ops` `muon3d-control-https.conf:105` on the cloud, and the MuonOS `fluidd.nginx.template` `/slicer/` map on printers. |
 | Library (`components/library/v2`, `services/library`) | Not a frame. It is in-page Vue that uses `fetch` against `library.muon3d.com` and `models.muon3d.com`. Thumbnails come from those hosts and from import sources (for example `media.printables.com`). Cards open in a new tab with `noopener`. | None |
 | Camera, iframe type (`widgets/camera/services/IframeCamera.vue`) | The user's `stream_url`, which can be any host | A URL frame with no sandbox |
@@ -99,7 +99,7 @@ The Library has no frame, so it gets no embed policy. It needs only the `connect
 
 Each step ships on its own, and Control's page policy stays report-only until the last step.
 
-1. **`/embed/eval.html` and async `sandboxedEval`.** This closes the same-origin escape and needs no policy change.
+1. **`/embed/eval.html` and async `sandboxedEval`** (KAN-11324, which should not wait for the rest of this design). This closes the same-origin escape and needs no policy change.
 2. **`/embed/m1-screen.html` and the switch from `srcdoc` to the shell.** The headers go in `muon-ops` (cloud) and in the MuonOS template plus its `muon-tls` copy (printer).
 3. **Control's page policy in report-only mode**, with the frame and connect lists above. Collect reports for one release.
 4. **Enforce the page policy** (the #873 hashes plus these lists).
