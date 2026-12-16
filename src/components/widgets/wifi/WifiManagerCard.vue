@@ -22,7 +22,7 @@
         type="button"
         class="wf__refresh"
         :disabled="fetching"
-        aria-label="Search again"
+        aria-label="Look for networks again"
         data-tid="wifi-refresh"
         @click="fetchDevices(true)"
       >
@@ -81,6 +81,20 @@
         <h2>Wi-Fi</h2>
         <span class="stile__aside">
           <tone-pill :tone="powered !== false && connectedNetwork ? 'ok' : 'off'">{{ powered === false ? 'Off' : connectedNetwork ? 'Online' : 'Not connected' }}</tone-pill>
+          <button
+            v-if="powered !== false"
+            type="button"
+            class="cbtn cbtn--sm"
+            :disabled="fetching || toggling || joining"
+            data-tid="wifi-refresh"
+            @click="fetchDevices(true)"
+          >
+            <frame-icon
+              name="refresh"
+              small
+            />
+            Scan
+          </button>
           <toggle-switch
             v-if="powered !== null"
             label="Wi-Fi"
@@ -99,25 +113,6 @@
       >
         {{ wifiError }}
       </p>
-      <div
-        v-if="powered !== false"
-        class="wf__search"
-      >
-        <button
-          type="button"
-          class="cbtn cbtn--sm"
-          :disabled="fetching || toggling || joining"
-          data-tid="wifi-refresh"
-          @click="fetchDevices(true)"
-        >
-          <frame-icon
-            name="refresh"
-            small
-          />
-          {{ fetching ? 'Searching…' : 'Search again' }}
-        </button>
-      </div>
-
       <div
         v-if="powered !== false && !toggling"
         class="wf__connected"
@@ -267,6 +262,21 @@
               </button>
             </span>
           </div>
+        </div>
+        <div class="wf__search">
+          <button
+            type="button"
+            class="cbtn cbtn--sm"
+            :disabled="fetching || toggling || joining"
+            data-tid="wifi-search-again"
+            @click="fetchDevices(true)"
+          >
+            <frame-icon
+              name="refresh"
+              small
+            />
+            {{ fetching ? 'Searching…' : 'Search again' }}
+          </button>
         </div>
       </div>
     </section>
@@ -1111,7 +1121,8 @@ export default class WifiManagerCard extends Vue {
       this.settleJoin(ssid, check.current)
     }
     this.startPolling()
-    await this.fetchDevices()
+    // Not at once when it is still unknown: a scan answered now would clear this note in the same tick it appears.
+    if (check.outcome !== 'unknown') await this.fetchDevices()
   }
 
   /** The printer, past its join deadline, is on `current` ('' for none). */

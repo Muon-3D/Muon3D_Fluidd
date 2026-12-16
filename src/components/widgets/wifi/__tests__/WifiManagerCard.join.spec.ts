@@ -460,6 +460,17 @@ describe('join success detection when the link drops', () => {
     expect(wrapper.find('[data-tid=wifi-join-check-text]').text()).toBe('app.wifi.join.lost_no_previous')
   })
 
+  it('keeps the "lost" note mounted when it appears, even though scans still answer (KAN-556)', async () => {
+    wifiConnect.mockRejectedValue(dropped())
+    wifiCurrent.mockRejectedValue(dropped())
+    const { wrapper, card, done } = await join()
+    for (let i = 0; i < 90 && (card.joinCheck?.phase ?? 'checking') === 'checking'; i++) await vi.advanceTimersByTimeAsync(1000)
+    await vi.advanceTimersByTimeAsync(0)
+    await done
+    expect(card.joinCheck?.phase).toBe('lost')
+    expect(wrapper.find('[data-tid=wifi-join-check]').exists()).toBe(true)
+  })
+
   it('a later scan that reaches the printer on the new network settles it', async () => {
     wifiConnect.mockRejectedValue(dropped())
     wifiCurrent.mockRejectedValue(dropped())
