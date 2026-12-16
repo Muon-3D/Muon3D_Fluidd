@@ -715,6 +715,13 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
     return this.dir
   }
 
+  // JobsMixin requests a missing listing. A cached folder can also have
+  // changed while we were disconnected and missed file notifications.
+  @Watch('socketConnected')
+  refreshCachedFolder (open: boolean) {
+    if (open && this.listLoaded) this.loadFiles()
+  }
+
   get wantsListing (): boolean {
     return true
   }

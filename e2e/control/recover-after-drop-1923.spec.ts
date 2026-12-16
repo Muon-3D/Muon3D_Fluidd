@@ -44,7 +44,8 @@ async function dropAndRecover (page: import('@playwright/test').Page, printer: P
   }
 }
 
-const PAUSED = { print_stats: { state: 'paused', filename: 'recovered.gcode' }, idle_timeout: { state: 'Printing' }, pause_resume: { is_paused: true } }
+// Pause a listed job. An unlisted active file can appear as a fourth row.
+const PAUSED = { print_stats: { state: 'paused', filename: 'bravo.gcode' }, idle_timeout: { state: 'Printing' }, pause_resume: { is_paused: true } }
 
 test('Overview shows live data again after a drop', async ({ page, open }) => {
   const printer = await usePrinter(page, IDLE, { ticks: false })
@@ -76,8 +77,7 @@ test('Jobs shows what changed while the printer was out of reach', async ({ page
   await expect(page.getByTestId('jobs-row')).toHaveCount(2)
   const same = await dropAndRecover(page, printer, () => {
     names = ['alpha.gcode', 'bravo.gcode', 'charlie.gcode']
-    // Pause a listed job. An unlisted active file can appear as a fourth row.
-    printer.state.status = overlay(IDLE, { ...PAUSED, print_stats: { ...PAUSED.print_stats, filename: 'bravo.gcode' } })
+    printer.state.status = overlay(IDLE, PAUSED)
   })
   await expect(page.getByTestId('jobs-row')).toHaveCount(3)
   await expect(page.getByTestId('jobs-row').filter({ hasText: 'Charlie' })).toBeVisible()
@@ -139,7 +139,10 @@ for (const section of ['/', '/jobs', '/console', '/settings']) {
       printer.state.status = overlay(IDLE, PAUSED)
     }, 'closed')
     await expect(page.getByTestId('printer-switch')).toContainText('Paused')
-    if (section === '/jobs') await expect(page.getByTestId('jobs-row')).toHaveCount(3)
+    if (section === '/jobs') {
+      await expect(page.getByTestId('jobs-row')).toHaveCount(3)
+      await expect(page.getByTestId('jobs-row').filter({ hasText: 'Charlie' })).toBeVisible()
+    }
     await expect(page.getByTestId('connection-reconnecting')).toBeHidden()
     await same()
   })
