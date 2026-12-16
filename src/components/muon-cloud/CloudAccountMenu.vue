@@ -434,6 +434,14 @@ export default class CloudAccountMenu extends Vue {
     white-space: nowrap;
   }
 
+  // Light theme: --m3d-on-accent is chosen at 3:1 (large-text) against the
+  // accent, but this label is small text, so fill with the darker accent
+  // text colour to reach 4.5:1 with white (axe, accounts-signin 2.2).
+  .theme--light .muon-account__sign-in {
+    background: var(--m3d-accent-text, #226a65);
+    color: #fff;
+  }
+
   .muon-account {
     display: flex;
     align-items: center;
