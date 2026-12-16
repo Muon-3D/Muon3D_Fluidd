@@ -108,7 +108,7 @@
 
       <div
         v-if="showPane"
-        :key="printerGeneration"
+        :key="shows('versions') ? undefined : printerGeneration"
         class="settings-pane"
         data-tid="settings-pane"
       >
@@ -208,7 +208,7 @@ const countOrNone = (count: number) => count ? String(count) : 'none'
   }
 })
 export default class Settings extends Mixins(StateMixin, BrowserMixin) {
-  // Destroy local drafts and dialogs together, including nested route views.
+  // Reset local drafts and dialogs on a switch. Updates keeps its existing lifecycle.
   get printerGeneration () {
     return settingsPrinter(this.$store).generation
   }

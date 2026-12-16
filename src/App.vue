@@ -181,7 +181,7 @@ import { resetGates } from '@/services/gates/state'
 import { resetDevMode } from '@/services/dev-mode/state'
 import { refusedHere } from '@/services/wifi/panel-only'
 import { settingsPrinter } from '@/services/settings/printer'
-import { installStarted, printerLost, stopWatching, updateWatch, watchUpdates } from '@/services/updates/watch'
+import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent } from '@/services/updates/after-print'
 import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
 import { SocketActions } from '@/api/socketActions'
@@ -437,7 +437,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   watchPrinterUpdates () {
-    watchUpdates(this.settingsSession.storageKey, url => this.$httpClient.get(url, { validateStatus: () => true }), !!this.cloudPrinter)
+    watchUpdates(activeSlug() ?? String(this.$store.state.config.apiUrl ?? ''), url => this.$httpClient.get(url, { validateStatus: () => true }), !!this.cloudPrinter)
   }
 
   /** "Install after this print": what it waits on. */
@@ -483,7 +483,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     if (this.foreignPrinterRoute) return false
     const r = updateWatch.remembered
     return bannerVisible(r, updateWatch.now, updateWatch.answered) && this.printerFrame && this.socketConnected &&
-      this.$route.name !== 'Updating' && updateWatch.printer === this.settingsSession.storageKey
+      this.$route.name !== 'Updating' && updateWatch.printer === (activeSlug() ?? '')
   }
 
   get recoveryActive (): boolean {
@@ -536,19 +536,20 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     this.$socket?.connect()
   }
 
+  @Watch('$store.state.config.apiUrl')
+  onPrinterChanged () {
+    this.wasConnected = this.socketConnected
+  }
+
   get settingsSession () {
     return settingsPrinter(this.$store)
   }
 
   @Watch('settingsSession')
-  onPrinterChanged () {
-    this.wasConnected = this.socketConnected
+  onSettingsPrinterChanged () {
     resetGates()
     resetDevMode()
     refusedHere.disconnect = refusedHere.hotspotOff = refusedHere.hotspotEdit = false
-    this.afterPrintRunner.stop()
-    stopWatching()
-    if (this.socketConnected && this.printerFrame) this.watchPrinterUpdates()
   }
 
   /** What the connection shows: the page, a bar over it, or a screen of its own (services/connection/view). */
@@ -577,7 +578,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       printerIndependent: this.managedConsoleRoute || this.printerIndependentRoute,
       otherPrinter: this.otherPrinterRoute,
       cloudPresence: presence === 'online' ? null : presence,
-      updating: !this.socketConnected && updateWatch.printer === this.settingsSession.storageKey
+      updating: !this.socketConnected && updateWatch.printer === (activeSlug() ?? '')
         ? offlineScreen(updateWatch.remembered, updateWatch.now, updateWatch.answered)
         : null
     })

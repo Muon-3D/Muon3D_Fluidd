@@ -27,15 +27,12 @@ function selection (store: Store) {
 }
 
 function track (store: Store) {
-  const started = Date.now()
   let generation = 0
   function snapshot (endpointId: string | null) {
     const version = ++generation
     return {
       endpointId,
       generation: version,
-      // A queued install can outlive this page only with an EndpointId.
-      storageKey: endpointId ?? `unknown-${started}-${version}`,
       key: `${endpointId ?? 'unknown'}:${version}`,
       current: () => generation === version
     }
