@@ -91,17 +91,17 @@ test('with the BFF on, sign-in goes to /bff/session and no token is ever stored'
   expect(kept.everything).not.toContain('code-bff')
   expect(tokenCalls).toHaveLength(0)
 
-  // The session works for a change, not only a read: a save from the signed-in UI carries the CSRF mark, no bearer.
+  // The session works for a change, not only a read: a save through the page's own account client carries the CSRF
+  // mark and no bearer. (Not through /account/notifications: with the accounts sign-in on, Control sends that page to
+  // the accounts host, KAN-9664, so it is never drawn here. The client is the one that page uses, same module as the app.)
   const changes: Array<Record<string, string>> = []
   page.on('request', request => {
-    if (request.method() === 'PATCH' && request.url() === `${ORIGIN}/v1/me/preferences`) changes.push(request.headers())
+    if (request.method() === 'PUT' && request.url() === `${ORIGIN}/v1/me/preferences`) changes.push(request.headers())
   })
-  await open('/account/notifications')
-  await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible()
-  const alert = page.getByTestId('notify-email_shared_with_you')
-  await expect(alert).toHaveAttribute('aria-checked', 'true')
-  await alert.click()
-  await expect(alert).toHaveAttribute('aria-checked', 'false')
+  await page.evaluate(async () => {
+    const { accountApi } = await import(/* @vite-ignore */ '/src/services/account/api.ts' as string)
+    await accountApi.setPreferences({ email_shared_with_you: false })
+  })
   await expect.poll(() => account.preferencePatches).toEqual([{ email_shared_with_you: false }])
   expect(changes).toHaveLength(1)
   expect(changes[0]['x-muon-csrf']).toBe('1')
