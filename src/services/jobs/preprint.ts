@@ -70,6 +70,18 @@ export const PREPRINT_ITEMS: PreprintItem[] = [
   }
 ]
 
+let hintCount = 0
+
+export function nextPreprintHintId (): string {
+  return `preprint-hint-${++hintCount}`
+}
+
+export function preprintHint (ready: boolean, action: string): string {
+  return ready
+    ? 'All three are ticked. You are good to go.'
+    : `${action} turns on when all three are ticked.`
+}
+
 /** Fresh checklist state: nothing is ever ticked for the person. */
 export function emptyPreprintTicks (): Record<PreprintKey, boolean> {
   return { plate: false, material: false, clean: false }

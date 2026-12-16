@@ -34,8 +34,8 @@ export const jobsPage = Vue.observable({
   reverse: readReverse(),
   /** The phone's search field, which the header's search button opens. */
   searchOpen: false,
-  /** Bumped by the header's Upload; the page opens its file picker. */
-  uploadTick: 0,
+  /** Only the mounted Jobs view can open the picker during the header click. */
+  pickUpload: null as (() => void) | null,
   /** Bumped by the header's menu; the page opens its New folder dialog. */
   folderTick: 0,
   /** What the page has selected, for the header's toolbar: the toolbar's selection actions show only while it's not 0. */
