@@ -24,7 +24,7 @@ export const AUTO_ORDER: readonly Route[] = ['lan', 'cloud', 'ble']
 
 // The existing Auto tick publishes the open printer's reconnect window for the card menu.
 export const autoRetry = Vue.observable({
-  current: null as { id: string, route: Route, secondsLeft: number, fallback: Route[] } | null
+  current: null as { id: string, route: Route, secondsLeft: number | null, fallback: Route[] } | null
 })
 
 const MODES_KEY = 'muon.route.modes'

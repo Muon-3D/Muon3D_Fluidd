@@ -150,7 +150,7 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
   lastReturn = 0
   autoTimer: ReturnType<typeof setInterval> | null = null
   /** The move auto mode is waiting to make, and since when. */
-  pendingMove: { to: Route, since: number } | null = null
+  pendingMove: { id: string, to: Route, since: number } | null = null
   lastDiscover = 0
 
   get reason (): string | null {
@@ -560,7 +560,9 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
     })
     // The relay went away under the session: the account's list does not know yet, so keep off it for a while.
     const route = id ? this.currentRoute(id) : null
-    if (id && this.lastLook?.id === id && this.lastLook.route === 'cloud' && route === null) noteRelayLost(id)
+    // Opening LAN deliberately closes the relay before the local socket comes up.
+    if (id && this.lastLook?.id === id && this.lastLook.route === 'cloud' && route === null &&
+      this.openingRoute !== 'lan' && this.awaitingLive[id.toLowerCase()]?.to !== 'lan') noteRelayLost(id)
     this.lastLook = id ? { id, route } : null
     if (!id || this.busyKey || activationState.switching || this.retrying || this.loginPending) {
       this.pendingMove = null
@@ -574,35 +576,31 @@ export default class BluetoothFallbackBanner extends Mixins(PrinterEntriesMixin)
       discoverPrinters(false, { nearby: false }).catch(() => {})
     }
     const available = this.availability(id)
-    const to = autoMove(current, available)
-    // Count the socket's own grace window only, never a manual hold or an initial dial.
-    if (!route && current && this.lastLive && !this.awaitingLive[id.toLowerCase()]) {
-      // A better route can take over before the grace ends, after its settle delay.
-      const grace = this.lastLive.at + AUTO_DROP_GRACE_MS
-      const since = this.pendingMove?.to === to ? this.pendingMove.since : now
-      const until = to ? Math.min(grace, Math.max(since + AUTO_SETTLE_MS, this.moveNotBefore[id.toLowerCase()] ?? 0)) : grace
+    const key = id.toLowerCase()
+    // Let a fallback settle during socket grace. Only an upgrade may dial early.
+    const upgrade = autoMove(current, available)
+    const to = upgrade ?? autoMove(route, available)
+    const lost = !route && this.lastLive?.id.toLowerCase() === key && !this.awaitingLive[key] ? this.lastLive : null
+    const grace = lost ? lost.at + AUTO_DROP_GRACE_MS : 0
+    if (!to) this.pendingMove = null
+    else if (this.pendingMove?.id !== key || this.pendingMove.to !== to) {
+      this.pendingMove = { id: key, to, since: now }
+    }
+    const until = this.pendingMove
+      ? Math.max(this.pendingMove.since + AUTO_SETTLE_MS, this.moveNotBefore[key] ?? 0, upgrade ? 0 : grace)
+      : grace
+    if (lost && (!to || now < until)) {
       autoRetry.current = {
-        id: id.toLowerCase(),
-        route: current,
-        secondsLeft: Math.max(0, Math.ceil((until - now) / 1000)),
-        fallback: AUTO_ORDER.filter(r => r !== current && available[r])
+        id: key,
+        route: lost.route,
+        secondsLeft: until > now ? Math.ceil((until - now) / 1000) : null,
+        fallback: AUTO_ORDER.filter(r => r !== lost.route && available[r])
       }
     }
-    if (!to) {
-      this.pendingMove = null
-      return
-    }
-    if (this.pendingMove?.to !== to) {
-      this.pendingMove = { to, since: now }
-      return
-    }
-    if (now - this.pendingMove.since < AUTO_SETTLE_MS) return
+    if (!to || now < until || (!upgrade && current)) return
     this.pendingMove = null
     const e = this.entryFor(id)
     if (!e) return
-    // One connect probe per backoff step: a failed try holds the next one back.
-    const key = id.toLowerCase()
-    if (now < (this.moveNotBefore[key] ?? 0)) return
     // A different target than the last one is a fresh start; only the same one repeated backs off.
     if (this.lastMoveTo[key] !== to) Vue.delete(this.moveFailures, key)
     this.lastMoveTo[key] = to
