@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  CloudError, REFRESH_KEY, TOKEN_KEY, bffLogout, bffSession, cloudApi, cookieModeEligible, ensureCookieMode, hasSession,
+  BFF_SEEN_KEY, CAPABILITIES_RETRY_MS, COOKIE_RENEW_BACKOFF_CAP_MS, COOKIE_RENEW_BACKOFF_MS, COOKIE_START_BOUND_MS, CloudError, REFRESH_KEY, TOKEN_KEY, bffLogout, bffSession, cloudApi, cookieModeEligible, ensureCookieMode, hasSession,
   resetCloudSessionStart, resetRefreshBackoff, sessionStamp, startCloudSession, storeRefreshToken, storeToken, storedRefreshToken, storedToken
 } from '../api'
 import { checkCentralSession } from '../centralLogin'
@@ -68,6 +68,8 @@ beforeEach(() => {
   window.history.replaceState(null, '', '/')
 })
 afterEach(() => {
+  resetCloudSessionStart()
+  vi.useRealTimers()
   resetCookieSession()
   announceAccount(SIGNED_OUT)
   confirmToken(null)
@@ -121,6 +123,202 @@ describe('capabilities', () => {
     expect(cookieModeEligible({ origin: 'https://muon3d.local', protocol: 'https:', hostname: 'muon3d.local' })).toBe(false)
     expect(cookieModeEligible({ origin: 'http://10.42.0.1', protocol: 'http:', hostname: '10.42.0.1' })).toBe(false)
     expect(cookieModeEligible({ origin: 'https://evil.example', protocol: 'https:', hostname: 'evil.example' })).toBe(false)
+  })
+})
+
+describe('the BFF mark (fails closed once the console has said yes)', () => {
+  it('a yes leaves the mark, which is not a credential', async () => {
+    routes({ '/bff/capabilities': CAPABLE })
+    await ensureCookieMode()
+    expect(localStorage.getItem(BFF_SEEN_KEY)).toBe('1')
+  })
+
+  it.each([
+    ['a network error', () => { throw new TypeError('offline') }],
+    ['a 503', () => json({}, 503)],
+    ['a 500', () => json({}, 500)],
+    ['a page that is not JSON', () => new Response('<html>', { status: 200 })]
+  ])('with the mark, %s stays in the cookie mode, signed out, and never goes to /token', async (_name, answer) => {
+    localStorage.setItem(BFF_SEEN_KEY, '1')
+    const { paths } = routes({ '/bff/capabilities': answer, '/v1/me': () => json({ error: 'no' }, 401), '/token': () => json({}, 500) })
+    expect(await ensureCookieMode()).toBe(true)
+    expect(cookieMode()).toBe(true)
+    expect(cookieSignedIn()).toBe(false)
+    expect(localStorage.getItem(BFF_SEEN_KEY)).toBe('1')
+    expect(paths()).toEqual(['/bff/capabilities'])
+    await startCloudSession()
+    expect(paths()).not.toContain('/token')
+    expect(storedToken()).toBeNull()
+  })
+
+  it('with the mark, a timeout stays in the cookie mode too', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem(BFF_SEEN_KEY, '1')
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+      init.signal!.addEventListener('abort', () => reject(new DOMException('timeout', 'AbortError')))
+    })))
+    const asking = ensureCookieMode()
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(await asking).toBe(true)
+    expect(cookieMode()).toBe(true)
+  })
+
+  it('with the mark, asks again on a backoff, and a later explicit no clears the mark and drops to legacy', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem(BFF_SEEN_KEY, '1')
+    let answers = 0
+    const { paths } = routes({ '/bff/capabilities': () => (answers++ === 0 ? json({}, 503) : json({ error: 'off' }, 404)) })
+    await ensureCookieMode()
+    expect(paths()).toEqual(['/bff/capabilities'])
+    await vi.advanceTimersByTimeAsync(CAPABILITIES_RETRY_MS[0])
+    expect(paths()).toEqual(['/bff/capabilities', '/bff/capabilities'])
+    expect(localStorage.getItem(BFF_SEEN_KEY)).toBeNull()
+    expect(cookieMode()).toBe(false)
+  })
+
+  it.each([
+    ['a 404', () => json({ error: 'not found' }, 404)],
+    ['a 200 without cookie_session', () => json({ version: 1 })],
+    ['a 200 that says false', () => json({ cookie_session: false })]
+  ])('with the mark, %s is the console turning it off: legacy, and the mark is cleared', async (_name, answer) => {
+    localStorage.setItem(BFF_SEEN_KEY, '1')
+    routes({ '/bff/capabilities': answer })
+    expect(await ensureCookieMode()).toBe(false)
+    expect(cookieMode()).toBe(false)
+    expect(localStorage.getItem(BFF_SEEN_KEY)).toBeNull()
+  })
+
+  it('without the mark an unanswered question is the legacy mode, as before', async () => {
+    routes({ '/bff/capabilities': () => json({}, 503) })
+    expect(await ensureCookieMode()).toBe(false)
+    expect(localStorage.getItem(BFF_SEEN_KEY)).toBeNull()
+  })
+
+  it('the page start is bounded: the capabilities and the probe timeouts add up to the named constant', () => {
+    expect(COOKIE_START_BOUND_MS).toBe(4000)
+  })
+})
+
+describe('a load whose capabilities question timed out, with the BFF never seen', () => {
+  const timesOut = () => vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
+    init.signal!.addEventListener('abort', () => reject(new DOMException('timeout', 'AbortError')))
+  })))
+
+  it('is the legacy mode, but a fresh pair lives in memory only and is never written to localStorage', async () => {
+    vi.useFakeTimers()
+    timesOut()
+    const asking = ensureCookieMode()
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(await asking).toBe(false)
+    expect(cookieMode()).toBe(false)
+    storeToken('fresh-access')
+    storeRefreshToken('fresh-refresh')
+    expect(storedToken()).toBe('fresh-access')
+    expect(storedRefreshToken()).toBe('fresh-refresh')
+    expect(localStorage.getItem(TOKEN_KEY)).toBeNull()
+    expect(localStorage.getItem(REFRESH_KEY)).toBeNull()
+    storeToken(null)
+    expect(storedToken()).toBeNull()
+  })
+
+  it('a pair already stored keeps being kept, so a rotation is not lost', async () => {
+    vi.useFakeTimers()
+    localStorage.setItem(TOKEN_KEY, 'old-access')
+    localStorage.setItem(REFRESH_KEY, 'old-refresh')
+    timesOut()
+    const asking = ensureCookieMode()
+    await vi.advanceTimersByTimeAsync(2500)
+    await asking
+    storeToken('rotated-access')
+    storeRefreshToken('rotated-refresh')
+    expect(localStorage.getItem(TOKEN_KEY)).toBe('rotated-access')
+    expect(localStorage.getItem(REFRESH_KEY)).toBe('rotated-refresh')
+  })
+
+  it('asks again on the next load (a new page start asks the console again)', async () => {
+    vi.useFakeTimers()
+    timesOut()
+    const first = ensureCookieMode()
+    await vi.advanceTimersByTimeAsync(2500)
+    await first
+    resetCloudSessionStart()
+    const { fetch } = routes({ '/bff/capabilities': CAPABLE })
+    expect(await ensureCookieMode()).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('a 404 is the legacy mode with its normal persistence', async () => {
+    routes({ '/bff/capabilities': () => json({ error: 'not found' }, 404) })
+    expect(await ensureCookieMode()).toBe(false)
+    storeToken('legacy-access')
+    expect(localStorage.getItem(TOKEN_KEY)).toBe('legacy-access')
+  })
+
+  it('a 200 that is a page, not JSON, is the legacy mode', async () => {
+    routes({ '/bff/capabilities': () => new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } }) })
+    expect(await ensureCookieMode()).toBe(false)
+    expect(cookieMode()).toBe(false)
+  })
+})
+
+describe('a cookie the console refuses straight after issuing it', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('backs off 30 s, doubling to 5 min, instead of a silent sign-in on every action', async () => {
+    signedInCookiePage()
+    let now = 1_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const { paths } = routes({
+      '/v1/printers': () => json({ error: 'refused' }, 401),
+      '/v1/me': () => json({ error: 'refused' }, 401),
+      '/authorize': (url) => authorized(url, 'code=again'),
+      '/bff/session': () => json(SESSION)
+    })
+    const signIns = () => paths().filter(path => path === '/authorize').length
+    await expect(cloudApi.printers()).rejects.toMatchObject({ status: 401 })
+    expect(signIns()).toBe(1)
+    // Straight away, and up to the wait: no new silent sign-in; the session is not ended by it.
+    await expect(cloudApi.printers()).rejects.toMatchObject({ status: 401 })
+    now += COOKIE_RENEW_BACKOFF_MS - 1
+    await expect(cloudApi.printers()).rejects.toMatchObject({ status: 401 })
+    expect(signIns()).toBe(1)
+    expect(cookieSignedIn()).toBe(true)
+    // After the wait one more is tried, and the next wait is twice as long.
+    now += 1
+    await expect(cloudApi.printers()).rejects.toMatchObject({ status: 401 })
+    expect(signIns()).toBe(2)
+    now += COOKIE_RENEW_BACKOFF_MS * 2 - 1
+    await expect(cloudApi.printers()).rejects.toMatchObject({ status: 401 })
+    expect(signIns()).toBe(2)
+    now += 1
+    await expect(cloudApi.printers()).rejects.toMatchObject({ status: 401 })
+    expect(signIns()).toBe(3)
+    // Never past the cap.
+    for (let i = 0; i < 6; i++) {
+      now += COOKIE_RENEW_BACKOFF_CAP_MS
+      await expect(cloudApi.printers()).rejects.toMatchObject({ status: 401 })
+    }
+    now += COOKIE_RENEW_BACKOFF_CAP_MS - 1
+    const before = signIns()
+    await expect(cloudApi.printers()).rejects.toMatchObject({ status: 401 })
+    expect(signIns()).toBe(before)
+  })
+
+  it('a success resets the wait', async () => {
+    signedInCookiePage()
+    const now = 1_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    let printers = 0
+    const { paths } = routes({
+      // First two answers 401 (the call and its retry), then the console accepts the cookie.
+      '/v1/printers': () => (printers++ < 2 ? json({ error: 'refused' }, 401) : json({ printers: [] })),
+      '/v1/me': () => json({ error: 'refused' }, 401),
+      '/authorize': (url) => authorized(url, 'code=again'),
+      '/bff/session': () => json(SESSION)
+    })
+    await expect(cloudApi.printers()).rejects.toMatchObject({ status: 401 })
+    await expect(cloudApi.printers()).resolves.toEqual({ printers: [] })
+    expect(paths().filter(path => path === '/authorize')).toHaveLength(1)
   })
 })
 
