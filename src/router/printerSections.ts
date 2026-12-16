@@ -130,9 +130,6 @@ export const SECTIONS: Section[] = [
 /** G then P: every printer. */
 export const ALL_PRINTERS_KEY = 'p'
 
-/** G then B: your Library (KAN-521). */
-export const LIBRARY_KEY = 'b'
-
 /** G then A: your account (KAN-532). */
 export const ACCOUNT_KEY = 'a'
 

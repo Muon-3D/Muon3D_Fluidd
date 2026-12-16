@@ -645,20 +645,12 @@ export async function refreshSession (): Promise<boolean> {
 /** A console that never answers (no internet behind a hotspot) must not hang the caller; callers may ask for less. */
 const CLOUD_REQUEST_TIMEOUT_MS = 12_000
 
-interface PinnedConsoleRequest {
-  signal?: AbortSignal;
-  raw?: boolean;
-}
-
 async function request<T> (
   method: string, path: string, body?: unknown, token: string | null = storedToken(),
-  retry = true, stillMine?: () => boolean, timeoutMs: number = CLOUD_REQUEST_TIMEOUT_MS,
-  consoleRequest?: PinnedConsoleRequest
+  retry = true, stillMine?: () => boolean, timeoutMs: number = CLOUD_REQUEST_TIMEOUT_MS
 ): Promise<T> {
   // KAN-2192: no bearer and no password leaves a plain-HTTP page, whoever asks.
   if (!cloudSessionAllowed() && (token || !INSECURE_ORIGIN_CALLS.includes(`${method} ${path}`))) refuseOnInsecureOrigin()
-  const signal = consoleRequest?.signal
-  signal?.throwIfAborted()
   const startedAt = deletionRevision()
   const headers: Record<string, string> = {}
   if (token) headers.authorization = `Bearer ${token}`
@@ -666,27 +658,19 @@ async function request<T> (
   let response: Response
   // A request that hangs (offline hotspot, a captive network) is the same as one that cannot connect: status 0.
   const controller = timeoutMs ? new AbortController() : null
-  const combined = controller && signal ? AbortSignal.any?.([signal, controller.signal]) : undefined
-  const forwardAbort = controller && signal && !combined
-    ? () => controller.abort(signal.reason)
-    : undefined
-  if (forwardAbort) signal?.addEventListener('abort', forwardAbort, { once: true })
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null
   try {
-    response = await fetch(`${consoleRequest ? window.location.origin : cloudBaseUrl()}${path}`, {
+    response = await fetch(`${cloudBaseUrl()}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: combined ?? controller?.signal ?? signal,
-      ...(consoleRequest && { credentials: 'omit', redirect: 'error' })
+      signal: controller?.signal
     })
-  } catch (error) {
-    if (signal?.aborted) throw error
+  } catch {
     noteCloudUnreachable()
     throw new CloudError('The Muon3D service could not be reached.', 0)
   } finally {
     if (timer !== null) clearTimeout(timer)
-    if (forwardAbort) signal?.removeEventListener('abort', forwardAbort)
   }
   noteCloudReached()
   // A central-login access token lasts 15 minutes. Refresh once and retry;
@@ -697,23 +681,20 @@ async function request<T> (
     // response or spending the new refresh token again.
     const currentToken = storedToken()
     if (currentToken && token !== currentToken) {
-      return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs, consoleRequest)
+      return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs)
     }
     if (currentToken) {
       const outcome = await refreshOutcome()
-      signal?.throwIfAborted()
       // Asked again: the account can change while the refresh is on its way.
-      if (outcome === 'ok' && (!stillMine || stillMine())) return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs, consoleRequest)
+      if (outcome === 'ok' && (!stillMine || stillMine())) return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs)
       // The console did not answer: that is not a sign-out, so do not look like one.
       if (outcome === 'unreachable') throw new CloudError('The Muon3D service could not be reached.', 0)
     }
   }
-  if (response.ok && consoleRequest?.raw) return response as T
   const text = await response.text()
   let data: any = {}
   try {
     data = text ? JSON.parse(text) : {}
-    if (consoleRequest && (!data || typeof data !== 'object')) data = {}
   } catch {
     throw new CloudError('The Muon3D service sent an unreadable answer.', response.status)
   }
@@ -726,19 +707,6 @@ async function request<T> (
   }
   if (token !== null && token === storedToken()) observeDeletion(method, path, response.status, data, startedAt)
   return data as T
-}
-
-/**
- * The organisation client's request, pinned to the serving Control origin:
- * the caller supplies no origin, no cookies are sent and redirects are
- * refused. Only `src/services/org/api.ts` calls this, after the org flags
- * have allowed the serving origin.
- */
-export async function orgConsoleRequest<T> (
-  method: string, path: string, body: unknown, token: string | null,
-  stillMine: (() => boolean) | undefined, options: { signal?: AbortSignal; raw?: boolean } = {}
-): Promise<T> {
-  return request<T>(method, path, body, token, true, stillMine, CLOUD_REQUEST_TIMEOUT_MS, options)
 }
 
 type MeAnswer = {

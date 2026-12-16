@@ -302,17 +302,6 @@ export function publicationPrint (publication: PublicPublication, id: string): P
   }
 }
 
-/** The facts line for a publication with a G-code. */
-export function publicationFacts (publication: PublicPublication): string {
-  const file = publication.files.find(f => f.role === 'gcode' && !!f.setup)
-  if (!file?.setup) return ''
-  return [
-    file.print_seconds ? minutesText(file.print_seconds) : '',
-    file.filament_g ? `${Math.round(file.filament_g)} g` : '',
-    file.setup.material
-  ].filter(Boolean).join(' · ')
-}
-
 /** One publication, as `GET /v1/public/publications/:id` answers it (no account needed). */
 export async function loadPublication (id: string, fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<PublicPublication> {
   const response = await fetcher(`${MODELS_URL}/v1/public/publications/${encodeURIComponent(id)}`, { method: 'GET', credentials: 'omit', signal })

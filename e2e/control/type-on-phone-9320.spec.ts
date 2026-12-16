@@ -45,6 +45,7 @@ const status = (page: Page) => page.getByTestId('type-status')
 test('types into the open keyboard: the whole text, debounced, then Send', async ({ page }) => {
   const fake = await fakePrinter(page, kb())
   await open(page)
+  await expect(page).toHaveTitle('Control · Type on your phone')
   await expect(page.locator('h1')).toHaveText('Name your printer')
   await expect(page.getByText('Printer name', { exact: true })).toBeVisible()
   await expect(input(page)).toBeEnabled()
@@ -61,6 +62,21 @@ test('types into the open keyboard: the whole text, debounced, then Send', async
   await expect(status(page)).toHaveText('Sent')
   // The text is never in the address.
   expect(page.url()).not.toContain('Shop')
+})
+
+test('Send retries a refused edit before accepting the field', async ({ page }) => {
+  const fake = await fakePrinter(page, kb())
+  fake.fail = 'busy'
+  await open(page)
+  await input(page).fill('Shop')
+  await expect(status(page)).toHaveText('Printer is busy, try again')
+  fake.fail = null
+  await page.getByTestId('type-send').click()
+  await expect(status(page)).toHaveText('Sent')
+  expect(fake.calls.map(c => c.method)).toEqual([
+    'server.muon.panel.keyboard_text', 'server.muon.panel.keyboard_text', 'server.muon.panel.keyboard_submit'
+  ])
+  expect(fake.calls[1].params).toEqual({ k: K, text: 'Shop' })
 })
 
 test('max_len is enforced on the phone too', async ({ page }) => {

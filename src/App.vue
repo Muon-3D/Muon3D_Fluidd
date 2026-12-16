@@ -182,7 +182,7 @@ import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaCompone
 import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
 import { SocketActions } from '@/api/socketActions'
 import { bannerVisible, offlineScreen, type AuxUpdateStatus } from '@/services/updates/model'
-import { printerNameParts } from '@/util/printer-name'
+import { printerNameParts, shownPrinterName } from '@/util/printer-name'
 import { connectionView, type ConnectionView } from '@/services/connection/view'
 import { cloudState } from '@/services/muon-cloud/state'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
@@ -193,7 +193,7 @@ import { onNetworkBack } from '@/services/connection/network'
 import { openInFlight } from '@/services/muon-cloud/route-choice'
 import { consolePresence } from '@/services/muon-cloud/presence'
 import FrameMixin from '@/mixins/frame'
-import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, PAGE_KEYS, pageLabel, sectionForKey } from '@/router/printerSections'
+import { ACCOUNT_KEY, ALL_PRINTERS_KEY, PAGE_KEYS, pageLabel, sectionForKey } from '@/router/printerSections'
 import { pageOfRoute, scopedPath } from '@/router/printerPagePaths'
 import { GoKeys } from '@/util/go-keys'
 import { isGcodeFile, isModelFile } from '@/services/jobs/model'
@@ -204,13 +204,14 @@ import { firstPaintState, reportStartup } from '@/services/startup/first-paint/s
 import { ENTRY_MARK, type StartupFacts } from '@/services/startup/first-paint/progress'
 import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
-import { Globals } from '@/globals'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
 
 @Component<App>({
   metaInfo () {
     return {
-      title: this.pageTitle,
+      // Let the slicer own its file title. Other standalone pages can
+      // supply a translated title and still share the product prefix.
+      ...(this.sliceRoute ? {} : { title: this.pageTitle, titleTemplate: 'Control · %s' }),
       link: this.pageIcon,
       meta: this.pageMeta
     }
@@ -652,21 +653,16 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   get pageTitle () {
-    if (this.managedConsoleRoute) {
-      return `Muon3D | ${this.$route.name ?? 'Managed preview'}`
-    }
-
-    // The printer's name as people know it (Boxwood, not muon-boxwood-367a),
-    // and only once the printer has said it; the page's own name as the rail
-    // shows it (Overview, not the route's internal name); never "null"
-    // (KAN-2257).
-    const displayName = this.$store.getters['config/getDisplayName'] as string
-    const instanceName = this.foreignPrinterRoute
-      ? foreignRecordForSlug(this.$route.params.printer)?.name ?? 'Other printer'
-      : displayName && displayName !== Globals.PRODUCT_NAME ? printerNameParts(displayName).name : Globals.PRODUCT_NAME
-    const pageName = this.$route.params.printer ? pageLabel(pageOfRoute(this.$route)) ?? this.$route.name : this.$route.name
-
-    return [this.printerPrinting ? `[${this.progress}%]` : '', instanceName, pageName ?? ''].filter(Boolean).join(' | ')
+    const slug = this.$route.params.printer
+    const routeName = (this.$route.name || '').replace(/ \(no printer\)$/, '')
+    const fallback = routeName.startsWith('Help') ? 'Help' : routeName.startsWith('Warranty') ? 'Warranty' : routeName
+    const page = slug ? pageLabel(pageOfRoute(this.$route)) ?? fallback : fallback
+    const printer = !slug || this.managedConsoleRoute
+      ? ''
+      : this.foreignPrinterRoute
+        ? foreignRecordForSlug(slug)?.name ?? 'Other printer'
+        : shownPrinterName(this.$store.getters['config/getDisplayName'] || '', slug)
+    return [printer, page].filter(Boolean).join(' · ')
   }
 
   get pageIcon (): LinkPropertyHref[] {
@@ -1088,9 +1084,6 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     let to: string | null = null
     if (step.key === ALL_PRINTERS_KEY) {
       to = '/'
-    } else if (step.key === LIBRARY_KEY) {
-      // The router sends it under a printer only from that printer's own pages.
-      to = '/library'
     } else if (step.key === ACCOUNT_KEY) {
       to = scopedPath('/account', activeSlug())
     } else if (activeSlug() || this.foreignPrinterRoute) {

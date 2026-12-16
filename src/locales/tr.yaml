@@ -31,41 +31,11 @@ app:
     owner_share: Sahibinden yazıcıyı paylaşmasını isteyin.
   bedmesh:
     label:
-      active: aktif
       base: temel
-      box_scale: Kutu ölçeği
-      flat_surface: Yüzey düzlemini göster
-      mesh_matrix: Örgü matrisi
-      probed_matrix: Ölçülen matris
-      profile_name: Profil Adı
-      remove_profile: >-
-        %{name} profilini kaldır
-      scale: Renk ölçeği
-      wireframe: Tel örgü
     msg:
-      hint: >-
-        %{name} dışında kaydederken, %{name} profili de kaldırmayı seçebilirsiniz
-      not_found: Mevcut yatak örgüleri bulunamadı.
       not_loaded: Örgü yüklenmedi
     tooltip:
-      calibrate: Yeni bir kalibrasyon başlatır, varsayılan olarak 'default' profiline
-        kaydeder
-      delete: Profili Sil
-      load: Profil Yükle
-      save: Kalibre edilmiş profili printer.cfg'ye kaydeder
       copy_image: Yatak örgüsü görüntüsünü kopyala
-  chart:
-    label:
-      current: Gerçek
-      item: Ad
-      power: Güç
-      target: Hedef
-      rate_of_change: Değişim
-    tooltip:
-      help: >-
-        Yakınlaştırmak için <kbd>Shift</kbd>'i basılı tutun.<br />Grafikte bir öğeyi
-        değiştirmek için tıklayın.<br
-        />Grafikte bir gücü değiştirmek için tıklayın.
   console:
     label:
       auto_scroll: Otomatik kaydırma
@@ -77,30 +47,11 @@ app:
         />Geçmiş için <kbd>&uarr;</kbd> ve <kbd>&darr;</kbd> tuşlarını kullanın
   endpoint:
     error:
-      cant_connect: >-
-        Bir şeyler ters gitti ve fluidd hedefe ulaşamıyor. Bunun doğru adres olduğundan
-        emin misiniz?
       cors_error: CORS politikası tarafından engellendi
       cors_note: >-
         Bu, moonraker yapılandırmanızı değiştirmeniz gerektiği anlamına gelebilir.
         Çoklu yazıcı kurulumları hakkında belgeleri görmek için lütfen <a href="%{url}"
         target="_blank">buraya</a> bakın
-    hint:
-      add_printer: Örnek, http://fluiddpi.local
-    msg:
-      trouble: >-
-        Sorun mu yaşıyorsunuz? Daha fazla bilgi için <a href="%{url}" target="_blank">buraya</a>
-        bakın.
-    tooltip:
-      endpoint_examples: >-
-        API URL'nizi girin.<br />Bazı örnekler şunlar olabilir;<br
-        /><blockquote>fluidd.local, https://192.168.1.150</blockquote>
-  endstop:
-    label:
-      open: AÇIK
-      triggered: TETİKLENDİ
-    msg:
-      subtitle: Endstop durumunu güncellemek için yenile düğmesini kullanın.
   file_system:
     filters:
       label:
@@ -112,9 +63,6 @@ app:
         rolled_log_files: Sarılmış günlük dosyalarını filtrele
     label:
       dir_name: Dizin adı
-      disk_usage: Disk Kullanımı
-      diskinfo: Disk Bilgileri
-      downloaded: İndirilen
       file_name: Dosya adı
       transfer_rate: Transfer hızı
       uploaded: Yüklenen
@@ -132,7 +80,6 @@ app:
       add_file: Dosya Ekle
       command_palette: Komut Paleti
       devices: Aygıtlar
-      download_file: Dosya alınıyor
       duplicate_dir: Dizini Çoğalt
       duplicate_file: Dosyayı Çoğalt
       go_to_file: Dosyaya git
@@ -149,15 +96,8 @@ app:
       moonraker_telegram_bot_config: 'https://github.com/nlef/moonraker-telegram-bot/wiki/Sample-config#%{hash}'
       crowsnest_config: 'https://crowsnest.mainsail.xyz/configuration/%{hash}-section'
   gcode:
-    btn:
-      load_current_file: Geçerli Dosyayı Yükle
     label:
-      current_layer_height: Geçerli Katman Yüksekliği
-      exclude_object: Nesneyi Hariç Tut
       follow_progress: İlerlemeyi takip et
-      layer: Katman
-      layers: Katmanlar
-      parsed: Ayrıştırıldı
       show_current_layer: Geçerli katmanı göster
       show_extrusions: Ekstrüzyonları göster
       show_moves: Hareketleri göster
@@ -165,13 +105,10 @@ app:
       show_parts: Parçaları göster
       show_previous_layer: Önceki katmanı göster
       show_retractions: Geri çekilmeleri göster
-      parsing_file: Dosya ayrıştırılıyor
     msg:
       confirm: >-
         "%{filename}" dosyası %{size} büyüklüğünde,
         bu sistem için kaynak yoğun olabilir. Emin misiniz?
-    overlay:
-      drag_file_load: Dosyayı yüklemek için buraya <strong>sürükleyin</strong>
   general:
     btn:
       abort: İptal
@@ -179,15 +116,12 @@ app:
       add: Ekle
       add_dir: Klasör Ekle
       add_file: Dosya Ekle
-      add_printer: Yazıcı Ekle
       add_to_queue: Kuyruğa Ekle
-      adjust_layout: Gösterge paneli düzenini ayarla
       adjusted: Düzenlendi
       all: Tümü
       auth_unsure: Neden bunu gördüğünüzden emin değil misiniz?
       calibrate: Kalibre et
       cancel: İptal
-      clear_profile: Profili Temizle
       close: Kapat
       config_reference: Yapılandırma Referansı
       copied: Kopyalandı
@@ -197,64 +131,40 @@ app:
       download: İndir
       duplicate: Çoğalt
       edit: Düzenle
-      exit_layout: Düzenleme modundan çık
       extrude: Ekstrüzyon
       filter: Filtrele
       forgot_password: Parolanızı mı unuttunuz?
       go_to_file: Dosyaya git
-      heaters_off: Isıtıcılar kapalı
-      job_queue: İş Kuyruğu
-      load_all: Tümünü Yükle
       login: Giriş yap
       logout: Çıkış yap
-      more_information: Daha fazla bilgi
       multiply: Çoğalt
       pause: Duraklat
       preheat: Ön ısıtma
-      presets: Ön ayarlar
       preview_gcode: Gcode Önizle
       print: Yazdır
-      quad_gantry_level: Dört direk düzleme
-      reboot: Yeniden başlat
-      recover: Kurtar
       refresh: Yenile
       refresh_metadata: Metadata'yı Yenile
       reload: Yeniden Yükle
       remove: Kaldır
       remove_all: Tümünü Kaldır
       rename: Yeniden Adlandır
-      reprint: Yeniden Yazdır
-      reset_file: Dosyayı Temizle
-      reset_layout: Varsayılan Düzen'e Sıfırla
-      reset_default_layout: Varsayılan Düzeni Sıfırla
       restart_firmware: Firmware Yeniden Başlat
-      restart_service: >-
-        %{service} Yeniden Başlat
       restart_service_klipper: Klipper'i Yeniden Başlat
-      restart_service_moonraker: Moonraker'ı Yeniden Başlat
       resume: Devam Et
       retract: Geri Çek
       retry: Yeniden Dene
-      return_dashboard: Kontrol paneline dön
       save: Kaydet
-      save_as: Farklı Kaydet
       save_restart: Kaydet ve Yeniden Başlat
       save_config_and_restart: Yapılandırmayı Kaydet ve Yeniden Başlat
       select_columns: Sütunları Seç
       send: Gönder
       set_color: Renk Ayarla
-      set_default_layout: Varsayılan Düzen Olarak Ayarla
-      shutdown: Kapat
-      snooze: Ertele
-      socket_reconnect: Yeniden Bağlan
-      socket_refresh: Zorla Yenile
       thumbnail_size: Küçük Resim Boyutu
       upload: Yükle
       upload_files: Dosyaları Yükle
       upload_folder: Klasörü Yükle
       upload_print: Yükle ve Yazdır
       view: Görüntüle
-      reset_stats: İstatistikleri Sıfırla
     error:
       app_setup_link: >-
         Fluidd kurulum gereksinimlerini <a target="_blank"
@@ -386,9 +296,6 @@ app:
       bed_screws_adjust: >-
         Mevcut vida için önemli bir ayarlama gerekiyorsa <b>Düzenlendi</b>'yi tıklayın;
         aksi halde devam etmek için <b>Kabul Et</b>'i tıklayın.
-      welcome_back: >-
-        Tekrar hoş geldiniz.<br>Yazıcınızla iletişimde kalabilmek için aşağıdan oturum
-        açın.
       offline_ready: Fluidd artık çevrimdışı olarak kullanıma hazır.
       needs_refresh: Yeni içerik mevcut, lütfen güncellemek için <b>Yenile</b> düğmesine
         tıklayın.
@@ -404,7 +311,6 @@ app:
         credentials: Geçersiz kimlik bilgileri
         exists: Zaten var
         invalid_number: Geçersiz Sayı
-        invalid_url: Geçersiz URL
         invalid_expression: Geçersiz İfade
         max: Maks %{max}
         min: Min %{min}
@@ -413,30 +319,9 @@ app:
         required: Gerekli
         invalid_aspect: Geçersiz En Boy Oranı
       msg:
-        confirm: Emin misiniz?
-        confirm_cancel_print: Mevcut baskıyı iptal etmek istediğinizden emin misiniz?
-        confirm_clear_mesh: Yazıcı şu anda meşgul. Yatak meshini silmek istediğinizden
-          emin misiniz?
         confirm_delete: Emin misiniz? Seçilen öğe silinecektir. | Emin misiniz? {count}
           seçili öğe silinecektir.
-        confirm_emergency_stop: Yazıcıyı acil duraklatmak istediğinizden emin misiniz?
-        confirm_exclude_object: Bu nesneyi baskıdan hariç tutmak istediğinizden emin
-          misiniz?
         confirm_forcemove_toggle: Emin misiniz? Bu, yazıcıya zarar verebilir.
-        confirm_load_bedmesh_profile: Yazıcı şu anda meşgul. %{name} profilini yüklemek
-          istediğinizden emin misiniz?
-        confirm_reboot_host: Emin misiniz? Bu, ana bilgisayar sisteminizi yeniden
-          başlatacaktır.
-        confirm_remove_user: >-
-          %{username} kullanıcısını kaldırmak istediğinizden emin misiniz?
-        confirm_shutdown_host: Emin misiniz? Bu, ana bilgisayar sistemini kapatır.
-        confirm_service_start: >-
-          %{name} hizmetini başlatmak istediğinizden emin misiniz?
-        confirm_service_restart: >-
-          %{name} hizmetini yeniden başlatmak istediğinizden emin misiniz?
-        confirm_service_stop: >-
-          %{name} hizmetini durdurmak istediğinizden emin misiniz?
-        confirm_power_device_toggle: Emin misiniz? Bu, cihazın gücünü açıp kapatır.
         unsaved_changes: Kaydedilmemiş değişiklikleriniz var. Bu dosyayı kapatmak
           istediğinizden emin misiniz?
         no_file_preview: >-
@@ -472,36 +357,22 @@ app:
         total_duration: Toplam süre
     title:
       add_chart: Grafik Ekle
-      add_printer: Yazıcı Ekle
       bedmesh: Yatak Ağı
-      bedmesh_controls: Yatak Ağı Kontrolleri
       camera: Kamera | Kameralar
-      config_files: Yapılandırma Dosyaları
       configure: Yapılandırma
       console: Konsol
       diagnostics: Tanı
       edit_chart: Grafik Düzenle
-      endstops: Endstop'lar
-      fans_outputs: Fan Çıkışları
       gcode_preview: Gcode Önizleme
       history: Geçmiş
-      home: Anasayfa
       jobs: İşler
       job_queue: İş Kuyruğu
-      limits: Yazıcı Sınırları
-      macros: Makrolar
       metrics_explorer: Metrik Gezgini
       not_found: 404 Bulunamadı
-      other_files: Diğer Dosyalar
-      pending_configuration_changes: Bekleyen Yapılandırma Değişiklikleri
-      retract: Firmware Geri Çekme
       rollover_logs: Günlükleri Katla
-      runout_sensors: Bitiş Sensörleri
       settings: Ayarlar
-      stats: Yazıcı İstatistikleri
       system: Sistem
       system_overview: Sistem Bilgileri
-      temperature: Sıcaklık
       timelapse: Zaman Atlama
       tool: Araç
       tune: Ayarla
@@ -509,25 +380,12 @@ app:
       browse_metrics: Mevcut metrikleri göz atın
       estop: Acil Dur
       managed_by_moonraker: Moonraker yapılandırmanız tarafından yönetilmektedir
-      notifications: Bildirimler
       reload_klipper: Klipper yapılandırmasını yeniden yükler.
       reload_restart_klipper: Klipper yapılandırmasını yeniden yükler ve MCU'ları
         yeniden başlatır.
       restart_klipper: Klipper sistem hizmetini yeniden başlatır.
       run_collector: Toplayıcıyı Çalıştır
       rollover_logs: Günlükleri Katla
-      file_browser_help: >-
-        Buradan yükleme yapmak için dışarıdan dosya veya klasörleri buraya sürükleyip
-        bırakın<br>Dosyaları ve klasörleri buradan alıp Yapılandırma Dosyalarına sürükleyip
-        bırakarak taşıyın
-      file_browser_configuration_help: >-
-        Dosyaları ve klasörleri buradan alıp Yapılandırma Dosyalarına sürükleyip bırakarak
-        kopyalayın
-  history:
-    msg:
-      confirm: Emin misiniz? Bu, tüm geçmişi ve yazıcı istatistiklerini silecek
-      confirm_jobs: Emin misiniz? Bu, tüm işleri silecek.
-      confirm_stats: Emin misiniz? Bu, tüm istatistikleri silecek.
   job_queue:
     msg:
       confirm: Emin misiniz? Bu, tüm yazıcı kuyruğunu temizleyecek
@@ -540,18 +398,7 @@ app:
         İşleri buradan Jobs'e sürükleyerek sıraya ekleyin<br>Sıradaki işlerin sırasını
         yukarı veya aşağı sürükleyerek ayarlayın
   printer:
-    state:
-      busy: Meşgul
-      cancelled: İptal Edildi
-      complete: Tamamlandı
-      idle: Boşta
-      loading: Yükleniyor
-      paused: Duraklatıldı
-      printing: Baskı Yapılıyor
-      ready: Hazır
-      standby: Beklemede
     title:
-      printer_status: Yazıcı Durumu
       stepper_driver_overheating: Step sürücü '%{name}' aşırı ısınıyor
     msg:
       possible_print_failure: Bu, başarısız bir yazdırmaya yol açabilir
@@ -560,15 +407,9 @@ app:
   setting:
     btn:
       add_camera: Kamera Ekle
-      add_category: Kategori Ekle
-      add_filter: Filtre Ekle
       add_metric: Metrik Ekle
-      add_thermal_preset: Preset Ekle
       add_user: Kullanıcı Ekle
       reset: Sıfırla
-      select_theme: Tema Seç
-      backup: Yedekleme
-      restore: Geri Yükleme
     camera_type_options:
       mjpegadaptive: MJPEG Adaptif
       mjpegstream: MJPEG Akışı
@@ -584,15 +425,8 @@ app:
       '270': 270°
       none: Hiçbiri
     label:
-      all_off: Hepsi Kapalı
-      all_on: Hepsi Açık
       aspect_ratio: En Boy Oranı
       aspect_ratio_format: '[genişlik : yükseklik]'
-      auto_edit_extensions: Otomatik düzenleme modunda açılacak uzantılar
-      auto_follow_on_file_load: Dosya yüklemesinde ilerlemeyi otomatik takip et
-      auto_load_on_print_start: Baskı başlangıcında dosyayı otomatik yükle
-      auto_load_mobile_on_print_start: Mobil cihazlarda baskı başlangıcında dosyayı
-        otomatik yükle
       axes: Eksenler
       camera_flip_x: Yatayda çevir
       camera_flip_y: Dikeyde çevir
@@ -606,46 +440,15 @@ app:
       camera_url_stream: Kamera URL Akış
       card: Kart
       collector: Toplayıcı
-      confirm_on_estop: Acil durdurma için onay iste
-      confirm_on_power_device_change: Cihaz Güç değişiklikleri için onay iste
-      confirm_on_save_config_and_restart: Kaydet ve yeniden başlatmadan önce Bekleyen
-        Yapılandırma Değişikliklerini İncele
-      confirm_dirty_editor_close: Kaydedilmemiş değişikliklerle editörü kapatırken
-        onay iste
-      contains: İçerir
-      dark_mode: Koyu mod
       dashed: Kesikli
-      default_extrude_length: Varsayılan ekstrüde uzunluğu
-      default_extrude_speed: Varsayılan ekstrüde hızı
-      default_min_layer_height: Varsayılan minimum katman yüksekliği
-      default_toolhead_move_length: Varsayılan extruder hareket uzunluğu
-      default_toolhead_xy_speed: Varsayılan extruder XY hızı
-      default_toolhead_z_speed: Varsayılan extruder Z hızı
       dotted: Noktalı
-      draw_background: Arkaplanı Çiz
-      draw_origin: Kökeni çiz
       enable: Etkinleştir
-      enable_diagnostics: Tanıları etkinleştir
-      enable_notifications: Bildirimleri etkinleştir
-      enable_xy_homing: XY Homing'i etkinleştir
-      expression: İfade
-      extrusion_line_width: Ekstrüzyon Çizgi Genişliği
-      flip_horizontal: Yatay Çevir
-      flip_vertical: Dikey Çevir
       fill_color: Dolgu rengi
       fill_opacity: Dolgu saydamlığı
-      filter: Filtre | Filtreler
       fps_target: FPS Hedefi
       fps_idle_target: Odaklanmadayken FPS Hedefi
       height: Yükseklik
-      hide_single_part_bounding_box: Tek bir parça basıldığında parça sınırlayıcı
-        kutusunu gizle
-      gcode_coords: GCode Koordinatlarını Kullan
       icon: Simge
-      invert_x_control: X Eksenini Ters Çevir
-      invert_y_control: Y Eksenini Ters Çevir
-      invert_z_control: Z Eksenini Ters Çevir
-      language: Dil Seçimi
       last_result: Sonuç
       left_y: Sol Y-Ekseni
       line_color: Çizgi rengi
@@ -653,144 +456,37 @@ app:
       min: Minimum
       max: Maksimum
       metrics: Metrikler
-      move_line_width: Hareket Çizgi Genişliği
       name: İsim
       never: Asla
       none: Yok
       optional: İsteğe Bağlı
-      power_toggle_in_top_nav: Üst navigasyonda Güç düğmesi
-      primary_color: Birincil renk
-      print_eta_calculation: Baskı ETA hesaplama
-      print_in_progress_layout: Devam eden baskı düzeni
-      print_progress_calculation: Baskı İlerleme hesaplama
-      printer_name: Yazıcı Adı
       reset: Ayarları Sıfırla
-      retraction_icon_size: Geri Çekme Simge Boyutu
       right_y: Sağ Y-Ekseni
-      save_and_restore_view_state: Görünüm durumunu kaydet ve geri yükle
-      sections_to_ignore_pending_configuration_changes: Bekleyen Yapılandırma Değişikliklerini
-        Yoksayılacak Bölümler
-      show_animations: Animasyonları Göster
-      show_barometric_pressure: Barometrik basıncı göster
-      show_chart: Grafikleri Göster
-      show_code_lens: Kod değişim günlüğünü Göster
-      show_gas_resistance: Gaz direncini göster
       show_legend: Açıklamaları Göster
-      show_logo_on_background: Arka planda logo göster
-      show_rate_of_change: Sıcaklık değişim hızını göster
-      show_relative_humidity: İlgili nem göster
-      show_save_config_and_restart: Üst navigasyonda Yapılandırmayı Kaydet ve Yeniden
-        Başlat düğmesini göster
-      show_upload_and_print: Üst navigasyonda Yükle ve Baskı Yap düğmesini göster
       solid: Katı
-      starts_with: İle başlar
-      theme_preset: Topluluk teması
-      thermal_preset_gcode: GCode
-      thermal_preset_name: Preset Adı
       title: Başlık
-      to_browser_local_storage: Tarayıcı yerel depolamaya
-      to_browser_session_storage: Tarayıcı oturum depolamaya
-      toolhead_control_style: Extruder control stili
-      toolhead_move_distances: Extruder hareket mesafelesi
-      toolhead_xy_move_distances: Extruder XY hareket mesafelesi
-      toolhead_z_move_distances: Extruder Z hareket mesafelesi
-      type: Tür
       unit: Birim
-      z_adjust_values: Z Ayar değerleri
-      date_format: Tarih formatı
-      time_format: Zaman formatı
-      text_sort_order: Metin sıralama düzeni
-      force_move_toggle_warning: FORCE_MOVE aktive edilirken onay gerektirir
-      show_manual_probe_dialog_automatically: Manuel probe iletişim kutusunu otomatik
-        olarak göster
-      show_bed_screws_adjust_dialog_automatically: Yatak Vidaları Ayar iletişim kutusunu
-        otomatik olarak göster
-      show_screws_tilt_adjust_dialog_automatically: Vida Eğim Ayar iletişim kutusunu
-        otomatik olarak göster
-      keyboard_shortcuts: Klavye kısayolları
-      fluidd_settings_in_moonraker_db: Moonraker veritabanındaki Fluidd ayarları
-    timer_options:
-      duration: Süre sadece
-      filament: Filament
-      file: Dosya
-      slicer: Dilimleyici
-      slicer_m73: Dilimleyici (M73)
-      relative_file_position: Bağıl dosya konumu
-      absolute_file_position: Mutlak dosya konumu
     title:
       authentication: Kimlik Doğrulama
-      console: Konsol
       camera: Kamera | Kameralar
-      file_browser: Dosya Tarayıcı
-      file_editor: Dosya Düzenleyici
       gcode_preview: Gcode Önizleme
-      general: Genel
-      macros: Makrolar
-      theme: Tema
-      thermal_presets: Termal Ön Ayarlar
-      tool: Araç
-    tooltip:
-      average_calculation: Birden fazla seçenek seçilirse, ortalama hesaplanır
-      diagnostics_performance: '[BETA] Tanısal bilgi kaydı performansı etkileyebilir'
-      gcode_coords: Gösterge tablosunda extruder konumu yerine GCode konumunu kullanın
-      show_manual_probe_dialog_automatically: Probe aracı Elle çalıştırılırsa yardımcı
-        iletişim kutusu otomatik olarak gösterilir
-      show_bed_screws_adjust_dialog_automatically: BED_SCREWS_ADJUST aracı çalıştırılırsa
-        yardımcı iletişim kutusu otomatik olarak gösterilir
-      show_screws_tilt_adjust_dialog_automatically: SCREWS_TILT_CALCULATE aracı çalıştırılırsa
-        yardımcı iletişim kutusu otomatik olarak gösterilir
-      theme_disclaimer: >-
-        Bu temalar, ilgili sahiplerin fikri mülkiyetinde olan marka adlarını ve logolarını
-        içerir.<br>
-        Bu isimlerin ve logoların dahil edilmesi markalardan izin alınarak gerçekleştirilmiştir.<br>
-        Ancak, lütfen bu temaların ilgili markalar tarafından resmi olarak bakımının
-        yapılmadığını unutmayın.<br>
-        Temalarla ilgili herhangi bir sorun veya soruşturma, Fluidd ekibine yönlendirilmelidir.<br>
-        Marka adlarının ve logolarının kullanımı sadece dekoratif ve estetik amaçlarla
-        yapılmış olup, markalarla resmi bir ilişki veya onay ima edilmez.
-      keyboard_shortcuts: Kullanılabilir klavye kısayollarını görüntülemek için "?"
-        tuşuna basın
-  socket:
-    msg:
-      connecting: Moonraker'a bağlanılıyor...
-      no_connection: Moonraker bağlantısı yok. Lütfen moonraker durumunu kontrol edin
-        ve/veya yenileyin.
   system_info:
     label:
-      awake_time: Uyanık Süre
-      capacity: Kapasite
       constants: Sabitler
       cpu_desc: CPU Tanımı
       devices: Cihazlar
       distribution_codename: Kod Adı
       distribution_like: Dağıtım Türü
       distribution_name: Dağıtım Adı
-      frequency: Frekans
       hardware_desc: Donanım Tanımı
       hostname: Ana Bilgisayar Adı
-      klipper_load: Klipper Yükü
-      load: Yük
-      manufactured: Üretim Tarihi
-      manufacturer: Üretici
-      memory_used: Kullanılan Bellek
-      mcu_awake: '{mcu} Uyanık Süre'
-      mcu_bandwidth: '{mcu} Bant Genişliği'
       mcu_information: '{mcu} Bilgileri'
-      mcu_load: '{mcu} Yükü'
-      micro_controller: Mikrodenetleyici
       model: CPU Modeli
-      moonraker_load: Moonraker Yükü
       last_stats: Son İstatistikler
       network: Ağ
       processor_desc: İşlemci Tanımı
-      product_name: Ürün Adı
-      serial_number: Seri Numarası
-      system_load: Sistem Yükü
-      system_memory: Sistem Belleği
-      system_utilization: Sistem Kullanımı
       total_memory: Toplam Bellek
       operating_system: İşletim Sistemi
-      version: Sürüm
       virtualization: Sanallaştırma
     msg:
       canbus_warning: >-
@@ -808,7 +504,6 @@ app:
       home_all: Tümü
     title:
       bed_screws_adjust: Yatak Vida Ayarı
-      manual_probe: Manuel Probe
       screws_tilt_adjust: Vida Eğim Ayarı
     tooltip:
       absolute_positioning: Mutlak Konumlama
@@ -843,20 +538,9 @@ app:
         edilmektedir
   version:
     btn:
-      check_for_updates: Güncellemeleri Kontrol Et
       finish: Bitir
-      update: Güncelle
-      update_all: Tümünü Güncelle
       view_versions: Sürümleri Görüntüle
     label:
-      commit_history: Taahhüt Geçmişi
-      commits_on: taahhütler üzerinde
-      committed: Taahhüt
-      dirty: KİRİK
-      invalid: GEÇERSİZ
-      os_packages: İşletim Sistemi Paketleri
-      package_list: Paket Listesi
-      up_to_date: GÜNCEL
       updates_available: Güncellemeler mevcut
       old_component_version: >-
         Tüm özellikleri desteklemeyen eski bir %{name} sürümünü kullanıyorsunuz.<br>%{name}'yi
@@ -864,49 +548,20 @@ app:
     status:
       finished: Güncellemeler tamamlandı
       updating: Güncelleniyor...
-    title: Yazılım Güncellemeleri
-    tooltip:
-      commit_history: Taahhüt geçmişi
-      dirty: master'dan ayrık, master değil veya geçersiz kökeni gösterir
-      invalid: havuzdaki yerel değişiklikleri gösterir
-      packages: Paketler
-      release_notes: Sürüm notları
   timelapse:
     btn:
       render: Oluştur
-      save_frames: Kareleri Kaydet
     error:
       newframe: Timelapse karesi alınırken hata oluştu
     label:
-      frames: '%{frames} kare | %{frames} kareler'
       length: 'Tahmini uzunluk: %{length}'
       frame: Kare | Kareler
     title:
-      timelapse_settings: Timelapse Ayarları
-      timelapse_status: Timelapse Durumu
       render_settings: Render Ayarları
     setting:
-      enable: Etkin
-      auto_render: Otomatik Oluştur
       crf: Sabit Oran Faktörü
       duplicatelastframe: Son kareleri çoğalt
-      fw_retract: Firmware Geri Çekme Kullan
-      gcode_verbose: Detaylı Gcode
-      mode: Mod
-      mode_layermacro: Katman Makrosu
-      mode_hyperlapse: Hyperlapse
-      hyperlapse_cycle: Hyperlapse Döngüsü
       output_framerate: Çıkış Kare Hızı
-      park_retract_distance: Park Geri Çekme Mesafesi
-      park_retract_speed: Park Geri Çekme Hızı
-      park_extrude_distance: Park Ekstrüzyon Mesafesi
-      park_extrude_speed: Park Ekstrüzyon Hızı
-      parkhead: Kafa Parkı
-      park_time: Park Süresi
-      park_travel_speed: Park Seyahat Hızı
-      park_custom_pos_x: Park Pozisyonu X
-      park_custom_pos_y: Park Pozisyonu Y
-      park_custom_pos_dz: Park Pozisyonu Z-Sıçrama
       parkpos:
         label: Park Pozisyonu
         custom: Özel
@@ -919,7 +574,6 @@ app:
         y_only: Sadece Y'yi Taşı
       previewimage: Küçük Resim Oluştur
       saveframes: Kareleri Kaydet
-      stream_delay_compensation: Gecikme Telafisi
       targetlength: Hedef Uzunluk
       variable_fps: Değişken FPS
       variable_fps_min: Minimum Kare Hızı
@@ -995,20 +649,3 @@ app:
       warn_on_filament_type_mismatch: Makaranın filament tipi ile slicer'da seçilen
         filament tipi eşleşmediğinde bir uyarı göster
       remaining_filament_unit: Kalan filamenti şu şekilde göster
-  sensors:
-    title:
-      sensors: Sensörler
-
-  keyboard_shortcuts:
-    label:
-      open_keyboard_shortcut_help: Klavye kısayolları yardımını aç
-      pause: Araver
-      printing: Yazdırılıyor
-      cancel: İptal et
-      emergency_stop: Acil Stop
-      actions: Eylemler
-      tool: Araç
-      home_all: Eksenleri sıfırla
-      navigation: Yönlendirme
-    title:
-      keyboard_shortcuts: Klavye Kısayolları
