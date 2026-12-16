@@ -110,13 +110,25 @@ test('after a reconnect the hello and port handshake runs again', async ({ page,
 // KAN-6062: Control served by the printer asks its OWN origin for the screen first (whether that is the IP, muon3d.local
 // or the secure name), and frames what it got from memory: nothing is framed from another origin.
 test('Control served by the printer asks its own origin for the screen first', async ({ page, open }) => {
-  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   const asked: string[] = []
   await page.route('**/panel/index.html', route => {
     asked.push(route.request().url())
     return route.fulfill({ status: 200, contentType: 'text/html', headers: { 'access-control-allow-origin': '*' }, body: STUB })
   })
-  await open('/')
+  // Withhold the live scene until the first usable frame, even on a fast machine.
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/m1/M1Live.vue*', async route => {
+    await held
+    await route.continue()
+  })
+  try {
+    await open('/')
+    await expect(page.getByTestId('overview-stage').locator('.printer-stage img')).toBeVisible()
+  } finally {
+    release()
+  }
   await expect(page.getByTestId('m1-live')).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
   await openScreen(page)
   await expect(page.getByTestId('m1-screen-frame')).toBeAttached()
@@ -125,4 +137,11 @@ test('Control served by the printer asks its own origin for the screen first', a
   expect(asked.every(u => !u.includes('muonlan.net'))).toBe(true)
   await expect(page.getByTestId('m1-screen-frame')).toHaveAttribute('sandbox', 'allow-scripts')
   await expect(page.getByTestId('m1-screen-frame')).not.toHaveAttribute('src', /.+/)
+  const frame = await page.getByTestId('m1-screen-frame').elementHandle()
+  printer.report({ extruder: { temperature: 40, target: 200 }, idle_timeout: { state: 'Printing' } })
+  await expect(page.locator('[data-tile="hotend"]')).toHaveClass(/ht--heating/)
+  expect(await frame!.evaluate(el => el.isConnected)).toBe(true)
+  await page.getByTestId('m1-screen-done').click()
+  await expect(page.getByTestId('m1-screen')).toHaveCount(0)
+  await expect(page.getByTestId('m1-parts')).toHaveAttribute('data-selected', '')
 })

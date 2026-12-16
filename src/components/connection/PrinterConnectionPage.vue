@@ -11,7 +11,7 @@
         Settings
       </router-link>
       ›
-      <router-link :to="settingsTo">
+      <router-link to="/">
         Printers
       </router-link>
       › {{ name }} ›

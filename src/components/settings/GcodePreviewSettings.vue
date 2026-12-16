@@ -479,7 +479,7 @@ export default class GcodePreviewSettings extends Vue {
   }
 
   get camerasTo (): string {
-    return `${scopedPath('/settings', activeSlug())}#camera`
+    return `${scopedPath('/camera', activeSlug())}?manage=1`
   }
 
   get overviewCameraToggle (): boolean {
