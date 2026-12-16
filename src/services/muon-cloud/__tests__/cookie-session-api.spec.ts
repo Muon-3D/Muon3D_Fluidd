@@ -306,7 +306,7 @@ describe('a cookie the console refuses straight after issuing it', () => {
 
   it('a success resets the wait', async () => {
     signedInCookiePage()
-    let now = 1_000_000
+    const now = 1_000_000
     vi.spyOn(Date, 'now').mockImplementation(() => now)
     let printers = 0
     const { paths } = routes({
