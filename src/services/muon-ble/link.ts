@@ -261,11 +261,13 @@ export async function openBleLink (
     // A call, not an inline test: the connection can end at any await.
     const wentDown = () => dropped || gatt.connected === false
     device.addEventListener('gattserverdisconnected', onDrop)
+    let phase: 'gatt' | 'discovery' = 'gatt'
     let txChar: GattCharacteristic | null = null
     try {
       timing?.begin()
       const server = await gatt.connect()
       timing?.end('gatt')
+      phase = 'discovery'
       if (wentDown()) throw new GattDropped()
       const service = await server.getPrimaryService(MUON_BLE_SERVICE)
       // One at a time: some platforms refuse concurrent GATT operations.
@@ -279,13 +281,13 @@ export async function openBleLink (
       txChar.addEventListener('characteristicvaluechanged', onNotification)
       if (typeof txChar.startNotifications === 'function') await txChar.startNotifications()
       if (wentDown()) throw new GattDropped()
-      timing?.end('discovery')
       return { info: decoded, rx: rxChar, tx: txChar }
     } catch (error) {
       txChar?.removeEventListener('characteristicvaluechanged', onNotification)
       early.splice(0)
       throw error
     } finally {
+      timing?.end(phase)
       device.removeEventListener('gattserverdisconnected', onDrop)
     }
   }

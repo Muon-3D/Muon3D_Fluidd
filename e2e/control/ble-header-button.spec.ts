@@ -98,3 +98,25 @@ test('a failed Connect retries the connection and announces progress', async ({ 
   await page.getByTestId('nearby-retry').click()
   await expect(page).toHaveURL(/\/alder-/)
 })
+
+test('Connect on a found printer survives a matching setup advertisement during GATT connect', async ({ page }) => {
+  await useNearbyPrinters(page, OPEN_PRINTER)
+  await page.goto('/')
+  await ready(page)
+  await setPairingGate(page, true)
+  await page.getByRole('button', { name: 'Look nearby' }).click()
+  const connect = page.getByTestId('found-set-up')
+  await expect(connect).toHaveText('Connect over Bluetooth')
+  await page.evaluate(async () => {
+    const [device] = await (navigator as any).bluetooth.getDevices()
+    const original = device.gatt.connect
+    device.gatt.connect = async () => {
+      device.gatt.connect = original
+      ;(window as any).__e2ePair.advertiseOnce()
+      return original()
+    }
+  })
+  await connect.click()
+  await expect(page).toHaveURL(/\/alder-/)
+  expect(await pairEvents(page)).toContain(`connect ${OPEN_PRINTER.advertised}`)
+})

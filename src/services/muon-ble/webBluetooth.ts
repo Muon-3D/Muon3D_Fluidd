@@ -241,7 +241,6 @@ async function readInfoOnce (device: BleDevice, timing?: ConnectTiming): Promise
     const characteristic = await service.getCharacteristic(MUON_BLE_INFO)
     if (expired) throw new InfoTimeout()
     const value = await characteristic.readValue()
-    timing?.end('discovery')
     const info = decodeInfo(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
     if (!info) throw new Error('The printer answered with an INFO value this page does not understand.')
     return info
@@ -259,6 +258,8 @@ async function readInfoOnce (device: BleDevice, timing?: ConnectTiming): Promise
     ])
   } finally {
     clearTimeout(timer)
+    // Finish the attempt before any retry delay, including a dropped connection.
+    timing?.end(connected ? 'discovery' : 'gatt')
     if (connected || expired) gatt.disconnect()
   }
 }

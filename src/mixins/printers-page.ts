@@ -135,7 +135,8 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
   }
 
   onFoundAction (e: DirectoryEntry, id: string) {
-    if (id === 'set-up' || id === 'nearby-info') return this.openFoundEntry(e)
+    if (id === 'set-up') return this.openFoundEntry(e, e.row?.checkFirst)
+    if (id === 'nearby-info') return this.openFoundEntry(e)
     return this.onAction(e, id)
   }
 

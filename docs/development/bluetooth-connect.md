@@ -22,12 +22,12 @@ has no sample. Only completed connections enter the rolling ten-sample table.
 | Phase | What the timer covers |
 | --- | --- |
 | chooser | Browser request through selection, including human response time |
-| gatt | Successful GATT connects for INFO, setup probe and live link |
+| gatt | GATT attempts for INFO, setup probe and live link |
 | discovery | Service and characteristic lookup, INFO read and notification setup |
 | handshake | Link handshake through authenticated dial, including an intervening setup check |
 | firstStatus | Authenticated dial to the initial Bluetooth object subscription response |
 
-Repeated stages accumulate within a connection. These are phase measurements.
+Repeated stages accumulate within a connection, including failed attempts. These are phase measurements.
 They exclude time between stages such as retry delays and loading the endpoint.
 Compare phases before proposing changes. A slow chooser warrants a separate
 run using an already permitted device. For slow GATT or discovery, compare

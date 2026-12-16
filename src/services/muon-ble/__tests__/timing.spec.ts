@@ -61,3 +61,44 @@ it('releases a hung INFO read without retrying or continuing a stale connection'
   await vi.runAllTimersAsync()
   expect(calls).toEqual(['disconnect'])
 })
+
+it.each(['chooser', 'link'])('counts failed GATT and discovery attempts on the %s path without retry pauses', async path => {
+  vi.useFakeTimers()
+  vi.spyOn(performance, 'now').mockImplementation(() => Date.now())
+  sessionStorage.setItem('muon.ble.timing', '1')
+  const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+  vi.spyOn(console, 'table').mockImplementation(() => {})
+  const { device } = fakePrinter()
+  fakeBluetooth({ chosen: device })
+  const { connect, getPrimaryService } = device.gatt
+  let attempts = 0
+  device.gatt.connect = async () => {
+    if (++attempts === 1) {
+      vi.advanceTimersByTime(9500)
+      throw new DOMException('Disconnected', 'NetworkError')
+    }
+    vi.advanceTimersByTime(30)
+    return connect()
+  }
+  device.gatt.getPrimaryService = async (uuid: string) => {
+    if (attempts === 2) {
+      vi.advanceTimersByTime(400)
+      throw new DOMException('Disconnected', 'NetworkError')
+    }
+    vi.advanceTimersByTime(20)
+    return getPrimaryService(uuid)
+  }
+  if (path === 'chooser') {
+    const pick = choosePrinter()
+    await vi.advanceTimersByTimeAsync(2000)
+    await pick
+    Object.assign(device.gatt, { connect, getPrimaryService })
+  }
+  const opening = openBleLink(fakeEndpoint().endpoint, device)
+  await vi.advanceTimersByTimeAsync(3000)
+  const link = await opening
+  ConnectTiming.authenticated(link, EID)
+  ConnectTiming.firstStatus(EID, true)
+  expect(info).toHaveBeenCalledWith('BLE connect (ms)', expect.objectContaining({ gatt: 9560, discovery: 420 }))
+  await link.disconnect()
+})
