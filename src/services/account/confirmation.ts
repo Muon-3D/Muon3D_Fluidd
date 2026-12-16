@@ -1,13 +1,13 @@
 import { accountRequest, AccountError } from './client'
-import { storedToken } from '@/services/muon-cloud/api'
+import { sessionStamp } from '@/services/muon-cloud/api'
 import { passkeysSupported, usePasskey } from './webauthn'
 
 /** Ordinary account confirmation on cloud #36. This never grants staff authority. */
 export async function confirmAccount (current: () => boolean = () => true): Promise<void> {
   if (!passkeysSupported()) throw new AccountError('Passkeys are not supported in this browser. Use your password instead.', 400)
-  const token = storedToken()
+  const token = sessionStamp()
   const check = () => {
-    if (!token || storedToken() !== token || !current()) throw new AccountError('The account changed. Open this action again.', 401)
+    if (!token || sessionStamp() !== token || !current()) throw new AccountError('The account changed. Open this action again.', 401)
   }
   check()
   const options = await accountRequest<{ ceremony_id: string; options: { publicKey: Record<string, any> }; expires_at: number }>('POST', '/v1/me/reauth/passkey/options', {}, { token })

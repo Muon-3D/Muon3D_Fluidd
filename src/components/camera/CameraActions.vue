@@ -29,6 +29,7 @@
       Timelapse
     </router-link>
     <v-menu
+      v-if="!isMobileViewport || canManage"
       offset-y
       left
     >

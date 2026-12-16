@@ -72,8 +72,15 @@ export function loadLayout (context: LayoutContext, serverLayouts: unknown, stor
   const server = serverLayouts && typeof serverLayouts === 'object'
     ? checked((serverLayouts as Record<string, unknown>)[serverLayoutKey(context.accountId, context.printerId)], defs)
     : null
+  if (server) {
+    // A layout fetched on this device must survive its next offline open.
+    try {
+      storage.setItem(layoutKey(context.accountId, context.printerId, context.page), JSON.stringify({ version: LAYOUT_VERSION, savedAt: server.savedAt, ...server.layout }))
+    } catch { /* storage may be unavailable */ }
+    return server.layout
+  }
   const local = fromBrowser(layoutKey(context.accountId, context.printerId, context.page), storage, defs)
-  return (server ?? local)?.layout ?? defaultLayout(defs)
+  return local?.layout ?? defaultLayout(defs)
 }
 
 /** True when this person has a layout saved before version 2 and none since: the page shows the new default and says so. */

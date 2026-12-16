@@ -221,7 +221,7 @@ export default class Control extends Mixins(BrowserMixin) {
   }
 
   get savedLayouts (): Record<string, unknown> | undefined {
-    return savedLayouts(this.$store, 'control')
+    return savedLayouts(this.$store, 'control', this.context)
   }
 
   get current (): OverviewLayout { return this.draft ?? this.layout }

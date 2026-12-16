@@ -1,7 +1,7 @@
 import { Component, Vue } from 'vue-property-decorator'
 import type { Reauth } from '@/services/account/api'
 import { AccountError } from '@/services/account/client'
-import { storedToken } from '@/services/muon-cloud/api'
+import { sessionStamp } from '@/services/muon-cloud/api'
 import { confirmAccount } from '@/services/account/confirmation'
 import { accountState, describe } from '@/services/account/state'
 
@@ -64,8 +64,8 @@ export default class AccountReauthMixin extends Vue {
    * `reauth_required` is thrown as it came.
    */
   async withReauth<T> (act: (answer: Reauth) => Promise<T>, ask: ReauthAsk = {}): Promise<T | null> {
-    const initialToken = storedToken()
-    const initialCurrent = () => this.reauthAlive && storedToken() === initialToken && !document.hidden
+    const initialToken = sessionStamp()
+    const initialCurrent = () => this.reauthAlive && sessionStamp() === initialToken && !document.hidden
     if (!initialCurrent()) return null
     try {
       const result = await act({})
@@ -76,9 +76,9 @@ export default class AccountReauthMixin extends Vue {
     if (!initialCurrent()) return null
     return new Promise<T | null>((resolve) => {
       this.reauthState = { open: true, busy: false, error: '', why: ask.why ?? '', action: ask.action ?? 'Confirm', danger: ask.danger ?? false }
-      const token = storedToken()
+      const token = sessionStamp()
       let active = true
-      const current = () => active && this.reauthAlive && storedToken() === token && !document.hidden
+      const current = () => active && this.reauthAlive && sessionStamp() === token && !document.hidden
       const finish = (result: T | null) => {
         active = false; this.reauthState.open = false
         this.reauthSubmit = null; this.reauthPasskey = null; this.reauthCancel = null

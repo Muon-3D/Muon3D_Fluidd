@@ -32,6 +32,12 @@ function mountActions (cameras: unknown[], timelapse = false, phone = false, loc
 describe('Camera header actions', () => {
   afterEach(() => { vi.restoreAllMocks() })
 
+  // From develop (#868): on a phone the ··· menu holds only the camera settings, so it hides unless this browser may manage cameras.
+  it('hides the ··· menu on a phone while locked or while access is unknown', () => {
+    expect(mountActions([{ uid: 'front' }], false, true, true).find('[data-tid="camera-more"]').exists()).toBe(false)
+    expect(mountActions([{ uid: 'front' }], false, true, false, null).find('[data-tid="camera-more"]').exists()).toBe(true)
+  })
+
   it('shows nothing when the printer has no camera', () => {
     expect(mountActions([]).find('.camera-actions').exists()).toBe(false)
   })

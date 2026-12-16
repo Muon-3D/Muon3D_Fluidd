@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
+import { stopAccess } from '@/services/recovery/viewer-stop'
 import CommandBar from '../CommandBar.vue'
 import { SocketActions } from '@/api/socketActions'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -32,6 +33,8 @@ function show () {
 
 afterEach(() => {
   vi.clearAllMocks()
+  stopAccess.viewer = false
+  stopAccess.allowed = false
   cloudState.account = null
   cloudState.activePrinterId = null
   cloudState.printers = []
@@ -79,6 +82,22 @@ describe('palette command safety', () => {
     wrapper.vm.$store.state.config.apiUrl = 'http://oak.local'
     await stale.run()
     expect(Object.values(SocketActions).every(mock => !(mock as ReturnType<typeof vi.fn>).mock.calls.length)).toBe(true)
+    wrapper.destroy()
+  })
+
+  it('rechecks viewer stop access after confirmation', async () => {
+    const wrapper = show()
+    stopAccess.viewer = true
+    stopAccess.allowed = true
+    wrapper.vm.$store.state.config.uiSettings.general.confirmOnEstop = true
+    const stop = command(wrapper, 'estop', 'ready')!
+    wrapper.vm.$confirm = vi.fn().mockImplementation(async () => {
+      stopAccess.allowed = false
+      return true
+    })
+    await stop.run()
+    expect(wrapper.vm.$confirm).toHaveBeenCalledOnce()
+    expect(SocketActions.printerEmergencyStop).not.toHaveBeenCalled()
     wrapper.destroy()
   })
 
