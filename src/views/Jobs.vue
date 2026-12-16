@@ -695,6 +695,7 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
     // The root's own listing is read too (fileFor, the move targets), so a saved subfolder still asks for it.
     if (this.dir !== this.root) SocketActions.serverFilesGetDirectory(this.root, this.root)
     this.publish()
+    jobsPage.pickUpload = this.pickUpload
     // The store's error action carries the request, so a failed listing shows here.
     if (typeof this.$store.subscribeAction !== 'function') return
     this.unsubscribe = this.$store.subscribeAction(action => {
@@ -729,6 +730,7 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
   beforeDestroy () {
     this.stopUsbWatch?.()
     this.unsubscribe?.()
+    if (jobsPage.pickUpload === this.pickUpload) jobsPage.pickUpload = null
     resetJobsPage()
     jobsPage.files = 0
     jobsPage.free = ''
@@ -1285,13 +1287,6 @@ export default class Jobs extends Mixins(JobsMixin, BrowserMixin) {
   get folderTick (): number { return jobsPage.folderTick }
 
   // -- upload ------------------------------------------------------------------
-
-  get uploadTick (): number { return jobsPage.uploadTick }
-
-  @Watch('uploadTick')
-  onUploadTick () {
-    this.pickUpload()
-  }
 
   /** The root's own list, and on the G-code root the models Slice opens (KAN-2191). */
   get gcodeAccept (): string {

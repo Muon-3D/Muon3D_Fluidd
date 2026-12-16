@@ -171,13 +171,14 @@ describe('Jobs, one list', () => {
     expect(empty.find('[data-tid="jobs-empty-upload"]').exists()).toBe(true)
   })
 
-  it('opens the file picker when the header asks for an upload', async () => {
+  it('opens the file picker when the header asks for an upload', () => {
     const w = mountJobs()
     const click = vi.fn()
     ;(w.vm.$refs.upload as HTMLInputElement).click = click
-    jobsPage.uploadTick++
-    await w.vm.$nextTick()
-    expect(click).toHaveBeenCalled()
+    jobsPage.pickUpload?.()
+    expect(click).toHaveBeenCalledTimes(1)
+    w.destroy()
+    expect(jobsPage.pickUpload).toBeNull()
   })
 
   it('deletes only after the confirm, and never the file that is printing', async () => {
