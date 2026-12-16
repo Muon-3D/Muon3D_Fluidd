@@ -1060,7 +1060,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
   dialogError = ''
   form = { email: '', role: 'viewer', until: '' }
   inviteMode: 'email' | 'link' = 'email'
-  linkForm: { lifetime: '1h' | '1d' | '7d' | 'none', maxUses: 1 | 5 | 25 | null, role: string, approveEach: boolean } = { lifetime: '1d', maxUses: null, role: 'viewer', approveEach: false }
+  linkForm: { lifetime: '1h' | '1d' | '7d' | 'none', maxUses: 1 | 5 | 25 | null, role: string, approveEach: boolean } = { lifetime: '7d', maxUses: 1, role: 'viewer', approveEach: false }
   madeLink: InviteLink | null = null
   readonly LINK_LASTS = [
     { value: '1h', label: '1 hour' }, { value: '1d', label: '1 day' }, { value: '7d', label: '7 days' }, { value: 'none', label: 'Until I end it' }
@@ -1387,10 +1387,18 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
 
   /** Nothing changes on screen until the printer says so; a refusal shows its words. */
   async saveAcceptRequests (value: boolean) {
+    const key = this.printerKey
+    const seq = this.readSeq
+    const current = () => seq === this.readSeq && key === this.printerKey
     await this.run(async () => {
-      this.acceptRequests = await this.newDevices.set(value)
+      try {
+        const held = await this.newDevices.set(value)
+        if (current()) this.acceptRequests = held
+      } catch (error) {
+        if (current()) throw error
+      }
     })
-    this.renderKey++
+    if (current()) this.renderKey++
   }
 
   /** The console's people, invites, links and requests for this printer: its owner's only. */
@@ -1457,7 +1465,7 @@ export default class PeopleAccessSettings extends Mixins(MuonGatesMixin) {
   openInvite () {
     this.form = { email: '', role: 'viewer', until: '' }
     this.inviteMode = 'email'
-    this.linkForm = { lifetime: '1d', maxUses: null, role: 'viewer', approveEach: false }
+    this.linkForm = { lifetime: '7d', maxUses: 1, role: 'viewer', approveEach: false }
     this.madeLink = null
     this.dialogError = ''
     this.dialog = 'invite'

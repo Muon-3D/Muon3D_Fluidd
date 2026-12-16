@@ -461,7 +461,7 @@ function sharedRead<T> () {
   }
 }
 
-const readPower = sharedRead<{ data: { state: string, user_disconnected?: boolean } }>()
+const readPower = sharedRead<boolean | null>()
 const readScan = sharedRead<{ data: DeviceWifi[] }>()
 
 const { onHotspot } = useHotspotCheck()
@@ -628,6 +628,12 @@ export default class WifiManagerCard extends Vue {
   wifiError = ''
   private revision = 0
 
+  private async readDevicePower () {
+    const { data } = await this.aux(() => this.auxApi.wifi.wifiStatusWifiDeviceStatusGet({ timeout: 10000 }))
+    if (typeof data?.state !== 'string') return null
+    return data.state === 'connected' || !data.user_disconnected
+  }
+
   // Read once on entry. A printer without device status still supports scans.
   async openDevice () {
     const revision = ++this.revision
@@ -644,10 +650,9 @@ export default class WifiManagerCard extends Vue {
       return
     }
     try {
-      const { data } = await readPower(this.nmcliPrinter, this.ownerForPrinter(), () =>
-        this.aux(() => this.auxApi.wifi.wifiStatusWifiDeviceStatusGet({ timeout: 10000 })))
+      const power = await readPower(this.nmcliPrinter, this.ownerForPrinter(), () => this.readDevicePower())
       if (revision !== this.revision) return
-      if (typeof data?.state === 'string') this.powered = data.state === 'connected' || !data.user_disconnected
+      this.powered = power
     } catch {
       if (revision !== this.revision) return
     }
@@ -674,6 +679,14 @@ export default class WifiManagerCard extends Vue {
         ? this.auxApi.wifi.wifiDeviceUpWifiDeviceUpPost(options)
         : this.auxApi.wifi.wifiDeviceDownWifiDeviceDownPost(options))
       if (revision !== this.revision) return
+      // Bypass shared entry reads: confirmation must start after the command.
+      const actual = await this.readDevicePower()
+      if (revision !== this.revision) return
+      if (actual !== next) {
+        this.powered = !next
+        this.wifiError = 'The printer did not confirm the Wi-Fi change. Try again.'
+        return
+      }
       this.refresh()
       if (!next && !this.remote) setWifiCurrent('')
     } catch (error) {

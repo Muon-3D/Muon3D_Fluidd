@@ -103,6 +103,7 @@ describe('WifiManagerCard under network protection (SEC-8)', () => {
 
   it('skips scans while off, searches on power-up and rolls back a refused toggle', async () => {
     deviceStatus.mockResolvedValueOnce({ data: { state: 'disconnected', user_disconnected: true } })
+    deviceStatus.mockResolvedValueOnce({ data: { state: 'connected' } })
     deviceUp.mockResolvedValueOnce({ data: { status: 'up' } })
     deviceDown.mockRejectedValueOnce(new Error('offline'))
     const wrapper = shallowMount(WifiManagerCard, { mocks: mocks() })

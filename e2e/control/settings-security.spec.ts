@@ -208,41 +208,43 @@ test('a refusal shows the printer\'s own words (detail.message) and keeps the va
   await expect(page.getByTestId('security-save-note')).toContainText(message)
 })
 
-test('a remote Save waits for confirmation and redeems the same change before saying Saved', async ({ page, open }) => {
-  const { state } = await printerWith(page, { claimed: true })
-  const instruction = 'Press the knob to confirm this change.'
-  const challengeId = 'security-save-challenge'
-  const change = { kind: 'knob', id: 'plate_clear', value: 'owner' }
-  const requests: unknown[] = []
-  let confirmed = false
-  await page.route('**/server/aux/permissions/apply', route => {
-    requests.push(route.request().postDataJSON())
-    if (requests.length === 1) {
-      const expiresAt = new Date(Date.now() + 120000).toISOString()
-      return route.fulfill({ status: 202, json: { consent_required: true, challenge_id: challengeId, expires_at: expiresAt, instruction } })
-    }
-    if (requests.length === 2 || !confirmed) {
-      return route.fulfill({ status: 409, json: { detail: { code: 'confirmation_pending' } } })
-    }
-    state.knobs.find((knob: { id: string }) => knob.id === change.id).value = change.value
-    return route.fulfill({ status: 200, json: { applied: true } })
-  })
+for (const claimed of [true, false]) {
+  test(`a ${claimed ? 'claimed' : 'gated Open'} printer waits for confirmation and redeems the same change before saying Saved`, async ({ page, open }) => {
+    const { state } = await printerWith(page, { claimed })
+    const instruction = 'Press the knob to confirm this change.'
+    const challengeId = 'security-save-challenge'
+    const change = { kind: 'knob', id: 'plate_clear', value: 'owner' }
+    const requests: unknown[] = []
+    let confirmed = false
+    await page.route('**/server/aux/permissions/apply', route => {
+      requests.push(route.request().postDataJSON())
+      if (requests.length === 1) {
+        const expiresAt = new Date(Date.now() + 120000).toISOString()
+        return route.fulfill({ status: 202, json: { consent_required: true, challenge_id: challengeId, expires_at: expiresAt, instruction } })
+      }
+      if (requests.length === 2 || !confirmed) {
+        return route.fulfill({ status: 409, json: { detail: { code: 'confirmation_pending' } } })
+      }
+      state.knobs.find((knob: { id: string }) => knob.id === change.id).value = change.value
+      return route.fulfill({ status: 200, json: { applied: true } })
+    })
 
-  await open('/settings#security')
-  const select = row(page, change.id).getByRole('combobox')
-  await select.selectOption(change.value)
-  await page.getByTestId('security-save').click()
-  await expect(page.getByTestId('security-confirming')).toContainText(instruction)
-  await expect(page.getByTestId('security-stop-waiting')).toBeVisible()
-  await expect(page.getByTestId('security-save-note')).toHaveCount(0)
-  confirmed = true
-  await expect(page.getByTestId('security-save-note')).toHaveText('Saved.', { timeout: 10000 })
-  expect(requests[0]).toEqual({ changes: [change] })
-  expect(requests.length).toBeGreaterThanOrEqual(3)
-  for (const request of requests.slice(1)) expect(request).toEqual({ changes: [change], challenge_id: challengeId })
-  await expect(page.getByTestId('security-save-bar')).toHaveCount(0)
-  await expect(select).toHaveValue(change.value)
-})
+    await open('/settings#security')
+    const select = row(page, change.id).getByRole('combobox')
+    await select.selectOption(change.value)
+    await page.getByTestId('security-save').click()
+    await expect(page.getByTestId('security-confirming')).toContainText(instruction)
+    await expect(page.getByTestId('security-stop-waiting')).toBeVisible()
+    await expect(page.getByTestId('security-save-note')).toHaveCount(0)
+    confirmed = true
+    await expect(page.getByTestId('security-save-note')).toHaveText('Saved.', { timeout: 10000 })
+    expect(requests[0]).toEqual({ changes: [change] })
+    expect(requests.length).toBeGreaterThanOrEqual(3)
+    for (const request of requests.slice(1)) expect(request).toEqual({ changes: [change], challenge_id: challengeId })
+    await expect(page.getByTestId('security-save-bar')).toHaveCount(0)
+    await expect(select).toHaveValue(change.value)
+  })
+}
 
 test('a refusal on the printer shows its message and keeps the edit staged', async ({ page, open }) => {
   await printerWith(page, { claimed: true })
@@ -297,4 +299,63 @@ test('a printer that is not a Muon has no Security section', async ({ page, open
   await expect(page.getByRole('link', { name: /^Security/ })).toHaveCount(0)
   await open('/settings#security')
   await expect(page.getByTestId('security-settings')).toHaveCount(0)
+})
+
+for (const status of [429, 409]) {
+  test(`Security keeps the edit after ${status} ${status === 429 ? 'busy' : 'confirmation mismatch'}`, async ({ page, open }) => {
+    await printerWith(page)
+    const mismatch = 'This confirmation was for a different change.'
+    const busy = "Another confirmation is already waiting on the printer's screen. Answer it there, then Save again."
+    const requests: unknown[] = []
+    await page.route('**/server/aux/permissions/apply', route => {
+      const body = route.request().postDataJSON()
+      requests.push(body)
+      if (status === 429) return route.fulfill({ status, json: { detail: { code: 'confirmations_waiting' } } })
+      if (!body.challenge_id) return route.fulfill({ status: 202, json: { consent_required: true, challenge_id: 'first' } })
+      return route.fulfill({ status, json: { detail: { code: 'confirmation_mismatch', message: mismatch } } })
+    })
+    await open('/settings#security')
+    const select = row(page, 'plate_clear').getByRole('combobox')
+    await select.selectOption('owner')
+    await page.getByTestId('security-save').click()
+    await expect(page.getByTestId('security-save-note')).toHaveText(status === 429 ? busy : mismatch)
+    await expect(page.getByTestId('security-confirming')).toHaveCount(0)
+    await expect(page.getByTestId('security-save-count')).toContainText('1 change not saved')
+    await expect(page.getByTestId('security-save')).toBeEnabled()
+    await expect(select).toHaveValue('owner')
+    expect(requests).toHaveLength(status === 429 ? 1 : 2)
+  })
+}
+
+test('switching printers drops an outstanding Security answer and keeps the new edits', async ({ page, open }) => {
+  const { state } = await printerWith(page)
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/server/aux/permissions/apply', async route => {
+    if (!route.request().postDataJSON().challenge_id) {
+      return route.fulfill({ status: 202, json: { consent_required: true, challenge_id: 'printer-a' } })
+    }
+    await pending
+    await route.fulfill({ json: { applied: true } })
+  })
+  await open('/settings#security')
+  const select = row(page, 'plate_clear').getByRole('combobox')
+  await select.selectOption('owner')
+  const redeem = page.waitForRequest(r => r.url().endsWith('/permissions/apply') && r.postDataJSON()?.challenge_id === 'printer-a')
+  await page.getByTestId('security-save').click()
+  await expect(page.getByTestId('security-confirming')).toBeVisible()
+  const request = await redeem
+  state.knobs.find((k: { id: string }) => k.id === 'plate_clear').value = 'owner_at_printer'
+  await page.evaluate(async () => {
+    const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
+    cloudState.activePrinterId = 'printer-b'
+  })
+  await expect(select).toHaveValue('owner_at_printer')
+  await expect(page.getByTestId('security-confirming')).toHaveCount(0)
+  await select.selectOption('owner_and_shared')
+  release()
+  await (await request.response())!.finished()
+  await expect(page.getByTestId('security-save-count')).toContainText('1 change not saved')
+  await expect(select).toHaveValue('owner_and_shared')
+  await expect(page.getByTestId('security-save-note')).toHaveCount(0)
 })
