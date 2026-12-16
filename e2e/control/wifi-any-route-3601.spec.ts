@@ -121,9 +121,10 @@ for (const route of ['ble', 'cloud'] as const) {
     expect(before).toBeGreaterThanOrEqual(1)
     await page.waitForTimeout(12_000)
     expect(await scans(page)).toBe(before)
-    // The Scan button still scans.
+    // Search again bypasses the printer cache.
     await page.getByTestId('wifi-refresh').click()
     await expect.poll(() => scans(page)).toBe(before + 1)
+    expect((await networkCalls(page)).calls).toContain('GET /wifi/scan?force=true')
   })
 }
 

@@ -53,6 +53,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import Vue from 'vue'
 import { Component, Mixins } from 'vue-property-decorator'
 import PrinterEntriesMixin, { routeButtonsOf } from '@/mixins/printer-entries'
@@ -66,7 +67,7 @@ const WORDS: Record<Route, string> = { lan: 'locally', cloud: 'over Muon3D', ble
 const SWITCH: Record<Route, string> = { lan: 'Switching to local…', cloud: 'Switching to Muon3D…', ble: 'Switching to Bluetooth…' }
 
 // Kept outside the component: a route change can reload the printer's page and mount this again.
-const shared = Vue.observable({ switchingTo: null as Route | null, failed: null as string | null })
+const shared = Vue.observable({ generation: 0, switchingTo: null as Route | null, failed: null as string | null })
 
 /**
  * Very small route buttons at the top of the Wi-Fi and network page (KAN-5973, I-585): one per route that is
@@ -85,21 +86,29 @@ export default class RouteButtons extends Mixins(PrinterEntriesMixin) {
     return this.entry ? routeButtonsOf(this.entry) : []
   }
 
+  get forPrinter () {
+    const { generation } = settingsPrinter(this.$store)
+    return generation === shared.generation
+  }
+
   get switchingTo (): Route | null {
-    return shared.switchingTo
+    return this.forPrinter ? shared.switchingTo : null
   }
 
   get switchingLine (): string {
-    return shared.switchingTo ? SWITCH[shared.switchingTo] : ''
+    return this.switchingTo ? SWITCH[this.switchingTo] : ''
   }
 
   get failedLine (): string | null {
-    return shared.failed
+    return this.forPrinter ? shared.failed : null
   }
 
   async pick (b: RouteButton) {
     const e = this.entry
-    if (!e || shared.switchingTo) return
+    if (!e || this.switchingTo) return
+    const { generation, current } = settingsPrinter(this.$store)
+    shared.generation = generation
+    shared.switchingTo = null
     shared.failed = null
     if (b.active) {
       // Already on it: only hold it.
@@ -110,11 +119,11 @@ export default class RouteButtons extends Mixins(PrinterEntriesMixin) {
     shared.switchingTo = b.route
     try {
       const opened = await this.onAction(e, b.id)
-      if (opened === false) shared.failed = `Couldn't connect ${WORDS[b.route]}.`
+      if (current() && opened === false) shared.failed = `Couldn't connect ${WORDS[b.route]}.`
     } catch {
-      shared.failed = `Couldn't connect ${WORDS[b.route]}.`
+      if (current()) shared.failed = `Couldn't connect ${WORDS[b.route]}.`
     } finally {
-      shared.switchingTo = null
+      if (current()) shared.switchingTo = null
     }
   }
 }
