@@ -426,7 +426,7 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { SocketActions } from '@/api/socketActions'
 import { ACTIVE_PHASES, bannerVisible, channelLabel, channelOf, channelSourceOf, commitPending, installEstimate, isStaged, stagedUnverified, versionLabel } from '@/services/updates/model'
-import { currentOutcome, installStarted, poll, updateWatch } from '@/services/updates/watch'
+import { currentOutcome, installStarted, poll, updateSession, updateWatch, type UpdateSession } from '@/services/updates/watch'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
 import { printerNameParts } from '@/util/printer-name'
@@ -447,6 +447,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import type { Heater } from '@/store/printer/types'
 
 interface InstallSnapshot {
+  owner: UpdateSession;
   target: unknown;
   component: string;
   from: string | null;
@@ -502,9 +503,9 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   async loadPrinterHistory () {
-    const printer = this.watchedPrinter
+    const owner = updateSession()
     const list = await fetchPrinterHistory(url => this.$httpClient.get(url, { validateStatus: () => true }))
-    if (printer === this.watchedPrinter) this.fetchedHistory = list
+    if (owner.current()) this.fetchedHistory = list
   }
 
   @Watch('watchedPrinter')
@@ -578,7 +579,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   snapshot (): InstallSnapshot {
-    return { target: this.commandTarget, component: this.otaKey, from: this.status?.current_version ?? null, to: this.status?.target_version ?? null }
+    return { owner: updateSession(), target: this.commandTarget, component: this.otaKey, from: this.status?.current_version ?? null, to: this.status?.target_version ?? null }
   }
 
   openInstall () {
@@ -601,7 +602,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   /** "After this print": kept until the print is over, then App sends it (services/updates/after-print). */
   queueInstall (pending: InstallSnapshot) {
     this.installRefusal = ''
-    if (pending.target !== this.commandTarget) this.installRefusal = 'Not kept. The selected printer or account changed. Try again.'
+    if (!pending.owner.current() || pending.target !== this.commandTarget) this.installRefusal = 'Not kept. The selected printer or account changed. Try again.'
     else if (pending.to !== (this.status?.target_version ?? null)) this.installRefusal = 'Not kept. The available version changed. Check again.'
     else if (!this.printerJobRunning) this.installRefusal = 'The print has ended: install it now instead.'
     else if (this.askBlocked) this.installRefusal = `Not kept. ${this.askBlocked}`
@@ -709,6 +710,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   async restartToUpdate () {
     this.installRefusal = this.restartWhy
     if (!this.restartReady || this.restartWhy) return
+    const owner = updateSession()
     const target = this.commandTarget
     const component = this.otaKey
     const fromVersion = this.status?.current_version ?? null
@@ -718,23 +720,24 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
       { title: 'Restart now to update?', buttonTrueText: 'Restart', buttonFalseText: 'Not now' }
     )
     if (!ok) return
-    if (target !== this.commandTarget) this.installRefusal = 'Not sent. The selected printer or account changed. Try again.'
+    if (!owner.current() || target !== this.commandTarget) this.installRefusal = 'Not sent. The selected printer or account changed. Try again.'
     else if (component !== this.otaKey) this.installRefusal = 'Not sent. The update component changed. Check again.'
     else if (toVersion !== (this.status?.target_version ?? null)) this.installRefusal = 'Not sent. The staged update changed. Check again.'
     else if (!this.restartReady || this.restartWhy) this.installRefusal = `Not sent. ${this.restartWhy || 'The update is no longer staged.'}`
     if (this.installRefusal) return
     // The printer's own install route: it activates the staged slot and
     // restarts, and keeps its presence gate (a knob press) when that is on.
-    const result = await this.begin(component)
+    const result = await this.begin(component, owner)
+    if (!owner.current()) return
     if (result.kind === 'refused') {
       this.installRefusal = `Not started. ${result.message}`
       return
     }
     if (result.kind === 'knob') {
-      this.waitForKnob(result.challengeId, { target, component, from: fromVersion, to: toVersion }, result.expiresAt)
+      this.waitForKnob(result.challengeId, { owner, target, component, from: fromVersion, to: toVersion }, result.expiresAt)
       return
     }
-    installStarted(fromVersion, toVersion)
+    installStarted(fromVersion, toVersion, owner)
     if (this.presence) this.installRefusal = `${KNOB_TEXT}. The printer restarts when you do.`
     this.$router.push(this.updatingTo).catch(() => undefined)
   }
@@ -799,9 +802,9 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   }
 
   /** Asks the printer to start (its own route, answer checked); the socket call only for a printer without that route. */
-  async begin (component: string, challengeId?: string): Promise<StartResult> {
+  async begin (component: string, owner: UpdateSession, challengeId?: string): Promise<StartResult> {
     const result = await startInstall((url, body, config) => this.$httpClient.post(url, body, config), challengeId)
-    if (result.kind === 'fallback') SocketActions.machineUpdateClient(component)
+    if (owner.current() && result.kind === 'fallback') SocketActions.machineUpdateClient(component)
     return result
   }
 
@@ -837,8 +840,8 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   async knobPressed () {
     const knob = this.knob
     if (!knob || this.knobBusy) return
-    const { target, component, from, to } = knob.snapshot
-    if (target !== this.commandTarget || component !== this.otaKey || to !== (this.status?.target_version ?? null)) {
+    const { owner, target, component, from, to } = knob.snapshot
+    if (!owner.current() || target !== this.commandTarget || component !== this.otaKey || to !== (this.status?.target_version ?? null)) {
       this.clearKnob()
       this.installRefusal = 'Not sent. The printer or the update changed. Try again.'
       return
@@ -846,7 +849,8 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     this.knobBusy = true
     let result: StartResult
     try {
-      result = await this.begin(component, knob.id)
+      result = await this.begin(component, owner, knob.id)
+      if (!owner.current()) return
     } finally {
       this.knobBusy = false
     }
@@ -864,7 +868,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     }
     this.clearKnob()
     this.installRefusal = ''
-    installStarted(from, to)
+    installStarted(from, to, owner)
     this.$router.push(this.updatingTo).catch(() => undefined)
   }
 
@@ -939,7 +943,7 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     this.installRefusal = this.installBlocked
     if (!this.canInstall) return
     this.installRefusal = ''
-    const { target, component, from: fromVersion, to: toVersion } = asked ?? this.snapshot()
+    const { owner, target, component, from: fromVersion, to: toVersion } = asked ?? this.snapshot()
     if (!asked) {
       const ok = await this.$confirm(
         `${this.printerName} writes the new version while it keeps working, then restarts into it, which takes a few minutes. Don't turn it off until it is back.`,
@@ -947,30 +951,32 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
       )
       if (!ok) return
     }
-    if (target !== this.commandTarget) this.installRefusal = 'Not sent. The selected printer or account changed. Try again.'
+    if (!owner.current() || target !== this.commandTarget) this.installRefusal = 'Not sent. The selected printer or account changed. Try again.'
     else if (component !== this.otaKey) this.installRefusal = 'Not sent. The update component changed. Check again.'
     else if (fromVersion !== (this.status?.current_version ?? null) || toVersion !== (this.status?.target_version ?? null)) this.installRefusal = 'Not sent. The available version changed. Check again.'
     else if (!this.available || this.installBlocked) this.installRefusal = `Not sent. ${this.installBlocked || 'The update is no longer available.'}`
     if (this.installRefusal) return
-    const result = await this.begin(component)
+    const result = await this.begin(component, owner)
+    if (!owner.current()) return
     if (result.kind === 'refused') {
       this.installRefusal = `Not started. ${result.message}`
       return
     }
     if (result.kind === 'knob') {
-      this.waitForKnob(result.challengeId, { target, component, from: fromVersion, to: toVersion }, result.expiresAt)
+      this.waitForKnob(result.challengeId, { owner, target, component, from: fromVersion, to: toVersion }, result.expiresAt)
       return
     }
-    installStarted(fromVersion, toVersion)
+    installStarted(fromVersion, toVersion, owner)
     this.$router.push(this.updatingTo).catch(() => undefined)
   }
 
   async check () {
+    const owner = updateSession()
     this.checking = true
     try {
       SocketActions.machineUpdateRefresh(this.otaKey)
       await new Promise(resolve => setTimeout(resolve, 3000))
-      await poll()
+      if (owner.current()) await poll()
     } finally {
       this.checking = false
     }

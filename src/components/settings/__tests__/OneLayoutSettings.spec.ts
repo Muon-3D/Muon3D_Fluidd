@@ -11,7 +11,11 @@ import { updateWatch, installStarted } from '@/services/updates/watch'
 import { BOXWOOD_STAGED } from '@/services/updates/__tests__/fixtures/boxwood-staged'
 
 vi.mock('@/services/updates/watch', () => ({
-  updateWatch: { status: null, remembered: null }, currentOutcome: () => null, installStarted: vi.fn(), poll: vi.fn()
+  updateSession: () => ({ current: () => true }),
+  updateWatch: { status: null, remembered: null },
+  currentOutcome: () => null,
+  installStarted: vi.fn(),
+  poll: vi.fn()
 }))
 vi.mock('@/services/dev-mode/state', () => ({ devModeState: {}, refreshDevMode: vi.fn() }))
 
@@ -364,6 +368,20 @@ describe('Settings in one layout', () => {
     await vm.install()
     return { wrapper, vm }
   }
+
+  it.each([200, 404])('drops a late knob reply (%i) without recording or falling back on the next printer', async status => {
+    const update = vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const { wrapper, vm } = await knobWaiting()
+    let release!: (value: unknown) => void
+    vm.$httpClient.post.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
+    const pending = vm.knobPressed()
+    vm.knob.snapshot.owner.current = () => false
+    release({ status, data: {} })
+    await pending
+    expect(update).not.toHaveBeenCalled()
+    expect(installStarted).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
 
   it('KAN-9228: "I pressed it" stays only for "not been accepted" (409) and a dropped connection', async () => {
     const { wrapper, vm } = await knobWaiting()

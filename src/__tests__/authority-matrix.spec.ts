@@ -31,6 +31,7 @@ const socket = vi.hoisted(() => ({
 }))
 vi.mock('@/api/socketActions', () => ({ SocketActions: socket }))
 vi.mock('@/services/updates/watch', () => ({
+  updateSession: () => ({ current: () => true }),
   updateWatch: { status: null, remembered: null },
   currentOutcome: () => null,
   installStarted: vi.fn(),

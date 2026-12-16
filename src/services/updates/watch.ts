@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import type { settingsPrinter } from '@/services/settings/printer'
 import { ACTIVE_PHASES, DEFAULT_BUDGET_MS, expired, lost, outcome, remember, type AuxUpdateStatus, type Remembered } from './model'
 import { recordOutcome, type HistoryOutcome } from './history'
 
@@ -16,7 +17,7 @@ import { recordOutcome, type HistoryOutcome } from './history'
 export const updateWatch = Vue.observable({
   status: null as AuxUpdateStatus | null,
   remembered: null as Remembered | null,
-  /** The printer these are for (its address name). */
+  /** The printer these are for (its settings storage key). */
   printer: '',
   /** The printer has answered (any answer) since this page loaded: what the browser kept is believed only after that. */
   answered: false,
@@ -28,10 +29,11 @@ type Get = (url: string) => Promise<{ status?: number, data?: unknown }>
 
 const storageKey = (printer: string) => `muon3d.update.${printer}`
 
-function save () {
+function save (owner: UpdateSession) {
+  if (!owner.current()) return
   try {
-    const key = storageKey(updateWatch.printer)
-    if (updateWatch.remembered) localStorage.setItem(key, JSON.stringify(updateWatch.remembered))
+    const key = storageKey(owner.printer)
+    if (updateWatch.remembered) localStorage.setItem(key, JSON.stringify({ ...updateWatch.remembered, printer: owner.printer, generation: owner.generation }))
     else localStorage.removeItem(key)
   } catch { /* private window: it lasts until the tab closes */ }
 }
@@ -46,7 +48,9 @@ function save () {
 function load (printer: string): Remembered | null {
   try {
     const raw = localStorage.getItem(storageKey(printer))
-    const r = raw ? JSON.parse(raw) as Remembered : null
+    const r = raw ? JSON.parse(raw) as (Remembered & { printer?: string }) : null
+    // A reload adopts the saved install for this endpoint in a fresh generation.
+    if (r?.printer && r.printer !== printer) return null
     // "Lost" was about the page that wrote it: in this one the printer has not yet gone quiet.
     return r ? { ...r, lostAt: null } : null
   } catch {
@@ -57,7 +61,23 @@ function load (printer: string): Remembered | null {
 let timer: ReturnType<typeof setTimeout> | null = null
 let ticker: ReturnType<typeof setInterval> | null = null
 let get: Get | null = null
+type Selection = Pick<ReturnType<typeof settingsPrinter>, 'storageKey' | 'current'>
+let selection: Selection | null = null
 let generation = 0
+
+/** Bind work to both the synchronous selection and this particular watch (including reconnects). */
+export function updateSession () {
+  const owner = selection
+  const version = generation
+  return {
+    printer: updateWatch.printer,
+    generation: version,
+    current: () => version === generation && !!owner && owner.storageKey === updateWatch.printer && owner.current()
+  }
+}
+
+export type UpdateSession = ReturnType<typeof updateSession>
+
 /**
  * The session was refused the route (401/403: over a cloud session, policy
  * doesn't let every role read it). Asking again changes nothing, so the
@@ -90,11 +110,13 @@ function stopTicker () {
  */
 function startTicker () {
   if (ticker) return
+  const mine = updateSession()
   ticker = setInterval(() => {
+    if (!mine.current()) return
     updateWatch.now = Date.now()
     if (refused && expired(updateWatch.remembered, updateWatch.now)) {
       updateWatch.remembered = null
-      save()
+      save(mine)
       stopTicker()
     }
   }, 5000)
@@ -115,11 +137,11 @@ function schedule (delay?: number) {
 
 /** Reads the printer's update status now. A refusal (network protection, over Iroh) shows nothing and stops the polling. */
 export async function poll (): Promise<void> {
-  if (!get) return
-  const mine = generation
+  const mine = updateSession()
+  if (!get || !mine.current()) return
   try {
     const answer = await get('/server/aux/update/status')
-    if (mine !== generation) return
+    if (!mine.current()) return
     const denied = answer.status === 401 || answer.status === 403
     if (denied && retryDenied) {
       retryDenied = false
@@ -134,7 +156,7 @@ export async function poll (): Promise<void> {
     if (denied && expired(updateWatch.remembered, Date.now())) {
       // Nothing can confirm it any more: a stale entry does not wait for ever on a refused route.
       updateWatch.remembered = null
-      save()
+      save(mine)
     }
     const data = answer.data as Record<string, unknown> | undefined
     const status = (data && typeof data === 'object' && 'result' in data ? data.result : data) as AuxUpdateStatus | undefined
@@ -145,19 +167,21 @@ export async function poll (): Promise<void> {
       updateWatch.remembered = remember(before, status, Date.now())
       const ended = updateWatch.remembered?.phase
       if (before && ACTIVE_PHASES.includes(before.phase) && (ended === 'updated' || ended === 'rolled_back' || ended === 'failed')) {
-        recordOutcome(updateWatch.printer, { version: updateWatch.remembered?.to ?? null, outcome: ended as HistoryOutcome, at: Date.now() })
+        recordOutcome(mine.printer, { version: updateWatch.remembered?.to ?? null, outcome: ended as HistoryOutcome, at: Date.now() })
       }
-      save()
+      save(mine)
     }
   } catch { /* the next poll tries again */ }
-  if (mine !== generation) return
+  if (!mine.current()) return
   updateWatch.now = Date.now()
   schedule()
 }
 
 /** Starts watching `printer`, with Fluidd's own HTTP client. */
-export function watchUpdates (printer: string, http: Get, managed = false) {
+export function watchUpdates (owner: Selection, http: Get, managed = false) {
   stopWatching()
+  selection = owner
+  const printer = owner.storageKey
   if (managed) {
     updateWatch.printer = printer
     updateWatch.status = null
@@ -182,15 +206,17 @@ export function watchUpdates (printer: string, http: Get, managed = false) {
 /** The printer stopped answering: remember when, if an install was under way. */
 export function printerLost () {
   // An entry the printer has not confirmed in this page (never answered, or refused) is not "lost".
-  if (!updateWatch.answered) return
+  const owner = updateSession()
+  if (!owner.current() || !updateWatch.answered) return
   updateWatch.remembered = lost(updateWatch.remembered, Date.now())
   updateWatch.now = Date.now()
-  save()
+  save(owner)
   schedule()
 }
 
 /** An install was just asked for: follow it closely from now. */
-export function installStarted (from: string | null, to: string | null) {
+export function installStarted (from: string | null, to: string | null, owner: UpdateSession) {
+  if (!owner.current()) return
   updateWatch.remembered = {
     jobId: null,
     phase: 'preparing',
@@ -204,7 +230,7 @@ export function installStarted (from: string | null, to: string | null) {
     reconnectedAt: null,
     startedJobId: updateWatch.status?.install?.job_id ?? null
   }
-  save()
+  save(owner)
   refused = false
   poll()
 }
@@ -216,12 +242,15 @@ export function currentOutcome () {
 
 /** The outcome has been shown: forget the install. */
 export function forgetInstall () {
+  const owner = updateSession()
+  if (!owner.current()) return
   updateWatch.remembered = null
-  save()
+  save(owner)
   schedule()
 }
 
 export function stopWatching () {
+  selection = null
   ++generation
   get = null
   if (timer) clearTimeout(timer)
