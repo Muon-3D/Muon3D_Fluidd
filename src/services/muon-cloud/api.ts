@@ -294,11 +294,22 @@ const INSECURE_ORIGIN_CALLS: readonly string[] = ['GET /v1/config', 'GET /v1/lin
 // secure address, KAN-2198): they last as long as the page.
 const memoryTokens = new Map<string, string>()
 
+/**
+ * KAN-9666: this load could not learn whether the console has the cookie session (the capabilities question timed
+ * out, and this browser has never seen it say yes), so it is in the legacy mode only by default. A pair issued on such
+ * a load must not be written to localStorage: if the console does have the BFF, that would leave a readable token
+ * behind. `memoryLoad` latches at the first write of a pair when none is stored: the pair then lives in memory for
+ * this load only (as on a printer's secure address), and the next load asks again. A pair already stored keeps being
+ * kept as before, since its rotations must be saved.
+ */
+let unconfirmedLoad = false
+let memoryLoad = false
+
 function readTokenStorage (key: string): string | null {
   // The cookie session has no token to read (KAN-9666).
   if (cookieMode()) return null
   if (!cloudSessionAllowed()) return null
-  if (!cloudTokensPersist()) return memoryTokens.get(key) ?? null
+  if (!cloudTokensPersist() || memoryLoad) return memoryTokens.get(key) ?? null
   return readStorage(key)
 }
 
@@ -308,7 +319,8 @@ function writeTokenStorage (key: string, value: string | null) {
   // Not allowed: the token is dropped, not kept in memory. Nothing to read
   // means nothing for injected script to take.
   if (!cloudSessionAllowed()) return
-  if (!cloudTokensPersist()) {
+  if (unconfirmedLoad && !memoryLoad && value !== null && cloudTokensPersist() && readStorage(TOKEN_KEY) === null && readStorage(REFRESH_KEY) === null) memoryLoad = true
+  if (!cloudTokensPersist() || memoryLoad) {
     if (value === null) memoryTokens.delete(key)
     else memoryTokens.set(key, value)
     return
@@ -452,6 +464,8 @@ export function ensureCookieMode (): Promise<boolean> {
         retryCapabilities(0)
         return true
       }
+      // Unanswered and never seen: this load is legacy, but writes no new pair to storage (see `memoryLoad`).
+      unconfirmedLoad = true
       return false
     })().then((enabled) => {
       setCookieMode(enabled)
@@ -465,6 +479,9 @@ export function ensureCookieMode (): Promise<boolean> {
 /** For tests: ask again. */
 export function resetCapabilities (): void {
   capabilities = null
+  unconfirmedLoad = false
+  memoryLoad = false
+  memoryTokens.clear()
   if (capabilitiesRetry !== null) clearTimeout(capabilitiesRetry)
   capabilitiesRetry = null
 }
@@ -508,6 +525,7 @@ export function pendingCloudStart (): Promise<void> | null {
 /** For tests: start again. */
 export function resetCloudSessionStart (): void {
   started = null
+  resetCookieRenewBackoff()
   resetCapabilities()
 }
 
@@ -520,7 +538,7 @@ export function hasLegacyTokenKeys (): boolean {
  * The migration's end (KAN-9666): the old pair is deleted, whatever came of the silent sign-in. It is NOT revoked
  * with `POST /v1/auth/sign-out`: for a session `POST /token` issued that ends the browser session it came from and
  * every session issued from it (muon-console `auth::sign_out`), which would end the cookie session just made, whose
- * parent is that same browser session. The old pair is deleted unspent.
+ * parent is that same browser session. The old pair is deleted from storage here; the console ends that browser's legacy `fluidd` sessions when it creates the cookie session (muon-link-cloud #311), so it is revoked server-side, not left to age out.
  */
 export function removeLegacyTokenKeys (): void {
   writeStorage(TOKEN_KEY, null)
@@ -928,9 +946,38 @@ export function refreshOutcome (): Promise<RefreshOutcome> {
  * has not, the silent `prompt=none` sign-in and `POST /bff/session` (the recovery) make one. When that fails the
  * session is over: announced first (the owner hears of it before anything is cleared), then forgotten.
  */
+/** The first wait before another silent sign-in after the console refused a cookie it had just issued; doubles to the cap. */
+export const COOKIE_RENEW_BACKOFF_MS = 30_000
+export const COOKIE_RENEW_BACKOFF_CAP_MS = 5 * 60_000
+
+let cookieRenewNotBefore = 0
+let cookieRenewRefusals = 0
+/** The stamp of the session the last silent sign-in made, to tell a refusal of that cookie from an older one's. */
+let renewedStamp: string | null = null
+
+/** For tests: forget the wait. */
+export function resetCookieRenewBackoff (): void {
+  cookieRenewNotBefore = 0
+  cookieRenewRefusals = 0
+  renewedStamp = null
+}
+
+function cookieRenewalRefused () {
+  cookieRenewNotBefore = Date.now() + Math.min(COOKIE_RENEW_BACKOFF_CAP_MS, COOKIE_RENEW_BACKOFF_MS * 2 ** cookieRenewRefusals)
+  cookieRenewRefusals += 1
+}
+
+function cookieSessionWorked () {
+  cookieRenewNotBefore = 0
+  cookieRenewRefusals = 0
+}
+
 function cookieRefreshOutcome (): Promise<RefreshOutcome> {
   const stamp = sessionStamp()
   if (!stamp) return Promise.resolve('refused')
+  // The console refused a cookie it had just issued: no silent sign-in on every action while it does. The session is
+  // not ended by this (the answer is the request's own 401); it is asked again after the wait.
+  if (!refreshing && Date.now() < cookieRenewNotBefore) return Promise.resolve('refused')
   if (!refreshing) {
     refreshing = withRefreshLock(async (): Promise<RefreshOutcome> => {
       // Renewed or ended by another call of this tab while this one waited.
@@ -953,6 +1000,7 @@ function cookieRefreshOutcome (): Promise<RefreshOutcome> {
       } catch { /* falls through to ending the session */ }
       if (recovered && sessionStamp() !== stamp) {
         // The new session may be another account's: the owner checks, and announces a change.
+        renewedStamp = sessionStamp()
         try {
           if (!sessionHooks.recovered || await sessionHooks.recovered()) return 'ok'
         } catch { /* ended below */ }
@@ -1036,6 +1084,11 @@ async function request<T> (
       // The console did not answer: that is not a sign-out, so do not look like one.
       if (outcome === 'unreachable') throw new CloudError('The Muon3D service could not be reached.', 0)
     }
+  }
+  // A 401 to the cookie a silent sign-in made a moment ago: back off before the next one. Any success resets it.
+  if (cookieMode() && token !== null && token === renewedStamp) {
+    if (response.status === 401 && !retry) cookieRenewalRefused()
+    else if (response.ok) cookieSessionWorked()
   }
   const text = await response.text()
   let data: any = {}

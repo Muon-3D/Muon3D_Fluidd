@@ -84,4 +84,44 @@ test('with the BFF on, sign-in goes to /bff/session and no token is ever stored'
   expect(kept.refresh).toBeNull()
   expect(kept.everything).not.toContain('code-bff')
   expect(tokenCalls).toHaveLength(0)
+
+  // The session works for a change, not only a read: a save from the signed-in UI carries the CSRF mark, no bearer.
+  const changes: Array<Record<string, string>> = []
+  page.on('request', request => {
+    if (request.method() === 'PATCH' && request.url() === `${ORIGIN}/v1/me/preferences`) changes.push(request.headers())
+  })
+  await open('/account/notifications')
+  await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible()
+  const alert = page.getByTestId('notify-email_shared_with_you')
+  await expect(alert).toHaveAttribute('aria-checked', 'true')
+  await alert.click()
+  await expect(alert).toHaveAttribute('aria-checked', 'false')
+  await expect.poll(() => account.preferencePatches).toEqual([{ email_shared_with_you: false }])
+  expect(changes).toHaveLength(1)
+  expect(changes[0]['x-muon-csrf']).toBe('1')
+  expect(changes[0].authorization).toBeUndefined()
+  expect((await storage(page)).access).toBeNull()
+})
+
+test('when the console says the BFF is off (404), the old flow works as today', async ({ page, open, account }) => {
+  let bffSessions = 0
+  const tokenBodies: string[] = []
+  await page.route(`${ORIGIN}/bff/capabilities`, route => route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"not found"}' }))
+  await page.route(`${ORIGIN}/bff/session`, route => { bffSessions++; route.fulfill({ status: 404, body: '{}' }) })
+  await page.route(`${ISS}/authorize**`, route => {
+    const q = new URL(route.request().url()).searchParams
+    const back = new URLSearchParams({ code: 'code-legacy', state: q.get('state')!, iss: ISS })
+    route.fulfill({ status: 303, headers: { location: `${ORIGIN}/?${back.toString()}` } })
+  })
+  await page.route(`${ISS}/token`, route => {
+    tokenBodies.push(route.request().postData() ?? '')
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ access_token: 'legacy-access', refresh_token: 'legacy-refresh', token_type: 'Bearer', expires_in: 900 }) })
+  })
+  await open('/')
+  await expect.poll(async () => (await storage(page)).access).toBe('legacy-access')
+  expect((await storage(page)).refresh).toBe('legacy-refresh')
+  expect(tokenBodies).toHaveLength(1)
+  expect(new URLSearchParams(tokenBodies[0]).get('code')).toBe('code-legacy')
+  expect(bffSessions).toBe(0)
+  expect(account.account.id).toBeTruthy()
 })
