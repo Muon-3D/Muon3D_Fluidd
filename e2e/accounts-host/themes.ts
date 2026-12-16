@@ -33,6 +33,11 @@ export function forEachTheme (fn: (theme: ResolvedTheme) => void) {
       test.afterEach(async ({ page }, info) => {
         if (info.status === 'passed') {
           await expectTheme(page, theme)
+          // Let finite animations and transitions (the 6.1 handoff fade) end first: axe measures
+          // contrast on a half-faded page otherwise. Infinite ones (spinners) are left running.
+          await page.evaluate(() => Promise.all(document.getAnimations()
+            .filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+            .map(a => a.finished.catch(() => undefined))))
           await expectNoA11yViolations(page)
         }
       })

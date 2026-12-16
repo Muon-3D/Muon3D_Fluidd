@@ -18,7 +18,7 @@ export async function useAppearance (page: Page, theme: Theme) {
   }, JSON.stringify({ mode: theme }))
   // Signed in, Control takes the theme from the account (GET /v1/me/ui-preferences, KAN-6124), not this browser's
   // copy, so a signed-in page asks for the same choice there. Registered last, it answers before the account fake.
-  await page.route('/v1/me/ui-preferences', route => route.request().method() === 'GET'
+  await page.route('**/v1/me/ui-preferences', route => route.request().method() === 'GET'
     ? route.fulfill({ json: { mode: theme } })
     : route.fallback())
 }

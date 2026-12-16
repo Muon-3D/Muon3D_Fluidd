@@ -137,8 +137,7 @@ export default defineComponent({
     display: inline-flex;
     align-items: center;
     min-height: 24px;
-    // Full text colour: the muted token measured 1.96 to 3.03:1 under axe (serious) in both themes.
-    color: var(--m3d-text);
+    color: var(--m3d-text-muted);
     text-decoration: none;
 
     &:hover,

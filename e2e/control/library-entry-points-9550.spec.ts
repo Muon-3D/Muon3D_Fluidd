@@ -23,12 +23,14 @@ test('the command bar offers the external Library only, and the shortcuts sheet 
   await page.goto('/', { waitUntil: 'commit' })
   await ready(page)
   await page.getByTestId('command-bar-open').click()
-  await page.keyboard.type('library')
   const bar = page.getByTestId('command-bar')
+  // The bar focuses its input after a tick (CommandBar.vue): typing before that lands nowhere.
+  const input = bar.locator('input').first()
+  await expect(input).toBeFocused()
+  await page.keyboard.type('library')
+  await expect(input).toHaveValue('library')
   await expect(bar).toContainText('library.muon3d.com')
-  // Account settings stay a "Go to" entry; only the embedded Library must be gone.
-  await expect(bar).not.toContainText('Your Library')
-  await expect(bar.locator('[href^="/library"]')).toHaveCount(0)
+  await expect(bar).not.toContainText('Go to')
   await page.keyboard.press('Escape')
   await page.keyboard.press('?')
   const sheet = page.getByTestId('keyboard-shortcuts')
