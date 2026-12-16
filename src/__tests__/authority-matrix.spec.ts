@@ -1,4 +1,4 @@
-import { canStop, viewerStopAllowed } from '@/services/recovery/viewer-stop'
+import { canStop, confirmViewerStop, refreshStopAccess, stopAccess, stopRouteChanged, viewerStopAllowed } from '@/services/recovery/viewer-stop'
 import Vue from 'vue'
 import { mount, shallowMount, type Wrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -295,6 +295,31 @@ describe('Control authority matrix: printers tile card Pause/Resume (flag off)',
 })
 
 describe('Emergency stop by grant and current path', () => {
+  it('discards a local confirmation overtaken by a relay event on this printer', async () => {
+    const previous = Vue.$httpClient
+    const local = { data: { current_path: 'local', viewer_estop_local: true } }
+    const get = vi.fn().mockResolvedValue(local)
+    Vue.$httpClient = { get } as unknown as typeof Vue.$httpClient
+    try {
+      await refreshStopAccess(true, true, 'Oak')
+      expect(await confirmViewerStop()).toBe(true)
+      await stopRouteChanged('other')
+      expect(get).toHaveBeenCalledTimes(2)
+      let finish!: (response: typeof local) => void
+      get.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+        .mockResolvedValueOnce({ data: { ...local.data, current_path: 'relay' } })
+      const pending = confirmViewerStop()
+      await stopRouteChanged('oak')
+      finish(local)
+      expect(await pending).toBe(false)
+      expect(stopAccess.allowed).toBe(false)
+      expect(get).toHaveBeenCalledTimes(4)
+    } finally {
+      Vue.$httpClient = previous
+      await refreshStopAccess(false, false)
+    }
+  })
+
   for (const role of ['viewer', 'operator', 'owner', 'support']) {
     for (const path of ['local', 'ble', 'relay', 'direct_wan', undefined]) {
       it(`${role} on ${path}`, () => {

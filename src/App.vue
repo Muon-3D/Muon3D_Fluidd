@@ -331,20 +331,24 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     return accountQuickKey(cloudState)
   }
 
+  get stopPrinterId (): string | undefined {
+    return cloudState.activePrinterId ?? this.$store.getters['config/getCurrentInstance']?.endpointId
+  }
+
   get viewerShare (): boolean {
-    const id = cloudState.activePrinterId ?? this.$store.getters['config/getCurrentInstance']?.endpointId
+    const id = this.stopPrinterId
     return (cloudState.printers.find(p => p.id === id)?.role ?? grantedRoleFor(id)) === 'viewer'
   }
 
   get stopContext (): string {
-    const id = cloudState.activePrinterId ?? this.$store.getters['config/getCurrentInstance']?.endpointId
+    const id = this.stopPrinterId
     return JSON.stringify([this.viewerShare, id, cloudState.account?.id, this.$store.state.config.apiUrl,
-      this.socketConnected, this.$store.state.socket.connectionId, !!id && bluetoothCarrying(id)])
+      this.socketConnected, this.$store.state.socket?.connectionId, !!id && bluetoothCarrying(id)])
   }
 
   @Watch('stopContext', { immediate: true })
   onStopContext () {
-    return refreshStopAccess(this.viewerShare, this.socketConnected)
+    return refreshStopAccess(this.viewerShare, this.socketConnected, this.stopPrinterId)
   }
 
   @Watch('personalKey', { immediate: true })
