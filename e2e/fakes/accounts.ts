@@ -60,6 +60,8 @@ export class AccountsFake {
   limits: Record<string, { remaining: number, retry_after_s?: number }> = {}
 
   passkeyPrompt: 'show' | 'hidden' = 'hidden'
+  emailLinks = true
+  approvers?: Array<{ id: string, name: string }>
   knownDelay = 0
   suspended = false
   signedIn?: FakeAccount
@@ -499,7 +501,8 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
                 identities: state.identities.map(i => String(i.provider ?? '')),
                 two_step: state.signedIn.twoStep,
                 recovery_left: state.signedIn.twoStep ? 8 : 0,
-                email_links: true
+                email_links: state.emailLinks,
+                approvers: state.approvers
               },
               passkey_prompt: state.passkeyPrompt
             }
@@ -512,6 +515,12 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
         state.signedIn.name = data.name.trim()
       }
       return json(200, { account: accountProfile(state.signedIn) })
+    case 'PUT /v1/me/sign-in-options':
+      state.emailLinks = Boolean(data.email_links)
+      return json(200, { ok: true, email_links: state.emailLinks })
+    case 'DELETE /v1/me/approvers/test-device':
+      state.approvers = []
+      return json(200, { ok: true })
     case 'GET /v1/me/passkey-prompt':
       return json(200, state.passkeyPrompt === 'show' ? { show: true, round: 1 } : { show: false, round: null })
     case 'GET /v1/me/passkeys':

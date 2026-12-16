@@ -13,6 +13,7 @@
       <TwoStepScreen
         v-if="challenge"
         :key="challenge.receivedAt"
+        :approval="challenge.approval"
         :mfa-token="challenge.token"
         :received-at="challenge.receivedAt"
         :method="method"
@@ -76,6 +77,7 @@
 </template>
 
 <script lang="ts">
+import { readApproval, type AppApproval } from '../services/app-approval'
 import { computed, defineComponent, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
@@ -98,7 +100,7 @@ const serverCopy = 'Something went wrong on our side. Try again.'
 // The server mints 32 random bytes as unpadded base64url.
 const TICKET = /^[A-Za-z0-9_-]{16,128}$/
 
-type Challenge = { token: string, receivedAt: number, maskedEmail: string }
+type Challenge = { approval?: AppApproval, token: string, receivedAt: number, maskedEmail: string }
 
 /**
  * Reads the one-time ticket from the URL fragment and removes the fragment
@@ -235,6 +237,7 @@ export default defineComponent({
             ticket = null
             stopSlowTimer()
             challenge.value = {
+              approval: readApproval(error.ext.app_approval),
               token: error.ext.mfa_token,
               receivedAt: Date.now(),
               maskedEmail: typeof error.ext.masked_email === 'string' ? error.ext.masked_email : ''

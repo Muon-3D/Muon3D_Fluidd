@@ -355,11 +355,13 @@ export default defineComponent({
     })
 
     onBeforeUnmount(() => {
+      state.cancelReauth()
       window.removeEventListener('online', onOnline)
       window.removeEventListener('offline', onOffline)
     })
 
     watch(() => route.path, async () => {
+      state.cancelReauth()
       updateTitle()
       await nextTick()
       const activeTab = phoneNav.value?.querySelector<HTMLElement>('[aria-current="page"]')

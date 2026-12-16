@@ -212,7 +212,7 @@ forEachTheme(theme => {
     await openAccount(page, '/account/security')
     await expect(page.locator('[data-tid="passkey-card"]')).toHaveCount(2)
     await expect(page.locator('[data-tid="security-methods"]')).toContainText('Two-step verification')
-    await expect(page.locator('[data-tid="email-links-switch"]')).toHaveAttribute('aria-disabled', 'true')
+    await expect(page.getByRole('switch', { name: 'Emailed sign-in links' })).toBeChecked()
     await attachShot(page, info, `account-security-${theme}`)
   })
 
@@ -258,4 +258,64 @@ forEachTheme(theme => {
     await expect(page).toHaveURL(/\/signin/)
     expect(state.loggedOut).toBe(1)
   })
+})
+
+test('6.2 requires a fresh passkey before each security change', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.credentials, 'get', { value: async () => ({
+      id: 'pk-1', rawId: new ArrayBuffer(1), type: 'public-key',
+      response: { clientDataJSON: new ArrayBuffer(1), signature: new ArrayBuffer(1) }
+    }) })
+  })
+  const state = await openAccount(page, '/account/security', state => {
+    state.approvers = [{ id: 'test-device', name: 'Test phone' }]
+  })
+  const toggle = page.getByRole('switch', { name: 'Emailed sign-in links' })
+  const confirm = page.getByRole('button', { name: 'Confirm with passkey' })
+  await toggle.click()
+  await expect(confirm).toBeVisible()
+  await expect(page.locator('#acct-reauth-password')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  expect(state.seen).not.toContain('PUT /v1/me/sign-in-options')
+  await toggle.click()
+  await confirm.click()
+  await expect(toggle).not.toBeChecked()
+  const remove = page.getByRole('button', { name: 'Remove Test phone' })
+  page.once('dialog', dialog => dialog.accept())
+  await remove.click()
+  await expect(confirm).toBeVisible()
+  expect(state.approvers).toHaveLength(1)
+  await confirm.click()
+  await expect(remove).toHaveCount(0)
+  expect(state.seen.filter(path => path === 'POST /v1/me/reauth/passkey')).toHaveLength(2)
+})
+
+test('6.2 signed-out recovery codes stay visible until saved', async ({ page }) => {
+  await openAccount(page, '/account/security', state => seedAccount(state, { passkeys: false }))
+  await page.route('**/v1/me/totp/recovery-codes', route => route.fulfill({ json: {
+    ok: true, signed_out: true, recovery_codes: ['TEST-CODE']
+  } }))
+  await page.locator('[data-tid="twostep-btn"]').click()
+  await page.getByRole('button', { name: 'New recovery codes' }).click()
+  await expect(page.getByText('TEST-CODE')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByText('TEST-CODE')).toBeVisible()
+  await page.getByRole('button', { name: "I've saved them" }).click()
+  await expect(page.getByText('TEST-CODE')).toHaveCount(0)
+})
+
+test('6.2 shows a local QR and setup key for authenticator enrollment', async ({ page }) => {
+  await openAccount(page, '/account/security', state => {
+    seedAccount(state, { passkeys: false })
+    state.accounts[0].twoStep = false
+  })
+  await page.route('**/v1/me/totp', route => route.fulfill({ json: {
+    secret: 'TESTKEY', otpauth_url: 'otpauth://totp/test?secret=TESTKEY'
+  } }))
+  await page.getByRole('button', { name: 'Turn on', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByText('TESTKEY')).toBeVisible()
+  await expect(dialog.locator('canvas')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByText('TESTKEY')).toHaveCount(0)
 })

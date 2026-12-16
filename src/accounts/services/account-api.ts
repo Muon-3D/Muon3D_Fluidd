@@ -38,6 +38,7 @@ export interface AccountSignInInfo {
   two_step: boolean
   recovery_left?: number
   email_links?: boolean
+  approvers?: Array<{ id: string, name: string }>
 }
 
 export interface AccountMe {
@@ -255,6 +256,7 @@ export function normalizeMe (raw: AccountMe): AccountMe {
     identities: raw.sign_in?.identities ?? [],
     two_step: raw.sign_in?.two_step ?? raw.two_step?.enabled ?? Boolean(account.two_step),
     recovery_left: raw.sign_in?.recovery_left ?? (typeof left === 'number' ? left : undefined),
+    approvers: raw.sign_in?.approvers,
     email_links: raw.sign_in?.email_links
   }
   return {
@@ -300,7 +302,7 @@ export const accountsApi = {
   passkeys: async () => (await req<{ passkeys: AccountPasskey[] }>('GET', '/v1/me/passkeys')).passkeys ?? [],
   passkeyCreateOptions: () => req<{ ceremony_id: string, options: { publicKey: Record<string, unknown> } }>('POST', '/v1/me/passkeys/options'),
   passkeyCreate: (ceremonyId: string, credential: unknown, name: string, reauth: ReauthBody = {}) =>
-    req<{ id: string, name: string }>('POST', '/v1/me/passkeys', { ceremony_id: ceremonyId, credential, name, ...reauth }),
+    req<{ id: string, name: string, signed_out?: boolean }>('POST', '/v1/me/passkeys', { ceremony_id: ceremonyId, credential, name, ...reauth }),
   renamePasskey: (id: string, name: string, reauth: ReauthBody = {}) =>
     req<{ id: string, name: string }>('PATCH', `/v1/me/passkeys/${encodeURIComponent(id)}`, { name, ...reauth }),
   removePasskey: (id: string, reauth: ReauthBody = {}) =>
@@ -314,15 +316,19 @@ export const accountsApi = {
 
   identities: async () => (await req<{ identities: AccountIdentity[] }>('GET', '/v1/me/identities')).identities ?? [],
   unlinkIdentity: (provider: string, reauth: ReauthBody = {}) =>
-    req<{ ok: boolean }>('DELETE', `/v1/me/identities/${encodeURIComponent(provider)}`, reauth),
+    req<{ ok: boolean, signed_out?: boolean }>('DELETE', `/v1/me/identities/${encodeURIComponent(provider)}`, reauth),
 
   changePassword: (newPassword: string, reauth: ReauthBody = {}) =>
     req<{ ok: boolean }>('PUT', '/v1/me/password', { new_password: newPassword, ...reauth }),
-  totpBegin: (reauth: ReauthBody = {}) => req<{ secret: string, otpauth_url: string }>('POST', '/v1/me/totp', reauth),
-  totpConfirm: (code: string) => req<{ ok: boolean, recovery_codes: string[] }>('POST', '/v1/me/totp/confirm', { code }),
-  totpOff: (code: string) => req<{ ok: boolean }>('DELETE', '/v1/me/totp', { code }),
+  setEmailLinks: (enabled: boolean, reauth: ReauthBody) =>
+    req<{ ok: boolean, email_links: boolean }>('PUT', '/v1/me/sign-in-options', { email_links: enabled, ...reauth }),
+  removeApprover: (id: string, reauth: ReauthBody) =>
+    req<{ ok: boolean }>('DELETE', `/v1/me/approvers/${encodeURIComponent(id)}`, reauth),
+  totpBegin: (reauth: ReauthBody = {}) => req<{ secret: string, otpauth_url: string, signed_out?: boolean }>('POST', '/v1/me/totp', reauth),
+  totpConfirm: (code: string) => req<{ ok: boolean, recovery_codes: string[], signed_out?: boolean }>('POST', '/v1/me/totp/confirm', { code }),
+  totpOff: (code: string) => req<{ ok: boolean, signed_out?: boolean }>('DELETE', '/v1/me/totp', { code }),
   newRecoveryCodes: (reauth: ReauthBody = {}) =>
-    req<{ ok: boolean, recovery_codes: string[] }>('POST', '/v1/me/totp/recovery-codes', reauth),
+    req<{ ok: boolean, recovery_codes: string[], signed_out?: boolean }>('POST', '/v1/me/totp/recovery-codes', reauth),
 
   sessions: async () => (await req<{ sessions: AccountSession[] }>('GET', '/v1/me/sessions')).sessions ?? [],
   endDevice: (id: string) => req<{ ok: boolean, ended?: number }>('DELETE', `/v1/me/devices/${encodeURIComponent(id)}`),

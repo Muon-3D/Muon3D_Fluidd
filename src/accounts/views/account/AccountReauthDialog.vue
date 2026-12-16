@@ -19,7 +19,7 @@
       Confirm with passkey
     </AButton>
     <form
-      v-if="hasPassword"
+      v-if="hasPassword && !hasPasskey"
       id="acct-reauth-form"
       class="reauth__form"
       @submit.prevent="submit"
@@ -62,11 +62,11 @@
         Cancel
       </AButton>
       <AButton
-        v-if="hasPassword"
+        v-if="hasPassword && !hasPasskey"
         variant="primary"
         type="submit"
         form="acct-reauth-form"
-        :disabled="!password && !code"
+        :disabled="!password || (needsCode && !code.trim())"
       >
         Continue
       </AButton>
@@ -75,7 +75,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, watch } from 'vue'
+import { defineComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { cancelledPasskey, passkeysSupported, usePasskey } from '@/services/account/webauthn'
 import AuthField from '../../components/AuthField.vue'
 import AButton from '../../ui/AButton.vue'
@@ -99,17 +99,18 @@ export default defineComponent({
     const error = ref('')
     const passkeyBusy = ref(false)
 
-    watch(() => props.open, isOpen => {
-      if (isOpen) {
-        password.value = ''
-        code.value = ''
-        error.value = ''
-        passkeyBusy.value = false
-      }
+    let generation = 0
+    onBeforeUnmount(() => { generation++ })
+    watch(() => props.open, () => {
+      generation++
+      password.value = ''
+      code.value = ''
+      error.value = ''
+      passkeyBusy.value = false
     })
 
     function submit () {
-      if (passkeyBusy.value) return
+      if (passkeyBusy.value || props.hasPasskey || !password.value || (props.needsCode && !code.value.trim())) return
       const body: ReauthBody = {}
       if (password.value) body.password = password.value
       if (code.value.trim()) body.code = code.value.trim()
@@ -118,12 +119,14 @@ export default defineComponent({
 
     async function confirmPasskey () {
       if (passkeyBusy.value) return
+      const started = generation
       passkeyBusy.value = true
       error.value = ''
       try {
         if (!passkeysSupported()) throw new Error('Passkeys are not supported in this browser.')
         const options = await accountsApi.passkeyReauthOptions()
         const fresh = () => {
+          if (generation !== started || !props.open) throw new Error()
           if (!Number.isFinite(options.expires_at) || options.expires_at * 1000 <= Date.now()) {
             throw new Error('Passkey confirmation expired. Try again.')
           }
@@ -131,12 +134,12 @@ export default defineComponent({
         fresh()
         const credential = await usePasskey(options.options.publicKey)
         fresh()
-        await accountsApi.passkeyReauth(options.ceremony_id, credential)
+        const result = await accountsApi.passkeyReauth(options.ceremony_id, credential)
         fresh()
-        if (!props.open) return
+        if (result.ok !== true) throw new Error('Passkey confirmation failed.')
         emit('submit', {})
       } catch (err) {
-        if (!props.open) return
+        if (generation !== started || !props.open) return
         if (cancelledPasskey(err)) {
           error.value = 'Passkey confirmation cancelled. No action was sent.'
         } else if (err instanceof ApiProblem) {
@@ -147,7 +150,7 @@ export default defineComponent({
           error.value = "Couldn't confirm with a passkey."
         }
       } finally {
-        passkeyBusy.value = false
+        if (started === generation) passkeyBusy.value = false
       }
     }
 

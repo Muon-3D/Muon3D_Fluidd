@@ -44,6 +44,14 @@ export function parseReturn (query: SignInQuery): string | null {
   return target
 }
 
+export function isStepUp (query: SignInQuery & { flow?: unknown }): boolean {
+  if (query.flow) return true
+  const target = parseReturn(query)
+  if (!target?.startsWith('/authorize?')) return false
+  const params = new URLSearchParams(target.slice('/authorize?'.length))
+  return params.has('max_age') || params.getAll('prompt').some(value => value.split(' ').includes('login'))
+}
+
 export function clientIdOf (query: SignInQuery): string | null {
   const target = parseReturn(query)
   if (target?.startsWith('/authorize?')) return returnClient(target)

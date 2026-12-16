@@ -10,7 +10,7 @@
       @retry="load"
     />
 
-    <template v-else>
+    <template v-else-if="page.me.value">
       <!-- Left column: Passkeys (span 6) -->
       <div
         class="sec-col"
@@ -142,7 +142,6 @@
             </AButton>
           </ARow>
 
-          <!-- PUT /v1/me/sign-in-options does not exist yet on console: disabled state -->
           <ARow
             title="Emailed sign-in links"
             :help="emailLinksLine"
@@ -150,9 +149,34 @@
             <ASwitch
               :value="emailLinksOn"
               label="Emailed sign-in links"
-              disabled
+              write
+              :disabled="!linksSupported"
+              :pending="changingLinks"
               data-tid="email-links-switch"
+              @input="changeLinks"
             />
+          </ARow>
+        </ACard>
+
+        <ACard
+          v-if="approvers.length"
+          title="Sign-in approvers"
+        >
+          <ARow
+            v-for="device in approvers"
+            :key="device.id"
+            :title="device.name"
+            help="Muon3D app"
+          >
+            <AButton
+              size="sm"
+              write
+              :disabled="removingApprover"
+              :aria-label="'Remove ' + device.name"
+              @click="removeApprover(device)"
+            >
+              Remove
+            </AButton>
           </ARow>
         </ACard>
 
@@ -341,7 +365,8 @@
     <ADialog
       :open="twoStepOpen"
       :title="twoStepOn ? 'Two-step verification' : 'Turn on two-step verification'"
-      @close="twoStepOpen = false"
+      :persistent="totpBusy || recoveryCodes.length > 0"
+      @close="closeTwoStep"
     >
       <template v-if="recoveryCodes.length">
         <p class="dlg-copy">
@@ -368,8 +393,15 @@
       </template>
       <template v-else>
         <p class="dlg-copy">
-          Add this setup key to your authenticator app, then enter the 6-digit code it shows.
+          Scan the QR code or add this setup key to your authenticator app, then enter the 6-digit code it shows.
         </p>
+        <QrcodeVue
+          v-if="totpUrl"
+          :value="totpUrl"
+          :size="176"
+          :margin="4"
+          aria-hidden="true"
+        />
         <code
           v-if="totpSecret"
           class="totp-secret"
@@ -386,7 +418,7 @@
         <template v-if="recoveryCodes.length">
           <AButton
             variant="primary"
-            @click="twoStepOpen = false; recoveryCodes = []"
+            @click="closeTwoStep"
           >
             I've saved them
           </AButton>
@@ -412,7 +444,7 @@
           </AButton>
           <AButton
             data-dialog-cancel
-            @click="twoStepOpen = false"
+            @click="closeTwoStep"
           >
             Close
           </AButton>
@@ -420,7 +452,7 @@
         <template v-else>
           <AButton
             data-dialog-cancel
-            @click="twoStepOpen = false"
+            @click="closeTwoStep"
           >
             Cancel
           </AButton>
@@ -470,7 +502,8 @@
 
 <script lang="ts">
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
-import { cancelledPasskey, createPasskey, deviceLabel, passkeysSupported } from '@/services/account/webauthn'
+import { enrollPasskey } from './passkey-ceremony'
+import { cancelledPasskey, passkeysSupported } from '@/services/account/webauthn'
 import AuthField from '../../components/AuthField.vue'
 import ProviderMark from '../../components/ProviderMark.vue'
 import { getProviders, providerIds, providerNames, startProvider, type Provider, type ProviderId } from '../../services/providers'
@@ -513,7 +546,7 @@ interface ProviderRowView {
 
 export default defineComponent({
   name: 'AccountSecurityPage',
-  components: { AButton, ACard, ADialog, AErrorCard, AIcon, AMenu, ARow, ASwitch, AuthField, ProviderMark },
+  components: { QrcodeVue: () => import('qrcode.vue'), AButton, ACard, ADialog, AErrorCard, AIcon, AMenu, ARow, ASwitch, AuthField, ProviderMark },
   setup () {
     const page = useAccountPage()
     const passkeys = ref<AccountPasskey[]>([])
@@ -537,11 +570,24 @@ export default defineComponent({
     const savingPassword = ref(false)
 
     const twoStepOpen = ref(false)
+    const totpUrl = ref('')
     const totpSecret = ref('')
     const totpCode = ref('')
     const totpError = ref('')
     const totpBusy = ref(false)
     const recoveryCodes = ref<string[]>([])
+    let signInAfterCodes = false
+
+    function closeTwoStep () {
+      if (totpBusy.value) return
+      twoStepOpen.value = false
+      totpSecret.value = ''
+      totpUrl.value = ''
+      totpCode.value = ''
+      recoveryCodes.value = []
+      if (signInAfterCodes) redirectToSignIn()
+      signInAfterCodes = false
+    }
 
     const unlinkTarget = ref<ProviderRowView | null>(null)
     const unlinking = ref(false)
@@ -557,9 +603,55 @@ export default defineComponent({
       return ts ? `Last changed ${dayText(ts)}` : 'Set'
     })
 
+    const changingLinks = ref(false)
+    const linksSupported = computed(() => typeof page.me.value?.sign_in?.email_links === 'boolean')
     const emailLinksLine = computed(() => emailLinksOn.value
-      ? 'On · links work once, for 15 minutes (changing this option is coming soon)'
-      : 'Off · links work once, for 15 minutes (changing this option is coming soon)')
+      ? 'On · links work once, for 15 minutes'
+      : 'Off · sign in with a passkey or password')
+
+    async function changeLinks (enabled: boolean) {
+      if (!linksSupported.value || changingLinks.value) return
+      if (!enabled && !ways.value) {
+        showToast({ kind: 'warning', text: 'Add a passkey or a password first.' })
+        return
+      }
+      changingLinks.value = true
+      const action = enabled ? 'on' : 'off'
+      try {
+        const result = await page.withReauth(body => accountsApi.setEmailLinks(enabled, body), `Confirm it’s you to turn ${action} emailed sign-in links.`)
+        if (!result) return
+        if (!result.ok || result.email_links !== enabled) throw new Error()
+        await page.refreshMe()
+        showToast({ kind: 'success', text: `Emailed sign-in links turned ${action}.` })
+      } catch (err) {
+        showToast({
+          kind: 'error',
+          text: err instanceof ApiProblem && err.status === 409
+            ? 'Add a passkey or a password first.'
+            : "Couldn't change emailed sign-in links."
+        })
+      } finally {
+        changingLinks.value = false
+      }
+    }
+
+    const approvers = computed(() => page.me.value?.sign_in?.approvers ?? [])
+    const removingApprover = ref(false)
+    async function removeApprover (device: { id: string, name: string }) {
+      if (removingApprover.value || !window.confirm(`Remove ${device.name} as a sign-in approver?`)) return
+      removingApprover.value = true
+      try {
+        const result = await page.withReauth(body => accountsApi.removeApprover(device.id, body), `Confirm it’s you to remove ${device.name}.`)
+        if (!result) return
+        if (!result.ok) throw new Error()
+        await page.refreshMe()
+        showToast({ kind: 'success', text: 'Sign-in approver removed.' })
+      } catch {
+        showToast({ kind: 'error', text: "Couldn't remove sign-in approver." })
+      } finally {
+        removingApprover.value = false
+      }
+    }
 
     const twoStepLine = computed(() => {
       if (!twoStepOn.value) return 'Off'
@@ -608,9 +700,9 @@ export default defineComponent({
       if (!canPasskeys || addingPasskey.value || page.writesDisabled.value) return
       addingPasskey.value = true
       try {
-        const opts = await accountsApi.passkeyCreateOptions()
-        const cred = await createPasskey(opts.options.publicKey)
-        await page.withReauth(reauth => accountsApi.passkeyCreate(opts.ceremony_id, cred, deviceLabel(), reauth), 'Confirm it’s you to add a passkey.')
+        const added = await enrollPasskey(page)
+        if (!added) return
+        if (added.signed_out && redirectToSignIn()) return
         showToast({ kind: 'success', text: 'Passkey added.' })
         await Promise.all([load(), page.refreshMe()])
       } catch (err) {
@@ -671,6 +763,10 @@ export default defineComponent({
       }
     }
 
+    watch(passwordOpen, open => {
+      if (!open) newPassword.value = ''
+    })
+
     function openPasswordDialog () {
       newPassword.value = ''
       passwordError.value = ''
@@ -685,11 +781,11 @@ export default defineComponent({
       savingPassword.value = true
       passwordError.value = ''
       try {
-        const res = await page.withReauth(reauth => accountsApi.changePassword(newPassword.value, reauth), 'Confirm your current password to set a new one.')
+        const res = await page.withReauth(reauth => accountsApi.changePassword(newPassword.value, reauth), 'Confirm it’s you to change your password.')
         if (!res) return
         passwordOpen.value = false
         showToast({ kind: 'success', text: 'Password changed. Sign in again with your new password.' })
-        await page.refreshMe()
+        redirectToSignIn()
       } catch (err) {
         passwordError.value = err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't change password."
       } finally {
@@ -711,6 +807,12 @@ export default defineComponent({
             twoStepOpen.value = false
             return
           }
+          if (res.signed_out) {
+            twoStepOpen.value = false
+            redirectToSignIn()
+            return
+          }
+          totpUrl.value = res.otpauth_url
           totpSecret.value = res.secret
         } catch (err) {
           totpError.value = err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't start two-step setup."
@@ -720,12 +822,23 @@ export default defineComponent({
       }
     }
 
+    function showRecoveryCodes (res: { recovery_codes: string[], signed_out?: boolean }) {
+      recoveryCodes.value = res.recovery_codes
+      signInAfterCodes = !!res.signed_out
+      totpSecret.value = ''
+      totpUrl.value = ''
+      totpCode.value = ''
+    }
+
     async function confirmTwoStep () {
       totpBusy.value = true
       totpError.value = ''
       try {
-        const res = await accountsApi.totpConfirm(totpCode.value.trim())
-        recoveryCodes.value = res.recovery_codes ?? []
+        const code = totpCode.value.trim()
+        const res = await page.withReauth(() => accountsApi.totpConfirm(code), 'Confirm it’s you to turn on two-step verification.')
+        if (!res) return
+        showRecoveryCodes(res)
+        if (signInAfterCodes) return
         showToast({ kind: 'success', text: 'Two-step verification turned on.' })
         await page.refreshMe()
       } catch (err) {
@@ -741,7 +854,8 @@ export default defineComponent({
       try {
         const res = await page.withReauth(reauth => accountsApi.newRecoveryCodes(reauth), 'Confirm it’s you to generate new recovery codes.')
         if (!res) return
-        recoveryCodes.value = res.recovery_codes ?? []
+        showRecoveryCodes(res)
+        if (signInAfterCodes) return
         await page.refreshMe()
       } catch (err) {
         totpError.value = err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't generate recovery codes."
@@ -754,8 +868,12 @@ export default defineComponent({
       totpBusy.value = true
       totpError.value = ''
       try {
-        await accountsApi.totpOff(totpCode.value.trim())
+        const code = totpCode.value.trim()
+        const res = await page.withReauth(() => accountsApi.totpOff(code), 'Confirm it’s you to turn off two-step verification.')
+        if (!res) return
         twoStepOpen.value = false
+        totpCode.value = ''
+        if (res.signed_out && redirectToSignIn()) return
         showToast({ kind: 'success', text: 'Two-step verification turned off.' })
         await page.refreshMe()
       } catch (err) {
@@ -765,7 +883,9 @@ export default defineComponent({
       }
     }
 
-    function linkProvider (id: ProviderId) {
+    async function linkProvider (id: ProviderId) {
+      const confirmed = await page.withReauth(async () => true, 'Confirm it’s you to link a sign-in provider.')
+      if (!confirmed) return
       try {
         window.sessionStorage.setItem('muon3d.account.link.pending', id)
       } catch {
@@ -790,6 +910,7 @@ export default defineComponent({
         const res = await page.withReauth(reauth => accountsApi.unlinkIdentity(target.id, reauth), `Confirm it’s you to unlink ${target.name}.`)
         if (!res) return
         unlinkTarget.value = null
+        if (res.signed_out && redirectToSignIn()) return
         showToast({ kind: 'success', text: `${target.name} unlinked.` })
         await Promise.all([load(), page.refreshMe()])
       } catch (err) {
@@ -839,6 +960,12 @@ export default defineComponent({
       ways,
       hasPassword,
       twoStepOn,
+      approvers,
+      removeApprover,
+      removingApprover,
+      changingLinks,
+      linksSupported,
+      changeLinks,
       emailLinksOn,
       emailLinksLine,
       passwordLine,
@@ -856,6 +983,8 @@ export default defineComponent({
       passwordError,
       savingPassword,
       twoStepOpen,
+      totpUrl,
+      closeTwoStep,
       totpSecret,
       totpCode,
       totpError,
@@ -922,12 +1051,23 @@ export default defineComponent({
   line-height: 1.45;
 }
 
+.sec-methods.a-card {
+  gap: 0;
+  padding-block: 8px;
+}
+
+.sec-methods .a-row {
+  box-sizing: border-box;
+  padding-block: 8px;
+}
+
 .pk-card {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 14px;
   min-height: 64px;
-  padding: 10px 12px 10px 14px;
+  padding: 0 12px 0 14px;
   border-radius: var(--m3d-radius-md);
   background: var(--m3d-surface);
 }

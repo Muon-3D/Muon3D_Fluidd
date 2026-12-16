@@ -1,7 +1,7 @@
 <template>
   <AuthLayout
     v-slot="{ fadeOutAndGo }"
-    :step="scene"
+    :step="offerRound ? 'passkey' : scene"
   >
     <div
       v-if="loadingChoices"
@@ -23,8 +23,13 @@
         Try again
       </AuthButton>
     </InlineAlert>
+    <PasskeyOffer
+      v-if="offerRound"
+      :round="offerRound"
+      @done="completeOffer"
+    />
     <AuthScreens
-      v-if="!loadingChoices"
+      v-else-if="!loadingChoices"
       ref="screens"
       v-slot="{ screen, show }"
       :initial-screen="initialScreen"
@@ -35,6 +40,7 @@
       <TwoStepScreen
         v-if="screen === 'code' && challenge"
         :key="challenge.receivedAt"
+        :approval="challenge.approval"
         :mfa-token="challenge.token"
         :received-at="challenge.receivedAt"
         :method="challenge.method"
@@ -163,7 +169,7 @@
           :continue-path="validReturn || ''"
           @change="changeEmail(show)"
           @session="finishFactor($event, 'link', fadeOutAndGo)"
-          @mfa="startChallenge($event, 'link', show)"
+          @mfa="startChallenge($event.token, 'link', show, $event.approval)"
           @limit="linkLimit($event, show)"
         />
         <InlineAlert
@@ -345,6 +351,7 @@
 </template>
 
 <script lang="ts">
+import { readApproval, type AppApproval } from '../services/app-approval'
 import { mdiKeyOutline } from '@mdi/js'
 import { computed, defineComponent, getCurrentInstance, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, type InjectionKey } from 'vue'
 import type { Dictionary } from 'vue-router/types/router'
@@ -371,7 +378,7 @@ import { queryNotice, type Notice } from '../services/notices'
 import { signInWithPasskey } from '../services/passkey'
 import { getProviders, providerIds, type Provider } from '../services/providers'
 import { setResetAddress } from '../services/reset'
-import { clientIdOf, parseReturn, safeReturn } from '../services/return'
+import { clientIdOf, isStepUp, parseReturn, safeReturn } from '../services/return'
 import {
   clearPendingSession, finishSignIn, retryHandoff, signInIssue,
   type AuthIssue, type MfaBack, type SignInMethod, type SignInSession
@@ -413,7 +420,7 @@ const serverCopy = 'Something went wrong on our side. Try again.'
 const CLIENT_LOOKUP_TIMEOUT_MS = 5000
 type Show = (screen: string, direction?: 'forward' | 'back') => void
 type Go = (url: string) => void
-type Challenge = { token: string, receivedAt: number, method: 'password' | 'link' }
+type Challenge = { approval?: AppApproval, token: string, receivedAt: number, method: 'password' | 'link' }
 type SignInIssue = AuthIssue | { kind: 'expired', restartUrl: string | null, code?: string, requestId?: string | null }
 const unavailableProviders = providerIds.map(id => ({ id, enabled: false }))
 
@@ -423,6 +430,7 @@ export default defineComponent({
     AccountChip,
     AuthButton,
     AuthField,
+    PasskeyOffer: () => import('../components/screens/PasskeyOffer.vue'),
     AuthLayout,
     AuthScreens,
     BackButton,
@@ -527,7 +535,26 @@ export default defineComponent({
       }
     }
 
+    const offerRound = ref<1 | 2 | null>(null)
+    let resolveOffer: (() => void) | undefined
+    function offer (round: 1 | 2) {
+      return new Promise<void>(resolve => {
+        resolveOffer = resolve
+        offerRound.value = round
+      })
+    }
+    function completeOffer () {
+      resolveOffer?.()
+      resolveOffer = undefined
+    }
+
+    function endOffer () {
+      offerRound.value = null
+      completeOffer()
+    }
+
     function clearOnPageHide () {
+      endOffer()
       version++
       password.value = ''
       challenge.value = null
@@ -582,6 +609,7 @@ export default defineComponent({
     })
 
     onBeforeUnmount(() => {
+      endOffer()
       mounted = false
       version++
       pendingFinish = null
@@ -670,8 +698,8 @@ export default defineComponent({
       show('forgot')
     }
 
-    function startChallenge (token: string, method: Challenge['method'], show: Show, receivedAt = Date.now()) {
-      challenge.value = { token, method, receivedAt }
+    function startChallenge (token: string, method: Challenge['method'], show: Show, approval?: AppApproval) {
+      challenge.value = { token, method, receivedAt: Date.now(), approval }
       show('code')
     }
 
@@ -711,6 +739,7 @@ export default defineComponent({
     }
 
     function fail (error: unknown) {
+      endOffer()
       const feedback = signInIssue(error, !needsHandoff.value)
       if (feedback.kind === 'limited') {
         retryUntil.set(screenName.value, Date.now() + feedback.seconds * 1000)
@@ -733,9 +762,9 @@ export default defineComponent({
         ...handoffOptions(go, started),
         // The opaque same-origin flow is resolved by the console. Skip the optional
         // prompt while it is present; the console owns step-up and remembering.
-        stepUp: typeof query.flow === 'string' && !!query.flow,
+        stepUp: isStepUp(query),
         verify: () => vm.$router.push({ path: '/signup/verify', query: forwardQuery.value }),
-        offer: hooks.offer
+        offer: hooks.offer ?? offer
       })
     }
 
@@ -776,7 +805,7 @@ export default defineComponent({
             return
           }
           if (error.status === 403 && typeof error.ext.mfa_token === 'string' && error.ext.mfa_token) {
-            startChallenge(error.ext.mfa_token, 'password', show)
+            startChallenge(error.ext.mfa_token, 'password', show, readApproval(error.ext.app_approval))
             return
           }
         }
@@ -887,6 +916,8 @@ export default defineComponent({
     }
 
     return {
+      offerRound,
+      completeOffer,
       enterCode,
       backToSignIn,
       cancelChallenge,

@@ -91,7 +91,7 @@ import { ApiProblem } from '../../services/api'
 import { HELP_URL } from '../../services/links'
 import {
   LINK_POLL_MAX_MS, LINK_POLL_MS, LINK_RESEND_WAIT_S, linkStatus, redeemCode, requestLink,
-  type LinkRequest, type LinkState
+  type CodeAnswer, type LinkRequest, type LinkState
 } from '../../services/magic-link'
 import { mailAppFor } from '../../services/mail-apps'
 import { signInIssue, type AuthIssue, type SignInSession } from '../../services/session'
@@ -110,7 +110,7 @@ export default defineComponent({
   emits: {
     change: () => true,
     session: (session: SignInSession) => typeof session.token === 'string',
-    mfa: (token: string) => typeof token === 'string',
+    mfa: (answer: Extract<CodeAnswer, { kind: 'mfa' }>) => typeof answer.token === 'string',
     limit: (seconds: number) => typeof seconds === 'number'
   },
   setup (props, { emit }) {
@@ -209,7 +209,7 @@ export default defineComponent({
         const answer = await redeemCode(current.value.requestId, code)
         if (!mounted) return
         stopPolling()
-        if (answer.kind === 'mfa') emit('mfa', answer.token)
+        if (answer.kind === 'mfa') emit('mfa', answer)
         else emit('session', answer.session)
       } catch (error) {
         if (!mounted) return

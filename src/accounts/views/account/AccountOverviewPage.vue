@@ -644,9 +644,10 @@ import { useRoute, useRouter } from 'vue-router/composables'
 import m1Light from '@/assets/m1/m1-card-empty-light.webp'
 import m1Dark from '@/assets/m1/m1-card-empty-dark.webp'
 import { formatHours, level, monthLabels, moveCell, SPOOL_SWEEP, spoolPath } from '@/services/history/year'
-import { cancelledPasskey, createPasskey, deviceLabel, passkeysSupported } from '@/services/account/webauthn'
+import { enrollPasskey } from './passkey-ceremony'
+import { cancelledPasskey, passkeysSupported } from '@/services/account/webauthn'
 import { CONTROL_URL, FIND_PRINTER_URL } from '../../services/links'
-import { accountsApi, ApiProblem, type AccountActivityResponse, type AccountEventItem } from '../../services/account-api'
+import { accountsApi, ApiProblem, redirectToSignIn, type AccountActivityResponse, type AccountEventItem } from '../../services/account-api'
 import {
   checkup,
   extractRecentSignIns,
@@ -932,9 +933,9 @@ export default defineComponent({
             showToast({ kind: 'warning', text: "This browser can't make passkeys." })
             return
           }
-          const opts = await accountsApi.passkeyCreateOptions()
-          const cred = await createPasskey(opts.options.publicKey)
-          await page.withReauth(reauth => accountsApi.passkeyCreate(opts.ceremony_id, cred, deviceLabel(), reauth), 'Confirm it’s you to add a passkey.')
+          const added = await enrollPasskey(page)
+          if (!added) return
+          if (added.signed_out && redirectToSignIn()) return
           showToast({ kind: 'success', text: 'Passkey added.' })
           await page.refreshMe()
           await loadSecondary()
