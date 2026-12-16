@@ -8,6 +8,7 @@
     <td class="hrow__printer">
       <a
         class="hrow__link"
+        draggable="false"
         :href="href"
         :aria-label="`Open ${tile.name}`"
         :data-tid="`home-card-open-${tile.key}`"

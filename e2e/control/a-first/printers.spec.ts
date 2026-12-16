@@ -569,6 +569,19 @@ test.describe('signed in', () => {
     await expect.poll(() => saved.at(-1)?.groups.find(g => g.id === 'g1')?.printers).toEqual(['p-elm'])
   })
 
+  test('in List view a printer row is dragged into a group and the move is saved', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Drag and drop is a mouse gesture')
+    await page.setViewportSize({ width: 1280, height: 1600 })
+    const saved = await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true), cloudPrinter('p-cedar', 'Cedar', true)], [{ id: 'g1', name: 'Workshop', printers: ['p-elm'] }])
+    await openPrinters(page)
+    await page.getByTestId('view-list').click()
+    const cedar = page.getByTestId('printer-tile-cloud:p-cedar')
+    await expect(cedar).toBeVisible()
+    await cedar.dragTo(page.getByTestId('group-g1'))
+    await expect.poll(() => saved.at(-1)?.groups.find(g => g.id === 'g1')?.printers.sort()).toEqual(['p-cedar', 'p-elm'])
+    await expect(page.getByTestId('group-g1').getByTestId('printer-tile-cloud:p-cedar')).toBeVisible()
+  })
+
   test('a printing printer keeps its menu and drag in its group while it also leads Printing now', async ({ page }) => {
     await withBoxwood(page)
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
