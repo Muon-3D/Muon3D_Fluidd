@@ -95,7 +95,7 @@ describe('a picked route is held strictly', () => {
     await methods.connectCloud.call(c, entry({ nearby: { device: {} } }), { id: 'dev' })
     expect(routeMode('p1')).toBe('ble')
     expect(c.routeProblem?.line).toBe("Couldn't connect over Bluetooth.")
-    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(['cloud', 'local', 'muon-local'])
+    expect(c.routeProblem?.choices.map(x => x.id)).toEqual(['search-bluetooth', 'cloud', 'local', 'muon-local'])
     expect(inPlace).not.toHaveBeenCalled()
     expect(c.askMuonLocal).toBe(false)
   })

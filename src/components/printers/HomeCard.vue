@@ -161,7 +161,8 @@ import { cloudApi, CloudError, type CloudAccount } from '@/services/muon-cloud/a
 import { openShare } from '@/services/share/share-intent'
 import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
-import { releaseBluetoothLink, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { rememberedName } from '@/services/muon-ble/nearby'
+import { releaseBluetoothLink } from '@/services/muon-ble/link'
 import { liveRouteOf, localRouteOf } from '@/mixins/printer-entries'
 import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
 import { chooseRelay } from '@/services/secure-origin/hosted'
@@ -258,12 +259,13 @@ function cardMenuContext (
 ): HomeCardMenuContext {
   const { tile, menuContext } = card
   const { entry } = tile
+  const id = entry.endpointId ?? entry.cloud?.id
   const actions = entry.section === 'found' ? view.foundActions(entry) : view.actionsFor(entry)
   return {
     ...menuContext,
     canAsk: actions.some(action => action.id === 'ask'),
-    canReconnectBluetooth: !menuContext.bleLinkOpen && (
-      (!!entry.endpointId && wantsBluetoothFor(entry.endpointId)) ||
+    canReconnectBluetooth: !busy && !!id && card.facts.bluetoothSupported && !menuContext.bleLinkOpen && (
+      card.facts.bluetoothPaired || !!rememberedName(id) ||
       actions.some(action => action.id === 'retry-bluetooth' && !action.disabled)
     ),
     state: busy ? 'offline' : menuContext.state

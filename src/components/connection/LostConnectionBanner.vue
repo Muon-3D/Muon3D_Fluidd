@@ -8,7 +8,11 @@
       name="info"
       class="lost-connection__icon"
     />
-    <span data-tid="lost-connection-text">{{ text }}</span>
+    <span data-tid="lost-connection-text">{{ text }}<span
+      v-if="secondsLeft !== null"
+      role="timer"
+      aria-live="off"
+    > {{ seconds }} s</span></span>
     <span class="lost-connection__order">{{ order }}</span>
   </div>
 </template>
@@ -32,8 +36,11 @@ export default class LostConnectionBanner extends Vue {
   @Prop({ type: String, default: null }) readonly then!: ConnRoute | null
 
   get text (): string {
-    const tail = this.secondsLeft === null ? '' : ` ${Math.max(0, Math.ceil(this.secondsLeft))} s`
-    return `Lost connection · reconnecting over ${ROUTE_LABEL[this.route]}…${tail}`
+    return `Lost connection · reconnecting over ${ROUTE_LABEL[this.route]}…`
+  }
+
+  get seconds (): number {
+    return Math.max(0, Math.ceil(this.secondsLeft ?? 0))
   }
 
   /** For a screen reader only: the frame says it with the Next and Then badges. */

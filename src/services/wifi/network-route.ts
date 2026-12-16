@@ -74,7 +74,7 @@ export type ManagedNetworkProblem =
   | { kind: 'not-allowed', message: string }
 
 /** `what` is the thing being changed, as the sentence names it: "Wi-Fi" or "the hotspot". */
-const notAvailable = (what: string) => `This printer's software can't change ${what} over this connection yet. Update the printer, or use its own network.`
+const notAvailable = (what: string) => `This printer's software can't change ${what} over this connection yet. Use the printer's screen or open Control at the printer's own address.`
 const PATH_RULES = (what: string): Record<string, string> => ({
   path_disabled: `The printer's owner has turned off ${what} changes over this connection (Settings, Security).`,
   reauth_required: `The printer wants you to sign in again before it changes ${what} over this connection.`

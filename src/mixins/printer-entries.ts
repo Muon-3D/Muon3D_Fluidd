@@ -831,6 +831,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     const bluetooth = why === 'elsewhere' ? !!e.nearby : !!(e.nearby || idOf(e))
     const webBluetooth = !onNetwork || bluetoothSupport().supported
+    if (picked === 'bluetooth' && idOf(e)) {
+      choices.push({ id: 'search-bluetooth', label: 'Search for Bluetooth printers' })
+    }
     if (picked !== 'bluetooth' && bluetooth && webBluetooth) {
       choices.push({ id: 'bluetooth', label: onNetwork ? 'Connect over Bluetooth' : 'Over Bluetooth' })
     }
@@ -860,6 +863,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     if (!e) return
     if (id === 'cloud') return this.connectCloud(e, 'relay')
+    // A remembered device can still be permitted after leaving range. Ask again
+    // on this click, checking the chosen printer against the original identity.
+    if (id === 'search-bluetooth') return this.onAction(e, 'pair-ble-once')
     if (id === 'bluetooth') return this.connectOverBluetooth(e)
     if (id === 'local') return this.connectLocal(e)
   }

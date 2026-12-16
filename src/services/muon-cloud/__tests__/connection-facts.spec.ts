@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildConnectionFacts } from '../connection-facts'
 import type { DirectoryEntry } from '../directory'
-import { routeMode } from '../route-choice'
+import { autoRetry, routeMode } from '../route-choice'
 import { relaySessionUp } from '../endpoint-hooks'
 import { cloudState } from '../state'
 import { bluetoothCarrying, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening } from '@/services/muon-ble/link'
@@ -71,6 +71,18 @@ describe('buildConnectionFacts', () => {
 
   afterEach(() => {
     delete cloudState.status[cloud.id]
+  })
+
+  it('only gives the reconnect countdown to the matching printer in Auto', () => {
+    autoRetry.current = { id: 'm1', route: 'lan', secondsLeft: 5, fallback: ['cloud'] }
+    try {
+      expect(buildConnectionFacts(entry(), sources).drop).toMatchObject({ route: 'lan', secondsLeft: 5 })
+      expect(buildConnectionFacts(entry({ endpointId: 'm2' }), sources).drop).toBeNull()
+      vi.mocked(routeMode).mockReturnValue('cloud')
+      expect(buildConnectionFacts(entry(), sources).drop).toBeNull()
+    } finally {
+      autoRetry.current = null
+    }
   })
 
   it('facts from a local entry', () => {
