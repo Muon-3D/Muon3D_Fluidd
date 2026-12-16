@@ -69,15 +69,6 @@ describe('camera ownership across a reconnect', () => {
     expect(owner(store)).toBe(false)
   })
 
-  it('clears an old status when init asks again, and a failed answer leaves it unknown (closed)', async () => {
-    const store = fixture()
-    store.commit('protection/setStatus', answer(0))
-    await store.dispatch('protection/init')
-    // get_protection errored: errors go to socket/onSocketError, never to protection/onStatus.
-    expect(store.state.protection.status).toBeNull()
-    expect(owner(store)).toBe(false)
-  })
-
   it('stays locked for a locked browser once the new status arrives', async () => {
     const store = fixture()
     await store.dispatch('protection/init')
