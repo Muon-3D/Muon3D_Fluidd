@@ -38,7 +38,7 @@ const buffer = (bytes: Uint8Array): ArrayBuffer =>
     : bytes.slice().buffer as ArrayBuffer
 
 export interface FluiddLibraryOptions {
-  /** library.browse: Fluidd's own Library page. */
+  /** library.browse: open the external Library without leaving Slice. */
   browse: () => void;
 }
 

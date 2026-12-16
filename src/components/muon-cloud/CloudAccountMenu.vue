@@ -261,7 +261,7 @@ const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
 
 /**
  * The person (the canvas's "Header account menu"): their Muon3D account and
- * its pages, the Library, linking a printer, the keys and help, and signing
+ * its pages, linking a printer, the keys and help, and signing
  * out; then the printer's own login when it has one (password, accounts,
  * log out).
  *

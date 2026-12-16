@@ -52,6 +52,7 @@
           type="button"
           class="btn btn--sm"
           data-tid="look-nearby"
+          :disabled="connecting"
           @click="$emit('look-nearby')"
         >
           <frame-icon
@@ -78,6 +79,16 @@
           @click="$emit('scan')"
         >
           {{ scanning ? 'Scanning…' : 'Find printers on this network' }}
+        </button>
+        <button
+          v-if="bluetoothSearch && !bluetoothOff"
+          type="button"
+          class="btn btn--sm"
+          data-tid="connect-bluetooth"
+          :disabled="connecting"
+          @click="$emit('connect-bluetooth')"
+        >
+          Connect over Bluetooth
         </button>
       </div>
       <p
@@ -158,6 +169,9 @@ export default class PrintersWelcome extends Vue {
   /** A scan is running (KAN-5409). */
   @Prop({ type: Boolean })
   readonly scanning?: boolean
+
+  @Prop({ type: Boolean })
+  readonly connecting!: boolean
 }
 </script>
 

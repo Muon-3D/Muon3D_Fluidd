@@ -3,7 +3,6 @@ export interface HomeCardMenuContext {
   state: 'printing' | 'paused' | 'idle' | 'offline'
   signedIn: boolean
   ownerName?: string
-  onNetwork?: boolean
   hasConnection?: boolean
   bleLinkOpen?: boolean
   /**
@@ -22,7 +21,7 @@ export interface HomeCardMenuContext {
 export type HomeCardMenuActionId =
   | 'open' | 'pause' | 'resume' | 'start' | 'share' | 'rename' | 'move'
   | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
-  | 'link' | 'ask' | 'connect-local' | 'connect-cloud' | 'connect-bluetooth' | 'retry-bluetooth'
+  | 'link' | 'ask' | 'retry-bluetooth'
 
 export interface HomeCardMenuAction {
   id: HomeCardMenuActionId
@@ -81,7 +80,7 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
     rows.push({ id: 'move', icon: 'move', label: 'move' })
   }
 
-  rows.push({ id: 'details', icon: 'info', label: ctx.onNetwork ? 'show_on_network' : 'details' })
+  rows.push({ id: 'details', icon: 'info', label: 'details' })
   if (ctx.kind !== 'found' && ctx.bleLinkOpen) {
     rows.push({ id: 'ble-disconnect', icon: 'bt', label: 'disconnect_bluetooth' })
   }

@@ -70,6 +70,18 @@ export const PREPRINT_ITEMS: PreprintItem[] = [
   }
 ]
 
+let hintCount = 0
+
+export function nextPreprintHintId (): string {
+  return `preprint-hint-${++hintCount}`
+}
+
+export function preprintHint (ready: boolean, action: string): string {
+  return ready
+    ? 'All three are ticked. You are good to go.'
+    : `${action} turns on when all three are ticked.`
+}
+
 /** Fresh checklist state: nothing is ever ticked for the person. */
 export function emptyPreprintTicks (): Record<PreprintKey, boolean> {
   return { plate: false, material: false, clean: false }
@@ -190,16 +202,11 @@ export const estimateFrom = formatEstimate
 /** Reads what is loaded from the store using the same rule as ControlMixin. */
 export function loadedFromStore (store: Vue['$store']): PreprintLoaded {
   const printerState = store?.state?.printer?.printer ?? {}
-  const savesMaterial = 'save_variables' in printerState
   const presets = (store?.getters?.['config/getTempPresets'] as TemperaturePreset[] | undefined) ?? []
   const choices = materialChoices(materialsFrom(presets))
-  const rawName = savesMaterial
-    ? savedMaterialName(printerState.save_variables?.variables)
-    : (store?.state?.config?.uiSettings?.general?.loadedMaterial as string | null | undefined) ?? null
+  const rawName = savedMaterialName(printerState.save_variables?.variables)
   const choice = loadedChoice(choices, rawName)
-  const colour = savesMaterial
-    ? savedMaterialColour(printerState.save_variables?.variables)
-    : normaliseColour(store?.state?.config?.uiSettings?.general?.loadedMaterialColour)
+  const colour = savedMaterialColour(printerState.save_variables?.variables)
   const name = choice?.name ?? null
   const sensed = filamentSensed(printerState)
   return {

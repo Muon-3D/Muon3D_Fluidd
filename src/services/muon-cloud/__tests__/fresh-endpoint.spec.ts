@@ -102,6 +102,26 @@ describe('an explicit Bluetooth connect after a cloud session (KAN-2531)', () =>
     expect(wasm.made[1].closed).toBe(false)
   })
 
+  it('keeps the endpoint when the radio is already carrying this printer', async () => {
+    const { managedEndpointFactory } = await load()
+    const factory = await managedEndpointFactory()
+    const printer = fakePrinter()
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      useBluetoothFor(EID, printer.device)
+      await factory.openRelay(session(EID))
+      await vi.advanceTimersByTimeAsync(100)
+      printer.notify(new Uint8Array([7]))
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(ble.bluetoothCarrying(EID)).toBe(true)
+      await factory.openRelay(session(EID))
+      expect(wasm.create).toHaveBeenCalledTimes(1)
+      expect(wasm.made[0].closed).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps the same key on the new endpoint', async () => {
     const { managedEndpointFactory } = await load()
     const factory = await managedEndpointFactory()

@@ -137,10 +137,6 @@ export interface GeneralConfig {
   overviewCameraToggle: boolean;
   thumbnailSize: number;
   colorPickerValueRange: ColorPickerValueRange;
-  /** The material loaded, for a printer without [save_variables] (the M1 keeps it there as muon_material). */
-  loadedMaterial: string | null;
-  /** Its colour, "#RRGGBB", likewise (the M1 keeps it as muon_material_color). */
-  loadedMaterialColour: string | null;
   /** Material picker favorites; null uses the common-material defaults, [] deliberately pins none. */
   pinnedMaterials: string[] | null;
   /** The Quick commands shown on Overview and Control, chosen on the Macros page (KAN-2122); null is the automatic pick. */

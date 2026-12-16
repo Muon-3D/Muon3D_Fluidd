@@ -100,6 +100,9 @@ export default class PrintersHeader extends Vue {
   @Prop({ type: Boolean })
   readonly showView?: boolean
 
+  @Prop({ type: Boolean })
+  readonly connecting!: boolean
+
   /** Web Bluetooth is here (Chromium, secure context). */
   @Prop({ type: Boolean })
   readonly bluetoothSearch?: boolean

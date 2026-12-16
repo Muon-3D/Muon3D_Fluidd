@@ -78,7 +78,7 @@ export interface ConnectionRowsInput {
   bluetoothCarrying: boolean;
   bluetoothLinkUp: boolean;
   attempt: ConnRoute | null;
-  drop: { route: ConnRoute, secondsLeft: number | null } | null;
+  drop: { route: ConnRoute, secondsLeft: number | null, fallback?: ConnRoute[] } | null;
   sessionMode: ConnMode;
   defaultMode: ConnMode;
 }
@@ -174,7 +174,9 @@ export function connectionModel (f: ConnectionRowsInput, options: ConnectionRows
 
   // A route being tried (connecting) or one that just dropped (reconnecting): the ones after it wait their turn.
   const trying = f.drop ? f.drop.route : f.attempt
-  const queue = pick === 'auto' && trying ? afterwards(trying, unavailable) : []
+  const queue = pick === 'auto' && trying
+    ? f.drop?.fallback?.filter(r => !unavailable.has(r)) ?? afterwards(trying, unavailable)
+    : []
 
   const routes = ORDER.map((route): RouteRow => {
     let { badge, line, action } = base[route]
@@ -184,8 +186,8 @@ export function connectionModel (f: ConnectionRowsInput, options: ConnectionRows
     if (!off && !focused) {
       if (f.drop && f.drop.route === route) {
         const seconds = f.drop.secondsLeft
-        const then = afterwards(route, unavailable)[0]
-        const thenName = then === 'cloud' ? 'the cloud' : then === 'ble' ? 'Bluetooth' : ''
+        const then = queue[0]
+        const thenName = then === 'cloud' ? 'the cloud' : then === 'ble' ? 'Bluetooth' : then === 'lan' ? 'Local network' : ''
         const tail = thenName ? `, then ${thenName}` : ''
         badge = { text: 'Reconnecting', tone: 'reconnecting', spinner: true }
         line = seconds === null ? `Retrying${tail}.` : `Retrying for ${seconds} s${tail}.`
@@ -227,8 +229,7 @@ export function connectionModel (f: ConnectionRowsInput, options: ConnectionRows
 
   let lost: ConnectionModel['lost'] = null
   if (f.drop) {
-    const rest = afterwards(f.drop.route, unavailable)
-    lost = { route: f.drop.route, secondsLeft: f.drop.secondsLeft, next: rest[0] ?? null, then: rest[1] ?? null }
+    lost = { route: f.drop.route, secondsLeft: f.drop.secondsLeft, next: queue[0] ?? null, then: queue[1] ?? null }
   }
   return { auto, routes, lost }
 }

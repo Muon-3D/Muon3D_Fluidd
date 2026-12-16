@@ -7,7 +7,7 @@ vi.mock('@/services/muon-cloud/state', async () => {
 })
 vi.mock('@/services/muon-cloud/api', async (original) => ({
   ...await original() as object,
-  storedToken: vi.fn(() => null)
+  sessionStamp: vi.fn(() => null)
 }))
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => null }))
 vi.mock('@/services/library/print-on', () => ({
@@ -32,7 +32,7 @@ import { libraryState, resetLibrary, refreshLibrary, turnLibraryOn } from '@/ser
 // eslint-disable-next-line import/first
 import { PROMISE_VERSION } from '@/services/library/promise'
 // eslint-disable-next-line import/first
-import { storedToken } from '@/services/muon-cloud/api'
+import { sessionStamp } from '@/services/muon-cloud/api'
 // eslint-disable-next-line import/first
 import { cloudState } from '@/services/muon-cloud/state'
 // eslint-disable-next-line import/first
@@ -250,7 +250,7 @@ describe('Library: Discover and Yours (KAN-735, Library v2)', () => {
   it('stays on Yours while a saved session is still being restored', () => {
     Object.assign(libraryState, { account: null })
     cloudState.ready = false
-    vi.mocked(storedToken).mockReturnValue('saved')
+    vi.mocked(sessionStamp).mockReturnValue('saved')
     const restoring = renderLibrary()
     try {
       expect(tabOf(restoring)).toBe('yours')
@@ -258,7 +258,7 @@ describe('Library: Discover and Yours (KAN-735, Library v2)', () => {
     } finally {
       restoring.destroy()
       cloudState.ready = true
-      vi.mocked(storedToken).mockReturnValue(null)
+      vi.mocked(sessionStamp).mockReturnValue(null)
     }
   })
 

@@ -10,6 +10,7 @@ import isKeyOf from '@/util/is-key-of'
 import { isProtectedSurface } from '@/store/protection/helpers'
 import { applyState as applySetupState } from '@/services/muon-setup/state'
 import { onUsbJobNotification } from '@/services/usb/state'
+import { toolheadGrace } from '@/services/recovery/planned-restart'
 import { headStatus } from '@/services/control/safe-move'
 import { clearPendingLoadedColour } from '@/services/control/loaded-colour'
 import { noteKlipperRefusal } from '@/services/control/hand-queue'
@@ -26,6 +27,7 @@ export const actions: ActionTree<SocketState, RootState> = {
    * Reset our store
    */
   async reset ({ commit }) {
+    toolheadGrace(false)
     commit('setReset')
   },
 
@@ -62,7 +64,7 @@ export const actions: ActionTree<SocketState, RootState> = {
     // Whatever the reason, the head position held now is from the old connection.
     headStatus.fresh = false
     clearPendingLoadedColour()
-    const modules = ['server', 'power', 'webcams', 'jobQueue', 'charts', 'wait', 'gcodePreview']
+    const modules = ['server', 'protection', 'power', 'webcams', 'jobQueue', 'charts', 'wait', 'gcodePreview']
 
     if (event.wasClean) {
       // Fluidd closed it, to switch printers or to stop. The next init resets
@@ -216,6 +218,7 @@ export const actions: ActionTree<SocketState, RootState> = {
   },
 
   async notifyKlippyReady () {
+    toolheadGrace(true)
     consola.debug('Klippy Ready')
     SocketActions.serverInfo()
   },

@@ -38,6 +38,14 @@
     >
       You're offline. Cloud printers will come back when you're online.
     </p>
+    <p
+      v-if="bluetoothBusy"
+      class="home-note"
+      role="status"
+      data-tid="bluetooth-progress"
+    >
+      {{ nearby.choosing ? 'Looking for your Bluetooth printer…' : 'Connecting over Bluetooth…' }}
+    </p>
     <div
       v-if="homeGrid && waitingForDirectory"
       class="printers__grid printers__grid--card"
@@ -61,6 +69,8 @@
       :bluetooth-why="bluetoothWhy"
       :blocked-by-page="!!blockedByPage"
       :scanning="scanBusy"
+      :connecting="bluetoothBusy"
+      @connect-bluetooth="onConnectOverBluetooth"
       @rescan="rescan"
       @scan="onScan"
       @setup="openAddSheet"
@@ -99,6 +109,7 @@
         :show-view="!!page.counts.printers"
         :bluetooth-search="bluetoothSearch"
         :bluetooth-off="bluetoothOff"
+        :connecting="bluetoothBusy"
         :bluetooth-why="bluetoothWhy"
         @update:view="setView"
         @connect-bluetooth="onConnectOverBluetooth"
@@ -249,6 +260,7 @@
     <div
       v-if="nearby.error"
       class="note note--error"
+      role="alert"
       data-tid="nearby-error"
     >
       <p class="note__line">
@@ -257,7 +269,7 @@
           type="button"
           class="note__retry"
           data-tid="nearby-retry"
-          @click="onLookNearby"
+          @click="nearby.retryConnect ? onConnectOverBluetooth() : onLookNearby()"
         >
           Try again
         </button>
@@ -340,8 +352,9 @@
       v-if="setupDialog && setupPrinter"
       v-model="setupDialog"
       :printer="setupPrinter"
+      :connect-requested="setupForConnect"
       @finished="rescan"
-      @pair="pairNearbyPrinter"
+      @pair="pairNearbyPrinter($event, undefined, true)"
     />
   </div>
 </template>

@@ -1,6 +1,6 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
-import { activeSlug } from '@/services/printer-pages'
+import { selectedSettingsKey } from '@/services/settings/printer'
 import { gateState, refreshCanManageAccess, refreshGateDevMode, refreshGatePermissions, valueFor } from '@/services/gates'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { mayUse } from '@/services/permissions/presets'
@@ -27,7 +27,7 @@ export default class MuonGatesMixin extends Mixins(StateMixin) {
 
   /** The printer these answers are for. */
   get gatePrinter (): string | null {
-    return activeSlug()
+    return selectedSettingsKey(this.$store)
   }
 
   /** True only when this printer has said developer mode is on. Unknown counts as off. */

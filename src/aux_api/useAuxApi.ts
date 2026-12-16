@@ -23,7 +23,7 @@ auxAxios.interceptors.response.use(resp => {
  */
 export class RemoteAuxRefused extends Error {
   constructor () {
-    super("Wi-Fi can only be changed on the printer's own network.")
+    super("This connection can't access those settings. Use the printer's screen or open Control at the printer's own address.")
     this.name = 'RemoteAuxRefused'
   }
 }

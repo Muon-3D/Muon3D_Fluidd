@@ -4,17 +4,17 @@ const caps = vi.hoisted(() => vi.fn())
 const dev = vi.hoisted(() => ({ refresh: vi.fn(), state: { enabled: null as boolean | null } }))
 vi.mock('@/services/muon-access/api', () => ({ currentPrinterAccess: () => ({ capabilities: caps }) }))
 vi.mock('@/services/dev-mode/state', () => ({ devModeState: dev.state, refreshDevMode: dev.refresh }))
-vi.mock('@/services/printer-pages', async () => {
+vi.mock('@/services/settings/printer', async () => {
   const Vue = (await import('vue')).default
-  const slug = Vue.observable({ v: 'A' as string | null })
-  return { activeSlug: () => slug.v, __slug: slug }
+  const selection = Vue.observable({ v: 'A' as string | null })
+  return { selectedSettingsKey: () => selection.v, __selection: selection }
 })
 
 const gates = await import('../index')
 const { muonFromComponents, refreshCanManageAccess, refreshGateDevMode, resetGates, valueFor, gateState } = gates
 const { getters } = await import('@/store/server/getters')
 const { actions: socketActions } = await import('@/store/socket/actions')
-const slug = ((await import('@/services/printer-pages')) as any).__slug as { v: string | null }
+const selection = ((await import('@/services/settings/printer')) as any).__selection as { v: string | null }
 
 const deferred = <T>() => {
   let resolve!: (v: T) => void
@@ -24,7 +24,7 @@ const deferred = <T>() => {
 }
 
 beforeEach(() => {
-  slug.v = 'A'
+  selection.v = 'A'
   resetGates()
   caps.mockReset()
   dev.refresh.mockReset()
@@ -92,7 +92,7 @@ describe('refreshCanManageAccess', () => {
     const late = deferred<Record<string, string>>()
     caps.mockReturnValue(late.promise)
     const asking = refreshCanManageAccess()
-    slug.v = 'B'
+    selection.v = 'B'
     resetGates()
     late.resolve({ protection: 'allowed' })
     await asking
@@ -104,7 +104,7 @@ describe('refreshCanManageAccess', () => {
     const late = deferred<Record<string, string>>()
     caps.mockReturnValue(late.promise)
     const asking = refreshCanManageAccess()
-    slug.v = 'B'
+    selection.v = 'B'
     late.resolve({ protection: 'allowed' })
     await asking
     expect(valueFor('manage', 'A')).toBeNull()
@@ -129,7 +129,7 @@ describe('refreshGateDevMode', () => {
 
   it("does not read another printer's state when this one cannot be reached", async () => {
     dev.state.enabled = true // left over from printer A
-    slug.v = 'B'
+    selection.v = 'B'
     dev.refresh.mockResolvedValue(null) // B did not answer: the global keeps its old value
     await refreshGateDevMode()
     expect(valueFor('dev', 'B')).toBeNull()
@@ -139,7 +139,7 @@ describe('refreshGateDevMode', () => {
     const lateA = deferred<boolean | null>()
     dev.refresh.mockReturnValueOnce(lateA.promise)
     const askingA = refreshGateDevMode()
-    slug.v = 'B'
+    selection.v = 'B'
     resetGates()
     dev.refresh.mockResolvedValueOnce(null) // B fails
     await refreshGateDevMode()
@@ -166,7 +166,7 @@ describe('refreshGateDevMode', () => {
     const late = deferred<boolean | null>()
     dev.refresh.mockReturnValueOnce(late.promise)
     const asking = refreshGateDevMode()
-    slug.v = 'B'
+    selection.v = 'B'
     resetGates()
     late.resolve(true)
     await asking
@@ -174,12 +174,12 @@ describe('refreshGateDevMode', () => {
     expect(valueFor('dev', 'B')).toBeNull()
   })
 
-  it('asks the new printer when the slug changes mid-request without a reset', async () => {
+  it('asks the new printer when the printer changes mid-request without a reset', async () => {
     const lateA = deferred<boolean | null>()
     dev.refresh.mockReturnValueOnce(lateA.promise)
     dev.refresh.mockResolvedValue(true)
     const asking = refreshGateDevMode()
-    slug.v = 'B'
+    selection.v = 'B'
     lateA.resolve(false)
     await asking
     await new Promise(resolve => setTimeout(resolve))
@@ -188,13 +188,13 @@ describe('refreshGateDevMode', () => {
   })
 })
 
-describe('a slug change mid-request', () => {
+describe('a printer change mid-request', () => {
   it('re-asks access for the new printer instead of staying unknown', async () => {
     const lateA = deferred<Record<string, string>>()
     caps.mockReturnValueOnce(lateA.promise)
     caps.mockResolvedValue({ protection: 'allowed' })
     const asking = refreshCanManageAccess()
-    slug.v = 'B'
+    selection.v = 'B'
     lateA.resolve({ protection: 'ask' })
     await asking
     await new Promise(resolve => setTimeout(resolve))

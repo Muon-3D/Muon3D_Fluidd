@@ -128,15 +128,8 @@ describe('homeCardMenuRows', () => {
     expect(rowsFor({ ...found, state })).toStrictEqual([open, details, connection])
   })
 
-  it.each([
-    [false, 'details'],
-    [true, 'show_on_network']
-  ] as const)('lists found actions with onNetwork=%s while Bluetooth is open', (onNetwork, label) => {
-    expect(rowsFor({ ...found, onNetwork, bleLinkOpen: true })).toStrictEqual([
-      open,
-      { ...details, label },
-      connection
-    ])
+  it('keeps Open, Details and Connection on a found printer with Bluetooth open', () => {
+    expect(rowsFor({ ...found, bleLinkOpen: true })).toStrictEqual([open, details, connection])
   })
 
   it('keeps Save on the picture and Ask under Connection', () => {
@@ -144,11 +137,7 @@ describe('homeCardMenuRows', () => {
     expect(ids({ kind: 'found' })).toEqual(['open', 'details'])
   })
 
-  it('shows the network label for Wi-Fi printers', () => {
-    expect(rowsFor({ onNetwork: true }).find(row => row.id === 'details')).toMatchObject({ label: 'show_on_network' })
-  })
-
-  it('places Connection after the network action and before Remove', () => {
+  it('places Connection after Details and before Remove', () => {
     expect(ids({ hasConnection: true }).slice(-4)).toEqual(['details', 'connection', 'separator', 'remove'])
   })
 

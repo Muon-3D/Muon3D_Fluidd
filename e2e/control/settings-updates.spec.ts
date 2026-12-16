@@ -99,6 +99,10 @@ test('a staged update says it installs on the next restart', async ({ page, open
 test('Restart now to update is off and says why while printing or hot, and restarts once idle and cool', async ({ page, open }) => {
   const printer = await usePrinter(page, { ...PRESETS.idleHomed(), print_stats: { state: 'printing' }, idle_timeout: { state: 'Printing' } })
   await printerChoices(page, STAGED)
+  await page.route('**/server/aux/update/install', route => route.fulfill({ status: 404 }))
+  await page.route('**/server/aux/update/status', route => route.fulfill({
+    json: printer.called('machine.update.client').length ? { ...STAGED, state: 'installing' } : STAGED
+  }))
   await open('/settings#versions')
   const restart = page.getByTestId('software-restart')
   await expect(restart).toBeDisabled()
@@ -198,9 +202,163 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     await expect(page.getByTestId('software-install')).toBeEnabled()
   })
 
+  test('shows the printer audit log and the remaining staging work in the confirmation', async ({ page, open }) => {
+    await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+    await printerChoices(page, { ...READY, channel: null, release: { channel: 'stable' }, stage: { state: 'staging', progress: 42, last_attempt_at: new Date(Date.now() - 600000).toISOString() } })
+    const entries = [
+      { state: 'pending', to_version: '2.0', at: '2026-11-03T12:00:00Z' },
+      { state: 'installed', to_version: '1.0', at: '2026-11-02T12:00:00Z', channel: 'beta' }
+    ]
+    await page.route('**/server/aux/update/history', route => route.fulfill({ json: { result: { entries } } }))
+    await open('/settings#versions')
+    await expect(page.getByTestId('software-channel-value')).toHaveText('Not reported')
+    await expect(page.getByTestId('software-history-row')).toHaveCount(1)
+    await expect(page.getByTestId('software-history-row')).toContainText('Installed · Beta')
+    await expect(page.getByTestId('software-how-long')).toContainText('42% written')
+    await page.getByTestId('software-install').click()
+    await expect(page.getByTestId('software-install-dialog')).toContainText('42% written')
+    await expect(page.getByTestId('software-install-dialog')).toContainText('minutes left at this rate')
+  })
+
+  test('a lost knob challenge stays on Settings and never starts another install', async ({ page, open }) => {
+    const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+    await printerChoices(page, READY)
+    const requests: unknown[] = []
+    await page.route('**/server/aux/update/install', route => {
+      requests.push(route.request().postDataJSON())
+      return requests.length === 1
+        ? route.fulfill({ json: { result: { consent_required: true, challenge_id: 'c1' } } })
+        : route.fulfill({ status: 404 })
+    })
+    await open('/settings#versions')
+    await page.getByTestId('software-install').click()
+    await page.getByTestId('software-install-go').click()
+    await page.getByTestId('software-knob-pressed').click()
+    await expect(page.getByTestId('software-install-refusal')).toContainText('Press Install again')
+    await expect(page.getByTestId('software-install')).toBeEnabled()
+    expect(requests).toEqual([{}, { challenge_id: 'c1' }])
+    expect(printer.called('machine.update.client')).toEqual([])
+    await expect(page).toHaveURL(/settings/)
+  })
+
+  test('an idle response reporting a failed install keeps the owner on Settings', async ({ page, open }) => {
+    const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+    await printerChoices(page, READY)
+    const result = { state: 'idle', install: { phase: 'failed' }, error: 'No update available' }
+    await page.route('**/server/aux/update/install', route => route.fulfill({ json: { result } }))
+    await open('/settings#versions')
+    await page.getByTestId('software-install').click()
+    await page.getByTestId('software-install-dialog').getByTestId('software-install-go').click()
+    await expect(page.getByTestId('software-install-refusal')).toContainText('Not started. No update available')
+    await expect(page).toHaveURL(/settings#versions/)
+    expect(printer.called('machine.update.client')).toHaveLength(0)
+  })
+
+  test('a delayed legacy start keeps Install disabled and sends only one command', async ({ page, open }) => {
+    const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+    await printerChoices(page, READY)
+    await page.route('**/server/aux/update/install', route => route.fulfill({ status: 404 }))
+    let acknowledged = false
+    await page.route('**/server/aux/update/status', route => route.fulfill({
+      json: acknowledged ? { ...READY, state: 'installing', progress: 58 } : READY
+    }))
+    await open('/settings#versions')
+    const install = page.getByTestId('software-install')
+    await install.click()
+    const firstRead = page.waitForResponse('**/server/aux/update/status')
+    await page.getByTestId('software-install-dialog').getByTestId('software-install-go').click()
+    expect((await (await firstRead).json()).state).toBe('idle')
+    await expect(page.getByTestId('software-install-why')).toContainText('has not confirmed')
+    await expect(install).toBeDisabled()
+    await install.evaluate(button => (button as HTMLButtonElement).click())
+    await expect(page.getByTestId('software-install-dialog')).toBeHidden()
+    acknowledged = true
+    await page.getByTestId('software-check').click()
+    await expect(page.getByTestId('software-state')).toHaveText('Updating · 58%')
+    expect(printer.called('machine.update.client')).toHaveLength(1)
+  })
+
+  test('a reload before acknowledgement keeps one legacy install command', async ({ page, open }) => {
+    const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+    await printerChoices(page, READY)
+    await page.route('**/server/aux/update/install', route => route.fulfill({ status: 404 }))
+    await open('/settings#versions')
+    const install = page.getByTestId('software-install')
+    await install.click()
+    await page.getByTestId('software-install-dialog').getByTestId('software-install-go').click()
+    const why = page.getByTestId('software-install-why')
+    await expect(why).toContainText('has not confirmed')
+    await page.reload()
+    await expect(install).toBeVisible()
+    await install.evaluate(button => (button as HTMLButtonElement).click())
+    await expect(page.getByTestId('software-install-dialog')).toBeHidden()
+    await expect(install).toBeDisabled()
+    await expect(why).toContainText('has not confirmed')
+    expect(printer.called('machine.update.client')).toHaveLength(1)
+  })
+
+  test('Check now recovers a new undated rollback once while Settings stays open', async ({ page, open }) => {
+    await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+    const history: Record<string, unknown>[] = [
+      { version: '1.0', outcome: 'updated', finished_at: '2026-11-02T12:00:00Z', channel: 'beta' }
+    ]
+    await printerChoices(page, { ...READY, history })
+    let audits = 0
+    await page.route('**/server/aux/update/history', route => {
+      audits++
+      const entries = [{ state: 'rolled_back', to_version: '2.0', at: '2026-11-03T12:00:00Z', finished_at: null }]
+      return route.fulfill({ json: { result: { entries } } })
+    })
+    await open('/settings#versions')
+    const rows = page.getByTestId('software-history-row')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('Installed · Beta')
+    expect(audits).toBe(0)
+    history.unshift({ version: '2.0', outcome: 'rolled_back', finished_at: null })
+    const check = page.getByTestId('software-check')
+    await check.click()
+    await expect(rows).toHaveCount(2)
+    await expect(rows.first()).toContainText('went back')
+    await expect(rows.last()).toContainText('Installed · Beta')
+    await check.click()
+    await expect(check).toBeEnabled()
+    expect(audits).toBe(1)
+  })
+
+  for (const unavailable of [false, true]) {
+    test(`mixed history keeps the dated install when the audit log ${unavailable ? 'fails' : 'recovers a rollback'}`, async ({ page, open }) => {
+      await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+      const at = '2026-11-02T12:00:00Z'
+      const history = [
+        { version: '2.0', outcome: 'rolled_back', finished_at: null },
+        { version: '1.0', outcome: 'updated', finished_at: at, channel: 'beta' }
+      ]
+      await printerChoices(page, { ...READY, history })
+      const entries = [
+        { state: 'rolled_back', to_version: '2.0', at: '2026-11-03T12:00:00Z', finished_at: null },
+        { state: 'installed', to_version: '1.0', at }
+      ]
+      await page.route('**/server/aux/update/history', route => unavailable
+        ? route.fulfill({ status: 503 })
+        : route.fulfill({ json: { result: { entries } } }))
+      const audit = page.waitForResponse('**/server/aux/update/history')
+      await open('/settings#versions')
+      await audit
+      const rows = page.getByTestId('software-history-row')
+      await expect(rows).toHaveCount(unavailable ? 1 : 2)
+      await expect(rows.last()).toContainText('Installed · Beta')
+      if (!unavailable) await expect(rows.first()).toContainText('went back')
+    })
+  }
+
   test('Install now: the dialog offers now (after this print needs a print), Not now sends nothing, Install starts it', async ({ page, open }) => {
     const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
     await printerChoices(page, READY)
+    const requests: unknown[] = []
+    await page.route('**/server/aux/update/install', route => {
+      requests.push(route.request().postDataJSON())
+      return route.fulfill({ json: { result: { state: 'installing' } } })
+    })
     await open('/settings#versions')
     await page.getByTestId('software-install').click()
     const dialog = page.getByTestId('software-install-dialog')
@@ -209,11 +367,13 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     await expect(dialog.getByTestId('software-install-after')).toBeDisabled()
     await expect(dialog.getByTestId('software-install-after')).toContainText('Nothing is printing.')
     await dialog.getByTestId('software-install-cancel').click()
+    expect(requests).toEqual([])
     expect(printer.called('machine.update.client')).toEqual([])
 
     await page.getByTestId('software-install').click()
     await page.getByTestId('software-install-dialog').getByTestId('software-install-go').click()
-    await expect.poll(() => printer.called('machine.update.client').length).toBe(1)
+    await expect.poll(() => requests.length).toBe(1)
+    expect(printer.called('machine.update.client')).toEqual([])
     await expect(page).toHaveURL(/\/updating/)
   })
 

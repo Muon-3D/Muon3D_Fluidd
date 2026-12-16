@@ -190,7 +190,8 @@ export function createSender (opts: SenderOptions): KeyboardSender {
   const wait = opts.debounceMs ?? DEBOUNCE_MS
   let timer: ReturnType<typeof setTimeout> | null = null
   let pending: string | null = null
-  let inflight: Promise<unknown> = Promise.resolve()
+  let inflight: Promise<SendResult | null> = Promise.resolve(null)
+  let generation = 0
 
   const clear = () => {
     if (timer !== null) clearTimeout(timer)
@@ -199,12 +200,15 @@ export function createSender (opts: SenderOptions): KeyboardSender {
 
   const flush = (): Promise<SendResult | null> => {
     clear()
-    if (pending === null) return Promise.resolve(null)
+    // A debounce may already have sent the edit. Its refusal still matters.
+    if (pending === null) return inflight
     const text = pending
     pending = null
-    const run = inflight.then(async () => {
+    const current = generation
+    const run = inflight.then(async (): Promise<SendResult> => {
+      if (current !== generation) return { ok: false, kind: 'closed' }
       const result = await callPrinter(opts.fetchPrinter, KEYBOARD_TEXT_PATH, { k: opts.k, text })
-      opts.onResult(result, 'text')
+      if (current === generation) opts.onResult(result, 'text')
       return result
     })
     inflight = run
@@ -218,16 +222,20 @@ export function createSender (opts: SenderOptions): KeyboardSender {
       timer = setTimeout(() => { flush().catch(() => {}) }, wait)
     },
     async submit () {
-      const sent = await flush()
-      await inflight
-      if (sent && !sent.ok) return sent
-      const run = inflight.then(() => callPrinter(opts.fetchPrinter, KEYBOARD_SUBMIT_PATH, { k: opts.k }))
-      inflight = run
-      const result = await run
-      opts.onResult(result, 'submit')
-      return result
+      const current = generation
+      const run = flush().then(async (sent): Promise<SendResult> => {
+        if (current !== generation) return { ok: false, kind: 'closed' }
+        if (sent && !sent.ok) return sent
+        const result = await callPrinter(opts.fetchPrinter, KEYBOARD_SUBMIT_PATH, { k: opts.k })
+        if (current === generation) opts.onResult(result, 'submit')
+        return result
+      })
+      inflight = run.then(() => null)
+      return run
     },
     cancel () {
+      generation++
+      inflight = inflight.then(() => null)
       clear()
       pending = null
     }

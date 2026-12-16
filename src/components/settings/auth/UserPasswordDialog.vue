@@ -58,6 +58,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { httpClientActions } from '@/api/httpClientActions'
 import { Component, Vue, VModel } from 'vue-property-decorator'
 import { EventBus } from '@/eventBus'
@@ -78,15 +79,18 @@ export default class UserPasswordDialog extends Vue {
   }
 
   async handleSave () {
+    const { current } = settingsPrinter(this.$store)
     try {
       this.loading = true
 
       await httpClientActions.accessUserPasswordPost(this.currentPassword, this.password)
+      if (!current()) return
 
       EventBus.$emit(this.$tc('app.general.msg.password_changed'), { timeout: 2000 })
 
       this.open = false
     } catch {
+      if (!current()) return
       this.error = true
     } finally {
       this.loading = false

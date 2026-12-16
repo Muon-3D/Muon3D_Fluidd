@@ -293,6 +293,9 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
     })
     await open('/wifi')
     const dialog = await openJoinDialog(page)
+    // A successful rescan immediately clears the lost state. Keep the printer
+    // out of reach after the dropped POST, as in the lost-contact case above.
+    await page.route(`${AUX}/wifi/scan**`, route => route.abort('failed'))
     await dialog.locator('input[type=password]').fill('correct horse')
     await dialog.getByTestId('wifi-connect').click()
     await expect(page.getByTestId('wifi-join-check')).toHaveAttribute('data-phase', 'checking')
@@ -300,7 +303,7 @@ test.describe('joining a network (KAN-6404, KAN-6776)', () => {
       await page.clock.runFor(5000)
       await page.waitForTimeout(150)
     }
-    await expect(page.getByTestId('wifi-join-check')).not.toHaveAttribute('data-phase', 'checking')
+    await expect(page.getByTestId('wifi-join-check')).toHaveAttribute('data-phase', 'lost')
     expect(posts).toBe(2)
   })
 
