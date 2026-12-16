@@ -1,8 +1,9 @@
 /**
  * KAN-9550: no entry point to Control's embedded /library page is left (the route itself stays, unlinked).
- * The header link is covered by KAN-9484 PR A, the menu, rail and tab bar by account-menu-v3-9484.
  */
 import { test, expect, ready } from '../fixtures'
+import { answerConsole } from '../fakes/console'
+import { usePrinter, PRESETS } from './printer'
 
 test.use({ serviceWorkers: 'block' })
 
@@ -39,4 +40,59 @@ test('the /library route still loads when opened directly', async ({ page }) => 
   await expect(page).toHaveURL(/\/library$/)
   await expect(page).toHaveTitle('Control · Library')
   await expect(page.getByTestId('library-page')).toBeVisible()
+})
+
+test.describe('printer-hosted Control', () => {
+  test.use({ printerHosted: true, signedIn: true })
+
+  test('Printers header and signed-in account menu omit the embedded Library', async ({ page }) => {
+    await page.goto('/')
+    await ready(page)
+    await expect(page.getByTestId('header-brand')).toBeVisible()
+    await expect(page.locator('.app-header a[href^="/library"]')).toHaveCount(0)
+    await page.getByTestId('account').click()
+    await expect(page.getByTestId('account-manage')).toBeVisible()
+    await expect(page.getByText('Your Library', { exact: true })).toHaveCount(0)
+    await expect(page.locator('a[href^="/library"]')).toHaveCount(0)
+  })
+
+  test('Print next opens the external Library in a new tab', async ({ page, open }) => {
+    await usePrinter(page, PRESETS.idleHomed(), { database: true })
+    await open('/')
+    for (const id of ['edit-open', 'widget-sheet-open', 'widget-add-library', 'widget-sheet-close', 'edit-done']) {
+      await page.getByTestId(id).click()
+    }
+    const link = page.locator('[data-cell="library"]').getByRole('link', { name: 'Open Library' })
+    await expect(link).toHaveAttribute('href', 'https://library.muon3d.com')
+    await expect(link).toHaveAttribute('target', '_blank')
+  })
+
+  test('Library settings on the printer direct users to their console account', async ({ page }) => {
+    await page.goto('/account/library')
+    await ready(page)
+    await expect(page.getByTestId('account-open-console')).toHaveAttribute('href', /\/account$/)
+    await expect(page.locator('a[href^="/library"]')).toHaveCount(0)
+  })
+
+  test('a direct Library URL still opens', async ({ page }) => {
+    await page.goto('/library')
+    await ready(page)
+    await expect(page.getByTestId('library-page')).toBeVisible()
+    await expect(page).toHaveURL(/\/library$/)
+  })
+})
+
+test.describe('console account', () => {
+  test.use({ signedIn: true })
+
+  test('enabled Library settings omit the embedded Library link', async ({ page, account, baseURL }) => {
+    await page.addInitScript(url => localStorage.setItem('muon.cloud.url', url), baseURL!)
+    await page.route(`${baseURL}/v1/**`, route => answerConsole(route, account))
+    await page.goto('/account/library')
+    await ready(page)
+    await expect(page.getByTestId('library-settings-on')).toBeVisible()
+    const settings = page.getByTestId('library-settings')
+    await expect(settings.locator('a[href^="/library"]')).toHaveCount(0)
+    await expect(settings).not.toContainText('Open your Library')
+  })
 })
