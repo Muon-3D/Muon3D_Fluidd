@@ -982,7 +982,10 @@ export async function refreshSavedSecure (): Promise<void> {
       Vue.delete(discoveryState.unread, host)
       const i = discoveryState.found.findIndex(p => lanAddresses(p).includes(host))
       if (i >= 0) {
-        discoveryState.found.splice(i, 1, { ...discoveryState.found[i], health })
+        // Every successful read refreshes the remembered last seen, which outlives the record if a later read fails.
+        const known = discoveryState.found[i]
+        Vue.set(discoveryState.lastContact, known.endpointId || known.apiUrl, health.checkedAt)
+        discoveryState.found.splice(i, 1, { ...known, health })
         return
       }
       secureAdded.add(host)

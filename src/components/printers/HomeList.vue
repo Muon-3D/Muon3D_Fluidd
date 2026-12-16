@@ -45,6 +45,11 @@
             :key="tile.key"
             v-bind="cardPropsFor(tile)"
             :actions="actionsFor(tile.entry)"
+            :draggable="canDrag && !!tile.entry.cloud"
+            @mousedown.native="$emit('press', tile)"
+            @mouseup.native="$emit('press-end')"
+            @dragstart.native="$emit('drag-start', tile)"
+            @dragend.native="$emit('drag-end')"
             @option="$emit('option', tile.entry, $event)"
             @action="$emit('card-action', tile, $event)"
           />
@@ -66,6 +71,8 @@ export default class HomeList extends Vue {
   @Prop({ type: Array, required: true }) readonly tiles!: PrinterTile[]
   @Prop({ type: Function, required: true }) readonly cardPropsFor!: (tile: PrinterTile) => Record<string, unknown> | null
   @Prop({ type: Function, required: true }) readonly actionsFor!: (entry: DirectoryEntry) => CardAction[]
+  /** Rows of printers on a cloud account can be dragged between groups, as the grid cards can. */
+  @Prop({ type: Boolean, default: false }) readonly canDrag!: boolean
 }
 </script>
 

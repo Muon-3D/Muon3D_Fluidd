@@ -69,6 +69,11 @@
         :tiles="groupTiles[g.id]"
         :card-props-for="cardPropsFor"
         :actions-for="actionsFor"
+        :can-drag="canGroup"
+        @press="onTilePress"
+        @press-end="onTilePressEnd"
+        @drag-start="onTileDragStart"
+        @drag-end="onTileDragEnd"
         @option="onOption"
         @card-action="onCardAction"
       />
