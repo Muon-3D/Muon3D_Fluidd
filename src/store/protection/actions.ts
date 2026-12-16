@@ -20,6 +20,8 @@ export const actions: ActionTree<ProtectionState, RootState> = {
    */
   async init ({ commit }) {
     commit('setSupported', true)
+    // An answer from before (a reconnect, a restart) is not this connection's: unknown until the new one arrives, and still unknown if it never does.
+    commit('setStatus', null)
     SocketActions.serverMuonGetProtection()
   },
 

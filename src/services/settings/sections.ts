@@ -4,7 +4,7 @@
  * or links to a page of its own (Wi-Fi, System).
  */
 export type SettingsSectionId =
-  'general' | 'network' | 'access' | 'security' | 'updates' | 'cameras' | 'materials' | 'macros' |
+  'general' | 'network' | 'access' | 'security' | 'updates' | 'materials' | 'macros' |
   'timelapse' | 'spoolman' | 'console' | 'files' | 'toolhead' | 'gcodePreview' | 'developer' | 'system'
 
 /** The Moonraker components a settings section can depend on. */
@@ -56,7 +56,6 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     shows: c => ['muon_access', 'muon_protection'].some(name => c.components.includes(name))
   },
   { id: 'updates', label: 'Updates', anchors: ['versions'], icon: 'download', blurb: "The printer's software and when it updates", keywords: ['update', 'version', 'upgrade', 'software'], shows: has('update_manager') },
-  { id: 'cameras', label: 'Cameras', anchors: ['camera'], icon: 'camera', blurb: "The printer's cameras and how they stream", keywords: ['webcam', 'stream', 'video'] },
   { id: 'materials', label: 'Materials', anchors: ['presets', 'presets-yours'], icon: 'spool', blurb: 'Filament presets and temperatures', keywords: ['filament', 'preset', 'temperature', 'pla', 'petg'] },
   { id: 'macros', label: 'Macros', anchors: ['macros'], icon: 'macro', blurb: 'Every command the printer has, and which show as Quick commands', keywords: ['gcode', 'macros', 'quick actions', 'buttons'] },
   { id: 'timelapse', label: 'Timelapse', anchors: ['timelapse'], icon: 'clock', blurb: 'How print timelapses are made', keywords: ['video', 'render', 'frames'], shows: has('timelapse') },
@@ -85,6 +84,14 @@ export function openSettingsSection (hash: string, c: SettingsContext): Settings
  * (`/boxwood-367a/settings#library`) opens them there.
  */
 export const MOVED_TO_ACCOUNT: Record<string, string> = { library: '/account/library' }
+
+/**
+ * Settings' Cameras section is gone (KAN-9232): cameras are added and edited on
+ * the camera page. An old `settings#camera` address goes there.
+ */
+export const REMOVED_SECTION_REDIRECTS: Record<string, { path: string, query: Record<string, string> }> = {
+  camera: { path: '/camera', query: { manage: '1' } }
+}
 
 /**
  * The section an address opens: `#theme` is General, `#versions` Updates.

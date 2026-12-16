@@ -71,6 +71,7 @@
                 </div>
               </dl>
               <router-link
+                v-if="canManage"
                 :to="settingsTo"
                 class="cbtn cbtn--wide"
               >
@@ -208,6 +209,7 @@
           Lights off makes the picture dark
         </p>
         <router-link
+          v-if="canManage"
           :to="settingsTo"
           class="cbtn cbtn--wide"
           data-tid="camera-settings"
@@ -226,26 +228,103 @@
         <frame-icon name="camera" />
       </span>
       <b>This printer has no camera set up</b>
-      <span>Plug one in, then add it in Settings › Cameras to watch your prints here.</span>
-      <router-link
-        :to="addTo"
-        class="cbtn cbtn--primary"
-      >
-        Add a camera
-      </router-link>
+      <span v-if="locked">Only the printer's owner can add a camera.</span>
+      <span v-else-if="!protectionKnown && !accessFailed">Checking who may add a camera…</span>
+      <template v-else-if="!protectionKnown">
+        <span>Couldn't check who may add a camera.</span>
+        <button
+          type="button"
+          class="cbtn"
+          data-tid="camera-empty-retry"
+          @click="retryAccess"
+        >
+          Retry
+        </button>
+      </template>
+      <template v-else>
+        <span>Plug a camera in and add it here to watch your prints.</span>
+        <router-link
+          :to="addTo"
+          class="cbtn cbtn--primary"
+          data-tid="camera-add"
+        >
+          Add a camera
+        </router-link>
+      </template>
     </div>
+
+    <v-dialog
+      :value="manage !== null"
+      max-width="880"
+      scrollable
+      :fullscreen="isMobileViewport"
+      @input="$event || closeManage()"
+    >
+      <div
+        ref="manageBox"
+        class="camera-manage"
+        :class="{ 'camera-manage--full': isMobileViewport }"
+        data-tid="camera-manage"
+      >
+        <header class="camera-manage__head">
+          <b id="camera-manage-title">Camera settings</b>
+          <button
+            type="button"
+            class="cbtn cbtn--ghost"
+            data-tid="camera-manage-close"
+            @click="closeManage"
+          >
+            Done
+          </button>
+        </header>
+        <p
+          v-if="manage !== null && !protectionKnown && !accessFailed"
+          role="status"
+          class="camera-manage__wait"
+        >
+          Checking access…
+        </p>
+        <div
+          v-else-if="manage !== null && !protectionKnown"
+          role="alert"
+          class="camera-manage__wait"
+          data-tid="camera-access-failed"
+        >
+          Couldn't check access.
+          <button
+            type="button"
+            class="cbtn cbtn--ghost"
+            data-tid="camera-access-retry"
+            @click="retryAccess"
+          >
+            Retry
+          </button>
+        </div>
+        <protected-notice v-else-if="locked" />
+        <camera-settings
+          v-else-if="manage !== null"
+          :key="manage"
+          :start-add="manage === 'add'"
+        />
+      </div>
+    </v-dialog>
   </div>
 </template>
 
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import type { RawLocation } from 'vue-router'
 import BrowserMixin from '@/mixins/browser'
 import OverviewMixin from '@/mixins/overview'
 import CameraItem from '@/components/widgets/camera/CameraItem.vue'
+import CameraSettings from '@/components/camera/manage/CameraSettings.vue'
+import ProtectedNotice from '@/components/common/ProtectedNotice.vue'
 import { jobTitle } from '@/services/jobs/model'
 import { EventBus } from '@/eventBus'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
+import { SocketActions } from '@/api/socketActions'
+import { cameraAccessKnown, cameraAccessOf } from '@/router/printerSections'
 import { cameraFor, liveFacts, snapshotName, snapshotPlan } from '@/services/camera/model'
 import { cameraPage } from '@/services/camera/page-state'
 import { cameraContext, resolveCameraUrl } from '@/services/camera/secure-url'
@@ -258,7 +337,7 @@ import type { WebcamConfig } from '@/store/webcams/types'
  * tile (on a phone, in the tile's ··· menu), without the credentials its
  * addresses may carry. What's printing is the header's second line.
  */
-@Component({ components: { CameraItem } })
+@Component({ components: { CameraItem, CameraSettings, ProtectedNotice } })
 export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   detailsOpen = false
   /** The stream's picture failed to load; Retry draws it again. */
@@ -339,8 +418,87 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
     return scopedPath(`/camera/${encodeURI(camera.uid)}`, activeSlug())
   }
 
-  get settingsTo (): string {
-    return this.addTo
+  /** The camera settings open over this page (`?manage=1`), so the camera stays behind them. */
+  get settingsTo (): RawLocation {
+    return { path: this.cameraPagePath, query: { manage: '1' } }
+  }
+
+  /** The same, at the stream types. */
+  get addTo (): RawLocation {
+    return { path: this.cameraPagePath, query: { manage: 'add' } }
+  }
+
+  /** This page's own address, camera and all. */
+  get cameraPagePath (): string {
+    return this.$route?.path ?? scopedPath('/camera', activeSlug())
+  }
+
+  /** What the settings are open on: 'add' (the stream types), '1' (the list), or null when closed. */
+  get manage (): string | null {
+    const value = this.$route?.query?.manage
+    return value === 'add' || value === '1' ? value : null
+  }
+
+  /** Protection on and this browser has no identity: the owner changes cameras, at the printer or signed in. */
+  get locked (): boolean {
+    return this.$store.getters['protection/isLocked'] as boolean
+  }
+
+  /**
+   * Whether who may change cameras is known: server.info has loaded and either
+   * the printer has no `muon_protection` or its status has arrived. It fails
+   * closed: until then (or if the status was unreadable) nobody is offered Add a
+   * camera or the settings, only a way to ask again.
+   */
+  get protectionKnown (): boolean {
+    return cameraAccessKnown(cameraAccessOf(this.$store))
+  }
+
+  /** This browser may change cameras: not locked out, and who may is known. The Camera settings links show only then. */
+  get canManage (): boolean {
+    return this.protectionKnown && !this.locked
+  }
+
+  /** The status didn't arrive in time: say so, with Retry, rather than wait for ever. */
+  accessFailed = false
+  private accessTimer: number | null = null
+
+  watchAccess () {
+    if (this.accessTimer !== null) window.clearTimeout(this.accessTimer)
+    this.accessFailed = false
+    this.accessTimer = window.setTimeout(() => { this.accessFailed = !this.protectionKnown }, 3000)
+  }
+
+  retryAccess () {
+    const access = cameraAccessOf(this.$store)
+    // Before server.info has loaded, ask for that; protection's status only where the printer has the component.
+    if (!access.loaded) SocketActions.serverInfo()
+    else if (access.hasProtection) this.$store.dispatch('protection/init')
+    this.watchAccess()
+  }
+
+  /** Unknown (on this page, or over its settings): start the clock for the error and Retry. */
+  @Watch('protectionKnown', { immediate: true })
+  onProtectionKnown (known: boolean) {
+    if (known) this.accessFailed = false
+    else this.watchAccess()
+  }
+
+  @Watch('manage', { immediate: true })
+  onManage (manage: string | null) {
+    if (manage !== null) this.labelDialog()
+  }
+
+  /** v-dialog puts its role on its own content element, which a label inside it can't reach: name it once it is drawn. */
+  labelDialog () {
+    this.$nextTick(() => {
+      const box = this.$refs.manageBox as HTMLElement | undefined
+      box?.closest('[role="dialog"]')?.setAttribute('aria-labelledby', 'camera-manage-title')
+    })
+  }
+
+  closeManage () {
+    this.$router.replace({ path: this.cameraPagePath, query: {} }).catch(() => {})
   }
 
   /** An image or video in the stage that couldn't load: the camera's address doesn't answer. */
@@ -364,10 +522,6 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
 
   get timelapseOn (): boolean {
     return !!this.$store.state.timelapse?.settings?.enabled
-  }
-
-  get addTo (): string {
-    return `${scopedPath('/settings', activeSlug())}#camera`
   }
 
   get turnedText (): string {
@@ -421,6 +575,7 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   }
 
   beforeDestroy () {
+    if (this.accessTimer !== null) window.clearTimeout(this.accessTimer)
     cameraPage.subtitle = ''
     EventBus.bus.$off('camera-snapshot', this.snapshot)
     EventBus.bus.$off('camera-fullscreen', this.fillScreen)
@@ -528,6 +683,30 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
 </script>
 
 <style lang="scss" scoped>
+  .camera-manage--full {
+    max-height: none !important;
+    border-radius: 0 !important;
+  }
+
+  .camera-manage {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: calc(100vh - 48px);
+    padding: 16px 20px;
+    overflow-y: auto;
+    border-radius: 24px;
+    background: var(--m3d-surface-solid, var(--m3d-surface));
+    color: var(--m3d-text);
+  }
+
+  .camera-manage__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 18px;
+  }
+
   .camera-grid {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
