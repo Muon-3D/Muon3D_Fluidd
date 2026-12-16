@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installStarted, printerLost, stopWatching, updateWatch, watchUpdates } from '../watch'
+import { awaitLegacyStart, legacyPending } from '../legacy'
 import { bannerVisible, offlineScreen } from '../model'
 import { BOXWOOD_STAGED } from './fixtures/boxwood-staged'
 
@@ -43,6 +44,27 @@ describe('updateWatch polling', () => {
   afterEach(() => {
     stopWatching()
     vi.useRealTimers()
+  })
+
+  it('holds a legacy request through idle until the watcher confirms the same printer and version', async () => {
+    awaitLegacyStart('boxwood', '2')
+    expect(legacyPending('hazel', '2')).toBe(false)
+    expect(legacyPending('boxwood', '3')).toBe(false)
+    const get = vi.fn().mockImplementationOnce(idle).mockResolvedValue({ status: 200, data: { state: 'installing', target_version: '2' } })
+    watchUpdates('boxwood', get)
+    await settle()
+    expect(legacyPending('boxwood', '2')).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(legacyPending('boxwood', '2')).toBe(false)
+  })
+
+  it('allows recovery when a legacy start is never confirmed', async () => {
+    awaitLegacyStart('hazel', '2')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(legacyPending('hazel', '2')).toBe(true)
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(legacyPending('hazel', '2')).toBe(false)
   })
 
   it('asks again a minute later when the printer answers', async () => {
