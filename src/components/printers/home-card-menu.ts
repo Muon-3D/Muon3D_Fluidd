@@ -6,7 +6,7 @@ export interface HomeCardMenuContext {
   hasConnection?: boolean
   bleLinkOpen?: boolean
   /**
-   * A cloud entry whose role for this account is not operator or owner (a viewer share, or no role at all): no Pause or Resume.
+   * A cloud entry whose role for this account is not operator or owner (a viewer share, or no role at all): no Pause, Resume or Stop.
    * Leave unset for a LAN-only or Bluetooth-only entry, which this gate does not touch (KAN-9761, KAN-9771).
    */
   controlBlocked?: boolean
@@ -19,7 +19,7 @@ export interface HomeCardMenuContext {
 }
 
 export type HomeCardMenuActionId =
-  | 'open' | 'pause' | 'resume' | 'start' | 'share' | 'rename' | 'move'
+  | 'open' | 'pause' | 'resume' | 'stop' | 'start' | 'share' | 'rename' | 'move'
   | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
   | 'link' | 'ask' | 'retry-bluetooth'
 
@@ -72,8 +72,9 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
         note: 'bluetooth_start'
       })
     } else if (!(ctx.controlBlocked && running)) {
-      // A cloud entry without an operator or owner role can watch a print but not pause or resume it.
+      // A cloud entry without an operator or owner role can watch a print but not pause, resume or stop it.
       rows.push({ ...printActions[ctx.state] })
+      if (running) rows.push({ id: 'stop', icon: 'x', label: 'stop', danger: true })
     }
     if (ctx.kind === 'own') {
       if (ctx.canShare !== false) rows.push({ id: 'share', icon: 'shared', label: 'share' })

@@ -14,6 +14,15 @@ vi.mock('@/store', () => ({ default: { state: { config: {} } } }))
 const BOXWOOD = 'f1f6920f'.repeat(8)
 const NOW = 1_800_000_000_000
 
+it('shows a locked printer without exposing a connect action or Bluetooth details', () => {
+  const locked = { printerId: BOXWOOD, name: 'Studio', model: 'M1', linked: true, localAddrs: [], access: 'locked' as const }
+  const { found } = directory({ cloudNearby: [locked], nearby: [heard(BOXWOOD, 0)] })
+  expect(found).toHaveLength(1)
+  expect(found[0]).toMatchObject({ health: 'locked', name: 'Studio', host: null, endpointId: BOXWOOD })
+  expect(found[0].row).toBeUndefined()
+  expect(found[0].nearby).toBeUndefined()
+})
+
 function owned (id: string, online: boolean): CloudPrinter {
   return { id, name: 'Boxwood', model: 'M1', version: '1', linked_at: 0, last_seen: 0, online, online_since: null }
 }

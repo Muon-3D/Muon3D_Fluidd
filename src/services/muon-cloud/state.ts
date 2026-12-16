@@ -36,6 +36,7 @@ import { relayUrlForBluetooth } from './relay'
 import { announceAccount, confirmedAccountId, confirmToken, currentAccount, identityOf, SIGNED_OUT } from './account-events'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 import { deletionState } from './deletion'
+import { forgetSharedWith } from '@/services/sharing/shared-with-cache'
 import { forgetOwnAvatar } from '@/services/account/avatar'
 import { bluetoothCarrying, closeBackgroundBluetooth, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
@@ -422,6 +423,7 @@ async function pollOne (printer: CloudPrinter) {
       reachable: presence === 'online',
       error: presence === 'online' ? undefined : presence,
       ...statusFrom(s),
+      lastContactAt: Date.now(),
       via: overBluetooth ? 'bluetooth' : 'relay',
       updatedAt: Date.now()
     } as PrinterStatus)
@@ -614,6 +616,7 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   confirmToken(null)
   stopReconcileRetry()
   forgetOwnAvatar()
+  forgetSharedWith()
   forgetSecureReach()
   stopPolling()
   closeBackgroundBluetooth()
@@ -661,6 +664,7 @@ async function adoptSession (token: string, account: CloudAccount, fresh = false
   confirmToken(token)
   // Signed in as someone else without a sign-out first (signIn while signed in): the groups on screen are not theirs.
   if (cloudState.account?.id !== account.id) {
+    forgetSharedWith()
     cloudState.layout = defaultLayout()
     layoutEdits++
   }

@@ -3,6 +3,7 @@ import { mount, shallowMount } from '@vue/test-utils'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileState } from '../model'
 import {
+  answeredLabel,
   buildStatusStrip,
   cardStatePill,
   unreachablePill,
@@ -176,6 +177,10 @@ describe('card helpers and view query parsing', () => {
     })
     expect(cardStatePill(offlineKnown, now)).toEqual({ label: 'Offline · last seen 2 h ago', tone: 'off' })
 
+    offlineKnown.lastContactAt = now - 600_000
+    expect(cardStatePill(offlineKnown, now).label).toBe('Offline · last seen 10 min ago')
+    offlineKnown.lastContactAt = now - 10_800_000
+    expect(cardStatePill(offlineKnown, now).label).toBe('Offline · last seen 2 h ago')
     const offlineUnknown = makeTile('off2', 'Basement M1', 'offline')
     expect(cardStatePill(offlineUnknown, now)).toEqual({ label: 'Offline', tone: 'off' })
     expect(cardStatePill(makeTile('id', 'Bench M1', 'ready'))).toEqual({ label: 'Idle', tone: 'ok' })
@@ -261,4 +266,11 @@ describe('PrintersWelcome §1.6 empty state', () => {
     await w.find('[data-tid="add-first-printer"]').trigger('click')
     expect(w.emitted('address')).toHaveLength(1)
   })
+})
+
+it('reports same-tick discoveries without a misleading zero or stale timing', () => {
+  expect(answeredLabel(0)).toBe('answered in under 0.1 s')
+  expect(answeredLabel(410)).toBe('answered in 0.4 s')
+  expect(answeredLabel(60_000)).toBe('')
+  expect(answeredLabel()).toBe('')
 })

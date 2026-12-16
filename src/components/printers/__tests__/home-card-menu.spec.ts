@@ -78,6 +78,7 @@ describe('homeCardMenuRows', () => {
     expect(rowsFor({ state, hasConnection: true })).toStrictEqual([
       open,
       action,
+      ...(['printing', 'paused'].includes(state) ? [{ id: 'stop', icon: 'x', label: 'stop', danger: true }] : []),
       { id: 'share', icon: 'shared', label: 'share' },
       { id: 'rename', icon: 'edit', label: 'rename', hint: 'F2' },
       move,
@@ -92,6 +93,7 @@ describe('homeCardMenuRows', () => {
     expect(rowsFor({ kind: 'shared', state, ownerName: 'Alex Example', hasConnection: true, canLeave: true })).toStrictEqual([
       open,
       action,
+      ...(['printing', 'paused'].includes(state) ? [{ id: 'stop', icon: 'x', label: 'stop', danger: true }] : []),
       move,
       details,
       connection,
@@ -101,7 +103,7 @@ describe('homeCardMenuRows', () => {
   })
 
   it('keeps Leave off until enabled', () => {
-    expect(ids({ kind: 'shared' })).toEqual(['open', 'pause', 'move', 'details'])
+    expect(ids({ kind: 'shared' })).toEqual(['open', 'pause', 'stop', 'move', 'details'])
   })
 
   it.each(['printing', 'paused', 'idle', 'offline'] as const)('lists Bluetooth-only %s actions with Start disabled', state => {
@@ -129,7 +131,7 @@ describe('homeCardMenuRows', () => {
     expect(rowsFor({ ...found, state })).toStrictEqual([open, save, details, connection])
   })
 
-  it('keeps Details and Connection on a found printer with Bluetooth open', () => {
+  it('offers a single route chooser and distinct printer details while Bluetooth is open', () => {
     expect(rowsFor({ ...found, bleLinkOpen: true })).toStrictEqual([open, save, details, connection])
   })
 
@@ -152,10 +154,10 @@ describe('homeCardMenuRows', () => {
 })
 
 describe('role gates before and after the menu reorder', () => {
-  // Availability from the KAN-9770 menu before grouping. A Stop row is absent for every role.
+  // Availability from the KAN-9770 menu before grouping. Stop follows the same gate as Pause.
   const before = {
-    owner: { printing: ['pause'], paused: ['resume'], idle: ['start'], offline: ['start:disabled'] },
-    operator: { printing: ['pause'], paused: ['resume'], idle: ['start'], offline: ['start:disabled'] },
+    owner: { printing: ['pause', 'stop'], paused: ['resume', 'stop'], idle: ['start'], offline: ['start:disabled'] },
+    operator: { printing: ['pause', 'stop'], paused: ['resume', 'stop'], idle: ['start'], offline: ['start:disabled'] },
     viewer: { printing: [], paused: [], idle: ['start'], offline: ['start:disabled'] }
   }
 

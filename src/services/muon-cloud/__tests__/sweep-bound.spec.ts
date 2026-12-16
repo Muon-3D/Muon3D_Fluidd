@@ -71,6 +71,25 @@ afterEach(async () => {
 })
 
 describe('the LAN sweep is bounded (KAN-2724)', () => {
+  it('times only fresh replies on rescan, including a delayed cached printer and a silent one', async () => {
+    const hosts = ['192.168.137.18', '192.168.137.19']
+    let rescan = false
+    vi.stubGlobal('fetch', async (url: string) => {
+      const host = new URL(url).host
+      if (!hosts.includes(host) || (rescan && host === hosts[1])) throw new Error('silent')
+      if (rescan && url.includes('/identity')) await new Promise(resolve => setTimeout(resolve, 350))
+      return Response.json({ name: host, endpoint_id: host })
+    })
+    await settle(discoverPrinters(true, { nearby: false }))
+    expect(discoveryState.found.map(p => p.answerMs)).toEqual([0, 0])
+    rescan = true
+    const second = discoverPrinters(true, { nearby: false })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(discoveryState.found.map(p => p.answerMs)).toEqual([undefined, undefined])
+    await settle(second)
+    expect(discoveryState.found.map(p => p.answerMs)).toEqual([350, undefined])
+  })
+
   it('never has more than 16 probes in flight, over a whole range of silent addresses', async () => {
     await settle(discoverPrinters(true, { nearby: false }))
     expect(calls.filter(isRange).length).toBeGreaterThan(400)

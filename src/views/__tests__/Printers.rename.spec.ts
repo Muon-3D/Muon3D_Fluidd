@@ -4,6 +4,7 @@ import VueRouter from 'vue-router'
 import store from '@/store'
 
 const discovery = vi.hoisted(() => ({
+  abortSweep: vi.fn(),
   discoverPrinters: vi.fn(async () => {}),
   refreshCloudNearby: vi.fn(async () => {}),
   refreshKnownPrinters: vi.fn(async () => {}),

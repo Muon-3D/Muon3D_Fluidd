@@ -65,6 +65,7 @@
           :printer-key="tile.key"
           :hotspot-route="hotspotRoute"
           :hide-offline-label="offline"
+          @connect="connectIcon"
         />
       </div>
       <div
@@ -87,6 +88,19 @@
           :title="`from ${tile.sharedBy}`"
         >from {{ tile.sharedBy }}</span>
       </div>
+      <button
+        v-if="menuContext.canSave"
+        type="button"
+        class="btn btn--sm hcard__save"
+        data-tid="found-save"
+        @click="menuListeners.save()"
+      >
+        Save
+      </button>
+      <shared-with-row
+        :printer-id="tile.entry.cloud?.id"
+        :owner="ownsCloudPrinter"
+      />
     </div>
     <span
       v-if="secondsLeft !== null"
@@ -149,6 +163,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
+import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
 import { cloudControlBlocked, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
@@ -166,15 +181,15 @@ import { releaseBluetoothLink } from '@/services/muon-ble/link'
 import { liveRouteOf, localRouteOf } from '@/mixins/printer-entries'
 import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
 import { chooseRelay } from '@/services/secure-origin/hosted'
-import { routeInUse, type ConnMode, type ConnRoute, type RowActionKind } from '@/components/connection/connection-rows'
+import { connectionModel, routeInUse, type ConnMode, type ConnRoute, type RowActionKind } from '@/components/connection/connection-rows'
 import type Printers from '@/views/Printers.vue'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
-import { cardStatePill, formatLastSeenAge, unreachablePill } from '@/services/printers-page/grid'
+import { cardStatePill, formatLastSeenAge, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
-  'open', 'pause', 'resume', 'start', 'share', 'rename', 'move',
+  'open', 'pause', 'resume', 'stop', 'start', 'share', 'rename', 'move',
   'details', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
   'retry-bluetooth'
 ]
@@ -211,7 +226,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     bleLinkOpen: facts.bluetoothLinkUp,
     controlBlocked: cloudControlBlocked(entry.cloud),
     canLeave: !!entry.cloud && 'share_id' in entry.cloud && !!entry.cloud.share_id,
-    canSave: entry.row?.action === 'open',
+    canSave: entry.row?.action === 'open' && !!entry.host,
     canShare: canSharePrinter(entry)
   }
   return {
@@ -271,7 +286,7 @@ function cardMenuContext (
   }
 }
 
-async function homePrint (tile: PrinterTile, action: 'pause' | 'resume') {
+async function homePrint (tile: PrinterTile, action: 'pause' | 'resume' | 'cancel') {
   const { lan, cloud } = tile.entry
   const path = `/printer/print/${action}`
   const options = { method: 'POST' }
@@ -281,7 +296,7 @@ async function homePrint (tile: PrinterTile, action: 'pause' | 'resume') {
       : cloud ? await (await cloudPrinterConnection(cloud.id)).fetch(path, options) : null
     if (response?.ok) return null
   } catch { /* report the same message when the route is unavailable */ }
-  return `Could not ${action} ${tile.name}.`
+  return `Could not ${action === 'cancel' ? 'stop' : action} ${tile.name}.`
 }
 
 function confirmHomeRemoval (tile: PrinterTile, confirm: Vue['$confirm']) {
@@ -317,7 +332,7 @@ export interface HomeCardAction {
 
 type CardActionHandlers = Pick<Printers,
   '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
-  'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'moveToGroup' | 'remove'>
+  'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
   const entry = tile.entry
@@ -344,6 +359,21 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
         view.notice = await homePrint(tile, command)
       })
     }
+    case 'stop':
+      if (cloudControlBlocked(entry.cloud)) return
+      return view.control(async () => {
+        if (entry.active) return view.cancelPrint()
+        const confirmed = await view.$confirm(`Stop the print on ${tile.name}? This cannot be undone.`, {
+          title: 'Cancel this print?', buttonTrueText: 'Cancel the print', buttonFalseText: 'Keep printing', danger: true
+        })
+        if (!confirmed) return
+        // A role may change while the confirmation is open.
+        if (entry.cloud) {
+          const current = cloudState.printers.find(p => p.id === entry.cloud?.id)
+          if (!current || cloudControlBlocked(current)) return
+        }
+        view.notice = await homePrint(tile, 'cancel')
+      })
     case 'move':
       if (entry.cloud && action.group) view.moveToGroup(entry.cloud.id, action.group)
       else if (!view.account) view.accountDialog = true
@@ -358,7 +388,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'leave':
       view.notice = await leaveHomePrinter(tile, view.$confirm.bind(view))
       return
-    case 'save': return view.openFoundEntry(entry)
+    case 'save': return view.onFoundAction(entry, 'save')
     case 'ble-disconnect':
       if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
   }
@@ -378,6 +408,7 @@ let nextDescriptionId = 0
     HomeCardMenu,
     PrinterStill,
     RouteIcons,
+    SharedWithRow,
     TimerPill,
     TonePill,
     RenamePrinterDialog: () => import('./RenamePrinterDialog.vue'),
@@ -416,6 +447,15 @@ export default class HomeCard extends Vue {
       else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
       else this.$emit('action', { id: action } satisfies HomeCardAction)
     }]))
+  }
+
+  connectIcon (route: ConnRoute) {
+    if (this.busy || this.noAccess) return
+    const row = connectionModel(this.connectionFacts ?? this.facts).routes.find(row => row.route === route)
+    if (route === 'ble' && this.facts.bluetoothLinkUp && !this.facts.bluetoothCarrying) {
+      return this.onConnectionAction({ route, kind: 'connect' })
+    }
+    if (row?.action) this.onConnectionAction({ route, kind: row.action.kind })
   }
 
   onConnectionAction (connection: { route: ConnRoute, kind: RowActionKind }) {
@@ -459,6 +499,12 @@ export default class HomeCard extends Vue {
     return this.printing ? this.tile.job?.secondsLeft ?? null : null
   }
 
+  /** A printer this signed-in account linked (not a share to it): only its owner sees who it is shared with. */
+  get ownsCloudPrinter () {
+    const cloud = this.tile.entry.cloud
+    return this.menuContext.signedIn && !!cloud && !cloud.shared && !this.tile.sharedBy
+  }
+
   get connecting () {
     return this.busy || (!this.offline && !this.noAccess && ['connecting', 'reconnecting'].includes(this.tile.state))
   }
@@ -494,7 +540,7 @@ export default class HomeCard extends Vue {
   get baseDetail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
     if (this.offline) {
-      const age = formatLastSeenAge(this.tile.entry.cloud?.last_seen)
+      const age = formatLastSeenAge(lastSeenSeconds(this.tile))
       const lastSeen = age ? `Last seen ${age}` : null
       const detail = [lastSeen, this.lastFile].filter(Boolean).join(' · ')
       const fallback = this.routeFreeTileDetail
@@ -547,6 +593,8 @@ export default class HomeCard extends Vue {
 
   .hcard:hover, .hcard:focus-within, .hcard--menu { z-index: 3; }
   .hcard--found { box-shadow: 0 0 0 1.5px var(--m3d-accent); transition: none; }
+
+  .hcard__save { position: relative; z-index: 2; }
 
   .hcard__link {
     position: absolute;

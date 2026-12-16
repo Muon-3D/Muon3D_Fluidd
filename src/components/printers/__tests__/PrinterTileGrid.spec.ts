@@ -5,6 +5,7 @@ import { mount, shallowMount } from '@vue/test-utils'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrintersPage, PrinterTile, TileGroup, TileState } from '@/services/printers-page/model'
 import PrinterTileCard from '../PrinterTileCard.vue'
+import TileActions from '../TileActions.vue'
 import PrinterTileGrid from '../PrinterTileGrid.vue'
 
 // Plain component options, not Vue.extend: vue/one-component-per-file counts each Vue.extend as a component.
@@ -30,6 +31,7 @@ const SlotStub = {
 }
 
 const STUBS = {
+  TileActions,
   'printer-stage': true,
   'printer-thumb': true,
   'foreign-silhouette': true,

@@ -123,6 +123,7 @@ export function directInstance (addr: string, label: string, endpointId?: string
 export async function connectByAddress (o: {
   addrs: ReadonlyArray<unknown>;
   label: string;
+  temporary?: boolean;
   printerId?: string | null;
   endpointId?: string | null;
   names?: ReadonlyArray<string | null | undefined>;
@@ -154,6 +155,7 @@ export async function connectByAddress (o: {
       continue
     }
     const instance = directInstance(addr, o.label, o.endpointId ?? o.printerId)
+    if (o.temporary) instance.temporary = true
     if (await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null)) {
       directAddressState.host = addr
       rememberByAddress(o.printerId ?? o.endpointId, addr)

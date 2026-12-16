@@ -23,6 +23,18 @@ function stateWith (instances: InstanceConfig[]) {
 afterEach(() => { localStorage.clear() })
 
 describe('setInitInstances with two printers saved at one address', () => {
+  it('keeps a temporary open unsaved and saves once without activating a different printer', () => {
+    const original = saved('Newt', NEWT, true)
+    const state = stateWith([original])
+    const smew = saved('Smew', SMEW, true)
+    mutations.setInitInstances(state, { apiConfig: { ...smew, temporary: true } } as InitConfig)
+    expect(JSON.parse(localStorage.appInstances)).toEqual([original])
+    expect(state.instances.some(i => i.active)).toBe(false)
+    mutations.setSaveInstance(state, smew)
+    mutations.setSaveInstance(state, smew)
+    expect(JSON.parse(localStorage.appInstances)).toEqual([original, saved('Smew', SMEW)])
+  })
+
   it('marks and names the one that opened, by its id, and leaves the other alone', () => {
     const state = stateWith([saved('Newt EAD9', NEWT, true), saved('Smew 9F8E', SMEW)])
     mutations.setInitInstances(state, { apiConfig: { ...saved('x', SMEW) } } as unknown as InitConfig)
