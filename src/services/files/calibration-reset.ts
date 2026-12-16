@@ -16,9 +16,12 @@ export function isCalibrationCfg (root: string, path: string, filename: string):
 }
 
 /** Why the button is off right now, or '' when it may be used. */
-export function resetBlockedReason (state: { printing: boolean, savePending: boolean }): string {
+export function resetBlockedReason (state: { printing: boolean, savePending: boolean, away: boolean, uploading: boolean }): string {
+  // The printer's access policy makes the calibration upload home-network only, so away it would only be refused.
+  if (state.away) return "Only on the printer's home network."
   if (state.printing) return 'Not while a print is running or paused.'
   if (state.savePending) return 'Save or restart first: there are unsaved SAVE_CONFIG results waiting for a Klipper restart.'
+  if (state.uploading) return 'Wait for the save in progress to finish.'
   return ''
 }
 

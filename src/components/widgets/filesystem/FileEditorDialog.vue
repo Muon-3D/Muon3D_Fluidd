@@ -109,7 +109,7 @@
           </app-btn>
           <app-btn
             v-if="canSaveAndRestart"
-            :disabled="!ready"
+            :disabled="!ready || resetting"
             :aria-label="$t('app.general.btn.save_restart')"
             data-tid="files-save-restart"
             @click="saveAndRestart"
@@ -140,7 +140,7 @@
           </app-btn>
           <app-btn
             v-if="!readonly"
-            :disabled="!ready"
+            :disabled="!ready || resetting"
             :aria-label="$t('app.general.btn.save')"
             data-tid="files-save"
             @click="emitSave(false)"
@@ -210,6 +210,7 @@
 <script lang="ts">
 import { Component, Mixins, Prop, Ref, VModel, Watch } from 'vue-property-decorator'
 import BrowserMixin from '@/mixins/browser'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import MuonGatesMixin from '@/mixins/muon-gates'
 import FilesMixin from '@/mixins/files'
 import { EventBus } from '@/eventBus'
@@ -292,17 +293,31 @@ export default class FileEditorDialog extends Mixins(MuonGatesMixin, BrowserMixi
   get resetBlocked (): string {
     return resetBlockedReason({
       printing: this.printerPrinting || this.printerPaused,
-      savePending: this.$store.state.printer.printer.configfile?.save_config_pending === true
+      savePending: this.$store.state.printer.printer.configfile?.save_config_pending === true,
+      // Reaching the printer through the muon-link gateway (a cloud printer), not on its own network.
+      away: isManagedApiUrl(this.$store.state.config.apiUrl as string | null | undefined),
+      uploading: this.isUploading
     })
   }
 
+  /** Why Reset may not run now, from the whole gate; '' when it may. */
+  get resetRefusal (): string {
+    if (!this.canReset) return "Reset to defaults isn't available for this file."
+    return this.resetBlocked
+  }
+
   async resetToDefaults () {
-    if (!this.canReset || this.resetting || this.resetBlocked) return
+    if (this.resetting) return
+    const refused = this.resetRefusal
+    if (refused) { this.resetMessage = refused; this.resetOk = false; return }
     const ok = await this.$confirm(
       resetConfirmText(this.dirty),
       { title: 'Reset calibration to the factory defaults?', buttonTrueText: 'Reset', buttonFalseText: 'Cancel', danger: true }
     )
     if (!ok) return
+    // Printing, a pending save or the role may have changed while the dialog was open.
+    const nowRefused = this.resetRefusal
+    if (nowRefused) { this.resetMessage = nowRefused; this.resetOk = false; return }
     this.resetting = true
     this.resetMessage = ''
     try {
@@ -437,6 +452,7 @@ export default class FileEditorDialog extends Mixins(MuonGatesMixin, BrowserMixi
   }
 
   emitSave (restart: boolean) {
+    if (this.resetting) return
     if (this.editorReady) {
       if (this.configMap.serviceSupported && restart) {
         this.$emit('save', this.updatedContent, this.configMap.service)

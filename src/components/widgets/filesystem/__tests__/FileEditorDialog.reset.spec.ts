@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const gate = vi.hoisted(() => ({ manage: true as boolean | null, printing: false, paused: false }))
+const gate = await vi.hoisted(async () => (await import('vue')).default.observable({ manage: true as boolean | null, printing: false, paused: false }))
 const api = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
@@ -39,7 +39,7 @@ const { isCalibrationCfg } = await import('@/services/files/calibration-reset')
 
 const DEFAULTS = '[stepper_z]\nposition_endstop: 0.1\n\n[probe]\nz_offset: -1.25\n'
 
-function open (props: Record<string, unknown> = {}, saveConfigPending = false) {
+function open (props: Record<string, unknown> = {}, saveConfigPending = false, apiUrl = 'http://printer') {
   return mount(FileEditorDialog, {
     propsData: { value: true, root: 'calibration', path: 'calibration', filename: 'calibration.cfg', contents: '[probe]\nz_offset: -9\n', ...props },
     stubs: {
@@ -60,7 +60,7 @@ function open (props: Record<string, unknown> = {}, saveConfigPending = false) {
       $vuetify: { breakpoint: { smAndDown: false } },
       $store: {
         state: {
-          config: { apiUrl: 'http://printer', uiSettings: { editor: { codeLens: false, textSize: 'm', saveAndRestart: 'never', confirmDirtyEditorClose: false } } },
+          config: { apiUrl, uiSettings: { editor: { codeLens: false, textSize: 'm', saveAndRestart: 'never', confirmDirtyEditorClose: false } } },
           files: { uploads: [] },
           printer: { printer: { configfile: { save_config_pending: saveConfigPending } } }
         },
@@ -183,17 +183,67 @@ describe('Reset to defaults in the calibration editor', () => {
   })
 
   it.each([
-    ['printing', { printing: true }, false],
-    ['paused', { paused: true }, false],
-    ['SAVE_CONFIG results are pending', {}, true]
-  ])('is off, with a reason, while %s', async (_name, g, pending) => {
+    ['printing', { printing: true }, false, false],
+    ['paused', { paused: true }, false, false],
+    ['SAVE_CONFIG results are pending', {}, true, false],
+    ['reaching the printer from away', {}, false, true]
+  ])('is off, with a reason, while %s, and the method refuses too', async (_name, g, pending, away) => {
     Object.assign(gate, g)
-    const w = open({}, pending)
+    const w = open({}, pending, away ? 'https://muon-cloud.invalid' : 'http://printer')
     await ready(w)
     expect(button(w).attributes('disabled')).toBeDefined()
     expect(button(w).attributes('title')).toBeTruthy()
+    if (away) expect(button(w).attributes('title')).toBe("Only on the printer's home network.")
     await button(w).trigger('click')
+    await (w.vm as any).resetToDefaults()
     expect(api.confirm).not.toHaveBeenCalled()
+    expect(api.get).not.toHaveBeenCalled()
+    expect(api.post).not.toHaveBeenCalled()
+    expect(w.find('[data-tid="files-reset-message"]').text()).toBe(button(w).attributes('title'))
+    w.destroy()
+  })
+
+  it.each([
+    ['a print starts', () => { gate.printing = true }],
+    ['a SAVE_CONFIG result is pending', undefined],
+    ['the role is lost', () => { gate.manage = false }]
+  ])('re-checks after the confirm: nothing is read or written when %s meanwhile', async (_name, change) => {
+    const w = open()
+    await ready(w)
+    api.confirm.mockImplementation(async () => {
+      if (change) change()
+      else (w.vm as any).$store.state.printer.printer.configfile.save_config_pending = true
+      return true
+    })
+    await (w.vm as any).resetToDefaults()
+    expect(api.confirm).toHaveBeenCalledTimes(1)
+    expect(api.get).not.toHaveBeenCalled()
+    expect(api.post).not.toHaveBeenCalled()
+    expect(w.find('[data-tid="files-reset-message"]').exists()).toBe(true)
+    w.destroy()
+  })
+
+  it('keeps Save off while a reset is running', async () => {
+    let release: (v: unknown) => void = () => {}
+    api.post.mockReturnValue(new Promise(resolve => { release = resolve }))
+    const w = open()
+    await ready(w)
+    expect(w.find('[data-tid="files-save"]').attributes('disabled')).toBeUndefined()
+    await button(w).trigger('click')
+    await vi.waitFor(() => expect(api.post).toHaveBeenCalled())
+    expect(w.find('[data-tid="files-save"]').attributes('disabled')).toBeDefined()
+    release({ data: {} })
+    await vi.waitFor(() => expect(w.find('[data-tid="files-save"]').attributes('disabled')).toBeUndefined())
+    w.destroy()
+  })
+
+  it('keeps Reset off while a save is uploading', async () => {
+    const w = open();
+    (w.vm as any).$store.state.files.uploads.push({ filepath: 'calibration/calibration.cfg' })
+    await ready(w)
+    await (w.vm as any).resetToDefaults()
+    expect(api.confirm).not.toHaveBeenCalled()
+    expect(api.post).not.toHaveBeenCalled()
     w.destroy()
   })
 
