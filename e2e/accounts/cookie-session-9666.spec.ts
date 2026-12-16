@@ -11,6 +11,7 @@ import { serveConsoleHere } from '../fakes/console'
 const PORT = Number(process.env.E2E_ACCOUNTS_PORT || 8092)
 const ORIGIN = `http://localhost:${PORT}`
 const ISS = `${ORIGIN}/accounts`
+const COOKIE = '__Host-muon3d_control'
 
 test.beforeEach(async ({ page, account }) => {
   await serveConsoleHere(page, account, ORIGIN)
@@ -57,14 +58,8 @@ test('with the BFF on, sign-in goes to /bff/session and no token is ever stored'
     // After /bff/session made the session: an authenticated GET /v1/me, as the page sends it.
     if (signedIn && response.url() === `${ORIGIN}/v1/me`) meAfterSignIn.push({ status: response.status(), authorization: response.request().headers().authorization })
   })
-  const sessionResponse = page.waitForResponse(response => response.url() === `${ORIGIN}/bff/session`)
 
   await open('/')
-  // The cookie the console sets is HttpOnly (and Secure, SameSite=Strict): the header reached the browser, and script cannot read it.
-  const setCookie = (await (await sessionResponse).allHeaders())['set-cookie']
-  expect(setCookie).toContain('HttpOnly')
-  expect(setCookie).toContain('Secure')
-  expect(setCookie).toContain('SameSite=Strict')
   await expect.poll(() => sessions.length).toBe(1)
   expect(sessions[0].body.code).toBe('code-bff')
   expect(sessions[0].body.redirect_uri).toBe(`${ORIGIN}/`)
@@ -77,6 +72,17 @@ test('with the BFF on, sign-in goes to /bff/session and no token is ever stored'
   await expect.poll(() => meAfterSignIn.length).toBeGreaterThan(0)
   expect(meAfterSignIn[0].status).toBe(200)
   for (const me of meAfterSignIn) expect(me.authorization).toBeUndefined()
+  // Signed in, not merely a cookie in the jar: the account menu is there (with the account's initial), "Sign in" is
+  // not, and nothing on the page is a sign-in error.
+  await expect(page.locator('[data-tid="account"]:visible').first()).toBeVisible()
+  await expect(page.locator('[data-tid="account-face"]:visible').first()).toContainText(account.account.name.slice(0, 1).toUpperCase())
+  await expect(page.getByTestId('topbar-sign-in')).toHaveCount(0)
+  await expect(page.getByText('sign_in_failed')).toHaveCount(0)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  // The session cookie is in the jar as HttpOnly, Secure and SameSite=Strict, and script cannot see it.
+  // The attributes came from the mock's Set-Cookie header on the fulfilled response: the browser stored them.
+  await expect.poll(async () => (await page.context().cookies(ORIGIN)).find(cookie => cookie.name === COOKIE)).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Strict', path: '/' })
+  expect(await page.evaluate(() => document.cookie)).not.toContain(COOKIE)
   expect(await page.evaluate(() => document.cookie)).not.toContain('muon')
 
   const kept = await storage(page)
