@@ -27,6 +27,13 @@ Only same-origin scripts and the three hashed inline scripts are permitted.
 Those are Monaco's worker setup, the early theme/config loader and the
 post-paint bootstrap. Asset filenames live in the script's data attribute.
 
+The Chromium check also records numeric Diagnostics samples and runs the
+collector preview. Both evaluate user-defined JavaScript in a separately
+served worker under `/assets/`. Keep the HTML policy scoped to the two
+document locations. Applying it to the worker response or inlining the
+worker as a blob would block collector evaluation. The page itself still
+disallows JavaScript eval.
+
 ## VPS owner rollout
 
 1. Deploy the matching Fluidd build first. Older builds embed changing

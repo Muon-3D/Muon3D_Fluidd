@@ -68,7 +68,7 @@
 <script lang="ts">
 import { Component, Vue, Prop, Ref } from 'vue-property-decorator'
 import type { Metric } from '@/store/diagnostics/types'
-import sandboxedEval from '@/plugins/sandboxedEval'
+import collectMetrics from '@/plugins/sandboxedEval'
 import StateExplorer from '@/components/widgets/diagnostics/StateExplorer.vue'
 import type { VTextArea } from '@/types'
 
@@ -90,20 +90,20 @@ export default class MetricsCollectorConfig extends Vue {
   result = '-'
   browserOpen = false
 
-  runCollector () {
+  previewId = 0
+
+  async runCollector () {
+    const id = ++this.previewId
+    const { collector } = this.metric
     let data
     try {
-      data = sandboxedEval(`
-        const printer = ${JSON.stringify(this.$store.state.printer.printer)}
-        return JSON.stringify(eval(${JSON.stringify(this.metric.collector)}))
-      `)
-
-      if (typeof data !== 'string') throw new Error('Metrics collector returned invalid data')
-      data = JSON.parse(data)
+      const results = await collectMetrics(this.$store.state.printer.printer, [collector])
+      data = results[collector] ?? (collector in results ? null : 'Metrics collector returned invalid data')
     } catch (err) {
-      data = (err instanceof Error && err.message) ?? 'Unknown Error'
+      data = err instanceof Error ? err.message : 'Unknown Error'
     }
 
+    if (id !== this.previewId || collector !== this.metric.collector) return
     if (typeof data === 'number') data = Math.round(data * 1000) / 1000
     this.result = data
   }
