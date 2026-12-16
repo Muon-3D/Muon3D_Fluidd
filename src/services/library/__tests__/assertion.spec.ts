@@ -12,7 +12,7 @@ const cloud = vi.hoisted(() => {
   }
   return { CloudError, assertion: vi.fn() }
 })
-vi.mock('@/services/muon-cloud/api', () => ({ cloudApi: { assertion: cloud.assertion }, CloudError: cloud.CloudError, storedToken: () => null }))
+vi.mock('@/services/muon-cloud/api', () => ({ cloudApi: { assertion: cloud.assertion }, CloudError: cloud.CloudError, storedToken: () => null, sessionStamp: () => null }))
 vi.mock('consola', () => ({ default: { warn: vi.fn(), debug: vi.fn(), error: vi.fn() } }))
 
 function cache (session: () => string | null = () => 'console-session') {

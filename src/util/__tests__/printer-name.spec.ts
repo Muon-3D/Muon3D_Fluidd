@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { printerNameParts } from '../printer-name'
+import { printerNameParts, shownPrinterName } from '../printer-name'
 import { shortDuration } from '../short-duration'
 
 describe('a printer name, as the frame shows it', () => {
@@ -16,6 +16,16 @@ describe('a printer name, as the frame shows it', () => {
     ['  muon-maple-1c04 ', 'Maple', '1C04']
   ])('%s is %s', (raw, name, suffix) => {
     expect(printerNameParts(raw)).toEqual({ name, suffix })
+  })
+})
+
+describe('the printer name in the tab and header', () => {
+  test.each(['', '  ', 'Muon3D'])('uses the address while the display name is %j', name => {
+    expect(shownPrinterName(name, 'boxwood-367a')).toBe('Boxwood')
+  })
+
+  test('a reported name takes precedence over the address', () => {
+    expect(shownPrinterName('Workshop · 367A', 'boxwood-367a')).toBe('Workshop')
   })
 })
 

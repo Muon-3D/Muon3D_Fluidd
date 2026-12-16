@@ -228,19 +228,19 @@ test.describe('sharing and managing access, as the phone app does', () => {
 
     await page.getByTestId('pa-invite').click()
     await page.getByTestId('pa-invite-link-tab').click()
-    await page.getByTestId('pa-link-lasts-7d').click()
+    await page.getByTestId('pa-link-lasts-1d').click()
     await page.getByTestId('pa-link-uses-5').click()
     await page.getByTestId('pa-link-role-operator').click()
     await page.getByTestId('pa-link-approve').check()
     expect(printerChanges(account)).toEqual([])
     await page.getByTestId('pa-link-make').click()
 
-    await expect(page.getByTestId('pa-link-made-url')).toHaveText('https://muon3d.com/j/E2E-7d-operator')
+    await expect(page.getByTestId('pa-link-made-url')).toHaveText('https://muon3d.com/j/E2E-1d-operator')
     expect(account.changes.filter(c => c.call === `POST /v1/printers/${ID}/links`).map(c => c.body)).toEqual([
-      { lifetime: '7d', max_uses: 5, role: 'operator', approve_each: true }
+      { lifetime: '1d', max_uses: 5, role: 'operator', approve_each: true }
     ])
     await page.getByTestId('pa-link-made-copy').click()
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('https://muon3d.com/j/E2E-7d-operator')
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('https://muon3d.com/j/E2E-1d-operator')
     await page.getByRole('button', { name: 'Done' }).click()
     // The new link is on the page's list, with who it lets in.
     await expect(page.getByTestId('pa-link')).toHaveCount(1)
@@ -305,4 +305,55 @@ test.describe('sharing and managing access, as the phone app does', () => {
     await openAccess(page, open)
     for (const tid of ['pa-invite', 'pa-link-make', 'pa-links', 'pa-person-remove', 'pa-link-end']) await expect(page.getByTestId(tid), tid).toHaveCount(0)
   })
+})
+
+test('a default invite link grants Viewer access once for seven days', async ({ page, open, account }) => {
+  await printerSays(page, 'owner')
+  inAccount(account, 'owner')
+  await openAccess(page, open)
+  await page.getByTestId('pa-invite').click()
+  await page.getByTestId('pa-invite-link-tab').click()
+  await page.getByTestId('pa-link-make').click()
+  await expect(page.getByTestId('pa-link-made-url')).toBeVisible()
+  expect(account.changes.filter(c => c.call === `POST /v1/printers/${ID}/links`).map(c => c.body)).toEqual([
+    { lifetime: '7d', max_uses: 1, role: 'viewer', approve_each: false }
+  ])
+})
+
+test('a late device request setting from A cannot replace B’s switch', async ({ page, open, account }) => {
+  await printerSays(page, 'owner')
+  inAccount(account, 'owner')
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  let reads = 0
+  await page.route('**/access/settings', async route => {
+    const saving = route.request().method() === 'PUT'
+    if (saving) await pending
+    else reads++
+    await route.fulfill({ json: { accept_requests: !saving } })
+  })
+  await openAccess(page, open)
+  const toggle = page.getByTestId('pa-accept-requests')
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  const saving = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/access/settings'))
+  await toggle.click()
+  const request = await saving
+  expect(request.postDataJSON()).toEqual({ accept_requests: false })
+  const before = reads
+  // The same LAN address now belongs to another printer. Keep the view mounted.
+  await page.evaluate(async () => {
+    const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+    store.commit('config/setUpdateInstanceName', { apiUrl: store.state.config.apiUrl, endpointId: 'printer-b', name: 'Sloe' })
+  })
+  try {
+    await expect.poll(() => reads).toBeGreaterThan(before)
+    // B is usable even while A's save is outstanding.
+    await expect(toggle).toBeEnabled()
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  } finally {
+    release()
+  }
+  await (await request.response())!.finished()
+  await expect(toggle).toBeEnabled()
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
 })

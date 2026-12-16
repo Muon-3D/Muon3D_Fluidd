@@ -109,7 +109,7 @@
           </app-btn>
           <app-btn
             v-if="canSaveAndRestart"
-            :disabled="!ready"
+            :disabled="!ready || resetting"
             :aria-label="$t('app.general.btn.save_restart')"
             data-tid="files-save-restart"
             @click="saveAndRestart"
@@ -123,8 +123,24 @@
             <span v-if="!$vuetify.breakpoint.smAndDown">{{ $t('app.general.btn.save_restart') }}</span>
           </app-btn>
           <app-btn
+            v-if="canReset"
+            :disabled="!ready || resetting || !!resetBlocked"
+            :title="resetBlocked || undefined"
+            aria-label="Reset to defaults"
+            data-tid="files-reset-defaults"
+            @click="resetToDefaults"
+          >
+            <v-icon
+              small
+              :left="!$vuetify.breakpoint.smAndDown"
+            >
+              $reset
+            </v-icon>
+            <span v-if="!$vuetify.breakpoint.smAndDown">Reset to defaults</span>
+          </app-btn>
+          <app-btn
             v-if="!readonly"
-            :disabled="!ready"
+            :disabled="!ready || resetting"
             :aria-label="$t('app.general.btn.save')"
             data-tid="files-save"
             @click="emitSave(false)"
@@ -173,6 +189,16 @@
         {{ restartInfo }}
       </p>
 
+      <p
+        v-if="resetMessage"
+        class="px-4 py-2 mb-0 text-body-2"
+        :class="resetOk ? 'success--text' : 'error--text'"
+        role="status"
+        data-tid="files-reset-message"
+      >
+        {{ resetMessage }}
+      </p>
+
       <peripherals-dialog
         v-if="peripheralsDialogOpen"
         v-model="peripheralsDialogOpen"
@@ -183,8 +209,12 @@
 
 <script lang="ts">
 import { Component, Mixins, Prop, Ref, VModel, Watch } from 'vue-property-decorator'
-import StateMixin from '@/mixins/state'
 import BrowserMixin from '@/mixins/browser'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import MuonGatesMixin from '@/mixins/muon-gates'
+import FilesMixin from '@/mixins/files'
+import { EventBus } from '@/eventBus'
+import { CALIBRATION_FILE, CALIBRATION_ROOT, DEFAULTS_ROOT, RESET_DONE, isCalibrationCfg, resetBlockedReason, resetCalibration, resetConfirmText } from '@/services/files/calibration-reset'
 import FileEditor from './FileEditor.vue'
 import FileEditorTextOnly from './FileEditorTextOnly.vue'
 import isWebAssemblySupported from '@/util/is-web-assembly-supported'
@@ -198,7 +228,7 @@ import { editorFontPx, saveAndRestartMode, type SaveAndRestart } from '@/service
     FileEditorTextOnly
   }
 })
-export default class FileEditorDialog extends Mixins(StateMixin, BrowserMixin) {
+export default class FileEditorDialog extends Mixins(MuonGatesMixin, BrowserMixin, FilesMixin) {
   @VModel({ type: Boolean })
     open?: boolean
 
@@ -248,6 +278,64 @@ export default class FileEditorDialog extends Mixins(StateMixin, BrowserMixin) {
   onReady (value: boolean) {
     if (value) {
       this.editor?.focus()
+    }
+  }
+
+  resetting = false
+  resetMessage = ''
+  resetOk = false
+
+  /** Only the printer's owner or admin (the printer's own `protection: allowed`, as Settings uses), and only for calibration.cfg. */
+  get canReset (): boolean {
+    return !this.readonly && this.canManageAccess === true && isCalibrationCfg(this.root, this.path, this.filename)
+  }
+
+  get resetBlocked (): string {
+    return resetBlockedReason({
+      printing: this.printerPrinting || this.printerPaused,
+      savePending: this.$store.state.printer.printer.configfile?.save_config_pending === true,
+      // Reaching the printer through the muon-link gateway (a cloud printer), not on its own network.
+      away: isManagedApiUrl(this.$store.state.config.apiUrl as string | null | undefined),
+      uploading: this.isUploading
+    })
+  }
+
+  /** Why Reset may not run now, from the whole gate; '' when it may. */
+  get resetRefusal (): string {
+    if (!this.canReset) return "Reset to defaults isn't available for this file."
+    return this.resetBlocked
+  }
+
+  async resetToDefaults () {
+    if (this.resetting) return
+    const refused = this.resetRefusal
+    if (refused) { this.resetMessage = refused; this.resetOk = false; return }
+    const ok = await this.$confirm(
+      resetConfirmText(this.dirty),
+      { title: 'Reset calibration to the factory defaults?', buttonTrueText: 'Reset', buttonFalseText: 'Cancel', danger: true }
+    )
+    if (!ok) return
+    // Printing, a pending save or the role may have changed while the dialog was open.
+    const nowRefused = this.resetRefusal
+    if (nowRefused) { this.resetMessage = nowRefused; this.resetOk = false; return }
+    this.resetting = true
+    this.resetMessage = ''
+    try {
+      const result = await resetCalibration({
+        read: async () => (await this.getFile<string>(CALIBRATION_FILE, DEFAULTS_ROOT, 0, { responseType: 'text', transformResponse: [(v: unknown) => v] })).data,
+        write: (contents: string) => this.uploadFile(new File([contents], CALIBRATION_FILE), '', CALIBRATION_ROOT, false)
+      })
+      this.resetOk = result.ok
+      if (result.ok) {
+        this.updatedContent = result.contents
+        this.lastSavedContent = result.contents
+        this.resetMessage = this.canSaveAndRestart ? `${RESET_DONE} Save and restart in the toolbar does it.` : RESET_DONE
+        EventBus.$emit(this.resetMessage, { type: 'success', timeout: 6000 })
+      } else {
+        this.resetMessage = result.message
+      }
+    } finally {
+      this.resetting = false
     }
   }
 
@@ -364,6 +452,7 @@ export default class FileEditorDialog extends Mixins(StateMixin, BrowserMixin) {
   }
 
   emitSave (restart: boolean) {
+    if (this.resetting) return
     if (this.editorReady) {
       if (this.configMap.serviceSupported && restart) {
         this.$emit('save', this.updatedContent, this.configMap.service)

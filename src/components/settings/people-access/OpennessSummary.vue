@@ -35,6 +35,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { AccessState } from '@/services/muon-access/api'
 import { parsePermissions, permissionsPath } from '@/services/permissions/api'
@@ -80,13 +81,14 @@ export default class OpennessSummary extends Vue {
   @Watch('state.entry')
   @Watch('state.levelsPreset')
   async load () {
+    const { current } = settingsPrinter(this.$store)
     const token = ++this.token
     try {
       const r = await this.$httpClient.get(permissionsPath(this.managed), { validateStatus: () => true })
       const list = r.status >= 200 && r.status < 300 ? parsePermissions(r.data) : null
-      if (token === this.token) this.preset = list ? currentPreset(list.knobs) : null
+      if (current() && token === this.token) this.preset = list ? currentPreset(list.knobs) : null
     } catch {
-      if (token === this.token) this.preset = null
+      if (current() && token === this.token) this.preset = null
     }
   }
 }

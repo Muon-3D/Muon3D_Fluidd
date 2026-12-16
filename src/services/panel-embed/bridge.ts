@@ -189,6 +189,10 @@ export class PanelBridge {
     this.push()
   }
 
+  turn (steps: number) {
+    if (this.version >= 2) this.port?.postMessage({ kind: 'wheel', steps: Math.sign(steps) * Math.max(1, Math.round(Math.abs(steps))) })
+  }
+
   /**
    * Reads the panel state from the printer and passes it on. A printer without the endpoint (404 or 405) is
    * remembered as having no live screen; a read that fails any other way changes nothing and is tried again.

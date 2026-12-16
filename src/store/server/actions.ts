@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { toolheadGrace } from '@/services/recovery/planned-restart'
 import type { ActionTree } from 'vuex'
 import type { CanbusUuid, Peripherals, ServerInfo, ServerState, ServerThrottledState, ServiceState, SystemInfo } from './types'
 import type { RootState } from '../types'
@@ -103,6 +104,7 @@ export const actions: ActionTree<ServerState, RootState> = {
     SocketActions.machineProcStats()
     SocketActions.machineSystemInfo()
 
+    if (payload.klippy_state === 'ready' && state.info?.klippy_state === 'startup') toolheadGrace(true)
     commit('setServerInfo', payload)
 
     // An M1 registers `config` only in developer mode; otherwise the printer's

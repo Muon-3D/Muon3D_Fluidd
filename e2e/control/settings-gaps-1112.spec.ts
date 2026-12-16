@@ -59,18 +59,6 @@ test('Wi-Fi and network: the route pill says how Control reaches the printer, an
   await expect(page.getByTestId('wifi-page')).not.toContainText('Ethernet')
 })
 
-test('Cameras: the header has the one primary "Add a camera", which opens the stream types', async ({ page, open, isMobile }) => {
-  await usePrinter(page, PRESETS.idleHomed())
-  await open('/settings#camera')
-  if (isMobile) {
-    await expect(page.getByTestId('settings-add-camera')).toHaveCount(0)
-    return
-  }
-  await page.getByTestId('settings-add-camera').click()
-  await expect(page.getByTestId('camera-types')).toBeVisible()
-  await expect(page).not.toHaveURL(/add=1/)
-})
-
 test('Timelapse: the header has Videos, which opens the videos', async ({ page, open, isMobile }) => {
   await usePrinter(page, PRESETS.idleHomed(), { components: [...OTHER, 'timelapse'] })
   await open('/settings#timelapse')

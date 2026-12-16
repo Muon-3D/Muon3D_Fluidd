@@ -5,6 +5,7 @@
  * so the grants the console issues for it survive a reload. Every printer is
  * reached through the relay the console names; a browser has no other path.
  */
+import { ConnectTiming } from '@/services/muon-ble/timing'
 import { connectWithApproval, type ApprovingEndpoint } from './approval'
 import type { UploadProgress } from '@/services/managed-transport/types'
 import type {
@@ -13,8 +14,9 @@ import type {
   ManagedIrohRelay,
   PrinterSocket
 } from '@/services/managed-transport'
-import { backgroundBluetoothFor, bluetoothCarrying, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
+import { backgroundBluetoothFor, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
 import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFileSize, isLongBluetoothUpload, watchBluetoothUpload } from '@/services/muon-ble/upload'
+import { stopRouteChanged } from '@/services/recovery/viewer-stop'
 import { EventBus } from '@/eventBus'
 import { pinnedBluetoothError } from '@/services/muon-ble/refusal'
 import { CloudError, INSECURE_ORIGIN_MESSAGE, cloudBaseUrl, cloudSessionAllowed, cloudTokensPersist } from './api'
@@ -54,6 +56,7 @@ interface WasmSocket {
 }
 
 interface WasmPrinter {
+  nextRouteEvent? (): Promise<unknown>;
   printerId (): string;
   /** SEC-7's comparison value of this connection, "F6Q TDH" (muon-link#33 on). */
   comparison? (): string;
@@ -214,7 +217,8 @@ export function freshBrowserEndpoint (relayUrl: string): Promise<WasmEndpoint> {
  */
 export async function endpointForDial (relayUrl: string, printerId: string): Promise<WasmEndpoint> {
   const id = printerId.toLowerCase()
-  if (wantsBluetoothFor(id) && dialed.has(id)) {
+  // A redial on a working radio already has the intended path. Rebinding would destroy it.
+  if (wantsBluetoothFor(id) && dialed.has(id) && !(bluetoothLinkUp(id) && bluetoothCarrying(id))) {
     // Closing the endpoint would cut a pairing or a setup in progress: not now.
     if (endpointBusy()) throw new Error(REBIND_BUSY_MESSAGE)
     const fresh = await freshBrowserEndpoint(relayUrl)
@@ -364,6 +368,20 @@ export class IrohPrinter implements ManagedIrohRelay {
 
   constructor (printer: WasmPrinter) {
     this.printer = printer
+    if (printer.nextRouteEvent) this.watchRoutes()
+  }
+
+  private async watchRoutes () {
+    const id = this.printer.printerId()
+    try {
+      while (!this.ended && this.printer.nextRouteEvent) {
+        await this.printer.nextRouteEvent()
+        if (!this.ended) stopRouteChanged(id)
+      }
+    } catch {
+      // The route stream ends with its session.
+      if (!this.ended) stopRouteChanged(id, false)
+    }
   }
 
   private assertRoute () {
@@ -438,6 +456,7 @@ export class IrohPrinter implements ManagedIrohRelay {
   }
 
   close () {
+    this.ended = true
     this.printer.close()
   }
 }
@@ -481,6 +500,7 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
       } catch { /* already closed */ }
     }
     link.closed.then(closeOnce, closeOnce)
+    if (route === 'bluetooth') ConnectTiming.authenticated(link, printerId)
   }
   return printer
 }

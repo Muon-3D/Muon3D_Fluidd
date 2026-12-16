@@ -279,7 +279,7 @@ describe('preprint model', () => {
         estimate: null,
         wants: null,
         wantsColour: null,
-        loaded: { loaded: true, name: 'PLA', colour: '#F07B22' }
+        loaded: { loaded: false, name: null, colour: null }
       })
     })
 

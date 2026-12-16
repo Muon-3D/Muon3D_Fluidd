@@ -1,5 +1,6 @@
 import { shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import Vue from 'vue'
 import Jobs from '../Jobs.vue'
 import { SocketActions } from '@/api/socketActions'
 import { jobsPage } from '@/services/jobs/page-state'
@@ -10,7 +11,7 @@ const file = (filename: string, over: Record<string, unknown> = {}) => ({
 })
 const folder = { type: 'directory', name: 'parts', dirname: 'parts', modified: 1, size: 0 }
 
-function mountJobs (opts: { mobile?: boolean, busy?: boolean, ready?: boolean, entries?: any[], printing?: string } = {}) {
+function mountJobs (opts: { socket?: { connected: boolean }, mobile?: boolean, busy?: boolean, ready?: boolean, entries?: any[], printing?: string } = {}) {
   const ready = () => opts.ready !== false
   const entries = opts.entries ?? [
     folder,
@@ -23,6 +24,7 @@ function mountJobs (opts: { mobile?: boolean, busy?: boolean, ready?: boolean, e
       $store: {
         state: { files: { pathFiles: {} }, config: { apiUrl: '', uiSettings: { general: {} } }, socket: {}, printer: { printer: {} } },
         getters: {
+          get 'socket/getConnectionState' () { return opts.socket?.connected },
           'files/getDirectory': (p: string) => (p === 'gcodes' ? entries : undefined),
           'files/getCurrentPathByRoot': () => '',
           'files/getUsage': { free: 1.8e9 },
@@ -63,6 +65,21 @@ describe('Jobs, one list', () => {
     jobsPage.reverse = false
   })
   afterEach(() => { vi.restoreAllMocks() })
+
+  it('refreshes a cached listing once when the socket reopens', async () => {
+    const socket = Vue.observable({ connected: true })
+    const w = mountJobs({ socket })
+    const ask = vi.mocked(SocketActions.serverFilesGetDirectory)
+    ask.mockClear()
+    socket.connected = false
+    await w.vm.$nextTick()
+    expect(ask).not.toHaveBeenCalled()
+    socket.connected = true
+    await w.vm.$nextTick()
+    expect(ask).toHaveBeenCalledTimes(1)
+    expect(ask).toHaveBeenCalledWith('gcodes', 'gcodes')
+    w.destroy()
+  })
 
   it('lists folders first, the printing file pinned on top, then the files newest first', () => {
     const w = mountJobs({ busy: true, printing: 'cable_clip_x6_PLA_0.2mm.gcode' })
@@ -154,13 +171,14 @@ describe('Jobs, one list', () => {
     expect(empty.find('[data-tid="jobs-empty-upload"]').exists()).toBe(true)
   })
 
-  it('opens the file picker when the header asks for an upload', async () => {
+  it('opens the file picker when the header asks for an upload', () => {
     const w = mountJobs()
     const click = vi.fn()
     ;(w.vm.$refs.upload as HTMLInputElement).click = click
-    jobsPage.uploadTick++
-    await w.vm.$nextTick()
-    expect(click).toHaveBeenCalled()
+    jobsPage.pickUpload?.()
+    expect(click).toHaveBeenCalledTimes(1)
+    w.destroy()
+    expect(jobsPage.pickUpload).toBeNull()
   })
 
   it('deletes only after the confirm, and never the file that is printing', async () => {

@@ -10,7 +10,7 @@
  * signed in, not the session. A console with muon-link-cloud #26 also ends
  * it when the code is spent; ending it here works on one without.
  */
-import { storedToken } from '@/services/muon-cloud/api'
+import { sessionStamp } from '@/services/muon-cloud/api'
 import { handoffUrl, prepareAuthorize, startCentralSignIn } from '@/services/muon-cloud/centralLogin'
 import { accountRequest } from './client'
 import { usePasskey } from './webauthn'
@@ -74,7 +74,7 @@ export async function verifyEmail (token: string): Promise<string> {
  * answers without `signed_out`, and the session stays (it has none to adopt either, so `endsSession` would lie).
  */
 export async function verifyEmailAnswer (token: string): Promise<{ email: string, signedOut: boolean }> {
-  const own = storedToken()
+  const own = sessionStamp()
   const answer = await accountRequest<{ ok: boolean, email?: string, signed_out?: boolean }>('POST', '/v1/auth/email/verify', { token }, { token: own, adopt: true })
   return { email: answer.email ?? '', signedOut: answer.signed_out === true }
 }

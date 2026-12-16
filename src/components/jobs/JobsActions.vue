@@ -141,9 +141,9 @@
     <button
       type="button"
       class="cbtn cbtn--primary jobs-actions__upload"
-      :disabled="!controlReady"
+      :disabled="!controlReady || !page.pickUpload"
       data-tid="jobs-upload"
-      @click="page.uploadTick++"
+      @click="page.pickUpload && page.pickUpload()"
     >
       <frame-icon
         name="upload"

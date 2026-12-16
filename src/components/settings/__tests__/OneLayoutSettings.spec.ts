@@ -6,6 +6,7 @@ import { SocketActions } from '@/api/socketActions'
 import GeneralSettings from '../GeneralSettings.vue'
 import SoftwareSettings from '../SoftwareSettings.vue'
 import Settings from '@/views/Settings.vue'
+import { legacyStarts } from '@/services/updates/legacy'
 import { updateWatch, installStarted } from '@/services/updates/watch'
 
 import { BOXWOOD_STAGED } from '@/services/updates/__tests__/fixtures/boxwood-staged'
@@ -16,6 +17,7 @@ vi.mock('@/services/updates/watch', () => ({
 vi.mock('@/services/dev-mode/state', () => ({ devModeState: {}, refreshDevMode: vi.fn() }))
 
 afterEach(() => {
+  legacyStarts.pending = []
   localStorage.clear()
   vi.clearAllMocks()
 })
@@ -116,7 +118,7 @@ describe('Settings in one layout', () => {
       computed: { isMobileViewport: () => false }
     })
     expect((wrapper.vm as any).sections.map((section: any) => section.id)).toEqual([
-      'general', 'network', 'cameras', 'materials', 'macros', 'console', 'files',
+      'general', 'network', 'materials', 'macros', 'console', 'files',
       'toolhead', 'gcodePreview', 'developer', 'system'
     ])
     wrapper.destroy()
@@ -267,6 +269,28 @@ describe('Settings in one layout', () => {
     wrapper.destroy()
   })
 
+  it('ignores an older audit response when a different rollback arrives', async () => {
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a', component: 'muonos', version: '2', printerState: 'standby' })
+    const status = Vue.observable({ history: [{ version: '1', outcome: 'rolled_back', finished_at: null }] })
+    const wrapper = softwareInstall(state, vi.fn(), status)
+    const vm = wrapper.vm as any
+    const audit = (version: string) => ({
+      status: 200, data: { entries: [{ state: 'rolled_back', to_version: version, at: '2026-12-01T10:00:00Z' }] }
+    })
+    let resolveFirst!: (answer: ReturnType<typeof audit>) => void
+    const getHistory = vi.fn()
+      .mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve }))
+      .mockResolvedValueOnce(audit('2'))
+    vm.$httpClient.get = (url: string) => url.endsWith('/history') ? getHistory() : { status: 404 }
+    await vi.waitFor(() => expect(getHistory).toHaveBeenCalledOnce())
+    status.history[0].version = '2'
+    await vi.waitFor(() => expect(vm.history[0]?.version).toBe('2'))
+    resolveFirst(audit('1'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(vm.history[0]?.version).toBe('2')
+    wrapper.destroy()
+  })
+
   it('refuses a primary MuonOS install for a viewer', async () => {
     const update = vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
     const confirm = vi.fn().mockResolvedValue(true)
@@ -315,6 +339,11 @@ describe('Settings in one layout', () => {
     await (wrapper.vm as any).install()
     expect(update).toHaveBeenCalledOnce()
     expect(update).toHaveBeenCalledWith('muonos')
+    expect(installStarted).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('has not confirmed')
+    await (wrapper.vm as any).install()
+    expect(update).toHaveBeenCalledOnce()
+    expect((wrapper.vm as any).$httpClient.post).toHaveBeenCalledOnce()
     wrapper.destroy()
   })
 
@@ -325,6 +354,22 @@ describe('Settings in one layout', () => {
     await (wrapper.vm as any).install()
     expect((wrapper.vm as any).$httpClient.post).toHaveBeenCalledWith('/server/aux/update/install', {}, expect.any(Object))
     expect(update).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('does not fall back on another printer if the selection changes during the request', async () => {
+    const update = vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a', component: 'muonos', version: '2.0.0', printerState: 'standby' })
+    const wrapper = softwareInstall(state, vi.fn().mockResolvedValue(true))
+    const vm = wrapper.vm as any
+    vm.$httpClient.post.mockImplementationOnce(async () => {
+      state.target = 'printer-b'
+      return { status: 404 }
+    })
+    await vm.install()
+    expect(vm.$httpClient.post).toHaveBeenCalledOnce()
+    expect(update).not.toHaveBeenCalled()
+    expect(installStarted).not.toHaveBeenCalled()
     wrapper.destroy()
   })
 
@@ -378,6 +423,8 @@ describe('Settings in one layout', () => {
 
   it.each([
     [403, 'Refused at the printer'],
+    [404, 'Missing challenge'],
+    [405, 'Unsupported confirmation'],
     [409, 'Refusing to start an update while the printer is printing'],
     [409, 'No such confirmation for an install; ask again.'],
     [429, 'Too many confirmations'],
@@ -387,6 +434,8 @@ describe('Settings in one layout', () => {
     vm.$httpClient.post.mockResolvedValue({ status, data: { error: { message } } })
     await vm.knobPressed()
     expect(vm.knob).toBeNull()
+    expect(SocketActions.machineUpdateClient).not.toHaveBeenCalled()
+    expect(installStarted).not.toHaveBeenCalled()
     expect(wrapper.find('[data-tid="software-install-refusal"]').text()).toContain('Press Install again')
     wrapper.destroy()
   })

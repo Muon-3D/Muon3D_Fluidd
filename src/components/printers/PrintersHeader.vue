@@ -39,7 +39,7 @@
         data-tid="connect-bluetooth"
         aria-label="Connect over Bluetooth"
         title="Connect over Bluetooth"
-        :disabled="bluetoothOff"
+        :disabled="bluetoothOff || connecting"
         @click="$emit('connect-bluetooth')"
       >
         <frame-icon
@@ -134,6 +134,9 @@ export default class PrintersHeader extends Vue {
 
   @Prop({ type: Boolean })
   readonly showView?: boolean
+
+  @Prop({ type: Boolean })
+  readonly connecting!: boolean
 
   /** Web Bluetooth is here (Chromium, secure context). */
   @Prop({ type: Boolean })

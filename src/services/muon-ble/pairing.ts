@@ -18,6 +18,7 @@
  * the radio go, so nothing half-paired is left on either side.
  */
 import Vue from 'vue'
+import { deviceLabel } from '@/services/account/webauthn'
 import { browserEndpoint } from '@/services/muon-cloud/iroh'
 import { BLUETOOTH_NOT_CONNECTED_MESSAGE, bluetoothUnavailable } from './refusal'
 import { activateCloudPrinter } from '@/services/muon-cloud/activate'
@@ -37,7 +38,6 @@ const SLACK_MS = 10_000
 /** Bringing the link up and starting the ceremony. */
 export const START_TIMEOUT_MS = 30_000
 /** What the panel lists beside the six symbols. */
-const LABEL = 'Control in a browser'
 
 export type PairingPhase = 'idle' | 'connecting' | 'code' | 'waiting' | 'error'
 
@@ -240,7 +240,7 @@ export async function startPairing (printerId: string): Promise<void> {
         }
         if (stale()) { letGo(); throw new Stale() }
         if (typeof endpoint.beginPairing !== 'function') throw new Error("this version of Control can't pair over Bluetooth")
-        const begun = await endpoint.beginPairing(printerId, LABEL)
+        const begun = await endpoint.beginPairing(printerId, `Control: ${deviceLabel()}`)
         if (stale()) {
           try { begun.free?.() } catch { /* already gone */ }
           letGo()

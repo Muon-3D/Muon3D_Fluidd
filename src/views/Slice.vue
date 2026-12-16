@@ -108,6 +108,7 @@ import { isBoundToPrinterTransport } from '@/services/managed-session/httpTransp
 import type { ConfirmAnswer, ConfirmRequest } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
 import { printerError } from '@/services/slicer-bridge/vendor/printer-client/errors/kinds'
 import { cancelledError } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
+import { LIBRARY_URL } from '@/services/suite/products'
 import { createFluiddLibrary } from '@/services/slicer-bridge/library'
 import { createFluiddAccount } from '@/services/slicer-bridge/account'
 import { addModelText, handOverModels, heldModels } from '@/services/slicer-bridge/handover'
@@ -359,7 +360,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
       look: this.readLook(),
       setup: (key) => (key === this.host?.printer()?.key ? this.currentSetup : null),
       onMaterial: (key, material) => { if (key === this.host?.printer()?.key) this.takeMaterial(material) },
-      library: createFluiddLibrary({ browse: () => { this.$router.push('/library').catch(() => {}) } }),
+      library: createFluiddLibrary({ browse: () => { window.open(LIBRARY_URL, '_blank', 'noopener,noreferrer') } }),
       account: createFluiddAccount(),
       hostVersion: String(import.meta.env.VERSION ?? ''),
       onState: (state) => { this.dirty = state.dirty === true },
@@ -427,14 +428,16 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
    */
   takeMaterial (material: PrinterMaterial) {
     const choice = this.materialChoices.find(c => c.name.trim().toUpperCase() === material.material.trim().toUpperCase())
-    const newMaterial = !!choice && !this.printerPrinting && !this.printerPaused && choice.name !== this.loadedMaterial?.name
+    // An automatic drawer update must never replace a live print's spool metadata.
+    if (!choice || (this.hasFilamentRecord && (this.printerPrinting || this.printerPaused))) return
+    const newMaterial = !this.printerPrinting && !this.printerPaused && choice.name !== this.loadedMaterial?.name
     const newColour = !!material.colour && material.colour.toUpperCase() !== this.loadedColour
     if (this.hasFilamentRecord) {
       // One MUON_SET_FILAMENT with both, SOURCE=file: two in a row would each read the other's old value.
-      if (newMaterial || newColour) this.setFilament({ material: newMaterial ? choice!.name : undefined, colour: newColour ? material.colour : undefined }, 'file')
+      if (newMaterial || newColour) this.setFilament({ material: newMaterial ? choice.name : undefined, colour: newColour ? material.colour : undefined }, 'file')
       return
     }
-    if (newMaterial) this.setLoadedMaterial(choice!)
+    if (newMaterial) this.setLoadedMaterial(choice)
     if (newColour) this.setLoadedColour(material.colour!)
   }
 

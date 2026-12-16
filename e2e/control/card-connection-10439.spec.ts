@@ -39,6 +39,40 @@ async function openConnection (page: Page) {
   await expect(page.getByTestId('connection-submenu')).toBeVisible()
 }
 
+test('Auto counts down in Connection when the live cloud socket drops', async ({ page }) => {
+  await startOnRoute(page, 'cloud')
+  await openConnection(page)
+  await page.getByTestId('connection-prefer-auto').click()
+  await expect.poll(() => where(page)).toMatchObject({ mode: 'auto', socketOpen: true })
+  await expect(page).toHaveURL(/\/boxwood-367a$/)
+  await goToAllPrinters(page)
+  await openConnection(page)
+  // Let the Auto controller observe the live route before cutting it.
+  await expect(page.getByTestId('connection-badge-cloud')).toHaveText('Active')
+  await page.waitForTimeout(1500)
+  await page.evaluate(() => (window as any).__e2eRoute.cloud(false))
+  const banner = page.getByTestId('lost-connection-text')
+  await expect(banner).toHaveText(/^Lost connection · reconnecting over Muon3D Cloud… [1-9]\d? s$/)
+  const first = await banner.innerText()
+  await expect(banner).not.toHaveText(first)
+  await expect(banner).toBeVisible()
+})
+
+test('Reconnect Bluetooth reuses the remembered device from the card menu', async ({ page }) => {
+  await startOnRoute(page, 'cloud')
+  await page.evaluate(async () => {
+    const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+    await m.hearNearby()
+  })
+  await page.getByTestId('view-grid').click()
+  await page.getByRole('button', { name: `More actions for ${ROUTE_PRINTER.name}`, exact: true }).click()
+  const chooserCount = () => page.evaluate(() => (window as any).__e2eRoute.chooserAsks)
+  const before = await chooserCount()
+  await page.getByRole('menuitem', { name: 'Reconnect Bluetooth' }).click()
+  await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: 'ble', carrying: true })
+  expect(await chooserCount()).toBe(before)
+})
+
 for (const mode of ['lan', 'cloud', 'ble'] as const) {
   test(`card Connection switches to ${mode} and holds it`, async ({ page }) => {
     // Start on a different transport so merely recording a preference cannot pass.
@@ -87,3 +121,64 @@ for (const mode of ['ble', 'cloud'] as const) {
     if (ble) expect(await links()).toBe(1)
   })
 }
+
+test('Reconnect offers search when a disconnected device is still permitted but out of range', async ({ page }) => {
+  await startOnRoute(page, 'ble')
+  await page.getByTestId('view-grid').click()
+  const menu = page.getByRole('button', { name: `More actions for ${ROUTE_PRINTER.name}`, exact: true })
+  await menu.click()
+  await page.getByRole('menuitem', { name: 'Disconnect Bluetooth' }).click()
+  await expect.poll(() => where(page)).toMatchObject({ carrying: false })
+  const before = await page.evaluate(() => {
+    const state = (window as any).__e2eRoute
+    state.device.gatt.connect = async () => { throw new DOMException('Out of range', 'NetworkError') }
+    return state.chooserAsks
+  })
+  await menu.click()
+  await page.getByRole('menuitem', { name: 'Reconnect Bluetooth' }).click()
+  const search = page.getByRole('button', { name: 'Search for Bluetooth printers' })
+  await expect(search).toBeVisible({ timeout: 45_000 })
+  const asks = () => page.evaluate(() => (window as any).__e2eRoute.chooserAsks)
+  expect(await asks()).toBe(before)
+  await search.click()
+  await expect.poll(asks).toBe(before + 1)
+})
+
+test('Auto shows Next and Then through LAN loss until Cloud takes over', async ({ page }) => {
+  test.setTimeout(180_000)
+  const sockets = new Set<import('@playwright/test').WebSocketRoute>()
+  let up = true
+  await page.routeWebSocket(new RegExp(`:${MOCK_PORT}/websocket(?!.*e2e_route=)`), socket => {
+    if (!up) return socket.close()
+    sockets.add(socket)
+    socket.onClose(() => { sockets.delete(socket) })
+    socket.connectToServer()
+  })
+  await page.route(new RegExp(`^http://localhost:${MOCK_PORT}/`), route => {
+    if (up || new URL(route.request().url()).searchParams.has('e2e_route')) return route.fallback()
+    return route.abort('connectionrefused')
+  })
+  await startOnRoute(page, 'cloud')
+  await reachOnLan(page)
+  await page.evaluate(async () => {
+    const m = await import(/* @vite-ignore */ ['', 'e2e', 'fakes', 'routeActions.ts'].join('/'))
+    await m.hearNearby()
+  })
+  await openConnection(page)
+  await page.getByTestId('connection-prefer-auto').click()
+  await expect.poll(() => where(page), { timeout: 45_000 }).toMatchObject({ mode: 'auto', socketOpen: true, activeCloud: null })
+  await goToAllPrinters(page)
+  await openConnection(page)
+  await expect(page.getByTestId('connection-badge-lan')).toHaveText('Active')
+  await reachOnLan(page, false)
+  up = false
+  for (const socket of sockets) await socket.close()
+  const banner = page.getByTestId('lost-connection-text')
+  await expect(banner).toHaveText(/^Lost connection · reconnecting over Local network… [1-9]\d? s$/)
+  await expect(page.getByTestId('connection-badge-cloud')).toHaveText('Next')
+  await expect(page.getByTestId('connection-badge-ble')).toHaveText('Then')
+  await expect.poll(() => banner.innerText(), { timeout: 20_000, intervals: [200] }).toMatch(/… 1 s$/)
+  await expect.poll(() => where(page), { timeout: 35_000 }).toMatchObject({ mode: 'auto', activeCloud: ROUTE_PRINTER.id, socketOpen: true, carrying: false })
+  await expect(banner).toBeHidden()
+  await expect(page.getByTestId('connection-badge-cloud')).toHaveText('Active')
+})

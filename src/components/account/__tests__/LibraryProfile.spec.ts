@@ -22,7 +22,7 @@ const api = vi.hoisted(() => ({
 const me = vi.hoisted(() => vi.fn())
 vi.mock('@/services/account/community', () => ({ communityApi: api }))
 vi.mock('@/services/account/api', () => ({ accountApi: { me } }))
-vi.mock('@/services/muon-cloud/api', async importOriginal => ({ ...(await importOriginal<object>()), storedToken: () => 'tok' }))
+vi.mock('@/services/muon-cloud/api', async importOriginal => ({ ...(await importOriginal<object>()), storedToken: () => 'tok', sessionStamp: () => 'tok' }))
 
 const identity = (over: Partial<CommunityIdentity> = {}): CommunityIdentity => ({
   declared_age: 30, declared_at: 1, can_community: true, can_public: true, identity_public: false, revision: 1, projection_pending: false, ...over
