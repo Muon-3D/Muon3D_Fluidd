@@ -115,15 +115,19 @@ test.describe('username', () => {
   })
 
   test('the service saying the 30 days are not up is shown as it is', async ({ page, account, models }) => {
-    // The page's clock says it is free; the service disagrees.
     models.community = fakeCommunity({ handle_changed_at: new Date(Date.now() - 31 * 86_400_000).toISOString() })
     await openProfile(page, account, models)
-    models.community.handle_changed_at = new Date().toISOString()
     await page.getByTestId('profile-username-change').click()
-    await page.getByTestId('community-handle').fill('another.name')
+    const handle = page.getByTestId('community-handle')
+    await expect(handle).toBeEditable()
+
+    // Change the service state only after the editor has loaded the old date.
+    models.community.handle_changed_at = new Date().toISOString()
+    await handle.fill('another.name')
     await expect(page.getByTestId('profile-handle-status')).toHaveText('Free')
     await page.getByTestId('community-claim').click()
     await expect(page.getByTestId('profile-username-error')).toContainText('once every 30 days')
+    expect(models.seen).toContain('PUT /v1/community/profile/handle')
     await expect(page.getByTestId('profile-username-value')).toHaveText('@jack')
   })
 })
