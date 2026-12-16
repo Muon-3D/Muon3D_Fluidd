@@ -320,6 +320,23 @@ describe('ManagedIrohPrinterTransport re-dialling', () => {
       expect(reauthorize).toHaveBeenCalledTimes(1)
     })
 
+    it('keeps an old grant and the readable response on a policy 403', async () => {
+      const message = 'not on the remote allowlist'
+      const openRelay = vi.fn(async () => ({
+        fetch: async () => new Response(message, { status: 403 }),
+        openWebSocket: async () => { throw new Error('unused') },
+        close () {}
+      }))
+      const regrant = vi.fn(async () => session('fresh'))
+      const transport = new ManagedIrohPrinterTransport({ authorizedSession: session('old'), createEndpoint: async () => ({ openRelay, close: () => {} }), regrant })
+      await transport.fetch('/server/info')
+      await vi.advanceTimersByTimeAsync(STABLE_AFTER_MS)
+      expect(await (await transport.fetch('/server/info')).text()).toBe(message)
+      await transport.fetch('/server/info')
+      expect(openRelay).toHaveBeenCalledTimes(1)
+      expect(regrant).not.toHaveBeenCalled()
+    })
+
     it('a printer that refuses with 403 on an old grant makes the next call redial with a new one, once', async () => {
       const refusing: ManagedIrohRelay = { fetch: async () => new Response('no', { status: 403 }), openWebSocket: async () => { throw new Error('unused') }, close () {} }
       const openRelay = vi.fn(async () => refusing)

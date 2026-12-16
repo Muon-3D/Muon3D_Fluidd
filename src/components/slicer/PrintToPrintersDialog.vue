@@ -297,6 +297,7 @@
         v-if="setupDialog && setupPrinter"
         v-model="setupDialog"
         :printer="setupPrinter"
+        :connect-requested="setupForConnect"
         @finished="rescan"
         @pair="pairNearbyPrinter"
       />

@@ -5,7 +5,7 @@ import { pathForLegacyHash } from '../legacyHash'
 import { forgetSignedOut, noteSignedOut } from '@/services/account/signed-out-note'
 import { routeAfterInit } from '../afterInit'
 import { scopedPath } from '../printerPagePaths'
-import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, PAGE_KEYS, SECTIONS } from '../printerSections'
+import { ACCOUNT_KEY, ALL_PRINTERS_KEY, PAGE_KEYS, SECTIONS } from '../printerSections'
 
 describe('the account\'s pages (KAN-532)', () => {
   it.each([
@@ -35,7 +35,7 @@ describe('the account\'s pages (KAN-532)', () => {
   })
 
   it('has its own G key, A, which no section or page uses', () => {
-    const taken = [ALL_PRINTERS_KEY, LIBRARY_KEY, ...SECTIONS.map(s => s.key), ...PAGE_KEYS.map(k => k.key)]
+    const taken = [ALL_PRINTERS_KEY, ...SECTIONS.map(s => s.key), ...PAGE_KEYS.map(k => k.key)]
     expect(taken).not.toContain(ACCOUNT_KEY)
     expect(ACCOUNT_KEY).toBe('a')
   })

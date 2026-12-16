@@ -47,6 +47,7 @@
       data-tid="wifi-route-problem"
     >
       {{ routeProblem.message }}
+      <wifi-local-connection v-if="remote && routeProblem.kind === 'not-available' && !locked" />
     </p>
     <div
       v-if="joinCheck"
@@ -477,7 +478,14 @@ function routeMissing (error: unknown): boolean {
   return response?.status === 404 && response.data?.detail === 'Not Found'
 }
 
-@Component({ components: { ToggleSwitch, TonePill, PermissionRefusalNotice } })
+@Component({
+  components: {
+    ToggleSwitch,
+    TonePill,
+    PermissionRefusalNotice,
+    WifiLocalConnection: () => import('./WifiLocalConnection.vue')
+  }
+})
 export default class WifiManagerCard extends Vue {
   @Prop({ type: Boolean }) readonly menuCollapsed?: boolean
 

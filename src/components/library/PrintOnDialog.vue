@@ -92,7 +92,7 @@
       data-tid="print-on-checklist"
       role="group"
       :aria-label="`Check ${chosenRow.name}, then start`"
-      aria-describedby="print-on-plate-why"
+      :aria-describedby="`${hintId}-why`"
     >
       <p
         class="print-on__check-title"
@@ -106,13 +106,14 @@
         :loaded="loadedNow"
       />
       <p
+        :id="hintId"
         class="print-on__why"
         data-tid="print-on-hint"
       >
-        {{ checklistReady ? 'All three are ticked. You are good to go.' : 'Print now turns on when all three are ticked.' }}
+        {{ preprintHint }}
       </p>
       <p
-        id="print-on-plate-why"
+        :id="`${hintId}-why`"
         class="print-on__why"
         data-tid="print-on-plate-why"
       >
@@ -166,6 +167,7 @@
         type="button"
         class="lib-btn lib-btn--pri"
         :disabled="!canGo"
+        :aria-describedby="asksPlate && !checklistReady ? hintId : undefined"
         data-tid="print-on-print"
         @click="go('print')"
       >
@@ -195,7 +197,7 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import PrePrintChecklist from '@/components/ui/PrePrintChecklist.vue'
-import { allState, loadedFromStore, type PreprintLoaded } from '@/services/jobs/preprint'
+import { allState, nextPreprintHintId, preprintHint, loadedFromStore, type PreprintLoaded } from '@/services/jobs/preprint'
 import PrintOnMixin from '@/mixins/print-on'
 import type { TargetRow } from '@/services/library/print-targets'
 
@@ -208,6 +210,12 @@ import type { TargetRow } from '@/services/library/print-targets'
  */
 @Component({ components: { M3Dialog, PrePrintChecklist } })
 export default class PrintOnDialog extends Mixins(PrintOnMixin) {
+  readonly hintId = nextPreprintHintId()
+
+  get preprintHint (): string {
+    return preprintHint(this.checklistReady, 'Print now')
+  }
+
   get checklistReady (): boolean {
     return allState(this.checks) === true
   }

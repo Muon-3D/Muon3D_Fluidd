@@ -114,8 +114,7 @@
       >
         <wifi-page v-if="ownPage === 'network'" />
         <system-page v-else-if="ownPage === 'system' || shows('networking')" />
-        <router-view v-else-if="authenticated && socketConnected" />
-        <template v-if="!inChild && !ownPage && current">
+        <template v-if="!ownPage && current">
           <general-settings v-if="shows('general')" />
           <p
             v-if="shows('access') && cards.loading"
@@ -251,11 +250,6 @@ export default class Settings extends Mixins(StateMixin, BrowserMixin) {
     return this.isMuonPrinter === true ? sections : sections.filter(s => s.id !== 'developer')
   }
 
-  /** A macro category's page, inside Settings. */
-  get inChild (): boolean {
-    return this.$route.matched.length > 1
-  }
-
   /** Wi-Fi's or System's own page, opened at its own address. */
   get ownPage (): 'network' | 'system' | null {
     if (this.$route.name === 'Wifi') return 'network'
@@ -263,10 +257,9 @@ export default class Settings extends Mixins(StateMixin, BrowserMixin) {
     return null
   }
 
-  /** The section shown: the anchor's, Macros for a category, else the first on a wider screen. */
+  /** The section shown: the anchor's, else the first on a wider screen. */
   get current (): SettingsSection | null {
     if (this.ownPage) return this.sections.find(s => s.id === this.ownPage) ?? null
-    if (this.inChild) return this.sections.find(s => s.id === 'macros') ?? null
     const section = settingsSectionFor(this.$route.hash, this.sections)
     if (section || this.isMobileViewport) return section
     return this.sections.find(s => !s.page) ?? null

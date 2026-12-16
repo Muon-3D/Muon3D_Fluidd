@@ -46,7 +46,7 @@ export interface AuxUpdateStatus {
   release_notes?: string | null;
   install?: { phase?: string, job_id?: string | null, started_at?: string | null, finished_at?: string | null, progress?: number | null } | null;
   /** The image written to the spare slot ahead of an install; "staged" waits for a person. */
-  stage?: { state?: string, version?: string | null, progress?: number | null, finished_at?: string | null, slot_fingerprint?: Record<string, unknown> | null } | null;
+  stage?: { state?: string, last_attempt_at?: string | null, version?: string | null, progress?: number | null, finished_at?: string | null, slot_fingerprint?: Record<string, unknown> | null } | null;
   /** The commit after a restart into the new slot. An error here with state "committed" is an old one (see commitPending). */
   commit?: { state?: string, required?: boolean, last_failure?: string | null, error?: { kind?: string, message?: string, occurred_at?: string | null } | null } | null;
   session?: UpdateSession | null;
@@ -366,7 +366,13 @@ const CHANNELS: readonly string[] = ['stable', 'beta', 'test', 'dev']
 
 export function channelOf (status: AuxUpdateStatus | null | undefined): OtaChannel | null {
   const s = status as { channel?: unknown, release?: { channel?: unknown } | null } | null | undefined
-  const raw = typeof s?.channel === 'string' ? s.channel : typeof s?.release?.channel === 'string' ? s.release.channel : ''
+  // An explicit null means the followed channel is unknown. The running build
+  // may come from a different channel. Only older status lacks the field.
+  return parseChannel(s && 'channel' in s ? s.channel : s?.release?.channel)
+}
+
+export function parseChannel (raw: unknown): OtaChannel | null {
+  if (typeof raw !== 'string') return null
   const channel = raw.trim().toLowerCase()
   return CHANNELS.includes(channel) ? channel as OtaChannel : null
 }
@@ -383,16 +389,22 @@ export function channelLabel (channel: string | null): string | null {
 }
 
 /** What the "how long" line says: staged = restart only; downloading = progress; else 10 to 40 minutes. */
-export function installEstimate (status: AuxUpdateStatus | null, printerName: string): string {
+export function installEstimate (status: AuxUpdateStatus | null, printerName: string, now = Date.now()): string {
   const stage = status?.stage
-  if (status && isStagedForEstimate(status)) return `The update is already written. ${printerName} only needs a restart, a few minutes.`
+  if (isStaged(status) && (!stage?.version || stage.version === status?.target_version)) return `The update is already written. ${printerName} only needs a restart, a few minutes.`
   if (stage?.state === 'staging') {
-    const p = typeof stage.progress === 'number' ? ` ${Math.round(Math.max(0, Math.min(100, stage.progress)))}% written.` : ''
-    return `${printerName} is downloading the update in the background while it keeps working.${p} Then it restarts for a few minutes.`
+    const progress = typeof stage.progress === 'number' && Number.isFinite(stage.progress)
+      ? Math.max(0, Math.min(100, stage.progress))
+      : null
+    let detail = progress === null ? '' : ` ${Math.floor(progress)}% written.`
+    // Extrapolate only after a meaningful sample. Missing or skewed printer
+    // clocks and stalled writes should leave progress visible without an ETA.
+    const elapsed = stage.last_attempt_at ? (now - Date.parse(stage.last_attempt_at)) / 60000 : NaN
+    if (progress !== null && progress >= 5 && progress < 100 && elapsed >= 1 && elapsed <= 120) {
+      const left = Math.ceil(elapsed * (100 - progress) / progress)
+      if (left <= 120) detail += ` About ${left} ${left === 1 ? 'minute' : 'minutes'} left at this rate.`
+    }
+    return `${printerName} is downloading the update in the background while it keeps working.${detail} Then it restarts for a few minutes.`
   }
   return `Writing the update takes 10 to 40 minutes over Wi-Fi while ${printerName} keeps working; then it restarts for a few minutes. Not while printing.`
-}
-
-function isStagedForEstimate (status: AuxUpdateStatus): boolean {
-  return status.stage?.state === 'staged' && status.install?.phase === 'idle' && !commitPending(status)
 }
