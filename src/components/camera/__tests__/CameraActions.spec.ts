@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import CameraActions from '../CameraActions.vue'
 import { EventBus } from '@/eventBus'
 
-function mountActions (cameras: unknown[], timelapse = false, phone = false, locked = false, status: unknown = null) {
+/**
+ * `loaded` false is server.info not yet loaded; `hasProtection` (default: a status was given) is the printer listing
+ * `muon_protection`, so a protected printer with `status` null is still checking.
+ */
+function mountActions (cameras: unknown[], timelapse = false, phone = false, locked = false, status: unknown = null, loaded = true, hasProtection = status !== null) {
   return shallowMount(CameraActions, {
     mocks: {
       $vuetify: { breakpoint: { mobile: false } },
@@ -11,9 +15,9 @@ function mountActions (cameras: unknown[], timelapse = false, phone = false, loc
         state: { protection: { status } },
         getters: {
           'protection/isLocked': locked,
-          'server/isMuonPrinter': true,
+          'server/isMuonPrinter': loaded ? true : null,
           'webcams/getEnabledWebcams': cameras,
-          'server/componentSupport': (name: string) => name === 'timelapse' ? timelapse : name === 'muon_protection' && status !== null
+          'server/componentSupport': (name: string) => name === 'timelapse' ? timelapse : name === 'muon_protection' && hasProtection
         }
       }
     },
@@ -32,10 +36,34 @@ function mountActions (cameras: unknown[], timelapse = false, phone = false, loc
 describe('Camera header actions', () => {
   afterEach(() => { vi.restoreAllMocks() })
 
-  // From develop (#868): on a phone the ··· menu holds only the camera settings, so it hides unless this browser may manage cameras.
-  it('hides the ··· menu on a phone while locked or while access is unknown', () => {
-    expect(mountActions([{ uid: 'front' }], false, true, true).find('[data-tid="camera-more"]').exists()).toBe(false)
-    expect(mountActions([{ uid: 'front' }], false, true, false, null).find('[data-tid="camera-more"]').exists()).toBe(true)
+  // The gate came from develop (#868): on a phone the ··· menu holds only the camera settings, so it hides unless this browser may manage cameras.
+  // Develop's checking case (hides settings while access is checking) is kept below, on desktop and phone.
+  const front = [{ uid: 'front' }]
+  const checking = {
+    'server.info not loaded': () => mountActions(front, false, false, false, null, false),
+    'protection status not yet read': () => mountActions(front, false, false, false, null, true, true)
+  }
+  const checkingOnPhone = {
+    'server.info not loaded': () => mountActions(front, false, true, false, null, false),
+    'protection status not yet read': () => mountActions(front, false, true, false, null, true, true)
+  }
+
+  it('hides the ··· menu on a phone while locked', () => {
+    expect(mountActions(front, false, true, true).find('[data-tid="camera-more"]').exists()).toBe(false)
+  })
+
+  it.each(Object.keys(checkingOnPhone))('hides the ··· menu on a phone while access is checking (%s)', key => {
+    expect(checkingOnPhone[key as keyof typeof checkingOnPhone]().find('[data-tid="camera-more"]').exists()).toBe(false)
+  })
+
+  it.each(Object.keys(checking))('on desktop, hides Camera settings but keeps Full screen while access is checking (%s)', key => {
+    const w = checking[key as keyof typeof checking]()
+    expect(w.find('[data-tid="camera-more-settings"]').exists()).toBe(false)
+    expect(w.find('[data-tid="camera-fullscreen"]').exists()).toBe(true)
+  })
+
+  it('shows the ··· menu on a phone to the owner of a printer without protection', () => {
+    expect(mountActions(front, false, true, false, null).find('[data-tid="camera-more"]').exists()).toBe(true)
   })
 
   it('shows nothing when the printer has no camera', () => {
