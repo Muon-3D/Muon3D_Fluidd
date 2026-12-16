@@ -47,6 +47,16 @@ async function foundOnLan (page: Page, id: string, name: string) {
   }, [MOCK_PORT, id, name] as const)
 }
 
+/**
+ * Until a printer is saved, the page is the first-run panel, where a nearby printer is added with an explicit Add (storyboard).
+ * These tests are about the Found list of a page that already has a printer, so save another one first.
+ */
+async function saveAnotherPrinter (page: Page) {
+  await page.addInitScript(() => localStorage.setItem('appInstances', JSON.stringify([
+    { name: 'Alder', endpointId: 'a1de'.repeat(16), apiUrl: 'http://alder.local', socketUrl: 'ws://alder.local/websocket', active: false }
+  ])))
+}
+
 async function allPrinters (page: Page) {
   await page.goto('/')
   await ready(page)
@@ -191,7 +201,7 @@ test('a known printer shows on the network before any session is opened to it', 
     discovery.discoveryState.found = [{ host: `localhost:${port}`, aliases: [`localhost:${port}`], apiUrl: `http://localhost:${port}`, name, endpointId: id }]
     discovery.discoveryState.finishedAt = Date.now()
   }, [MOCK_PORT, SLOE.id, SLOE.name] as const)
-  await expect(page.getByText('on this network', { exact: false }).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Local network, available' }).first()).toBeVisible()
   await openCardConnectionMenu(page, SLOE.name)
   await expect(page.getByTestId('connection-action-lan')).toHaveText('Connect')
 })
@@ -199,6 +209,7 @@ test('a known printer shows on the network before any session is opened to it', 
 test.describe('another account, or none, changes only the Muon3D route', () => {
   test('signed in as an account that owns no printers, the printer on this network still connects locally', async ({ page, account }) => {
     account.printers = []
+    await saveAnotherPrinter(page)
     await page.goto('/')
     await ready(page)
     await goToAllPrinters(page)
@@ -215,6 +226,7 @@ test.describe('another account, or none, changes only the Muon3D route', () => {
 
   test('a printer you do not own is offered over Bluetooth, and choosing it holds Bluetooth', async ({ page, account }) => {
     account.printers = []
+    await saveAnotherPrinter(page)
     await page.goto('/')
     await ready(page)
     await goToAllPrinters(page)
@@ -234,6 +246,7 @@ test.describe('another account, or none, changes only the Muon3D route', () => {
 
     test('the printer on this network still connects locally', async ({ page, account }) => {
       account.printers = []
+      await saveAnotherPrinter(page)
       await page.goto('/')
       await ready(page)
       await goToAllPrinters(page)

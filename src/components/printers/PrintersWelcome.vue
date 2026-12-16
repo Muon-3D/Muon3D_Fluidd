@@ -230,7 +230,7 @@ export default class PrintersWelcome extends Vue {
   }
 
   .welcome__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .welcome__find { color: var(--m3d-text-muted); text-decoration: underline; }
+  .welcome__find { color: var(--m3d-text-muted); font-weight: 500; text-decoration: underline; }
   .welcome__signin { color: var(--m3d-accent); }
 
   @media (min-width: 860px) {
