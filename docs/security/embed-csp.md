@@ -138,7 +138,8 @@ The fallback, if `document.write` proves fragile in a browser: the shell makes a
 **What shipped first, and why it differs (KAN-11324).**
 - **The frame:** KAN-11324 ships the sandbox as a `srcdoc` frame (`src/plugins/sandboxedEval.ts`), with `sandbox="allow-scripts"` and its own `<meta>` policy: a hash-only script plus `'unsafe-eval'`, `connect-src 'none'`.
 - **Why not `/embed/eval.html`:** a printer's nginx sends `X-Frame-Options: DENY` outside `/slicer/`, so a URL frame would break Diagnostics on every printer-served Control until a MuonOS release.
-- **The protocol:** a ready on the window, then everything over a `MessageChannel` port handed to that frame alone, so a document the frame navigates to never receives the printer status.
+- **Where collectors run:** in a dedicated `blob:` worker inside that frame (the frame's policy adds `worker-src blob:`, and the worker inherits the rest, so it has no network). The frame's own script only relays. A worker has no DOM, so a collector can't navigate the frame (`location`, a meta refresh, a link or a form). The frame terminates the worker after 800 ms, and a hung collector no longer blocks Control's page.
+- **The protocol:** Control names the frame with its own origin. The frame says ready to that origin only, and takes a `MessageChannel` port only from its parent at that origin. Everything after that goes over the port.
 - **The catch:** a `srcdoc` frame **inherits Control's page policy** as well as its own. Once a page policy on hosted Control leaves out `'unsafe-eval'` (steps 4 and 5, KAN-11332), the evaluator would never start.
 - **The gate:** steps 4 and 5 are therefore gated on **KAN-11330**, the move to `/embed/eval.html` with its own header as described below, landing first.
 

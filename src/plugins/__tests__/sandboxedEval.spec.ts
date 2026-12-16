@@ -14,6 +14,8 @@ import sandboxedEval, {
   REQUEST,
   RESULT,
   SupersededError,
+  WORKER_SCRIPT,
+  WORKER_TIMEOUT_MS,
   dropSandbox,
   readResults,
   resetSandboxes
@@ -106,6 +108,8 @@ describe('the sandbox frame', () => {
     expect(directives['img-src']).toEqual(["'none'"])
     expect(directives['frame-src']).toEqual(["'none'"])
     expect(directives['form-action']).toEqual(["'none'"])
+    // The one thing it may start is a blob: worker, which inherits all of the above (so it has no network either).
+    expect(directives['worker-src']).toEqual(['blob:'])
     expect(EVALUATOR_POLICY).not.toContain('unsafe-inline')
   })
 
@@ -118,6 +122,8 @@ describe('the sandbox frame', () => {
     expect(frame.getAttribute('src')).toBeNull()
     expect(frame.srcdoc).toBe(EVALUATOR_DOCUMENT)
     expect(frame.getAttribute('referrerpolicy')).toBe('no-referrer')
+    // The only origin the frame says ready to, or takes a port from.
+    expect(frame.name).toBe(window.location.origin)
   })
 })
 
@@ -172,6 +178,59 @@ describe('the handshake', () => {
     await readyAndRequest(1)
     expect(channels).toHaveLength(2)
     expect(channel.port1.postMessage).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('resets while opening or sending (each of these failed before the fix)', () => {
+  const messageListeners = () => {
+    const added = vi.spyOn(window, 'addEventListener')
+    const removed = vi.spyOn(window, 'removeEventListener')
+    return () => {
+      const mine = added.mock.calls.filter(([type]) => type === 'message').map(([, fn]) => fn)
+      const gone = new Set(removed.mock.calls.filter(([type]) => type === 'message').map(([, fn]) => fn))
+      return mine.filter(fn => !gone.has(fn)).length
+    }
+  }
+
+  it('a reset while waiting for ready refuses at once and leaves no listener or timer', async () => {
+    vi.useFakeTimers()
+    const live = messageListeners()
+    let settled: unknown = 'pending'
+    sandboxedEval('metrics', {}, ['1']).then(() => { settled = 'resolved' }, err => { settled = err })
+    expect(live()).toBe(1)
+    dropSandbox('metrics')
+    await flush()
+    expect((settled as Error).message).toBe('The collector sandbox was reset')
+    expect(live()).toBe(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a reset between ready and the request being sent posts nothing to the old port', async () => {
+    const caught = sandboxedEval('metrics', {}, ['1']).catch(err => err)
+    post({ type: READY }, frames[0].win)
+    // Before send() resumes after open(): the frame goes.
+    dropSandbox('metrics')
+    await flush()
+    expect(channels[0].port1.postMessage).not.toHaveBeenCalled()
+    expect((await caught).message).toBe('The collector sandbox was reset')
+  })
+
+  it('a request that cannot be posted is refused, leaves no timer, and the next one still runs', async () => {
+    vi.useFakeTimers()
+    const first = sandboxedEval('metrics', {}, ['1'])
+    const caught = first.catch(err => err)
+    post({ type: READY }, frames[0].win)
+    channels[0].port1.postMessage.mockImplementationOnce(() => { throw new Error('could not be cloned') })
+    await flush()
+    expect((await caught).message).toBe('could not be cloned')
+    expect(vi.getTimerCount()).toBe(0)
+
+    const second = sandboxedEval('metrics', {}, ['2'])
+    await flush()
+    const message = channels[0].port1.postMessage.mock.calls.at(-1)?.[0]
+    expect(message.collectors).toEqual(['2'])
+    answer(channels[0], { type: RESULT, id: message.id, results: [{ v: 2 }] })
+    await expect(second).resolves.toEqual([{ ok: true, value: 2 }])
   })
 })
 
@@ -287,55 +346,150 @@ describe('no cloud token reaches the sandbox', () => {
   })
 })
 
-describe('the evaluator script', () => {
-  type Listener = (e: { source: unknown, data: unknown, ports?: unknown[] }) => void
+describe('the frame script (a relay that never runs a collector)', () => {
+  type Listener = (e: { source: unknown, origin: string, data: unknown, ports?: unknown[] }) => void
+  const origin = 'https://control.example'
 
-  const evaluator = () => {
+  class FakeWorker {
+    static made: FakeWorker[] = []
+    received: any[] = []
+    terminated = false
+    onmessage: ((e: { data: unknown }) => void) | null = null
+    onerror: ((e: { preventDefault: () => void }) => void) | null = null
+    constructor (readonly url: string) {
+      FakeWorker.made.push(this)
+    }
+
+    postMessage (data: unknown) {
+      this.received.push(data)
+    }
+
+    terminate () {
+      this.terminated = true
+    }
+  }
+
+  const relay = (name = origin) => {
+    FakeWorker.made = []
+    vi.stubGlobal('Worker', FakeWorker)
+    Object.defineProperty(URL, 'createObjectURL', { value: () => 'blob:null/worker', configurable: true, writable: true })
     let listeners: Listener[] = []
     const host = { postMessage: vi.fn() }
     const fake = {
       parent: host,
+      name,
       addEventListener: (_: string, fn: Listener) => listeners.push(fn),
       removeEventListener: (_: string, fn: Listener) => { listeners = listeners.filter(l => l !== fn) }
     }
     // eslint-disable-next-line no-new-func
     new Function('window', EVALUATOR_SCRIPT)(fake)
-    return { host, send: (data: unknown, source: unknown = host, ports?: unknown[]) => [...listeners].forEach(fn => fn({ source, data, ports })) }
+    const send = (data: unknown, from: { source?: unknown, origin?: string, ports?: unknown[] } = {}) =>
+      [...listeners].forEach(fn => fn({ source: from.source ?? host, origin: from.origin ?? origin, data, ports: from.ports }))
+    const connect = () => {
+      const port = new FakePort()
+      send({ type: PORT }, { ports: [port] })
+      return port
+    }
+    return { host, send, connect }
   }
 
-  it('says ready, takes a channel only from its parent, and answers only over it', () => {
-    const { host, send } = evaluator()
-    expect(host.postMessage).toHaveBeenCalledWith({ type: READY }, '*')
-    const stray = new FakePort()
-    send({ type: PORT }, {}, [stray])
-    send({ type: REQUEST, id: 1, printer: {}, collectors: ['1'] })
-    const port = new FakePort()
-    send({ type: PORT }, host, [port])
-    // A second channel is not taken: the first one is the only one.
-    const late = new FakePort()
-    send({ type: PORT }, host, [late])
-    expect(stray.onmessage).toBeNull()
-    expect(late.onmessage).toBeNull()
+  it('says ready to its parent at the named origin only, never to any origin', () => {
+    const { host } = relay()
     expect(host.postMessage).toHaveBeenCalledTimes(1)
-
-    port.onmessage?.({ data: { type: REQUEST, id: 7, printer: { a: 2 }, collectors: ['printer.a * 3', 'printer.missing.x', '({})', "'t'", 'null', 'true'] } })
-    const [reply] = port.postMessage.mock.calls[0]
-    expect(reply.type).toBe(RESULT)
-    expect(reply.id).toBe(7)
-    expect(reply.results[0]).toEqual({ v: 6 })
-    expect(typeof reply.results[1].e).toBe('string')
-    expect(reply.results[2].e).toContain('not a number')
-    expect(reply.results.slice(3)).toEqual([{ v: 't' }, { v: null }, { v: true }])
+    expect(host.postMessage).toHaveBeenCalledWith({ type: READY }, origin)
   })
 
-  it('does nothing when it is not in a frame', () => {
-    const host = { postMessage: vi.fn(), addEventListener: vi.fn() }
-    const fake = Object.assign(host, { parent: null as unknown })
-    fake.parent = fake
+  it('does nothing without a named origin, or outside a frame', () => {
+    expect(relay('').host.postMessage).not.toHaveBeenCalled()
+    const self = { postMessage: vi.fn(), addEventListener: vi.fn(), name: origin, parent: null as unknown }
+    self.parent = self
     // eslint-disable-next-line no-new-func
-    new Function('window', EVALUATOR_SCRIPT)(fake)
-    expect(host.postMessage).not.toHaveBeenCalled()
-    expect(host.addEventListener).not.toHaveBeenCalled()
+    new Function('window', EVALUATOR_SCRIPT)(self)
+    expect(self.postMessage).not.toHaveBeenCalled()
+    expect(self.addEventListener).not.toHaveBeenCalled()
+  })
+
+  it('takes a port only from its parent at the named origin, and only the first', () => {
+    const { send } = relay()
+    const fromElsewhere = new FakePort()
+    send({ type: PORT }, { source: {}, ports: [fromElsewhere] })
+    const fromOtherOrigin = new FakePort()
+    send({ type: PORT }, { origin: 'https://evil.example', ports: [fromOtherOrigin] })
+    const port = new FakePort()
+    send({ type: PORT }, { ports: [port] })
+    const late = new FakePort()
+    send({ type: PORT }, { ports: [late] })
+    expect(fromElsewhere.onmessage).toBeNull()
+    expect(fromOtherOrigin.onmessage).toBeNull()
+    expect(late.onmessage).toBeNull()
+    expect(port.onmessage).not.toBeNull()
+  })
+
+  it('passes a request to the worker unevaluated, and the answer back', () => {
+    const { connect } = relay()
+    const port = connect()
+    const request = { type: REQUEST, id: 4, printer: { a: 1 }, collectors: ['globalThis.__relayRan11324 = 1'] }
+    port.onmessage?.({ data: request })
+    expect((globalThis as any).__relayRan11324).toBeUndefined()
+    const [worker] = FakeWorker.made
+    expect(worker.url).toBe('blob:null/worker')
+    expect(worker.received).toEqual([request])
+    worker.onmessage?.({ data: { type: RESULT, id: 3, results: [{ v: 0 }] } })
+    expect(port.postMessage).not.toHaveBeenCalled()
+    worker.onmessage?.({ data: { type: RESULT, id: 4, results: [{ v: 1 }] } })
+    expect(port.postMessage).toHaveBeenCalledWith({ type: RESULT, id: 4, results: [{ v: 1 }] })
+  })
+
+  it('terminates a worker that takes too long, answers with errors, and starts a new one for the next request', () => {
+    vi.useFakeTimers()
+    const { connect } = relay()
+    const port = connect()
+    port.onmessage?.({ data: { type: REQUEST, id: 1, printer: {}, collectors: ['a', 'b'] } })
+    vi.advanceTimersByTime(WORKER_TIMEOUT_MS)
+    expect(FakeWorker.made[0].terminated).toBe(true)
+    const stopped = 'The collectors took too long and were stopped'
+    expect(port.postMessage).toHaveBeenCalledWith({ type: RESULT, id: 1, results: [{ e: stopped }, { e: stopped }] })
+    port.onmessage?.({ data: { type: REQUEST, id: 2, printer: {}, collectors: ['c'] } })
+    expect(FakeWorker.made).toHaveLength(2)
+  })
+
+  it('answers with errors when the worker fails', () => {
+    const { connect } = relay()
+    const port = connect()
+    port.onmessage?.({ data: { type: REQUEST, id: 1, printer: {}, collectors: ['a'] } })
+    FakeWorker.made[0].onerror?.({ preventDefault: () => {} })
+    expect(port.postMessage).toHaveBeenCalledWith({ type: RESULT, id: 1, results: [{ e: 'The collectors could not run' }] })
+    expect(FakeWorker.made[0].terminated).toBe(true)
+  })
+})
+
+describe('the worker script (where collectors run)', () => {
+  const worker = () => {
+    const self = { postMessage: vi.fn(), onmessage: null as null | ((e: { data: unknown }) => void) }
+    // eslint-disable-next-line no-new-func
+    new Function('self', WORKER_SCRIPT)(self)
+    return self
+  }
+
+  it('gives one checked result per collector', () => {
+    const self = worker()
+    self.onmessage?.({ data: { type: REQUEST, id: 7, printer: { a: 2 }, collectors: ['printer.a * 3', 'printer.missing.x', '({})', "'t'", 'null', 'true', 'throw Object.create(null)'] } })
+    const [answer] = self.postMessage.mock.calls[0]
+    expect(answer.type).toBe(RESULT)
+    expect(answer.id).toBe(7)
+    expect(answer.results[0]).toEqual({ v: 6 })
+    expect(typeof answer.results[1].e).toBe('string')
+    expect(answer.results[2].e).toContain('not a number')
+    expect(answer.results.slice(3, 6)).toEqual([{ v: 't' }, { v: null }, { v: true }])
+    // A thrown value that can't even be turned into text still gives an answer.
+    expect(answer.results[6]).toEqual({ e: 'The collector failed' })
+  })
+
+  it('ignores anything that is not a request', () => {
+    const self = worker()
+    self.onmessage?.({ data: { type: 'other', id: 1, collectors: ['1'] } })
+    self.onmessage?.({ data: { type: REQUEST, id: '1', collectors: ['1'] } })
+    expect(self.postMessage).not.toHaveBeenCalled()
   })
 })
 
