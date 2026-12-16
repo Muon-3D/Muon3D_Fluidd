@@ -379,6 +379,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Mixins } from 'vue-property-decorator'
 import NumberField from '@/components/control/NumberField.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
@@ -485,11 +486,13 @@ export default class ToolHeadSettings extends Mixins(MuonGatesMixin) {
 
   /** Reversing an axis asks first; putting it back doesn't. */
   async onInvert (axis: 'x' | 'y' | 'z', event: Event) {
+    const { current } = settingsPrinter(this.$store)
     const box = event.target as HTMLInputElement
     const checked = box.checked
     if (checked) {
       const name = axis.toUpperCase()
       const ok = await this.$confirm('Moves will go the other way.', { title: `Reverse ${name}?`, buttonTrueText: `Reverse ${name}` })
+      if (!current()) return
       if (!ok) {
         box.checked = false
         return

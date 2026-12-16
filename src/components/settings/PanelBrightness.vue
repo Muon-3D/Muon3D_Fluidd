@@ -46,8 +46,8 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Vue, Watch } from 'vue-property-decorator'
-import { cloudState } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 
 @Component
@@ -59,8 +59,8 @@ export default class PanelBrightness extends Vue {
   note = ''
   private seq = 0
 
-  get printer (): string {
-    return `${this.$store.state.config.apiUrl}|${cloudState.activePrinterId}`
+  get printer () {
+    return settingsPrinter(this.$store)
   }
 
   @Watch('printer', { immediate: true })
@@ -76,6 +76,7 @@ export default class PanelBrightness extends Vue {
   async update (write: boolean) {
     if (write && (this.busy || this.saved === null || this.level === this.saved)) return
     const seq = ++this.seq
+    const { current } = this.printer
     const managed = isManagedApiUrl(this.$store.state.config.apiUrl)
     const path = (managed ? '/muon-link/network' : '/server/aux') + '/display/brightness'
     this.busy = true
@@ -84,7 +85,7 @@ export default class PanelBrightness extends Vue {
       const r = write
         ? await this.$httpClient.post(path, { brightness: this.level })
         : await this.$httpClient.get(path)
-      if (seq !== this.seq) return
+      if (!current() || seq !== this.seq) return
       const data = r.data?.result ?? r.data
       const floor = data?.floor_pct ?? 25
       if (!Number.isInteger(floor) || floor < 1 || floor > 100 || !Number.isInteger(data?.brightness) || data.brightness < floor || data.brightness > 100) throw new Error()
@@ -92,12 +93,12 @@ export default class PanelBrightness extends Vue {
       this.saved = this.level = data.brightness
       this.note = write ? `Saved at ${this.level}%.` : 'Sets the brightness when the screen is awake.'
     } catch (e: any) {
-      if (seq !== this.seq) return
+      if (!current() || seq !== this.seq) return
       this.note = e.response?.status === 403
         ? 'Use the printer panel or connect as its owner through Muon3D.'
         : write ? 'Could not save brightness. Try again.' : 'Panel brightness unavailable.'
     } finally {
-      if (seq === this.seq) this.busy = false
+      if (current() && seq === this.seq) this.busy = false
     }
   }
 }

@@ -108,6 +108,7 @@
 
       <div
         v-if="showPane"
+        :key="printerGeneration"
         class="settings-pane"
         data-tid="settings-pane"
       >
@@ -145,6 +146,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import BrowserMixin from '@/mixins/browser'
@@ -206,6 +208,11 @@ const countOrNone = (count: number) => count ? String(count) : 'none'
   }
 })
 export default class Settings extends Mixins(StateMixin, BrowserMixin) {
+  // Destroy local drafts and dialogs together, including nested route views.
+  get printerGeneration () {
+    return settingsPrinter(this.$store).generation
+  }
+
   created () {
     // Settings › Library moved to the account (KAN-532): an old address goes there.
     const moved = MOVED_TO_ACCOUNT[this.$route.hash.replace(/^#/, '')]

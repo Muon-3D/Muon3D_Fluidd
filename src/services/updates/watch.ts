@@ -16,7 +16,7 @@ import { recordOutcome, type HistoryOutcome } from './history'
 export const updateWatch = Vue.observable({
   status: null as AuxUpdateStatus | null,
   remembered: null as Remembered | null,
-  /** The printer these are for (its address name). */
+  /** The printer these are for (its settings storage key). */
   printer: '',
   /** The printer has answered (any answer) since this page loaded: what the browser kept is believed only after that. */
   answered: false,

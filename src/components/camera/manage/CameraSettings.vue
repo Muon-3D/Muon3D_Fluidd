@@ -253,7 +253,8 @@
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue } from 'vue-property-decorator'
+import { settingsPrinter } from '@/services/settings/printer'
+import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { NewWebcamConfig, WebcamConfig, WebcamService } from '@/store/webcams/types'
 import { Globals } from '@/globals'
 import { moveCamera } from '@/services/camera/order'
@@ -289,6 +290,16 @@ export default class CameraSettings extends Vue {
 
   created () {
     if (this.startAdd) this.view = 'types'
+  }
+
+  get printer () {
+    return settingsPrinter(this.$store)
+  }
+
+  @Watch('printer')
+  resetEditor () {
+    this.editing = null
+    this.view = 'list'
   }
 
   editing: WebcamConfig | NewWebcamConfig | null = null
@@ -336,6 +347,7 @@ export default class CameraSettings extends Vue {
   }
 
   async handleRemove () {
+    const { current } = settingsPrinter(this.$store)
     const camera = this.editing as WebcamConfig | null
     if (!camera?.uid) return
     const sure = await this.$confirm(`${camera.name} is removed from Control. The camera itself isn't touched, and you can add it again by its address.`, {
@@ -343,7 +355,7 @@ export default class CameraSettings extends Vue {
       buttonTrueText: 'Remove',
       danger: true
     })
-    if (!sure) return
+    if (!sure || !current()) return
     this.$store.dispatch('webcams/removeWebcam', camera.uid)
     this.view = 'list'
   }

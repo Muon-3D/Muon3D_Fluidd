@@ -321,6 +321,7 @@ import CameraSettings from '@/components/camera/manage/CameraSettings.vue'
 import ProtectedNotice from '@/components/common/ProtectedNotice.vue'
 import { jobTitle } from '@/services/jobs/model'
 import { EventBus } from '@/eventBus'
+import { settingsPrinter } from '@/services/settings/printer'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 import { SocketActions } from '@/api/socketActions'
@@ -345,7 +346,18 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
   attempt = 0
 
   /** The last cameras this printer listed, for the stretch after its socket drops (the store is emptied then). */
-  kept: { slug: string, cameras: WebcamConfig[] } = { slug: '', cameras: [] }
+  kept: { generation: number, cameras: WebcamConfig[] } = { generation: 0, cameras: [] }
+
+  get printerGeneration () {
+    return settingsPrinter(this.$store).generation
+  }
+
+  @Watch('printerGeneration')
+  onPrinterSwitch () {
+    this.detailsOpen = false
+    this.streamError = false
+    if (!this.protectionKnown) this.watchAccess()
+  }
 
   get liveCameras (): WebcamConfig[] {
     return (this.$store.getters['webcams/getEnabledWebcams'] as WebcamConfig[] | undefined) ?? []
@@ -353,13 +365,13 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
 
   get cameras (): WebcamConfig[] {
     // A dropped socket empties the list; the page keeps its last view, as the banner says, not "no camera".
-    if (!this.liveCameras.length && !this.socketConnected && this.kept.slug === (activeSlug() || '')) return this.kept.cameras
+    if (!this.liveCameras.length && !this.socketConnected && this.kept.generation === this.printerGeneration) return this.kept.cameras
     return this.liveCameras
   }
 
   @Watch('liveCameras', { immediate: true })
   onLiveCameras (live: WebcamConfig[]) {
-    if (live.length) this.kept = { slug: activeSlug() || '', cameras: live }
+    if (live.length) this.kept = { generation: this.printerGeneration, cameras: live }
   }
 
   get camera (): WebcamConfig | null {
@@ -601,6 +613,7 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
    * or the page says it can't.
    */
   async snapshot () {
+    const { current } = settingsPrinter(this.$store)
     const camera = this.camera
     if (!camera) return
     const item = this.$refs.item as (CameraItem & { componentInstance?: { streamingElement?: Element } }) | undefined
@@ -608,6 +621,7 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
     const name = snapshotName(this.printerName, camera.name ?? 'camera', new Date())
     try {
       const blob = await frameOf(element, { rotation: camera.rotation, flipX: camera.flip_horizontal, flipY: camera.flip_vertical })
+      if (!current()) return
       if (blob) {
         const url = URL.createObjectURL(blob)
         const link = document.createElement('a')
@@ -620,6 +634,7 @@ export default class Camera extends Mixins(OverviewMixin, BrowserMixin) {
     } catch {
       // A frame from another address that doesn't allow it: fall through.
     }
+    if (!current()) return
     if (camera.snapshot_url) {
       const snapshot = resolveCameraUrl(camera.snapshot_url, cameraContext(this.$store.state))
       if (snapshot.blocked) EventBus.$emit(snapshot.reason, { type: 'warning', timeout: 5000 })

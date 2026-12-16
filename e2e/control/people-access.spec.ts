@@ -340,16 +340,23 @@ test('a late device request setting from A cannot replace B’s switch', async (
   await expect(toggle).toHaveAttribute('aria-checked', 'true')
   const saving = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/access/settings'))
   await toggle.click()
-  expect((await saving).postDataJSON()).toEqual({ accept_requests: false })
+  const request = await saving
+  expect(request.postDataJSON()).toEqual({ accept_requests: false })
   const before = reads
   // The same LAN address now belongs to another printer. Keep the view mounted.
   await page.evaluate(async () => {
     const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
     store.commit('config/setUpdateInstanceName', { apiUrl: store.state.config.apiUrl, endpointId: 'printer-b', name: 'Sloe' })
   })
-  await expect.poll(() => reads).toBeGreaterThan(before)
-  await expect(toggle).toBeDisabled()
-  release()
+  try {
+    await expect.poll(() => reads).toBeGreaterThan(before)
+    // B is usable even while A's save is outstanding.
+    await expect(toggle).toBeEnabled()
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  } finally {
+    release()
+  }
+  await (await request.response())!.finished()
   await expect(toggle).toBeEnabled()
   await expect(toggle).toHaveAttribute('aria-checked', 'true')
 })

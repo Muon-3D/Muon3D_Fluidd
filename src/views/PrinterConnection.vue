@@ -29,6 +29,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { connectedEndpointId } from '@/services/people-access/identity'
@@ -54,14 +55,19 @@ export default class PrinterConnection extends Mixins(PrinterEntriesMixin) {
   reportedId: string | null = null
   private readSeq = 0
 
+  get printer () {
+    return settingsPrinter(this.$store)
+  }
+
   @Watch('slug')
-  @Watch('$store.state.config.apiUrl')
+  @Watch('printer')
   async readIdentity () {
+    const { current } = this.printer
     const seq = ++this.readSeq
     this.reportedId = null
     if (!this.$store || !this.localLive || !isActiveSlug(this.slug)) return
     const id = await connectedEndpointId()
-    if (seq === this.readSeq) this.reportedId = id
+    if (current() && seq === this.readSeq) this.reportedId = id
   }
 
   mounted () {

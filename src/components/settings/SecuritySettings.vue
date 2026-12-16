@@ -264,6 +264,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import MuonGatesMixin from '@/mixins/muon-gates'
 import CanManageAccess from '@/components/settings/gates/CanManageAccess.vue'
@@ -282,10 +283,7 @@ import { allApplied, emptyStaged, pendingChanges, stageKnob, stageSwitch, withSt
 import { applyChanges, saveNoteFor, type ApplyResult, type ConfirmationInfo } from '@/services/permissions/apply'
 import { accessViewer, type AccessViewer } from '@/services/people-access/model'
 import { currentPrinterAccess, type AccessState } from '@/services/muon-access/api'
-import { entryAt } from '@/store/config/entry-at'
-import type { InstanceConfig } from '@/store/config/types'
 import { cloudState } from '@/services/muon-cloud/state'
-import { activeSlug } from '@/services/printer-pages'
 
 /**
  * Settings > Security (KAN-1926, KAN-2189): one row for each setting the
@@ -426,7 +424,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     } catch {
       result = { saved: [], refused: ["The printer didn't answer. Try again."], expired: false, stopped: false }
     }
-    if (token !== this.waitToken) return // Stop waiting, Discard or leaving the page took over
+    if (token !== this.waitToken || key !== this.printerKey) return // Stop waiting, Discard or leaving the page took over
     this.clearConfirmation()
     await this.load()
     if (token !== this.waitToken || key !== this.printerKey) return
@@ -470,10 +468,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
 
   /** Which printer these answers belong to; a switch drops everything read, staged or being saved. */
   get printerKey (): string {
-    const { apiUrl, instances } = this.$store.state.config
-    // Two LAN printers can share an address. Use the active saved entry there.
-    const endpointId = apiUrl && !this.managed ? entryAt<InstanceConfig>(instances, apiUrl)?.endpointId : null
-    return JSON.stringify([apiUrl, cloudState.activePrinterId, endpointId])
+    return settingsPrinter(this.$store).key
   }
 
   @Watch('printerKey')
@@ -539,7 +534,6 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   async load () {
     const seq = ++this.loadSeq
     const printer = this.printerKey
-    const key = activeSlug()
     const current = () => seq === this.loadSeq && printer === this.printerKey
     if (this.access === null) currentPrinterAccess().get().then(a => { if (current()) this.access = a }).catch(() => { /* no access settings: nobody is shown as owner */ })
     try {
@@ -550,7 +544,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
       this.switches = list ? list.switches : []
       this.claimed = list ? list.claimed : null
       // The rest of Control hides what a non-owner may not do from these same values.
-      if (key !== null && key === activeSlug() && list) keep('perms', key, Object.fromEntries(list.knobs.map(k => [k.id, k.value])))
+      if (this.gatePrinter !== null && list) keep('perms', this.gatePrinter, Object.fromEntries(list.knobs.map(k => [k.id, k.value])))
     } catch {
       if (current()) this.knobs = null
     } finally {

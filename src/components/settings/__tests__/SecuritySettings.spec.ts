@@ -30,7 +30,7 @@ function mounted (apiUrl: string, post: (url: string, body: unknown) => unknown 
     computed: { isMuonPrinter: () => true, canManageAccess: () => true },
     mocks: {
       $httpClient: http,
-      $store: { state: Vue.observable({ config: { apiUrl } }), getters: { 'config/getDisplayName': 'Boxwood' } }
+      $store: { state: Vue.observable({ config: { apiUrl } }), getters: { 'config/getDisplayName': 'Boxwood', 'server/componentSupport': () => false } }
     },
     stubs: { 'locked-row': { props: ['label', 'reasonText'], template: '<div data-tid="locked-row"><span data-tid="locked-row-label">{{ label }}</span></div>' }, 'can-manage-access': { template: '<div><slot /></div>' }, 'toggle-switch': { props: ['value', 'label'], template: '<button role="switch" :aria-label="label" @click="$emit(\'input\', !value)" />' } }
   })

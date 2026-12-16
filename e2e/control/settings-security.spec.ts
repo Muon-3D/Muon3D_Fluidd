@@ -346,10 +346,7 @@ test('switching printers drops an outstanding Security answer and keeps the new 
   await expect(page.getByTestId('security-confirming')).toBeVisible()
   const request = await redeem
   state.knobs.find((k: { id: string }) => k.id === 'plate_clear').value = 'owner_at_printer'
-  await page.evaluate(async () => {
-    const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
-    cloudState.activePrinterId = 'printer-b'
-  })
+  await selectLan(page, 'printer-b')
   await expect(select).toHaveValue('owner_at_printer')
   await expect(page.getByTestId('security-confirming')).toHaveCount(0)
   await select.selectOption('owner_and_shared')
@@ -399,4 +396,102 @@ for (const status of [200, 409]) {
     await expect(page.getByTestId('security-confirming')).toHaveCount(0)
     await expect(select).toHaveValue('owner_at_printer')
   })
+}
+
+async function selectLan (page: Page, endpointId: string) {
+  const selected = await page.evaluate(async id => {
+    const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+    store.commit('config/setUpdateInstanceName', { apiUrl: store.state.config.apiUrl, endpointId: id })
+    return store.getters['config/getCurrentInstance'].endpointId
+  }, endpointId)
+  expect(selected).toBe(endpointId)
+}
+
+for (const section of ['security', 'brightness', 'wifi']) {
+  for (const operation of ['read', 'save']) {
+    test(`LAN switch during ${section} ${operation} ignores A on B`, async ({ page, open }) => {
+      await printerWith(page)
+      await open('/settings#toolhead')
+      await expect(page.getByTestId('settings-page')).toBeVisible()
+      await selectLan(page, 'printer-a')
+      let onB = false
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      const security = section === 'security'
+      const wifi = section === 'wifi'
+      const saving = operation === 'save'
+      const read = security ? '/permissions' : wifi ? '/wifi/device/status' : '/display/brightness'
+      const write = security ? '/permissions/apply' : wifi ? '/wifi/device/down' : read
+      const pending = page.waitForRequest(r => r.url().endsWith(saving ? write : read) && r.method() === (saving ? 'POST' : 'GET'))
+      let writes = 0
+      await page.route('**/server/aux/**', async route => {
+        const request = route.request()
+        const post = request.method() === 'POST'
+        if (wifi && request.url().includes('/wifi/scan')) {
+          return route.fulfill({ json: [{ ssid: onB ? 'Workshop-B-870' : 'Workshop-A-870', in_use: true, signal: 80, security: 'WPA2', freq: 5180, chan: 36 }] })
+        }
+        if (!request.url().endsWith(post ? write : read)) return route.fallback()
+        const b = onB
+        if (post) writes++
+        if (!b && post === saving) await gate
+        if (security) {
+          const list = reported(false)
+          list.knobs.find(k => k.id === 'plate_clear')!.value = b ? 'owner_at_printer' : 'anyone'
+          return route.fulfill({ json: post ? { applied: true } : list })
+        }
+        if (wifi) {
+          const off = !b && (!saving || post)
+          return route.fulfill({ json: post ? { status: 'down' } : { state: off ? 'disconnected' : 'connected', user_disconnected: off } })
+        }
+        return route.fulfill({ json: { brightness: b ? 85 : post ? 25 : 60 } })
+      })
+      const select = row(page, 'plate_clear').getByRole('combobox')
+      const level = page.getByRole('slider', { name: 'Panel brightness' })
+      const toggle = page.getByTestId('wifi-toggle')
+      const verifyB = async () => {
+        if (security) {
+          await expect(select).toHaveValue('owner_at_printer')
+          await expect(page.getByTestId('security-save-bar')).toHaveCount(0)
+          await expect(page.getByTestId('security-save-note')).toHaveCount(0)
+        } else if (wifi) {
+          await expect(toggle).toHaveAttribute('aria-checked', 'true')
+          await expect(page.getByTestId('wifi-connected-name')).toHaveText('Workshop-B-870')
+          await expect(page.getByText('Workshop-A-870')).toHaveCount(0)
+          await expect(page.getByTestId('wifi-box').getByRole('alert')).toHaveCount(0)
+        } else {
+          await expect(level).toHaveValue('85')
+          await expect(page.getByText(/Saved at/)).toHaveCount(0)
+        }
+      }
+      try {
+        await page.evaluate(async path => {
+          const { default: router } = await import(/* @vite-ignore */ '/src/router/index.ts' as string)
+          await router.push(location.pathname.replace(/\/settings$/, path))
+        }, wifi ? '/wifi' : security ? '/settings#security' : '/settings#general')
+        if (saving) {
+          if (security) {
+            await select.selectOption('owner')
+            await page.getByTestId('security-save').click()
+          } else if (wifi) {
+            await expect(page.getByTestId('wifi-connected-name')).toHaveText('Workshop-A-870')
+            await toggle.click()
+          } else {
+            await level.press('Home')
+            await page.getByRole('button', { name: 'Save panel brightness' }).click()
+          }
+        }
+        const request = await pending
+        onB = true
+        await selectLan(page, 'printer-b')
+        await verifyB()
+        release()
+        await (await request.response())!.finished()
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+        await verifyB()
+        expect(writes).toBe(saving ? 1 : 0)
+      } finally {
+        release()
+      }
+    })
+  }
 }
