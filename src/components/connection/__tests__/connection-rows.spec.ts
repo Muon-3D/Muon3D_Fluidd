@@ -54,6 +54,17 @@ describe('connection rows by storyboard frame', () => {
     expect(m.routes[0].line).toBe('Retrying for 5 s, then Bluetooth.')
   })
 
+  it('uses only fallback routes the controller can reach and never promises one on a hold', () => {
+    const drop = { route: 'cloud' as const, secondsLeft: 4, fallback: ['lan' as const] }
+    const auto = connectionModel(facts({ active: null, drop }))
+    expect(auto.lost).toMatchObject({ next: 'lan', then: null })
+    expect(auto.routes[0].badge.text).toBe('Next')
+    expect(auto.routes[1].line).toBe('Retrying for 4 s, then Local network.')
+    const held = connectionModel(facts({ active: null, sessionMode: 'cloud', drop }))
+    expect(held.lost).toMatchObject({ next: null, then: null })
+    expect(held.routes[1].line).toBe('Retrying for 4 s.')
+  })
+
   it('2.16h held: Bluetooth pinned, Auto off, the others not used', () => {
     const m = connectionModel(FRAME_STATES['2.16h'].facts)
     expect(m.auto).toMatchObject({ selected: false, line: 'Off. You chose Bluetooth. Fill this circle to go back to Auto.' })

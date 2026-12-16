@@ -232,7 +232,7 @@ async function bluetoothHandoff (printerId: string, signal: AbortSignal): Promis
   let timer: ReturnType<typeof setTimeout> | undefined
   let grant: AccessHandoff | null
   // KAN-9638: no grant could come from asking (off the account, or out of reach).
-  let offline = false
+  const canRegrant = () => !cloudUnreachable() && accountMayHavePrinter(printerId)
   try {
     // I-133: the person chose Bluetooth, so the radio is the route. The console
     // is asked, but never waited on for more than the short grace.
@@ -243,8 +243,7 @@ async function bluetoothHandoff (printerId: string, signal: AbortSignal): Promis
     // and none for a printer off this account: nothing holds a grant for it, so there is nothing to wait for.
     // Off the account only once the list has loaded (an owner's printer must not be taken for a stranger's while it
     // loads or failed to); offline the list never loads, and the printer admits an owner by key.
-    const offAccount = cloudState.ready && !cloudState.printers.some(p => p.id === printerId)
-    offline = cloudUnreachable() || offAccount
+    const offline = !canRegrant()
     const asked = offline ? Promise.resolve<null>(null) : askConsole(printerId, own.signal).catch((): null => null)
     grant = await Promise.race([
       asked,
@@ -272,8 +271,8 @@ async function bluetoothHandoff (printerId: string, signal: AbortSignal): Promis
     relayUrl,
     expiresAt: new Date(Date.now() + 3600_000).toISOString(),
     grantless: true,
-    // KAN-9638: off the account or out of reach, a new handoff can bring no grant.
-    regrantable: !offline
+    // Re-evaluate on refusal. The service or the account list may have returned since opening.
+    get regrantable () { return canRegrant() }
   }
 }
 
@@ -289,11 +288,12 @@ function sessionFrom (grant: AccessHandoff): AuthorizedManagedRelaySession {
 }
 
 /** The console is a route only for a signed-in account's own printer (KAN-7616). */
-registerCloudRouteGate(printerId => {
+function accountMayHavePrinter (printerId: string): boolean {
   if (!cloudState.account && !storedToken()) return false
   // Off the account only once the list really loaded (printersAsOf): `ready` is also set when it failed.
   return !(cloudState.printersAsOf > 0 && !cloudState.printers.some(p => p.id === printerId))
-})
+}
+registerCloudRouteGate(accountMayHavePrinter)
 
 /** Require a relay read and, after a Bluetooth drop (SPEC 21.12), a read newer than the drop. */
 registerRelaySessionCheck((printerId, sinceMs) => {
