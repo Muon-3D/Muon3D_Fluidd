@@ -21,6 +21,10 @@ test.describe('Library and storage', () => {
     }
     await page.getByTestId('library-profile-link').click()
     await expect(page).toHaveURL(/\/settings\/community$/)
+    await expect(page.getByTestId('profile-username-change')).toBeVisible()
+    await expect(page.getByTestId('profile-about-change')).toBeVisible()
+    await expect(page.getByTestId('profile-name-change')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Edit name in Accounts' })).toHaveAttribute('href', 'https://accounts.muon3d.com/account/profile')
   })
 
   test('the split shows uploads, slices and designs when the service sends it', async ({ page, open, models }) => {

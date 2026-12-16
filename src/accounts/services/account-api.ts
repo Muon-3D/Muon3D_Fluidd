@@ -267,10 +267,10 @@ export function redirectToSignIn (go: (url: string) => void = url => window.loca
  */
 const BEARER = /^\/v1\/(?:me|tokens|config|auth\/sign-out|printers(?!\/[^/?]+\/access(?:[?#]|$)))(?:[/?#]|$)/
 
-function req<T> (method: string, path: string, body?: unknown): Promise<T> {
-  if (!BEARER.test(path)) return apiFetch<T>(path, { method, body })
+function req<T> (method: string, path: string, body?: unknown, responseType?: 'zip'): Promise<T> {
+  if (!BEARER.test(path)) return apiFetch<T>(path, { method, body, responseType })
   // The OAuth code loads on the first authenticated call, not with the first paint.
-  return import('./oauth').then(m => m.withAccountToken(bearer => apiFetch<T>(path, { method, body, bearer })))
+  return import('./oauth').then(m => m.withAccountToken(bearer => apiFetch<T>(path, { method, body, bearer, responseType })))
 }
 
 async function optionalReq<T> (method: string, path: string): Promise<T | null> {
@@ -404,6 +404,7 @@ export const accountsApi = {
     if (!raw) return null
     return Array.isArray(raw) ? raw : (raw.exports ?? [])
   },
+  downloadExport: (id: string, body: ReauthBody) => req<Blob>('POST', `/v1/me/exports/${encodeURIComponent(id)}/download`, body, 'zip'),
   requestExport: async (reauth: ReauthBody = {}) => (await req<{ export: AccountExportItem }>('POST', '/v1/me/exports', reauth)).export,
   deleteAccount: (reauth: ReauthBody = {}) => req<{ ok: boolean, delete_after?: number }>('DELETE', '/v1/me', reauth),
   cancelDeletion: () => req<{ ok: boolean }>('POST', '/v1/me/deletion/cancel')

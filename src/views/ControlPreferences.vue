@@ -39,8 +39,7 @@
         :class="{ 'acct-back--saved': profileSaved }"
         data-tid="account-library-return"
       >Back to Library</a>
-      <h1>Library profile</h1>
-      <account-profile
+      <library-profile
         :key="accountId"
         @saved="profileSaved = true"
       />
@@ -62,7 +61,7 @@ export default defineComponent({
   components: {
     AccountAppearance: () => import('@/components/account/AccountAppearance.vue'),
     LibrarySettings: () => import('@/components/settings/LibrarySettings.vue'),
-    AccountProfile: () => import('@/components/account/AccountProfile.vue'),
+    LibraryProfile: () => import('@/components/account/LibraryProfile.vue'),
     AccountPlan: () => import('@/components/account/AccountPlan.vue')
   },
   props: { section: { type: String, required: true } },

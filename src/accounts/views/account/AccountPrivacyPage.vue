@@ -69,7 +69,7 @@
             Download your data
           </h2>
           <p class="prv-copy">
-            Your profile, sign-in history, printers and Library uploads as a ZIP. Ready within 24 hours.
+            Your profile, sign-in history, printers and Library metadata as a ZIP. Ready within 24 hours.
           </p>
           <p
             v-if="exportNote"
@@ -80,14 +80,25 @@
           </p>
         </div>
         <AButton
+          v-if="canDownload"
+          size="sm"
+          write
+          :loading="downloading"
+          :disabled="loadingExports || requestingExport"
+          data-tid="privacy-download"
+          @click="download"
+        >
+          Download ZIP
+        </AButton>
+        <AButton
           size="sm"
           write
           :loading="requestingExport"
-          :disabled="loadingExports || exportPending"
+          :disabled="loadingExports || exportPending || downloading"
           data-tid="privacy-request-download"
           @click="requestDownload"
         >
-          Request download
+          {{ canDownload ? 'Request another copy' : 'Request download' }}
         </AButton>
       </div>
     </ACard>
@@ -163,6 +174,7 @@
 
 <script lang="ts">
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router/composables'
 import { accountsApi, ApiProblem, isUnauthorized, redirectToSignIn, type AccountExportItem, type AccountPreferences } from '../../services/account-api'
 import { epochSeconds, fullDateText } from '../../services/account-models'
 import AButton from '../../ui/AButton.vue'
@@ -177,6 +189,9 @@ export default defineComponent({
   components: { AButton, ACard, ADialog, ASwitch },
   setup () {
     const page = useAccountPage()
+    const route = useRoute()
+    const downloading = ref(false)
+    const unavailableId = ref('')
     const prefs = ref<AccountPreferences | null>(null)
     const loadError = ref(false)
     const exportsList = ref<AccountExportItem[]>([])
@@ -191,19 +206,28 @@ export default defineComponent({
     const autoReportsSupported = computed(() => typeof prefs.value?.auto_reports === 'boolean')
     const autoReportsValue = computed(() => (autoReportsSupported.value ? Boolean(prefs.value?.auto_reports) : true))
 
-    const latestExport = computed(() => exportsList.value[0] ?? null)
-    const exportPending = computed(() => {
-      const s = latestExport.value?.status
-      return s === 'pending' || s === 'queued' || s === 'building'
+    const exportPending = computed(() => exportsList.value.some(exp => ['pending', 'queued', 'building'].includes(exp.status)))
+    const selectedExport = computed(() => {
+      const id = route.query.export
+      // The console lists newest first. An older ready copy is still usable while another builds.
+      if (id) return exportsList.value.find(exp => exp.id === id)
+      return exportsList.value.find(exp => exp.status === 'ready') ?? exportsList.value[0]
     })
 
+    const canDownload = computed(() => selectedExport.value?.status === 'ready' && selectedExport.value.id !== unavailableId.value)
     const exportNote = computed(() => {
-      const exp = latestExport.value
-      if (!exp) return ''
+      if (loadingExports.value) return ''
+      const exp = selectedExport.value
+      if (exp && exp.id === unavailableId.value) return 'That download is no longer available. Request another copy.'
+      if (!exp) return route.query.export ? 'That download is unavailable.' : ''
       if (exp.status === 'pending' || exp.status === 'queued' || exp.status === 'building') {
         return "Preparing your download. We'll email you when it's ready."
       }
-      if (exp.status === 'ready') return 'Your download is ready. Check your email for the download link.'
+      if (exp.status === 'ready') {
+        return exportPending.value
+          ? 'Your download is ready. Another copy is being prepared.'
+          : 'Your download is ready.'
+      }
       if (exp.status === 'expired') return 'That download has expired.'
       if (exp.status === 'failed') return 'That download failed.'
       return ''
@@ -242,6 +266,26 @@ export default defineComponent({
         showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "That didn't save. Try again." })
       } finally {
         savingKey.value = ''
+      }
+    }
+
+    async function download () {
+      const exp = selectedExport.value
+      if (!exp || !canDownload.value || downloading.value) return
+      downloading.value = true
+      try {
+        const zip = await page.withReauth(body => accountsApi.downloadExport(exp.id, body), 'Confirm it’s you to download your data.')
+        if (!zip) return
+        const link = document.createElement('a')
+        link.href = URL.createObjectURL(zip)
+        link.download = 'muon3d-export.zip'
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+      } catch (err) {
+        if (err instanceof ApiProblem && [404, 410].includes(err.status)) unavailableId.value = exp.id
+        showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.detail || err.title) : "Couldn't download your data." })
+      } finally {
+        downloading.value = false
       }
     }
 
@@ -291,6 +335,9 @@ export default defineComponent({
       savingKey,
       autoReportsSupported,
       autoReportsValue,
+      canDownload,
+      downloading,
+      download,
       requestingExport,
       loadingExports,
       exportPending,

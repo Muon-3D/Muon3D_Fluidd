@@ -5,8 +5,8 @@
   >
     <div class="acct-head acct-head--row">
       <div class="acct-head">
-        <h1>Profile</h1>
-        <p>One account, one public profile. The same everywhere: Control, the Library and the app.</p>
+        <h1>Library profile</h1>
+        <p>Manage your public page and how you appear in the Library.</p>
       </div>
       <a
         v-if="livePage"
@@ -195,68 +195,24 @@
               >Being checked</span></b>
               <span>What people see: on your makes, in shared printers, in the app.</span>
               <span
-                v-if="fromEmail && editing !== 'name'"
+                v-if="fromEmail"
                 class="profile__warn"
                 data-tid="account-name-from-email"
               >Made from your email. Change it to a name you're happy to show.</span>
             </div>
             <div
-              v-if="editing !== 'name'"
               class="acct-row__control"
             >
               <span
                 class="profile__value"
                 data-tid="profile-name-value"
               >{{ currentName }}</span>
-              <button
-                type="button"
+              <a
                 class="lib-btn lib-btn--sm"
-                data-tid="profile-name-change"
-                @click="edit('name')"
-              >
-                Change
-              </button>
+                :href="profileLink"
+                data-tid="profile-name-link"
+              >Edit name in Accounts</a>
             </div>
-            <form
-              v-else
-              class="profile__editor"
-              @submit.prevent="saveName"
-            >
-              <span class="lib-field">
-                <input
-                  v-model="nameDraft"
-                  type="text"
-                  maxlength="64"
-                  autocomplete="name"
-                  aria-label="Name"
-                  data-tid="account-name"
-                >
-              </span>
-              <span class="profile__editor-acts">
-                <button
-                  type="button"
-                  class="lib-btn lib-btn--sm lib-btn--ghost"
-                  data-tid="account-name-cancel"
-                  @click="stopEditing"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  class="lib-btn lib-btn--sm lib-btn--pri"
-                  :disabled="!nameChanged || busy === 'name'"
-                  data-tid="account-name-save"
-                >
-                  {{ busy === 'name' ? 'Saving…' : 'Save' }}
-                </button>
-              </span>
-            </form>
-            <span
-              v-if="rowError.name"
-              class="acct-error profile__row-error"
-              role="alert"
-              data-tid="profile-name-error"
-            >{{ rowError.name }}</span>
           </div>
 
           <!-- Username -->
@@ -311,7 +267,7 @@
                 class="lib-btn lib-btn--sm"
                 :disabled="!canEditPage"
                 data-tid="profile-about-change"
-                @click="edit('about')"
+                @click="editAbout"
               >
                 Change
               </button>
@@ -513,10 +469,10 @@
           >
             <div class="acct-row__label">
               <b>Email</b>
-              <span>Never public. Changed in <router-link
-                :to="securityLink"
+              <span>Never public. Changed in <a
+                :href="securityLink"
                 data-tid="profile-email-link"
-              >Sign-in and security</router-link>.</span>
+              >Sign-in and security</a>.</span>
             </div>
             <span
               class="profile__value"
@@ -588,33 +544,29 @@
 </template>
 
 <script lang="ts">
-import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import { Component, Vue, Watch } from 'vue-property-decorator'
 import ProfileAvatar from './profile/ProfileAvatar.vue'
 import { forgetOwnAvatar, loadOwnAvatar, ownAvatar, removeOwnAvatar, setOwnAvatar } from '@/services/account/avatar'
 import ProfilePreviews from './profile/ProfilePreviews.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import { storedToken } from '@/services/muon-cloud/api'
-import { accountState, describe, loadMe, renameAccount } from '@/services/account/state'
+import { accountState, describe, loadMe } from '@/services/account/state'
 import { communityApi, type CommunityIdentity, type CommunityProfile } from '@/services/account/community'
 import { initialsOf } from '@/services/account/model'
+import { accountPageUrl } from '@/services/account/links'
 import {
   HANDLE_COOLDOWN_DAYS, ageText, cleanHandle, handleChangeableAt, handleProblem, handleStatusText, libraryUpdating, longDay, makerSince,
   missingForPublic, pageAddress, pageUrl, photoProblem, photoRefusal, photoRemoveEnabled, underReview, type PendingChange
 } from '@/services/account/profile'
 import { LibraryError } from '@/services/library/api'
 
-type Busy = '' | 'name' | 'about' | 'photo' | 'visibility' | 'username' | 'age'
-type Editing = '' | 'name' | 'about' | 'username'
+type Busy = '' | 'about' | 'photo' | 'visibility' | 'username' | 'age'
+type Editing = '' | 'about' | 'username'
 
-/**
- * Account › Profile (Control v3, one identity): the one place to edit the
- * photo, name, @username, about and who can see it, and the age. Each field
- * is written where it lives: name, privacy and age to the console;
- * username, photo and about to the Library (model) service. No data moves.
- */
 @Component({ components: { ProfileAvatar, ProfilePreviews } })
-export default class AccountProfile extends Vue {
-  @Prop({ type: Function, default: null }) readonly linkTo!: ((id: 'security') => string) | null
+export default class LibraryProfile extends Vue {
+  readonly profileLink = accountPageUrl('profile')
+  readonly securityLink = accountPageUrl('security')
 
   identity: CommunityIdentity | null = null
   profile: CommunityProfile | null = null
@@ -625,7 +577,6 @@ export default class AccountProfile extends Vue {
   libraryError = ''
   busy: Busy = ''
   editing: Editing = ''
-  nameDraft = ''
   aboutDraft = ''
   handleDraft = ''
   age = ''
@@ -715,11 +666,6 @@ export default class AccountProfile extends Vue {
     return !!email && this.currentName === email.split('@')[0]
   }
 
-  get nameChanged (): boolean {
-    const draft = this.nameDraft.trim()
-    return draft.length > 0 && draft !== this.currentName
-  }
-
   get choice (): 'public' | 'private' {
     return this.blockedPublic || this.identity?.identity_public ? 'public' : 'private'
   }
@@ -752,10 +698,6 @@ export default class AccountProfile extends Vue {
     return !/^\d+$/.test(this.age) ? 'Enter your age as a whole number.' : this.validAge ? '' : 'Age must be between 13 and 120.'
   }
 
-  get securityLink (): string {
-    return this.linkTo ? this.linkTo('security') : '/account/security'
-  }
-
   get cooldown (): string {
     const at = handleChangeableAt(this.profile?.handle_changed_at, this.now)
     return at === null ? '' : longDay(at)
@@ -778,7 +720,6 @@ export default class AccountProfile extends Vue {
     this.identity = null
     this.profile = null
     this.editing = ''
-    this.nameDraft = ''
     this.aboutDraft = ''
     this.handleDraft = ''
     this.age = ''
@@ -879,12 +820,11 @@ export default class AccountProfile extends Vue {
 
   // ---- editing ------------------------------------------------------------
 
-  edit (what: 'name' | 'about') {
-    this.editing = what
+  editAbout () {
+    this.editing = 'about'
     this.rowError = {}
     this.saved = false
-    if (what === 'name') this.nameDraft = this.currentName
-    else this.aboutDraft = this.about
+    this.aboutDraft = this.about
   }
 
   stopEditing () {
@@ -900,24 +840,6 @@ export default class AccountProfile extends Vue {
   succeeded () {
     this.saved = true
     this.$emit('saved')
-  }
-
-  async saveName () {
-    if (!this.nameChanged || this.busy) return
-    this.busy = 'name'
-    this.rowError = {}
-    try {
-      const name = this.nameDraft.trim()
-      await renameAccount(name)
-      this.editing = ''
-      // The Library keeps a copy of the name that arrives within about 2 minutes.
-      if (this.profile) this.startPolling({ name, since: 0 })
-      this.succeeded()
-    } catch (error) {
-      this.fail('name', error)
-    } finally {
-      this.busy = ''
-    }
   }
 
   async saveAbout () {

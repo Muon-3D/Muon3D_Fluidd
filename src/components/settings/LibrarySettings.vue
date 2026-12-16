@@ -229,7 +229,7 @@
         data-tid="library-profile-link"
       >
         <frame-icon name="user" />
-        <span>Your <b>name, username and photo</b> on Library are set in Profile.</span>
+        <span>Your <b>username, bio and photo</b> on Library are set in Profile.</span>
         <span class="acct-xl__go">Profile ›</span>
       </router-link>
 

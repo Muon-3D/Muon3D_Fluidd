@@ -1,7 +1,7 @@
 import { mount, type Wrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
-import AccountProfile from '../AccountProfile.vue'
+import LibraryProfile from '../LibraryProfile.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import { accountState } from '@/services/account/state'
 import { forgetOwnAvatar } from '@/services/account/avatar'
@@ -19,10 +19,9 @@ const api = vi.hoisted(() => ({
   removePhoto: vi.fn(),
   photo: vi.fn()
 }))
-const rename = vi.hoisted(() => vi.fn())
 const me = vi.hoisted(() => vi.fn())
 vi.mock('@/services/account/community', () => ({ communityApi: api }))
-vi.mock('@/services/account/api', () => ({ accountApi: { rename, me } }))
+vi.mock('@/services/account/api', () => ({ accountApi: { me } }))
 vi.mock('@/services/muon-cloud/api', async importOriginal => ({ ...(await importOriginal<object>()), storedToken: () => 'tok' }))
 
 const identity = (over: Partial<CommunityIdentity> = {}): CommunityIdentity => ({
@@ -38,7 +37,7 @@ const stubs = { RouterLink: { template: '<a><slot /></a>' }, LibraryModelCard: {
 async function open (id = identity(), p: CommunityProfile | null = profile(), query: Record<string, string> = {}) {
   api.identity.mockResolvedValue(id)
   api.profile.mockResolvedValue(p)
-  const w = mount(AccountProfile, { attachTo: document.body, stubs, mocks: { $route: { query } } })
+  const w = mount(LibraryProfile, { attachTo: document.body, stubs, mocks: { $route: { query } } })
   await settle()
   return w
 }
@@ -49,7 +48,6 @@ beforeEach(() => {
   cloudState.account = { id: 'a1', email: 'jack@example.test', name: 'Jack' } as typeof cloudState.account
   accountState.accountId = 'a1'
   me.mockImplementation(async () => ({ account: { id: 'a1', email: 'jack@example.test', name: 'Jack', created_at: Date.parse('2026-10-14T12:00:00Z') / 1000, name_source: 'person' }, endpoint_id: null }))
-  rename.mockImplementation(async (name: string) => ({ account: { id: 'a1', email: 'jack@example.test', name, created_at: 1 } }))
 })
 afterEach(() => {
   vi.clearAllMocks()
@@ -58,7 +56,7 @@ afterEach(() => {
   accountState.me = null
 })
 
-describe('Account › Profile', () => {
+describe('Library profile', () => {
   it('has the header tile, the groups, and none of the old cards', async () => {
     const w = await open()
     expect(tid(w, 'profile-tile-name').text()).toBe('Jack')
@@ -73,27 +71,10 @@ describe('Account › Profile', () => {
     w.destroy()
   })
 
-  it('renames through the console, then says the Library is updating', async () => {
-    const w = await open(identity({ identity_public: true }), profile({ identity_public: true }))
-    await tid(w, 'profile-name-change').trigger('click')
-    await tid(w, 'account-name').setValue('Jack Smith')
-    await tid(w, 'account-name-save').trigger('click')
-    await settle()
-    expect(rename).toHaveBeenCalledWith('Jack Smith')
-    expect(tid(w, 'profile-updating').text()).toBe('Updating the Library…')
-    expect(tid(w, 'profile-saved').exists()).toBe(true)
-    w.destroy()
-  })
-
-  it('shows what the console refused', async () => {
-    rename.mockRejectedValue(new Error('Names are 64 characters at most.'))
+  it('links to Accounts for a shared name change', async () => {
     const w = await open()
-    await tid(w, 'profile-name-change').trigger('click')
-    await tid(w, 'account-name').setValue('Jack Smith')
-    await tid(w, 'account-name-save').trigger('click')
-    await settle()
-    expect(tid(w, 'profile-name-error').text()).toContain('64 characters')
-    expect(tid(w, 'profile-saved').exists()).toBe(false)
+    expect(tid(w, 'profile-name-link').attributes('href')).toBe('https://accounts.muon3d.com/account/profile')
+    expect(tid(w, 'profile-name-change').exists()).toBe(false)
     w.destroy()
   })
 
@@ -267,22 +248,10 @@ describe('Account › Profile', () => {
     w.destroy()
   })
 
-  it('does not wait on a name a private profile never reports', async () => {
-    const w = await open(identity({ identity_public: false }), profile({ identity_public: false, public_name: null }))
-    await tid(w, 'profile-name-change').trigger('click')
-    await tid(w, 'account-name').setValue('Jack Smith')
-    await tid(w, 'account-name-save').trigger('click')
-    await settle()
-    expect(rename).toHaveBeenCalledWith('Jack Smith')
-    expect(tid(w, 'profile-updating').exists()).toBe(false)
-    w.destroy()
-  })
-
   it('leaves nothing behind when the account changes mid-edit', async () => {
     const w = await open(identity({ identity_public: true }), profile({ identity_public: true }))
-    await tid(w, 'profile-name-change').trigger('click')
-    await tid(w, 'account-name').setValue('Half typed')
-    await tid(w, 'account-name-save').trigger('click')
+    api.saveIdentity.mockResolvedValue(identity({ identity_public: false }))
+    await tid(w, 'profile-private').trigger('click')
     await settle()
     expect(tid(w, 'profile-updating').exists()).toBe(true)
     await tid(w, 'profile-about-change').trigger('click')
@@ -293,7 +262,6 @@ describe('Account › Profile', () => {
     const vm = w.vm as unknown as Record<string, unknown>
     expect(vm.editing).toBe('')
     expect(vm.aboutDraft).toBe('')
-    expect(vm.nameDraft).toBe('')
     expect(vm.pending).toBeNull()
     expect(vm.saved).toBe(false)
     expect(vm.blockedPublic).toBe(false)
@@ -375,7 +343,7 @@ describe('Account › Profile', () => {
 
   it('says so when the console cannot be reached, and tries again', async () => {
     api.identity.mockRejectedValueOnce(new Error('The console is down for a moment.'))
-    const w = mount(AccountProfile, { attachTo: document.body, stubs, mocks: { $route: { query: {} } } })
+    const w = mount(LibraryProfile, { attachTo: document.body, stubs, mocks: { $route: { query: {} } } })
     api.profile.mockResolvedValue(profile())
     await settle()
     expect(tid(w, 'profile-error').text()).toContain('The console is down')
@@ -389,7 +357,7 @@ describe('Account › Profile', () => {
   it('keeps the page and says so when only the Library is down', async () => {
     api.identity.mockResolvedValue(identity())
     api.profile.mockRejectedValue(new Error('Your Library cannot be reached.'))
-    const w = mount(AccountProfile, { attachTo: document.body, stubs, mocks: { $route: { query: {} } } })
+    const w = mount(LibraryProfile, { attachTo: document.body, stubs, mocks: { $route: { query: {} } } })
     await settle()
     expect(tid(w, 'profile-library-error').text()).toContain('cannot be reached')
     expect(tid(w, 'profile-username-change').attributes('disabled')).toBe('disabled')

@@ -1,9 +1,5 @@
 /**
- * Account › Profile (Control v3, one identity): the one place to edit the
- * photo, name, @username, about and who can see it, plus the private email
- * and age. Each field is written where it lives: name, privacy and age to
- * the console (/v1/me, /v1/me/community-identity); username, photo and about
- * to the Library service (/v1/community/profile, .../handle, .../avatar).
+ * Library profile and community visibility. Shared names are edited on Accounts.
  *
  * Both services are faked (e2e/fakes/console.ts, models.ts). Account's pages
  * only work where the console serves Control, so the fake console is served
@@ -66,48 +62,6 @@ test('"How others see you" shows the Library card, a person on a printer and the
   await expect(page.getByTestId('profile-preview-topbar')).toContainText('show the same photo and name')
   await page.getByTestId('profile-public').click()
   await expect(page.getByTestId('profile-preview-card')).toContainText('Jack')
-})
-
-test('renaming sends PATCH /v1/me and shows "Updating the Library…" until the Library reports the new name', async ({ page, account, models }) => {
-  account.identity = { ...ADULT, identity_public: true }
-  models.community = fakeCommunity({ identity_public: true })
-  await openProfile(page, account, models)
-  await page.getByTestId('profile-name-change').click()
-  await page.getByTestId('account-name').fill('Jack Smith')
-  await page.getByTestId('account-name-save').click()
-  await expect(page.getByTestId('profile-name-value')).toHaveText('Jack Smith')
-  expect(changes(account, 'PATCH /v1/me')[0]).toEqual({ call: 'PATCH /v1/me', body: { name: 'Jack Smith' } })
-  await expect(page.getByTestId('profile-updating')).toHaveText('Updating the Library…')
-  await expect(page.getByTestId('profile-tile-name')).toHaveText('Jack Smith')
-  // The projection lands: the Library's copy of the name is now the new one.
-  models.community!.public_name = 'Jack Smith'
-  await expect(page.getByTestId('profile-updating')).toHaveCount(0, { timeout: 15_000 })
-})
-
-test('renaming while Private does not wait for a name the Library never reports', async ({ page, account, models }) => {
-  models.community = fakeCommunity({ public_name: null, identity_public: false })
-  await openProfile(page, account, models)
-  await page.getByTestId('profile-name-change').click()
-  await page.getByTestId('account-name').fill('Jack Smith')
-  await page.getByTestId('account-name-save').click()
-  await expect(page.getByTestId('profile-tile-name')).toHaveText('Jack Smith')
-  expect(changes(account, 'PATCH /v1/me')[0].body).toEqual({ name: 'Jack Smith' })
-  await expect(page.getByTestId('profile-saved')).toBeVisible()
-  await expect(page.getByTestId('profile-updating')).toHaveCount(0)
-  // And it stays gone: nothing is polling for a name that never comes.
-  await page.waitForTimeout(4000)
-  await expect(page.getByTestId('profile-updating')).toHaveCount(0)
-})
-
-test('the console refusing a rename is said in words, and the old name stays', async ({ page, account, models }) => {
-  account.failOn = request => request === 'PATCH /v1/me' ? 500 : null
-  await openProfile(page, account, models)
-  await page.getByTestId('profile-name-change').click()
-  await page.getByTestId('account-name').fill('Jack Smith')
-  await page.getByTestId('account-name-save').click()
-  await expect(page.getByTestId('profile-name-error')).toContainText('service answered')
-  await expect(page.getByTestId('profile-tile-name')).toHaveText('Jack')
-  await expect(page.getByTestId('profile-updating')).toHaveCount(0)
 })
 
 test.describe('username', () => {
@@ -361,9 +315,7 @@ test('signing out mid-edit leaves no profile, draft or "Updating" behind', async
   account.identity = { ...ADULT, identity_public: true }
   models.community = fakeCommunity({ identity_public: true })
   await openProfile(page, account, models)
-  await page.getByTestId('profile-name-change').click()
-  await page.getByTestId('account-name').fill('Half typed')
-  await page.getByTestId('account-name-save').click()
+  await page.getByTestId('profile-private').click()
   await expect(page.getByTestId('profile-updating')).toBeVisible()
   await page.getByTestId('profile-about-change').click()
   await page.getByTestId('profile-about-input').fill('A draft')
