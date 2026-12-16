@@ -439,7 +439,7 @@ import LockedRow from '@/components/settings/gates/LockedRow.vue'
 import MuonGatesMixin from '@/mixins/muon-gates'
 import { afterPrint, cancelAfterPrint, loadAfterPrint, otaComponent, queueAfterPrint, type QueuedInstall } from '@/services/updates/after-print'
 import { startInstall, type StartResult } from '@/services/updates/start'
-import { fetchPrinterHistory, historyLine, loadHistory, needsHistoryAudit, printerHistory, updateHistory, type HistoryEntry } from '@/services/updates/history'
+import { fetchPrinterHistory, historyLine, loadHistory, historyAuditKey, printerHistory, updateHistory, type HistoryEntry } from '@/services/updates/history'
 import {
   AUTO_INSTALL_PATH, AUTO_OFF_TEXT, AUTO_ON_TEXT, KNOB_TEXT, PRESENCE_PATH, STAGED_TEXT,
   anyHot, flagOf, needsKnob, restartBlocked, stagedReady, type PolicyStatus
@@ -498,16 +498,27 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
     await poll()
     this.loadPolicy()
     this.loadKept()
+    this.historyReady = true
   }
 
   beforeDestroy () {
     if (this.knobTimer) clearTimeout(this.knobTimer)
   }
 
-  async loadPrinterHistory () {
-    const printer = this.watchedPrinter
+  historyReady = false
+  historyRequest = 0
+
+  get auditKey (): string | null {
+    return this.historyReady ? historyAuditKey(this.watchedPrinter, this.status) : null
+  }
+
+  @Watch('auditKey')
+  async loadPrinterHistory (key: string | null) {
+    const request = ++this.historyRequest
+    this.fetchedHistory = null
+    if (key === null) return
     const list = await fetchPrinterHistory(url => this.$httpClient.get(url, { validateStatus: () => true }))
-    if (printer === this.watchedPrinter) this.fetchedHistory = list
+    if (request === this.historyRequest && key === this.auditKey) this.fetchedHistory = list
   }
 
   @Watch('active')
@@ -522,10 +533,8 @@ export default class SoftwareSettings extends Mixins(TypedCommandsMixin, MuonGat
   loadKept () {
     this.clearKnob()
     this.installRefusal = ''
-    this.fetchedHistory = null
     loadAfterPrint(this.watchedPrinter)
     loadHistory(this.watchedPrinter)
-    if (needsHistoryAudit(this.status)) this.loadPrinterHistory()
   }
 
   get watchedPrinter (): string {

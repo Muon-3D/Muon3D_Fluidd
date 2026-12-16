@@ -79,6 +79,16 @@ export function needsHistoryAudit (status: AuxUpdateStatus | null): boolean {
   return !Array.isArray(rows) || rows.some(undated) || (!!rows.length && !parseHistory(rows)?.length)
 }
 
+// Ignore poll order and unrelated status changes, but count repeated attempts.
+export function historyAuditKey (printer: string, status: AuxUpdateStatus | null): string | null {
+  if (!needsHistoryAudit(status)) return null
+  const rows = statusRows(status)
+  const missing = Array.isArray(rows)
+    ? rows.filter(undated).map(row => JSON.stringify([row.version, row.outcome, row.channel])).sort()
+    : null
+  return JSON.stringify([printer, missing])
+}
+
 /** Keep dated status rows even when the audit route fails or only returns part of the log. */
 export function printerHistory (status: AuxUpdateStatus | null, audit?: HistoryEntry[] | null): HistoryEntry[] | null {
   const rows = statusRows(status)

@@ -278,6 +278,53 @@ test.describe('the update hero (ST-09b, KAN-1927)', () => {
     expect(printer.called('machine.update.client')).toHaveLength(1)
   })
 
+  test('a reload before acknowledgement keeps one legacy install command', async ({ page, open }) => {
+    const printer = await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+    await printerChoices(page, READY)
+    await page.route('**/server/aux/update/install', route => route.fulfill({ status: 404 }))
+    await open('/settings#versions')
+    const install = page.getByTestId('software-install')
+    await install.click()
+    await page.getByTestId('software-install-dialog').getByTestId('software-install-go').click()
+    const why = page.getByTestId('software-install-why')
+    await expect(why).toContainText('has not confirmed')
+    await page.reload()
+    await expect(install).toBeVisible()
+    await install.evaluate(button => (button as HTMLButtonElement).click())
+    await expect(page.getByTestId('software-install-dialog')).toBeHidden()
+    await expect(install).toBeDisabled()
+    await expect(why).toContainText('has not confirmed')
+    expect(printer.called('machine.update.client')).toHaveLength(1)
+  })
+
+  test('Check now recovers a new undated rollback once while Settings stays open', async ({ page, open }) => {
+    await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })
+    const history: Record<string, unknown>[] = [
+      { version: '1.0', outcome: 'updated', finished_at: '2026-11-02T12:00:00Z', channel: 'beta' }
+    ]
+    await printerChoices(page, { ...READY, history })
+    let audits = 0
+    await page.route('**/server/aux/update/history', route => {
+      audits++
+      const entries = [{ state: 'rolled_back', to_version: '2.0', at: '2026-11-03T12:00:00Z', finished_at: null }]
+      return route.fulfill({ json: { result: { entries } } })
+    })
+    await open('/settings#versions')
+    const rows = page.getByTestId('software-history-row')
+    await expect(rows).toHaveCount(1)
+    await expect(rows.first()).toContainText('Installed · Beta')
+    expect(audits).toBe(0)
+    history.unshift({ version: '2.0', outcome: 'rolled_back', finished_at: null })
+    const check = page.getByTestId('software-check')
+    await check.click()
+    await expect(rows).toHaveCount(2)
+    await expect(rows.first()).toContainText('went back')
+    await expect(rows.last()).toContainText('Installed · Beta')
+    await check.click()
+    await expect(check).toBeEnabled()
+    expect(audits).toBe(1)
+  })
+
   for (const unavailable of [false, true]) {
     test(`mixed history keeps the dated install when the audit log ${unavailable ? 'fails' : 'recovers a rollback'}`, async ({ page, open }) => {
       await usePrinter(page, { ...PRESETS.idleHomed(), ...COOL })

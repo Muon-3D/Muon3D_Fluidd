@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fetchPrinterHistory, HISTORY_MAX, historyLine, loadHistory, needsHistoryAudit, printerHistory, recordOutcome, updateHistory } from '../history'
+import { fetchPrinterHistory, HISTORY_MAX, historyAuditKey, historyLine, loadHistory, needsHistoryAudit, printerHistory, recordOutcome, updateHistory } from '../history'
 
 describe('update history', () => {
   beforeEach(() => {
@@ -54,6 +54,17 @@ describe('printer history (KAN-9228)', () => {
     expect(printerHistory({ state: 'idle' } as never)).toBeNull()
     expect(printerHistory({ history: [{ ...rows[0], finished_at: null }] } as never)).toBeNull()
     expect(printerHistory({ state: 'idle', history: [] } as never)).toEqual([])
+  })
+  it('audits changed undated attempts, independent of order and unrelated status rows', () => {
+    const key = (...history: unknown[]) => historyAuditKey('boxwood', { history } as never)
+    const rollback = { version: '2', outcome: 'rolled_back', finished_at: null }
+    const failed = { ...rollback, outcome: 'failed' }
+    expect(historyAuditKey('boxwood', null)).not.toBeNull()
+    expect(key(rows[0])).toBeNull()
+    expect(key(rollback, failed)).toBe(key(failed, rows[0], rollback))
+    expect(key(rollback)).not.toBe(key(failed))
+    expect(key(rollback)).not.toBe(key(rollback, rollback))
+    expect(key(rollback)).not.toBe(historyAuditKey('hazel', { history: [rollback] } as never))
   })
   it('fills only missing outcomes and keeps dated rows if the audit log fails', () => {
     const status = { history: [rows[0], { ...rows[0], finished_at: null }] } as never

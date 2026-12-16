@@ -269,6 +269,28 @@ describe('Settings in one layout', () => {
     wrapper.destroy()
   })
 
+  it('ignores an older audit response when a different rollback arrives', async () => {
+    const state = Vue.observable<InstallState>({ control: true, connected: true, target: 'printer-a', component: 'muonos', version: '2', printerState: 'standby' })
+    const status = Vue.observable({ history: [{ version: '1', outcome: 'rolled_back', finished_at: null }] })
+    const wrapper = softwareInstall(state, vi.fn(), status)
+    const vm = wrapper.vm as any
+    const audit = (version: string) => ({
+      status: 200, data: { entries: [{ state: 'rolled_back', to_version: version, at: '2026-12-01T10:00:00Z' }] }
+    })
+    let resolveFirst!: (answer: ReturnType<typeof audit>) => void
+    const getHistory = vi.fn()
+      .mockReturnValueOnce(new Promise(resolve => { resolveFirst = resolve }))
+      .mockResolvedValueOnce(audit('2'))
+    vm.$httpClient.get = (url: string) => url.endsWith('/history') ? getHistory() : { status: 404 }
+    await vi.waitFor(() => expect(getHistory).toHaveBeenCalledOnce())
+    status.history[0].version = '2'
+    await vi.waitFor(() => expect(vm.history[0]?.version).toBe('2'))
+    resolveFirst(audit('1'))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(vm.history[0]?.version).toBe('2')
+    wrapper.destroy()
+  })
+
   it('refuses a primary MuonOS install for a viewer', async () => {
     const update = vi.spyOn(SocketActions, 'machineUpdateClient').mockImplementation(() => undefined as any)
     const confirm = vi.fn().mockResolvedValue(true)
