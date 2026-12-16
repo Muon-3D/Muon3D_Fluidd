@@ -107,6 +107,7 @@ import { isBoundToPrinterTransport } from '@/services/managed-session/httpTransp
 import type { ConfirmAnswer, ConfirmRequest } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
 import { printerError } from '@/services/slicer-bridge/vendor/printer-client/errors/kinds'
 import { cancelledError } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
+import { LIBRARY_URL } from '@/services/suite/products'
 import { createFluiddLibrary } from '@/services/slicer-bridge/library'
 import { createFluiddAccount } from '@/services/slicer-bridge/account'
 import { addModelText, handOverModels, heldModels } from '@/services/slicer-bridge/handover'
@@ -356,7 +357,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
       look: this.readLook(),
       setup: (key) => (key === this.host?.printer()?.key ? this.currentSetup : null),
       onMaterial: (key, material) => { if (key === this.host?.printer()?.key) this.takeMaterial(material) },
-      library: createFluiddLibrary({ browse: () => { this.$router.push('/library').catch(() => {}) } }),
+      library: createFluiddLibrary({ browse: () => { window.open(LIBRARY_URL, '_blank', 'noopener,noreferrer') } }),
       account: createFluiddAccount(),
       hostVersion: String(import.meta.env.VERSION ?? ''),
       onState: (state) => { this.dirty = state.dirty === true },

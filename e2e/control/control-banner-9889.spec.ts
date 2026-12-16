@@ -144,7 +144,7 @@ test.describe('the banner is left out where it does not belong', () => {
     test(`no banner on hosted ${PRINTER}${path}`, async ({ page, open }) => {
       await usePrinter(page, PRESETS.idleHomed())
       await open(`${PRINTER}${path}`)
-      await expect(page).toHaveURL(`${PRINTER}${path}`)
+      await expect(page).toHaveURL(`${PRINTER}${path === '/settings/macros/0' ? '/settings#macros' : path}`)
       await expect(banner(page)).toHaveCount(0)
     })
   }

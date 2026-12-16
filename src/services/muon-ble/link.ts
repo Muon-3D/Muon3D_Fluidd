@@ -17,6 +17,7 @@
  */
 import Vue, { shallowRef } from 'vue'
 import { onEndpointReplacing, relaySessionUp, relaySessionUpSince } from '@/services/muon-cloud/endpoint-hooks'
+import { ConnectTiming } from './timing'
 import { dropBluetoothHold, holdBluetooth, releaseBluetoothHold } from './nearby'
 import {
   decodeInfo,
@@ -188,6 +189,7 @@ export async function openBleLink (
     throw new Error('This page is already connected to that printer over Bluetooth.')
   }
   owners.set(device, 'opening')
+  const timing = ConnectTiming.opening(device)
 
   let link: WasmBleLink | null = null
   let tx: GattCharacteristic | null = null
@@ -259,9 +261,13 @@ export async function openBleLink (
     // A call, not an inline test: the connection can end at any await.
     const wentDown = () => dropped || gatt.connected === false
     device.addEventListener('gattserverdisconnected', onDrop)
+    let phase: 'gatt' | 'discovery' = 'gatt'
     let txChar: GattCharacteristic | null = null
     try {
+      timing?.begin()
       const server = await gatt.connect()
+      timing?.end('gatt')
+      phase = 'discovery'
       if (wentDown()) throw new GattDropped()
       const service = await server.getPrimaryService(MUON_BLE_SERVICE)
       // One at a time: some platforms refuse concurrent GATT operations.
@@ -281,6 +287,7 @@ export async function openBleLink (
       early.splice(0)
       throw error
     } finally {
+      timing?.end(phase)
       device.removeEventListener('gattserverdisconnected', onDrop)
     }
   }
@@ -382,6 +389,7 @@ export async function openBleLink (
     }
     handle.printerId = info.endpointId
     handle.info = info
+    timing?.linked(handle)
     owners.set(device, handle)
     log(`bluetooth: link up to ${printerId.slice(0, 10)}`)
     return handle
@@ -490,7 +498,10 @@ function watchRadioPath (id: string, link: BleLinkHandle) {
     }
     const heardAt = link.lastHeardAt?.() ?? link.lastTrafficAt()
     const heard = heardAt > upAt && Date.now() - heardAt < CARRYING_WINDOW_MS
-    if (radioState.heard[id] !== heard) Vue.set(radioState.heard, id, heard)
+    if (radioState.heard[id] !== heard) {
+      Vue.set(radioState.heard, id, heard)
+      if (bluetoothCarrying(id)) ConnectTiming.confirmRadio(id)
+    }
     if (heard) {
       if (routeState.fellBack[id] === NOT_ON_BLUETOOTH_REASON) Vue.delete(routeState.fellBack, id)
     } else if (heardAt <= upAt && Date.now() - upAt > NOT_ON_BLUETOOTH_MS && !routeState.fellBack[id]) {

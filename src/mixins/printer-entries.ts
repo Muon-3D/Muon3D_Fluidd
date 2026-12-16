@@ -250,13 +250,13 @@ async function afterBluetoothPick (vm: any, heard: NearbyPrinter | null) {
   // The out-of-box path: a printer nobody has set up goes to its set-up (or its link), as from Look nearby.
   const nearbyEntry = vm.directory.found.find((f: DirectoryEntry) => f.nearby?.deviceId === heard.deviceId)
   const known = vm.directory.local.find((l: DirectoryEntry) => l.nearby?.deviceId === heard.deviceId) ??
-    (nearbyEntry?.row?.action === 'open' ? nearbyEntry : undefined)
+    (['open', 'nearby-info'].includes(nearbyEntry?.row?.action) ? nearbyEntry : undefined)
   if (known) {
     await vm.pairNearbyPrinter(heard, known.key, true)
     return
   }
   if (nearbyEntry) {
-    await vm.openFoundEntry(nearbyEntry)
+    await vm.openFoundEntry(nearbyEntry, true)
     return
   }
   vm.notice = `${heard.display || heard.localName || 'That printer'} was found over Bluetooth. It is listed with the printers found nearby.`
@@ -301,6 +301,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   /** An address to show as a link under the notice, when a new tab was blocked. */
   noticeLink: string | null = null
   setupDialog = false
+  setupForConnect = false
   setupPrinter: NearbyPrinter | null = null
   /** "Ask for access" to a printer on this network (ACC-17). */
   accessDialog = false
@@ -314,6 +315,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
 
   get nearby () {
     return nearbyState
+  }
+
+  get bluetoothBusy () {
+    return nearbyState.choosing || this.openingRoute === 'ble'
   }
 
   get bluetoothSearch () {
@@ -439,7 +444,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
    */
   async onConnectOverBluetooth () {
     this.notice = null
-    await afterBluetoothPick(this, await lookNearby())
+    if (this.bluetoothBusy) return
+    const heard = await lookNearby()
+    if (!heard && nearbyState.error) nearbyState.retryConnect = true
+    await afterBluetoothPick(this, heard)
   }
 
   /** The Printers page's "Scan for printers" (KAN-5409): one click runs every source; a printer picked over Bluetooth is then opened as ever. */
@@ -1081,7 +1089,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     return this.connectLocal(e, false, false)
   }
 
-  openFoundEntry (e: DirectoryEntry) {
+  openFoundEntry (e: DirectoryEntry, connect = false) {
     const row = e.row
     if (!row) return
     switch (row.action) {
@@ -1099,6 +1107,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       }
       case 'set-up':
         if (!row.nearby) return
+        this.setupForConnect = connect
         this.setupPrinter = row.nearby
         this.setupDialog = true
         return

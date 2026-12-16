@@ -164,7 +164,7 @@ import type { MoonrakerRootFile } from '@/store/files/types'
 import { GROUPS, V3_GROUPS, ago, highlight, rankCommands, type Command, type CommandGroup, type Segment } from '@/services/command-bar/rank'
 import { controlHomeV3, helpEnabled, searchLabel } from '@/services/flags'
 import { LIBRARY_URL } from '@/services/suite/products'
-import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, visiblePages, visibleSections } from '@/router/printerSections'
+import { ACCOUNT_KEY, ALL_PRINTERS_KEY, visiblePages, visibleSections } from '@/router/printerSections'
 import { accountSections } from '@/services/account/model'
 import { activeSlug, foreignRecordForSlug, knownPrinters, printerHomePath, printerPath, samePageFor } from '@/services/printer-pages'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -371,7 +371,6 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     }
     const on = this.printerName ? `on ${this.printerName}` : ''
     const list: Command[] = all
-      .filter(command => command.id !== 'go-library')
       .map(command => ({
         ...command,
         group: group(command),
@@ -625,14 +624,6 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       suggested: !this.printerFrame,
       to: '/',
       run: () => this.go('/')
-    }, {
-      id: 'go-library',
-      group: 'Go to',
-      label: 'Library',
-      words: 'library saved prints projects',
-      keys: ['G', LIBRARY_KEY.toUpperCase()],
-      icon: 'library',
-      run: () => this.go('/library')
     }, ...this.accountCommands]
     if (!activeSlug() && !this.sectionContext.foreign) return list
     for (const section of visibleSections(this.sectionContext)) {

@@ -61,3 +61,62 @@ test('signed out and offline, once a printer is listed the header button connect
   await setPairingGate(page, true)
   await press(page)
 })
+
+test('the empty page connects an open printer directly without a discovery step', async ({ page }) => {
+  await useNearbyPrinters(page, OPEN_PRINTER, { advertise: true })
+  await page.addInitScript(() => sessionStorage.setItem('muon.ble.timing', '1'))
+  const sample = page.waitForEvent('console', { predicate: message => message.text().includes('BLE connect (ms)'), timeout: 30_000 })
+  await page.goto('/')
+  await ready(page)
+  await expect(page.getByTestId('printers-welcome')).toBeVisible()
+  await setPairingGate(page, true)
+  await press(page)
+  const durations = await (await sample).args().at(-1)!.jsonValue()
+  expect(Object.keys(durations).sort()).toEqual(['chooser', 'discovery', 'firstStatus', 'gatt', 'handshake'])
+  expect(await page.evaluate(() => sessionStorage.getItem('e2eChooserAsks'))).toBe('1')
+})
+
+test('a failed Connect retries the connection and announces progress', async ({ page }) => {
+  await useNearbyPrinters(page, OPEN_PRINTER)
+  await page.goto('/')
+  await ready(page)
+  await setPairingGate(page, true)
+  await page.evaluate(() => {
+    const bt = (navigator as any).bluetooth
+    const choose = bt.requestDevice
+    bt.requestDevice = () => new Promise((_resolve, reject) => {
+      bt.requestDevice = choose
+      window.addEventListener('fail-pick', () => reject(new Error('Bluetooth adapter unavailable')), { once: true })
+    })
+  })
+  const connect = page.getByTestId('connect-bluetooth')
+  await connect.click()
+  await expect(connect).toBeDisabled()
+  await expect(page.getByTestId('bluetooth-progress')).toBeVisible()
+  await page.evaluate(() => window.dispatchEvent(new Event('fail-pick')))
+  await expect(page.getByTestId('nearby-error')).toHaveAttribute('role', 'alert')
+  await page.getByTestId('nearby-retry').click()
+  await expect(page).toHaveURL(/\/alder-/)
+})
+
+test('Connect on a found printer survives a matching setup advertisement during GATT connect', async ({ page }) => {
+  await useNearbyPrinters(page, OPEN_PRINTER)
+  await page.goto('/')
+  await ready(page)
+  await setPairingGate(page, true)
+  await page.getByRole('button', { name: 'Look nearby' }).click()
+  const connect = page.getByTestId('found-set-up')
+  await expect(connect).toHaveText('Connect over Bluetooth')
+  await page.evaluate(async () => {
+    const [device] = await (navigator as any).bluetooth.getDevices()
+    const original = device.gatt.connect
+    device.gatt.connect = async () => {
+      device.gatt.connect = original
+      ;(window as any).__e2ePair.advertiseOnce()
+      return original()
+    }
+  })
+  await connect.click()
+  await expect(page).toHaveURL(/\/alder-/)
+  expect(await pairEvents(page)).toContain(`connect ${OPEN_PRINTER.advertised}`)
+})

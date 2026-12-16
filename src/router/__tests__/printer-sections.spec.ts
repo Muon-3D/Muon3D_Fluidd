@@ -29,7 +29,6 @@ describe("a printer's sections", () => {
     ['/jobs', 'jobs'],
     ['/history', 'jobs'],
     ['/preview', 'jobs'],
-    ['/settings/macros/abc', 'settings'],
     ['/wifi', 'settings'],
     ['/camera/front', 'camera'],
     ['/maintenance', 'maintenance'],

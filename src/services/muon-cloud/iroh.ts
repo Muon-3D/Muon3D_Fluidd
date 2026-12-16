@@ -5,6 +5,7 @@
  * so the grants the console issues for it survive a reload. Every printer is
  * reached through the relay the console names; a browser has no other path.
  */
+import { ConnectTiming } from '@/services/muon-ble/timing'
 import { connectWithApproval, type ApprovingEndpoint } from './approval'
 import type { UploadProgress } from '@/services/managed-transport/types'
 import type {
@@ -499,6 +500,7 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
       } catch { /* already closed */ }
     }
     link.closed.then(closeOnce, closeOnce)
+    if (route === 'bluetooth') ConnectTiming.authenticated(link, printerId)
   }
   return printer
 }
