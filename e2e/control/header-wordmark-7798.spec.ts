@@ -107,11 +107,12 @@ for (const origin of ['printer-served', 'hosted'] as const) {
           return {
             lockup: (Math.min(...tops) + Math.max(...bottoms)) / 2,
             bar: centre(document.querySelector('.app-header .v-toolbar__content')),
-            nav: centre(document.querySelector('[data-tid="header-place-library"]'))
+            search: centre(document.querySelector('[data-tid="command-bar-open"]'))
           }
         }, hosted)
         expect(Math.abs(mid.lockup - mid.bar!)).toBeLessThanOrEqual(2)
-        if (mid.nav !== null) expect(Math.abs(mid.lockup - mid.nav)).toBeLessThanOrEqual(2)
+        expect(mid.search).not.toBeNull()
+        expect(Math.abs(mid.lockup - mid.search!)).toBeLessThanOrEqual(2)
       })
 
       if (hosted) {

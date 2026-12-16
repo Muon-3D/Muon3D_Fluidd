@@ -205,6 +205,7 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
     'Auto (recommended)', 'Local network', 'Muon3D Cloud', 'Bluetooth'
   ])
   await expect(connection.getByTestId('connection-submenu')).toBeVisible()
+  await expect(connection).toContainText('System › Bluetooth on the printer')
   await expect(connection.getByRole('radio', { name: 'Use Auto' })).toHaveAttribute('aria-checked', 'true')
   await expect(connection.getByTestId('connection-badge-cloud')).toHaveText('Unavailable')
   await expect(page).toHaveURL(/\/$/)

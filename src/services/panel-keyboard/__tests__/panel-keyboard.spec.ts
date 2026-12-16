@@ -177,6 +177,24 @@ describe('the sender', () => {
     expect(fetchPrinter).toHaveBeenCalledTimes(1)
   })
 
+  it('does not submit after a debounced edit was refused', async () => {
+    const fetchPrinter = vi.fn(async () => reply({ result: { ok: false, error: 'busy' } }))
+    const sender = createSender({ k: K, fetchPrinter, onResult: () => {} })
+    sender.setText('Shop')
+    await vi.advanceTimersByTimeAsync(DEBOUNCE_MS)
+    expect(await sender.submit()).toEqual({ ok: false, kind: 'busy' })
+    expect(fetchPrinter).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops queued edits and submit when the keyboard closes', async () => {
+    const { sender, calls } = setup()
+    sender.setText('Shop')
+    const done = sender.submit()
+    sender.cancel()
+    expect(await done).toEqual({ ok: false, kind: 'closed' })
+    expect(calls).toEqual([])
+  })
+
   it('cancel drops pending text', async () => {
     const { calls, sender } = setup()
     sender.setText('secret')

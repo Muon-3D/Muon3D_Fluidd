@@ -21,7 +21,7 @@ export interface HomeCardMenuContext {
 export type HomeCardMenuActionId =
   | 'open' | 'pause' | 'resume' | 'stop' | 'start' | 'share' | 'rename' | 'move'
   | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
-  | 'link' | 'ask' | 'connect-local' | 'connect-cloud' | 'connect-bluetooth' | 'retry-bluetooth'
+  | 'link' | 'ask' | 'retry-bluetooth'
 
 export interface HomeCardMenuAction {
   id: HomeCardMenuActionId

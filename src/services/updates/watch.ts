@@ -1,4 +1,5 @@
 import Vue from 'vue'
+import { confirmLegacyStart } from './legacy'
 import { ACTIVE_PHASES, DEFAULT_BUDGET_MS, expired, lost, outcome, remember, type AuxUpdateStatus, type Remembered } from './model'
 import { recordOutcome, type HistoryOutcome } from './history'
 
@@ -143,6 +144,7 @@ export async function poll (): Promise<void> {
       updateWatch.status = status
       const before = updateWatch.remembered
       updateWatch.remembered = remember(before, status, Date.now())
+      if (active()) confirmLegacyStart(updateWatch.printer, updateWatch.remembered?.to ?? null)
       const ended = updateWatch.remembered?.phase
       if (before && ACTIVE_PHASES.includes(before.phase) && (ended === 'updated' || ended === 'rolled_back' || ended === 'failed')) {
         recordOutcome(updateWatch.printer, { version: updateWatch.remembered?.to ?? null, outcome: ended as HistoryOutcome, at: Date.now() })

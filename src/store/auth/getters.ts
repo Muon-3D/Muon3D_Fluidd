@@ -15,14 +15,6 @@ export const getters: GetterTree<AuthState, RootState> = {
     return state.users
   },
 
-  getToken: (state) => {
-    return state.token
-  },
-
-  getRefreshToken: (state) => {
-    return state.refresh_token
-  },
-
   getApiKey: (state) => {
     return state.apiKey
   }

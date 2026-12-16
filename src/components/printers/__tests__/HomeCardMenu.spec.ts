@@ -200,6 +200,8 @@ describe('HomeCardMenu', () => {
       const connectionButton = connection.element as HTMLButtonElement
       connectionButton.focus()
       expect(wrapper.find(item('connect-local')).exists()).toBe(false)
+      expect(wrapper.find(item('connect-bluetooth')).exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Show on network')
       await connection.trigger('keydown', { key: left ? 'ArrowLeft' : 'ArrowRight' })
       await wrapper.vm.$nextTick()
       const submenu = wrapper.get('[data-tid="card-connection-menu"]')
