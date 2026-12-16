@@ -7,6 +7,7 @@ const boot = vi.hoisted(() => ({
   mount: vi.fn(),
   appInit: vi.fn(async () => ({ apiConfig: { socketUrl: '' } })),
   check: vi.fn(() => new Promise<void>(() => {})),
+  start: vi.fn(async () => {}),
   initCloud: vi.fn(async () => null),
   navigate: vi.fn(async () => {}),
   retire: vi.fn()
@@ -22,6 +23,7 @@ vi.mock('vue', () => ({
 }))
 vi.mock('@/init', () => ({ appInit: boot.appInit }))
 vi.mock('@/services/retired-storage', () => ({ retireProStorage: boot.retire }))
+vi.mock('@/services/muon-cloud/api', () => ({ startCloudSession: boot.start }))
 vi.mock('@/services/muon-cloud/state', () => ({ initCloud: boot.initCloud }))
 vi.mock('@/services/muon-cloud/centralLogin', () => ({ shouldRedirectToAccounts: () => false, checkCentralSession: boot.check, startCentralSignIn: boot.navigate, setPageBusyCheck: vi.fn(), captureCallbackEarly: vi.fn() }))
 vi.mock('@/App.vue', () => ({ default: {} }))
@@ -71,6 +73,8 @@ it('mounts the app while the browser-only printers database has not answered, an
   await import('@/main')
   await vi.waitFor(() => expect(boot.mount).toHaveBeenCalledWith('#app'), { timeout: 5000 })
   expect(boot.appInit).toHaveBeenCalledOnce()
+  // KAN-9666: the cookie-mode question is asked before the start, and mounting never waits on more than it.
+  expect(boot.start).toHaveBeenCalledOnce()
   expect(boot.navigate).not.toHaveBeenCalled()
   const { foreignRegistry, mergeForeignRecords } = await import('@/services/foreign-printers/registry')
   const { readForeign } = await import('@/services/foreign-printers/store')

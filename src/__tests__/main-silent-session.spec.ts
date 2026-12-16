@@ -7,6 +7,7 @@ const boot = vi.hoisted(() => ({
   mount: vi.fn(),
   appInit: vi.fn(async () => ({ apiConfig: { socketUrl: '' } })),
   check: vi.fn(() => new Promise<void>(() => {})),
+  start: vi.fn(async () => {}),
   initCloud: vi.fn(async () => null),
   redirect: vi.fn(() => false),
   navigate: vi.fn(async () => {}),
@@ -23,6 +24,7 @@ vi.mock('vue', () => ({
 }))
 vi.mock('@/init', () => ({ appInit: boot.appInit }))
 vi.mock('@/services/retired-storage', () => ({ retireProStorage: boot.retire }))
+vi.mock('@/services/muon-cloud/api', () => ({ startCloudSession: boot.start }))
 vi.mock('@/services/muon-cloud/state', () => ({ initCloud: boot.initCloud }))
 vi.mock('@/services/muon-cloud/centralLogin', () => ({ shouldRedirectToAccounts: boot.redirect, checkCentralSession: boot.check, startCentralSignIn: boot.navigate, setPageBusyCheck: vi.fn(), captureCallbackEarly: vi.fn() }))
 vi.mock('@/App.vue', () => ({ default: {} }))
@@ -68,6 +70,7 @@ it('initializes and mounts the app while the silent check is unresolved, without
   await import('@/main')
   await vi.waitFor(() => expect(boot.mount).toHaveBeenCalledWith('#app'))
   expect(boot.appInit).toHaveBeenCalledOnce()
+  expect(boot.start).toHaveBeenCalledOnce()
   expect(boot.check).toHaveBeenCalledOnce()
   expect(boot.navigate).not.toHaveBeenCalled()
   expect(boot.initCloud).toHaveBeenCalledWith(boot.check.mock.results[0].value)

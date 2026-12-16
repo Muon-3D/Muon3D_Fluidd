@@ -11,9 +11,10 @@
  *
  * The one cross-tab channel carries only `{ type }` (never an account, id or credential): other tabs ask the console.
  *
- * This file imports nothing of the console client, so api.ts can depend on it.
+ * This file imports nothing, so api.ts can depend on it.
  */
-import type { CloudAccount } from './api'
+/** What this module keeps of the account: its id. (It imports nothing from api.ts: that would be a cycle.) */
+export interface SessionAccount { id: string }
 
 /** What a stamp of the cookie session starts with. A bearer token never does (they are base64url words). */
 export const STAMP_PREFIX = 'gen:'
@@ -27,7 +28,7 @@ interface CookieState {
   /** Whether the console speaks the cookie session on this page (decided once per page load). */
   enabled: boolean;
   signedIn: boolean;
-  account: CloudAccount | null;
+  account: SessionAccount | null;
   generation: number;
 }
 
@@ -56,12 +57,12 @@ export function cookieSignedIn (): boolean {
   return state.enabled && state.signedIn
 }
 
-export function cookieAccount (): CloudAccount | null {
+export function cookieAccount (): SessionAccount | null {
   return state.enabled && state.signedIn ? state.account : null
 }
 
 /** A session was made or renewed (a sign-in, a re-authentication): a new generation. */
-export function markCookieSignedIn (account: CloudAccount | null): void {
+export function markCookieSignedIn (account: SessionAccount | null): void {
   state.signedIn = true
   state.account = account
   state.generation++

@@ -118,6 +118,8 @@ describe('sign-out', () => {
     vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {
       loggedOutBeforeForm = calls.some(call => call.path === '/bff/logout')
     })
+    // The sign-in's own broadcast arrives asynchronously: wait for it, then listen from the sign-out on.
+    await vi.waitFor(() => expect(heard).toEqual([{ type: 'session-changed' }]))
     heard.length = 0
     expect(await signOut()).toBe(true)
     expect(loggedOutBeforeForm).toBe(true)
