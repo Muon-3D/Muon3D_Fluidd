@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { NMCLI_MAX_HOLD_MS, NmcliOwner, isDropped, nmcli, resetNmcliQueue } from '../nmcli-queue'
+import { NMCLI_MAX_HOLD_MS, NmcliOwner, isDropped, nmcli, nmcliPrinterKey, resetNmcliQueue } from '../nmcli-queue'
 
 // KAN-7498: Control sends one nmcli-backed Aux call at a time, and waits out a 409.
 
@@ -79,6 +79,12 @@ describe('nmcli', () => {
 
     a.resolve('a1')
     expect(await aDone).toBe('a2')
+  })
+
+  it('keys a printer by its Aux base URL, or the cloud printer over a remote route', () => {
+    expect(nmcliPrinterKey(false, 'http://a/server/aux', 'p1')).toBe('aux:http://a/server/aux')
+    expect(nmcliPrinterKey(false, 'http://a/server/aux', 'p1')).not.toBe(nmcliPrinterKey(false, 'http://b/server/aux', 'p1'))
+    expect(nmcliPrinterKey(true, 'http://a/server/aux', 'p1')).toBe('remote:p1')
   })
 })
 

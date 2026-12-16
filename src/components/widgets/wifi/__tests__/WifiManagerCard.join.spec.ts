@@ -13,6 +13,7 @@ const wifiDetails = vi.fn()
 const wifiConnect = vi.fn()
 const wifiCurrent = vi.fn()
 const openapi = vi.fn()
+const basePath = vi.fn(() => 'http://printer-a/server/aux')
 
 vi.mock('@/aux_api/useAuxApi', () => ({
   useAuxApi: () => ({
@@ -24,7 +25,8 @@ vi.mock('@/aux_api/useAuxApi', () => ({
       wifiCurrentWifiCurrentGet: wifiCurrent
     },
     ap: { wifiStatusWifiApDeviceStatusGet: vi.fn() },
-    openapi
+    openapi,
+    basePath
   })
 }))
 
@@ -38,11 +40,10 @@ const emit = vi.fn()
 vi.mock('@/eventBus', () => ({ EventBus: { $emit: (...args: unknown[]) => emit(...args) } }))
 
 const dispatch = vi.fn()
-const store = { getters: { 'protection/isLocked': false }, state: { printer: { printer: { info: {} } } }, dispatch }
 const mocks = () => ({
   $t: (key: string) => key,
   $route: { name: 'Overview' },
-  $store: store
+  $store: { getters: { 'protection/isLocked': false }, state: { printer: { printer: { info: {} } } }, dispatch }
 })
 
 const status = (code: number, data: unknown = {}) => Object.assign(new Error(`Request failed with status code ${code}`), { response: { status: code, data } })
@@ -62,6 +63,7 @@ beforeEach(() => {
   wifiSaved.mockResolvedValue({ data: [{ name: 'Workshop', uuid: 'u1', device: 'wlan0' }] })
   wifiDetails.mockRejectedValue(status(404, { detail: "Connection profile 'x' not found" }))
   openapi.mockResolvedValue({ data: { paths: { '/wifi/scan': {} } } })
+  basePath.mockReturnValue('http://printer-a/server/aux')
 })
 
 afterEach(() => {
@@ -596,6 +598,35 @@ describe('a join POST already sent, answered after the card is gone (review of 5
     answer({ data: { status: 'connecting', ssid: 'Guest' } })
     await done
     expect(emit).not.toHaveBeenCalledWith('app.wifi.msg.connect.success Guest', expect.anything())
+  })
+
+  // KAN-556: the printer is told apart by its Aux base URL or its cloud printer, not by the settings
+  // endpoint, so a move that keeps the same settings endpoint still counts as another printer.
+  it('leaves "joining" and scans the new printer when the printer changes under the join (KAN-7726)', async () => {
+    const { wrapper, card, answer, done } = await sent()
+    expect(card.joining).toBe(true)
+    const scans = wifiScan.mock.calls.length
+    printerTransportBinding.remote = true
+    await wrapper.vm.$nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(card.joining).toBe(false)
+    expect(wifiScan.mock.calls.length).toBeGreaterThan(scans)
+    answer({ data: { status: 'connecting', ssid: 'Guest' } })
+    await done
+  })
+
+  it('a join answered after the printer changed shows no toast and starts no check (KAN-7728)', async () => {
+    const { wrapper, card, answer, done } = await sent()
+    printerTransportBinding.remote = true
+    await wrapper.vm.$nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    emit.mockClear()
+    answer({ data: { status: 'connecting', ssid: 'Guest' } })
+    await done
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(emit).not.toHaveBeenCalled()
+    expect(card.joinCheck).toBeNull()
+    expect(wifiCurrent).not.toHaveBeenCalled()
   })
 })
 

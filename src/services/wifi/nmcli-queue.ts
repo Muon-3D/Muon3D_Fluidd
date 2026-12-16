@@ -48,6 +48,11 @@ export class NmcliOwner {
   }
 }
 
+/** The printer an Aux call goes to: its Aux base URL, or the cloud printer over a remote route. */
+export function nmcliPrinterKey (remote: boolean, basePath: string | undefined, cloudPrinterId: string | null | undefined): string {
+  return remote ? `remote:${cloudPrinterId ?? ''}` : `aux:${basePath ?? ''}`
+}
+
 const queues = new Map<string, Promise<void>>()
 
 export function nmcli<T> (
