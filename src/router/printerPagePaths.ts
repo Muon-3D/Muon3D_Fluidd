@@ -10,6 +10,7 @@ export const PRINTER_PAGE_PATHS = [
 
 /** Whether `path` is one of a printer's pages, without the printer. */
 export function isPrinterPagePath (path: string): boolean {
+  if (/^\/settings\/(appearance|library|plan|community)(?:[?#]|$)/.test(path)) return false
   return PRINTER_PAGE_PATHS.some(page => path === page || path.startsWith(`${page}/`) || path.startsWith(`${page}#`) || path.startsWith(`${page}?`))
 }
 

@@ -223,7 +223,7 @@
         data-tid="library-profile-link"
       >
         <frame-icon name="user" />
-        <span>Your <b>name, username and photo</b> on Library are set in Profile.</span>
+        <span>Your <b>username, bio and photo</b> on Library are set in Profile.</span>
         <span class="acct-xl__go">Profile ›</span>
       </router-link>
 
@@ -248,8 +248,6 @@ import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import { describeLibraryError, type Preferences, type StorageKind } from '@/services/library/api'
 import { bytesText, dayText } from '@/services/library/format'
-import { activeSlug } from '@/services/printer-pages'
-import { scopedPath } from '@/router/printerPagePaths'
 import { libraryPromise, PROMISE_TITLE, PROMISE_URL } from '@/services/library/promise'
 import {
   libraryState,
@@ -328,7 +326,7 @@ export default class LibrarySettings extends Vue {
   }
 
   get profileLink (): string {
-    return scopedPath('/account/profile', activeSlug())
+    return '/settings/community'
   }
 
   preference (name: Switch): boolean {

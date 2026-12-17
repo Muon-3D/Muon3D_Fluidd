@@ -44,6 +44,7 @@ export interface ApiFetchOptions {
   body?: unknown
   bearer?: string
   signal?: AbortSignal
+  responseType?: 'zip'
   /** Extra request headers, for example Muon-Poll-Proof. Never Authorization or Content-Type. */
   headers?: Record<string, string>
 }
@@ -88,7 +89,7 @@ export async function apiFetch<T = unknown> (
   }
 
   const headers: Record<string, string> = {
-    Accept: 'application/json, application/problem+json'
+    Accept: options.responseType === 'zip' ? 'application/zip, application/problem+json' : 'application/json, application/problem+json'
   }
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
@@ -112,6 +113,13 @@ export async function apiFetch<T = unknown> (
       throw new ApiOffline(err.message)
     }
     throw err
+  }
+
+  if (response.ok && options.responseType === 'zip') {
+    if (response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase() !== 'application/zip') {
+      throw new Error('Expected a ZIP export')
+    }
+    return await response.blob() as T
   }
 
   const text = await response.text()

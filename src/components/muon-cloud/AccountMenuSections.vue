@@ -203,7 +203,7 @@ import AccountMenuTheme from './AccountMenuTheme.vue'
 
 /**
  * The shared middle of the account menu, signed out (frame 2.8) and signed in (frame 2.9):
- * Theme, Units, Language, then the Printers, Apps and Help groups. The header card, the
+ * Theme, then the Printers, Apps and Help groups. The header card, the
  * staff group and the sign-out rows belong to the menu itself.
  */
 @Component({ components: { AccountMenuTheme, AccountMenuRemoteAccess, QrCode: () => import('@/components/ui/AppQrCode.vue') } })
@@ -291,13 +291,6 @@ export default class AccountMenuSections extends Vue {
     flex: none;
   }
 
-  .ams__value {
-    margin-left: auto;
-    color: var(--m3d-text-subtle);
-    font-family: var(--m3d-font-mono);
-    font-size: 11px;
-  }
-
   // Theme (frame 2.8): a 46 px row, the label and a 144 x 30 pill at its top, 4 px in from the edge.
   .ams__row--theme {
     align-items: flex-start;
@@ -336,20 +329,6 @@ export default class AccountMenuSections extends Vue {
   .ams__pill-btn--on {
     background: var(--m3d-text);
     color: var(--m3d-surface);
-  }
-
-  /* Locked row: out-specify the global .acct-menu__item hover/focus rules. */
-  .acct-menu__item.ams__off {
-    cursor: default;
-    opacity: 0.6;
-
-    &:hover,
-    &:focus,
-    &:focus-visible,
-    &:active {
-      background: transparent;
-      cursor: default;
-    }
   }
 
   .ams__app {

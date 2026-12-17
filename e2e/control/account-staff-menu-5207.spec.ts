@@ -20,7 +20,7 @@ const openMenu = async (page: Page, open: (path: string) => Promise<unknown>) =>
   await expect(page.getByTestId('suite-menu')).toBeVisible()
 }
 
-test('an admin account sees Admin and Fleet; Fleet opens fleet.muon3d.com in a new tab', async ({ page, open, account, context }) => {
+test('an admin account sees Admin and Fleet; Fleet opens fleet.muon3d.com in a new tab', async ({ page, account, context }) => {
   account.staffRole = 'admin'
   await context.route('https://fleet.muon3d.com/', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Fleet</title><p>Fleet</p>' }))
   await openMenu(page, open)
@@ -34,17 +34,17 @@ test('an admin account sees Admin and Fleet; Fleet opens fleet.muon3d.com in a n
   await expect(tab).toHaveURL('https://fleet.muon3d.com/')
   await expect(tab).toHaveTitle('Fleet')
   await tab.close()
-  expect(new URL(page.url()).pathname).toBe('/account')
+  expect(new URL(page.url()).pathname).toBe('/settings/appearance')
 })
 
-test('Admin goes to /admin (Control\'s own page, until admin.muon3d.com is live)', async ({ page, open, account }) => {
+test('Admin goes to /admin (Control\'s own page, until admin.muon3d.com is live)', async ({ page, account }) => {
   account.staffRole = 'admin'
   await openMenu(page, open)
   await page.getByTestId('suite-item-admin').click()
   await expect(page).toHaveURL(/\/admin$/)
 })
 
-test('a moderator sees the group with Admin only: no Fleet, no Grafana', async ({ page, open, account }) => {
+test('a moderator sees the group with Admin only: no Fleet, no Grafana', async ({ page, account }) => {
   account.staffRole = 'moderator'
   await openMenu(page, open)
   await expect(page.getByTestId('suite-item-admin')).toBeVisible()
@@ -53,7 +53,7 @@ test('a moderator sees the group with Admin only: no Fleet, no Grafana', async (
 })
 
 for (const [label, value] of [['a console without the field', undefined], ['null', null], ['true (the old shape)', true], ['an unknown value', 'owner'], ['the old "staff" value', 'staff'], ['a malformed value', { role: 'admin' }]] as const) {
-  test(`${label} sees no staff group at all`, async ({ page, open, account }) => {
+  test(`${label} sees no staff group at all`, async ({ page, account }) => {
     account.staffRole = value
     await openMenu(page, open)
     await expect(page.getByTestId('suite-item-admin')).toHaveCount(0)

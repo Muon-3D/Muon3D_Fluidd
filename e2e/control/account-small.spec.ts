@@ -1,57 +1,24 @@
-/**
- * Account › Notifications, Library and storage, and Plan, to the v3
- * storyboards: where alerts go (and that only the console's keys save),
- * the Library's storage, with its split when the service sends one, and a
- * Plan that cannot charge anyone while payments are closed.
- *
- * The console (serving this page, as it does Control) and the model
- * service are the e2e fakes, answered per test.
- */
-import { test, expect } from '../fixtures'
-import { serveConsoleHere } from '../fakes/console'
+/** Product settings that remain in Control. Notifications are on Accounts. */
+import { test, expect, ready } from '../fixtures'
+import { CONSOLE, serveConsoleHere } from '../fakes/console'
 
 test.use({ signedIn: true })
 
-test.beforeEach(async ({ page, account, baseURL }) => {
-  await serveConsoleHere(page, account, new URL(baseURL!).origin)
+test.beforeEach(async ({ page, account, baseURL, printerHosted }) => {
+  if (!printerHosted) await serveConsoleHere(page, account, new URL(baseURL!).origin)
 })
 
-test.describe('Notifications', () => {
-  test('a sharing alert saves under its console key, and is still on after a reload', async ({ page, open, account }) => {
-    await open('/account/notifications')
-    await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible()
-    const shared = page.getByTestId('notify-email_shared_with_you')
-    await expect(shared).toHaveAttribute('aria-checked', 'true')
+test.describe('printer-hosted Control', () => {
+  test.use({ printerHosted: true })
 
-    await shared.click()
-    await expect(shared).toHaveAttribute('aria-checked', 'false')
-    await expect.poll(() => account.preferencePatches).toEqual([{ email_shared_with_you: false }])
-
-    await page.reload()
-    await expect(page.getByTestId('notify-email_shared_with_you')).toHaveAttribute('aria-checked', 'false')
-    await expect(page.getByTestId('notify-email_access_requests')).toHaveAttribute('aria-checked', 'true')
-  })
-
-  test('the print alerts have Phone, Email and Bell, each coming soon until the console holds it', async ({ page, open, account }) => {
-    await open('/account/notifications')
-    const grid = page.getByRole('group', { name: 'Your printers' })
-    for (const column of ['Phone', 'Email', 'Bell']) await expect(grid.getByText(column, { exact: true })).toBeVisible()
-    for (const row of ['A print finished', 'A print failed or stopped', 'Paused, needs you', 'An update is ready']) await expect(grid.getByText(row)).toBeVisible()
-    const cells = grid.getByRole('switch')
-    await expect(cells).toHaveCount(12)
-    for (const cell of await cells.all()) await expect(cell).toBeDisabled()
-    await expect(page.getByTestId('notify-grid-soon')).toContainText('Coming soon')
-    await expect(page.getByTestId('notify-security')).toHaveText('Always')
-    expect(account.preferencePatches).toEqual([])
-  })
-
-  test('a console without preferences keeps "Email choices come soon", and saves nothing', async ({ page, open, account }) => {
-    account.preferences = null
-    await open('/account/notifications')
-    await expect(page.getByTestId('notify-soon')).toContainText('Email choices come soon')
-    for (const cell of await page.locator('[role="switch"]').all()) await expect(cell).toBeDisabled()
-    await expect(page.getByRole('alert')).toHaveCount(0)
-    expect(account.seen.filter(s => s.startsWith('PUT'))).toEqual([])
+  test('Library settings link directly to the console without local controls', async ({ page }) => {
+    await page.goto('/account/library')
+    await ready(page)
+    const link = page.getByTestId('account-open-console')
+    await expect(link).toBeVisible()
+    await expect(link).toHaveAttribute('href', `${CONSOLE}/settings/library`)
+    await expect(page.getByTestId('library-settings')).toHaveCount(0)
+    await expect(page.getByTestId('account-pane').locator('a[href^="/library"]')).toHaveCount(0)
   })
 })
 
@@ -67,7 +34,11 @@ test.describe('Library and storage', () => {
       await expect(page.getByRole('switch', { name })).toBeVisible()
     }
     await page.getByTestId('library-profile-link').click()
-    await expect(page).toHaveURL(/\/account\/profile$/)
+    await expect(page).toHaveURL(/\/settings\/community$/)
+    await expect(page.getByTestId('profile-username-change')).toBeVisible()
+    await expect(page.getByTestId('profile-about-change')).toBeVisible()
+    await expect(page.getByTestId('profile-name-change')).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Edit name in Accounts' })).toHaveAttribute('href', 'https://accounts.muon3d.com/account/profile')
   })
 
   test('the split shows uploads, slices and designs when the service sends it', async ({ page, open, models }) => {

@@ -6,7 +6,7 @@
     <div class="acct-head">
       <h1>Appearance</h1>
       <p class="acct-head__sub">
-        Light or dark, and your accent colour. They are yours on this browser, whichever printer you open.
+        Light or dark, and your accent colour. Sign in to sync your choices across devices.
       </p>
     </div>
 

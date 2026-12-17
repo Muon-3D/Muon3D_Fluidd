@@ -23,8 +23,12 @@ test('the command bar offers the external Library only, and the shortcuts sheet 
   await page.goto('/', { waitUntil: 'commit' })
   await ready(page)
   await page.getByTestId('command-bar-open').click()
-  await page.keyboard.type('library')
   const bar = page.getByTestId('command-bar')
+  // The bar focuses its input after a tick (CommandBar.vue): typing before that lands nowhere.
+  const input = bar.locator('input').first()
+  await expect(input).toBeFocused()
+  await page.keyboard.type('library')
+  await expect(input).toHaveValue('library')
   await expect(bar).toContainText('library.muon3d.com')
   await expect(bar).not.toContainText('Go to')
   await page.keyboard.press('Escape')
@@ -100,10 +104,11 @@ test.describe('printer-hosted Control', () => {
     await expect(link).toHaveAttribute('target', '_blank')
   })
 
-  test('Library settings on the printer direct users to their console account', async ({ page }) => {
+  test('Library settings on the printer direct users to their console settings', async ({ page }) => {
     await page.goto('/account/library')
     await ready(page)
-    await expect(page.getByTestId('account-open-console')).toHaveAttribute('href', /\/account$/)
+    // #865: /account/library is now /settings/library, and the printer links to the same page on the console.
+    await expect(page.getByTestId('account-open-console')).toHaveAttribute('href', /\/settings\/library$/)
     await expect(page.locator('a[href^="/library"]')).toHaveCount(0)
   })
 

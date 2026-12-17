@@ -1,7 +1,5 @@
 import Vue from 'vue'
 import VueRouter, { type RouteConfig } from 'vue-router'
-import { CONTROL_URL } from './services/links'
-
 Vue.use(VueRouter)
 
 const NotFound = () => import('./views/NotFound.vue')
@@ -58,7 +56,7 @@ const routes: RouteConfig[] = [
   },
   { path: '/link', name: 'Link', component: () => import('./views/Link.vue') },
   { path: '/link/cancelled', name: 'LinkCancelled', component: () => import('./views/LinkCancelled.vue') },
-  { path: '/legal/:doc', name: 'LegalPage', component: () => import('./views/LegalDocPage.vue'), props: true },
+  { path: '/legal/:doc', name: 'LegalPage', component: () => import('./views/legal/LegalPage.vue') },
   {
     path: '/sign-in',
     redirect: to => ({ path: '/signin', query: to.query, hash: to.hash })
@@ -66,8 +64,14 @@ const routes: RouteConfig[] = [
   {
     path: '/account/appearance',
     name: 'AccountAppearanceRedirect',
-    beforeEnter () {
-      window.location.replace(`${CONTROL_URL}/account/appearance`)
+    async beforeEnter (to, _from, next) {
+      try {
+        const { appearanceUrl } = await import('./appearance-redirect')
+        window.location.replace(appearanceUrl(to))
+        next(false)
+      } catch (error) {
+        next(error as Error)
+      }
     }
   },
   {
@@ -80,6 +84,7 @@ const routes: RouteConfig[] = [
       { path: 'sessions', name: 'AccountSessions', component: () => import('./views/account/AccountSessionsPage.vue') },
       { path: 'devices', redirect: '/account/sessions' },
       { path: 'apps', name: 'AccountApps', component: () => import('./views/account/AccountAppsPage.vue') },
+      { path: 'tokens', name: 'AccountTokens', component: () => import('./views/account/AccountTokensPage.vue') },
       { path: 'printers', name: 'AccountPrinters', component: () => import('./views/account/AccountPrintersPage.vue') },
       { path: 'privacy', name: 'AccountPrivacy', component: () => import('./views/account/AccountPrivacyPage.vue') },
       { path: 'data', redirect: '/account/privacy' },

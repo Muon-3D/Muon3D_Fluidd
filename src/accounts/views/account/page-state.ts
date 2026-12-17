@@ -62,7 +62,12 @@ export function provideAccountPage (): AccountPageState {
   async function refreshMe () {
     loading.value = true
     try {
-      me.value = await accountsApi.me()
+      const current = await accountsApi.me()
+      me.value = current
+      const initial = current.account.images
+      accountsApi.images().then(images => {
+        if (me.value === current && current.account.images === initial) current.account.images = images
+      }).catch(() => { /* An older console has no custom images. */ })
       firstLoadError.value = null
     } catch (err) {
       reportFirstLoadError(err)

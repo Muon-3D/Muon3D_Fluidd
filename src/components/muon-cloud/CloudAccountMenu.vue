@@ -233,7 +233,7 @@ import { Component, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerRelayReachable } from '@/services/muon-cloud/connection-facts'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { ACCOUNTS_ORIGIN } from '@/services/muon-cloud/accounts'
+import { accountsOrigin } from '@/services/muon-cloud/accounts'
 import { reachState, watchCloudReachable } from '@/services/muon-cloud/reachable'
 import { deletionState } from '@/services/muon-cloud/deletion'
 import type { InstanceConfig } from '@/store/config/types'
@@ -283,7 +283,7 @@ export default class CloudAccountMenu extends Vue {
   }
 
   get accountsAccountUrl (): string {
-    return `${ACCOUNTS_ORIGIN}/account`
+    return `${accountsOrigin()}/account`
   }
 
   get printerName (): string {

@@ -4,8 +4,15 @@
       Connected apps
     </h1>
 
+    <p
+      v-if="loading"
+      class="apps-span-12"
+      role="status"
+    >
+      Loading connected apps…
+    </p>
     <AErrorCard
-      v-if="loadError"
+      v-else-if="loadError"
       class="apps-span-12"
       @retry="load"
     />
@@ -220,6 +227,7 @@ export default defineComponent({
   setup () {
     const page = useAccountPage()
     const apps = ref<AccountConnectedApp[]>([])
+    const loading = ref(true)
     const loadError = ref(false)
     const disconnectTarget = ref<AccountConnectedApp | null>(null)
     const disconnecting = ref(false)
@@ -242,6 +250,7 @@ export default defineComponent({
     }
 
     async function load () {
+      loading.value = true
       loadError.value = false
       try {
         const raw = await accountsApi.connectedApps()
@@ -253,6 +262,8 @@ export default defineComponent({
           return
         }
         loadError.value = true
+      } finally {
+        loading.value = false
       }
     }
 
@@ -277,6 +288,7 @@ export default defineComponent({
 
     return {
       apps,
+      loading,
       loadError,
       disconnectTarget,
       disconnecting,

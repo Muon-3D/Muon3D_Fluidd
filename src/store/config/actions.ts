@@ -14,7 +14,8 @@ import { applyUiStyle } from '@/util/ui-style'
 import { applyGlassIcons } from '@/util/glass-icons'
 import { mergePersonal, pickPersonal, systemPrefersDark, themeModeOf } from '@/services/settings/general'
 import { set } from 'lodash-es'
-import { isDarkFor, readAppearance, resolveAppearance, writeAppearance, type Appearance } from '@/services/settings/appearance'
+import { accountAppearance } from '@/services/settings/account-appearance'
+import { isDarkFor, resolveAppearance, writeAppearance, type Appearance } from '@/services/settings/appearance'
 
 /** How long start-up waits for the printer's own discovery file. It is a small static file: a slow answer is no answer. */
 export const LAN_PRINTERS_TIMEOUT_MS = 5000
@@ -307,13 +308,9 @@ export const actions: ActionTree<ConfigState, RootState> = {
     dispatch('applyAppearance')
   },
 
-  /**
-   * The person's Light/Dark/Auto and accent, which are this browser's rather
-   * than a printer's (KAN-6106): theirs over whatever the printer saved, and a
-   * theme a printer saved before is kept as theirs the first time.
-   */
+  /** Signed-in preferences take precedence. Guests retain the browser's legacy printer migration. */
   applyAppearance ({ state, commit, dispatch }) {
-    const stored = readAppearance()
+    const stored = accountAppearance.read()
     // Before the printer's settings arrive, with nothing chosen in this browser, the shell keeps the theme it
     // started in (KAN-2296): resolving now would put the default (dark) back and read the start theme as the printer's.
     if (!stored && !state.uiSettingsLoaded) return
@@ -325,9 +322,9 @@ export const actions: ActionTree<ConfigState, RootState> = {
     dispatch('onThemeChange', state.uiSettings.theme)
   },
 
-  /** Saves a choice of accent or Light/Dark/Auto in this browser, and shows it. */
+  /** Apply immediately while the account update is in flight. */
   setAppearance ({ dispatch }, payload: Partial<Appearance>) {
-    writeAppearance({ ...(readAppearance() ?? {}), ...payload })
+    accountAppearance.save(payload)
     dispatch('applyAppearance')
   },
 
