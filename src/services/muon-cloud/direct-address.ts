@@ -121,7 +121,6 @@ export function directInstance (addr: string, label: string, endpointId?: string
  * has yet to be asked (so the person is told what the question is for).
  */
 export async function connectByAddress (o: {
-  temporary?: boolean;
   addrs: ReadonlyArray<unknown>;
   label: string;
   temporary?: boolean;
