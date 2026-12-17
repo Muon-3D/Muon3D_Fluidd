@@ -14,10 +14,7 @@
       @click="open"
       @keydown="onLinkKey"
     />
-    <div
-      class="hcard__media"
-      aria-hidden="true"
-    >
+    <div class="hcard__media">
       <printer-still
         :offline="offline || noAccess"
         :eager="eager"
@@ -30,6 +27,16 @@
         :paused="tile.state === 'paused'"
         @description="description = $event"
       />
+      <button
+        v-if="menuContext.kind === 'found' && menuContext.canSave"
+        type="button"
+        class="hcard__save"
+        :aria-label="`Save ${tile.name}`"
+        data-tid="found-save"
+        @click="$emit('action', { id: 'save' })"
+      >
+        + Save
+      </button>
     </div>
     <div class="hcard__meta">
       <div class="hcard__title">
@@ -88,15 +95,6 @@
           :title="`from ${tile.sharedBy}`"
         >from {{ tile.sharedBy }}</span>
       </div>
-      <button
-        v-if="menuContext.canSave"
-        type="button"
-        class="btn btn--sm hcard__save"
-        data-tid="found-save"
-        @click="menuListeners.save()"
-      >
-        Save
-      </button>
       <shared-with-row
         :printer-id="tile.entry.cloud?.id"
         :owner="ownsCloudPrinter"
@@ -226,7 +224,7 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     bleLinkOpen: facts.bluetoothLinkUp,
     controlBlocked: cloudControlBlocked(entry.cloud),
     canLeave: !!entry.cloud && 'share_id' in entry.cloud && !!entry.cloud.share_id,
-    canSave: entry.row?.action === 'open' && !!entry.host,
+    canSave: entry.row?.action === 'open' && !!(entry.lan || entry.host),
     canShare: canSharePrinter(entry)
   }
   return {
@@ -331,7 +329,7 @@ export interface HomeCardAction {
 }
 
 type CardActionHandlers = Pick<Printers,
-  '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
+  '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'onFoundAction' |
   'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
@@ -347,6 +345,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
   switch (action.id) {
     case 'open': return view.openCardEntry(entry)
     case 'start': return view.openCardEntry(entry, 'jobs')
+    case 'save':
     case 'link':
     case 'ask':
     case 'retry-bluetooth': return view.onFoundAction(entry, action.id)
@@ -375,7 +374,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
         view.notice = await homePrint(tile, 'cancel')
       })
     case 'move':
-      if (entry.cloud && action.group) view.moveToGroup(entry.cloud.id, action.group)
+      if (action.group) view.moveToGroup(entry, action.group)
       else if (!view.account) view.accountDialog = true
       return
     case 'share':
@@ -388,7 +387,6 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'leave':
       view.notice = await leaveHomePrinter(tile, view.$confirm.bind(view))
       return
-    case 'save': return view.onFoundAction(entry, 'save')
     case 'ble-disconnect':
       if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
   }
@@ -444,7 +442,7 @@ export default class HomeCard extends Vue {
   get menuListeners () {
     return Object.fromEntries(ACTIONS.map(action => [action, () => {
       if (action === 'rename') this.renameOpen = true
-      else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
+      else if (action === 'move' && this.canGroup) this.moveOpen = true
       else this.$emit('action', { id: action } satisfies HomeCardAction)
     }]))
   }
@@ -594,8 +592,6 @@ export default class HomeCard extends Vue {
   .hcard:hover, .hcard:focus-within, .hcard--menu { z-index: 3; }
   .hcard--found { box-shadow: 0 0 0 1.5px var(--m3d-accent); transition: none; }
 
-  .hcard__save { position: relative; z-index: 2; }
-
   .hcard__link {
     position: absolute;
     z-index: 1;
@@ -603,7 +599,7 @@ export default class HomeCard extends Vue {
     border-radius: inherit;
   }
 
-  .hcard__link:focus-visible, .hcard__more:focus-visible {
+  .hcard__link:focus-visible, .hcard__more:focus-visible, .hcard__save:focus-visible {
     outline: 3px solid var(--m3d-focus-ring);
     outline-offset: 2px;
   }
@@ -630,6 +626,23 @@ export default class HomeCard extends Vue {
       height: 100%;
       object-fit: cover;
     }
+  }
+
+  .hcard__save {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 12px 0 9px;
+    border-radius: 99px;
+    background: var(--m3d-surface);
+    color: var(--m3d-text);
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 1px 0 var(--m3d-border);
   }
 
   .hcard__timer {

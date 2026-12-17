@@ -30,7 +30,7 @@ async function offlineNearby (page: Page, cachedRelay?: string) {
   // A reload with the cloud gone: the page keeps nothing of the console in memory.
   await page.reload()
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await page.getByRole('button', { name: 'Use Bluetooth (Nearby)' }).click()
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
   await setPairingGate(page, true)
 }
@@ -100,7 +100,7 @@ test.describe('signed in, browser Offline: Search nearby then Connect over Bluet
       await ready(page)
       expect(await page.evaluate(() => navigator.onLine)).toBe(false)
       await setPairingGate(page, true)
-      await page.getByRole('button', { name: 'Look nearby' }).click()
+      await page.getByRole('button', { name: 'Use Bluetooth (Nearby)' }).click()
       const row = page.getByTestId('found-list')
       await expect(row).toBeVisible()
       // The printer's own word on whether it is set up decides. A missing answer is never "new".

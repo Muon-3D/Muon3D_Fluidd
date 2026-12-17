@@ -796,7 +796,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         // In place, from the click: no address change (KAN-5459).
         await this.run(e.key, async () => {
           const generation = currentOpenGeneration()
-          result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
+          result = await connectInPlace({ temporary: e.section === 'found', name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
           if (!result.ok && result.why === 'stale') wentStale = true
           return result.ok
         }, false, 'lan')
@@ -954,7 +954,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         onAsking: () => { this.notice = LNA_PREPROMPT }
       })
       if (direct.ok && id) {
-        rememberAddresses(id, [direct.host])
+        if (e.section !== 'found') rememberAddresses(id, [direct.host])
         clearRelayChoice(id)
         leaveBluetoothRoute(id)
       }
@@ -1042,7 +1042,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const id = e.cloud?.id ?? e.endpointId
     let result: InPlaceResult = { ok: false, why: 'unreachable' }
     const ran = await this.run(e.key, async () => {
-      result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })
+      result = await connectInPlace({ temporary: e.section === 'found', name, label: e.name, endpointId: e.endpointId, printerId: id })
       if (result.ok && id) {
         clearRelayChoice(id)
         if (routeMode(id) === 'auto') leaveBluetoothRoute(id)

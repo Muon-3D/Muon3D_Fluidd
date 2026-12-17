@@ -158,7 +158,7 @@ export async function connectByAddress (o: {
     if (o.temporary) instance.temporary = true
     if (await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null)) {
       directAddressState.host = addr
-      rememberByAddress(o.printerId ?? o.endpointId, addr)
+      if (!o.temporary) rememberByAddress(o.printerId ?? o.endpointId, addr)
       return { ok: true, host: addr }
     }
     return { ok: false, why: 'failed' }

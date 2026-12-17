@@ -4,6 +4,7 @@
  * The console (account printers with their secure names, and the same-network list) and the https probe are
  * mocked; the Bluetooth radio is the fake from e2e/fakes/blePair.ts. No real printer is touched.
  */
+import { printerCommand } from './printer-command'
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
@@ -56,7 +57,7 @@ test.describe('signed in', () => {
     await page.goto('/')
     await ready(page)
 
-    await page.getByTestId('scan-printers').click()
+    await printerCommand(page, 'Scan for printers')
 
     const secure = page.getByTestId('scan-secure')
     await expect(secure).toHaveCount(1)
@@ -82,7 +83,7 @@ test.describe('signed in', () => {
     await page.goto('/')
     await ready(page)
 
-    await page.getByTestId('scan-printers').click()
+    await printerCommand(page, 'Scan for printers')
 
     // The chooser (the fake radio) was opened by the click, and its pick is reported with the cloud result.
     await expect(page.getByTestId('scan-secure')).toContainText('Sloe')
@@ -96,7 +97,7 @@ test.describe('signed in', () => {
     await page.route(`${CONSOLE}/**`, route => route.abort('internetdisconnected'))
     await page.route('https://relay.*/**', route => route.abort('internetdisconnected'))
 
-    await page.getByTestId('scan-printers').click()
+    await printerCommand(page, 'Scan for printers')
 
     await expect(page.getByTestId('scan-cloud-skipped')).toContainText("Couldn't reach the Muon3D service")
     await expect(page.getByTestId('scan-bluetooth-found')).toContainText('Found over Bluetooth')
@@ -119,7 +120,7 @@ test.describe('signed out, a printer beside this browser (KAN-5459)', () => {
     await page.goto('/')
     await ready(page)
 
-    await page.getByTestId('scan-printers').click()
+    await printerCommand(page, 'Scan for printers')
 
     const secure = page.getByTestId('scan-secure')
     await expect(secure).toHaveCount(1)
@@ -149,7 +150,7 @@ test.describe('signed out, a printer beside this browser (KAN-5459)', () => {
 })
 
 test.describe('signed out, empty welcome', () => {
-  test.use({ signedIn: false })
+  test.use({ signedIn: false, configuredPrinter: false })
 
   test('Scan is in the welcome and says what it tried when nothing is found', async ({ page }) => {
     // A browser without Web Bluetooth (Firefox, Safari): the scan says so in one line.
@@ -158,7 +159,9 @@ test.describe('signed out, empty welcome', () => {
     await page.goto('/')
     await ready(page)
 
-    await page.getByTestId('scan-printers').click()
+    const welcome = page.getByTestId('printers-welcome')
+    await expect(welcome).toBeVisible()
+    await welcome.getByTestId('scan-printers').click()
 
     await expect(page.getByTestId('scan-empty')).toContainText('No printers found. Tried:')
     await expect(page.getByTestId('scan-empty')).toContainText('the Muon3D list of printers on this network')

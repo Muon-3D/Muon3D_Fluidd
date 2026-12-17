@@ -1,9 +1,23 @@
-import { describe, expect, it } from 'vitest'
-import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, MUON_APP_URL, SUITE_PRODUCTS } from '../products'
+import { describe, expect, it, vi } from 'vitest'
+import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, MUON_APP_URL, SUITE_PRODUCTS, suiteProducts } from '../products'
 
 describe('suite products', () => {
-  it('four products in order', () => {
-    expect(SUITE_PRODUCTS.map(product => product.id)).toEqual(['control', 'slicer', 'library', 'app'])
+  it('five products in order', () => {
+    expect(SUITE_PRODUCTS.map(product => product.id)).toEqual(['control', 'slicer', 'library', 'store', 'app'])
+  })
+
+  it('limits staff destinations by role and site availability', () => {
+    expect(suiteProducts(null)).toEqual(SUITE_PRODUCTS)
+    expect(suiteProducts('moderator').slice(5).map(p => p.id)).toEqual(['admin'])
+    expect(suiteProducts('admin').slice(5).map(p => p.href)).toEqual(['/admin', 'https://fleet.muon3d.com'])
+    vi.stubEnv('VITE_CONTROL_OBSERVABILITY_LINK', 'true')
+    vi.stubEnv('VITE_CONTROL_ADMIN_SITE_LINK', 'true')
+    try {
+      expect(suiteProducts('admin').slice(5).map(p => p.href)).toEqual(['https://admin.muon3d.com', 'https://fleet.muon3d.com', 'https://observe.muon3d.com'])
+      expect(suiteProducts('moderator').slice(5).map(p => p.id)).toEqual(['admin'])
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it('library is external', () => {

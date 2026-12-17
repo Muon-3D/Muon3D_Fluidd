@@ -1,52 +1,32 @@
 /**
- * KAN-9263 (Jack, 8 Dec): the header's right-hand items are one gap apart, especially either side of the
- * light/dark toggle. Desktop only: the phone bar squeezes its gaps on purpose to fit five icons.
- *
- * The toggle is measured against whatever sits either side of it. The bell shows when signed in, or when a printer
- * has notices, and the toggle is pulled 6 px toward it. Without the bell the toggle is the first item in the actions
- * (on desktop the search box is outside them), Sign-in is its only neighbour, and nothing pulls it.
- * - signed in: the bell is on the left (asserted);
- * - signed out with no printer in config.json (`endpoints: []`): no bell (asserted), the one deterministic case;
- * - signed out with a printer known: the bell comes and goes with the printer's notices, so whichever shows is measured.
+ * KAN-9263: the header icons fit with the notices bell always present,
+ * even when signed out with no configured printer. The phone bar uses tighter gaps.
  */
-import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { usePrinter, PRESETS } from './printer'
 
-/** No printer known to Control: no mock printer in config.json, so no bell when signed out. */
-async function withNoPrinters (page: Page) {
-  await page.route('**/config.json', async route => {
-    const response = await route.fetch()
-    const config = await response.json()
-    config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
-    config.endpoints = []
-    await route.fulfill({ response, json: config })
-  })
-}
-
 const cases = [
-  { name: 'printer-served, signed out', printerHosted: true, signedIn: false, noPrinters: false, bell: null },
-  { name: 'printer-served, signed in', printerHosted: true, signedIn: true, noPrinters: false, bell: true },
-  { name: 'hosted with a printer, signed out', printerHosted: false, signedIn: false, noPrinters: false, bell: null },
-  { name: 'hosted with a printer, signed in', printerHosted: false, signedIn: true, noPrinters: false, bell: true },
-  { name: 'hosted, signed out, no printer', printerHosted: false, signedIn: false, noPrinters: true, bell: false }
+  { name: 'printer-served, signed out', printerHosted: true, signedIn: false, configuredPrinter: true },
+  { name: 'printer-served, signed in', printerHosted: true, signedIn: true, configuredPrinter: true },
+  { name: 'hosted with a printer, signed out', printerHosted: false, signedIn: false, configuredPrinter: true },
+  { name: 'hosted with a printer, signed in', printerHosted: false, signedIn: true, configuredPrinter: true },
+  { name: 'hosted, signed out, no printer', printerHosted: false, signedIn: false, configuredPrinter: false }
 ]
 
 for (const c of cases) {
   test.describe(c.name, () => {
-    test.use({ printerHosted: c.printerHosted, signedIn: c.signedIn, serviceWorkers: 'block' })
+    test.use({ printerHosted: c.printerHosted, signedIn: c.signedIn, configuredPrinter: c.configuredPrinter, serviceWorkers: 'block' })
 
     test('the bar has no theme switch (it is in the account menu), and its icons fit', async ({ page, isMobile }) => {
-      test.skip(isMobile, 'the phone bar squeezes its gaps to fit')
-      if (c.noPrinters) await withNoPrinters(page)
-      else if (c.printerHosted) await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+      if (c.printerHosted) await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
       await page.goto('/')
       await ready(page)
       // The theme lives in the account menu (KAN-9888): nothing for it in the bar.
       await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
-      // The case really is what its name says: the bell is there or it is not. With a printer known and nobody
-      // signed in, the bell comes and goes with the printer's notices, so that case measures whichever it got.
-      if (c.bell !== null) await expect(page.getByTestId('notices-bell')).toHaveCount(c.bell ? 1 : 0)
+      if (!c.configuredPrinter) await expect(page.getByTestId('printers-welcome')).toBeVisible()
+      const bell = page.getByTestId('notices-bell')
+      await expect(bell).toHaveCount(1)
+      await expect(bell).toBeVisible()
       const bar = await page.evaluate(() => {
         const actions = document.querySelector('.app-header__actions') as HTMLElement
         const signIn = actions.querySelector('.muon-account__sign-in')
@@ -57,7 +37,7 @@ for (const c of cases) {
       })
       const why = JSON.stringify(bar)
       expect(bar.overflow, why).toBeLessThanOrEqual(0)
-      if (!c.signedIn) expect(bar.signInMargin, why).toBe('4px')
+      if (!isMobile && !c.signedIn) expect(bar.signInMargin, why).toBe('4px')
     })
   })
 }

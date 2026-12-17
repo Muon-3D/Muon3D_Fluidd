@@ -10,11 +10,11 @@ const printer = {
   linked_at: 1
 }
 
-test('signed out has no Remote access row', async ({ page, open }) => {
+test('signed out gives no printer-specific access details', async ({ page, open }) => {
   await open('/overview')
   await page.getByTestId('topbar-more').click()
   await expect(page.getByTestId('signed-out-menu')).toBeVisible()
-  await expect(page.getByTestId('menu-remote')).toHaveCount(0)
+  await expect(page.getByTestId('menu-remote')).toContainText('Per printer')
 })
 
 test.describe('signed in', () => {

@@ -36,7 +36,7 @@ describe('SuiteSelector', () => {
 
   it.each([
     [{ name: 'Library (no printer)', path: '/library' }, 'control'],
-    [{ name: 'Slice (no printer)', path: '/slice' }, 'slicer'],
+    [{ name: 'Slice (no printer)', path: '/slice' }, 'control'],
     [{ name: 'Account (no printer)', path: '/account/library' }, 'control'],
     [{ name: 'Printers', path: '/' }, 'control']
   ])('marks the current product for %o as %s, never Library', async (route, currentId) => {

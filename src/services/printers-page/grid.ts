@@ -1,7 +1,7 @@
 import { shortDuration } from '@/util/short-duration'
 import type { PrinterTile, TileGroup, TileJob, TileTone } from './model'
 
-export type GridFilter = 'all' | 'printing' | 'finishing' | 'attention' | 'idle' | 'offline'
+export type GridFilter = 'nearby' | 'all' | 'printing' | 'finishing' | 'attention' | 'idle' | 'offline'
 
 export interface StripItem {
   id: GridFilter;
@@ -72,7 +72,7 @@ export function isNeedsAttention (tile: Pick<PrinterTile, 'state'>): boolean {
  * Top strip items above the printer grid (V3-SPEC §1.6):
  * e.g. "All · 7", "2 printing", "1 finishing in 14 min", "1 needs attention", "3 idle", "1 offline".
  */
-export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
+export function buildStatusStrip (tiles: PrinterTile[], nearby = 0): StatusStripModel {
   const printing = tiles.filter(t => t.state === 'printing')
   const timed = printing.filter(t => t.job?.secondsLeft != null && t.job.secondsLeft > 0)
   const soon = timed.filter(t => (t.job!.secondsLeft!) <= FINISHING_SOON_SEC)
@@ -120,6 +120,8 @@ export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
     items.push({ id: 'offline', label: `${offline.length} offline`, count: offline.length, tone: 'off' })
   }
 
+  if (nearby) items.push({ id: 'nearby', label: `${nearby} nearby, not saved`, count: nearby, tone: 'off' })
+
   return { items, finishingKeys }
 }
 
@@ -131,6 +133,7 @@ export function matchesStatusFilter (
 ): boolean {
   switch (filter) {
     case 'all': return true
+    case 'nearby': return tile.entry.section === 'found'
     case 'printing': return tile.state === 'printing'
     case 'finishing':
       if (finishingKeys) return finishingKeys.has(tile.key)

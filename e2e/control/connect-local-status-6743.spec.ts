@@ -86,7 +86,7 @@ async function expectSpinnerThenReady (page: Page, release: () => void) {
   await expect(tile.getByTestId('tile-connecting')).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`^${HOSTED}/boxwood-367a`))
   await goToAllPrinters(page)
-  await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
+  await expect(page.getByTestId('find-printer-link')).toBeVisible()
   // Ready, and never left on Connecting beside a connected printer.
   await expect(tileOf(page)).toContainText('Ready')
   await expect(tileOf(page)).not.toContainText('Connecting')

@@ -143,7 +143,7 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
     const off = makeTile('p2', 'Classroom M1', 'offline')
     const foreign = makeTile('f1', 'Voron', 'ready')
     const result = stripCandidateTiles(
-      [{ id: 'g1', name: 'Workshop', tiles: [shared], summary: '1 printing', summaryTone: 'run', editable: true }],
+      [{ id: 'g1', name: 'Workshop', tiles: [shared], editable: true }],
       [off, shared],
       [foreign]
     )
@@ -255,16 +255,16 @@ describe('PrinterTileCard §1.6 card elements', () => {
 })
 
 describe('PrintersWelcome §1.6 empty state', () => {
-  it('renders the lattice art band and spec copy for adding or finding a printer', async () => {
+  it('renders the printer picture and spec copy for adding or finding a printer', async () => {
     const w = shallowMount(PrintersWelcome, {
       propsData: { signedIn: false },
       stubs: { 'v-progress-circular': true, 'frame-icon': true }
     })
-    expect(w.find('[data-tid="welcome-lattice"]').exists()).toBe(true)
-    expect(w.find('[data-tid="add-first-printer"]').text()).toContain('Add your first printer')
+    expect(w.find('.welcome__picture').exists()).toBe(true)
+    expect(w.find('[data-tid="add-first-printer"]').text()).toContain('Set up a new printer')
     expect(w.find('[data-tid="scan-printers"]').text()).toContain('Find printers on this network')
     await w.find('[data-tid="add-first-printer"]').trigger('click')
-    expect(w.emitted('address')).toHaveLength(1)
+    expect(w.emitted('setup')).toHaveLength(1)
   })
 })
 

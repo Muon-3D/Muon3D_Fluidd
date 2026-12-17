@@ -33,7 +33,6 @@ const GROUP_GAP = 12
 // I-1038: Fleet and Admin for staff (frame 2.9, "Muon3D staff"). Fleet opens fleet.muon3d.com in a new tab. Admin keeps
 // opening Control's own /admin until admin.muon3d.com is live (VITE_CONTROL_ADMIN_SITE_LINK, default off). Observability
 // has no button until its flag is on (VITE_CONTROL_OBSERVABILITY_LINK, default off; the flag-on case is a unit test).
-const STAFF_ABSENT_FLAGS_OFF = ['account-observability'] as const
 const ALL_STAFF_TIDS = ['account-admin', 'account-fleet', 'account-observability'] as const
 
 type Box = { x: number, y: number, w: number, h: number }
@@ -254,48 +253,44 @@ test.describe('2.9 the avatar menu, signed in', () => {
   })
 })
 
-test.describe('2.9 the Muon3D staff group', () => {
+test.describe('Staff destinations in the product selector', () => {
   test.use({ signedIn: true })
   test.beforeEach(async ({ page, account, baseURL }) => {
     await serveConsoleHere(page, account, new URL(baseURL!).origin)
     await page.context().route('https://fleet.muon3d.com/**', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<title>Fleet</title><p>Fleet</p>' }))
   })
 
-  test('an admin sees Admin and Fleet, 32 px high, left-aligned and in order, and no Observability', async ({ page, account }) => {
+  async function openSelector (page: Page) {
+    await visit(page, '/account')
+    await expect(page.getByTestId('account').first()).toBeVisible()
+    await page.getByTestId('suite-selector').click()
+  }
+
+  test('Admin and Fleet align with the other products', async ({ page, account }) => {
     account.staffRole = 'admin'
-    await openSignedIn(page)
-    const menu = menuBox(page)
-    await expect(page.getByTestId('account-staff-group')).toHaveText('Muon3D staff')
-    const admin = page.getByTestId('account-admin')
-    const fleet = page.getByTestId('account-fleet')
-    await expect(admin).toBeVisible()
-    await expect(admin).toHaveText('Admin')
-    await expect(admin).toHaveAttribute('href', /\/admin$/)
-    await expect(admin).not.toHaveAttribute('target', '_blank')
-    await expect(fleet).toBeVisible()
-    await expect(fleet).toHaveText('Fleet')
-    await expect(fleet).toHaveAttribute('href', /^https:\/\/fleet\.muon3d\.com\/?$/)
-    await expect(fleet).toHaveAttribute('target', '_blank')
-    await expect(fleet).toHaveAttribute('rel', /noopener/)
-    await expect(fleet.locator('.acct-menu__out')).toHaveCount(1)
-    for (const tid of STAFF_ABSENT_FLAGS_OFF) await expect(page.getByTestId(tid)).toHaveCount(0)
+    await openSelector(page)
+    const menu = page.getByTestId('suite-menu')
+    const admin = page.getByTestId('suite-item-admin')
+    const fleet = page.getByTestId('suite-item-fleet')
+    await expect(admin).toHaveAccessibleName('Admin')
+    await expect(fleet).toHaveAccessibleName('Fleet, opens in a new tab')
+    await expect(page.getByTestId('suite-item-observability')).toHaveCount(0)
     const boxes = [await rel(menu, admin), await rel(menu, fleet)]
-    boxes.forEach((b, i) => near(b.h, ROW_H, `staff button ${i} height`))
+    const product = await rel(menu, page.getByTestId('suite-item-control'))
+    boxes.forEach((b, i) => near(b.h, product.h, `staff button ${i} height`))
     expect(boxes[0].x, 'the staff buttons share a left edge').toBeCloseTo(boxes[1].x, 0)
     expect(boxes[1].y).toBeGreaterThan(boxes[0].y)
-    const label = await rel(menu, page.getByTestId('account-staff-group'))
-    near(boxes[0].y - (label.y + label.h), 2, 'label to first button')
   })
 
   for (const how of ['click', 'Enter'] as const) {
     test(`Fleet opens fleet.muon3d.com in a new tab and closes the menu (${how})`, async ({ page, account }) => {
       account.staffRole = 'admin'
-      await openSignedIn(page)
-      const menu = page.locator('.muon-account__menu:visible').first()
+      await openSelector(page)
+      const menu = page.getByTestId('suite-menu')
       const popup = page.context().waitForEvent('page')
-      if (how === 'click') await page.getByTestId('account-fleet').click()
+      if (how === 'click') await page.getByTestId('suite-item-fleet').click()
       else {
-        await page.getByTestId('account-fleet').focus()
+        await page.getByTestId('suite-item-fleet').focus()
         await page.keyboard.press('Enter')
       }
       const tab = await popup
@@ -309,26 +304,24 @@ test.describe('2.9 the Muon3D staff group', () => {
 
   test('Admin opens Control\'s own /admin in this tab and closes the menu', async ({ page, account }) => {
     account.staffRole = 'admin'
-    await openSignedIn(page)
-    await page.getByTestId('account-admin').click()
+    await openSelector(page)
+    await page.getByTestId('suite-item-admin').click()
     await expect(page).toHaveURL(/\/admin$/)
   })
 
   test('a moderator sees Admin only', async ({ page, account }) => {
     account.staffRole = 'moderator'
-    await openSignedIn(page)
-    await expect(page.getByTestId('account-staff-group')).toBeVisible()
-    await expect(page.getByTestId('account-admin')).toBeVisible()
-    await expect(page.getByTestId('account-fleet')).toHaveCount(0)
-    await expect(page.getByTestId('account-observability')).toHaveCount(0)
+    await openSelector(page)
+    await expect(page.getByTestId('suite-item-admin')).toBeVisible()
+    await expect(page.getByTestId('suite-item-fleet')).toHaveCount(0)
+    await expect(page.getByTestId('suite-item-observability')).toHaveCount(0)
   })
 
   for (const [label, role] of [['a plain account', null], ['a console that sends no role', undefined], ['an unknown role', 'owner'], ['the old boolean shape', true]] as const) {
     test(`${label} sees no staff group and none of the buttons (absent from the DOM)`, async ({ page, account }) => {
       account.staffRole = role
-      await openSignedIn(page)
-      await expect(page.getByTestId('account-staff-group')).toHaveCount(0)
-      for (const tid of ALL_STAFF_TIDS) await expect(page.getByTestId(tid)).toHaveCount(0)
+      await openSelector(page)
+      for (const tid of ['suite-item-admin', 'suite-item-fleet', 'suite-item-observability']) await expect(page.getByTestId(tid)).toHaveCount(0)
     })
   }
 })

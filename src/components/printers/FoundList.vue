@@ -71,7 +71,7 @@
         {{ a.label }}
       </button>
       <button
-        v-if="showPrimary(tile)"
+        v-if="showPrimary(tile) && !(firstRun && canSave(tile))"
         type="button"
         class="btn btn--sm btn--primary"
         :disabled="busyKey === tile.key || primary(tile).disabled"
@@ -96,6 +96,17 @@
           $bluetooth
         </v-icon>
         {{ primary(tile).label }}
+      </button>
+      <button
+        v-if="canSave(tile)"
+        :class="{ 'btn--primary': firstRun }"
+        type="button"
+        class="btn btn--sm"
+        data-tid="found-save"
+        :aria-label="`${firstRun ? 'Add' : 'Save'} ${tile.name}`"
+        @click="$emit('action', tile, 'save')"
+      >
+        {{ firstRun ? 'Add' : 'Save' }}
       </button>
     </div>
   </div>
@@ -244,6 +255,9 @@ export default class FoundList extends Vue {
   @Prop({ type: Array, required: true })
   readonly tiles!: PrinterTile[]
 
+  @Prop({ type: Boolean })
+  readonly firstRun?: boolean
+
   /** The actions a printer offers, by tile. */
   @Prop({ type: Function, required: true })
   readonly actionsFor!: (tile: PrinterTile) => CardAction[]
@@ -334,8 +348,14 @@ export default class FoundList extends Vue {
     return this.busyKey === tile.key ? this.stepsFor(tile) : null
   }
 
+  canSave (tile: PrinterTile): boolean {
+    return tile.entry.row?.action === 'open' && !!(tile.entry.lan || tile.entry.host)
+  }
+
   secondary (tile: PrinterTile): CardAction[] {
-    const list = this.actionsFor(tile).filter(a => a.id !== 'connect')
+    // Save has its own button below, so the action list never repeats it.
+    const list = this.actionsFor(tile).filter(a => a.id !== 'connect' && !(a.id === 'save' && this.canSave(tile)))
+    if (this.firstRun && this.canSave(tile)) return list.filter(a => a.id === 'ask')
     if (!this.isPick) return list
     return list.filter(a => a.id === 'ask' || a.id === 'connect-bluetooth')
   }
@@ -350,6 +370,12 @@ export default class FoundList extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  .row:not(.row--pick-item) {
+    flex-wrap: wrap;
+
+    .row__text { flex: 1 1 140px; }
+  }
+
   .nearby-card__status { display: flex; align-items: center; justify-content: space-between; }
   // Keep the setup button tappable while the Bluetooth tooltip is open.
   html[data-m3d-style='glass'] .nearby-card__status ::v-deep .route-tooltip.v-tooltip__content {
@@ -392,21 +418,7 @@ export default class FoundList extends Vue {
   }
 
   .row--disabled {
-    .nearby-card {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
-    min-width: 0;
-    padding: 8px 8px 16px;
-    background: var(--m3d-surface);
-    border-radius: var(--m3d-radius-md);
-
-    .row__text { display: grid; gap: 4px; padding: 0 8px; }
-    .row__title { font-weight: 600; }
-    .row__sub { color: var(--m3d-text-muted); }
-  }
-
-  .row__pick {
+    .row__pick {
       cursor: default;
     }
 

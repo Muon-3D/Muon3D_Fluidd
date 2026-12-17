@@ -255,11 +255,11 @@ describe('Control authority matrix: remaining print pause and resume paths (KAN-
         expect(result[action]).not.toHaveBeenCalled()
       })
 
-      it(`Printing now / ${action} — ${scenario}`, async () => {
+      it(`Group card / ${action} — ${scenario}`, async () => {
         const wrapper = await mountPrintingNow(activePrintTile(state, role), false)
         try {
           const command = vi.spyOn(wrapper.vm, method).mockImplementation(() => {})
-          wrapper.findComponent({ name: 'PrintingNowCard' }).vm.$emit(action)
+          wrapper.findComponent({ name: 'PrinterTileGrid' }).vm.$emit('quick-action', activePrintTile(state, role), action)
           expect(command).not.toHaveBeenCalled()
         } finally {
           wrapper.destroy()

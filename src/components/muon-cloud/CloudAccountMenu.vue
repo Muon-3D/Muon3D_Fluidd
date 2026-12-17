@@ -1,16 +1,15 @@
 <template>
   <div class="muon-account">
     <!-- No Muon3D service reachable (a printer's hotspot has no internet): its sign-in could only fail. -->
-    <app-btn
+    <button
       v-if="!account && !printerUser && cloudReachable"
-      small
-      outlined
+      type="button"
       class="muon-account__sign-in"
       data-tid="topbar-sign-in"
       @click="dialog = true"
     >
       Sign in
-    </app-btn>
+    </button>
 
     <v-menu
       v-else-if="account || printerUser"
@@ -48,290 +47,129 @@
         role="menu"
         aria-label="Account"
       >
-        <!-- A printer's own page (KAN-532 §2.1): the account's settings open on the console. -->
-        <template v-if="printerPage">
-          <span class="acct-menu__caps">Muon3D account</span>
-          <template v-if="account">
-            <div class="acct-menu__who">
-              <span class="acct-menu__avatar"><photo-face
-                :photo="photo"
-                :letter="initials"
-              /></span>
-              <span class="acct-menu__names">
-                <b>{{ account.name }}</b>
-                <span>{{ account.email }}</span>
-              </span>
-            </div>
-            <p class="acct-menu__note">
-              <frame-icon
-                name="info"
-                small
-              />You're on {{ printerName }}'s own page. Manage your account on accounts.muon3d.com.
-            </p>
-            <a
-              :href="accountsAccountUrl"
-              target="_blank"
-              rel="noopener"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-manage"
-              @click="menu = false"
-            >
-              <frame-icon
-                name="user"
-                small
-              />Manage your account<frame-icon
-                name="external"
-                small
-                class="acct-menu__out"
-              />
-            </a>
-            <button
-              type="button"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-sign-out"
-              @click="doSignOut"
-            >
-              <frame-icon
-                name="logout"
-                small
-              />Sign out of Muon3D on this page
-            </button>
-          </template>
-          <button
-            v-else
-            type="button"
-            class="acct-menu__item"
-            role="menuitem"
-            data-tid="account-sign-in"
-            @click="menu = false; dialog = true"
-          >
-            <frame-icon
-              name="signIn"
-              small
-            />Sign in to Muon3D
-          </button>
-          <div class="acct-menu__rule" />
-          <account-menu-theme />
-          <button
-            type="button"
-            class="acct-menu__item"
-            role="menuitem"
-            data-tid="account-keys"
-            @click="openKeys"
-          >
-            <frame-icon
-              name="keyboard"
-              small
-            />Keyboard shortcuts<span class="acct-menu__key">?</span>
-          </button>
-          <account-menu-remote-access
-            :access="remoteAccess"
-            :to="remoteAccess?.owner ? accessTo : null"
-            @close="menu = false"
-          />
-          <template v-if="printerConnected">
-            <div class="acct-menu__rule" />
-            <span class="acct-menu__caps">This printer</span>
-            <span
-              v-if="ownsPrinter"
-              class="acct-menu__note"
-              data-tid="account-printer-owner"
-            >You own it</span>
-            <router-link
-              :to="accessTo"
-              class="acct-menu__item"
-              role="menuitem"
-              @click.native="menu = false"
-            >
-              <frame-icon
-                name="shield"
-                small
-              />People and access
-            </router-link>
-            <button
-              v-if="printerUser && printerPasswordHere"
-              type="button"
-              class="acct-menu__item"
-              role="menuitem"
-              @click="menu = false; passwordDialog = true"
-            >
-              <frame-icon
-                name="lock"
-                small
-              />Change {{ printerName }}'s password
-            </button>
-            <button
-              v-if="printerUser"
-              type="button"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-lock-printer"
-              @click="lockPrinter"
-            >
-              <frame-icon
-                name="logout"
-                small
-              />Lock {{ printerName }} on this browser
-            </button>
-          </template>
-        </template>
-
-        <template v-else>
-          <div
-            v-if="account"
-            class="acct-card"
-            data-tid="account-card"
-          >
-            <div class="acct-card__banner">
-              <account-banner />
-            </div>
-            <div class="acct-card__who">
-              <span
-                class="acct-menu__avatar acct-card__avatar"
-                data-tid="account-card-avatar"
-              ><photo-face
-                :photo="photo"
-                :letter="initials"
-              /></span>
-              <span class="acct-card__names">
-                <b data-tid="account-card-name">{{ account.name }}</b>
-                <span data-tid="account-card-email">{{ account.email }}</span>
-              </span>
-            </div>
-            <a
-              :href="accountsAccountUrl"
-              target="_blank"
-              rel="noopener"
-              class="acct-card__manage"
-              role="menuitem"
-              data-tid="account-open"
-              @click="menu = false"
-            >
-              Manage your MUON3D account
-            </a>
+        <div
+          v-if="account"
+          class="acct-card"
+          data-tid="account-card"
+        >
+          <div class="acct-card__banner">
+            <account-banner />
           </div>
-          <sign-in-card
-            v-else
-            @sign-in="menu = false; openDialog('sign-in')"
-            @sign-up="menu = false; openDialog('sign-up')"
-          />
-          <account-menu-sections
-            :waiting="waiting"
-            :remote-access="remoteAccess"
-            :remote-to="remoteAccess?.owner ? accessTo : null"
-            @keys="openKeys"
-            @share="goShare"
-            @close="menu = false"
-          />
-          <!-- Muon3D staff only (KAN-5207): the console says who they are; nobody else sees this group. -->
-          <template v-if="staffItems.length">
-            <div class="acct-menu__rule" />
+          <div class="acct-card__who">
             <span
-              class="acct-menu__caps"
-              data-tid="account-staff-group"
-            >Muon3D staff</span>
-            <router-link
-              v-if="staffItems.includes('admin') && !adminOnItsSite"
-              to="/admin"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-admin"
-              @click.native="menu = false"
-            >
-              <frame-icon
-                name="shield"
-                small
-              />Admin
-            </router-link>
-            <a
-              v-else-if="staffItems.includes('admin')"
-              :href="adminUrl"
-              target="_blank"
-              rel="noopener"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-admin"
-              @click="menu = false"
-            >
-              <frame-icon
-                name="shield"
-                small
-              />Admin<frame-icon
-                name="external"
-                small
-                class="acct-menu__out"
-              />
-            </a>
-            <a
-              v-if="staffItems.includes('fleet')"
-              :href="fleetUrl"
-              target="_blank"
-              rel="noopener"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-fleet"
-              @click="menu = false"
-            >
-              <frame-icon
-                name="printers"
-                small
-              />Fleet<frame-icon
-                name="external"
-                small
-                class="acct-menu__out"
-              />
-            </a>
-            <a
-              v-if="staffItems.includes('observability')"
-              :href="observabilityUrl"
-              target="_blank"
-              rel="noopener"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-observability"
-              @click="menu = false"
-            >
-              <frame-icon
-                name="pulse"
-                small
-              />Observability<frame-icon
-                name="external"
-                small
-                class="acct-menu__out"
-              />
-            </a>
-          </template>
-          <template v-if="account">
-            <div class="acct-menu__rule" />
-            <button
-              type="button"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-sign-out"
-              @click="doSignOut"
-            >
-              <frame-icon
-                name="logout"
-                small
-              />Sign out
-            </button>
-            <button
-              type="button"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-forget-device"
-              @click="doForgetDevice"
-            >
-              <frame-icon
-                name="logout"
-                small
-              />Sign out and forget this device
-            </button>
-          </template>
-          <app-user-menu @click="menu = false" />
+              class="acct-menu__avatar acct-card__avatar"
+              data-tid="account-card-avatar"
+            ><photo-face
+              :photo="photo"
+              :letter="initials"
+            /></span>
+            <span class="acct-card__names">
+              <b data-tid="account-card-name">{{ account.name }}</b>
+              <span data-tid="account-card-email">{{ account.email }}</span>
+            </span>
+          </div>
+          <a
+            :href="accountsAccountUrl"
+            target="_blank"
+            rel="noopener"
+            class="acct-card__manage"
+            role="menuitem"
+            data-tid="account-open"
+            @click="menu = false"
+          >
+            Manage your MUON3D account
+          </a>
+        </div>
+        <sign-in-card
+          v-else
+          @sign-in="menu = false; openDialog('sign-in')"
+          @sign-up="menu = false; openDialog('sign-up')"
+        />
+        <account-menu-sections
+          :waiting="waiting"
+          :remote-access="remoteAccess"
+          :remote-to="remoteAccess?.owner ? accessTo : null"
+          @keys="openKeys"
+          @share="goShare"
+          @close="menu = false"
+        />
+        <template v-if="printerPage && printerConnected">
+          <div class="acct-menu__rule" />
+          <span class="acct-menu__caps">This printer</span>
+          <span
+            v-if="ownsPrinter"
+            class="acct-menu__note"
+            data-tid="account-printer-owner"
+          >You own it</span>
+          <router-link
+            :to="accessTo"
+            class="acct-menu__item"
+            role="menuitem"
+            @click.native="menu = false"
+          >
+            <frame-icon
+              name="shield"
+              small
+            />People and access
+          </router-link>
+          <button
+            v-if="printerUser && printerPasswordHere"
+            type="button"
+            class="acct-menu__item"
+            role="menuitem"
+            @click="menu = false; passwordDialog = true"
+          >
+            <frame-icon
+              name="lock"
+              small
+            />Change {{ printerName }}'s password
+          </button>
+          <button
+            v-if="printerUser"
+            type="button"
+            class="acct-menu__item"
+            role="menuitem"
+            data-tid="account-lock-printer"
+            @click="lockPrinter"
+          >
+            <frame-icon
+              name="logout"
+              small
+            />Lock {{ printerName }} on this browser
+          </button>
         </template>
+        <template v-if="account">
+          <div class="acct-menu__rule" />
+          <button
+            type="button"
+            class="acct-menu__item"
+            role="menuitem"
+            data-tid="account-sign-out"
+            @click="doSignOut"
+          >
+            <frame-icon
+              name="logout"
+              small
+            />{{ printerPage ? 'Sign out of Muon3D on this page' : 'Sign out' }}
+          </button>
+          <button
+            v-if="!printerPage"
+            type="button"
+            class="acct-menu__item"
+            role="menuitem"
+            data-tid="account-forget-device"
+            @click="doForgetDevice"
+          >
+            <frame-icon
+              name="logout"
+              small
+            />Sign out and forget this device
+          </button>
+        </template>
+        <app-user-menu
+          v-if="!printerPage"
+          @click="menu = false"
+        />
       </div>
     </v-menu>
 
@@ -396,8 +234,6 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { printerRelayReachable } from '@/services/muon-cloud/connection-facts'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { accountsOrigin } from '@/services/muon-cloud/accounts'
-import { FLEET_URL, adminSiteLink, observabilityUrl, staffMenuItems, staffRole } from '@/services/admin/membership'
-import { ADMIN_URL } from '@/services/account/links'
 import { reachState, watchCloudReachable } from '@/services/muon-cloud/reachable'
 import { deletionState } from '@/services/muon-cloud/deletion'
 import type { InstanceConfig } from '@/store/config/types'
@@ -410,11 +246,9 @@ import { scopedPath } from '@/router/printerPagePaths'
 import { ACCOUNT_SECTIONS, initialsOf, type AccountSectionId } from '@/services/account/model'
 import { accountState, loadApprovals } from '@/services/account/state'
 import { EventBus } from '@/eventBus'
-import { Globals } from '@/globals'
 import CloudAccountDialog from './CloudAccountDialog.vue'
-import AccountMenuRemoteAccess, { type RemoteAccess } from './AccountMenuRemoteAccess.vue'
+import type { RemoteAccess } from './AccountMenuRemoteAccess.vue'
 import AccountMenuSections from './AccountMenuSections.vue'
-import AccountMenuTheme from './AccountMenuTheme.vue'
 import SignInCard from './SignInCard.vue'
 import AccountBanner from './AccountBanner.vue'
 import PhotoFace from '@/components/account/profile/PhotoFace.vue'
@@ -436,13 +270,12 @@ const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
  * printer's login is "This printer": who can use it, its password, and
  * locking it in this browser.
  */
-@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuRemoteAccess, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
+@Component({ components: { CloudAccountDialog, AccountMenuSections, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
 export default class CloudAccountMenu extends Vue {
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
   menu = false
   passwordDialog = false
-  helpUrl = Globals.DOCS_ROOT
 
   /** Not the console's page: passkeys, its cookie and the Library's CORS don't reach here. */
   get printerPage (): boolean {
@@ -558,16 +391,6 @@ export default class CloudAccountMenu extends Vue {
     if (open && this.account && this.built('printers')) loadApprovals().catch(() => {})
   }
 
-  readonly fleetUrl = FLEET_URL
-  readonly adminUrl = ADMIN_URL
-  readonly observabilityUrl = observabilityUrl() ?? ''
-  /** Admin opens admin.muon3d.com in a new tab only once that site is live (flag); until then it is Control's own /admin. */
-  readonly adminOnItsSite = adminSiteLink()
-
-  get staffItems () {
-    return staffMenuItems(staffRole(this.account))
-  }
-
   built (id: AccountSectionId): boolean {
     if (deletionState.deleteAfter !== null && !['privacy', 'delete'].includes(id)) return false
     return ACCOUNT_SECTIONS.some(s => s.id === id && s.built)
@@ -602,6 +425,23 @@ export default class CloudAccountMenu extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  .muon-account__sign-in {
+    padding: 6px 16px;
+    border-radius: 999px;
+    background: var(--m3d-accent);
+    color: var(--m3d-on-accent, #00201e);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  // Light theme: --m3d-on-accent is chosen at 3:1 (large-text) against the
+  // accent, but this label is small text, so fill with the darker accent
+  // text colour to reach 4.5:1 with white (axe, accounts-signin 2.2).
+  .theme--light .muon-account__sign-in {
+    background: var(--m3d-accent-text, #226a65);
+    color: #fff;
+  }
+
   .muon-account {
     display: flex;
     align-items: center;
@@ -669,13 +509,6 @@ export default class CloudAccountMenu extends Vue {
     font-size: 14px;
   }
 
-  .acct-menu__who {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 10px 12px;
-  }
-
   .acct-menu__avatar {
     display: inline-flex;
     flex: none;
@@ -690,32 +523,11 @@ export default class CloudAccountMenu extends Vue {
     font-weight: 600;
   }
 
-  .acct-menu__names {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-
-    b,
-    span {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    b {
-      font-weight: 600;
-    }
-
-    span {
-      color: var(--m3d-text-muted);
-      font-size: 13px;
-    }
-  }
-
   // The signed-in header card (frame 2.9): the hanging contours across the top, the picture over its edge
   // (18 px of the banner), then who you are, then Manage. Signed out (2.8) uses the same card and banner.
   // (Also the account pages' card class: its side padding does not apply in the menu.)
   .acct-menu .acct-card {
+    flex: none;
     display: flex;
     flex-direction: column;
     margin-bottom: 4px;

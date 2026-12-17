@@ -1,4 +1,4 @@
-var B="scaffold: Sonnet; final design: Fable 5.2 (high)",d=function(e){return(+e).toFixed(4)};function N(e,a){return a===0&&e>=0&&e<=4?4-e:e===0&&a<0&&a>=-4?4-a:a===-4&&(e===1||e===2)?8+e:e===2&&a===-3?11:-1}function T(e){var a=e.wu/2.4494898,t=Math.floor(e.ca-a)-1,s=Math.ceil(e.ca+a)+2-t,m=e.DM/2,h=[],l;for(l=0;l<s*m;l++)h.push(0);e.towers.forEach(function(o,f){var u=(o[1]+o[0])/2,i=(o[1]-o[0])/2,c=o[5]==null?f/e.towers.length:o[5];if(u%1)throw new Error("arch-25d "+e.id+": tower "+f+" is off the lattice (u and D must have the same parity)");for(var M=0;M<o[2];M++)for(var R=0;R<o[2];R++){var z=u+M,j=i+R,$=z-j-t,y=z+j,O=$*m+(y>>1),D=z-2,S=j-3;if(!($<0||$>=s||y<0||y>=e.DM)){if(h[O]||N(D,S)>=0||e.rr&&S===0&&D>4||e.rl&&D===0&&S>0)throw new Error("arch-25d "+e.id+": tower "+f+" collides");h[O]=Math.round(o[3]*3)|y-o[1]<<8|Math.round(c*31)<<11|(o[4]?1:0)<<16}}});var p=[],v=[],C=e.hb3/3,_=[];for(l=0;l<s;l++)p.push(0),v.push(0),_.push(99);function x(o,f,u){var i=o-f-t,c=o+f;i<0||i>=s||c<0||c>=e.DM||(p[i]=Math.max(p[i],u),v[i]=Math.max(v[i],c+2),_[i]=Math.min(_[i],c))}for(var r=-30;r<40;r++)for(var n=-30;n<40;n++){var b=N(r-2,n-3),w;b>=0?x(r,n,C-(e.even&&b<8?2*Math.floor(b/2):b)/3-(r+n)+.4):e.rr&&n===3&&r>6?(w=r-6,x(r,n,C-e.rr*w/3-(r+n))):e.rl&&r===2&&n>3&&(w=n-3,x(r,n,C-4/3-e.rl*w/3-(r+n)))}e.towers.forEach(function(o){for(var f=(o[1]+o[0])/2,u=(o[1]-o[0])/2,i=0;i<o[2];i++)for(var c=0;c<o[2];c++)x(f+i,u+c,o[3]-(i+c))});var q={};for(l=0;l<h.length;l+=4)q["u_tt["+l/4+"]"]=[h[l],h[l+1]||0,h[l+2]||0,h[l+3]||0];for(l=0;l<s;l++)q["u_cb["+l+"]"]=[p[l],v[l],_[l],0];return{U0:t,NU:s,ND:m,NT:Math.ceil(h.length/4),un:q}}function U(e,a){var t=!!e.screens,s=t?"mix(g_acc, u_accent, g_brk)":"u_accent",m=t?"g_acc":"u_accent";return`
+var B="scaffold: Sonnet; final design: Fable 5.2 (high)",d=function(e){return(+e).toFixed(4)};function N(e,a){return a===0&&e>=0&&e<=4?4-e:e===0&&a<0&&a>=-4?4-a:a===-4&&(e===1||e===2)?8+e:e===2&&a===-3?11:-1}function T(e){var a=e.wu/2.4494898,t=Math.floor(e.ca-a)-1,s=Math.ceil(e.ca+a)+2-t,m=e.DM/2,h=[],l;for(l=0;l<s*m;l++)h.push(0);e.towers.forEach(function(o,f){var u=(o[1]+o[0])/2,i=(o[1]-o[0])/2,c=o[5]==null?f/e.towers.length:o[5];if(u%1)throw new Error("arch-25d "+e.id+": tower "+f+" is off the lattice (u and D must have the same parity)");for(var M=0;M<o[2];M++)for(var R=0;R<o[2];R++){var z=u+M,j=i+R,D=z-j-t,y=z+j,H=D*m+(y>>1),$=z-2,O=j-3;if(!(D<0||D>=s||y<0||y>=e.DM)){if(h[H]||N($,O)>=0||e.rr&&O===0&&$>4||e.rl&&$===0&&O>0)throw new Error("arch-25d "+e.id+": tower "+f+" collides");h[H]=Math.round(o[3]*3)|y-o[1]<<8|Math.round(c*31)<<11|(o[4]?1:0)<<16}}});var p=[],v=[],C=e.hb3/3,_=[];for(l=0;l<s;l++)p.push(0),v.push(0),_.push(99);function x(o,f,u){var i=o-f-t,c=o+f;i<0||i>=s||c<0||c>=e.DM||(p[i]=Math.max(p[i],u),v[i]=Math.max(v[i],c+2),_[i]=Math.min(_[i],c))}for(var r=-30;r<40;r++)for(var n=-30;n<40;n++){var b=N(r-2,n-3),w;b>=0?x(r,n,C-(e.even&&b<8?2*Math.floor(b/2):b)/3-(r+n)+.4):e.rr&&n===3&&r>6?(w=r-6,x(r,n,C-e.rr*w/3-(r+n))):e.rl&&r===2&&n>3&&(w=n-3,x(r,n,C-4/3-e.rl*w/3-(r+n)))}e.towers.forEach(function(o){for(var f=(o[1]+o[0])/2,u=(o[1]-o[0])/2,i=0;i<o[2];i++)for(var c=0;c<o[2];c++)x(f+i,u+c,o[3]-(i+c))});var q={};for(l=0;l<h.length;l+=4)q["u_tt["+l/4+"]"]=[h[l],h[l+1]||0,h[l+2]||0,h[l+3]||0];for(l=0;l<s;l++)q["u_cb["+l+"]"]=[p[l],v[l],_[l],0];return{U0:t,NU:s,ND:m,NT:Math.ceil(h.length/4),un:q}}function U(e,a){var t=!!e.screens,s=t?"mix(g_acc, u_accent, g_brk)":"u_accent",m=t?"g_acc":"u_accent";return`
 uniform sampler2D u_logo;
 uniform vec2 u_logoSize;
 const float CX = 1.2247449, FX = 1.5811388, KE = 1.5491933, KH = 0.7745967;   // screen x per unit of (x - z); a cell edge; true screen distance per unit on an end / up a wall
@@ -113,12 +113,15 @@ float trail(float tau, float k, float fade) {
 float E(float d) { return 1.0 - smoothstep(0.30 / g_S, 1.20 / g_S, d); }      // half an ink line; d is the true distance on screen
 float ln(float d) { return 1.0 - smoothstep(0.35, 1.25, d * g_sc); }          // a flat hairline; d in design pixels
 float edgeX(vec2 uv) { return smoothstep(0.0, 0.075, min(uv.x, 1.0 - uv.x)); }
-/* the plain MUON3D wordmark, flat on the picture plane: q is measured from its centre and w is its width, in design pixels */
+/* the plain MUON3D wordmark, flat on the picture plane: q is measured from its centre and w is its width, in design pixels.
+   The asset is a signed distance field of the Krona One outlines (alpha 0.5 on the edge, 16 texels each way), so the edge is
+   cut where the field crosses 0.5 and antialiased over one screen pixel: smooth like vector art at any size (Jack, 7 Dec) */
 float logoA(vec2 q, float w) {
   if (u_logoSize.x < 4.0) return 0.0;
   vec2 lu = vec2(q.x / w, q.y * u_logoSize.x / (w * u_logoSize.y)) + 0.5;
-  if (lu.x < 0.0 || lu.x > 1.0 || lu.y < 0.0 || lu.y > 1.0) return 0.0;
-  return smoothstep(0.2, 0.8, textureLod(u_logo, lu, max(0.0, log2(u_logoSize.x / (w * g_sc * u_px)) - 0.5)).a);
+  float d = texture(u_logo, clamp(lu, 0.0, 1.0)).a - 0.5;          // outside the box the clamped edge texels read as far outside
+  float aw = 0.7 * fwidth(d) + 1e-5;
+  return smoothstep(-aw, aw, d);
 }
 
 /* pp is in design pixels of the 540-wide panel */
@@ -225,11 +228,12 @@ ${e.even?`        float ev2 = mod(k, 2.0) < 0.5 ? 1.0 : 0.0, tl = max(abs(f.x - 
         float bx = abs(b - 0.5) * FX, arch = wq < 0.85 ? bx - 0.27 : length(vec2(bx, wq - 0.85)) - 0.27;
         float win = (1.0 - smoothstep(-0.6 / g_S, 0.6 / g_S, arch)) * step(wy, 1.2) * inR * step(0.04, wy);
         float lit = smoothstep(0.0, 0.14, g_win * 1.04 - 1.0 + h21(cell * 3.1 + row * 7.0 + face + g_fl * 13.0)) * (0.84 + 0.16 * sin(u_time * 0.7 + h21(cell + row) * 40.0));   // the lights come up one by one, softly${t?`
-        if (g_brk > 0.0 && win > 0.0) {                                // error: most of the windows gutter, each to its own clock: one dies for a few seconds, comes back, stutters
+        if (g_brk > 0.0 && win > 0.0) {                                // error (Jack 2 Dec 23:55Z, 7 Dec x2): both halves follow one rule, so top and bottom flicker alike
           float wn = h21(cell * 5.3 + row * 3.0 + face * 9.0 + g_fl * 7.0), wm = hash12(vec2(wn * 91.7, 3.1));
-          float up = step(0.32, hash12(vec2(floor(u_time * (0.22 + 0.5 * wm) + wn * 13.0), wn * 77.0)));   // alive or dead for this spell (1.4 to 4.5 s)
-          float fk = hash12(vec2(floor(u_time * (5.0 + 9.0 * wm) + wn * 9.0), wn * 31.0));                  // the stutter while it is alive
-          lit = max(lit, g_brk * step(0.08, wn) * up * step(0.24, fk) * (0.30 + 0.70 * fk));
+          float P = 10.0 + 10.0 * wm, t = u_time + wn * 97.0, cyc = floor(t / P), tb = t - cyc * P;   // a quiet spell of 10 to 20 s, then a burst
+          float nb = 1.0 + floor(2.999 * hash12(vec2(cyc, wn * 53.0)));                               // of one, two or three flickers
+          float off = step(wn, 0.16) * (tb < nb * 0.45 ? step(fract(tb / 0.45), 0.4) : 0.0);          // each dark for 0.18 s of 0.45 s: at most 2.2 flashes a second (WCAG 2.3.1)
+          lit = mix(lit, step(wn, 0.48) * 0.85 * (1.0 - off), g_brk);  // about half the windows stay lit, and a third of those flicker; the rest are dark
         }`:""}
         tone = mix(tone, mix(0.46, 0.004, u_dark), win * 0.8);
         tint = ${s}; tintA = win * lit * mix(0.85, 0.95, u_dark); glowW = tintA;
@@ -366,34 +370,35 @@ float layer(float v) { return floor(v) + smoothstep(0.3, 0.7, fract(v)); }   // 
   g_acc = mix(u_accent, mix(u_bg, u_fg, 0.45), 0.9 * g_brk);       // and the colour drains out of everything
   g_fl = dp.y > mid ? 1.0 : 0.0;                                   // the lower half is the same city turned half a turn: it stands on the bottom edge
   col = shot((g_fl > 0.5 ? vec2(540.0, Hd) - dp : dp) + vec2(0.0, g_sh));
-  /* error: bits of the print fall from the fault as square pixels. Every particle is one or two "pixels" square on a grid of G whole device pixels
-     (about 5 design pixels), and it moves a whole grid square at a time, so its edges are always crisp: no soft edge, no round shape. Each
-     grid column near the fault carries up to three; a particle starts somewhere down the fault, falls slowly and dissolves in four hard steps,
-     gone before the wordmark. Thick along the fault, thin dust to either side */
+  /* error: bits of the print fall as square pixels. Every particle is one or two "pixels" square on a grid of G whole device pixels (about 5
+     design pixels), and it moves a whole grid square at a time, so its edges are always crisp: no soft edge, no round shape. Jack (2 Dec 23:55Z,
+     7 Dec, twice): fewer of them and less often, slower, spread evenly across the width (no clump at the fault) from varied heights, and each
+     one starts fading as soon as it appears, gone well before the wordmark */
   if (g_brk > 0.01) {
     float kq = u_res.x / 540.0, G = max(2.0, floor(5.0 * kq + 0.5)), gd = G / kq;
     vec2 D = vec2(gl_FragCoord.x, u_res.y - gl_FragCoord.y);
     if (g_fl > 0.5) D = u_res - D;
     vec2 gc = floor(D / G);
     float xc = 270.0 + (UF - CA) * S0 * CX;                         // the fault on the panel
-    float hy = D.y / kq;                                            // only the rows a particle can be in
-    if (abs((gc.x + 0.5) * gd - xc) < 120.0 && hy > 7.0 * S0 - g_sh - 2.0 * gd && hy < min(22.5 * S0 - g_sh, mid - 40.0) + 3.0 * gd) {
-      for (int n = 0; n < 6; n++) {
-        float c = gc.x - float(n / 3), j = float(n - 3 * (n / 3));
-        float dxc = ((c + 0.5) * gd - xc) / 36.0, hA = hash12(vec2(c, 17.0 + j * 5.0 + g_fl * 37.0));
-        if (hA > 0.14 + 0.78 * exp(-dxc * dxc)) continue;
+    float hy = D.y / kq, gx = (gc.x + 0.5) * gd;                    // only the rows a particle can be in
+    if (gx > 16.0 && gx < 524.0 && hy > 2.0 * S0 - g_sh - 2.0 * gd && hy < min(22.5 * S0 - g_sh, mid - 30.0) + 3.0 * gd) {
+      for (int n = 0; n < 4; n++) {
+        float c = gc.x - float(n / 2), j = float(n - 2 * (n / 2));
+        float hA = hash12(vec2(c, 17.0 + j * 5.0 + g_fl * 37.0));
+        if (hA > 0.13) continue;                                     // even across the width: no clump at the fault
         float hB = hash12(vec2(c, 61.0 + j * 9.0 + g_fl * 11.0));
-        float ph = u_time * (0.07 + 0.09 * hB) + hA * 31.0, cy = floor(ph), fall = ph - cy;
+        float ph = u_time * (0.035 + 0.045 * hB) + hA * 31.0, cy = floor(ph), fall = (ph - cy) / 0.6;   // slow, and gone for the last 40% of its cycle
+        if (fall > 1.0) continue;
         float hC = hash12(vec2(c + cy * 3.7, 5.0 + j)), hD = hash12(vec2(cy + j * 2.0, c * 1.3 + 9.0));
-        float yp = (7.0 + 7.5 * hC) * S0 - g_sh + fall * (3.0 + 5.0 * hD) * S0;
+        float y0 = (2.0 + 11.0 * hC) * S0 - g_sh, yp = y0 + fall * (3.0 + 5.0 * hD) * S0;
         float sz = hD > 0.72 ? 2.0 : 1.0, ry = gc.y - floor(yp / gd);
         if (gc.x - c >= sz || ry < 0.0 || ry >= sz) continue;
-        float en = smoothstep(0.0, 0.08, fall) * (1.0 - smoothstep(0.6, 1.0, fall)) * (1.0 - smoothstep(mid - 70.0, mid - 40.0, yp));
-        col = mix(col, mix(u_bg, u_fg, mix(0.30, 0.70, hC)), g_brk * floor(en * 4.0 + 0.5) * 0.25);
+        float en = smoothstep(0.0, 0.08, fall) * (1.0 - smoothstep(0.45, 1.0, fall)) * clamp(1.0 - (yp - y0) / max(0.6 * (mid - 40.0 - y0), 1.0), 0.0, 1.0);   // fades from the start, gone well before the wordmark
+        col = mix(col, mix(u_bg, u_fg, mix(0.30, 0.70, hC)), g_brk * floor(en * 6.0 + 0.5) / 6.0);
       }
     }
   }
   col = mix(u_bg, col, edgeX(uv) * smoothstep(-0.008, 0.05, min(uv.y, 1.0 - uv.y)));
   vec2 gq = (dp - vec2(270.0, mid)) / vec2(170.0, 58.0);
   col = mix(col, u_accent, 0.09 * g_lit * exp(-dot(gq, gq)) * edgeX(uv));      // done: a soft light in the gap where the two prints meet
-  col = mix(col, mix(ink, u_accent, g_lit), logoA(dp - vec2(270.0, mid), 284.0));`},k=typeof WeakMap=="function"?new WeakMap:null;function A(e){var a=e&&e.el,t=k&&a?k.get(a):null;return e&&e.step!==6&&(t=e.step),t==null&&(t=3),k&&a&&k.set(a,t),t}var H=T(g);H.un.u_from=A;function E(e){var a=!!e.even,t=a?[2,2,2,2]:[4,4,2,2],s=[0,4,8].concat(a?[10]:[]).length;return{stepsPerSide:t,piers:s,treads:a?8:12}}var F={id:g.id,name:g.name,idea:g.idea,by:B,origin:"new",kind:"gl",families:["signin"],textures:{u_logo:new URL("./assets/muon3d-logo.png",import.meta.url).href.split("/").pop()},uniforms:H.un,frag:U(g,H)},X={GEOMETRY:E(g),geometryOf:E};export{X as debug,F as default};
+  col = mix(col, mix(ink, u_accent, g_lit), logoA(dp - vec2(270.0, mid), 284.0));`},k=typeof WeakMap=="function"?new WeakMap:null;function A(e){var a=e&&e.el,t=k&&a?k.get(a):null;return e&&e.step!==6&&(t=e.step),t==null&&(t=3),k&&a&&k.set(a,t),t}var S=T(g);S.un.u_from=A;function E(e){var a=!!e.even,t=a?[2,2,2,2]:[4,4,2,2],s=[0,4,8].concat(a?[10]:[]).length;return{stepsPerSide:t,piers:s,treads:a?8:12}}var F={id:g.id,name:g.name,idea:g.idea,by:B,origin:"new",kind:"gl",families:["signin"],textures:{u_logo:new URL("./assets/muon3d-logo.png",import.meta.url).href.split("/").pop()},uniforms:S.un,frag:U(g,S)},X={GEOMETRY:E(g),geometryOf:E};export{X as debug,F as default};

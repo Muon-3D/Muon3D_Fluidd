@@ -10,7 +10,7 @@ test.use({ serviceWorkers: 'block' })
 const selector = (page: Page) => page.getByTestId('suite-selector')
 const chevron = (page: Page) => selector(page).locator('.suite__chevron')
 const menu = (page: Page) => page.getByTestId('suite-menu')
-const headerIds = ['header-brand', 'header-places', 'header-library', 'header-place-library']
+const headerIds = ['header-brand', 'header-library', 'header-place-library']
 
 async function visit (page: Page, path = '/') {
   await page.goto(path, { waitUntil: 'commit' })
@@ -95,7 +95,7 @@ test.describe('cloud printer header', () => {
     await selector(page).click()
     await page.getByTestId('suite-item-control').click()
     await expect(page).toHaveURL(/\/$/)
-    await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
+    await expect(page.getByTestId('find-printer-link')).toBeVisible()
   })
 
   test('the phone printer header keeps its controls visible and tappable', async ({ page, isMobile }) => {
@@ -233,13 +233,13 @@ test.describe('cloud', () => {
     await centred()
   })
 
-  test('2.1b click opens four products', async ({ page, isMobile }, info) => {
+  test('2.1b click opens five products', async ({ page, isMobile }, info) => {
     if (!isMobile) await page.waitForLoadState('networkidle')
     await selector(page).click()
     await expect(menu(page)).toBeVisible()
     const rows = menu(page).getByRole('menuitem')
     expect(await rows.evaluateAll(items => items.map(item => item.getAttribute('data-tid')))).toEqual(
-      ['control', 'slicer', 'library', 'app'].map(id => `suite-item-${id}`)
+      ['control', 'slicer', 'library', 'store', 'app'].map(id => `suite-item-${id}`)
     )
     await expect(rows.first()).toHaveAttribute('aria-current', 'page')
     await expect(rows.first()).toBeFocused()
@@ -253,7 +253,7 @@ test.describe('cloud', () => {
       await document.fonts.ready
       return elements.map(el => ({ text: el.textContent, scroll: el.scrollWidth, client: el.clientWidth }))
     })
-    expect(copy).toHaveLength(8)
+    expect(copy).toHaveLength(10)
     for (const { text, scroll, client } of copy) {
       expect(scroll, `Menu text fits: ${text}`).toBeLessThanOrEqual(client + 1)
     }
@@ -284,15 +284,18 @@ test.describe('cloud', () => {
     await expect(menu(page)).toBeHidden()
   })
 
-  test('2.1b Slicer stays in this tab', async ({ page, context }) => {
+  test('2.1b Slicer opens a new tab', async ({ page, context }) => {
+    await context.route('https://slicer.muon3d.com/**', route => route.fulfill({ contentType: 'text/html', body: '' }))
+    const current = page.url()
     await selector(page).click()
+    const popup = page.waitForEvent('popup')
     await page.getByTestId('suite-item-slicer').click()
-    await expect(page).toHaveURL(/\/slice$/)
-    await expect(page.getByTestId('slice-view').locator('iframe[title="Muon3D Slicer"]')).toBeVisible()
-    expect(context.pages()).toHaveLength(1)
+    await expect(await popup).toHaveURL(/^https:\/\/slicer\.muon3d\.com\/?$/)
+    await expect(page).toHaveURL(current)
+    await expect(menu(page)).toBeHidden()
   })
 
-  test('2.1b keyboard', async ({ page }) => {
+  test('2.1b keyboard', async ({ page, isMobile }) => {
     await selector(page).focus()
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('suite-item-control')).toBeFocused()
@@ -312,7 +315,7 @@ test.describe('cloud', () => {
     await expect(page.getByTestId('suite-item-slicer')).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(menu(page)).toBeHidden()
-    await expect(page.getByTestId('command-bar-open')).toBeFocused()
+    await expect(page.getByTestId(isMobile ? 'command-bar-open' : 'header-place-printers')).toBeFocused()
   })
 
   test('R-043 no Library in the bar', async ({ page }) => {
@@ -343,19 +346,22 @@ test.describe('cloud', () => {
       await page.getByTestId('command-bar-open').click()
       await expect(page.getByTestId('command-bar')).toBeVisible()
     }
-    await expect(page.getByTestId('header-places')).toHaveCount(0)
+    await expect(page.getByTestId('header-places')).toHaveCount(isMobile ? 0 : 1)
   })
 })
 
-test('2.1b Slicer stays in this tab from a printer page', async ({ page, context }) => {
-  await serveSlicer(page)
-  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
-  await visit(page, `${PRINTER}/jobs`)
-  await selector(page).click()
-  await page.getByTestId('suite-item-slicer').click()
-  await expect(page).toHaveURL(new RegExp(`${PRINTER}/slice$`))
-  expect(context.pages()).toHaveLength(1)
-})
+test('2.1b Slicer opens a new tab from a printer page', async ({ page, context }) => {
+    await context.route('https://slicer.muon3d.com/**', route => route.fulfill({ contentType: 'text/html', body: '' }))
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await visit(page, `${PRINTER}/jobs`)
+    const current = page.url()
+    await selector(page).click()
+    const popup = page.waitForEvent('popup')
+    await page.getByTestId('suite-item-slicer').click()
+    await expect(await popup).toHaveURL(/^https:\/\/slicer\.muon3d\.com\/?$/)
+    await expect(page).toHaveURL(current)
+    await expect(menu(page)).toBeHidden()
+  })
 
 test.describe('signed in', () => {
   test.use({ signedIn: true })
@@ -364,7 +370,7 @@ test.describe('signed in', () => {
     test(`the cloud home shows the full lock-up at ${width} px`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 })
       await visit(page)
-      await expect(page.getByRole('heading', { name: 'All printers', exact: true })).toBeVisible()
+      await expect(page.getByTestId('find-printer-link')).toBeVisible()
       await expect(page.getByTestId('account')).toBeVisible()
       const suite = selector(page)
       await expect(suite.locator('.suite__mark')).toBeVisible()

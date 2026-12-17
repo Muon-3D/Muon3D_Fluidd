@@ -4,6 +4,29 @@
     data-tid="account-menu-sections"
   >
     <account-menu-theme />
+    <div
+      class="ams__row ams__row--quiet"
+      data-tid="menu-units"
+    >
+      <frame-icon
+        name="thermometer"
+        small
+      />
+      <span class="ams__label">Units</span>
+      <span class="ams__value">{{ unitsLabel }}</span>
+    </div>
+    <div
+      class="ams__row ams__row--quiet"
+      data-tid="menu-language"
+    >
+      <frame-icon
+        name="monitor"
+        small
+      />
+      <span class="ams__label">Language</span>
+      <span class="ams__value">{{ language }}</span>
+    </div>
+
     <div class="acct-menu__rule" />
     <span class="acct-menu__caps">Printers</span>
     <button
@@ -22,7 +45,20 @@
         :aria-label="`${waiting} waiting`"
       >{{ waiting }}</span>
     </button>
+    <span
+      v-if="!remoteAccess"
+      class="ams__row ams__row--quiet"
+      data-tid="menu-remote"
+    >
+      <frame-icon
+        name="cloud"
+        small
+      />
+      <span class="ams__label">Remote access</span>
+      <span class="ams__value">Per printer</span>
+    </span>
     <account-menu-remote-access
+      v-else
       :access="remoteAccess"
       :to="remoteTo"
       @close="$emit('close')"
@@ -43,6 +79,24 @@
         name="library"
         small
       />Library<frame-icon
+        name="external"
+        small
+        class="acct-menu__out"
+      />
+    </a>
+    <a
+      :href="slicerUrl"
+      target="_blank"
+      rel="noopener"
+      class="acct-menu__item"
+      role="menuitem"
+      data-tid="menu-slicer"
+      @click="$emit('close')"
+    >
+      <frame-icon
+        name="slice"
+        small
+      />Slicer<span class="ams__value">On each printer</span><frame-icon
         name="external"
         small
         class="acct-menu__out"
@@ -108,6 +162,25 @@
       type="button"
       class="acct-menu__item"
       role="menuitem"
+      :aria-expanded="news"
+      data-tid="menu-whatsnew"
+      @click="news = !news"
+    >
+      <frame-icon
+        name="bolt"
+        small
+      />What's new
+    </button>
+    <p
+      v-if="news"
+      class="acct-menu__note"
+    >
+      Printing timers now appear on printer cards. Save nearby printers from their pictures and switch apps from the Control menu.
+    </p>
+    <button
+      type="button"
+      class="acct-menu__item"
+      role="menuitem"
       data-tid="account-keys"
       @click="$emit('keys')"
     >
@@ -123,7 +196,8 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { Location } from 'vue-router'
 import { Globals } from '@/globals'
-import { LIBRARY_URL, MUON_APP_URL, appLinkFor } from '@/services/suite/products'
+import { SLICER_URL, LIBRARY_URL, MUON_APP_URL, appLinkFor } from '@/services/suite/products'
+import { UNITS_LABEL, languageLabel } from '@/services/account/menu-model'
 import AccountMenuRemoteAccess, { type RemoteAccess } from './AccountMenuRemoteAccess.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 
@@ -141,11 +215,18 @@ export default class AccountMenuSections extends Vue {
 
   qr = false
   qrStyle: Record<string, string> = {}
+  unitsLabel = UNITS_LABEL
+  news = false
+  slicerUrl = SLICER_URL
   libraryUrl = LIBRARY_URL
   helpUrl = Globals.DOCS_ROOT
 
   get appUrl (): string {
     return typeof navigator === 'undefined' ? MUON_APP_URL : appLinkFor(navigator.userAgent)
+  }
+
+  get language (): string {
+    return languageLabel(this.$store.state.config?.uiSettings?.general?.locale)
   }
 
   /** Share printers: the menu closes and the page opens the sheet (the account-needed sheet signed out, the share sheet signed in). */

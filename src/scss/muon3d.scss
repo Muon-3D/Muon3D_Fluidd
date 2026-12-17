@@ -362,6 +362,11 @@ body {
   }
 }
 
+html:not([data-m3d-style='glass']) .v-dialog:not(.v-dialog--fullscreen) {
+  transition: opacity var(--m3d-motion-slow) var(--m3d-ease-standard),
+    transform var(--m3d-motion-slow) var(--m3d-ease-standard);
+}
+
 .v-dialog {
   border-radius: var(--m3d-radius-md) !important;
   box-shadow: var(--m3d-shadow-float) !important;

@@ -75,7 +75,7 @@ test.describe('signed out, over Bluetooth', () => {
     await useNearbyPrinters(page, OPEN_PRINTER, { advertise: true })
     await page.goto('/')
     await ready(page)
-    await page.getByRole('button', { name: 'Look nearby' }).click()
+    await page.getByRole('button', { name: 'Use Bluetooth (Nearby)' }).click()
     await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
     await setPairingGate(page, true)
     await page.getByRole('button', { name: 'Pair over Bluetooth', exact: true }).click()
