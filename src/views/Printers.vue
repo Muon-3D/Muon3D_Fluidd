@@ -80,9 +80,24 @@
       @find-printer="openFind"
     >
       <template #results>
+        <div
+          v-if="lockedFound.length"
+          class="printers__grid printers__grid--card"
+          data-tid="welcome-locked"
+        >
+          <locked-printer-card
+            v-for="tile in lockedFound"
+            :key="tile.key"
+            :name="tile.name"
+            :printer-key="tile.key"
+            :asked="requests[tile.entry.endpointId ?? ''] === 'asked'"
+            :busy="requests[tile.entry.endpointId ?? ''] === 'sending'"
+            @ask="requestPermission(tile)"
+          />
+        </div>
         <found-list
-          v-if="page.found.length"
-          :tiles="page.found"
+          v-if="addableFound.length"
+          :tiles="addableFound"
           :actions-for="foundActionsFor"
           :busy-key="openingKey"
           :steps-for="connectSteps"
@@ -457,6 +472,7 @@ function readView (): View {
     PrintersWelcome,
     NearbyEmptyHint,
     FoundList,
+    LockedPrinterCard: () => import('@/components/share/LockedPrinterCard.vue'),
     ScanResults,
     PrinterRouteProblem,
     AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
@@ -866,6 +882,15 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin) {
       this.$delete(requests, id)
       if (requests === this.requests) this.notice = 'Could not ask for permission. Try again.'
     }
+  }
+
+  /** First run: a printer locked by its owner is still listed, with a request button (never an Add). */
+  get lockedFound (): PrinterTile[] {
+    return this.page.found.filter(tile => tile.entry.beside?.access === 'locked')
+  }
+
+  get addableFound (): PrinterTile[] {
+    return this.page.found.filter(tile => tile.entry.beside?.access !== 'locked')
   }
 
   get foundCards (): PrinterTile[] {
