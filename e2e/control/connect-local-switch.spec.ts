@@ -9,6 +9,8 @@ import { PRESETS, usePrinter } from './printer'
 
 test.use({ serviceWorkers: 'block' })
 
+// FrameIcon's `bluetooth` shape (src/components/ui/FrameIcon.vue).
+const FRAME_BLUETOOTH = 'm7 7 10 10-5 5V2l5 5L7 17'
 const A = `http://localhost:${MOCK_PORT}`
 const B = `http://127.0.0.1:${MOCK_PORT}`
 const SECOND = { id: '8f21abcd'.repeat(8), name: 'Sloe 8f21' }
@@ -169,7 +171,8 @@ test('the primary Bluetooth button uses the Bluetooth icon and opens a BLE sessi
   await reachOnLan(page)
   const primary = page.getByTestId('connect-bluetooth')
   await expect(primary).toBeVisible()
-  await expect(primary.locator('svg path')).toHaveAttribute('d', mdiBluetooth)
+  // The page header draws the frame's own Bluetooth glyph (FrameIcon); the nearby tile still uses the mdi one.
+  await expect(primary.locator('svg.frame-icon path')).toHaveAttribute('d', FRAME_BLUETOOTH)
   await primary.click()
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, carrying: true, mode: 'ble' })
   await expect(page).toHaveURL(/\/boxwood-367a$/)

@@ -91,7 +91,7 @@ describe('Account › Library and storage', () => {
     const labels = wrapper.findAll('[data-tid="library-settings-on"] [role="switch"]').wrappers.map(s => s.attributes('aria-label'))
     expect(labels).toEqual(['Save every slice', 'Ask after slicing something new', 'Offer to save it when you print'])
     const profile = wrapper.find('[data-tid="library-profile-link"]')
-    expect(profile.attributes('data-to')).toMatch(/\/account\/profile$/)
+    expect(profile.attributes('data-to')).toBe('/settings/community')
     expect(profile.text()).toContain('on Library are set in Profile.')
     wrapper.destroy()
   })

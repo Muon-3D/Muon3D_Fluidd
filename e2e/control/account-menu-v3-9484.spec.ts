@@ -173,7 +173,7 @@ test.describe('2.9 the avatar menu, signed in', () => {
   })
 
   async function openMenu (page: Page) {
-    await visit(page, '/account')
+    await visit(page, '/settings/appearance')
     await visible(page, 'account').click()
     await expect(page.getByTestId('account-card').first()).toBeVisible()
   }
@@ -192,6 +192,16 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(menu.getByTestId('account-sign-out')).toHaveText(/^\s*Sign out\s*$/)
     await expect(menu.getByTestId('account-forget-device')).toContainText('Sign out and forget this device')
     await expect(page.getByTestId('account-library')).toHaveCount(0)
+  })
+
+  test('loads and updates the signed-in theme without changing the guest preference', async ({ page, account }) => {
+    account.uiPreferences = { mode: 'light', color: '#80d6d1' }
+    await page.addInitScript(() => localStorage.setItem('muon3d.appearance', JSON.stringify({ mode: 'dark' })))
+    await openMenu(page)
+    await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
+    await page.getByTestId('menu-theme-auto').click()
+    await expect.poll(() => account.uiPreferences?.mode).toBe('auto')
+    expect(await page.evaluate(() => localStorage.getItem('muon3d.appearance'))).toBe('{"mode":"dark"}')
   })
 
   test('Manage your MUON3D account opens a new tab and closes the menu', async ({ page }) => {
@@ -248,7 +258,7 @@ test.describe('the account menu on a printer\'s own page', () => {
   test.use({ signedIn: true })
 
   test('the Theme pill is there: Light keeps the menu open, ticked, and the page goes light', async ({ page }) => {
-    await visit(page, '/account')
+    await visit(page, '/settings/appearance')
     await visible(page, 'account').click()
     const pill = page.getByTestId('menu-theme')
     await expect(pill).toBeVisible()

@@ -22,7 +22,7 @@ describe('the pure redirect targets', () => {
     expect(accountsSectionRedirectUrl()).toBe('https://accounts.muon3d.com/account')
     expect(accountsSectionRedirectUrl('nonsense')).toBe('https://accounts.muon3d.com/account')
     expect(accountsSectionRedirectUrl('constructor')).toBe('https://accounts.muon3d.com/account')
-    expect(accountsSectionRedirectUrl('tokens')).toBe('https://accounts.muon3d.com/account')
+    expect(accountsSectionRedirectUrl('tokens')).toBe('https://accounts.muon3d.com/account/tokens')
   })
 
   it('puts the token in the fragment, never the query', () => {
@@ -61,7 +61,7 @@ describe('the routes redirect on control.muon3d.com', () => {
     ['/account/printers', 'https://accounts.muon3d.com/account/printers'],
     ['/account/privacy', 'https://accounts.muon3d.com/account/privacy'],
     ['/account/notifications', 'https://accounts.muon3d.com/account/notifications'],
-    ['/account/tokens', 'stays'],
+    ['/account/tokens', 'https://accounts.muon3d.com/account/tokens'],
     ['/account/library', 'stays'],
     ['/account/plan', 'stays'],
     ['/account/appearance', 'stays']
@@ -70,7 +70,7 @@ describe('the routes redirect on control.muon3d.com', () => {
     guardOf(path)(router.resolve(path).route, {}, next)
     if (target === 'stays') {
       expect(window.location.replace).not.toHaveBeenCalled()
-      expect(next).toHaveBeenCalledWith()
+      expect(next).toHaveBeenCalledWith(expect.objectContaining({ path: path.replace('/account/', '/settings/') }))
     } else {
       expect(window.location.replace).toHaveBeenCalledWith(target)
       expect(next).toHaveBeenCalledWith(false)
@@ -110,7 +110,7 @@ describe('the routes redirect on control.muon3d.com', () => {
 })
 
 describe('a printer\'s own Control is unchanged', () => {
-  it.each(['/sign-in', '/account/security', '/account/verify-email?token=T', '/admin'])('%s opens its own page', (path) => {
+  it.each(['/sign-in', '/account/verify-email?token=T', '/admin'])('%s opens its own page', (path) => {
     const next = vi.fn()
     guardOf(path)(router.resolve(path).route, {}, next)
     expect(next).toHaveBeenCalledWith()
@@ -161,7 +161,6 @@ describe('the accounts sign-in off-switch on control.muon3d.com', () => {
 
   it.each([
     ['/sign-in', 'Sign in'],
-    ['/account/security', 'Account (no printer)'],
     ['/admin', 'Admin']
   ])('%s opens its own page', async (path, name) => {
     const next = vi.fn()

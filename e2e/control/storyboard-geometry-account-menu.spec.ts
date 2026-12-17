@@ -63,7 +63,7 @@ async function openSignedOut (page: Page) {
 }
 
 async function openSignedIn (page: Page) {
-  await visit(page, '/account')
+  await visit(page, '/settings/appearance')
   await visible(page, 'account').click()
   await expect(page.getByTestId('account-card').first()).toBeVisible()
 }
@@ -303,7 +303,7 @@ test.describe('2.9 the Muon3D staff group', () => {
       expect(new URL(tab.url()).host).toBe('fleet.muon3d.com')
       await tab.close()
       await expect(menu).toBeHidden()
-      expect(new URL(page.url()).pathname, 'this tab stays where it was').toBe('/account')
+      expect(new URL(page.url()).pathname, 'this tab stays where it was').toBe('/settings/appearance')
     })
   }
 

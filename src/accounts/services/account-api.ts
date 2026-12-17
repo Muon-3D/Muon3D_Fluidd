@@ -16,7 +16,10 @@ export interface AccountDeletion {
   delete_after: number
 }
 
+export interface ProfileImages { picture?: string, banner?: string }
+
 export interface AccountProfile {
+  images?: ProfileImages
   id: string
   email: string
   name: string
@@ -191,6 +194,43 @@ export interface AccountConfig {
   passkey_rp_id?: string
 }
 
+/** A personal access token as the console lists it (no secret, ever). */
+export interface AccountToken {
+  id: string
+  name: string
+  prefix: string
+  last4?: string | null
+  scope?: 'everything' | 'apps' | 'permissions' | string | null
+  apps?: string[] | 'all' | null
+  permissions?: string[] | null
+  expires_at: number | null
+  created_at: number
+  last_used_at: number | null
+  last_used_client?: string | null
+  last_used_place?: string | null
+  grace_until?: number | null
+  status: 'active' | 'expired' | 'revoked' | string
+}
+
+/** The make call's answer: the token and its secret. The secret is in this answer and nowhere else. */
+export interface CreatedAccountToken extends AccountToken {
+  token: string
+}
+
+export interface CreateAccountTokenBody {
+  name: string
+  expires_in_days: number
+  apps: string[]
+  permissions: string[]
+  /** Only these printers. Left out: every printer (read-only tokens), or the printers owned now (a token that writes). */
+  printer_ids?: string[]
+}
+
+export interface AccountTokenList {
+  tokens: AccountToken[]
+  limit: number | null
+}
+
 export interface ReauthBody {
   password?: string
   code?: string
@@ -211,7 +251,7 @@ export function isUnauthorized (error: unknown): boolean {
 /** Goes to sign-in, unless this tab was just sent there (KAN-9877: never a loop). True when it went. */
 export function redirectToSignIn (go: (url: string) => void = url => window.location.assign(url)): boolean {
   if (!mayTripToSignIn()) return false
-  const ret = `${window.location.pathname}${window.location.search}`
+  const ret = `${window.location.pathname}${window.location.search}${window.location.hash}`
   // Sign-in hands off to `/authorize`, which comes back to `/auth/callback` with a code for this tab's PKCE state.
   import('./oauth').then(m => m.beginAuthorize(ret, false)).then(
     url => go(`/signin?client=accounts&return=${encodeURIComponent(url.slice(window.location.origin.length))}`),
@@ -225,12 +265,12 @@ export function redirectToSignIn (go: (url: string) => void = url => window.loca
  * `/v1/printers/:id/access` (the console refuses a client token there), not `/v1/handoff`, not `/v1/client-events`
  * (anonymous): those go with the cookie only.
  */
-const BEARER = /^\/v1\/(?:me|config|auth\/sign-out|printers(?!\/[^/?]+\/access(?:[?#]|$)))(?:[/?#]|$)/
+const BEARER = /^\/v1\/(?:me|tokens|config|auth\/sign-out|printers(?!\/[^/?]+\/access(?:[?#]|$)))(?:[/?#]|$)/
 
-function req<T> (method: string, path: string, body?: unknown): Promise<T> {
-  if (!BEARER.test(path)) return apiFetch<T>(path, { method, body })
+function req<T> (method: string, path: string, body?: unknown, responseType?: 'zip'): Promise<T> {
+  if (!BEARER.test(path)) return apiFetch<T>(path, { method, body, responseType })
   // The OAuth code loads on the first authenticated call, not with the first paint.
-  return import('./oauth').then(m => m.withAccountToken(bearer => apiFetch<T>(path, { method, body, bearer })))
+  return import('./oauth').then(m => m.withAccountToken(bearer => apiFetch<T>(path, { method, body, bearer, responseType })))
 }
 
 async function optionalReq<T> (method: string, path: string): Promise<T | null> {
@@ -245,6 +285,7 @@ async function optionalReq<T> (method: string, path: string): Promise<T | null> 
 export function normalizeMe (raw: AccountMe): AccountMe {
   const account: AccountProfile = {
     ...raw.account,
+    images: {},
     name: raw.account?.name || raw.account?.display_name || '',
     email_verified: raw.email_verified ?? raw.account?.email_verified ?? true
   }
@@ -268,6 +309,9 @@ export function normalizeMe (raw: AccountMe): AccountMe {
 export const accountsApi = {
   config: () => optionalReq<AccountConfig>('GET', '/v1/config'),
   me: async () => normalizeMe(await req<AccountMe>('GET', '/v1/me')),
+  images: () => req<ProfileImages>('GET', '/v1/me/ui-preferences'),
+  updateImage: (kind: 'picture' | 'banner', url: string | null) =>
+    req<ProfileImages>('PATCH', '/v1/me/ui-preferences', { [kind]: url }),
   rename: (name: string) => req<{ account: AccountProfile }>('PATCH', '/v1/me', { name }),
   resendVerification: () => req<{ ok: boolean, already_verified?: boolean }>('POST', '/v1/me/email/verification'),
 
@@ -329,6 +373,18 @@ export const accountsApi = {
   endSession: (id: string) => req<{ ok: boolean }>('DELETE', `/v1/me/sessions/${encodeURIComponent(id)}`),
   endOtherSessions: () => req<{ ok: boolean, ended?: number }>('DELETE', '/v1/me/sessions?scope=others'),
 
+  tokens: async (): Promise<AccountTokenList> => {
+    const res = await req<{ tokens: AccountToken[], limit?: number }>('GET', '/v1/tokens')
+    return { tokens: res.tokens ?? [], limit: res.limit ?? null }
+  },
+  /** The second factor travels inside `reauth`, not beside the body (the console's make route). */
+  createToken: (body: CreateAccountTokenBody, reauth: ReauthBody = {}) =>
+    req<CreatedAccountToken>('POST', '/v1/tokens', Object.keys(reauth).length ? { ...body, reauth } : body),
+  /** A new secret for the same token; the old one keeps working for `graceHours` (0 to 168). The answer carries the new secret once. */
+  rotateToken: (id: string, graceHours: number, reauth: ReauthBody = {}) =>
+    req<CreatedAccountToken>('POST', `/v1/tokens/${encodeURIComponent(id)}/rotate`, Object.keys(reauth).length ? { grace_hours: graceHours, reauth } : { grace_hours: graceHours }),
+  revokeToken: (id: string) => req<{ id: string, revoked: boolean }>('DELETE', `/v1/tokens/${encodeURIComponent(id)}`),
+
   connectedApps: async () => (await req<{ apps: AccountConnectedApp[] }>('GET', '/v1/me/connected-apps')).apps ?? [],
   disconnectApp: (clientId: string) =>
     req<{ ok: boolean, client_id: string, sessions_ended: number }>('DELETE', `/v1/me/connected-apps/${encodeURIComponent(clientId)}`),
@@ -348,7 +404,8 @@ export const accountsApi = {
     if (!raw) return null
     return Array.isArray(raw) ? raw : (raw.exports ?? [])
   },
-  requestExport: (reauth: ReauthBody = {}) => req<AccountExportItem>('POST', '/v1/me/exports', reauth),
+  downloadExport: (id: string, body: ReauthBody) => req<Blob>('POST', `/v1/me/exports/${encodeURIComponent(id)}/download`, body, 'zip'),
+  requestExport: async (reauth: ReauthBody = {}) => (await req<{ export: AccountExportItem }>('POST', '/v1/me/exports', reauth)).export,
   deleteAccount: (reauth: ReauthBody = {}) => req<{ ok: boolean, delete_after?: number }>('DELETE', '/v1/me', reauth),
   cancelDeletion: () => req<{ ok: boolean }>('POST', '/v1/me/deletion/cancel')
 }

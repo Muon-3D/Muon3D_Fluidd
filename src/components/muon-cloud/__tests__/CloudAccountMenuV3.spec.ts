@@ -4,7 +4,7 @@ import VueRouter from 'vue-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CloudAccountMenu from '../CloudAccountMenu.vue'
 import AccountMenuSections from '../AccountMenuSections.vue'
-import { INERT_ROWS_HIDDEN, THEME_CHOICES, UNITS_LABEL, languageLabel } from '@/services/account/menu-model'
+import { THEME_CHOICES } from '@/services/account/menu-model'
 import { LIBRARY_URL } from '@/services/suite/products'
 
 const cloud = vi.hoisted(() => ({ state: null as any }))
@@ -183,7 +183,6 @@ describe('signed in menu (frame 2.9)', () => {
 describe('rows with no backend yet are hidden (KAN-9519)', () => {
   const HIDDEN = ['menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']
   it('renders none of them, signed out or in, and no empty section', () => {
-    expect(INERT_ROWS_HIDDEN).toBe(true)
     for (const signedOut of [true, false]) {
       if (!signedOut) signIn(null)
       const w = open()
@@ -235,11 +234,6 @@ describe('the Theme pill', () => {
 })
 
 describe('menu model', () => {
-  it('states Units and Language', () => {
-    expect(UNITS_LABEL).toBe('°C · mm')
-    expect(languageLabel('en')).toBe('English')
-    expect(languageLabel('default')).toBe('Same as this device')
-  })
   it('keeps the sections component importable on its own', () => {
     expect(AccountMenuSections).toBeTruthy()
   })

@@ -91,7 +91,7 @@ test.describe('the theme is the account\'s, the layout the printer\'s (KAN-6106)
     await serveConsoleHere(page, account, new URL(baseURL!).origin)
   })
 
-  test('Account settings has Appearance, and a choice made there is kept after a reload', async ({ page, open }) => {
+  test('Account settings has Appearance, and a choice made there is kept after a reload', async ({ page, open, account }) => {
     await usePrinter(page, PRESETS.idleHomed())
     await open('/account/appearance')
     const appearance = page.getByTestId('account-appearance')
@@ -101,7 +101,7 @@ test.describe('the theme is the account\'s, the layout the printer\'s (KAN-6106)
     await appearance.getByRole('radio', { name: 'Blue' }).click()
     await appearance.getByTestId('setting-theme-mode').getByRole('radio', { name: 'Light' }).click()
     await expect(app(page)).toHaveClass(/theme--light/)
-    await expect.poll(() => storedJson(page)).toEqual({ color: '#7aa7ff', mode: 'light' })
+    await expect.poll(() => account.uiPreferences).toEqual({ color: '#7aa7ff', mode: 'light' })
 
     await page.reload()
     await ready(page)
@@ -130,6 +130,11 @@ test.describe('the theme is the account\'s, the layout the printer\'s (KAN-6106)
     await expect(page).toHaveURL(/\/control\?edit=1/)
     await expect(page.getByTestId('edit-status')).toContainText('Editing the Control layout.')
   })
+
+})
+
+test.describe('Guest appearance', () => {
+  test.use({ signedIn: false })
 
   test('a theme a printer saved before the move is kept: shown, and handed to this browser', async ({ page, open }) => {
     await savedSettings(page, { theme: { color: '#7aa7ff', isDark: false, mode: 'light', logo: { src: 'logo_fluidd.svg' }, backgroundLogo: false, style: 'glass' } })
@@ -175,7 +180,7 @@ test.describe('the Bluetooth icon (KAN-6104)', () => {
       }
       let backdrop = stack.length && stack[stack.length - 1][3] === 1 ? stack.pop()! : [255, 255, 255, 1]
       for (const layer of stack.reverse()) backdrop = over(layer, backdrop)
-      const glyph = button.querySelector('.v-icon')!
+      const glyph = button.querySelector('svg.frame-icon')!
       const fill = lum(over(parse(getComputedStyle(button).backgroundColor), backdrop))
       const ink = lum(parse(getComputedStyle(glyph).color))
       return { glyphLighter: ink > fill, ratio: (Math.max(fill, ink) + 0.05) / (Math.min(fill, ink) + 0.05) }

@@ -88,10 +88,3 @@ export const loadConfig = () => read('config', () => accountApi.config())
 export function loadOverview (): Promise<void> {
   return Promise.allSettled([loadMe(), loadSessions(), loadEvents(), loadApprovals()]).then(() => undefined)
 }
-
-/** The name, changed: the console's answer, and the header's copy of it. */
-export async function renameAccount (name: string): Promise<void> {
-  const { account } = await accountApi.rename(name)
-  if (accountState.me) accountState.me.account = { ...accountState.me.account, ...account }
-  if (cloudState.account) cloudState.account = { ...cloudState.account, name: account.name }
-}
