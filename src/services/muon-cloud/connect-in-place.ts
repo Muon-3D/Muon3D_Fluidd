@@ -165,7 +165,7 @@ export async function probeSecureApi (name: string): Promise<'reached' | 'blocke
  * Connects Control to the printer over its secure name, in place. Call it straight from the click: the browser's
  * local-network question belongs to that gesture, and the probe is the first thing this does.
  */
-export async function connectInPlace (o: { temporary?: boolean, name: string, label: string, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean }): Promise<InPlaceResult> {
+export async function connectInPlace (o: { name: string, label: string, temporary?: boolean, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean }): Promise<InPlaceResult> {
   const instance = secureInstance(o.name, o.label, o.endpointId ?? o.printerId)
   if (!instance) return { ok: false, why: 'bad-name' }
   if (o.temporary) instance.temporary = true
@@ -173,6 +173,7 @@ export async function connectInPlace (o: { temporary?: boolean, name: string, la
   if (reach !== 'reached') return { ok: false, why: reach }
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
+  if (o.temporary) instance.temporary = true
   if (!(await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null))) return { ok: false, why: 'failed' }
   // The secure name works again: a reload goes to it, not to the address used while it did not.
   if (!o.temporary) {

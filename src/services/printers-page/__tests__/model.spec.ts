@@ -631,3 +631,16 @@ describe('"On this network" is not Connecting (KAN-9445)', () => {
     expect(page.found.map(t => t.state)).toEqual(['ready'])
   })
 })
+
+it('counts a grouped offline printer once and preserves its last successful LAN contact', () => {
+  const printer = cloudEntry('p', 'Pine', { health: 'offline', endpointId: 'p' })
+  const page = printersPage(sources({
+    directory: { cloud: [printer], local: [], found: [] },
+    groups: [{ id: 'g', name: 'Studio', printers: ['p'] }],
+    status: { p: { reachable: false, error: 'offline', updatedAt: 99, lastContactAt: 10 } },
+    lastContact: { p: 20 }
+  }))
+  expect(page.counts.offline).toBe(1)
+  expect(page.offline).toHaveLength(0)
+  expect(page.groups[0].tiles[0].lastContactAt).toBe(20)
+})

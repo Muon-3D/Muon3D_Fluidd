@@ -10,7 +10,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { OPEN_PRINTER, setPairingGate, useNearbyPrinters } from '../fakes/blePair'
 
-const alder = (page: Page) => page.getByTestId('found-list').locator('.row').filter({ hasText: 'Alder' }).first()
+const alder = (page: Page) => page.getByTestId('found-list').getByTestId(/^found-/).filter({ hasText: 'Alder' })
 const chooserAsks = (page: Page) => page.evaluate(() => (window as any).__bluetoothAsks.length)
 
 /** Connects Alder over Bluetooth from a signed-out start; returns with its page open. */
@@ -25,7 +25,7 @@ async function connectAlder (page: Page) {
   await expect(page).toHaveURL(/\/alder-6601(\/|$)/)
 }
 
-/** Nothing is saved, so Printers lists the one found over Bluetooth as a row under "Other printers". */
+/** Nothing is saved, so Printers lists the one found over Bluetooth as a nearby tile. */
 async function benchTile (page: Page) {
   const tile = alder(page)
   await expect(tile).toBeVisible({ timeout: 30_000 })
@@ -73,7 +73,7 @@ test('after a reload the printer is still recognised from getDevices and reconne
   expect(await chooserAsks(page)).toBe(asked)
 })
 
-test('once the printer goes away (link drops, no advertising) the row no longer says connected, and no longer claims it is nearby once stale', async ({ page }) => {
+test('once the printer goes away (link drops, no advertising) the tile no longer says connected, and no longer claims it is nearby once stale', async ({ page }) => {
   await connectAlder(page)
   await goToAllPrinters(page)
   await expect(page).toHaveURL(/\/$/)

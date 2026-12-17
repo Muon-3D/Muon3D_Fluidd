@@ -36,6 +36,15 @@ describe('refreshCloudNearby', () => {
     return import('../discovery')
   }
 
+  it('does not restore a locked route from a second address family', async () => {
+    const d = await load(
+      vi.fn().mockResolvedValue({ printers: [{ ...row('a'), access: 'locked' }] }),
+      vi.fn().mockResolvedValue({ printers: [row('a', { local_addrs: ['fd00::2'], secure_name: 'a.example' })] })
+    )
+    await d.refreshCloudNearby()
+    expect(d.discoveryState.cloud[0]).toMatchObject({ access: 'locked', localAddrs: [], secureName: null })
+  })
+
   it('adds the v6-only printer after the v4 rows', async () => {
     const d = await load(vi.fn().mockResolvedValue({ printers: [row('a')] }), vi.fn().mockResolvedValue({ printers: [row('a'), row('b')] }))
     await d.refreshCloudNearby()

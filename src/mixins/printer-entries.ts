@@ -520,8 +520,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   }
 
   foundActions (e: DirectoryEntry): CardAction[] {
+    if (e.beside?.access === 'locked') return []
     const actions: CardAction[] = []
     if (e.row?.action === 'open') actions.push({ id: 'connect', label: 'Connect', icon: '$lan', disabled: !e.host })
+    if (e.row?.action === 'open' && e.host) actions.push({ id: 'save', label: 'Save', icon: '$download' })
     if (e.row?.canLink) actions.push({ id: 'link', label: 'Link to my account', icon: '$linkPrinter' })
     const ask = this.askAction(e)
     if (ask) actions.push(ask)
@@ -583,10 +585,20 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         }
         return this.connectOverBluetooth(e, device, false, false)
       }
+      case 'save': {
+        if (e.section !== 'found' || e.row?.action !== 'open' || !e.host || e.beside?.access === 'locked') return
+        const instance = this.localInstance(e)
+        if (instance) this.$store.commit('config/setSaveInstance', instance)
+        return
+      }
       case 'connect': return this.openFoundEntry(e)
       case 'pair-bluetooth': return this.pairNearby(e, true)
       case 'link': return this.link(e)
-      case 'remove': return this.remove(e)
+      case 'remove':
+        if (await this.$confirm(`Control forgets ${e.name} in this browser.`, {
+          title: `Remove ${e.name}?`, buttonTrueText: 'Remove', danger: true
+        })) return this.remove(e)
+        return
       case 'access': return this.openAccess(e)
       case 'ask': return this.askForAccess(e)
     }
@@ -972,7 +984,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (route.kind === 'secure') {
         await this.run(e.key, async () => {
           const generation = currentOpenGeneration()
-          result = await connectInPlace({ temporary: e.section === 'found', name: route.name, label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
+          result = await connectInPlace({ name: route.name, temporary: e.section === 'found', label: e.name, endpointId: e.endpointId, printerId: id, isCurrent: () => generation === currentOpenGeneration() })
           if (!result.ok && result.why === 'stale') wentStale = true
           if (result.ok && id) {
             clearRelayChoice(id)
@@ -1071,7 +1083,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const id = e.cloud?.id ?? e.endpointId
     if (id && !auto && hold) chooseRouteMode(id, 'lan')
     return this.run(e.key, async () => {
-      if (await activateLocalPrinter(e.section === 'found' ? { ...instance, temporary: true } : instance, id)) {
+      const target = e.section === 'found' ? { ...instance, temporary: true } : instance
+      if (await activateLocalPrinter(target, id)) {
         if (e.endpointId && (!auto || routeMode(id) === 'auto')) {
           leaveBluetoothRoute(e.endpointId)
           dropCloudConnection(e.endpointId)

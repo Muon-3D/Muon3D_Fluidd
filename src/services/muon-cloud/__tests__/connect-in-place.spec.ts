@@ -78,6 +78,12 @@ describe('connecting in place', () => {
     expect(window.location.href).toBe(before)
   })
 
+  it('opens a nearby secure name temporarily when Save was not selected', async () => {
+    vi.stubGlobal('fetch', answers())
+    await connectInPlace({ name: NAME, label: 'Sloe', printerId: 'p1', temporary: true })
+    expect(activate.local).toHaveBeenCalledWith(expect.objectContaining({ temporary: true }), 'p1')
+  })
+
   it('the probe sends no credentials, no token and no headers, and refuses redirects', async () => {
     const f = answers()
     vi.stubGlobal('fetch', f)

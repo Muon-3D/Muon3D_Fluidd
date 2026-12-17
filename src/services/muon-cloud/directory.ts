@@ -478,6 +478,23 @@ export function printerDirectory (src: DirectorySources): Directory {
     email: src.email
   })
   const found: DirectoryEntry[] = rows.map(row => {
+    const beside = besideFor(row.cloudId)
+    if (beside?.access === 'locked') {
+      // Only the public name and request target belong on this card, even if a LAN advert matched.
+      return {
+        key: `found:${row.key}`,
+        section: 'found',
+        name: beside.name,
+        endpointId: beside.printerId,
+        health: 'locked',
+        detail: 'Locked by its owner',
+        host: null,
+        active: null,
+        linkedTo: 'other',
+        saved: [],
+        beside
+      }
+    }
     const linkedTo: LinkedTo = row.linked
       ? (row.lan ? linkedFrom(row.lan, src.email) : 'other')
       : row.lan || row.cloudId ? 'none' : 'unknown'

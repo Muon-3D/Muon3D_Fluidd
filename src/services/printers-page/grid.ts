@@ -34,6 +34,22 @@ export function formatFinishMinutes (seconds: number): string {
   return rest ? `${hours} h ${rest} min` : `${hours} h`
 }
 
+/** Cloud timestamps are seconds, local reads are milliseconds. */
+export function lastSeenSeconds (tile: PrinterTile): number {
+  return Math.max(tile.entry.cloud?.last_seen || 0, (tile.lastContactAt || 0) / 1000)
+}
+
+export function answeredLabel (ms?: number): string {
+  if (ms == null || ms < 0 || ms >= 60_000) return ''
+  return ms < 100 ? 'answered in under 0.1 s' : `answered in ${(ms / 1000).toFixed(1)} s`
+}
+
+export function rowDetail (tile: PrinterTile, busy: boolean): string {
+  if (busy) return 'Connecting…'
+  if (tile.state === 'printing') return tile.label === 'Printing' ? 'Printing' : `Printing · ${tile.label}`
+  return tile.state === 'ready' && tile.detail ? `Ready · ${tile.detail}` : tile.detail
+}
+
 /** "2 h ago", "14 min ago", "3 d ago", or null when last seen is unknown. */
 export function formatLastSeenAge (lastSeenSec: number | null | undefined, nowMs: number = Date.now()): string | null {
   if (!lastSeenSec || lastSeenSec <= 0) return null
@@ -159,7 +175,7 @@ export function cardStatePill (tile: PrinterTile, nowMs: number = Date.now()): {
     case 'error': return { label: 'Needs attention', tone: 'err' }
     case 'locked': return { label: 'Needs attention', tone: 'warn' }
     case 'offline': {
-      const age = formatLastSeenAge(tile.entry.cloud?.last_seen, nowMs)
+      const age = formatLastSeenAge(lastSeenSeconds(tile), nowMs)
       return { label: age ? `Offline · last seen ${age}` : 'Offline', tone: 'off' }
     }
     case 'unreachable': return { label: tile.stalled ? 'Not reachable' : 'Offline', tone: 'off' }

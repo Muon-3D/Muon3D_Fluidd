@@ -38,6 +38,7 @@ export interface TileTemps {
 }
 
 export interface PrinterTile {
+  lastContactAt?: number;
   key: string;
   entry: DirectoryEntry;
   name: string;
@@ -100,6 +101,7 @@ export interface PageSources {
   connecting?: ConnectingWatch;
   /** Saved printers whose last status read failed on the https page, by host (KAN-9445): they read Not reachable. */
   unread?: Record<string, number>;
+  lastContact?: Record<string, number>;
   /** The time, ms, for the hold; defaults to now. */
   now?: number;
 }
@@ -369,6 +371,12 @@ function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null)
   }
   const sharedBy = e.cloud?.shared ? e.cloud.sharer?.display_name ?? e.cloud.shared_by ?? 'someone' : null
   return {
+    lastContactAt: Math.max(
+      (e.cloud && src.status[e.cloud.id]?.lastContactAt) || 0,
+      status?.reachable ? status.updatedAt : 0,
+      e.lan?.health?.checkedAt ?? 0,
+      src.lastContact?.[e.endpointId || e.saved?.[0]?.apiUrl || ''] || 0
+    ) || undefined,
     sharedBy,
     key: e.key,
     entry: e,

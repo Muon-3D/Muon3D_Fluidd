@@ -49,6 +49,18 @@ async function lookNearby (page: Page, printer: NearbyFake, advertise = false) {
   }
 }
 
+test('Grid shows Ready and the Bluetooth tooltip and starts Wi-Fi setup for a new printer', async ({ page, isMobile }) => {
+  await lookNearby(page, NEW_PRINTER, true)
+  const card = page.getByTestId('found-list').locator('.nearby-card')
+  await expect(card.getByText('Ready', { exact: true })).toBeVisible()
+  const icon = card.getByTestId('route-icon-ble')
+  if (isMobile) await icon.tap()
+  else await icon.hover()
+  await expect(card.getByRole('tooltip')).toContainText('Nearby over Bluetooth')
+  await card.getByRole('button', { name: 'Set up Wi-Fi' }).click()
+  await expect(page.getByTestId('ble-sheet').getByTestId('setup-ble-compare')).toContainText('Check the code')
+})
+
 test('a printer that has never been set up opens the Bluetooth sheet and its code check, signed out', async ({ page, isMobile }) => {
   await lookNearby(page, NEW_PRINTER)
   const sheet = page.getByTestId('ble-sheet')

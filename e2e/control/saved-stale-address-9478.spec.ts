@@ -131,6 +131,8 @@ test.describe('A saved printer with a stale address (KAN-9478)', () => {
     const remove = page.locator('.v-list-item').getByText('Remove', { exact: true })
     await expect(remove).toBeVisible()
     await remove.click()
+    await expect(page.getByText(`Remove ${NEWT.name}?`)).toBeVisible()
+    await page.getByRole('button', { name: 'Remove', exact: true }).click()
     await expect.poll(() => savedUrls(page)).not.toContain(`http://${STALE}`)
   })
 })

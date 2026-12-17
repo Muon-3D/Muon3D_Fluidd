@@ -245,6 +245,8 @@ export interface ApiConfig {
 export interface InstanceConfig extends ApiConfig {
   name: string;
   active: boolean;
+  /** Opened from Nearby without choosing Save. Never persist this instance. */
+  temporary?: boolean;
   discovered?: boolean;
   /** A nearby Open is session-only until the user chooses Save. */
   temporary?: boolean;

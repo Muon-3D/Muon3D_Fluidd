@@ -124,6 +124,7 @@ export async function connectByAddress (o: {
   temporary?: boolean;
   addrs: ReadonlyArray<unknown>;
   label: string;
+  temporary?: boolean;
   printerId?: string | null;
   endpointId?: string | null;
   names?: ReadonlyArray<string | null | undefined>;

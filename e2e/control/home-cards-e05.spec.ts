@@ -120,7 +120,7 @@ test('KAN-10455 discovers the saved LAN port and shows the active network route'
   await expect(boxwood(page).getByTestId('route-icon-lan')).toHaveAttribute('data-state', 'in-use')
   await more(page).click()
   const menu = page.getByTestId('card-menu')
-  await menu.getByRole('menuitem', { name: 'Connection' }).click()
+  await menu.getByRole('menuitem', { name: 'Networking' }).click()
   const connection = page.getByTestId('card-connection-menu')
   await expect(connection.getByTestId('connection-badge-lan')).toHaveText('Active')
   await expect(connection.getByTestId('connection-line-lan')).toHaveText('Direct, on this network.')
@@ -150,6 +150,11 @@ test('KAN-10026 a viewer watching a print has no Pause or Stop and Shift+P sends
   })
 
   await home(page)
+  await more(page).click()
+  await expect(page.getByTestId('card-menu-open')).toBeVisible()
+  await expect(page.getByTestId('card-menu-pause')).toHaveCount(0)
+  await expect(page.getByTestId('card-menu-stop')).toHaveCount(0)
+  await page.keyboard.press('Escape')
   await page.getByTestId('view-list').click()
   const card = page.getByTestId(`printer-tile-cloud:${id}`)
   await expect(card).toBeVisible()
@@ -183,7 +188,7 @@ test('2.1 hover shows the ⋯ button', async ({ page }) => {
   const menu = page.getByTestId('card-menu')
   await expect(menu).toBeVisible()
   await expect(menu.locator('.home-card-menu__label')).toHaveText([
-    'Open', 'Pause', 'Share…', 'Rename', 'Move to bench…', 'Details', 'Connection', 'Remove from Control'
+    'Open', 'Pause', 'Stop print…', 'Share…', 'Rename', 'Move to bench…', 'Details', 'Networking', 'Remove from Control'
   ])
   if (!phone(page)) {
     const elapsed = await page.evaluate(() => {
@@ -562,7 +567,7 @@ test.describe('themes', () => {
       await expect(menu).toHaveCSS('background-color', /^rgb\(/)
       await expect(menu).toHaveCSS('backdrop-filter', 'none')
 
-      await menu.getByRole('menuitem', { name: 'Connection' }).click()
+      await menu.getByRole('menuitem', { name: 'Networking' }).click()
       const connection = boxwood(page).getByTestId('card-connection-menu')
       await expect(connection).toBeVisible()
       await expect(connection).toHaveCSS('background-color', /^rgb\(/)
@@ -608,7 +613,7 @@ test.describe('Start a print', () => {
     await more(page).click()
     const menu = page.getByTestId('card-menu')
     await expect(menu.locator('.home-card-menu__label')).toHaveText([
-      'Open', 'Start a print…', 'Share…', 'Rename', 'Move to bench…', 'Details', 'Connection', 'Remove from Control'
+      'Open', 'Start a print…', 'Share…', 'Rename', 'Move to bench…', 'Details', 'Networking', 'Remove from Control'
     ])
     for (const label of await menu.locator('.home-card-menu__label').all()) {
       await expect(label).toHaveCSS('font-size', '13px')
@@ -636,4 +641,33 @@ test.describe('Start a print', () => {
     await page.getByRole('menuitem', { name: /^Start a print/ }).click()
     await expect(page).toHaveURL(/\/boxwood-367a\/jobs$/)
   })
+})
+
+test('nearby locked printers offer only a permission request in Grid and List', async ({ page }) => {
+  const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' }
+  const id = 'd4'.repeat(32)
+  await page.route('**/v1/links/nearby', route => route.fulfill({
+    headers,
+    json: { printers: [
+      { printer_id: id, name: 'Locked Studio', model: 'M1', linked: true, access: 'locked', local_addrs: [] },
+      { printer_id: 'a7'.repeat(32), name: 'Open Workshop', model: 'M1', linked: false, access: 'open', local_addrs: ['192.168.1.8'] }
+    ] }
+  }))
+  let requests = 0
+  await page.route(`**/v1/printers/${id}/access-requests`, route => {
+    if (route.request().method() === 'POST') requests++
+    return route.fulfill({ headers, json: { status: 'pending', id: 'request1' } })
+  })
+  await home(page)
+  const nearby = page.getByTestId('found')
+  await expect(nearby).toContainText('Nearby, not saved')
+  await expect(nearby).toContainText('Open Workshop')
+  const locked = nearby.locator('article').filter({ hasText: 'Locked Studio' })
+  await expect(locked.getByRole('button')).toHaveCount(1)
+  await locked.getByRole('button', { name: 'Ask for permission' }).click()
+  await expect(locked.getByTestId('locked-ask')).toHaveText('Asked. Waiting for the owner')
+  await page.getByTestId('view-list').click()
+  await expect(page.getByTestId('home-list').getByRole('row').filter({ hasText: 'Boxwood' })).toHaveCount(1)
+  await expect(locked.getByTestId('locked-ask')).toBeDisabled()
+  expect(requests).toBe(1)
 })

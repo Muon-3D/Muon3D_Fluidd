@@ -33,7 +33,7 @@
         data-tid="locked-ask"
         @click="$emit('ask')"
       >
-        {{ asked ? 'Asked. Waiting for the owner' : 'Ask for access' }}
+        {{ asked ? 'Asked. Waiting for the owner' : 'Ask for permission' }}
       </button>
     </div>
   </article>
@@ -47,8 +47,8 @@ import PrinterStill from '@/components/printers/PrinterStill.vue'
 /**
  * A nearby printer this account cannot use yet (storyboard 2.15d, KAN-9365):
  * a muted picture with a lock, "Locked by its owner", and one full-width
- * "Ask for access". No temperatures and no progress: nothing about the
- * printer is shown beyond its name. Not wired into the grid yet; `ask` is
+ * "Ask for permission". No temperatures and no progress: nothing about the
+ * printer is shown beyond its name. `ask` is
  * the only event, and the caller sends the access request.
  */
 @Component({ components: { FrameIcon, PrinterStill } })

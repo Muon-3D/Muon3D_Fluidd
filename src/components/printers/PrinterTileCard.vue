@@ -147,50 +147,12 @@
       </button>
     </div>
 
-    <v-menu
+    <tile-actions
       v-if="actions.length"
-      left
-      offset-y
-    >
-      <template #activator="{ on, attrs }">
-        <button
-          type="button"
-          class="tile__menu"
-          :aria-label="`Options for ${tile.name}`"
-          v-bind="attrs"
-          @click.stop
-          v-on="on"
-        >
-          <frame-icon name="more" />
-        </button>
-      </template>
-      <v-list dense>
-        <v-list-item
-          v-for="a in actions"
-          :key="a.id"
-          :disabled="a.disabled"
-          :data-action="a.id"
-          @click="$emit('action', a.id)"
-        >
-          <v-list-item-icon class="mr-3">
-            <v-icon
-              small
-              :color="a.danger ? 'error' : undefined"
-            >
-              {{ a.icon }}
-            </v-icon>
-          </v-list-item-icon>
-          <v-list-item-content>
-            <v-list-item-title :class="{ 'error--text': a.danger }">
-              {{ a.label }}
-            </v-list-item-title>
-            <v-list-item-subtitle v-if="a.hint">
-              {{ a.hint }}
-            </v-list-item-subtitle>
-          </v-list-item-content>
-        </v-list-item>
-      </v-list>
-    </v-menu>
+      :actions="actions"
+      :name="tile.name"
+      @action="$emit('action', $event)"
+    />
     <frame-icon
       v-else-if="variant === 'row'"
       name="chevronRight"
@@ -307,12 +269,14 @@
 </template>
 
 <script lang="ts">
+import TileActions from './TileActions.vue'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
 import { needsYou, type PrinterTile, type TileTone } from '@/services/printers-page/model'
 import {
   cardStatePill,
   finishClockData,
+  rowDetail,
   type FinishClockData
 } from '@/services/printers-page/grid'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
@@ -328,7 +292,7 @@ const FINISH_RING_CIRCUMFERENCE = 2 * Math.PI * 20
  * and hover quick actions,
  * or a row in List view, or a selectable checkbox card in pick mode.
  */
-@Component({ components: { PrinterStage, PrinterStill, TonePill } })
+@Component({ components: { TileActions, PrinterStage, PrinterStill, TonePill } })
 export default class PrinterTileCard extends Vue {
   @Prop({ type: Object, required: true })
   readonly tile!: PrinterTile
@@ -431,10 +395,7 @@ export default class PrinterTileCard extends Vue {
   get detailText (): string {
     if (this.busy) return 'Connecting…'
     if (this.disabledReason) return this.disabledReason
-    if (this.variant !== 'card') {
-      if (this.tile.state === 'printing') return this.tile.label === 'Printing' ? 'Printing' : `Printing · ${this.tile.label}`
-      return this.tile.state === 'ready' ? `Ready · ${this.tile.detail}` : this.tile.detail
-    }
+    if (this.variant !== 'card') return rowDetail(this.tile, !!this.busy)
     if (!this.selectable) {
       if (this.isPrintingVisual && this.tile.job?.file) return this.tile.job.file
       // A ready card's line is "Ready · <route>" ("Ready · Connected
@@ -738,7 +699,7 @@ export default class PrinterTileCard extends Vue {
       color: var(--m3d-on-accent, #00201e);
     }
 
-    .tile__menu {
+    :deep(.tile__menu) {
       position: absolute;
       top: 10px;
       right: 10px;
@@ -756,8 +717,8 @@ export default class PrinterTileCard extends Vue {
       z-index: 1;
     }
 
-    &:hover .tile__menu,
-    &:focus-within .tile__menu {
+    &:hover :deep(.tile__menu),
+    &:focus-within :deep(.tile__menu) {
       opacity: 1;
     }
 
@@ -770,7 +731,7 @@ export default class PrinterTileCard extends Vue {
   }
 
   @media (hover: none) {
-    .tile--card .tile__menu {
+    .tile--card :deep(.tile__menu) {
       opacity: 1;
     }
   }
@@ -778,7 +739,7 @@ export default class PrinterTileCard extends Vue {
   @media (prefers-reduced-motion: reduce) {
     .tile,
     .tile--card .tile__qa,
-    .tile__menu {
+    :deep(.tile__menu) {
       transition: none;
     }
 
@@ -790,7 +751,7 @@ export default class PrinterTileCard extends Vue {
   .m3d-reduced-motion {
     .tile,
     .tile--card .tile__qa,
-    .tile__menu {
+    :deep(.tile__menu) {
       transition: none;
     }
 
@@ -903,7 +864,7 @@ export default class PrinterTileCard extends Vue {
     line-height: 1.35;
   }
 
-  .tile__menu {
+  :deep(.tile__menu) {
     display: inline-flex;
     flex: none;
     align-items: center;

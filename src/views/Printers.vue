@@ -132,6 +132,7 @@
 
       <p
         v-if="searching && !page.found.length"
+        role="status"
         class="printers__looking"
         data-tid="printers-looking"
       >
@@ -151,6 +152,14 @@
         name. Add a printer by its name instead, as shown on its screen, such as muon-walnut-8987.
       </p>
 
+      <div
+        v-if="lanAnswers.length"
+        class="printers__looking"
+        role="status"
+        data-tid="mdns-answers"
+      >
+        {{ lanAnswers.join(' · ') }}
+      </div>
       <printer-tile-grid
         mode="open"
         :page="page"
@@ -159,7 +168,8 @@
         :finishing-keys="statusStrip.finishingKeys"
         :show-ghost="!account && view === 'cards'"
         :found-cards="foundCards"
-        :home-grid="homeGrid && !!homeCards"
+        :requests="requests"
+        :home-grid="v3 && !!homeCards"
         :card-props-for="cardPropsFor"
         :control-busy="controlBusy"
         :mobile="isMobileViewport"
@@ -175,6 +185,7 @@
         :scan-network="scanNetwork"
         :mixed-content-blocked="mixedContentBlocked"
         :mixed-content-note="mixedContentNote"
+        @request-access="requestPermission"
         @open="openEntry"
         @card-action="onCardAction"
         @quick-action="onQuickAction"
@@ -365,7 +376,7 @@ import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrintersPageMixin from '@/mixins/printers-page'
 import BrowserMixin from '@/mixins/browser'
 import { cloudState, saveLayout } from '@/services/muon-cloud/state'
-import { discoverPrinters, discoveryState, lanAddresses, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
+import { abortSweep, discoverPrinters, discoveryState, lanAddresses, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
 import { savedUpdates, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
@@ -376,6 +387,7 @@ import {
   type TileGroup
 } from '@/services/printers-page/model'
 import {
+  answeredLabel,
   buildStatusStrip,
   matchesStatusFilter,
   parseViewQuery,
@@ -528,6 +540,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin) {
     this.timer?.()
     this.statusTimer?.()
     window.removeEventListener('keydown', this.onDigit)
+    abortSweep()
     stopNearby()
   }
 
@@ -606,7 +619,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin) {
     return this.v3 && this.view === 'cards'
   }
 
-  @Watch('homeGrid', { immediate: true })
+  @Watch('v3', { immediate: true })
   async loadHomeCards (enabled: boolean) {
     if (enabled && !this.homeCards) this.homeCards = (await import('@/components/printers/HomeCard.vue')).homeCardActions
   }
@@ -815,8 +828,44 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin) {
     })
   }
 
+  get lanAnswers () {
+    if (!this.searching) return []
+    return this.foundShown.flatMap(({ entry }) => {
+      const lan = entry.lan
+      if (lan?.answerMs == null) return []
+      return [[lan.mdnsHost || lan.host, answeredLabel(lan.answerMs)].filter(Boolean).join(' ')]
+    })
+  }
+
   get foundShown (): PrinterTile[] {
     return this.page.found.filter(t => this.matches(t))
+  }
+
+  requests: Record<string, 'sending' | 'asked'> = {}
+
+  @Watch('account.id')
+  clearRequests () {
+    this.requests = {}
+  }
+
+  async requestPermission (tile: PrinterTile) {
+    const id = tile.entry.endpointId
+    if (!id || tile.entry.beside?.access !== 'locked' || this.requests[id]) return
+    if (!this.account) {
+      this.accountDialog = true
+      return
+    }
+    const requests = this.requests
+    this.$set(requests, id, 'sending')
+    try {
+      const { accountApi } = await import('@/services/account/api')
+      if (requests !== this.requests || this.gone) return
+      await accountApi.requestAccess(id)
+      this.$set(requests, id, 'asked')
+    } catch {
+      this.$delete(requests, id)
+      if (requests === this.requests) this.notice = 'Could not ask for permission. Try again.'
+    }
   }
 
   get foundCards (): PrinterTile[] {

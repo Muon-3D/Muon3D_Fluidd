@@ -138,7 +138,7 @@ describe('HomeCardMenu', () => {
   })
 
   it.each([
-    ['printing', 'share'],
+    ['printing', 'stop'],
     ['offline', 'start']
   ])('uses S for type-ahead on a %s printer without an enabled S shortcut', async (state, target) => {
     const wrapper = mountMenu(state)

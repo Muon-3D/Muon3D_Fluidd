@@ -29,7 +29,7 @@
         @pointercancel="cancelTouchTooltip"
         @focus="focusTooltip(icon.key)"
         @blur="blurTooltip(icon.key)"
-        @click.stop="tapTooltip($event, icon.key)"
+        @click.stop="tapTooltip($event, icon.key); $emit('connect', icon.key)"
         @keydown.esc="escapeTooltip"
       >
         <frame-icon :name="icon.glyph" />
@@ -129,8 +129,8 @@ export class RouteTooltip extends Vue {
 
 @Component({ components: { FrameIcon } })
 export default class RouteIcons extends Mixins(RouteTooltip) {
-  @Prop({ type: Object, required: true })
-  readonly facts!: ConnectionFacts
+  @Prop({ type: [Object, String], required: true })
+  readonly facts!: ConnectionFacts | 'bluetooth-only'
 
   @Prop({ type: String, required: true })
   readonly printerKey!: string
@@ -142,12 +142,13 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
   readonly hideOfflineLabel!: boolean
 
   get model () {
+    if (this.facts === 'bluetooth-only') return { offline: false, icons: [{ key: 'ble', state: 'available' } as const] }
     return routeIcons(this.facts)
   }
 
   get icons () {
     return this.model.icons.map(({ key, state }) => {
-      const copy = CONNECTION_COPY[connectionKind(key, this.facts.shared)]
+      const copy = CONNECTION_COPY[connectionKind(key, this.facts !== 'bluetooth-only' && this.facts.shared)]
       const hotspot = key === 'lan' && state === 'in-use' && this.hotspotRoute
       return {
         key,

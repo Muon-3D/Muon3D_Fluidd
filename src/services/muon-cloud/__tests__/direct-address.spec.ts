@@ -159,6 +159,13 @@ describe('connectByAddress', () => {
     expect(byAddressSuffix('http://sloe.local')).toBe('')
   })
 
+  it('opens a nearby address temporarily when Save was not selected', async () => {
+    fetchLan.mockResolvedValue(identity())
+    activate.mockResolvedValue(true)
+    await connectByAddress({ ...o, addrs: ['192.168.1.20'], temporary: true })
+    expect(activate).toHaveBeenCalledWith(expect.objectContaining({ temporary: true }), ID)
+  })
+
   it('another printer at that address is never shown as this one', async () => {
     fetchLan.mockResolvedValue(identity({ endpoint_id: 'cd34'.repeat(16), name: 'Sloe b26d' }))
     expect(await connectByAddress({ ...o, addrs: ['192.168.1.20'] })).toEqual({ ok: false, why: 'mismatch' })

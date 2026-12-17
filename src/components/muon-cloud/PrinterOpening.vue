@@ -148,7 +148,8 @@ export default class PrinterOpening extends Vue {
   /** Only once the account's printers are known: one of them may be it. */
   get missing (): boolean {
     // Not while the saved browser-only printers are still being read: one of them may be it (KAN-9701).
-    return printerPagesState.missing === this.slug && (cloudState.ready || !cloudState.account) && !foreignRegistry.loading
+    return printerPagesState.missing === this.slug && cloudState.ready && !foreignRegistry.loading &&
+      !activationState.switching && !this.$store?.state.socket?.connecting && !resolveSlug(this.slug)
   }
 
   /** The saved browser-only printers could not be read: not "not found" (KAN-9701). */

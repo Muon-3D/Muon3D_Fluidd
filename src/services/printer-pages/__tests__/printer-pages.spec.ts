@@ -508,6 +508,21 @@ describe('an identity learned at an address two printers share (KAN-9809)', () =
     }
   })
 
+  it('keeps a temporary printer’s slug separate from a saved printer at the same address', async () => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [instance(AT, { name: 'Newt', mdnsHost: 'muon-newt-ead9.local' })]
+    localSession.instance = instance(AT, { name: 'Smew', endpointId: SMEW_ID, temporary: true })
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: smewIdentity } } as never)
+    try {
+      await learnActiveIdentity()
+      expect(activeSlug()).toBe('smew-9f8e')
+      expect(slugForInstance(store.state.config.instances[0])).toBe('newt-ead9')
+      expect(store.state.config.instances[0].endpointId).toBeUndefined()
+    } finally {
+      localSession.instance = null
+    }
+  })
+
   it('is not written onto a saved entry that already names another printer', async () => {
     store.state.config.apiUrl = AT
     store.state.config.instances = [instance(AT, { name: 'Newt', endpointId: NEWT_ID })]

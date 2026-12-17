@@ -87,7 +87,7 @@ async function withFoundPrinter (page: Page, { name = 'muon-hazel-41c2', status 
       return route.fulfill({ headers, json: { result: { namespace: 'fluidd', value: {} } } })
     }
     if (url.pathname === '/server/muon/identity') {
-      return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ name, display: name, endpoint_id: 'hazel-41c2', derived_name: 'hazel', suffix: '41c2' }) })
+      return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ result: { name, display: name, endpoint_id: 'hazel-41c2', derived_name: 'hazel', suffix: '41c2' } }) })
     }
     return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ result: { status: FOUND_STATUS[status] } }) })
   })
@@ -216,7 +216,7 @@ test('Save moves a nearby printer into the grid without opening it', async ({ pa
 test.describe('found printers', () => {
   for (const view of ['list', 'grid']) {
     test(`Open on a found ${view} printer connects without saving it`, async ({ page }) => {
-      const found = await withFoundPrinter(page)
+      const found = await withFoundPrinter(page, { name: 'Hazel' })
       await openPrinters(page)
       const nearby = page.getByTestId('found')
       if (view === 'list') {
@@ -235,6 +235,78 @@ test.describe('found printers', () => {
       await expect(page.getByTestId('group-ungrouped')).not.toContainText('Hazel')
     })
   }
+
+  for (const view of ['grid', 'list']) {
+    test(`Nearby ${view}: Open leaves the printer unsaved`, async ({ page }) => {
+      await withFoundPrinter(page, { name: 'Hazel' })
+      await openPrinters(page)
+      if (view === 'list') await page.getByTestId('view-list').click()
+      const nearby = page.getByTestId('found')
+      await expect(nearby.getByTestId('found-save')).toBeVisible()
+      const open = view === 'list' ? nearby.getByTestId('found-connect') : nearby.getByRole('link', { name: /Open/ })
+      await open.click()
+      await expect(page).toHaveURL(/\/hazel-41c2$/)
+      expect(await page.evaluate(() => localStorage.appInstances)).not.toContain(FOUND_HOST)
+    })
+
+    test(`Nearby ${view}: Save survives reload without opening`, async ({ page }) => {
+      const found = await withFoundPrinter(page)
+      await openPrinters(page)
+      if (view === 'list') await page.getByTestId('view-list').click()
+      await page.getByTestId('found').getByTestId('found-save').click()
+      await expect(page.getByTestId('found')).toHaveCount(0)
+      await expect(page).toHaveURL(/\/(?:\?.*)?$/)
+      expect(found.requests.some(r => r.includes('/server/database'))).toBe(false)
+      await page.reload()
+      await ready(page)
+      const instances = await page.evaluate(() => JSON.parse(localStorage.appInstances))
+      expect(instances).toContainEqual(expect.objectContaining({ apiUrl: 'http://' + FOUND_HOST, active: false }))
+      await expect(page.getByTestId('found')).toHaveCount(0)
+      await expect(page.getByText(/hazel/i).first()).toBeVisible()
+    })
+  }
+
+  test.describe('operator', () => {
+    test.use({ signedIn: true })
+
+    test('Grid Stop dismisses safely and confirms once for the selected non-active printer', async ({ page, account }) => {
+      account.printers = [{ id: 'hazel-41c2', name: 'Hazel', model: 'M1', role: 'operator', online: true, state: 'printing' }]
+      const current = await withBoxwood(page)
+      const found = await withFoundPrinter(page, { name: 'Hazel', status: 'printing' })
+      await openPrinters(page)
+      await expect(page.getByTestId('printer-tile-cloud:hazel-41c2').getByTestId('route-icon-lan')).toBeVisible()
+      const more = page.getByRole('button', { name: 'More actions for Hazel' })
+      const stop = async () => {
+        await more.click()
+        await page.getByTestId('card-menu-stop').click()
+        await expect(page.getByText(/Stop the print on Hazel/)).toBeVisible()
+      }
+      const cancels = () => found.requests.filter(r => r === 'POST /printer/print/cancel')
+      await stop()
+      await page.getByTestId('confirm-cancel').click()
+      await expect(page.getByText('Cancel this print?')).toBeHidden()
+      await page.waitForTimeout(1300) // Control debounces repeated commands for 1.2 seconds.
+      expect(cancels()).toEqual([])
+      await stop()
+      expect(cancels()).toEqual([])
+      await page.getByTestId('confirm-ok').click()
+      await expect.poll(cancels).toHaveLength(1)
+      expect(current.called('printer.print.cancel')).toHaveLength(0)
+    })
+  })
+
+  test('Open on a found row goes to that printer: the page asks it for its Moonraker', async ({ page }) => {
+    const found = await withFoundPrinter(page)
+    await openPrinters(page)
+    await page.getByTestId('view-list').click()
+    const row = page.getByTestId('found').getByTestId('found-connect')
+    await expect(row).toHaveText(/Open/)
+    const before = found.requests.length
+    await row.click()
+    await expect.poll(() => found.requests.slice(before).length).toBeGreaterThan(0)
+    // It opens the printer rather than saving it quietly: the row's own request is for its server.
+    expect(found.requests.some(r => r.includes('/server/'))).toBe(true)
+  })
 
   test('Link to my account signed out asks to sign in first', async ({ page }) => {
     await withFoundPrinter(page)
@@ -500,6 +572,19 @@ test.describe('signed in', () => {
     await page.mouse.move(box.x + box.width / 2, box.y + 20, { steps: 8 })
     await page.mouse.up()
     await expect.poll(() => saved.at(-1)?.groups.find(g => g.id === 'g1')?.printers).toEqual(['p-elm'])
+  })
+
+  test('in List view a printer row is dragged into a group and the move is saved', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Drag and drop is a mouse gesture')
+    await page.setViewportSize({ width: 1280, height: 1600 })
+    const saved = await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true), cloudPrinter('p-cedar', 'Cedar', true)], [{ id: 'g1', name: 'Workshop', printers: ['p-elm'] }])
+    await openPrinters(page)
+    await page.getByTestId('view-list').click()
+    const cedar = page.getByTestId('printer-tile-cloud:p-cedar')
+    await expect(cedar).toBeVisible()
+    await cedar.dragTo(page.getByTestId('group-g1'))
+    await expect.poll(() => saved.at(-1)?.groups.find(g => g.id === 'g1')?.printers.sort()).toEqual(['p-cedar', 'p-elm'])
+    await expect(page.getByTestId('group-g1').getByTestId('printer-tile-cloud:p-cedar')).toBeVisible()
   })
 
   test('a printing printer keeps its menu and drag in its group without a separate hero', async ({ page }) => {
