@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
-import { stopAccess } from '@/services/recovery/viewer-stop'
 import AppBar from '../AppBar.vue'
 
 vi.mock('@/services/flags', () => ({
@@ -69,19 +68,13 @@ describe('the top bar', () => {
     expect(w.find('[data-tid="estop"]').attributes('disabled')).toBeUndefined()
   })
 
-  it.each([true, false])('only shows the viewer stop on an allowed route (phone %s)', async phone => {
-    stopAccess.viewer = true
-    stopAccess.allowed = false
+  it.each([true, false])('shows the stop to everyone with access, whatever the role or route (phone %s)', phone => {
     const w = bar({ phone: () => phone })
     try {
-      expect(w.find('[data-tid="estop"]').exists()).toBe(false)
-      stopAccess.allowed = true
-      await w.vm.$nextTick()
       expect(w.find('[data-tid="estop"]').exists()).toBe(true)
+      expect(w.find('[data-tid="estop"]').attributes('disabled')).toBeUndefined()
     } finally {
       w.destroy()
-      stopAccess.viewer = false
-      stopAccess.allowed = false
     }
   })
 
