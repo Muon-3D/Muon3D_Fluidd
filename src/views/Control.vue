@@ -9,6 +9,21 @@
 
     <plate-clear-bar />
 
+    <section v-if="watchingPrint" class="control-page__watch" aria-label="Live print">
+      <div>
+        <b>Live print</b>
+        <div role="status">{{ watchState }}</div>
+        <progress v-if="watchProgress !== null" :value="watchProgress" :max="1" aria-label="Print progress" />
+      </div>
+      <router-link
+        v-if="watchLibraryName"
+        class="cbtn"
+        :to="`/${$route.params.printer}/library/${watchLibraryName.id}`"
+      >
+        {{ watchLibraryName.name }}
+      </router-link>
+    </section>
+
     <div class="control-page__bar">
       <control-actions
         v-if="isMobileViewport && !editing"
@@ -181,6 +196,8 @@
 </template>
 
 <script lang="ts">
+import { libraryClient } from '@/services/library/store'
+import { readWatchLibrary } from '@/services/control/print-watch'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import BrowserMixin from '@/mixins/browser'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -209,6 +226,45 @@ export default class Control extends Mixins(BrowserMixin) {
   narrow = false
   status = ''
   private narrowQuery: MediaQueryList | null = null
+  private watchLookup = 0
+  watchLibraryName: { id: string; name: string } | null = null
+
+  get watchingPrint (): boolean { return this.$route?.query?.watch === '1' }
+
+  get watchOwner (): string | null { return cloudState.account?.id ?? null }
+
+  get watchState (): string {
+    const stats = this.$store.state.printer?.printer?.print_stats
+    if (!stats?.state) return 'Waiting for the printer…'
+    if (stats.filename && ['printing', 'paused', 'complete'].includes(stats.state)) return `${stats.filename} · ${stats.state}`
+    return this.$store.getters['printer/getPrinterState'] || stats.state
+  }
+
+  get watchProgress (): number | null {
+    const printer = this.$store.state.printer?.printer
+    const value = printer?.virtual_sdcard?.progress
+    return printer?.print_stats?.filename && typeof value === 'number' && value >= 0 && value <= 1 ? value : null
+  }
+
+  @Watch('$route.fullPath', { immediate: true })
+  @Watch('watchOwner')
+  async loadWatchedItem () {
+    const lookup = ++this.watchLookup
+    this.watchLibraryName = null
+    if (!this.watchOwner || !this.watchingPrint) return
+    const reference = readWatchLibrary(this.$route.query)
+    if (!reference) return
+    try {
+      const client = libraryClient()
+      const [item, listing] = await Promise.all([client.item(reference.item), client.versions(reference.item)])
+      if (lookup === this.watchLookup && item.state === 'ready' &&
+          listing.versions.some(version => version.number === reference.version && version.state === 'ready')) {
+        this.watchLibraryName = { id: item.id, name: item.name }
+      }
+    } catch {
+      // A foreign, removed or expired item has no private context on this printer view.
+    }
+  }
 
   get contextKey (): string {
     return `${this.$store.state.config.apiUrl}|${cloudState.activePrinterId ?? ''}|${cloudState.account?.id ?? ''}|${this.$route?.params?.printer ?? ''}`
@@ -450,5 +506,15 @@ export default class Control extends Mixins(BrowserMixin) {
   @media (max-width: 699px) {
     .control-page__grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
     .control-page__cell { grid-column: 1 / -1; }
+  }
+  .control-page__watch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--m3d-space-3);
+    padding: var(--m3d-space-3);
+    border-radius: var(--m3d-radius-md);
+    background: var(--m3d-fill-2);
   }
 </style>

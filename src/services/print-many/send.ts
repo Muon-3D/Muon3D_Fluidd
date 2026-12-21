@@ -26,6 +26,8 @@ export const START_ANSWER_MS = 150_000
 
 /** How long a print_stats read may take: reads never wait forever (the selected route's client has no default here). */
 export const READ_ANSWER_MS = 20_000
+const WATCH_START_MS = 12_000
+const WATCH_INTERVAL_MS = 500
 
 const PRINT_STATS_QUERY = '/printer/objects/query?print_stats=state,filename'
 const UPLOAD_PATH = '/server/files/upload'
@@ -104,6 +106,7 @@ export interface SendDeps {
   concurrency?: number;
   /** Timeout for start / queue answer in ms (defaults to `START_ANSWER_MS` = 150 000). */
   startAnswerMs?: number;
+  watchStartMs?: number;
 }
 
 interface InternalOptions {
@@ -134,6 +137,29 @@ function extractPrintStats (json: unknown): { state: string, filename: string } 
     state: stats.state,
     filename: typeof stats.filename === 'string' ? stats.filename : ''
   }
+}
+
+/** A successful command acknowledgement alone does not say Klipper loaded this job. */
+async function observedStart (route: PrintRoute, filename: string, waitMs: number): Promise<boolean> {
+  const end = Date.now() + waitMs
+  do {
+    const timeoutMs = Math.max(1, Math.min(2_000, end - Date.now()))
+    const answer = await raceWithTimeout(
+      route.request('GET', PRINT_STATS_QUERY, undefined, undefined, timeoutMs),
+      timeoutMs
+    ).catch(() => null)
+    if (answer?.status === 200) {
+      const stats = extractPrintStats(answer.json)
+      if (stats?.filename === filename) {
+        if (isBusyState(stats.state)) return true
+        if (stats.state === 'error' || stats.state === 'cancelled') return false
+      }
+    }
+    const remaining = end - Date.now()
+    if (remaining <= 0) return false
+    await new Promise(resolve => setTimeout(resolve, Math.min(WATCH_INTERVAL_MS, remaining)))
+  } while (Date.now() < end)
+  return false
 }
 
 function isAbortError (err: unknown): boolean {
@@ -573,6 +599,10 @@ async function sendOneInternal (
         mapThrownError(err, { routeKind: route.kind, committed: true, starting: true }),
         { route: route.kind, path: uploadedPath }
       )
+    }
+
+    if (target.prePrint && !await observedStart(route, uploadedPath, deps.watchStartMs ?? WATCH_START_MS)) {
+      return fail(makeSendError('unconfirmed', UNCONFIRMED_START_MESSAGE), { route: route.kind, path: uploadedPath })
     }
 
     return finish({

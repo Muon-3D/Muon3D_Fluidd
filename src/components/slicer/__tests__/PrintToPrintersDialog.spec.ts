@@ -110,6 +110,7 @@ function makeRoute (handlers: {
   onUpload?: () => Promise<PrintRouteResponse> | PrintRouteResponse;
   onStart?: () => Promise<PrintRouteResponse> | PrintRouteResponse;
 } = {}): PrintRoute {
+  let started = false
   return {
     kind: handlers.kind ?? 'lan',
     async request (method, path) {
@@ -117,7 +118,7 @@ function makeRoute (handlers: {
         return {
           status: 200,
           json: { result: { status: {
-            print_stats: { state: 'standby', filename: '' },
+            print_stats: { state: started ? 'printing' : 'standby', filename: started ? 'benchy.gcode' : '' },
             webhooks: { state: 'ready' },
             toolhead: { axis_minimum: [0, 0, 0], axis_maximum: [220, 220, 220] },
             configfile: { settings: { extruder: { nozzle_diameter: 0.4 } } },
@@ -144,8 +145,9 @@ function makeRoute (handlers: {
         }
       }
       if (method === 'POST' && path === '/printer/print/start') {
-        if (handlers.onStart) return handlers.onStart()
-        return { status: 200, json: { result: 'ok' } }
+        const answer = handlers.onStart ? await handlers.onStart() : { status: 200, json: { result: 'ok' } }
+        started = answer.status === 200
+        return answer
       }
       return { status: 200, json: { result: 'ok' } }
     }

@@ -397,6 +397,12 @@ const routes: Array<RouteConfig> = [
     redirect: '/'
   },
   {
+    path: '/print/watch',
+    name: 'Open print monitor',
+    component: () => import('@/views/PrintWatchHandoff.vue'),
+    meta: { printerIndependent: true }
+  },
+  {
     path: '/print',
     name: 'Print hand-off (no printer)',
     component: PrintHandoff,

@@ -664,6 +664,7 @@ export interface ManyPrintParams {
   checksum: string;
   intent: ManyIntent;
   summary: ManySummary;
+  library?: { item: string; version: number };
 }
 
 /** One printer's progress inside `{ many: ManyProgress }`. */
@@ -1403,7 +1404,16 @@ function readManyParams(p: Record<string, unknown>): OpRequest | string {
   const secondsRaw = readAmount(s.seconds, 'summary.seconds');
   if (typeof secondsRaw === 'string') return secondsRaw;
   const seconds = secondsRaw === null ? null : Math.round(secondsRaw);
+  const library = record(p.library);
+  const libraryItem = library?.item;
+  const libraryVersion = library?.version;
+  const reference = typeof libraryItem === 'string' &&
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(libraryItem) &&
+    typeof libraryVersion === 'number' && Number.isSafeInteger(libraryVersion) && libraryVersion > 0
+    ? { item: libraryItem.toLowerCase(), version: libraryVersion }
+    : null;
   return {
+    ...(reference ? { library: reference } : {}),
     op: 'print.many',
     printer: null,
     name: p.name as string,

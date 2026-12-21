@@ -257,6 +257,15 @@
           </div>
 
           <div class="pm__row-actions">
+            <router-link
+              v-if="!inFlight && watchHref(row)"
+              :to="watchHref(row)"
+              class="btn btn--sm"
+              data-tid="view-in-control"
+              @click.native="emitDone"
+            >
+              View in Control
+            </router-link>
             <button
               v-if="isUnconfirmed(row)"
               type="button"
@@ -383,7 +392,8 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
 import { loadForeign } from '@/services/foreign-printers/live'
-import { printerHomePath } from '@/services/printer-pages'
+import { activeSlug, printerHomePath } from '@/services/printer-pages'
+import { watchControlPath, watchEntryPath } from '@/services/control/print-watch'
 import type { PrinterTile } from '@/services/printers-page/model'
 import type { Pickability } from '@/services/printers-page/pick'
 import { activePrinterFacts } from '@/services/library/print-on'
@@ -1029,6 +1039,15 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   isRowSuccess (row: SendRow): boolean {
     const o = row.result?.outcome
     return row.phase === 'done' && (o === 'started' || o === 'queued' || (o === 'uploaded' && !row.result?.reason))
+  }
+
+  watchHref (row: SendRow): string {
+    if (row.result?.outcome !== 'started') return ''
+    const library = this.current?.library
+    const id = row.entry.cloud?.id ?? row.entry.endpointId
+    if (id) return watchEntryPath(id, library) ?? ''
+    const slug = row.entry.active !== null ? activeSlug() : null
+    return (slug && watchControlPath(slug, library)) ?? ''
   }
 
   isUnconfirmed (row: SendRow): boolean {
