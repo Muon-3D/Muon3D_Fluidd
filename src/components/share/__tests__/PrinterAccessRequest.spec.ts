@@ -37,7 +37,7 @@ it.each([
   vi.stubGlobal('location', { protocol, hostname })
   const id = 'ab12'.repeat(16)
   const w = render(id)
-  const link = new URL(w.get('a').attributes('href'))
+  const link = new URL((w.get('a').element as HTMLAnchorElement).href)
   expect(link.protocol).toBe('https:')
   expect(link.hash).toBe(`#/?requestAccess=${id}`)
   expect(w.find('button').exists()).toBe(false)
