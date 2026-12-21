@@ -107,9 +107,6 @@ async function expectToolbar (page: Page) {
   const mid = (b: { y: number, height: number }) => b.y + b.height / 2
   expect(Math.abs(mid(seg) - mid(title))).toBeLessThanOrEqual(1)
   expect(Math.abs(mid(bt) - mid(title))).toBeLessThanOrEqual(1)
-  // Search, Scan and Add printer sit right of them (Scan joins the left group on a phone, where the row wraps).
-  const add = await box(page.getByTestId('add-printer'))
-  expect(add.x + add.width).toBeGreaterThan(bt.x + bt.width)
   await expect(page.getByTestId('view-bench')).toHaveCount(0)
 }
 

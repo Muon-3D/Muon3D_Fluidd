@@ -82,7 +82,6 @@
           :count="nearbyCount"
           :signed-in="!!account"
           @sign-in="accountDialog = true"
-          @address="instanceDialogOpen = true"
         />
       </template>
     </printers-welcome>
@@ -90,16 +89,13 @@
     <template v-else-if="!showWelcome">
       <printers-header
         :summary="summary"
-        :search.sync="query"
         :view="view"
-        :show-search="page.counts.printers > 1"
         :show-view="!!page.counts.printers"
         :bluetooth-search="bluetoothSearch"
         :bluetooth-off="bluetoothOff"
         :connecting="bluetoothBusy"
         :bluetooth-why="bluetoothWhy"
         @update:view="setView"
-        @add="addSheetOpen = true"
         @connect-bluetooth="onConnectOverBluetooth"
       />
       <printers-status-strip
@@ -114,7 +110,6 @@
         :count="nearbyCount"
         :signed-in="!!account"
         @sign-in="accountDialog = true"
-        @address="instanceDialogOpen = true"
       />
 
       <p
@@ -193,7 +188,6 @@
         mode="open"
         :page="page"
         :variant="tileVariant"
-        :query="query"
         :filter="statusFilter"
         :finishing-keys="statusStrip.finishingKeys"
         :show-ghost="!account && view === 'cards'"
@@ -243,7 +237,7 @@
 
       <!-- Nothing matches: say so, and how to get back, in every view. -->
       <div
-        v-if="!deletionPending && (query || statusFilter !== 'all') && !anyShown"
+        v-if="!deletionPending && statusFilter !== 'all' && !anyShown"
         class="printers__none"
         data-tid="printers-none"
       >
@@ -256,15 +250,13 @@
         </template>
         <template v-else>
           <span class="printers__none-icon"><frame-icon name="search" /></span>
-          <b v-if="query">No printer matches "{{ query }}"</b>
-          <b v-else>No printers match this filter</b>
-          <span v-if="query">Search looks at a printer's name, state and group.</span>
+          <b>No printers match this filter</b>
           <button
             type="button"
             class="btn btn--sm"
             @click="clearFilters"
           >
-            {{ query ? 'Clear search' : 'Show all printers' }}
+            Show all printers
           </button>
         </template>
       </div>
@@ -438,7 +430,6 @@ import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
 import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
 import {
-  needsYou,
   type PrinterTile,
   type TileGroup
 } from '@/services/printers-page/model'
@@ -523,7 +514,6 @@ function readView (): View {
   }
 })
 export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, FilesMixin) {
-  query = ''
   statusFilter: GridFilter = 'all'
   /** A print control was just used: the next one waits a moment (a double click is one). */
   controlBusy = false
@@ -859,17 +849,11 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return buildStatusStrip(tiles)
   }
 
-  /** What a search and status strip filter look at. */
   matches (tile: PrinterTile): boolean {
-    if (!matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys)) return false
-    const q = this.query.trim().toLowerCase()
-    if (!q) return true
-    const words = [tile.name, tile.label, tile.state, tile.detail, tile.groupName ?? '', tile.entry.host ?? '', needsYou(tile.state) ? 'needs you' : '']
-    return words.join(' ').toLowerCase().includes(q)
+    return matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys)
   }
 
   clearFilters () {
-    this.query = ''
     this.statusFilter = 'all'
   }
 
@@ -894,12 +878,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return this.page.printingNow.filter(t => this.matches(t))
   }
 
-  /** Without printers to search among, search is gone: a query left in it would hide everything. */
-  @Watch('page.counts.printers')
-  onPrinterCount (count: number) {
-    if (count <= 1) this.query = ''
-  }
-
   /** "next to finish: Walnut in 3m". */
   get nextToFinish (): string | null {
     const timed = this.printingNow.filter(t => t.state === 'printing' && t.job?.secondsLeft)
@@ -908,12 +886,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return `next to finish: ${next.name} in ${shortDuration(next.job!.secondsLeft!)}`
   }
 
-  /** A group's printers matching the search. */
+  /** A group's printers matching the status filter. */
   filtered (tiles: PrinterTile[]): PrinterTile[] {
     return tiles.filter(t => this.matches(t))
   }
 
-  /** Each group's printers matching the search, worked out once per change rather than on every render. */
+  /** Each group's printers matching the status filter, worked out once per change rather than on every render. */
   get groupTiles (): Record<string, PrinterTile[]> {
     const tiles: Record<string, PrinterTile[]> = {}
     for (const g of this.page.groups) tiles[g.id] = this.filtered(g.tiles)
@@ -923,7 +901,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   get shownGroups (): TileGroup[] {
     return this.page.groups.filter(g => {
       if (this.groupTiles[g.id].length) return true
-      if (this.query || this.statusFilter !== 'all') return false
+      if (this.statusFilter !== 'all') return false
       // Yours stay (to rename, remove or drop into); "Not in a group" only while dragging.
       return g.editable || (g.id === 'ungrouped' && !!this.dragging)
     })

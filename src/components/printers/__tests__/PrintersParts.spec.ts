@@ -41,26 +41,18 @@ describe('the page header', () => {
     expect(w.text()).not.toContain('Scan for printers')
   })
 
-  it('has one primary button, and says Add when it is pressed', async () => {
-    const w = shallowMount(PrintersHeader, { propsData: { summary: '7 printers', showSearch: true, showView: true } })
+  it('shows the summary and view switch without search or Add printer (KAN-12445)', async () => {
+    const w = shallowMount(PrintersHeader, { propsData: { summary: '7 printers', showView: true } })
     expect(w.find('h1').text()).toBe('All printers')
     expect(w.find('[data-tid="printers-summary"]').text()).toBe('7 printers')
-    expect(w.findAll('.btn--primary')).toHaveLength(1)
-    await w.find('[data-tid="add-printer"]').trigger('click')
-    expect(w.emitted('add')).toHaveLength(1)
-  })
-
-  it('sends what is typed in search, and the view that is picked', async () => {
-    const w = shallowMount(PrintersHeader, { propsData: { showSearch: true, showView: true } })
-    const input = w.find('input')
-    ;(input.element as HTMLInputElement).value = 'elm'
-    await input.trigger('input')
-    expect(w.emitted('update:search')![0]).toEqual(['elm'])
+    expect(w.find('input').exists()).toBe(false)
+    expect(w.find('[data-tid="add-printer"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('Add printer')
     await w.find('[data-tid="view-list"]').trigger('click')
     expect(w.emitted('update:view')![0]).toEqual(['list'])
   })
 
-  it('leaves search and the view switch out when there is nothing to search', () => {
+  it('hides the view switch when there are no saved printers', () => {
     const w = shallowMount(PrintersHeader, { propsData: {} })
     expect(w.find('input').exists()).toBe(false)
     expect(w.find('.seg').exists()).toBe(false)

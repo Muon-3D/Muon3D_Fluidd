@@ -542,7 +542,7 @@ describe('PrinterTileGrid', () => {
     const ready = makeTile('cloud:walnut', 'Walnut', 'ready')
     const page = makePage({ groups: [makeGroup('g1', 'Workshop', [ready])] })
     const w = mount(PrinterTileGrid, {
-      propsData: { page, mode: 'open', query: 'does-not-match' },
+      propsData: { page, mode: 'open', filter: 'printing' },
       stubs: STUBS
     })
     expect(w.find('.printer-tile-grid').exists()).toBe(false)
