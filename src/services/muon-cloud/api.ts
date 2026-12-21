@@ -45,6 +45,13 @@ export interface CloudAccount {
   staff_role?: string | null;
 }
 
+// A factory reset and a panel unlink both end the link. Older consoles omit these notes.
+export interface PrinterReset {
+  printer_id: string;
+  reset_at: number;
+  was_reset: boolean;
+}
+
 export interface CloudPrinter extends Partial<PrinterOrgFields> {
   id: string;
   name: string;
@@ -1042,7 +1049,7 @@ export const cloudApi = {
   },
   registerEndpoint: (endpointId: string) =>
     request<{ endpoint_id: string }>('PUT', '/v1/me/endpoint', { endpoint_id: endpointId }),
-  printers: () => request<{ printers: CloudPrinter[] }>('GET', '/v1/printers'),
+  printers: () => request<{ printers: CloudPrinter[], resets?: PrinterReset[] }>('GET', '/v1/printers'),
   renamePrinter: (id: string, name: string) =>
     request<{ ok: boolean, name: string }>('PATCH', `/v1/printers/${id}`, { name }),
   /** The owner sets who finds the printer. `404` for anyone else, `400` for an unknown level. */

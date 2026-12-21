@@ -23,6 +23,7 @@ import {
   type CloudAccount,
   type CloudConfig,
   type CloudPrinter,
+  type PrinterReset,
   type AccessHandoff
 } from './api'
 import { announceToOtherTabs, cookieMode, cookieSignedIn, markCookieSignedIn, onOtherTabs } from './session'
@@ -520,12 +521,47 @@ export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudP
   return ok
 }
 
+/**
+ * Reset notes are repeated for 30 days and can survive a relink to the
+ * same account. Consume each once in this browser so saving again works.
+ * A relink to another owner clears the old note, so also compare the
+ * previous owned rows. Never infer an unlink from a lost share or a failure.
+ */
+function reconcileLinks (account: string, printers: CloudPrinter[], resets: PrinterReset[]) {
+  const key = `muon.cloud.links.${account}`
+  let raw: string | null = null
+  let previous: { owned?: string[], resets?: Record<string, number> } | null = null
+  try {
+    raw = localStorage.getItem(key)
+    if (raw) previous = JSON.parse(raw)
+  } catch { /* no saved history */ }
+  const current = new Set(printers.map(p => p.id))
+  const ended = new Set(cloudState.printers.filter(p => p.shared === false).map(p => p.id))
+  if (Array.isArray(previous?.owned)) {
+    for (const id of previous.owned) if (typeof id === 'string' && id) ended.add(id)
+  }
+  const seen: Record<string, number> = {}
+  for (const { printer_id: id, reset_at: at, was_reset: reset } of resets) {
+    if (reset !== true || !id || !Number.isSafeInteger(at) || at <= 0) continue
+    seen[id] = at
+    if (previous?.resets?.[id] !== at) ended.add(id)
+  }
+  for (const id of ended) if (!current.has(id)) forgetPrinter(id)
+  const owned = printers.filter(p => p.shared === false).map(p => p.id)
+  const next = JSON.stringify({ owned, resets: seen })
+  try {
+    if (next !== raw) localStorage.setItem(key, next)
+  } catch { /* storage disabled */ }
+}
+
 export async function loadPrinterList (current: () => boolean) {
   const request = ++listRequest
   const sentAt = Date.now()
-  const { printers } = await cloudApi.printers()
-  if (!current() || request < appliedRequest) return
+  const account = cloudState.account
+  const { printers, resets = [] } = await cloudApi.printers()
+  if (!account || cloudState.account !== account || !current() || request < appliedRequest) return
   appliedRequest = request
+  reconcileLinks(account.id, printers, resets)
   cloudState.printers = printers
   cloudState.printersAsOf = sentAt
 }
