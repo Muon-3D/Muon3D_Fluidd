@@ -345,14 +345,20 @@ async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntr
     if (!confirmed || view.account !== account) return
     view.noticeLink = null
     view.notice = `Unlinking ${name}…`
-    const removed = await unlinkOwnedPrinter(account, printer)
-    if (view.account === account) {
-      view.notice = removed
-        ? `${name} was unlinked from your account. You can link it again.`
-        : `Could not unlink ${name}. Check that you still own it and try again.`
+    const result = await unlinkOwnedPrinter(account, printer)
+    if (view.account !== account) return
+    switch (result) {
+      case 'unlinked': view.notice = `${name} was unlinked from your account. You can link it again.`; break
+      case 'storage': view.notice = `${name} was unlinked, but Control couldn't clear this browser's saved entry.`; break
+      case 'refused': view.notice = `Could not unlink ${name}. Check that you still own it and try again.`; break
+      case 'changed': view.notice = `The link for ${name} changed. Check your printer list.`
     }
-  } catch {
-    if (view.account === account) view.notice = `Could not unlink ${name}. Check your connection and try again.`
+  } catch (error) {
+    if (view.account === account) {
+      view.notice = error instanceof CloudError && [403, 404].includes(error.status)
+        ? `Could not unlink ${name}. Check that you still own it and try again.`
+        : `Could not unlink ${name}. Check your connection and try again.`
+    }
   } finally {
     view.unlinking = false
   }

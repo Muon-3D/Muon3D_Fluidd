@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createLocalVue, shallowMount } from '@vue/test-utils'
 import VueRouter from 'vue-router'
 import store from '@/store'
+import i18n from '@/plugins/i18n'
 
 const discovery = vi.hoisted(() => ({
   abortSweep: vi.fn(),
@@ -49,6 +50,7 @@ describe('naming a new group', () => {
     localVue.use(VueRouter)
     const wrapper = shallowMount(Printers, {
       localVue,
+      i18n,
       router: new VueRouter({ mode: 'abstract', routes: [] }),
       computed: { isMobileViewport: () => false },
       mocks: { $store: store, $vuetify: { breakpoint: { mobile: false } } },

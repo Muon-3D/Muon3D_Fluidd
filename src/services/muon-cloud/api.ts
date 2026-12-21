@@ -1059,7 +1059,8 @@ export const cloudApi = {
     request<{ notices: Notice[], unread: number, next: string | null }>('GET', `/v1/me/notices?limit=${limit}`),
   readNotice: (id: string) =>
     request<{ notice: Notice }>('POST', `/v1/me/notices/${encodeURIComponent(id)}/read`),
-  unlinkPrinter: (id: string) => request<{ ok: boolean }>('DELETE', `/v1/printers/${id}`),
+  unlinkPrinter: (id: string, stillMine?: () => boolean) =>
+    request<{ ok: boolean }>('DELETE', `/v1/printers/${encodeURIComponent(id)}`, undefined, sessionStamp(), true, stillMine),
   access: (id: string) => request<AccessHandoff>('POST', `/v1/printers/${id}/access`),
   /** Claims the printer showing `code` on its screen. The code is the only way to link. */
   claim: (code: string, printerId?: string) =>

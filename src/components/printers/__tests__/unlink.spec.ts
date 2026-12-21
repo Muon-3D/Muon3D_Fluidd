@@ -5,7 +5,7 @@ import { Globals } from '@/globals'
 import { forgetUnlinkedPrinter } from '@/services/muon-cloud/activate'
 import i18n from '@/plugins/i18n'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
-import { cloudApi } from '@/services/muon-cloud/api'
+import { cloudApi, CloudError } from '@/services/muon-cloud/api'
 import { cloudState, onPrinterUnlinked, reachablePrinters, refreshPrinters, rememberBluetoothOnly, setActiveCloudPrinter } from '@/services/muon-cloud/state'
 import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import { homeCardMenuRows } from '../home-card-menu'
@@ -116,7 +116,7 @@ describe('Unlink printer from account', () => {
     finish()
     await stale
     expect(cloudApi.unlinkPrinter).toHaveBeenCalledTimes(1)
-    expect(cloudApi.unlinkPrinter).toHaveBeenCalledWith('hazel')
+    expect(cloudApi.unlinkPrinter).toHaveBeenCalledWith('hazel', expect.any(Function))
     expect(forget).toHaveBeenCalledWith('hazel')
     expect(cloudState.activePrinterId).toBeNull()
     expect(cloudState.printers).toEqual([])
@@ -138,6 +138,43 @@ describe('Unlink printer from account', () => {
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual(keep)
     expect(reachablePrinters().some(p => p.id === 'hazel')).toBe(false)
     localStorage.clear()
+  })
+
+  it('does not retry as another account or clear its saved printer after a switch', async () => {
+    vi.mocked(cloudApi.unlinkPrinter).mockImplementationOnce(async (_, stillMine) => {
+      expect(stillMine?.()).toBe(true)
+      cloudState.account = { ...account, id: 'next' }
+      expect(stillMine?.()).toBe(false)
+      return { ok: true }
+    })
+    await activate()
+    expect(forget).not.toHaveBeenCalled()
+    expect(cloudState.printers).toEqual([printer])
+  })
+
+  it('reports a storage failure separately from a successful account unlink', async () => {
+    forget.mockImplementationOnce(() => { throw new Error('Storage unavailable') })
+    await activate()
+    expect(view.notice).toContain('was unlinked, but')
+    expect(cloudState.printers).toEqual([])
+  })
+
+  it('keeps a newer link when the original DELETE finishes late', async () => {
+    vi.mocked(cloudApi.unlinkPrinter).mockImplementationOnce(async () => {
+      cloudState.printers = [{ ...printer, linked_at: 10 }]
+      return { ok: true }
+    })
+    await activate()
+    expect(view.notice).toContain('changed')
+    expect(forget).not.toHaveBeenCalled()
+    expect(cloudState.printers[0].linked_at).toBe(10)
+  })
+
+  it('explains when the server no longer sees an owner link', async () => {
+    vi.mocked(cloudApi.unlinkPrinter).mockRejectedValueOnce(new CloudError('Missing', 404))
+    await activate()
+    expect(view.notice).toContain('still own')
+    expect(forget).not.toHaveBeenCalled()
   })
 
   it.each(['rejected', 'offline'])('keeps the printer and reports failure when %s', async failure => {

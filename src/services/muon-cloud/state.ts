@@ -504,21 +504,28 @@ function forgetPrinter (id: string) {
     Vue.delete(bluetoothOnly.names, id)
     saveBluetoothNames()
   }
-  forgetSaved(id)
+  try {
+    forgetSaved(id)
+    return true
+  } catch {
+    // A local storage error cannot undo a successful unlink or keep an old account row visible.
+    return false
+  }
 }
 
 /** Use the existing account endpoint only while the confirmed link still belongs to this session. */
 export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudPrinter) {
   const unchanged = () => cloudState.account === account && cloudState.printers.some(p =>
     p.id === printer.id && p.shared === false && p.linked_at === printer.linked_at)
-  if (printer.shared !== false || !unchanged()) return false
-  const { ok } = await cloudApi.unlinkPrinter(printer.id)
-  if (ok && unchanged()) {
-    appliedRequest = ++listRequest
-    cloudState.printers = cloudState.printers.filter(p => p.id !== printer.id)
-    forgetPrinter(printer.id)
-  }
-  return ok
+  if (printer.shared !== false || !unchanged()) return 'refused'
+  const { ok } = await cloudApi.unlinkPrinter(printer.id, unchanged)
+  if (!ok) return 'refused'
+  if (!unchanged()) return 'changed'
+  appliedRequest = ++listRequest
+  const remaining = cloudState.printers.filter(p => p.id !== printer.id)
+  const cleared = reconcileLinks(account.id, remaining)
+  cloudState.printers = remaining
+  return cleared ? 'unlinked' : 'storage'
 }
 
 /**
@@ -527,7 +534,7 @@ export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudP
  * A relink to another owner clears the old note, so also compare the
  * previous owned rows. Never infer an unlink from a lost share or a failure.
  */
-function reconcileLinks (account: string, printers: CloudPrinter[], resets: PrinterReset[]) {
+function reconcileLinks (account: string, printers: CloudPrinter[], resets?: PrinterReset[]) {
   const key = `muon.cloud.links.${account}`
   let raw: string | null = null
   let previous: { owned?: string[], resets?: Record<string, number> } | null = null
@@ -540,18 +547,26 @@ function reconcileLinks (account: string, printers: CloudPrinter[], resets: Prin
   if (Array.isArray(previous?.owned)) {
     for (const id of previous.owned) if (typeof id === 'string' && id) ended.add(id)
   }
-  const seen: Record<string, number> = {}
-  for (const { printer_id: id, reset_at: at, was_reset: reset } of resets) {
-    if (reset !== true || !id || !Number.isSafeInteger(at) || at <= 0) continue
+  // A manual DELETE has no new reset list. Preserve the notes already handled.
+  const seen: Record<string, number> = resets ? {} : previous?.resets ?? {}
+  for (const note of resets ?? []) {
+    if (note?.was_reset !== true || typeof note.printer_id !== 'string' || !note.printer_id) continue
+    const { printer_id: id, reset_at: at } = note
+    if (!Number.isSafeInteger(at) || at <= 0) continue
     seen[id] = at
     if (previous?.resets?.[id] !== at) ended.add(id)
   }
-  for (const id of ended) if (!current.has(id)) forgetPrinter(id)
+  let cleared = true
+  for (const id of ended) {
+    if (!current.has(id) && !forgetPrinter(id)) cleared = false
+  }
+  if (!cleared) return false
   const owned = printers.filter(p => p.shared === false).map(p => p.id)
   const next = JSON.stringify({ owned, resets: seen })
   try {
     if (next !== raw) localStorage.setItem(key, next)
   } catch { /* storage disabled */ }
+  return true
 }
 
 export async function loadPrinterList (current: () => boolean) {

@@ -9,6 +9,8 @@ const boot = vi.hoisted(() => ({
   check: vi.fn(() => new Promise<void>(() => {})),
   start: vi.fn(async () => {}),
   initCloud: vi.fn(async () => null),
+  onPrinterUnlinked: vi.fn(),
+  forgetUnlinkedPrinter: vi.fn(),
   redirect: vi.fn(() => false),
   navigate: vi.fn(async () => {}),
   retire: vi.fn()
@@ -25,7 +27,7 @@ vi.mock('vue', () => ({
 vi.mock('@/init', () => ({ appInit: boot.appInit }))
 vi.mock('@/services/retired-storage', () => ({ retireProStorage: boot.retire }))
 vi.mock('@/services/muon-cloud/api', () => ({ startCloudSession: boot.start }))
-vi.mock('@/services/muon-cloud/state', () => ({ initCloud: boot.initCloud }))
+vi.mock('@/services/muon-cloud/state', () => ({ initCloud: boot.initCloud, onPrinterUnlinked: boot.onPrinterUnlinked }))
 vi.mock('@/services/muon-cloud/centralLogin', () => ({ shouldRedirectToAccounts: boot.redirect, checkCentralSession: boot.check, startCentralSignIn: boot.navigate, setPageBusyCheck: vi.fn(), captureCallbackEarly: vi.fn() }))
 vi.mock('@/App.vue', () => ({ default: {} }))
 vi.mock('@/router', () => ({ default: { onReady: vi.fn() } }))
@@ -51,7 +53,7 @@ vi.mock('@/util/glass-icons', () => ({ applyGlassIcons: vi.fn() }))
 vi.mock('@/services/m1-3d/device-settings', () => ({ followMotionSetting: vi.fn() }))
 vi.mock('@/services/startup/heard', () => ({ followStartup: vi.fn() }))
 vi.mock('@/services/startup/first-paint/state', () => ({ startFirstPaint: vi.fn() }))
-vi.mock('@/services/muon-cloud/activate', () => ({ forgetManagedInstance: vi.fn(), activateCloudPrinter: vi.fn(), activateLocalPrinter: vi.fn() }))
+vi.mock('@/services/muon-cloud/activate', () => ({ forgetUnlinkedPrinter: boot.forgetUnlinkedPrinter, forgetManagedInstance: vi.fn(), activateCloudPrinter: vi.fn(), activateLocalPrinter: vi.fn() }))
 vi.mock('@/services/muon-cloud/connect-in-place', () => ({ connectInPlace: vi.fn(), permissionLine: vi.fn(), openFailureLine: vi.fn() }))
 vi.mock('@/services/printer-pages', () => ({ preferSavedPrinterFor: vi.fn(), installPrinterPages: vi.fn() }))
 vi.mock('@/services/startup/snapshot', () => ({ readSnapshot: vi.fn(), renderCachedState: vi.fn() }))
@@ -70,6 +72,7 @@ it('initializes and mounts the app while the silent check is unresolved, without
   await import('@/main')
   await vi.waitFor(() => expect(boot.mount).toHaveBeenCalledWith('#app'))
   expect(boot.appInit).toHaveBeenCalledOnce()
+  expect(boot.onPrinterUnlinked).toHaveBeenCalledWith(boot.forgetUnlinkedPrinter)
   expect(boot.start).toHaveBeenCalledOnce()
   expect(boot.check).toHaveBeenCalledOnce()
   expect(boot.navigate).not.toHaveBeenCalled()
