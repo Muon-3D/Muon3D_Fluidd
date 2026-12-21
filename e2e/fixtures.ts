@@ -30,6 +30,8 @@ interface Options {
   webgl: boolean;
   signedIn: boolean;
   printerHosted: boolean;
+  /** Include Boxwood in config.json endpoints. */
+  configuredPrinter: boolean;
 }
 
 interface Fixtures {
@@ -69,6 +71,7 @@ export const test = base.extend<Options & Fixtures>({
     await use()
   }, { auto: true }],
   printerHosted: [false, { option: true }],
+  configuredPrinter: [true, { option: true }],
   models: [async ({ page }, use) => {
     const state = modelService()
     await serveModels(page, state)
@@ -101,14 +104,14 @@ export const test = base.extend<Options & Fixtures>({
     }
     await use()
   }, { auto: true }],
-  printerAddress: [async ({ page, printerHosted }, use) => {
+  printerAddress: [async ({ page, printerHosted, configuredPrinter }, use) => {
     // Read from disk, not route.fetch()ed from vite: a fetch that vite resets under load (ECONNRESET, KAN-7298) throws out
     // of the handler, which leaves the request unanswered and page.goto waiting until the test is cut off.
     // vite serves public/config.json as is, so the file is what the page would have got.
     await page.route('**/config.json', async route => {
       const config = JSON.parse(readFileSync(new URL('../public/config.json', import.meta.url), 'utf8'))
       config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
-      config.endpoints = [`http://localhost:${MOCK_PORT}`]
+      config.endpoints = configuredPrinter ? [`http://localhost:${MOCK_PORT}`] : []
       // Only the printer-hosted Library tests change how Control is served;
       // every other test keeps the served config (hosted: false, localhost
       // blacklisted), which start-up depends on (src/init.ts).
@@ -184,9 +187,7 @@ export async function goToAllPrinters (page: Page) {
   }
   await expect(sheet).toBeHidden()
   await expect.poll(() => new URL(page.url()).pathname).toBe('/')
-  const heading = page.getByRole('heading', { name: 'All printers', exact: true })
-  const emptyHeading = page.getByTestId('printers-welcome').getByRole('heading', { name: 'No printers yet', exact: true })
-  await expect(heading.or(emptyHeading)).toBeVisible()
+  await expect(page.getByTestId('find-printer-link')).toBeVisible()
 }
 
 export { expect }

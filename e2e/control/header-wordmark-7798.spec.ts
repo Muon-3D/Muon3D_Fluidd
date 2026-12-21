@@ -92,12 +92,12 @@ for (const origin of ['printer-served', 'hosted'] as const) {
         })
       }
 
-      test('no Printers title in the header on All printers', async ({ page }) => {
-        await expect(page.locator('.app-header').getByText('Printers', { exact: true })).toHaveCount(0)
-        await expect(page.getByTestId('header-place-printers')).toHaveCount(0)
+      test('Printers is the only desktop place', async ({ page, isMobile }) => {
+        await expect(page.getByTestId('header-place-printers')).toHaveCount(isMobile ? 0 : 1)
+        await expect(page.getByTestId('header-place-library')).toHaveCount(0)
       })
 
-      test('the lock-up is centred in the bar, in line with the nav', async ({ page }) => {
+      test('the lock-up is centred in the bar, in line with the account actions', async ({ page }) => {
         const mid = await page.evaluate(hosted => {
           const centre = (el: Element | null) => { if (!el) return null; const b = el.getBoundingClientRect(); return b.top + b.height / 2 }
           const names = hosted ? '.suite__lockup' : '[data-tid="header-wordmark"], [data-tid="header-product"]'
@@ -107,12 +107,12 @@ for (const origin of ['printer-served', 'hosted'] as const) {
           return {
             lockup: (Math.min(...tops) + Math.max(...bottoms)) / 2,
             bar: centre(document.querySelector('.app-header .v-toolbar__content')),
-            search: centre(document.querySelector('[data-tid="command-bar-open"]'))
+            account: centre(document.querySelector('.app-header .muon-account__more, .app-header [data-tid="account"]'))
           }
         }, hosted)
         expect(Math.abs(mid.lockup - mid.bar!)).toBeLessThanOrEqual(2)
-        expect(mid.search).not.toBeNull()
-        expect(Math.abs(mid.lockup - mid.search!)).toBeLessThanOrEqual(2)
+        expect(mid.account).not.toBeNull()
+        expect(Math.abs(mid.lockup - mid.account!)).toBeLessThanOrEqual(2)
       })
 
       if (hosted) {

@@ -168,6 +168,7 @@ export async function probeSecureApi (name: string): Promise<'reached' | 'blocke
 export async function connectInPlace (o: { name: string, label: string, temporary?: boolean, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean }): Promise<InPlaceResult> {
   const instance = secureInstance(o.name, o.label, o.endpointId ?? o.printerId)
   if (!instance) return { ok: false, why: 'bad-name' }
+  if (o.temporary) instance.temporary = true
   const reach = await probeSecureApi(o.name)
   if (reach !== 'reached') return { ok: false, why: reach }
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
@@ -175,8 +176,10 @@ export async function connectInPlace (o: { name: string, label: string, temporar
   if (o.temporary) instance.temporary = true
   if (!(await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null))) return { ok: false, why: 'failed' }
   // The secure name works again: a reload goes to it, not to the address used while it did not.
-  rememberByAddress(o.printerId ?? o.endpointId, null)
-  if (!o.temporary) moveSavedTo(instance, o.endpointId ?? o.printerId)
+  if (!o.temporary) {
+    rememberByAddress(o.printerId ?? o.endpointId, null)
+    moveSavedTo(instance, o.endpointId ?? o.printerId)
+  }
   return { ok: true }
 }
 

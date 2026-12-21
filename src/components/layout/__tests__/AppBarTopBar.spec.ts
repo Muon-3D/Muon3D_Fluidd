@@ -34,8 +34,6 @@ function bar (computed: Record<string, unknown> = {}, hosted = false) {
       uploadTooltip: () => '',
       gcodeAccept: () => '',
       places: () => [],
-      placeName: () => 'Printers',
-      onLibrary: () => false,
       onHome: () => false,
       ...computed
     },
@@ -114,7 +112,8 @@ describe('the top bar', () => {
     const w = bar({ phone: () => phone, printerFrame: () => false }, true)
     expect(w.find('[data-tid="suite-selector"]').exists()).toBe(true)
     expect(w.find('[data-tid="command-bar-open"]').exists()).toBe(true)
-    for (const id of ['header-brand', 'header-places', 'header-library', 'header-place-library']) {
+    expect(w.find('[data-tid="header-place-printers"]').exists()).toBe(!phone)
+    for (const id of ['header-brand', 'header-library', 'header-place-library']) {
       expect(w.find(`[data-tid="${id}"]`).exists()).toBe(false)
     }
   })

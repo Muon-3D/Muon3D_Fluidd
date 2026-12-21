@@ -55,7 +55,7 @@ test.describe('printer-hosted Control', () => {
     await expect(page.getByTestId('header-brand')).toBeVisible()
     await expect(page.locator('.app-header a[href^="/library"]')).toHaveCount(0)
     await page.getByTestId('account').click()
-    await expect(page.getByTestId('account-manage')).toBeVisible()
+    await expect(page.getByTestId('account-open')).toBeVisible()
     await expect(page.getByText('Your Library', { exact: true })).toHaveCount(0)
     await expect(page.locator('a[href^="/library"]')).toHaveCount(0)
   })

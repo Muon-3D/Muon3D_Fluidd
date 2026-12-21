@@ -47,12 +47,12 @@ describe('notices bell', () => {
   beforeEach(() => { resetNotices(); calls = []; list = []; vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }) })
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); setAccount(ME) })
 
-  it('shows nothing when signed out and fetches nothing', async () => {
+  it('shows an empty bell when signed out and fetches nothing', async () => {
     setAccount(null)
     stubConsole()
     const w = open()
     await settle()
-    expect(w.find('[data-tid="notices-bell"]').exists()).toBe(false)
+    expect(w.find('[data-tid="notices-bell"]').exists()).toBe(true)
     expect(calls).toHaveLength(0)
     w.destroy()
   })

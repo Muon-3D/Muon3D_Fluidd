@@ -184,7 +184,9 @@ export function activeSlug (): string | null {
     return printer ? slugForCloudPrinter(printer) : null
   }
   const live = localSession.instance
-  if (live?.temporary && addressKey(live.apiUrl) === addressKey(apiUrl)) return live.learnedSlug ?? slugForInstance(live)
+  if (live?.temporary && addressKey(live.apiUrl) === addressKey(apiUrl)) {
+    return live.learnedSlug ?? slugForMdnsHost(live.mdnsHost) ?? slugForAddress(live.name, apiUrl)
+  }
   const instance = openAmong(savedInstances().filter(i => addressKey(i.apiUrl) === addressKey(apiUrl)))
   return instance ? slugForInstance(instance) : printerPagesState.learned[addressKey(apiUrl)] ?? slugForAddress('', apiUrl)
 }

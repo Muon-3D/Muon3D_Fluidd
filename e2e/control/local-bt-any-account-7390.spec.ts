@@ -128,6 +128,11 @@ test('LAN and Bluetooth stay available through owner sign-out and a non-owner ac
       [`e2e-${printer.advertised}`]: { endpointId: printer.id, localName: printer.advertised }
     }))
   }, NOT_PAIRED_HERE)
+  // Until a printer is saved the page is the first-run panel, where nearby printers are added with an explicit Add.
+  // This test is about the Found list of a page that already has a printer.
+  await page.addInitScript(() => localStorage.setItem('appInstances', JSON.stringify([
+    { name: 'Alder', endpointId: 'a1de'.repeat(16), apiUrl: 'http://alder.local', socketUrl: 'ws://alder.local/websocket', active: false }
+  ])))
   await page.goto('/')
   await ready(page)
   await nearbyRoutes(page, 'Owner sighting')

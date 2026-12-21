@@ -3,9 +3,9 @@
  *
  * - On one printer, the menu's Connect over Bluetooth opens the same chooser as the top-right button
  *   (KAN-3589: a filter on that printer's EndpointId matched nothing in Chrome), and is the only Bluetooth item.
- * - The big Connect over Bluetooth button on All printers lists only Muon printers
+ * - The Find nearby printers button on All printers lists only Muon printers
  *   (the service filter, nothing else); a dismissed chooser does nothing.
- * - Where there is no Web Bluetooth, one quiet line says why.
+ * - Where there is no Web Bluetooth, the help menu explains why.
  *
  * Runs on the desktop (1440x900) and phone (390x844) projects. A fake
  * `navigator.bluetooth` records what the page asked of `requestDevice`.
@@ -150,12 +150,12 @@ test.describe('Connect over Bluetooth on one printer', () => {
   })
 })
 
-test('the big Connect over Bluetooth button lists only Muon printers', async ({ page }) => {
+test('the Find nearby printers button lists only Muon printers', async ({ page }) => {
   await withBluetooth(page, null)
   await openPrinters(page)
   const button = page.getByTestId('connect-bluetooth')
   await expect(button).toBeVisible()
-  await expect(page.getByTestId('add-printer')).toBeVisible()
+  await expect(page.getByTestId('add-printer')).toHaveCount(0)
   await expect(page.getByTestId('bluetooth-needs-chrome')).toHaveCount(0)
   await button.click()
   await expect.poll(async () => (await asks(page)).length).toBe(1)
@@ -163,14 +163,14 @@ test('the big Connect over Bluetooth button lists only Muon printers', async ({ 
   expect(options.filters).toEqual([{ services: ['843ce1e6-c64c-4ac1-b06b-5afd8329b7f9'] }])
 })
 
-test('a dismissed chooser from the big button does nothing and shows no error', async ({ page }) => {
+test('a dismissed chooser from the toolbar does nothing and shows no error', async ({ page }) => {
   await withBluetooth(page, null)
   await openPrinters(page)
-  const before = await page.getByTestId('printers-summary').innerText()
+  const before = await page.getByTestId('strip-all').innerText()
   await page.getByTestId('connect-bluetooth').click()
   await expect.poll(async () => (await asks(page)).length).toBe(1)
   await expect(page).toHaveURL(/\/$/)
-  await expect(page.getByTestId('printers-summary')).toHaveText(before)
+  await expect(page.getByTestId('strip-all')).toHaveText(before)
   await expect(page.getByText("Couldn't read the printer over Bluetooth")).toHaveCount(0)
   await expect(page.getByTestId('connect-bluetooth')).toBeEnabled()
 })
@@ -182,12 +182,13 @@ test('a printer picked with the big button that is new to this browser is listed
   await expect(page.getByText('Walnut', { exact: false }).first()).toBeVisible()
 })
 
-test('without Web Bluetooth there is no button, only one quiet line', async ({ page }) => {
+test('without Web Bluetooth the help menu explains why', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'bluetooth', { configurable: true, value: undefined })
   })
   await openPrinters(page)
   await expect(page.getByTestId('connect-bluetooth')).toHaveCount(0)
+  await page.getByTestId('bluetooth-help').click()
   await expect(page.getByTestId('bluetooth-needs-chrome')).toContainText("This browser can't use Bluetooth")
-  await expect(page.getByTestId('add-printer')).toBeVisible()
+  await expect(page.getByTestId('add-printer')).toHaveCount(0)
 })

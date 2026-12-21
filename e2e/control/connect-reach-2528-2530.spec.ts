@@ -128,9 +128,9 @@ test.describe('KAN-2530: the Bluetooth button', () => {
     await openPrinters(page)
     const button = page.getByTestId('connect-bluetooth')
     await expect(button).toBeVisible()
-    await expect(button).toHaveAttribute('aria-label', 'Connect over Bluetooth')
-    await expect(button).toHaveAttribute('title', 'Connect over Bluetooth')
-    await expect(page.getByRole('button', { name: 'Connect over Bluetooth' })).toBeVisible()
+    await expect(button).toHaveAttribute('aria-label', 'Find nearby printers')
+    await expect(button).toHaveAttribute('title', 'Find nearby printers')
+    await expect(page.getByRole('button', { name: 'Find nearby printers' })).toBeVisible()
     await expect(button).toHaveText('')
   })
 

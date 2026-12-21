@@ -50,8 +50,8 @@ export function activePrintTile (state: ActivePrintState, role?: string, cloud =
 }
 
 export async function mountPrintingNow (tile: PrinterTile, mobile: boolean) {
-  const [{ default: Printers }, { default: PrintingNowCard }, { default: store }] = await Promise.all([
-    import('@/views/Printers.vue'), import('@/components/printers/PrintingNowCard.vue'), import('@/store')
+  const [{ default: Printers }, { default: store }] = await Promise.all([
+    import('@/views/Printers.vue'), import('@/store')
   ])
   const localVue = createLocalVue()
   localVue.use(VueRouter)
@@ -64,8 +64,7 @@ export async function mountPrintingNow (tile: PrinterTile, mobile: boolean) {
       page: () => ({
         welcome: false,
         counts: { printers: 1, printing: 1, ready: 0, needsYou: 0, offline: 0, found: 0 },
-        printingNow: [tile],
-        groups: [],
+        groups: [{ id: 'test', name: 'Lab', tiles: [tile] }],
         offline: [],
         other: [],
         found: [],
@@ -76,7 +75,6 @@ export async function mountPrintingNow (tile: PrinterTile, mobile: boolean) {
     },
     mocks: { $store: store },
     stubs: {
-      PrintingNowCard,
       PrintersSection: { template: '<section><slot /></section>' },
       PrinterStage: { template: '<div><slot /></div>' },
       'v-icon': true,

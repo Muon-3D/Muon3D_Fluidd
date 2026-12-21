@@ -1,6 +1,5 @@
 /**
- * All printers (`/`): every printer in one place. What is printing leads, then
- * groups, then what was found on this network, other printers and offline.
+ * Printers are shown once in their group, including during prints.
  *
  * The page lists printers from three places, and each test lays only the ones
  * it needs over the shared mock, for its own page:
@@ -10,6 +9,7 @@
  *   made-up address (a printer found on this network);
  * - the other printers saved in this browser (localStorage).
  */
+import { printerCommand } from '../printer-command'
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../../fixtures'
 import { CONSOLE } from '../../fakes/console'
@@ -83,7 +83,9 @@ async function withFoundPrinter (page: Page, { name = 'muon-hazel-41c2', status 
     const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
     requests.push(`${route.request().method()} ${url.pathname}`)
-    if (url.pathname === '/server/database/item') return route.fulfill({ headers, json: { result: { value: {} } } })
+    if (url.pathname === '/server/database/item') {
+      return route.fulfill({ headers, json: { result: { namespace: 'fluidd', value: {} } } })
+    }
     if (url.pathname === '/server/muon/identity') {
       return route.fulfill({ status: 200, contentType: 'application/json', headers, body: JSON.stringify({ result: { name, display: name, endpoint_id: 'hazel-41c2', derived_name: 'hazel', suffix: '41c2' } }) })
     }
@@ -111,23 +113,13 @@ async function withNoPrinters (page: Page) {
   })
 }
 
-test('the page is All printers: a title, one muted line, and Boxwood printing now', async ({ page }) => {
+test('a printing printer appears once in its group with a timer', async ({ page }) => {
   await openPrinters(page)
-  await page.getByTestId('view-list').click()
-  await expect(page.getByTestId('page-title')).toHaveText('All printers')
-  await expect(page.getByTestId('printers-summary')).toContainText('1 printer')
-  await expect(page.getByTestId('printers-summary')).toContainText('1 printing')
-  const now = page.getByTestId('printing-now')
-  await expect(now.getByRole('heading', { name: 'Printing now' })).toBeVisible()
-  await expect(now).toContainText('Boxwood')
-})
-
-test('the header has one primary, Add printer, and no filter row', async ({ page }) => {
-  await openPrinters(page)
-  await expect(page.getByTestId('add-printer')).toBeVisible()
-  await expect(page.getByTestId('add-printer')).toHaveText(/Add printer/)
-  await expect(page.getByRole('button', { name: 'Needs you' })).toHaveCount(0)
-  await expect(page.getByRole('group', { name: 'Show' })).toHaveCount(0)
+  const group = page.getByTestId('group-ungrouped')
+  await expect(group).toContainText('Boxwood')
+  await expect(group.getByTestId('timer-pill')).toBeVisible()
+  await expect(page.getByTestId('printing-now')).toHaveCount(0)
+  await expect(page.getByText('Saved in this browser')).toHaveCount(0)
 })
 
 test('the printing card has its state and Open on it, and Open goes to the printer', async ({ page }) => {
@@ -140,7 +132,7 @@ test('the printing card has its state and Open on it, and Open goes to the print
 
 test('Add printer opens one sheet with the ways in: this network and an address', async ({ page }) => {
   await openPrinters(page)
-  await page.getByTestId('add-printer').click()
+  await printerCommand(page, 'Add a printer')
   const sheet = page.getByTestId('add-printer-sheet')
   await expect(sheet).toBeVisible()
   await expect(sheet).toContainText('On this network')
@@ -156,7 +148,7 @@ test('the sheet searches the network again: the console is asked again, and it s
   const found = await withFoundPrinter(page)
   await openPrinters(page)
   await expect(page.getByTestId('found')).toBeVisible()
-  await page.getByTestId('add-printer').click()
+  await printerCommand(page, 'Add a printer')
   const sheet = page.getByTestId('add-printer-sheet')
   await expect(sheet).toContainText('1 found')
   // The console furnished the first result. Stop any startup probes to local addresses before asking again.
@@ -183,69 +175,67 @@ test('found on this network: one row with its address', async ({ page }) => {
   await expect(found.getByRole('heading', { name: 'Nearby, not saved' })).toBeVisible()
   await expect(found).toContainText('Hazel')
   await expect(found).toContainText(FOUND_HOST)
-  await expect(page.getByTestId('printers-summary')).toContainText('1 found on this network')
+  await expect(found.getByTestId('section-count')).toHaveText('1')
 })
 
 const pausedBoxwood = { print_stats: { state: 'paused' }, pause_resume: { is_paused: true } }
 
-test.describe('printing now: the card controls', () => {
-  test('Pause sends one pause, to Boxwood, and the found printer printing beside it has no Pause', async ({ page }) => {
-    const printer = await withBoxwood(page)
-    const found = await withFoundPrinter(page, { status: 'printing' })
-    await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    const now = page.getByTestId('printing-now')
-    await expect(now.locator('.now')).toHaveCount(2)
-    // Only the printer this page is on can be paused from here; the other opens first.
-    await expect(now.getByTestId('printing-now-pause')).toHaveCount(1)
-    await expect(now.locator('.now').filter({ hasText: 'Boxwood' }).getByTestId('printing-now-pause')).toHaveCount(1)
-    await now.getByTestId('printing-now-pause').click()
-    await expect.poll(() => printer.called('printer.print.pause').length).toBe(1)
-    expect(printer.called('printer.print.resume')).toHaveLength(0)
-    expect(found.requests.filter(r => r.startsWith('POST'))).toEqual([])
-  })
+test.describe('group card controls', () => {
+  for (const action of ['pause', 'resume'] as const) {
+    test(`${action} targets only the active printer`, async ({ page }) => {
+      const printer = await withBoxwood(page, action === 'resume' ? pausedBoxwood : {})
+      const found = await withFoundPrinter(page, { status: 'printing' })
+      await openPrinters(page)
+      await page.getByTestId('group-ungrouped').getByRole('button', { name: /More actions/ }).click()
+      await page.getByTestId(`card-menu-${action}`).click()
+      await expect.poll(() => printer.called(`printer.print.${action}`).length).toBe(1)
+      expect(printer.called('printer.print.cancel')).toHaveLength(0)
+      expect(found.requests.filter(r => r.startsWith('POST'))).toEqual([])
+    })
+  }
+})
 
-  test('a double click on Pause sends one pause', async ({ page }) => {
-    const printer = await withBoxwood(page)
-    await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    await page.getByTestId('printing-now-pause').dblclick()
-    await expect.poll(() => printer.called('printer.print.pause').length).toBe(1)
-    await page.waitForTimeout(1500)
-    expect(printer.called('printer.print.pause')).toHaveLength(1)
-  })
-
-  test('a paused print says so, and Resume sends one resume (and a double click one)', async ({ page }) => {
-    const printer = await withBoxwood(page, pausedBoxwood)
-    await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    await expect(page.getByTestId('printing-now')).toContainText('Paused')
-    await page.getByTestId('printing-now-pause').dblclick()
-    await expect.poll(() => printer.called('printer.print.resume').length).toBe(1)
-    await page.waitForTimeout(1500)
-    expect(printer.called('printer.print.resume')).toHaveLength(1)
-    expect(printer.called('printer.print.pause')).toHaveLength(0)
-  })
-
-  test('Stop asks first: nothing is sent until it is confirmed, and Keep printing sends nothing', async ({ page }) => {
-    const printer = await withBoxwood(page)
-    await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    await page.getByTestId('printing-now-stop').click()
-    await expect(page.getByText('Cancel this print?')).toBeVisible()
-    expect(printer.called('printer.print.cancel')).toHaveLength(0)
-    await page.getByTestId('confirm-cancel').click()
-    await expect(page.getByText('Cancel this print?')).toBeHidden()
-    expect(printer.called('printer.print.cancel')).toHaveLength(0)
-    // Again, and this time confirmed: one cancel.
-    await page.waitForTimeout(1500)
-    await page.getByTestId('printing-now-stop').click()
-    await page.getByTestId('confirm-ok').click()
-    await expect.poll(() => printer.called('printer.print.cancel').length).toBe(1)
-  })
+test('Save moves a nearby printer into the grid without opening it', async ({ page }) => {
+  await withFoundPrinter(page)
+  await openPrinters(page)
+  const found = page.getByTestId('found')
+  await expect(found).toContainText('Nearby, not saved')
+  await expect(page.getByTestId('strip-nearby')).toHaveText('1 nearby, not saved')
+  const chip = found.locator('.hcard__media').getByRole('button', { name: 'Save Hazel' })
+  await expect(chip).toBeVisible()
+  await page.getByTestId('strip-nearby').click()
+  await expect(page.getByTestId('group-ungrouped')).toHaveCount(0)
+  await chip.click()
+  await expect(found).toHaveCount(0)
+  await expect(page.getByTestId('group-ungrouped')).toContainText('Hazel')
+  expect(new URL(page.url()).pathname).toBe('/')
+  await page.reload()
+  await expect(page.getByTestId('group-ungrouped')).toContainText('Hazel')
 })
 
 test.describe('found printers', () => {
+  for (const view of ['list', 'grid']) {
+    test(`Open on a found ${view} printer connects without saving it`, async ({ page }) => {
+      const found = await withFoundPrinter(page, { name: 'Hazel' })
+      await openPrinters(page)
+      const nearby = page.getByTestId('found')
+      if (view === 'list') {
+        await page.getByTestId('view-list').click()
+        await nearby.getByTestId('found-connect').click()
+      } else {
+        await nearby.getByRole('link', { name: /Open Hazel/ }).click()
+      }
+      await expect(page).toHaveURL(/\/hazel-41c2/)
+      expect(found.requests).toContain('GET /server/database/item')
+      await page.goBack()
+      await expect(nearby).toContainText('Hazel')
+      await page.reload()
+      await expect(nearby).toContainText('Hazel')
+      await expect(page.getByTestId('group-ungrouped')).toContainText('Boxwood')
+      await expect(page.getByTestId('group-ungrouped')).not.toContainText('Hazel')
+    })
+  }
+
   for (const view of ['grid', 'list']) {
     test(`Nearby ${view}: Open leaves the printer unsaved`, async ({ page }) => {
       await withFoundPrinter(page, { name: 'Hazel' })
@@ -263,7 +253,7 @@ test.describe('found printers', () => {
       const found = await withFoundPrinter(page)
       await openPrinters(page)
       if (view === 'list') await page.getByTestId('view-list').click()
-      await page.getByTestId('found').getByRole('button', { name: 'Save', exact: true }).click()
+      await page.getByTestId('found').getByTestId('found-save').click()
       await expect(page.getByTestId('found')).toHaveCount(0)
       await expect(page).toHaveURL(/\/(?:\?.*)?$/)
       expect(found.requests.some(r => r.includes('/server/database'))).toBe(false)
@@ -332,6 +322,23 @@ test.describe('found printers', () => {
   test.describe('signed in', () => {
     test.use({ signedIn: true })
 
+    test('a saved local printer moves into Workshop and stays after reload', async ({ page }) => {
+      const writes = await withAccountPrinters(page, [], [{ id: 'g1', name: 'Workshop', printers: [] }])
+      await withFoundPrinter(page)
+      await openPrinters(page)
+      await page.getByRole('button', { name: 'Save Hazel' }).first().click()
+      const local = page.getByTestId('group-ungrouped')
+      const workshop = page.getByTestId('group-g1')
+      await local.locator('.hcard').filter({ hasText: 'Hazel' }).getByRole('button', { name: /More actions/ }).click()
+      await local.getByTestId('card-menu-move').click()
+      await page.getByRole('dialog').getByText('Workshop').click()
+      await expect(workshop).toContainText('Hazel')
+      await page.reload()
+      await expect(workshop).toContainText('Hazel')
+      await expect(local).not.toContainText('Hazel')
+      expect(writes).toEqual([])
+    })
+
     test('Link to my account opens the link dialog for that printer', async ({ page }) => {
       await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
       await withFoundPrinter(page)
@@ -359,12 +366,37 @@ test.describe('found printers', () => {
   })
 })
 
+test('first run keeps live results beside the first-run picture until Add', async ({ page, isMobile }) => {
+  await withNoPrinters(page)
+  await withFoundPrinter(page)
+  await openPrinters(page)
+  const welcome = page.getByTestId('printers-welcome')
+  const picture = welcome.locator('.welcome__picture')
+  await expect.poll(() => picture.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1600)
+  const panel = welcome.locator('.welcome__panel')
+  await expect(panel).toContainText('Hazel')
+  const imageBox = (await picture.boundingBox())!
+  const results = (await panel.boundingBox())!
+  if (isMobile) expect(imageBox.y).toBeGreaterThan(results.y)
+  else {
+    const { width, height } = page.viewportSize()!
+    expect(imageBox.x).toBeGreaterThanOrEqual(results.x + results.width - 1)
+    expect(imageBox.x).toBeCloseTo(width * 0.44, 1)
+    expect(imageBox.x + imageBox.width).toBeCloseTo(width, 1)
+    expect(imageBox.y).toBe(0)
+    expect(imageBox.height).toBe(height)
+  }
+  await panel.getByRole('button', { name: 'Add Hazel' }).click()
+  await expect(welcome).toHaveCount(0)
+  await expect(page.getByTestId('group-ungrouped')).toContainText('Hazel')
+})
+
 test.describe('empty', () => {
   test('signed out with no printer: the empty state with the three ways in', async ({ page }) => {
     await withNoPrinters(page)
     await openPrinters(page)
     const welcome = page.getByTestId('printers-welcome')
-    await expect(welcome).toContainText('No printers yet')
+    await expect(welcome).toContainText('Your first print hangs from here.')
     await expect(welcome.getByTestId('enter-address')).toBeVisible()
     await expect(welcome.getByTestId('search-again')).toBeVisible()
     await expect(welcome.getByTestId('sign-in')).toBeVisible()
@@ -379,7 +411,7 @@ test.describe('empty', () => {
       await withAccountPrinters(page, [])
       await openPrinters(page)
       const welcome = page.getByTestId('printers-welcome')
-      await expect(welcome).toContainText('No printers yet')
+      await expect(welcome).toContainText('Your first print hangs from here.')
       await expect(welcome.getByTestId('enter-address')).toBeVisible()
       await expect(welcome.getByTestId('search-again')).toBeVisible()
       await expect(welcome.getByTestId('sign-in')).toHaveCount(0)
@@ -406,7 +438,7 @@ test('Look nearby in the Add sheet starts the Bluetooth chooser', async ({ page 
     })
   })
   await openPrinters(page)
-  await page.getByTestId('add-printer').click()
+  await printerCommand(page, 'Add a printer')
   await page.getByTestId('add-printer-sheet').getByTestId('look-nearby').click()
   await expect.poll(() => page.evaluate(() => (window as any).__bluetoothAsks.length)).toBe(1)
   // The sheet gets out of the way of the chooser.
@@ -428,30 +460,25 @@ test.describe('signed in', () => {
     expect(heads.at(-1)?.trim()).toBe('Offline')
   })
 
-  test('search narrows every section, says so when nothing matches, and clears', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'The phone has no search field (the mockup drops it)')
-    await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)])
+  test('small groups share a row when space permits', async ({ page, isMobile }) => {
+    await withAccountPrinters(page, [cloudPrinter('elm', 'Elm', true), cloudPrinter('oak', 'Oak', true)], [
+      { id: 'a', name: 'Workshop', printers: ['elm'] },
+      { id: 'b', name: 'Lab', printers: ['oak'] }
+    ])
     await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    const find = page.getByRole('searchbox', { name: 'Search printers' })
-    await find.fill('pine')
-    await expect(page.getByTestId('offline')).toBeVisible()
-    await expect(page.getByTestId('printing-now')).toHaveCount(0)
-    await find.fill('zzzz')
-    await expect(page.getByTestId('printers-none')).toContainText('No printer matches')
-    await page.getByRole('button', { name: 'Clear search' }).click()
-    await expect(page.getByTestId('printing-now')).toBeVisible()
-    await expect(page.getByTestId('offline')).toBeVisible()
-  })
-
-  test('search also finds a printer by its state', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'The phone has no search field (the mockup drops it)')
-    await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)])
-    await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    await page.getByRole('searchbox', { name: 'Search printers' }).fill('printing')
-    await expect(page.getByTestId('printing-now')).toBeVisible()
-    await expect(page.getByTestId('offline')).toHaveCount(0)
+    const a = page.getByTestId('group-a')
+    const b = page.getByTestId('group-b')
+    await expect(a).toContainText('Elm')
+    await expect(b).toContainText('Oak')
+    await expect(a).not.toContainText('drag printers')
+    await expect(page.getByTestId('new-group')).toHaveCount(0)
+    const left = (await a.boundingBox())!
+    const right = (await b.boundingBox())!
+    if (isMobile) expect(right.y).toBeGreaterThan(left.y)
+    else {
+      expect(right.x).toBeGreaterThan(left.x)
+      expect(right.y).toBeCloseTo(left.y, 0)
+    }
   })
 
   test('your groups are sections: the name, a count and the printers in it', async ({ page }) => {
@@ -464,33 +491,13 @@ test.describe('signed in', () => {
     await expect(group).toContainText('Pine')
   })
 
-  test('New group adds a group and names it, and the name is saved', async ({ page }) => {
-    const saved = await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
-    // The saved layout loads once the page is up: a group made before then is overwritten by it.
-    const loaded = page.waitForResponse(r => r.url().endsWith('/v1/fleet/layout') && r.request().method() === 'GET')
+  test('group headings show the name and count without a menu', async ({ page }) => {
+    await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)], [{ id: 'g1', name: 'Workshop', printers: ['p-elm'] }])
     await openPrinters(page)
-    await loaded
-    await page.getByTestId('new-group').click()
-    const name = page.getByRole('textbox', { name: 'Group name' })
-    await name.fill('Lab')
-    await name.press('Enter')
-    await expect(page.getByRole('heading', { name: 'Lab' })).toBeVisible()
-    await expect.poll(() => saved.at(-1)?.groups.map(g => g.name)).toEqual(['Lab'])
-  })
-
-  test('a group is renamed and removed from its menu', async ({ page }) => {
-    const saved = await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)], [{ id: 'g1', name: 'Workshop', printers: ['p-elm'] }])
-    await openPrinters(page)
-    await page.getByTestId('group-g1').getByRole('button', { name: 'Group options' }).click()
-    await page.getByRole('menuitem', { name: 'Rename' }).click()
-    const name = page.getByRole('textbox', { name: 'Group name' })
-    await name.fill('Shop')
-    await name.press('Enter')
-    await expect(page.getByRole('heading', { name: 'Shop' })).toBeVisible()
-    await page.getByTestId('group-g1').getByRole('button', { name: 'Group options' }).click()
-    await page.getByRole('menuitem', { name: 'Remove group' }).click()
-    await expect(page.getByTestId('group-g1')).toHaveCount(0)
-    await expect.poll(() => saved.at(-1)?.groups).toEqual([])
+    const group = page.getByTestId('group-g1')
+    await expect(group.getByRole('heading', { name: 'Workshop' })).toBeVisible()
+    await expect(group.getByTestId('section-count')).toHaveText('1')
+    await expect(group.getByRole('button', { name: 'Group options' })).toHaveCount(0)
   })
 
   test('the offline row says when it was last seen, and is dimmed', async ({ page }) => {
@@ -512,8 +519,6 @@ test.describe('signed in', () => {
     // Both tiles are drawn before anything is measured.
     await expect(elm).toBeVisible()
     await expect(cedar).toBeVisible()
-    // Both boxes are read in one go, in the same frame. Read one after the other, a section above them
-    // (Printing now, with its picture) that settles in between moves the page and the two no longer compare.
     const boxes = async () => {
       let measured: Array<{ x: number, y: number, width: number, height: number }> = []
       await expect.poll(async () => {
@@ -582,30 +587,23 @@ test.describe('signed in', () => {
     await expect(page.getByTestId('group-g1').getByTestId('printer-tile-cloud:p-cedar')).toBeVisible()
   })
 
-  test('a printing printer keeps its menu and drag in its group while it also leads Printing now', async ({ page }) => {
+  test('a printing printer keeps its menu and drag in its group without a separate hero', async ({ page }) => {
     await withBoxwood(page)
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
     await openPrinters(page)
     await page.getByTestId('view-list').click()
-    await expect(page.getByTestId('printing-now')).toContainText('Boxwood')
+    await expect(page.getByTestId('printing-now')).toHaveCount(0)
     const options = page.locator('[data-tid^="group-"] button[aria-label="Options for Boxwood"]')
     await expect(options).toBeVisible()
     await options.click()
     await expect(page.getByRole('menuitem').first()).toBeVisible()
   })
 
-  test('with an account there is no Sign in line', async ({ page, isMobile }) => {
+  test('with an account there is no Sign in line', async ({ page }) => {
     await withAccountPrinters(page, [cloudPrinter('p-elm', 'Elm', true)])
     await openPrinters(page)
-    // The count line rides in the toolbar row on a computer; on a phone the row has no room for
-    // it (785 hides it, as it hides search), and the status strip carries the count instead:
-    // Elm and this run's mock printer (config.json), so two.
-    if (isMobile) {
-      await expect(page.getByTestId('printers-summary')).toBeHidden()
-      await expect(page.getByTestId('strip-all')).toHaveText('All · 2')
-    } else {
-      await expect(page.getByTestId('printers-summary')).toBeVisible()
-    }
+    await expect(page.getByTestId('printers-summary')).toHaveCount(0)
+    await expect(page.getByTestId('strip-all')).toHaveText('All · 2')
     await expect(page.getByTestId('sign-in')).toHaveCount(0)
   })
 })

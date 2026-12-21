@@ -1,6 +1,5 @@
 <template>
   <v-menu
-    v-if="show"
     v-model="menu"
     bottom
     left
@@ -161,6 +160,12 @@
           Nothing new on this printer
         </p>
       </template>
+      <p
+        v-if="!printer && !signedIn"
+        class="muon-notices__empty"
+      >
+        No notices
+      </p>
       <template v-if="signedIn">
         <p class="muon-notices__caps">
           {{ printer ? 'Shared with you' : 'Notices' }}
@@ -231,10 +236,6 @@ export default class NoticesBell extends Mixins(StateMixin) {
 
   get signedIn (): boolean {
     return !!cloudState.account
-  }
-
-  get show (): boolean {
-    return this.signedIn || this.printer
   }
 
   get items (): Notice[] {
@@ -412,8 +413,8 @@ export default class NoticesBell extends Mixins(StateMixin) {
     height: 17px;
     padding: 0 4px;
     border-radius: 9px;
-    background: var(--m3d-accent);
-    color: var(--m3d-on-accent, #fff);
+    background: var(--m3d-sys-orange, #ff9230);
+    color: #1d1300;
     font-size: 11px;
     font-weight: 600;
     line-height: 17px;
@@ -428,7 +429,7 @@ export default class NoticesBell extends Mixins(StateMixin) {
   }
 
   .muon-notices__bell--warning .muon-notices__count {
-    background: var(--m3d-warning);
+    background: var(--m3d-sys-orange, #ff9230);
     color: #1d1300;
   }
 

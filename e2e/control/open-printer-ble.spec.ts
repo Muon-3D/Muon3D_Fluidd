@@ -24,7 +24,7 @@ async function nearby (page: Page, printer: NearbyFake, panel = false) {
   await useNearbyPrinters(page, printer, { advertise: true, panel })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await page.getByRole('button', { name: 'Use Bluetooth (Nearby)' }).click()
   await expect(page.getByTestId('found-pair-bluetooth')).toBeVisible()
   await setPairingGate(page, true)
 }

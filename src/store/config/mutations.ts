@@ -135,9 +135,9 @@ export const mutations: MutationTree<ConfigState> = {
       instances = JSON.parse(localStorage[Globals.LOCAL_INSTANCES_STORAGE_KEY])
     }
 
-    if ('temporary' in apiConfig && apiConfig.temporary) {
-      instances.forEach(instance => { instance.active = false })
-      Vue.set(state, 'instances', instances)
+    if (apiConfig && 'temporary' in apiConfig && apiConfig.temporary) {
+      // The previous active printer remains the startup choice, but is no longer live.
+      Vue.set(state, 'instances', instances.map(i => ({ ...i, active: false })))
       return
     }
 
@@ -166,6 +166,35 @@ export const mutations: MutationTree<ConfigState> = {
     }
     localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
     Vue.set(state, 'instances', instances)
+  },
+
+  // A discovered printer can be saved without changing the active connection.
+  setSaveNearbyInstance (state, printer: InstanceConfig) {
+    const stored: InstanceConfig[] = JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]')
+    const same = (item: InstanceConfig) => printer.endpointId && item.endpointId
+      ? printer.endpointId.toLowerCase() === item.endpointId.toLowerCase()
+      : printer.apiUrl === item.apiUrl
+    if (state.instances.some(same)) return
+    const instance = stored.find(same) ?? { ...printer, active: false }
+    if (!stored.includes(instance)) {
+      localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([...stored, instance]))
+    }
+    Vue.set(state, 'instances', [...state.instances, instance])
+  },
+
+  setLocalGroup (state, { saved, accountId, group }: { saved: InstanceConfig[], accountId: string, group: string }) {
+    // Update every saved address of this printer together, preserving other accounts and the startup selection.
+    const update = (instances: InstanceConfig[]) => instances.map(instance => {
+      if (!saved.some(s => s.apiUrl === instance.apiUrl &&
+        s.endpointId?.toLowerCase() === instance.endpointId?.toLowerCase())) return instance
+      const localGroups = { ...instance.localGroups }
+      if (group === 'ungrouped') delete localGroups[accountId]
+      else localGroups[accountId] = group
+      return { ...instance, localGroups }
+    })
+    const stored = JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]')
+    localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(update(stored)))
+    Vue.set(state, 'instances', update(state.instances))
   },
 
   setLanInstances (state, payload: InstanceConfig[]) {

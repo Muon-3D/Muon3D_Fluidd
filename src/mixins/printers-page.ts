@@ -106,6 +106,7 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
     }
     const page = printersPage({
       directory,
+      accountId: this.account?.id,
       groups: this.account && !this.deletionPending ? cloudState.layout.groups : [],
       status: cloudState.status,
       activeJob: this.activeJob,
@@ -136,6 +137,17 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
   }
 
   onFoundAction (e: DirectoryEntry, id: string) {
+    if (id === 'save') {
+      if (e.section !== 'found' || e.row?.action !== 'open') return
+      const instance = this.localInstance(e)
+      if (!instance) return
+      try {
+        this.$store.commit('config/setSaveNearbyInstance', instance)
+      } catch {
+        this.notice = `Could not save ${e.name} in this browser.`
+      }
+      return
+    }
     if (id === 'set-up') return this.openFoundEntry(e, e.row?.checkFirst)
     if (id === 'nearby-info') return this.openFoundEntry(e)
     return this.onAction(e, id)

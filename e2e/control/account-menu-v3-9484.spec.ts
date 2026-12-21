@@ -52,11 +52,14 @@ test.describe('2.8 the more menu, signed out', () => {
     await expect(page).toHaveURL(/[?&]share=1/)
   })
 
-  test('the rows with no backend yet are not rendered (KAN-9519)', async ({ page }) => {
+  test('preferences, remote access, Slicer and news are present', async ({ page }) => {
     await visit(page)
     await visible(page, 'topbar-more').click()
     await expect(page.getByTestId('signed-out-menu')).toBeVisible()
-    for (const id of ['menu-remote', 'menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']) await expect(page.getByTestId(id)).toHaveCount(0)
+    for (const id of ['menu-remote', 'menu-units', 'menu-language', 'menu-slicer', 'menu-whatsnew']) await expect(page.getByTestId(id)).toBeVisible()
+    await expect(page.getByTestId('menu-slicer')).toHaveAttribute('href', 'https://slicer.muon3d.com')
+    await page.getByTestId('menu-whatsnew').click()
+    await expect(page.getByText(/Printing timers now appear/)).toBeVisible()
   })
 
   test('Library is an external link; Help centre is external', async ({ page }) => {
@@ -185,7 +188,10 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(card.getByTestId('account-open')).toContainText('Manage your MUON3D account')
     await expect(page.getByTestId('menu-lock')).toHaveCount(0)
     await expect(page.getByTestId('menu-remote')).toContainText('Not available')
-    for (const id of ['menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']) await expect(page.getByTestId(id)).toHaveCount(0)
+    for (const id of ['menu-units', 'menu-language', 'menu-slicer', 'menu-whatsnew']) await expect(page.getByTestId(id)).toBeVisible()
+    await expect(page.getByTestId('menu-slicer')).toHaveAttribute('href', 'https://slicer.muon3d.com')
+    await page.getByTestId('menu-whatsnew').click()
+    await expect(page.getByText(/Printing timers now appear/)).toBeVisible()
     await expect(page.getByTestId('menu-theme').getByRole('radio')).toHaveCount(3)
     await expect(page.getByTestId('menu-library')).toHaveAttribute('href', 'https://library.muon3d.com')
     const menu = page.locator('.acct-menu')
@@ -210,19 +216,10 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(page.getByTestId('account-card')).toBeHidden()
   })
 
-  test('an admin sees Admin and Fleet, and no Observability row (its link flag is off)', async ({ page, account }) => {
+  test('staff tools are in the selector and not repeated in the account menu', async ({ page, account }) => {
     account.staffRole = 'admin'
     await openMenu(page)
-    await expect(page.getByTestId('account-staff-group')).toHaveText('Muon3D staff')
-    for (const id of ['account-admin', 'account-fleet']) await expect(page.getByTestId(id)).toBeVisible()
-    await expect(page.getByTestId('account-observability')).toHaveCount(0)
-  })
-
-  test('a moderator sees Admin only; anyone else sees no staff group', async ({ page, account }) => {
-    account.staffRole = 'moderator'
-    await openMenu(page)
-    await expect(page.getByTestId('account-admin')).toBeVisible()
-    await expect(page.getByTestId('account-observability')).toHaveCount(0)
+    await expect(page.getByTestId('account-staff-group')).toHaveCount(0)
   })
 
   test('a plain account sees no staff group and no Observability', async ({ page }) => {
@@ -262,7 +259,8 @@ test.describe('the account menu on a printer\'s own page', () => {
     await visible(page, 'account').click()
     const pill = page.getByTestId('menu-theme')
     await expect(pill).toBeVisible()
-    await expect(page.getByTestId('account-card')).toHaveCount(0)
+    await expect(page.getByTestId('account-card')).toBeVisible()
+    await expect(page.getByTestId('menu-banner-still')).toBeVisible()
     await page.getByTestId('menu-theme-dark').click()
     await expect(page.locator('.v-application')).toHaveClass(/theme--dark/)
     await page.getByTestId('menu-theme-light').click()

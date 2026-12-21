@@ -739,6 +739,7 @@
 
 .mlib-more { align-self: center; }
 
+.m3d-reduced-motion .mlib-btn:active { transform: none; }
 .mlib-btn:disabled { opacity: 0.6; cursor: default; }
 
 // A link drawn as a button (Slice it ↗, Remix ↗, Open page, Share…): Vuetify's theme

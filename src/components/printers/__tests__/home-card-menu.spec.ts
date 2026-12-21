@@ -125,17 +125,17 @@ describe('homeCardMenuRows', () => {
   })
 
   const found = { kind: 'found', canSave: true, hasConnection: true } as const
-  const save = { id: 'save', icon: 'download', label: 'save' }
 
   it.each(['printing', 'paused', 'idle', 'offline'] as const)('lists the full found %s menu', state => {
-    expect(rowsFor({ ...found, state })).toStrictEqual([open, save, details, connection])
+    expect(rowsFor({ ...found, state })).toStrictEqual([open, details, connection])
   })
 
-  it('offers a single route chooser and distinct printer details while Bluetooth is open', () => {
-    expect(rowsFor({ ...found, bleLinkOpen: true })).toStrictEqual([open, save, details, connection])
+  it('keeps Open, Details and Connection on a found printer with Bluetooth open', () => {
+    expect(rowsFor({ ...found, bleLinkOpen: true })).toStrictEqual([open, details, connection])
   })
 
-  it('keeps Save off until enabled', () => {
+  it('keeps Save on the picture and Ask under Connection', () => {
+    expect(ids({ ...found, canAsk: true })).toEqual(['open', 'details', 'connection'])
     expect(ids({ kind: 'found' })).toEqual(['open', 'details'])
   })
 

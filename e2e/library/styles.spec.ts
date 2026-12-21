@@ -69,3 +69,22 @@ test('a link drawn as a button reads as one: its text on its own colour, not und
   expect(await css(slice, 'text-decoration-line')).toBe('none')
   expect(await css(page.getByTestId('library-quick-look-remix'), 'text-decoration-line')).toBe('none')
 })
+
+test.describe('Animations off', () => {
+  test.use({ reducedMotion: 'reduce' })
+
+  test('pressing a Library button keeps its size', async ({ page, models, open }) => {
+    models.publications[10].gcode = false
+    await open('/library?view=discover')
+    await page.getByTestId('library-shelf-popular').getByRole('button', { name: 'Quick look at Print 11' }).first().click()
+    const button = page.getByTestId('library-quick-look-slice')
+    await button.hover()
+    await page.mouse.down()
+    try {
+      await expect(button).toHaveCSS('transform', 'none')
+    } finally {
+      await page.mouse.move(0, 0)
+      await page.mouse.up()
+    }
+  })
+})

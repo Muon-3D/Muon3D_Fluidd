@@ -89,27 +89,18 @@ async function open (page: Page, path = '/') {
 }
 
 async function expectToolbar (page: Page) {
-  const title = await box(page.getByTestId('page-title'))
   const seg = await box(page.locator('.phead .seg'))
   const bt = await box(page.getByTestId('connect-bluetooth'))
   const margin = phone(page) ? SB.marginPhone : SB.margin1440
-  near(title.x, margin)
-  near(title.height, SB.headTitleH)
-  await expect(page.getByTestId('page-title')).toHaveCSS('font-size', `${SB.headTitleFont}px`)
-  // Left to right: title, Grid / List, Bluetooth; on one line, centred on the title, 14 px apart.
-  expect(seg.x).toBeGreaterThan(title.x + title.width)
-  expect(bt.x).toBeGreaterThan(seg.x + seg.width)
-  near(seg.x - (title.x + title.width), SB.headGap)
+  near(seg.x, margin)
+  await expect(page.getByTestId('page-title')).toHaveCount(0)
   near(bt.x - (seg.x + seg.width), SB.headGap)
   near(seg.height, SB.segH)
   near(bt.width, SB.btSize)
   near(bt.height, SB.btSize)
   const mid = (b: { y: number, height: number }) => b.y + b.height / 2
-  expect(Math.abs(mid(seg) - mid(title))).toBeLessThanOrEqual(1)
-  expect(Math.abs(mid(bt) - mid(title))).toBeLessThanOrEqual(1)
-  // Search, Scan and Add printer sit right of them (Scan joins the left group on a phone, where the row wraps).
-  const add = await box(page.getByTestId('add-printer'))
-  expect(add.x + add.width).toBeGreaterThan(bt.x + bt.width)
+  expect(Math.abs(mid(bt) - mid(seg))).toBeLessThanOrEqual(1)
+  await expect(page.getByTestId('add-printer')).toHaveCount(0)
   await expect(page.getByTestId('view-bench')).toHaveCount(0)
 }
 
@@ -121,7 +112,7 @@ async function expectCard (page: Page, card: Locator) {
   const margin = phone(page) ? SB.marginPhone : SB.margin1440
   const vw = page.viewportSize()!.width
   // Outer margin: the page title, the card and the grid share one left edge.
-  const title = await box(page.getByTestId('page-title'))
+  const title = await box(page.locator('.phead .seg'))
   near(title.x, margin)
   // The first column shares the title's left edge; the others follow at one card width and one gap.
   const column = Math.round((c.x - title.x) / (c.width + SB.gridGap))

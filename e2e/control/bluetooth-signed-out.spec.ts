@@ -32,14 +32,14 @@ async function expectNeverAskedToSignIn (page: Page) {
 
 /**
  * Nobody has a printer yet, so All printers is the welcome page: the person
- * presses Look nearby, picks the printer in Chrome's Bluetooth chooser, and
+ * presses Use Bluetooth (Nearby), picks the printer in Chrome's Bluetooth chooser, and
  * presses what its tile offers.
  */
 async function lookNearby (page: Page, printer: NearbyFake, advertise = false) {
   await useNearbyPrinters(page, printer, { advertise })
   await page.goto('/')
   await ready(page)
-  await page.getByRole('button', { name: 'Look nearby' }).click()
+  await page.getByRole('button', { name: 'Use Bluetooth (Nearby)' }).click()
   await expect.poll(async () => (await page.evaluate(() => (window as any).__bluetoothAsks)).length).toBe(1)
   if (!advertise) {
     // A chooser pick has no advertisement: the tile says Connect over Bluetooth, never Set it up (KAN-4828).
