@@ -171,8 +171,8 @@ import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-clou
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
 import { instanceFor, instanceForHost, lanFetch } from '@/services/muon-cloud/discovery'
-import { cloudPrinterConnection, cloudState, refreshPrinters } from '@/services/muon-cloud/state'
-import { cloudApi, CloudError, type CloudAccount } from '@/services/muon-cloud/api'
+import { cloudPrinterConnection, cloudState, loadPrinterList, refreshPrinters, unlinkOwnedPrinter } from '@/services/muon-cloud/state'
+import { CloudError, type CloudAccount } from '@/services/muon-cloud/api'
 import { openShare } from '@/services/share/share-intent'
 import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
@@ -190,7 +190,7 @@ import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
   'open', 'pause', 'resume', 'stop', 'start', 'share', 'rename', 'move',
-  'details', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
+  'details', 'ble-disconnect', 'remove', 'unlink', 'leave', 'save', 'link', 'ask',
   'retry-bluetooth'
 ]
 function homeCardPath (entry: DirectoryEntry) {
@@ -225,6 +225,8 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
     connectionIcon: live === 'ble' ? 'bt' : live === 'cloud' || facts.shared ? 'cloud' : 'wifi',
     bleLinkOpen: facts.bluetoothLinkUp,
     controlBlocked: cloudControlBlocked(entry.cloud),
+    // Operator is also the role of an operating share. Only an explicit linked row proves ownership.
+    canUnlink: signedIn && entry.cloud?.shared === false && !tile.sharedBy,
     canLeave: !!entry.cloud && 'share_id' in entry.cloud && !!entry.cloud.share_id,
     canSave: entry.row?.action === 'open' && !!entry.host,
     canShare: canSharePrinter(entry)
@@ -249,15 +251,10 @@ type CloudListView = Pick<Printers, 'account' | 'gone' | 'cloudListProblem'>
 /** Apply the retry's own result because the background refresh suppresses request failures. */
 async function retryCloudPrinters (view: CloudListView, account: CloudAccount) {
   const current = () => !view.gone && view.account === account
-  const sentAt = Date.now()
   const previousList = cloudState.printersAsOf
   try {
-    const { printers } = await cloudApi.printers()
+    await loadPrinterList(current)
     if (!current()) return
-    if (cloudState.printersAsOf <= sentAt) {
-      cloudState.printers = printers
-      cloudState.printersAsOf = sentAt
-    }
     view.cloudListProblem = null
   } catch (error) {
     if (current() && cloudState.printersAsOf === previousList) {
@@ -331,8 +328,34 @@ export interface HomeCardAction {
 }
 
 type CardActionHandlers = Pick<Printers,
-  '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
+  '$confirm' | 'unlinking' | 'noticeLink' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
   'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
+
+async function unlinkHomePrinter (view: CardActionHandlers, tile: PrinterTile) {
+  const account = view.account
+  const printer = tile.entry.cloud
+  if (view.unlinking || !account || printer?.shared !== false || tile.sharedBy) return
+  view.unlinking = true
+  try {
+    const confirmed = await view.$confirm(
+      `This removes ${tile.name} from your account and saved printers in Control. Everyone you shared it with loses access. Files and settings on the printer stay intact. You can link it again.`,
+      { title: `Unlink ${tile.name} from your account?`, buttonTrueText: 'Unlink printer', danger: true }
+    )
+    if (!confirmed || view.account !== account) return
+    view.noticeLink = null
+    view.notice = `Unlinking ${tile.name}…`
+    const removed = await unlinkOwnedPrinter(account, printer)
+    if (view.account === account) {
+      view.notice = removed
+        ? `${tile.name} was unlinked from your account. You can link it again.`
+        : `Could not unlink ${tile.name}. Check that you still own it and try again.`
+    }
+  } catch {
+    if (view.account === account) view.notice = `Could not unlink ${tile.name}. Check your connection and try again.`
+  } finally {
+    view.unlinking = false
+  }
+}
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
   const entry = tile.entry
@@ -382,6 +405,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
       if (canSharePrinter(entry)) openShare(entry.cloud?.id ?? entry.endpointId, tile.name)
       return
     case 'details': return view.openCardEntry(entry, 'details')
+    case 'unlink': return unlinkHomePrinter(view, tile)
     case 'remove':
       if (await confirmHomeRemoval(tile, view.$confirm.bind(view))) view.remove(entry)
       return

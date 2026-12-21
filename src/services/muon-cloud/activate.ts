@@ -11,6 +11,7 @@ import Vue from 'vue'
 import store from '@/store'
 import { appInit } from '@/init'
 import type { InstanceConfig } from '@/store/config/types'
+import { cancelNearbyRetry, slugForInstance } from '@/services/printer-pages'
 import { localSession } from './local-session'
 import { Globals } from '@/globals'
 import { bindHttpClientToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
@@ -492,6 +493,30 @@ export function forgetManagedInstance () {
     if (kept.length) localStorage.setItem(key, JSON.stringify(kept))
     else localStorage.removeItem(key)
   } catch { /* no storage, or not ours to parse */ }
+}
+
+/**
+ * Forget only instances with the exact EndpointId. A name or an address can
+ * already belong to a different printer. No request goes to the printer.
+ */
+export function forgetUnlinkedPrinter (id: string) {
+  const matches = (instance: InstanceConfig) => instance.endpointId?.toLowerCase() === id.toLowerCase()
+  const config = store.state.config
+  const saved = config.instances.filter(matches)
+  const local = localSession.instance
+  const managed = current?.printerId === id
+  const live = local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl)
+  if (activationState.switching === id) cancelActivation()
+  if (managed) releaseCurrent().catch(() => {})
+  if (live) {
+    Vue.$socket?.close()
+    localSession.instance = null
+  }
+  if (managed || live) store.commit('config/setInitApiConfig', { apiUrl: '', socketUrl: '', authKey: '' })
+  for (const instance of saved) {
+    cancelNearbyRetry(slugForInstance(instance))
+    store.commit('config/setRemoveInstance', instance)
+  }
 }
 
 /** Whether Fluidd is showing a cloud printer now. */

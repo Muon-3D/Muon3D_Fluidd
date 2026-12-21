@@ -311,6 +311,7 @@
     <p
       v-if="notice"
       class="note"
+      role="status"
       data-tid="route-notice"
     >
       {{ notice }}
@@ -534,6 +535,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   statusFilter: GridFilter = 'all'
   /** A print control was just used: the next one waits a moment (a double click is one). */
   controlBusy = false
+  unlinking = false
   view: View = readView()
   online = navigator.onLine
   skeletonDelayPassed = false

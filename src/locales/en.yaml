@@ -10,6 +10,7 @@ app:
     move: "Move to bench…"
     details: "Details"
     connection: "Networking"
+    unlink: "Unlink printer from account"
     remove: "Remove from Control"
     leave: "Leave"
     save: "Save to this browser"

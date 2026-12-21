@@ -484,17 +484,59 @@ async function pollAll () {
   await Promise.all(cloudState.printers.map(p => pollOne(p)))
 }
 
+// Refresh, retry and unlink can overlap, including in the same millisecond.
+let listRequest = 0
+let appliedRequest = 0
+
+/** The app owns the Vuex instance list and the active printer session. */
+let forgetSaved: (id: string) => void = () => {}
+export function onPrinterUnlinked (forget: (id: string) => void) {
+  forgetSaved = forget
+}
+
+function forgetPrinter (id: string) {
+  dropCloudConnection(id)
+  grants.delete(id)
+  Vue.delete(cloudState.status, id)
+  if (cloudState.activePrinterId === id) setActiveCloudPrinter(null)
+  if (id in bluetoothOnly.names) {
+    Vue.delete(bluetoothOnly.names, id)
+    saveBluetoothNames()
+  }
+  forgetSaved(id)
+}
+
+/** Use the existing account endpoint only while the confirmed link still belongs to this session. */
+export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudPrinter) {
+  const unchanged = () => cloudState.account === account && cloudState.printers.some(p =>
+    p.id === printer.id && p.shared === false && p.linked_at === printer.linked_at)
+  if (printer.shared !== false || !unchanged()) return false
+  const { ok } = await cloudApi.unlinkPrinter(printer.id)
+  if (ok && unchanged()) {
+    appliedRequest = ++listRequest
+    cloudState.printers = cloudState.printers.filter(p => p.id !== printer.id)
+    forgetPrinter(printer.id)
+  }
+  return ok
+}
+
+export async function loadPrinterList (current: () => boolean) {
+  const request = ++listRequest
+  const sentAt = Date.now()
+  const { printers } = await cloudApi.printers()
+  if (!current() || request < appliedRequest) return
+  appliedRequest = request
+  cloudState.printers = printers
+  cloudState.printersAsOf = sentAt
+}
+
 export async function refreshPrinters () {
   if (!cloudState.account || deletionState.deleteAfter !== null) return
   const owner = cloudState.account.id
   const signal = sessionAbort.signal
   const current = () => !signal.aborted && cloudState.account?.id === owner
   try {
-    const sentAt = Date.now()
-    const { printers } = await cloudApi.printers()
-    if (!current()) return
-    cloudState.printers = printers
-    cloudState.printersAsOf = sentAt
+    await loadPrinterList(current)
   } catch (error) {
     if (current() && error instanceof CloudError && error.status === 401) await sessionRefused()
   }
@@ -665,6 +707,8 @@ async function adoptSession (token: string, account: CloudAccount, fresh = false
   // Signed in as someone else without a sign-out first (signIn while signed in): the groups on screen are not theirs.
   if (cloudState.account?.id !== account.id) {
     forgetSharedWith()
+    cloudState.printers = []
+    cloudState.printersAsOf = 0
     cloudState.layout = defaultLayout()
     layoutEdits++
   }
@@ -1076,6 +1120,10 @@ function loadBluetoothOnly (): Record<string, string> {
 
 export function rememberBluetoothOnly (id: string, name: string) {
   Vue.set(bluetoothOnly.names, id, name)
+  saveBluetoothNames()
+}
+
+function saveBluetoothNames () {
   try {
     localStorage.setItem(BLUETOOTH_ONLY_STORAGE, JSON.stringify(bluetoothOnly.names))
   } catch { /* no storage: the page address works until the next reload */ }

@@ -10,6 +10,7 @@ export interface HomeCardMenuContext {
    * Leave unset for a LAN-only or Bluetooth-only entry, which this gate does not touch (KAN-9761, KAN-9771).
    */
   controlBlocked?: boolean
+  canUnlink?: boolean
   canLeave?: boolean
   canSave?: boolean
   canShare?: boolean
@@ -20,7 +21,7 @@ export interface HomeCardMenuContext {
 
 export type HomeCardMenuActionId =
   | 'open' | 'pause' | 'resume' | 'stop' | 'start' | 'share' | 'rename' | 'move'
-  | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'leave' | 'save'
+  | 'details' | 'connection' | 'ble-disconnect' | 'remove' | 'unlink' | 'leave' | 'save'
   | 'link' | 'ask' | 'retry-bluetooth'
 
 export interface HomeCardMenuAction {
@@ -95,7 +96,11 @@ export function homeCardMenuRows (ctx: HomeCardMenuContext): HomeCardMenuRow[] {
   }
 
   if (ctx.kind === 'own' || ctx.kind === 'bt-only') {
-    rows.push({ id: 'separator' }, { id: 'remove', icon: 'trash', label: 'remove', danger: true })
+    rows.push({ id: 'separator' })
+    if (ctx.kind === 'own' && ctx.signedIn && ctx.canUnlink) {
+      rows.push({ id: 'unlink', icon: 'leave', label: 'unlink', danger: true })
+    }
+    rows.push({ id: 'remove', icon: 'trash', label: 'remove', danger: true })
   } else if (ctx.kind === 'shared' && ctx.canLeave) {
     rows.push({ id: 'separator' }, {
       id: 'leave',
