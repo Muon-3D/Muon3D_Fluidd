@@ -67,11 +67,9 @@
       :bluetooth-off="bluetoothOff"
       :bluetooth-why="bluetoothWhy"
       :blocked-by-page="!!blockedByPage"
-      :scanning="scanBusy"
       :connecting="bluetoothBusy"
       @connect-bluetooth="onConnectOverBluetooth"
       @rescan="rescan"
-      @scan="onScan"
       @look-nearby="onLookNearby"
       @address="instanceDialogOpen = true"
       @sign-in="accountDialog = true"
@@ -100,10 +98,8 @@
         :bluetooth-off="bluetoothOff"
         :connecting="bluetoothBusy"
         :bluetooth-why="bluetoothWhy"
-        :scanning="scanBusy"
         @update:view="setView"
         @add="addSheetOpen = true"
-        @scan="onScan"
         @connect-bluetooth="onConnectOverBluetooth"
       />
       <printers-status-strip
@@ -111,7 +107,6 @@
         v-model="statusFilter"
         :items="statusStrip.items"
       />
-      <scan-results />
 
       <nearby-empty-hint
         :secure="pageIsSecure()"
@@ -470,7 +465,6 @@ import { searchRunning } from '@/components/printers/find/find-state'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
-import ScanResults from '@/components/printers/ScanResults.vue'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import { controlHomeV3 } from '@/services/flags'
 import type { HomeCardAction } from '@/components/printers/HomeCard.vue'
@@ -521,7 +515,6 @@ function readView (): View {
     PrintersSection,
     PrintersWelcome,
     NearbyEmptyHint,
-    ScanResults,
     PrinterRouteProblem,
     AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
     PrinterTileGrid,

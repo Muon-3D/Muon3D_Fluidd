@@ -34,6 +34,13 @@ describe('the page header', () => {
     expect(no.find('[data-tid="bluetooth-needs-chrome"]').text()).toMatch(/can't use Bluetooth/)
   })
 
+  it('keeps Bluetooth available without a scan button (KAN-12444)', () => {
+    const w = shallowMount(PrintersHeader, { propsData: { bluetoothSearch: true } })
+    expect(w.find('[data-tid="connect-bluetooth"]').exists()).toBe(true)
+    expect(w.find('[data-tid="scan-printers"]').exists()).toBe(false)
+    expect(w.text()).not.toContain('Scan for printers')
+  })
+
   it('has one primary button, and says Add when it is pressed', async () => {
     const w = shallowMount(PrintersHeader, { propsData: { summary: '7 printers', showSearch: true, showView: true } })
     expect(w.find('h1').text()).toBe('All printers')

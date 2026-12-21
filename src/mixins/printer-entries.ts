@@ -39,7 +39,6 @@ import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { scopedPath } from '@/router/printerPagePaths'
 import { bluetoothWhy as whyNoBluetooth, type BluetoothWhy } from '@/services/muon-ble/unavailable'
 import { isPrinter, lookNearby, nearbyState, permittedPrinterFor, type NearbyPrinter } from '@/services/muon-ble/nearby'
-import { scanForPrinters, scanState } from '@/services/scan'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { bleRetryState, retryBluetooth } from '@/services/muon-ble/retry'
 import { bluetoothCarrying, remoteRouteKind, reconnectBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
@@ -450,17 +449,6 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const heard = await lookNearby()
     if (!heard && nearbyState.error) nearbyState.retryConnect = true
     await afterBluetoothPick(this, heard)
-  }
-
-  /** The Printers page's "Scan for printers" (KAN-5409): one click runs every source; a printer picked over Bluetooth is then opened as ever. */
-  get scanBusy () {
-    return scanState.phase === 'scanning'
-  }
-
-  async onScan () {
-    this.notice = null
-    // Straight from the click: the Bluetooth chooser needs the gesture.
-    await afterBluetoothPick(this, await scanForPrinters())
   }
 
   // -- what each printer offers ----------------------------------------------

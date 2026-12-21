@@ -47,19 +47,6 @@
           small
         />
       </button>
-      <button
-        type="button"
-        class="btn btn--sm"
-        data-tid="scan-printers"
-        :disabled="scanning"
-        @click="$emit('scan')"
-      >
-        <frame-icon
-          name="search"
-          small
-        />
-        {{ scanning ? 'Scanning…' : 'Scan for printers' }}
-      </button>
       <p
         class="phead__summary"
         data-tid="printers-summary"
@@ -115,7 +102,7 @@ import type { BluetoothWhy } from '@/services/muon-ble/unavailable'
 
 /**
  * The page header (v3 section 2): one toolbar row (storyboard 2.1): the title,
- * Grid / List and the Bluetooth icon on the left, then Scan and a muted summary,
+ * Grid / List and the Bluetooth icon on the left, then a muted summary,
  * search and the one primary, Add printer, on the right (KAN-9882).
  */
 @Component({ components: { BluetoothWhyText } })
@@ -144,10 +131,6 @@ export default class PrintersHeader extends Vue {
 
   @Prop({ type: Boolean })
   readonly bluetoothOff?: boolean
-
-  /** A scan is running (KAN-5409). */
-  @Prop({ type: Boolean })
-  readonly scanning?: boolean
 
   /** Why Bluetooth cannot be used here, said plainly. */
   @Prop({ type: Object, default: null })
