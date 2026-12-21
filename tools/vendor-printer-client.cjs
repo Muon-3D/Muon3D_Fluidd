@@ -35,6 +35,10 @@ const FILES = [
   'src/multipart/check.ts',
   'src/multipart/names.ts',
   'src/check/prePrint.ts',
+  'src/library/index.ts',
+  'src/library/session.ts',
+  'src/library/transport.ts',
+  'src/library/types.ts',
   'LICENSE',
   'NOTICE'
 ]
@@ -43,19 +47,21 @@ const OUT = path.resolve(__dirname, '..', 'src', 'services', 'slicer-bridge', 'v
 
 /** The file with Fluidd's two changes, and the notice that says what changed. */
 function adapt (text, rel, version) {
-  let changed = text
+  const usesTypedArrayParameter = text.includes("Uint8Array<ArrayBuffer>")
+  const changed = text
     .replace(/(from\s+'\.{1,2}\/[^']+)\.ts'/g, "$1'")
     .replace(/Object\.hasOwn\(/g, 'Object.prototype.hasOwnProperty.call(')
+    .replace(/Uint8Array<ArrayBuffer>/g, 'Uint8Array')
   const notice = [
     `// Vendored from @muon3d/printer-client ${version} (${rel}), Copyright 2026 Muon 3D`,
     '// Technologies Limited, under the Apache License 2.0 (vendor/printer-client/LICENSE and NOTICE). Changed for',
     '// Fluidd by tools/vendor-printer-client.cjs: relative imports without ".ts"; Object.hasOwn as hasOwnProperty.call.'
-  ].join('\n')
+  ]
+  if (usesTypedArrayParameter) notice.push('// Typed-array generic removed for Fluidd’s TypeScript version.')
   const lines = changed.split('\n')
   const at = lines[0].startsWith('// SPDX-License-Identifier') ? 1 : 0
-  lines.splice(at, 0, notice)
-  changed = lines.join('\n')
-  return changed
+  lines.splice(at, 0, notice.join('\n'))
+  return lines.join('\n')
 }
 
 function main () {

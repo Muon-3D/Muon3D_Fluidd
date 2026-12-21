@@ -35,7 +35,7 @@ vi.mock('@/services/muon-cloud/state', async () => {
   return { cloudState: V.observable({ account: { id: 'jack' } }), cloudPrinterConnection: async () => { throw new Error('none') } }
 })
 
-const GCODE = '; Hinge bracket\nG28\nG1 X10 Y10 E1\n'.repeat(20)
+const GCODE = '; Hinge bracket fixture\n'.repeat(20)
 const HAZEL: PrintTarget = { id: 'a'.repeat(64), name: 'Hazel', slug: 'hazel-52be', active: false }
 
 /** The printer Fluidd is on, as much of Fluidd's store as Print on… reads: PLA loaded, a 0.4 mm nozzle, idle. */
@@ -88,7 +88,7 @@ async function send (mode: SendMode, store = fakeStore(), order: string[] = []) 
   const { service, item, setup } = await savedPrint()
   const router = { push: vi.fn(async (path: string) => { order.push(`open ${path}`); mocks.active.slug = 'hazel-52be' }) }
   const sent = sendToPrinter({ router: router as never, store: store as never, item, setup, target: HAZEL, mode })
-  return { service, item, store, sent }
+  return { service, item, setup, store, sent, router }
 }
 
 beforeEach(() => {
@@ -99,45 +99,27 @@ beforeEach(() => {
 })
 
 describe('Print on…', () => {
-  it('downloads and unpacks the G-code, opens the printer, uploads through Fluidd, then starts it', async () => {
-    const order: string[] = []
-    mocks.upload.mockImplementation(async (file: File, path: string, root: string, print: boolean) => {
-      order.push(`upload ${file.name} ${path || '(top)'} ${root} print=${print}`)
-      expect(await file.text()).toBe(GCODE)
-      return { data: { item: { path: file.name } } }
-    })
-    mocks.start.mockImplementation(async (path: string) => { order.push(`start ${path}`) })
-    const { sent } = await send('print', fakeStore(), order)
-    await sent
-    expect(order).toEqual([
-      'open /hazel-52be/jobs',
-      'upload Hinge bracket.gcode (top) gcodes print=false',
-      'start Hinge bracket.gcode'
-    ])
-    expect(mocks.queue).not.toHaveBeenCalled()
+  it('opens the selected print in Control for explicit checks without starting or uploading', async () => {
+    for (const mode of ['print', 'queue'] as const) {
+      const { service, item, setup, sent, router } = await send(mode)
+      await sent
+      expect(router.push).toHaveBeenCalledWith({
+        path: '/hazel-52be/print',
+        query: { library: item.id, version: '1', printer: HAZEL.id, file: setup.file_id }
+      })
+      expect(service.events).toEqual([])
+      expect(mocks.upload).not.toHaveBeenCalled()
+      expect(mocks.queue).not.toHaveBeenCalled()
+      expect(mocks.start).not.toHaveBeenCalled()
+    }
   })
 
-  it('counts the print as printed on that printer once the printer answers its start, and once', async () => {
-    const { service, item, sent } = await send('print')
-    await sent
-    await settle()
-    expect(service.events).toEqual([{
-      item: item.id,
-      kind: 'printed',
-      printer_name: 'Hazel',
-      setup: { printer_model: 'Muon3D M1', nozzle_mm: 0.4, material: 'PLA' },
-      version: 1
-    }])
-  })
-
-  it('remembers the hash of the G-code as stored (the gzip bytes), with its item and version, for run reporting', async () => {
+  it('checks the stored hash against the gzip bytes as listed', async () => {
     const stored = await gzip(new TextEncoder().encode(GCODE))
-    const { service, item, sent } = await send('print')
-    await sent
+    const { service, item } = await savedPrint()
     const [file] = (await service.client().versions(item.id)).versions[0].files.filter(f => f.role === 'gcode')
     expect(file.sha256).toBe(await sha256Hex(stored))
     expect(file.sha256).not.toBe(await sha256Hex(new TextEncoder().encode(GCODE)))
-    expect(mocks.remember).toHaveBeenCalledWith('Hinge bracket.gcode', { gcode_sha256: file.sha256, item_id: item.id, version: 1 })
   })
 
   it('refuses a stored G-code that does not match its version listing, before anything is uploaded', async () => {
@@ -149,55 +131,10 @@ describe('Print on…', () => {
     await expect(fetchGcode(item, setup, expected)).resolves.toMatchObject({ stored_sha256: expected.sha256 })
   })
 
-  it('counts nothing when the printer refuses the start', async () => {
-    mocks.start.mockRejectedValueOnce(new Error('Printer is busy'))
-    const { service, sent } = await send('print')
-    await expect(sent).rejects.toThrow('Printer is busy')
-    await settle()
-    expect(service.events).toEqual([])
-  })
-
-  it('counts a queued print once the printer prints that file, and only once', async () => {
-    const store = fakeStore()
-    store.state.printer.printer.print_stats = { state: 'printing', filename: 'other.gcode' }
-    const { service, item, sent } = await send('queue', store)
-    await sent
-    await settle()
-    expect(service.events).toEqual([])
-
-    store.printing('another.gcode')
-    await settle()
-    expect(service.events).toEqual([])
-
-    store.printing('Hinge bracket.gcode')
-    await settle()
-    expect(service.events).toEqual([expect.objectContaining({ item: item.id, kind: 'printed', printer_name: 'Hazel' })])
-
-    store.state.printer.printer.print_stats = { state: 'paused', filename: 'Hinge bracket.gcode' }
-    await settle()
-    store.printing('Hinge bracket.gcode')
-    await settle()
-    expect(service.events).toHaveLength(1)
-  })
-
-  it('stops before the upload when the printer turns out to have another material loaded', async () => {
-    const { sent } = await send('print', fakeStore('PETG'))
+  it('refuses an upload-only send when the printer has another material loaded', async () => {
+    const { sent } = await send('save', fakeStore('PETG'))
     await expect(sent).rejects.toThrow('PETG loaded. This print was sliced for PLA.')
     expect(mocks.upload).not.toHaveBeenCalled()
-    expect(mocks.start).not.toHaveBeenCalled()
-  })
-
-  it('never starts on a printer that is printing something else: that goes in its queue', async () => {
-    const store = fakeStore()
-    store.printing('other.gcode')
-    const { sent } = await send('print', store)
-    await expect(sent).rejects.toThrow('Add this to its queue instead')
-    expect(mocks.upload).not.toHaveBeenCalled()
-
-    mocks.active.slug = null
-    const queued = await send('queue', store)
-    await queued.sent
-    expect(mocks.queue).toHaveBeenCalledWith(['Hinge bracket.gcode'])
     expect(mocks.start).not.toHaveBeenCalled()
   })
 
@@ -207,16 +144,6 @@ describe('Print on…', () => {
     expect(mocks.upload).toHaveBeenCalledTimes(1)
     expect(mocks.start).not.toHaveBeenCalled()
     expect(mocks.queue).not.toHaveBeenCalled()
-  })
-
-  it('opens the Spoolman dialog first, when Fluidd asks for a spool before a print', async () => {
-    const store = fakeStore()
-    store.getters['spoolman/getAvailable'] = true
-    store.state.config.uiSettings.spoolman.autoSpoolSelectionDialog = true
-    const { sent } = await send('print', store)
-    await sent
-    expect(store.commit).toHaveBeenCalledWith('spoolman/setDialogState', { show: true, filename: 'Hinge bracket.gcode' })
-    expect(mocks.start).not.toHaveBeenCalled()
   })
 
   it('counts nothing once Fluidd has switched to another printer', async () => {
@@ -298,43 +225,33 @@ describe('Print on…, a public print (Library v2 Discover)', () => {
     return { stored, sha256, shareFile, printed, setup, item, router }
   }
 
-  it('downloads over the share route, checks the listed hash, prints, and records nothing in the Library', async () => {
+  it('opens a public print for checks with its publication, version and file pinned', async () => {
     const { sha256, shareFile, printed, setup, item, router } = await shared()
     const expected = { f1: { sha256, size_bytes: (await gzip(new TextEncoder().encode(GCODE))).byteLength, encoding: 'gzip' as const } }
-    await sendToPrinter({ router: router as never, store: fakeStore() as never, item, setup, target: HAZEL, mode: 'print', shared: { expected } })
-    expect(shareFile).toHaveBeenCalledWith('pub-1', 'f1')
-    expect(mocks.start).toHaveBeenCalledWith('Spiral vase.gcode')
-    // A public print is not the person's own: remembered by its publication, never as an item or version.
-    expect(mocks.remember).toHaveBeenCalledWith('Spiral vase.gcode', { gcode_sha256: sha256, publication_id: 'pub-1' })
-    for (const [, start] of mocks.remember.mock.calls) expect(start).not.toHaveProperty('item_id')
-    await settle()
+    for (const mode of ['print', 'queue'] as const) {
+      await sendToPrinter({ router: router as never, store: fakeStore() as never, item, setup, target: HAZEL, mode, shared: { expected } })
+    }
+    expect(router.push).toHaveBeenCalledWith({
+      path: '/hazel-52be/print',
+      query: { publication: 'pub-1', version: '3', printer: HAZEL.id, file: 'f1' }
+    })
+    expect(shareFile).not.toHaveBeenCalled()
+    expect(mocks.remember).not.toHaveBeenCalled()
+    expect(mocks.start).not.toHaveBeenCalled()
+    expect(mocks.queue).not.toHaveBeenCalled()
     expect(printed).not.toHaveBeenCalled()
   })
 
   it('refuses a public G-code whose bytes do not match its listing, before anything is uploaded', async () => {
     const { setup, item, router } = await shared()
     const expected = { f1: { sha256: '0'.repeat(64), size_bytes: 10, encoding: 'gzip' as const } }
-    await expect(sendToPrinter({ router: router as never, store: fakeStore() as never, item, setup, target: HAZEL, mode: 'print', shared: { expected } })).rejects.toThrow(/did not match/)
+    await expect(sendToPrinter({ router: router as never, store: fakeStore() as never, item, setup, target: HAZEL, mode: 'save', shared: { expected } })).rejects.toThrow(/did not match/)
     expect(mocks.upload).not.toHaveBeenCalled()
-  })
-
-  it('queues a public print without counting it as one of yours', async () => {
-    const { sha256, setup, item, router, printed } = await shared()
-    const size = (await gzip(new TextEncoder().encode(GCODE))).byteLength
-    const store = fakeStore()
-    await sendToPrinter({ router: router as never, store: store as never, item, setup, target: HAZEL, mode: 'queue', shared: { expected: { f1: { sha256, size_bytes: size, encoding: 'gzip' } } } })
-    expect(mocks.queue).toHaveBeenCalledWith(['Spiral vase.gcode'])
-    // The printer reaches it in its queue: what a print of yours would count.
-    store.printing('Spiral vase.gcode')
-    await settle()
-    expect(printed).not.toHaveBeenCalled()
-    expect(mocks.remember).toHaveBeenCalledWith('Spiral vase.gcode', { gcode_sha256: sha256, publication_id: 'pub-1' })
-    for (const [, start] of mocks.remember.mock.calls) expect(start).not.toHaveProperty('item_id')
   })
 
   it('refuses a public G-code that its publication lists no checksum for', async () => {
     const { setup, item, router } = await shared()
-    await expect(sendToPrinter({ router: router as never, store: fakeStore() as never, item, setup, target: HAZEL, mode: 'print', shared: { expected: {} } })).rejects.toThrow(/checksum/)
+    await expect(sendToPrinter({ router: router as never, store: fakeStore() as never, item, setup, target: HAZEL, mode: 'save', shared: { expected: {} } })).rejects.toThrow(/checksum/)
     expect(mocks.upload).not.toHaveBeenCalled()
   })
 })

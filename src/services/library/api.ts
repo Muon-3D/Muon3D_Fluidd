@@ -12,6 +12,8 @@
  * service's own route and `needs_auth` says to send the assertion.
  */
 
+import type { LibraryClient as OwnerClient } from '@/services/slicer-bridge/vendor/printer-client/library'
+import type { createLibraryTransport } from '@/services/slicer-bridge/vendor/printer-client/library'
 import { MODELS_URL, isUnderBase, modelsResourceUrl } from './transport'
 export { MODELS_URL, MODELS_AUDIENCE } from './transport'
 
@@ -48,6 +50,9 @@ export interface LibraryItem {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+  type?: 'model' | 'project' | 'gcode' | 'cad' | 'sliced-job';
+  project_format?: string | null;
+  cad_source_file_id?: string | null;
   versioned?: boolean;
   version?: number | null;
   versions?: number;
@@ -361,6 +366,9 @@ export interface LibraryClientOptions {
   assertion: AssertionProvider;
   fetch?: typeof fetch;
   send?: Send;
+  owner?: OwnerClient;
+  ownerTransport?: ReturnType<typeof createLibraryTransport>;
+  ownerCall?: <T>(work: () => Promise<T>) => Promise<T>;
 }
 
 export type LibraryClient = ReturnType<typeof createLibraryClient>
@@ -425,14 +433,26 @@ export function createLibraryClient (options: LibraryClientOptions) {
 
   const item = (id: string) => `/v1/items/${encodeURIComponent(id)}`
 
+  function ownerRequest<T> (method: string, path: string, body?: unknown): Promise<T> {
+    if (options.ownerTransport && options.ownerCall) {
+      return options.ownerCall(() => options.ownerTransport!.enter().request<T>(method, path, body))
+    }
+    return request<T>(method, path, body)
+  }
+
   return {
     get base () { return base() },
-    info: () => request<LibraryInfo>('GET', '/v1/library'),
-    consent: (promiseVersion: string) => request<LibraryAccount>('PUT', '/v1/library/consent', { promise_version: promiseVersion }),
-    withdraw: () => request<{ enabled: boolean, account: LibraryAccount | null }>('DELETE', '/v1/library/consent'),
-    preferences: () => request<Preferences>('GET', '/v1/library/preferences'),
-    setPreferences: (patch: PreferencesPatch) => request<Preferences>('PUT', '/v1/library/preferences', patch),
-    feed: (since: number) => request<FeedPage>('GET', `/v1/items?since=${since}`),
+    owner: options.owner ? {
+      client: options.owner,
+      run: options.ownerCall ?? (work => work()),
+      scope: () => options.ownerTransport?.enter()
+    } : undefined,
+    info: () => ownerRequest<LibraryInfo>('GET', '/v1/library'),
+    consent: (promiseVersion: string) => ownerRequest<LibraryAccount>('PUT', '/v1/library/consent', { promise_version: promiseVersion }),
+    withdraw: () => ownerRequest<{ enabled: boolean, account: LibraryAccount | null }>('DELETE', '/v1/library/consent'),
+    preferences: () => ownerRequest<Preferences>('GET', '/v1/library/preferences'),
+    setPreferences: (patch: PreferencesPatch) => ownerRequest<Preferences>('PUT', '/v1/library/preferences', patch),
+    feed: (since: number, after = 0) => ownerRequest<FeedPage>('GET', `/v1/items?since=${since}${options.owner ? `&after=${after}` : ''}`),
     sections: () => request<LibrarySections>('GET', '/v1/library/sections'),
     // An empty cursor is left out: the service reads a present-but-empty one as a malformed timestamp.
     runs: (cursor = '', limit = 50) => request<LibraryRunsPage>('GET', `/v1/library/runs?${cursor ? `cursor=${encodeURIComponent(cursor)}&` : ''}limit=${limit}`),
@@ -475,8 +495,8 @@ export function createLibraryClient (options: LibraryClientOptions) {
     createVersion: (id: string, body: VersionBody) => request<Created>('POST', `${item(id)}/versions`, body),
     complete: (id: string, version: number) =>
       request<{ item?: LibraryItem, version?: Version }>('POST', `${item(id)}/versions/${version}/complete`),
-    item: (id: string) => request<LibraryItem>('GET', item(id)),
-    versions: (id: string) => request<{ versions: Version[] }>('GET', `${item(id)}/versions`),
+    item: (id: string) => ownerRequest<LibraryItem>('GET', item(id)),
+    versions: (id: string) => ownerRequest<{ versions: Version[] }>('GET', `${item(id)}/versions`),
     publicPublication: (id: string) => request<PublicPublication>('GET', `/v1/public/publications/${encodeURIComponent(id)}`),
     modelContext: async (id: string) => {
       const context = await request<ModelContext>('GET', `/v1/library/publications/${encodeURIComponent(id)}/context`)

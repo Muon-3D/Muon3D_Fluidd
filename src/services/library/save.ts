@@ -63,38 +63,60 @@ export function fileName (name: string, extension: string): string {
 
 const isJpeg = (bytes: Uint8Array) => bytes.length > 2 && bytes[0] === 0xff && bytes[1] === 0xd8
 
+type PreparedFile = Omit<FileDecl, 'size_bytes' | 'sha256'> & { bytes: Uint8Array }
+
+async function prepareFiles (request: SaveRequest): Promise<PreparedFile[]> {
+  const files: PreparedFile[] = [{
+    bytes: new Uint8Array(request.project), role: 'project', format: '3mf', encoding: 'identity', name: fileName(request.name, '3mf')
+  }]
+  for (const output of request.outputs) {
+    const setup: PrintSetup = { printer_model: output.setup.printerModel, nozzle_mm: output.setup.nozzleMm, material: output.setup.material }
+    const bytes = new Uint8Array(await gzip(new Uint8Array(output.gcode)))
+    files.push({
+      bytes, role: 'gcode', format: 'gcode', encoding: 'gzip',
+      name: cleanName(output.name, fileName(request.name, 'gcode')), setup,
+      ...(output.printSeconds !== null ? { print_seconds: Math.round(output.printSeconds) } : {}),
+      ...(output.filamentGrams !== null ? { filament_g: output.filamentGrams } : {})
+    })
+  }
+  if (request.thumbnail) {
+    const bytes = new Uint8Array(request.thumbnail)
+    files.push({ bytes, role: 'thumbnail', format: isJpeg(bytes) ? 'jpeg' : 'png', encoding: 'identity' })
+  }
+  return files
+}
+
 /** The version's body, and the bytes of each file by its hash, for the PUTs the service asks for. */
 export async function declareFiles (request: SaveRequest): Promise<{ body: VersionBody, bytes: Map<string, Uint8Array> }> {
   const bytes = new Map<string, Uint8Array>()
-  const declare = async (data: Uint8Array, decl: Omit<FileDecl, 'size_bytes' | 'sha256'>): Promise<FileDecl> => {
+  const files: FileDecl[] = []
+  for (const { bytes: data, ...decl } of await prepareFiles(request)) {
     const sha256 = await sha256Hex(data)
     bytes.set(sha256, data)
-    return { ...decl, size_bytes: data.byteLength, sha256 }
-  }
-  const files: FileDecl[] = []
-  files.push(await declare(new Uint8Array(request.project), { role: 'project', format: '3mf', encoding: 'identity', name: fileName(request.name, '3mf') }))
-  for (const output of request.outputs) {
-    const setup: PrintSetup = { printer_model: output.setup.printerModel, nozzle_mm: output.setup.nozzleMm, material: output.setup.material }
-    const decl: Omit<FileDecl, 'size_bytes' | 'sha256'> = {
-      role: 'gcode',
-      format: 'gcode',
-      encoding: 'gzip',
-      name: cleanName(output.name, fileName(request.name, 'gcode')),
-      setup
-    }
-    if (output.printSeconds !== null) decl.print_seconds = Math.round(output.printSeconds)
-    if (output.filamentGrams !== null) decl.filament_g = output.filamentGrams
-    files.push(await declare(await gzip(new Uint8Array(output.gcode)), decl))
-  }
-  if (request.thumbnail) {
-    const picture = new Uint8Array(request.thumbnail)
-    files.push(await declare(picture, { role: 'thumbnail', format: isJpeg(picture) ? 'jpeg' : 'png', encoding: 'identity' }))
+    files.push({ ...decl, size_bytes: data.byteLength, sha256 })
   }
   return { body: { origin: request.origin, summary: request.summary, files }, bytes }
 }
 
 /** Saves `request`: a new print, or a version of `request.item`. Progress counts only the bytes sent. */
 export async function saveToLibrary (client: LibraryClient, request: SaveRequest, onProgress?: (progress: SaveProgress) => void): Promise<Saved> {
+  if (client.owner) {
+    const owner = client.owner
+    return owner.run(async () => {
+      const scope = owner.scope()
+      if (request.consent) await client.consent(request.consent)
+      scope?.check()
+      const files = await prepareFiles(request)
+      scope?.check()
+      const saved = await owner.client.saveProject({
+        item: request.item ?? undefined, name: cleanName(request.name), origin: request.origin,
+        summary: request.summary, files
+      }, { onProgress: onProgress && ((sent, total) => onProgress({ sent, total })) })
+      scope?.check()
+      // Control's version DTO also serves older clients, whose optional manifest fields can be null.
+      return saved as unknown as Saved
+    })
+  }
   if (request.consent) await client.consent(request.consent)
   const { body, bytes } = await declareFiles(request)
   const created: Created = request.item

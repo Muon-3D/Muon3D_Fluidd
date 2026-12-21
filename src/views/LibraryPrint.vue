@@ -43,6 +43,13 @@
           Open in Slice
         </button>
         <router-link
+          v-if="item.type === 'gcode' && !item.versioned"
+          class="lib-btn lib-btn--pri"
+          :to="{ path: '/print', query: { library: item.id } }"
+        >
+          Print from Library
+        </router-link>
+        <router-link
           v-if="item.versioned"
           :to="{ path: libraryTo, query: { view: 'mine', share: item.id, from: 'print' } }"
           class="lib-btn"
@@ -99,6 +106,13 @@
               @click="downloadProject(item)"
             >
               <v-list-item-title>Download project (.3mf)</v-list-item-title>
+            </v-list-item>
+            <v-list-item
+              v-if="item.type === 'cad' || item.cad_source_file_id"
+              data-tid="library-download-design"
+              @click="downloadForDesign(item)"
+            >
+              <v-list-item-title>Download for Design</v-list-item-title>
             </v-list-item>
             <v-divider />
             <v-list-item

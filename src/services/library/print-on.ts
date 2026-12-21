@@ -19,7 +19,6 @@ import type VueRouter from 'vue-router'
 import type { Store } from 'vuex'
 import { EventBus } from '@/eventBus'
 import { httpClientActions } from '@/api/httpClientActions'
-import { SocketActions } from '@/api/socketActions'
 import { isActiveSlug, printerPath } from '@/services/printer-pages'
 import { cloudPrinterConnection } from '@/services/muon-cloud/state'
 import { savedMaterialName } from '@/services/control/model'
@@ -27,8 +26,7 @@ import type { ItemSetup, LibraryItem } from './api'
 import { gunzip, isGzip, sha256Hex } from './bytes'
 import { fitText, setupFit, type PrinterFacts } from './fit'
 import { cleanName } from './save'
-import { libraryClient, recordPrinted } from './store'
-import { rememberLibraryFile } from './runs'
+import { libraryClient } from './store'
 
 /** One of the account's printers, as Print on… lists it. */
 export interface PrintTarget {
@@ -90,8 +88,16 @@ export async function ownFileFacts (item: Pick<LibraryItem, 'id' | 'version'>, s
 }
 
 /** One of your own G-codes, downloaded, checked against `expected` when it is known, and unzipped. */
-export async function fetchGcode (item: Pick<LibraryItem, 'id'>, setup: ItemSetup, expected?: StoredFileFacts): Promise<GcodeDownload> {
+export async function fetchGcode (item: Pick<LibraryItem, 'id' | 'version'>, setup: ItemSetup, expected?: StoredFileFacts): Promise<GcodeDownload> {
   const client = libraryClient()
+  if (client.owner && item.version) {
+    const owner = client.owner
+    const opened = await owner.run(() => owner.client.openById(item.id, {
+      version: item.version ?? undefined, file: setup.file_id, accepts: file => file.role === 'gcode'
+    }))
+    if (!opened.file) throw new Error('That version has no matching G-code.')
+    return unpackStored(opened.bytes, expected ?? opened.file)
+  }
   return unpackStored(await client.get(await client.fileUrl(item.id, setup.file_id)), expected)
 }
 
@@ -249,11 +255,19 @@ export async function sendToPrinter (options: {
   step?: (text: string) => void;
 }): Promise<void> {
   const { router, store, item, setup, target, mode } = options
+  if (mode !== 'save') {
+    const query = options.shared ? { publication: item.id } : { library: item.id }
+    await router.push({
+      path: printerPath(target.slug, 'print'),
+      query: { ...query, printer: target.id, file: setup.file_id, ...(item.version ? { version: String(item.version) } : {}) }
+    }).catch(() => {})
+    return
+  }
   const step = options.step ?? (() => {})
   step('Downloading the G-code…')
   const sharedFacts = options.shared?.expected[setup.file_id]
   if (options.shared && !sharedFacts) throw new Error('That public print does not list a checksum for this G-code.')
-  const { bytes, stored_sha256 } = options.shared && sharedFacts
+  const { bytes } = options.shared && sharedFacts
     ? await downloadSharedGcode(item.id, setup.file_id, sharedFacts)
     : await fetchGcode(item, setup, await ownFileFacts(item, setup))
   step(`Opening ${target.name}…`)
@@ -262,63 +276,16 @@ export async function sendToPrinter (options: {
   // Now that Fluidd is on it, what it has loaded is known for sure.
   const fit = setupFit(setup, activePrinterFacts(store, options.model ?? null))
   if (fit.kind !== 'ready') throw new Error(fitText(fit).label)
-  const busy = printingNow(store)
-  if (mode === 'print' && busy) throw new Error(`${target.name} started printing ${busy}. Add this to its queue instead.`)
 
   const name = gcodeFileName(item)
   EventBus.$emit(`Sending ${item.name} to ${target.name}…`, { timeout: 0 })
-  let path: string
   try {
-    path = await uploadGcode(store, name, bytes)
+    await uploadGcode(store, name, bytes)
   } catch (error) {
     EventBus.$emit(`${item.name} couldn't be sent to ${target.name}.`, { type: 'error', timeout: 0 })
     throw error
   }
-  if (mode === 'save') {
-    EventBus.$emit(`${item.name} is on ${target.name}, in its Jobs.`, { type: 'success', timeout: 4000 })
-    return
-  }
-
-  const printed = () => {
-    if (options.shared) {
-      rememberLibraryFile(path, { gcode_sha256: stored_sha256, publication_id: item.id })
-      return
-    }
-    recordPrinted(item.id, {
-      printer_name: target.name,
-      setup: { printer_model: setup.printer_model, nozzle_mm: setup.nozzle_mm, material: setup.material },
-      ...(typeof item.version === 'number' ? { version: item.version } : {})
-    }).catch(() => {})
-    rememberLibraryFile(path, {
-      gcode_sha256: stored_sha256,
-      ...(typeof item.version === 'number' ? { item_id: item.id, version: item.version } : {})
-    })
-  }
-  if (mode === 'queue') {
-    watchForStart(store, path, printed, QUEUE_WATCH_MS)
-    await SocketActions.serverJobQueuePostJob([path])
-    EventBus.$emit(`${item.name} is in ${target.name}'s queue.`, { type: 'success', timeout: 4000 })
-    return
-  }
-  // As Fluidd starts any file: the Spoolman dialog first, when that is on, and it starts the print.
-  const spoolman = store.getters['spoolman/getAvailable'] && store.state.config?.uiSettings?.spoolman?.autoSpoolSelectionDialog
-  if (spoolman) {
-    watchForStart(store, path, printed)
-    store.commit('spoolman/setDialogState', { show: true, filename: path })
-    return
-  }
-  try {
-    rememberLibraryFile(path, {
-      gcode_sha256: stored_sha256,
-      ...(options.shared ? { publication_id: item.id } : typeof item.version === 'number' ? { item_id: item.id, version: item.version } : {})
-    })
-    await httpClientActions.post('/printer/print/start', { filename: path }, { timeout: START_ANSWER_MS })
-  } catch (error) {
-    EventBus.$emit(`${target.name} didn't start ${item.name}. It's in its Jobs.`, { type: 'error', timeout: 0 })
-    throw error
-  }
-  printed()
-  EventBus.$emit(`${item.name} is printing on ${target.name}.`, { type: 'success', timeout: 4000 })
+  EventBus.$emit(`${item.name} is on ${target.name}, in its Jobs.`, { type: 'success', timeout: 4000 })
 }
 
 /** What the printer Fluidd is on has: its nozzle (Klipper's config) and what's loaded (its save_variables). */

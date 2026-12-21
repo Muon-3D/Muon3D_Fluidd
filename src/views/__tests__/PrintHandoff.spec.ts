@@ -14,8 +14,17 @@ const mocks = vi.hoisted(() => ({
   publication: vi.fn(),
   remember: vi.fn(),
   start: vi.fn(async () => {}),
-  confirm: vi.fn(async () => true)
+  confirm: vi.fn(async () => true),
+  review: vi.fn(),
+  reviewProblem: vi.fn(),
+  observed: vi.fn(async () => true)
 }))
+vi.mock('@/services/print-many/pre-print', () => ({
+  reviewOnRoute: mocks.review,
+  printReviewProblem: mocks.reviewProblem
+}))
+vi.mock('@/services/print-many/route', () => ({ createSelectedRoute: () => ({ kind: 'selected' }) }))
+vi.mock('@/services/print-many/send', () => ({ observedStart: mocks.observed }))
 vi.mock('@/services/jobs/preprint', () => ({
   preprintFor: vi.fn(async (_vm: unknown, file: string) => ({ printer: 'Hazel', file, estimate: null, wants: null, loaded: { loaded: true, name: null, colour: null } }))
 }))
@@ -64,6 +73,12 @@ beforeEach(() => {
   mocks.rows = [row('active', true), row('other', false)]
   mocks.upload.mockClear(); mocks.fetchOwn.mockClear(); mocks.downloadShared.mockClear(); mocks.start.mockClear()
   mocks.remember.mockClear(); mocks.confirm.mockReset().mockResolvedValue(true)
+  mocks.review.mockReset().mockResolvedValue({
+    route: 'selected', spoolId: null,
+    checks: [{ id: 'plate', label: 'Plate clear', state: 'confirm', evidence: 'Check the plate', fix: '' }]
+  })
+  mocks.observed.mockClear()
+  mocks.reviewProblem.mockReset().mockReturnValue(null)
   mocks.item.mockReset().mockResolvedValue({ id: 'item', name: 'Owner part' })
   mocks.versions.mockReset().mockResolvedValue({ versions: [{ number: 3, files: [{ id: 'file', role: 'gcode', setup, size_bytes: 3, format: 'gcode', encoding: 'identity', sha256: 'a'.repeat(64) }] }] })
   mocks.publication.mockReset().mockResolvedValue({ title: 'Community part', version: 3, files: [{ id: 'public-file', role: 'gcode', setup, size_bytes: 3, format: 'gcode', encoding: 'identity', sha256: 'b'.repeat(64) }] })
@@ -224,5 +239,17 @@ describe('Print hand-off target safety', () => {
     expect(mocks.start).not.toHaveBeenCalled()
     expect(mocks.remember).not.toHaveBeenCalled()
     expect(vm.busy).toBe(false)
+  })
+
+  it('blocks start when the fresh review finds a changed spool', async () => {
+    const { vm } = mount()
+    vm.chosen = 'active'
+    await Vue.nextTick()
+    await vm.upload()
+    mocks.reviewProblem.mockReturnValueOnce('The selected spool changed. Review the printer again.')
+    await vm.start()
+    expect(mocks.review).toHaveBeenCalledTimes(2)
+    expect(mocks.start).not.toHaveBeenCalled()
+    expect(vm.actionError).toContain('spool changed')
   })
 })

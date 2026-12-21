@@ -1,6 +1,7 @@
 import { Component, Vue } from 'vue-property-decorator'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
+import { libraryClient } from '@/services/library/store'
 import { cloudState } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import type { InstanceConfig } from '@/store/config/types'
@@ -224,7 +225,29 @@ export default class LibraryPageMixin extends Vue {
   }
 
   openInSlice (item: LibraryItem) {
-    this.$router.push({ path: '/slice', query: { library: item.id } }).catch(() => {})
+    const query = { library: item.id, ...(item.version ? { version: String(item.version) } : {}) }
+    const format = item.project_format ?? item.format
+    if (item.versioned && format === '3mf') {
+      this.$router.push({ path: '/slice', query }).catch(() => {})
+      return
+    }
+    const url = new URL('/', 'https://slicer.muon3d.com')
+    url.search = new URLSearchParams(query).toString()
+    window.open(url.href, '_blank', 'noopener,noreferrer')
+  }
+
+  downloadForDesign (item: LibraryItem) {
+    return this.act(async () => {
+      const owner = libraryClient().owner
+      if (!owner) throw new Error('Sign in to download from your Library.')
+      const opened = await owner.run(() => owner.client.openById(item.id, {
+        version: item.version ?? undefined,
+        file: item.cad_source_file_id ?? undefined,
+        accepts: file => file.format === 'm3dd' || file.format === 'step'
+      }))
+      const format = opened.file?.format ?? item.format
+      saveToComputer(opened.bytes, fileName(item.name, format), 'application/octet-stream')
+    })
   }
 
   rename (item: LibraryItem) {

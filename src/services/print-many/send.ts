@@ -140,7 +140,7 @@ function extractPrintStats (json: unknown): { state: string, filename: string } 
 }
 
 /** A successful command acknowledgement alone does not say Klipper loaded this job. */
-async function observedStart (route: PrintRoute, filename: string, waitMs: number): Promise<boolean> {
+export async function observedStart (route: PrintRoute, filename: string, waitMs = WATCH_START_MS): Promise<boolean> {
   const end = Date.now() + waitMs
   do {
     const timeoutMs = Math.max(1, Math.min(2_000, end - Date.now()))

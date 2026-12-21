@@ -64,9 +64,12 @@ describe('the Library feed', () => {
     const had: FeedState = { items: { old: item('old', 1) }, rev: 1 }
     const pages: Record<number, FeedPage> = {
       1: page([item('x', 7)], 7, { reset: true, more: true }),
-      7: page([item('y', 8)], 8)
+      7: page([item('y', 8)], 8, { reset: true })
     }
-    const state = await syncFeed(had, async since => pages[since])
+    const state = await syncFeed(had, async (since, after) => {
+      expect(since).toBe(1)
+      return pages[after || since]
+    })
     expect(Object.keys(state.items).sort()).toEqual(['x', 'y'])
   })
 
