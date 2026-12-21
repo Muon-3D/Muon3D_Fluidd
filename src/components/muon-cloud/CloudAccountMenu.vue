@@ -126,11 +126,6 @@
               small
             />Keyboard shortcuts<span class="acct-menu__key">?</span>
           </button>
-          <account-menu-remote-access
-            :access="remoteAccess"
-            :to="remoteAccess?.owner ? accessTo : null"
-            @close="menu = false"
-          />
           <template v-if="printerConnected">
             <div class="acct-menu__rule" />
             <span class="acct-menu__caps">This printer</span>
@@ -218,91 +213,13 @@
             @sign-up="menu = false; openDialog('sign-up')"
           />
           <account-menu-sections
-            :waiting="waiting"
-            :remote-access="remoteAccess"
-            :remote-to="remoteAccess?.owner ? accessTo : null"
+            :open="menu"
+            :signed-in="!!account"
+            :sharing-url="sharingUrl"
             @keys="openKeys"
-            @share="goShare"
+            @forget="doForgetDevice"
             @close="menu = false"
           />
-          <!-- Muon3D staff only (KAN-5207): the console says who they are; nobody else sees this group. -->
-          <template v-if="staffItems.length">
-            <div class="acct-menu__rule" />
-            <span
-              class="acct-menu__caps"
-              data-tid="account-staff-group"
-            >Muon3D staff</span>
-            <router-link
-              v-if="staffItems.includes('admin') && !adminOnItsSite"
-              to="/admin"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-admin"
-              @click.native="menu = false"
-            >
-              <frame-icon
-                name="shield"
-                small
-              />Admin
-            </router-link>
-            <a
-              v-else-if="staffItems.includes('admin')"
-              :href="adminUrl"
-              target="_blank"
-              rel="noopener"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-admin"
-              @click="menu = false"
-            >
-              <frame-icon
-                name="shield"
-                small
-              />Admin<frame-icon
-                name="external"
-                small
-                class="acct-menu__out"
-              />
-            </a>
-            <a
-              v-if="staffItems.includes('fleet')"
-              :href="fleetUrl"
-              target="_blank"
-              rel="noopener"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-fleet"
-              @click="menu = false"
-            >
-              <frame-icon
-                name="printers"
-                small
-              />Fleet<frame-icon
-                name="external"
-                small
-                class="acct-menu__out"
-              />
-            </a>
-            <a
-              v-if="staffItems.includes('observability')"
-              :href="observabilityUrl"
-              target="_blank"
-              rel="noopener"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-observability"
-              @click="menu = false"
-            >
-              <frame-icon
-                name="pulse"
-                small
-              />Observability<frame-icon
-                name="external"
-                small
-                class="acct-menu__out"
-              />
-            </a>
-          </template>
           <template v-if="account">
             <div class="acct-menu__rule" />
             <button
@@ -316,18 +233,6 @@
                 name="logout"
                 small
               />Sign out
-            </button>
-            <button
-              type="button"
-              class="acct-menu__item"
-              role="menuitem"
-              data-tid="account-forget-device"
-              @click="doForgetDevice"
-            >
-              <frame-icon
-                name="logout"
-                small
-              />Sign out and forget this device
             </button>
           </template>
           <app-user-menu @click="menu = false" />
@@ -371,8 +276,8 @@
           @sign-up="menu = false; openDialog('sign-up')"
         />
         <account-menu-sections
+          :open="menu"
           @keys="openKeys"
-          @share="goShare"
           @close="menu = false"
         />
       </div>
@@ -393,13 +298,8 @@
 <script lang="ts">
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { cloudState } from '@/services/muon-cloud/state'
-import { printerRelayReachable } from '@/services/muon-cloud/connection-facts'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { accountsOrigin } from '@/services/muon-cloud/accounts'
-import { FLEET_URL, adminSiteLink, observabilityUrl, staffMenuItems, staffRole } from '@/services/admin/membership'
-import { ADMIN_URL } from '@/services/account/links'
+import { accountsHostAccountUrl } from '@/services/account/links'
 import { reachState, watchCloudReachable } from '@/services/muon-cloud/reachable'
-import { deletionState } from '@/services/muon-cloud/deletion'
 import type { InstanceConfig } from '@/store/config/types'
 import { entryAt } from '@/store/config/entry-at'
 import { consoleServesPage } from '@/services/muon-cloud/centralLogin'
@@ -407,12 +307,9 @@ import { beginSignOut, forgetThisDevice } from '@/services/account/sign-out'
 import { printerNameParts } from '@/util/printer-name'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
-import { ACCOUNT_SECTIONS, initialsOf, type AccountSectionId } from '@/services/account/model'
-import { accountState, loadApprovals } from '@/services/account/state'
+import { initialsOf } from '@/services/account/model'
 import { EventBus } from '@/eventBus'
-import { Globals } from '@/globals'
 import CloudAccountDialog from './CloudAccountDialog.vue'
-import AccountMenuRemoteAccess, { type RemoteAccess } from './AccountMenuRemoteAccess.vue'
 import AccountMenuSections from './AccountMenuSections.vue'
 import AccountMenuTheme from './AccountMenuTheme.vue'
 import SignInCard from './SignInCard.vue'
@@ -425,24 +322,13 @@ import UserPasswordDialog from '@/components/settings/auth/UserPasswordDialog.vu
 /** A trusted client or an API key has no name to show, password or log out. */
 const NAMELESS_USERS = ['_TRUSTED_USER_', '_API__API_KEY_USER_USER_']
 
-/**
- * The person (the canvas's "Header account menu"): their Muon3D account and
- * its pages, linking a printer, the keys and help, and signing
- * out; then the printer's own login when it has one (password, accounts,
- * log out).
- *
- * On a printer's own page (the canvas's "Account menu on a printer's own
- * page") the account's settings open on the console instead, and the
- * printer's login is "This printer": who can use it, its password, and
- * locking it in this browser.
- */
-@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuRemoteAccess, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
+/** Cloud account actions and the separate Moonraker login on a printer's own page. */
+@Component({ components: { CloudAccountDialog, AccountMenuSections, AccountMenuTheme, SignInCard, AccountBanner, AppUserMenu, UserPasswordDialog, PhotoFace } })
 export default class CloudAccountMenu extends Vue {
   dialog = false
   dialogMode: 'sign-in' | 'sign-up' = 'sign-in'
   menu = false
   passwordDialog = false
-  helpUrl = Globals.DOCS_ROOT
 
   /** Not the console's page: passkeys, its cookie and the Library's CORS don't reach here. */
   get printerPage (): boolean {
@@ -450,7 +336,12 @@ export default class CloudAccountMenu extends Vue {
   }
 
   get accountsAccountUrl (): string {
-    return `${accountsOrigin()}/account`
+    return accountsHostAccountUrl()
+  }
+
+  get sharingUrl (): string | null {
+    // Match ShareHost: older consoles omit the shared flag for owned printers.
+    return this.account && cloudState.printers.some(p => !p.shared) ? accountsHostAccountUrl('printers') : null
   }
 
   get printerName (): string {
@@ -467,17 +358,6 @@ export default class CloudAccountMenu extends Vue {
     const instances = (this.$store.getters['config/getInstances'] ?? []) as InstanceConfig[]
     const id = entryAt(instances, this.$store.state.config.apiUrl)?.endpointId
     return !!id && cloudState.printers.some(p => p.id === id && p.shared === false)
-  }
-
-  get remoteAccess (): RemoteAccess | null {
-    if (!this.account) return null
-    const apiUrl = this.$store.state.config.apiUrl
-    const instances = (this.$store.getters['config/getInstances'] ?? []) as InstanceConfig[]
-    const id = isManagedApiUrl(apiUrl) ? cloudState.activePrinterId : entryAt(instances, apiUrl)?.endpointId
-    const printer = id ? cloudState.printers.find(p => p.id === id) : undefined
-    if (!printer) return { owner: false, status: 'not_available' }
-    // People and access treats records from older consoles without a shared flag as owned.
-    return { owner: !printer.shared, status: printerRelayReachable(printer) ? 'reachable' : 'unreachable' }
   }
 
   /** The printer keeps this login's password itself (not a system login). */
@@ -546,37 +426,6 @@ export default class CloudAccountMenu extends Vue {
   loadPhoto () {
     // The Library's service answers where the console serves Control, to a signed-in account.
     if (this.accountId && consoleServesPage()) loadOwnAvatar().catch(() => {})
-  }
-
-  /** Requests to use one of your printers, waiting for you. */
-  get waiting (): number {
-    return accountState.approvals?.length ?? 0
-  }
-
-  @Watch('menu')
-  onMenu (open: boolean) {
-    if (open && this.account && this.built('printers')) loadApprovals().catch(() => {})
-  }
-
-  readonly fleetUrl = FLEET_URL
-  readonly adminUrl = ADMIN_URL
-  readonly observabilityUrl = observabilityUrl() ?? ''
-  /** Admin opens admin.muon3d.com in a new tab only once that site is live (flag); until then it is Control's own /admin. */
-  readonly adminOnItsSite = adminSiteLink()
-
-  get staffItems () {
-    return staffMenuItems(staffRole(this.account))
-  }
-
-  built (id: AccountSectionId): boolean {
-    if (deletionState.deleteAfter !== null && !['privacy', 'delete'].includes(id)) return false
-    return ACCOUNT_SECTIONS.some(s => s.id === id && s.built)
-  }
-
-  /** Share printers: `?share` opens the account-needed sheet signed out and the share sheet signed in (ShareHost). */
-  goShare () {
-    this.menu = false
-    Promise.resolve(this.$router.push({ query: { ...this.$route.query, share: '1' } })).catch(() => {})
   }
 
   openKeys () {
@@ -817,21 +666,6 @@ export default class CloudAccountMenu extends Vue {
     font-family: var(--m3d-font-mono);
     font-size: 10.5px;
     letter-spacing: 0.08em;
-  }
-
-  .acct-menu__badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 22px;
-    height: 22px;
-    margin-left: auto;
-    padding: 0 7px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--m3d-warning) 14%, transparent);
-    color: var(--m3d-warning);
-    font-size: 11.5px;
-    font-weight: 600;
   }
 
   // A group edge (frame 2.8): a hairline, then 3 px above its first row and 2 px below its last.

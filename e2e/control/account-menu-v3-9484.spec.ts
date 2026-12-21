@@ -26,7 +26,7 @@ async function expectNewTab (page: Page, url: string, activate: () => Promise<vo
 }
 
 test.describe('2.8 the more menu, signed out', () => {
-  test('opens the sign-in card, Theme and the three groups', async ({ page }) => {
+  test('opens the sign-in card and Settings without sharing or product rows', async ({ page }) => {
     await visit(page)
     await expect(page.getByTestId('account')).toHaveCount(0)
     await visible(page, 'topbar-more').click()
@@ -35,21 +35,10 @@ test.describe('2.8 the more menu, signed out', () => {
     await expect(menu.getByTestId('signin-card')).toContainText('Sign in to reach your printers from anywhere and share them')
     await expect(menu.getByTestId('menu-sign-in')).toHaveText('Sign in')
     await expect(menu.getByTestId('menu-create-account')).toHaveText('Create account')
-    await expect(menu.getByTestId('menu-theme').getByRole('radio')).toHaveCount(3)
-    for (const label of ['Printers', 'Apps', 'Help']) await expect(menu.locator('.acct-menu__caps', { hasText: label })).toBeVisible()
+    await expect(menu.getByTestId('account-settings')).toHaveAttribute('aria-expanded', 'false')
+    for (const id of ['menu-share', 'menu-library', 'menu-app', 'menu-theme']) await expect(menu.getByTestId(id)).toHaveCount(0)
     await expect(menu.getByTestId('account-sign-out')).toHaveCount(0)
     await expect(menu.getByTestId('account-staff-group')).toHaveCount(0)
-  })
-
-  test('Share printers is a live row: it closes the menu and sets ?share', async ({ page }) => {
-    await visit(page)
-    await visible(page, 'topbar-more').click()
-    const row = page.getByTestId('menu-share')
-    await expect(row).not.toHaveAttribute('aria-disabled', 'true')
-    await expect(row.getByTestId('menu-lock')).toHaveCount(0)
-    await row.click()
-    await expect(page.getByTestId('signed-out-menu')).toBeHidden()
-    await expect(page).toHaveURL(/[?&]share=1/)
   })
 
   test('the rows with no backend yet are not rendered (KAN-9519)', async ({ page }) => {
@@ -59,13 +48,10 @@ test.describe('2.8 the more menu, signed out', () => {
     for (const id of ['menu-remote', 'menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']) await expect(page.getByTestId(id)).toHaveCount(0)
   })
 
-  test('Library is an external link; Help centre is external', async ({ page }) => {
+  test('Settings includes Help centre and keyboard shortcuts', async ({ page }) => {
     await visit(page)
     await visible(page, 'topbar-more').click()
-    const lib = page.getByTestId('menu-library')
-    await expect(lib).toHaveAttribute('href', 'https://library.muon3d.com')
-    await expect(lib).toHaveAttribute('target', '_blank')
-    await expect(lib).toHaveAttribute('rel', /noopener/)
+    await page.getByTestId('account-settings').click()
     await expect(page.getByTestId('menu-help')).toHaveAttribute('target', '_blank')
     await expect(page.getByTestId('account-keys')).toContainText('?')
   })
@@ -73,6 +59,7 @@ test.describe('2.8 the more menu, signed out', () => {
   test('the Theme pill changes the theme and the menu stays open on the chosen pill (KAN-9887)', async ({ page }) => {
     await visit(page)
     await visible(page, 'topbar-more').click()
+    await page.getByTestId('account-settings').click()
     const menu = page.getByTestId('signed-out-menu')
     await expect(menu).toBeVisible()
     for (const mode of ['light', 'dark', 'auto']) {
@@ -86,6 +73,7 @@ test.describe('2.8 the more menu, signed out', () => {
   test('arrow keys on the Theme pill change the theme, keep the menu open and move focus', async ({ page }) => {
     await visit(page)
     await visible(page, 'topbar-more').click()
+    await page.getByTestId('account-settings').click()
     const menu = page.getByTestId('signed-out-menu')
     await page.getByTestId('menu-theme-light').click()
     await page.keyboard.press('ArrowRight')
@@ -108,33 +96,24 @@ test.describe('2.8 the more menu, signed out', () => {
   test('the chosen theme is still ticked after closing and reopening the menu', async ({ page }) => {
     await visit(page)
     await visible(page, 'topbar-more').click()
+    await page.getByTestId('account-settings').click()
     await page.getByTestId('menu-theme-light').click()
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('signed-out-menu')).toBeHidden()
     await visible(page, 'topbar-more').click()
+    await page.getByTestId('account-settings').click()
     await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
   })
 
   for (const how of ['click', 'Enter'] as const) {
-    for (const [tid, label, url] of [
-      ['menu-help', 'Help centre', 'https://muon3d.com/docs'],
-      ['menu-library', 'Library', 'https://library.muon3d.com/']
-    ] as const) {
-      test(`${label} opens a new tab and closes the menu (${how})`, async ({ page }) => {
-        await visit(page)
-        await visible(page, 'topbar-more').click()
-        const menu = page.getByTestId('signed-out-menu')
-        await expect(menu).toBeVisible()
-        await expectNewTab(page, url, async () => {
-          if (how === 'click') await page.getByTestId(tid).click()
-          else {
-            await page.getByTestId(tid).focus()
-            await page.keyboard.press('Enter')
-          }
-        })
-        await expect(menu).toBeHidden()
-      })
-    }
+    test(`Help centre opens a new tab and closes the menu (${how})`, async ({ page }) => {
+      await visit(page)
+      await visible(page, 'topbar-more').click()
+      await page.getByTestId('account-settings').click()
+      const help = page.getByTestId('menu-help')
+      await expectNewTab(page, 'https://muon3d.com/docs', () => how === 'click' ? help.click() : help.press('Enter'))
+      await expect(page.getByTestId('signed-out-menu')).toBeHidden()
+    })
   }
 
   test('Create account opens the dialog on sign-up', async ({ page }) => {
@@ -143,22 +122,15 @@ test.describe('2.8 the more menu, signed out', () => {
     await page.getByTestId('menu-create-account').click()
     await expect(page.getByRole('dialog')).toContainText('Create your Muon3D account')
   })
-
-  test('hovering Muon app shows its QR (a pointer device only)', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'no hover on a phone')
-    await visit(page)
-    await visible(page, 'topbar-more').click()
-    await page.getByTestId('menu-app').hover()
-    await expect(page.getByTestId('menu-app-qr')).toContainText('Scan to get the Muon app')
-  })
-
   test('at 320px the QR card stays on screen', async ({ page, isMobile }) => {
     test.skip(isMobile, 'a phone has no hover')
     await page.setViewportSize({ width: 320, height: 800 })
     await visit(page)
-    await visible(page, 'topbar-more').click()
-    await page.getByTestId('menu-app').hover()
-    const box = (await page.getByTestId('menu-app-qr').boundingBox())!
+    await page.getByTestId('suite-selector').click()
+    await page.getByTestId('suite-item-app').hover()
+    const qr = page.getByTestId('suite-app-qr')
+    await expect(qr.locator('canvas')).toBeVisible()
+    const box = (await qr.boundingBox())!
     expect(box.x).toBeGreaterThanOrEqual(0)
     expect(box.y).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual(320)
@@ -178,16 +150,14 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(page.getByTestId('account-card').first()).toBeVisible()
   }
 
-  test('the header card, the Printers rows with no lock, and the two sign-out rows', async ({ page }) => {
+  test('the header card, Settings and Sign out when there are no printers', async ({ page }) => {
     await openMenu(page)
     const card = page.getByTestId('account-card')
     await expect(card).toContainText('@')
     await expect(card.getByTestId('account-open')).toContainText('Manage your MUON3D account')
-    await expect(page.getByTestId('menu-lock')).toHaveCount(0)
-    await expect(page.getByTestId('menu-remote')).toContainText('Not available')
-    for (const id of ['menu-units', 'menu-language', 'menu-slicer', 'menu-report', 'menu-whatsnew']) await expect(page.getByTestId(id)).toHaveCount(0)
+    for (const id of ['menu-share', 'menu-remote', 'menu-app', 'menu-library', 'account-forget-device']) await expect(page.getByTestId(id)).toHaveCount(0)
+    await page.getByTestId('account-settings').click()
     await expect(page.getByTestId('menu-theme').getByRole('radio')).toHaveCount(3)
-    await expect(page.getByTestId('menu-library')).toHaveAttribute('href', 'https://library.muon3d.com')
     const menu = page.locator('.acct-menu')
     await expect(menu.getByTestId('account-sign-out')).toHaveText(/^\s*Sign out\s*$/)
     await expect(menu.getByTestId('account-forget-device')).toContainText('Sign out and forget this device')
@@ -198,6 +168,7 @@ test.describe('2.9 the avatar menu, signed in', () => {
     account.uiPreferences = { mode: 'light', color: '#80d6d1' }
     await page.addInitScript(() => localStorage.setItem('muon3d.appearance', JSON.stringify({ mode: 'dark' })))
     await openMenu(page)
+    await page.getByTestId('account-settings').click()
     await expect(page.getByTestId('menu-theme-light')).toHaveAttribute('aria-checked', 'true')
     await page.getByTestId('menu-theme-auto').click()
     await expect.poll(() => account.uiPreferences?.mode).toBe('auto')
@@ -210,26 +181,20 @@ test.describe('2.9 the avatar menu, signed in', () => {
     await expect(page.getByTestId('account-card')).toBeHidden()
   })
 
-  test('an admin sees Admin and Fleet, and no Observability row (its link flag is off)', async ({ page, account }) => {
-    account.staffRole = 'admin'
+  test('an owner opens the account-wide sharing centre', async ({ page, account }) => {
+    account.printers = [{ id: 'p1', name: 'M1', model: 'M1', state: 'offline', shared: false }]
     await openMenu(page)
-    await expect(page.getByTestId('account-staff-group')).toHaveText('Muon3D staff')
-    for (const id of ['account-admin', 'account-fleet']) await expect(page.getByTestId(id)).toBeVisible()
-    await expect(page.getByTestId('account-observability')).toHaveCount(0)
+    await expectNewTab(page, 'https://accounts.muon3d.com/account/printers', () => page.getByTestId('menu-share').click())
+    await expect(page.getByTestId('account-card')).toBeHidden()
   })
 
-  test('a moderator sees Admin only; anyone else sees no staff group', async ({ page, account }) => {
-    account.staffRole = 'moderator'
-    await openMenu(page)
-    await expect(page.getByTestId('account-admin')).toBeVisible()
-    await expect(page.getByTestId('account-observability')).toHaveCount(0)
-  })
-
-  test('a plain account sees no staff group and no Observability', async ({ page }) => {
-    await openMenu(page)
-    await expect(page.getByTestId('account-staff-group')).toHaveCount(0)
-    await expect(page.getByTestId('account-observability')).toHaveCount(0)
-  })
+  for (const role of ['admin', 'moderator', null]) {
+    test(`no staff products in the account menu for ${role}`, async ({ page, account }) => {
+      account.staffRole = role
+      await openMenu(page)
+      for (const id of ['account-admin', 'account-fleet', 'account-observability']) await expect(page.getByTestId(id)).toHaveCount(0)
+    })
+  }
 })
 
 test.describe('no Library links in Control', () => {

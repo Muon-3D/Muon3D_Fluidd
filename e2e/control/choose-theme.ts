@@ -6,6 +6,8 @@ import type { Page } from '@playwright/test'
  */
 export async function chooseTheme (page: Page, mode: 'light' | 'dark' | 'auto') {
   await page.locator('[data-tid="account"]:visible, [data-tid="topbar-more"]:visible').first().click()
+  const settings = page.getByTestId('account-settings')
+  if (await settings.count()) await settings.click()
   await page.getByTestId(`menu-theme-${mode}`).click()
   await page.keyboard.press('Escape')
   await page.getByTestId(`menu-theme-${mode}`).waitFor({ state: 'hidden' })
