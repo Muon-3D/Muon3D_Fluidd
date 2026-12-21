@@ -511,6 +511,7 @@ export function printerDirectory (src: DirectorySources): Directory {
       saved: [],
       lan: row.lan,
       nearby: row.nearby,
+      beside,
       row
     }
   })

@@ -334,7 +334,7 @@ export interface HomeCardAction {
 }
 
 type CardActionHandlers = Pick<Printers,
-  '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
+  '$confirm' | 'account' | 'accountDialog' | 'notice' | 'detailsTile' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
   'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
@@ -384,7 +384,9 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'share':
       if (canSharePrinter(entry)) openShare(entry.cloud?.id ?? entry.endpointId, tile.name)
       return
-    case 'details': return view.openCardEntry(entry, 'details')
+    case 'details':
+      view.detailsTile = tile
+      return
     case 'remove':
       if (await confirmHomeRemoval(tile, view.$confirm.bind(view))) view.remove(entry)
       return

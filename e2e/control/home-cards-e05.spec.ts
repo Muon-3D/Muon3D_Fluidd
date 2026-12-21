@@ -98,13 +98,16 @@ test('a saved LAN printer linked to another account offers no Share on its card 
   }
 })
 
-test('J9 card Details opens this printer’s System details', async ({ page }) => {
+test('KAN-12447 card Details shows known information without leaving the grid', async ({ page }) => {
   await home(page)
   await more(page).click()
   await page.getByTestId('card-menu-details').click()
-  await expect(page).toHaveURL(new RegExp(`${PRINTER}/system$`))
-  await expect(page.getByTestId('system-summary')).toContainText('Boxwood')
-  await expect(page.getByTestId('system-facts')).toBeVisible()
+  const details = page.getByTestId('printer-details')
+  await expect(details).toContainText('Boxwood')
+  await expect(details).toContainText('Last seen')
+  await expect(page).toHaveURL(/\/$/)
+  await page.keyboard.press('Escape')
+  await expect(details).toBeHidden()
 })
 
 test('2.1 cards have no Open or Start buttons', async ({ page }) => {

@@ -361,6 +361,11 @@
       </template>
     </p>
 
+    <printer-details-dialog
+      v-if="detailsTile"
+      :tile="detailsTile"
+      @close="detailsTile = null"
+    />
     <add-printer-sheet
       v-if="addSheetOpen || addSheetMounted"
       v-model="addSheetOpen"
@@ -471,6 +476,7 @@ import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import ScanResults from '@/components/printers/ScanResults.vue'
+import PrinterDetailsDialog from '@/components/printers/PrinterDetailsDialog.vue'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
 import { controlHomeV3 } from '@/services/flags'
 import type { HomeCardAction } from '@/components/printers/HomeCard.vue'
@@ -524,6 +530,7 @@ function readView (): View {
     ScanResults,
     PrinterRouteProblem,
     AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
+    PrinterDetailsDialog,
     PrinterTileGrid,
     FindPrinterPopup: () => import('@/components/printers/find/FindPrinterPopup.vue'),
     PrintingNowCard
@@ -540,6 +547,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   skeletonDelay: number | undefined = undefined
   cloudListProblem: { code: string } | null = null
   cloudListRetryAccount: Printers['account'] = null
+  detailsTile: PrinterTile | null = null
   cardJobsKey: string | null = null
   cardJobsAsk = 0
   /** The ask whose open reported success through afterOpen (an already-open printer returns nothing). */
@@ -649,10 +657,10 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   /**
-   * Open the requested printer before showing Jobs or System. A superseded open can still succeed,
+   * Open the requested printer before showing Jobs. A superseded open can still succeed,
    * so only the latest card action gets to navigate.
    */
-  async openCardEntry (entry: DirectoryEntry, page?: 'jobs' | 'details') {
+  async openCardEntry (entry: DirectoryEntry, page?: 'jobs') {
     if (!page) {
       // A plain open is the latest ask: an earlier Start print no longer takes the person to its Jobs page.
       this.cardJobsAsk++
@@ -665,20 +673,16 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     try {
       const opened = await this.openEntry(entry)
       // An already-open printer answers through afterOpen and returns nothing.
-      if ((opened || this.cardJobsOpened === ask) && ask === this.cardJobsAsk) this.pushCardPage(page)
+      if ((opened || this.cardJobsOpened === ask) && ask === this.cardJobsAsk) this.pushJobsPage()
       return opened || this.cardJobsOpened === ask
     } finally {
       if (ask === this.cardJobsAsk) this.cardJobsKey = null
     }
   }
 
-  pushCardPage (page: 'jobs' | 'details') {
+  pushJobsPage () {
     const home = printerHomePath()
-    if (page === 'jobs') {
-      this.$router.push(home !== '/' ? `${home}/jobs` : home).catch(() => {})
-      return
-    }
-    this.$router.push(home === '/' ? '/system' : `${home}/system`).catch(() => {})
+    this.$router.push(home !== '/' ? `${home}/jobs` : home).catch(() => {})
   }
 
   get v3 () {
