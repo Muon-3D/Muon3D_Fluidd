@@ -30,6 +30,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  window.sessionStorage.clear()
   vi.unstubAllGlobals()
   window.history.replaceState(null, '', '/')
 })
@@ -185,5 +186,31 @@ it('on a 400 offers Send a new link while the sign-up session is still held, and
   expect(calls[calls.length - 1].path).toBe('/v1/me/email/verify-resend')
   expect(wrapper.text()).toContain('We sent a new link')
   clearPendingSession()
+  wrapper.destroy()
+})
+
+it('keeps the token across a reload of the tab, never in the URL, and drops it once used', async () => {
+  window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
+  const first = mountPage()
+  expect(window.location.hash).toBe('')
+  first.wrapper.destroy()
+  // A reload: same tab, no fragment.
+  const { wrapper } = mountPage()
+  await flush()
+  expect(window.location.href).not.toContain(TOKEN)
+  expect(wrapper.text()).toContain('Confirm my email')
+  await press(wrapper)
+  expect(calls).toEqual([{ path: '/v1/auth/email/verify', body: { token: TOKEN } }])
+  expect(window.sessionStorage.length).toBe(0)
+  wrapper.destroy()
+  expect(mountPage().wrapper.find('[data-tid="verify-email-invalid"]').exists()).toBe(true)
+})
+
+it('drops the stored token after a 400 too', async () => {
+  respond = bad
+  window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
+  const { wrapper } = mountPage()
+  await press(wrapper)
+  expect(window.sessionStorage.length).toBe(0)
   wrapper.destroy()
 })

@@ -104,6 +104,7 @@
       >
         Send a new link
       </AuthButton>
+      <SpamHint v-if="resent" />
       <AuthButton
         :variant="canResend && !resent ? 'secondary' : 'primary'"
         @click="next"
@@ -117,6 +118,7 @@
 <script lang="ts">
 import { defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue'
 import AuthButton from '../components/AuthButton.vue'
+import SpamHint from '../components/SpamHint.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import { ApiOffline, ApiProblem, apiFetch } from '../services/api'
 import { getPendingSession } from '../services/session'
@@ -134,14 +136,26 @@ const headings: Record<Screen, string> = {
   server: 'Something went wrong on our side',
   taken: 'That address is already in use'
 }
+// Kept for a reload of this tab only (never in the URL), until the link is used or refused.
+const STORED = 'muon-verify-email-token'
+function storedToken (): string {
+  try { return emailTokenFromLocation(`#token=${window.sessionStorage.getItem(STORED) ?? ''}`) } catch { return '' }
+}
+function keepToken (value: string) {
+  try {
+    if (value) window.sessionStorage.setItem(STORED, value)
+    else window.sessionStorage.removeItem(STORED)
+  } catch { /* storage blocked: a reload then needs the mail link again */ }
+}
 const offlineCopy = "You're offline. Check your connection and try again."
 
 export default defineComponent({
   name: 'VerifyEmail',
-  components: { AuthButton, AuthLayout },
+  components: { AuthButton, AuthLayout, SpamHint },
   setup () {
     const vm = getCurrentInstance()!.proxy
-    let token = emailTokenFromLocation(window.location.hash)
+    let token = emailTokenFromLocation(window.location.hash) || storedToken()
+    if (token) keepToken(token)
     // Out of the address bar, the history and any screenshot, at once.
     if (window.location.hash || window.location.search) {
       window.history.replaceState(null, '', window.location.pathname)
@@ -165,6 +179,7 @@ export default defineComponent({
       try {
         const answer = await verifyEmailToken(token)
         token = ''
+        keepToken('')
         if (!mounted) return
         confirmed.value = answer.email
         signedOut.value = answer.signedOut
@@ -181,10 +196,12 @@ export default defineComponent({
           } else if (status === 409) {
             // The console used the token, and another account now uses that address.
             token = ''
+            keepToken('')
             screen.value = 'taken'
           } else {
             // 400/401/410: a spent, expired or unknown link.
             token = ''
+            keepToken('')
             screen.value = 'invalid'
           }
         }

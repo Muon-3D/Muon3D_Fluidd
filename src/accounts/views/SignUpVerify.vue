@@ -17,6 +17,7 @@
     <p class="auth-text">
       Type the 6-digit code we sent.
     </p>
+    <SpamHint />
     <CodeBoxes
       :error="codeError"
       :rejection-count="rejections"
@@ -93,6 +94,7 @@
 <script lang="ts">
 import { computed, defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue'
 import AccountChip from '../components/AccountChip.vue'
+import SpamHint from '../components/SpamHint.vue'
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import CodeBoxes from '../components/CodeBoxes.vue'
@@ -111,7 +113,7 @@ type Issue = AuthIssue | { kind: 'info', text: string }
 
 export default defineComponent({
   name: 'SignUpVerify',
-  components: { AccountChip, AuthButton, AuthLayout, CodeBoxes, Countdown, InlineAlert },
+  components: { AccountChip, AuthButton, AuthLayout, CodeBoxes, Countdown, InlineAlert, SpamHint },
   setup () {
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
