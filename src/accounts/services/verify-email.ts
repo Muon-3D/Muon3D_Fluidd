@@ -13,11 +13,12 @@ export function emailTokenFromLocation (hash: string): string {
 /**
  * Confirm the address, or finish changing it. `signedOut` is true when the console ended every session of the
  * account (a completed address change does), so the page says "sign in again" instead of claiming a live session.
+ * `already` is true when the link was used before and the address is verified (KAN-12420). It grants nothing.
  */
-export async function verifyEmailToken (token: string): Promise<{ email: string, signedOut: boolean }> {
-  const answer = await apiFetch<{ ok: boolean, email?: string, signed_out?: boolean }>('/v1/auth/email/verify', {
+export async function verifyEmailToken (token: string): Promise<{ email: string, signedOut: boolean, already: boolean }> {
+  const answer = await apiFetch<{ ok: boolean, email?: string, signed_out?: boolean, already?: boolean }>('/v1/auth/email/verify', {
     method: 'POST',
     body: { token }
   })
-  return { email: answer.email ?? '', signedOut: answer.signed_out === true }
+  return { email: answer.email ?? '', signedOut: answer.signed_out === true, already: answer.already === true }
 }

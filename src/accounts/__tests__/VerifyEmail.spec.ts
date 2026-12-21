@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
+import { clearPendingSession, keepPendingSession } from '../services/session'
 import { emailTokenFromLocation } from '../services/verify-email'
 import VerifyEmail from '../views/VerifyEmail.vue'
 
@@ -12,6 +13,10 @@ let respond: () => Response
 const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
 const bad = () => new Response(JSON.stringify({ title: 'x', status: 400, code: 'bad_request', detail: 'x' }), { status: 400, headers: { 'Content-Type': 'application/problem+json' } })
 const problem = (status: number, code: string) => () => new Response(JSON.stringify({ title: 'x', status, code, detail: 'x' }), { status, headers: { 'Content-Type': 'application/problem+json' } })
+const press = async (wrapper: ReturnType<typeof mountPage>['wrapper']) => {
+  await wrapper.find('button').trigger('click')
+  await flush()
+}
 const flush = () => new Promise(resolve => setTimeout(resolve, 0))
 
 beforeEach(() => {
@@ -44,15 +49,40 @@ it('reads the token from the fragment only', () => {
   expect(emailTokenFromLocation('#token=!')).toBe('')
 })
 
+it('loading the page does not post the token, so a link scanner cannot spend it', async () => {
+  window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
+  const { wrapper } = mountPage()
+  await flush()
+  await flush()
+  expect(calls).toHaveLength(0)
+  expect(wrapper.text()).toContain('Confirm my email')
+  wrapper.destroy()
+})
+
+it('shows the already-verified state on already: true', async () => {
+  respond = () => ok({ ok: true, email_verified: true, already: true })
+  window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
+  const { wrapper, push } = mountPage()
+  await press(wrapper)
+  expect(wrapper.text()).toContain('Your email is verified')
+  expect(wrapper.find('[data-tid="verify-email-already"]').text()).toBe('This email is already verified. Sign in to continue.')
+  await wrapper.find('button').trigger('click')
+  expect(push).toHaveBeenCalledWith({ path: '/signin' })
+  wrapper.destroy()
+})
+
 it('confirms the address, posts the token once and clears the address bar', async () => {
   window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
   const { wrapper, push } = mountPage()
   expect(window.location.hash).toBe('')
   await flush()
+  expect(calls).toEqual([])
+  await press(wrapper)
   expect(calls).toEqual([{ path: '/v1/auth/email/verify', body: { token: TOKEN } }])
+  expect(wrapper.text()).toContain('Your email is verified')
   expect(wrapper.find('[data-tid="verify-email-done"]').text()).toContain('a@b.co')
   await wrapper.find('button').trigger('click')
-  expect(push).toHaveBeenCalledWith({ path: '/account/security' })
+  expect(push).toHaveBeenCalledWith({ path: '/signin' })
   wrapper.destroy()
 })
 
@@ -60,7 +90,7 @@ it('sends a finished address change to sign-in, since every session ended', asyn
   respond = () => ok({ ok: true, email: 'a@b.co', signed_out: true })
   window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
   const { wrapper, push } = mountPage()
-  await flush()
+  await press(wrapper)
   await wrapper.find('button').trigger('click')
   expect(push).toHaveBeenCalledWith({ path: '/signin' })
   wrapper.destroy()
@@ -76,8 +106,11 @@ it('says the link is spent without calling the server when there is no token, an
   respond = bad
   window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
   const spent = mountPage()
-  await flush()
+  await press(spent.wrapper)
+  expect(calls).toHaveLength(1)
   expect(spent.wrapper.find('[data-tid="verify-email-invalid"]').exists()).toBe(true)
+  expect(spent.wrapper.text()).toContain('Sign in')
+  expect(spent.wrapper.text()).not.toContain('Send a new link')
   spent.wrapper.destroy()
 })
 
@@ -94,7 +127,7 @@ it('says the address is taken on a 409, offers no retry and does not resend', as
   respond = problem(409, 'conflict')
   window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
   const { wrapper, push } = mountPage()
-  await flush()
+  await press(wrapper)
   expect(wrapper.find('[data-tid="verify-email-taken"]').text()).toContain('already in use by another MUON3D account')
   expect(wrapper.text()).not.toContain('Retry')
   expect(wrapper.text()).not.toContain("didn't work")
@@ -108,7 +141,7 @@ it('on a 5xx says it is our side and Retry reuses the same token', async () => {
   respond = problem(503, 'unavailable')
   window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
   const { wrapper } = mountPage()
-  await flush()
+  await press(wrapper)
   expect(wrapper.find('[data-tid="verify-email-server"]').exists()).toBe(true)
   expect(wrapper.text()).toContain('Something went wrong on our side')
   expect(wrapper.text()).not.toContain("didn't work")
@@ -127,12 +160,30 @@ it('when offline offers Try again and keeps the token for it', async () => {
   respond = () => { throw new TypeError('Failed to fetch') }
   window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
   const { wrapper } = mountPage()
-  await flush()
+  await press(wrapper)
   expect(wrapper.text()).toContain("You're offline")
   respond = () => ok({ ok: true, email: 'a@b.co' })
   await wrapper.find('button').trigger('click')
   await flush()
   expect(calls[calls.length - 1]).toEqual({ path: '/v1/auth/email/verify', body: { token: TOKEN } })
   expect(wrapper.find('[data-tid="verify-email-done"]').exists()).toBe(true)
+  wrapper.destroy()
+})
+
+it('on a 400 offers Send a new link while the sign-up session is still held, and posts the resend', async () => {
+  keepPendingSession({ token: 'sess', account: { email: 'a@b.co', name: 'A' } } as never, 'password' as never)
+  window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
+  respond = bad
+  const { wrapper } = mountPage()
+  await press(wrapper)
+  expect(wrapper.find('[data-tid="verify-email-invalid"]').exists()).toBe(true)
+  respond = () => ok({ ok: true, resend_after_s: 60 })
+  const resend = wrapper.findAll('button').wrappers.find(b => b.text() === 'Send a new link')
+  expect(resend).toBeDefined()
+  await resend!.trigger('click')
+  await flush()
+  expect(calls[calls.length - 1].path).toBe('/v1/me/email/verify-resend')
+  expect(wrapper.text()).toContain('We sent a new link')
+  clearPendingSession()
   wrapper.destroy()
 })

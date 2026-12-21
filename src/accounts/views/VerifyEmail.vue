@@ -10,8 +10,20 @@
       {{ headings[screen] }}
     </h1>
 
+    <template v-if="screen === 'ready'">
+      <p
+        class="auth-text"
+        data-tid="verify-email-ready"
+      >
+        Press the button to confirm this email address for your MUON3D account.
+      </p>
+      <AuthButton @click="run">
+        Confirm my email
+      </AuthButton>
+    </template>
+
     <p
-      v-if="screen === 'working'"
+      v-else-if="screen === 'working'"
       class="auth-text"
     >
       One moment…
@@ -25,7 +37,19 @@
         {{ confirmed ? `${confirmed} is your MUON3D address now. Every security email goes there.` : 'Your address is confirmed.' }}
       </p>
       <AuthButton @click="next">
-        {{ signedOut ? 'Sign in' : 'Your account' }}
+        Sign in
+      </AuthButton>
+    </template>
+
+    <template v-else-if="screen === 'already'">
+      <p
+        class="auth-text"
+        data-tid="verify-email-already"
+      >
+        This email is already verified. Sign in to continue.
+      </p>
+      <AuthButton @click="next">
+        Sign in
       </AuthButton>
     </template>
 
@@ -67,9 +91,23 @@
         class="auth-text"
         data-tid="verify-email-invalid"
       >
-        Confirmation links work once, for a limited time. Sign in to ask for a new one from your account.
+        {{ resent
+          ? 'We sent a new link. Check your email.'
+          : canResend
+            ? 'Confirmation links work once, for a limited time. We can send you a new one.'
+            : 'Confirmation links work once, for a limited time. Sign in to ask for a new one from your account.' }}
       </p>
-      <AuthButton @click="next">
+      <AuthButton
+        v-if="canResend && !resent"
+        :loading="resending"
+        @click="resend"
+      >
+        Send a new link
+      </AuthButton>
+      <AuthButton
+        :variant="canResend && !resent ? 'secondary' : 'primary'"
+        @click="next"
+      >
         Sign in
       </AuthButton>
     </template>
@@ -80,14 +118,17 @@
 import { defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue'
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
-import { ApiOffline, ApiProblem } from '../services/api'
+import { ApiOffline, ApiProblem, apiFetch } from '../services/api'
+import { getPendingSession } from '../services/session'
 import { emailTokenFromLocation, verifyEmailToken } from '../services/verify-email'
 
-type Screen = 'working' | 'done' | 'invalid' | 'offline' | 'server' | 'taken'
+type Screen = 'ready' | 'working' | 'done' | 'already' | 'invalid' | 'offline' | 'server' | 'taken'
 
 const headings: Record<Screen, string> = {
+  ready: 'Confirm your email',
   working: 'Confirming your email',
-  done: 'Your email is confirmed',
+  done: 'Your email is verified',
+  already: 'Your email is verified',
   invalid: "That link didn't work",
   offline: "You're offline",
   server: 'Something went wrong on our side',
@@ -106,9 +147,13 @@ export default defineComponent({
       window.history.replaceState(null, '', window.location.pathname)
     }
 
-    const screen = ref<Screen>(token ? 'working' : 'invalid')
+    const screen = ref<Screen>(token ? 'ready' : 'invalid')
     const confirmed = ref('')
     const signedOut = ref(false)
+    const resending = ref(false)
+    const resent = ref(false)
+    // Only a browser still holding the sign-up session (page memory) can ask for a new link.
+    const canResend = ref(!!getPendingSession())
     let mounted = true
 
     async function run () {
@@ -123,7 +168,7 @@ export default defineComponent({
         if (!mounted) return
         confirmed.value = answer.email
         signedOut.value = answer.signedOut
-        screen.value = 'done'
+        screen.value = answer.already ? 'already' : 'done'
       } catch (error) {
         if (!mounted) return
         if (error instanceof ApiOffline) {
@@ -146,20 +191,35 @@ export default defineComponent({
       }
     }
 
+    // Loading the page never uses the link: mail scanners open links, and a link works once (KAN-12420).
     onMounted(() => {
       document.title = 'Confirm your email · MUON3D'
-      run()
     })
     onBeforeUnmount(() => {
       mounted = false
       token = ''
     })
 
-    function next () {
-      vm.$router.push(signedOut.value || screen.value === 'invalid' || screen.value === 'taken' ? { path: '/signin' } : { path: '/account/security' })
+    async function resend () {
+      const current = getPendingSession()
+      if (!current || resending.value) return
+      resending.value = true
+      try {
+        await apiFetch('/v1/me/email/verify-resend', { method: 'POST', bearer: current.token })
+        if (mounted) resent.value = true
+      } catch {
+        // Not signed in any more, or limited: sign in to ask from the account.
+        if (mounted) canResend.value = false
+      } finally {
+        resending.value = false
+      }
     }
 
-    return { confirmed, headings, next, offlineCopy, retry: run, screen, signedOut }
+    function next () {
+      vm.$router.push({ path: '/signin' })
+    }
+
+    return { canResend, confirmed, headings, next, offlineCopy, resend, resending, resent, retry: run, run, screen, signedOut }
   }
 })
 </script>
