@@ -73,6 +73,15 @@ describe('permissionRefused', () => {
     expect(permissionRefused(policyWords())).toBe(true)
   })
 
+  it('is not a 403 the gate gives for something other than this person\'s role (LAN_GATE_CONTRACT section 10)', () => {
+    for (const code of ['origin_not_allowed', 'claim_rejected']) {
+      expect(permissionRefused({ status: 403, body: { error: code } })).toBe(false)
+      expect(permissionRefused({ response: { status: 403, data: { error: code, message: 'x' } } })).toBe(false)
+      expect(permissionRefused({ status: 403, message: `{"error":"${code}"}` })).toBe(false)
+      expect(permissionRefused({ status: 403, code })).toBe(false)
+    }
+  })
+
   it('is not a sign-in problem, a timeout, or a printer that did not answer', () => {
     expect(permissionRefused({ response: { status: 401 } })).toBe(false)
     expect(permissionRefused(new Error('The printer didn\'t open in time'))).toBe(false)

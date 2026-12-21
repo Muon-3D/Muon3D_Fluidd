@@ -62,16 +62,33 @@ const messages = {
   expired: 'Your request expired. You can ask again.'
 }
 
-function errorMessage (error: unknown, checking: boolean) {
-  const e = error as { status?: number, message?: string } | null
-  switch (e?.status) {
-    case 401: return 'Sign in to Muon3D to request access.'
-    case 403: return e.message?.includes('app or the browser')
-      ? 'Sign in to Muon3D Control in a browser to request access.'
-      : 'Verify your email address before requesting access.'
-    case 429: return 'The daily request limit has been reached. Try again tomorrow.'
-    default: return checking ? 'Could not check your request. Try again.' : 'Could not send your request. Try again.'
+/**
+ * Why Muon3D refused the request with a 403. The console names its failures with stable codes, but only in its logs and
+ * metrics: the body is `{ error: <sentence> }`, so no code reaches the browser today. A `code` field is read if the
+ * console ever sends one (`console.auth.email_unverified`); until then the two known sentences are the only match, and
+ * any other 403 gets the neutral message rather than a guess about the person's email.
+ */
+const EMAIL_UNVERIFIED = 'console.auth.email_unverified'
+
+function forbiddenReason (e: { message?: string, body?: Record<string, unknown> }): string | null {
+  const code = e.body?.code ?? e.body?.error_code
+  const said = `${typeof e.body?.error === 'string' ? e.body.error : ''} ${e.message ?? ''}`.toLowerCase()
+  if (code === EMAIL_UNVERIFIED || said.includes("confirm this account's address first")) {
+    return 'Verify your email address before requesting access.'
   }
+  if (said.includes('ask for access from the app or the browser')) {
+    return 'Sign in to Muon3D Control in a browser to request access.'
+  }
+  return null
+}
+
+function errorMessage (error: unknown, checking: boolean) {
+  const e = error as { status?: number, message?: string, body?: Record<string, unknown> } | null
+  if (e?.status === 401) return 'Sign in to Muon3D to request access.'
+  if (e?.status === 429) return 'The daily request limit has been reached. Try again tomorrow.'
+  const reason = e?.status === 403 ? forbiddenReason(e) : null
+  if (reason) return reason
+  return checking ? 'Could not check your request. Try again.' : 'Could not send your request. Try again.'
 }
 
 @Component({})

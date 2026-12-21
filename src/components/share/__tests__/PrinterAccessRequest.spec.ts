@@ -55,7 +55,7 @@ it('prompts a signed-out visitor to sign in before sending', async () => {
 
 it.each([
   [401, 'Sign in'],
-  [403, 'Verify your email address'],
+  [403, 'Could not send'],
   [429, 'daily request limit'],
   [500, 'Could not send']
 ] as const)('explains a %i and allows retry', async (status, reason) => {
@@ -65,6 +65,20 @@ it.each([
   expect(w.text()).toContain(reason)
   await w.vm.submit()
   expect(w.text()).toContain("We've asked the owner")
+})
+
+// The console's 403s: the sentences it answers with today, and the code it would carry (never guessed from a bare 403).
+it.each([
+  ['the unverified address sentence', { status: 403, message: "Confirm this account's address first", body: { error: "confirm this account's address first" } }, 'Verify your email address'],
+  ['a console code', { status: 403, message: 'Forbidden', body: { code: 'console.auth.email_unverified' } }, 'Verify your email address'],
+  ['the wrong client sentence', { status: 403, message: 'Ask for access from the app or the browser where you are signed in', body: { error: 'ask for access from the app or the browser where you are signed in' } }, 'Sign in to Muon3D Control in a browser'],
+  ['an unknown 403 (never blamed on the email)', { status: 403, message: 'Forbidden', body: { error: 'forbidden' } }, 'Could not send']
+])('maps %s to the right line', async (_name, failure, reason) => {
+  api.requestAccess.mockRejectedValueOnce(failure)
+  const w = render()
+  await w.vm.submit()
+  expect(w.text()).toContain(reason)
+  if (reason === 'Could not send') expect(w.text()).not.toContain('Verify your email')
 })
 
 it.each([
