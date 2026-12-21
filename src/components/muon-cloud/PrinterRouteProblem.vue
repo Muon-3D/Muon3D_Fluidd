@@ -36,7 +36,7 @@
         </button>
       </div>
     </template>
-    <template v-else-if="ask">
+    <template v-if="ask && !problem?.access">
       <p
         class="route-problem__line"
         data-tid="muon-local-question"

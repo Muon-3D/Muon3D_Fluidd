@@ -35,6 +35,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
+import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { NO_ACCESS } from '@/services/managed-transport/refusal'
 import type { JoinApproval } from '@/services/account/api'
 import { onAccountCleared } from '@/services/muon-cloud/account-events'
@@ -85,9 +86,9 @@ export default class PrinterAccessRequest extends Vue {
     return this.request?.state ?? 'idle'
   }
 
-  /** Account actions on a plain HTTP printer page continue on the encrypted console. */
+  /** HTTP cannot hold an account session. A secure printer's session is limited to local printer operations. */
   get controlLink () {
-    return this.printerId && !cloudSessionAllowed()
+    return this.printerId && (!cloudSessionAllowed() || isPrinterSecureOrigin())
       ? controlUrl(`/?requestAccess=${encodeURIComponent(this.printerId)}`)
       : null
   }

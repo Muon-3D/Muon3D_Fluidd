@@ -392,8 +392,11 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
   unwatch = watcher.$watch(() => besideSecureName(id), name => {
     if (!name) return
     stop()
-    if (generation !== currentOpenGeneration() || pageRouter?.currentRoute?.params?.printer !== slug || isActiveSlug(slug)) return
-    openOverSecureName(id, label, () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug).catch(() => {})
+    const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
+    if (!isCurrent() || isActiveSlug(slug)) return
+    openOverSecureName(id, label, isCurrent).catch(error => {
+      if (isCurrent() && permissionRefused(error)) printerPagesState.refused = { slug, printerId: id }
+    })
   })
   const timer = setTimeout(stop, 60_000)
 }
@@ -401,15 +404,22 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
 /**
  * Retry on the connecting screen: the secure name first for a saved printer held at an http address, waiting for the
  * service's list as the deep link does. False when there is no secure name to try; 'stale' when another open or a
- * removal came while it waited: the caller must then do nothing more.
+ * removal came while it waited. A refusal also ends the retry and stays on the connecting screen.
  */
-export async function retryOverSecureName (instance: InstanceConfig | null | undefined): Promise<boolean | 'stale'> {
+export async function retryOverSecureName (instance: InstanceConfig | null | undefined): Promise<boolean | 'stale' | 'refused'> {
   if (!instance?.endpointId || !mayTrySecureName() || !/^http:/i.test(instance.apiUrl)) return false
   const generation = noteOpenStarted()
   const isCurrent = () => generation === currentOpenGeneration()
   await nearbyKnown()
   if (!isCurrent()) return 'stale'
-  return openOverSecureName(instance.endpointId, instance.name, isCurrent)
+  try {
+    return await openOverSecureName(instance.endpointId, instance.name, isCurrent)
+  } catch (error) {
+    if (!isCurrent()) return 'stale'
+    if (!permissionRefused(error)) throw error
+    localSession.refused = { apiUrl: instance.apiUrl, printerId: instance.endpointId }
+    return 'refused'
+  }
 }
 
 let reasonOwner = 0

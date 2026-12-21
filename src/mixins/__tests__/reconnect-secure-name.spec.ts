@@ -6,7 +6,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
+import { localSession } from '@/services/muon-cloud/local-session'
+import { cloudState } from '@/services/muon-cloud/state'
+import { activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { discoveryState } from '@/services/muon-cloud/discovery'
+
+vi.mock('@/services/muon-cloud/activate', async orig => ({ ...(await orig<object>()), activateCloudPrinter: vi.fn() }))
 
 const inPlace = vi.hoisted(() => ({ connect: vi.fn() }))
 vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await orig<object>()), connectInPlace: inPlace.connect }))
@@ -30,6 +35,8 @@ function context () {
 }
 
 beforeEach(() => {
+  localSession.refused = null
+  cloudState.activePrinterId = null
   installPrinterPages({ afterEach: vi.fn() } as never, {
     activateLocalPrinter: vi.fn(),
     activateCloudPrinter: vi.fn(),
@@ -49,6 +56,23 @@ describe('Try again (tryNow)', () => {
     expect(inPlace.connect).toHaveBeenCalledWith(expect.objectContaining({ name: NAME, endpointId: NEWT }))
     expect(retryNow).not.toHaveBeenCalled()
     expect(reconnect).not.toHaveBeenCalled()
+  })
+
+  it('keeps a secure name refusal on screen without retrying a different route', async () => {
+    discoveryState.cloud = [{ printerId: NEWT, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: [], secureName: NAME }]
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    const { c, retryNow, reconnect } = context()
+    await methods.tryNow.call(c)
+    expect(localSession.refused).toEqual({ apiUrl: saved.apiUrl, printerId: NEWT })
+    expect(retryNow).not.toHaveBeenCalled()
+    expect(reconnect).not.toHaveBeenCalled()
+  })
+
+  it('keeps a refusal from a remote reconnect on screen', async () => {
+    cloudState.activePrinterId = NEWT
+    vi.mocked(activateCloudPrinter).mockRejectedValueOnce({ status: 403 })
+    await methods.reconnect.call({ activeInstance: saved, viaCloud: true })
+    expect(localSession.refused).toEqual({ apiUrl: saved.apiUrl, printerId: NEWT })
   })
 
   it('falls back to the socket retry when the list has no secure name for it', async () => {

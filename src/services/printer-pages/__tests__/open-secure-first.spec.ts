@@ -148,6 +148,13 @@ describe('the late-list retry is tied to the page that started it', () => {
     await new Promise(resolve => setTimeout(resolve, 50))
   }
 
+  it('shows a refusal from a secure name discovered after the page opened', async () => {
+    await late()
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    await land()
+    expect(printerPagesState.refused).toEqual({ slug: slug(), printerId: NEWT })
+  })
+
   it('opens once when the page is still on the printer', async () => {
     await late()
     await land()

@@ -30,8 +30,11 @@ it('never requests access by a display name or network address', () => {
   expect(w.find('button').exists()).toBe(false)
 })
 
-it('continues from an unencrypted printer page without making an account call there', () => {
-  vi.stubGlobal('location', { protocol: 'http:', hostname: 'newt.local' })
+it.each([
+  ['http:', 'newt.local'],
+  ['https:', 'abcdefghijklmnopqrst.muonlan.net']
+])('continues from %s//%s without making an account call there', (protocol, hostname) => {
+  vi.stubGlobal('location', { protocol, hostname })
   const id = 'ab12'.repeat(16)
   const w = render(id)
   const link = new URL(w.get('a').attributes('href'))
