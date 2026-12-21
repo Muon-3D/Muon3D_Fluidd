@@ -13,6 +13,7 @@
  * EndpointId, else its name). Nothing from the Muon3D account is sent: a plain GET with no credentials and no
  * redirects, then the printer is opened as any local printer is (with its own Moonraker login).
  */
+import { PrinterAccessRefused } from '@/services/managed-transport/refusal'
 import type { InstanceConfig } from '@/store/config/types'
 import { activateLocalPrinter, noteDifferentPrinter } from './activate'
 import { compareIdentity, wantedIds } from './identity-check'
@@ -93,13 +94,14 @@ const PROBE_MS = 8000
 /** While the browser's own question is open the request waits for the person. */
 const ASKING_MS = 45000
 
-async function identityAt (addr: string, timeout: number): Promise<{ status: 'ok', identity: unknown } | { status: 'fail' }> {
+async function identityAt (addr: string, timeout: number): Promise<{ status: 'ok', identity: unknown } | { status: 'fail' | 'refused' }> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
   try {
     const response = await lanFetch(`http://${urlHost(addr)}/server/muon/identity`, {
       mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal
     })
+    if (response.status === 403) return { status: 'refused' }
     if (!response.ok) return { status: 'fail' }
     const body = await response.json()
     return { status: 'ok', identity: body?.result ?? body }
@@ -143,7 +145,8 @@ export async function connectByAddress (o: {
   let why: 'unreachable' | 'mismatch' = 'unreachable'
   for (const addr of candidates) {
     const read = await identityAt(addr, asking ? ASKING_MS : PROBE_MS)
-    if (read.status === 'fail') {
+    if (read.status === 'refused') throw new PrinterAccessRefused()
+    if (read.status !== 'ok') {
       if (await localNetworkPermission() === 'denied') return { ok: false, why: 'blocked' }
       continue
     }

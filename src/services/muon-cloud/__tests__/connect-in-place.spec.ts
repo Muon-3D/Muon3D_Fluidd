@@ -126,6 +126,17 @@ describe('opening from a scan result or the sign-in list (Auto)', () => {
     expect(activate.cloud).not.toHaveBeenCalled()
   })
 
+  it.each(['secure', 'relay', 'bluetooth'])('keeps a %s refusal on a scan result instead of falling through', async route => {
+    vi.stubGlobal('fetch', route === 'secure' ? vi.fn(async () => new Response('', { status: 403 })) : refuses())
+    if (route !== 'bluetooth') cloudState.printers = [{ id: 'p1', online: true } as never]
+    ble.permitted.mockResolvedValue({ endpointId: 'p1', device: {} })
+    activate.cloud.mockRejectedValue({ status: 403 })
+    const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
+    expect(r).toMatchObject({ opened: false, ask: false, refusal: { access: { printerId: 'p1' } } })
+    expect(activate.cloud).toHaveBeenCalledTimes(route === 'secure' ? 0 : 1)
+    expect(ble.use).toHaveBeenCalledTimes(route === 'bluetooth' ? 1 : 0)
+  })
+
   it('then Muon3D when the account holds it online', async () => {
     vi.stubGlobal('fetch', refuses())
     cloudState.printers = [{ id: 'p1', online: true } as never]

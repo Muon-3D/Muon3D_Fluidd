@@ -14,6 +14,7 @@
  * the page off the zone.
  */
 import store from '@/store'
+import { noPermissionProblem, permissionRefused, PrinterAccessRefused } from '@/services/managed-transport/refusal'
 import type { InstanceConfig } from '@/store/config/types'
 import { printerName } from '@/services/secure-origin'
 import { clearRelayChoice, secureNameOf } from '@/services/secure-origin/hosted'
@@ -144,7 +145,7 @@ export function secureInstance (name: string, label: string, endpointId?: string
  * Whether this page reaches the printer's Moonraker over its secure name: `GET /server/info`, no credentials, no
  * redirects. 'blocked' is a refused local-network permission, told apart from a printer that is off or elsewhere.
  */
-export async function probeSecureApi (name: string): Promise<'reached' | 'blocked' | 'unreachable'> {
+export async function probeSecureApi (name: string): Promise<'reached' | 'blocked' | 'unreachable' | 'refused'> {
   const zoned = printerName(name)
   if (!zoned) return 'unreachable'
   const controller = new AbortController()
@@ -153,6 +154,7 @@ export async function probeSecureApi (name: string): Promise<'reached' | 'blocke
     const response = await lanFetch(`https://${zoned}/server/info`, {
       mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal
     })
+    if (response.status === 403) return 'refused'
     return response.ok ? 'reached' : 'unreachable'
   } catch {
     return (await localNetworkPermission()) === 'denied' ? 'blocked' : 'unreachable'
@@ -169,9 +171,10 @@ export async function connectInPlace (o: { name: string, label: string, temporar
   const instance = secureInstance(o.name, o.label, o.endpointId ?? o.printerId)
   if (!instance) return { ok: false, why: 'bad-name' }
   const reach = await probeSecureApi(o.name)
-  if (reach !== 'reached') return { ok: false, why: reach }
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
+  if (reach === 'refused') throw new PrinterAccessRefused()
+  if (reach !== 'reached') return { ok: false, why: reach }
   if (o.temporary) instance.temporary = true
   if (!(await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null))) return { ok: false, why: 'failed' }
   // The secure name works again: a reload goes to it, not to the address used while it did not.
@@ -201,6 +204,7 @@ export function moveSavedTo (instance: InstanceConfig, id: string | null | undef
 }
 
 export interface OpenOnNetwork {
+  refusal?: ReturnType<typeof noPermissionProblem>;
   /** The printer was opened (in place, or through Muon3D): the caller goes to it. */
   opened: boolean;
   /** The one plain line to show, when there is one. */
@@ -235,12 +239,13 @@ async function openOverBluetooth (printerId: string, label: string, heard: Nearb
     dropCloudConnection(printerId)
     await activateCloudPrinter(printerId)
     return 'opened'
-  } catch {
+  } catch (error) {
     if (activationState.pairing === printerId) {
       await startPairing(printerId).catch(() => {})
       return 'pairing'
     }
     stopUsingBluetoothFor(printerId)
+    if (permissionRefused(error)) throw error
     return 'failed'
   }
 }
@@ -253,6 +258,16 @@ async function openOverBluetooth (printerId: string, label: string, heard: Nearb
  */
 export async function openOnNetwork (o: { name: string, label: string, printerId: string }): Promise<OpenOnNetwork> {
   const generation = noteOpenStarted()
+  try {
+    return await tryNetworkRoutes(o, generation)
+  } catch (error) {
+    if (!permissionRefused(error)) throw error
+    if (generation !== currentOpenGeneration()) return { opened: false, line: null, ask: false }
+    return { opened: false, line: null, ask: false, refusal: noPermissionProblem(o.printerId) }
+  }
+}
+
+async function tryNetworkRoutes (o: { name: string, label: string, printerId: string }, generation: number): Promise<OpenOnNetwork> {
   const done = await connectInPlace({ name: o.name, label: o.label, printerId: o.printerId, isCurrent: () => generation === currentOpenGeneration() })
   if (!done.ok && done.why === 'stale') return { opened: false, line: null, ask: false }
   if (done.ok) {
@@ -280,7 +295,9 @@ export async function openOnNetwork (o: { name: string, label: string, printerId
     try {
       await activateCloudPrinter(o.printerId)
       return { opened: true, line: reason, ask: false }
-    } catch { /* fall to Bluetooth */ }
+    } catch (error) {
+      if (permissionRefused(error)) throw error
+    }
   }
   const heard = await detectedNearby(o.printerId)
   if (heard) {

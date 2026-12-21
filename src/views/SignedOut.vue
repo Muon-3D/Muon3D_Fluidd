@@ -153,6 +153,7 @@
             </div>
           </div>
           <printer-route-problem
+            :problem="refusal"
             :ask="askLocal"
             @cancel="askLocal = false"
           />
@@ -179,7 +180,7 @@ import { nearbyHost, pageIsSecure, printerHealth } from '@/services/muon-cloud/d
 import { mayTrySecureName, secureNameOf } from '@/services/secure-origin/hosted'
 import { printerStatusWord } from '@/util/printer-status-word'
 import { describe } from '@/services/account/state'
-import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
+import PrinterRouteProblem, { type RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import { openOnNetwork } from '@/services/muon-cloud/connect-in-place'
 import { printerHomePath } from '@/services/printer-pages'
 import { finishSignIn, forgotPassword, passkeySignIn } from '@/services/account/sign-in'
@@ -203,6 +204,7 @@ export default class SignedOut extends Vue {
   note: SignedOutNote | null = null
   nearby: Array<{ id: string, name: string, host: string, status: string, secureName: string | null }> = []
   busy = false
+  refusal: RouteProblem | null = null
   askLocal = false
   error = ''
   resetSent = false
@@ -279,6 +281,7 @@ export default class SignedOut extends Vue {
    */
   async openNearby (printer: { id: string, name: string, secureName: string | null }) {
     this.error = ''
+    this.refusal = null
     this.askLocal = false
     if (!printer.secureName || !mayTrySecureName()) {
       this.askLocal = true
@@ -288,6 +291,7 @@ export default class SignedOut extends Vue {
     const r = await openOnNetwork({ name: printer.secureName, label: printer.name, printerId: printer.id })
     if (r.opened) this.$router.push(printerHomePath()).catch(() => {})
     if (r.line) this.error = r.line
+    this.refusal = r.refusal ?? null
     this.askLocal = r.ask
   }
 

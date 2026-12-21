@@ -53,3 +53,9 @@ export const NO_ACCESS = "You don't have access to this printer"
 export function noPermissionProblem (printerId: string | null) {
   return { line: NO_ACCESS, access: { printerId }, choices: [] }
 }
+
+/** A probe that received HTTP 403 must not fall through to another route. */
+export class PrinterAccessRefused extends Error {
+  readonly status = 403
+  constructor () { super(NO_ACCESS) }
+}

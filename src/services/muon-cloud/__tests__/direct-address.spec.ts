@@ -105,6 +105,12 @@ describe('the printer must answer as the one expected', () => {
 })
 
 describe('connectByAddress', () => {
+  it('preserves an HTTP refusal without treating it as browser network permission', async () => {
+    fetchLan.mockResolvedValueOnce(new Response('', { status: 403 }))
+    await expect(connectByAddress({ addrs: ['192.168.137.44'], label: 'Newt', printerId: ID })).rejects.toMatchObject({ status: 403 })
+    expect(activate).not.toHaveBeenCalled()
+  })
+
   const o = { label: 'Sloe b26d', printerId: ID }
 
   it('a browser without Local Network Access: nothing is asked of the network', async () => {

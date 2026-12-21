@@ -58,6 +58,16 @@ afterEach(() => {
 })
 
 describe('openPrinterAt on the https page', () => {
+  it('shows a refusal on a saved printer link and clears it on retry', async () => {
+    beside(NAME)
+    const slug = slugForInstance(stale())
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    await expect(openPrinterAt(slug)).resolves.toBe(false)
+    expect(printerPagesState.refused).toEqual({ slug, printerId: NEWT })
+    await openPrinterAt(slug)
+    expect(printerPagesState.refused).toBeNull()
+  })
+
   it('opens a saved printer with a stale http address in place over the nearby secure name', async () => {
     beside(NAME)
     const slug = slugForInstance(stale())

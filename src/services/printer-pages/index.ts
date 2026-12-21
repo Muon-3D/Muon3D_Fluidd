@@ -13,6 +13,7 @@
  * (from a saved IP, say) is corrected to the printer's real one.
  */
 import Vue from 'vue'
+import { permissionRefused } from '@/services/managed-transport/refusal'
 import { currentOpenGeneration, noteOpenStarted } from './generation'
 import type VueRouter from 'vue-router'
 import type { Route } from 'vue-router'
@@ -72,6 +73,7 @@ export const printerPagesState = Vue.observable({
   aliases: {} as Record<string, string>,
   /** An address whose printer Fluidd could not find, to say so. */
   missing: null as string | null,
+  refused: null as { slug: string, printerId: string | null } | null,
   /** Why the last local open failed or is waiting, in one line, for the connecting screen (KAN-9478). */
   reason: null as string | null
 })
@@ -487,6 +489,7 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
   }
   printerPagesState.missing = null
   if (opening === target.slug) return true
+  printerPagesState.refused = null
   opening = target.slug
   const generation = noteOpenStarted()
   const routeAtStart = pageRouter?.currentRoute?.params?.printer
@@ -522,6 +525,13 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
     if (!isCurrent()) return false
     await openers.activateCloudPrinter(target.printerId)
     return true
+  } catch (error) {
+    if (!permissionRefused(error)) throw error
+    if (isCurrent() && target.kind !== 'foreign') {
+      const printerId = target.kind === 'cloud' ? target.printerId : target.instance.endpointId ?? null
+      printerPagesState.refused = { slug, printerId }
+    }
+    return false
   } finally {
     opening = null
   }
