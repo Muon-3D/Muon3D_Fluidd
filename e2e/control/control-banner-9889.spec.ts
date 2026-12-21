@@ -114,6 +114,27 @@ test.describe('the still and the theme', () => {
 })
 
 test.describe('motion', () => {
+  test('the page scene wraps its outer dots beyond the ends of the fans', async ({ page }) => {
+    await page.goto('/')
+    await ready(page)
+    await expectHangingContoursScene(page)
+    // Sample the same module and element that supply the live shader, including on CI without a GPU.
+    const paths = await scene(page).evaluate(async el => {
+      const { default: contours, debug } = await import(/* @vite-ignore */ '/vendor/muon3d-scenes/scene-contours.js' as string)
+      const frame = { el, seedInt: 42, width: el.clientWidth, height: el.clientHeight, family: 'banner' }
+      return Object.keys(contours.uniforms).filter(key => key.startsWith('u_tr')).flatMap(key => {
+        const read = (t: number) => contours.uniforms[key]({ ...frame, t })
+        if (!read(0)[3]) return []
+        const before = read(9.999)
+        const after = read(10)
+        return [{ outer: before[0] === debug.OUTER_RING, wraps: before[1] > 1 && after[1] < 0 }]
+      })
+    })
+    expect(paths).toHaveLength(3)
+    expect(paths.every(path => path.outer)).toBe(true)
+    expect(paths.some(path => path.wraps)).toBe(true)
+  })
+
   test('under reduced motion the live scene holds still', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto('/')
