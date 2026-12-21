@@ -78,10 +78,29 @@ test('the link opens the popup, which searches at once: searching, then nothing,
   await expect(page.getByTestId('find-search-again')).toHaveCount(0)
 })
 
-test('Connect opens the printer and closes the popup', async ({ page }) => {
+test('a printer already under Nearby stays out of the popup, including after another search', async ({ page }) => {
   const nearby = await withNearby(page)
   nearby.state.found = true
+  await page.goto('/')
+  await ready(page)
+  await expect(page.getByTestId('found')).toContainText(/hazel/i)
+  await page.getByTestId('find-printer-link').click()
+  const status = page.getByTestId('find-status')
+  await expect(status).toHaveAttribute('data-phase', 'nothing', { timeout: 30_000 })
+  await expect(page.getByTestId('find-connect')).toHaveCount(0)
+  const asks = nearby.state.asks
+  await page.getByTestId('find-search-again').click()
+  await expect.poll(() => nearby.state.asks).toBeGreaterThan(asks)
+  await expect(status).toHaveAttribute('data-phase', 'nothing', { timeout: 30_000 })
+  await expect(page.getByTestId('find-found')).toHaveCount(0)
+})
+
+test('Connect opens the printer and closes the popup', async ({ page }) => {
+  const nearby = await withNearby(page)
   await open(page)
+  await expect(page.getByTestId('find-search-again')).toBeVisible({ timeout: 30_000 })
+  nearby.state.found = true
+  await page.getByTestId('find-search-again').click()
   await expect(page.getByTestId('find-connect')).toBeVisible({ timeout: 30_000 })
   // Opening a printer makes these requests; the background probes and status polls never do.
   const opened = () => nearby.requests.filter(r => /\/server\/(database\/item|aux\/openapi\.json|aux\/dev_mode)$/.test(r))

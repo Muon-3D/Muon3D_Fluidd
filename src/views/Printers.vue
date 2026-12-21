@@ -368,7 +368,7 @@
       :searching="findSearching"
       :bluetooth-search="bluetoothSearch"
       :network="scanNetwork || ''"
-      :found="foundChoices"
+      :found="newFoundChoices"
       @search="rescan"
       @bluetooth="onConnectOverBluetooth"
       @connect="onFindConnect"
@@ -452,6 +452,7 @@ import AccessRequestDialog from '@/components/muon-access/AccessRequestDialog.vu
 import PrintersHeader from '@/components/printers/PrintersHeader.vue'
 import PrintersStatusStrip from '@/components/printers/PrintersStatusStrip.vue'
 import PrintersSection from '@/components/printers/PrintersSection.vue'
+import { alreadyListed, listedPrinters } from '@/components/printers/find/listed-printers'
 import { searchRunning } from '@/components/printers/find/find-state'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
@@ -536,6 +537,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   addSheetOpen = false
   addSheetMounted = false
   findOpen = false
+  listedOnOpen: ReturnType<typeof listedPrinters> = []
   /** The link that opened the find popup, so focus goes back to it. */
   findTrigger: HTMLElement | null = null
   /** The IP address typed in the find popup, for the add-by-address dialog to start with. */
@@ -1048,7 +1050,15 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   /** What Add a printer offers in one tap: the printers found here that it can open. */
   get foundChoices (): FoundChoice[] {
-    return this.page.found
+    return this.choicesFor(this.page.found)
+  }
+
+  get newFoundChoices (): FoundChoice[] {
+    return this.choicesFor(this.page.found.filter(tile => !alreadyListed(this.listedOnOpen, tile)))
+  }
+
+  choicesFor (tiles: PrinterTile[]): FoundChoice[] {
+    return tiles
       .filter(t => t.entry.row?.action === 'open' && !!t.entry.host)
       .map(t => ({ key: t.key, name: t.name, detail: t.entry.host ?? t.detail }))
   }
@@ -1064,6 +1074,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   }
 
   openFind (trigger?: HTMLElement) {
+    this.listedOnOpen = listedPrinters(this.page)
     this.findTrigger = trigger ?? null
     this.findOpen = true
   }
@@ -1071,6 +1082,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   @Watch('findOpen')
   onFindClosed (open: boolean) {
     if (open) return
+    this.listedOnOpen = []
     const trigger = this.findTrigger
     this.findTrigger = null
     // After the dialog has gone, back to the link if it is still on the page.

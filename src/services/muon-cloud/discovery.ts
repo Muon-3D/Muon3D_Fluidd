@@ -32,6 +32,7 @@
  * (`refreshCloudNearby`), linked or not.
  */
 import Vue from 'vue'
+import { serialFromIdentity } from '@/services/settings/general'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudApi } from './api'
@@ -68,6 +69,8 @@ export interface CloudNearbyPrinter {
 }
 
 export interface LanPrinter {
+  /** Identity for matching a LAN reply when older firmware omits the endpoint ID. */
+  serial?: string;
   /** Duration of this search up to the first answer, never a later health refresh. */
   answerMs?: number;
   /** The address the printer answered on last. */
@@ -537,13 +540,14 @@ export async function probe (host: string, timeout = PROBE_TIMEOUT_MS, signal?: 
   const name = String(identity.display || identity.name || host)
   const endpointId = typeof identity.endpoint_id === 'string' && identity.endpoint_id ? identity.endpoint_id : null
   const mdnsHost = mdnsHostFor(identity)
+  const serial = serialFromIdentity(identity)
   const [link, health] = await Promise.all([
     lanLinkStatus(apiUrl, signal),
     printerHealth(apiUrl, PROBE_TIMEOUT_MS, signal)
   ])
   if (signal?.aborted) return null
   const entry = identity.entry === 'open' ? 'open' as const : undefined
-  return { host, apiUrl, name, endpointId, mdnsHost, link, ...(entry ? { entry } : {}), health: health ?? undefined }
+  return { host, apiUrl, name, endpointId, mdnsHost, ...(serial ? { serial } : {}), link, ...(entry ? { entry } : {}), health: health ?? undefined }
 }
 
 /**
