@@ -1,7 +1,7 @@
 import { shortDuration } from '@/util/short-duration'
-import type { PrinterTile, TileGroup, TileJob, TileTone } from './model'
+import type { PrintersPage, PrinterTile, TileJob, TileTone } from './model'
 
-export type GridFilter = 'all' | 'printing' | 'finishing' | 'attention' | 'idle' | 'offline'
+export type GridFilter = 'all' | 'online' | 'printing' | 'finishing' | 'attention' | 'idle' | 'offline'
 
 export interface StripItem {
   id: GridFilter;
@@ -73,6 +73,7 @@ export function isNeedsAttention (tile: Pick<PrinterTile, 'state'>): boolean {
  * e.g. "All · 7", "2 printing", "1 finishing in 14 min", "1 needs attention", "3 idle", "1 offline".
  */
 export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
+  const online = tiles.filter(t => matchesStatusFilter(t, 'online'))
   const printing = tiles.filter(t => t.state === 'printing')
   const timed = printing.filter(t => t.job?.secondsLeft != null && t.job.secondsLeft > 0)
   const soon = timed.filter(t => (t.job!.secondsLeft!) <= FINISHING_SOON_SEC)
@@ -90,7 +91,8 @@ export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
   const offline = tiles.filter(t => t.state === 'offline' || t.state === 'unreachable')
 
   const items: StripItem[] = [
-    { id: 'all', label: `All · ${tiles.length}`, count: tiles.length, tone: 'all' }
+    { id: 'all', label: `All · ${tiles.length}`, count: tiles.length, tone: 'all' },
+    { id: 'online', label: `${online.length} online`, count: online.length, tone: 'ok' }
   ]
 
   if (printing.length) {
@@ -131,6 +133,8 @@ export function matchesStatusFilter (
 ): boolean {
   switch (filter) {
     case 'all': return true
+    // Discovery or a pending connection alone doesn't confirm a live printer.
+    case 'online': return tile.state === 'ready' || tile.state === 'printing' || isNeedsAttention(tile)
     case 'printing': return tile.state === 'printing'
     case 'finishing':
       if (finishingKeys) return finishingKeys.has(tile.key)
@@ -142,11 +146,7 @@ export function matchesStatusFilter (
 }
 
 /** Collects every unique printer tile shown across a PrintersPage's sections for strip counting. */
-export function stripCandidateTiles (
-  groups: TileGroup[],
-  offline: PrinterTile[],
-  other: PrinterTile[]
-): PrinterTile[] {
+export function stripCandidateTiles ({ groups, offline, other, found }: Pick<PrintersPage, 'groups' | 'offline' | 'other' | 'found'>): PrinterTile[] {
   const seen = new Set<string>()
   const out: PrinterTile[] = []
   const add = (tile: PrinterTile) => {
@@ -160,6 +160,7 @@ export function stripCandidateTiles (
   }
   for (const tile of offline) add(tile)
   for (const tile of other) add(tile)
+  for (const tile of found) add(tile)
   return out
 }
 

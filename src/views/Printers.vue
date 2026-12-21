@@ -107,7 +107,7 @@
         @connect-bluetooth="onConnectOverBluetooth"
       />
       <printers-status-strip
-        v-if="page.counts.printers > 0"
+        v-if="page.counts.printers || page.found.length"
         v-model="statusFilter"
         :items="statusStrip.items"
       />
@@ -862,7 +862,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   /** Status strip counts and finishing-soon set (V3-SPEC §1.6). */
   get statusStrip (): StatusStripModel {
-    const tiles = stripCandidateTiles(this.page.groups, this.page.offline, this.page.other)
+    const tiles = stripCandidateTiles(this.page)
     return buildStatusStrip(tiles)
   }
 
