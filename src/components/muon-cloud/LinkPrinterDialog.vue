@@ -251,6 +251,10 @@ export default class LinkPrinterDialog extends Vue {
   @Prop({ type: String, default: '' })
   readonly initialPrinterId!: string
 
+  /** Bind a tile's claim even when only manual code entry is available. */
+  @Prop({ type: String, default: '' })
+  readonly expectedPrinterId!: string
+
   /** A printer the LAN search found, by address, to ask for a code as soon as the dialog opens. */
   @Prop({ type: String, default: '' })
   readonly initialHost!: string
@@ -343,7 +347,8 @@ export default class LinkPrinterDialog extends Vue {
       const { canShow, note } = lanLinkAvailability(l.link)
       out.push({ key: l.host, name: l.name, lan: l, canShow, note: `${l.host} · ${note}` })
     }
-    return out
+    if (!this.expectedPrinterId) return out
+    return out.filter(p => (p.cloud?.printerId ?? p.lan?.endpointId)?.toLowerCase() === this.expectedPrinterId.toLowerCase())
   }
 
   get searching () {
@@ -436,7 +441,7 @@ export default class LinkPrinterDialog extends Vue {
     this.error = null
     this.busy = true
     try {
-      const claimed = await cloudApi.claim(code)
+      const claimed = await cloudApi.claim(code, this.expectedPrinterId || undefined)
       this.claimed = { printer_id: claimed.printer_id, name: claimed.name }
       this.step = 'confirm'
       this.startPolling()

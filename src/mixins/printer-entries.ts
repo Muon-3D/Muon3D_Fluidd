@@ -139,6 +139,16 @@ function idOf (e: DirectoryEntry): string | null {
   return e.cloud?.id ?? e.endpointId
 }
 
+export type PrinterLinkState = 'link' | 'linked' | 'linked_elsewhere'
+
+/** Local access, including an open LAN route, doesn't confer account ownership. */
+export function printerLinkState (entry: DirectoryEntry): PrinterLinkState {
+  if (entry.cloud?.shared || entry.linkedTo === 'other' || entry.beside?.access === 'locked') return 'linked_elsewhere'
+  if (entry.cloud || entry.linkedTo === 'mine') return 'linked'
+  if (entry.row?.linked || entry.beside?.linked || entry.lan?.link?.phase === 'linked') return 'linked_elsewhere'
+  return 'link'
+}
+
 /** The route the open session for this printer is on now, or null when it is not open. */
 export function liveRouteOf (e: DirectoryEntry): Route | null {
   if (e.active === 'local') return 'lan'
@@ -278,6 +288,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   linkDialog = false
   linkPrinterId = ''
   linkHost = ''
+  linkExpectedId = ''
   /** A printer picked for linking before sign-in. */
   pendingLink: DirectoryEntry | null = null
   /** A found tile on an https page, waiting for sign-in to open through the account. */
@@ -503,7 +514,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     const ask = this.askAction(e)
     if (ask) {
       actions.push(ask)
-    } else if (e.linkedTo !== 'mine') {
+    } else if (printerLinkState(e) === 'link') {
       const target = linkTargetOf(e)
       actions.push({ id: 'link', label: 'Link to my account', icon: '$linkPrinter', disabled: !target, hint: target ? undefined : NOT_ON_NETWORK })
     }
@@ -1160,6 +1171,12 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   // -- managing --------------------------------------------------------------
 
   link (e: DirectoryEntry) {
+    // Repeat the check after sign-in, when the account or nearby list may have changed.
+    const id = e.endpointId || e.row?.cloudId
+    if (printerLinkState(e) !== 'link' || (id && (nearbyOf(id)?.linked || cloudState.printers.some(p => p.id === id)))) {
+      this.notice = 'This printer is already linked.'
+      return
+    }
     if (!this.account) {
       this.pendingLink = e
       this.accountDialog = true
@@ -1167,6 +1184,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     const target = linkTargetOf(e)
     const nearbyId = target?.printerId ?? ''
+    this.linkExpectedId = id || nearbyId
     this.linkPrinterId = nearbyId
     this.linkHost = nearbyId ? '' : (target?.host ?? '')
     this.linkDialog = true

@@ -17,7 +17,11 @@ const forget = vi.fn()
 const confirm = vi.fn(async () => true)
 const view = {
   get account () { return cloudState.account },
-  $confirm: confirm, remove: vi.fn(), notice: '', noticeLink: null, unlinking: false
+  $confirm: confirm,
+  remove: vi.fn(),
+  notice: '',
+  noticeLink: null,
+  unlinking: false
 }
 const activate = (id: 'unlink' | 'remove' = 'unlink') =>
   homeCardActions.activate(view as unknown as Parameters<typeof homeCardActions.activate>[0], tile, { id })

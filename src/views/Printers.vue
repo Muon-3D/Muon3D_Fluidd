@@ -208,9 +208,9 @@
         :card-props-for="cardPropsFor"
         :control-busy="controlBusy"
         :mobile="isMobileViewport"
-        :actions-for="actionsFor"
-        :found-actions-for="foundActionsFor"
-        :offline-actions-for="offlineActionsFor"
+        :actions-for="tileActions"
+        :found-actions-for="tileRowActions"
+        :offline-actions-for="tileRowActions"
         :connect-steps="connectSteps"
         :opening-key="openingKey"
         :can-group="canGroup"
@@ -228,12 +228,12 @@
         @quick-action="onQuickAction"
         @sign-in="accountDialog = true"
         @find-printer="openFind"
-        @action="onAction"
+        @action="onTileAction"
         @found-action="onFoundRow"
         @found-cancel="onFoundCancel"
         @open-foreign="openForeign"
         @forget-foreign="forgetForeignPrinter"
-        @offline-action="onOfflineRow"
+        @offline-action="onOfflineTileAction"
         @group-rename-start="startRename"
         @group-rename-input="onRenameInput"
         @group-rename-finish="finishRename"
@@ -408,6 +408,7 @@
       v-if="linkDialog"
       v-model="linkDialog"
       :initial-printer-id="linkPrinterId"
+      :expected-printer-id="linkExpectedId"
       :initial-host="linkHost"
     />
     <access-request-dialog
@@ -439,7 +440,8 @@ import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-
 import { abortSweep, discoverPrinters, discoveryState, lanAddresses, lanFetch, pageIsSecure, refreshCloudNearby, refreshKnownPrinters, refreshLanStatus } from '@/services/muon-cloud/discovery'
 import { afterFirstPaint } from '@/services/startup/idle'
 import { jobPicture } from '@/services/printers-page/pictures'
-import { savedUpdates, type DirectoryEntry } from '@/services/muon-cloud/directory'
+import { printerLinkState } from '@/mixins/printer-entries'
+import { savedUpdates, type CardAction, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { startNearby, stopNearby } from '@/services/muon-ble/nearby'
 import { printerHomePath, foreignSlugForId } from '@/services/printer-pages'
 import { saveSnapshotPrinters, snapshotPrinter } from '@/services/startup/snapshot'
@@ -808,6 +810,31 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     this.foundHighlight = newest.key
     window.clearTimeout(this.foundTimeout)
     this.foundTimeout = window.setTimeout(() => { this.foundHighlight = null }, FOUND_OUTLINE_MS)
+  }
+
+  /** List, offline and nearby rows use the same account actions as the expanded card menu. */
+  tileActions (entry: DirectoryEntry): CardAction[] {
+    const actions = this.actionsFor(entry).filter(a => a.id !== 'link')
+    const state = printerLinkState(entry)
+    actions.push({ id: 'link', icon: '$linkPrinter', label: this.$t(`app.home_card_menu.${state}`).toString(), disabled: state !== 'link' })
+    if (this.account && entry.cloud?.shared === false) {
+      actions.push({ id: 'unlink', icon: '$linkPrinter', label: this.$t('app.home_card_menu.unlink').toString(), danger: true })
+    }
+    return actions
+  }
+
+  tileRowActions (tile: PrinterTile) {
+    return this.tileActions(tile.entry)
+  }
+
+  onOfflineTileAction (tile: PrinterTile, id: string) {
+    return this.onTileAction(tile.entry, id)
+  }
+
+  async onTileAction (entry: DirectoryEntry, id: string) {
+    if (id !== 'unlink') return this.onAction(entry, id)
+    const cards = this.homeCards ?? (await import('@/components/printers/HomeCard.vue')).homeCardActions
+    return cards.unlinkHomePrinter(this, entry)
   }
 
   onCardAction (tile: PrinterTile, action: HomeCardAction) {

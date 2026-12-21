@@ -39,12 +39,24 @@ it.each([false, true])('drops the old save on first refresh and offers setup on 
   await refreshPrinters()
   expect(instances()).toEqual([])
   const nearby: NearbyPrinter = {
-    deviceId: 'newt', device: {} as NearbyPrinter['device'], localName: 'heron', display: 'Heron',
-    endpointId: id, advert: { unclaimed: true, busy: false, endpointPrefix: id.slice(0, 16) }, heardAt: Date.now()
+    deviceId: 'newt',
+    device: {} as NearbyPrinter['device'],
+    localName: 'heron',
+    display: 'Heron',
+    endpointId: id,
+    advert: { unclaimed: true, busy: false, endpointPrefix: id.slice(0, 16) },
+    heardAt: Date.now()
   }
   const directory = printerDirectory({
-    account: cloudState.printers, saved: store.state.config.instances, email: account.email, status: {},
-    activeCloudId: null, local: null, found: [], nearby: [nearby], searching: false,
+    account: cloudState.printers,
+    saved: store.state.config.instances,
+    email: account.email,
+    status: {},
+    activeCloudId: null,
+    local: null,
+    found: [],
+    nearby: [nearby],
+    searching: false,
     cloudNearby: visible ? [{ printerId: id, linked: false, model: 'M1', name: 'Heron', localAddrs: [] }] : []
   })
   const page = printersPage({ directory, groups: [], status: {}, activeJob: null, signedIn: true })
