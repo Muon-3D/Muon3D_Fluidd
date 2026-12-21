@@ -33,7 +33,8 @@ export default class PrinterDetailsDialog extends Vue {
     const { name, suffix, entry } = this.tile
     const { cloud, beside, nearby } = entry
     const sources = []
-    if (entry.lan || entry.host || beside || entry.active === 'local') sources.push('Local network')
+    // A cloud discovery can supply a cached host without a local answer.
+    if (entry.lan || entry.active === 'local') sources.push('Local network')
     if (nearby || entry.route === 'bluetooth') sources.push('Bluetooth')
     if (cloud) sources.push(cloud.shared ? 'Shared with you' : 'Muon3D account')
     if (!sources.length && entry.saved.length) sources.push('Saved in this browser')

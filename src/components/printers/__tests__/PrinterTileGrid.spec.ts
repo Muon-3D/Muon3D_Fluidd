@@ -1,6 +1,6 @@
 import type Vue from 'vue'
 import type { CreateElement } from 'vue'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mount, shallowMount } from '@vue/test-utils'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrintersPage, PrinterTile, TileGroup, TileState } from '@/services/printers-page/model'
@@ -219,6 +219,53 @@ describe('PrinterTileCard pick mode', () => {
 
 describe('PrinterTileGrid', () => {
   const menuActions: CardAction[] = [{ id: 'connect-local', label: 'Connect locally', icon: '$lan' }]
+
+  it('updates the filtered grid as browser connectivity changes', async () => {
+    const page = makePage({ groups: [makeGroup('a', 'A', [makeTile('cloud', 'Cloud')])] })
+    const w = shallowMount(PrinterTileGrid, { propsData: { page, filter: 'online' }, stubs: STUBS })
+    expect(w.find('[data-tid="group-a"]').exists()).toBe(true)
+    await w.setProps({ browserOnline: false })
+    expect(w.find('[data-tid="group-a"]').exists()).toBe(false)
+    await w.setProps({ filter: 'offline' })
+    expect(w.find('[data-tid="group-a"]').exists()).toBe(true)
+    await w.setProps({ filter: 'online', browserOnline: true })
+    expect(w.find('[data-tid="group-a"]').exists()).toBe(true)
+    w.destroy()
+  })
+
+  it('observes only the current open grid across mode changes, remounts and immediate teardown', async () => {
+    const observe = vi.fn()
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      observe = observe
+      disconnect = disconnect
+    })
+    try {
+      const page = makePage({ groups: [makeGroup('a', 'A', [makeTile('a', 'A')])] })
+      const w = shallowMount(PrinterTileGrid, { propsData: { page, mode: 'pick' }, stubs: STUBS })
+      expect(observe).not.toHaveBeenCalled()
+      await w.setProps({ mode: 'open' })
+      expect(observe).toHaveBeenCalledWith(w.element)
+      await w.setProps({ mode: 'pick' })
+      expect(disconnect).toHaveBeenCalledTimes(1)
+      await w.setProps({ mode: 'open' })
+      expect(observe).toHaveBeenCalledTimes(2)
+      await w.setProps({ query: 'no results' })
+      expect(disconnect).toHaveBeenCalledTimes(2)
+      await w.setProps({ query: '' })
+      expect(observe).toHaveBeenLastCalledWith(w.element)
+      w.destroy()
+      expect(disconnect).toHaveBeenCalledTimes(3)
+
+      const transient = shallowMount(PrinterTileGrid, { propsData: { page }, stubs: STUBS })
+      transient.destroy()
+      await transient.vm.$nextTick()
+      expect(observe).toHaveBeenCalledTimes(4)
+      expect(disconnect).toHaveBeenCalledTimes(4)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 
   it('packs visible sections at the measured width and recomputes after filtering and resizing', async () => {
     const page = makePage({

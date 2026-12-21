@@ -68,13 +68,19 @@ export function isNeedsAttention (tile: Pick<PrinterTile, 'state'>): boolean {
   return tile.state === 'error' || tile.state === 'paused' || tile.state === 'locked'
 }
 
+/** Keep the strip and card in sync when the browser loses its cloud connection. */
+export function isCardOffline ({ state, entry }: PrinterTile, browserOnline: boolean): boolean {
+  return state === 'offline' || (!browserOnline && !!entry.cloud && entry.active !== 'local' && !entry.lan?.health?.status?.reachable)
+}
+
 /**
  * Top strip items above the printer grid (V3-SPEC §1.6):
  * e.g. "All · 7", "2 printing", "1 finishing in 14 min", "1 needs attention", "3 idle", "1 offline".
  */
-export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
-  const online = tiles.filter(t => matchesStatusFilter(t, 'online'))
-  const printing = tiles.filter(t => t.state === 'printing')
+export function buildStatusStrip (tiles: PrinterTile[], browserOnline = true): StatusStripModel {
+  const matching = (filter: GridFilter) => tiles.filter(t => matchesStatusFilter(t, filter, undefined, browserOnline))
+  const online = matching('online')
+  const printing = matching('printing')
   const timed = printing.filter(t => t.job?.secondsLeft != null && t.job.secondsLeft > 0)
   const soon = timed.filter(t => (t.job!.secondsLeft!) <= FINISHING_SOON_SEC)
   let finishing: PrinterTile[] = []
@@ -86,9 +92,9 @@ export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
   }
   const finishingKeys = new Set(finishing.map(t => t.key))
 
-  const attention = tiles.filter(isNeedsAttention)
-  const idle = tiles.filter(t => t.state === 'ready')
-  const offline = tiles.filter(t => t.state === 'offline' || t.state === 'unreachable')
+  const attention = matching('attention')
+  const idle = matching('idle')
+  const offline = matching('offline')
 
   const items: StripItem[] = [
     { id: 'all', label: `All · ${tiles.length}`, count: tiles.length, tone: 'all' },
@@ -129,10 +135,12 @@ export function buildStatusStrip (tiles: PrinterTile[]): StatusStripModel {
 export function matchesStatusFilter (
   tile: PrinterTile,
   filter: GridFilter,
-  finishingKeys?: ReadonlySet<string>
+  finishingKeys?: ReadonlySet<string>,
+  browserOnline = true
 ): boolean {
+  if (filter === 'all') return true
+  if (isCardOffline(tile, browserOnline)) return filter === 'offline'
   switch (filter) {
-    case 'all': return true
     // Discovery or a pending connection alone doesn't confirm a live printer.
     case 'online': return tile.state === 'ready' || tile.state === 'printing' || isNeedsAttention(tile)
     case 'printing': return tile.state === 'printing'
@@ -141,7 +149,7 @@ export function matchesStatusFilter (
       return tile.state === 'printing' && tile.job?.secondsLeft != null && tile.job.secondsLeft > 0
     case 'attention': return isNeedsAttention(tile)
     case 'idle': return tile.state === 'ready'
-    case 'offline': return tile.state === 'offline' || tile.state === 'unreachable'
+    case 'offline': return tile.state === 'unreachable'
   }
 }
 

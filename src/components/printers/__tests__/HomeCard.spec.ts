@@ -91,23 +91,6 @@ describe('home card Start print', () => {
 })
 
 describe('home card Connection', () => {
-  it.each([true, false])('keeps a local printer neutral while reading status (browser online: %s)', online => {
-    const printer = { ...tile('here'), name: 'Maple', label: 'On this network', detail: 'Reading its status', tone: 'off' as const }
-    printer.entry.cloud = { id: 'maple', name: 'Maple', model: 'M1', version: '', linked_at: 0, last_seen: 0, online: false, online_since: null }
-    const model = homeCardActions.homeCardModel(printer, true, online, false, false)
-    expect(model.offline).toBe(false)
-    expect(model.facts.onThisNetwork).toBe(true)
-    const card = mount(HomeCard, {
-      i18n,
-      propsData: { ...model, href: '/maple' },
-      stubs: { 'printer-still': true, 'home-card-menu': true, 'shared-with-row': true }
-    })
-    expect(card.get('[data-tid="card-state-pill"]').text()).toBe('On this network')
-    expect(card.get('[data-tid="card-detail"]').text()).toBe('Reading its status')
-    expect(card.text()).not.toContain('Offline')
-    card.destroy()
-  })
-
   async function openConnection (state = facts()) {
     const printer = tile('ready')
     printer.entry.endpointId = 'boxwood'
@@ -188,6 +171,9 @@ describe('home card Details and Share', () => {
   it.each(['local', 'found', 'cloud'] as const)('shows known Details for a %s printer without connecting', async section => {
     const printer = tile(section === 'found' ? 'ready' : 'offline')
     printer.entry = { ...printer.entry, section, endpointId: 'internal-id', detail: 'diagnostic', host: section === 'found' ? 'private.local' : null }
+    if (section === 'found') {
+      printer.entry.lan = { host: 'private.local', apiUrl: 'http://private.local', name: printer.name, endpointId: null, link: { phase: 'unlinked' } }
+    }
     if (section === 'cloud') {
       printer.entry.cloud = { id: 'internal-id', name: printer.name, model: 'M1', version: '1.2.3', linked_at: 0, last_seen: Math.floor(Date.now() / 1000) - 120, online: false, online_since: null, role: 'operator' }
     }
@@ -204,6 +190,20 @@ describe('home card Details and Share', () => {
       ? ['Boxwood', 'M1', 'Saved', '2 min ago', 'Muon3D account', '1.2.3']
       : ['Boxwood', 'Unknown', section === 'found' ? 'Nearby, not saved' : 'Saved', 'Unknown', section === 'found' ? 'Local network' : 'Unknown', 'Unknown'])
     expect(dialog.text()).not.toMatch(/internal-id|diagnostic|private.local|operator/)
+    dialog.destroy()
+  })
+
+  it.each([null, 'cached.local'])('does not infer local discovery from a cached nearby record (host: %s)', host => {
+    const printer = tile('offline')
+    printer.entry.host = host
+    printer.entry.beside = { printerId: 'old', name: printer.name, model: 'M1', linked: false, localAddrs: ['cached.local'] }
+    const dialog = mount(PrinterDetailsDialog, {
+      propsData: { tile: printer },
+      stubs: { M3Dialog: { template: '<div><slot/></div>' } }
+    })
+    expect(dialog.text()).not.toContain('Local network')
+    expect(dialog.text()).not.toContain('cached.local')
+    expect(dialog.text()).toContain('M1')
     dialog.destroy()
   })
 

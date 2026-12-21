@@ -410,6 +410,9 @@ export default class PrinterTileGrid extends Vue {
   @Prop({ type: String, default: 'all' })
   readonly filter!: GridFilter
 
+  @Prop({ type: Boolean, default: true })
+  readonly browserOnline!: boolean
+
   @Prop({ type: Object, default: null })
   readonly finishingKeys!: Set<string> | null
 
@@ -524,7 +527,7 @@ export default class PrinterTileGrid extends Vue {
 
   /** What a search and status filter look at: status strip, then name, state, detail and group. */
   matches (tile: PrinterTile): boolean {
-    if (!matchesStatusFilter(tile, this.filter, this.finishingKeys ?? undefined)) return false
+    if (!matchesStatusFilter(tile, this.filter, this.finishingKeys ?? undefined, this.browserOnline)) return false
     const q = this.query.trim().toLowerCase()
     if (!q) return true
     const words = [tile.name, tile.label, tile.state, tile.detail, tile.groupName ?? '', tile.entry.host ?? '', needsYou(tile.state) ? 'needs you' : '']
@@ -552,26 +555,33 @@ export default class PrinterTileGrid extends Vue {
   readonly gap = 16
   gridWidth = 0
   private observer: ResizeObserver | null = null
+  private observedGrid: HTMLElement | null = null
 
   mounted () {
     this.observeGrid()
   }
 
-  beforeDestroy () {
-    this.observer?.disconnect()
+  updated () {
+    // The root is replaced by v-if, and the same element can switch to pick mode.
+    this.observeGrid()
   }
 
-  @Watch('hasAny')
-  observeGrid () {
+  beforeDestroy () {
     this.observer?.disconnect()
-    if (!this.hasAny || this.isPick) return
-    this.$nextTick(() => {
-      if (!(this.$el instanceof HTMLElement)) return
-      this.gridWidth = this.$el.clientWidth
-      if (typeof ResizeObserver === 'undefined') return
-      this.observer = new ResizeObserver(([entry]) => { this.gridWidth = entry.contentRect.width })
-      this.observer.observe(this.$el)
+    this.observedGrid = null
+  }
+
+  observeGrid () {
+    const grid = !this.isPick && this.$el instanceof HTMLElement ? this.$el : null
+    if (grid === this.observedGrid) return
+    if (this.observedGrid) this.observer?.disconnect()
+    this.observedGrid = grid
+    this.gridWidth = grid?.clientWidth ?? 0
+    if (!grid || typeof ResizeObserver === 'undefined') return
+    this.observer ??= new ResizeObserver(([entry]) => {
+      if (entry.target === this.observedGrid) this.gridWidth = entry.contentRect.width
     })
+    this.observer.observe(grid)
   }
 
   get sectionStyles () {

@@ -151,6 +151,31 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
     }
   })
 
+  it('moves cloud-only cards out of Online when the browser goes offline, keeping local connections', () => {
+    const remote = makeTile('remote', 'Remote', 'printing', { job: tiles[0].job })
+    const local = makeTile('local', 'Local', 'ready', { entry: makeEntry('local', { active: 'local' }) })
+    const lan = makeTile('lan', 'LAN', 'ready', {
+      entry: makeEntry('lan', {
+        lan: {
+          host: 'lan.local',
+          apiUrl: 'http://lan.local',
+          name: 'LAN',
+          endpointId: null,
+          link: { phase: 'unlinked' },
+          health: { state: 'ready', checkedAt: 1, status: { reachable: true, updatedAt: 1 } }
+        }
+      })
+    })
+    const nearby = makeTile('nearby', 'Nearby', 'ready', { entry: makeEntry('nearby', { section: 'found', cloud: undefined }) })
+    const printers = [remote, local, lan, nearby]
+    const strip = buildStatusStrip(printers, false)
+    expect(strip.items.map(i => i.label)).toEqual(['All · 4', '3 online', '3 idle', '1 offline'])
+    expect(strip.finishingKeys.size).toBe(0)
+    expect(printers.filter(t => matchesStatusFilter(t, 'online', strip.finishingKeys, false))).toEqual([local, lan, nearby])
+    expect(matchesStatusFilter(remote, 'offline', strip.finishingKeys, false)).toBe(true)
+    expect(buildStatusStrip(printers, true).items.find(i => i.id === 'online')?.count).toBe(4)
+  })
+
   it('includes nearby-only discoveries in All while their status is unknown', () => {
     const found = [makeTile('a', 'A', 'here'), makeTile('b', 'B', 'nearby')]
     const candidates = stripCandidateTiles({ groups: [], offline: [], other: [], found })

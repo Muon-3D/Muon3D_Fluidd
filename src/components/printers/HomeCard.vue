@@ -185,7 +185,7 @@ import { connectionModel, routeInUse, type ConnMode, type ConnRoute, type RowAct
 import type Printers from '@/views/Printers.vue'
 import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
 import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
-import { cardStatePill, formatLastSeenAge, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
+import { cardStatePill, formatLastSeenAge, isCardOffline, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
 import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
@@ -206,13 +206,10 @@ function homeCardPath (entry: DirectoryEntry) {
 function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, eager: boolean, newlyFound: boolean) {
   const entry = tile.entry
   const status = entry.cloud && cloudState.status[entry.cloud.id]
-  // Discovery can confirm presence before we have a host or a status read.
-  // Browser internet connectivity cannot override that local evidence.
-  const here = tile.state === 'here'
-  const offline = tile.state === 'offline' || (!here && !online && !!entry.cloud && entry.active !== 'local' && !entry.lan?.health?.status?.reachable)
+  const offline = isCardOffline(tile, online)
   const noAccess = !!entry.cloud && entry.active !== 'local' && status?.error === 'refused'
   const connectionFacts = buildConnectionFacts(entry, { signedIn, status })
-  const facts = { ...connectionFacts, onThisNetwork: here || connectionFacts.onThisNetwork }
+  const facts = { ...connectionFacts }
   // Hosted Control can offer a secure LAN name even without a discovered host.
   if (!connectionFacts.onThisNetwork && localRouteOf(entry).kind === 'secure') connectionFacts.onThisNetwork = true
   const live = liveRouteOf(entry)

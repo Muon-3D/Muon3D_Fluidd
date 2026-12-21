@@ -200,6 +200,7 @@
         :variant="tileVariant"
         :query="query"
         :filter="statusFilter"
+        :browser-online="online"
         :finishing-keys="statusStrip.finishingKeys"
         :show-ghost="!account && view === 'cards'"
         :found-cards="foundCards"
@@ -581,9 +582,9 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   created () {
     const queryView = parseViewQuery(this.$route?.query?.view)
     if (queryView) this.view = queryView
+    window.addEventListener('online', this.onNetworkChange)
+    window.addEventListener('offline', this.onNetworkChange)
     if (this.v3) {
-      window.addEventListener('online', this.onNetworkChange)
-      window.addEventListener('offline', this.onNetworkChange)
       this.skeletonDelay = window.setTimeout(() => { this.skeletonDelayPassed = true }, SKELETON_DELAY_MS)
     }
     loadForeign().then(() => connectAll()).catch(() => {})
@@ -867,12 +868,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   /** Status strip counts and finishing-soon set (V3-SPEC §1.6). */
   get statusStrip (): StatusStripModel {
     const tiles = stripCandidateTiles(this.page)
-    return buildStatusStrip(tiles)
+    return buildStatusStrip(tiles, this.online)
   }
 
   /** What a search and status strip filter look at. */
   matches (tile: PrinterTile): boolean {
-    if (!matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys)) return false
+    if (!matchesStatusFilter(tile, this.statusFilter, this.statusStrip.finishingKeys, this.online)) return false
     const q = this.query.trim().toLowerCase()
     if (!q) return true
     const words = [tile.name, tile.label, tile.state, tile.detail, tile.groupName ?? '', tile.entry.host ?? '', needsYou(tile.state) ? 'needs you' : '']

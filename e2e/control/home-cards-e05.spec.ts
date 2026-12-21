@@ -406,6 +406,29 @@ test('2.18 no connection legend with a LAN printer and a cloud printer', async (
   await expect(page.getByTestId('connection-legend')).toHaveCount(0)
 })
 
+test('KAN-12453 a cloud card shown Offline leaves Online while a local printer stays', async ({ page, account }) => {
+  account.printers.push({
+    id: 'relay-m1', name: 'Relay M1', model: 'M1', state: 'idle', online: true, last_seen: Math.floor(Date.now() / 1000)
+  })
+  await home(page)
+  const relay = cards(page).filter({ hasText: 'Relay M1' })
+  await expect(relay).toBeVisible()
+  // Keep the last successful cloud read in the directory across the network change.
+  await page.evaluate(async () => {
+    const { cloudState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/state.ts' as string)
+    cloudState.status = { ...cloudState.status, 'relay-m1': { reachable: true, state: 'idle', updatedAt: Date.now() } }
+  })
+  const online = page.getByTestId('strip-online')
+  await expect(relay.getByTestId('card-state-pill')).toHaveText('Idle')
+  await expect(online).toHaveText('2 online')
+  await page.context().setOffline(true)
+  await expect(relay.getByTestId('card-state-pill')).toHaveText('Offline')
+  await expect(online).toHaveText('1 online')
+  await online.click()
+  await expect(relay).toHaveCount(0)
+  await expect(boxwood(page)).toBeVisible()
+})
+
 test('KAN-10441 cloud cards omit route text while connecting and reconnecting', async ({ page, account }) => {
   const lastSeen = Math.floor(Date.now() / 1000)
   account.printers.push(
