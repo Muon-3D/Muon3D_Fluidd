@@ -2,11 +2,13 @@
   <div
     v-if="hasAny"
     class="printer-tile-grid"
+    :style="{ '--tile-gap': gap + 'px', '--tile-min': cardMin + 'px' }"
     :class="{ 'printer-tile-grid--phone': mobile }"
   >
     <printers-section
       v-for="(g, gIndex) in shownGroups"
       :key="g.id"
+      :style="sectionStyles[`group-${g.id}`]"
       :count="groupTiles[g.id].length"
       :note="groupNote(g)"
       :class="{ 'printers__section--drop': !isPick && dropTarget === g.id }"
@@ -223,6 +225,7 @@
       v-if="foundShown.length"
       title="Nearby, not saved"
       :count="foundShown.length"
+      :style="sectionStyles['found']"
       data-tid="found"
     >
       <template #actions>
@@ -287,6 +290,7 @@
       title="Other brands"
       :count="otherShown.length"
       note="Not M1s, saved in this browser only. They never go through Muon3D's servers."
+      :style="sectionStyles['other-printers']"
       data-tid="other-printers"
     >
       <p
@@ -314,6 +318,7 @@
       title="Offline"
       :count="offlineShown.length"
       muted
+      :style="sectionStyles['offline']"
       data-tid="offline"
     >
       <div
@@ -356,6 +361,7 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
 import { needsYou, type PrintersPage, type PrinterTile, type TileGroup } from '@/services/printers-page/model'
+import { layoutGroups } from '@/services/printers-page/group-layout'
 import { matchesStatusFilter, type GridFilter } from '@/services/printers-page/grid'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
 import PrintersSection from './PrintersSection.vue'
@@ -542,6 +548,53 @@ export default class PrinterTileGrid extends Vue {
     })
   }
 
+  readonly cardMin = 260
+  readonly gap = 16
+  gridWidth = 0
+  private observer: ResizeObserver | null = null
+
+  mounted () {
+    this.observeGrid()
+  }
+
+  beforeDestroy () {
+    this.observer?.disconnect()
+  }
+
+  @Watch('hasAny')
+  observeGrid () {
+    this.observer?.disconnect()
+    if (!this.hasAny || this.isPick) return
+    this.$nextTick(() => {
+      if (!(this.$el instanceof HTMLElement)) return
+      this.gridWidth = this.$el.clientWidth
+      if (typeof ResizeObserver === 'undefined') return
+      this.observer = new ResizeObserver(([entry]) => { this.gridWidth = entry.contentRect.width })
+      this.observer.observe(this.$el)
+    })
+  }
+
+  get sectionStyles () {
+    const styles: Record<string, { order: number, flexBasis: string }> = {}
+    if (this.isPick || this.variant !== 'card' || !this.gridWidth) return styles
+    const columns = Math.max(1, Math.floor((this.gridWidth + this.gap) / (this.cardMin + this.gap)))
+    const sections = this.shownGroups.map(g => ({ id: `group-${g.id}`, count: this.groupTiles[g.id].length }))
+    if (this.foundShown.length) sections.push({ id: 'found', count: this.foundShown.length })
+    // Other brands always use a full-width list.
+    if (this.otherShown.length) sections.push({ id: 'other-printers', count: columns })
+    if (this.offlineShown.length) sections.push({ id: 'offline', count: this.homeCardsOn ? this.offlineShown.length : columns })
+
+    const rows = layoutGroups(sections, columns)
+    rows.forEach((row, order) => {
+      for (const { id, width } of row) {
+        // Round down so fractional pixels never push the final section onto another line.
+        const basis = Math.floor((this.gridWidth + this.gap) * width - this.gap)
+        styles[id] = { order: order - rows.length, flexBasis: `${basis}px` }
+      }
+    })
+    return styles
+  }
+
   get canShowGhost (): boolean {
     return this.showGhost && !this.isPick && this.variant === 'card' && !this.query && this.filter === 'all'
   }
@@ -669,13 +722,15 @@ export default class PrinterTileGrid extends Vue {
 <style lang="scss" scoped>
   .printer-tile-grid {
     display: flex;
-    flex-direction: column;
-    gap: 28px;
+    flex-wrap: wrap;
+    gap: 28px var(--tile-gap);
     min-width: 0;
+
+    > * { flex: 1 0 100%; }
   }
 
   .printer-tile-grid--phone {
-    gap: 22px;
+    row-gap: 22px;
   }
 
   .find-link {
@@ -700,8 +755,8 @@ export default class PrinterTileGrid extends Vue {
 
   .printers__grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-    gap: 16px;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--tile-min)), 1fr));
+    gap: var(--tile-gap);
     align-items: start;
   }
 
@@ -754,6 +809,7 @@ export default class PrinterTileGrid extends Vue {
     margin: 0;
     font-size: 20px;
     font-weight: 700;
+    overflow-wrap: anywhere;
   }
 
   .printer-tile-grid--phone .printers__group-name {
@@ -771,6 +827,7 @@ export default class PrinterTileGrid extends Vue {
     font: inherit;
     font-size: 20px;
     font-weight: 700;
+    overflow-wrap: anywhere;
   }
 
   .drop-hint {

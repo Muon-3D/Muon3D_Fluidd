@@ -220,6 +220,28 @@ describe('PrinterTileCard pick mode', () => {
 describe('PrinterTileGrid', () => {
   const menuActions: CardAction[] = [{ id: 'connect-local', label: 'Connect locally', icon: '$lan' }]
 
+  it('packs visible sections at the measured width and recomputes after filtering and resizing', async () => {
+    const page = makePage({
+      groups: [makeGroup('a', 'A', [makeTile('a', 'A'), makeTile('b', 'B', 'offline')])],
+      found: [makeTile('c', 'C')]
+    })
+    const w = shallowMount(PrinterTileGrid, { propsData: { page }, stubs: STUBS })
+    await w.vm.$nextTick()
+    const basis = (id: string) => (w.get(`[data-tid="${id}"]`).element as HTMLElement).style.flexBasis
+    await w.setData({ gridWidth: 812 })
+    expect(basis('group-a')).toBe('536px')
+    expect(basis('found')).toBe('260px')
+    await w.setProps({ filter: 'online' })
+    expect(basis('group-a')).toBe('398px')
+    expect(basis('found')).toBe('398px')
+    await w.setData({ gridWidth: 500 })
+    expect(basis('group-a')).toBe('500px')
+    expect(basis('found')).toBe('500px')
+    await w.setProps({ variant: 'row' })
+    expect(basis('group-a')).toBe('')
+    w.destroy()
+  })
+
   it('in open mode preserves open click, menu and drag behaviour', async () => {
     const ready = makeTile('cloud:walnut', 'Walnut', 'ready')
     const page = makePage({
