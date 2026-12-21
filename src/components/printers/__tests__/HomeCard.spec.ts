@@ -90,6 +90,23 @@ describe('home card Start print', () => {
 })
 
 describe('home card Connection', () => {
+  it.each([true, false])('keeps a local printer neutral while reading status (browser online: %s)', online => {
+    const printer = { ...tile('here'), name: 'Maple', label: 'On this network', detail: 'Reading its status', tone: 'off' as const }
+    printer.entry.cloud = { id: 'maple', name: 'Maple', model: 'M1', version: '', linked_at: 0, last_seen: 0, online: false, online_since: null }
+    const model = homeCardActions.homeCardModel(printer, true, online, false, false)
+    expect(model.offline).toBe(false)
+    expect(model.facts.onThisNetwork).toBe(true)
+    const card = mount(HomeCard, {
+      i18n,
+      propsData: { ...model, href: '/maple' },
+      stubs: { 'printer-still': true, 'home-card-menu': true, 'shared-with-row': true }
+    })
+    expect(card.get('[data-tid="card-state-pill"]').text()).toBe('On this network')
+    expect(card.get('[data-tid="card-detail"]').text()).toBe('Reading its status')
+    expect(card.text()).not.toContain('Offline')
+    card.destroy()
+  })
+
   async function openConnection (state = facts()) {
     const printer = tile('ready')
     printer.entry.endpointId = 'boxwood'

@@ -206,10 +206,13 @@ function homeCardPath (entry: DirectoryEntry) {
 function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, eager: boolean, newlyFound: boolean) {
   const entry = tile.entry
   const status = entry.cloud && cloudState.status[entry.cloud.id]
-  const offline = tile.state === 'offline' || (!online && !!entry.cloud && entry.active !== 'local' && !entry.lan?.health?.status?.reachable)
+  // Discovery can confirm presence before we have a host or a status read.
+  // Browser internet connectivity cannot override that local evidence.
+  const here = tile.state === 'here'
+  const offline = tile.state === 'offline' || (!here && !online && !!entry.cloud && entry.active !== 'local' && !entry.lan?.health?.status?.reachable)
   const noAccess = !!entry.cloud && entry.active !== 'local' && status?.error === 'refused'
   const connectionFacts = buildConnectionFacts(entry, { signedIn, status })
-  const facts = { ...connectionFacts }
+  const facts = { ...connectionFacts, onThisNetwork: here || connectionFacts.onThisNetwork }
   // Hosted Control can offer a secure LAN name even without a discovered host.
   if (!connectionFacts.onThisNetwork && localRouteOf(entry).kind === 'secure') connectionFacts.onThisNetwork = true
   const live = liveRouteOf(entry)
