@@ -5,13 +5,15 @@ const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 
 export interface LibraryReference {
   item: string;
-  version: number;
+  version?: number;
 }
 
 export function readWatchLibrary (query: Record<string, unknown>): LibraryReference | null {
   const item = query.library
   const version = query.version
-  if (typeof item !== 'string' || !uuid.test(item) || typeof version !== 'string' || !/^[1-9][0-9]*$/.test(version)) return null
+  if (typeof item !== 'string' || !uuid.test(item)) return null
+  if (version === undefined) return { item: item.toLowerCase() }
+  if (typeof version !== 'string' || !/^[1-9][0-9]*$/.test(version)) return null
   const number = Number(version)
   return Number.isSafeInteger(number) ? { item: item.toLowerCase(), version: number } : null
 }
@@ -29,10 +31,10 @@ export function watchControlPath (slug: string, library?: LibraryReference | nul
   if (!isPrinterSlug(slug)) return null
   const params = new URLSearchParams({ watch: '1' })
   if (library) {
-    const checked = readWatchLibrary({ library: library.item, version: String(library.version) })
+    const checked = readWatchLibrary({ library: library.item, version: library.version?.toString() })
     if (checked) {
       params.set('library', checked.item)
-      params.set('version', String(checked.version))
+      if (checked.version !== undefined) params.set('version', String(checked.version))
     }
   }
   return `/${slug}/control?${params}`
@@ -48,7 +50,7 @@ export function watchEntryPath (id: string, library?: LibraryReference): string 
   const params = new URLSearchParams({ printer: id })
   if (library) {
     params.set('library', library.item)
-    params.set('version', String(library.version))
+    if (library.version !== undefined) params.set('version', String(library.version))
   }
   return `/print/watch?${params}`
 }

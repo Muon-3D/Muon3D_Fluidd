@@ -219,6 +219,22 @@ afterEach(() => {
 })
 
 describe('PrintToPrintersDialog', () => {
+  it('requires checked print or upload-only for a pinned Library project', async () => {
+    const wrapper = mountDialog({
+      request: makeRequest({ intent: 'queue', library: { item: 'a73911ac-5e89-4e9c-9090-17edb2b8ef1d', version: 2 } }),
+      sendDeps: { resolveRoute: vi.fn() },
+      pageState: { page: makePage([makeTile('1', 'Boxwood')]) }
+    })
+    await wrapper.vm.$nextTick()
+    const dialog = wrapper.vm as InstanceType<typeof PrintToPrintersDialog>
+    expect(dialog.intentOptions.map(option => option.id)).toEqual(['print', 'upload'])
+    expect(dialog.intent).toBe('print')
+    dialog.setIntent('queue')
+    expect(dialog.intent).toBe('print')
+    expect(dialog.canSend).toBe(false)
+    wrapper.destroy()
+  })
+
   it.each([true, false])('passes Connect intent only for a check-first found row (%s)', async checkFirst => {
     const wrapper = mountDialog({
       sendDeps: { resolveRoute: vi.fn() },

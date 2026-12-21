@@ -21,6 +21,13 @@ describe('View in Control', () => {
     }
   })
 
+  it('carries the uploaded source item through the same route without a version', () => {
+    expect(readWatchLibrary({ library: item })).toEqual({ item })
+    expect(watchEntryPath(printer, { item })).toBe(`/print/watch?printer=${printer}&library=${item}`)
+    expect(watchControlPath('walnut-1234', { item })).toBe(`/walnut-1234/control?watch=1&library=${item}`)
+    expect(readWatchLibrary({ library: item, version: null })).toBeNull()
+  })
+
   it('resolves only an exact account or local printer ID', () => {
     const local = { kind: 'local', slug: 'walnut-1234', instance: { endpointId: printer } } as const
     const remote = { kind: 'cloud', slug: 'walnut-5678', printerId: printer } as const

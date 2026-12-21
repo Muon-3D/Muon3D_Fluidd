@@ -1,19 +1,6 @@
 /**
- * Print on…: a saved print sent to one of the account's printers. The
- * Library never contacts a printer (MSV-2): this browser downloads the
- * G-code and uploads it the way Fluidd uploads any file, to the printer
- * Fluidd is on. So a print for another printer first switches Fluidd to it,
- * as the rail and the switcher do, by going to its Jobs page.
- *
- * The dialog (PrintOnDialog) asks the plate check before Print now, as
- * Fluidd's own print check does: nothing starts without that tick. Once on
- * the printer, what it has loaded is read again, and a print that no longer
- * fits, or a printer that started something meanwhile, stops it before the
- * upload. Then it starts (the Spoolman dialog first, when that is on), or
- * goes in the queue, or only onto the printer. A print counts as printed on
- * that printer (`printed`) once it starts: when the printer answers the
- * start, or, for a queued print or one the Spoolman dialog starts, when the
- * printer reports it printing that file.
+ * Library print and queue actions open a checked Control handoff. Upload only
+ * verifies the file and sends it to the selected printer without starting it.
  */
 import type VueRouter from 'vue-router'
 import type { Store } from 'vuex'
@@ -42,14 +29,8 @@ export interface PrintTarget {
 /** How long a switch of printer may take before Print on… gives up. */
 export const OPEN_PRINTER_MS = 60_000
 
-/** How long after the upload a start still counts as this print's. */
-export const START_WATCH_MS = 30 * 60_000
-
 /** How long a printer may take to answer a start: up to 150 s, as the slicer's host allows. */
 export const START_ANSWER_MS = 150_000
-
-/** A queued print may wait for the plate to be cleared. */
-export const QUEUE_WATCH_MS = 12 * 60 * 60_000
 
 /** What the Library lists for a stored G-code file: the bytes as stored and served, which may be gzip. */
 export interface StoredFileFacts {
@@ -120,6 +101,14 @@ export async function downloadSharedGcode (shareId: string, fileId: string, expe
 export async function downloadProject (item: LibraryItem): Promise<Uint8Array> {
   if (!item.project_file_id) throw new Error('This print has no project saved.')
   const client = libraryClient()
+  if (client.owner && item.version) {
+    const owner = client.owner
+    const opened = await owner.run(() => owner.client.openById(item.id, {
+      version: item.version ?? undefined, file: item.project_file_id ?? undefined,
+      accepts: file => file.role === 'project' && file.format === '3mf'
+    }))
+    return opened.bytes
+  }
   return client.get(await client.fileUrl(item.id, item.project_file_id))
 }
 
@@ -141,7 +130,7 @@ export function saveToComputer (bytes: Uint8Array, name: string, type = 'applica
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
-type AnyStore = Pick<Store<any>, 'state' | 'getters' | 'dispatch' | 'commit' | 'watch'>
+type AnyStore = Pick<Store<any>, 'state' | 'getters' | 'dispatch'>
 
 /** Whether Fluidd is on `slug` and can take a file: connected, signed in, Klipper ready. */
 export function printerReady (store: AnyStore, slug: string): boolean {
@@ -193,51 +182,16 @@ export async function uploadGcode (store: AnyStore, name: string, bytes: Uint8Ar
   }
 }
 
-let stopWatching: (() => void) | null = null
-
-/**
- * Calls `started` once the printer Fluidd is on prints `path`, within
- * START_WATCH_MS and before Fluidd switches printer. One print is watched at
- * a time: a newer Print on… replaces it.
- */
-export function watchForStart (store: AnyStore, path: string, started: () => void, ms = START_WATCH_MS): () => void {
-  stopWatching?.()
-  const apiUrl = store.state.config.apiUrl
-  let timer: ReturnType<typeof setTimeout> | null = null
-  const stop = () => {
-    unwatch()
-    if (timer) clearTimeout(timer)
-    if (stopWatching === stop) stopWatching = null
-  }
-  const unwatch = store.watch(
-    (state: any) => [state.config.apiUrl, state.printer.printer.print_stats?.state, state.printer.printer.print_stats?.filename] as const,
-    ([url, state, filename]) => {
-      if (url !== apiUrl) return stop()
-      if (state === 'printing' && filename === path) {
-        stop()
-        started()
-      }
-    }
-  )
-  timer = setTimeout(stop, ms)
-  stopWatching = stop
-  return stop
-}
-
 /** What the printer Fluidd is on is printing (or has paused), or null when it is free. */
 export function printingNow (store: AnyStore): string | null {
   const stats = store.state.printer?.printer?.print_stats ?? {}
   return stats.state === 'printing' || stats.state === 'paused' ? (stats.filename || 'a print') : null
 }
 
-/** Print now (after the plate check), into the queue behind what prints now, or only onto the printer. */
+/** Open a checked handoff, stage a job for checks, or upload without starting. */
 export type SendMode = 'print' | 'queue' | 'save'
 
-/**
- * Print on…, for a print that fits: download, switch, check again, upload,
- * then start it, queue it or leave it there. `step` says what is happening,
- * for the dialog.
- */
+/** Routes print and queue intents to checks and handles the separate upload-only action. */
 export async function sendToPrinter (options: {
   router: VueRouter;
   store: AnyStore;

@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { saveToLibrary } from '../save'
 import { createLibraryClient } from '../api'
 import { gzip, sha256Hex } from '../bytes'
-import { downloadSharedGcode, fetchGcode, gcodeFileName, sendToPrinter, watchForStart, type PrintTarget, type SendMode } from '../print-on'
+import { downloadSharedGcode, fetchGcode, gcodeFileName, sendToPrinter, type PrintTarget, type SendMode } from '../print-on'
 import { resetLibrary, setLibraryClient } from '../store'
 import { fakeService } from './fakeService'
 
@@ -50,14 +50,10 @@ function fakeStore (material = 'PLA') {
       }
     }
   })
-  const watcher = new Vue()
   return {
     state,
     getters: { 'socket/getConnectionState': true, 'auth/getAuthenticated': true, 'printer/getKlippyReady': true, 'spoolman/getAvailable': false },
     dispatch: vi.fn(async () => {}),
-    commit: vi.fn(),
-    watch: (getter: (s: typeof state) => unknown, cb: (value: any) => void) => watcher.$watch(() => getter(state), cb),
-    printing: (filename: string) => { state.printer.printer.print_stats = { state: 'printing', filename } }
   }
 }
 
@@ -144,17 +140,6 @@ describe('Print on…', () => {
     expect(mocks.upload).toHaveBeenCalledTimes(1)
     expect(mocks.start).not.toHaveBeenCalled()
     expect(mocks.queue).not.toHaveBeenCalled()
-  })
-
-  it('counts nothing once Fluidd has switched to another printer', async () => {
-    const store = fakeStore()
-    const started = vi.fn()
-    watchForStart(store as never, 'Hinge bracket.gcode', started)
-    store.state.config.apiUrl = 'http://walnut.local'
-    await settle()
-    store.printing('Hinge bracket.gcode')
-    await settle()
-    expect(started).not.toHaveBeenCalled()
   })
 
   it('names the file for the printer: no path, nothing a shell reads', () => {

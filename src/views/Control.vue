@@ -256,9 +256,14 @@ export default class Control extends Mixins(BrowserMixin) {
     if (!reference) return
     try {
       const client = libraryClient()
-      const [item, listing] = await Promise.all([client.item(reference.item), client.versions(reference.item)])
-      if (lookup === this.watchLookup && item.state === 'ready' &&
-          listing.versions.some(version => version.number === reference.version && version.state === 'ready')) {
+      const [item, listing] = await Promise.all([
+        client.item(reference.item),
+        reference.version === undefined ? null : client.versions(reference.item)
+      ])
+      const matches = reference.version === undefined
+        ? item.version == null
+        : listing?.versions.some(version => version.number === reference.version && version.state === 'ready')
+      if (lookup === this.watchLookup && item.state === 'ready' && matches) {
         this.watchLibraryName = { id: item.id, name: item.name }
       }
     } catch {

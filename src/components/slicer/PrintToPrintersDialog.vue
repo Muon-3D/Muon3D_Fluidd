@@ -505,11 +505,12 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   }
 
   get intentOptions (): Array<{ id: ManyIntent, label: string }> {
-    return [
+    const options: Array<{ id: ManyIntent, label: string }> = [
       { id: 'print', label: this.$t('app.slicer.many.intent_print').toString() },
       { id: 'queue', label: this.$t('app.slicer.many.intent_queue').toString() },
       { id: 'upload', label: this.$t('app.slicer.many.intent_upload').toString() }
     ]
+    return this.current?.library ? options.filter(option => option.id !== 'queue') : options
   }
 
   get summaryLine (): string {
@@ -666,6 +667,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   }
 
   setIntent (next: ManyIntent) {
+    if (next === 'queue' && this.current?.library) return
     if (this.intent === next) return
     this.intent = next
     this.plateClear = false
@@ -742,7 +744,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.abortActiveSends()
       this.shown = request
       this.stage = 'pick'
-      this.intent = request.intent
+      this.intent = request.intent === 'queue' && request.library ? 'print' : request.intent
       this.selectedKeys = []
       this.plateClear = false
       this.reviews = {}
