@@ -52,7 +52,7 @@ import { connectByAddress, LNA_PREPROMPT, type DirectResult } from '@/services/m
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import { isOpenableAddr, localRoute, mdnsHostFromName, NOT_ON_NETWORK, type LocalRoute } from '@/services/muon-cloud/local-route'
 import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/muon-access/api'
-import { requestRefused } from '@/services/managed-transport/refusal'
+import { noPermissionProblem, permissionRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { printerName } from '@/services/secure-origin'
 
 /**
@@ -298,6 +298,8 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   routeProblemEntry: DirectoryEntry | null = null
   /** Auto found no way in: ask whether to open muon3d.local. */
   askMuonLocal = false
+  /** The row whose last open the printer refused (KAN-12380): it answered, so it is not "can't reach". */
+  refusedKey: string | null = null
   /** An address to show as a link under the notice, when a new tab was blocked. */
   noticeLink: string | null = null
   setupDialog = false
@@ -640,6 +642,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     }
     const mine = ++runCounter
     noteOpenStarted()
+    if (this.refusedKey === key) this.refusedKey = null
     this.busyKey = key
     this.openingRoute = route
     beginOpen()
@@ -659,6 +662,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
         consola.warn(`Opening ${key} took longer than ${RUN_TIMEOUT_MS / 1000} seconds; gave up`)
         activationState.error = "The printer didn't open in time. Check that it's on and online, then try again."
       }
+      if (permissionRefused(error)) this.refusedKey = key
       // Otherwise activationState holds the reason.
       return error instanceof SwitchSuperseded ? undefined : false
     } finally {
@@ -827,7 +831,10 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // The service lost it, or it answers on this network: the local way in is the one that works.
       // Auto's order: this network, Muon3D, Bluetooth (openManagedRoute moves on to it), then the question.
       const opened = e.lan || (!e.cloud?.online && e.host) ? await this.connectLocal(e, true) : await this.connectCloud(e)
-      if (opened === false) this.askMuonLocal = true
+      if (opened === false) {
+        if (this.refusedKey === e.key) this.noPermission(e)
+        else this.askMuonLocal = true
+      }
       return opened
     } finally {
       this.holdKey = null
@@ -864,6 +871,17 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (why !== 'elsewhere') choices.push({ id: 'muon-local', label: 'muon3d.local' })
     }
     this.routeProblem = { line, ...(why === 'rebinding' ? { detail: REBINDING_FIX } : {}), choices }
+    this.routeProblemEntry = e
+  }
+
+  /**
+   * The printer answered and refused this person (KAN-12380). Another route would be refused the same way, and
+   * muon3d.local would not help, so no route buttons: only what happened and who can change it.
+   */
+  noPermission (e: DirectoryEntry) {
+    this.askMuonLocal = false
+    this.routeProblemUrl = null
+    this.routeProblem = { ...noPermissionProblem(e.name), choices: [] }
     this.routeProblemEntry = e
   }
 
@@ -908,7 +926,9 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     if (route && hold) chooseRouteMode(id, route === 'relay' ? 'cloud' : 'ble')
     return Promise.resolve(this.run(e.key, () => openManagedRoute(e, route, auto, hold), !!route, route && route !== 'relay' ? 'ble' : 'cloud')).then(opened => {
       // A picked route is held: no other is tried, and the person is told and offered the rest.
-      if (opened === false && route && !auto) {
+      if (opened === false && route && !auto && this.refusedKey === e.key) {
+        this.noPermission(e)
+      } else if (opened === false && route && !auto) {
         this.failRoute(e, route === 'relay' ? 'cloud' : 'bluetooth',
           route === 'relay' ? "Couldn't connect over Muon3D." : "Couldn't connect over Bluetooth.")
       }
