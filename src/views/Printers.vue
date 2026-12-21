@@ -8,6 +8,19 @@
       tid="printers-deletion"
     />
     <div
+      v-if="requestPrinterId"
+      class="home-note"
+      data-tid="request-in-control"
+    >
+      <div>
+        Printer {{ requestPrinterId.slice(0, 8) }}…{{ requestPrinterId.slice(-4) }}
+        <printer-access-request
+          :printer-id="requestPrinterId"
+          @sign-in="accountDialog = true"
+        />
+      </div>
+    </div>
+    <div
       v-if="homeGrid && cloudListProblem"
       class="home-note home-note--error"
       role="alert"
@@ -468,6 +481,7 @@ import PrintersSection from '@/components/printers/PrintersSection.vue'
 import { searchRunning } from '@/components/printers/find/find-state'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
+import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import ScanResults from '@/components/printers/ScanResults.vue'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
@@ -521,6 +535,7 @@ function readView (): View {
     PrintersWelcome,
     NearbyEmptyHint,
     ScanResults,
+    PrinterAccessRequest,
     PrinterRouteProblem,
     AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
     PrinterTileGrid,
@@ -568,6 +583,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   /** Set on destroy, so a sweep still waiting for the first paint doesn't start. */
   gone = false
   statusTimer: (() => void) | null = null
+
+  // A link from the printer is only a prompt. Never send a request on navigation.
+  get requestPrinterId (): string | null {
+    const id = this.$route?.query?.requestAccess
+    return typeof id === 'string' && /^[0-9a-f]{64}$/i.test(id) ? id.toLowerCase() : null
+  }
 
   created () {
     const queryView = parseViewQuery(this.$route?.query?.view)

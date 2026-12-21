@@ -121,10 +121,10 @@ describe('a printer that refused this person (KAN-12380)', () => {
 
   it('does not let a late refusal replace the next printer', async () => {
     const c = component()
-    let reject!: (error: Error) => void
-    const first = c.run('old', () => new Promise((_resolve, fail) => { reject = fail }))
+    let fail!: (error: Error) => void
+    const first = c.run('old', () => new Promise((_resolve, reject) => { fail = reject }))
     await c.run('new', async () => true, true)
-    reject(forbidden())
+    fail(forbidden())
     await first
     expect(c.routeProblem).toBeNull()
   })

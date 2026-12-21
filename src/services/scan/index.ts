@@ -36,7 +36,10 @@ export function liveScanDeps (): ScanDeps {
       }))
     },
     // The same question an Open then asks: does Moonraker answer this page over the secure name.
-    reach: async (name: string) => (await probeSecureApi(name)) === 'reached',
+    reach: async (name: string) => {
+      const answer = await probeSecureApi(name)
+      return answer === 'reached' || answer === 'refused'
+    },
     bluetooth: canBluetooth ? () => lookNearby() : null,
     bluetoothUnavailable: bluetoothWhy()?.text ?? null,
     pageHost: location.hostname

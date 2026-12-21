@@ -21,12 +21,24 @@ beforeEach(() => {
 afterEach(() => {
   announceAccount(SIGNED_OUT)
   vi.resetAllMocks()
+  vi.unstubAllGlobals()
 })
 
 it('never requests access by a display name or network address', () => {
   const w = render(null)
   expect(w.text()).toContain('Ask the owner to share it')
   expect(w.find('button').exists()).toBe(false)
+})
+
+it('continues from an unencrypted printer page without making an account call there', () => {
+  vi.stubGlobal('location', { protocol: 'http:', hostname: 'newt.local' })
+  const id = 'ab12'.repeat(16)
+  const w = render(id)
+  const link = new URL(w.get('a').attributes('href'))
+  expect(link.protocol).toBe('https:')
+  expect(link.hash).toBe(`#/?requestAccess=${id}`)
+  expect(w.find('button').exists()).toBe(false)
+  expect(api.requestAccess).not.toHaveBeenCalled()
 })
 
 it('prompts a signed-out visitor to sign in before sending', async () => {

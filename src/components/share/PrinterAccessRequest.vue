@@ -12,8 +12,16 @@
     >
       {{ request.error }}
     </p>
+    <a
+      v-if="controlLink"
+      class="access-request__button"
+      :href="controlLink"
+      target="_blank"
+      rel="noopener noreferrer"
+      data-tid="request-in-control"
+    >Request access in Muon Control</a>
     <button
-      v-if="printerId && state !== 'allowed' && state !== 'refused'"
+      v-else-if="printerId && state !== 'allowed' && state !== 'refused'"
       type="button"
       class="access-request__button"
       :disabled="request?.busy"
@@ -30,7 +38,7 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import { NO_ACCESS } from '@/services/managed-transport/refusal'
 import type { JoinApproval } from '@/services/account/api'
 import { onAccountCleared } from '@/services/muon-cloud/account-events'
-import { cloudSessionAllowed, INSECURE_ORIGIN_MESSAGE } from '@/services/muon-cloud/api'
+import { cloudSessionAllowed, controlUrl } from '@/services/muon-cloud/api'
 import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 
 interface AccessRequest {
@@ -77,20 +85,26 @@ export default class PrinterAccessRequest extends Vue {
     return this.request?.state ?? 'idle'
   }
 
+  /** Account actions on a plain HTTP printer page continue on the encrypted console. */
+  get controlLink () {
+    return this.printerId && !cloudSessionAllowed()
+      ? controlUrl(`/?requestAccess=${encodeURIComponent(this.printerId)}`)
+      : null
+  }
+
   get message () {
     return this.printerId ? messages[this.state] : `${messages.idle}. Ask the owner to share it with you.`
   }
 
   async submit () {
     const printer = this.printerId
-    if (!printer || this.request?.busy) return
+    if (!printer || this.controlLink || this.request?.busy) return
     const records = requests.byPrinter
     const request: AccessRequest = this.request ?? { id: '', state: 'idle', busy: false, error: '' }
     this.$set(records, `printer:${printer}`, request)
-    const secure = cloudSessionAllowed()
-    if (!secure || !cloudState.account) {
-      request.error = secure ? 'Sign in to Muon3D to request access.' : INSECURE_ORIGIN_MESSAGE
-      if (secure) this.$emit('sign-in')
+    if (!cloudState.account) {
+      request.error = 'Sign in to Muon3D to request access.'
+      this.$emit('sign-in')
       return
     }
     const checking = request.state === 'pending'
@@ -122,7 +136,11 @@ export default class PrinterAccessRequest extends Vue {
   .access-request p { margin: 6px 0 10px; }
 
   .access-request__button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     min-height: 40px;
+    text-decoration: none;
     padding: 6px 16px;
     border-radius: var(--m3d-radius-pill);
     background: var(--m3d-accent);

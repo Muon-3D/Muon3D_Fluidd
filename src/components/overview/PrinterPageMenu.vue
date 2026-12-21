@@ -62,7 +62,9 @@
         v-if="routeProblem?.access"
         :printer-id="routeProblem.access.printerId"
       />
-      <template v-else>{{ message }}</template>
+      <template v-else>
+        {{ message }}
+      </template>
       <template #action="{ attrs }">
         <v-btn
           text

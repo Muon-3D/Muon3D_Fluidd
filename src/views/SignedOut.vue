@@ -155,6 +155,7 @@
           <printer-route-problem
             :problem="refusal"
             :ask="askLocal"
+            @sign-in="accountDialog = true"
             @cancel="askLocal = false"
           />
         </section>
