@@ -591,15 +591,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     border-bottom: 1px solid var(--m3d-border) !important;
     background-color: var(--m3d-bg) !important;
 
-    // Over the banner at the top of the page the bar is clear, with no line (storyboard 2.8/2.9); once the page
-    // scrolls, cards pass under it, so the tint and the line come back.
     .muon-shell--banner & {
-      border-bottom-color: transparent !important;
-      background-color: transparent !important;
-    }
-
-    .muon-shell--banner.muon-shell--scrolled & {
-      border-bottom-color: var(--m3d-border) !important;
       background-color: color-mix(in srgb, var(--m3d-bg) 65%, transparent) !important;
     }
 

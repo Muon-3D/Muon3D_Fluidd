@@ -6,7 +6,6 @@
     :class="{
       'no-pointer-events': dragState,
       'muon-shell--banner': showBanner,
-      'muon-shell--scrolled': pageScrolled,
       'muon-shell--tabbed': showTabBar,
       'muon-shell--rail': showRail
     }"
@@ -873,16 +872,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     this.reconnectPrinter()
   }
 
-  /** The page has scrolled off its top: the bar over the banner takes its tint and line back (KAN-9889). */
-  pageScrolled = false
-
-  onPageScroll () {
-    this.pageScrolled = (window.scrollY || document.documentElement.scrollTop || 0) > 0
-  }
-
   mounted () {
-    window.addEventListener('scroll', this.onPageScroll, { passive: true })
-    this.onPageScroll()
     this.stopNetworkWatch = onNetworkBack(() => this.onNetworkReturned())
     this.mountedAt = performance.now()
     // The loader's 6 s hold on 'connecting' needs a tick even when nothing changes.
@@ -929,7 +919,6 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   beforeDestroy () {
-    window.removeEventListener('scroll', this.onPageScroll)
     this.stopNetworkWatch?.()
     this.afterPrintRunner.stop()
     window.removeEventListener('dragover', this.handleDragOver)

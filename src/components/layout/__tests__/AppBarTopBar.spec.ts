@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import { stopAccess } from '@/services/recovery/viewer-stop'
 import AppBar from '../AppBar.vue'
+import barSource from '../AppBar.vue?raw'
 
 vi.mock('@/services/flags', () => ({
   controlHomeV3: (config?: { hosted?: boolean }) => config?.hosted === true,
@@ -56,6 +57,11 @@ function bar (computed: Record<string, unknown> = {}, hosted = false) {
 }
 
 describe('the top bar', () => {
+  it('uses the tinted background over the banner without a scroll condition (KAN-12451)', () => {
+    expect(barSource).toMatch(/\.muon-shell--banner &\s*\{[^}]*background-color: color-mix\(in srgb, var\(--m3d-bg\) 65%, transparent\)/)
+    expect(barSource).not.toContain('muon-shell--scrolled')
+  })
+
   it('has no separate keyboard shortcuts button: the account menu holds them', () => {
     const w = bar()
     expect(w.find('[data-tid="keys"]').exists()).toBe(false)
