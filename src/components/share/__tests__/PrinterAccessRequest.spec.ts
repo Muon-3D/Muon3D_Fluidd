@@ -1,0 +1,92 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { announceAccount, identityOf, SIGNED_OUT } from '@/services/muon-cloud/account-events'
+import PrinterAccessRequest from '../PrinterAccessRequest.vue'
+
+const api = vi.hoisted(() => ({
+  requestAccess: vi.fn(),
+  approval: vi.fn(),
+  refreshPrinters: vi.fn(),
+  cloudState: { account: { id: 'me' } as { id: string } | null }
+}))
+vi.mock('@/services/account/api', () => ({ accountApi: api }))
+vi.mock('@/services/muon-cloud/state', () => api)
+
+const render = (printerId: string | null = 'newt') => mount(PrinterAccessRequest, { propsData: { printerId } })
+beforeEach(() => {
+  api.cloudState.account = { id: 'me' }
+  announceAccount(identityOf(api.cloudState.account))
+  api.requestAccess.mockResolvedValue({ status: 'pending', id: 'approval-1', expires_at: 123 })
+})
+afterEach(() => {
+  announceAccount(SIGNED_OUT)
+  vi.resetAllMocks()
+})
+
+it('never requests access by a display name or network address', () => {
+  const w = render(null)
+  expect(w.text()).toContain('Ask the owner to share it')
+  expect(w.find('button').exists()).toBe(false)
+})
+
+it('prompts a signed-out visitor to sign in before sending', async () => {
+  api.cloudState.account = null
+  const w = render()
+  await w.find('button').trigger('click')
+  expect(w.text()).toContain('Sign in')
+  expect(w.emitted('sign-in')).toHaveLength(1)
+  expect(api.requestAccess).not.toHaveBeenCalled()
+})
+
+it.each([
+  [401, 'Sign in'],
+  [403, 'Verify your email address'],
+  [429, 'daily request limit'],
+  [500, 'Could not send']
+] as const)('explains a %i and allows retry', async (status, reason) => {
+  api.requestAccess.mockRejectedValueOnce({ status })
+  const w = render()
+  await w.vm.submit()
+  expect(w.text()).toContain(reason)
+  await w.vm.submit()
+  expect(w.text()).toContain("We've asked the owner")
+})
+
+it.each([
+  ['pending', "We've asked the owner"],
+  ['allowed', 'viewer access'],
+  ['refused', 'declined'],
+  ['expired', 'expired']
+])('checks the returned approval without a second POST and shows %s', async (state, message) => {
+  const w = render()
+  expect(w.text()).toContain("You don't have access to this printer")
+  expect(w.find('button').text()).toBe('Request access')
+  await Promise.all([w.vm.submit(), w.vm.submit()])
+  expect(api.requestAccess).toHaveBeenCalledWith('newt')
+  expect(w.text()).toContain("We've asked the owner")
+  expect(w.find('button').text()).toBe('Check now')
+  api.approval.mockResolvedValue({ approval: { state, printer_id: null, printer_name: null } })
+  await w.vm.submit()
+  expect(api.approval).toHaveBeenCalledWith('approval-1')
+  expect(api.requestAccess).toHaveBeenCalledTimes(1)
+  expect(w.text()).toContain(message)
+  expect(api.refreshPrinters).toHaveBeenCalledTimes(state === 'allowed' ? 1 : 0)
+  expect(w.find('button').exists()).toBe(['expired', 'pending'].includes(state))
+  if (state === 'expired') {
+    await w.vm.submit()
+    expect(api.requestAccess).toHaveBeenCalledTimes(2)
+  }
+})
+
+it('keeps the pending id after a failed check and across views, only for this account and printer', async () => {
+  const w = render()
+  await w.vm.submit()
+  api.approval.mockRejectedValueOnce(new Error())
+  await w.vm.submit()
+  expect(w.text()).toContain('Could not check')
+  expect(render().text()).toContain('Check now')
+  expect(render('sloe').text()).toContain('Request access')
+  announceAccount(SIGNED_OUT)
+  await w.vm.$nextTick()
+  expect(w.text()).toContain('Request access')
+})

@@ -1,0 +1,132 @@
+<template>
+  <div class="access-request">
+    <p
+      role="status"
+      data-tid="access-status"
+    >
+      {{ message }}
+    </p>
+    <p
+      v-if="request?.error"
+      role="alert"
+    >
+      {{ request.error }}
+    </p>
+    <button
+      v-if="printerId && state !== 'allowed' && state !== 'refused'"
+      type="button"
+      class="access-request__button"
+      :disabled="request?.busy"
+      :data-tid="state === 'pending' ? 'check-access' : 'request-access'"
+      @click="submit"
+    >
+      {{ state === 'pending' ? 'Check now' : 'Request access' }}
+    </button>
+  </div>
+</template>
+
+<script lang="ts">
+import { Component, Prop, Vue } from 'vue-property-decorator'
+import type { JoinApproval } from '@/services/account/api'
+import { onAccountCleared } from '@/services/muon-cloud/account-events'
+import { cloudSessionAllowed, INSECURE_ORIGIN_MESSAGE } from '@/services/muon-cloud/api'
+import { cloudState, refreshPrinters } from '@/services/muon-cloud/state'
+
+interface AccessRequest {
+  id: string;
+  state: 'idle' | JoinApproval['state'];
+  busy: boolean;
+  error: string;
+}
+
+// Keep the same approval across Grid, List and the switcher. The requester's
+// approval deliberately has no printer id. Never infer one from a name or URL.
+const requests = Vue.observable({ byPrinter: {} as Record<string, AccessRequest> })
+onAccountCleared(() => { requests.byPrinter = {} })
+
+const messages = {
+  idle: "You don't have access to this printer",
+  pending: "We've asked the owner. They have a day to answer.",
+  allowed: 'The owner gave you viewer access. You can open this printer now.',
+  refused: 'The owner declined your request.',
+  expired: 'Your request expired. You can ask again.'
+}
+
+function errorMessage (error: unknown, checking: boolean) {
+  const e = error as { status?: number, message?: string } | null
+  switch (e?.status) {
+    case 401: return 'Sign in to Muon3D to request access.'
+    case 403: return e.message?.includes('app or the browser')
+      ? 'Sign in to Muon3D Control in a browser to request access.'
+      : 'Verify your email address before requesting access.'
+    case 429: return 'The daily request limit has been reached. Try again tomorrow.'
+    default: return checking ? 'Could not check your request. Try again.' : 'Could not send your request. Try again.'
+  }
+}
+
+@Component({})
+export default class PrinterAccessRequest extends Vue {
+  @Prop({ default: null }) readonly printerId!: string | null
+
+  get request (): AccessRequest | undefined {
+    return requests.byPrinter[`printer:${this.printerId}`]
+  }
+
+  get state () {
+    return this.request?.state ?? 'idle'
+  }
+
+  get message () {
+    return this.printerId ? messages[this.state] : `${messages.idle}. Ask the owner to share it with you.`
+  }
+
+  async submit () {
+    const printer = this.printerId
+    if (!printer || this.request?.busy) return
+    const records = requests.byPrinter
+    const request: AccessRequest = this.request ?? { id: '', state: 'idle', busy: false, error: '' }
+    this.$set(records, `printer:${printer}`, request)
+    if (!cloudSessionAllowed() || !cloudState.account) {
+      request.error = cloudSessionAllowed() ? 'Sign in to Muon3D to request access.' : INSECURE_ORIGIN_MESSAGE
+      if (cloudSessionAllowed()) this.$emit('sign-in')
+      return
+    }
+    const checking = request.state === 'pending'
+    request.busy = true
+    request.error = ''
+    try {
+      const { accountApi } = await import('@/services/account/api')
+      if (records !== requests.byPrinter) return
+      if (checking) {
+        const { approval } = await accountApi.approval(request.id)
+        if (records !== requests.byPrinter) return
+        request.state = approval.state
+        if (approval.state === 'allowed') await refreshPrinters()
+      } else {
+        const answer = await accountApi.requestAccess(printer)
+        request.id = answer.id
+        request.state = 'pending'
+      }
+    } catch (error) {
+      request.error = errorMessage(error, checking)
+    } finally {
+      request.busy = false
+    }
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+  .access-request p { margin: 6px 0 10px; }
+
+  .access-request__button {
+    min-height: 40px;
+    padding: 6px 16px;
+    border-radius: var(--m3d-radius-pill);
+    background: var(--m3d-accent);
+    color: var(--m3d-bg);
+    font-weight: 600;
+  }
+
+  .access-request__button:disabled { opacity: 0.6; }
+</style>

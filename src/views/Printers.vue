@@ -203,7 +203,6 @@
         :finishing-keys="statusStrip.finishingKeys"
         :show-ghost="!account && view === 'cards'"
         :found-cards="foundCards"
-        :requests="requests"
         :home-grid="v3 && !!homeCards"
         :card-props-for="cardPropsFor"
         :control-busy="controlBusy"
@@ -222,7 +221,6 @@
         :scan-network="scanNetwork"
         :mixed-content-blocked="mixedContentBlocked"
         :mixed-content-note="mixedContentNote"
-        @request-access="requestPermission"
         @open="openEntry"
         @card-action="onCardAction"
         @quick-action="onQuickAction"
@@ -947,33 +945,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   get foundShown (): PrinterTile[] {
     return this.page.found.filter(t => this.matches(t))
-  }
-
-  requests: Record<string, 'sending' | 'asked'> = {}
-
-  @Watch('account.id')
-  clearRequests () {
-    this.requests = {}
-  }
-
-  async requestPermission (tile: PrinterTile) {
-    const id = tile.entry.endpointId
-    if (!id || tile.entry.beside?.access !== 'locked' || this.requests[id]) return
-    if (!this.account) {
-      this.accountDialog = true
-      return
-    }
-    const requests = this.requests
-    this.$set(requests, id, 'sending')
-    try {
-      const { accountApi } = await import('@/services/account/api')
-      if (requests !== this.requests || this.gone) return
-      await accountApi.requestAccess(id)
-      this.$set(requests, id, 'asked')
-    } catch {
-      this.$delete(requests, id)
-      if (requests === this.requests) this.notice = 'Could not ask for permission. Try again.'
-    }
   }
 
   get foundCards (): PrinterTile[] {
