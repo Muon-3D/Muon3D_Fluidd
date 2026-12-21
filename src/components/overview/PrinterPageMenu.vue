@@ -58,7 +58,11 @@
       data-tid="printer-page-menu-note"
       @input="clearMessage"
     >
-      {{ message }}
+      <printer-access-request
+        v-if="routeProblem?.access"
+        :printer-id="routeProblem.access.printerId"
+      />
+      <template v-else>{{ message }}</template>
       <template #action="{ attrs }">
         <v-btn
           text
@@ -74,6 +78,7 @@
 
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
+import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { printerNameParts } from '@/util/printer-name'
 import { openShare } from '@/services/share/share-intent'
@@ -90,7 +95,7 @@ const PAGE_ACTIONS = ['connect-local', 'connect-cloud', 'connect-bluetooth', 're
  * items the printer's card does, from the same rules and handlers in
  * PrinterEntriesMixin, for the printer this page is on.
  */
-@Component({})
+@Component({ components: { PrinterAccessRequest } })
 export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
   readonly shareLabel = 'Share…'
 
@@ -133,10 +138,11 @@ export default class PrinterPageMenu extends Mixins(PrinterEntriesMixin) {
   }
 
   get message (): string {
-    return this.notice ?? activationState.error ?? ''
+    return this.routeProblem?.access ? this.routeProblem.line : this.notice ?? activationState.error ?? ''
   }
 
   clearMessage () {
+    this.routeProblem = null
     this.notice = null
     activationState.error = null
   }

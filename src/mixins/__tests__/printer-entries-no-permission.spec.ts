@@ -5,14 +5,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PrinterEntriesMixin from '../printer-entries'
 import * as cloudStateModule from '@/services/muon-cloud/state'
-import { activateCloudPrinter } from '@/services/muon-cloud/activate'
+import { activateCloudPrinter, activateLocalPrinter } from '@/services/muon-cloud/activate'
 import { noPermissionProblem, permissionRefused } from '@/services/managed-transport/refusal'
 import { stopUsingBluetoothFor } from '@/services/muon-ble/link'
+import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 
 vi.mock('@/services/muon-cloud/activate', async importOriginal => ({
   ...await importOriginal<typeof import('@/services/muon-cloud/activate')>(),
-  activateCloudPrinter: vi.fn(async () => {})
+  activateCloudPrinter: vi.fn(async () => {}),
+  activateLocalPrinter: vi.fn()
 }))
 const activate = vi.mocked(activateCloudPrinter)
 
@@ -49,7 +51,7 @@ const component = () => {
     afterOpen: vi.fn(),
     failRoute: vi.fn(),
     run: methods.run,
-    noPermission: methods.noPermission,
+    localInstance: methods.localInstance,
     connectCloud: methods.connectCloud
   }
   return c
@@ -61,7 +63,7 @@ const policyWords = () => new Error('muon-link policy refused `server.config`: n
 
 const drop = vi.spyOn(cloudStateModule, 'dropCloudConnection').mockImplementation(() => {})
 
-beforeEach(() => { activate.mockReset() })
+beforeEach(() => { activate.mockReset(); chooseRouteMode('newt', 'auto') })
 afterEach(() => { stopUsingBluetoothFor('newt'); drop.mockClear() })
 
 describe('permissionRefused', () => {
@@ -86,8 +88,8 @@ describe('a printer that refused this person (KAN-12380)', () => {
     const opened = await methods.openCloudEntry.call(c, entry())
     expect(opened).toBe(false)
     expect(c.askMuonLocal).toBe(false)
-    expect(c.routeProblem).toEqual({ ...noPermissionProblem('Newt'), choices: [] })
-    expect(c.routeProblem!.line).toBe("You don't have permission to use Newt.")
+    expect(c.routeProblem).toEqual(noPermissionProblem('newt'))
+    expect(c.routeProblem!.line).toBe("You don't have access to this printer")
   })
 
   it('says so, in place of "Couldn\'t connect over Muon3D", when the person picked Muon3D', async () => {
@@ -95,7 +97,36 @@ describe('a printer that refused this person (KAN-12380)', () => {
     const c = component()
     await methods.connectCloud.call(c, entry(), 'relay')
     expect(c.failRoute).not.toHaveBeenCalled()
-    expect(c.routeProblem?.line).toBe("You don't have permission to use Newt.")
+    expect(c.routeProblem?.line).toBe("You don't have access to this printer")
+  })
+
+  it.each(['192.168.1.24', 'newt.local', '10.42.0.1'])('uses the identified printer for a refusal at %s', async host => {
+    vi.mocked(activateLocalPrinter).mockRejectedValueOnce(forbidden())
+    const c = component()
+    const local = { ...entry(), cloud: undefined, host, section: 'local' }
+    await methods.connectLocal.call(c, local)
+    expect(c.routeProblem).toEqual(noPermissionProblem('newt'))
+    expect(c.askMuonLocal).toBe(false)
+    expect(activate).not.toHaveBeenCalled()
+  })
+
+  it('handles Bluetooth even when Auto went straight to the nearby printer', async () => {
+    activate.mockRejectedValueOnce(policyWords())
+    const c = component()
+    const device = { addEventListener () {}, removeEventListener () {} }
+    await methods.connectCloud.call(c, entry(), device, true)
+    expect(c.routeProblem).toEqual(noPermissionProblem('newt'))
+    expect(c.failRoute).not.toHaveBeenCalled()
+  })
+
+  it('does not let a late refusal replace the next printer', async () => {
+    const c = component()
+    let reject!: (error: Error) => void
+    const first = c.run('old', () => new Promise((_resolve, fail) => { reject = fail }))
+    await c.run('new', async () => true, true)
+    reject(forbidden())
+    await first
+    expect(c.routeProblem).toBeNull()
   })
 
   it('still asks about muon3d.local when the printer did not answer', async () => {

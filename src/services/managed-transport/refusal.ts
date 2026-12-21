@@ -47,10 +47,9 @@ export function permissionRefused (error: unknown): boolean {
   return status === 403 || policyRefusal(error) || routePolicyText(e.message ?? String(error))
 }
 
-/** What Control says when a printer it reached refused this person (KAN-12380): not "can't reach". */
-export function noPermissionProblem (name: string): { line: string, detail: string } {
-  return {
-    line: `You don't have permission to use ${name}.`,
-    detail: 'It answered, but its owner hasn\'t let you in. Ask them to share it with you, or to open it to anyone.'
-  }
+export const NO_ACCESS = "You don't have access to this printer"
+
+/** No alternative route will grant access. A local address alone is not a printer id. */
+export function noPermissionProblem (printerId: string | null) {
+  return { line: NO_ACCESS, access: { printerId }, choices: [] }
 }

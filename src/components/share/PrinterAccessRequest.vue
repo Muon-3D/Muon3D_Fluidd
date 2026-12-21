@@ -27,6 +27,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
+import { NO_ACCESS } from '@/services/managed-transport/refusal'
 import type { JoinApproval } from '@/services/account/api'
 import { onAccountCleared } from '@/services/muon-cloud/account-events'
 import { cloudSessionAllowed, INSECURE_ORIGIN_MESSAGE } from '@/services/muon-cloud/api'
@@ -45,7 +46,7 @@ const requests = Vue.observable({ byPrinter: {} as Record<string, AccessRequest>
 onAccountCleared(() => { requests.byPrinter = {} })
 
 const messages = {
-  idle: "You don't have access to this printer",
+  idle: NO_ACCESS,
   pending: "We've asked the owner. They have a day to answer.",
   allowed: 'The owner gave you viewer access. You can open this printer now.',
   refused: 'The owner declined your request.',
@@ -86,9 +87,10 @@ export default class PrinterAccessRequest extends Vue {
     const records = requests.byPrinter
     const request: AccessRequest = this.request ?? { id: '', state: 'idle', busy: false, error: '' }
     this.$set(records, `printer:${printer}`, request)
-    if (!cloudSessionAllowed() || !cloudState.account) {
-      request.error = cloudSessionAllowed() ? 'Sign in to Muon3D to request access.' : INSECURE_ORIGIN_MESSAGE
-      if (cloudSessionAllowed()) this.$emit('sign-in')
+    const secure = cloudSessionAllowed()
+    if (!secure || !cloudState.account) {
+      request.error = secure ? 'Sign in to Muon3D to request access.' : INSECURE_ORIGIN_MESSAGE
+      if (secure) this.$emit('sign-in')
       return
     }
     const checking = request.state === 'pending'
