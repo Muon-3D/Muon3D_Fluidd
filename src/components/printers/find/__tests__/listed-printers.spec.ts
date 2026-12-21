@@ -1,16 +1,52 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { DirectoryEntry } from '@/services/muon-cloud/directory'
+import type { LanPrinter } from '@/services/muon-cloud/discovery'
 import type { PrintersPage, PrinterTile } from '@/services/printers-page/model'
 import { alreadyListed, listedPrinters } from '../listed-printers'
 
 vi.mock('@/services/muon-cloud/discovery', () => ({}))
 
-function tile (key: string, entry: Record<string, unknown>): PrinterTile {
-  return { key, entry: { saved: [], name: 'Ferret', ...entry } } as PrinterTile
+function tile (key: string, overrides: Partial<DirectoryEntry>): PrinterTile {
+  const entry: DirectoryEntry = {
+    key,
+    name: 'Ferret',
+    section: 'found',
+    endpointId: null,
+    health: 'available',
+    detail: '',
+    host: null,
+    active: null,
+    linkedTo: 'unknown',
+    saved: [],
+    ...overrides
+  }
+  return {
+    key,
+    entry,
+    name: entry.name,
+    suffix: null,
+    state: 'nearby',
+    tone: 'info',
+    label: 'Nearby',
+    detail: '',
+    remote: false,
+    job: null,
+    groupName: null
+  }
+}
+
+function reply (host: string, data: Partial<LanPrinter>): LanPrinter {
+  return { host, apiUrl: `http://${host}`, endpointId: null, link: { phase: 'unlinked' }, name: 'Ferret', ...data }
 }
 
 function pageWith (found: PrinterTile[]): PrintersPage {
   return {
-    found, offline: [], groups: [], other: [], printingNow: [], welcome: false,
+    found,
+    offline: [],
+    groups: [],
+    other: [],
+    printingNow: [],
+    welcome: false,
     counts: { printers: 0, printing: 0, ready: 0, needsYou: 0, offline: 0, found: found.length }
   }
 }
@@ -25,19 +61,22 @@ describe('printers already on the page when Find opens (KAN-12450)', () => {
   })
 
   it('uses the serial for older replies and never matches a shared display name alone', () => {
-    const listed = listedPrinters(pageWith([tile('first', { lan: { serial: 'M1-123' } })]))
-    expect(alreadyListed(listed, tile('second', { lan: { serial: 'm1-123' } }))).toBe(true)
+    const listed = listedPrinters(pageWith([tile('first', { lan: reply('192.168.1.20', { serial: 'M1-123' }) })]))
+    expect(alreadyListed(listed, tile('second', { lan: reply('192.168.1.21', { serial: 'm1-123' }) }))).toBe(true)
     expect(alreadyListed(listed, tile('new', { host: '192.168.1.23' }))).toBe(false)
   })
 
   it('normalises saved hostnames, LAN aliases and serial-derived names across sections', () => {
     const page = pageWith([])
-    page.groups.push({ id: 'local', name: 'Saved', tiles: [tile('saved', { saved: [{ apiUrl: 'http://Den.local.:7125' }] })], editable: false, summary: '', summaryTone: 'ok' })
+    const saved = tile('saved', {
+      saved: [{ apiUrl: 'http://Den.local.:7125', socketUrl: 'ws://den.local:7125/websocket', name: 'Den', active: false }]
+    })
+    page.groups.push({ id: 'local', name: 'Saved', tiles: [saved], editable: false, summary: '', summaryTone: 'ok' })
     page.offline.push(tile('offline', { name: 'Ferret · 1234' }))
     page.other.push(tile('other', { host: 'another.local' }))
     const listed = listedPrinters(page)
-    expect(alreadyListed(listed, tile('lan', { lan: { aliases: ['den'] } }))).toBe(true)
-    expect(alreadyListed(listed, tile('lan', { lan: { mdnsHost: 'Muon-Ferret-1234.local' } }))).toBe(true)
+    expect(alreadyListed(listed, tile('lan', { lan: reply('192.168.1.22', { aliases: ['den'] }) }))).toBe(true)
+    expect(alreadyListed(listed, tile('lan', { lan: reply('192.168.1.23', { mdnsHost: 'Muon-Ferret-1234.local' }) }))).toBe(true)
     expect(alreadyListed(listed, tile('lan', { host: 'ANOTHER.local.' }))).toBe(true)
     expect(alreadyListed(listed, tile('lan', { name: 'Ferret · 5678' }))).toBe(false)
   })
