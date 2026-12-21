@@ -84,7 +84,7 @@ describe('SuiteSelector', () => {
   it('keeps Store hidden and follows the current staff permissions as accounts change', async () => {
     const { wrapper, trigger, row, key, push } = selector()
     await trigger.trigger('click')
-    const ids = () => wrapper.findAll('[role="menuitem"]').wrappers.map(w => w.attributes('data-tid').slice('suite-item-'.length))
+    const ids = () => wrapper.findAll('[role="menuitem"]').wrappers.map(w => w.element.getAttribute('data-tid')?.slice('suite-item-'.length))
     const regular = ['control', 'slicer', 'design', 'library', 'app']
     expect(ids()).toEqual(regular)
     signIn('admin')

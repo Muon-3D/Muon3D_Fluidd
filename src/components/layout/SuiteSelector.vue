@@ -6,7 +6,7 @@
       class="suite app-header__control-radius"
       data-tid="suite-selector"
       aria-haspopup="menu"
-      :aria-expanded="String(open)"
+      :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="open ? 'suite-products' : undefined"
       aria-label="Muon3D Control: switch product"
       @click="open ? close() : show(0)"

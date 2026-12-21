@@ -43,7 +43,6 @@ function open (opts: { mode?: string } = {}) {
 
 const signIn = (staff_role?: unknown) => { cloud.state.account = { id: 'a', name: 'Sample Person', email: 'sample@example.test', created_at: 1, staff_role } }
 
-
 describe('signed out menu (frame 2.8)', () => {
   it('offers a more button and the sign-in card with both ways in', () => {
     const w = open()

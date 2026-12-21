@@ -27,7 +27,7 @@
       class="acct-menu__item"
       role="menuitem"
       data-tid="account-settings"
-      :aria-expanded="String(expanded)"
+      :aria-expanded="expanded ? 'true' : 'false'"
       @click="expanded = !expanded"
     >
       <frame-icon
