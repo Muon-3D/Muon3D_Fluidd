@@ -815,3 +815,42 @@ describe('sendMany & sendOne', () => {
     expect(results[3].route).toBe('lan')
   })
 })
+
+it('keeps an upload as upload-only when the confirmed nozzle changes before start', async () => {
+  const bytes = new TextEncoder().encode([
+    '; nozzle_diameter = 0.4',
+    '; filament_type = PLA',
+    '; printable_area = 0x0,200x0,200x180,0x180',
+    '; total filament used [g] = 20'
+  ].join('\n'))
+  const target = makeTarget('8', 'Walnut')
+  target.prePrint = {
+    target: target.key,
+    checksum: CHECKSUM,
+    route: 'cloud',
+    spoolId: null,
+    confirmations: { plate: 'The printer cannot confirm the plate is empty.' }
+  }
+  let attempted = false
+  const { route } = makeFakeRoute({
+    onStats: () => ({
+      status: 200,
+      json: { result: { status: {
+        print_stats: { state: 'standby', filename: '' },
+        webhooks: { state: 'ready' },
+        toolhead: { axis_minimum: [0, 0], axis_maximum: [220, 220] },
+        configfile: { settings: { extruder: { nozzle_diameter: 0.6 } } },
+        'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
+        save_variables: { variables: { muon_material: 'PLA' } }
+      } } }
+    }),
+    onStart: () => {
+      attempted = true
+      return { status: 200, json: {} }
+    }
+  })
+  const outcome = await sendOne(makeJob({ bytes }), target, { resolveRoute: () => route }, () => {})
+  expect(outcome.outcome).toBe('uploaded')
+  expect(outcome.reason).toMatch(/Nozzle diameter/)
+  expect(attempted).toBe(false)
+})

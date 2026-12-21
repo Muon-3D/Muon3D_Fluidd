@@ -43,7 +43,12 @@ Vue.use(VueI18n)
 const i18n = new VueI18n({ locale: 'en', messages: { en: messages } })
 
 const CHECKSUM = 'a'.repeat(64)
-const GCODE_BYTES = new TextEncoder().encode('G28\nM84\n')
+const GCODE_BYTES = new TextEncoder().encode([
+  '; nozzle_diameter = 0.4',
+  '; filament_type = PLA',
+  '; printable_area = 0x0,200x0,200x180,0x180',
+  '; total filament used [g] = 20'
+].join('\n'))
 
 function makeRequest (overrides: Partial<ManyPrintParams> = {}): ManyPrintParams {
   return {
@@ -109,7 +114,23 @@ function makeRoute (handlers: {
     kind: handlers.kind ?? 'lan',
     async request (method, path) {
       if (method === 'GET' && path.startsWith('/printer/objects/query')) {
-        return { status: 200, json: { result: { status: { print_stats: { state: 'standby', filename: '' } } } } }
+        return {
+          status: 200,
+          json: { result: { status: {
+            print_stats: { state: 'standby', filename: '' },
+            webhooks: { state: 'ready' },
+            toolhead: { axis_minimum: [0, 0, 0], axis_maximum: [220, 220, 220] },
+            configfile: { settings: { extruder: { nozzle_diameter: 0.4 } } },
+            'filament_switch_sensor filament_sensor_toolhead': { filament_detected: true },
+            save_variables: { variables: { muon_material: 'PLA' } }
+          } } }
+        }
+      }
+      if (method === 'GET' && path === '/server/spoolman/spool_id') {
+        return { status: 200, json: { result: { spool_id: 1 } } }
+      }
+      if (method === 'POST' && path === '/server/spoolman/proxy') {
+        return { status: 200, json: { result: { response: { id: 1, remaining_weight: 100, filament: { material: 'PLA' } } } } }
       }
       if (method === 'POST' && path === '/server/files/upload') {
         if (handlers.onUpload) return handlers.onUpload()
@@ -237,6 +258,8 @@ describe('PrintToPrintersDialog', () => {
 
     vm.toggleKey(t1.key)
     vm.toggleKey(t2.key)
+    await Vue.nextTick()
+    await vm.checkSelectedPrinters()
     vm.plateClear = true
     await wrapper.vm.$nextTick()
 
@@ -286,6 +309,8 @@ describe('PrintToPrintersDialog', () => {
     const vm = wrapper.vm as any
 
     vm.toggleKey(t1.key)
+    await Vue.nextTick()
+    await vm.checkSelectedPrinters()
     vm.plateClear = true
     const firstSend = vm.startSend()
     await vi.waitFor(() => expect(releaseStaleStart).not.toBeNull())
@@ -334,12 +359,14 @@ describe('PrintToPrintersDialog', () => {
     let attempt = 0
     const sendDeps: SendDeps = {
       resolveRoute: (entry) => {
-        seenEntries.push(entry)
-        attempt++
         return makeRoute({
-          onUpload: () => attempt === 1
-            ? { status: 507, json: { error: { message: 'Disk full' } } }
-            : { status: 201, json: { item: { path: 'benchy.gcode', root: 'gcodes', size: GCODE_BYTES.byteLength }, print_started: false, print_queued: false } }
+          onUpload: () => {
+            seenEntries.push(entry)
+            attempt++
+            return attempt === 1
+              ? { status: 507, json: { error: { message: 'Disk full' } } }
+              : { status: 201, json: { item: { path: 'benchy.gcode', root: 'gcodes', size: GCODE_BYTES.byteLength }, print_started: false, print_queued: false } }
+          }
         })
       }
     }
@@ -349,6 +376,8 @@ describe('PrintToPrintersDialog', () => {
     const vm = wrapper.vm as any
 
     vm.toggleKey(initialTile.key)
+    await Vue.nextTick()
+    await vm.checkSelectedPrinters()
     vm.plateClear = true
     await vm.startSend()
     expect(vm.rows[0].result?.outcome).toBe('failed')
@@ -420,6 +449,8 @@ describe('PrintToPrintersDialog', () => {
 
     vm.toggleKey(b1.key)
     vm.toggleKey(b2.key)
+    await Vue.nextTick()
+    await vm.checkSelectedPrinters()
     vm.plateClear = true
     await vm.startSend()
     expect(vm.stage).toBe('results')

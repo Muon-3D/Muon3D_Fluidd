@@ -15,6 +15,7 @@ import { buildUploadBody, type UploadBody } from '@/services/slicer-bridge/vendo
 import { isPrinterError, type PrinterError } from '@/services/slicer-bridge/vendor/printer-client/errors/kinds'
 import { answerText, parsePrinterAnswer, parseUploadAnswer } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
 import { printAccess } from './access'
+import { printReviewProblem, reviewOnRoute, type PrePrintApproval } from './pre-print'
 import { resolveRoute, RouteError, type PrintRoute, type PrintRouteKind, type ResolveRouteDeps } from './route'
 
 /** Maximum printers uploading/starting concurrently in `sendMany`. */
@@ -45,6 +46,7 @@ export interface SendJob {
 }
 
 export interface SendTarget {
+  prePrint?: PrePrintApproval;
   key: string;
   name: string;
   entry: DirectoryEntry;
@@ -409,6 +411,12 @@ async function sendOneInternal (
       })
     }
 
+    if (job.intent === 'print' && target.prePrint) {
+      if (target.prePrint.target !== target.key || target.prePrint.checksum !== job.checksum || target.prePrint.route !== route.kind) {
+        return fail(makeSendError('refused', 'The printer or sliced output changed. Run the pre-print checks again.'), { route: route.kind })
+      }
+    }
+
     // Step b: build multipart body (checksum, root=gcodes, never print=true) and upload.
     let uploadBody: UploadBody
     try {
@@ -529,6 +537,19 @@ async function sendOneInternal (
 
     if (signal?.aborted) {
       return fail(makeSendError('cancelled', 'Cancelled'), { route: route.kind, path: uploadedPath })
+    }
+
+    if (target.prePrint) {
+      try {
+        const review = await reviewOnRoute(route, job, signal)
+        const problem = printReviewProblem(review, target.prePrint)
+        if (problem) {
+          return finish({ key: target.key, name: target.name, outcome: 'uploaded', path: uploadedPath, route: route.kind, reason: problem })
+        }
+      } catch (err) {
+        return fail(mapThrownError(err, { routeKind: route.kind, signal }), { route: route.kind, path: uploadedPath })
+      }
+      if (signal?.aborted) return fail(makeSendError('cancelled', 'Cancelled'), { route: route.kind, path: uploadedPath })
     }
 
     // Once start is sent, do NOT pass `signal`: an already-started print is never cancelled by aborting `signal`.

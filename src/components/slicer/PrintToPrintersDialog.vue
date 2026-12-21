@@ -164,6 +164,42 @@
             </button>
           </div>
 
+          <section
+            v-if="intent === 'print' && selectedKeys.length"
+            aria-label="Pre-print checks"
+            data-tid="pre-print-checks"
+            class="pm__checks"
+          >
+            <button
+              type="button"
+              class="btn btn--sm"
+              :disabled="checkingPrinters"
+              @click="checkSelectedPrinters"
+            >
+              Refresh checks
+            </button>
+            <p v-if="checkingPrinters" role="status">Reading printer setup…</p>
+            <div v-for="tile in reviewedPrinters" :key="tile.key">
+              <h3>{{ tile.name }}</h3>
+              <p v-if="reviewErrors[tile.key]" role="alert">{{ reviewErrors[tile.key] }}</p>
+              <ul v-if="reviews[tile.key]">
+                <li v-for="check in reviews[tile.key].checks" :key="check.id">
+                  <strong>{{ check.label }}</strong>
+                  <span>{{ check.evidence }}</span>
+                  <span v-if="check.fix">{{ check.fix }}</span>
+                  <label v-if="check.state === 'confirm' && check.id !== 'plate'">
+                    <input
+                      type="checkbox"
+                      :checked="confirmed(tile.key, check)"
+                      @change="confirmCheck(tile.key, check, $event)"
+                    >
+                    Confirm {{ check.label.toLowerCase() }}
+                  </label>
+                </li>
+              </ul>
+            </div>
+          </section>
+
           <!-- Plate check: Print intent only -->
           <plate-check
             v-if="intent === 'print'"
@@ -354,6 +390,8 @@ import { activePrinterFacts } from '@/services/library/print-on'
 import { nozzleText, shortModel } from '@/services/library/format'
 import { shortDuration } from '@/util/short-duration'
 import { visibleInterval } from '@/util/visible-interval'
+import { firstUnchecked, type PrePrintCheck } from '@/services/slicer-bridge/vendor/printer-client/check/prePrint'
+import { reviewPrePrint, type PrePrintApproval, type PrePrintReview } from '@/services/print-many/pre-print'
 import {
   sendMany,
   sendOne,
@@ -422,6 +460,12 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   intent: ManyIntent = 'print'
   selectedKeys: string[] = []
   plateClear = false
+  reviews: Record<string, PrePrintReview> = {}
+  reviewErrors: Record<string, string> = {}
+  confirmations: Record<string, PrePrintApproval['confirmations']> = {}
+  approvals: Record<string, PrePrintApproval> = {}
+  reviewAbort: AbortController | null = null
+  checkingPrinters = false
   rows: SendRow[] = []
   hiddenWhileFinishing = false
   answered = false
@@ -502,8 +546,70 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
 
   get canSend (): boolean {
     if (!this.request || !this.selectedKeys.length) return false
-    if (this.intent === 'print' && !this.plateClear) return false
+    if (this.intent === 'print') {
+      if (this.checkingPrinters || !this.plateClear) return false
+      return this.selectedKeys.every(key => this.approvalFor(key) !== null)
+    }
     return true
+  }
+
+  get reviewedPrinters (): PrinterTile[] {
+    return this.allPickCandidates.filter(tile => this.selectedKeys.includes(tile.key))
+  }
+
+  confirmed (key: string, check: PrePrintCheck): boolean {
+    return this.confirmations[key]?.[check.id] === check.evidence
+  }
+
+  confirmCheck (key: string, check: PrePrintCheck, event: Event) {
+    const checked = (event.target as HTMLInputElement).checked
+    this.confirmations = {
+      ...this.confirmations,
+      [key]: { ...this.confirmations[key], [check.id]: checked ? check.evidence : undefined }
+    }
+  }
+
+  approvalFor (key: string): PrePrintApproval | null {
+    const review = this.reviews[key]
+    const plate = review?.checks.find(check => check.id === 'plate')
+    if (!this.current || !review || !this.plateClear || !plate) return null
+    const confirmations = { ...this.confirmations[key], plate: plate.evidence }
+    if (firstUnchecked(review.checks, confirmations)) return null
+    return { target: key, checksum: this.current.checksum, route: review.route, confirmations, spoolId: review.spoolId }
+  }
+
+  @Watch('selectedKeys')
+  onSelectedPrinters () {
+    if (this.stage === 'pick') void this.checkSelectedPrinters()
+  }
+
+  async checkSelectedPrinters () {
+    this.reviewAbort?.abort()
+    this.reviews = {}
+    this.reviewErrors = {}
+    this.confirmations = {}
+    this.checkingPrinters = false
+    if (!this.request || !this.sendDeps || this.intent !== 'print' || !this.reviewedPrinters.length) return
+    const controller = new AbortController()
+    const deps = this.sendDeps
+    const job = this.currentJob()
+    this.reviewAbort = controller
+    this.checkingPrinters = true
+    for (const tile of this.reviewedPrinters) {
+      if (controller.signal.aborted) return
+      try {
+        const review = await reviewPrePrint(tile.entry, job, deps, controller.signal)
+        if (!controller.signal.aborted) this.reviews = { ...this.reviews, [tile.key]: review }
+      } catch {
+        if (!controller.signal.aborted) {
+          this.reviewErrors = { ...this.reviewErrors, [tile.key]: 'Could not read this printer. Reconnect and refresh checks.' }
+        }
+      }
+    }
+    if (!controller.signal.aborted) {
+      this.reviewAbort = null
+      this.checkingPrinters = false
+    }
   }
 
   get primaryButtonLabel (): string {
@@ -554,6 +660,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     this.intent = next
     this.plateClear = false
     this.pruneSelection()
+    void this.checkSelectedPrinters()
   }
 
   onIntentKeydown (event: KeyboardEvent, index: number) {
@@ -628,6 +735,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.intent = request.intent
       this.selectedKeys = []
       this.plateClear = false
+      this.reviews = {}
+      this.approvals = {}
       this.rows = []
       this.hiddenWhileFinishing = false
       this.answered = false
@@ -641,6 +750,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   }
 
   abortActiveSends () {
+    this.reviewAbort?.abort()
+    this.reviewAbort = null
     this.sendAbort?.abort()
     this.sendAbort = null
     for (const c of this.retryControllers) c.abort()
@@ -739,6 +850,14 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     }
     if (!picked.length) return
 
+    this.approvals = {}
+    const targets: SendTarget[] = picked.map(tile => {
+      const prePrint = this.intent === 'print' ? this.approvalFor(tile.key) ?? undefined : undefined
+      if (prePrint) this.approvals[tile.key] = prePrint
+      return { key: tile.key, name: tile.name, entry: tile.entry, prePrint }
+    })
+    if (this.intent === 'print' && targets.some(target => !target.prePrint)) return
+
     const session = this.sessionId
     this.stage = 'sending'
     this.rows = picked.map(tile => ({
@@ -755,11 +874,6 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.$emit('progress', { key: row.key, name: row.name, phase: 'waiting', sent: null, total: null })
     }
 
-    const targets: SendTarget[] = picked.map(tile => ({
-      key: tile.key,
-      name: tile.name,
-      entry: tile.entry
-    }))
     const job = this.currentJob()
     const abort = new AbortController()
     this.sendAbort = abort
@@ -791,7 +905,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   }
 
   async retryRow (row: SendRow) {
-    if (this.stage !== 'results' || !this.current || !this.sendDeps || row.retrying) return
+    if (this.stage !== 'results' || !this.current || !this.sendDeps || row.retrying || !this.canRetry(row)) return
     const session = this.sessionId
     const prevRoute = row.result?.route
     const freshEntry = this.freshEntryFor(row)
@@ -813,7 +927,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.bleRetryTail = prevBleTail.then(() => currentBle, () => currentBle)
     }
 
-    const target: SendTarget = { key: row.key, name: row.name, entry: freshEntry }
+    const target: SendTarget = { key: row.key, name: row.name, entry: freshEntry, prePrint: this.approvals[row.key] }
     try {
       if (needsBleSerial) {
         await this.waitForBleTurn(prevBleTail, controller.signal)
@@ -922,7 +1036,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   }
 
   canRetry (row: SendRow): boolean {
-    return row.phase === 'done' && (row.result?.outcome === 'failed' || row.result?.outcome === 'skipped')
+    return row.phase === 'done' && !this.isUnconfirmed(row) && (row.result?.outcome === 'failed' || row.result?.outcome === 'skipped')
   }
 
   rowIconClass (row: SendRow): string {
@@ -1118,5 +1232,21 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
 
   .print-many--phone .pm__grid-wrap {
     max-height: 46vh;
+  }
+  .pm__checks {
+    display: grid;
+    gap: var(--m3d-space-2);
+    padding: var(--m3d-space-3);
+    border-radius: var(--m3d-radius-sm);
+    background: var(--m3d-fill-2);
+
+    li {
+      margin-block: var(--m3d-space-2);
+    }
+
+    li > span {
+      display: block;
+      color: var(--m3d-text-muted);
+    }
   }
 </style>
