@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest'
-import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, MUON_APP_URL, SUITE_PRODUCTS } from '../products'
+import { ANDROID_STORE_URL, appLinkFor, LIBRARY_URL, MUON_APP_URL, STORE_URL, suiteProducts } from '../products'
 
 describe('suite products', () => {
-  it('four products in order', () => {
-    expect(SUITE_PRODUCTS.map(product => product.id)).toEqual(['control', 'slicer', 'library', 'app'])
+  it('public products in order', () => {
+    expect(suiteProducts(null, '').map(product => product.id)).toEqual(['control', 'slicer', 'design', 'library', 'app'])
+  })
+
+  it('hides Store until a storefront is configured', () => {
+    expect(STORE_URL).toBe('')
+    expect(suiteProducts('admin', '').some(p => p.id === 'store')).toBe(false)
+    const url = 'https://store.example.test'
+    expect(suiteProducts(null, '', url).find(p => p.id === 'store')).toMatchObject({ name: 'Store', kind: 'external', href: url })
   })
 
   it('library is external', () => {
     expect(LIBRARY_URL).toBe('https://library.muon3d.com')
-    expect(SUITE_PRODUCTS.find(product => product.id === 'library')).toMatchObject({
+    expect(suiteProducts(null, '').find(product => product.id === 'library')).toMatchObject({
       kind: 'external',
       href: LIBRARY_URL
     })

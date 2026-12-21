@@ -1,5 +1,5 @@
 /**
- * Whether this account is Muon staff, for the account menu's "Muon3D staff" group (KAN-5207, ADR Decision 7).
+ * Whether this account is Muon staff, for the product selector (KAN-5207, ADR Decision 7).
  * The console says so on `GET /v1/me` (`staff_role`: "admin", "moderator" or null).
  * This is the ONE place that reads it, and the menu stays on `/v1/me` permanently. `muon_admin` gates Fleet on the
  * server side. It fails closed: only exactly "admin" and "moderator" count; a missing, unknown (including the old
