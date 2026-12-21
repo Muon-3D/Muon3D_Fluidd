@@ -3,6 +3,7 @@ import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { cloudState } from '@/services/muon-cloud/state'
 import { activationState } from '@/services/muon-cloud/activate'
 import { discoveryState } from '@/services/muon-cloud/discovery'
+import { presenceState } from '@/services/muon-cloud/local-presence'
 import { bluetoothCarrying, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { loadedRecord } from '@/services/muon-cloud/status'
 import { foreignEntries, type Directory, type DirectoryEntry } from '@/services/muon-cloud/directory'
@@ -114,7 +115,8 @@ export default class PrintersPageMixin extends Mixins(PrinterEntriesMixin) {
       routeHold,
       connecting: connectingWatch,
       lastContact: discoveryState.lastContact,
-      unread: discoveryState.unread
+      unread: discoveryState.unread,
+      online: presenceState.online
     })
     // One timer for the soonest tile to run out, not one per tile.
     const due = connectingWatch.nextDue(Date.now())
