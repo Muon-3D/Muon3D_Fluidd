@@ -278,11 +278,13 @@ describe('home card Offline and On this network (KAN-12454)', () => {
     const card = model(cloudCard('ready'), false)
     expect(card.offline).toBe(true)
     expect(card.facts.onThisNetwork).toBe(false)
+    expect(card.connectionFacts.onThisNetwork).toBe(false)
   })
 
   it('is neither once the network is back', () => {
     const card = model(cloudCard('ready'), true)
     expect(card.offline).toBe(false)
+    expect(card.facts.onThisNetwork).toBe(false)
   })
 
   it('stays on this network, not Offline, while its own LAN probe answers with the browser offline', () => {
@@ -299,5 +301,6 @@ describe('home card Offline and On this network (KAN-12454)', () => {
     const card = model(cloudCard('offline', { lan: { host: '192.168.1.9' }, host: '192.168.1.9' }), true)
     expect(card.offline).toBe(true)
     expect(card.facts.onThisNetwork).toBe(false)
+    expect(card.connectionFacts.onThisNetwork).toBe(false)
   })
 })

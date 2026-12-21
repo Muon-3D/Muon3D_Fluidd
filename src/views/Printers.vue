@@ -432,7 +432,7 @@
 import { visibleInterval } from '@/util/visible-interval'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrintersPageMixin from '@/mixins/printers-page'
-import { presenceState } from '@/services/muon-cloud/local-presence'
+import { networkState } from '@/services/connection/network'
 import { watchPresence } from '@/services/muon-cloud/presence-watch'
 import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
@@ -720,9 +720,9 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return this.skeletonDelayPassed && !this.directoryReady
   }
 
-  /** The browser's own word for having a network, kept by `watchPresence`. */
+  /** The browser's own word for having a network, kept by connection/network.ts. */
   get online () {
-    return presenceState.online
+    return networkState.online
   }
 
   get missingCloudListAccount () {

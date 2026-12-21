@@ -124,7 +124,7 @@ export interface DirectorySources {
    * was, not where it is, so it lapses (`freshNearby`). Omitted: its age is not known and it is used as given.
    */
   cloudNearbyAt?: number;
-  /** The clock `cloudNearbyAt` is judged by (`presenceState.now`): it moves, so a reading can lapse on screen. */
+  /** The clock `cloudNearbyAt` is judged by (`presenceClock()`): it moves, so a reading can lapse on screen. */
   presenceNow?: number;
   nearby: NearbyPrinter[];
   activeCloudId: string | null;

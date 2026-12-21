@@ -8,7 +8,7 @@ import { shownPrinterName } from '@/util/printer-name'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { hasReachableRoute } from '@/services/muon-cloud/directory'
-import { presenceState } from '@/services/muon-cloud/local-presence'
+import { presenceClock } from '@/services/muon-cloud/local-presence'
 import { nearbyState } from '@/services/muon-ble/nearby'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 
@@ -94,7 +94,7 @@ export default class PrinterStatusMixin extends Mixins(StateMixin) {
       found: discoveryState.found,
       cloudNearby: discoveryState.cloud,
       cloudNearbyAt: discoveryState.cloudAt,
-      presenceNow: presenceState.now,
+      presenceNow: presenceClock(),
       nearby: nearbyState.printers,
       viaBluetooth: bluetoothCarrying,
       now: nearbyState.now

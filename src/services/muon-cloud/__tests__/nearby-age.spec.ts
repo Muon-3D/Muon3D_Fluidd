@@ -33,12 +33,12 @@ describe('the age of the same-network list', () => {
     expect(d.discoveryState.cloudAt).toBe(0)
   })
 
-  it('invalidating keeps the printers but lets none of them count as live', async () => {
+  it('invalidating empties the list, which described the old network', async () => {
     const d = await load(vi.fn().mockResolvedValue({ printers: [row('a')] }))
     await d.refreshCloudNearby()
     d.invalidateCloudNearby()
     expect(d.discoveryState.cloudAt).toBe(0)
-    expect(d.discoveryState.cloud).toHaveLength(1)
+    expect(d.discoveryState.cloud).toEqual([])
   })
 
   it('drops an answer that was on its way when the network changed', async () => {

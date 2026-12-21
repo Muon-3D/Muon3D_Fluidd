@@ -5,7 +5,7 @@
  * session is open (`active === 'local'`), a secure name this browser reached lately (`knownReachable`), or the
  * service's same-network list, read lately. The last is the one that goes stale (it is read, not asked of the
  * printer), so it lapses after {@link CLOUD_NEARBY_TTL_MS} and is read again every {@link CLOUD_NEARBY_REFRESH_MS}
- * (`presence-watch.ts`), and on a network change.
+ * (`presence-watch.ts`), and emptied when the network changes.
  */
 import Vue from 'vue'
 import { knownReachable, secureNameOf } from '@/services/secure-origin/hosted'
@@ -13,23 +13,30 @@ import { knownReachable, secureNameOf } from '@/services/secure-origin/hosted'
 /** How often the service's same-network list is read again while someone is looking at the page, ms. */
 export const CLOUD_NEARBY_REFRESH_MS = 30_000
 
-/** How long one reading of that list counts, ms: three refreshes, so one slow or lost read does not flicker. */
+/** How long one reading of that list counts, ms: three refreshes, so one late refresh does not drop it. */
 export const CLOUD_NEARBY_TTL_MS = 3 * CLOUD_NEARBY_REFRESH_MS
 
 /**
- * What the browser and the clock say, kept reactive so a card changes when the network does, not at the next refresh.
- * Moved by `watchPresence` while a page that shows printers is open.
+ * The clock the same-network list is judged by, reactive so a card changes when the list lapses, not at the next
+ * refresh. Moved by `watchPresence` while a page that shows printers is open. Whether the browser has a network at
+ * all is `networkState.online` (connection/network.ts).
  */
 export const presenceState = Vue.observable({
-  /** `navigator.onLine`: the browser's own word for "has a network". It says nothing about the internet behind it. */
-  online: typeof navigator === 'undefined' ? true : navigator.onLine,
   /** The time the same-network list is judged against: it moves, so the list can lapse on screen. */
   now: Date.now()
 })
 
+/**
+ * The time to judge the list by: the clock below, which is what makes a computed value look again, but never earlier
+ * than the real time, so a clock nobody is moving (no page watching) cannot hold a list fresh for ever.
+ */
+export function presenceClock (): number {
+  return Math.max(presenceState.now, Date.now())
+}
+
 interface NearbyAge<T> {
   cloudNearby: T[];
-  /** When `cloudNearby` was last read from the service, ms. Omitted: its age is not known, and it is used as given. */
+  /** When `cloudNearby` was last read from the service, ms. Omitted or 0: nothing says how old it is, and it is used as given. */
   cloudNearbyAt?: number;
   /** The clock to judge its age by; `now`, else the real time, when omitted. */
   presenceNow?: number;
@@ -38,7 +45,7 @@ interface NearbyAge<T> {
 
 /** The service's same-network list while it is recent, else none: an old list says where a printer was. */
 export function freshNearby<T> (src: NearbyAge<T>): T[] {
-  if (src.cloudNearbyAt === undefined) return src.cloudNearby
+  if (!src.cloudNearbyAt) return src.cloudNearby
   const now = src.presenceNow ?? src.now ?? Date.now()
   return now - src.cloudNearbyAt < CLOUD_NEARBY_TTL_MS ? src.cloudNearby : []
 }

@@ -216,7 +216,11 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
   // That name is only evidence while a probe or the service's recent list says this browser is beside the printer.
   if (!connectionFacts.onThisNetwork && localRouteOf(entry).kind === 'secure' && (!!entry.beside || hasLiveLocalEvidence(entry))) connectionFacts.onThisNetwork = true
   const live = liveRouteOf(entry)
-  if (offline) Object.assign(facts, { active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false })
+  if (offline) {
+    Object.assign(facts, { active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false })
+    // The menu reads these too: an Offline card does not offer its network route as there.
+    connectionFacts.onThisNetwork = false
+  }
   const menuContext: HomeCardMenuContext = {
     kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
     state: offline || noAccess

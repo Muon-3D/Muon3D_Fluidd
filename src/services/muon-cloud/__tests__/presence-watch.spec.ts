@@ -1,7 +1,7 @@
 /** KAN-12455: presence is read again when the network changes, and every listener goes when the last page leaves. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CLOUD_NEARBY_REFRESH_MS, presenceState } from '../local-presence'
-import { PRESENCE_CLOCK_MS, watchPresence } from '../presence-watch'
+import { LINK_READ_GAP_MS, PRESENCE_CLOCK_MS, watchPresence } from '../presence-watch'
 
 const discovery = vi.hoisted(() => ({
   invalidateCloudNearby: vi.fn(),
@@ -57,25 +57,43 @@ describe('watchPresence', () => {
     setOnLine(true)
     expect(calls()).toEqual({ invalidate: 1, nearby: 1, known: 1 })
     expect(hosted.forgetSecureReach).toHaveBeenCalledTimes(1)
-    expect(presenceState.online).toBe(true)
     stop()
   })
 
   it('forgets at once, and asks nothing, when the network goes', () => {
     const stop = watchPresence()
     setOnLine(false)
-    expect(presenceState.online).toBe(false)
     expect(calls()).toEqual({ invalidate: 1, nearby: 0, known: 0 })
     setOnLine(true)
-    expect(presenceState.online).toBe(true)
     expect(calls().nearby).toBe(1)
     stop()
   })
 
-  it('treats a change of connection (a different Wi-Fi) as a change of network', () => {
+  it('reads again, and forgets nothing, when the connection changes (its speed moves as often as its network)', () => {
     const stop = watchPresence()
     link.dispatchEvent(new Event('change'))
-    expect(calls()).toEqual({ invalidate: 1, nearby: 1, known: 1 })
+    expect(calls()).toEqual({ invalidate: 0, nearby: 1, known: 1 })
+    expect(hosted.forgetSecureReach).not.toHaveBeenCalled()
+    stop()
+  })
+
+  it('reads once for a burst of connection changes, and not at all while hidden', () => {
+    const stop = watchPresence()
+    link.dispatchEvent(new Event('change'))
+    link.dispatchEvent(new Event('change'))
+    expect(calls().nearby).toBe(1)
+    vi.advanceTimersByTime(LINK_READ_GAP_MS)
+    setVisible('hidden')
+    link.dispatchEvent(new Event('change'))
+    expect(calls().nearby).toBe(1)
+    stop()
+  })
+
+  it('asks nothing for a connection change while the browser has no network', () => {
+    const stop = watchPresence()
+    onLine = false
+    link.dispatchEvent(new Event('change'))
+    expect(calls()).toEqual({ invalidate: 0, nearby: 0, known: 0 })
     stop()
   })
 
@@ -89,7 +107,7 @@ describe('watchPresence', () => {
     stop()
   })
 
-  it('reads the list every refresh while visible, skips it hidden, and keeps the clock that lapses it moving', () => {
+  it('reads every refresh while shown, skips it hidden, and keeps the clock that lapses the list moving', () => {
     const stop = watchPresence()
     const before = presenceState.now
     vi.advanceTimersByTime(PRESENCE_CLOCK_MS)

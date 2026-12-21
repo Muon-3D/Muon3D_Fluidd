@@ -157,7 +157,7 @@ export const discoveryState = Vue.observable({
   found: [] as LanPrinter[],
   /** From the service, which works on an HTTPS page too. */
   cloud: [] as CloudNearbyPrinter[],
-  /** When `cloud` was last read from the service, ms; 0 when it holds nothing read. It lapses (local-presence.ts). */
+  /** When `cloud` was last read from the service, ms; 0 when nothing was read or it was emptied. It lapses (local-presence.ts). */
   cloudAt: 0,
   cloudChecked: false,
   finishedAt: 0,
@@ -1166,10 +1166,11 @@ export function lanLinkAvailability (link: LanLinkStatus): { canShow: boolean, n
 }
 
 /**
- * The service's same-network list no longer counts as live (the network changed, or the browser lost it) until it is
- * read again. The list itself stays for what opens a printer; what shows "On this network" reads it through its age.
+ * The network changed, or the browser lost it: the service's same-network list described the old one. It is emptied
+ * until it is read again, and a read still on its way from the old network is dropped.
  */
 export function invalidateCloudNearby () {
   nearbyEpoch++
+  discoveryState.cloud = []
   discoveryState.cloudAt = 0
 }

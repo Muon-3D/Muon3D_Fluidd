@@ -9,7 +9,7 @@ import type { CloudPrinter } from '../api'
 import type { CloudNearbyPrinter, LanPrinter } from '../discovery'
 import { buildStatusStrip, stripCandidateTiles } from '@/services/printers-page/grid'
 import { printersPage, type PageSources } from '@/services/printers-page/model'
-import { CLOUD_NEARBY_REFRESH_MS, CLOUD_NEARBY_TTL_MS, freshNearby, hasLiveLocalEvidence, offlineForBrowser } from '../local-presence'
+import { CLOUD_NEARBY_REFRESH_MS, CLOUD_NEARBY_TTL_MS, freshNearby, hasLiveLocalEvidence, offlineForBrowser, presenceClock, presenceState } from '../local-presence'
 
 vi.mock('@/store', () => ({ default: { state: { config: {} } } }))
 const secure = vi.hoisted(() => ({ reached: new Set<string>() }))
@@ -55,8 +55,14 @@ describe('the age of the service list', () => {
     expect(freshNearby({ cloudNearby: [beside], cloudNearbyAt: NOW - CLOUD_NEARBY_TTL_MS, now: NOW })).toEqual([])
   })
 
-  it('drops an invalidated list (read at 0)', () => {
-    expect(freshNearby({ cloudNearby: [beside], cloudNearbyAt: 0, presenceNow: NOW })).toEqual([])
+  it('uses a list that was never stamped as given: invalidation empties the list instead', () => {
+    expect(freshNearby({ cloudNearby: [beside], cloudNearbyAt: 0, presenceNow: NOW })).toEqual([beside])
+  })
+
+  it('judges by the real time when nothing moved the clock', () => {
+    presenceState.now = Date.now() - 2 * CLOUD_NEARBY_TTL_MS
+    const readAt = Date.now() - CLOUD_NEARBY_TTL_MS
+    expect(freshNearby({ cloudNearby: [beside], cloudNearbyAt: readAt, presenceNow: presenceClock() })).toEqual([])
   })
 })
 
@@ -96,8 +102,8 @@ describe('On this network, from the service list (KAN-12455)', () => {
     expect(only(p).entry.beside).toBeUndefined()
   })
 
-  it('clears it on a network switch, which invalidates the list', () => {
-    expect(only(page({ cloudNearby: [beside], cloudNearbyAt: 0 })).state).not.toBe('here')
+  it('clears it on a network switch, which empties the list until it is read again', () => {
+    expect(only(page({ cloudNearby: [] })).state).not.toBe('here')
   })
 
   it('comes back when the list is read again', () => {
@@ -152,7 +158,7 @@ describe('Offline and On this network never both (KAN-12454)', () => {
 
   it('keeps a printer with an open local session out of Offline', () => {
     const saved = { name: 'Maple', apiUrl: 'http://192.168.1.9', socketUrl: 'ws://192.168.1.9/websocket', endpointId: ID, active: true }
-    const directory = printerDirectory(sources({ saved: [saved] as never, found: [lan], local: { apiUrl: 'http://192.168.1.9', endpointId: ID, health: 'online', detail: 'Ready' } }))
+    const directory = printerDirectory(sources({ saved: [saved] as never, local: { apiUrl: 'http://192.168.1.9', endpointId: ID, health: 'online', detail: 'Ready' } }))
     const p = printersPage({ directory, groups: [], status: {}, activeJob: null, signedIn: true, now: NOW, online: false } as PageSources)
     expect(only(p).state).not.toBe('offline')
   })

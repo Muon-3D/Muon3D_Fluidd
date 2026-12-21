@@ -34,7 +34,7 @@ import {
   type LocalLive,
   type PrinterHealth
 } from '@/services/muon-cloud/directory'
-import { freshNearby, presenceState } from '@/services/muon-cloud/local-presence'
+import { freshNearby, presenceClock } from '@/services/muon-cloud/local-presence'
 import { activeSlug, cancelNearbyRetry, noteOpenStarted, slugForInstance } from '@/services/printer-pages'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { scopedPath } from '@/router/printerPagePaths'
@@ -68,7 +68,7 @@ class RunTimeout extends Error {}
 /** The service's nearby entry for a printer id. The directory matches ids without case, so does this. */
 function nearbyOf (id: string) {
   const want = id.toLowerCase()
-  const list = freshNearby({ cloudNearby: discoveryState.cloud, cloudNearbyAt: discoveryState.cloudAt, presenceNow: presenceState.now })
+  const list = freshNearby({ cloudNearby: discoveryState.cloud, cloudNearbyAt: discoveryState.cloudAt, presenceNow: presenceClock() })
   return list.find(c => c.printerId.toLowerCase() === want)
 }
 
@@ -421,7 +421,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       found: discoveryState.found,
       cloudNearby: discoveryState.cloud,
       cloudNearbyAt: discoveryState.cloudAt,
-      presenceNow: presenceState.now,
+      presenceNow: presenceClock(),
       nearby: nearbyState.printers,
       now: nearbyState.now,
       activeCloudId: cloudState.activePrinterId,
