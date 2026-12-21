@@ -827,7 +827,6 @@ export default class PrinterTileGrid extends Vue {
     font: inherit;
     font-size: 20px;
     font-weight: 700;
-    overflow-wrap: anywhere;
   }
 
   .drop-hint {

@@ -33,6 +33,10 @@ describe('printer group rows', () => {
     expect(layout([1, 2, 1])).toEqual([[{ id: '0', width: 0.25 }, { id: '1', width: 0.5 }, { id: '2', width: 0.25 }]])
   })
 
+  it('preserves whole card columns in a mixed row with spare space', () => {
+    expect(layout([2, 1, 1], 5)).toEqual([[{ id: '0', width: 0.4 }, { id: '1', width: 0.2 }, { id: '2', width: 0.4 }]])
+  })
+
   it('keeps an oversized group together on its own row', () => {
     expect(layout([2, 8, 2])).toEqual([
       [{ id: '0', width: 0.5 }, { id: '2', width: 0.5 }],

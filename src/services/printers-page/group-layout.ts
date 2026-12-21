@@ -24,6 +24,11 @@ export function layoutGroups (groups: readonly GroupSize[], columns: number): Gr
     row.groups.push({ id, count: slots })
     row.used += slots
   }
-  // Expand the sections to use the row. The card grid itself stays left aligned.
-  return rows.map(row => row.groups.map(({ id, count }) => ({ id, width: count / row.used })))
+  // Keep card columns aligned across mixed rows. Spare columns belong to
+  // the last section, except for a pair of singletons which split evenly.
+  return rows.map(({ groups, used }) => groups.map(({ id, count }, index) => {
+    if (groups.length === 2 && used === 2) return { id, width: 0.5 }
+    const spare = index === groups.length - 1 ? capacity - used : 0
+    return { id, width: (count + spare) / capacity }
+  }))
 }
