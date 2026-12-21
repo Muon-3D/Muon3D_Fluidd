@@ -34,3 +34,23 @@ export function policyRefusal (error: unknown): boolean {
     typeof data === 'string' ? data : typeof data?.error === 'string' ? data.error : (data?.error as { message?: unknown } | undefined)?.message]
     .some(routePolicyText)
 }
+
+/**
+ * KAN-12380: the printer answered and said no to this person, as opposed to not answering. A 403, or muon-link's
+ * policy words, on the way in. A 401 is not this: it is a missing or stale sign-in, which signing in again fixes.
+ */
+export function permissionRefused (error: unknown): boolean {
+  const e = error as { status?: number, code?: number, message?: string, response?: { status?: number } } | null
+  if (!e) return false
+  const status = e.response?.status ?? e.status ?? e.code
+  if (status === 401) return false
+  return status === 403 || policyRefusal(error) || routePolicyText(e.message ?? String(error))
+}
+
+/** What Control says when a printer it reached refused this person (KAN-12380): not "can't reach". */
+export function noPermissionProblem (name: string): { line: string, detail: string } {
+  return {
+    line: `You don't have permission to use ${name}.`,
+    detail: 'It answered, but its owner hasn\'t let you in. Ask them to share it with you, or to open it to anyone.'
+  }
+}
