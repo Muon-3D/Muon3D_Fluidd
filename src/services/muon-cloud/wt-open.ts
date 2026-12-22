@@ -4,7 +4,7 @@ import { clearRelayChoice } from '@/services/secure-origin/hosted'
 import { leaveBluetoothRoute } from '@/services/muon-ble/link'
 import { activateWebTransportPrinter } from './activate'
 import { directAddressState, rememberByAddress } from './direct-address-state'
-import { asWebTransportTarget, dialLanPrinter, lanJustFailed, notePlainAsked, plainChosen, realWtDeps, wtTargetById, type WtDeps, type WtTarget } from './wt-route'
+import { asWebTransportTarget, dialLanPrinter, forgetPlain, lanJustFailed, notePlainAsked, plainChosen, realWtDeps, wtTargetById, type WtDeps, type WtTarget } from './wt-route'
 
 /** The printer's current target from the nearby list, read afresh; null when the entry no longer has one. */
 async function freshTarget (printerId: string, deps: WtDeps): Promise<WtTarget | null> {
@@ -76,6 +76,7 @@ export async function openOverWebTransport (
     // Encrypted: the by-address notice and its memory do not apply.
     directAddressState.host = null
     rememberByAddress(o.printerId, null)
+    forgetPlain(o.printerId)
   }
   return ok
 }

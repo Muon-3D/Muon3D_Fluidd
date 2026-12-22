@@ -97,6 +97,16 @@ export function allowPlain (printerId: string) {
     localStorage.setItem(CHOSEN_KEY, JSON.stringify([...new Set([...chosen(), id])]))
   } catch { /* no storage: this tab remembers */ }
 }
+/** After a secure open the choice is over, as the remembered address is (`rememberByAddress(id, null)`). */
+export function forgetPlain (printerId: string | null | undefined) {
+  const id = printerId?.toLowerCase()
+  if (!id) return
+  chosenNow.delete(id)
+  asked.delete(id)
+  try {
+    localStorage.setItem(CHOSEN_KEY, JSON.stringify(chosen().filter(c => c !== id)))
+  } catch { /* nothing kept, nothing to forget */ }
+}
 export const plainChosen = (printerId: string): boolean => chosenNow.has(printerId.toLowerCase()) || chosen().includes(printerId.toLowerCase())
 
 /** For tests: forgets what this tab learned. */

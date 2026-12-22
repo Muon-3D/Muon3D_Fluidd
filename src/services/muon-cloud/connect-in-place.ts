@@ -20,7 +20,7 @@ import { deviceOffline } from '@/services/connection/network'
 import { stopState } from '@/services/control/emergency-stop'
 import { isManagedApiUrl, isWebTransportApiUrl } from './origin'
 import { actionsInFlight } from '@/services/http-actions'
-import { lanUntried, wtTargetById, type WtTarget } from './wt-route'
+import { forgetPlain, lanUntried, wtTargetById, type WtTarget } from './wt-route'
 import { dialForOpen, openOverWebTransport } from './wt-open'
 import { localSession } from './local-session'
 import type { InstanceConfig } from '@/store/config/types'
@@ -470,6 +470,7 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   }
   // The secure name works again: a reload goes to it, not to the address used while it did not.
   rememberByAddress(o.printerId ?? o.endpointId, null)
+  forgetPlain(o.printerId ?? o.endpointId)
   if (!o.temporary) moveSavedTo(instance, o.endpointId ?? o.printerId)
   return { ok: true }
 }
