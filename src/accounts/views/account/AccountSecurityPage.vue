@@ -106,6 +106,42 @@
           </span>
           <span>{{ canPasskeys ? 'Add a passkey' : "This browser can't make passkeys" }}</span>
         </button>
+
+        <div
+          v-if="passkeyJustAdded"
+          class="pk-added"
+          role="status"
+          data-tid="passkey-added"
+        >
+          <p class="pk-added__title">
+            Passkey added
+          </p>
+          <p
+            v-if="othersSignedOut"
+            class="pk-added__note"
+            data-tid="others-signed-out"
+          >
+            Other devices are signed out.
+          </p>
+          <button
+            v-else
+            type="button"
+            class="pk-added__link"
+            data-tid="sign-out-others"
+            :disabled="signingOutOthers"
+            @click="othersConfirmOpen = true"
+          >
+            Sign out other devices
+          </button>
+          <p
+            v-if="othersError"
+            class="pk-added__err"
+            role="alert"
+            data-tid="others-error"
+          >
+            {{ othersError }}
+          </p>
+        </div>
       </div>
 
       <!-- Right column: Methods + Signed in with (span 6) -->
@@ -271,6 +307,37 @@
           @click="saveRename"
         >
           Save
+        </AButton>
+      </template>
+    </ADialog>
+
+    <!-- Sign out other devices (after adding a passkey) -->
+    <ADialog
+      :open="othersConfirmOpen"
+      danger
+      eyebrow="Sign out"
+      title="Sign out every other device?"
+      @close="othersConfirmOpen = false"
+    >
+      <p class="dlg-copy">
+        Sign out every other device? This device stays signed in.
+      </p>
+      <template #actions>
+        <AButton
+          data-dialog-cancel
+          @click="othersConfirmOpen = false"
+        >
+          Cancel
+        </AButton>
+        <AButton
+          variant="danger"
+          write
+          :loading="signingOutOthers"
+          :disabled="signingOutOthers"
+          data-tid="confirm-sign-out-others"
+          @click="signOutOthers"
+        >
+          Sign out
         </AButton>
       </template>
     </ADialog>
@@ -522,6 +589,11 @@ export default defineComponent({
     const loadError = ref(false)
     const canPasskeys = passkeysSupported()
     const addingPasskey = ref(false)
+    const passkeyJustAdded = ref(false)
+    const othersConfirmOpen = ref(false)
+    const signingOutOthers = ref(false)
+    const othersSignedOut = ref(false)
+    const othersError = ref('')
 
     const renameTarget = ref<AccountPasskey | null>(null)
     const renameDraft = ref('')
@@ -611,6 +683,9 @@ export default defineComponent({
         const opts = await accountsApi.passkeyCreateOptions()
         const cred = await createPasskey(opts.options.publicKey)
         await page.withReauth(reauth => accountsApi.passkeyCreate(opts.ceremony_id, cred, deviceLabel(), reauth), 'Confirm it’s you to add a passkey.')
+        passkeyJustAdded.value = true
+        othersSignedOut.value = false
+        othersError.value = ''
         showToast({ kind: 'success', text: 'Passkey added.' })
         await Promise.all([load(), page.refreshMe()])
       } catch (err) {
@@ -618,6 +693,26 @@ export default defineComponent({
         showToast({ kind: 'error', text: err instanceof ApiProblem ? (err.title || err.detail) : "Couldn't add passkey." })
       } finally {
         addingPasskey.value = false
+      }
+    }
+
+    async function signOutOthers () {
+      if (signingOutOthers.value) return
+      signingOutOthers.value = true
+      othersError.value = ''
+      try {
+        await accountsApi.endOtherSessions()
+        othersConfirmOpen.value = false
+        othersSignedOut.value = true
+        showToast({ kind: 'success', text: 'Other devices are signed out.' })
+      } catch (err) {
+        if (isUnauthorized(err) && redirectToSignIn()) return
+        othersConfirmOpen.value = false
+        othersError.value = err instanceof ApiProblem
+          ? (err.title || err.detail || "Couldn't sign out other devices.")
+          : "Couldn't sign out other devices."
+      } finally {
+        signingOutOthers.value = false
       }
     }
 
@@ -836,6 +931,12 @@ export default defineComponent({
       loadError,
       canPasskeys,
       addingPasskey,
+      passkeyJustAdded,
+      othersConfirmOpen,
+      signingOutOthers,
+      othersSignedOut,
+      othersError,
+      signOutOthers,
       ways,
       hasPassword,
       twoStepOn,
@@ -1133,6 +1234,43 @@ export default defineComponent({
 .prov-sub {
   color: var(--m3d-text-muted);
   font-size: 13px;
+}
+
+.pk-added {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--m3d-radius-md);
+  background: var(--m3d-surface-2);
+}
+
+.pk-added__title {
+  margin: 0;
+  font-weight: 600;
+}
+
+.pk-added__note,
+.pk-added__err {
+  margin: 4px 0 0;
+}
+
+.pk-added__err {
+  color: var(--m3d-danger, inherit);
+}
+
+.pk-added__link {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pk-added__link:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .dlg-copy {
