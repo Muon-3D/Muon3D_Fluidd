@@ -13,7 +13,6 @@
  * Only a name under our own zone is dialled (`printerName`), and a redirect is an error, so a reply can never send
  * the page off the zone.
  */
-import store from '@/store'
 import { noPermissionProblem, permissionRefused } from '@/services/managed-transport/refusal'
 import type { InstanceConfig } from '@/store/config/types'
 import { printerName } from '@/services/secure-origin'
@@ -23,7 +22,8 @@ import { activateCloudPrinter, activateLocalPrinter, activationState } from './a
 import { chooseRouteMode } from './route-choice'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
 import { discoveryState, lanFetch, localNetworkPermission } from './discovery'
-import { mdnsHostFromName, openableAddr, savedIsBeside } from './local-route'
+import { mdnsHostFromName, openableAddr } from './local-route'
+import { moveSavedTo } from './saved-address'
 import { connectByAddress, directCandidates, LNA_PREPROMPT } from './direct-address'
 import { rememberByAddress } from './direct-address-state'
 import { slugForMdnsHost } from '@/services/printer-pages/slug'
@@ -184,26 +184,6 @@ export async function connectInPlace (o: { name: string, label: string, temporar
   return { ok: true }
 }
 
-/**
- * The printer answered at its secure name: a saved entry for the same printer (matched by EndpointId only) that holds
- * an older http address moves to the working one, so the stale address does not come back (KAN-9478).
- */
-export function moveSavedTo (instance: InstanceConfig, id: string | null | undefined): void {
-  if (!id) return
-  const want = id.toLowerCase()
-  const beside = discoveryState.cloud.find(c => c.printerId.toLowerCase() === want)
-  // An older entry has no EndpointId: it is this printer by an address the service lists, or its .local name.
-  const stale = (store.state.config.instances as InstanceConfig[]).filter(i =>
-    /^http:/i.test(i.apiUrl) && (i.endpointId ? i.endpointId.toLowerCase() === want : !!beside && savedIsBeside(i, beside)))
-  for (const s of stale) {
-    store.dispatch('config/relocateInstance', {
-      apiUrl: s.apiUrl,
-      sameAs: s.endpointId ?? '',
-      changes: { apiUrl: instance.apiUrl, socketUrl: instance.socketUrl, endpointId: s.endpointId ?? id }
-    })
-  }
-}
-
 export interface OpenOnNetwork {
   refusal?: ReturnType<typeof noPermissionProblem>;
   /** The printer was opened (in place, or through Muon3D): the caller goes to it. */
@@ -321,4 +301,4 @@ async function tryNetworkRoutes (o: { name: string, label: string, printerId: st
   return { opened: false, line: reason, ask: true }
 }
 
-export { MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave }
+export { moveSavedTo, MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave }
