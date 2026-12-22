@@ -1081,7 +1081,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   // STOP stays at the right edge of the screen whatever else is in the bar, and however wide it is (KAN-12783). Where the
   // row fits, this changes nothing; where it does not, STOP holds its place and the rest runs under it.
   .app-header .app-header__estop {
-    position: sticky;
+    position: absolute;
     right: 20px;
     z-index: 2;
   }
@@ -1100,6 +1100,14 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     overflow-x: clip;
   }
 
+  .app-header:has(.app-header__estop) :deep(.v-toolbar__content) {
+    padding-right: 154px;
+  }
+
+  .app-header.app-header--phone:has(.app-header__estop) :deep(.v-toolbar__content) {
+    padding-right: 92px;
+  }
+
   // Below 960 px the computer's bar has no room for the name beside every button: the switch keeps its arrow (KAN-12783).
   @media (max-width: 959px) {
     .app-header:not(.app-header--phone) {
@@ -1109,6 +1117,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
       :deep(.suite__chevron) {
         margin-left: 0;
+        opacity: .8; // without the name it is the only sign of the switch, also where nothing hovers
       }
     }
   }
