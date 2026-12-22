@@ -51,7 +51,7 @@ export interface StopWay {
 }
 
 interface StoreLike {
-  state: { config?: { apiUrl?: string, uiSettings?: { general?: { confirmOnEstop?: boolean } } }, socket?: { stalled?: boolean } };
+  state: { config?: { apiUrl?: string }, socket?: { stalled?: boolean } };
   getters?: Record<string, any>;
 }
 
@@ -331,20 +331,12 @@ export function dismissStop () {
 
 interface StopPage {
   $store: StoreLike;
-  $confirm: (message: string, options?: { title?: string, buttonTrueText?: string, buttonFalseText?: string, danger?: boolean }) => Promise<boolean>;
 }
 
 /**
- * A press of any stop button: asks first only when this person turned that on, then sends. What happens to the connection
- * while the question is open changes nothing: a yes is always sent.
+ * A press of any stop button or Ctrl+Shift+E: sent at once. No question, and no setting that could bring one back
+ * (Jack, 21 December): a value saved by an older Control is not read.
  */
-export async function emergencyStop (page: StopPage, target: StopTarget | null = openPrinter(page.$store)): Promise<StopOutcome | 'kept'> {
-  if (target && page.$store?.state.config?.uiSettings?.general?.confirmOnEstop) {
-    const sure = await page.$confirm(
-      'Everything stops at once: the print, the heaters and the motors. The printer then has to restart before it can do anything else.',
-      { title: 'Stop the printer now?', buttonTrueText: 'Stop now', buttonFalseText: 'Keep going', danger: true }
-    )
-    if (!sure) return 'kept'
-  }
+export function emergencyStop (page: StopPage, target: StopTarget | null = openPrinter(page.$store)): Promise<StopOutcome> {
   return sendStop(target)
 }

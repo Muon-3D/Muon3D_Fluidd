@@ -25,17 +25,17 @@ describe('personal settings on a printer', () => {
     const { state, commit, dispatch } = store()
     commit('setInitUiSettings', {
       theme: { color: '#80d6d1', isDark: true },
-      general: { confirmOnEstop: false },
-      personal: { jack: { theme: { color: '#ffb36b' }, general: { confirmOnEstop: true } } }
+      general: { confirmOnPowerDeviceChange: false },
+      personal: { jack: { theme: { color: '#ffb36b' }, general: { confirmOnPowerDeviceChange: true } } }
     })
     await dispatch('applyPersonal', 'jack')
     expect(state.uiSettings.theme.color).toBe('#ffb36b')
-    expect(state.uiSettings.general.confirmOnEstop).toBe(true)
+    expect(state.uiSettings.general.confirmOnPowerDeviceChange).toBe(true)
 
     await dispatch('applyPersonal', 'anonymous')
     // The theme is this browser's now (KAN-6106): the colour jack's printer copy held was handed over, and stays.
     expect(state.uiSettings.theme.color).toBe('#ffb36b')
-    expect(state.uiSettings.general.confirmOnEstop).toBe(false)
+    expect(state.uiSettings.general.confirmOnPowerDeviceChange).toBe(false)
   })
 
   it("save under the person's key, leaving the printer's alone", async () => {
@@ -50,8 +50,8 @@ describe('personal settings on a printer', () => {
   it('save for the printer before anyone is known', async () => {
     const { dispatch } = store()
     await dispatch('applyPersonal', null)
-    await dispatch('savePersonal', { path: 'general.confirmOnEstop', value: true })
-    expect(SocketActions.serverWrite).toHaveBeenCalledWith('uiSettings.general.confirmOnEstop', true)
+    await dispatch('savePersonal', { path: 'general.confirmOnPowerDeviceChange', value: true })
+    expect(SocketActions.serverWrite).toHaveBeenCalledWith('uiSettings.general.confirmOnPowerDeviceChange', true)
   })
 
   it('follow the device in Auto, and only in Auto', async () => {

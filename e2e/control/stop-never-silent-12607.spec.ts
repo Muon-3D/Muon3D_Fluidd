@@ -26,30 +26,28 @@ async function httpStop (page: Page, answer: (route: Route) => Promise<void>) {
 
 const taken = (route: Route) => route.fulfill({ json: { result: 'ok' }, headers: CORS })
 
-async function openAsking (page: Page, open: (path: string) => Promise<void>): Promise<PrinterHandle> {
+async function openStored (page: Page, open: (path: string) => Promise<void>): Promise<PrinterHandle> {
   const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
   printer.state.answers['printer.emergency_stop'] = 'ok'
   await open('/')
   await page.evaluate(async () => {
     const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+    // A value an older Control saved: the stop must not ask because of it.
     store.state.config.uiSettings.general.confirmOnEstop = true
   })
   return printer
 }
 
 const stopButton = (page: Page) => page.locator('[data-tid="estop"]:visible').first()
-const stopNow = (page: Page) => page.getByRole('button', { name: 'Stop now' })
 const notice = (page: Page) => page.getByTestId('stop-notice')
 
-test('the socket is cut with the dialog open: Stop now still stops the printer, over HTTP', async ({ page, open }) => {
-  const printer = await openAsking(page, open)
+test('the socket is cut: one press stops the printer over HTTP, with no question', async ({ page, open }) => {
+  const printer = await openStored(page, open)
   const stops = await httpStop(page, taken)
-  await stopButton(page).click()
-  await expect(stopNow(page)).toBeVisible()
   await printer.offline()
   await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
 
-  await stopNow(page).click()
+  await stopButton(page).click()
   await expect.poll(() => stops.length, { timeout: 4000 }).toBeGreaterThan(0)
   await expect(notice(page)).toContainText('Stopped')
   expect(printer.called('printer.emergency_stop')).toHaveLength(0)
@@ -58,15 +56,13 @@ test('the socket is cut with the dialog open: Stop now still stops the printer, 
 })
 
 test('nothing is reachable: Control says the stop did not reach the printer, and Try again works', async ({ page, open }) => {
-  const printer = await openAsking(page, open)
+  const printer = await openStored(page, open)
   let reachable = false
   const stops = await httpStop(page, route => reachable ? taken(route) : route.abort('connectionrefused'))
-  await stopButton(page).click()
-  await expect(stopNow(page)).toBeVisible()
   await printer.offline()
   await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
 
-  await stopNow(page).click()
+  await stopButton(page).click()
   await expect(notice(page)).toContainText('did NOT reach', { timeout: 4000 })
   await expect(notice(page)).toHaveAttribute('role', 'alert')
   await expect(notice(page)).toContainText("printer's own screen")
@@ -87,11 +83,7 @@ test('nothing is reachable: Control says the stop did not reach the printer, and
 })
 
 test('the button and the key still stop the printer while Control is reconnecting', async ({ page, open, isMobile }) => {
-  const printer = await openAsking(page, open)
-  await page.evaluate(async () => {
-    const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
-    store.state.config.uiSettings.general.confirmOnEstop = false
-  })
+  const printer = await openStored(page, open)
   const stops = await httpStop(page, taken)
   await printer.offline()
   await expect(page.getByTestId('connection-reconnecting')).toBeVisible()
@@ -106,11 +98,10 @@ test('the button and the key still stop the printer while Control is reconnectin
 })
 
 test('a socket that took the stop and went quiet is not trusted: the stop goes over HTTP too', async ({ page, open }) => {
-  const printer = await openAsking(page, open)
+  const printer = await openStored(page, open)
   const stops = await httpStop(page, taken)
   printer.state.dropOn['printer.emergency_stop'] = true
   await stopButton(page).click()
-  await stopNow(page).click()
   await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
   await expect.poll(() => stops.length).toBeGreaterThan(0)
   await expect(notice(page)).toContainText('Stopped')

@@ -218,65 +218,15 @@ describe('never late', () => {
   })
 })
 
-describe('the question', () => {
-  const page = (s = store()) => {
-    s.state.config.uiSettings.general.confirmOnEstop = true
-    let answer: (yes: boolean) => void = () => {}
-    const $confirm = vi.fn(() => new Promise<boolean>(resolve => { answer = resolve }))
-    return { $store: s, $confirm, answer: (yes: boolean) => answer(yes) }
-  }
-
-  it('the connection drops between opening the dialog and pressing Stop now: the stop still goes', async () => {
-    const p = page()
-    const outcome = emergencyStop(p)
-    expect(p.$confirm).toHaveBeenCalledOnce()
-    expect(stopState.phase).toBe('idle')
-    drop()
-    way.mockResolvedValue('stopped')
-    p.answer(true)
-    await expect(outcome).resolves.toBe('stopped')
-    expect(way).toHaveBeenCalledOnce()
-    expect(stopState.phase).toBe('stopped')
-  })
-
-  it('the same with nothing reachable: it says so', async () => {
-    const p = page()
-    emergencyStop(p)
-    drop()
-    p.answer(true)
-    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
-    expect(stopState).toMatchObject({ phase: 'failed', why: 'unreachable' })
-  })
-
-  it('"Keep going" sends nothing', async () => {
-    const p = page()
-    const outcome = emergencyStop(p)
-    p.answer(false)
-    await expect(outcome).resolves.toBe('kept')
-    expect(socketActions.printerEmergencyStop).not.toHaveBeenCalled()
-    expect(ways).not.toHaveBeenCalled()
-  })
-
-  it('Control moves to another printer meanwhile: only the one that was asked about can be stopped', async () => {
-    const p = page()
-    emergencyStop(p)
-    p.$store.state.config.apiUrl = 'http://oak.local'
-    open = 'oak'
-    p.answer(true)
-    await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
-    expect(socketActions.printerEmergencyStop).not.toHaveBeenCalled()
-    expect(ways).toHaveBeenCalledOnce()
-    expect(ways.mock.calls[0][0]).toMatchObject({ id: 'hazel', apiUrl: HAZEL })
-  })
-
-  it('the same printer on another route is still that printer: its new socket takes the stop', async () => {
-    const p = page()
-    const outcome = emergencyStop(p)
-    p.$store.state.config.apiUrl = 'https://muon-cloud.invalid'
-    open = 'HAZEL'
-    p.answer(true)
-    await expect(outcome).resolves.toBe('stopped')
+describe('no question (Jack, 21 December)', () => {
+  it('a value an older Control saved is ignored: the press sends at once', async () => {
+    const s = store()
+    Object.assign(s.state.config, { uiSettings: { general: { confirmOnEstop: true } } })
+    const $confirm = vi.fn()
+    const outcome = emergencyStop({ $store: s, $confirm } as never)
     expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
+    await expect(outcome).resolves.toBe('stopped')
+    expect($confirm).not.toHaveBeenCalled()
   })
 })
 

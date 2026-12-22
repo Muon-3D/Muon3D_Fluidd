@@ -26,7 +26,7 @@ const w = vi.hoisted(() => ({
   route: { params: {} as { printer?: string } },
   active: null as string | null,
   slugs: {} as Record<string, unknown>,
-  config: { apiUrl: '', instances: [] as Array<Record<string, unknown>>, uiSettings: { general: { confirmOnEstop: false } } },
+  config: { apiUrl: '', instances: [] as Array<Record<string, unknown>>, uiSettings: { general: {} } },
   baseURL: '',
   name: ''
 }))
@@ -111,7 +111,7 @@ function onMuon3d (id: string) {
   cloudState.activePrinterId = id
   printerTransportBinding.remote = true
 }
-const press = () => emergencyStop({ $store: store as never, $confirm: vi.fn() })
+const press = () => emergencyStop({ $store: store as never })
 const run = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 const before = Vue.$socket
 
@@ -121,7 +121,6 @@ beforeEach(() => {
   socket.connection = { readyState: 1 }
   Object.assign(w, { at: {}, stops: [], socketOf: null, signals: [], route: { params: {} }, active: null, slugs: {}, baseURL: '', name: '' })
   Object.assign(w.config, { apiUrl: '', instances: [] })
-  w.config.uiSettings.general.confirmOnEstop = false
   w.frozen.clear()
   w.held.clear()
   cloudState.activePrinterId = null
@@ -280,12 +279,9 @@ describe('no printer open', () => {
     w.held.add('oak')
     cloudState.activePrinterId = 'oak'
     w.config.apiUrl = apiUrl
-    w.config.uiSettings.general.confirmOnEstop = true
-    const $confirm = vi.fn()
-    emergencyStop({ $store: store as never, $confirm })
+    press()
     await run(CANCEL_AFTER_MS)
     expect(w.stops).toEqual([])
-    expect($confirm).not.toHaveBeenCalled()
     expect(stopState.phase).toBe('none')
   })
 })

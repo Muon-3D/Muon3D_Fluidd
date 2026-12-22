@@ -104,7 +104,6 @@ export interface GeneralConfig {
   useGcodeCoords: boolean;
   zAdjustDistances: number[];
   enableVersionNotifications: boolean;
-  confirmOnEstop: boolean;
   confirmOnPowerDeviceChange: boolean;
   confirmOnSaveConfigAndRestart: boolean;
   sectionsToIgnorePendingConfigurationChanges: string[];
@@ -180,7 +179,7 @@ export interface ThemeConfig {
 /** The Look and Ask before settings someone changed for themselves on this printer. */
 export interface PersonalSettings {
   theme?: Partial<Pick<ThemeConfig, 'color' | 'isDark' | 'mode'>>;
-  general?: Partial<Pick<GeneralConfig, 'confirmOnEstop' | 'confirmOnSaveConfigAndRestart' | 'confirmOnPowerDeviceChange' | 'showUploadAndPrint'>>;
+  general?: Partial<Pick<GeneralConfig, 'confirmOnSaveConfigAndRestart' | 'confirmOnPowerDeviceChange' | 'showUploadAndPrint'>>;
 }
 
 // Config defined in host
