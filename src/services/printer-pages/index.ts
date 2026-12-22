@@ -406,7 +406,8 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
     const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
     if (!isCurrent() || isActiveSlug(slug)) return
     openOverSecureName(id, label, isCurrent)
-      .then(opened => opened === 'refused' ? openViaAccount(id, isCurrent) : opened)
+      // Held on "Connect locally": it stays on this network and says so, never moved onto Muon3D by a late list.
+      .then(opened => opened === 'refused' ? (heldLocal(id) ? (isCurrent() ? stayedLocal(label, slug) : false) : openViaAccount(id, isCurrent)) : opened)
       .catch(error => {
         if (isCurrent() && permissionRefused(error)) printerPagesState.refused = { slug, printerId: id }
       })
@@ -475,6 +476,7 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   }
   if (!isCurrent()) return 'stale'
   // The printer refused the sessionless request over its secure name: it would refuse a plain one the same.
+  if (viaName === 'refused' && heldLocal(id)) return stayedLocal(instance.name, slugForInstance(instance))
   if (viaName === 'refused' || !plain || !lnaSupported()) return false
   return await openByAddress(instance, isCurrent)
 }

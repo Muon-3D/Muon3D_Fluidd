@@ -223,6 +223,29 @@ describe('"Connect locally", picked and held', () => {
     expect(printerPagesState.refused).toBeNull()
   })
 
+  // Delta read: on a reload the account is not read yet, so the printer is the saved record, not the account's.
+  it('as the saved record (the account not read yet), a refusal at its secure name says where it stayed, not "Opening" for ever', async () => {
+    cloudState.printers = []
+    discoveryState.cloud = [{ printerId: FERRET, name: 'Ferret · 80ED', model: 'M1', linked: false, localAddrs: [], secureName: LABEL }]
+    inPlace.mockRejectedValue({ status: 403 })
+    expect(await openPrinterAt(SLUG)).toBe(false)
+    expect(byAddress).not.toHaveBeenCalled()
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+    expect(printerPagesState.notOpened).toMatchObject({ slug: SLUG, ask: false })
+  })
+
+  it('a secure name that lands late and refuses never moves the held choice to Muon3D', async () => {
+    cloudState.printers = []
+    discoveryState.cloud = [{ printerId: FERRET, name: 'Ferret · 80ED', model: 'M1', linked: false, localAddrs: [] }]
+    await openPrinterAt(SLUG)
+    inPlace.mockRejectedValue({ status: 403 })
+    cloudState.printers = [{ id: FERRET, name: 'Ferret · 80ED', online: true }] as never
+    discoveryState.cloud = [{ printerId: FERRET, name: 'Ferret · 80ED', model: 'M1', linked: false, localAddrs: [], secureName: LABEL }]
+    await vi.waitFor(() => expect(inPlace).toHaveBeenCalled())
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+  })
+
   // Opus read: the same sessionless refusal at the plain address must not read as "no access" either.
   it('a refusal at the plain address says where it stayed; it is not "no access", and it does not move to Muon3D', async () => {
     printerPagesState.refused = null
