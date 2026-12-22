@@ -434,7 +434,8 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
   // A page load can get here before the service's list, which holds the address and the hashes: a moment for it.
-  if (reach !== 'reached' && !lan && id && !o.probe && 'WebTransport' in window && !discoveryState.cloudChecked) {
+  if (reach !== 'reached' && !lan && id && !o.probe && 'WebTransport' in window) {
+    // At once where the list is read; it may have landed during the head start.
     await nearbyKnown(LIST_WAIT_MS)
     if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
     lan = wtTargetById(id)
