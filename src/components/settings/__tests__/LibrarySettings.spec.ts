@@ -41,6 +41,16 @@ describe('Library consent surfaces', () => {
     wrapper.destroy()
   })
 
+  it('offers a first Library to someone who never had one, and says it is off to someone who turned it off', async () => {
+    const wrapper = mount(LibrarySettings, { stubs: { 'frame-icon': true, 'cloud-account-dialog': true } })
+    expect(wrapper.find('.lib-set__off-head b').text()).toBe('Turn on your Library')
+    libraryState.withdrawn = true
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.lib-set__off-head b').text()).toBe('Your Library is off')
+    expect(turnLibraryOn).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
   it('disables Settings consent for an unknown version', () => {
     libraryState.promiseVersion = '2099-01-01'
     const wrapper = mount(LibrarySettings, { stubs: { 'frame-icon': true, 'cloud-account-dialog': true } })

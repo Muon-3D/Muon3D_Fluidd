@@ -12,6 +12,13 @@ import { PROMISE_2026_10_13, PROMISE_2026_10_13_LINES } from './promise-2026-10-
 
 export const PROMISE_VERSION = '2026-09-26'
 
+/**
+ * May the Library turn on by itself when a signed-in person opens it? That
+ * records their agreement without showing them the words, and an agreement
+ * can't be taken back, so it stays off until Jack decides it (KAN-12605).
+ */
+export const LIBRARY_TURNS_ON_BY_ITSELF: boolean = false
+
 export const PROMISE_TITLE = 'Keep your models in your account'
 
 export const PROMISE_LINES: readonly string[] = [
