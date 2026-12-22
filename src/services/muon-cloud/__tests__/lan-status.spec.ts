@@ -59,6 +59,21 @@ describe('what the printer says is loaded', () => {
     expect(loadedRecord(undefined)).toBeUndefined()
   })
 
+  it('reads the muon_filament record first (KAN-9485)', () => {
+    const rec = (over: Record<string, unknown> = {}) => ({ muon_filament: { v: 1, loaded: true, material: 'PETG', colour: '#2F63C6', name: null, source: 'user', ...over } })
+    expect(loadedRecord({ ...rec(), muon_material: '"PLA"' })).toEqual({ name: 'PETG', colour: '#2F63C6' })
+    expect(loadedRecord(rec({ colour: null }))).toEqual({ name: 'PETG', colour: null })
+  })
+
+  it('loaded=false is nothing loaded, even with legacy keys still set', () => {
+    expect(loadedRecord({ muon_filament: { v: 1, loaded: false, material: 'PETG', colour: '#2F63C6' }, muon_material: '"PETG"', muon_material_colour: '2F63C6' })).toBeUndefined()
+  })
+
+  it('a malformed record falls back to the legacy keys', () => {
+    expect(loadedRecord({ muon_filament: { v: 1, loaded: true, material: 'PLA; M104' }, muon_material: '"ABS"' })).toEqual({ name: 'ABS', colour: null })
+    expect(loadedRecord({ muon_filament: 'junk', muon_material: '"ABS"' })).toEqual({ name: 'ABS', colour: null })
+  })
+
   it('is part of a status read through Muon3D as well', () => {
     expect(statusFrom(WALNUT).material).toEqual({ name: 'PETG', colour: '#2F63C6' })
     expect(statusFrom({ webhooks: { state: 'shutdown' } }).state).toBe('klipper shutdown')

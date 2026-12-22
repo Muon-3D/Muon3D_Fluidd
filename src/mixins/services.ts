@@ -16,6 +16,7 @@ export default class ServicesMixin extends Vue {
     await this.$store.dispatch('server/resetKlippy', undefined, { root: true })
     await this.$store.dispatch('reset', [
       'printer',
+      'protection',
       'charts',
       'wait'
     ], { root: true })

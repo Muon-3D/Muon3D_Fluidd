@@ -2,7 +2,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import MaintenanceMixin from './maintenance'
 import type { ConsoleEntry } from '@/store/console/types'
 import { bedMiddle, parseProbeAccuracy, probeAccuracyScript, probeVerdict, type ProbeAccuracy } from '@/services/maintenance/model'
-import { meshSpan, readNoGo } from '@/services/control/safe-move'
+import { meshSpan, noGoFromSettings } from '@/services/control/safe-move'
 import { EventBus } from '@/eventBus'
 import { plateCheckNeeded } from '@/services/jobs/plate'
 
@@ -67,8 +67,7 @@ export default class ProbeAccuracyMixin extends Mixins(MaintenanceMixin) {
     )
     if (!ok || target !== this.maintenanceTarget || !this.canCheck) return
     // Config not loaded yet counts as unreadable, as for every hand move.
-    const settings = this.$store.state.printer.printer.configfile?.settings
-    const noGo = settings && Object.keys(settings).length ? readNoGo(settings.bed_mesh) : 'invalid'
+    const noGo = noGoFromSettings(this.$store.state.printer.printer.configfile?.settings)
     if (noGo === 'invalid') {
       EventBus.$emit('The printer’s notch could not be read, so the probe check will not move the head. Check [bed_mesh] in printer.cfg.', { type: 'warning' })
       return

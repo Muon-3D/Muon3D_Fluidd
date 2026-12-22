@@ -1,8 +1,19 @@
+import { closeShare, shareIntent } from '@/services/share/share-intent'
+import { computed } from 'vue'
+import { EID, fakeEndpoint, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
+import { bluetoothLinkUp, bluetoothRouteFor, leaveBluetoothRoute, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
 import { describe, expect, it, vi } from 'vitest'
+import { mount, shallowMount } from '@vue/test-utils'
 import * as routeChoice from '@/services/muon-cloud/route-choice'
-import { homeCardActions } from '../HomeCard.vue'
+import * as hosted from '@/services/secure-origin/hosted'
+import { facts } from '@/components/connection/__tests__/states'
+import { connectionModel, routeInUse, type ConnRoute } from '@/components/connection/connection-rows'
+import { registerRelaySessionCheck } from '@/services/muon-cloud/endpoint-hooks'
+import i18n from '@/plugins/i18n'
+import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import { homeCardMenuRows, type HomeCardMenuAction } from '../home-card-menu'
 import type { PrinterTile, TileState } from '@/services/printers-page/model'
+import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 
 function tile (state: TileState): PrinterTile {
   return {
@@ -19,6 +30,46 @@ function tile (state: TileState): PrinterTile {
     groupName: null
   }
 }
+
+function mountCard (printer: PrinterTile, offline = false) {
+  return shallowMount(HomeCard, {
+    i18n,
+    propsData: {
+      tile: printer,
+      offline,
+      facts: { signedIn: false },
+      menuContext: { kind: 'own', state: 'printing', signedIn: false },
+      href: '/boxwood'
+    },
+    stubs: { 'printer-still': true, 'timer-pill': true, 'route-icons': true, 'tone-pill': true, 'home-card-menu': true, 'v-progress-circular': true }
+  })
+}
+
+describe('home card print control', () => {
+  for (const [id, state, method] of [['pause', 'printing', 'pausePrint'], ['resume', 'paused', 'resumePrint'], ['stop', 'printing', 'cancelPrint']] as const) {
+    it.each([
+      ['viewer', false], [undefined, false], ['operator', true], ['owner', true], ['LAN-only', true]
+    ] as const)('checks role %s before ' + id, async (role, allowed) => {
+      const pausePrint = vi.fn()
+      const resumePrint = vi.fn()
+      const control = vi.fn(async (run: () => unknown) => run())
+      const view = { pausePrint, resumePrint, cancelPrint: vi.fn(), control }
+      const printer = activePrintTile(state, role, role !== 'LAN-only')
+      await homeCardActions.activate(view as unknown as Parameters<typeof homeCardActions.activate>[0], printer, { id })
+      expect(control).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      expect(view[method]).toHaveBeenCalledTimes(allowed ? 1 : 0)
+      expect(view[method === 'pausePrint' ? 'resumePrint' : 'pausePrint']).not.toHaveBeenCalled()
+    })
+
+    it.each(['viewer', undefined])('refuses ' + id + ' before dispatch for a non-active card with role %s', async role => {
+      const control = vi.fn()
+      const printer = activePrintTile(state, role)
+      printer.entry.active = null
+      await homeCardActions.activate({ control } as unknown as Parameters<typeof homeCardActions.activate>[0], printer, { id })
+      expect(control).not.toHaveBeenCalled()
+    })
+  }
+})
 
 describe('home card Start print', () => {
   it('uses the same route-aware open as Open, with Jobs as its destination', async () => {
@@ -40,36 +91,280 @@ describe('home card Start print', () => {
   })
 })
 
-describe('home card Details, Connection and Share', () => {
-  for (const [name, section] of [['a saved local card', 'local'], ['a found card', 'found']] as const) {
-    for (const id of ['details', 'connection', 'share'] as const) {
-      it(`${id} on ${name} never connects or holds a route`, async () => {
-        const printer = tile('ready')
-        printer.entry = { ...printer.entry, section } as PrinterTile['entry']
-        const choose = vi.spyOn(routeChoice, 'chooseRouteMode')
-        const connectLocal = vi.fn()
-        const openAccess = vi.fn()
-        const openCardEntry = vi.fn(async () => true)
-        const push = vi.fn(async () => {})
-        const view = {
-          account: {}, connectLocal, openAccess, openCardEntry, $router: { push }, $store: { getters: { 'server/componentSupport': () => true } }
-        } as unknown as Parameters<typeof homeCardActions.activate>[0]
-        await homeCardActions.activate(view, printer, { id })
-        expect(connectLocal).not.toHaveBeenCalled()
-        expect(choose).not.toHaveBeenCalled()
-        expect(openAccess).not.toHaveBeenCalled()
-        expect(openCardEntry).toHaveBeenCalledWith(printer.entry, 'access')
-        expect(push).not.toHaveBeenCalled()
-      })
-    }
+describe('home card Connection', () => {
+  async function openConnection (state = facts()) {
+    const printer = tile('ready')
+    printer.entry.endpointId = 'boxwood'
+    const wrapper = mount(HomeCard, {
+      i18n,
+      propsData: {
+        tile: printer,
+        facts: state,
+        menuContext: { kind: 'own', state: 'idle', signedIn: true, hasConnection: true },
+        href: '/boxwood'
+      },
+      stubs: { 'printer-still': true, 'route-icons': true, 'tone-pill': true }
+    })
+    await wrapper.vm.$nextTick()
+    await wrapper.get('.hcard__more').trigger('click')
+    await wrapper.get('[data-tid="card-menu-connection"]').trigger('click')
+    expect(wrapper.emitted('action')).toBeUndefined()
+    return wrapper
   }
 
-  it('an open printer shows its access panel directly', async () => {
+  it.each([
+    ['lan', facts()],
+    ['cloud', facts({ active: 'cloud', relaySessionUp: true })],
+    ['ble', facts({ active: 'cloud', bluetoothCarrying: true, bluetoothLinkUp: true })]
+  ] as const)('a live %s tap only holds Auto and leaves a held route alone', async (mode, state) => {
+    const choose = vi.spyOn(routeChoice, 'chooseRouteMode').mockImplementation(() => {})
+    const relay = vi.spyOn(hosted, 'chooseRelay').mockImplementation(() => {})
+    const wrapper = await openConnection(state)
+    try {
+      await wrapper.get(`[data-tid="connection-row-${mode}"]`).trigger('click')
+      expect(wrapper.emitted('action')).toBeUndefined()
+      expect(choose).toHaveBeenCalledWith('boxwood', mode)
+      await wrapper.setProps({ facts: { ...state, sessionMode: mode } })
+      await wrapper.get('.hcard__more').trigger('click')
+      await wrapper.get('[data-tid="card-menu-connection"]').trigger('click')
+      await wrapper.get(`[data-tid="connection-prefer-${mode}"]`).trigger('click')
+      expect(wrapper.emitted('action')).toBeUndefined()
+      expect(choose).toHaveBeenCalledTimes(1)
+      expect(relay).toHaveBeenCalledTimes(mode === 'cloud' ? 1 : 0)
+    } finally {
+      wrapper.destroy()
+      choose.mockRestore()
+      relay.mockRestore()
+    }
+  })
+
+  it('connects when the Bluetooth link is up and no route is active (KAN-10442)', async () => {
+    const choose = vi.spyOn(routeChoice, 'chooseRouteMode').mockImplementation(() => {})
+    const wrapper = await openConnection(facts({
+      active: null, sessionMode: 'auto', relaySessionUp: false, bluetoothLinkUp: true, bluetoothCarrying: false
+    }))
+    try {
+      await wrapper.get('[data-tid="connection-badge-ble"]').trigger('click')
+      expect(wrapper.emitted('action')).toEqual([[{ id: 'connection', routeMode: 'ble' }]])
+      expect(choose).not.toHaveBeenCalled()
+    } finally {
+      wrapper.destroy()
+      choose.mockRestore()
+    }
+  })
+
+  it.each([
+    ['action-cloud', { connection: { route: 'cloud', kind: 'connect' } }],
+    ['prefer-ble', { routeMode: 'ble' }],
+    ['prefer-auto', { routeMode: 'auto' }]
+  ] as const)('opens Connection without navigating and dispatches %s once', async (button, action) => {
+    const wrapper = await openConnection()
+    try {
+      await wrapper.get(`[data-tid="connection-${button}"]`).trigger('click')
+      expect(wrapper.emitted('action')).toEqual([[{ id: 'connection', ...action }]])
+    } finally {
+      wrapper.destroy()
+    }
+  })
+})
+
+describe('home card Details and Share', () => {
+  it.each(['local', 'found'] as const)('opens Details for a %s printer through the printer open flow', async section => {
     const printer = tile('ready')
-    printer.entry = { ...printer.entry, active: 'local' } as PrinterTile['entry']
-    const openAccess = vi.fn()
-    const view = { openAccess } as unknown as Parameters<typeof homeCardActions.activate>[0]
+    printer.entry = { ...printer.entry, section }
+    const openCardEntry = vi.fn()
+    const view = { openCardEntry } as unknown as Parameters<typeof homeCardActions.activate>[0]
     await homeCardActions.activate(view, printer, { id: 'details' })
-    expect(openAccess).toHaveBeenCalledWith(printer.entry)
+    expect(openCardEntry).toHaveBeenCalledWith(printer.entry, 'details')
+  })
+
+  it('opens the share intent for the selected printer without opening the printer', async () => {
+    const printer = tile('ready')
+    const openCardEntry = vi.fn()
+    const view = { openCardEntry } as unknown as Parameters<typeof homeCardActions.activate>[0]
+    try {
+      await homeCardActions.activate(view, printer, { id: 'share' })
+      expect(shareIntent).toMatchObject({ open: true, printerId: printer.entry.endpointId ?? null, printerName: printer.name })
+      expect(openCardEntry).not.toHaveBeenCalled()
+    } finally {
+      closeShare()
+    }
+  })
+})
+
+describe('home card detail line', () => {
+  const job = (over: Record<string, unknown>) => ({ file: 'Cable_clips.gcode', progress: 42, secondsLeft: null, layer: null, layers: null, nozzle: null, bed: null, ...over })
+  const detail = (state: TileState, jobOver: Record<string, unknown> | null, fallback = '') => {
+    const printer = { ...tile(state), detail: fallback, job: jobOver ? job(jobOver) : null } as PrinterTile
+    return mountCard(printer, state === 'offline').find('[data-tid="card-detail"]').text()
+  }
+
+  it('shows the percent when a print has a percent but no time left', () => {
+    expect(detail('printing', {})).toContain('42%')
+    expect(detail('paused', {})).toContain('42%')
+    expect(detail('printing', { progress: 0 })).toContain('0%')
+  })
+
+  it('leaves the percent to the timer pill when the time left is known, and says nothing when not printing', () => {
+    expect(detail('printing', { secondsLeft: 600 })).not.toContain('%')
+    expect(detail('ready', {})).not.toContain('%')
+  })
+
+  it('omits a repeated offline label when last seen and file are unknown', () => {
+    expect(detail('offline', null, 'Offline')).toBe('')
+    expect(detail('offline', null, 'Offline · on this network')).toBe('')
+    expect(detail('offline', null, 'Not found on this network')).toBe('Not found on this network')
+  })
+})
+
+describe('KAN-10441 home card detail in every state', () => {
+  const cases = [
+    ['printing', 'Printing · 42% · via Bluetooth', 'Printing · 42%'],
+    ['paused', 'Paused · connected locally', 'Paused'],
+    ['ready', 'Remote, through Muon3D', 'Ready'],
+    ['error', 'Heater fault · via Bluetooth · on this network', 'Heater fault'],
+    ['locked', 'Needs access · connected locally', 'Needs access'],
+    ['connecting', 'Connecting through Muon3D…', ''],
+    ['connecting', 'Connecting through Muon3D...', ''],
+    ['connecting', 'Available through Muon3D', ''],
+    ['reconnecting', 'Reconnecting… · on this network', 'Reconnecting…'],
+    ['unreachable', 'No answer yet. Try again in a moment.', 'No answer yet. Try again in a moment.'],
+    ['offline', 'Last seen yesterday · on this network', 'Last seen yesterday'],
+    ['nearby', 'Connected · via Bluetooth', 'Connected'],
+    ['here', 'Reading its status', 'Reading its status'],
+    ['new', 'Ready to set up', 'Ready to set up']
+  ] as const satisfies ReadonlyArray<readonly [TileState, string, string]>
+
+  it.each(cases)('renders a route-free %s card for detail %s', (state, detail, expected) => {
+    const card = mountCard({ ...tile(state), detail }, state === 'offline')
+    const line = card.find('[data-tid="card-detail"]')
+    expect(card.text()).not.toMatch(/through Muon3D|· (?:on this network|connected locally|via Bluetooth)/i)
+    expect(line.text()).toBe(expected)
+    expect(line.attributes('title')).toBe(expected)
+  })
+})
+
+describe('background Bluetooth on the printer card (KAN-10442)', () => {
+  it.each(['local', 'cloud'] as const)('shows the link and lets the user disconnect it while on %s', async active => {
+    const printer = fakePrinter()
+    const card = tile('ready')
+    Object.assign(card.entry, { active, endpointId: EID, host: 'boxwood.local' })
+    const model = computed(() => homeCardActions.homeCardModel(card, true, true, false, false))
+    const disconnect = () => homeCardMenuRows(model.value.menuContext).find(row => row.id === 'ble-disconnect')
+    try {
+      useBluetoothFor(EID, printer.device)
+      await bluetoothRouteFor(fakeEndpoint().endpoint, EID)
+      leaveBluetoothRoute(EID)
+      expect(bluetoothLinkUp(EID)).toBe(false)
+      expect(model.value.facts).toMatchObject({ active, bluetoothLinkUp: true, bluetoothCarrying: false })
+      expect(disconnect()).toMatchObject({ label: 'disconnect_bluetooth' })
+      await homeCardActions.activate({} as Parameters<typeof homeCardActions.activate>[0], card, { id: 'ble-disconnect' })
+      expect(printer.calls).toContain('disconnect')
+      expect(model.value.facts.bluetoothLinkUp).toBe(false)
+      expect(disconnect()).toBeUndefined()
+    } finally {
+      stopUsingBluetoothFor(EID)
+    }
+  })
+})
+
+describe('home card Offline and On this network (KAN-12454)', () => {
+  const LAN = { host: '192.168.1.9', apiUrl: 'http://192.168.1.9', name: 'Boxwood', endpointId: 'boxwood-id', link: { phase: 'unlinked' } }
+  function cloudCard (state: TileState, fields: Record<string, unknown> = {}) {
+    const card = tile(state)
+    Object.assign(card.entry, { cloud: { id: 'boxwood-id', name: 'Boxwood', secure_name: null }, endpointId: 'boxwood-id', host: null, ...fields })
+    return card
+  }
+  const model = (card: PrinterTile, online: boolean) => homeCardActions.homeCardModel(card, true, online, false, false)
+
+  it('is Offline, and not on this network, for an account printer when the browser has no network', () => {
+    const card = model(cloudCard('ready'), false)
+    expect(card.offline).toBe(true)
+    expect(card.facts.onThisNetwork).toBe(false)
+    expect(card.connectionFacts.onThisNetwork).toBe(false)
+  })
+
+  it('is neither once the network is back', () => {
+    const card = model(cloudCard('ready'), true)
+    expect(card.offline).toBe(false)
+    expect(card.facts.onThisNetwork).toBe(false)
+  })
+
+  it('stays on this network, not Offline, while its own LAN probe answers with the browser offline', () => {
+    const card = model(cloudCard('here', { lan: LAN, host: '192.168.1.9' }), false)
+    expect(card.offline).toBe(false)
+    expect(card.facts.onThisNetwork).toBe(true)
+  })
+
+  it('stays out of Offline over Bluetooth with the browser offline', () => {
+    expect(model(cloudCard('ready', { route: 'bluetooth' }), false).offline).toBe(false)
+  })
+
+  it('never puts the route line\'s Offline beside "On this network" (KAN-12442)', () => {
+    const hidden = (state: TileState) => mountCard(tile(state)).find('route-icons-stub').attributes('hideofflinelabel')
+    expect(hidden('here')).toBe('true')
+    expect(hidden('unreachable')).toBeUndefined()
+  })
+
+  it('shows Offline when the page says so, whatever else the card holds', () => {
+    const card = model(cloudCard('offline', { lan: LAN, host: '192.168.1.9' }), true)
+    expect(card.offline).toBe(true)
+    expect(card.facts.onThisNetwork).toBe(false)
+    expect(card.connectionFacts.onThisNetwork).toBe(false)
+  })
+})
+
+describe('home card menu routes agree with Offline (KAN-12491)', () => {
+  const LAN = { host: '192.168.1.9', apiUrl: 'http://192.168.1.9', name: 'Boxwood', endpointId: 'boxwood-id', link: { phase: 'unlinked' } }
+  function linkedCard (state: TileState, fields: Record<string, unknown> = {}) {
+    const card = tile(state)
+    Object.assign(card.entry, { cloud: { id: 'boxwood-id', name: 'Boxwood', secure_name: null }, endpointId: 'boxwood-id', host: null, linkedTo: 'mine', ...fields })
+    return card
+  }
+  const rowsOf = (card: PrinterTile, online: boolean) => {
+    const model = homeCardActions.homeCardModel(card, true, online, false, false)
+    return { model, rows: connectionModel(model.connectionFacts) }
+  }
+  const route = (rows: ReturnType<typeof connectionModel>, name: ConnRoute) => rows.routes.find(row => row.route === name)
+
+  it('offers no live cloud or network route on an Offline card, though a relay session is up', () => {
+    const stop = registerRelaySessionCheck(() => true)
+    try {
+      const { model, rows } = rowsOf(linkedCard('offline', { lan: LAN, host: '192.168.1.9' }), true)
+      expect(model.offline).toBe(true)
+      expect(model.connectionFacts).toMatchObject({ active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false })
+      expect(routeInUse(model.connectionFacts)).toBeNull()
+      expect(route(rows, 'cloud')?.badge.tone).toBe('standby')
+      expect(route(rows, 'lan')).toMatchObject({ unavailable: true, action: null })
+    } finally {
+      stop()
+    }
+  })
+
+  it('does the same for an account printer when the browser has no network', () => {
+    const stop = registerRelaySessionCheck(() => true)
+    try {
+      const { model, rows } = rowsOf(linkedCard('ready'), false)
+      expect(model.offline).toBe(true)
+      expect(model.connectionFacts).toMatchObject({ relaySessionUp: false, relayReachable: false })
+      expect(routeInUse(model.connectionFacts)).toBeNull()
+      expect(route(rows, 'cloud')?.badge.tone).toBe('standby')
+      expect(route(rows, 'lan')).toMatchObject({ unavailable: true, action: null })
+    } finally {
+      stop()
+    }
+  })
+
+  it('keeps the live relay route on an online card', () => {
+    const stop = registerRelaySessionCheck(() => true)
+    try {
+      const { model, rows } = rowsOf(linkedCard('ready'), true)
+      expect(model.offline).toBe(false)
+      expect(model.connectionFacts.relaySessionUp).toBe(true)
+      expect(routeInUse(model.connectionFacts)).toBe('cloud')
+      expect(route(rows, 'cloud')?.badge.tone).toBe('active')
+    } finally {
+      stop()
+    }
   })
 })

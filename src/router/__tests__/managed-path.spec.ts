@@ -9,6 +9,10 @@ describe('managed console route classification', () => {
   it('shows first-run setup without the Fluidd shell', () => {
     expect(isManagedConsolePath('/setup')).toBe(true)
   })
+
+  it('shows the type-on-your-phone page without the Fluidd shell', () => {
+    expect(isManagedConsolePath('/type')).toBe(true)
+  })
 })
 
 describe('the new-printer start page (KAN-9303)', () => {

@@ -4,7 +4,7 @@
  * or links to a page of its own (Wi-Fi, System).
  */
 export type SettingsSectionId =
-  'general' | 'network' | 'access' | 'security' | 'updates' | 'cameras' | 'materials' | 'macros' |
+  'general' | 'connection' | 'network' | 'access' | 'security' | 'updates' | 'materials' | 'macros' |
   'timelapse' | 'spoolman' | 'console' | 'files' | 'toolhead' | 'gcodePreview' | 'developer' | 'system'
 
 /** The Moonraker components a settings section can depend on. */
@@ -35,7 +35,8 @@ export interface SettingsSection {
 const has = (component: string) => (c: SettingsContext) => c.components.includes(component)
 
 export const SETTINGS_SECTIONS: SettingsSection[] = [
-  { id: 'general', label: 'General', anchors: ['general', 'layout', 'theme'], icon: 'settings', blurb: 'How Control looks and behaves on this printer', keywords: ['layout', 'language', 'units', 'name', 'backup', 'reset'] },
+  { id: 'general', label: 'General', anchors: ['general', 'layout', 'theme'], icon: 'settings', blurb: 'How Control looks and behaves on this printer', keywords: ['layout', 'language', 'units', 'name', 'backup', 'reset', 'brightness', 'panel'] },
+  { id: 'connection', label: 'Connection', anchors: [], icon: 'bluetooth', blurb: 'Choose a route or pair over Bluetooth', page: '/connection', shows: c => ['muon_access', 'muon_protection'].some(name => c.components.includes(name)) },
   { id: 'network', label: 'Wi-Fi and network', anchors: [], icon: 'wifi', blurb: "The printer's Wi-Fi and how it is reached", keywords: ['wifi', 'wi-fi', 'hotspot', 'ip', 'internet'], page: '/wifi' },
   {
     id: 'access',
@@ -56,7 +57,6 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     shows: c => ['muon_access', 'muon_protection'].some(name => c.components.includes(name))
   },
   { id: 'updates', label: 'Updates', anchors: ['versions'], icon: 'download', blurb: "The printer's software and when it updates", keywords: ['update', 'version', 'upgrade', 'software'], shows: has('update_manager') },
-  { id: 'cameras', label: 'Cameras', anchors: ['camera'], icon: 'camera', blurb: "The printer's cameras and how they stream", keywords: ['webcam', 'stream', 'video'] },
   { id: 'materials', label: 'Materials', anchors: ['presets', 'presets-yours'], icon: 'spool', blurb: 'Filament presets and temperatures', keywords: ['filament', 'preset', 'temperature', 'pla', 'petg'] },
   { id: 'macros', label: 'Macros', anchors: ['macros'], icon: 'macro', blurb: 'Every command the printer has, and which show as Quick commands', keywords: ['gcode', 'macros', 'quick actions', 'buttons'] },
   { id: 'timelapse', label: 'Timelapse', anchors: ['timelapse'], icon: 'clock', blurb: 'How print timelapses are made', keywords: ['video', 'render', 'frames'], shows: has('timelapse') },
@@ -66,7 +66,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: 'toolhead', label: 'Moving and extruding', anchors: ['toolhead'], icon: 'control', blurb: "How Control's move pad, extrude buttons and quick commands behave", keywords: ['moving', 'extruding', 'speed', 'axis', 'homing', 'paper test'] },
   { id: 'gcodePreview', label: 'G-code preview and 3D', anchors: ['gcodePreview'], icon: 'jobs', blurb: 'The 3D printer on Overview, and how the G-code preview draws a print', keywords: ['layers', '3d', 'render', 'preview', 'model', 'detail', 'glass', 'animations', 'motion', 'camera', 'opens on'] },
   { id: 'developer', label: 'Developer mode', anchors: ['developer'], icon: 'code', blurb: 'For people building on the printer', keywords: ['dev', 'developer', 'configuration'] },
-  { id: 'system', label: 'System', anchors: [], icon: 'chip', blurb: "Restart, logs and the printer's health", keywords: ['restart', 'reboot', 'logs', 'shutdown', 'host'], page: '/system' }
+  { id: 'system', label: 'System', anchors: ['networking'], icon: 'chip', blurb: "Restart, logs and the printer's health", keywords: ['restart', 'reboot', 'logs', 'shutdown', 'host', 'networking', 'address', 'endpoint', 'interfaces', 'muon.local'], page: '/system' }
 ]
 
 /** The sections that show, each only where the printer has what it sets. */
@@ -85,6 +85,14 @@ export function openSettingsSection (hash: string, c: SettingsContext): Settings
  * (`/boxwood-367a/settings#library`) opens them there.
  */
 export const MOVED_TO_ACCOUNT: Record<string, string> = { library: '/account/library' }
+
+/**
+ * Settings' Cameras section is gone (KAN-9232): cameras are added and edited on
+ * the camera page. An old `settings#camera` address goes there.
+ */
+export const REMOVED_SECTION_REDIRECTS: Record<string, { path: string, query: Record<string, string> }> = {
+  camera: { path: '/camera', query: { manage: '1' } }
+}
 
 /**
  * The section an address opens: `#theme` is General, `#versions` Updates.

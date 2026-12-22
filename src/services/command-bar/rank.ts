@@ -20,6 +20,12 @@ export interface Command {
   /** What Enter does, on the right when it has no keys: "Print", "Open". */
   verb?: string;
   icon?: string;
+  /** Quiet text on the right when it has no keys, not highlighted: "38 min". */
+  meta?: string;
+  /** Where it goes inside this app; Ctrl or ⌘ with Enter opens it in a new tab. */
+  to?: string;
+  /** Where it goes outside this app (a full address); also opens in a new tab. */
+  href?: string;
   /** Shown with nothing typed yet. */
   suggested?: boolean;
   /** False keeps the palette open after a refusal or cancelled confirmation. */
@@ -72,6 +78,14 @@ export function rankCommands (commands: Command[], query: string, perGroup = 4, 
     out.push(...scored.map(x => x.c))
   }
   return out
+}
+
+/** How long ago, for the right of a file: "38 min", "2 h 05", "3 d". */
+export function ago (modified: number, now = Date.now()): string {
+  const minutes = Math.max(0, Math.round((now / 1000 - modified) / 60))
+  if (minutes < 60) return `${minutes} min`
+  if (minutes < 60 * 24) return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')}`
+  return `${Math.floor(minutes / 1440)} d`
 }
 
 /** The label in pieces, the typed words marked, to show them bold. */

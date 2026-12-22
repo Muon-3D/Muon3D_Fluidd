@@ -1,13 +1,15 @@
 /**
  * @vitest-environment-options { "url": "https://app.muon3d.com/" }
  */
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 
 const boot = vi.hoisted(() => ({
   mount: vi.fn(),
   appInit: vi.fn(async () => ({ apiConfig: { socketUrl: '' } })),
   check: vi.fn(() => new Promise<void>(() => {})),
+  start: vi.fn(async () => {}),
   initCloud: vi.fn(async () => null),
+  redirect: vi.fn(() => false),
   navigate: vi.fn(async () => {}),
   retire: vi.fn()
 }))
@@ -22,8 +24,9 @@ vi.mock('vue', () => ({
 }))
 vi.mock('@/init', () => ({ appInit: boot.appInit }))
 vi.mock('@/services/retired-storage', () => ({ retireProStorage: boot.retire }))
+vi.mock('@/services/muon-cloud/api', () => ({ startCloudSession: boot.start }))
 vi.mock('@/services/muon-cloud/state', () => ({ initCloud: boot.initCloud }))
-vi.mock('@/services/muon-cloud/centralLogin', () => ({ shouldTrySilentSignIn: () => true, checkCentralSession: boot.check, startCentralSignIn: boot.navigate, setPageBusyCheck: vi.fn(), captureCallbackEarly: vi.fn() }))
+vi.mock('@/services/muon-cloud/centralLogin', () => ({ shouldRedirectToAccounts: boot.redirect, checkCentralSession: boot.check, startCentralSignIn: boot.navigate, setPageBusyCheck: vi.fn(), captureCallbackEarly: vi.fn() }))
 vi.mock('@/App.vue', () => ({ default: {} }))
 vi.mock('@/router', () => ({ default: { onReady: vi.fn() } }))
 vi.mock('@/store', () => ({ default: { commit: vi.fn() } }))
@@ -49,20 +52,47 @@ vi.mock('@/services/m1-3d/device-settings', () => ({ followMotionSetting: vi.fn(
 vi.mock('@/services/startup/heard', () => ({ followStartup: vi.fn() }))
 vi.mock('@/services/startup/first-paint/state', () => ({ startFirstPaint: vi.fn() }))
 vi.mock('@/services/muon-cloud/activate', () => ({ forgetManagedInstance: vi.fn(), activateCloudPrinter: vi.fn(), activateLocalPrinter: vi.fn() }))
+vi.mock('@/services/muon-cloud/connect-in-place', () => ({ connectInPlace: vi.fn(), permissionLine: vi.fn(), openFailureLine: vi.fn() }))
+vi.mock('@/services/muon-cloud/direct-address', () => ({ connectByAddress: vi.fn(), directFailure: vi.fn(), stillTheSamePrinter: vi.fn() }))
+vi.mock('@/services/muon-cloud/local-session', () => ({ localSession: { instance: null, refused: null } }))
 vi.mock('@/services/printer-pages', () => ({ preferSavedPrinterFor: vi.fn(), installPrinterPages: vi.fn() }))
 vi.mock('@/services/startup/snapshot', () => ({ readSnapshot: vi.fn(), renderCachedState: vi.fn() }))
 vi.mock('@/services/startup/idle', () => ({ NO_PREFETCH_PATHS: /setup/, afterFirstPaint: vi.fn(), prefetchRoutes: vi.fn() }))
 vi.mock('@/views/Printers.vue', () => ({ default: {} }))
 vi.mock('@/views/Overview.vue', () => ({ default: {} }))
-vi.mock('@/services/foreign-printers/store', () => ({ listForeign: async () => [] }))
-vi.mock('@/services/foreign-printers/registry', () => ({ setForeignRecords: vi.fn() }))
+vi.mock('@/services/foreign-printers/store', () => ({ readForeign: async () => [], readForeignOutcome: async () => ({ status: 'ok', records: [] }), DB_WRITE_TIMEOUT_MS: 10000 }))
+vi.mock('@/services/foreign-printers/registry', () => ({ setForeignRecords: vi.fn(), mergeForeignRecords: vi.fn(), foreignRegistry: { loading: false } }))
+
+beforeEach(() => {
+  vi.resetModules()
+  vi.clearAllMocks()
+})
 
 it('initializes and mounts the app while the silent check is unresolved, without navigating', async () => {
   await import('@/main')
   await vi.waitFor(() => expect(boot.mount).toHaveBeenCalledWith('#app'))
   expect(boot.appInit).toHaveBeenCalledOnce()
+  expect(boot.start).toHaveBeenCalledOnce()
   expect(boot.check).toHaveBeenCalledOnce()
   expect(boot.navigate).not.toHaveBeenCalled()
   expect(boot.initCloud).toHaveBeenCalledWith(boot.check.mock.results[0].value)
   expect(boot.retire).toHaveBeenCalledOnce()
+})
+
+it('leaves the loader in place when Accounts is taking over the document', async () => {
+  boot.redirect.mockReturnValueOnce(true)
+  await import('@/main')
+  expect(boot.navigate).toHaveBeenCalledWith({ silent: true }, expect.any(Function))
+  expect(boot.check).not.toHaveBeenCalled()
+  expect(boot.appInit).not.toHaveBeenCalled()
+  expect(boot.mount).not.toHaveBeenCalled()
+})
+
+it('mounts locally if preparing the Accounts redirect fails', async () => {
+  boot.redirect.mockReturnValueOnce(true)
+  boot.navigate.mockRejectedValueOnce(new Error('Cannot prepare redirect'))
+  await import('@/main')
+  await vi.waitFor(() => expect(boot.mount).toHaveBeenCalledWith('#app'))
+  expect(boot.navigate).toHaveBeenCalledOnce()
+  expect(boot.appInit).toHaveBeenCalledOnce()
 })

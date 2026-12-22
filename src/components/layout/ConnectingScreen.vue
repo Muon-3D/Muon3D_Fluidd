@@ -3,7 +3,26 @@
     class="conn-screen"
     :data-tid="`connection-${state}`"
   >
-    <div class="conn-screen__card">
+    <div
+      v-if="refusal"
+      class="conn-screen__card"
+    >
+      <printer-access-request :printer-id="refusal.printerId || reportedId" />
+      <nearby-stop
+        :api-url="refusal.apiUrl"
+        :printer-id="refusal.printerId || reportedId"
+      />
+      <router-link
+        to="/"
+        class="cbtn"
+      >
+        Choose another printer
+      </router-link>
+    </div>
+    <div
+      v-else
+      class="conn-screen__card"
+    >
       <printer-thumb
         :size="72"
         :state="state === 'unreachable' ? 'offline' : 'idle'"
@@ -16,6 +35,13 @@
         class="conn-screen__address"
       >
         {{ address }}
+      </p>
+      <p
+        v-if="reason && !offline"
+        class="conn-screen__line"
+        data-tid="connection-reason"
+      >
+        {{ reason }}
       </p>
 
       <div
@@ -81,11 +107,15 @@
 </template>
 
 <script lang="ts">
-import { Component, Mixins, Prop } from 'vue-property-decorator'
+import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
+import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
+import NearbyStop from '@/components/share/NearbyStop.vue'
+import { localSession } from '@/services/muon-cloud/local-session'
+import { connectedEndpointId } from '@/services/people-access/identity'
 import ReconnectMixin from '@/mixins/reconnect'
 import { retryIn } from '@/services/connection/view'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
-import { activeSlug } from '@/services/printer-pages'
+import { activeSlug, printerPagesState } from '@/services/printer-pages'
 
 /** After this long connecting, the screen says what to check. */
 const HELP_AFTER_MS = 8000
@@ -96,15 +126,34 @@ const HELP_AFTER_MS = 8000
  * After the first connection a drop keeps the page instead
  * (ConnectionBanner).
  */
-@Component({})
+@Component({ components: { PrinterAccessRequest, NearbyStop } })
 export default class ConnectingScreen extends Mixins(ReconnectMixin) {
   @Prop({ type: String, required: true })
   readonly state!: 'connecting' | 'unreachable'
 
   shownAt = Date.now()
+  reportedId: string | null = null
+
+  get refusal () {
+    return localSession.refused?.apiUrl === this.activeInstance?.apiUrl ? localSession.refused : null
+  }
+
+  @Watch('refusal', { immediate: true })
+  async identify () {
+    this.reportedId = null
+    const refusal = this.refusal
+    if (!refusal || refusal.printerId) return
+    const id = await connectedEndpointId()
+    if (this.refusal === refusal) this.reportedId = id
+  }
 
   get showHelp (): boolean {
     return this.state === 'unreachable' || this.now - this.shownAt >= HELP_AFTER_MS
+  }
+
+  /** Why the secure name did not open it, or that the browser's question is open (KAN-9478). */
+  get reason (): string | null {
+    return printerPagesState.reason
   }
 
   get offline (): boolean {

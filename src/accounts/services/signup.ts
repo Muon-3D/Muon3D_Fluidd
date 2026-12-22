@@ -80,3 +80,16 @@ export function takeVerifyNotice (): string {
   verifyNotice = ''
   return text
 }
+
+let welcomeNotice = ''
+
+/** A one-shot info line for the welcome screen (KAN-12420: the address turned out to be verified already). */
+export function setWelcomeNotice (text: string) {
+  welcomeNotice = text
+}
+
+export function takeWelcomeNotice (): string {
+  const text = welcomeNotice
+  welcomeNotice = ''
+  return text
+}

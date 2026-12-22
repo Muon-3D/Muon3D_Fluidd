@@ -460,6 +460,17 @@ describe('join success detection when the link drops', () => {
     expect(wrapper.find('[data-tid=wifi-join-check-text]').text()).toBe('app.wifi.join.lost_no_previous')
   })
 
+  it('keeps the "lost" note mounted when it appears, even though scans still answer (KAN-556)', async () => {
+    wifiConnect.mockRejectedValue(dropped())
+    wifiCurrent.mockRejectedValue(dropped())
+    const { wrapper, card, done } = await join()
+    for (let i = 0; i < 90 && (card.joinCheck?.phase ?? 'checking') === 'checking'; i++) await vi.advanceTimersByTimeAsync(1000)
+    await vi.advanceTimersByTimeAsync(0)
+    await done
+    expect(card.joinCheck?.phase).toBe('lost')
+    expect(wrapper.find('[data-tid=wifi-join-check]').exists()).toBe(true)
+  })
+
   it('a later scan that reaches the printer on the new network settles it', async () => {
     wifiConnect.mockRejectedValue(dropped())
     wifiCurrent.mockRejectedValue(dropped())
@@ -598,6 +609,35 @@ describe('a join POST already sent, answered after the card is gone (review of 5
     answer({ data: { status: 'connecting', ssid: 'Guest' } })
     await done
     expect(emit).not.toHaveBeenCalledWith('app.wifi.msg.connect.success Guest', expect.anything())
+  })
+
+  // KAN-556: the printer is told apart by its Aux base URL or its cloud printer, not by the settings
+  // endpoint, so a move that keeps the same settings endpoint still counts as another printer.
+  it('leaves "joining" and scans the new printer when the printer changes under the join (KAN-7726)', async () => {
+    const { wrapper, card, answer, done } = await sent()
+    expect(card.joining).toBe(true)
+    const scans = wifiScan.mock.calls.length
+    printerTransportBinding.remote = true
+    await wrapper.vm.$nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(card.joining).toBe(false)
+    expect(wifiScan.mock.calls.length).toBeGreaterThan(scans)
+    answer({ data: { status: 'connecting', ssid: 'Guest' } })
+    await done
+  })
+
+  it('a join answered after the printer changed shows no toast and starts no check (KAN-7728)', async () => {
+    const { wrapper, card, answer, done } = await sent()
+    printerTransportBinding.remote = true
+    await wrapper.vm.$nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    emit.mockClear()
+    answer({ data: { status: 'connecting', ssid: 'Guest' } })
+    await done
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(emit).not.toHaveBeenCalled()
+    expect(card.joinCheck).toBeNull()
+    expect(wifiCurrent).not.toHaveBeenCalled()
   })
 })
 

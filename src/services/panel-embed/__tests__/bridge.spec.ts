@@ -63,12 +63,12 @@ describe('allowlist', () => {
   it('runs the two filament macros only with the exact arguments Klipper client_allow takes (KAN-9485)', () => {
     const ok = [
       'MUON_SET_FILAMENT MATERIAL=PLA', 'MUON_SET_FILAMENT MATERIAL=PETG-CF COLOUR=E8A53B', 'MUON_SET_FILAMENT MATERIAL=PLA COLOUR="#E8A53B" NAME="Prusa Galaxy (black)" SOURCE=spool',
-      'MUON_SET_FILAMENT MATERIAL=PLA COLOUR=#e8a53b SOURCE=file', 'MUON_SET_FILAMENT MATERIAL=ABCDEFGHIJKLMNOP', 'MUON_SET_FILAMENT MATERIAL=PLA NAME=""', 'MUON_CLEAR_FILAMENT'
+      'MUON_SET_FILAMENT MATERIAL=PLA\tCOLOUR="#e8a53b" SOURCE=file', 'MUON_SET_FILAMENT MATERIAL=ABCDEFGHIJKLMNOP', 'MUON_SET_FILAMENT MATERIAL=PLA NAME=""', 'MUON_CLEAR_FILAMENT'
     ]
     for (const line of ok) expect(gcodeRefusal(line), line).toBe('')
     const bad = [
       'MUON_SET_FILAMENT', 'MUON_SET_FILAMENT COLOUR=E8A53B', 'MUON_SET_FILAMENT MATERIAL=ABCDEFGHIJKLMNOPQ', 'MUON_SET_FILAMENT MATERIAL=PLA COLOUR=E8A53', 'MUON_SET_FILAMENT MATERIAL=PLA COLOUR=GGGGGG',
-      'MUON_SET_FILAMENT MATERIAL=PLA COLOUR=##E8A53B', 'MUON_SET_FILAMENT MATERIAL=PLA SOURCE=other', 'MUON_SET_FILAMENT MATERIAL=PLA SOURCE=User', "MUON_SET_FILAMENT MATERIAL=PLA NAME=\"a'b\"",
+      'MUON_SET_FILAMENT MATERIAL=PLA COLOUR=#e8a53b', 'MUON_SET_FILAMENT\u00a0MATERIAL=PLA', 'MUON_SET_FILAMENT\vMATERIAL=PLA', 'MUON_SET_FILAMENT MATERIAL=PLA\ufeffSOURCE=file', 'MUON_SET_FILAMENT MATERIAL=PLA COLOUR=##E8A53B', 'MUON_SET_FILAMENT MATERIAL=PLA SOURCE=other', 'MUON_SET_FILAMENT MATERIAL=PLA SOURCE=User', "MUON_SET_FILAMENT MATERIAL=PLA NAME=\"a'b\"",
       'MUON_SET_FILAMENT MATERIAL=PLA NAME="x"y"', 'MUON_SET_FILAMENT MATERIAL=PLA NAME="x; G1 X5"', 'MUON_SET_FILAMENT MATERIAL=PLA NAME=' + `"${'n'.repeat(41)}"`, 'MUON_SET_FILAMENT MATERIAL="PL A"',
       'MUON_SET_FILAMENT MATERIAL=PLA MATERIAL=ABS', 'MUON_SET_FILAMENT MATERIAL=PLA material=ABS', 'MUON_SET_FILAMENT MATERIAL=PLA LOADED=0', 'MUON_SET_FILAMENT MATERIAL=PLA COLOR=E8A53B', 'MUON_SET_FILAMENT MATERIAL=PLA E8A53B',
       'MUON_SET_FILAMENT MATERIAL=PLA ; G1 X5', 'MUON_SET_FILAMENT MATERIAL=PLA\nG1 X5', 'MUON_SET_FILAMENT MATERIAL=PLA\nMUON_SET_FILAMENT MATERIAL=ABS', 'M106 S1\nMUON_SET_FILAMENT MATERIAL=PLA\nG28',
@@ -149,6 +149,16 @@ describe('PanelBridge', () => {
     ;(bridge as unknown as { port: MessagePort }).port.postMessage = (m: unknown) => { out.push(m) }
     return out
   }
+
+  it('passes wheel detents to the frame without a printer command', () => {
+    const { frame, host } = setup()
+    hello(frame)
+    const out = replies()
+    bridge!.turn(1.2)
+    bridge!.turn(-1)
+    expect(out).toEqual([{ kind: 'wheel', steps: 1 }, { kind: 'wheel', steps: -1 }])
+    expect(host.rpc).not.toHaveBeenCalled()
+  })
 
   it('hands a port only to its own sandboxed frame, and a new one when that frame reloads', () => {
     const { frame } = setup()

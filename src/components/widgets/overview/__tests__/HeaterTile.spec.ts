@@ -1,3 +1,5 @@
+import { readFileSync } from 'fs'
+import { resolve } from 'path'
 import Vue from 'vue'
 import { mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -24,8 +26,23 @@ describe('HeaterTile', () => {
     const store = tileStore()
     const w = mountHeater(store, 'hotend')
     expect(w.find('[data-tid="heater-value"]').text()).toContain('214.6°')
-    expect(w.find('[data-tid="heater-value"]').text()).toContain('/ 215°')
+    expect((w.find('input[aria-label="Hotend target"]').element as HTMLInputElement).value).toBe('215')
     expect(w.find('[data-tid="tile-state"]').text()).toBe('At temperature')
+    w.destroy()
+  })
+
+  it('uses a quiet locked state during startup, then reports the missing toolhead', async () => {
+    const store = tileStore()
+    const printer = store.state.printer.printer
+    Vue.set(printer, 'mcu toolhead', { non_critical_disconnected: true })
+    Vue.set(printer, 'webhooks', { state: 'startup' })
+    const w = mountHeater(store, 'hotend')
+    expect(w.text()).toContain('Reconnecting toolhead')
+    expect(w.classes()).not.toContain('ht--disconnected')
+    expect(w.find('.ht__target').exists()).toBe(false)
+    Vue.set(printer, 'webhooks', { state: 'ready' })
+    await Vue.nextTick()
+    expect(w.text()).toContain('Hotend disconnected')
     w.destroy()
   })
 
@@ -185,14 +202,136 @@ describe('HeaterTile', () => {
       const w = await open(true)
       const input = w.find('input[aria-label="Hotend target"]').element
       expect(document.activeElement).not.toBe(input)
-      expect(w.find('.hp').classes()).toContain('hp--hl')
+      expect(w.classes()).toContain('ht--hl')
       w.destroy()
     })
     it('desktop: focused and selected', async () => {
       const w = await open(false)
       expect(document.activeElement).toBe(w.find('input[aria-label="Hotend target"]').element)
-      expect(w.find('.hp').classes()).not.toContain('hp--hl')
+      expect(w.classes()).not.toContain('ht--hl')
       w.destroy()
+    })
+  })
+
+  describe('one section: current -> [target box], coloured while heating or cooling (KAN-9460)', () => {
+    const at = (temperature: number, target: number) => {
+      const store = tileStore()
+      Vue.set(store.getters, 'printer/getHeaters', [{ name: 'extruder', temperature, target, power: 0.4, maxTemp: 265 }, { name: 'heater_bed', temperature: 30, target: 0, power: 0, maxTemp: 110 }])
+      return mountHeater(store, 'hotend')
+    }
+    it.each([
+      ['missing', NaN, 215, ''],
+      ['off', 30, 0, ''],
+      ['heating', 100, 215, 'ht--heating'],
+      ['cooling', 215, 100, 'ht--cooling'],
+      ['at target', 215, 215, ''],
+      ['just inside the deadband below', 213.1, 215, ''],
+      ['just inside the deadband above', 216.9, 215, ''],
+      ['just outside the deadband below', 212.9, 215, 'ht--heating'],
+      ['just outside the deadband above', 217.1, 215, 'ht--cooling']
+    ])('%s', (_name, now, target, cls) => {
+      const w = at(now, target)
+      expect(w.classes().filter(c => /^ht--(heating|cooling)$/.test(c))).toEqual(cls ? [cls] : [])
+      w.destroy()
+    })
+
+    it('puts the target box in the tile next to the reading, and the popup has no readout of its own', async () => {
+      const w = at(100, 215)
+      expect(w.find('.ht__row [data-tid="heater-value"]').exists()).toBe(true)
+      expect(w.find('.ht__row [data-tid="heater-arrow"]').exists()).toBe(true)
+      expect(w.find('.ht__row input[aria-label="Hotend target"]').exists()).toBe(true)
+      await w.find('[data-tid="tile-door"]').trigger('click')
+      expect(w.find('.hp input[aria-label="Hotend target"]').exists()).toBe(false)
+      expect(w.find('.hp .hp__now').exists()).toBe(false)
+      expect(w.findAll('.hp .hp__card').length).toBe(1)
+      w.destroy()
+    })
+
+    it('a press on the tile body focuses the target box; a press on a button does not steal it', async () => {
+      const w = mount(HeaterTile, { ...tileMount(tileStore()), propsData: { kind: 'hotend' }, attachTo: document.body })
+      await w.find('[data-tid="heater-body"]').trigger('click')
+      await w.vm.$nextTick(); await w.vm.$nextTick()
+      expect(document.activeElement).toBe(w.find('input[aria-label="Hotend target"]').element)
+      w.destroy()
+    })
+
+    it('typing a target in the tile sends it; a disconnected heater shows no box', async () => {
+      const w = at(100, 215)
+      await enter(w.find('input[aria-label="Hotend target"]'), '230')
+      expect(sent()).toEqual(['SET_HEATER_TEMPERATURE HEATER=extruder TARGET=230'])
+      w.destroy()
+      const store = tileStore()
+      Vue.set(store.state.printer.printer, 'bed_removal_detector', { bedRemoved: true })
+      const bed = mountHeater(store, 'bed')
+      expect(bed.find('input').exists()).toBe(false)
+      bed.destroy()
+    })
+  })
+
+  describe('Newt widget polish (KAN-9743..9747)', () => {
+    const src = readFileSync(resolve(__dirname, '../tiles/HeaterTile.vue'), 'utf8')
+    const numberField = readFileSync(resolve(__dirname, '../../../control/NumberField.vue'), 'utf8')
+    const position = readFileSync(resolve(__dirname, '../tiles/PositionTile.vue'), 'utf8')
+    const scss = readFileSync(resolve(__dirname, '../../../../scss/muon3d.scss'), 'utf8')
+
+    it('KAN-9743: a press on the card padding opens the popover, and the same commands are sent', async () => {
+      const w = mountHeater(tileStore(), 'hotend')
+      await w.trigger('click')
+      expect(w.find('[data-tid="tile-popover"]').exists()).toBe(true)
+      await w.find('[data-preset="PETG"]').trigger('click')
+      expect(sent()).toEqual(['SET_HEATER_TEMPERATURE HEATER=extruder TARGET=240'])
+      w.destroy()
+    })
+
+    it('KAN-9743: a press on the bar opens it; a press or typing in the target box does not toggle it', async () => {
+      const w = mountHeater(tileStore(), 'hotend')
+      await w.find('.ot__bar').trigger('click')
+      expect(w.find('[data-tid="tile-popover"]').exists()).toBe(true)
+      await w.trigger('keydown', { key: 'Escape' })
+      expect(w.find('[data-tid="tile-popover"]').exists()).toBe(false)
+      const input = w.find('input[aria-label="Hotend target"]')
+      await input.trigger('click')
+      await input.setValue('2')
+      await input.trigger('click')
+      expect(w.find('[data-tid="tile-popover"]').exists()).toBe(false)
+      w.destroy()
+    })
+
+    it('KAN-9743: the door stays a button, so Enter and Space still open it from the keyboard', () => {
+      const w = mountHeater(tileStore(), 'hotend')
+      expect(w.find('[data-tid="tile-door"]').element.tagName).toBe('BUTTON')
+      w.destroy()
+    })
+
+    it('KAN-9744: one focus ring: the box has it, the inner input has none (heater and position)', () => {
+      expect(numberField).toMatch(/&:focus-within\s*\{\s*box-shadow: inset 0 0 0 1\.5px/)
+      expect(numberField).toMatch(/&:focus-visible\s*\{\s*outline: none;/)
+      expect(position).toMatch(/\.po__axis--edit \{ box-shadow: inset 0 0 0 1\.5px/)
+      expect(position).toMatch(/\.po__axis \.po__input:focus-visible \{ outline: none; \}/)
+    })
+
+    it('KAN-9745: heating is orange and cooling a soft blue, from heater tokens, not danger red', () => {
+      expect(src).toMatch(/--ht-hot: var\(--m3d-heat\)/)
+      expect(src).not.toMatch(/--ht-hot: var\(--m3d-danger\)/)
+      expect(scss).toMatch(/--m3d-heat: #f0975a/)
+      expect(scss).toMatch(/--m3d-cool: #82b6e6/)
+    })
+
+    it('KAN-9746: the bar is present at 0 (target off) with an empty, visible track', () => {
+      const store = tileStore()
+      Vue.set(store.getters, 'printer/getHeaters', [{ name: 'extruder', temperature: 0, target: 0, power: 0, maxTemp: 265 }, { name: 'heater_bed', temperature: 0, target: 0, power: 0, maxTemp: 110 }])
+      const w = mountHeater(store, 'hotend')
+      const bar = w.find('.ot__bar')
+      expect(bar.exists()).toBe(true)
+      expect(bar.find('i').attributes('style')).toContain('width: 0%')
+      expect(src).toMatch(/\.ht \.ot__bar \{[^}]*box-shadow: inset/)
+      w.destroy()
+    })
+
+    it('KAN-9747: the stripes travel left to right for heating and cooling, and stop for reduced motion', () => {
+      expect(src).toMatch(/@keyframes ht-stripes \{ from \{ background-position: 0 0, 0 0; \} to \{ background-position: 14px 0, 0 0; \} \}/)
+      expect(src).not.toMatch(/animation-direction: reverse/)
+      expect(src).toMatch(/prefers-reduced-motion: reduce\) \{ \.ht--heating \.ht__arrow, \.ht--cooling \.ht__arrow \{ animation: none; \} \}/)
     })
   })
 })

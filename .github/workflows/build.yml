@@ -22,8 +22,39 @@ concurrency:
 # package permission nor the AWS role, so both failed on every develop push.
 # The fork publishes through build-develop.yaml and printer-zip.yaml instead.
 jobs:
+  # Unit tests run as three vitest shards in parallel (KAN-10047): the one-worker suite took about
+  # 10.5 min on a 2-core runner and was the BUILD critical path. Each shard runs a third of the
+  # spec files; together they run every test exactly once. The "build-result" job below aggregates the result.
+  unit:
+    name: Unit tests (shard ${{ matrix.shard }}/3)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      NODE_OPTIONS: --experimental-websocket
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: |
+          npm ci
+
+      - name: Run tests (shard ${{ matrix.shard }}/3)
+        run: |
+          npm run test:unit -- --run --shard=${{ matrix.shard }}/3
+
+  # Lint, type check, circular check and builds (everything in the old Build job except the unit tests).
   build:
-    name: Build
+    name: Lint, type check and build
     runs-on: ubuntu-latest
     env:
       NODE_OPTIONS: --experimental-websocket
@@ -73,10 +104,6 @@ jobs:
         run: |
           npm run type-check
 
-      - name: Run tests
-        run: |
-          npm run test:unit
-
       - name: Run circular references check
         run: |
           npm run circular-check
@@ -89,6 +116,45 @@ jobs:
         run: |
           npm run build:accounts
 
+      - name: Verify accounts budget is independent of commit SHA
+        shell: bash
+        run: |
+          probe_dir=$(mktemp -d)
+          trap 'rm -f "$probe_dir"/*.json; rmdir "$probe_dir"' EXIT
+          for sha in 0f27a4dd911bcd943e72b65b0f94ae10d3924158 c8e271b694ad3f5072c6c082a02ce75ab2d62bc9; do
+            GITHUB_SHA="$sha" npm exec -- vite build --config vite.config.accounts.ts
+            node scripts/check-accounts-budget.mjs > "$probe_dir/$sha.json"
+            cp dist-accounts/.vite/manifest.json "$probe_dir/$sha.manifest.json"
+          done
+          node --input-type=module - "$probe_dir" <<'EOF'
+          import assert from 'node:assert/strict'
+          import { readFileSync, readdirSync } from 'node:fs'
+          import { join } from 'node:path'
+
+          const dir = process.argv[2]
+          const read = name => JSON.parse(readFileSync(join(dir, name), 'utf8'))
+          const manifests = readdirSync(dir).filter(name => name.endsWith('.manifest.json'))
+          const [first, second] = manifests.map(name => read(name)['accounts.html'].file)
+          assert.notEqual(first, second, 'Fake SHAs must produce different hashed entries')
+          const [a, b] = manifests.map(name => read(name.replace('.manifest.json', '.json')).measured.initialJs)
+          assert.ok(Number.isSafeInteger(a) && a > 0, 'Expected a first-paint JS byte count')
+          assert.equal(a, b, 'First-paint JS budget must be independent of the build SHA')
+          console.log(`Identical Accounts first-paint JS measurements for both SHAs: ${a} B brotli`)
+          EOF
+
       - name: Check the /setup page budget
         run: |
           npm run check:setup-budget
+
+  # Keeps the original check name "Build" (people and tooling look at it). Fails if any unit
+  # shard or the build job failed, was cancelled or was skipped.
+  build-result:
+    name: Build
+    needs: [unit, build]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every unit shard and the build job to pass
+        run: |
+          echo "unit: ${{ needs.unit.result }}, build: ${{ needs.build.result }}"
+          [ "${{ needs.unit.result }}" = success ] && [ "${{ needs.build.result }}" = success ]

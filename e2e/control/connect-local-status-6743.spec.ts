@@ -12,13 +12,19 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
-import { lna, lanAsks } from '../fakes/lna'
+import { lna, lanAsks, allowDirectHttp } from '../fakes/lna'
 import { CONSOLE } from '../fakes/console'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { PRESETS, usePrinter } from './printer'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
+
+// The hosted proxy can still be fulfilling asset requests when the last assertion
+// finishes. Drain those handlers before Playwright disposes their fetch responses.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'wait' })
+})
 
 const HOSTED = 'https://control.e2e.test'
 const SECURE = 'abcdefghijklmnopqrst.muonlan.net'
@@ -93,6 +99,8 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     let release!: () => void
     const gate = new Promise<void>(resolve => { release = resolve })
     await useAllRoutes(page, account)
+    // Muon3D out of reach: the address is the last way in, never the first (KAN-12442).
+    account.printers[0].online = false
     ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
     await page.route(/^https:\/\/[a-z2-7]{20}\.muonlan\.net\/.*/, route => route.abort('namenotresolved'))
     await nearby(page, [IP])
@@ -109,6 +117,7 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await hostedPage(page)
     await page.goto(`${HOSTED}/`)
     await ready(page)
+    await allowDirectHttp(page)
     await expectSpinnerThenReady(page, release)
   })
 
@@ -160,6 +169,7 @@ test.describe('A local connect shows it is connecting, and the tile says Ready a
     await hostedPage(page)
     await page.goto(`${HOSTED}/`)
     await ready(page)
+    await allowDirectHttp(page)
     await connectLocally(page)
     await expect.poll(async () => (await lanAsks(page)).some(a => a.url.startsWith(`ws://${KNOWN}/websocket`))).toBe(true)
     await expect(page.getByTestId('route-problem-line')).toHaveCount(0)

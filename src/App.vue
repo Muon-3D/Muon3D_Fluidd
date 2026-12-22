@@ -5,6 +5,8 @@
     class="fluidd muon-shell"
     :class="{
       'no-pointer-events': dragState,
+      'muon-shell--banner': showBanner,
+      'muon-shell--scrolled': pageScrolled,
       'muon-shell--tabbed': showTabBar,
       'muon-shell--rail': showRail
     }"
@@ -23,12 +25,18 @@
       :action="flashMessageState.action"
     />
 
+    <stop-notice />
+
     <app-tab-bar v-if="showTabBar" />
 
     <v-main
       class="muon-main"
       :style="customBackgroundImageStyle"
     >
+      <control-banner
+        v-if="showBanner"
+        :style="{ '--muon-banner-overlap': `${headerHeight}px` }"
+      />
       <!-- <pre>authenticated {{ authenticated }}, socketConnected {{ socketConnected }}, apiConnected {{ apiConnected }}</pre> -->
       <v-container
         fluid
@@ -116,6 +124,7 @@
 
         <bluetooth-pair-dialog />
         <approval-wait-host />
+        <share-host />
       </template>
     </v-main>
 
@@ -170,14 +179,20 @@ import UploadProgress from './components/jobs/UploadProgress.vue'
 import ConnectingScreen from './components/layout/ConnectingScreen.vue'
 import UpdatingScreen from './components/updates/UpdatingScreen.vue'
 import UpdateBanner from './components/updates/UpdateBanner.vue'
+import { resetGates } from '@/services/gates/state'
+import { resetDevMode } from '@/services/dev-mode/state'
+import { refusedHere } from '@/services/wifi/panel-only'
+import { settingsPrinter } from '@/services/settings/printer'
 import { installStarted, printerLost, updateWatch, watchUpdates } from '@/services/updates/watch'
 import { afterPrint, afterPrintDue, cancelAfterPrint, loadAfterPrint, otaComponent } from '@/services/updates/after-print'
 import { afterPrintWait, createAfterPrintRunner } from '@/services/updates/after-print-run'
 import { SocketActions } from '@/api/socketActions'
 import { bannerVisible, offlineScreen, type AuxUpdateStatus } from '@/services/updates/model'
-import { printerNameParts } from '@/util/printer-name'
+import { printerNameParts, shownPrinterName } from '@/util/printer-name'
 import { connectionView, type ConnectionView } from '@/services/connection/view'
 import { cloudState } from '@/services/muon-cloud/state'
+import { cloudControlBlocked } from '@/components/printers/home-card-menu'
+import { accountAppearance } from '@/services/settings/account-appearance'
 import { accountQuickKey } from '@/services/console/settings'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { activationState, activateCloudPrinter } from '@/services/muon-cloud/activate'
@@ -185,23 +200,30 @@ import { onNetworkBack } from '@/services/connection/network'
 import { openInFlight } from '@/services/muon-cloud/route-choice'
 import { consolePresence } from '@/services/muon-cloud/presence'
 import FrameMixin from '@/mixins/frame'
-import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, PAGE_KEYS, pageLabel, sectionForKey } from '@/router/printerSections'
+import { ACCOUNT_KEY, ALL_PRINTERS_KEY, PAGE_KEYS, pageLabel, sectionForKey } from '@/router/printerSections'
 import { pageOfRoute, scopedPath } from '@/router/printerPagePaths'
 import { GoKeys } from '@/util/go-keys'
 import { isGcodeFile, isModelFile } from '@/services/jobs/model'
 import JobReadyDialog from './components/jobs/JobReadyDialog.vue'
 import { loaderCanGo, rememberTheme, removeLoader, startupState } from '@/services/startup/loader'
-import { firstPaintEnabled } from '@/services/flags'
+import { controlHomeV3, firstPaintEnabled } from '@/services/flags'
 import { firstPaintState, reportStartup } from '@/services/startup/first-paint/state'
 import { ENTRY_MARK, type StartupFacts } from '@/services/startup/first-paint/progress'
 import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
-import { Globals } from '@/globals'
+import ControlBanner from '@/components/layout/ControlBanner.vue'
+import StopNotice from '@/components/layout/StopNotice.vue'
+import { useStopRoutes } from '@/services/control/emergency-stop'
+import { stopRoutes } from '@/services/control/stop-ways'
+
+useStopRoutes(stopRoutes)
 
 @Component<App>({
   metaInfo () {
     return {
-      title: this.pageTitle,
+      // Let the slicer own its file title. Other standalone pages can
+      // supply a translated title and still share the product prefix.
+      ...(this.sliceRoute ? {} : { title: this.pageTitle, titleTemplate: 'Control · %s' }),
       link: this.pageIcon,
       meta: this.pageMeta
     }
@@ -213,6 +235,8 @@ import { Globals } from '@/globals'
     LinkOfferBanner: () => import('@/components/layout/LinkOfferBanner.vue'),
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
     ConnectionBanner,
+    ControlBanner,
+    StopNotice,
     RecoveryBanner,
     UploadProgress,
     ConnectingScreen,
@@ -221,6 +245,7 @@ import { Globals } from '@/globals'
     PrinterOpening,
     BluetoothPairDialog: () => import('@/components/muon-ble/BluetoothPairDialog.vue'),
     ApprovalWaitHost: () => import('@/components/muon-cloud/ApprovalWaitHost.vue'),
+    ShareHost: () => import('@/components/share/ShareHost.vue'),
     JobReadyDialog,
     SetupPartsDialog: () => import('@/components/setup/SetupPartsDialog.vue'),
     SpoolSelectionDialog,
@@ -320,6 +345,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   @Watch('personalKey', { immediate: true })
   onPersonalKey (key: string | null) {
+    accountAppearance.switchTo(key ? cloudState.account?.id ?? null : null, () => this.$store.dispatch('config/applyAppearance'))
     this.$store.dispatch('config/applyPersonal', key)
   }
 
@@ -526,6 +552,17 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     this.wasConnected = this.socketConnected
   }
 
+  get settingsSession () {
+    return settingsPrinter(this.$store)
+  }
+
+  @Watch('settingsSession')
+  onSettingsPrinterChanged () {
+    resetGates()
+    resetDevMode()
+    refusedHere.disconnect = refusedHere.hotspotOff = refusedHere.hotspotEdit = false
+  }
+
   /** What the connection shows: the page, a bar over it, or a screen of its own (services/connection/view). */
   get connection (): ConnectionView {
     if (this.foreignPrinterRoute) return { page: true, stale: false, banner: null, screen: null }
@@ -556,6 +593,14 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
         ? offlineScreen(updateWatch.remembered, updateWatch.now, updateWatch.answered)
         : null
     })
+  }
+
+  /**
+   * The contours behind the bar are for hosted Control pages outside the managed console and printer frame
+   * (KAN-10434). The hosted-suite gate also keeps scene requests off a printer's own origin.
+   */
+  get showBanner (): boolean {
+    return !this.managedConsoleRoute && !this.printerFrame && controlHomeV3(this.$store.getters['config/getHostConfig'])
   }
 
   get managedConsoleRoute (): boolean {
@@ -633,21 +678,16 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   get pageTitle () {
-    if (this.managedConsoleRoute) {
-      return `Muon3D | ${this.$route.name ?? 'Managed preview'}`
-    }
-
-    // The printer's name as people know it (Boxwood, not muon-boxwood-367a),
-    // and only once the printer has said it; the page's own name as the rail
-    // shows it (Overview, not the route's internal name); never "null"
-    // (KAN-2257).
-    const displayName = this.$store.getters['config/getDisplayName'] as string
-    const instanceName = this.foreignPrinterRoute
-      ? foreignRecordForSlug(this.$route.params.printer)?.name ?? 'Other printer'
-      : displayName && displayName !== Globals.PRODUCT_NAME ? printerNameParts(displayName).name : Globals.PRODUCT_NAME
-    const pageName = this.$route.params.printer ? pageLabel(pageOfRoute(this.$route)) ?? this.$route.name : this.$route.name
-
-    return [this.printerPrinting ? `[${this.progress}%]` : '', instanceName, pageName ?? ''].filter(Boolean).join(' | ')
+    const slug = this.$route.params.printer
+    const routeName = (this.$route.name || '').replace(/ \(no printer\)$/, '')
+    const fallback = routeName.startsWith('Help') ? 'Help' : routeName.startsWith('Warranty') ? 'Warranty' : routeName
+    const page = slug ? pageLabel(pageOfRoute(this.$route)) ?? fallback : fallback
+    const printer = !slug || this.managedConsoleRoute
+      ? ''
+      : this.foreignPrinterRoute
+        ? foreignRecordForSlug(slug)?.name ?? 'Other printer'
+        : shownPrinterName(this.$store.getters['config/getDisplayName'] || '', slug)
+    return [printer, page].filter(Boolean).join(' · ')
   }
 
   get pageIcon (): LinkPropertyHref[] {
@@ -819,7 +859,16 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     this.reconnectPrinter()
   }
 
+  /** The page has scrolled off its top: the bar over the banner takes its tint and line back (KAN-9889). */
+  pageScrolled = false
+
+  onPageScroll () {
+    this.pageScrolled = (window.scrollY || document.documentElement.scrollTop || 0) > 0
+  }
+
   mounted () {
+    window.addEventListener('scroll', this.onPageScroll, { passive: true })
+    this.onPageScroll()
     this.stopNetworkWatch = onNetworkBack(() => this.onNetworkReturned())
     this.mountedAt = performance.now()
     // The loader's 6 s hold on 'connecting' needs a tick even when nothing changes.
@@ -866,6 +915,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   beforeDestroy () {
+    window.removeEventListener('scroll', this.onPageScroll)
     this.stopNetworkWatch?.()
     this.afterPrintRunner.stop()
     window.removeEventListener('dragover', this.handleDragOver)
@@ -956,7 +1006,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   handleKeyDown (event: KeyboardEvent) {
-    if (!this.enableKeyboardShortcuts || this.connection.stale) {
+    if (!this.enableKeyboardShortcuts) {
       return
     }
 
@@ -966,8 +1016,14 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       if (this.foreignPrinterRoute) return
       event.preventDefault()
 
-      this.emergencyStop()
+      // Held down, the key repeats: one press is one stop. A new press is a new one.
+      if (!event.repeat) this.emergencyStop()
 
+      return
+    }
+
+    // The page is from before the connection dropped: every other key waits for it. The stop does not (KAN-12607).
+    if (this.connection.stale) {
       return
     }
 
@@ -1023,7 +1079,10 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
         }
         break
 
-      case 'Shift+P':
+      case 'Shift+P': {
+        const held = cloudState.printers.find(p => p.id === cloudState.activePrinterId)
+        if (cloudControlBlocked(held)) return
+
         if (this.printerPrinting) {
           event.preventDefault()
 
@@ -1034,6 +1093,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
           this.resumePrint()
         }
         break
+      }
 
       case 'Shift+H':
         if (!this.printerPrinting) {
@@ -1055,9 +1115,6 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     let to: string | null = null
     if (step.key === ALL_PRINTERS_KEY) {
       to = '/'
-    } else if (step.key === LIBRARY_KEY) {
-      // The router sends it under a printer only from that printer's own pages.
-      to = '/library'
     } else if (step.key === ACCOUNT_KEY) {
       to = scopedPath('/account', activeSlug())
     } else if (activeSlug() || this.foreignPrinterRoute) {
@@ -1073,6 +1130,10 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 </script>
 
 <style lang="scss" scoped>
+  .muon-shell--banner {
+    --muon-banner-height: 96px;
+  }
+
   .muon-shell {
     background: var(--m3d-bg);
     color: var(--m3d-text);
@@ -1092,8 +1153,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
     display: flex;
     flex-direction: column;
     max-width: none;
-    height: calc(100vh - var(--muon-header-height, 64px));
-    height: calc(100dvh - var(--muon-header-height, 64px));
+    height: calc(100vh - var(--muon-header-height, 64px) - var(--muon-banner-height, 0px));
+    height: calc(100dvh - var(--muon-header-height, 64px) - var(--muon-banner-height, 0px));
     padding: 0;
   }
 
@@ -1119,6 +1180,12 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
   .muon-main {
     transition: none !important;
+  }
+
+  @media (max-width: 599px) {
+    .muon-shell--banner {
+      --muon-banner-height: 72px;
+    }
   }
 
   // Room for the tab bar, so the last card can scroll clear of it.

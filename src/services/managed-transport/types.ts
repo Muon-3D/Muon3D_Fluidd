@@ -10,6 +10,18 @@ export const PRINTER_SOCKET_OPEN = 1
 
 export type UploadProgress = (sent: number, total: number) => void
 
+/**
+ * The reason to abort a request with when it must not arrive after all (an emergency stop nobody answered, KAN-12607).
+ * An aborted request may still be on its way over a connection that has gone quiet, and is delivered if the path comes
+ * back: aborted with this, a request that already went out takes that connection down with it.
+ */
+export class RequestExpired extends Error {
+  constructor () {
+    super('No answer in time')
+    this.name = 'RequestExpired'
+  }
+}
+
 export interface PrinterTransport {
   fetch(path: string, init?: RequestInit, progress?: UploadProgress): Promise<Response>;
   openWebSocket(path: string): Promise<PrinterSocket>;
@@ -66,6 +78,14 @@ export interface AuthorizedManagedRelaySession {
    * No code may treat such a session as proof of access.
    */
   grantless?: boolean;
+  /**
+   * KAN-9638: false on a grantless session no new handoff can turn into a
+   * grant: the printer is off this account, or the cloud is out of reach. A
+   * refusal on it is then the printer's answer, so the relay is never retired
+   * for it (that rebuilt the endpoint and hung up Bluetooth). Unset means a
+   * new handoff may still bring a grant (an owner whose ask missed the grace).
+   */
+  regrantable?: boolean;
 }
 
 export interface ManagedIrohRelay {

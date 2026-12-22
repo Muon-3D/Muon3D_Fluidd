@@ -33,6 +33,8 @@ export interface PreprintOptions {
   file: string;
   estimate: string | null;
   wants: string | null;
+  /** The colour the file was sliced for (a swatch beside "The file wants"), if it says. */
+  wantsColour?: string | null;
   loaded: PreprintLoaded;
 }
 
@@ -68,6 +70,18 @@ export const PREPRINT_ITEMS: PreprintItem[] = [
   }
 ]
 
+let hintCount = 0
+
+export function nextPreprintHintId (): string {
+  return `preprint-hint-${++hintCount}`
+}
+
+export function preprintHint (ready: boolean, action: string): string {
+  return ready
+    ? 'All three are ticked. You are good to go.'
+    : `${action} turns on when all three are ticked.`
+}
+
 /** Fresh checklist state: nothing is ever ticked for the person. */
 export function emptyPreprintTicks (): Record<PreprintKey, boolean> {
   return { plate: false, material: false, clean: false }
@@ -98,6 +112,13 @@ export function wantsFrom (meta: { filament_type?: string } | undefined): string
   if (typeof raw !== 'string') return null
   const first = raw.split(';')[0]?.trim()
   return first || null
+}
+
+/** The colour the file was sliced for, "#RRGGBB" from its first filament colour, else null. */
+export function wantsColourFrom (meta: { filament_colors?: unknown, filament_colour?: unknown } | undefined): string | null {
+  const raw = meta?.filament_colors ?? meta?.filament_colour
+  const first = Array.isArray(raw) ? raw[0] : raw
+  return normaliseColour(typeof first === 'string' ? first.split(';')[0].trim() : null)
 }
 
 /** Whether what is loaded matches what the file wants. */
@@ -181,16 +202,11 @@ export const estimateFrom = formatEstimate
 /** Reads what is loaded from the store using the same rule as ControlMixin. */
 export function loadedFromStore (store: Vue['$store']): PreprintLoaded {
   const printerState = store?.state?.printer?.printer ?? {}
-  const savesMaterial = 'save_variables' in printerState
   const presets = (store?.getters?.['config/getTempPresets'] as TemperaturePreset[] | undefined) ?? []
   const choices = materialChoices(materialsFrom(presets))
-  const rawName = savesMaterial
-    ? savedMaterialName(printerState.save_variables?.variables)
-    : (store?.state?.config?.uiSettings?.general?.loadedMaterial as string | null | undefined) ?? null
+  const rawName = savedMaterialName(printerState.save_variables?.variables)
   const choice = loadedChoice(choices, rawName)
-  const colour = savesMaterial
-    ? savedMaterialColour(printerState.save_variables?.variables)
-    : normaliseColour(store?.state?.config?.uiSettings?.general?.loadedMaterialColour)
+  const colour = savedMaterialColour(printerState.save_variables?.variables)
   const name = choice?.name ?? null
   const sensed = filamentSensed(printerState)
   return {
@@ -202,6 +218,7 @@ export function loadedFromStore (store: Vue['$store']): PreprintLoaded {
 
 interface FileMetaLike {
   filament_type?: string;
+  filament_colors?: unknown;
   estimated_time?: number;
   slicer?: string;
 }
@@ -262,6 +279,7 @@ export async function preprintFor (vm: Vue, filename: string): Promise<PreprintO
     file: baseName || clean,
     estimate: formatEstimate(meta?.estimated_time),
     wants: wantsFrom(meta),
+    wantsColour: wantsColourFrom(meta),
     loaded: loadedFromStore(vm.$store)
   }
 }

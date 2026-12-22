@@ -64,6 +64,7 @@ export default class MoonrakerAdapter extends SocketAdapter {
     } catch {
       return
     }
+    if (message === null) return
     if (message.error) {
       this.setStatus({ state: 'error', message: String(message.error.message ?? 'Moonraker rejected the request') })
       return

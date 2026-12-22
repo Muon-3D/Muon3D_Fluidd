@@ -18,9 +18,10 @@
     </p>
 
     <printer-route-problem
-      :problem="problem ? { line: problem, choices: [] } : null"
+      :problem="problem"
       :ask="ask"
       @cancel="ask = false"
+      @choose="again"
     />
 
     <div
@@ -84,23 +85,29 @@
 import { Component, Vue } from 'vue-property-decorator'
 import { emptyLine, foundAnything, progressLine } from '@/services/scan/text'
 import { scanState } from '@/services/scan/state'
-import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
+import PrinterRouteProblem, { type RouteProblem } from '@/components/muon-cloud/PrinterRouteProblem.vue'
 
 /** What the scan found and what it is doing (KAN-5409). */
 @Component({ components: { PrinterRouteProblem } })
 export default class ScanResults extends Vue {
-  problem = ''
+  problem: RouteProblem | null = null
   ask = false
+  lastOpened: { id: string, name: string, secureName: string | null } | null = null
+
+  again () {
+    if (this.lastOpened) return this.openSecure(this.lastOpened)
+  }
 
   /** Open a printer found securely: connected in place in this tab (KAN-5459), never an address change. */
-  async openSecure (p: { id: string, name: string, secureName: string }) {
-    this.problem = ''
+  async openSecure (p: { id: string, name: string, secureName: string | null }) {
+    this.problem = null
     this.ask = false
     const { openOnNetwork } = await import('@/services/muon-cloud/connect-in-place')
     const { printerHomePath } = await import('@/services/printer-pages')
-    const r = await openOnNetwork({ name: p.secureName, label: p.name, printerId: p.id })
+    const r = await openOnNetwork({ name: p.secureName, label: p.name, printerId: p.id, onWaiting: line => { this.lastOpened = p; this.problem = { line, choices: [{ id: 'retry', label: 'Try again' }] } } })
     if (r.opened) this.$router.push(printerHomePath()).catch(() => {})
-    this.problem = r.line ?? ''
+    this.problem = r.refusal ?? (r.line ? { line: r.line, choices: r.again ? [{ id: 'retry', label: 'Try again' }] : [] } : null)
+    this.lastOpened = p
     this.ask = r.ask
   }
 

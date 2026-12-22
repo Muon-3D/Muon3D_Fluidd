@@ -49,16 +49,6 @@
           <frame-icon name="search" />
         </button>
         <notices-bell :printer="printerNotices" />
-        <router-link
-          v-if="!v3 && !printerFrame && !onLibrary"
-          to="/library"
-          class="app-header__icon"
-          aria-label="Library"
-          data-tid="header-library"
-        >
-          <frame-icon name="library" />
-        </router-link>
-        <theme-toggle v-if="!printerFrame" />
         <cloud-account-menu v-if="!printerFrame" />
       </div>
 
@@ -66,7 +56,6 @@
         v-if="showEstop"
         type="button"
         class="app-header__estop app-header__estop--small"
-        :disabled="!estopReady"
         :aria-label="$tc('app.general.tooltip.estop')"
         data-tid="estop"
         @click="emergencyStop()"
@@ -100,28 +89,20 @@
       </router-link>
 
       <printer-switch-button v-if="printerFrame" />
-      <!-- No printer chosen: the places that need none, so the Library is one click from home. -->
       <nav
-        v-else-if="!v3"
+        v-else-if="!v3 && !onHome"
         class="app-header__places"
         aria-label="Muon3D"
         data-tid="header-places"
       >
         <router-link
-          v-for="place in shownPlaces"
-          :key="place.to"
-          :to="place.to"
+          to="/"
           class="app-header__place"
-          :class="{ 'app-header__place--on': place.on }"
-          :aria-current="place.on ? (place.to === $route.path ? 'page' : 'true') : undefined"
-          :data-tid="`header-place-${place.id}`"
+          data-tid="header-place-printers"
         >
-          {{ place.name }}
+          Printers
         </router-link>
-        <span
-          v-if="!places.some(place => place.on)"
-          class="app-header__place app-header__place--on"
-        >{{ placeName }}</span>
+        <span class="app-header__place app-header__place--on">{{ placeName }}</span>
       </nav>
 
       <button
@@ -180,8 +161,6 @@
 
         <notices-bell :printer="printerNotices" />
 
-        <theme-toggle />
-
         <cloud-account-menu />
       </div>
 
@@ -192,7 +171,6 @@
             <button
               type="button"
               class="app-header__estop"
-              :disabled="!estopReady"
               :aria-label="$tc('app.general.tooltip.estop')"
               data-tid="estop"
               v-bind="attrs"
@@ -246,7 +224,6 @@ import AppSaveConfigAndRestartBtn from './AppSaveConfigAndRestartBtn.vue'
 import AppUploadAndPrintBtn from './AppUploadAndPrintBtn.vue'
 import PrinterSwitchButton from './PrinterSwitchButton.vue'
 import QuickActionsMenu from './QuickActionsMenu.vue'
-import ThemeToggle from './ThemeToggle.vue'
 import FrameMixin from '@/mixins/frame'
 import ServicesMixin from '@/mixins/services'
 import FilesMixin, { uploadErrorText } from '@/mixins/files'
@@ -274,7 +251,6 @@ import type { Device } from '@/store/power/types'
     AppUploadAndPrintBtn,
     PrinterSwitchButton,
     QuickActionsMenu,
-    ThemeToggle,
     // Keep the explicit async import separate from the auto-registered component.
     CloudSuiteSelector: () => import('./SuiteSelector.vue')
   }
@@ -291,20 +267,16 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   /**
-   * Always in the bar on a printer: it is greyed, never gone, while the printer cannot be reached.
+   * Always in the bar on a printer, and never greyed for a lost connection: a press then goes every other way (KAN-12607).
    * Account is a top-level page with no printer frame, but a printer open behind it can still be stopped.
    */
   get showEstop (): boolean {
-    return (!this.sectionContext.foreign && this.printerFrame) || this.accountOverPrinter === true
+    return ((!this.sectionContext.foreign && this.printerFrame) || this.accountOverPrinter === true)
   }
 
   /** Account (always top-level) with a printer open. */
   get accountOverPrinter (): boolean {
     return !!this.$route?.name?.startsWith('Account') && !!activeSlug()
-  }
-
-  get estopReady (): boolean {
-    return this.authenticated && this.socketConnected && this.klippyReady
   }
 
   /** The one notification icon carries this printer's warnings and notifications too. */
@@ -329,23 +301,6 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   /** All printers (`/`): the brand link is the current page there, since no other place in the bar is (KAN-7821). */
   get onHome (): boolean {
     return this.$route?.path === '/'
-  }
-
-  get onLibrary (): boolean {
-    return this.$route.name?.startsWith('Library') ?? false
-  }
-
-  /** Where you can go without choosing a printer. */
-  get places (): Array<{ id: string, name: string, to: string, on: boolean }> {
-    return [
-      { id: 'printers', name: 'Printers', to: '/', on: this.$route.path === '/' },
-      { id: 'library', name: 'Library', to: '/library', on: this.onLibrary }
-    ]
-  }
-
-  /** On All printers the brand already goes there: the page does not title itself in the bar (KAN-7798). */
-  get shownPlaces () {
-    return this.places.filter(place => !(place.id === 'printers' && place.on))
   }
 
   /** Storyboard v3 (frame 2.1): the box says what it finds. */
@@ -630,6 +585,18 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     border-bottom: 1px solid var(--m3d-border) !important;
     background-color: var(--m3d-bg) !important;
 
+    // Over the banner at the top of the page the bar is clear, with no line (storyboard 2.8/2.9); once the page
+    // scrolls, cards pass under it, so the tint and the line come back.
+    .muon-shell--banner & {
+      border-bottom-color: transparent !important;
+      background-color: transparent !important;
+    }
+
+    .muon-shell--banner.muon-shell--scrolled & {
+      border-bottom-color: var(--m3d-border) !important;
+      background-color: color-mix(in srgb, var(--m3d-bg) 65%, transparent) !important;
+    }
+
     :deep(.v-toolbar__content) {
       gap: 12px;
       padding: 0 20px;
@@ -695,8 +662,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
 
     .app-header__icon,
-    .app-header__actions :deep(.muon-notices__bell),
-    .app-header__actions :deep(.theme-toggle) {
+    .app-header__actions :deep(.muon-notices__bell) {
       width: 36px;
       min-width: 36px;
     }
@@ -1003,16 +969,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     @media (min-width: 600px) {
       gap: 8px;
 
-      // The bell's glyph sits further inside its 40 px square than the avatar's initials do, so the same 8 px gap
-      // reads wider on the bell's side. Pull the toggle toward the bell, and give the sign-in pill (whose
-      // edge is its ink) the avatar's 4 px, until the toggle shows 12 px of air on both sides. Only when the bell
-      // is there: with no bell (signed out on the hosted home) the toggle follows the search button, whose
-      // glyph is sized like the toggle's neighbours and needs no pull.
-      :deep(.muon-notices__bell + .theme-toggle),
-      :deep(:has(> .muon-notices__bell) + .theme-toggle) {
-        margin-left: -6px;
-      }
-
+      // The sign-in pill's edge is its ink, so give it the avatar's 4 px.
       :deep(.muon-account__sign-in) {
         margin-left: 4px;
       }

@@ -10,6 +10,7 @@
     :data-tid="`connection-row-${auto ? 'auto' : r.route}`"
     role="group"
     :aria-label="auto ? a.label : r.label"
+    @click="variant === 'menu' && prefer()"
   >
     <frame-icon
       v-if="!auto"
@@ -76,9 +77,9 @@
       :class="{ 'connection-row__prefer--on': selected }"
       :data-tid="`connection-prefer-${auto ? 'auto' : r.route}`"
       :aria-checked="selected ? 'true' : 'false'"
-      :aria-disabled="!auto && r.unavailable ? 'true' : undefined"
+      :aria-disabled="preferDisabled ? 'true' : undefined"
       :aria-label="auto ? 'Use Auto' : `Prefer ${r.label}`"
-      :tabindex="!auto && r.unavailable ? -1 : 0"
+      :tabindex="preferDisabled ? -1 : 0"
       @click.stop="prefer"
     />
   </div>
@@ -119,8 +120,12 @@ export default class ConnectionRow extends Vue {
     return this.autoRow ? this.autoRow.selected : !!this.route?.preferred
   }
 
+  get preferDisabled (): boolean {
+    return this.autoRow ? this.autoRow.canPrefer === false : !!this.route?.unavailable || this.route?.canPrefer === false
+  }
+
   prefer () {
-    if (!this.autoRow && this.route?.unavailable) return
+    if (this.preferDisabled || this.route?.focused) return
     const mode: ConnMode = this.autoRow ? 'auto' : (this.route as RouteRow).route
     this.$emit('prefer', mode)
   }

@@ -15,13 +15,6 @@ export interface StatusStripModel {
   finishingKeys: Set<string>;
 }
 
-export interface BenchGroup {
-  id: string;
-  name: string;
-  tiles: PrinterTile[];
-  editable: boolean;
-}
-
 export interface FinishClockData {
   label: string;
   /** Remaining arc fraction (0.05..1) drawn clockwise from 12 o'clock. */
@@ -32,9 +25,6 @@ export interface FinishClockData {
 /** Printers with <= 30 min left count as finishing soon when multiple prints run. */
 export const FINISHING_SOON_SEC = 30 * 60
 
-export const NOZZLE_HEAT_MAX = 300
-export const PLATE_HEAT_MAX = 120
-
 /** "14 min" or "2 h 5 min", used by the top strip and finish-clock tooltip. */
 export function formatFinishMinutes (seconds: number): string {
   const minutes = Math.max(1, Math.round(seconds / 60))
@@ -44,17 +34,33 @@ export function formatFinishMinutes (seconds: number): string {
   return rest ? `${hours} h ${rest} min` : `${hours} h`
 }
 
-/** "last seen 2 h ago", "last seen 14 min ago", "last seen 3 d ago", or null when unknown. */
-export function formatLastSeen (lastSeenSec: number | null | undefined, nowMs: number = Date.now()): string | null {
+/** Cloud timestamps are seconds, local reads are milliseconds. */
+export function lastSeenSeconds (tile: PrinterTile): number {
+  return Math.max(tile.entry.cloud?.last_seen || 0, (tile.lastContactAt || 0) / 1000)
+}
+
+export function answeredLabel (ms?: number): string {
+  if (ms == null || ms < 0 || ms >= 60_000) return ''
+  return ms < 100 ? 'answered in under 0.1 s' : `answered in ${(ms / 1000).toFixed(1)} s`
+}
+
+export function rowDetail (tile: PrinterTile, busy: boolean): string {
+  if (busy) return 'Connecting…'
+  if (tile.state === 'printing') return tile.label === 'Printing' ? 'Printing' : `Printing · ${tile.label}`
+  return tile.state === 'ready' && tile.detail ? `Ready · ${tile.detail}` : tile.detail
+}
+
+/** "2 h ago", "14 min ago", "3 d ago", or null when last seen is unknown. */
+export function formatLastSeenAge (lastSeenSec: number | null | undefined, nowMs: number = Date.now()): string | null {
   if (!lastSeenSec || lastSeenSec <= 0) return null
   const deltaSec = Math.max(0, Math.floor(nowMs / 1000 - lastSeenSec))
-  if (deltaSec < 60) return 'last seen just now'
+  if (deltaSec < 60) return 'just now'
   const minutes = Math.round(deltaSec / 60)
-  if (minutes < 60) return `last seen ${minutes} min ago`
+  if (minutes < 60) return `${minutes} min ago`
   const hours = Math.round(minutes / 60)
-  if (hours < 48) return `last seen ${hours} h ago`
+  if (hours < 48) return `${hours} h ago`
   const days = Math.round(hours / 24)
-  return `last seen ${days} d ago`
+  return `${days} d ago`
 }
 
 /** Whether a tile falls into the "needs attention" bucket (paused, error, or locked). */
@@ -135,60 +141,6 @@ export function matchesStatusFilter (
   }
 }
 
-/**
- * Group printers into benches by location when a location is known, else into one group.
- * Location is read from `tile.location` (when available) or `tile.groupName`.
- */
-export function groupPrintersIntoBenches (
-  tiles: PrinterTile[],
-  fallbackName = 'Printers'
-): BenchGroup[] {
-  if (!tiles.length) return []
-
-  const locationOf = (tile: PrinterTile): string | null => {
-    const raw = (tile.location ?? tile.groupName ?? '').trim()
-    return raw || null
-  }
-
-  const located = new Map<string, PrinterTile[]>()
-  const unlocated: PrinterTile[] = []
-
-  for (const tile of tiles) {
-    const loc = locationOf(tile)
-    if (loc) {
-      const list = located.get(loc)
-      if (list) list.push(tile)
-      else located.set(loc, [tile])
-    } else {
-      unlocated.push(tile)
-    }
-  }
-
-  if (!located.size) {
-    return [{ id: 'all', name: fallbackName, tiles: unlocated, editable: false }]
-  }
-
-  const benches: BenchGroup[] = []
-  let index = 0
-  for (const [name, list] of located.entries()) {
-    benches.push({
-      id: `bench-${++index}`,
-      name,
-      tiles: list,
-      editable: false
-    })
-  }
-  if (unlocated.length) {
-    benches.push({
-      id: 'bench-other',
-      name: 'Other',
-      tiles: unlocated,
-      editable: false
-    })
-  }
-  return benches
-}
-
 /** Collects every unique printer tile shown across a PrintersPage's sections for strip counting. */
 export function stripCandidateTiles (
   groups: TileGroup[],
@@ -220,8 +172,8 @@ export function cardStatePill (tile: PrinterTile, nowMs: number = Date.now()): {
     case 'error': return { label: 'Needs attention', tone: 'err' }
     case 'locked': return { label: 'Needs attention', tone: 'warn' }
     case 'offline': {
-      const seen = formatLastSeen(tile.entry.cloud?.last_seen, nowMs)
-      return { label: seen ? `Offline · ${seen}` : 'Offline', tone: 'off' }
+      const age = formatLastSeenAge(lastSeenSeconds(tile), nowMs)
+      return { label: age ? `Offline · last seen ${age}` : 'Offline', tone: 'off' }
     }
     case 'unreachable': return { label: tile.stalled ? 'Not reachable' : 'Offline', tone: 'off' }
     default: return { label: tile.label, tone: tile.tone }
@@ -234,14 +186,8 @@ export function cardStatePill (tile: PrinterTile, nowMs: number = Date.now()): {
  * heard of the printer, not when it answered, so it is never used here.
  */
 export function unreachablePill (tile: PrinterTile, reportedAtMs?: number | null, nowMs: number = Date.now()): { label: string, tone: TileTone } {
-  const seen = reportedAtMs ? formatLastSeen(reportedAtMs / 1000, nowMs) : null
-  return { label: seen ? `Offline · ${seen}` : 'Not reachable', tone: 'off' }
-}
-
-/** Normalised 0..1 heat fraction for a 3 px heat stripe (0 when cold/unknown). */
-export function heatFraction (temp: number | null | undefined, maxTemp: number): number {
-  if (typeof temp !== 'number' || !Number.isFinite(temp) || temp <= 0) return 0
-  return Math.max(0.04, Math.min(1, temp / maxTemp))
+  const age = reportedAtMs ? formatLastSeenAge(reportedAtMs / 1000, nowMs) : null
+  return { label: age ? `Offline · last seen ${age}` : 'Not reachable', tone: 'off' }
 }
 
 /** Finish-clock ring readout when a print's time remaining is known. */
@@ -259,18 +205,17 @@ export function finishClockData (job: TileJob | null | undefined): FinishClockDa
   }
 }
 
-export type PrintersViewMode = 'cards' | 'list' | 'bench'
+export type PrintersViewMode = 'cards' | 'list'
 
-/** Parse `?view=grid|list|bench` into the page's view mode (or null if absent/invalid). */
+/** Parse `?view=grid|list` into the page's view mode (or null if absent/invalid). An old `?view=bench` link opens the grid. */
 export function parseViewQuery (raw: unknown): PrintersViewMode | null {
   const value = Array.isArray(raw) ? raw[0] : raw
-  if (value === 'grid' || value === 'cards') return 'cards'
+  if (value === 'grid' || value === 'cards' || value === 'bench') return 'cards'
   if (value === 'list') return 'list'
-  if (value === 'bench') return 'bench'
   return null
 }
 
 /** Serialise the page's view mode into the `?view=` query value. */
-export function viewToQuery (view: PrintersViewMode): 'grid' | 'list' | 'bench' {
+export function viewToQuery (view: PrintersViewMode): 'grid' | 'list' {
   return view === 'cards' ? 'grid' : view
 }

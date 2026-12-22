@@ -36,6 +36,8 @@ export interface WebTransportOptions {
   refreshBudgetMs?: number;
   /** The wait before a redial after this many failed dials in a row; the relay's backoff by default. */
   backoffMs?: (failures: number) => number;
+  /** Prove the session with `/server/info` before it counts. False for the emergency stop, which waits for nothing. */
+  probe?: boolean;
 }
 
 /** One overall budget for opening the session, whatever the number of addresses. */
@@ -196,6 +198,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
   /** One address: the session, then a request to prove it carries one. A session that fails the probe is closed. */
   private async attempt (url: string, certHashes: string[]): Promise<ManagedIrohRelay> {
     const relay = await this.o.dial(url, certHashes, this.o.printerId)
+    if (this.o.probe === false) return relay
     try {
       await relay.fetch('/server/info')
     } catch (error) {

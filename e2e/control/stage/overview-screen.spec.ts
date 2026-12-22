@@ -110,6 +110,14 @@ async function ready (page: Page) {
   await expect(page.getByTestId('m1-parts')).toBeAttached()
 }
 
+// KAN-7496: one action returns to the model without leaving a part label behind.
+async function expectScreenClosed (page: Page) {
+  await expect(page.getByTestId('m1-screen')).toHaveCount(0)
+  await expect(page.getByTestId('m1-parts')).toHaveAttribute('data-view', 'free')
+  await expect(page.getByTestId('m1-parts')).toHaveAttribute('data-selected', '')
+  await expect(page.getByTestId('m1-parts-label')).toHaveCount(0)
+}
+
 test('the screen opens the printer\'s own screen; only allowed calls reach the printer', async ({ page, open }) => {
   const printer = await usePrinter(page, PRESETS.idleHomed(), STILL)
   // Answered here, not by the shared mock, which can fall behind on a loaded CI runner.
@@ -143,14 +151,12 @@ test('the screen opens the printer\'s own screen; only allowed calls reach the p
   // Sandboxed: the frame has no way to Control's storage or window.
   await expect(page.getByTestId('m1-screen-frame')).toHaveAttribute('sandbox', 'allow-scripts')
 
-  // Esc flies back out to the model; the screen stays selected there.
   await page.keyboard.press('Escape')
-  await expect(page.getByTestId('m1-screen')).toHaveCount(0)
-  await expect(page.getByTestId('m1-parts-label')).toHaveAttribute('data-part', 'screen')
+  await expectScreenClosed(page)
 })
 
 test('it zooms in from the screen on the model, and Done or a click outside fly back out', async ({ page, open }) => {
-  // Three flights in and three out, each a few software-WebGL frames on a loaded CI runner.
+  // Two flights in and two out, each a few software-WebGL frames on a loaded CI runner.
   test.slow()
   const printer = await usePrinter(page, PRESETS.idleHomed(), STILL)
   await servePanel(page)
@@ -166,15 +172,16 @@ test('it zooms in from the screen on the model, and Done or a click outside fly 
   const fly = await screen.evaluate(el => [el.style.getPropertyValue('--fly-x'), el.style.getPropertyValue('--fly-y')])
   expect(fly.every(v => /^-?\d+px$/.test(v))).toBe(true)
   await page.getByTestId('m1-screen-done').click()
-  await expect(screen).toHaveCount(0)
-  await expect(page.getByTestId('m1-parts')).toHaveAttribute('data-view', 'free')
+  await expectScreenClosed(page)
 
-  // The part's own button goes in too.
+  // Focusing the screen chip selects the part without opening the panel.
+  await page.getByTestId('m1-part-screen').focus()
+  await expect(page.getByTestId('m1-parts-label')).toHaveAttribute('data-part', 'screen')
   await page.getByTestId('m1-use-screen').click()
   await expect(screen).toHaveAttribute('data-phase', 'open')
   const box = (await screen.boundingBox())!
   await page.mouse.click(box.x + 12, box.y + box.height * 0.6)
-  await expect(screen).toHaveCount(0)
+  await expectScreenClosed(page)
   // The stub's own jog went out by name, through moveBy; flying in and out sent nothing.
   expect(printer.moves().every(l => l === 'G1 X10 F7800')).toBe(true)
 })

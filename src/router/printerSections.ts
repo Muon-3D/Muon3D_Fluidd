@@ -8,6 +8,37 @@
  */
 export type SectionId = 'overview' | 'jobs' | 'control' | 'slice' | 'camera' | 'maintenance' | 'settings' | 'console' | 'files'
 
+/** What the camera rules know of access: server.info's component list, whether it lists `muon_protection`, and protection's status. */
+export interface CameraAccess {
+  /** server.info has loaded (the store's component list is empty until it does; `protection.supported` is null until then too, and is never false). */
+  loaded: boolean;
+  hasProtection: boolean;
+  status: unknown;
+}
+
+/**
+ * Whether who may change the printer's cameras is known. It fails closed:
+ * until server.info has loaded nothing is known; then, a printer without
+ * `muon_protection` has nothing to wait for, and one with it needs its status.
+ */
+export function cameraAccessKnown (a: CameraAccess): boolean {
+  return a.loaded && (!a.hasProtection || a.status != null)
+}
+
+/** Whether this browser may change the cameras, as the rail and the camera page ask it: not locked out, and access known. */
+export function isCameraOwner (locked: boolean, access: CameraAccess): boolean {
+  return !locked && cameraAccessKnown(access)
+}
+
+/** The camera rules' view of the store. */
+export function cameraAccessOf (store: { getters: Record<string, any>, state: any }): CameraAccess {
+  return {
+    loaded: store.getters['server/isMuonPrinter'] !== null && store.getters['server/isMuonPrinter'] !== undefined,
+    hasProtection: !!store.getters['server/componentSupport']?.('muon_protection'),
+    status: store.state.protection?.status
+  }
+}
+
 /** What decides whether a section or a page shows. */
 export interface SectionContext {
   slicer: boolean;
@@ -17,6 +48,8 @@ export interface SectionContext {
   diagnostics: boolean;
   foreign: boolean;
   bedMesh?: boolean;
+  /** This browser may change the printer's cameras: protection isn't locking it out (the camera settings' own gate). */
+  owner?: boolean;
 }
 
 export interface SectionPage {
@@ -83,7 +116,8 @@ export const SECTIONS: Section[] = [
     label: 'Camera',
     icon: 'camera',
     key: 'v',
-    shows: c => c.camera !== null,
+    // The owner always sees Camera, landing on 'Add a camera' when there is none (cos Q22); others only when there is one.
+    shows: c => c.camera !== null || c.owner === true,
     pages: [{ path: '/camera', label: 'Camera' }]
   },
   {
@@ -105,6 +139,7 @@ export const SECTIONS: Section[] = [
       { path: '/settings', label: 'Settings' },
       { path: '/wifi', label: 'Wi-Fi and network' },
       { path: '/system', label: 'System' },
+      { path: '/connection', label: 'Connection', shows: () => false },
       { path: '/updating', label: 'Updating', shows: () => false }
     ]
   },
@@ -128,9 +163,6 @@ export const SECTIONS: Section[] = [
 
 /** G then P: every printer. */
 export const ALL_PRINTERS_KEY = 'p'
-
-/** G then B: your Library (KAN-521). */
-export const LIBRARY_KEY = 'b'
 
 /** G then A: your account (KAN-532). */
 export const ACCOUNT_KEY = 'a'

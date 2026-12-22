@@ -165,7 +165,7 @@ describe('the Connect over Bluetooth button (KAN-2470)', () => {
     c.directory = { cloud: [entry(true, false)], found: [found], local: [] } as never
     await methods.onConnectOverBluetooth.call(c)
     expect(c.connectCloud).not.toHaveBeenCalled()
-    expect(c.openFoundEntry).toHaveBeenCalledWith(found)
+    expect(c.openFoundEntry).toHaveBeenCalledWith(found, true)
   })
 
   it('says so when the printer has no EndpointId', async () => {

@@ -1,5 +1,6 @@
 import Vue from 'vue'
-import { connectedByAddress } from '@/services/muon-cloud/direct-address-state'
+import { permissionRefused } from '@/services/managed-transport/refusal'
+import { localSession } from '@/services/muon-cloud/local-session'
 import store from './store'
 import { consola } from 'consola'
 import { Globals } from './globals'
@@ -19,6 +20,7 @@ import { isManagedApiUrl, isTransportApiUrl } from './services/muon-cloud/origin
 import { activeSlug, correctAddress, isActiveSlug, learnActiveIdentity } from './services/printer-pages'
 import { configureModelsTransport } from './services/library/transport'
 import { ownEndpoint } from './util/own-endpoint'
+import { refusalIsIts, verifyLocalIdentity } from './services/muon-cloud/identity-check'
 
 export { ownEndpoint }
 
@@ -93,7 +95,8 @@ export const answersWithin = async (apiUrl: string, timeout: number): Promise<bo
 export const startingPrinter = async (
   active: InstanceConfig,
   own: string | null,
-  answers: (apiUrl: string, timeout: number) => Promise<boolean> = answersWithin
+  answers: (apiUrl: string, timeout: number) => Promise<boolean> = answersWithin,
+  identify: typeof verifyLocalIdentity = verifyLocalIdentity
 ): Promise<InstanceConfig | ApiConfig> => {
   if (!own || isTransportApiUrl(active.apiUrl)) return active
   const ownApi = Vue.$filters.getApiUrls(own)
@@ -102,13 +105,14 @@ export const startingPrinter = async (
     answers(active.apiUrl, SAVED_PRINTER_ANSWER_MS),
     answers(ownApi.apiUrl, SAVED_PRINTER_ANSWER_MS)
   ])
-  if (lastAnswers || !ownAnswers) return active
+  if (!ownAnswers) return active
+  if (lastAnswers) {
+    // Any device can have the address by now, and its 401 or 403 would read as this printer's (KAN-12442).
+    const { verdict } = await identify(active.apiUrl, [active.endpointId], SAVED_PRINTER_ANSWER_MS)
+    if (verdict !== 'mismatch' && verdict !== 'refused') return active
+  }
   consola.debug('The printer used last did not answer; starting on this page\'s own', active.apiUrl, ownApi)
   return ownApi
-}
-
-const hostnameOf = (url: string): string | null => {
-  try { return new URL(url).hostname } catch { return null }
 }
 
 /**
@@ -143,10 +147,9 @@ export const getApiConfig = async (hostConfig: HostConfig): Promise<ApiConfig | 
     }
     if (instances && instances.length) {
       for (const config of instances) {
-        // I-133: a saved plain-http printer is never connected by itself from the
-        // https site (mixed content drops the lock). It opens on a click, except the one this browser connected by
-        // address (its secure name did not resolve): a reload reconnects the same way.
-        if (config.active && !(document.location.protocol === 'https:' && /^http:/i.test(config.apiUrl) && !connectedByAddress(config.endpointId, hostnameOf(config.apiUrl)))) {
+        // I-133: a saved plain-http printer is never started on from the https site. Its page opens it (printer-pages),
+        // by the best way there is now: its secure name and Muon3D are asked first, on every reload (KAN-12442).
+        if (config.active && !(document.location.protocol === 'https:' && /^http:/i.test(config.apiUrl))) {
           consola.debug('API Config from Local Storage', config)
           return startingPrinter(config, ownEndpoint(hostConfig))
         }
@@ -226,6 +229,7 @@ export const getApiConfig = async (hostConfig: HostConfig): Promise<ApiConfig | 
 const getMoorakerDatabase = async (apiConfig: ApiConfig, namespace: string) => {
   const result = {
     data: {} as any,
+    refused: false,
     apiConnected: true,
     apiAuthenticated: true
   }
@@ -255,6 +259,7 @@ const getMoorakerDatabase = async (apiConfig: ApiConfig, namespace: string) => {
           break
 
         default:
+          result.refused = permissionRefused(e)
           consola.debug('API Down / Not Available:', e)
           result.apiConnected = false
           break
@@ -328,6 +333,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
   await store.dispatch('auth/initAuth')
 
   // Load any configuration we may have in moonrakers db
+  let refused = false
   let apiConnected = true
   let apiAuthenticated = true
   for (const { NAMESPACE, ROOTS } of Object.values(Globals.MOONRAKER_DB)) {
@@ -341,6 +347,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
     const result = await getMoorakerDatabase(apiConfig, NAMESPACE)
 
+    refused = result.refused
     apiAuthenticated = result.apiAuthenticated
     apiConnected = result.apiConnected
 
@@ -379,9 +386,21 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
   // apiConfig could have empty strings, meaning we have no valid connection.
   await store.dispatch('init', { apiConfig, hostConfig, apiConnected })
 
-  // Replaced by a later switch while it loaded: that one owns the address.
-  if (!isCurrent()) return { apiConfig, hostConfig, apiConnected, apiAuthenticated }
+  // Replaced by a later switch while it loaded: that one owns the address. Its result is not read.
+  if (!isCurrent()) return { apiConfig, hostConfig, apiConnected, apiAuthenticated, localRefusal: false }
 
+  // Only the printer's own word counts: another device at its old address says nothing of anyone's access (KAN-12442).
+  const localRefusal = refused && !isManagedApiUrl(apiConfig.apiUrl) && await refusalIsIts(apiConfig.apiUrl, (apiConfig as InstanceConfig).endpointId)
+  // Asking who answers takes time: a switch that replaced this one meanwhile owns the screen's refusal.
+  if (!isCurrent()) return { apiConfig, hostConfig, apiConnected, apiAuthenticated, localRefusal: false }
+
+  // KAN-12536: a 403 from a printer's own address is a request that carried no Muon3D session (Moonraker's own token
+  // is not one), so the printer cannot know who is asking: a Viewer on its network is refused there and still reaches
+  // it through the account. It is not "no access". The caller gets it as `localRefusal` and tries the account route;
+  // `localSession.refused` (what the connecting screen shows as "no access") is only ever set by a refusal of a
+  // request that carried the session (the account route, or the secure name's retry), and a new attempt clears it.
+  // Through Muon3D the database may be Owner-only while the socket works, so a refusal there says nothing either.
+  localSession.refused = null
   // After a switch, a page of the old printer becomes the same page of this
   // one: the address always names the printer shown.
   const nextRoute = routeAfterInit(router.currentRoute, { slug: activeSlug(), isActive: isActiveSlug })
@@ -393,5 +412,5 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
     learnActiveIdentity().then(() => correctAddress(router)).catch(() => {})
   }
 
-  return { apiConfig, hostConfig, apiConnected, apiAuthenticated }
+  return { apiConfig, hostConfig, apiConnected, apiAuthenticated, localRefusal }
 }

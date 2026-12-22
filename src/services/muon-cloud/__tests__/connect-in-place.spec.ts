@@ -3,7 +3,8 @@
  *
  * KAN-5459: Control connects to a printer on this network in place, over its secure name, from the hosted page.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import store from '@/store'
 
 const activate = vi.hoisted(() => ({ local: vi.fn(), cloud: vi.fn() }))
 vi.mock('../activate', () => ({ activateLocalPrinter: activate.local, activateCloudPrinter: activate.cloud, activationState: { pairing: null as string | null } }))
@@ -29,7 +30,7 @@ vi.mock('@/services/muon-ble/link', () => ({
 vi.mock('@/services/muon-ble/pairing', () => ({ startPairing: ble.pair }))
 vi.mock('@/services/muon-ble/retry', () => ({ retryBluetooth: ble.retry }))
 
-const { connectInPlace, openOnNetwork, probeSecureApi, secureInstance, openMuonLocal, setLeave, MUON_LOCAL_URL, LOCAL_ACCESS_BLOCKED } =
+const { connectInPlace, moveSavedTo, openOnNetwork, probeSecureApi, secureInstance, openMuonLocal, setLeave, MUON_LOCAL_URL, LOCAL_ACCESS_BLOCKED } =
   await import('../connect-in-place')
 const { cloudState } = await import('../state')
 const { discoveryState } = await import('../discovery')
@@ -69,6 +70,12 @@ describe('connecting in place', () => {
     expect(window.location.href).toBe(before)
   })
 
+  it('opens a nearby secure name temporarily when Save was not selected', async () => {
+    vi.stubGlobal('fetch', answers())
+    await connectInPlace({ name: NAME, label: 'Sloe', printerId: 'p1', temporary: true })
+    expect(activate.local).toHaveBeenCalledWith(expect.objectContaining({ temporary: true }), 'p1')
+  })
+
   it('the probe sends no credentials, no token and no headers, and refuses redirects', async () => {
     const f = answers()
     vi.stubGlobal('fetch', f)
@@ -78,6 +85,15 @@ describe('connecting in place', () => {
     expect(init.credentials).toBe('omit')
     expect(init.redirect).toBe('error')
     expect(init.headers).toBeUndefined()
+  })
+
+  it('the probe does not declare targetAddressSpace, even from an https page (KAN-9628)', async () => {
+    vi.stubGlobal('location', { ...window.location, protocol: 'https:' })
+    const f = answers()
+    vi.stubGlobal('fetch', f)
+    expect(await probeSecureApi(NAME)).toBe('reached')
+    const [, init] = f.mock.calls[0] as unknown as [string, RequestInit]
+    expect(init).not.toHaveProperty('targetAddressSpace')
   })
 
   it('never dials a name outside the zone', async () => {
@@ -110,6 +126,64 @@ describe('opening from a scan result or the sign-in list (Auto)', () => {
     expect(activate.cloud).not.toHaveBeenCalled()
   })
 
+  it.each(['relay', 'bluetooth'])('keeps a %s refusal on a scan result instead of falling through', async route => {
+    vi.stubGlobal('fetch', refuses())
+    if (route !== 'bluetooth') cloudState.printers = [{ id: 'p1', online: true } as never]
+    ble.permitted.mockResolvedValue({ endpointId: 'p1', device: {} })
+    activate.cloud.mockRejectedValue({ status: 403 })
+    const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
+    expect(r).toMatchObject({ opened: false, ask: false, refusal: { access: { printerId: 'p1' } } })
+    expect(activate.cloud).toHaveBeenCalledTimes(1)
+    expect(ble.use).toHaveBeenCalledTimes(route === 'bluetooth' ? 1 : 0)
+  })
+
+  it('an anonymous 403 from the secure name is unreachable: Muon3D is tried and opens it, with no "no access" (KAN-12442)', async () => {
+    // A shared Viewer on the printer's network: the printer refuses a request with no session, but their account holds it.
+    const f = vi.fn(async () => new Response('{"error":"origin_not_allowed"}', { status: 403 }))
+    vi.stubGlobal('fetch', f)
+    cloudState.printers = [{ id: 'p1', online: true } as never]
+    expect(await probeSecureApi(NAME)).toBe('answered')
+    const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
+    expect(r).toMatchObject({ opened: true, ask: false })
+    expect(r.refusal).toBeUndefined()
+    expect(activate.local).not.toHaveBeenCalled()
+    expect(activate.cloud).toHaveBeenCalledWith('p1')
+  })
+
+  it('the printer refusing to open on this network (no Muon3D session sent) still tries Muon3D, and opens', async () => {
+    vi.stubGlobal('fetch', answers())
+    cloudState.printers = [{ id: 'p1', online: true } as never]
+    activate.local.mockRejectedValue({ status: 403 })
+    const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
+    expect(r).toMatchObject({ opened: true, ask: false })
+    expect(r.refusal).toBeUndefined()
+    expect(activate.cloud).toHaveBeenCalledWith('p1')
+  })
+
+  it('an anonymous 403 with no other route says nothing about access', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 403 })))
+    const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
+    expect(r.refusal).toBeUndefined()
+    expect(r.opened).toBe(false)
+    expect(activate.cloud).not.toHaveBeenCalled()
+  })
+
+  it('a refusal of the request that carried a session (Muon3D) does say no access', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 403 })))
+    cloudState.printers = [{ id: 'p1', online: true } as never]
+    activate.cloud.mockRejectedValue(Object.assign(new Error('forbidden'), { status: 403, body: { error: 'owner_only' } }))
+    expect(await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })).toMatchObject({ opened: false, ask: false, refusal: { access: { printerId: 'p1' } } })
+  })
+
+  it.each(['origin_not_allowed', 'claim_rejected'])('a %s answer from Muon3D is not "no access"', async code => {
+    vi.stubGlobal('fetch', refuses())
+    cloudState.printers = [{ id: 'p1', online: true } as never]
+    activate.cloud.mockRejectedValue(Object.assign(new Error(code), { status: 403, body: { error: code, message: 'x' } }))
+    const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
+    expect(r.refusal).toBeUndefined()
+    expect(r.opened).toBe(false)
+  })
+
   it('then Muon3D when the account holds it online', async () => {
     vi.stubGlobal('fetch', refuses())
     cloudState.printers = [{ id: 'p1', online: true } as never]
@@ -130,7 +204,7 @@ describe('opening from a scan result or the sign-in list (Auto)', () => {
     discoveryState.cloud = [{ printerId: 'p1', name: 'Sloe', model: 'M1', linked: true, localAddrs: ['192.168.137.178'] }]
     discoveryState.cloudChecked = true
     const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
-    expect(r.line).toMatch(/^Your network's router is blocking the printer's secure address \(DNS rebinding protection\)\. To fix it, allow muonlan\.net/)
+    expect(r.line).toMatch(/^Your network's router may be blocking the printer's secure address \(DNS rebinding protection\)\. To fix it, allow muonlan\.net/)
     expect(r.ask).toBe(true)
     discoveryState.cloud = []
   })
@@ -214,5 +288,57 @@ describe('muon3d.local', () => {
     expect(go).toHaveBeenCalledTimes(1)
     expect(go).toHaveBeenCalledWith(MUON_LOCAL_URL)
     expect(MUON_LOCAL_URL).toBe('http://muon3d.local/')
+  })
+})
+
+describe('connecting in place stops when its page went stale (KAN-9478)', () => {
+  it('another open during the probe: nothing is activated', async () => {
+    let current = true
+    vi.stubGlobal('fetch', vi.fn(async () => { current = false; return new Response('{"result":{}}', { status: 200 }) }))
+    expect(await connectInPlace({ name: NAME, label: 'Newt', printerId: 'p1', isCurrent: () => current })).toEqual({ ok: false, why: 'stale' })
+    expect(activate.local).not.toHaveBeenCalled()
+  })
+
+  it('openOnNetwork: another open during the probe means nothing is activated and nothing is said', async () => {
+    const { noteOpenStarted } = await import('@/services/printer-pages/generation')
+    vi.stubGlobal('fetch', vi.fn(async () => { noteOpenStarted(); return new Response('{"result":{}}', { status: 200 }) }))
+    expect(await openOnNetwork({ name: NAME, label: 'Newt', printerId: 'p1' })).toEqual({ opened: false, line: null, ask: false })
+    expect(activate.local).not.toHaveBeenCalled()
+    expect(activate.cloud).not.toHaveBeenCalled()
+  })
+
+  it('still current after the probe: activated', async () => {
+    vi.stubGlobal('fetch', answers())
+    expect(await connectInPlace({ name: NAME, label: 'Newt', printerId: 'p1', isCurrent: () => true })).toEqual({ ok: true })
+    expect(activate.local).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('moveSavedTo (KAN-9478)', () => {
+  const PRINTER = 'ead9ead9'.repeat(8)
+  const secure = { name: 'Newt ead9', apiUrl: `https://${NAME}`, socketUrl: `wss://${NAME}/websocket`, active: false }
+  const saved = (name: string) => ({ name, apiUrl: 'http://192.168.137.101', socketUrl: 'ws://192.168.137.101/websocket', active: false })
+  const near = { printerId: PRINTER, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: ['192.168.137.101'], secureName: NAME }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    store.state.config.instances = []
+    discoveryState.cloud = []
+  })
+
+  it('moves an old entry with no EndpointId held at an address the service lists for this printer', async () => {
+    const dispatch = vi.spyOn(store, 'dispatch').mockResolvedValue(undefined)
+    discoveryState.cloud = [near]
+    store.state.config.instances = [saved('Muon3D')]
+    moveSavedTo(secure, PRINTER)
+    expect(dispatch).toHaveBeenCalledWith('config/relocateInstance', expect.objectContaining({ apiUrl: 'http://192.168.137.101' }))
+  })
+
+  it('refuses an entry whose real name contradicts the nearby printer (the address was handed to another one)', async () => {
+    const dispatch = vi.spyOn(store, 'dispatch').mockResolvedValue(undefined)
+    discoveryState.cloud = [near]
+    store.state.config.instances = [saved('Cutter 1a2b')]
+    moveSavedTo(secure, PRINTER)
+    expect(dispatch).not.toHaveBeenCalled()
   })
 })

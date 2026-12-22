@@ -9,6 +9,7 @@ import { EID, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 import * as link from '@/services/muon-ble/link'
 import * as nearby from '@/services/muon-ble/nearby'
 import { chooseRouteMode, routeMode } from '@/services/muon-cloud/route-choice'
+import { chooseRelay, relayChosen } from '@/services/secure-origin/hosted'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { printerDirectory, type CardAction, type DirectoryEntry } from '@/services/muon-cloud/directory'
 
@@ -39,6 +40,18 @@ beforeEach(() => {
 afterEach(() => { undoCarry(); vi.restoreAllMocks() })
 
 describe('menus follow the live route', () => {
+  it('Auto releases an explicit relay choice before opening the card', async () => {
+    chooseRouteMode(EID, 'cloud')
+    chooseRelay(EID)
+    const printer = entry({ active: 'cloud' })
+    const openEntry = vi.fn(() => {
+      expect(routeMode(EID)).toBe('auto')
+      expect(relayChosen(EID)).toBe(false)
+    })
+    await methods.onAction.call({ openEntry }, printer, 'connect-auto')
+    expect(openEntry).toHaveBeenCalledWith(printer)
+  })
+
   it('on Bluetooth: Connect locally and Muon3D, not Bluetooth', async () => {
     chooseRouteMode(EID, 'ble')
     await carryOverBluetooth(EID)
@@ -161,6 +174,14 @@ describe('routes for a printer you do not own', () => {
     const connectOverBluetooth = vi.fn()
     await methods.onAction.call({ connectOverBluetooth }, entry({ cloud: undefined, endpointId: null }), 'retry-bluetooth')
     expect(connectOverBluetooth).not.toHaveBeenCalled()
+  })
+
+  it.each(['auto', 'lan'] as const)('connecting once over Bluetooth preserves the %s preference', async mode => {
+    chooseRouteMode(EID, mode)
+    const run = vi.fn()
+    await methods.connectCloud.call({ run }, saved, { id: 'dev' }, false, false)
+    expect(routeMode(EID)).toBe(mode)
+    expect(run).toHaveBeenCalledWith(saved.key, expect.any(Function), true, 'ble', EID)
   })
 
   it('choosing Bluetooth for it holds Bluetooth, with no account', async () => {

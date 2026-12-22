@@ -52,6 +52,42 @@
         >
           {{ subtitle }}
         </p>
+        <div
+          v-else-if="subtitleRouteIcon"
+          class="app-page-header__subtitle"
+        >
+          <span
+            class="route-tooltip-anchor"
+            @pointerleave="leaveTooltip($event, 'header')"
+          >
+            <button
+              type="button"
+              class="app-page-header__route"
+              data-tid="subtitle-route-icon"
+              :data-route-icon="subtitleRouteIcon"
+              :aria-label="subtitleRouteLabel"
+              :aria-describedby="openTooltip === 'header' ? tooltipId : undefined"
+              @pointerenter="hoverTooltip($event, 'header')"
+              @pointerdown="prepareTooltip($event, 'header')"
+              @pointercancel="cancelTouchTooltip"
+              @focus="focusTooltip('header')"
+              @blur="blurTooltip('header')"
+              @click="tapTooltip($event, 'header')"
+              @keydown.esc="escapeTooltip"
+            >
+              <frame-icon
+                :name="subtitleRouteIcon"
+                small
+              />
+            </button>
+            <span
+              v-if="openTooltip === 'header'"
+              :id="tooltipId"
+              class="route-tooltip v-tooltip__content"
+              role="tooltip"
+            >{{ subtitleRouteLabel }}</span>
+          </span>
+        </div>
       </div>
       <div class="app-page-header__actions">
         <control-actions v-if="currentSection && currentSection.id === 'control' && !isMobileViewport" />
@@ -92,18 +128,6 @@
           Open Files
         </router-link>
         <router-link
-          v-if="settingsSection && settingsSection.id === 'cameras' && !isMobileViewport"
-          :to="addCameraTo"
-          class="cbtn cbtn--primary"
-          data-tid="settings-add-camera"
-        >
-          <frame-icon
-            name="plus"
-            small
-          />
-          Add a camera
-        </router-link>
-        <router-link
           v-if="settingsSection && settingsSection.id === 'timelapse' && !isMobileViewport"
           :to="videosTo"
           class="cbtn cbtn--ghost"
@@ -140,7 +164,7 @@
 <script lang="ts">
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import FrameMixin from '@/mixins/frame'
-import { remoteRouteLabel } from '@/services/muon-ble/link'
+import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { clearHostOff, hostPower } from '@/services/system/restart'
 import BrowserMixin from '@/mixins/browser'
 import { pageMatches, type SectionPage } from '@/router/printerSections'
@@ -168,10 +192,11 @@ import { chartsPage } from '@/services/charts/page-state'
 import { effectiveRange, rangeText } from '@/services/charts/model'
 import { jobsPage } from '@/services/jobs/page-state'
 import TonePill from '@/components/printers/TonePill.vue'
+import { RouteTooltip } from '@/components/printers/RouteIcons.vue'
 import PrinterStatusMixin from '@/mixins/printer-status'
 import { cloudState } from '@/services/muon-cloud/state'
-import { networkRouteLabel } from '@/services/hotspot/model'
-import { byAddressSuffix } from '@/services/muon-cloud/direct-address-state'
+import { networkRouteIcon, networkRouteLabel } from '@/services/hotspot/model'
+import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
 import { jobName } from '@/services/printers-page/model'
 import { printerNameParts } from '@/util/printer-name'
 import type { TileTone } from '@/services/printers-page/model'
@@ -185,7 +210,7 @@ import { FOREIGN_STATE_LABELS, FOREIGN_STATE_TONES, type ForeignStatus } from '@
  * Timelapse).
  */
 @Component({ components: { FilesActions, ChartsActions, ConsoleActions, CameraActions, JobsActions, TimelapseActions, PreviewActions, ControlActions, OverviewActions, PrinterPageMenu, MaintenanceActions, TonePill } })
-export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, PrinterStatusMixin) {
+export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, PrinterStatusMixin, RouteTooltip) {
   get foreignRecord () {
     const slug = this.$route.params.printer
     return isForeignSlug(slug) ? foreignRecordForSlug(slug) : undefined
@@ -250,10 +275,6 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
 
   get consoleTo (): string {
     return scopedPath('/console', activeSlug())
-  }
-
-  get addCameraTo (): { path: string, hash: string, query: { add: string } } {
-    return { path: scopedPath('/settings', activeSlug()), hash: '#camera', query: { add: '1' } }
   }
 
   get videosTo (): string {
@@ -338,7 +359,17 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
     return this.$filters.prettyCase(this.printerState || 'ready')
   }
 
-  /** A line under the title, for a page that says what it holds. */
+  get subtitleRouteIcon (): 'bluetooth' | 'cloud' | 'wifi' | 'lan' | null {
+    if (!this.overviewHome || this.foreignRecord || this.isMobileViewport) return null
+    return cloudState.activePrinterId ? remoteRouteIcon(cloudState.activePrinterId) : networkRouteIcon()
+  }
+
+  get subtitleRouteLabel (): string {
+    return cloudState.activePrinterId
+      ? remoteRouteLabel(cloudState.activePrinterId)
+      : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
+  }
+
   get subtitle (): string {
     if (this.jobsHome) {
       const files = jobsPage.files
@@ -379,14 +410,13 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
     if (this.overviewHome) {
       if (this.foreignRecord) return ''
       const file = this.$store.state.printer.printer.print_stats?.filename as string | undefined
-      const route = cloudState.activePrinterId ? remoteRouteLabel(cloudState.activePrinterId) : networkRouteLabel() + byAddressSuffix(this.$store.state.config.apiUrl)
       if ((this.printerPrinting || this.printerPaused) && file) {
         const duration = this.$store.state.printer.printer.print_stats?.total_duration as number | undefined
         const started = duration ? new Date(Date.now() - duration * 1000) : null
         const at = started ? ` · started ${String(started.getHours()).padStart(2, '0')}:${String(started.getMinutes()).padStart(2, '0')}` : ''
         return `${jobName(file)}${at}`
       }
-      return route
+      return ''
     }
     if (this.currentPage === '/settings') {
       const section = this.settingsSection
@@ -491,9 +521,27 @@ export default class AppPageTitle extends Mixins(FrameMixin, BrowserMixin, Print
   }
 
   .app-page-header__subtitle {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     margin: 0;
     color: var(--m3d-text-muted);
     font-size: 14px;
+  }
+
+  .app-page-header__route {
+    display: inline-flex;
+    align-items: center;
+    // Keep the Overview header the same height as a line of subtitle text.
+    min-height: 1lh;
+    min-width: 24px;
+    // The route is still useful when the stale printer page disables its controls.
+    pointer-events: auto;
+
+    &:focus-visible {
+      outline: 3px solid var(--m3d-focus-ring);
+      outline-offset: 2px;
+    }
   }
 
   .app-page-header__title {

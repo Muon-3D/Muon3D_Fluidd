@@ -6,7 +6,7 @@ describe('sign-in return', () => {
 
   it('accepts only /authorize? and same-origin /account pages', () => {
     expect(parseReturn({ return: target })).toBe(target)
-    for (const value of ['/account', '/account/security', '/account/printers?view=list', '/account/privacy#delete']) {
+    for (const value of ['/account', '/account/security', '/account/printers?view=list', '/account/privacy#delete', '/account#top']) {
       expect(parseReturn({ return: value })).toBe(value)
     }
     for (const value of ['/authorize', 'https://evil.example/account', 'https://evil.example', '//evil.example/account', '/other', '/account-evil', '/account\\evil', '/account/../sign-in', '/authorize?client_id=fluidd\\bad', '/authorize?client_id=fluidd#x']) {

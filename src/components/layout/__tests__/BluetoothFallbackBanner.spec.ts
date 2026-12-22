@@ -3,9 +3,10 @@ import { mount as vueMount } from '@vue/test-utils'
 import BluetoothFallbackBanner from '../BluetoothFallbackBanner.vue'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothDropped, noteBluetoothDropped, noteBluetoothFellBack, stopUsingBluetoothFor, useBluetoothFor } from '@/services/muon-ble/link'
-import { autoRetryDelay, chooseRouteMode, noteUserOpen, routeMode } from '@/services/muon-cloud/route-choice'
+import { autoRetry, autoRetryDelay, chooseRouteMode, noteUserOpen, relayLostAt, routeMode } from '@/services/muon-cloud/route-choice'
 import { clearRelayChoice, relayChosen } from '@/services/secure-origin/hosted'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
+import { noteOpenStarted } from '@/services/printer-pages/generation'
 import { EID, fakePrinter } from '@/services/muon-ble/__tests__/fakes'
 
 const hosted = vi.hoisted(() => ({ on: false }))
@@ -15,9 +16,12 @@ vi.mock('@/services/secure-origin/hosted', async importOriginal => ({
 }))
 
 const inPlace = vi.hoisted(() => vi.fn())
+/** What the secure name does when asked: a working session is left only for two quick answers (KAN-9748). */
+const probe = vi.hoisted(() => vi.fn(async () => 'reached'))
 vi.mock('@/services/muon-cloud/connect-in-place', async importOriginal => ({
   ...await importOriginal<typeof import('@/services/muon-cloud/connect-in-place')>(),
-  connectInPlace: inPlace
+  connectInPlace: inPlace,
+  probeSecureApi: probe
 }))
 
 vi.mock('@/services/muon-cloud/activate', async importOriginal => ({
@@ -195,7 +199,7 @@ describe('auto mode probing while the network is gone (KAN-9446)', () => {
     cloudState.activePrinterId = EID
     // Settled: the move has been wanted for long enough.
     const tick = () => {
-      vm.pendingMove = { to: 'lan', since: 0 }
+      vm.pendingMove = { id: EID, to: 'lan', since: 0 }
       vm.autoTick()
     }
     return { vm, connectLocal, tick }
@@ -277,6 +281,8 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     store.state.socket.apiConnected = false
     auth.on = false
     inPlace.mockReset()
+    probe.mockClear()
+    probe.mockResolvedValue('reached')
   })
 
   it('an in-place LAN session whose socket blips for 5 s while it reconnects itself is never re-activated', async () => {
@@ -293,6 +299,71 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     expect(connectLocal).not.toHaveBeenCalled()
     expect(inPlace).not.toHaveBeenCalled()
     expect(connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('publishes the remaining LAN grace for this printer and clears it on recovery', async () => {
+    const { vm } = setup({ hostedPage: true, apiUrl: LAN_URL, active: EID, open: true, cloud: true })
+    vm.availability = () => ({ lan: false, cloud: true, ble: true })
+    await seconds(2)
+    store.state.socket.open = false
+    await seconds(12)
+    expect(autoRetry.current).toEqual({ id: EID, route: 'lan', secondsLeft: 3, fallback: ['cloud', 'ble'] })
+    await seconds(1)
+    expect(autoRetry.current?.secondsLeft).toBe(2)
+    store.state.socket.open = true
+    await seconds(1)
+    expect(autoRetry.current).toBeNull()
+  })
+
+  for (const delay of [15, 24]) {
+    it(`counts down to the actual cloud dial after LAN loss (${delay}s including backoff)`, async () => {
+      const { vm, connectCloud } = setup({ hostedPage: true, apiUrl: LAN_URL, active: EID, open: true, lan: false, cloud: true })
+      await seconds(2)
+      store.state.socket.open = false
+      if (delay > 15) vm.moveNotBefore[EID] = Date.now() + delay * 1000
+      for (let left = delay - 1; left > 0; left--) {
+        await seconds(1)
+        expect(autoRetry.current).toMatchObject({ route: 'lan', secondsLeft: left, fallback: ['cloud'] })
+        expect(connectCloud).not.toHaveBeenCalled()
+      }
+      await seconds(1)
+      expect(connectCloud).toHaveBeenCalledTimes(1)
+      expect(autoRetry.current).toBeNull()
+    })
+  }
+
+  it('keeps Cloud available across the socket gap of a deliberate LAN upgrade', async () => {
+    const { vm } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, lan: false, cloud: true })
+    await seconds(1)
+    const previous = relayLostAt(EID)
+    vm.openingRoute = 'lan'
+    store.state.socket.open = false
+    await seconds(1)
+    expect(relayLostAt(EID)).toBe(previous)
+  })
+
+  it('waits for a late fallback to settle even when grace expires first', async () => {
+    const { vm, connectCloud } = setup({ hostedPage: true, apiUrl: LAN_URL, active: EID, open: true, lan: false })
+    await seconds(1)
+    store.state.socket.open = false
+    await seconds(13)
+    vm.availability = () => ({ lan: false, cloud: true, ble: false })
+    await seconds(2)
+    expect(autoRetry.current?.secondsLeft).toBe(2)
+    expect(connectCloud).not.toHaveBeenCalled()
+    await seconds(2)
+    expect(connectCloud).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts the shorter settle period when a better route is ready', async () => {
+    const { vm } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, lan: false, cloud: true })
+    await seconds(2)
+    store.state.socket.open = false
+    vm.availability = () => ({ lan: true, cloud: false, ble: false })
+    await seconds(1)
+    expect(autoRetry.current).toMatchObject({ route: 'cloud', secondsLeft: 3, fallback: ['lan'] })
+    await seconds(1)
+    expect(autoRetry.current?.secondsLeft).toBe(2)
   })
 
   it('a stale activePrinterId with a live LAN socket still reads as lan, and nothing is re-activated', async () => {
@@ -325,7 +396,28 @@ describe('auto mode never re-opens the route a live session is already on (KAN-9
     expect(vm.currentRoute(EID)).toBe('cloud')
     await seconds(12)
     expect(inPlace).toHaveBeenCalledTimes(1)
+    expect(probe).toHaveBeenCalledTimes(2)
     expect(connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('a relay session is not left for a name that answers too slowly (KAN-9748)', async () => {
+    const { connectCloud } = setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
+    probe.mockResolvedValue('late')
+    await seconds(20)
+    expect(probe).toHaveBeenCalled()
+    expect(inPlace).not.toHaveBeenCalled()
+    expect(connectCloud).not.toHaveBeenCalled()
+  })
+
+  it('a move is dropped when another open begins while the name is asked (KAN-9748)', async () => {
+    setup({ hostedPage: true, apiUrl: MANAGED_API_URL, active: EID, open: true, cloud: true })
+    probe.mockImplementation(async () => {
+      noteOpenStarted()
+      return 'reached'
+    })
+    await seconds(12)
+    expect(probe).toHaveBeenCalled()
+    expect(inPlace).not.toHaveBeenCalled()
   })
 
   it('on a page that cannot dial the LAN, auto still moves a Muon3D session to the LAN exactly once', async () => {

@@ -16,6 +16,8 @@ vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { account: null, act
 vi.mock('@/services/muon-cloud/directory', () => ({ hostOf: () => 'hazel.local' }))
 vi.mock('@/services/slicer-bridge/slicerUrl', () => ({ probeSlicer: () => Promise.resolve(false) }))
 vi.mock('../HotspotCount.vue', () => ({ default: { template: '<span />' } }))
+// The rail starts the current-network poll (KAN-9221); it needs the real store, which these tests keep out.
+vi.mock('@/services/wifi/current-poller', () => ({ startWifiCurrentPoll: () => () => undefined }))
 vi.mock('../NetworkQuickMenu.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/muon-cloud/CloudAccountMenu.vue', () => ({ default: { template: '<div />' } }))
 

@@ -52,7 +52,15 @@ export async function startInstall (post: Post, challengeId?: string): Promise<S
   // Nothing is installed until the request is sent again with the challenge after the press, so this is not "started".
   const consent = consentOf(r.data)
   if (r.status === 202 || consent) return { kind: 'knob', challengeId: consent?.challengeId ?? null, expiresAt: consent?.expiresAt ?? null }
-  if (r.status >= 200 && r.status < 300) return { kind: 'started' }
+  if (r.status >= 200 && r.status < 300) {
+    const body = r.data && typeof r.data === 'object' && 'result' in r.data ? r.data.result : r.data
+    if (body && typeof body === 'object' && (('ok' in body && body.ok === false) ||
+      ('state' in body && body.state === 'failed') ||
+      ('state' in body && body.state === 'idle' && 'install' in body && (body.install as { phase?: unknown } | null)?.phase === 'failed') || ('error' in body && body.error && !('state' in body)))) {
+      return { kind: 'refused', message: messageOf(body) || 'The printer could not start the update.', status: r.status }
+    }
+    return { kind: 'started' }
+  }
   if (r.status === 404 || r.status === 405) return { kind: 'fallback' }
   if (r.status === 401 || r.status === 403) return { kind: 'refused', message: messageOf(r.data) || 'The printer did not accept this from here. Ask the owner, or start it on the printer.', status: r.status }
   return { kind: 'refused', message: messageOf(r.data) || "The printer couldn't start the update. Nothing was changed. Try again.", status: r.status }

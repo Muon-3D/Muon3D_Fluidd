@@ -130,3 +130,14 @@ export async function lna (page: Page, mode: LnaMode, printerIp = '192.168.1.20'
 export function lanAsks (page: Page): Promise<LanAsk[]> {
   return page.evaluate(() => (window as any).__lan as LanAsk[])
 }
+
+/**
+ * Makes sure the https page may ask a printer at its `http://` address, once the app has loaded. It is on by default
+ * since KAN-12442 (off from KAN-9478 until then); the by-address specs (KAN-6283) say so for themselves.
+ */
+export async function allowDirectHttp (page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    const m = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'direct-address.ts'].join('/'))
+    m.directHttp.fromHttps = true
+  })
+}

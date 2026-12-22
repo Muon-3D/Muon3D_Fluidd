@@ -95,6 +95,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import type { AppUser } from '@/store/auth/types'
 import { Component, Vue } from 'vue-property-decorator'
 import UserConfigDialog from './UserConfigDialog.vue'
@@ -150,18 +151,21 @@ export default class AuthSettings extends Vue {
   }
 
   async handleRemoveUser (user: AppUser) {
+    const { current } = settingsPrinter(this.$store)
     const result = await this.$confirm(
       `${user.username} can't sign in to this printer any more.`,
       { title: `Remove ${user.username}?`, buttonTrueText: 'Remove', danger: true }
     )
 
-    if (result) {
+    if (current() && result) {
       this.$store.dispatch('auth/removeUser', user)
     }
   }
 
   async handleSaveUser (user: AppUser) {
+    const { current } = settingsPrinter(this.$store)
     await this.$store.dispatch('auth/addUser', user)
+    if (!current()) return
 
     // We only want to check trust if this is the first user being added.
     if (this.users.length === 0) this.$store.dispatch('auth/checkTrust')

@@ -57,6 +57,16 @@
       >
         {{ scanning ? 'Scanning…' : 'Find printers on this network' }}
       </button>
+      <button
+        v-if="bluetoothSearch && !bluetoothOff"
+        type="button"
+        class="btn"
+        data-tid="connect-bluetooth"
+        :disabled="connecting"
+        @click="$emit('connect-bluetooth')"
+      >
+        Connect over Bluetooth
+      </button>
     </div>
     <scan-results />
 
@@ -92,6 +102,17 @@
 
     <slot name="hint" />
 
+    <p class="welcome__find">
+      <button
+        type="button"
+        class="welcome__find-link"
+        data-tid="find-printer-link"
+        @click="$emit('find-printer', $event.currentTarget)"
+      >
+        Don't see your printer?
+      </button>
+    </p>
+
     <div class="rows welcome__ways">
       <div class="row">
         <span class="row__icon row__icon--accent"><frame-icon name="plus" /></span>
@@ -107,6 +128,7 @@
           type="button"
           class="btn btn--primary btn--sm"
           data-tid="look-nearby"
+          :disabled="connecting"
           @click="$emit('look-nearby')"
         >
           {{ bluetoothOff ? 'Turn on Bluetooth search' : 'Look nearby' }}
@@ -239,6 +261,9 @@ export default class PrintersWelcome extends Vue {
   /** A scan is running (KAN-5409). */
   @Prop({ type: Boolean })
   readonly scanning?: boolean
+
+  @Prop({ type: Boolean })
+  readonly connecting!: boolean
 }
 </script>
 
@@ -335,6 +360,21 @@ export default class PrintersWelcome extends Vue {
 
   .welcome__wrap {
     white-space: normal;
+  }
+  .welcome__find {
+    margin: 0;
+    padding: 0 14px;
+  }
+  .welcome__find-link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--m3d-text-muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: underline;
+    cursor: pointer;
   }
   .welcome__bt-note {
     margin: 0;

@@ -6,6 +6,9 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { lookNearby, nearbyState, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { bluetoothWhy } from '@/services/muon-ble/unavailable'
 import { probeSecureApi } from '@/services/muon-cloud/connect-in-place'
+import { refreshCloudNearby } from '@/services/muon-cloud/discovery'
+import { parseWt } from '@/services/muon-cloud/wt'
+import { dialLanPrinter, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { runScan, type ScanDeps } from './scan'
 import { newScanState } from './text'
 
@@ -32,11 +35,23 @@ export function liveScanDeps (): ScanDeps {
         model: p.model,
         linked: !!p.linked,
         localAddrs: p.local_addrs ?? [],
-        secureName: p.secure_name ?? null
+        secureName: p.secure_name ?? null,
+        wt: parseWt(p.wt)
       }))
     },
     // The same question an Open then asks: does Moonraker answer this page over the secure name.
     reach: async (name: string) => (await probeSecureApi(name)) === 'reached',
+    reachLan: 'WebTransport' in window
+      ? async printer => {
+        const target = wtTargetFor(printer)
+        if (!target) return false
+        // The shared list, which the open that follows reads the hashes from.
+        await refreshCloudNearby()
+        const session = await dialLanPrinter(printer.printerId, target)
+        session?.close()
+        return !!session
+      }
+      : undefined,
     bluetooth: canBluetooth ? () => lookNearby() : null,
     bluetoothUnavailable: bluetoothWhy()?.text ?? null,
     pageHost: location.hostname

@@ -16,6 +16,7 @@
  */
 import type { InstanceConfig } from '@/store/config/types'
 import { Globals } from '@/globals'
+import { savedIsBeside } from './local-route'
 import { isPrinter, type NearbyPrinter } from '@/services/muon-ble/nearby'
 import { heardRecently } from '@/services/muon-ble/heard'
 import type { CloudPrinter } from './api'
@@ -32,6 +33,7 @@ import {
 import { searchRows, type SearchRow } from './searchRows'
 import { consolePresence } from './presence'
 import { knownReachable, secureNameOf } from '@/services/secure-origin/hosted'
+import { freshNearby } from './local-presence'
 import { faultSummary } from '@/services/machine-faults/faults'
 
 /**
@@ -84,16 +86,32 @@ export interface DirectoryEntry {
   lan?: LanPrinter;
   /** Heard over Bluetooth. */
   nearby?: NearbyPrinter;
+  /**
+   * The service's nearby entry for the same EndpointId (never matched by name). It is the fresher address: a saved or
+   * account entry keeps the row, and carries this one's secure name and local addresses (KAN-9478).
+   */
+  beside?: CloudNearbyPrinter;
   /** The transport Fluidd is really using for it, when that is Bluetooth (I-133). */
   route?: 'bluetooth';
+  /**
+   * Nothing has asked this printer for its status, because the browser has not let the page reach it (KAN-12442): the
+   * state of that permission. A printer nobody asked is not one that did not answer.
+   */
+  unasked?: PermissionState | 'unknown';
   /** Discovery only: the row the welcome page would show, with its action. */
   row?: SearchRow;
   foreign?: { record: ForeignPrinterRecord, status: ForeignStatus | null };
 }
 
+export function canSharePrinter (entry: DirectoryEntry): boolean {
+  return !entry.cloud?.shared && entry.linkedTo !== 'other'
+}
+
 /** The printer Fluidd is connected to locally, read from its own socket. */
 export interface LocalLive {
   apiUrl: string;
+  /** The id of the printer Fluidd is on, when known: two printers saved at one address are told apart by it. */
+  endpointId?: string | null;
   health: PrinterHealth;
   detail: string;
 }
@@ -106,6 +124,13 @@ export interface DirectorySources {
   saved: InstanceConfig[];
   found: LanPrinter[];
   cloudNearby: CloudNearbyPrinter[];
+  /**
+   * When `cloudNearby` was read from the service, ms (`discoveryState.cloudAt`). An old reading says where a printer
+   * was, not where it is, so it lapses (`freshNearby`). Omitted: its age is not known and it is used as given.
+   */
+  cloudNearbyAt?: number;
+  /** The clock `cloudNearbyAt` is judged by (`presenceClock()`): it moves, so a reading can lapse on screen. */
+  presenceNow?: number;
   nearby: NearbyPrinter[];
   activeCloudId: string | null;
   /** Whether this printer is reached over Bluetooth now: its bound transport, not the console's word. */
@@ -117,6 +142,8 @@ export interface DirectorySources {
   /** The time to judge Bluetooth sightings against; now when omitted. */
   now?: number;
   foreign?: Array<{ record: ForeignPrinterRecord, status: ForeignStatus | null }>;
+  /** The https page's local network access (`discoveryState.lanAccess`). Null or omitted: not looked at, or not needed. */
+  lanAccess?: PermissionState | 'unknown' | null;
 }
 
 export interface Directory {
@@ -126,7 +153,8 @@ export interface Directory {
   foreign?: DirectoryEntry[];
 }
 
-export function hasReachableRoute (printer: { endpointId?: string | null, apiUrl?: string }, src: Pick<DirectorySources, 'account' | 'status' | 'found' | 'cloudNearby' | 'nearby' | 'viaBluetooth' | 'now'>): boolean {
+export function hasReachableRoute (printer: { endpointId?: string | null, apiUrl?: string }, source: Pick<DirectorySources, 'account' | 'status' | 'found' | 'cloudNearby' | 'cloudNearbyAt' | 'presenceNow' | 'nearby' | 'viaBluetooth' | 'now'>): boolean {
+  const src = { ...source, cloudNearby: freshNearby(source) }
   const id = printer.endpointId
   const secureName = secureNameOf(src.account.find(p => p.id === id))
   return !!(src.found.some(l =>
@@ -161,6 +189,18 @@ function lanAt (found: LanPrinter[], host: string): LanPrinter | undefined {
   return found.find(l => lanAddresses(l).includes(host))
 }
 
+/** The 4-hex serial suffix a printer's display name ends in ("Newt ead9"), lower-cased, or ''. */
+function nameSuffix (name: string | undefined): string {
+  return /\s([0-9a-f]{4})$/i.exec((name ?? '').trim())?.[1].toLowerCase() ?? ''
+}
+
+/** Both names carry a serial suffix and they are not the same one: two different printers (a saved label like "Saved" says nothing). */
+function suffixesDiffer (a: string | undefined, b: string | undefined): boolean {
+  const x = nameSuffix(a)
+  const y = nameSuffix(b)
+  return !!x && !!y && x !== y
+}
+
 /** The LAN printer a saved entry is: by EndpointId, else by address. */
 function lanForSaved (found: LanPrinter[], s: InstanceConfig): LanPrinter | undefined {
   if (s.endpointId) {
@@ -170,6 +210,9 @@ function lanForSaved (found: LanPrinter[], s: InstanceConfig): LanPrinter | unde
   const byHost = lanAt(found, hostOf(s.apiUrl))
   // A saved EndpointId and a different one at that address: someone else's printer took the address.
   if (byHost && s.endpointId && byHost.endpointId && byHost.endpointId !== s.endpointId) return undefined
+  // KAN-9809: an older entry (no EndpointId) whose name says it is not the printer now at its address: DHCP, or another
+  // laptop's hotspot, handed the address to someone else. An address is not an identity.
+  if (byHost && !s.endpointId && suffixesDiffer(s.name, byHost.name)) return undefined
   if (byHost || s.endpointId) return byHost
   // Saved before entries recorded the EndpointId, and gone from its address:
   // the display name, serial suffix and all, is the only thing left to go by.
@@ -279,19 +322,32 @@ function settled (health: PrinterHealth, detail: string, lan: LanPrinter | undef
 /** What an entry says when it is out of every other reach and its advert was heard. */
 const NEARBY_DETAIL = 'Nearby · Bluetooth'
 
-export function printerDirectory (src: DirectorySources): Directory {
+export function printerDirectory (input: DirectorySources): Directory {
+  // The service's same-network list counts while it is recent (KAN-12455): a printer it no longer shows is not here.
+  const src: DirectorySources = { ...input, cloudNearby: freshNearby(input) }
   const now = src.now ?? Date.now()
   const heard = (n: NearbyPrinter | undefined) => heardRecently(n, now)
   const claimedLan = new Set<LanPrinter>()
   const claimedSaved = new Set<InstanceConfig>()
   const claimedNearby = new Set<NearbyPrinter>()
   const activeLocal = src.local?.apiUrl ?? null
+  // KAN-9809: two printers saved at one address (two laptop hotspots) share an apiUrl: the live one is told apart by id.
+  const liveId = src.local?.endpointId?.toLowerCase() ?? null
+  const isLive = (s: InstanceConfig, id?: string | null) => {
+    const mine = (s.endpointId ?? id)?.toLowerCase()
+    return !!activeLocal && s.apiUrl === activeLocal && !(liveId && mine && mine !== liveId)
+  }
 
   // The service says who shares this browser's network. On a page that cannot probe addresses it is the only
   // proof there is, and it holds before any session is open (KAN-2487).
   const besideBrowser = (endpointId: string | null) => {
     const name = secureNameOf(src.account.find(p => p.id === endpointId))
     return !!endpointId && (src.cloudNearby.some(c => c.printerId.toLowerCase() === endpointId.toLowerCase()) || (!!name && knownReachable(name, now)))
+  }
+
+  const besideFor = (endpointId: string | null | undefined) => {
+    const want = endpointId?.toLowerCase()
+    return want ? src.cloudNearby.find(c => c.printerId.toLowerCase() === want) : undefined
   }
 
   const nearbyFor = (endpointId: string | null) => {
@@ -308,7 +364,7 @@ export function printerDirectory (src: DirectorySources): Directory {
       s.endpointId === c.id || (!!lan && lanForSaved([lan], s) === lan) ||
       (!s.endpointId && !!namedOnly(s) && sameExactName(namedOnly(s), c.name)))
     saved.forEach(s => claimedSaved.add(s))
-    const localActive = !!activeLocal && saved.some(s => s.apiUrl === activeLocal)
+    const localActive = !!activeLocal && saved.some(s => isLive(s, c.id))
     const active = src.activeCloudId === c.id ? 'cloud' : localActive ? 'local' : null
     const status = src.status[c.id]
     // I-133: a printer answering over Bluetooth is not offline because the
@@ -347,7 +403,8 @@ export function printerDirectory (src: DirectorySources): Directory {
       saved,
       lan,
       route,
-      nearby
+      nearby,
+      beside: besideFor(c.id)
     }
   })
 
@@ -358,23 +415,27 @@ export function printerDirectory (src: DirectorySources): Directory {
     // A saved printer that never recorded its id (an Open printer added by address) is still one printer: the service
     // that sees it beside this browser names it, and its name says which (KAN-5989).
     const named = namedOnly(s)
-    const heardAs = !s.endpointId && !lan?.endpointId && named
-      ? src.cloudNearby.find(c => sameExactName(c.name, named))
+    // Older entries (an address, or a .local name, with no EndpointId) are matched by that address or .local name
+    // (savedIsBeside), or, as before, by the exact name they were given (KAN-9478).
+    const heardAs = !s.endpointId && !lan?.endpointId
+      ? src.cloudNearby.find(c => savedIsBeside(s, c)) ??
+        (named ? src.cloudNearby.find(c => sameExactName(c.name, named)) : undefined)
       : undefined
     const endpointId = s.endpointId ?? lan?.endpointId ?? heardAs?.printerId ?? null
     // Saved twice (an address and a name, or two addresses): one entry.
     const same = local.find(e =>
       (!!endpointId && e.endpointId?.toLowerCase() === endpointId.toLowerCase()) || (!!lan && e.lan === lan) ||
       ((!endpointId || !e.endpointId) && !!named && e.saved.some(o => !!namedOnly(o) && sameExactName(namedOnly(o), named))) ||
-      e.saved.some(o => hostOf(o.apiUrl) === hostOf(s.apiUrl)))
+      (e.saved.some(o => hostOf(o.apiUrl) === hostOf(s.apiUrl)) && !(!!endpointId && !!e.endpointId && endpointId.toLowerCase() !== e.endpointId.toLowerCase())))
     if (same) {
       same.saved.push(s)
       if (!same.endpointId && endpointId) same.endpointId = endpointId
-      if (s.apiUrl === activeLocal) same.active = 'local'
+      same.beside ??= besideFor(same.endpointId)
+      if (isLive(s, endpointId)) same.active = 'local'
       continue
     }
     if (lan) claimedLan.add(lan)
-    const active = endpointId && src.activeCloudId === endpointId ? 'cloud' : s.apiUrl === activeLocal ? 'local' : null
+    const active = endpointId && src.activeCloudId === endpointId ? 'cloud' : isLive(s, endpointId) ? 'local' : null
     const nearby = nearbyFor(endpointId)
     let health: PrinterHealth
     let detail: string
@@ -398,7 +459,7 @@ export function printerDirectory (src: DirectorySources): Directory {
     }
     if (active !== 'cloud') ({ health, detail } = settled(health, detail, lan, besideBrowser(endpointId)))
     local.push({
-      key: `local:${s.apiUrl}`,
+      key: local.some(e => e.key === `local:${s.apiUrl}`) ? `local:${s.apiUrl}#${(endpointId ?? '').toLowerCase()}` : `local:${s.apiUrl}`,
       section: 'local',
       name: lan?.name ?? savedName(s),
       endpointId,
@@ -410,7 +471,9 @@ export function printerDirectory (src: DirectorySources): Directory {
       linkedTo: lan ? linkedFrom(lan, src.email) : cloudLinkedTo(src.cloudNearby, endpointId),
       saved: [s],
       lan,
-      nearby
+      nearby,
+      beside: besideFor(endpointId),
+      ...(!lan && !active && src.lanAccess && src.lanAccess !== 'granted' ? { unasked: src.lanAccess } : {})
     })
   }
   // An entry whose active saved address was not the first one.
@@ -434,6 +497,23 @@ export function printerDirectory (src: DirectorySources): Directory {
     email: src.email
   })
   const found: DirectoryEntry[] = rows.map(row => {
+    const beside = besideFor(row.cloudId)
+    if (beside?.access === 'locked') {
+      // Only the public name and request target belong on this card, even if a LAN advert matched.
+      return {
+        key: `found:${row.key}`,
+        section: 'found',
+        name: beside.name,
+        endpointId: beside.printerId,
+        health: 'locked',
+        detail: 'Locked by its owner',
+        host: null,
+        active: null,
+        linkedTo: 'other',
+        saved: [],
+        beside
+      }
+    }
     const linkedTo: LinkedTo = row.linked
       ? (row.lan ? linkedFrom(row.lan, src.email) : 'other')
       : row.lan || row.cloudId ? 'none' : 'unknown'
@@ -505,8 +585,8 @@ export function cloudDetail (online: boolean, s: PrinterStatus | undefined, last
  * now. `blocked` says this page may not reach IPv4 addresses, so a printer
  * saved by IP moves to the `.local` name it answered at.
  */
-export function savedUpdates (saved: InstanceConfig[], found: LanPrinter[], blocked = false): Array<{ apiUrl: string, changes: Partial<InstanceConfig> }> {
-  const updates: Array<{ apiUrl: string, changes: Partial<InstanceConfig> }> = []
+export function savedUpdates (saved: InstanceConfig[], found: LanPrinter[], blocked = false): Array<{ apiUrl: string, changes: Partial<InstanceConfig>, sameAs: string }> {
+  const updates: Array<{ apiUrl: string, changes: Partial<InstanceConfig>, sameAs: string }> = []
   for (const s of saved) {
     if (s.active) continue
     const lan = lanForSaved(found, s)
@@ -525,7 +605,7 @@ export function savedUpdates (saved: InstanceConfig[], found: LanPrinter[], bloc
       changes.apiUrl = `http://${nameNow}`
       changes.socketUrl = `ws://${nameNow}/websocket`
     }
-    if (Object.keys(changes).length) updates.push({ apiUrl: s.apiUrl, changes })
+    if (Object.keys(changes).length) updates.push({ apiUrl: s.apiUrl, changes, sameAs: s.endpointId ?? '' })
   }
   return updates
 }

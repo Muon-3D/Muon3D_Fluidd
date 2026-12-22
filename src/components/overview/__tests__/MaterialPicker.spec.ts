@@ -224,4 +224,54 @@ describe('material picker (v3 storyboard)', () => {
     expect(red.attributes('aria-selected')).toBe('false')
     cleanup()
   })
+
+  describe('the printer keeps a muon_filament record (KAN-9484, option b: Jack)', () => {
+    const record = { muon_filament: { v: 1, loaded: true, material: 'PETG', colour: '#2F63C6', name: null, source: 'user' } }
+
+    it('the picker stays usable and sends one MUON_SET_FILAMENT with the kept colour, never SAVE_VARIABLE', async () => {
+      const { wrapper, send, cleanup } = setup(null, false, record)
+      expect(wrapper.find('[data-tid="material-PLA"]').attributes('disabled')).toBeUndefined()
+      await wrapper.find('[data-tid="material-PLA"]').trigger('click')
+      expect(send).toHaveBeenCalledTimes(1)
+      expect(send).toHaveBeenCalledWith('MUON_SET_FILAMENT MATERIAL=PLA COLOUR="#2F63C6" SOURCE=user')
+      cleanup()
+    })
+
+    it('a colour keeps the material and quotes the colour', async () => {
+      const { wrapper, send, cleanup } = setup(null, false, record)
+      ;(wrapper.vm as unknown as { setLoadedColour: (c: string) => void }).setLoadedColour('#112233')
+      expect(send).toHaveBeenCalledWith('MUON_SET_FILAMENT MATERIAL=PETG COLOUR="#112233" SOURCE=user')
+      cleanup()
+    })
+
+    it('after an unload (loaded=false) a colour-only change sends nothing and says to pick a material', () => {
+      const unloaded = { muon_filament: { v: 1, loaded: false, material: 'PETG', colour: '#2F63C6', name: null, source: 'user' } }
+      const { wrapper, send, cleanup } = setup(null, false, unloaded)
+      ;(wrapper.vm as unknown as { setLoadedColour: (c: string) => void }).setLoadedColour('#112233')
+      expect(send).not.toHaveBeenCalled()
+      cleanup()
+    })
+
+    it('invalid input sends nothing', () => {
+      const { wrapper, send, cleanup } = setup(null, false, record)
+      const vm = wrapper.vm as unknown as { setLoadedMaterial: (c: unknown) => void }
+      vm.setLoadedMaterial({ ...choices[0], name: 'A'.repeat(17) })
+      vm.setLoadedMaterial({ ...choices[0], name: 'PLA"; M104 S300' })
+      expect(send).not.toHaveBeenCalled()
+      cleanup()
+    })
+
+    it('a printer without the record is unchanged: SAVE_VARIABLE', async () => {
+      const { wrapper, send, cleanup } = setup(null, false, { muon_material: 'PETG' })
+      await wrapper.find('[data-tid="material-PLA"]').trigger('click')
+      expect(send).toHaveBeenCalledWith(expect.stringContaining('SAVE_VARIABLE VARIABLE=muon_material'))
+      cleanup()
+    })
+
+    it('a malformed record does not count as present', () => {
+      const { wrapper, cleanup } = setup(null, false, { muon_filament: { v: 1, loaded: true, material: 'PLA; M104' }, muon_material: 'PETG' })
+      expect((wrapper.vm as unknown as { hasFilamentRecord: boolean }).hasFilamentRecord).toBe(false)
+      cleanup()
+    })
+  })
 })

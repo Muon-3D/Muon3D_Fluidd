@@ -10,6 +10,7 @@ import isKeyOf from '@/util/is-key-of'
 import { isProtectedSurface } from '@/store/protection/helpers'
 import { applyState as applySetupState } from '@/services/muon-setup/state'
 import { onUsbJobNotification } from '@/services/usb/state'
+import { toolheadGrace } from '@/services/recovery/planned-restart'
 import { headStatus } from '@/services/control/safe-move'
 import { clearPendingLoadedColour } from '@/services/control/loaded-colour'
 import { noteKlipperRefusal } from '@/services/control/hand-queue'
@@ -26,6 +27,7 @@ export const actions: ActionTree<SocketState, RootState> = {
    * Reset our store
    */
   async reset ({ commit }) {
+    toolheadGrace(false)
     commit('setReset')
   },
 
@@ -62,7 +64,7 @@ export const actions: ActionTree<SocketState, RootState> = {
     // Whatever the reason, the head position held now is from the old connection.
     headStatus.fresh = false
     clearPendingLoadedColour()
-    const modules = ['server', 'power', 'webcams', 'jobQueue', 'charts', 'wait', 'gcodePreview']
+    const modules = ['server', 'protection', 'power', 'webcams', 'jobQueue', 'charts', 'wait', 'gcodePreview']
 
     if (event.wasClean) {
       // Fluidd closed it, to switch printers or to stop. The next init resets
@@ -112,7 +114,7 @@ export const actions: ActionTree<SocketState, RootState> = {
     }
     // The Lighting screen shows a refused LED_MODE change in place, so it is not a toast as well.
     if (method === 'printer.gcode.script' && String(payload.__request__?.params?.script ?? '').startsWith('LED_MODE')) return
-    if (method === 'printer.gcode.script' && String(payload.__request__?.params?.script ?? '').includes('VARIABLE=muon_material_colour')) {
+    if (method === 'printer.gcode.script' && (String(payload.__request__?.params?.script ?? '').includes('VARIABLE=muon_material_colour') || String(payload.__request__?.params?.script ?? '').startsWith('MUON_SET_FILAMENT'))) {
       clearPendingLoadedColour()
     }
     if (
@@ -216,6 +218,7 @@ export const actions: ActionTree<SocketState, RootState> = {
   },
 
   async notifyKlippyReady () {
+    toolheadGrace(true)
     consola.debug('Klippy Ready')
     SocketActions.serverInfo()
   },

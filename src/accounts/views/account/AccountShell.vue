@@ -154,6 +154,7 @@
           :name="accountName"
           :email="accountEmail"
           :avatar-url="avatarUrl"
+          :banner-url="state.me.value?.account.images?.banner"
           :created-at="createdAt"
           :printer-count="printerCount"
         />
@@ -281,7 +282,7 @@ export default defineComponent({
 
     const accountName = computed(() => state.me.value?.account.name || '')
     const accountEmail = computed(() => state.me.value?.account.email || '')
-    const avatarUrl = computed(() => state.me.value?.account.avatar_url || '')
+    const avatarUrl = computed(() => state.me.value?.account.images?.picture || state.me.value?.account.avatar_url || '')
     const createdAt = computed(() => state.me.value?.account.created_at || 0)
     const printerCount = computed(() => (state.printersLoaded.value ? state.printers.value.length : undefined))
     const initial = computed(() => initialsOf(accountName.value, accountEmail.value))

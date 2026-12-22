@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { autoOffIn, connectedFor, dbmLevel, entryRouteLabel, hotspotCountTitle, hotspotDeviceCount, networkRouteLabel, normalizeStations } from '../model'
+import { autoOffIn, connectedFor, dbmLevel, entryRouteLabel, escapeWifiQrField, hotspotCountTitle, hotspotDeviceCount, hotspotQrValue, networkRouteIcon, networkRouteLabel, normalizeStations } from '../model'
 
 describe('normalizeStations (KAN-4297)', () => {
   it('reads the v2 answer that exists today', () => {
@@ -58,6 +58,32 @@ describe('networkRouteLabel', () => {
     expect(networkRouteLabel(undefined, '10.42.0.1')).toBe('Through hotspot')
     expect(networkRouteLabel(null, 'boxwood.local')).toBe('Connected locally')
     expect(networkRouteLabel(null, '192.168.1.20')).toBe('Connected locally')
+  })
+})
+
+describe('networkRouteIcon (KAN-9221)', () => {
+  it('wears the LAN glyph for a local connection, Wi-Fi only through the hotspot', () => {
+    expect(networkRouteIcon(false)).toBe('lan')
+    expect(networkRouteIcon(true)).toBe('wifi')
+    expect(networkRouteIcon(null, 'boxwood.local')).toBe('lan')
+    expect(networkRouteIcon(null, '10.42.0.1')).toBe('wifi')
+  })
+})
+
+describe('WIFI: QR join string (KAN-9222)', () => {
+  it('escapes every reserved character in a field', () => {
+    expect(escapeWifiQrField('a\\b;c,d:e"f')).toBe('a\\\\b\\;c\\,d\\:e\\"f')
+  })
+
+  it('joins a secured hotspot with its key, escaped', () => {
+    expect(hotspotQrValue('Muon;M1', 'p:a,s"s\\word', true))
+      .toBe('WIFI:T:WPA;S:Muon\\;M1;P:p\\:a\\,s\\"s\\\\word;;')
+  })
+
+  it('joins an open hotspot with no key, and stays honest when a secured key is unknown', () => {
+    expect(hotspotQrValue('Muon;M1', null, false)).toBe('WIFI:S:Muon\\;M1;T:nopass;H:false;;')
+    expect(hotspotQrValue('Muon-M1', null, true)).toBe('')
+    expect(hotspotQrValue('Muon-M1', '', undefined)).toBe('')
   })
 })
 

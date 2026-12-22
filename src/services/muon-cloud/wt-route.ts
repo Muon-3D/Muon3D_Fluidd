@@ -1,22 +1,23 @@
 /**
  * The WebTransport way into a printer on this network from the hosted page (KAN-9628).
  *
- * Order on the hosted page: the printer's secure name, then WebTransport (here), then its address over plain http
- * (Local Network Access, labelled "not encrypted", never silent), then the relay for a linked printer. This is the
- * second step: it needs no DNS and no account, only the private address and certificate hashes the service reports
- * for a printer beside this browser, so it also opens a printer that is not on any account.
+ * Order on the hosted page: the printer's secure name, then WebTransport (here), then Muon3D for a printer on the
+ * account, then Bluetooth, then its address over plain http (with the person's OK). This step needs no DNS and no
+ * account, only the private address and certificate hashes the Muon3D service reports for a printer beside this
+ * browser. Hashes come from nowhere else: not from the printer, not from a scan.
+ *
+ * This module finds the target and dials it. Opening the printer is activate.ts (`activateWebTransportPrinter`), and
+ * nothing here imports it, so the emergency stop can use this without the app.
  */
-import { WebTransportPrinterTransport, WT_REFRESH_BUDGET_MS, withinMs, type WebTransportTarget } from '@/services/managed-transport/webTransport'
-import { clearRelayChoice } from '@/services/secure-origin/hosted'
-import { stopUsingBluetoothFor } from '@/services/muon-ble/link'
-import { activateWebTransportPrinter } from './activate'
-import { directAddressState, rememberByAddress } from './direct-address-state'
-import { discoveryState, isOwnHotspot, refreshCloudNearby, type CloudNearbyPrinter } from './discovery'
+import { WebTransportPrinterTransport, type WebTransportTarget } from '@/services/managed-transport/webTransport'
+import type { PrinterTransport } from '@/services/managed-transport/types'
+import { connectedByAnyAddress } from './direct-address-state'
+import { discoveryState, isOwnHotspot, type CloudNearbyPrinter } from './discovery'
 import { dialWebTransport, webTransportAvailable } from './iroh'
 import { isPrivateIpv4, wtUrl, type WtNearby } from './wt'
 
 export interface WtTarget {
-  /** Private IPv4 addresses to try, the printer's own hotspot last or never. */
+  /** Private IPv4 addresses to try, the printer's own hotspot never. */
   addrs: string[];
   wt: WtNearby;
 }
@@ -45,6 +46,13 @@ export function wtTargetFor (nearby: CloudNearbyPrinter | undefined, env: WtEnvi
   return addrs.length ? { addrs, wt: nearby.wt } : null
 }
 
+/** The same, for a printer id: from the service's nearby list as it stands. */
+export function wtTargetById (printerId: string | null | undefined): WtTarget | null {
+  const want = printerId?.toLowerCase()
+  if (!want) return null
+  return wtTargetFor(discoveryState.cloud.find(c => c.printerId.toLowerCase() === want))
+}
+
 export interface WtDeps {
   available: () => Promise<boolean>;
   dial: typeof dialWebTransport;
@@ -52,54 +60,84 @@ export interface WtDeps {
   refreshNearby?: () => Promise<unknown>;
 }
 
-const realDeps: WtDeps = { available: webTransportAvailable, dial: dialWebTransport, refreshNearby: () => refreshCloudNearby() }
+export const realWtDeps: WtDeps = {
+  // Looked up when called: many callers' tests stand in for only part of iroh.
+  available: () => webTransportAvailable(),
+  dial: (url, certHashes, printerId) => dialWebTransport(url, certHashes, printerId),
+  // Imported when called: discovery's refresh is mocked away by many callers' tests.
+  refreshNearby: async () => (await import('./discovery')).refreshCloudNearby()
+}
 
-const asTarget = (t: WtTarget): WebTransportTarget => ({ addrs: t.addrs, port: t.wt.port, certHashes: t.wt.cert_hashes })
+export const asWebTransportTarget = (t: WtTarget): WebTransportTarget => ({ addrs: t.addrs, port: t.wt.port, certHashes: t.wt.cert_hashes })
 
-/** The printer's current WebTransport target from the nearby list, read afresh; null when the entry no longer has one. */
-async function freshTarget (printerId: string, deps: WtDeps): Promise<WtTarget | null> {
-  // The service may be out of reach while the LAN is not: wait for it a moment, then use the list as it stands.
-  if (deps.refreshNearby) await withinMs(deps.refreshNearby(), WT_REFRESH_BUDGET_MS)
-  const want = printerId.toLowerCase()
-  return wtTargetFor(discoveryState.cloud.find(c => c.printerId.toLowerCase() === want))
+/** A failure this fresh is taken as the answer: the plain way need not wait for the same dial twice. */
+const FAILED_STANDS_MS = 30_000
+const failedAt = new Map<string, number>()
+export const lanJustFailed = (printerId: string): boolean => Date.now() - (failedAt.get(printerId.toLowerCase()) ?? -Infinity) < FAILED_STANDS_MS
+
+/** The secure way is offered for it and has not just failed: nothing may yet say there is no way (any browser with WebTransport). */
+export const lanUntried = (printerId: string | null | undefined): boolean => !!printerId && !!wtTargetById(printerId) && !lanJustFailed(printerId)
+
+/** Printers this person was asked about the unencrypted way, and those they then chose it for, in this tab. */
+const asked = new Set<string>()
+const chosen = new Set<string>()
+export const plainAsked = (printerId: string | null | undefined): boolean => !!printerId && asked.has(printerId.toLowerCase())
+export const notePlainAsked = (printerId: string) => { asked.add(printerId.toLowerCase()) }
+export const allowPlain = (printerId: string) => { chosen.add(printerId.toLowerCase()) }
+/** Whether the person has chosen the unencrypted way for it: now, or by opening it that way before. */
+export const plainChosen = (printerId: string): boolean => chosen.has(printerId.toLowerCase()) || connectedByAnyAddress(printerId)
+
+/** For tests: forgets what this tab learned. */
+export function forgetLanMemory () {
+  failedAt.clear()
+  asked.clear()
+  chosen.clear()
 }
 
 /**
- * Opens the printer over WebTransport, in place, as a local printer. False when the route is not available here or
- * did not answer: the caller then goes on to the next route, never silently to an unencrypted one.
- *
- * Every open after the first (the reconnect control, a session that died) reads the nearby list again first, so the
- * addresses and certificate hashes are the printer's current ones, not the ones this page first saw.
+ * Whether a plain `ws://` socket to this printer must not be opened from this page yet (KAN-12770): the first one costs
+ * the tab its lock, whether or not it connects. So while the secure way is offered, it takes the person's choice.
  */
-export async function openOverWebTransport (
-  o: { printerId: string, label: string, endpointId?: string | null },
+export async function plainBarred (printerId: string | null | undefined, deps: WtDeps = realWtDeps): Promise<boolean> {
+  if (!printerId || !wtTargetById(printerId) || plainChosen(printerId)) return false
+  return deps.available()
+}
+
+/**
+ * A session to the printer, or null: the route is not available here or did not answer. Nothing is torn down by
+ * dialling. `probe: false` skips the request that proves the session carries one (the emergency stop sends its own).
+ */
+export async function dialLanPrinter (
+  printerId: string,
   target: WtTarget,
-  deps: WtDeps = realDeps
-): Promise<boolean> {
-  if (!(await deps.available())) return false
-  let first = true
-  const current = async (): Promise<WebTransportTarget> => {
-    const fresh = first ? null : await freshTarget(o.printerId, deps).catch(() => null)
-    first = false
-    return asTarget(fresh ?? target)
+  deps: WtDeps = realWtDeps,
+  o: { probe?: boolean, refresh?: () => Promise<WebTransportTarget | null> } = {}
+): Promise<WebTransportPrinterTransport | null> {
+  try {
+    // A client build without the call counts as a route that did not work: nothing is left to wait for.
+    if (!(await deps.available())) throw new Error('wt: unsupported')
+    return await WebTransportPrinterTransport.connect({
+      printerId,
+      target: asWebTransportTarget(target),
+      dial: deps.dial,
+      urlFor: wtUrl,
+      probe: o.probe,
+      refresh: o.refresh
+    })
+  } catch {
+    failedAt.set(printerId.toLowerCase(), Date.now())
+    return null
   }
-  const ok = await activateWebTransportPrinter(o, async () => WebTransportPrinterTransport.connect({
-    printerId: o.printerId,
-    target: await current(),
-    dial: deps.dial,
-    urlFor: wtUrl,
-    // A session that dies is dialled again by the transport, from the list read again.
-    refresh: async () => {
-      const fresh = await freshTarget(o.printerId, deps)
-      return fresh ? asTarget(fresh) : null
-    }
-  }))
-  if (ok) {
-    clearRelayChoice(o.printerId)
-    stopUsingBluetoothFor(o.printerId)
-    // Encrypted: the by-address notice and its memory do not apply.
-    directAddressState.host = null
-    rememberByAddress(o.printerId, null)
-  }
-  return ok
+}
+
+let held: { printerId: string, transport: PrinterTransport } | null = null
+
+/** activate.ts says which printer Control has open over WebTransport, or `null` once it is released. */
+export function holdLanSession (printerId: string | null, transport?: PrinterTransport) {
+  held = printerId && transport ? { printerId: printerId.toLowerCase(), transport } : null
+}
+
+/** The open WebTransport session to this printer, if Control holds one. */
+export function heldLanSession (printerId: string): PrinterTransport | null {
+  return held && held.printerId === printerId.toLowerCase() && !(held.transport as { closed?: boolean }).closed ? held.transport : null
 }

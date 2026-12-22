@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ManagedIrohPrinterTransport } from '../index'
 import { MAX_FLAP_DELAY_MS, REGRANT_AFTER_MS, REGRANT_WAIT_MS, STABLE_AFTER_MS } from '../managedIrohTransport'
+import { RequestExpired } from '../types'
 import type { AuthorizedManagedRelaySession, ManagedIrohRelay } from '../index'
 
 function session (id: string): AuthorizedManagedRelaySession {
@@ -320,6 +321,23 @@ describe('ManagedIrohPrinterTransport re-dialling', () => {
       expect(reauthorize).toHaveBeenCalledTimes(1)
     })
 
+    it('keeps an old grant and the readable response on a policy 403', async () => {
+      const message = 'not on the remote allowlist'
+      const openRelay = vi.fn(async () => ({
+        fetch: async () => new Response(message, { status: 403 }),
+        openWebSocket: async () => { throw new Error('unused') },
+        close () {}
+      }))
+      const regrant = vi.fn(async () => session('fresh'))
+      const transport = new ManagedIrohPrinterTransport({ authorizedSession: session('old'), createEndpoint: async () => ({ openRelay, close: () => {} }), regrant })
+      await transport.fetch('/server/info')
+      await vi.advanceTimersByTimeAsync(STABLE_AFTER_MS)
+      expect(await (await transport.fetch('/server/info')).text()).toBe(message)
+      await transport.fetch('/server/info')
+      expect(openRelay).toHaveBeenCalledTimes(1)
+      expect(regrant).not.toHaveBeenCalled()
+    })
+
     it('a printer that refuses with 403 on an old grant makes the next call redial with a new one, once', async () => {
       const refusing: ManagedIrohRelay = { fetch: async () => new Response('no', { status: 403 }), openWebSocket: async () => { throw new Error('unused') }, close () {} }
       const openRelay = vi.fn(async () => refusing)
@@ -339,6 +357,40 @@ describe('ManagedIrohPrinterTransport re-dialling', () => {
       // And not again until the new grant is old in its turn.
       expect((await transport.fetch('/server/info')).status).toBe(403)
       expect(openRelay).toHaveBeenCalledTimes(2)
+    })
+
+    it('a grantless session no handoff can renew (Bluetooth, off the account) keeps its relay when the printer refuses, however old it is', async () => {
+      // An open guest is refused Owner-only calls for good. Retiring the relay
+      // renews nothing (there is no grant) and the redial rebuilds the browser
+      // endpoint, which hangs up the Bluetooth link every ~30 s and on every page.
+      let closed = 0
+      const refusing: ManagedIrohRelay = { fetch: async () => new Response('no', { status: 403 }), openWebSocket: async () => { throw new Error('unused') }, close () { closed += 1 } }
+      const openRelay = vi.fn(async () => refusing)
+      const regrant = vi.fn(async () => session('fresh'))
+      const reauthorize = vi.fn(async () => session('fresh'))
+      const transport = new ManagedIrohPrinterTransport({ authorizedSession: { ...session('ble'), grantless: true, regrantable: false }, createEndpoint: async () => ({ openRelay, close: () => {} }), regrant, reauthorize })
+      for (let i = 0; i < 4; i++) {
+        expect((await transport.fetch('/server/info')).status).toBe(403)
+        await vi.advanceTimersByTimeAsync(STABLE_AFTER_MS)
+      }
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(openRelay).toHaveBeenCalledTimes(1)
+      expect(closed).toBe(0)
+      expect(regrant).not.toHaveBeenCalled()
+      expect(reauthorize).not.toHaveBeenCalled()
+    })
+
+    it('a grantless session on the account owner printer (its ask missed the grace) still retires once on an old refusal, to fetch the grant', async () => {
+      const refusing: ManagedIrohRelay = { fetch: async () => new Response('no', { status: 403 }), openWebSocket: async () => { throw new Error('unused') }, close () {} }
+      const openRelay = vi.fn(async () => refusing)
+      const regrant = vi.fn(async () => session('fresh'))
+      const transport = new ManagedIrohPrinterTransport({ authorizedSession: { ...session('ble'), grantless: true }, createEndpoint: async () => ({ openRelay, close: () => {} }), regrant })
+      expect((await transport.fetch('/server/info')).status).toBe(403)
+      await vi.advanceTimersByTimeAsync(STABLE_AFTER_MS)
+      expect((await transport.fetch('/server/info')).status).toBe(403)
+      expect((await transport.fetch('/server/info')).status).toBe(403)
+      expect(openRelay).toHaveBeenCalledTimes(2)
+      expect(regrant).toHaveBeenCalledTimes(1)
     })
 
     it('does not dial with a grant that is about to lapse', async () => {
@@ -405,5 +457,61 @@ describe('ManagedIrohPrinterTransport re-dialling', () => {
       await settle(transport.fetch('/server/info'))
       expect(dials[dials.length - 1] - droppedAt).toBeLessThanOrEqual(1000)
     })
+  })
+})
+
+describe('a request that must not arrive late (KAN-12607)', () => {
+  const setup = () => {
+    const log: string[] = []
+    const shared = relay('shared', log)
+    const fetch = vi.fn((_path: string, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+    }))
+    shared.fetch = fetch
+    let up: () => void = () => {}
+    const openRelay = vi.fn(() => new Promise<ManagedIrohRelay>(resolve => { up = () => resolve(shared) }))
+    const transport = new ManagedIrohPrinterTransport({ authorizedSession: session('grant'), createEndpoint: async () => ({ openRelay, close () {} }) })
+    return { transport, log, fetch, up: () => up() }
+  }
+  const stop = (transport: ManagedIrohPrinterTransport, signal: AbortSignal) => transport.fetch('/printer/emergency_stop', { method: 'POST', signal })
+
+  it('takes the connection it was sent on down with it, so it is not delivered when the path returns', async () => {
+    const { transport, log, fetch, up } = setup()
+    const abort = new AbortController()
+    const sent = stop(transport, abort.signal)
+    await vi.advanceTimersByTimeAsync(0)
+    up()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fetch).toHaveBeenCalledOnce()
+    abort.abort(new RequestExpired())
+    await expect(sent).rejects.toBeInstanceOf(RequestExpired)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(log).toContain('shared:close')
+  })
+
+  it('is never sent when the connection comes up too late, and that connection is kept', async () => {
+    const { transport, log, fetch, up } = setup()
+    const abort = new AbortController()
+    const sent = stop(transport, abort.signal)
+    const refused = expect(sent).rejects.toBeInstanceOf(RequestExpired)
+    await vi.advanceTimersByTimeAsync(0)
+    abort.abort(new RequestExpired())
+    up()
+    await refused
+    expect(fetch).not.toHaveBeenCalled()
+    expect(log).not.toContain('shared:close')
+  })
+
+  it('any other cancelled request still leaves the shared connection alone', async () => {
+    const { transport, log, up } = setup()
+    const abort = new AbortController()
+    const sent = stop(transport, abort.signal)
+    const cancelled = expect(sent).rejects.toBeDefined()
+    await vi.advanceTimersByTimeAsync(0)
+    up()
+    await vi.advanceTimersByTimeAsync(0)
+    abort.abort()
+    await cancelled
+    expect(log).not.toContain('shared:close')
   })
 })

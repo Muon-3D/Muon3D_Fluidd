@@ -6,7 +6,8 @@ import Slice, { CROSS_ORIGIN_SANDBOX } from '../Slice.vue'
 import { resetSlicerProbe } from '@/services/slicer-bridge/slicerUrl'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
 import type { ConfirmRequest } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
-import { resetLibrary } from '@/services/library/store'
+import { libraryPromise } from '@/services/library/promise'
+import { libraryState, resetLibrary } from '@/services/library/store'
 
 const EMBED_HTML = '<!doctype html><html><head><meta name="muon3d-embed-hosts" content="\'self\'" /><title>Muon3D Slicer</title></head></html>'
 const FLUIDD_HTML = '<!doctype html><html><head><title>Fluidd</title></head><body><div id="app"></div></body></html>'
@@ -118,6 +119,49 @@ describe('Slice', () => {
     vm.setLoadedMaterial.mockClear()
     vm.takeMaterial({ material: 'PETG', colour: null })
     expect(vm.setLoadedMaterial).not.toHaveBeenCalled()
+    wrapper.destroy()
+  })
+
+  it('on a printer with the filament record, the slicer change is ONE MUON_SET_FILAMENT with SOURCE=file, never SAVE_VARIABLE (KAN-9484)', async () => {
+    const choices = [{ name: 'PLA', nozzle: 215, bed: 60, colour: '#E8A53B', presetId: null }, { name: 'PETG', nozzle: 240, bed: 80, colour: '#5B7FD6', presetId: null }]
+    const sent: string[] = []
+    const wrapper = await mountSlice(undefined, {
+      computed: {
+        materialChoices: () => choices,
+        loadedMaterial: () => choices[0],
+        loadedColour: () => '#E8A53B',
+        hasFilamentRecord: () => true,
+        printerPrinting: () => false,
+        printerPaused: () => false
+      },
+      methods: { sendGcode: (g: string) => { sent.push(g) } }
+    })
+    const vm = wrapper.vm as any
+    vm.takeMaterial({ material: 'petg', colour: '#1A2B3C' })
+    expect(sent).toEqual(['MUON_SET_FILAMENT MATERIAL=PETG COLOUR="#1A2B3C" SOURCE=file'])
+    sent.length = 0
+    vm.takeMaterial({ material: 'PLA', colour: '#e8a53b' })
+    vm.takeMaterial({ material: 'PLA', colour: '#invalid' })
+    vm.takeMaterial({ material: 'unknown', colour: '#123456' })
+    expect(sent).toEqual([])
+    wrapper.destroy()
+  })
+
+  it('keeps the spool name and source during a print, even on a colour change', async () => {
+    const pla = { name: 'PLA' }
+    const setFilament = vi.fn()
+    const wrapper = await mountSlice(undefined, {
+      computed: {
+        materialChoices: () => [pla],
+        loadedMaterial: () => pla,
+        hasFilamentRecord: () => true,
+        printerPrinting: () => true,
+        printerPaused: () => false
+      },
+      methods: { setFilament }
+    })
+    ;(wrapper.vm as any).takeMaterial({ material: 'PLA', colour: '#123456' })
+    expect(setFilament).not.toHaveBeenCalled()
     wrapper.destroy()
   })
 
@@ -234,6 +278,29 @@ describe('Slice', () => {
     resetLibrary('someone')
     await vm.$nextTick()
     expect(sent).toHaveBeenCalledWith(expect.objectContaining({ signedIn: true, enabled: false }))
+    resetLibrary(null)
+    wrapper.destroy()
+  })
+
+  it.each([
+    ['no promise to a slicer whose card cannot show the words', ['library'], false],
+    ['the whole promise to one that says it shows them', ['library', 'library.words'], true]
+  ])('sends %s (KAN-12605)', async (_name, features, given) => {
+    const wrapper = await mountSlice(undefined, { attachTo: document.body })
+    const vm = wrapper.vm as any
+    const frame = wrapper.find('iframe').element as HTMLIFrameElement
+    vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation((() => {}) as never)
+    window.dispatchEvent(new MessageEvent('message', {
+      source: frame.contentWindow,
+      origin: window.location.origin,
+      data: { protocol: 'printer-bridge', type: 'hello', versions: [1], app: 'muon3d-slicer', appVersion: '0.6.0', nonce: '0'.repeat(32), features }
+    }))
+    const sent = vi.spyOn(vm.host.bridge, 'libraryStatus')
+    resetLibrary('someone')
+    Object.assign(libraryState, { checked: true, promiseVersion: '2026-10-13' })
+    await vm.$nextTick()
+    const last = sent.mock.calls.at(-1)?.[0] as { promise: { version: string, summary: string } | null }
+    expect(last.promise).toEqual(given ? expect.objectContaining({ version: '2026-10-13', summary: libraryPromise('2026-10-13')?.summary }) : null)
     resetLibrary(null)
     wrapper.destroy()
   })

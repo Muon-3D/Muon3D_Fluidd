@@ -28,6 +28,7 @@
       v-if="preprint"
       v-model="preprintChecks"
       :wants="preprint.wants"
+      :wants-colour="preprint.wantsColour || null"
       :loaded="preprint.loaded"
     />
 
@@ -56,6 +57,7 @@
     <template #actions>
       <span
         v-if="preprint"
+        :id="hintId"
         class="m3-confirm__hint"
         data-tid="preprint-hint"
       >
@@ -74,6 +76,7 @@
         class="cbtn"
         :class="danger ? 'cbtn--danger' : 'cbtn--primary'"
         :disabled="confirmDisabled"
+        :aria-describedby="preprint && confirmDisabled ? hintId : undefined"
         data-tid="confirm-ok"
         @click="choose(true)"
       >
@@ -90,7 +93,7 @@ import PlateCheck from './PlateCheck.vue'
 import PlateClearNotice from './PlateClearNotice.vue'
 import PrePrintChecklist from './PrePrintChecklist.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
-import { allState, emptyPreprint, type PreprintKey, type PreprintOptions } from '@/services/jobs/preprint'
+import { allState, nextPreprintHintId, preprintHint, emptyPreprint, type PreprintKey, type PreprintOptions } from '@/services/jobs/preprint'
 
 /** How long the dialog takes to close before its answer is given. */
 export const CLOSE_MS = 220
@@ -105,6 +108,8 @@ export const CLOSE_MS = 220
  */
 @Component({ components: { M3Dialog, PlateCheck, PlateClearNotice, PrePrintChecklist, ToggleSwitch } })
 export default class M3Confirm extends Vue {
+  readonly hintId = nextPreprintHintId()
+
   @Prop({ type: String, default: '' })
   readonly message!: string
 
@@ -192,9 +197,7 @@ export default class M3Confirm extends Vue {
   }
 
   get preprintHint (): string {
-    return this.preprintReady
-      ? 'All three are ticked. You are good to go.'
-      : 'Start print turns on when all three are ticked.'
+    return preprintHint(this.preprintReady, this.okText)
   }
 
   get confirmDisabled (): boolean {
@@ -235,16 +238,16 @@ export default class M3Confirm extends Vue {
       font-size: 13px;
     }
   }
+</style>
 
+<style lang="scss">
   .m3-confirm__hint {
     margin-right: auto;
     color: var(--m3d-text-muted);
     font-size: 12.5px;
     line-height: 1.35;
   }
-</style>
 
-<style lang="scss">
   @media (max-width: 600px) {
     .v-dialog.m3-dlg-frame.m3-confirm-preprint-frame {
       align-self: flex-end;

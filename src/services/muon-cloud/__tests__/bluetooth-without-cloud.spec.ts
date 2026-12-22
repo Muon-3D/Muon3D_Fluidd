@@ -71,6 +71,7 @@ describe('Connect over Bluetooth with the cloud saying the printer is offline (K
     localStorage.setItem('muon.cloud.url', 'https://console.example.test')
     storeToken('mock-session')
     cloudState.account = { id: 'sample', name: 'Sample', email: 'sample@example.test', created_at: 0 }
+    cloudState.printersAsOf = 0
     cloudState.config = null
     cloudState.endpointId = null
     deletionState.deleteAfter = null
@@ -109,6 +110,7 @@ describe('Connect over Bluetooth with the cloud saying the printer is offline (K
       vi.stubGlobal('navigator', { ...navigator, onLine })
       cloudState.printers = []
       cloudState.ready = true
+      cloudState.printersAsOf = Date.now()
       const rejecting = vi.fn(async () => { throw new TypeError('Failed to fetch') })
       vi.stubGlobal('fetch', rejecting)
       useBluetoothFor(EID, fakePrinter().device)
@@ -120,6 +122,8 @@ describe('Connect over Bluetooth with the cloud saying the printer is offline (K
       expect(Date.now() - started).toBeLessThan(1_000)
       expect(rejecting).not.toHaveBeenCalled()
       expect(sessions[0].grantless).toBe(true)
+      // KAN-9638: no handoff can bring a grant here, so a refusal never retires the relay.
+      expect(sessions[0].regrantable).toBe(false)
     })
 
     it('and an account printer reaches it after one failed ask, never surfacing the status-0 error', async () => {
@@ -134,10 +138,35 @@ describe('Connect over Bluetooth with the cloud saying the printer is offline (K
     }, 15_000)
   })
 
-  it("online with the printer list not loaded yet, still asks for the grant: it may be the account's own", async () => {
+  it('signed out skips the console and cannot renew until the account returns', async () => {
+    const account = cloudState.account
+    storeToken(null)
+    cloudState.account = null
+    cloudState.ready = true
+    cloudState.printers = []
+    const calls = cloud(granted)
+    useBluetoothFor(EID, fakePrinter().device)
+    const transport = await borrowCloudPrinter(EID)
+    await transport.fetch('/printer/info')
+    expect(calls).toEqual([])
+    expect(sessions[0].regrantable).toBe(false)
+    cloudState.account = account
+    storeToken('mock-session')
+    expect(sessions[0].regrantable).toBe(true)
+    cloudState.printersAsOf = Date.now()
+    expect(sessions[0].regrantable).toBe(false)
+    cloudState.printers = [printer(true)]
+    expect(sessions[0].regrantable).toBe(true)
+    vi.stubGlobal('navigator', { ...navigator, onLine: false })
+    expect(sessions[0].regrantable).toBe(false)
+    vi.stubGlobal('navigator', { ...navigator, onLine: true })
+    expect(sessions[0].regrantable).toBe(true)
+  })
+
+  it.each([true, false])('online with the printer list not loaded yet, still asks for the grant (ready %s)', async ready => {
     vi.stubGlobal('navigator', { ...navigator, onLine: true })
     cloudState.printers = []
-    cloudState.ready = false
+    cloudState.ready = ready
     const calls = cloud(granted)
     useBluetoothFor(EID, fakePrinter().device)
 
@@ -192,6 +221,8 @@ describe('Connect over Bluetooth with the cloud saying the printer is offline (K
 
     // The person chose Bluetooth: the radio does not wait on the relay's grant.
     expect(sessions[0].grantless).toBe(true)
+    // KAN-9638: the account's own printer: a later handoff may still bring the owner's grant.
+    expect(sessions[0].regrantable).toBe(true)
   }, 15_000)
 
   it('gives up on a printer the service calls online but keeps refusing, and stops asking', async () => {

@@ -1,4 +1,5 @@
-import { requestRefused } from './refusal'
+import { policyRefusal, requestRefused, routePolicyText } from './refusal'
+import { RequestExpired } from './types'
 import type {
   AuthorizedManagedRelaySession,
   ManagedIrohEndpoint,
@@ -105,11 +106,19 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
     this.assertOpen()
     this.updateStatus('connecting', usage)
     const relay = this.relay()
+    let sent = false
     try {
-      const response = await (await relay).fetch(path, init, progress)
+      const open = await relay
+      // Aborted while it was dialling: nothing goes out, and the new connection is fine.
+      if (init?.signal?.aborted) throw init.signal.reason
+      sent = true
+      const response = await open.fetch(path, init, progress)
       this.assertOpen()
-      if (response.status === 401 || response.status === 403) this.noteRefused(relay)
-      else if (this.relayUpAt > 0 && Date.now() - this.relayUpAt >= STABLE_AFTER_MS) {
+      if (response.status === 401 || response.status === 403) {
+        // Inspect a copy so the caller still receives the printer's original explanation.
+        const policy = response.status === 403 && await response.clone().text().then(routePolicyText, () => false)
+        if (!policy) this.noteRefused(relay)
+      } else if (this.relayUpAt > 0 && Date.now() - this.relayUpAt >= STABLE_AFTER_MS) {
         // An answer from a relay that has stayed up: the path is good, so failed dials stop counting.
         this.failedDials = 0
         this.flaps = 0
@@ -118,11 +127,13 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
       return response
     } catch (error) {
       // Cancelling an upload or file read must not disconnect every other
-      // caller of a shared relay, including the dashboard socket.
-      if (init?.signal?.aborted) throw error
+      // caller of a shared relay, including the dashboard socket. One that
+      // must not arrive late is the exception (KAN-12607).
+      if (init?.signal?.aborted && !(sent && init.signal.reason instanceof RequestExpired)) throw error
       // A permission refusal is an answer, not a dead path: the relay stays.
-      if (requestRefused(error)) {
-        this.noteRefused(relay)
+      const denied = policyRefusal(error)
+      if (denied || requestRefused(error)) {
+        if (!denied) this.noteRefused(relay)
         this.updateStatus('connected', 'IdleStatus')
         throw error
       }
@@ -262,6 +273,15 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
    * answer, and it must not loop.
    */
   private noteRefused (relay: Promise<ManagedIrohRelay>) {
+    // KAN-9638: a grantless session that no new handoff can turn into a grant
+    // (printer off the account, or the cloud out of reach) has nothing to
+    // renew, so a refusal on it is the printer's answer: an open guest is
+    // refused Owner-only calls for good. Retiring its relay renewed nothing,
+    // and the redial rebuilt the browser endpoint, which hung up the Bluetooth
+    // link about every 30 s and on every page switch. A grantless session on
+    // the owner's own printer (its ask missed the grace) still retires once,
+    // so the redial's handoff can bring the owner's grant.
+    if (this.session.grantless && this.session.regrantable === false) return
     this.grantSuspect = true
     if (Date.now() - this.grantedAt < STABLE_AFTER_MS || this.relayPromise !== relay) return
     this.failedDials += 1

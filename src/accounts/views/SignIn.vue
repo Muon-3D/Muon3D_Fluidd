@@ -90,14 +90,29 @@
         </InlineAlert>
         <AuthButton
           v-if="hasWebAuthn"
-          :disabled="!hooks.passkey"
-          @click="hooks.passkey?.()"
+          :disabled="busy || needsHandoff"
+          :loading="busy"
+          @click="passkey(fadeOutAndGo)"
         >
           <template #icon>
             <svg viewBox="0 0 24 24"><path :d="keyIcon" /></svg>
           </template>
           Sign in with a passkey
         </AuthButton>
+        <InlineAlert
+          v-if="issue"
+          :variant="limited ? 'warning' : 'danger'"
+        >
+          {{ limited ? 'Wait a moment and try again.' : issue.kind === 'offline' ? offlineCopy : serverCopy }}
+          <AuthButton
+            v-if="needsHandoff"
+            variant="link"
+            :disabled="busy"
+            @click="retry(fadeOutAndGo)"
+          >
+            Try again
+          </AuthButton>
+        </InlineAlert>
         <ProviderGrid
           aria-label="Sign-in providers"
           :providers="providers"
@@ -140,6 +155,36 @@
           <span v-else>Create an account</span>
         </p>
       </template>
+      <template v-else-if="screen === 'link-sent' && linkRequest">
+        <LinkSentScreen
+          :email="email"
+          :request="linkRequest"
+          :client-id="clientId || ''"
+          :continue-path="validReturn || ''"
+          @change="changeEmail(show)"
+          @session="finishFactor($event, 'link', fadeOutAndGo)"
+          @mfa="startChallenge($event, 'link', show)"
+          @limit="linkLimit($event, show)"
+        />
+        <InlineAlert
+          v-if="issue"
+          variant="danger"
+          :code="issue.code"
+          :request-id="issue.requestId || undefined"
+        >
+          {{ issue.kind === 'offline' ? offlineCopy : serverCopy }}
+        </InlineAlert>
+      </template>
+      <template v-else-if="screen === 'link-limit'">
+        <LinkLimitScreen
+          :seconds="linkSeconds"
+          :passkey="hasWebAuthn"
+          :password="!!email"
+          @passkey="passkey(fadeOutAndGo)"
+          @password="show('password')"
+          @resend="emailLink(show)"
+        />
+      </template>
       <template v-else-if="screen !== 'code'">
         <BackButton
           :disabled="busy"
@@ -163,9 +208,13 @@
         </fieldset>
         <template v-if="screen === 'forgot-sent'">
           <p class="auth-text">
-            If there's a MUON3D account for this email, we've sent a link to reset its password.
-            The link works for 1 hour.
+            If there's a MUON3D account for this email, we've sent a link and a code.
+            They work for 1 hour.
           </p>
+          <SpamHint />
+          <AuthButton @click="enterCode">
+            Enter the code instead
+          </AuthButton>
           <AuthButton
             variant="secondary"
             @click="backToSignIn(show)"
@@ -199,7 +248,7 @@
           </template>
           <template v-else>
             <p class="auth-text">
-              We'll email you a link to choose a new password.
+              We'll email you a link and a 6-digit code.
             </p>
             <AuthField
               v-if="resetAddressEntry"
@@ -274,10 +323,17 @@
           </AuthButton>
         </form>
         <template v-if="screen === 'password'">
-          <!-- TODO(E02-T21): Add the emailed sign-in link action when the 4.x screens ship. -->
           <AuthButton
             variant="link"
             class="signin-alternative auth-small"
+            :disabled="busy || limited"
+            @click="emailLink(show)"
+          >
+            Email me a sign-in link instead
+          </AuthButton>
+          <AuthButton
+            variant="link"
+            class="signin-alternative signin-forgot auth-small"
             :disabled="busy"
             @click="openForgot(show)"
           >
@@ -293,7 +349,9 @@
 import { mdiKeyOutline } from '@mdi/js'
 import { computed, defineComponent, getCurrentInstance, inject, nextTick, onBeforeUnmount, onMounted, provide, ref, type InjectionKey } from 'vue'
 import type { Dictionary } from 'vue-router/types/router'
+import { cancelledPasskey } from '@/services/account/webauthn'
 import AccountChip from '../components/AccountChip.vue'
+import SpamHint from '../components/SpamHint.vue'
 import type { ArtStep } from '../components/ArtPanel.vue'
 import AuthButton from '../components/AuthButton.vue'
 import AuthField from '../components/AuthField.vue'
@@ -302,18 +360,23 @@ import AuthScreens from '../components/AuthScreens.vue'
 import BackButton from '../components/BackButton.vue'
 import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
+import LinkLimitScreen from '../components/screens/LinkLimitScreen.vue'
+import LinkSentScreen from '../components/screens/LinkSentScreen.vue'
 import OrDivider from '../components/OrDivider.vue'
 import ProviderGrid from '../components/ProviderGrid.vue'
 import TwoStepScreen, { signInFocus } from '../components/screens/TwoStepScreen.vue'
-import { ApiProblem, apiFetch } from '../services/api'
+import { ApiProblem, apiFetch, clearTokensNow } from '../services/api'
 import { getClient } from '../services/clients'
+import { requestLink, type LinkRequest } from '../services/magic-link'
 import { HELP_URL } from '../services/links'
 import { queryNotice, type Notice } from '../services/notices'
+import { signInWithPasskey } from '../services/passkey'
 import { getProviders, providerIds, type Provider } from '../services/providers'
+import { setResetAddress } from '../services/reset'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
 import {
   clearPendingSession, finishSignIn, retryHandoff, signInIssue,
-  type AuthIssue, type MfaBack, type SignInSession
+  type AuthIssue, type MfaBack, type SignInMethod, type SignInSession
 } from '../services/session'
 
 export interface KnownAccount {
@@ -339,10 +402,14 @@ export const signInHooks: InjectionKey<SignInHooks> = Symbol('SignIn hooks')
 const headings: Record<string, string> = {
   choose: 'Sign in',
   password: 'Enter your password',
+  'link-sent': 'Check your email',
+  'link-limit': 'Too many sign-in links',
   forgot: 'Reset your password',
   'forgot-sent': 'Check your email'
 }
-const scenes: Record<string, ArtStep> = { password: 'password', code: 'code', 'forgot-sent': 'code' }
+const scenes: Record<string, ArtStep> = {
+  password: 'password', code: 'code', 'forgot-sent': 'code', 'link-sent': 'code', 'link-limit': 'wait'
+}
 const offlineCopy = "You're offline. Check your connection and try again."
 const serverCopy = 'Something went wrong on our side. Try again.'
 const CLIENT_LOOKUP_TIMEOUT_MS = 5000
@@ -355,6 +422,7 @@ const unavailableProviders = providerIds.map(id => ({ id, enabled: false }))
 export default defineComponent({
   name: 'SignIn',
   components: {
+    SpamHint,
     AccountChip,
     AuthButton,
     AuthField,
@@ -365,9 +433,13 @@ export default defineComponent({
     InlineAlert,
     OrDivider,
     ProviderGrid,
+    LinkLimitScreen,
+    LinkSentScreen,
     TwoStepScreen
   },
   setup () {
+    // A new sign-in is a new person until the console says otherwise: the last one's account tokens go (KAN-9877).
+    clearTokensNow()
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
     const hooks = inject(signInHooks, {})
@@ -389,7 +461,7 @@ export default defineComponent({
     const canFinishProviderSignIn = vm.$router.getRoutes().some(route => route.name === 'SignInFinish')
     const client = ref<Awaited<ReturnType<typeof getClient>>>(null)
     const clientName = computed(() => client.value?.name ?? 'your MUON3D account')
-    const clientChecked = ref(!returnTo)
+    const clientChecked = ref(!returnTo || !clientId)
     const clientChecking = ref(false)
     const clientLookupFailed = ref(false)
     const providers = computed(() =>
@@ -409,9 +481,15 @@ export default defineComponent({
     const fieldError = ref('')
     const issue = ref<SignInIssue | null>(null)
     const notice = ref<Notice | null>(initialScreen === 'choose'
-      ? (query.verify === '1' ? { text: 'Sign in to finish verifying your email.', variant: 'info' } : queryNotice(query.error, query.provider))
+      ? (query.verify === '1'
+          ? { text: 'Sign in to finish verifying your email.', variant: 'info' }
+          : query.reset === 'done'
+            ? { text: 'Password changed. Sign in with your new password.', variant: 'info' }
+            : queryNotice(query.error, query.provider))
       : null)
     const challenge = ref<Challenge | null>(null)
+    const linkRequest = ref<LinkRequest | null>(null)
+    const linkSeconds = ref(60)
     const limits = ref(0)
     const limited = computed(() => issue.value?.kind === 'limited')
     const retryUntil = new Map<string, number>()
@@ -422,7 +500,7 @@ export default defineComponent({
     let knownTimer: number | undefined
     let clientLookupController: AbortController | undefined
     let pendingClient: Promise<void> | undefined
-    let pendingFinish: { session: SignInSession, method: Challenge['method'] } | null = null
+    let pendingFinish: { session: SignInSession, method: SignInMethod } | null = null
 
     function setTitle () {
       const heading = headings[screenName.value]
@@ -535,6 +613,10 @@ export default defineComponent({
       screenName.value = next
 
       if (next === 'choose') forgotFromPassword.value = false
+      if ((next === 'link-sent' && !linkRequest.value) || (next === 'link-limit' && !email.value)) {
+        screens.value?.replace(email.value ? 'password' : 'choose')
+        return
+      }
       if (next === 'code') {
         if (!challenge.value) screens.value?.replace(email.value ? 'password' : 'choose')
         return
@@ -641,7 +723,7 @@ export default defineComponent({
       issue.value = feedback
     }
 
-    async function finish (session: SignInSession, method: Challenge['method'], go: Go, started: number) {
+    async function finish (session: SignInSession, method: SignInMethod, go: Go, started: number) {
       needsHandoff.value = true
       if (!clientChecked.value) {
         pendingFinish = { session, method }
@@ -711,6 +793,23 @@ export default defineComponent({
       if (challenge.value) return finishFactor(session, challenge.value.method, go)
     }
 
+    async function passkey (go: Go) {
+      if (busy.value || needsHandoff.value) return
+      if (hooks.passkey) {
+        hooks.passkey()
+        return
+      }
+      const started = beginAction()
+      try {
+        const session = await signInWithPasskey()
+        if (version === started) await finish(session, 'passkey', go, started)
+      } catch (error) {
+        if (version === started && !cancelledPasskey(error)) fail(error)
+      } finally {
+        if (version === started) busy.value = false
+      }
+    }
+
     async function finishFactor (session: SignInSession, method: Challenge['method'], go: Go) {
       if (busy.value || needsHandoff.value) return
       const started = beginAction()
@@ -749,11 +848,35 @@ export default defineComponent({
       }
     }
 
+    function linkLimit (seconds: number, show: Show) {
+      linkSeconds.value = seconds
+      show('link-limit')
+    }
+
+    async function emailLink (show: Show) {
+      if (busy.value || !email.value) return
+      const started = beginAction()
+      try {
+        const request = await requestLink(email.value, clientId, validReturn.value)
+        if (version !== started) return
+        linkRequest.value = request
+        show('link-sent')
+      } catch (error) {
+        if (version !== started) return
+        if (error instanceof ApiProblem && error.status === 429) linkLimit(error.retryAfterS ?? 60, show)
+        else fail(error)
+      } finally {
+        if (version === started) busy.value = false
+      }
+    }
+
     async function sendReset (show: Show) {
       if (busy.value || limited.value || !validateEmail()) return
       const started = beginAction()
       try {
         await apiFetch('/v1/auth/password/forgot', { method: 'POST', body: { email: email.value } })
+        // Kept in page memory so the code screen knows which address the mail went to.
+        setResetAddress(email.value)
         if (version === started) show('forgot-sent')
       } catch (error) {
         if (version === started) fail(error)
@@ -762,7 +885,12 @@ export default defineComponent({
       }
     }
 
+    function enterCode () {
+      vm.$router.push({ path: '/reset-password' })
+    }
+
     return {
+      enterCode,
       backToSignIn,
       cancelChallenge,
       challenge,
@@ -775,7 +903,14 @@ export default defineComponent({
       continueWithEmail,
       desktop,
       email,
+      emailLink,
       endChallenge,
+      finishFactor,
+      linkLimit,
+      linkRequest,
+      linkSeconds,
+      startChallenge,
+      clientId,
       fieldError,
       finishMfa,
       focusEmailOnReturn,
@@ -795,6 +930,7 @@ export default defineComponent({
       notice,
       offlineCopy,
       openForgot,
+      passkey,
       password,
       providers,
       resetAddressEntry,
@@ -852,5 +988,9 @@ a.auth-link {
 
 .signin-alternative {
   align-self: flex-start;
+}
+
+.signin-forgot {
+  margin-top: -8px;
 }
 </style>

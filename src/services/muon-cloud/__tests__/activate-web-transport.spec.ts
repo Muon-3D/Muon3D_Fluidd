@@ -14,7 +14,8 @@ const cloud = vi.hoisted(() => ({
   cloudState: { activePrinterId: null, printers: [] as { id: string }[] }
 }))
 vi.mock('../state', () => cloud)
-vi.mock('../discovery', () => ({ pageReach: vi.fn(async () => 'reached'), isOwnHotspot: vi.fn(() => false) }))
+vi.mock('../discovery', () => ({ pageReach: vi.fn(async () => 'reached'), isOwnHotspot: vi.fn(() => false), discoverPrinters: vi.fn(async () => {}) }))
+vi.mock('../wt-route', () => ({ holdLanSession: vi.fn(), plainBarred: vi.fn(async () => false) }))
 const binding = vi.hoisted(() => ({ release: vi.fn(), bind: vi.fn() }))
 vi.mock('@/services/managed-session/httpTransportBinding', () => ({
   bindHttpClientToPrinterTransport: binding.bind.mockImplementation(() => binding.release)
@@ -23,7 +24,9 @@ vi.mock('@/services/muon-ble/link', () => ({
   wantsBluetoothFor: vi.fn(() => false),
   releaseBluetoothLink: vi.fn(async () => {}),
   stopUsingBluetoothFor: vi.fn(),
-  useBluetoothFor: vi.fn()
+  useBluetoothFor: vi.fn(),
+  leaveBluetoothRoute: vi.fn(),
+  closeBackgroundBluetooth: vi.fn(async () => {})
 }))
 
 const { activateWebTransportPrinter, activateLocalPrinter, activationState, webTransportReopen } = await import('../activate')
@@ -39,8 +42,9 @@ function later<T> () {
   return { promise, resolve, reject }
 }
 
-function transport () {
-  return { fetch: vi.fn(), openWebSocket: vi.fn(async () => ({ close: vi.fn() })), close: vi.fn() }
+function transport (id = 'p1') {
+  const identity = async () => new Response(JSON.stringify({ result: { endpoint_id: id } }), { status: 200 })
+  return { fetch: vi.fn(identity), openWebSocket: vi.fn(async () => ({ close: vi.fn() })), close: vi.fn() }
 }
 
 const loaded = (connected = true) => ({ apiConfig: { apiUrl: WT_API_URL, socketUrl: 'x' }, apiConnected: connected, apiAuthenticated: true })
@@ -61,7 +65,7 @@ describe('Moonraker tokens of WebTransport printers', () => {
     init.appInit.mockResolvedValue(loaded())
     const keys: string[] = []
     for (const id of ['p1', 'P2']) {
-      await activateWebTransportPrinter({ printerId: id, label: id }, async () => transport() as any)
+      await activateWebTransportPrinter({ printerId: id, label: id }, async () => transport(id) as any)
       const instance = init.appInit.mock.calls.at(-1)![0] as { apiUrl: string, authKey?: string }
       expect(instance.apiUrl).toBe(WT_API_URL)
       // What setInitApiConfig stores, and getTokenKeys reads.
@@ -136,7 +140,7 @@ describe('activateWebTransportPrinter', () => {
     init.appInit.mockReturnValueOnce(load.promise)
     const first = activateWebTransportPrinter(boxwood, async () => t as any)
     await vi.waitFor(() => expect(init.appInit).toHaveBeenCalledTimes(1))
-    const second = transport()
+    const second = transport('p2')
     init.appInit.mockResolvedValue(loaded())
     const next = activateWebTransportPrinter({ printerId: 'p2', label: 'Walnut' }, async () => second as any)
     load.resolve(loaded())
@@ -158,5 +162,23 @@ describe('activateWebTransportPrinter', () => {
     init.appInit.mockResolvedValue({ apiConfig: { apiUrl: 'http://192.168.1.5', socketUrl: 'x' }, apiConnected: true, apiAuthenticated: true })
     await activateLocalPrinter({ name: 'Walnut', apiUrl: 'http://192.168.1.5', socketUrl: 'ws://192.168.1.5/websocket', active: true })
     expect(webTransportReopen()).toBeNull()
+  })
+})
+
+describe('which printer answered', () => {
+  it('another printer behind the session never opens, and nothing is torn down', async () => {
+    const other = transport('p9')
+    expect(await activateWebTransportPrinter(boxwood, async () => other as any)).toBe(false)
+    expect(init.appInit).not.toHaveBeenCalled()
+    expect(binding.bind).not.toHaveBeenCalled()
+    expect(socket.close).not.toHaveBeenCalled()
+    expect(other.close).toHaveBeenCalled()
+    expect(activationState.error).toContain('different printer')
+  })
+
+  it('one that will not say who it is does not open either', async () => {
+    const silent = { ...transport(), fetch: vi.fn(async () => new Response('', { status: 404 })) }
+    expect(await activateWebTransportPrinter(boxwood, async () => silent as any)).toBe(false)
+    expect(init.appInit).not.toHaveBeenCalled()
   })
 })

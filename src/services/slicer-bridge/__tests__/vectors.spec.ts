@@ -301,7 +301,7 @@ async function runScenario (c: { selected: string | null, capabilities?: string[
   account.state.account = signedIn ? { id: `account-${++scenarios}` } : null
   resetLibrary(account.state.account?.id ?? null)
   setLibraryClient(service.client({ get: async () => { if (!signedIn) throw notSignedIn(); return 'assertion' }, drop: () => {} }))
-  const library = createFluiddLibrary({ browse: () => { browsed.push('library.browse') } })
+  const library = createFluiddLibrary({ showsWords: () => true, browse: () => { browsed.push('library.browse') } })
 
   const waitAbort = (signal: AbortSignal) => new Promise<never>((_resolve, reject) =>
     signal.aborted ? reject(new Error('aborted')) : signal.addEventListener('abort', () => reject(new Error('aborted'))))

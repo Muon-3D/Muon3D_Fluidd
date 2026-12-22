@@ -3,7 +3,6 @@ import { enableAutoDestroy, mount } from '@vue/test-utils'
 import FrameIcon from '@/components/ui/FrameIcon.vue'
 import RouteIcons from '../RouteIcons.vue'
 import ConnectionBadge from '../ConnectionBadge.vue'
-import ConnectionLegend from '../ConnectionLegend.vue'
 import type { ConnectionFacts } from '@/services/muon-cloud/connection-facts'
 
 enableAutoDestroy(afterEach)
@@ -49,6 +48,13 @@ const legendCopy = [
 describe('RouteIcons', () => {
   afterEach(() => { vi.useRealTimers() })
 
+  it('emits the specific LAN or Bluetooth route without opening the parent card', async () => {
+    const wrapper = routes({ onThisNetwork: true, bluetoothPaired: true, bluetoothHeard: true })
+    await wrapper.get('[data-tid="route-icon-lan"]').trigger('click')
+    await wrapper.get('[data-tid="route-icon-ble"]').trigger('click')
+    expect(wrapper.emitted('connect')).toEqual([['lan'], ['ble']])
+  })
+
   it('renders icons in fixed order', () => {
     const wrapper = routes({
       active: 'local',
@@ -66,11 +72,19 @@ describe('RouteIcons', () => {
 
   it.each([
     ['bt', 'ble', { bluetoothPaired: true, bluetoothHeard: true }],
-    ['shared', 'cloud', { signedIn: true, shared: true, relayReachable: true }]
+    ['shared', 'cloud', { signedIn: true, shared: true, relayReachable: true }],
+    // A local connection wears the LAN glyph, not Wi-Fi (KAN-9221).
+    ['lan', 'lan', { active: 'local', onThisNetwork: true }]
   ] as const)('renders the storyboard %s glyph in the route pill', (name, route, facts) => {
     const glyph = mount(FrameIcon, { propsData: { name } })
     expect(routes(facts).get(`[data-tid="route-icon-${route}"] svg`).element.innerHTML)
       .toBe(glyph.element.innerHTML)
+  })
+
+  it('keeps both alternatives without claiming a connection when only Bluetooth is up', () => {
+    const wrapper = routes({ signedIn: true, linkedMine: true, bluetoothCarrying: true })
+    expect(wrapper.findAll('button').wrappers.map(button => button.attributes('aria-label')))
+      .toEqual(['Local network, unavailable', 'Muon3D cloud, unavailable', 'Bluetooth, connected'])
   })
 
   it('tooltip text on focus', async () => {
@@ -158,30 +172,6 @@ describe('RouteIcons', () => {
     expect(button.classes('route-ic--in-use')).toBe(inUse)
     await button.trigger('focus')
     expect(wrapper.get('[role="tooltip"] strong').text()).toBe(`Bluetooth · ${word}`)
-  })
-})
-
-describe('ConnectionLegend', () => {
-  it.each(['bt', 'shared'] as const)('renders the storyboard %s glyph in the legend', name => {
-    const glyph = mount(FrameIcon, { propsData: { name } })
-    const wrapper = mount(ConnectionLegend, { propsData: { kinds: ['wifi', name] } })
-    expect(wrapper.get('li:nth-child(2) svg').element.innerHTML).toBe(glyph.element.innerHTML)
-  })
-
-  it('legend lists only present kinds', () => {
-    const wrapper = mount(ConnectionLegend, { propsData: { kinds: ['shared', 'wifi', 'shared'] } })
-    expect(wrapper.findAll('li').wrappers.map(item => item.get('span').text()))
-      .toEqual(['Wi-Fi · this network', 'Shared with you'])
-    expect(mount(ConnectionLegend, { propsData: { kinds: ['wifi'] } }).find('ul').exists()).toBe(false)
-  })
-
-  it('legend item is icon plus label plus sentence, not a badge', () => {
-    const wrapper = mount(ConnectionLegend, { propsData: { kinds: ['shared', 'bt', 'cloud', 'wifi'] } })
-    expect(wrapper.findAll('li').wrappers.map(item => item.findAll('span').wrappers.map(span => span.text())))
-      .toEqual(legendCopy)
-    expect(wrapper.findAll('svg[aria-hidden="true"] path').length).toBeGreaterThanOrEqual(4)
-    expect(wrapper.find('button, [role="tooltip"], [tabindex]').exists()).toBe(false)
-    expect(wrapper.findComponent(ConnectionBadge).exists()).toBe(false)
   })
 })
 

@@ -14,6 +14,8 @@ const ACCOUNTS_HOST_PORT = Number(process.env.E2E_ACCOUNTS_HOST_PORT || 8093)
 const ACCOUNTS_HOST_URL = `http://localhost:${ACCOUNTS_HOST_PORT}`
 
 export default defineConfig({
+  // 454 tests took 18.7-19.1 min in one job and ran out of 20 min on a slow runner (KAN-9832). CI now runs 2 shards
+  // (--shard=N/2), about 10 min each, so 20 min leaves 2x headroom per shard.
   globalTimeout: 20 * 60_000,
   outputDir: '../test-results-accounts',
   timeout: 240_000,
@@ -24,7 +26,7 @@ export default defineConfig({
   reporter: process.env.CI ? [['github'], ['list']] : 'list',
   use: {
     baseURL: `http://localhost:${ACCOUNTS_PORT}`,
-    trace: 'retain-on-failure',
+    trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     colorScheme: 'dark'
   },

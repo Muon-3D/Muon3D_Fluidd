@@ -26,9 +26,10 @@ import {
   hotendLimitReason,
   type MaterialChoice
 } from '@/services/control/model'
+import { muonSetFilamentCommand, readFilamentRecord } from '@/services/control/filament-record'
 import { presetCommands } from '@/util/temperature-preset'
 import { zAdjustCommand } from '@/services/control/z-adjust'
-import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, readNoGo, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
+import { endOwnMotion, handMovePending, handMoveSettling, headStatus, settleMs, lockHandMove, noteOwnMotion, ownMotionActive, releaseHandMove, scriptsInFlight, meshSpan, planMove, noGoFromSettings, type MovePlan, type NoGoConfig, type Place } from '@/services/control/safe-move'
 import { clearPendingLoadedColour, pendingLoadedColour, setPendingLoadedColour } from '@/services/control/loaded-colour'
 import Vue from 'vue'
 import { clearHeld, handState, holdPress, isHeld, noteSent, sentCount } from '@/services/control/hand-queue'
@@ -297,15 +298,8 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return !!printer && typeof printer === 'object' && 'save_variables' in printer
   }
 
-  /**
-   * The material loaded: the one the printer remembers (the panel and this
-   * page set the same save_variables muon_material), else, on a printer
-   * that can't remember one, the one set here.
-   */
   get loadedMaterial (): MaterialChoice | null {
-    const name = this.savesMaterial
-      ? savedMaterialName(this.$store?.state?.printer?.printer?.save_variables?.variables)
-      : (this.$store?.state?.config?.uiSettings?.general?.loadedMaterial as string | null | undefined) ?? null
+    const name = savedMaterialName(this.$store?.state?.printer?.printer?.save_variables?.variables)
     const choice = loadedChoice(this.materialChoices, name)
     const colour = this.loadedColour
     return choice && colour ? { ...choice, colour } : choice
@@ -342,22 +336,10 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return fileFilament(this.$store.state.printer.printer.current_file)
   }
 
-  /**
-   * The loaded filament's colour as last confirmed by the printer (or local
-   * settings when the printer has no [save_variables]).
-   */
   get confirmedLoadedColour (): string | null {
-    return this.savesMaterial
-      ? savedMaterialColour(this.$store?.state?.printer?.printer?.save_variables?.variables)
-      : normaliseColour(this.$store?.state?.config?.uiSettings?.general?.loadedMaterialColour)
+    return savedMaterialColour(this.$store?.state?.printer?.printer?.save_variables?.variables)
   }
 
-  /**
-   * The loaded filament's colour, when someone has said it: the printer's
-   * save_variables muon_material_colour (set here, on Control and from the
-   * slicer), else, on a printer that can't remember one, the one set here.
-   * Null when nobody has: a material's swatch is not its colour.
-   */
   get loadedColour (): string | null {
     const confirmed = this.confirmedLoadedColour
     const printer = this.$store?.state?.printer?.printer
@@ -376,11 +358,43 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
     return confirmed
   }
 
+  /**
+   * The printer keeps ONE filament record (muon_filament, KAN-9485). On such a printer the material and colour are set by
+   * MUON_SET_FILAMENT, the printer's own single writer, and never by SAVE_VARIABLE (Jack, option b). The one switch for both
+   * the picker and the slicer's material drawer; printers without the record keep the old SAVE_VARIABLE writes.
+   */
+  get hasFilamentRecord (): boolean {
+    return readFilamentRecord(this.$store?.state?.printer?.printer?.save_variables?.variables) !== null
+  }
+
+  /**
+   * Sets the loaded filament through MUON_SET_FILAMENT: what is not given stays as the printer has it. Nothing is sent, and
+   * the person is told, when the material is unknown or any argument fails the allowlist's checks. True if it was sent.
+   */
+  setFilament (change: { material?: string, colour?: string | null }, source: 'user' | 'file' = 'user'): boolean {
+    const record = readFilamentRecord(this.$store?.state?.printer?.printer?.save_variables?.variables)
+    const material = change.material ?? this.loadedMaterial?.name ?? (record?.loaded ? record.material : null)
+    if (!material) {
+      if (source === 'user') EventBus.$emit('Pick a material first.', { type: 'error', timeout: 6000 })
+      return false
+    }
+    const colour = change.colour !== undefined ? change.colour : this.loadedColour
+    const command = muonSetFilamentCommand({ material, colour, source })
+    if (!command) {
+      if (source === 'user') EventBus.$emit('That material or colour cannot be set: use up to 16 letters, digits, _ + . - and a six-digit colour.', { type: 'error', timeout: 8000 })
+      return false
+    }
+    this.sendGcode(command)
+    return true
+  }
+
   setLoadedMaterial (choice: MaterialChoice) {
+    if (this.hasFilamentRecord) {
+      this.setFilament({ material: choice.name })
+      return
+    }
     if (this.savesMaterial) {
       this.sendGcode(saveMaterialCommand(choice.name))
-    } else {
-      this.$store.dispatch('config/saveByPath', { path: 'uiSettings.general.loadedMaterial', value: choice.name, server: true })
     }
   }
 
@@ -395,9 +409,11 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
       } else {
         setPendingLoadedColour(printer, this.panelTarget, hex, confirmed)
       }
-      this.sendGcode(saveMaterialColourCommand(hex))
-    } else {
-      this.$store.dispatch('config/saveByPath', { path: 'uiSettings.general.loadedMaterialColour', value: hex, server: true })
+      if (this.hasFilamentRecord) {
+        if (!this.setFilament({ colour: hex })) clearPendingLoadedColour()
+      } else {
+        this.sendGcode(saveMaterialColourCommand(hex))
+      }
     }
   }
 
@@ -478,9 +494,7 @@ export default class ControlMixin extends Mixins(TypedCommandsMixin, ToolheadMix
    * as unreadable, so only raising the head is allowed.
    */
   get noGo (): NoGoConfig | null | 'invalid' {
-    const settings = this.$store.state.printer.printer.configfile?.settings
-    if (!settings || !Object.keys(settings).length) return 'invalid'
-    return readNoGo(settings.bed_mesh)
+    return noGoFromSettings(this.$store.state.printer.printer.configfile?.settings)
   }
 
   /**

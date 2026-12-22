@@ -3,7 +3,23 @@
     class="printer-opening"
     data-tid="printer-opening"
   >
-    <template v-if="missing">
+    <template v-if="unreadable">
+      <h2 class="printer-opening__title">
+        Couldn't read this browser's saved printers
+      </h2>
+      <p class="printer-opening__text">
+        {{ slug }} may be one of them. Your browser's storage did not answer.
+      </p>
+      <v-btn
+        color="primary"
+        data-tid="printer-opening-read-again"
+        @click="readAgain"
+      >
+        Try again
+      </v-btn>
+    </template>
+
+    <template v-else-if="missing">
       <v-icon
         x-large
         class="mb-4 printer-opening__icon"
@@ -26,6 +42,16 @@
       </v-btn>
     </template>
 
+    <template v-else-if="refusal">
+      <printer-access-request :printer-id="refusal.printerId" />
+      <v-btn
+        text
+        to="/"
+      >
+        All printers
+      </v-btn>
+    </template>
+
     <template v-else-if="error">
       <v-icon
         x-large
@@ -34,7 +60,7 @@
         $alertCircle
       </v-icon>
       <h2 class="printer-opening__title">
-        {{ offline ? offlineText : presence === 'offline' ? 'Offline' : `Couldn't open ${name}` }}
+        {{ offline ? offlineText : notOpened && notOpened.trying ? `Opening ${name}…` : presence === 'offline' ? 'Offline' : ask ? `Open ${name}?` : `Couldn't open ${name}` }}
       </h2>
       <p
         v-if="offline"
@@ -58,6 +84,19 @@
           Open its own page
         </v-btn>
         <v-btn
+          v-if="notOpened && notOpened.link"
+          color="primary"
+          data-tid="printer-opening-link"
+          @click="linking = true"
+        >
+          Link to your account
+        </v-btn>
+        <link-printer-dialog
+          v-if="linking"
+          v-model="linking"
+          :initial-printer-id="notOpened ? notOpened.link : null"
+        />
+        <v-btn
           v-if="pairingOffer"
           color="primary"
           data-tid="pair-offer"
@@ -66,10 +105,12 @@
           Pair this browser
         </v-btn>
         <v-btn
-          text
+          :text="!ask"
+          :color="ask ? 'primary' : undefined"
+          data-tid="printer-opening-retry"
           @click="retry"
         >
-          Try again
+          {{ ask ? 'Open' : 'Try again' }}
         </v-btn>
         <v-btn
           text
@@ -97,11 +138,13 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
 import { startPairing } from '@/services/muon-ble/pairing'
+import { foreignRegistry } from '@/services/foreign-printers/registry'
 import { openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
 
 /**
@@ -109,10 +152,12 @@ import { openPrinterAt, printerPagesState, resolveSlug } from '@/services/printe
  * one the address names, or why it can't. Never the last printer's page under
  * this printer's address.
  */
-@Component({})
+@Component({ components: { PrinterAccessRequest, LinkPrinterDialog: () => import('@/components/muon-cloud/LinkPrinterDialog.vue') } })
 export default class PrinterOpening extends Vue {
   @Prop({ type: String, required: true })
   readonly slug!: string
+
+  linking = false
 
   get presence (): CloudPresence {
     const target = resolveSlug(this.slug)
@@ -130,11 +175,36 @@ export default class PrinterOpening extends Vue {
 
   /** Only once the account's printers are known: one of them may be it. */
   get missing (): boolean {
-    return printerPagesState.missing === this.slug && (cloudState.ready || !cloudState.account)
+    // Not while the saved browser-only printers are still being read: one of them may be it (KAN-9701).
+    return printerPagesState.missing === this.slug && cloudState.ready && !foreignRegistry.loading &&
+      !activationState.switching && !this.$store?.state.socket?.connecting && !resolveSlug(this.slug)
+  }
+
+  /** The saved browser-only printers could not be read: not "not found" (KAN-9701). */
+  get unreadable (): boolean {
+    return foreignRegistry.unreadable && printerPagesState.missing === this.slug
+  }
+
+  readAgain () {
+    import('@/services/foreign-printers/load').then(load => load.retryForeignRecords()).catch(() => {})
+  }
+
+  get refusal () {
+    return printerPagesState.refused?.slug === this.slug ? printerPagesState.refused : null
   }
 
   get error (): string | null {
-    return activationState.switching ? null : activationState.error
+    return activationState.switching ? null : activationState.error ?? this.notOpened?.line ?? null
+  }
+
+  /** Why this address's printer was not opened over the network, or that it waits for a click (KAN-12442). */
+  get notOpened () {
+    const n = printerPagesState.notOpened
+    return n?.slug === this.slug || (n && resolveSlug(this.slug)?.slug === n.slug) ? n : null
+  }
+
+  get ask (): boolean {
+    return !activationState.error && !!this.notOpened?.ask
   }
 
   /** No network on this device: say that, never that the printer could not be opened. */
@@ -147,7 +217,7 @@ export default class PrinterOpening extends Vue {
   }
 
   get fallbackUrl (): string | null {
-    return activationState.fallbackUrl
+    return activationState.fallbackUrl ?? (activationState.error ? null : this.notOpened?.page ?? null)
   }
 
   /** The printer that refused this browser over Bluetooth, when it is the one this page opens. */
@@ -171,12 +241,14 @@ export default class PrinterOpening extends Vue {
   onPresence (now: CloudPresence, was: CloudPresence) {
     if (now !== 'online' || was === 'online') return
     if (!this.error || this.pairingOffer || resolveSlug(this.slug)?.kind !== 'cloud') return
-    this.retry()
-  }
-
-  retry () {
     activationState.error = null
     openPrinterAt(this.slug).catch(() => {})
+  }
+
+  /** The person pressed Open, or Try again. */
+  retry () {
+    activationState.error = null
+    openPrinterAt(this.slug, true).catch(() => {})
   }
 }
 </script>

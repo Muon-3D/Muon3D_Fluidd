@@ -1,0 +1,203 @@
+/**
+ * @vitest-environment-options { "url": "https://control.muon3d.com/" }
+ *
+ * KAN-9628: an open printer on no account, whose secure name this network hides or which has none, still opens
+ * securely on this network. Only the printer (the WebTransport dial, its certificate check) and the page's two openers
+ * are stood in for; the order, the list and the gate on `ws://` are the real ones.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const world = vi.hoisted(() => ({
+  /** The hash the printer's certificate really has. */
+  hash: 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG=',
+  wasm: true,
+  dialled: [] as string[],
+  requests: [] as string[],
+  sockets: [] as string[],
+  hold: null as null | Promise<void>
+}))
+
+vi.mock('../iroh', async (orig) => ({
+  ...(await orig<object>()),
+  webTransportAvailable: vi.fn(async () => world.wasm),
+  dialWebTransport: vi.fn(async (url: string, hashes: string[], printerId: string) => {
+    world.dialled.push(url)
+    // As muon-link-web does: a certificate that does not match the pinned hashes sets up no session, nor does another printer.
+    if (!hashes.includes(world.hash) || printerId !== 'p1') throw new Error('wt: closed')
+    const held = world.hold
+    world.hold = null
+    if (held) await held
+    return {
+      closed: false,
+      close: vi.fn(),
+      openWebSocket: vi.fn(),
+      fetch: vi.fn(async (path: string) => { world.requests.push(path); return new Response('{"result":"ok"}', { status: 200 }) })
+    }
+  })
+}))
+
+const opened = vi.hoisted(() => ({ lan: vi.fn(), local: vi.fn() }))
+vi.mock('../activate', async (orig) => ({
+  ...(await orig<object>()),
+  activateWebTransportPrinter: opened.lan,
+  activateLocalPrinter: opened.local
+}))
+
+const { connectInPlace, noWayHere, openOnNetwork } = await import('../connect-in-place')
+const { connectByAddress } = await import('../direct-address')
+const { allowPlain, forgetLanMemory } = await import('../wt-route')
+const { discoveryState } = await import('../discovery')
+const { cloudState } = await import('../state')
+const { sendStop, useStopRoutes } = await import('@/services/control/emergency-stop')
+const { stopRoutes } = await import('@/services/control/stop-ways')
+
+const NAME = 'abcdefghijklmnopqrst.muonlan.net'
+const WRONG = 'ZYXWVUTSRQPONMLKJIHGFEDCBA9876543210+/zyxwv='
+
+function nearby (over: Record<string, unknown> = {}) {
+  discoveryState.cloudChecked = true
+  discoveryState.cloud = [{ printerId: 'p1', name: 'Elm 0a1b', model: 'M1', linked: false, localAddrs: ['192.168.1.20'], secureName: NAME, wt: { port: 7128, cert_hashes: [world.hash] }, ...over }] as never
+}
+
+const open = (name: string | null = NAME) => connectInPlace({ name, label: 'Elm 0a1b', printerId: 'p1', headStart: true })
+
+/** The secure name never resolves, as behind a router that hides private answers. */
+const hidden = () => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+  if (String(url).includes('muonlan.net')) throw new TypeError('Failed to fetch')
+  return new Response('{"result":{"endpoint_id":"p1"}}', { status: 200 })
+}))
+
+beforeEach(() => {
+  vi.unstubAllGlobals()
+  forgetLanMemory()
+  localStorage.clear()
+  sessionStorage.clear()
+  cloudState.printers = []
+  Object.assign(world, { wasm: true, dialled: [], requests: [], sockets: [], hold: null })
+  Object.assign(window, { WebTransport: class {} })
+  vi.stubGlobal('WebSocket', class { constructor (url: string) { world.sockets.push(url) } close () {} })
+  vi.stubGlobal('Request', class { get targetAddressSpace () { return '' } })
+  hidden()
+  opened.lan.mockReset().mockImplementation(async (_o: unknown, connect: () => Promise<unknown>) => { await connect(); return true })
+  // The real one opens the printer's socket: a plain one costs the tab its lock.
+  opened.local.mockReset().mockImplementation(async (instance: { socketUrl: string }) => { new WebSocket(instance.socketUrl).close(); return true })
+  nearby()
+})
+afterEach(() => { delete (window as any).WebTransport })
+
+describe('an open printer on no account', () => {
+  it('with a hidden name opens over WebTransport within 3 s, and no ws:// is ever attempted', async () => {
+    const started = Date.now()
+    expect(await open()).toEqual({ ok: true })
+    expect(Date.now() - started).toBeLessThan(3000)
+    expect(world.dialled).toEqual(['https://192.168.1.20:7128/muon/wt/1'])
+    expect(opened.lan).toHaveBeenCalledTimes(1)
+    expect(opened.local).not.toHaveBeenCalled()
+    expect(world.sockets).toEqual([])
+  })
+
+  it('with no secure name at all opens the same way', async () => {
+    nearby({ secureName: null })
+    expect(await open(null)).toEqual({ ok: true })
+    expect(world.sockets).toEqual([])
+  })
+
+  it('a name that answers in its head start wins, and nothing is dialled', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"result":{}}', { status: 200 })))
+    expect(await open()).toEqual({ ok: true })
+    expect(world.dialled).toEqual([])
+    expect(opened.lan).not.toHaveBeenCalled()
+  })
+
+  it('a hash the printer does not have opens nothing', async () => {
+    nearby({ wt: { port: 7128, cert_hashes: [WRONG] } })
+    expect((await open()).ok).toBe(false)
+    expect(opened.lan).not.toHaveBeenCalled()
+    expect(world.sockets).toEqual([])
+  }, 20000)
+
+  it('an older printer that offers no route is as before: nothing dialled', async () => {
+    nearby({ wt: null })
+    expect((await open()).ok).toBe(false)
+    expect(world.dialled).toEqual([])
+    expect((await open(null))).toEqual({ ok: false, why: 'bad-name' })
+  }, 20000)
+
+  it('a browser without WebTransport is as before', async () => {
+    delete (window as any).WebTransport
+    expect((await open()).ok).toBe(false)
+    expect(world.dialled).toEqual([])
+  }, 20000)
+
+  it('a client build without the call is as before, and the plain way is not held back', async () => {
+    world.wasm = false
+    expect((await open()).ok).toBe(false)
+    expect((await connectByAddress({ addrs: ['192.168.1.20'], label: 'Elm 0a1b', printerId: 'p1' })).ok).toBe(true)
+  }, 20000)
+})
+
+// No browser is named anywhere in the route: Safari, iPhone and iPad have WebTransport from 26.4 and take it as Chrome does.
+describe('Safari on an iPhone, with WebTransport', () => {
+  const ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 27_3 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.3 Mobile/15E148 Safari/604.1'
+  const safari = () => {
+    vi.stubGlobal('navigator', { userAgent: ua })
+    // No targetAddressSpace on a request: no local network access to ask for.
+    vi.stubGlobal('Request', class {})
+    hidden()
+  }
+
+  it('is not told there is no way before the route was tried, and opens over it', async () => {
+    safari()
+    expect(noWayHere('p1')).toBe(false)
+    expect(await openOnNetwork({ name: NAME, label: 'Elm 0a1b', printerId: 'p1' })).toMatchObject({ opened: true, line: null })
+    expect(opened.lan).toHaveBeenCalled()
+    expect(world.sockets).toEqual([])
+  })
+
+  it('is told only once the route failed', async () => {
+    safari()
+    nearby({ wt: { port: 7128, cert_hashes: [WRONG] } })
+    const result = await openOnNetwork({ name: NAME, label: 'Elm 0a1b', printerId: 'p1' })
+    expect(result.line).toContain("secure address isn't answering")
+    expect(noWayHere('p1')).toBe(true)
+  }, 30000)
+
+  it('and as before where this Safari has no WebTransport', () => {
+    safari()
+    delete (window as any).WebTransport
+    expect(noWayHere('p1')).toBe(true)
+  })
+})
+
+describe('the unencrypted way while the secure one is offered', () => {
+  const plain = () => connectByAddress({ addrs: ['192.168.1.20'], label: 'Elm 0a1b', printerId: 'p1' })
+
+  it('is not started before the secure way, which wins', async () => {
+    expect(await plain()).toEqual({ ok: true, host: '192.168.1.20' })
+    expect(opened.lan).toHaveBeenCalled()
+    expect(world.sockets).toEqual([])
+  })
+
+  it('after the secure way fails, waits for the person to choose it', async () => {
+    nearby({ wt: { port: 7128, cert_hashes: [WRONG] } })
+    expect(await plain()).toMatchObject({ ok: false, why: 'unencrypted' })
+    expect(world.sockets).toEqual([])
+    allowPlain('p1')
+    expect((await plain()).ok).toBe(true)
+    expect(world.sockets).toEqual(['ws://192.168.1.20/websocket'])
+  }, 20000)
+})
+
+describe('the emergency stop', () => {
+  it('goes out over a session of its own while the printer is still opening', async () => {
+    let release!: () => void
+    world.hold = new Promise(resolve => { release = resolve })
+    const opening = open(null)
+    await vi.waitFor(() => expect(world.dialled).toHaveLength(1))
+    useStopRoutes(stopRoutes)
+    expect(await sendStop({ id: 'p1', apiUrl: '', name: 'Elm', store: null })).toBe('stopped')
+    expect(world.requests).toContain('/printer/emergency_stop')
+    release()
+    await opening
+  })
+})

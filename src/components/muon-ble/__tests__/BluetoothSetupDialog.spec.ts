@@ -45,9 +45,9 @@ const flush = async (wrapper: { vm: { $nextTick: () => Promise<void> } }) => {
   await wrapper.vm.$nextTick()
 }
 
-function mount (connector: () => Promise<BleSetupResult>, printer: NearbyPrinter = WALNUT) {
+function mount (connector: () => Promise<BleSetupResult>, printer: NearbyPrinter = WALNUT, connectRequested = false) {
   return shallowMount(BluetoothSetupDialog, {
-    propsData: { value: true, printer, connector },
+    propsData: { value: true, printer, connector, connectRequested },
     stubs: { SetupStepCard, BluetoothCodeBoxes, BluetoothSheet: { template: '<div><slot /></div>' } },
     mocks: { $t: (k: string) => k }
   })
@@ -155,6 +155,18 @@ describe('setup over Bluetooth from the hosted page', () => {
     expect(wrapper.emitted('input')?.[0]).toEqual([false])
   })
 
+  it.each([true, false])('keeps Connect across a late advertisement only for the same identity (%s)', async same => {
+    const printer = { ...WALNUT }
+    const wrapper = mount(async () => {
+      printer.advert = ADVERTISED.advert
+      if (!same) printer.endpointId = 'abcd'.repeat(16)
+      return { ok: false, reason: 'set-up', message: '' }
+    }, printer, true)
+    await flush(wrapper)
+    expect(!!wrapper.emitted('pair')).toBe(same)
+    wrapper.destroy()
+  })
+
   it('offers no pairing when the printer is not set up, or its id is unknown', async () => {
     const unreachable = mount(async () => ({ ok: false, reason: 'unreachable', message: '' }))
     await flush(unreachable)
@@ -195,6 +207,104 @@ describe('setup over Bluetooth from the hosted page', () => {
     expect(tid(again, 'setup-ble-steps').exists()).toBe(true)
     wrapper.destroy()
     again.destroy()
+  })
+
+  it('never says lost while the printer state is pending or unknown (KAN-1504): redials, then takes the unreachable path', async () => {
+    vi.useFakeTimers()
+    try {
+      const sessions: Array<ReturnType<typeof session>> = []
+      const connector = vi.fn(async (): Promise<BleSetupResult> => {
+        const s = session()
+        s.result.ok && ((s.result.session as any).state = { ...copy(newState), state: 'unknown' })
+        ;(s.result as any).session.transport.fetch = vi.fn(async () => new Response(JSON.stringify({ result: { state: 'unknown' } }), { status: 200 }))
+        sessions.push(s)
+        return s.result
+      })
+      const wrapper = mount(connector)
+      await vi.advanceTimersByTimeAsync(0)
+      await (wrapper.vm as any).theyMatch()
+      sessions[0].drop()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(tid(wrapper, 'setup-ble-lost').exists()).toBe(false)
+      expect(connector).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(connector).toHaveBeenCalledTimes(2)
+      expect(tid(wrapper, 'setup-ble-lost').exists()).toBe(false)
+      // It keeps dropping while still undecided: never lost, and in the end the ordinary failure.
+      for (let i = 0; i < 20 && tid(wrapper, 'setup-ble-failed').exists() === false; i++) {
+        sessions[sessions.length - 1].drop()
+        await vi.advanceTimersByTimeAsync(0)
+        expect(tid(wrapper, 'setup-ble-lost').exists()).toBe(false)
+        await vi.advanceTimersByTimeAsync(5000)
+        await vi.advanceTimersByTimeAsync(0)
+      }
+      sessions[sessions.length - 1].drop()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(tid(wrapper, 'setup-ble-lost').exists()).toBe(false)
+      expect(tid(wrapper, 'setup-ble-failed').exists()).toBe(true)
+      wrapper.destroy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps redialling for 11 minutes while pending, never failing early; closing the dialog aborts the connect', async () => {
+    vi.useFakeTimers()
+    try {
+      const signals: AbortSignal[] = []
+      const sessions: Array<ReturnType<typeof session>> = []
+      const connector = vi.fn(async (_printer: unknown, opts?: { signal?: AbortSignal }): Promise<BleSetupResult> => {
+        if (opts?.signal) signals.push(opts.signal)
+        const s = session()
+        ;(s.result as any).session.state = { ...copy(newState), state: 'pending' }
+        ;(s.result as any).session.transport.fetch = vi.fn(async () => new Response(JSON.stringify({ result: { state: 'pending' } }), { status: 200 }))
+        sessions.push(s)
+        return s.result
+      })
+      const wrapper = mount(connector as never)
+      await vi.advanceTimersByTimeAsync(0)
+      await (wrapper.vm as any).theyMatch()
+      for (let t = 0; t < 11 * 60; t += 5) {
+        sessions[sessions.length - 1].drop()
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(tid(wrapper, 'setup-ble-lost').exists()).toBe(false)
+        expect(tid(wrapper, 'setup-ble-failed').exists()).toBe(false)
+      }
+      expect(connector.mock.calls.length).toBeGreaterThan(10)
+      // Closing the dialog aborts the attempt in hand, so a waiting connect releases the link.
+      const last = signals[signals.length - 1]
+      expect(last.aborted).toBe(false)
+      wrapper.destroy()
+      expect(last.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows "Preparing the printer" while the printer is pending, and keeps the cap clock across redials', async () => {
+    const seen: Array<{ from: number | null, pending: boolean }> = []
+    const connector = vi.fn(async (_printer: unknown, opts?: { settle?: { from: number | null, pending: boolean } }): Promise<BleSetupResult> => {
+      const settle = opts!.settle!
+      seen.push(settle)
+      settle.from ??= 1234
+      settle.pending = true
+      return new Promise<BleSetupResult>(() => {})
+    })
+    const wrapper = mount(connector as never)
+    await flush(wrapper)
+    expect(tid(wrapper, 'setup-ble-connecting').text()).toContain('app.muon.setup.connecting.preparing')
+    expect(tid(wrapper, 'setup-ble-connecting').text()).not.toContain('Find your printer')
+    // A person's own "try again" starts a fresh clock.
+    ;(wrapper.vm as any).connect()
+    await flush(wrapper)
+    expect(seen).toHaveLength(2)
+    expect(seen[1]).not.toBe(seen[0])
+    // A redial keeps the one in hand.
+    const before = (wrapper.vm as any).settle
+    ;(wrapper.vm as any).connect(true)
+    await flush(wrapper)
+    expect((wrapper.vm as any).settle).toBe(before)
+    wrapper.destroy()
   })
 
   it('says the printer is restarting, not that the link dropped, when it goes during an install', async () => {

@@ -43,6 +43,10 @@
       role="status"
       data-tid="route-switching"
     >{{ switchingLine }}</span>
+    <printer-access-request
+      v-else-if="routeProblem?.access"
+      :printer-id="routeProblem.access.printerId"
+    />
     <span
       v-else-if="failedLine"
       class="route-buttons__note route-buttons__note--fail"
@@ -55,6 +59,7 @@
 <script lang="ts">
 import Vue from 'vue'
 import { Component, Mixins } from 'vue-property-decorator'
+import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import PrinterEntriesMixin, { routeButtonsOf } from '@/mixins/printer-entries'
 import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
 import type { Route } from '@/services/muon-cloud/route-choice'
@@ -74,7 +79,7 @@ const shared = Vue.observable({ switchingTo: null as Route | null, failed: null 
  * (chooseRouteMode, inside the same handlers the printer menu uses). From the click to connected or failed
  * the button shows it is switching (KAN-5977, I-589); a failure says so and leaves the other buttons usable.
  */
-@Component({})
+@Component({ components: { PrinterAccessRequest } })
 export default class RouteButtons extends Mixins(PrinterEntriesMixin) {
   get entry (): DirectoryEntry | null {
     const d = this.directory
@@ -110,7 +115,7 @@ export default class RouteButtons extends Mixins(PrinterEntriesMixin) {
     shared.switchingTo = b.route
     try {
       const opened = await this.onAction(e, b.id)
-      if (opened === false) shared.failed = `Couldn't connect ${WORDS[b.route]}.`
+      if (opened === false && !this.routeProblem?.access) shared.failed = `Couldn't connect ${WORDS[b.route]}.`
     } catch {
       shared.failed = `Couldn't connect ${WORDS[b.route]}.`
     } finally {

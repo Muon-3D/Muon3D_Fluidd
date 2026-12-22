@@ -14,7 +14,8 @@ export interface ScanAccountPrinter {
 export interface ScanSecure {
   id: string;
   name: string;
-  secureName: string;
+  /** Null for a printer reached by its address over WebTransport alone (KAN-9628). */
+  secureName: string | null;
   /** Opened in this tab. */
   url: string;
 }

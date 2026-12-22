@@ -105,4 +105,35 @@ describe('PrePrintChecklist', () => {
     expect(wrapper.find(`#${descId}`).text()).toBe('Is the right material loaded?')
     wrapper.destroy()
   })
+
+  it('shows a colour dot on Loaded now and on The file wants when there is a colour (2.12a)', () => {
+    const w = renderChecklist({ wantsColour: '#E8A53B' })
+    expect(tid(w, 'preprint-loaded-dot').attributes('style')).toContain('background')
+    expect(tid(w, 'preprint-wants-dot').exists()).toBe(true)
+    expect(tid(w, 'preprint-material-wants').text()).not.toContain('any colour')
+    w.destroy()
+  })
+
+  it('the dots are images with a colour name for screen readers, and there is no wants dot beside "Not in the file"', () => {
+    const w = renderChecklist({ wantsColour: '#E8A53B', loaded: { loaded: true, name: 'PETG', colour: '#8B8F94' } })
+    expect(tid(w, 'preprint-loaded-dot').attributes('role')).toBe('img')
+    expect(tid(w, 'preprint-loaded-dot').attributes('aria-label')).toBe('Grey')
+    expect(tid(w, 'preprint-wants-dot').attributes('aria-label')).toBe('Custom colour'.replace('Custom colour', '#E8A53B'))
+    w.destroy()
+    const none = renderChecklist({ wants: null, wantsColour: '#E8A53B' })
+    expect(tid(none, 'preprint-wants-dot').exists()).toBe(false)
+    expect(tid(none, 'preprint-material-wants').text()).toContain('Not in the file')
+    none.destroy()
+  })
+
+  it('no dots when no colour is known, and none on Loaded now when nothing is loaded', () => {
+    const none = renderChecklist({ loaded: { loaded: true, name: 'PETG', colour: null } })
+    expect(tid(none, 'preprint-loaded-dot').exists()).toBe(false)
+    expect(tid(none, 'preprint-wants-dot').exists()).toBe(false)
+    none.destroy()
+    const empty = renderChecklist({ loaded: { loaded: false, name: null, colour: '#8B8F94' } })
+    expect(tid(empty, 'preprint-loaded-dot').exists()).toBe(false)
+    expect(tid(empty, 'preprint-material-loaded').text()).toContain('Nothing loaded')
+    empty.destroy()
+  })
 })

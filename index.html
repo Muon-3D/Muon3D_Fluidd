@@ -24,7 +24,7 @@
            laptop that took seconds before the first request went out (KAN-2011).
            init.ts takes the answer; if this failed it asks again itself. */
         try {
-          if (!/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname)) {
+          if (!/^\/(?:setup|sign-in|type)(?:\/|$)/.test(window.location.pathname)) {
             window.__muonHostConfig = fetch('%BASE_URL%config.json')
               .then(function (r) { return r.ok ? r.json() : null })
               .catch(function () { return null })
@@ -33,7 +33,7 @@
         /* A head start to the printer and the console. Never on /setup or
            /sign-in: the setup page may reach only the printer (05 §7). */
         try {
-          if (!/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname)) {
+          if (!/^\/(?:setup|sign-in|type)(?:\/|$)/.test(window.location.pathname)) {
             var preconnect = function (url) {
               if (!url) return
               var o = new URL(url, window.location.href)

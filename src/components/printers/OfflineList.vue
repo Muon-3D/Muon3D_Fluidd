@@ -95,6 +95,7 @@
 </template>
 
 <script lang="ts">
+import { lastSeenSeconds } from '@/services/printers-page/grid'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
 import type { PrinterTile } from '@/services/printers-page/model'
@@ -114,7 +115,7 @@ export default class OfflineList extends Vue {
 
   /** "Last seen 3d ago" when the console knows, else what the page knows. */
   reason (tile: PrinterTile): string {
-    const seen = tile.entry.cloud?.last_seen
+    const seen = lastSeenSeconds(tile)
     const group = tile.groupName ? ` · ${tile.groupName}` : ''
     if (seen && seen > 0) return `Last seen ${this.ago(Date.now() / 1000 - seen)}${group}`
     return `${tile.detail}${group}`

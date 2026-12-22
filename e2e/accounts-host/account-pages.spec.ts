@@ -5,6 +5,7 @@
  * via `forEachTheme` (which verifies theme tokens and axe accessibility on every test),
  * capturing full-page screenshots for visual review.
  */
+import { readFile } from 'node:fs/promises'
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
 import { AccountsFake, serveAccounts } from '../fakes/accounts'
 import { forEachTheme } from './themes'
@@ -123,6 +124,13 @@ forEachTheme(theme => {
     // Overview caps printers at 5 and shows "Show all 6 printers" footer
     await expect(page.locator('[data-tid="overview-printer-row"]')).toHaveCount(5)
     await expect(page.locator('[data-tid="overview-printers-more"]')).toContainText('View all 6 printers')
+    // Jack: never a false state. The rows say "Status in Control" and link to the printer there.
+    const printersCard = page.locator('[data-tid="overview-printers"]')
+    await expect(printersCard.locator('[data-tid="overview-printer-status"]')).toHaveCount(5)
+    await expect(printersCard.getByText('Ready')).toHaveCount(0)
+    await expect(printersCard.getByText(/Printing|Paused|Idle|Offline|Not answering/)).toHaveCount(0)
+    await expect(printersCard.locator('[data-tid="overview-printer-open"]').first())
+      .toHaveAttribute('href', /^https:\/\/control\.muon3d\.com\/[a-z0-9-]+$/)
     await expect(page.locator('[data-tid="overview-checkup"]')).toBeVisible()
     await expect(page.locator('[data-tid="overview-spool"]')).toBeVisible()
     await expect(page.locator('[data-tid="overview-signins"]')).toBeVisible()
@@ -138,6 +146,50 @@ forEachTheme(theme => {
     })
     await expect(page.locator('[data-tid="overview-checkup"]')).toContainText('Not now')
     await attachShot(page, info, `account-overview-12-2-${theme}`)
+  })
+
+  test(`6.1 Overview: Recent activity expands in place, the spool shows its day, and the phone order holds (${theme})`, async ({ page }, info) => {
+    await openAccount(page, '/account', state => {
+      state.events = Array.from({ length: 26 }, (_, i) => ({
+        id: `ev-${i}`,
+        kind: i % 2 ? 'password_changed' : 'sign_in',
+        device: 'Chrome on macOS',
+        place: null,
+        detail: { client: 'control', method: 'passkey' },
+        at: NOW - 600 - i * 3600
+      }))
+    })
+    const rows = page.locator('[data-tid="activity-row"]')
+    await expect(rows).toHaveCount(5)
+    await expect(page.locator('[data-tid="overview-signins"]')).toContainText('Chrome on macOS')
+    await page.locator('[data-tid="activity-toggle"]').click()
+    await expect(rows).toHaveCount(25)
+    await page.locator('[data-tid="activity-more"]').click()
+    await expect(rows).toHaveCount(26)
+    await page.locator('[data-tid="activity-toggle"]').click()
+    await expect(rows).toHaveCount(5)
+
+    // The spool names the day it shows and keeps the arrow keys.
+    await expect(page.locator('[data-tid="spool-announce"]')).toContainText('3 prints')
+    await page.getByRole('group', { name: /Days on the spool/ }).focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(page.locator('[data-tid="spool-announce"]')).not.toBeEmpty()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[data-tid="spool-announce"]')).toContainText('3 prints')
+
+    // Phone: Printers, Security check-up, Printing activity, Recent sign-ins, Recent activity (E04 3.1).
+    if ((page.viewportSize()?.width ?? 1440) < 900) {
+      const order = await page.evaluate(() => ['overview-printers', 'overview-checkup', 'overview-spool', 'overview-signins', 'overview-activity']
+        .map(id => document.querySelector(`[data-tid="${id}"]`)!.getBoundingClientRect().top))
+      expect([...order].sort((a, b) => a - b)).toEqual(order)
+    }
+    await attachShot(page, info, `account-overview-activity-${theme}`)
+  })
+
+  test(`6.1 Overview: an account with no printing activity says what to expect (${theme})`, async ({ page }) => {
+    await openAccount(page, '/account', state => { state.activity = null })
+    await expect(page.locator('[data-tid="overview-spool"]')).toContainText('Activity appears as your printers report it')
+    await expect(page.locator('[data-tid="overview-spool"]')).toContainText("Control sends each day's printing time")
   })
 
   test(`6.1″ & 6.5 Printers switches between list and cards view and opens Sharing sheet (${theme})`, async ({ page }, info) => {
@@ -206,5 +258,124 @@ forEachTheme(theme => {
     await page.locator('[data-tid="account-sign-out"]:visible').first().click()
     await expect(page).toHaveURL(/\/signin/)
     expect(state.loggedOut).toBe(1)
+  })
+})
+
+forEachTheme(() => {
+  test('6.3 ending other sessions asks first and leaves this device signed in', async ({ page }) => {
+    const state = await openAccount(page, '/account/sessions')
+    await page.locator('[data-tid="sign-out-everywhere-btn"]').click()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    expect(state.sessions).toHaveLength(3)
+    await page.locator('[data-tid="sign-out-everywhere-btn"]').click()
+    await page.locator('[data-tid="confirm-sign-out-everywhere"]').click()
+    await expect(page.locator('[data-tid="session-row"]')).toHaveCount(1)
+    expect(state.sessions.map(s => s.id)).toEqual(['ses-1'])
+  })
+
+  for (const [query, expected] of [['?export=linked', 'linked'], ['', 'newest']]) {
+    test(`6.6 downloads the ${expected} ready ZIP after confirmation`, async ({ page }) => {
+      const state = await openAccount(page, '/account/privacy' + query, state => {
+        state.exports = [
+          { id: 'building', status: 'building' },
+          { id: 'newest', status: 'ready' },
+          { id: 'linked', status: 'ready' }
+        ]
+      })
+      const zip = Buffer.from([80, 75, 3, 4, 0, 255, 128])
+      const requests: unknown[] = []
+      await page.route(`**/v1/me/exports/${expected}/download`, route => {
+        const request = route.request()
+        expect(request.method()).toBe('POST')
+        expect(state.validAccess.has(request.headers().authorization?.replace(/^Bearer /, ''))).toBe(true)
+        requests.push(request.postDataJSON())
+        if (requests.length === 1) {
+          return route.fulfill({ status: 403, contentType: 'application/problem+json', json: { reauth_required: true } })
+        }
+        return route.fulfill({ contentType: 'application/zip', body: zip })
+      })
+      await expect(page.locator('[data-tid="privacy-request-download"]')).toBeDisabled()
+      await page.getByRole('button', { name: 'Download ZIP' }).click()
+      await page.locator('#acct-reauth-password').fill('fixture-password')
+      await page.locator('#acct-reauth-code').fill('123456')
+      const saved = page.waitForEvent('download')
+      await page.getByRole('button', { name: 'Continue' }).click()
+      const file = await saved
+      expect(file.suggestedFilename()).toBe('muon3d-export.zip')
+      expect(await readFile(await file.path())).toEqual(zip)
+      expect(requests).toEqual([{}, { password: 'fixture-password', code: '123456' }])
+    })
+  }
+
+  test('6.6 a copy exhausted after page load can be replaced', async ({ page }) => {
+    await openAccount(page, '/account/privacy', state => {
+      state.exports = [{ id: 'used', status: 'ready' }]
+    })
+    await page.route('**/v1/me/exports/used/download', route => route.fulfill({
+      status: 410, contentType: 'application/problem+json', json: { title: 'Download limit reached' }
+    }))
+    await page.getByRole('button', { name: 'Download ZIP' }).click()
+    await expect(page.locator('[data-tid="privacy-export-status"]')).toContainText('no longer available')
+    await expect(page.getByRole('button', { name: 'Download ZIP' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Request download' })).toBeEnabled()
+  })
+
+  test('6.6 an expired email never downloads a different ready copy', async ({ page }) => {
+    await openAccount(page, '/account/privacy?export=old', state => {
+      state.exports = [{ id: 'new', status: 'ready' }, { id: 'old', status: 'expired' }]
+    })
+    await expect(page.locator('[data-tid="privacy-export-status"]')).toContainText('expired')
+    await expect(page.getByRole('button', { name: 'Download ZIP' })).toHaveCount(0)
+  })
+
+  test('6.6 export reports progress and deletion requires confirmation', async ({ page }) => {
+    const state = await openAccount(page, '/account/privacy')
+    await page.locator('[data-tid="privacy-request-download"]').click()
+    await expect(page.locator('[data-tid="privacy-export-status"]')).toContainText('Preparing your download')
+    expect(state.exports).toHaveLength(1)
+    await page.locator('[data-tid="privacy-delete-btn"]').click()
+    const submit = page.locator('[data-tid="delete-confirm-submit"]')
+    await expect(submit).toBeDisabled()
+    await page.locator('[data-tid="delete-confirm-checkbox"]').check()
+    await expect(submit).toBeEnabled()
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    expect(state.signedIn?.deletion).toBeFalsy()
+  })
+
+  test('Notifications saves sharing alerts for the signed-in account', async ({ page }) => {
+    const state = await openAccount(page, '/account/notifications')
+    const shared = page.getByRole('switch', { name: 'Shared printers email' })
+    await expect(shared).toHaveAttribute('aria-checked', 'true')
+    await shared.click()
+    await expect.poll(() => state.preferences.email_shared_with_you).toBe(false)
+    await page.reload()
+    await expect(shared).toHaveAttribute('aria-checked', 'false')
+  })
+
+  test('6.7 creates a token and dismisses the only secret view', async ({ page }) => {
+    await openAccount(page, '/account/tokens')
+    await page.locator('[data-tid="tokens-make"]').click()
+    await page.locator('[data-tid="tokens-name"]').fill('Workshop dashboard')
+    await page.locator('[data-tid="tokens-create"]').click()
+    await expect(page.locator('[data-tid="tokens-secret"]')).toHaveText('fixture-shown-once')
+    await page.locator('[data-tid="tokens-done"]').click()
+    await expect(page.locator('[data-tid="token-row"]')).toContainText('Workshop dashboard')
+    await expect(page.locator('body')).not.toContainText('fixture-shown-once')
+  })
+
+  test('2.9b/c previews and saves a private picture and banner', async ({ page }) => {
+    const state = await openAccount(page, '/account/profile')
+    const buffer = await page.locator('[data-tid="account-band-avatar"]').screenshot()
+    for (const kind of ['picture', 'banner']) {
+      await page.getByLabel('Choose Profile ' + kind).setInputFiles({ name: 'image.png', mimeType: 'image/png', buffer })
+      const dialog = page.getByRole('dialog')
+      await expect(dialog.getByRole('img')).toBeVisible()
+      await dialog.getByRole('button', { name: 'Save' }).click()
+      await expect(dialog).toHaveCount(0)
+      expect(state.uiPreferences[kind]).toMatch(/^data:image\/jpeg;base64,/)
+    }
+    await page.reload()
+    await expect(page.locator('[data-tid="account-band"] img[src^="data:image/jpeg"]')).toHaveCount(2)
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
   })
 })

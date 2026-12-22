@@ -1,9 +1,9 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { InstanceConfig } from '@/store/config/types'
+import { entryAt } from '@/store/config/entry-at'
 import type { CloudPrinter } from '@/services/muon-cloud/api'
 import { cloudState } from '@/services/muon-cloud/state'
-import { isManagedApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
-import { localSession } from '@/services/muon-cloud/local-session'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { activeSlug, knownPrinters } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
 import { bridgeModel } from '@/services/slicer-bridge/selection'
@@ -48,9 +48,8 @@ export default class PrinterRowsMixin extends Vue {
     const apiUrl: string = this.$store.state.config.apiUrl
     if (!apiUrl) return null
     if (isManagedApiUrl(apiUrl)) return cloudState.activePrinterId
-    if (isWebTransportApiUrl(apiUrl)) return localSession.instance?.endpointId ?? null
     const instances = (this.$store.state.config.instances ?? []) as InstanceConfig[]
-    return instances.find(i => i.apiUrl === apiUrl)?.endpointId ?? null
+    return entryAt(instances, apiUrl)?.endpointId ?? null
   }
 
   /** Its page: the one Fluidd is on for the printer open here (it may be reached on this network), else the account's. */

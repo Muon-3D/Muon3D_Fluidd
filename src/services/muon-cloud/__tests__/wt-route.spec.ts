@@ -5,7 +5,8 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseWt, wtUrl, isPrivateIpv4 } from '../wt'
-import { wtTargetFor, openOverWebTransport } from '../wt-route'
+import { wtTargetFor, forgetLanMemory } from '../wt-route'
+import { openOverWebTransport } from '../wt-open'
 import { discoveryState, refreshCloudNearby } from '../discovery'
 import { directAddressState } from '../direct-address-state'
 import { cloudApi } from '../api'
@@ -92,7 +93,7 @@ describe('wtTargetFor', () => {
 
 describe('openOverWebTransport', () => {
   const target = { addrs: ['192.168.1.20'], wt: good }
-  beforeEach(() => { activate.mockReset(); directAddressState.host = '192.168.1.20' })
+  beforeEach(() => { activate.mockReset(); forgetLanMemory(); directAddressState.host = '192.168.1.20' })
 
   it('is false, and opens nothing, where the wasm client has no connectWebTransport yet', async () => {
     const dial = vi.fn()
@@ -105,14 +106,15 @@ describe('openOverWebTransport', () => {
     const dial = vi.fn(async () => relay)
     activate.mockImplementation(async (_o, connect) => { await connect(); return true })
     expect(await openOverWebTransport({ printerId: 'p1', label: 'P' }, target, { available: async () => true, dial: dial as any })).toBe(true)
-    expect(activate).toHaveBeenCalledWith({ printerId: 'p1', label: 'P' }, expect.any(Function))
+    expect(activate).toHaveBeenCalledWith({ printerId: 'p1', label: 'P', temporary: undefined }, expect.any(Function))
     expect(dial).toHaveBeenCalledWith('https://192.168.1.20:7128/muon/wt/1', good.cert_hashes, 'p1')
     expect(directAddressState.host).toBeNull()
   })
 
   it('is false when it does not open, leaving the by-address state to the next route', async () => {
     activate.mockResolvedValue(false)
-    expect(await openOverWebTransport({ printerId: 'p1', label: 'P' }, target, { available: async () => true, dial: vi.fn() })).toBe(false)
+    const dial = vi.fn(async () => ({ fetch: vi.fn(async () => new Response('{}')), openWebSocket: vi.fn(), close: vi.fn() }))
+    expect(await openOverWebTransport({ printerId: 'p1', label: 'P' }, target, { available: async () => true, dial: dial as any })).toBe(false)
     expect(directAddressState.host).toBe('192.168.1.20')
   })
 })

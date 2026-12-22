@@ -12,7 +12,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, ready } from '../fixtures'
 import { CONSOLE } from '../fakes/console'
-import { lna, type LnaMode } from '../fakes/lna'
+import { allowDirectHttp, lna, type LnaMode } from '../fakes/lna'
 import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 
@@ -62,6 +62,7 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], b
   await hostedPage(page)
   await page.goto(`${HOSTED}/`)
   await ready(page)
+  await allowDirectHttp(page)
 }
 
 async function connectLocally (page: Page) {
@@ -74,12 +75,12 @@ test.describe('Connect locally when the secure name does not answer', () => {
   test('beside this browser: says the router blocks the name, offers the routes, and opens the printer page only on a click', async ({ page, context, account }) => {
     const pages: string[] = []
     context.on('page', p => pages.push(p.url()))
-    await context.route(new RegExp(`^http://${IP.replace(/\./g, '\.')}/`), route =>
+    await context.route(new RegExp(`^http://${IP.replace(/\./g, '\\.')}/`), route =>
       route.fulfill({ status: 200, contentType: 'text/html', body: '<title>printer</title>' }))
     await unresolvedName(page)
     await start(page, account, true)
     await connectLocally(page)
-    await expect(page.getByTestId('route-problem-line')).toContainText("Your network's router is blocking the printer's secure address (DNS rebinding protection)")
+    await expect(page.getByTestId('route-problem-line')).toContainText("Your network's router may be blocking the printer's secure address (DNS rebinding protection)")
     await expect(page.getByTestId('route-problem-detail')).toContainText("allow muonlan.net in the router's DNS rebind exceptions")
     await expect(page.getByTestId('route-choice-cloud')).toBeVisible()
     await expect(page.getByTestId('route-choice-open-page')).toHaveText(`Open ${ROUTE_PRINTER.name} on this network`)

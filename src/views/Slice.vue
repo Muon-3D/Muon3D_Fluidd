@@ -79,6 +79,7 @@
 </template>
 
 <script lang="ts">
+import { allowsCredentials } from '@/services/printer-credentials'
 import { Component, Mixins } from 'vue-property-decorator'
 import { watch } from 'vue'
 import type { Route, NavigationGuardNext } from 'vue-router'
@@ -100,12 +101,15 @@ import PrintToPrintersDialog from '@/components/slicer/PrintToPrintersDialog.vue
 import { startSlicerHost, type SlicerHost } from '@/services/slicer-bridge/host'
 import { createPrintManySendDeps, type PrintManySendDeps } from '@/services/slicer-bridge/printManyRoutes'
 import { readFluiddSelection } from '@/services/slicer-bridge/fluidd'
+import { entryAt } from '@/store/config/entry-at'
+import type { InstanceConfig } from '@/store/config/types'
 import { configuredSlicerUrl, probeSlicer, resetSlicerProbe, slicerPresence, type SlicerPresence } from '@/services/slicer-bridge/slicerUrl'
 import { isBoundToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
 import type { ConfirmAnswer, ConfirmRequest } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
 import { printerError } from '@/services/slicer-bridge/vendor/printer-client/errors/kinds'
 import { cancelledError } from '@/services/slicer-bridge/vendor/printer-client/errors/parse'
-import { createFluiddLibrary } from '@/services/slicer-bridge/library'
+import { LIBRARY_URL } from '@/services/suite/products'
+import { createFluiddLibrary, showsPromiseWords, slicerLibraryStatus } from '@/services/slicer-bridge/library'
 import { createFluiddAccount } from '@/services/slicer-bridge/account'
 import { addModelText, handOverModels, heldModels } from '@/services/slicer-bridge/handover'
 import { libraryStatus, refreshLibrary, watchLibraryAccount } from '@/services/library/store'
@@ -322,21 +326,24 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
     const frame = this.$refs.frame as HTMLIFrameElement | undefined
     if (this.foreignPrinter || !url || !frame || this.host || this.closed) return
     let storage: Storage | undefined
-    try { storage = window.sessionStorage } catch { /* storage is optional */ }
-    this.stopSignIn = listenForSlicerSignIn({
-      target: window,
-      frame,
-      url,
-      storage,
-      address: () => `${window.location.pathname}${window.location.search}${window.location.hash}`,
-      accountStatus: status => this.host?.bridge.accountStatus(status),
-      reload: () => { frame.src = url.href },
-      leaving: value => { this.signInLeaving = value }
-    })
+    try { if (allowsCredentials()) storage = window.sessionStorage } catch { /* storage is optional */ }
+    this.stopSignIn = allowsCredentials()
+      ? listenForSlicerSignIn({
+        target: window,
+        frame,
+        url,
+        storage,
+        address: () => `${window.location.pathname}${window.location.search}${window.location.hash}`,
+        accountStatus: status => this.host?.bridge.accountStatus(status),
+        reload: () => { frame.src = url.href },
+        leaving: value => { this.signInLeaving = value }
+      })
+      : null
     this.manySendDeps = createPrintManySendDeps({
       http: this.$httpClient,
       remote: () => isBoundToPrinterTransport(this.$httpClient),
-      apiUrl: () => this.$store.state.config?.apiUrl
+      apiUrl: () => this.$store.state.config?.apiUrl,
+      endpointId: () => entryAt(this.$store.state.config?.instances as InstanceConfig[] | undefined, this.$store.state.config?.apiUrl)?.endpointId
     })
     this.host = startSlicerHost({
       frame,
@@ -353,7 +360,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
       look: this.readLook(),
       setup: (key) => (key === this.host?.printer()?.key ? this.currentSetup : null),
       onMaterial: (key, material) => { if (key === this.host?.printer()?.key) this.takeMaterial(material) },
-      library: createFluiddLibrary({ browse: () => { this.$router.push('/library').catch(() => {}) } }),
+      library: createFluiddLibrary({ showsWords: () => showsPromiseWords(this.host?.bridge.clientFeatures), browse: () => { window.open(LIBRARY_URL, '_blank', 'noopener,noreferrer') } }),
       account: createFluiddAccount(),
       hostVersion: String(import.meta.env.VERSION ?? ''),
       onState: (state) => { this.dirty = state.dirty === true },
@@ -377,7 +384,7 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
       this.setupFrame = requestAnimationFrame(() => this.host?.bridge.setupChanged())
     })
     // library.status whenever sign-in, consent or the preferences change.
-    this.$watch(() => JSON.stringify(libraryStatus()), () => this.host?.bridge.libraryStatus(libraryStatus()))
+    this.$watch(() => JSON.stringify(libraryStatus()), () => this.host?.bridge.libraryStatus(slicerLibraryStatus(showsPromiseWords(this.host.bridge.clientFeatures))))
     this.$watch(() => this.routeQuery.library, () => this.openFromLibrary())
     this.watchFeatures()
   }
@@ -421,8 +428,17 @@ export default class Slice extends Mixins(ControlMixin, BrowserMixin) {
    */
   takeMaterial (material: PrinterMaterial) {
     const choice = this.materialChoices.find(c => c.name.trim().toUpperCase() === material.material.trim().toUpperCase())
-    if (choice && !this.printerPrinting && !this.printerPaused && choice.name !== this.loadedMaterial?.name) this.setLoadedMaterial(choice)
-    if (material.colour && material.colour.toUpperCase() !== this.loadedColour) this.setLoadedColour(material.colour)
+    // An automatic drawer update must never replace a live print's spool metadata.
+    if (!choice || (this.hasFilamentRecord && (this.printerPrinting || this.printerPaused))) return
+    const newMaterial = !this.printerPrinting && !this.printerPaused && choice.name !== this.loadedMaterial?.name
+    const newColour = !!material.colour && material.colour.toUpperCase() !== this.loadedColour
+    if (this.hasFilamentRecord) {
+      // One MUON_SET_FILAMENT with both, SOURCE=file: two in a row would each read the other's old value.
+      if (newMaterial || newColour) this.setFilament({ material: newMaterial ? choice.name : undefined, colour: newColour ? material.colour : undefined }, 'file')
+      return
+    }
+    if (newMaterial) this.setLoadedMaterial(choice)
+    if (newColour) this.setLoadedColour(material.colour!)
   }
 
   /**

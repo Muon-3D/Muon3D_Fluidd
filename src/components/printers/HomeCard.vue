@@ -22,14 +22,6 @@
         :offline="offline || noAccess"
         :eager="eager"
       />
-      <div
-        v-if="progress !== null"
-        class="hcard__progress"
-        data-tid="hanging-progress"
-        :style="{ '--hcard-progress': progress / 100 }"
-      >
-        <span>{{ progress }}%</span>
-      </div>
       <timer-pill
         v-if="secondsLeft !== null"
         class="hcard__timer"
@@ -39,35 +31,42 @@
         @description="description = $event"
       />
     </div>
-    <route-icons
-      class="hcard__routes"
-      :facts="facts"
-      :printer-key="tile.key"
-    />
     <div class="hcard__meta">
       <div class="hcard__title">
         <h3 :title="tile.name">
           {{ tile.name }}
         </h3>
-        <tone-pill :tone="pill.tone"
-          data-tid="card-state-pill">
+        <tone-pill
+          :tone="pill.tone"
+          data-tid="card-state-pill"
+        >
           {{ pill.label }}
         </tone-pill>
       </div>
-      <div
-        class="hcard__detail"
-        data-tid="card-detail"
-        :title="detail"
-      >
-        <v-progress-circular
-          v-if="connecting"
-          indeterminate
-          size="11"
-          width="2"
-          data-tid="tile-connecting"
-          aria-hidden="true"
+      <div class="hcard__line">
+        <div
+          class="hcard__detail"
+          data-tid="card-detail"
+          :title="detail"
+        >
+          <v-progress-circular
+            v-if="connecting"
+            indeterminate
+            size="11"
+            width="2"
+            data-tid="tile-connecting"
+            aria-hidden="true"
+          />
+          <span>{{ detail }}</span>
+        </div>
+        <route-icons
+          class="hcard__routes"
+          :facts="facts"
+          :printer-key="tile.key"
+          :hotspot-route="hotspotRoute"
+          :hide-offline-label="offline || tile.state === 'here'"
+          @connect="connectIcon"
         />
-        <span>{{ detail }}</span>
       </div>
       <div
         v-if="tile.sharedBy"
@@ -89,11 +88,24 @@
           :title="`from ${tile.sharedBy}`"
         >from {{ tile.sharedBy }}</span>
       </div>
+      <button
+        v-if="menuContext.canSave"
+        type="button"
+        class="btn btn--sm hcard__save"
+        data-tid="found-save"
+        @click="menuListeners.save()"
+      >
+        Save
+      </button>
+      <shared-with-row
+        :printer-id="tile.entry.cloud?.id"
+        :owner="ownsCloudPrinter"
+      />
     </div>
     <span
       v-if="secondsLeft !== null"
       :id="descriptionId"
-      class="sr-only"
+      class="d-sr-only"
     >{{ description }}</span>
     <button
       ref="more"
@@ -101,7 +113,7 @@
       class="hcard__more"
       aria-haspopup="menu"
       :aria-expanded="menuOpen ? 'true' : 'false'"
-      :aria-label="`More actions for ${tile.name}`"
+      :aria-label="$t('app.home_card_menu.more_actions', { name: tile.name }).toString()"
       :data-tid="`home-card-more-${tile.key}`"
     >
       ⋯
@@ -111,6 +123,9 @@
       :opener="opener"
       :name="tile.name"
       :context="menuContext"
+      :facts="connectionFacts ?? facts"
+      @connection-action="onConnectionAction"
+      @prefer="onPreferRoute"
       @input="setMenu"
       v-on="menuListeners"
     />
@@ -120,6 +135,7 @@
       :name="tile.entry.name"
       :printer-id="tile.entry.cloud?.id"
       :local-api-url="tile.entry.saved[0]?.apiUrl"
+      :local-endpoint-id="tile.entry.saved[0] ? (tile.entry.saved[0].endpointId ?? '') : undefined"
       @input="renameOpen = false"
       @saved="refreshCards"
     />
@@ -147,39 +163,37 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import HomeCardMenu from './HomeCardMenu.vue'
 import PrinterStill from './PrinterStill.vue'
 import RouteIcons from './RouteIcons.vue'
+import SharedWithRow from './SharedWithRow.vue'
 import TimerPill from './TimerPill.vue'
 import TonePill from './TonePill.vue'
-import type { HomeCardMenuAction, HomeCardMenuActionId, HomeCardMenuContext } from './home-card-menu'
+import { cloudControlBlocked, type HomeCardMenuActionId, type HomeCardMenuContext } from './home-card-menu'
+import { hasLiveLocalEvidence, offlineForBrowser } from '@/services/muon-cloud/local-presence'
 import { buildConnectionFacts, type ConnectionFacts } from '@/services/muon-cloud/connection-facts'
-import { connectionKind, routeIcons, type ConnectionKind } from '@/services/printers-page/route-icons'
 import { activeSlug, printerPath, slugForInstance } from '@/services/printer-pages'
 import { slugForCloudPrinter } from '@/services/printer-pages/slug'
 import { instanceFor, instanceForHost, lanFetch } from '@/services/muon-cloud/discovery'
 import { cloudPrinterConnection, cloudState, refreshPrinters } from '@/services/muon-cloud/state'
 import { cloudApi, CloudError, type CloudAccount } from '@/services/muon-cloud/api'
+import { openShare } from '@/services/share/share-intent'
 import { accountApi } from '@/services/account/api'
 import { publicAvatarUrl } from '@/services/account/avatar'
+import { rememberedName } from '@/services/muon-ble/nearby'
 import { releaseBluetoothLink } from '@/services/muon-ble/link'
+import { liveRouteOf, localRouteOf } from '@/mixins/printer-entries'
+import { chooseRouteMode } from '@/services/muon-cloud/route-choice'
+import { chooseRelay } from '@/services/secure-origin/hosted'
+import { connectionModel, routeInUse, type ConnMode, type ConnRoute, type RowActionKind } from '@/components/connection/connection-rows'
 import type Printers from '@/views/Printers.vue'
-import type { DirectoryEntry } from '@/services/muon-cloud/directory'
-import type { PrinterTile, TileTone } from '@/services/printers-page/model'
-import { cardStatePill, unreachablePill } from '@/services/printers-page/grid'
+import { canSharePrinter, type DirectoryEntry } from '@/services/muon-cloud/directory'
+import { jobName, type PrinterTile, type TileTone } from '@/services/printers-page/model'
+import { cardStatePill, formatLastSeenAge, lastSeenSeconds, unreachablePill } from '@/services/printers-page/grid'
+import { placeLine } from './card-place-line'
 
 const ACTIONS: HomeCardMenuActionId[] = [
-  'open', 'pause', 'resume', 'start', 'share', 'rename', 'move',
-  'details', 'connection', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
-  'connect-local', 'connect-cloud', 'connect-bluetooth', 'retry-bluetooth'
+  'open', 'pause', 'resume', 'stop', 'start', 'share', 'rename', 'move',
+  'details', 'ble-disconnect', 'remove', 'leave', 'save', 'link', 'ask',
+  'retry-bluetooth'
 ]
-/** The printer's own actions the menu keeps (#631's link flow and the route rows), with their menu glyphs. */
-const PRINTER_ACTION_ICONS = {
-  link: 'link',
-  ask: 'lock',
-  'connect-local': 'wifi',
-  'connect-cloud': 'cloud',
-  'connect-bluetooth': 'bt',
-  'retry-bluetooth': 'bt'
-} as const
-
 function homeCardPath (entry: DirectoryEntry) {
   const slug = entry.active ? activeSlug() : null
   if (slug) return printerPath(slug)
@@ -193,10 +207,21 @@ function homeCardPath (entry: DirectoryEntry) {
 function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, eager: boolean, newlyFound: boolean) {
   const entry = tile.entry
   const status = entry.cloud && cloudState.status[entry.cloud.id]
-  const offline = tile.state === 'offline' || (!online && !!entry.cloud && entry.active !== 'local' && !entry.lan?.health?.status?.reachable)
+  // Offline wins over "On this network" only when nothing local answers (local-presence.ts); the same rule the page counts by.
+  const offline = tile.state === 'offline' || offlineForBrowser(entry, online)
   const noAccess = !!entry.cloud && entry.active !== 'local' && status?.error === 'refused'
-  const facts = buildConnectionFacts(entry, { signedIn, status })
-  if (offline) Object.assign(facts, { active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false })
+  const connectionFacts = buildConnectionFacts(entry, { signedIn, status })
+  const facts = { ...connectionFacts }
+  // Hosted Control can offer a secure LAN name even without a discovered host.
+  // That name is only evidence while a probe or the service's recent list says this browser is beside the printer.
+  if (!connectionFacts.onThisNetwork && localRouteOf(entry).kind === 'secure' && (!!entry.beside || hasLiveLocalEvidence(entry))) connectionFacts.onThisNetwork = true
+  const live = liveRouteOf(entry)
+  if (offline) {
+    // The Connection menu reads connectionFacts: an Offline card offers no live relay or network route there either.
+    const none = { active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false }
+    Object.assign(facts, none)
+    Object.assign(connectionFacts, none)
+  }
   const menuContext: HomeCardMenuContext = {
     kind: facts.shared ? 'shared' : entry.section === 'found' ? 'found' : facts.bluetoothPaired && !entry.host && !facts.linkedMine ? 'bt-only' : 'own',
     state: offline || noAccess
@@ -204,27 +229,27 @@ function homeCardModel (tile: PrinterTile, signedIn: boolean, online: boolean, e
       : tile.state === 'printing' || tile.state === 'paused' ? tile.state : tile.state === 'ready' ? 'idle' : 'offline',
     signedIn,
     ownerName: tile.sharedBy ?? undefined,
-    onNetwork: facts.onThisNetwork,
     hasConnection: true,
+    connectionIcon: live === 'ble' ? 'bt' : live === 'cloud' || facts.shared ? 'cloud' : 'wifi',
     bleLinkOpen: facts.bluetoothLinkUp,
+    controlBlocked: cloudControlBlocked(entry.cloud),
     canLeave: !!entry.cloud && 'share_id' in entry.cloud && !!entry.cloud.share_id,
-    canSave: entry.row?.action === 'open'
+    canSave: entry.row?.action === 'open' && !!entry.host,
+    canShare: canSharePrinter(entry)
   }
   return {
     tile,
     facts,
+    connectionFacts,
     menuContext,
     eager,
     newlyFound,
     offline,
     noAccess,
+    lastFile: jobName(tile.job?.file || status?.filename || entry.lan?.health?.status?.filename || null),
     path: homeCardPath(entry),
     reportedAt: entry.active ? undefined : (status?.reachable ? status : entry.lan?.health?.status)?.updatedAt
   }
-}
-
-function homeConnectionKinds (cards: ReadonlyArray<{ facts: ConnectionFacts }>): ConnectionKind[] {
-  return [...new Set(cards.flatMap(({ facts }) => routeIcons(facts).icons.map(icon => connectionKind(icon.key, facts.shared))))]
 }
 
 type CloudListView = Pick<Printers, 'account' | 'gone' | 'cloudListProblem'>
@@ -256,17 +281,20 @@ function cardMenuContext (
 ): HomeCardMenuContext {
   const { tile, menuContext } = card
   const { entry } = tile
+  const id = entry.endpointId ?? entry.cloud?.id
   const actions = entry.section === 'found' ? view.foundActions(entry) : view.actionsFor(entry)
-  const printerActions = actions.flatMap((action): HomeCardMenuAction[] => {
-    const { id, label, disabled, hint } = action
-    return id in PRINTER_ACTION_ICONS
-      ? [{ id: id as keyof typeof PRINTER_ACTION_ICONS, label, disabled, hint, icon: PRINTER_ACTION_ICONS[id as keyof typeof PRINTER_ACTION_ICONS] }]
-      : []
-  })
-  return { ...menuContext, printerActions, state: busy ? 'offline' : menuContext.state }
+  return {
+    ...menuContext,
+    canAsk: actions.some(action => action.id === 'ask'),
+    canReconnectBluetooth: !busy && !!id && card.facts.bluetoothSupported && !menuContext.bleLinkOpen && (
+      card.facts.bluetoothPaired || !!rememberedName(id) ||
+      actions.some(action => action.id === 'retry-bluetooth' && !action.disabled)
+    ),
+    state: busy ? 'offline' : menuContext.state
+  }
 }
 
-async function homePrint (tile: PrinterTile, action: 'pause' | 'resume') {
+async function homePrint (tile: PrinterTile, action: 'pause' | 'resume' | 'cancel') {
   const { lan, cloud } = tile.entry
   const path = `/printer/print/${action}`
   const options = { method: 'POST' }
@@ -276,7 +304,7 @@ async function homePrint (tile: PrinterTile, action: 'pause' | 'resume') {
       : cloud ? await (await cloudPrinterConnection(cloud.id)).fetch(path, options) : null
     if (response?.ok) return null
   } catch { /* report the same message when the route is unavailable */ }
-  return `Could not ${action} ${tile.name}.`
+  return `Could not ${action === 'cancel' ? 'stop' : action} ${tile.name}.`
 }
 
 function confirmHomeRemoval (tile: PrinterTile, confirm: Vue['$confirm']) {
@@ -306,56 +334,69 @@ async function leaveHomePrinter (tile: PrinterTile, confirm: Vue['$confirm']) {
 export interface HomeCardAction {
   id: HomeCardMenuActionId
   group?: string
+  routeMode?: ConnMode
+  connection?: { route: ConnRoute, kind: RowActionKind }
 }
 
 type CardActionHandlers = Pick<Printers,
   '$confirm' | 'account' | 'accountDialog' | 'notice' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
-  'openAccess' | 'control' | 'pausePrint' | 'resumePrint' | 'moveToGroup' | 'remove'>
-
-/** The printer's access panel. An unopened printer is opened like a card click first; `openAccess` would hold the LAN route. */
-async function openAccessPanel (view: CardActionHandlers, entry: DirectoryEntry) {
-  if (entry.active) return view.openAccess(entry)
-  // The page shows the panel once the open succeeds, and only if no newer card open has overtaken it.
-  return view.openCardEntry(entry, 'access')
-}
+  'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
 
 async function activate (view: CardActionHandlers, tile: PrinterTile, action: HomeCardAction): Promise<unknown> {
   const entry = tile.entry
+  if (action.routeMode === 'auto') return view.onFoundAction(entry, 'connect-auto')
+  if (action.routeMode) return view.preferCardRoute(entry, action.routeMode)
+  if (action.connection) {
+    const { route, kind } = action.connection
+    if (kind === 'sign-in') { view.accountDialog = true; return }
+    if (kind === 'link') return view.onFoundAction(entry, 'link')
+    return view.onFoundAction(entry, kind === 'pair' ? 'pair-ble-once' : `connect-${route}-once`)
+  }
   switch (action.id) {
     case 'open': return view.openCardEntry(entry)
     case 'start': return view.openCardEntry(entry, 'jobs')
     case 'link':
     case 'ask':
-    case 'connect-local':
-    case 'connect-cloud':
-    case 'connect-bluetooth':
     case 'retry-bluetooth': return view.onFoundAction(entry, action.id)
     case 'pause':
     case 'resume': {
+      if (cloudControlBlocked(entry.cloud)) return
       const command = action.id
       return view.control(async () => {
         if (entry.active) return command === 'pause' ? view.pausePrint() : view.resumePrint()
         view.notice = await homePrint(tile, command)
       })
     }
+    case 'stop':
+      if (cloudControlBlocked(entry.cloud)) return
+      return view.control(async () => {
+        if (entry.active) return view.cancelPrint()
+        const confirmed = await view.$confirm(`Stop the print on ${tile.name}? This cannot be undone.`, {
+          title: 'Cancel this print?', buttonTrueText: 'Cancel the print', buttonFalseText: 'Keep printing', danger: true
+        })
+        if (!confirmed) return
+        // A role may change while the confirmation is open.
+        if (entry.cloud) {
+          const current = cloudState.printers.find(p => p.id === entry.cloud?.id)
+          if (!current || cloudControlBlocked(current)) return
+        }
+        view.notice = await homePrint(tile, 'cancel')
+      })
     case 'move':
       if (entry.cloud && action.group) view.moveToGroup(entry.cloud.id, action.group)
       else if (!view.account) view.accountDialog = true
       return
     case 'share':
-      if (!view.account) { view.accountDialog = true; return }
-      return openAccessPanel(view, entry)
-    // Neither Connection nor Details connects on its own terms: an unopened printer opens the way a click on
-    // the card does (Auto), and only then is its access panel shown. Connect locally is its own row.
-    case 'connection':
-    case 'details': return openAccessPanel(view, entry)
+      if (canSharePrinter(entry)) openShare(entry.cloud?.id ?? entry.endpointId, tile.name)
+      return
+    case 'details': return view.openCardEntry(entry, 'details')
     case 'remove':
       if (await confirmHomeRemoval(tile, view.$confirm.bind(view))) view.remove(entry)
       return
     case 'leave':
       view.notice = await leaveHomePrinter(tile, view.$confirm.bind(view))
       return
-    case 'save': return view.openFoundEntry(entry)
+    case 'save': return view.onFoundAction(entry, 'save')
     case 'ble-disconnect':
       if (entry.endpointId) return releaseBluetoothLink(entry.endpointId)
   }
@@ -364,7 +405,6 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
 export const homeCardActions = {
   homeCardModel,
   cardMenuContext,
-  homeConnectionKinds,
   retryCloudPrinters,
   activate
 }
@@ -376,6 +416,7 @@ let nextDescriptionId = 0
     HomeCardMenu,
     PrinterStill,
     RouteIcons,
+    SharedWithRow,
     TimerPill,
     TonePill,
     RenamePrinterDialog: () => import('./RenamePrinterDialog.vue'),
@@ -385,6 +426,7 @@ let nextDescriptionId = 0
 export default class HomeCard extends Vue {
   @Prop({ type: Object, required: true }) readonly tile!: PrinterTile
   @Prop({ type: Object, required: true }) readonly facts!: ConnectionFacts
+  @Prop({ type: Object }) readonly connectionFacts?: ConnectionFacts
   @Prop({ type: Object, required: true }) readonly menuContext!: HomeCardMenuContext
   @Prop({ type: String, required: true }) readonly href!: string
   @Prop({ type: Boolean }) readonly busy!: boolean
@@ -393,6 +435,7 @@ export default class HomeCard extends Vue {
   @Prop({ type: Boolean }) readonly newlyFound!: boolean
   @Prop({ type: Boolean }) readonly offline!: boolean
   @Prop({ type: Boolean }) readonly noAccess!: boolean
+  @Prop({ type: String }) readonly lastFile?: string | null
   @Prop({ type: Number }) readonly reportedAt?: number
 
   readonly descriptionId = `home-card-time-${++nextDescriptionId}`
@@ -408,11 +451,39 @@ export default class HomeCard extends Vue {
 
   get menuListeners () {
     return Object.fromEntries(ACTIONS.map(action => [action, () => {
-      if (action === 'connection') this.setMenu(false)
       if (action === 'rename') this.renameOpen = true
       else if (action === 'move' && this.canGroup && this.tile.entry.cloud) this.moveOpen = true
       else this.$emit('action', { id: action } satisfies HomeCardAction)
     }]))
+  }
+
+  connectIcon (route: ConnRoute) {
+    if (this.busy || this.noAccess) return
+    const row = connectionModel(this.connectionFacts ?? this.facts).routes.find(row => row.route === route)
+    if (route === 'ble' && this.facts.bluetoothLinkUp && !this.facts.bluetoothCarrying) {
+      return this.onConnectionAction({ route, kind: 'connect' })
+    }
+    if (row?.action) this.onConnectionAction({ route, kind: row.action.kind })
+  }
+
+  onConnectionAction (connection: { route: ConnRoute, kind: RowActionKind }) {
+    this.$emit('action', { id: 'connection', connection } satisfies HomeCardAction)
+  }
+
+  onPreferRoute (routeMode: ConnMode) {
+    this.setMenu(false)
+    // Reopening a live route drops its socket and, for Bluetooth, hangs up the link.
+    const facts = this.connectionFacts ?? this.facts
+    const live = routeInUse(facts)
+    if (routeMode === live && facts.drop?.route !== routeMode) {
+      const id = this.tile.entry.cloud?.id ?? this.tile.entry.endpointId
+      if (id && facts.sessionMode !== routeMode) {
+        chooseRouteMode(id, routeMode)
+        if (routeMode === 'cloud') chooseRelay(id)
+      }
+      return
+    }
+    this.$emit('action', { id: 'connection', routeMode } satisfies HomeCardAction)
   }
 
   get moveGroups () {
@@ -436,8 +507,10 @@ export default class HomeCard extends Vue {
     return this.printing ? this.tile.job?.secondsLeft ?? null : null
   }
 
-  get progress () {
-    return this.printing ? this.tile.job?.progress ?? null : null
+  /** A printer this signed-in account linked (not a share to it): only its owner sees who it is shared with. */
+  get ownsCloudPrinter () {
+    const cloud = this.tile.entry.cloud
+    return this.menuContext.signedIn && !!cloud && !cloud.shared && !this.tile.sharedBy
   }
 
   get connecting () {
@@ -447,17 +520,46 @@ export default class HomeCard extends Vue {
   get pill (): { label: string, tone: TileTone } {
     if (this.noAccess) return { label: 'No access', tone: 'warn' }
     if (this.busy) return { label: 'Connecting', tone: 'run' }
+    if (this.offline) return { label: 'Offline', tone: 'off' }
     if (this.tile.state === 'unreachable') return unreachablePill(this.tile, this.reportedAt)
-    if (this.offline && this.tile.state !== 'offline') return cardStatePill({ ...this.tile, state: 'offline' })
     return cardStatePill(this.tile)
   }
 
+  /** Printers that report a percent but no time left (OctoPrint, Elegoo, the base adapter) have no timer pill: say it here. */
+  get percentSuffix () {
+    const percent = this.tile.job?.progress
+    if (!this.printing || this.secondsLeft !== null || typeof percent !== 'number' || !Number.isFinite(percent)) return ''
+    return ` · ${Math.max(0, Math.min(100, Math.round(percent)))}%`
+  }
+
   get detail () {
+    return this.baseDetail + this.percentSuffix
+  }
+
+  get hotspotRoute () {
+    return this.tile.state === 'ready' && this.tile.detail.startsWith('Through hotspot') ? this.tile.detail : ''
+  }
+
+  get routeFreeTileDetail () {
+    const detail = this.tile.detail.replace(/(?: · (?:on this network|connected locally|via Bluetooth))+$/, '')
+    return /^(?:Connecting through Muon3D(?:…|\.\.\.)|Available through Muon3D)$/.test(detail) ? '' : detail
+  }
+
+  get baseDetail () {
     if (this.noAccess) return 'Ask the owner to share it again.'
-    if (this.offline) return this.tile.detail
-    // The route is the route icons' to say; only the hotspot is told here, as it is not one of the icons.
-    if (this.tile.state === 'ready') return /hotspot/i.test(this.tile.detail) ? `Ready · ${this.tile.detail}` : 'Ready'
-    return this.tile.job?.file || this.tile.detail
+    if (this.offline) {
+      const age = formatLastSeenAge(lastSeenSeconds(this.tile))
+      const lastSeen = age ? `Last seen ${age}` : null
+      const detail = [lastSeen, this.lastFile].filter(Boolean).join(' · ')
+      const fallback = this.routeFreeTileDetail
+      return detail || (fallback === 'Offline' ? '' : fallback)
+    }
+    if (this.tile.state === 'nearby' && this.facts.bluetoothCarrying) return ''
+    // Frame 2.18: where it is, from what the tile and the facts already hold.
+    const place = placeLine(this.tile, this.facts)
+    if (place) return place
+    if (this.tile.state === 'ready') return 'Ready'
+    return this.tile.job?.file || this.routeFreeTileDetail
   }
 
   get sharerPhoto () {
@@ -491,7 +593,7 @@ export default class HomeCard extends Vue {
   .hcard {
     position: relative;
     min-width: 0;
-    padding: 8px 8px 16px;
+    padding: 10px 10px 10px;
     border-radius: var(--m3d-radius-md);
     background: var(--m3d-surface);
     transition: box-shadow var(--m3d-motion-slower) var(--m3d-ease-standard);
@@ -499,6 +601,8 @@ export default class HomeCard extends Vue {
 
   .hcard:hover, .hcard:focus-within, .hcard--menu { z-index: 3; }
   .hcard--found { box-shadow: 0 0 0 1.5px var(--m3d-accent); transition: none; }
+
+  .hcard__save { position: relative; z-index: 2; }
 
   .hcard__link {
     position: absolute;
@@ -514,52 +618,73 @@ export default class HomeCard extends Vue {
 
   .hcard__media {
     position: relative;
-    aspect-ratio: 5 / 4;
+    // Storyboard 2.1: the picture box is 212 px tall at every card width, 10 px inside the card.
+    height: 212px;
     overflow: hidden;
-    border-radius: var(--m3d-radius-float);
+    border-radius: 14px;
     background: var(--m3d-surface-2);
   }
 
-  .hcard__progress {
-    position: absolute;
-    inset: 0 auto auto 22px;
-    width: 2px;
-    height: calc((100% - 34px) * var(--hcard-progress));
-    background: currentColor;
-    color: var(--m3d-accent);
+  // Centre the 5:4 still in the desktop well.
+  .hcard__media :deep(.printer-still__img) {
+    width: min(100%, 265px);
+    height: auto;
+    aspect-ratio: 5 / 4;
+  }
 
-    span {
-      position: absolute;
-      top: 100%;
-      font: 600 12px var(--m3d-font-mono);
-      font-variant-numeric: tabular-nums;
+  @media (max-width: 599px) {
+    .hcard__media :deep(.printer-still__img) {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
     }
   }
 
-  .hcard--paused .hcard__progress { color: var(--m3d-warning); }
-
   .hcard__timer {
     position: absolute;
-    top: 12px;
-    right: 12px;
+    // 4 px inside the picture box: 14 px from the card's corner (storyboard 2.1).
+    top: 4px;
+    right: 4px;
     transition: right var(--m3d-motion-fast) var(--m3d-ease-standard);
   }
 
-  .hcard__routes {
-    position: relative;
-    left: 14px;
-    margin-top: -38px;
-    vertical-align: top;
-    pointer-events: none;
+  // The route icons share the detail line, 22 px circles 3 px apart at its right edge (storyboard 2.1, Jack D-321).
+  // The detail text takes the rest of the line and truncates before them.
+  .hcard__line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 22px;
   }
 
-  .hcard__routes :deep(.route-tooltip-anchor) { pointer-events: auto; }
+  .hcard__line .hcard__detail {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .hcard__meta .hcard__routes {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 3px;
+    width: fit-content;
+    height: 22px;
+    margin-left: auto;
+  }
+
   .hcard__routes :deep(.route-ic) {
-    min-width: 24px;
-    min-height: 24px;
+    min-width: 22px;
+    min-height: 22px;
   }
 
-  .hcard__meta { padding: 0 8px; }
+  // 14 px inside the card, 14 px under the picture box's own 10 px, 16 px under the last row.
+  .hcard__meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 24px 4px 6px;
+  }
 
   .hcard__title {
     display: flex;
@@ -567,6 +692,7 @@ export default class HomeCard extends Vue {
     justify-content: space-between;
     gap: 6px;
     min-width: 0;
+    min-height: 22px;
 
     h3 {
       overflow: hidden;
@@ -581,6 +707,7 @@ export default class HomeCard extends Vue {
   .hcard__detail {
     display: flex;
     align-items: center;
+    min-height: 22px;
     gap: 6px;
     color: var(--m3d-text-muted);
     font-size: 13px;
@@ -622,8 +749,8 @@ export default class HomeCard extends Vue {
   .hcard__more {
     position: absolute;
     z-index: 3;
-    top: 20px;
-    right: 20px;
+    top: 12px;
+    right: 12px;
     display: grid;
     place-items: center;
     width: 34px;
@@ -637,12 +764,12 @@ export default class HomeCard extends Vue {
   }
 
   .hcard:hover .hcard__more, .hcard:focus-within .hcard__more, .hcard--menu .hcard__more { opacity: 1; }
-  .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer { right: 56px; }
+  .hcard:hover .hcard__timer, .hcard:focus-within .hcard__timer, .hcard--menu .hcard__timer { right: 44px; }
   .hcard--menu .hcard__more { box-shadow: 0 0 0 1.5px var(--m3d-accent); }
 
   @media (hover: none) {
     .hcard__more { opacity: 1; }
-    .hcard__timer { right: 56px; }
+    .hcard__timer { right: 44px; }
   }
 
   @media (prefers-reduced-motion: reduce) {

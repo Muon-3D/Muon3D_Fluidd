@@ -1,5 +1,6 @@
 <template>
   <section
+    :id="compact ? undefined : 'hotspot'"
     class="hs"
     :class="{ 'hs--compact': compact, 'stile stile--6 hs--page': !compact }"
     data-tid="hotspot-card"
@@ -13,25 +14,11 @@
             class="hs__ico"
           />
           Hotspot
-          <span
-            v-if="!compact && !locked && stations && stations.up"
-            class="hs__badge"
-            :class="{ 'hs__badge--zero': stations.count === 0 }"
-            data-tid="hotspot-badge"
-          ><i />{{ stations.count }} connected</span>
         </h2>
         <p v-if="compact && deviceStatus && apCredentials && !locked">
           {{ apState ? 'On' : 'Off' }} · {{ apCredentials.ssid }}{{ apCredentials.security_enabled === false ? ' · open' : '' }}
         </p>
       </div>
-      <tone-pill
-        v-if="!compact && deviceStatus && apCredentials && !locked"
-        :tone="apState ? 'ok' : 'off'"
-        :dot="apState"
-        data-tid="hotspot-state"
-      >
-        {{ apState ? 'On' : 'Off' }}
-      </tone-pill>
       <span
         v-if="!remote && hotspotOffIsPanelOnly && apState"
         class="hs__note"
@@ -195,6 +182,13 @@
             render-as="svg"
           />
           <p>Scan to join the hotspot.</p>
+          <p
+            v-if="hotspotPassword && apCredentials.security_enabled !== false"
+            class="hs__password"
+            data-tid="hotspot-password"
+          >
+            Password: <b data-tid="hotspot-password-value">{{ hotspotPassword }}</b>
+          </p>
         </template>
         <p v-else>
           {{ $t('app.wifi.hotspot_code_on_printer', { name: printerName }) }}
@@ -219,14 +213,14 @@
         <span><b>{{ autoOffLine }}</b> when nobody is using it</span>
       </p>
       <h3
-        v-if="!hasClients"
+        v-if="!hasClients && deviceLine"
         class="hs__empty"
         data-tid="hotspot-devices-count"
       >
         {{ deviceLine }}
       </h3>
       <ul
-        v-else
+        v-else-if="hasClients"
         class="hs__list"
         data-tid="hotspot-clients"
       >
@@ -365,7 +359,6 @@ import PermissionRefusalNotice from './PermissionRefusalNotice.vue'
 import type { APCredentials, Device } from '@/aux_api'
 import QrcodeVue from 'qrcode.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
-import TonePill from '@/components/printers/TonePill.vue'
 import i18n from '@/plugins/i18n'
 import { useHotspotCheck } from '@/aux_api/useHotspotCheck'
 import type { VForm } from '@/types'
@@ -375,9 +368,10 @@ import { NmcliDropped, NmcliOwner, isDropped, nmcli, nmcliPrinterKey } from '@/s
 import { cloudState } from '@/services/muon-cloud/state'
 import { isBusy } from '@/services/wifi/scan-retry'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
-import { autoOffIn, connectedFor, dbmLevel, hotspotState } from '@/services/hotspot/model'
+import { autoOffIn, connectedFor, dbmLevel, hotspotQrValue, hotspotState } from '@/services/hotspot/model'
 import type { HotspotStations } from '@/services/hotspot/model'
 import { startHotspotPoll } from '@/services/hotspot/poller'
+import { readSecretAccess } from '@/services/hotspot/secret-access'
 import { managedNetworkProblem } from '@/services/wifi/network-route'
 import type { ManagedNetworkProblem } from '@/services/wifi/network-route'
 import { remoteWarningKind } from '@/services/wifi/route-warning'
@@ -415,7 +409,6 @@ const { onHotspot } = useHotspotCheck()
   components: {
     QrcodeVue,
     ToggleSwitch,
-    TonePill,
     PermissionRefusalNotice
   }
 })
@@ -597,7 +590,8 @@ export default class HotspotManagerCard extends Vue {
 
   private original = { ...this.form }
 
-  passwordVisible = false
+  /** The known key starts shown, readable (KAN-9222); the eye hides it. */
+  passwordVisible = true
   private statusPollId: number | null = null
   private destroyed = false
   private requestedApState: boolean | null = null
@@ -610,9 +604,12 @@ export default class HotspotManagerCard extends Vue {
     return hotspotState.stations
   }
 
+  /**
+   * The empty line when nobody is on the hotspot. A count is not repeated
+   * here (KAN-9222): the rail/tab count shows it, once.
+   */
   get deviceLine (): string {
-    const n = this.stations?.count ?? 0
-    return n === 0 ? 'No devices connected' : `${n} ${n === 1 ? 'device' : 'devices'} connected`
+    return this.stations?.count ? '' : 'No devices connected'
   }
 
   /** The printer sent the list (a printer that predates it sends the count only). */
@@ -656,8 +653,11 @@ export default class HotspotManagerCard extends Vue {
   /** Over Bluetooth or Muon3D: muon-link's hotspot read gives the name and whether it needs a password; no device status. */
   private async fetchRemoteConfig () {
     try {
-      const response = await this.aux(() => this.auxApi.ap.apShowCredentialsWifiApShowGet())
-      this.apCredentials = response.data
+      const [response, secretAccess] = await Promise.all([
+        this.aux(() => this.auxApi.ap.apShowCredentialsWifiApShowGet()),
+        readSecretAccess()
+      ])
+      this.apCredentials = this.withSecretRule(response.data, secretAccess)
       this.hotspotProblem = null
       this.resetForm()
     } catch (e) {
@@ -669,16 +669,28 @@ export default class HotspotManagerCard extends Vue {
     }
   }
 
+  /**
+   * The password and join code follow the printer's access mode (I-890, D-272):
+   * Open shows them to anyone who reaches Control, Protected to the owner and
+   * members only. When they are not for this browser the key is dropped here,
+   * so no form field, join code or text can show it; the card says where the
+   * code is instead.
+   */
+  private withSecretRule (credentials: APCredentials, access: 'shown' | 'hidden'): APCredentials {
+    return access === 'shown' ? credentials : { ...credentials, password: null }
+  }
+
   private async fetchConfig () {
     if (this.locked) return
     if (this.remote) return this.fetchRemoteConfig()
     try {
-      const [statusResponse, credentialsResponse] = await Promise.all([
+      const [statusResponse, credentialsResponse, secretAccess] = await Promise.all([
         this.aux(() => this.auxApi.ap.wifiStatusWifiApDeviceStatusGet()),
-        this.aux(() => this.auxApi.ap.apShowCredentialsWifiApShowGet())
+        this.aux(() => this.auxApi.ap.apShowCredentialsWifiApShowGet()),
+        readSecretAccess()
       ])
       this.applyDeviceStatus(statusResponse.data)
-      this.apCredentials = credentialsResponse.data
+      this.apCredentials = this.withSecretRule(credentialsResponse.data, secretAccess)
       this.resetForm()
     } catch (e) {
       if (isDropped(e)) return
@@ -728,10 +740,10 @@ export default class HotspotManagerCard extends Vue {
   private resetForm () {
     if (!this.apCredentials) return
     this.form.ssid = this.apCredentials.ssid
-    // Never show a key, even one an older Aux returns: 07 S1 keeps it on the
-    // printer's screen. A new key can still be typed here.
-    this.form.password = ''
-    this.passwordVisible = false
+    // The key the printer reports is shown, readable (KAN-9222); a redacted
+    // one stays blank and a new key can still be typed here.
+    this.form.password = this.apCredentials.password ?? ''
+    this.passwordVisible = true
     // Older Aux versions do not expose the safe boolean. Keep the secure
     // fallback until the matching OS update reaches the printer.
     this.form.securityEnabled = this.apCredentials.security_enabled ?? true
@@ -976,13 +988,17 @@ export default class HotspotManagerCard extends Vue {
   }
   // ------------------------------------------------------
 
-  // A join code only for an open hotspot. A secured hotspot's key, and any
-  // code carrying it, appear only on the printer's screen (setup spec 07 S1),
-  // so this page never draws one, even when an older Aux returns the key.
+  /** The hotspot's key, when the printer reports one (KAN-9222). */
+  get hotspotPassword (): string {
+    return this.apCredentials?.password ?? ''
+  }
+
+  // A join code: open hotspots join with no key; a secured one joins with its
+  // key, when the printer reports it. When it does not, no code is drawn and
+  // the text below says where the code is instead.
   get QrValue (): string {
-    if (!this.apCredentials || this.apCredentials.security_enabled !== false) return ''
-    const S = this.apCredentials.ssid.replace(/\\/g, '\\\\').replace(/;/g, '\\;')
-    return `WIFI:S:${S};T:nopass;H:false;;`
+    if (!this.apCredentials) return ''
+    return hotspotQrValue(this.apCredentials.ssid, this.apCredentials.password, this.apCredentials.security_enabled)
   }
 
   // Where to get the code instead, when this page draws none.
@@ -1078,31 +1094,6 @@ export default class HotspotManagerCard extends Vue {
     margin: 0;
     color: var(--m3d-text-muted);
     font-size: 14px;
-  }
-
-  .hs__badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 24px;
-    padding: 0 10px;
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--m3d-success) 16%, transparent);
-    color: var(--m3d-success);
-    font-size: 12px;
-    font-weight: 700;
-
-    i {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: currentcolor;
-    }
-  }
-
-  .hs__badge--zero {
-    background: var(--m3d-fill, var(--m3d-surface-2));
-    color: var(--m3d-text-muted);
   }
 
   .hs__people {

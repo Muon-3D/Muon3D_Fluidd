@@ -14,7 +14,7 @@ function returnClient (target: string): string | null {
  * characters, and no dot segments a browser might fold into another path.
  */
 function isAccountReturn (target: string): boolean {
-  if (target !== '/account' && !target.startsWith('/account/') && !target.startsWith('/account?')) return false
+  if (target !== '/account' && !target.startsWith('/account/') && !target.startsWith('/account?') && !target.startsWith('/account#')) return false
   // eslint-disable-next-line no-control-regex
   if (/[^!-~]|\\/.test(target)) return false
   const path = target.split(/[?#]/, 1)[0]
@@ -48,6 +48,11 @@ export function clientIdOf (query: SignInQuery): string | null {
   const target = parseReturn(query)
   if (target?.startsWith('/authorize?')) return returnClient(target)
   return typeof query.client === 'string' && query.client ? query.client : null
+}
+
+export function confirmReturn (query: SignInQuery): string | null {
+  const target = parseReturn(query)
+  return target?.startsWith('/authorize?') && returnClient(target) === query.client ? target : null
 }
 
 export function safeReturn (target: string | null, registeredClient: string | null): string {

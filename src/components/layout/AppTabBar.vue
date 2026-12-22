@@ -178,8 +178,8 @@ export default class AppTabBar extends Mixins(FrameMixin) {
     position: absolute;
     bottom: 100%;
     left: 10px;
-    /* A badge, not a button: a tap on it goes to whatever is under it. */
-    pointer-events: none;
+    /* A button into the Hotspot card since KAN-9222: it takes the tap, as the rail's count does. */
+    pointer-events: auto;
   }
 
   .app-tab-bar__tab {

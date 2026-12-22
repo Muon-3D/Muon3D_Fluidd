@@ -62,6 +62,26 @@ describe('saved printers on the https page (KAN-9445)', () => {
     expect(discoveryState.found).toHaveLength(1)
   })
 
+  it('every successful read refreshes the remembered last seen, and a failed read keeps the last good one (KAN-9644)', async () => {
+    instances.list = [NEWT]
+    const key = NEWT.endpointId
+    const now = vi.spyOn(Date, 'now')
+    vi.stubGlobal('fetch', vi.fn(async () => answer('standby')))
+    now.mockReturnValue(1_700_000_000_000)
+    await refreshKnownPrinters()
+    expect(discoveryState.lastContact[key]).toBe(1_700_000_000_000)
+    now.mockReturnValue(1_700_003_600_000)
+    await refreshKnownPrinters()
+    expect(discoveryState.found[0].health?.checkedAt).toBe(1_700_003_600_000)
+    expect(discoveryState.lastContact[key]).toBe(1_700_003_600_000)
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('no') }))
+    now.mockReturnValue(1_700_007_200_000)
+    await refreshKnownPrinters()
+    expect(discoveryState.found).toHaveLength(0)
+    expect(discoveryState.lastContact[key]).toBe(1_700_003_600_000)
+    now.mockRestore()
+  })
+
   it('keeps one read in flight per printer', async () => {
     instances.list = [NEWT]
     let release!: () => void

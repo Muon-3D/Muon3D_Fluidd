@@ -1,12 +1,12 @@
 // Generated from models docs/promise.md; run web/scripts/sync-profile-promise.mjs.
-export const PROFILE_PROMISE_VERSION = '2026-10-13'
+export const PROFILE_PROMISE_VERSION = '2026-12-10'
 export const PROFILE_PROMISE: readonly string[] = [
   'Muon3D stores the models you add to the Library so they appear on each phone where you sign in.',
   'We store each file, its name and its source. You can delete a model at any time.',
   'If you turn Library storage off, we delete its stored models after 30 days.',
   'Your printer does not need this service, and your models stay on your phone either way.',
-  'Your public profile is a separate choice. Your public name comes from the name you choose in Control.',
-  'One setting in Control makes your name and handle public or private.',
+  'Your public profile is a separate choice. Your public name comes from the name you choose on your Muon3D account.',
+  'One setting on your Muon3D account makes your name and handle public or private.',
   'When you choose a handle or edit a profile in Library, we store the handle, photo, text and links you supply.',
   'We remove photo metadata before storage. The public page and search indexing start off.',
   'If you turn the public page on, anyone can read those public fields.',

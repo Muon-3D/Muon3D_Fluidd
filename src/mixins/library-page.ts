@@ -2,9 +2,9 @@ import { Component, Vue } from 'vue-property-decorator'
 import { activeSlug } from '@/services/printer-pages'
 import { scopedPath } from '@/router/printerPagePaths'
 import { cloudState } from '@/services/muon-cloud/state'
-import { isManagedApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
-import { localSession } from '@/services/muon-cloud/local-session'
+import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import type { InstanceConfig } from '@/store/config/types'
+import { entryAt } from '@/store/config/entry-at'
 import { bridgeModel } from '@/services/slicer-bridge/selection'
 import { printerNameParts } from '@/util/printer-name'
 import { describeLibraryError, type ItemSetup, type LibraryItem } from '@/services/library/api'
@@ -146,9 +146,7 @@ export default class LibraryPageMixin extends Vue {
     if (!apiUrl || !this.$store.getters['socket/getConnectionState']) return null
     const id = isManagedApiUrl(apiUrl)
       ? cloudState.activePrinterId
-      : isWebTransportApiUrl(apiUrl)
-        ? localSession.instance?.endpointId ?? null
-        : ((this.$store.state.config.instances ?? []) as InstanceConfig[]).find(i => i.apiUrl === apiUrl)?.endpointId ?? null
+      : entryAt((this.$store.state.config.instances ?? []) as InstanceConfig[], apiUrl)?.endpointId ?? null
     const account = id ? cloudState.printers.find(p => p.id === id) : undefined
     const name = printerNameParts(account?.name ?? (this.$store.getters['config/getDisplayName'] as string) ?? '').name
     return { id, name, model: bridgeModel(account?.model) }

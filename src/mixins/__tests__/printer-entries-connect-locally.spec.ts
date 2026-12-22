@@ -101,7 +101,7 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
     discoveryState.cloud = [{ printerId: 'p1', name: 'Boxwood', model: 'M1', linked: true, localAddrs: ['192.168.1.20'] }]
     const c = component()
     await methods.connectLocal.call(c, entry(NAME))
-    expect(c.routeProblem?.line).toBe("Your network's router is blocking the printer's secure address (DNS rebinding protection).")
+    expect(c.routeProblem?.line).toBe("Your network's router may be blocking the printer's secure address (DNS rebinding protection).")
     expect(c.routeProblem?.detail).toMatch(/allow muonlan\.net in the router's DNS rebind exceptions/)
     // KAN-6283 (B): the printer's own page first; Bluetooth only where the browser has it.
     expect(c.routeProblem?.choices).toEqual([{ id: 'open-page', label: 'Open Boxwood on this network' }, { id: 'cloud', label: 'Over Muon3D' }])
@@ -160,12 +160,16 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
     expect(c.routeProblem?.choices[0]).toMatchObject({ id: 'open-page' })
   })
 
-  it('Auto, the name blocked and the address attempt succeeding: connected before Muon3D or Bluetooth are tried', async () => {
+  it('Auto, the name blocked: Muon3D carries it, and the plain address only when Muon3D does not (KAN-12442)', async () => {
     discoveryState.cloud = [{ printerId: 'p1', name: 'Boxwood', model: 'M1', linked: true, localAddrs: ['192.168.1.20'] }]
     direct.mockResolvedValue({ ok: true, host: '192.168.1.20' })
     const c = component()
+    c.connectCloud.mockResolvedValue(true)
     expect(await methods.connectLocal.call(c, entry(NAME), false, false)).toBe(true)
-    expect(c.connectCloud).not.toHaveBeenCalled()
+    expect(direct).not.toHaveBeenCalled()
+    c.connectCloud.mockResolvedValue(false)
+    expect(await methods.connectLocal.call(c, entry(NAME), false, false)).toBe(true)
+    expect(direct).toHaveBeenCalledOnce()
   })
 
   it('Auto, with the name blocked: says why, then goes on to Muon3D', async () => {

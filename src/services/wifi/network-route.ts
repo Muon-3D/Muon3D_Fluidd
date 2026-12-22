@@ -17,9 +17,10 @@ export const MANAGED_NETWORK_PREFIX = '/muon-link/network'
 
 type Method = 'GET' | 'POST' | 'DELETE'
 
-/** The Aux API route, its method, and whether muon-link takes `?ssid=` on it (the scan takes no query at all). */
+/** The Aux API route, its method, and whether muon-link takes `?ssid=` on it (the scan flag travels in Axios params). */
 const ROUTES: Array<{ method: Method, path: string, ssid?: true, link?: string }> = [
   { method: 'GET', path: '/wifi/scan' },
+  { method: 'GET', path: '/wifi/device/status' },
   { method: 'GET', path: '/wifi/saved' },
   { method: 'GET', path: '/wifi/current' },
   { method: 'POST', path: '/wifi/connect' },
@@ -74,7 +75,7 @@ export type ManagedNetworkProblem =
   | { kind: 'not-allowed', message: string }
 
 /** `what` is the thing being changed, as the sentence names it: "Wi-Fi" or "the hotspot". */
-const notAvailable = (what: string) => `This printer's software can't change ${what} over this connection yet. Update the printer, or use its own network.`
+const notAvailable = (what: string) => `This printer's software can't change ${what} over this connection yet. Use the printer's screen or open Control at the printer's own address.`
 const PATH_RULES = (what: string): Record<string, string> => ({
   path_disabled: `The printer's owner has turned off ${what} changes over this connection (Settings, Security).`,
   reauth_required: `The printer wants you to sign in again before it changes ${what} over this connection.`

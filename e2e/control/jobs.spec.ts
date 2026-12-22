@@ -145,10 +145,25 @@ test('the file that is printing cannot be renamed, moved or deleted', async ({ p
 })
 
 test('Upload opens the file picker with the printer files accepted', async ({ page, open }) => {
-  await open('/jobs')
-  const chooser = page.waitForEvent('filechooser')
-  await page.getByTestId('jobs-upload').click()
-  expect((await chooser).isMultiple()).toBe(true)
+  // Hold the lazy view back while the header renders, even on a warm server.
+  let release!: () => void
+  const ready = new Promise<void>(resolve => { release = resolve })
+  await page.route(/\/src\/views\/Jobs\.vue(?:\?.*)?$/, async route => {
+    await ready
+    await route.continue()
+  })
+  const upload = page.getByTestId('jobs-upload')
+  try {
+    await open('/jobs')
+    await expect(upload).toBeVisible()
+    await expect(upload).toBeDisabled()
+    await expect(page.getByTestId('jobs-upload-input')).toHaveCount(0)
+  } finally {
+    release()
+  }
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), upload.click()])
+  expect(chooser.isMultiple()).toBe(true)
+  expect(await chooser.element().getAttribute('accept')).toContain('.gcode')
 })
 
 /** The mock's gcodes folder, with the two files that printed before given a print time. */

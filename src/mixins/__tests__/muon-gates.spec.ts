@@ -8,8 +8,8 @@ import MuonGatesMixin from '../muon-gates'
 
 vi.mock('@/services/muon-access/api', () => ({ currentPrinterAccess: () => ({ capabilities: vi.fn().mockResolvedValue({}) }) }))
 vi.mock('@/services/dev-mode/state', () => ({ devModeState: { enabled: null }, refreshDevMode: vi.fn() }))
-const slug = vi.hoisted(() => ({ current: null as string | null }))
-vi.mock('@/services/printer-pages', () => ({ activeSlug: () => slug.current }))
+const selection = vi.hoisted(() => ({ current: null as string | null }))
+vi.mock('@/services/settings/printer', () => ({ selectedSettingsKey: () => selection.current }))
 
 function mountWith (components: string[], printerState = 'standby') {
   const Probe = Vue.extend({ mixins: [MuonGatesMixin as any], render: h => h('i') })
@@ -45,7 +45,7 @@ describe('MuonGatesMixin', () => {
   describe('mayDo with an answer that is not known yet', () => {
     const asked = (perms: Record<string, string>, manage: boolean | null, shared: boolean | null) => {
       resetGates()
-      slug.current = 'p1'
+      selection.current = 'p1'
       keep('perms', 'p1', perms)
       keep('manage', 'p1', manage)
       keep('shared', 'p1', shared)

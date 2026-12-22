@@ -6,6 +6,7 @@ import consola from 'consola'
 import store from '@/store'
 import { isBoundToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
 import { managedNetworkUrl } from '@/services/wifi/network-route'
+import { guardPlainRequest } from '@/services/printer-credentials'
 
 const auxAxios = axios.create()
 auxAxios.interceptors.response.use(resp => {
@@ -23,7 +24,7 @@ auxAxios.interceptors.response.use(resp => {
  */
 export class RemoteAuxRefused extends Error {
   constructor () {
-    super("Wi-Fi can only be changed on the printer's own network.")
+    super("This connection can't access those settings. Use the printer's screen or open Control at the printer's own address.")
     this.name = 'RemoteAuxRefused'
   }
 }
@@ -63,6 +64,8 @@ auxAxios.interceptors.request.use(async config => {
   if (authorization && !config.headers.has('Authorization')) {
     config.headers.set('Authorization', authorization)
   }
+  // Wi-Fi and hotspot keys are secrets too: never to a plain address from an https page (KAN-12442).
+  guardPlainRequest(config)
   return config
 })
 
