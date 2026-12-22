@@ -27,7 +27,7 @@ const HOST = { endpoints: [], blacklist: [], hosted: false, themePresets: [] } a
 /** What each origin answers everything with: a status, or the printer itself. */
 let network: Record<string, number | 'ferret' | 'ferret-refusing'> = {}
 const loaded: string[] = []
-let commit: ReturnType<typeof vi.spyOn>
+let commit: unknown
 
 beforeEach(() => {
   localStorage.clear()
