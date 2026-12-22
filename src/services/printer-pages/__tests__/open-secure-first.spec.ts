@@ -9,6 +9,7 @@ import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudState } from '@/services/muon-cloud/state'
 import { discoveryState } from '@/services/muon-cloud/discovery'
+import { localSession } from '@/services/muon-cloud/local-session'
 
 const inPlace = vi.hoisted(() => ({ connect: vi.fn() }))
 vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await orig<object>()), connectInPlace: inPlace.connect }))
@@ -29,6 +30,10 @@ const openers = {
   activateLocalPrinter: vi.fn(),
   activateCloudPrinter: vi.fn(),
   secure: { connectInPlace: inPlace.connect, permissionLine: real.permissionLine, openFailureLine: real.openFailureLine }
+}
+
+const account = (name = 'Newt ead9') => {
+  cloudState.printers = [{ id: NEWT, name, model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: true, online_since: null }] as never
 }
 
 const stale = (extra: Partial<InstanceConfig> = {}): InstanceConfig =>
@@ -58,10 +63,12 @@ afterEach(() => {
 })
 
 describe('openPrinterAt on the https page', () => {
-  it('shows a refusal on a saved printer link and clears it on retry', async () => {
+  it('shows a refusal of the Muon3D route on an account printer link and clears it on retry', async () => {
     beside(NAME)
+    account()
     const slug = slugForInstance(stale())
     inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    openers.activateCloudPrinter.mockRejectedValueOnce({ status: 403 })
     await expect(openPrinterAt(slug)).resolves.toBe(false)
     expect(printerPagesState.refused).toEqual({ slug, printerId: NEWT })
     await openPrinterAt(slug)
@@ -135,6 +142,112 @@ describe('openPrinterAt on the https page', () => {
   })
 })
 
+describe('a refusal on the printer\'s own network is not "no access" (KAN-12490)', () => {
+  // A saved printer whose address slug differs from the account's entry for it: the saved entry is the target.
+  const own = (extra: Partial<InstanceConfig> = {}) => stale({ active: false, mdnsHost: 'muon-newt-ead9.local', ...extra })
+  const saved = () => slugForInstance(own())
+  const held = () => { store.state.config.instances = [own()]; account('Brown') }
+  const cloudSlug = async () => (await import('../slug')).slugForCloudPrinter({ id: NEWT, name: 'Newt ead9' })
+  const bodies = ['origin_not_allowed', 'claim_rejected'].map(code => [code, Object.assign(new Error(code), { status: 403, body: { error: code } })] as const)
+
+  it('an anonymous 403 on a saved printer tries the account route and opens it, with no refusal', async () => {
+    beside(NAME)
+    held()
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    await expect(openPrinterAt(saved())).resolves.toBe(true)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+    expect(printerPagesState.refused).toBeNull()
+  })
+
+  it('an anonymous 403 on a saved printer the account does not hold says nothing about access', async () => {
+    beside(NAME)
+    store.state.config.instances = [own()]
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    await expect(openPrinterAt(saved())).resolves.toBe(false)
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+    expect(printerPagesState.refused).toBeNull()
+  })
+
+  it('a 403 of the saved printer\'s own address tries the account route too', async () => {
+    store.state.config.instances = [own({ apiUrl: 'https://printer.example', socketUrl: 'wss://printer.example/websocket' })]
+    account('Brown')
+    openers.activateLocalPrinter.mockRejectedValueOnce({ status: 403 })
+    await expect(openPrinterAt(saved())).resolves.toBe(true)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+    expect(printerPagesState.refused).toBeNull()
+  })
+
+  it('an account printer whose secure name refuses is opened through Muon3D, with no refusal', async () => {
+    beside(NAME)
+    store.state.config.instances = []
+    account()
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    await expect(openPrinterAt(await cloudSlug())).resolves.toBe(true)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+    expect(printerPagesState.refused).toBeNull()
+  })
+
+  it('a saved printer: the local 403 is passed over and the Muon3D 403 (it carried the session) shows "no access"', async () => {
+    beside(NAME)
+    held()
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    openers.activateCloudPrinter.mockRejectedValueOnce({ status: 403 })
+    await expect(openPrinterAt(saved())).resolves.toBe(false)
+    expect(printerPagesState.refused).toEqual({ slug: saved(), printerId: NEWT })
+  })
+
+  it('a 403 of the request that carried the session (Muon3D) does show "no access"', async () => {
+    beside(NAME)
+    store.state.config.instances = []
+    account()
+    const slug = await cloudSlug()
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    openers.activateCloudPrinter.mockRejectedValueOnce({ status: 403 })
+    await expect(openPrinterAt(slug)).resolves.toBe(false)
+    expect(printerPagesState.refused).toEqual({ slug, printerId: NEWT })
+  })
+
+  it.each(bodies)('a %s answer from the local route falls through to Muon3D and is not "no access"', async (_code, failure) => {
+    beside(NAME)
+    held()
+    inPlace.connect.mockRejectedValueOnce(failure)
+    await expect(openPrinterAt(saved())).resolves.toBe(true)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+    expect(printerPagesState.refused).toBeNull()
+  })
+
+  it.each(bodies)('a %s answer from Muon3D is never "no access"', async (_code, failure) => {
+    beside(NAME)
+    held()
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    openers.activateCloudPrinter.mockRejectedValueOnce(failure)
+    await openPrinterAt(saved()).catch(() => {})
+    expect(printerPagesState.refused).toBeNull()
+  })
+
+  it('the connecting-screen retry tries the account route after an anonymous 403, and only a Muon3D 403 is a refusal', async () => {
+    beside(NAME)
+    account()
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    await expect(retryOverSecureName(stale())).resolves.toBe(true)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+    expect(localSession.refused).toBeNull()
+
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    openers.activateCloudPrinter.mockRejectedValueOnce({ status: 403 })
+    await expect(retryOverSecureName(stale())).resolves.toBe('refused')
+    expect(localSession.refused).toEqual({ apiUrl: stale().apiUrl, printerId: NEWT })
+    localSession.refused = null
+  })
+
+  it('the connecting-screen retry with no account route and an anonymous 403 is no refusal', async () => {
+    beside(NAME)
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    await expect(retryOverSecureName(stale())).resolves.toBe(false)
+    expect(localSession.refused).toBeNull()
+  })
+})
+
 describe('the late-list retry is tied to the page that started it', () => {
   const slug = () => slugForInstance(stale())
   const late = async () => {
@@ -149,10 +262,13 @@ describe('the late-list retry is tied to the page that started it', () => {
   }
 
   it('shows a refusal from a secure name discovered after the page opened', async () => {
+    const page = slug()
     await late()
+    account()
     inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    openers.activateCloudPrinter.mockRejectedValueOnce({ status: 403 })
     await land()
-    expect(printerPagesState.refused).toEqual({ slug: slug(), printerId: NEWT })
+    expect(printerPagesState.refused).toEqual({ slug: page, printerId: NEWT })
   })
 
   it('opens once when the page is still on the printer', async () => {
