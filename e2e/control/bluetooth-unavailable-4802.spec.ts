@@ -34,7 +34,8 @@ test('an insecure page says it needs a secure page and links control.muon3d.com 
   const link = line.getByTestId('bluetooth-secure-link')
   await expect(link).toHaveAttribute('href', 'https://control.muon3d.com/')
   await expect(link).toHaveAttribute('target', '_self')
-  await page.getByTestId('add-printer').click()
+  await page.getByTestId('find-printer-link').click()
+  await page.getByTestId('find-setup').click()
   await expect(page.getByTestId('add-printer-sheet').getByTestId('bluetooth-unavailable')).toContainText('Bluetooth needs a secure page')
 })
 

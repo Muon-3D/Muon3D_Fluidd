@@ -106,10 +106,6 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import BluetoothWhyText from './BluetoothWhyText.vue'
 import type { BluetoothWhy } from '@/services/muon-ble/unavailable'
 
-/**
- * Add printer (v3): one sheet with the ways in, so the page itself has one
- * primary button. Bluetooth, this network, or an address.
- */
 @Component({ components: { BluetoothWhyText } })
 export default class AddPrinterSheet extends Vue {
   @Prop({ type: Boolean })

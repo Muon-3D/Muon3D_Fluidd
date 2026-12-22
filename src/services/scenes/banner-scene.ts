@@ -5,6 +5,8 @@
  * (KAN-9889: hanging contours is the default banner): left to the registry default, a future re-pin of the
  * banner family would silently change every page's banner.
  */
+import { useBannerTraces, type ContoursModule } from './banner-traces'
+
 export const scenesPath = '/vendor/muon3d-scenes/'
 
 type SceneModule = { defineMuonScene: (options: { base: URL }) => void }
@@ -18,8 +20,14 @@ export async function registerScenesOnce (): Promise<void> {
   if (customElements.get('muon-scene')) return
   const base = new URL(scenesPath, window.location.origin)
   const entry = new URL('element.js', base).href
-  const { defineMuonScene } = await import(/* @vite-ignore */ entry) as SceneModule
-  if (!customElements.get('muon-scene')) defineMuonScene({ base })
+  const contours = new URL('scene-contours.js', base).href
+  const [{ defineMuonScene }, scene] = await Promise.all([
+    import(/* @vite-ignore */ entry) as Promise<SceneModule>,
+    import(/* @vite-ignore */ contours) as Promise<ContoursModule>
+  ])
+  if (customElements.get('muon-scene')) return
+  useBannerTraces(scene)
+  defineMuonScene({ base })
 }
 
 /** Puts the banner scene into `host` (once) under the given class. */

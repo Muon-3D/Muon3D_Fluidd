@@ -108,7 +108,7 @@ test.describe('printer grid (I-864 / KAN-9179)', () => {
     await expect(ghost).toContainText('Printers on other networks appear when you sign in')
   })
 
-  test('empty state shows the lattice art panel, Add your first printer and Find printers on this network', async ({ page }) => {
+  test('empty state shows the lattice art panel, Add your first printer and the find link', async ({ page }) => {
     await withNoPrinters(page)
     await openPrinters(page)
 
@@ -116,7 +116,7 @@ test.describe('printer grid (I-864 / KAN-9179)', () => {
     await expect(welcome).toBeVisible()
     await expect(welcome.getByTestId('welcome-lattice')).toBeVisible()
     await expect(welcome.getByTestId('add-first-printer')).toContainText('Add your first printer')
-    await expect(welcome.getByTestId('scan-printers')).toContainText('Find printers on this network')
+    await expect(welcome.getByTestId('find-printer-link')).toBeVisible()
   })
 
   test.describe('signed in with benches', () => {

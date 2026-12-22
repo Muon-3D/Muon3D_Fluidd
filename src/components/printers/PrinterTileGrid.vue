@@ -354,7 +354,7 @@
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory'
-import { needsYou, type PrintersPage, type PrinterTile, type TileGroup } from '@/services/printers-page/model'
+import type { PrintersPage, PrinterTile, TileGroup } from '@/services/printers-page/model'
 import { matchesStatusFilter, type GridFilter } from '@/services/printers-page/grid'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
 import PrintersSection from './PrintersSection.vue'
@@ -396,9 +396,6 @@ export default class PrinterTileGrid extends Vue {
 
   @Prop({ type: String, default: 'card' })
   readonly variant!: 'card' | 'row'
-
-  @Prop({ type: String, default: '' })
-  readonly query!: string
 
   @Prop({ type: String, default: 'all' })
   readonly filter!: GridFilter
@@ -515,16 +512,11 @@ export default class PrinterTileGrid extends Vue {
     return null
   }
 
-  /** What a search and status filter look at: status strip, then name, state, detail and group. */
   matches (tile: PrinterTile): boolean {
-    if (!matchesStatusFilter(tile, this.filter, this.finishingKeys ?? undefined)) return false
-    const q = this.query.trim().toLowerCase()
-    if (!q) return true
-    const words = [tile.name, tile.label, tile.state, tile.detail, tile.groupName ?? '', tile.entry.host ?? '', needsYou(tile.state) ? 'needs you' : '']
-    return words.join(' ').toLowerCase().includes(q)
+    return matchesStatusFilter(tile, this.filter, this.finishingKeys ?? undefined)
   }
 
-  /** Each group's printers matching the search, worked out once per change rather than on every render. */
+  /** Each group's printers matching the status filter, worked out once per change rather than on every render. */
   get groupTiles (): Record<string, PrinterTile[]> {
     const tiles: Record<string, PrinterTile[]> = {}
     for (const g of this.page.groups) tiles[g.id] = g.tiles.filter(t => this.matches(t))
@@ -535,14 +527,14 @@ export default class PrinterTileGrid extends Vue {
     return this.page.groups.filter(g => {
       if (this.groupTiles[g.id].length) return true
       if (this.isPick) return false
-      if (this.query || this.filter !== 'all') return false
+      if (this.filter !== 'all') return false
       // Yours stay (to rename, remove or drop into); "Not in a group" only while dragging.
       return g.editable || (g.id === 'ungrouped' && !!this.dragging)
     })
   }
 
   get canShowGhost (): boolean {
-    return this.showGhost && !this.isPick && this.variant === 'card' && !this.query && this.filter === 'all'
+    return this.showGhost && !this.isPick && this.variant === 'card' && this.filter === 'all'
   }
 
   get showGhostInGroup (): boolean {

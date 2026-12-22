@@ -122,10 +122,8 @@ test('the page is All printers: a title, one muted line, and Boxwood printing no
   await expect(now).toContainText('Boxwood')
 })
 
-test('the header has one primary, Add printer, and no filter row', async ({ page }) => {
+test('the header has no legacy filter row', async ({ page }) => {
   await openPrinters(page)
-  await expect(page.getByTestId('add-printer')).toBeVisible()
-  await expect(page.getByTestId('add-printer')).toHaveText(/Add printer/)
   await expect(page.getByRole('button', { name: 'Needs you' })).toHaveCount(0)
   await expect(page.getByRole('group', { name: 'Show' })).toHaveCount(0)
 })
@@ -138,9 +136,10 @@ test('the printing card has its state and Open on it, and Open goes to the print
   await expect(page).toHaveURL(/\/boxwood-367a/)
 })
 
-test('Add printer opens one sheet with the ways in: this network and an address', async ({ page }) => {
+test('Start setup opens one sheet with the ways in: this network and an address', async ({ page }) => {
   await openPrinters(page)
-  await page.getByTestId('add-printer').click()
+  await page.getByTestId('find-printer-link').click()
+  await page.getByTestId('find-setup').click()
   const sheet = page.getByTestId('add-printer-sheet')
   await expect(sheet).toBeVisible()
   await expect(sheet).toContainText('On this network')
@@ -156,7 +155,8 @@ test('the sheet searches the network again: the console is asked again, and it s
   const found = await withFoundPrinter(page)
   await openPrinters(page)
   await expect(page.getByTestId('found')).toBeVisible()
-  await page.getByTestId('add-printer').click()
+  await page.getByTestId('find-printer-link').click()
+  await page.getByTestId('find-setup').click()
   const sheet = page.getByTestId('add-printer-sheet')
   await expect(sheet).toContainText('1 found')
   // The console furnished the first result. Stop any startup probes to local addresses before asking again.
@@ -406,7 +406,8 @@ test('Look nearby in the Add sheet starts the Bluetooth chooser', async ({ page 
     })
   })
   await openPrinters(page)
-  await page.getByTestId('add-printer').click()
+  await page.getByTestId('find-printer-link').click()
+  await page.getByTestId('find-setup').click()
   await page.getByTestId('add-printer-sheet').getByTestId('look-nearby').click()
   await expect.poll(() => page.evaluate(() => (window as any).__bluetoothAsks.length)).toBe(1)
   // The sheet gets out of the way of the chooser.
@@ -426,32 +427,6 @@ test.describe('signed in', () => {
     await expect(offline).toContainText('switched on')
     const heads = await page.locator('.printers h2').allTextContents()
     expect(heads.at(-1)?.trim()).toBe('Offline')
-  })
-
-  test('search narrows every section, says so when nothing matches, and clears', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'The phone has no search field (the mockup drops it)')
-    await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)])
-    await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    const find = page.getByRole('searchbox', { name: 'Search printers' })
-    await find.fill('pine')
-    await expect(page.getByTestId('offline')).toBeVisible()
-    await expect(page.getByTestId('printing-now')).toHaveCount(0)
-    await find.fill('zzzz')
-    await expect(page.getByTestId('printers-none')).toContainText('No printer matches')
-    await page.getByRole('button', { name: 'Clear search' }).click()
-    await expect(page.getByTestId('printing-now')).toBeVisible()
-    await expect(page.getByTestId('offline')).toBeVisible()
-  })
-
-  test('search also finds a printer by its state', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'The phone has no search field (the mockup drops it)')
-    await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false)])
-    await openPrinters(page)
-    await page.getByTestId('view-list').click()
-    await page.getByRole('searchbox', { name: 'Search printers' }).fill('printing')
-    await expect(page.getByTestId('printing-now')).toBeVisible()
-    await expect(page.getByTestId('offline')).toHaveCount(0)
   })
 
   test('your groups are sections: the name, a count and the printers in it', async ({ page }) => {
