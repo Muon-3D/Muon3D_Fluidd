@@ -20,6 +20,12 @@ import { MOCK_PORT, VITE_PORT } from '../ports'
 
 test.use({ serviceWorkers: 'block', signedIn: true })
 
+// The hosted proxy can still be fulfilling asset requests when the last assertion
+// finishes. Drain those handlers before Playwright disposes their fetch responses.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: 'wait' })
+})
+
 const HOSTED = 'https://control.e2e.test'
 const SECURE = 'abcdefghijklmnopqrst.muonlan.net'
 const SLOE = { id: '8f21abcd'.repeat(8), name: 'Sloe b26d' }

@@ -137,6 +137,8 @@ test('2.12b two of three ticked keeps Start off', async ({ page, open, isMobile 
   await dlg.getByTestId('preprint-plate').click()
   await dlg.getByTestId('preprint-clean').click()
 
+  await expect(dlg.getByTestId('preprint-count')).toHaveAttribute('aria-live', 'polite')
+  await expect(dlg.getByTestId('confirm-ok')).toHaveAccessibleDescription('Start print turns on when all three are ticked.')
   await expect(dlg.getByTestId('preprint-count')).toHaveText('2 of 3 checked')
   await expect(dlg.getByTestId('preprint-all')).toHaveAttribute('aria-checked', 'mixed')
   await expect(dlg.getByTestId('confirm-ok')).toBeDisabled()
@@ -161,6 +163,7 @@ test('2.12c all three ticked turns Start on', async ({ page, open, isMobile }) =
 
   const ok = dlg.getByTestId('confirm-ok')
   await expect(ok).toBeEnabled()
+  await expect(ok).not.toHaveAttribute('aria-describedby')
   await ok.click()
   await expect.poll(() => printer.called('printer.print.start')).toEqual([{ filename: FILE }])
 })

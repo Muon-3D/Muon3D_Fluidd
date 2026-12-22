@@ -3,17 +3,14 @@ import { mount, shallowMount } from '@vue/test-utils'
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import type { PrinterTile, TileState } from '../model'
 import {
+  answeredLabel,
   buildStatusStrip,
   cardStatePill,
   unreachablePill,
   finishClockData,
-  formatLastSeen,
-  groupPrintersIntoBenches,
-  heatFraction,
+  formatLastSeenAge,
   matchesStatusFilter,
-  NOZZLE_HEAT_MAX,
   parseViewQuery,
-  PLATE_HEAT_MAX,
   stripCandidateTiles,
   viewToQuery
 } from '../grid'
@@ -32,7 +29,7 @@ function makeEntry (key: string, over: Partial<DirectoryEntry> = {}): DirectoryE
     host: '10.0.0.5',
     active: null,
     linkedTo: 'mine',
-    cloud: { id: key, name: key, model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: true, online_since: null },
+    cloud: { id: key, name: key, model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: true, online_since: null, role: 'operator' },
     saved: [],
     ...over
   }
@@ -154,45 +151,6 @@ describe('status strip counts and filtering (V3-SPEC §1.6)', () => {
   })
 })
 
-describe('bench grouping (V3-SPEC §1.6)', () => {
-  it('groups printers into location benches preserving order when locations are known', () => {
-    const list = [
-      makeTile('a', 'A', 'printing', { location: 'Workshop' }),
-      makeTile('b', 'B', 'ready', { location: 'Classroom' }),
-      makeTile('c', 'C', 'ready', { location: 'Workshop' })
-    ]
-    const benches = groupPrintersIntoBenches(list)
-    expect(benches.map(b => [b.name, b.tiles.map(t => t.key)])).toEqual([
-      ['Workshop', ['a', 'c']],
-      ['Classroom', ['b']]
-    ])
-  })
-
-  it('falls back to groupName when location is absent, and places unlocated printers into Other', () => {
-    const list = [
-      makeTile('a', 'A', 'ready', { groupName: 'Workshop' }),
-      makeTile('b', 'B', 'ready', { groupName: null })
-    ]
-    const benches = groupPrintersIntoBenches(list)
-    expect(benches.map(b => [b.name, b.tiles.map(t => t.key)])).toEqual([
-      ['Workshop', ['a']],
-      ['Other', ['b']]
-    ])
-  })
-
-  it('collapses into one group when no location or group is known', () => {
-    const list = [makeTile('a', 'A', 'ready'), makeTile('b', 'B', 'printing')]
-    const benches = groupPrintersIntoBenches(list, 'Your printers')
-    expect(benches).toHaveLength(1)
-    expect(benches[0].name).toBe('Your printers')
-    expect(benches[0].tiles.map(t => t.key)).toEqual(['a', 'b'])
-  })
-
-  it('returns an empty list when given no printers', () => {
-    expect(groupPrintersIntoBenches([])).toEqual([])
-  })
-})
-
 describe('an unreachable printer (KAN-9445, KAN-9448)', () => {
   const tile = makeTile('nt', 'Newt', 'unreachable')
   it('reads Not reachable with no real last-seen time, and never "just now"', () => {
@@ -209,8 +167,8 @@ describe('card helpers and view query parsing', () => {
   it('formats offline pill with relative last seen and degrades gracefully when unknown', () => {
     const now = 1_700_000_000_000
     const twoHoursAgo = Math.floor(now / 1000) - 2 * 3600
-    expect(formatLastSeen(twoHoursAgo, now)).toBe('last seen 2 h ago')
-    expect(formatLastSeen(0, now)).toBeNull()
+    expect(formatLastSeenAge(twoHoursAgo, now)).toBe('2 h ago')
+    expect(formatLastSeenAge(0, now)).toBeNull()
 
     const offlineKnown = makeTile('off1', 'Classroom M1', 'offline', {
       entry: makeEntry('off1', {
@@ -219,6 +177,10 @@ describe('card helpers and view query parsing', () => {
     })
     expect(cardStatePill(offlineKnown, now)).toEqual({ label: 'Offline · last seen 2 h ago', tone: 'off' })
 
+    offlineKnown.lastContactAt = now - 600_000
+    expect(cardStatePill(offlineKnown, now).label).toBe('Offline · last seen 10 min ago')
+    offlineKnown.lastContactAt = now - 10_800_000
+    expect(cardStatePill(offlineKnown, now).label).toBe('Offline · last seen 2 h ago')
     const offlineUnknown = makeTile('off2', 'Basement M1', 'offline')
     expect(cardStatePill(offlineUnknown, now)).toEqual({ label: 'Offline', tone: 'off' })
     expect(cardStatePill(makeTile('id', 'Bench M1', 'ready'))).toEqual({ label: 'Idle', tone: 'ok' })
@@ -227,13 +189,7 @@ describe('card helpers and view query parsing', () => {
     expect(cardStatePill(makeTile('er', 'Workshop M1', 'error'))).toEqual({ label: 'Needs attention', tone: 'err' })
   })
 
-  it('computes heat stripe fractions and finish clock data', () => {
-    expect(heatFraction(null, NOZZLE_HEAT_MAX)).toBe(0)
-    expect(heatFraction(0, PLATE_HEAT_MAX)).toBe(0)
-    expect(heatFraction(210, NOZZLE_HEAT_MAX)).toBeCloseTo(0.7, 2)
-    expect(heatFraction(60, PLATE_HEAT_MAX)).toBeCloseTo(0.5, 2)
-    expect(heatFraction(400, NOZZLE_HEAT_MAX)).toBe(1)
-
+  it('computes finish clock data', () => {
     expect(finishClockData(null)).toBeNull()
     expect(finishClockData({ file: 'a.gcode', progress: 64, secondsLeft: 14 * 60, layer: null, layers: null, nozzle: 215, bed: 60 })).toEqual({
       label: '14m',
@@ -242,15 +198,14 @@ describe('card helpers and view query parsing', () => {
     })
   })
 
-  it('parses and serialises ?view=grid|list|bench', () => {
+  it('parses and serialises ?view=grid|list, and reads the removed bench view as the grid', () => {
     expect(parseViewQuery('grid')).toBe('cards')
     expect(parseViewQuery('list')).toBe('list')
-    expect(parseViewQuery('bench')).toBe('bench')
+    expect(parseViewQuery('bench')).toBe('cards')
     expect(parseViewQuery('unknown')).toBeNull()
     expect(parseViewQuery(undefined)).toBeNull()
     expect(viewToQuery('cards')).toBe('grid')
     expect(viewToQuery('list')).toBe('list')
-    expect(viewToQuery('bench')).toBe('bench')
   })
 })
 
@@ -277,7 +232,7 @@ describe('PrintersStatusStrip component', () => {
 })
 
 describe('PrinterTileCard §1.6 card elements', () => {
-  it('renders hanging progress, finish clock, heat stripes and hover quick actions while printing', async () => {
+  it('renders the finish clock and hover quick actions, with no hanging progress or heat stripes, while printing', async () => {
     const tile = makeTile('p1', 'Workshop M1', 'printing', {
       job: { file: 'Cable_clips.gcode', progress: 64, secondsLeft: 14 * 60, layer: 100, layers: 160, nozzle: 215, bed: 60 },
       temps: { nozzle: 215, bed: 60 }
@@ -286,12 +241,11 @@ describe('PrinterTileCard §1.6 card elements', () => {
       propsData: { tile, variant: 'card' },
       stubs: { 'v-progress-circular': true, 'frame-icon': true, 'v-menu': true, 'v-list': true, 'v-list-item': true }
     })
-    expect(w.find('[data-tid="hanging-progress"]').text()).toContain('64%')
+    expect(w.find('[data-tid="hanging-progress"]').exists()).toBe(false)
+    expect(w.find('[data-tid="heat-stripes"]').exists()).toBe(false)
     expect(w.find('[data-tid="finish-clock"]').text()).toContain('14m')
     expect(w.find('[data-tid="card-state-pill"]').text()).toBe('Printing')
     expect(w.find('[data-tid="card-detail"]').text()).toContain('Cable_clips.gcode')
-    expect(w.find('[data-tid="heat-readout"]').text()).toContain('Nozzle 215°C')
-    expect(w.find('[data-tid="heat-readout"]').text()).toContain('Plate 60°C')
 
     await w.find('[data-tid="card-action-open"]').trigger('click')
     expect(w.emitted('open')).toHaveLength(1)
@@ -312,4 +266,11 @@ describe('PrintersWelcome §1.6 empty state', () => {
     await w.find('[data-tid="add-first-printer"]').trigger('click')
     expect(w.emitted('address')).toHaveLength(1)
   })
+})
+
+it('reports same-tick discoveries without a misleading zero or stale timing', () => {
+  expect(answeredLabel(0)).toBe('answered in under 0.1 s')
+  expect(answeredLabel(410)).toBe('answered in 0.4 s')
+  expect(answeredLabel(60_000)).toBe('')
+  expect(answeredLabel()).toBe('')
 })

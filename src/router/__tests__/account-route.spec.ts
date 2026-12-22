@@ -5,7 +5,7 @@ import { pathForLegacyHash } from '../legacyHash'
 import { forgetSignedOut, noteSignedOut } from '@/services/account/signed-out-note'
 import { routeAfterInit } from '../afterInit'
 import { scopedPath } from '../printerPagePaths'
-import { ACCOUNT_KEY, ALL_PRINTERS_KEY, LIBRARY_KEY, PAGE_KEYS, SECTIONS } from '../printerSections'
+import { ACCOUNT_KEY, ALL_PRINTERS_KEY, PAGE_KEYS, SECTIONS } from '../printerSections'
 
 describe('the account\'s pages (KAN-532)', () => {
   it.each([
@@ -20,10 +20,8 @@ describe('the account\'s pages (KAN-532)', () => {
     expect(route.params.section).toBe(section)
     expect(route.matched[0].meta.printerIndependent).toBe(true)
     expect(route.matched[0].meta.frame).toBeUndefined()
-    // Lazy: an import, so the first load doesn't carry the account's pages.
-    const component = route.matched[0].components.default as { cid?: number }
-    expect(typeof component).toBe('function')
-    expect(component.cid).toBeUndefined()
+    expect(route.matched[0].components.default).toBeUndefined()
+    expect(route.matched[0].beforeEnter).toBeTypeOf('function')
   })
 
   it('links to the account are top-level whichever printer is open, and a printer switch leaves it there', () => {
@@ -35,7 +33,7 @@ describe('the account\'s pages (KAN-532)', () => {
   })
 
   it('has its own G key, A, which no section or page uses', () => {
-    const taken = [ALL_PRINTERS_KEY, LIBRARY_KEY, ...SECTIONS.map(s => s.key), ...PAGE_KEYS.map(k => k.key)]
+    const taken = [ALL_PRINTERS_KEY, ...SECTIONS.map(s => s.key), ...PAGE_KEYS.map(k => k.key)]
     expect(taken).not.toContain(ACCOUNT_KEY)
     expect(ACCOUNT_KEY).toBe('a')
   })
@@ -70,4 +68,10 @@ describe('signing out and the emailed links (KAN-532)', () => {
     expect(next).toHaveBeenLastCalledWith({ path: '/signed-out', replace: true })
     forgetSignedOut()
   })
+})
+
+it.each(['appearance', 'library', 'community', 'plan'])('keeps %s settings outside the printer frame', section => {
+  const path = `/settings/${section}`
+  expect(scopedPath(path, 'walnut-8987')).toBe(path)
+  expect(router.resolve(path).route.meta?.printerIndependent).toBe(true)
 })

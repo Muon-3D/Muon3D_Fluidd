@@ -14,7 +14,11 @@ import { applyUiStyle } from '@/util/ui-style'
 import { applyGlassIcons } from '@/util/glass-icons'
 import { mergePersonal, pickPersonal, systemPrefersDark, themeModeOf } from '@/services/settings/general'
 import { set } from 'lodash-es'
-import { isDarkFor, readAppearance, resolveAppearance, writeAppearance, type Appearance } from '@/services/settings/appearance'
+import { accountAppearance } from '@/services/settings/account-appearance'
+import { isDarkFor, resolveAppearance, writeAppearance, type Appearance } from '@/services/settings/appearance'
+
+/** How long start-up waits for the printer's own discovery file. It is a small static file: a slow answer is no answer. */
+export const LAN_PRINTERS_TIMEOUT_MS = 5000
 
 const parseLanInstances = (value: unknown): InstanceConfig[] => {
   if (typeof value !== 'object' || value == null || !('version' in value) || !('printers' in value)) return []
@@ -76,15 +80,22 @@ export const actions: ActionTree<ConfigState, RootState> = {
     // site, or any other host) has none, so it is never asked for there (it only logged a 404 in the console).
     // Control served by the printer, over http or on its own secure name, is unchanged.
     if (location.protocol === 'https:' && !isPrinterSecureOrigin()) return
+    // This runs inside the start-up (store `init` awaits it), so a file that never answers must not hold the page on
+    // its splash: the read gives up after LAN_PRINTERS_TIMEOUT_MS and the page starts with no discovered printers (KAN-10103).
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), LAN_PRINTERS_TIMEOUT_MS)
     try {
       const response = await fetch(`${import.meta.env.BASE_URL}muon/lan-printers.json`, {
-        cache: 'no-store'
+        cache: 'no-store',
+        signal: controller.signal
       })
       if (!response.ok) return
       const instances = parseLanInstances(await response.json())
       commit('setLanInstances', instances)
     } catch (error) {
       consola.debug('Local printer discovery is unavailable', error)
+    } finally {
+      clearTimeout(timer)
     }
   },
 
@@ -202,7 +213,7 @@ export const actions: ActionTree<ConfigState, RootState> = {
   },
 
   /** Records a saved printer's new address or its EndpointId. */
-  async relocateInstance ({ commit }, payload: { apiUrl: string, changes: Partial<InstanceConfig> }) {
+  async relocateInstance ({ commit }, payload: { apiUrl: string, changes: Partial<InstanceConfig>, sameAs?: string }) {
     commit('setRelocateInstance', payload)
   },
 
@@ -224,8 +235,8 @@ export const actions: ActionTree<ConfigState, RootState> = {
         ...instance,
         name: state.uiSettings.general.instanceName
       }
-      // update the instance item...
-      commit('setUpdateInstanceName', instance)
+      // update the instance item (KAN-9809: the one holding this printer's id, not another printer saved at the same address)...
+      commit('setUpdateInstanceName', { ...instance, sameAs: instance.endpointId ?? '' })
     }
   },
 
@@ -297,13 +308,9 @@ export const actions: ActionTree<ConfigState, RootState> = {
     dispatch('applyAppearance')
   },
 
-  /**
-   * The person's Light/Dark/Auto and accent, which are this browser's rather
-   * than a printer's (KAN-6106): theirs over whatever the printer saved, and a
-   * theme a printer saved before is kept as theirs the first time.
-   */
+  /** Signed-in preferences take precedence. Guests retain the browser's legacy printer migration. */
   applyAppearance ({ state, commit, dispatch }) {
-    const stored = readAppearance()
+    const stored = accountAppearance.read()
     // Before the printer's settings arrive, with nothing chosen in this browser, the shell keeps the theme it
     // started in (KAN-2296): resolving now would put the default (dark) back and read the start theme as the printer's.
     if (!stored && !state.uiSettingsLoaded) return
@@ -315,9 +322,9 @@ export const actions: ActionTree<ConfigState, RootState> = {
     dispatch('onThemeChange', state.uiSettings.theme)
   },
 
-  /** Saves a choice of accent or Light/Dark/Auto in this browser, and shows it. */
+  /** Apply immediately while the account update is in flight. */
   setAppearance ({ dispatch }, payload: Partial<Appearance>) {
-    writeAppearance({ ...(readAppearance() ?? {}), ...payload })
+    accountAppearance.save(payload)
     dispatch('applyAppearance')
   },
 
@@ -341,20 +348,5 @@ export const actions: ActionTree<ConfigState, RootState> = {
     if (themeModeOf(state.uiSettings.theme) !== 'auto' || state.uiSettings.theme.isDark === dark) return
     commit('setSaveByPath', { path: 'uiSettings.theme.isDark', value: dark })
     dispatch('onThemeChange', state.uiSettings.theme)
-  },
-
-  async updateTheme ({ state, dispatch }, payload: Partial<ThemeConfig>) {
-    const updatedTheme: ThemeConfig = {
-      ...state.uiSettings.theme,
-      ...payload
-    }
-
-    dispatch('onThemeChange', updatedTheme)
-
-    dispatch('saveByPath', {
-      path: 'uiSettings.theme',
-      value: updatedTheme,
-      server: true
-    })
   }
 }

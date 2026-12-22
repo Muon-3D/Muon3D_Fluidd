@@ -32,6 +32,17 @@ describe('accounts apiFetch', () => {
     vi.restoreAllMocks()
   })
 
+  it('keeps ZIP bytes intact and rejects a successful HTML fallback', async () => {
+    const bytes = new Uint8Array([80, 75, 3, 4, 255, 0])
+    fetchMock.mockResolvedValueOnce(new Response(bytes, { headers: { 'Content-Type': 'application/zip' } }))
+    const options = { method: 'POST', responseType: 'zip' } as const
+    const file = await apiFetch<Blob>('/v1/me/exports/id/download', options)
+    const contents = await file.arrayBuffer()
+    expect(new Uint8Array(contents)).toEqual(bytes)
+    fetchMock.mockResolvedValueOnce(new Response('<html/>', { headers: { 'Content-Type': 'text/html' } }))
+    await expect(apiFetch('/v1/me/exports/id/download', options)).rejects.toThrow('Expected a ZIP export')
+  })
+
   it('problem+json becomes ApiProblem with ext and retryAfterS', async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({

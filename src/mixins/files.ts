@@ -6,6 +6,7 @@ import { httpClientActions } from '@/api/httpClientActions'
 import type { FileWithPath } from '@/types'
 import consola from 'consola'
 import { EventBus } from '@/eventBus'
+import { plainAddress } from '@/services/printer-credentials'
 import { printerIdentity } from '@/services/printer-identity'
 
 /**
@@ -216,7 +217,8 @@ export default class FilesMixin extends Vue {
   async createFileUrlWithToken (filename: string, path: string, date?: number) {
     const url = this.createFileUrl(filename, path, date)
 
-    return this.isTrustedUser
+    // Never a one-time token in a plain address (KAN-12442): an Open printer needs none, and any other refuses the file.
+    return this.isTrustedUser || plainAddress(url)
       ? url
       : `${url}&token=${(await httpClientActions.accessOneshotTokenGet()).data.result}`
   }

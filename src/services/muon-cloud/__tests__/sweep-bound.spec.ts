@@ -71,6 +71,25 @@ afterEach(async () => {
 })
 
 describe('the LAN sweep is bounded (KAN-2724)', () => {
+  it('times only fresh replies on rescan, including a delayed cached printer and a silent one', async () => {
+    const hosts = ['192.168.137.18', '192.168.137.19']
+    let rescan = false
+    vi.stubGlobal('fetch', async (url: string) => {
+      const host = new URL(url).host
+      if (!hosts.includes(host) || (rescan && host === hosts[1])) throw new Error('silent')
+      if (rescan && url.includes('/identity')) await new Promise(resolve => setTimeout(resolve, 350))
+      return Response.json({ name: host, endpoint_id: host })
+    })
+    await settle(discoverPrinters(true, { nearby: false }))
+    expect(discoveryState.found.map(p => p.answerMs)).toEqual([0, 0])
+    rescan = true
+    const second = discoverPrinters(true, { nearby: false })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(discoveryState.found.map(p => p.answerMs)).toEqual([undefined, undefined])
+    await settle(second)
+    expect(discoveryState.found.map(p => p.answerMs)).toEqual([350, undefined])
+  })
+
   it('never has more than 16 probes in flight, over a whole range of silent addresses', async () => {
     await settle(discoverPrinters(true, { nearby: false }))
     expect(calls.filter(isRange).length).toBeGreaterThan(400)
@@ -83,14 +102,14 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
     const range = calls.filter(isRange)
     expect(range.length).toBeGreaterThan(0)
     for (const c of range) expect(c.abortedAt! - c.startedAt).toBe(1500)
-    const saved = calls.find(c => c.url.startsWith('http://sloe.local/server/muon/identity'))!
+    const saved = calls.find(c => c.url.startsWith('http://sloe.local:7125/server/muon/identity'))!
     expect(saved.abortedAt! - saved.startedAt).toBe(3000)
   })
 
   it('probes every saved printer before the first address of the range', async () => {
     await settle(discoverPrinters(true, { nearby: false }))
     const firstRange = calls.findIndex(isRange)
-    const saved = ['http://sloe.local/server/muon/identity', 'http://192.168.1.5/server/muon/identity']
+    const saved = ['http://sloe.local:7125/server/muon/identity', 'http://192.168.1.5/server/muon/identity']
     for (const url of saved) {
       const i = calls.findIndex(c => c.url.startsWith(url))
       expect(i).toBeGreaterThanOrEqual(0)
@@ -122,6 +141,16 @@ describe('the LAN sweep is bounded (KAN-2724)', () => {
     expect(inFlight).toBe(0)
     expect(discoveryState.scanning).toBe(false)
     expect(discoveryState.finishedAt).toBe(0)
+  })
+
+  it('cancels link and health reads when a connection supersedes discovery', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ name: 'Sloe' })))
+    const sweep = discoverPrinters(true, { nearby: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(calls.filter(c => c.url.startsWith('http://sloe.local:7125/'))).toHaveLength(2)
+    for (const fn of store.listeners) fn({ type: 'socket/setSocketConnecting', payload: true })
+    expect(inFlight).toBe(0)
+    await sweep
   })
 
   it('leaving the page aborts the sweep', async () => {

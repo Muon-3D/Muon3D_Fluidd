@@ -38,6 +38,8 @@ export interface PrinterStatus {
   fileSize?: number;
   /** What the printer says is loaded (save_variables), when anyone has said. */
   material?: LoadedRecord;
+  /** Last successful read, retained when a later poll fails. */
+  lastContactAt?: number;
   updatedAt: number;
 }
 

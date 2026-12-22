@@ -613,7 +613,7 @@ const SETUP = {
   title: 'Set up your public profile first',
   text: 'Prints in Discover show who shared them. Choose your public name and handle, then come back to share.',
   action: 'Set up your profile',
-  to: '/account/profile'
+  to: '/settings/community'
 }
 
 const EMAIL = {

@@ -11,6 +11,7 @@ import type { Page } from '@playwright/test'
 import { test, expect, ready, PRINTER } from '../fixtures'
 import { MOCK_PORT, VITE_PORT } from '../ports'
 import { usePrinter, PRESETS } from './printer'
+import { chooseTheme } from './choose-theme'
 
 test.use({ printerHosted: true, serviceWorkers: 'block' })
 
@@ -75,8 +76,8 @@ for (const origin of ['printer-served', 'hosted'] as const) {
         }
         await ready(page)
         await expect(page.getByTestId(hosted ? 'suite-selector' : 'header-brand')).toBeVisible()
-        // Dark is the default; the header's switch makes it light.
-        if (theme === 'light') await page.getByTestId('theme-toggle').click()
+        // Dark is the default; the account menu's Theme pill makes it light.
+        if (theme === 'light') await chooseTheme(page, 'light')
         await expect(page.locator('.v-application')).toHaveClass(new RegExp(`theme--${theme}`))
       })
 
@@ -106,11 +107,12 @@ for (const origin of ['printer-served', 'hosted'] as const) {
           return {
             lockup: (Math.min(...tops) + Math.max(...bottoms)) / 2,
             bar: centre(document.querySelector('.app-header .v-toolbar__content')),
-            nav: centre(document.querySelector('[data-tid="header-place-library"]'))
+            search: centre(document.querySelector('[data-tid="command-bar-open"]'))
           }
         }, hosted)
         expect(Math.abs(mid.lockup - mid.bar!)).toBeLessThanOrEqual(2)
-        if (mid.nav !== null) expect(Math.abs(mid.lockup - mid.nav)).toBeLessThanOrEqual(2)
+        expect(mid.search).not.toBeNull()
+        expect(Math.abs(mid.lockup - mid.search!)).toBeLessThanOrEqual(2)
       })
 
       if (hosted) {

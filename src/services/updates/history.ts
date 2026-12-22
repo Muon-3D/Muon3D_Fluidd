@@ -1,5 +1,5 @@
 import Vue from 'vue'
-import type { AuxUpdateStatus } from './model'
+import { parseChannel, type AuxUpdateStatus, type OtaChannel } from './model'
 
 /**
  * Settings › Updates history: the installs and roll-backs this printer
@@ -11,6 +11,7 @@ export type HistoryOutcome = 'updated' | 'rolled_back' | 'failed'
 export interface HistoryEntry {
   version: string | null;
   outcome: HistoryOutcome;
+  channel?: OtaChannel | null;
   /** When it ended, ms. */
   at: number;
 }
@@ -53,20 +54,60 @@ const OUTCOMES: HistoryOutcome[] = ['updated', 'rolled_back', 'failed']
 export function parseHistory (list: unknown): HistoryEntry[] | null {
   if (!Array.isArray(list)) return null
   return list
-    .map(item => {
-      const i = (item ?? {}) as { version?: string, outcome?: string, finished_at?: string }
+    .map((item): HistoryEntry | null => {
+      const i = (item ?? {}) as { channel?: unknown, version?: string, outcome?: string, finished_at?: string }
       const at = i.finished_at ? Date.parse(i.finished_at) : NaN
       if (!OUTCOMES.includes(i.outcome as HistoryOutcome) || !Number.isFinite(at)) return null
-      return { version: i.version ?? null, outcome: i.outcome as HistoryOutcome, at }
+      return { channel: parseChannel(i.channel), version: i.version ?? null, outcome: i.outcome as HistoryOutcome, at }
     })
     .filter((e): e is HistoryEntry => !!e)
     .sort((a, b) => b.at - a.at)
     .slice(0, HISTORY_MAX)
 }
 
-/** The printer's own list on /update/status (`history`), when it reports one. */
-export function printerHistory (status: AuxUpdateStatus | null): HistoryEntry[] | null {
-  return parseHistory((status as { history?: unknown } | null)?.history)
+function statusRows (status: AuxUpdateStatus | null) {
+  return (status as { history?: unknown } | null)?.history
+}
+
+function undated (row: { outcome?: HistoryOutcome, finished_at?: string | null } | null) {
+  return !!row?.outcome && OUTCOMES.includes(row.outcome) &&
+    (!row.finished_at || !Number.isFinite(Date.parse(row.finished_at)))
+}
+
+export function needsHistoryAudit (status: AuxUpdateStatus | null): boolean {
+  const rows = statusRows(status)
+  return !Array.isArray(rows) || rows.some(undated) || (!!rows.length && !parseHistory(rows)?.length)
+}
+
+// Ignore poll order and unrelated status changes, but count repeated attempts.
+export function historyAuditKey (printer: string, status: AuxUpdateStatus | null): string | null {
+  if (!needsHistoryAudit(status)) return null
+  const rows = statusRows(status)
+  const missing = Array.isArray(rows)
+    ? rows.filter(undated).map(row => JSON.stringify([row.version, row.outcome, row.channel])).sort()
+    : null
+  return JSON.stringify([printer, missing])
+}
+
+/** Keep dated status rows even when the audit route fails or only returns part of the log. */
+export function printerHistory (status: AuxUpdateStatus | null, audit?: HistoryEntry[] | null): HistoryEntry[] | null {
+  const rows = statusRows(status)
+  const parsed = parseHistory(rows)
+  if (!parsed || !Array.isArray(rows) || !rows.length) return parsed
+  if (!parsed.length) return null
+  if (!audit) return parsed
+  // A version can be tried more than once. Consume only unmatched audit
+  // entries, one per missing outcome, without replacing status metadata.
+  const missing = rows.filter(undated)
+  for (const entry of audit) {
+    if (!missing.length) break
+    if (parsed.some(row => row.version === entry.version && row.outcome === entry.outcome && row.at === entry.at)) continue
+    const index = missing.findIndex(row => row.version === entry.version && row.outcome === entry.outcome)
+    if (index < 0) continue
+    missing.splice(index, 1)
+    parsed.push(entry)
+  }
+  return parsed.sort((a, b) => b.at - a.at).slice(0, HISTORY_MAX)
 }
 
 export const HISTORY_PATH = '/server/aux/update/history'
@@ -81,13 +122,13 @@ const STATE_OUTCOME: Record<string, HistoryOutcome> = { installed: 'updated', ro
 export function parseEntries (list: unknown): HistoryEntry[] | null {
   if (!Array.isArray(list)) return null
   return list
-    .map(item => {
-      const i = (item ?? {}) as { to_version?: string, state?: string, finished_at?: string | null, at?: string | null }
-      const outcome = STATE_OUTCOME[i.state ?? '']
+    .map((item): HistoryEntry | null => {
+      const i = (item ?? {}) as { channel?: unknown, to_version?: string, state?: string, finished_at?: string | null, at?: string | null }
+      const outcome = i.state && Object.prototype.hasOwnProperty.call(STATE_OUTCOME, i.state) ? STATE_OUTCOME[i.state] : null
       const when = i.finished_at ?? i.at
       const at = when ? Date.parse(when) : NaN
       if (!outcome || !Number.isFinite(at)) return null
-      return { version: i.to_version ?? null, outcome, at }
+      return { channel: parseChannel(i.channel), version: i.to_version ?? null, outcome, at }
     })
     .filter((e): e is HistoryEntry => !!e)
     .sort((a, b) => b.at - a.at)

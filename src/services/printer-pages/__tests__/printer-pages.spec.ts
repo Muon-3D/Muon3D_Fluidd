@@ -6,6 +6,7 @@ import type { ForeignPrinterRecord } from '@/services/foreign-printers/types'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
 import { httpClientActions } from '@/api/httpClientActions'
 import { cloudState } from '@/services/muon-cloud/state'
+import { localSession } from '@/services/muon-cloud/local-session'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 import { slugForCloudPrinter } from '../slug'
@@ -311,6 +312,17 @@ describe('the address on the first load', () => {
     expect(saved.map(i => i.active)).toEqual([false, true])
   })
 
+  it('marks only the printer it names when two are saved at one address (KAN-9809)', () => {
+    const key = 'appInstances'
+    localStorage.setItem(key, JSON.stringify([
+      instance('http://192.168.137.5', { mdnsHost: 'muon-smew-9f8e.local', active: true }),
+      instance('http://192.168.137.5', { mdnsHost: 'muon-newt-ead9.local' })
+    ]))
+    preferSavedPrinterFor('/newt-ead9/jobs', key)
+    const saved: InstanceConfig[] = JSON.parse(localStorage.getItem(key)!)
+    expect(saved.map(i => i.active)).toEqual([false, true])
+  })
+
   it('leaves the saved printers alone when it names none of them', () => {
     const key = 'appInstances'
     const before = JSON.stringify([instance('http://192.168.1.153', { active: true })])
@@ -436,5 +448,88 @@ describe('which entry opens a shared address on an https page (KAN-5972)', () =>
 
   it('prefers the saved printer on a plain http page', () => {
     expect(pickTarget([secure, cloud('sloe-1a2b', 'ff00')], false)).toBe(secure)
+  })
+})
+
+describe('an identity learned at an address two printers share (KAN-9809)', () => {
+  const AT = 'http://192.168.137.5'
+  const NEWT_ID = '1b2c3d4e'.repeat(8)
+  const SMEW_ID = '9f8e7d6c'.repeat(8)
+  const smewIdentity = { name: 'smew', suffix: '9f8e', derived_name: 'smew', endpoint_id: SMEW_ID }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    store.state.config.apiUrl = ''
+    store.state.config.instances = []
+    localStorage.clear()
+  })
+
+  it('goes onto the saved entry that is that printer, never over another printer\'s id', async () => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [instance(AT, { name: 'Newt', endpointId: NEWT_ID }), instance(AT, { name: 'Smew' })]
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: smewIdentity } } as never)
+    await learnActiveIdentity()
+    expect(store.state.config.instances.map((i: InstanceConfig) => [i.name, i.endpointId])).toEqual([['Newt', NEWT_ID], ['Smew', SMEW_ID]])
+  })
+
+  it('names the open printer by the active entry, and keeps a learned slug off the other printer saved there', () => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [
+      instance(AT, { name: 'Newt', endpointId: NEWT_ID, mdnsHost: 'muon-newt-ead9.local' }),
+      instance(AT, { name: 'Smew', endpointId: SMEW_ID, mdnsHost: 'muon-smew-9f8e.local', active: true })
+    ]
+    printerPagesState.learned = { [AT]: 'smew-9f8e' }
+    try {
+      expect(activeSlug()).toBe('smew-9f8e')
+      expect(isActiveSlug('newt-ead9')).toBe(false)
+      expect(slugForInstance(store.state.config.instances[0])).toBe('newt-ead9')
+      expect(slugForInstance(store.state.config.instances[1])).toBe('smew-9f8e')
+    } finally {
+      printerPagesState.learned = {}
+    }
+  })
+
+  it('keeps a temporary printer’s slug separate from a saved printer at the same address', async () => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [instance(AT, { name: 'Newt', mdnsHost: 'muon-newt-ead9.local' })]
+    localSession.instance = instance(AT, { name: 'Smew', endpointId: SMEW_ID, temporary: true })
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: smewIdentity } } as never)
+    try {
+      await learnActiveIdentity()
+      expect(activeSlug()).toBe('smew-9f8e')
+      expect(slugForInstance(store.state.config.instances[0])).toBe('newt-ead9')
+      expect(store.state.config.instances[0].endpointId).toBeUndefined()
+    } finally {
+      localSession.instance = null
+    }
+  })
+
+  it('is kept with a session opened by its address alone, first answer only, whatever is saved there (KAN-12607)', async () => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [instance(AT, { name: 'Newt', endpointId: NEWT_ID, active: true })]
+    localSession.instance = instance(AT, { name: '' })
+    const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: smewIdentity } } as never)
+    try {
+      await learnActiveIdentity()
+      expect(localSession.instance).toMatchObject({ learnedId: SMEW_ID })
+      // Another printer has the address after a reconnect: the session is still with the first.
+      get.mockResolvedValue({ data: { result: { name: 'newt', suffix: 'ead9', derived_name: 'newt', endpoint_id: NEWT_ID } } } as never)
+      await learnActiveIdentity()
+      expect(localSession.instance).toMatchObject({ learnedId: SMEW_ID })
+      // A printer that was asked for by its id is that one, whatever answers.
+      localSession.instance = instance(AT, { name: 'Smew', endpointId: SMEW_ID })
+      await learnActiveIdentity()
+      expect(localSession.instance).not.toHaveProperty('learnedId')
+    } finally {
+      localSession.instance = null
+    }
+  })
+
+  it('is not written onto a saved entry that already names another printer', async () => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [instance(AT, { name: 'Newt', endpointId: NEWT_ID })]
+    vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: smewIdentity } } as never)
+    await learnActiveIdentity()
+    expect(store.state.config.instances[0].endpointId).toBe(NEWT_ID)
   })
 })

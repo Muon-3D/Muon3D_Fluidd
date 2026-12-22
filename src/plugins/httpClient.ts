@@ -9,6 +9,7 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { heldSessionFor, isGateErrorCode, SESSION_HEADER } from '@/services/muon-cloud/printer-session'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 import { isNetworkError, noteNetworkAnswer, noteNetworkError } from '@/services/connection/network'
+import { guardPlainRequest, PlainAddressRefused } from '@/services/printer-credentials'
 
 const createHttpClient = (store: Store<RootState>) => {
   // Create a base instance with sane defaults.
@@ -60,7 +61,8 @@ const createHttpClient = (store: Store<RootState>) => {
     // This would only run if we have tokens defined. Otherwise it's
     // assumed we're trusted by moonraker.
     // Don't check for the refresh token path
-    if (config.url !== '/access/refresh_jwt') {
+    // An emergency stop doesn't wait for that either (KAN-12607).
+    if (config.url !== '/access/refresh_jwt' && !config.urgent) {
       const isExpiring = await store.dispatch('auth/checkToken')
       if (isExpiring) {
         const token = await store.dispatch('auth/refreshTokens')
@@ -80,6 +82,8 @@ const createHttpClient = (store: Store<RootState>) => {
     const path = config.url || ''
     if (unauthenticatedPaths.includes(path)) config.withAuth = false
 
+    // Last, so nothing above can put a sign-in back (KAN-12442).
+    guardPlainRequest(config)
     return config
   }
 
@@ -105,6 +109,12 @@ const createHttpClient = (store: Store<RootState>) => {
 
   const errorInterceptor = (error: AxiosError<string | { error?: string | { message?: string} } | undefined>) => {
     let message: string | undefined
+
+    // It never left (KAN-12442): the person asked for something only a secret can do. Reads are asked by the page itself.
+    if (error instanceof PlainAddressRefused) {
+      EventBus.$emit((error as PlainAddressRefused).message, { type: 'error' })
+      return Promise.reject(error)
+    }
 
     // Check if its a network / server error.
     if (!error.response || error.code === 'ERR_NETWORK') {
@@ -187,6 +197,8 @@ declare module 'axios' {
     // Enables axios to redirect if we encounter a 401, and sets the
     // authenticated flag dependant on our responses.
     withAuth?: boolean;
+    // Sent at once, with the sign-in we have: no token check or refresh first.
+    urgent?: boolean;
   }
 }
 

@@ -8,8 +8,32 @@ function hexColour (value: unknown): string | null {
   return /^[0-9a-f]{6}$/i.test(hex) ? `#${hex.toUpperCase()}` : null
 }
 
-/** The macros' own allowlist for MATERIAL: 1 to 16 characters from A-Z, 0-9, _ + . - (upper case when written; read leniently). */
-const MATERIAL_ALLOWLIST = /^[A-Za-z0-9_+.-]{1,16}$/
+/**
+ * MUON_SET_FILAMENT's parameters, the same patterns as Klipper's own client_allow (Muon3D_Klipper #192, ca505c07),
+ * anchored here: MATERIAL "[A-Za-z0-9_+.-]{1,16}", COLOUR "#?[0-9A-Fa-f]{6}", NAME "[A-Za-z0-9 _+.(),/&:-]{0,40}",
+ * SOURCE "user|spool|file". Klipper upper-cases the command word and the parameter names, so they are compared
+ * upper-case; the values are checked exactly as written.
+ */
+const FILAMENT_PARAMS: Record<string, RegExp> = {
+  MATERIAL: /^[A-Za-z0-9_+.-]{1,16}$/,
+  COLOUR: /^#?[0-9A-Fa-f]{6}$/,
+  NAME: /^[A-Za-z0-9 _+.(),/&:-]{0,40}$/,
+  SOURCE: /^(?:user|spool|file)$/
+}
+
+/** MUON_SET_FILAMENT: MATERIAL required, COLOUR/NAME/SOURCE optional, each once, no other key, no free text, no comment. */
+export function setFilamentOk (line: string): boolean {
+  const m = /^[ \t]*MUON_SET_FILAMENT((?:[ \t]+[A-Za-z_]+=(?:"[^"]*"|[^#\s"';*]+))*)[ \t]*$/i.exec(line)
+  if (!m) return false
+  const seen = new Set<string>()
+  for (const t of m[1].matchAll(/([A-Za-z_]+)=(?:"([^"]*)"|(\S+))/g)) {
+    const key = t[1].toUpperCase()
+    const value = t[2] ?? t[3]
+    if (seen.has(key) || !FILAMENT_PARAMS[key]?.test(value)) return false
+    seen.add(key)
+  }
+  return seen.has('MATERIAL')
+}
 
 export interface FilamentRecord {
   /** What the macros say: true after MUON_SET_FILAMENT, false after MUON_CLEAR_FILAMENT (the material, colour and name are kept). */
@@ -34,7 +58,7 @@ export function readFilamentRecord (variables: unknown): FilamentRecord | null {
   if (rec.v !== 1 || typeof rec.loaded !== 'boolean') return null
   let material: string | null = null
   if (rec.material !== null && rec.material !== undefined) {
-    if (typeof rec.material !== 'string' || !MATERIAL_ALLOWLIST.test(rec.material)) return null
+    if (typeof rec.material !== 'string' || !FILAMENT_PARAMS.MATERIAL.test(rec.material)) return null
     material = rec.material.toUpperCase()
   }
   let colour: string | null = null
@@ -55,7 +79,7 @@ export function readFilamentRecord (variables: unknown): FilamentRecord | null {
  * COLOUR is quoted: an unquoted # starts a G-code comment. NAME only when given.
  */
 export function muonSetFilamentCommand (args: { material: string, colour?: string | null, name?: string | null, source: 'user' | 'file' | 'spool' }): string | null {
-  if (!MATERIAL_ALLOWLIST.test(args.material)) return null
+  if (!FILAMENT_PARAMS.MATERIAL.test(args.material) || !FILAMENT_PARAMS.SOURCE.test(args.source)) return null
   const parts = [`MATERIAL=${args.material}`]
   if (args.colour) {
     const hex = hexColour(args.colour)
@@ -63,10 +87,10 @@ export function muonSetFilamentCommand (args: { material: string, colour?: strin
     parts.push(`COLOUR="${hex}"`)
   }
   if (args.name) {
-    if (!/^[A-Za-z0-9 _+.(),/&:-]{1,40}$/.test(args.name)) return null
+    if (!FILAMENT_PARAMS.NAME.test(args.name)) return null
     parts.push(`NAME="${args.name}"`)
   }
-  if (!/^(?:user|spool|file)$/.test(args.source)) return null
   parts.push(`SOURCE=${args.source}`)
-  return `MUON_SET_FILAMENT ${parts.join(' ')}`
+  const command = `MUON_SET_FILAMENT ${parts.join(' ')}`
+  return setFilamentOk(command) ? command : null
 }

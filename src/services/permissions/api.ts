@@ -160,14 +160,6 @@ export function parseKnobs (data: unknown): PermissionKnob[] | null {
   return parsePermissions(data)?.knobs ?? null
 }
 
-export type ChangeOutcome =
-  | { kind: 'applied', knob: PermissionKnob | null }
-  | { kind: 'switch', value: PermissionSwitch | null }
-  | { kind: 'knob' }
-  | { kind: 'refused', message: string, code: string }
-
-export const KNOB_NOTE = 'Press the knob on the printer to confirm'
-
 /** The printer's words for a refusal: detail.message, else the older error.message. */
 export function refusal (body: Record<string, unknown> | null | undefined): { message: string, code: string } {
   const detail = (body?.detail && typeof body.detail === 'object' ? body.detail : null) as Record<string, unknown> | null
@@ -175,26 +167,4 @@ export function refusal (body: Record<string, unknown> | null | undefined): { me
   const message = [detail?.message, error?.message].find((m): m is string => typeof m === 'string' && !!m)
   const code = [detail?.code, typeof body?.error === 'string' ? body.error : undefined, error?.code].find((c): c is string => typeof c === 'string' && !!c)
   return { message: message ?? "The printer didn't take that change.", code: code ?? '' }
-}
-
-/** What the printer's answer to a change means. A 2xx without the knob is `applied` with `knob: null`: read it again. */
-export function changeOutcome (status: number, data: unknown): ChangeOutcome {
-  const body = unwrap(data) as Record<string, unknown> | null | undefined
-  if (status === 202 || body?.consent_required === true) return { kind: 'knob' }
-  if (status >= 200 && status < 300) return { kind: 'applied', knob: parseKnob(body?.knob ?? body) }
-  return { kind: 'refused', ...refusal(body) }
-}
-
-/** What the printer's answer to a switch change means. */
-export function switchOutcome (status: number, data: unknown): ChangeOutcome {
-  const body = unwrap(data) as Record<string, unknown> | null | undefined
-  if (status >= 200 && status < 300) return { kind: 'switch', value: parseSwitch(body?.switch ?? body) }
-  return { kind: 'refused', ...refusal(body) }
-}
-
-/** What a row says after its change. */
-export function outcomeNote (o: ChangeOutcome): string {
-  if (o.kind === 'knob') return `${KNOB_NOTE}. The setting changes when you do.`
-  if (o.kind === 'refused') return o.message
-  return ''
 }

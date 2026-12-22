@@ -132,8 +132,8 @@ export function lanAsks (page: Page): Promise<LanAsk[]> {
 }
 
 /**
- * The https page never fetches an `http://` address by default (KAN-9478). The specs of the by-address route
- * (KAN-6283) turn the switch behind it on, once the app has loaded, to keep covering that code.
+ * Makes sure the https page may ask a printer at its `http://` address, once the app has loaded. It is on by default
+ * since KAN-12442 (off from KAN-9478 until then); the by-address specs (KAN-6283) say so for themselves.
  */
 export async function allowDirectHttp (page: Page): Promise<void> {
   await page.evaluate(async () => {

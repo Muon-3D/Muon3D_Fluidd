@@ -9,7 +9,10 @@ import { handleStaleChunk } from '@/util/asset-recovery'
 import { ROUTE_SLUG_PATTERN } from '@/services/printer-pages/slug'
 import { helpEnabled } from '@/services/flags'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
-import { accountLinksExternal, accountPageUrl } from '@/services/account/links'
+import { carriedQueryAndHash, withQueryAndHash } from '@/services/account/redirect-suffix'
+import { ADMIN_URL, accountPageUrl, accountsEmailLinkUrl } from '@/services/account/links'
+import { accountsOrigin, accountsSignInEnabled } from '@/services/muon-cloud/accounts'
+import { safeContinue, safeReturnTo, startCentralSignIn } from '@/services/muon-cloud/centralLogin'
 import Updating from '@/views/Updating.vue'
 import { isStaleChunkError, reloadForNewBuild } from '@/util/stale-build'
 
@@ -30,11 +33,10 @@ const History = () => import('@/views/History.vue')
 const Timelapse = () => import('@/views/Timelapse.vue')
 const Configure = () => import('@/views/Configure.vue')
 const Settings = () => import('@/views/Settings.vue')
-const MacroCategorySettings = () => import('@/components/settings/macros/MacroCategorySettings.vue')
+const PrinterConnection = () => import('@/views/PrinterConnection.vue')
 const Camera = () => import('@/components/foreign/CameraRoute.vue')
 const NotFound = () => import('@/views/NotFound.vue')
 const Login = () => import('@/views/Login.vue')
-const Icons = () => import('@/views/Icons.vue')
 const LinkLanding = () => import('@/views/LinkLanding.vue')
 const JoinLanding = () => import('@/views/JoinLanding.vue')
 const PrintHandoff = () => import('@/views/PrintHandoff.vue')
@@ -77,6 +79,15 @@ function foreignPageRedirect (to: Route): string | null {
   return foreignSlugNow(to.params.printer) && !['Overview', 'Jobs', 'Slice', 'Camera'].includes(String(to.name))
     ? `/${to.params.printer}`
     : null
+}
+
+function signInReturnTo (value: unknown): string {
+  if (typeof value !== 'string') return '/'
+  const path = safeReturnTo(value)
+  // Check the browser's normalized path as well, so dot segments cannot hide a sign-in loop.
+  const { pathname } = new URL(path, window.location.origin)
+  const authPath = /^\/(?:sign-in|callback|auth(?:\/|$)|(?:oauth2?|oidc|sso)\/callback|(?:authorize|handoff|logout)(?:\/|$))/i
+  return authPath.test(path) || authPath.test(pathname) ? '/' : path
 }
 
 /** One printer's pages: /boxwood-367a, /boxwood-367a/jobs (U1). */
@@ -236,14 +247,14 @@ const printerRoutes: Array<RouteConfig> = [
     path: `${P}/settings`,
     name: 'Settings',
     component: Settings,
-    ...defaultRouteConfig,
-    children: [
-      {
-        path: 'macros/:categoryId',
-        name: 'Macros',
-        component: MacroCategorySettings
-      }
-    ]
+    ...defaultRouteConfig
+  },
+  {
+    // Settings > Printers > name > Connection (KAN-9362): flat and printer-scoped, like Wi-Fi and System.
+    path: `${P}/connection`,
+    name: 'Connection',
+    component: PrinterConnection,
+    ...defaultRouteConfig
   },
   {
     path: `${P}/camera/:cameraId?`,
@@ -264,9 +275,9 @@ const printerRoutes: Array<RouteConfig> = [
  * shortcut): the same page of the printer Fluidd is on, or Printers when it
  * is on none.
  */
-const toPrinterPage = (to: Route) => {
+const toPrinterPage = ({ path, query, hash }: Pick<Route, 'path' | 'query' | 'hash'>) => {
   const slug = activeSlugNow()
-  return slug ? { path: `/${slug}${to.path}`, query: to.query, hash: to.hash } : '/'
+  return slug ? { path: `/${slug}${path}`, query, hash } : '/'
 }
 
 /**
@@ -286,7 +297,6 @@ const toLibraryOfActivePrinter: NavigationGuard = (to, from, next) => {
 // exports without one; the Library is the account's).
 const LEGACY_PRINTER_PAGES = [
   ...PRINTER_PAGE_PATHS.filter(path => !['/slice', '/camera', '/library', '/account'].includes(path)),
-  '/settings/macros/:categoryId',
   '/camera',
   '/camera/:cameraId'
 ]
@@ -352,6 +362,12 @@ const routes: Array<RouteConfig> = [
     path: '/admin',
     name: 'Admin',
     component: () => import('@/views/Admin.vue'),
+    // KAN-9664: admin.muon3d.com is canonical. A printer's own Control keeps today's page.
+    beforeEnter: (_to, _from, next) => {
+      if (!accountsSignInEnabled()) return next()
+      window.location.replace(ADMIN_URL)
+      next(false)
+    },
     meta: { printerIndependent: true }
   },
   {
@@ -413,6 +429,12 @@ const routes: Array<RouteConfig> = [
     path: '/account/verify-email',
     name: 'Email link',
     component: () => import('@/views/AccountEmailLink.vue'),
+    // KAN-9664: the accounts host owns this page. The token moves to the fragment.
+    beforeEnter: (to, _from, next) => {
+      if (!accountsSignInEnabled()) return next()
+      window.location.replace(accountsEmailLinkUrl('verify-email', to.query.token))
+      next(false)
+    },
     meta: {
       printerIndependent: true
     }
@@ -421,6 +443,12 @@ const routes: Array<RouteConfig> = [
     path: '/account/reset-password',
     name: 'Password link',
     component: () => import('@/views/AccountEmailLink.vue'),
+    // KAN-9664: the accounts host owns this page. The token moves to the fragment.
+    beforeEnter: (to, _from, next) => {
+      if (!accountsSignInEnabled()) return next()
+      window.location.replace(accountsEmailLinkUrl('reset-password', to.query.token))
+      next(false)
+    },
     meta: {
       printerIndependent: true
     }
@@ -441,23 +469,24 @@ const routes: Array<RouteConfig> = [
       printerIndependent: true
     }
   },
-  // Your account (KAN-532): always top-level, with or without a printer open. Lazy.
-  // When the accounts host cut-over flag is enabled, redirect to accounts.muon3d.com/account
-  // except for Appearance (stays in Control) and email links (handled above).
+  {
+    path: '/settings/:section(appearance|library|plan|community)',
+    name: 'Account settings',
+    props: true,
+    component: () => import('@/views/ControlPreferences.vue'),
+    meta: { printerIndependent: true }
+  },
+  // Account management is independent of the sign-in rollout and the active printer.
   {
     path: '/account/:section?',
     name: 'Account (no printer)',
-    component: () => import('@/views/Account.vue'),
     beforeEnter: (to, _from, next) => {
-      const section = (to.params.section || '').toLowerCase()
-      const target = accountPageUrl(section)
-      // Sections the accounts host has no page for stay in Control (their
-      // target is a local `/account/...` path, not the accounts host).
-      if (accountLinksExternal() && section !== 'appearance' && /^https?:\/\//.test(target)) {
-        window.location.replace(target)
-        return next(false)
+      const target = accountPageUrl(to.params.section)
+      if (target.startsWith('/settings/')) {
+        return next({ path: target, query: to.query, hash: to.hash, replace: true })
       }
-      next()
+      window.location.replace(withQueryAndHash(target, carriedQueryAndHash(to)))
+      next(false)
     },
     meta: {
       printerIndependent: true
@@ -486,6 +515,21 @@ const routes: Array<RouteConfig> = [
     path: '/sign-in',
     name: 'Sign in',
     component: () => import('@/views/SignIn.vue'),
+    // KAN-9664: sign-in is the central flow. A `continue` (an /authorize path) is followed on the accounts host.
+    beforeEnter: async (to, _from, next) => {
+      if (!accountsSignInEnabled()) return next()
+      const target = safeContinue(to.query.continue)
+      if (target) {
+        window.location.replace(`${accountsOrigin()}${target}`)
+      } else {
+        try {
+          await startCentralSignIn({ silent: false, returnTo: signInReturnTo(to.query.returnTo) })
+        } catch {
+          return next()
+        }
+      }
+      next(false)
+    },
     meta: {
       printerIndependent: true
     }
@@ -565,11 +609,6 @@ const routes: Array<RouteConfig> = [
     }
   },
   {
-    path: '/icons',
-    name: 'Icons',
-    component: Icons
-  },
-  {
     // /slicer is the network's, not Control's: the printer's nginx serves the
     // Muon3D Slicer there (http://muon3d.local/slicer, the one address typed
     // to slice and print on a printer). A link or push to it inside Control
@@ -585,6 +624,14 @@ const routes: Array<RouteConfig> = [
       next(false)
       window.location.replace((to.path === '/slicer' ? '/slicer/' : to.path) + to.fullPath.slice(to.path.length).split('#')[0])
     }
+  },
+  {
+    path: `${P}/settings/macros/:id`,
+    redirect: to => ({ name: 'Settings', params: { printer: to.params.printer }, query: to.query, hash: '#macros' })
+  },
+  {
+    path: '/settings/macros/:id',
+    redirect: to => toPrinterPage({ path: '/settings', query: to.query, hash: '#macros' })
   },
   ...LEGACY_PRINTER_PAGES.map(path => ({ path, redirect: toPrinterPage })),
   ...printerRoutes,

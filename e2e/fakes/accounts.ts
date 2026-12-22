@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { Page } from '@playwright/test'
 
 interface KnownAccount {
@@ -27,9 +28,12 @@ interface FakeAccount {
   twoStep: boolean
   passkeys: Array<{ id: string, name: string, created_at: number, last_used_at?: number | null }>
   verified: boolean
+  staff?: boolean
   created_at?: number
   deletion?: { requested_at: number, scheduled_for: number } | null
 }
+
+const admin = { id: 'admin', label: 'Admin', home_uri: 'https://admin.muon3d.com/' }
 
 export class AccountsFake {
   static readonly legacyRoutes = [
@@ -38,7 +42,11 @@ export class AccountsFake {
   ] as const
 
   accounts: FakeAccount[] = []
+  uiPreferences: Record<string, unknown> = {}
+  tokens: Record<string, unknown>[] = []
   known: KnownAccount[] = []
+  // Mirrors GET /v1/auth/providers today: only Google has a console adapter
+  // (Apple is draft muon-link-cloud #236; GitHub and Microsoft have none).
   providers: Provider[] = [
     { id: 'password', enabled: true },
     { id: 'passkey', enabled: true },
@@ -46,7 +54,7 @@ export class AccountsFake {
     { id: 'google', enabled: true, last_used: false, flow: 'redirect' },
     { id: 'github', enabled: false, state: 'coming_soon', last_used: false, flow: 'redirect' },
     { id: 'microsoft', enabled: false, state: 'coming_soon', last_used: false, flow: 'redirect' },
-    { id: 'apple', enabled: true, last_used: false, flow: 'redirect' }
+    { id: 'apple', enabled: false, state: 'coming_soon', last_used: false, flow: 'redirect' }
   ]
 
   links: Record<string, unknown> = {}
@@ -57,10 +65,23 @@ export class AccountsFake {
   knownDelay = 0
   suspended = false
   signedIn?: FakeAccount
+  signedInWith: 'password' | 'passkey' = 'password'
+  signedInAt = new Date().toISOString()
+  lastPasskeyAt: string | null = null
   awaitingCode?: FakeAccount
+  linkEmail = ''
   handoffs: string[] = []
   signUps: unknown[] = []
   signupAge: 'required' | 'optional' = 'optional'
+  /**
+   * One-time provider finish tickets the mocked provider callback hands out
+   * (POST /v1/auth/oauth/finish). A ticket works once, like the console's.
+   */
+  finishTickets: Record<string, { account?: FakeAccount, twoStep?: boolean, used: boolean }> = {}
+  finishDelay = 0
+  /** What GET /v1/auth/magic-link/status answers. */
+  linkState: 'pending' | 'used' | 'cancelled' | 'expired' = 'pending'
+  linkRequests: unknown[] = []
   seen: string[] = []
   clientEvents: unknown[] = []
 
@@ -82,13 +103,75 @@ export class AccountsFake {
   exports: Array<Record<string, unknown>> = []
   activity: Record<string, unknown> | null = null
   loggedOut = 0
+  /**
+   * Answer like the real console (KAN-9877): its `/v1` routes read `Authorization: Bearer` and nothing else, the
+   * `__Host-muon3d_session` browser cookie is never a bearer token, and `GET /handoff` is a 303 to `next` that
+   * sets that cookie. Off by default, so the other specs keep their cookie-less fixture.
+   */
+  consoleAuth = false
+  cookieSession = false
+  /**
+   * The console's first-party public client `accounts` (KAN-9877): PKCE S256, no secret, redirect URI
+   * `<origin>/auth/callback`, scope `account printers:read printers:write`. `GET /authorize` answers a code when the
+   * browser has a session (`consoleAuth`: the cookie a handoff set; otherwise `signedIn`) and `login_required` when
+   * not; `POST /token` exchanges it (or a refresh token) for a rotating pair and never an `id_token`.
+   */
+  codes = new Map<string, { challenge: string, scope: string }>()
+  validAccess = new Set<string>()
+  validRefresh = new Set<string>()
+  authorizeCalls: string[] = []
+  /** Which account each access token was issued to (the console binds a token to the session that minted it). */
+  tokenOwner = new Map<string, FakeAccount>()
+  /** The account of the bearer on the request being answered (`consoleAuth`). */
+  bearerAccount?: FakeAccount
+  /** `/v1/client-events` is anonymous: a bearer on it is refused and counted. */
+  clientEventsBearer = 0
+  tokenGrants: string[] = []
+  /** Which refresh token was issued with each access token (`POST /v1/auth/sign-out` ends the pair). */
+  pairOf = new Map<string, string>()
+  /** The order sign-out calls reached the console: 'sign-out' (bearer) then 'logout' (cookie). */
+  signOutOrder: string[] = []
+  private issued = 0
+
+  /** Whether the browser holds a console session. */
+  get browserSession () {
+    return this.consoleAuth ? this.cookieSession : Boolean(this.signedIn)
+  }
+
+  issueCode (challenge: string, scope: string) {
+    const code = `fixture-code-${++this.issued}`
+    this.codes.set(code, { challenge, scope })
+    return code
+  }
+
+  issuePair () {
+    const n = ++this.issued
+    if (this.signedIn) this.tokenOwner.set(`access-${n}`, this.signedIn)
+    this.validAccess.add(`access-${n}`)
+    this.validRefresh.add(`refresh-${n}`)
+    this.pairOf.set(`access-${n}`, `refresh-${n}`)
+    return { access_token: `access-${n}`, refresh_token: `refresh-${n}`, token_type: 'Bearer', expires_in: 900, scope: 'account printers:read printers:write' }
+  }
+
+  /** The access token ran out (and, with `andRefresh`, the refresh token was ended too). */
+  expireAccess (andRefresh = false) {
+    this.validAccess.clear()
+    if (andRefresh) this.validRefresh.clear()
+  }
 }
+
+/** The one `iss` the console sends for every client (control.muon3d.com until the KAN-9808 switch). */
+export const ISSUER = 'https://control.muon3d.com'
 
 const AUTH = '/v1/auth/'
 
 export async function serveAccounts (page: Page, state: AccountsFake) {
   await page.route('/v1/client-events', route => {
     const request = route.request()
+    if (request.headers().authorization) {
+      state.clientEventsBearer++
+      return route.fulfill(errorResponse(false, 400, 'bearer_refused', 'client-events takes no token'))
+    }
     return route.fulfill(accountsResponse(state, request.method(), '/v1/client-events', safeJson(request)))
   })
   await page.route('/v1/auth/**', async route => {
@@ -98,26 +181,86 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
     if (path === AUTH + 'known' && state.knownDelay) {
       await new Promise(resolve => setTimeout(resolve, state.knownDelay))
     }
+    if (path === AUTH + 'oauth/finish' && state.finishDelay) {
+      await new Promise(resolve => setTimeout(resolve, state.finishDelay))
+    }
     return route.fulfill(response)
+  })
+  await page.route(url => url.pathname === AUTH + 'confirm-context', route => {
+    const request = route.request()
+    if (request.headers().authorization) {
+      return route.fulfill(errorResponse(false, 400, 'bearer_refused', 'confirm-context takes a browser session'))
+    }
+    const client = new URL(request.url()).searchParams.get('client')
+    return route.fulfill(accountsResponse(state, request.method(), AUTH + 'confirm-context', { client }))
   })
   for (const path of ['/v1/me', '/v1/me/passkey-prompt', '/v1/handoff', '/v1/config']) {
     await page.route(path, route => {
       const request = route.request()
+      const refused = bearerRefusal(state, request, path)
+      if (refused) return route.fulfill(refused)
       return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
     })
   }
+  // The client's own sign-out (KAN-9877): needs the access token; ends that token and the refresh token issued with it.
+  await page.route(url => url.pathname === '/v1/auth/sign-out', route => {
+    const request = route.request()
+    if (request.method() !== 'POST') return route.fulfill(errorResponse(false, 405, 'method_not_allowed', 'POST only'))
+    const bearer = /^Bearer\s+(\S+)/.exec(request.headers().authorization ?? '')?.[1]
+    if (!bearer || !state.validAccess.has(bearer)) {
+      state.seen.push('401 /v1/auth/sign-out')
+      return route.fulfill(errorResponse(false, 401, 'missing_token', 'sign in first'))
+    }
+    state.signOutOrder.push('sign-out')
+    state.validAccess.delete(bearer)
+    const refresh = state.pairOf.get(bearer)
+    if (refresh) state.validRefresh.delete(refresh)
+    return route.fulfill(json(200, { ok: true }))
+  })
   await page.route('/v1/me/**', route => {
     const request = route.request()
-    const path = new URL(request.url()).pathname
+    const url = new URL(request.url())
+    const refused = bearerRefusal(state, request, url.pathname)
+    if (refused) return route.fulfill(refused)
+    if (url.pathname === '/v1/me/activity-log') {
+      state.seen.push(`GET ${url.pathname}${url.search}`)
+      return route.fulfill(activityLogResponse(state, url.searchParams))
+    }
+    const path = url.pathname === '/v1/me/sessions' && request.method() === 'DELETE' ? url.pathname + url.search : url.pathname
     return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
   })
-  for (const pattern of ['/v1/printers', '/v1/printers/**']) {
+  for (const pattern of ['/v1/tokens', '/v1/printers', '/v1/printers/**']) {
     await page.route(pattern, route => {
       const request = route.request()
       const path = new URL(request.url()).pathname
+      const refused = bearerRefusal(state, request, path)
+      if (refused) return route.fulfill(refused)
       return route.fulfill(accountsResponse(state, request.method(), path, safeJson(request)))
     })
   }
+  await page.route(url => url.pathname === '/authorize', async route => {
+    await route.fulfill(authorizeAnswer(state, new URL(route.request().url())))
+  })
+  await page.route(url => url.pathname === '/token', async route => {
+    const form = new URLSearchParams(route.request().postData() ?? '')
+    state.tokenGrants.push(form.get('grant_type') ?? '')
+    const refuse = (error: string) => route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error }) })
+    if (form.get('client_id') !== 'accounts') return refuse('invalid_client')
+    if (form.get('grant_type') === 'authorization_code') {
+      const entry = state.codes.get(form.get('code') ?? '')
+      state.codes.delete(form.get('code') ?? '')
+      const verifier = form.get('code_verifier') ?? ''
+      if (!entry || form.get('redirect_uri') !== `${new URL(route.request().url()).origin}/auth/callback` ||
+          createHash('sha256').update(verifier).digest('base64url') !== entry.challenge) return refuse('invalid_grant')
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(state.issuePair()) })
+    }
+    if (form.get('grant_type') === 'refresh_token') {
+      const token = form.get('refresh_token') ?? ''
+      if (!state.validRefresh.delete(token)) return refuse('invalid_grant')
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(state.issuePair()) })
+    }
+    return refuse('unsupported_grant_type')
+  })
   await page.route(url => url.pathname === '/logout', async route => {
     // The console only ends the session on POST; a GET just redirects to /sign-out.
     if (route.request().method() !== 'POST') {
@@ -125,15 +268,84 @@ export async function serveAccounts (page: Page, state: AccountsFake) {
       return
     }
     state.loggedOut++
+    state.signOutOrder.push('logout')
     state.signedIn = undefined
+    state.cookieSession = false
     // Like the console: after sign-out it sends the browser to `/`.
     await route.fulfill({ status: 302, headers: { location: '/' } })
   })
   await page.route(url => url.pathname === '/handoff', async route => {
     state.handoffs.push(route.request().url())
+    if (state.consoleAuth) {
+      // The real console spends the code, sets its cookie and 303s to `next` (a path, else `/`).
+      const next = new URL(route.request().url()).searchParams.get('next') ?? '/'
+      state.cookieSession = true
+      const target = next.startsWith('/') && !next.startsWith('//') ? next : '/'
+      // Inline existing OAuth callback fixtures. For Admin, the spec observes
+      // the browser's actual navigation to the authorize path.
+      const destination = new URL(target, route.request().url())
+      if (destination.pathname === '/authorize' && destination.searchParams.get('client_id') !== admin.id) {
+        await route.fulfill(authorizeAnswer(state, destination))
+        return
+      }
+      await route.fulfill({ status: 303, headers: { location: target } })
+      return
+    }
     // Let the test inspect the Accounts page after the handoff request.
     await route.fulfill({ status: 204 })
   })
+}
+
+/** `GET /authorize` for the first-party client `accounts`: a 303 back to the callback, with a code or an error. */
+function authorizeAnswer (state: AccountsFake, url: URL) {
+  const q = url.searchParams
+  state.authorizeCalls.push(url.search)
+  if (q.get('client_id') === admin.id) {
+    const status = state.browserSession && state.signedIn?.staff && passkeyFresh(state) ? 200 : 403
+    return { status, contentType: 'text/plain', body: status === 200 ? 'Admin authorization' : 'Staff passkey required' }
+  }
+  const redirect = `${url.origin}/auth/callback`
+  if (q.get('client_id') !== 'accounts' || q.get('redirect_uri') !== redirect || q.get('code_challenge_method') !== 'S256' || !q.get('code_challenge')) {
+    return { status: 400, contentType: 'text/plain', body: 'invalid_request' }
+  }
+  if (q.get('scope') !== 'account printers:read printers:write') {
+    return { status: 303, headers: { location: `${redirect}?error=invalid_scope&state=${q.get('state')}&iss=${encodeURIComponent(ISSUER)}` } }
+  }
+  const back = new URLSearchParams({ state: q.get('state') ?? '', iss: ISSUER })
+  if (state.browserSession) back.set('code', state.issueCode(q.get('code_challenge')!, q.get('scope')!))
+  else back.set('error', 'login_required')
+  return { status: 303, headers: { location: `${redirect}?${back}` } }
+}
+
+/**
+ * `GET /v1/me/activity-log?kind=&limit=&cursor=` (E04 SPEC 9.3): newest first, `kind` a comma list,
+ * `cursor` the index to continue from. Reads `state.events`, the same store as `/v1/me/events`.
+ */
+export function activityLogResponse (state: AccountsFake, params: URLSearchParams) {
+  const kinds = params.get('kind')?.split(',').filter(Boolean)
+  const limit = Math.min(50, Math.max(1, Number(params.get('limit') ?? 20) || 20))
+  const from = Number(params.get('cursor') ?? 0) || 0
+  const all = state.events.filter(e => !kinds || kinds.includes(String(e.kind)))
+  const items = all.slice(from, from + limit)
+  const next = from + limit < all.length ? String(from + limit) : null
+  return json(200, { items, next_cursor: next })
+}
+
+/** `consoleAuth`: a `/v1` call with no `Authorization: Bearer` is a 401, whatever cookie the browser holds. */
+function bearerRefusal (state: AccountsFake, request: { headers: () => Record<string, string> }, path: string) {
+  if (!state.consoleAuth) return undefined
+  const bearer = /^Bearer\s+(\S+)/.exec(request.headers().authorization ?? '')?.[1]
+  // 'fixture-session' is the sign-in page's own legacy session (`signIn` below), valid for its handoff only.
+  // The console refuses a client token on these two (a legacy sign-in session may start a handoff).
+  if (bearer && state.validAccess.has(bearer) && (path === '/v1/handoff' || /^\/v1\/printers\/[^/]+\/access$/.test(path))) {
+    return errorResponse(path === '/v1/handoff', 403, 'forbidden', 'a client token cannot do this')
+  }
+  if (bearer && (state.validAccess.has(bearer) || bearer === 'fixture-session')) {
+    state.bearerAccount = state.tokenOwner.get(bearer)
+    return undefined
+  }
+  state.seen.push(`401 ${path}`)
+  return errorResponse(path === '/v1/me' || path === '/v1/handoff', 401, 'missing_token', 'sign in first')
 }
 
 function safeJson (request: { postDataJSON: () => unknown }): unknown {
@@ -165,6 +377,33 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
 
   const data = (body ?? {}) as Record<string, unknown>
   switch (call) {
+    case 'GET /v1/auth/confirm-context': {
+      if (data.client !== admin.id) return errorResponse(false, 400, 'unknown_client', 'Unknown staff client')
+      const account = state.browserSession && state.signedIn
+      if (!account) return errorResponse(false, 401, 'no_session', 'Sign in first')
+      return json(200, {
+        client: admin,
+        account: { display_name: account.name, email: account.email, initial: account.name.charAt(0) },
+        signed_in: { method: state.signedInWith, at: state.signedInAt },
+        last_passkey_at: state.lastPasskeyAt,
+        passkey_fresh: passkeyFresh(state),
+        has_passkey: account.passkeys.length > 0,
+        staff: account.staff === true
+      }, { 'Cache-Control': 'no-store' })
+    }
+    case 'POST /v1/auth/passkey/options':
+      return json(200, {
+        ceremony_id: 'fixture-passkey-ceremony',
+        options: { publicKey: { challenge: 'YWNjb3VudHM', userVerification: 'required' } }
+      })
+    case 'POST /v1/auth/passkey': {
+      const credential = data.credential as { id?: string, response?: { signature?: string } } | undefined
+      const account = state.accounts.find(candidate => candidate.passkeys.some(key => key.id === credential?.id))
+      if (data.ceremony_id !== 'fixture-passkey-ceremony' || !credential?.response?.signature || !account) {
+        return errorResponse(true, 401, 'invalid_credentials', 'Passkey sign-in failed')
+      }
+      return signIn(state, account, 'passkey')
+    }
     case 'POST /v1/auth/sign-in': {
       const account = state.accounts.find(account => account.email === data.email && account.password === data.password)
       if (!account) return errorResponse(true, 401, 'invalid_credentials', 'wrong email or password')
@@ -198,6 +437,49 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       if (state.accounts.some(account => account.email === data.email)) return errorResponse(false, 409, 'email_taken', 'Taken')
       if (state.signedIn) state.signedIn.email = String(data.email)
       return json(200, { ok: true, email: data.email })
+    case 'POST /v1/auth/oauth/finish': {
+      const ticket = state.finishTickets[String(data.ticket)]
+      if (!ticket || ticket.used || !ticket.account) return errorResponse(false, 401, 'ticket_invalid', 'That sign-in has expired')
+      ticket.used = true
+      if (ticket.twoStep) {
+        state.awaitingCode = ticket.account
+        return json(403, { mfa_required: true, mfa_token: 'fixture-mfa', masked_email: 't•••@example.test' })
+      }
+      return signIn(state, ticket.account)
+    }
+    case 'POST /v1/auth/magic-link':
+      state.linkRequests.push(data)
+      state.linkEmail = String(data.email)
+      return json(202, { ok: true, request_id: 'req-' + state.linkRequests.length, poll_proof: 'proof-' + state.linkRequests.length })
+    case 'POST /v1/auth/magic-link/code': {
+      const account = state.accounts.find(candidate => candidate.email === state.linkEmail)
+      if (data.code === '999999') return errorResponse(false, 401, 'magic_code_burned', 'Burned')
+      if (data.code !== '123456' || !account) return errorResponse(false, 401, 'code_invalid', 'Wrong')
+      return signIn(state, account)
+    }
+    case 'GET /v1/auth/magic-link/status':
+      return json(200, { state: state.linkState })
+    case 'POST /v1/auth/magic-link/info':
+      if (data.token === 'good') {
+        return json(200, {
+          masked_email: 't•••@example.test',
+          client_id: 'fluidd',
+          client_name: 'Muon3D Control',
+          requested_at: new Date(Date.now() - 120_000).toISOString(),
+          requested_from: { label: 'Chrome on Windows', place: 'London' }
+        })
+      }
+      return linkProblem(data.token === 'expired' ? 'link_expired' : data.token === 'used' ? 'link_used' : 'link_unknown', data.token === 'unknown' ? null : 't•••@example.test')
+    case 'POST /v1/auth/magic-link/redeem': {
+      const account = state.accounts[0]
+      return data.token === 'good' && account ? signIn(state, account) : errorResponse(true, 401, 'bad_link', 'bad link')
+    }
+    case 'POST /v1/auth/magic-link/cancel':
+      return data.token === 'good' ? json(200, { ok: true, reset_ticket: 'ticket-1' }) : linkProblem('link_used', 't•••@example.test')
+    case 'POST /v1/auth/magic-link/resend':
+      return json(202, { ok: true })
+    case 'POST /v1/auth/password/forgot-ticket':
+      return data.reset_ticket === 'ticket-1' ? json(202, { ok: true }) : errorResponse(false, 401, 'ticket_invalid', 'Invalid')
     case 'POST /v1/auth/mfa':
       if (!state.awaitingCode || data.mfa_token !== 'fixture-mfa' || !['123456', 'ABCD-1234'].includes(String(data.code))) {
         return errorResponse(true, 401, 'invalid_code', 'wrong code')
@@ -206,12 +488,23 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
     case 'POST /v1/auth/password/forgot':
       if (typeof data.email !== 'string') return errorResponse(true, 400, 'bad_request', 'email required')
       return json(200, { ok: true })
-    case 'GET /v1/me':
+    case 'GET /v1/me/ui-preferences': return json(200, state.uiPreferences)
+    case 'PATCH /v1/me/ui-preferences':
+      Object.assign(state.uiPreferences, data)
+      return json(200, state.uiPreferences)
+    case 'GET /v1/tokens': return json(200, { tokens: state.tokens })
+    case 'POST /v1/tokens': {
+      const row = { ...data, id: 'fixture', prefix: 'demo', status: 'active', created_at: 1796000000, expires_at: 1799000000, last_used_at: null }
+      state.tokens.push(row)
+      return json(200, { ...row, token: 'fixture-shown-once' })
+    }
+    case 'GET /v1/me': {
       if (state.suspended) return json(403, { error: 'account suspended', staff_suspended: true })
+      const me = state.consoleAuth && state.bearerAccount ? state.bearerAccount : state.signedIn
       return json(200, {
-        account: state.signedIn && accountProfile(state.signedIn),
-        email_verified: state.signedIn?.verified ?? true,
-        ...(state.signedIn
+        account: me && accountProfile(me),
+        email_verified: me?.verified ?? true,
+        ...(me
           ? {
               sign_in: {
                 password: Boolean(state.signedIn.password),
@@ -225,6 +518,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
             }
           : {})
       })
+    }
     case 'PATCH /v1/me':
       if (!state.signedIn) return errorResponse(false, 401, 'unauthorized', 'Sign in required')
       if (typeof data.name === 'string' && data.name.trim()) {
@@ -247,7 +541,7 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return state.activity ? json(200, state.activity) : errorResponse(false, 404, 'not_found', 'Not found')
     case 'GET /v1/me/sessions':
       return json(200, { sessions: state.sessions })
-    case 'POST /v1/me/sessions/sign-out-others': {
+    case 'DELETE /v1/me/sessions?scope=others': {
       const before = state.sessions.length
       state.sessions = state.sessions.filter(s => Boolean(s.current))
       return json(200, { ok: true, ended: before - state.sessions.length })
@@ -284,6 +578,8 @@ export function accountsResponse (state: AccountsFake, method: string, path: str
       return { status: 204 }
     case 'GET /v1/auth/clients/fluidd':
       return json(200, { id: 'fluidd', name: 'Muon3D Control', first_party: true }, { 'Cache-Control': 'public, max-age=300' })
+    case 'GET /v1/auth/clients/accounts':
+      return json(200, { id: 'accounts', name: 'your MUON3D account', first_party: true }, { 'Cache-Control': 'public, max-age=300' })
     case 'GET /v1/auth/providers':
       return json(200, { providers: state.providers })
     case 'GET /v1/auth/known':
@@ -366,6 +662,12 @@ function errorResponse (legacy: boolean, status: number, code: string, title: st
   }, headers, 'application/problem+json')
 }
 
+function linkProblem (code: string, masked: string | null) {
+  return json(410, {
+    type: `https://muon3d.com/errors/${code}`, title: code, status: 410, code, detail: code, request_id: 'accounts-e2e', masked_email: masked
+  }, {}, 'application/problem+json')
+}
+
 function accountProfile (account: FakeAccount) {
   return {
     name: account.name,
@@ -377,8 +679,16 @@ function accountProfile (account: FakeAccount) {
   }
 }
 
-function signIn (state: AccountsFake, account: FakeAccount) {
+function passkeyFresh (state: AccountsFake) {
+  return state.signedInWith === 'passkey' && state.lastPasskeyAt !== null &&
+    Date.now() - Date.parse(state.lastPasskeyAt) < 3600_000
+}
+
+function signIn (state: AccountsFake, account: FakeAccount, method: AccountsFake['signedInWith'] = 'password') {
   state.signedIn = account
+  state.signedInWith = method
+  state.signedInAt = new Date().toISOString()
+  state.lastPasskeyAt = method === 'passkey' ? state.signedInAt : null
   state.awaitingCode = undefined
   return json(200, { token: 'fixture-session', account: accountProfile(account) })
 }

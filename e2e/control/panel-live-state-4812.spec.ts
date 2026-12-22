@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from 'node:fs'
 /**
  * KAN-4812 part 3: the printer's screen in Control follows the real panel, and Control's navigation reaches it.
  *
@@ -170,4 +171,91 @@ test('an older (version 1) embed still loads and gets no panel messages', async 
   expect(await states(page)).toEqual([])
   expect(panel.gets).toBe(0)
   await expect(page.getByTestId('m1-screen-live-note')).toHaveCount(0)
+})
+
+// Build the companion with npm run build:embed in ../MuonUI, or supply MUON_PANEL_HTML.
+test('real panel follows focus, draws Finish setup and sends wheel focus back while aligned', async ({ page, open, isMobile }) => {
+  const html = process.env.MUON_PANEL_HTML ?? '../MuonUI/dist-embed/index.html'
+  test.skip(!process.env.MUON_PANEL_HTML && !existsSync(html), 'Requires the MuonUI embed build')
+  test.slow()
+  // Observe what the production canvas actually draws, including the clipboard tick path.
+  await page.addInitScript(() => {
+    if (window === window.top) return
+    const tick = new WeakSet<Path2D>()
+    window.Path2D = class extends Path2D {
+      constructor (d?: string | Path2D) {
+        super(d)
+        if (typeof d === 'string' && d.includes('M8 10l2 2 5-5')) tick.add(this)
+      }
+      addPath (p: Path2D, transform?: DOMMatrix2DInit) {
+        if (tick.has(p)) tick.add(this)
+        super.addPath(p, transform)
+      }
+    }
+    const proto = CanvasRenderingContext2D.prototype
+    const { fillText, stroke } = proto
+    proto.fillText = function (text, x, y, width) {
+      if (['Print', 'Heat', 'Move', 'Finish setup', 'System'].includes(text) && this.globalAlpha > 0.8) this.canvas.dataset.focus = text
+      fillText.call(this, text, x, y, width)
+    }
+    proto.stroke = function (path?: Path2D) {
+      if (path && tick.has(path) && this.globalAlpha > 0) this.canvas.dataset.setupIcon = 'drawn'
+      if (path) stroke.call(this, path)
+      else Reflect.apply(stroke, this, [])
+    }
+  })
+  const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  printer.state.answers['printer.info'] = { state: 'ready', state_message: 'Printer is ready', hostname: 'm1' }
+  const panel = await fakePanel(page, printer)
+  panel.set({ params: { cursor: 1, setup: false, usb: false } }, false)
+  const body = readFileSync(html, 'utf8')
+  await page.route('**/panel/index.html', route => route.fulfill({ contentType: 'text/html', body }))
+  await open('/')
+  await expect(page.getByTestId('m1-live')).toHaveAttribute('data-live', 'on', { timeout: 60_000 })
+  await page.getByTestId('m1-part-screen').press('Enter')
+  const frame = page.getByTestId('m1-screen-frame')
+  const canvas = frame.contentFrame().locator('canvas').first()
+  const aligned = () => expect.poll(() => frame.evaluate(el => {
+    const screen = el.closest('[data-tid="m1-screen"]')!
+    const circle = (screen as any).__vue__.viewer.screenCircle()
+    const rect = el.getBoundingClientRect()
+    const stage = screen.getBoundingClientRect()
+    return Math.max(Math.abs(rect.x + rect.width / 2 - stage.x - circle.x),
+      Math.abs(rect.y + rect.height / 2 - stage.y - circle.y),
+      Math.abs(rect.width - 2 * circle.r), Math.abs(rect.height - 2 * circle.r))
+  })).toBeLessThan(2)
+  await expect(canvas).toHaveAttribute('data-focus', 'Heat', { timeout: 30_000 })
+  await aligned()
+  const focus = (setup: boolean) => panel.set({ params: { cursor: 5, setup, usb: false } })
+  focus(false)
+  await expect(canvas).toHaveAttribute('data-focus', 'System')
+  await expect(canvas).not.toHaveAttribute('data-setup-icon', 'drawn')
+  focus(true)
+  await expect(canvas).toHaveAttribute('data-focus', 'Finish setup')
+  await expect(canvas).toHaveAttribute('data-setup-icon', 'drawn')
+  focus(false)
+  await expect(canvas).toHaveAttribute('data-focus', 'System')
+  panel.set({ params: { cursor: 1, setup: false, usb: false } })
+  await expect(canvas).toHaveAttribute('data-focus', 'Heat')
+  // Wheel over Control's strip so the event must cross the port to reach the embed.
+  const exit = page.getByTestId('m1-screen-done')
+  if (isMobile) {
+    // Touch emulation has no mouse hover target. Dispatch the same bubbling wheel on the strip.
+    await exit.dispatchEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true })
+  } else {
+    await exit.hover()
+    await page.mouse.wheel(0, 100)
+  }
+  await expect.poll(() => panel.posts).toEqual([{ screen: 'home', params: { cursor: 2 }, if_seq: 6 }])
+  await expect(canvas).toHaveAttribute('data-focus', 'Move')
+  printer.report({ extruder: { temperature: 40, target: 200 }, idle_timeout: { state: 'Printing' } })
+  await expect(page.locator('[data-tile="hotend"]')).toHaveClass(/ht--heating/)
+  await aligned()
+  const stageWidth = () => page.getByTestId('m1-screen').evaluate(el => el.clientWidth)
+  const before = await stageWidth()
+  await page.setViewportSize({ width: 1050, height: 780 })
+  await expect.poll(stageWidth).not.toBe(before)
+  await aligned()
+  await expect(canvas).toHaveAttribute('data-focus', 'Move')
+  expect(panel.gets).toBe(1)
 })

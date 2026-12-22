@@ -59,7 +59,7 @@ import { Component, Prop, Mixins, Watch, Ref, PropSync } from 'vue-property-deco
 import StateMixin from '@/mixins/state'
 import ConsoleCommand from './ConsoleCommand.vue'
 import ConsoleItem from './ConsoleItem.vue'
-import { SocketActions } from '@/api/socketActions'
+import { openPrinter, sendStop } from '@/services/control/emergency-stop'
 import { Globals } from '@/globals'
 import type { DinamicScroller } from 'vue-virtual-scroller'
 import type { ConsoleEntry } from '@/store/console/types'
@@ -185,11 +185,13 @@ export default class Console extends Mixins(StateMixin) {
 
   sendCommand (command?: string) {
     if (command && command.length) {
-      // If clients detect M112 input from the console, we should invoke the emergency_stop endpoint
+      // M112 is an emergency stop, not a line of G-code to queue.
       if (command.trim().toLowerCase() === 'm112') {
-        SocketActions.printerEmergencyStop()
+        sendStop(openPrinter(this.$store))
+        this.addConsoleEntry(command)
+      } else {
+        this.sendGcode(command)
       }
-      this.sendGcode(command)
       this.currentCommand = ''
     }
   }

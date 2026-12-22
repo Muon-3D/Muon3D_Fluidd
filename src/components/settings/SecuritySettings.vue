@@ -214,7 +214,9 @@
         class="sec__note--warn"
         data-tid="security-confirming"
       >
-        Confirm on {{ printerName }}'s screen. The settings change when you do.
+        <span>{{ waiting.instruction || `Confirm on ${printerName}'s screen.` }}</span>
+        <span v-if="waiting.total > 1"> Confirmation {{ waiting.index }} of {{ waiting.total }}.</span>
+        <span> {{ secondsLeft }} seconds left.</span>
       </p>
       <span class="sec__actions">
         <button
@@ -245,6 +247,7 @@
     <p
       v-if="saveNote"
       class="sec__note sec__note--warn"
+      role="status"
       data-tid="security-save-note"
     >
       {{ saveNote }}
@@ -261,6 +264,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import MuonGatesMixin from '@/mixins/muon-gates'
 import CanManageAccess from '@/components/settings/gates/CanManageAccess.vue'
@@ -275,12 +279,11 @@ import {
 } from '@/services/permissions/api'
 import { PRESETS, currentPreset, planFor, presetLabel, type PresetId } from '@/services/permissions/presets'
 import { keep } from '@/services/gates/state'
-import { emptyStaged, pendingChanges, stageKnob, stageSwitch, withStaged, type Change, type Staged } from '@/services/permissions/staging'
-import { applyChanges, saveNoteFor, type ApplyResult } from '@/services/permissions/apply'
+import { allApplied, emptyStaged, pendingChanges, stageKnob, stageSwitch, withStaged, type Change, type Staged } from '@/services/permissions/staging'
+import { applyChanges, saveNoteFor, type ApplyResult, type ConfirmationInfo } from '@/services/permissions/apply'
 import { accessViewer, type AccessViewer } from '@/services/people-access/model'
 import { currentPrinterAccess, type AccessState } from '@/services/muon-access/api'
 import { cloudState } from '@/services/muon-cloud/state'
-import { activeSlug } from '@/services/printer-pages'
 
 /**
  * Settings > Security (KAN-1926, KAN-2189): one row for each setting the
@@ -291,9 +294,6 @@ import { activeSlug } from '@/services/printer-pages'
  * this page only shows it and asks. Over a managed session the same routes
  * are under /muon-link/.
  */
-const PANEL_WAIT_MS = 90000
-const PANEL_POLL_MS = 2000
-
 @Component({ components: { CanManageAccess, LockedRow, ToggleSwitch } })
 export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   knobs: PermissionKnob[] | null = null
@@ -302,7 +302,9 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   loaded = false
   saving = ''
   staged: Staged = emptyStaged()
-  waiting = false
+  waiting: ConfirmationInfo | null = null
+  secondsLeft = 0
+  private waitTimer: ReturnType<typeof setInterval> | null = null
   waitToken = 0
   saveNote = ''
   access: AccessState | null = null
@@ -369,7 +371,7 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
 
   /** Controls are off while a save or a panel confirmation is in flight. */
   get locked (): boolean {
-    return this.saving !== '' || this.waiting
+    return this.saving !== '' || this.waiting !== null
   }
 
   get shownKnobs (): PermissionKnob[] {
@@ -392,16 +394,18 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   /**
    * Save sends every staged change as one request (or one per change to a
    * printer without the batch). The printer asks for a confirmation on its
-   * own screen and applies nothing until someone gives it; this page
-   * re-sends with the printer's challenge every 2 s until that is answered
+   * own screen and applies the changes when this page redeems the confirmed
+   * challenge. It re-sends with the challenge every 2 s until that is answered
    * (see services/permissions/apply). A refusal is said and kept staged so
    * nothing is lost; a printer that applies at once is simply saved.
    */
   async save () {
-    if (this.saving || this.waiting) return
+    if (!this.mayEdit || this.locked) return
     const changes = this.pending
     if (!changes.length) return
+    const key = this.printerKey
     const token = ++this.waitToken
+    const cancelled = () => token !== this.waitToken || key !== this.printerKey || !this.mayEdit
     this.saving = 'save'
     this.saveNote = ''
     let result: ApplyResult
@@ -414,18 +418,21 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
         managed: this.managed,
         changes,
         labelOf: c => (c.kind === 'knob' ? this.knobs?.find(k => k.id === c.id)?.label : this.switches.find(s => s.id === c.id)?.label) ?? c.id,
-        onAsk: () => { if (token === this.waitToken) this.waiting = true },
-        cancelled: () => token !== this.waitToken,
-        pollMs: PANEL_POLL_MS,
-        waitMs: PANEL_WAIT_MS
+        onAsk: info => { if (!cancelled()) this.showConfirmation(info) },
+        cancelled
       })
     } catch {
       result = { saved: [], refused: ["The printer didn't answer. Try again."], expired: false, stopped: false }
     }
-    if (token !== this.waitToken) return // Stop waiting, Discard or leaving the page took over
-    this.saving = ''
-    this.waiting = false
+    if (token !== this.waitToken || key !== this.printerKey) return // Stop waiting, Discard or leaving the page took over
+    this.clearConfirmation()
     await this.load()
+    if (token !== this.waitToken || key !== this.printerKey) return
+    this.saving = ''
+    if (result.stopped || !this.mayEdit) return
+    if (result.expired && this.knobs && allApplied(this.knobs, this.switches, changes)) {
+      result = { saved: changes, refused: [], expired: false, stopped: false }
+    }
     // What was saved is no longer staged. A refusal, or a change nobody confirmed, stays staged so nothing is lost.
     const next = emptyStaged()
     for (const c of changes.filter(c => !result.saved.includes(c))) {
@@ -436,25 +443,41 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     this.saveNote = saveNoteFor(result)
   }
 
-  /** The person stops waiting: nothing is thrown away. Their edits stay staged; the printer may still be confirmed on its screen. */
+  private showConfirmation (info: ConfirmationInfo) {
+    this.clearConfirmation()
+    this.waiting = info
+    const update = () => { this.secondsLeft = Math.max(0, Math.ceil((info.deadline - Date.now()) / 1000)) }
+    update()
+    this.waitTimer = setInterval(update, 1000)
+  }
+
+  private clearConfirmation () {
+    if (this.waitTimer !== null) clearInterval(this.waitTimer)
+    this.waitTimer = null
+    this.waiting = null
+  }
+
+  /** Stop redeeming the challenge and leave the edits staged for another Save. */
   stopWaiting () {
     this.waitToken++
     this.saving = ''
-    this.waiting = false
-    this.saveNote = 'Stopped waiting. Your edits are still here. If someone confirms on the printer, it applies them.'
+    this.clearConfirmation()
+    this.saveNote = 'Stopped waiting. Nothing changed on the printer. Your edits are still here: Save again to ask again.'
     this.load()
   }
 
   /** Which printer these answers belong to; a switch drops everything read, staged or being saved. */
   get printerKey (): string {
-    return `${this.$store.state.config.apiUrl ?? ''}|${cloudState.activePrinterId ?? ''}`
+    return settingsPrinter(this.$store).key
   }
 
   @Watch('printerKey')
   onPrinterChange () {
+    this.loadSeq++
+    this.loaded = false
     this.waitToken++ // a Save in flight stops: its next request would go to the other printer
     this.saving = ''
-    this.waiting = false
+    this.clearConfirmation()
     this.staged = emptyStaged()
     this.saveNote = ''
     this.access = null
@@ -465,8 +488,9 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
   }
 
   beforeDestroy () {
+    this.loadSeq++
     this.waitToken++
-    this.waiting = false
+    this.clearConfirmation()
   }
 
   get claimedLine (): string {
@@ -505,21 +529,26 @@ export default class SecuritySettings extends Mixins(MuonGatesMixin) {
     return k.value === k.defaultValue ? base : `${base} Now set to ${valueLabel(k.value)}.`
   }
 
+  private loadSeq = 0
+
   async load () {
-    if (this.access === null) currentPrinterAccess().get().then(a => { this.access = a }).catch(() => { /* no access settings: nobody is shown as owner */ })
+    const seq = ++this.loadSeq
+    const printer = this.printerKey
+    const current = () => seq === this.loadSeq && printer === this.printerKey
+    if (this.access === null) currentPrinterAccess().get().then(a => { if (current()) this.access = a }).catch(() => { /* no access settings: nobody is shown as owner */ })
     try {
       const r = await this.$httpClient.get(permissionsPath(this.managed), { validateStatus: () => true })
+      if (!current()) return
       const list = r.status >= 200 && r.status < 300 ? parsePermissions(r.data) : null
       this.knobs = list ? list.knobs : null
       this.switches = list ? list.switches : []
       this.claimed = list ? list.claimed : null
       // The rest of Control hides what a non-owner may not do from these same values.
-      const key = activeSlug()
-      if (key !== null && list) keep('perms', key, Object.fromEntries(list.knobs.map(k => [k.id, k.value])))
+      if (this.gatePrinter !== null && list) keep('perms', this.gatePrinter, Object.fromEntries(list.knobs.map(k => [k.id, k.value])))
     } catch {
-      this.knobs = null
+      if (current()) this.knobs = null
     } finally {
-      this.loaded = true
+      if (current()) this.loaded = true
     }
   }
 

@@ -1,6 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cloudApi, CloudError } from '@/services/muon-cloud/api'
+import i18n from '@/plugins/i18n'
+import type { HomeCardMenuContext } from '../home-card-menu'
 import HomeCardMenu from '../HomeCardMenu.vue'
 import RenamePrinterDialog from '../RenamePrinterDialog.vue'
 
@@ -22,12 +24,37 @@ afterEach(() => {
 
 const item = (id: string) => `[data-tid="card-menu-${id}"]`
 
-function mountMenu (state = 'printing', value = true, signedIn = true) {
+function mountMenu (state = 'printing', value = true, signedIn = true, extra: Partial<HomeCardMenuContext> = {}) {
   return mount(HomeCardMenu, {
+    i18n,
     attachTo: fixture.lastElementChild as HTMLElement,
-    propsData: { name: 'Studio M1', value, opener, context: { kind: 'own', state, signedIn } }
+    propsData: {
+      name: 'Studio M1',
+      value,
+      opener,
+      context: { kind: 'own', state, signedIn, ...extra },
+      facts: { signedIn, linkedMine: true, bluetoothSupported: true, bleScan: { state: 'idle' }, sessionMode: 'auto', defaultMode: 'auto' }
+    }
   })
 }
+
+describe('HomeCardMenu for a cloud entry without operator or owner role (KAN-9761, KAN-9770)', () => {
+  it.each(['printing', 'paused'] as const)('renders no Pause or Resume item while %s', async state => {
+    const wrapper = mount(HomeCardMenu, {
+      i18n,
+      attachTo: fixture.lastElementChild as HTMLElement,
+      propsData: { name: 'Studio M1', value: true, opener, context: { kind: 'shared', state, signedIn: true, controlBlocked: true } }
+    })
+    try {
+      await wrapper.vm.$nextTick()
+      expect(wrapper.find(item('pause')).exists()).toBe(false)
+      expect(wrapper.find(item('resume')).exists()).toBe(false)
+      expect(wrapper.find(item('move')).exists()).toBe(true)
+    } finally {
+      wrapper.destroy()
+    }
+  })
+})
 
 describe('HomeCardMenu', () => {
   it('menu keyboard', async () => {
@@ -111,7 +138,7 @@ describe('HomeCardMenu', () => {
   })
 
   it.each([
-    ['printing', 'share'],
+    ['printing', 'stop'],
     ['offline', 'start']
   ])('uses S for type-ahead on a %s printer without an enabled S shortcut', async (state, target) => {
     const wrapper = mountMenu(state)
@@ -154,6 +181,51 @@ describe('HomeCardMenu', () => {
       expect(wrapper.emitted('input')).toBeUndefined()
     } finally {
       wrapper.destroy()
+    }
+  })
+
+  it.each([
+    { width: 1440, flyout: true, left: false },
+    { width: 1440, flyout: true, left: true },
+    { width: 390, flyout: false, left: false }
+  ])('keeps Connection keyboard behavior at $width px (left flyout: $left)', async ({ width, flyout, left }) => {
+    vi.stubGlobal('innerWidth', width)
+    const wrapper = mountMenu('idle', true, true, {
+      hasConnection: true
+    })
+    try {
+      if (left) vi.spyOn(wrapper.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(1100, 0, 236, 32))
+      await wrapper.vm.$nextTick()
+      const connection = wrapper.get(item('connection'))
+      const connectionButton = connection.element as HTMLButtonElement
+      connectionButton.focus()
+      expect(wrapper.find(item('connect-local')).exists()).toBe(false)
+      expect(wrapper.find(item('connect-bluetooth')).exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('Show on network')
+      await connection.trigger('keydown', { key: left ? 'ArrowLeft' : 'ArrowRight' })
+      await wrapper.vm.$nextTick()
+      const submenu = wrapper.get('[data-tid="card-connection-menu"]')
+      expect(submenu.classes('home-card-menu__flyout')).toBe(flyout)
+      expect(submenu.classes('home-card-menu__flyout--left')).toBe(left)
+      expect(wrapper.find('[data-tid="card-menu"]').exists()).toBe(flyout)
+      if (flyout) {
+        expect(connection.attributes('aria-expanded')).toBe('true')
+        expect(connection.attributes('aria-controls')).toBe(submenu.attributes('id'))
+      }
+      expect(wrapper.find(item('back')).exists()).toBe(false)
+      const auto = submenu.get('[data-tid="connection-prefer-auto"]')
+      expect(document.activeElement).toBe(auto.element)
+      expect(submenu.get('[data-tid="connection-prefer-lan"]').attributes('aria-disabled')).toBe('true')
+      expect(submenu.get('[data-tid="connection-badge-lan"]').text()).toBe('Unavailable')
+      await auto.trigger('keydown', { key: left ? 'ArrowRight' : 'ArrowLeft' })
+      await wrapper.vm.$nextTick()
+      expect(document.activeElement).toBe(wrapper.get(item('connection')).element)
+      await wrapper.get(item('connection')).trigger('click')
+      await wrapper.get('[data-tid="connection-action-cloud"]').trigger('click')
+      expect(wrapper.emitted('connection-action')).toEqual([[{ route: 'cloud', kind: 'connect' }]])
+    } finally {
+      wrapper.destroy()
+      vi.unstubAllGlobals()
     }
   })
 

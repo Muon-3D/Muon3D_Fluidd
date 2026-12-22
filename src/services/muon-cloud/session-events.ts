@@ -6,7 +6,8 @@
  * others wait for the lock and take over when the holder's tab closes. Without `navigator.locks` there is NO stream
  * (the focus check and the next refused call still end the session).
  *
- * The stream is a `fetch` read as a stream, not an `EventSource`: an `EventSource` cannot send the bearer token.
+ * The stream is a `fetch` read as a stream, not an `EventSource`: an `EventSource` cannot send the bearer token or
+ * the CSRF header the cookie mode needs.
  *
  * The console sends `event: session_ended` (`data: {"reason": "<wire>"}`) and closes; or `event: reauth` when the access
  * token expires and closes (refresh, then open again); and `: ping` comments. A `401` is the console's "refresh first"
@@ -15,7 +16,7 @@
  * This module only reads the stream. What a delivered reason does (the note, the other tabs, the hold on the recovery
  * codes) is state.ts's, through `onEnded`.
  */
-import { cloudBaseUrl, cloudSessionAllowed, cloudTokensPersist, refreshOutcome, sessionRefused, storedToken } from './api'
+import { bearerFor, cloudBaseUrl, cloudHeaders, cloudSessionAllowed, cloudTokensPersist, refreshOutcome, sameOriginCredentials, sessionRefused, sessionStamp } from './api'
 
 /** The lock every tab of this origin contends for; whoever holds it streams. */
 export const SESSION_EVENTS_LOCK = 'muon.cloud.session-events'
@@ -110,8 +111,11 @@ type Outcome =
 async function connect (token: string, signal: AbortSignal, heardFrom: () => void): Promise<Outcome> {
   let response: Response
   try {
+    // The cookie mode sends no token: the browser sends the cookie, and the stamp is only this tab's name for it.
+    const bearer = bearerFor(token)
     response = await fetch(`${cloudBaseUrl()}/v1/me/session-events`, {
-      headers: { authorization: `Bearer ${token}`, accept: 'text/event-stream' },
+      headers: { ...(bearer ? { authorization: `Bearer ${bearer}` } : cloudHeaders()), accept: 'text/event-stream' },
+      ...sameOriginCredentials(),
       cache: 'no-store',
       signal
     })
@@ -167,7 +171,7 @@ let connectionToken: string | null = null
  * switched account): reconnect with the stored one, so a verdict is always about the session in storage.
  */
 export function reconnectIfTokenChanged (): void {
-  if (connection && connectionToken !== storedToken()) connection.abort()
+  if (connection && connectionToken !== sessionStamp()) connection.abort()
 }
 
 /** Resolves when `signal` aborts: a connection told never to retry for its token waits for a new one. */
@@ -183,7 +187,7 @@ async function lead (stop: AbortSignal, deps: SessionStreamDeps): Promise<void> 
   let attempt = 0
   let lastWas401 = false
   while (!stop.aborted) {
-    const token = storedToken()
+    const token = sessionStamp()
     if (!token) return
     const own = new AbortController()
     connection = own
@@ -202,7 +206,7 @@ async function lead (stop: AbortSignal, deps: SessionStreamDeps): Promise<void> 
       if (outcome.kind === 'verdict' && outcome.verdict.kind === 'ended') {
         // The session in storage is another than the one this stream was opened for (another tab signed in again):
         // the verdict is the old session's. Ask again with the stored one, which answers for itself.
-        if (storedToken() !== token) {
+        if (sessionStamp() !== token) {
           lastWas401 = false
           continue
         }

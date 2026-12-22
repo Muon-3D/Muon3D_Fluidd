@@ -1,10 +1,4 @@
-/**
- * Appearance (KAN-6105, KAN-6106): the accent colour and Light/Dark/Auto are
- * the person's own, kept in this browser (as the Control preferences are),
- * not in each printer's settings. A printer that saved a theme before this
- * hands it over once, the first time the browser has none of its own, so
- * nobody loses what they chose. The printer's copy is left where it is.
- */
+/** Shared validation and signed-out browser appearance, including legacy printer settings. */
 import type { ThemeConfig, ThemeMode } from '@/store/config/types'
 import { ACCENTS, systemPrefersDark, themeModeOf } from './general'
 
@@ -29,15 +23,18 @@ export function readAppearance (storage: Store | null = browserStore()): Partial
   try {
     const raw = storage.getItem(APPEARANCE_KEY)
     if (!raw) return null
-    const value = JSON.parse(raw) as { color?: unknown, mode?: unknown } | null
-    if (!value || typeof value !== 'object') return null
-    const out: Partial<Appearance> = {}
-    if (typeof value.color === 'string' && /^#[0-9a-f]{6}$/i.test(value.color)) out.color = value.color.toLowerCase()
-    if (typeof value.mode === 'string' && (MODES as string[]).includes(value.mode)) out.mode = value.mode as ThemeMode
-    return out.color || out.mode ? out : null
+    return validAppearance(JSON.parse(raw))
   } catch {
     return null
   }
+}
+
+export function validAppearance (value: { color?: unknown, mode?: unknown } | null): Partial<Appearance> | null {
+  if (!value || typeof value !== 'object') return null
+  const out: Partial<Appearance> = {}
+  if (typeof value.color === 'string' && /^#[0-9a-f]{6}$/i.test(value.color)) out.color = value.color.toLowerCase()
+  if (typeof value.mode === 'string' && (MODES as string[]).includes(value.mode)) out.mode = value.mode as ThemeMode
+  return out.color || out.mode ? out : null
 }
 
 export function writeAppearance (appearance: Partial<Appearance>, storage: Store | null = browserStore()): void {

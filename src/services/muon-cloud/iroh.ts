@@ -5,6 +5,7 @@
  * so the grants the console issues for it survive a reload. Every printer is
  * reached through the relay the console names; a browser has no other path.
  */
+import { ConnectTiming } from '@/services/muon-ble/timing'
 import { connectWithApproval, type ApprovingEndpoint } from './approval'
 import type { UploadProgress } from '@/services/managed-transport/types'
 import type {
@@ -13,7 +14,7 @@ import type {
   ManagedIrohRelay,
   PrinterSocket
 } from '@/services/managed-transport'
-import { bluetoothCarrying, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
+import { backgroundBluetoothFor, bluetoothCarrying, bluetoothLinkUp, bluetoothDropped, bluetoothRouteFor, noteBluetoothDropped, wantsBluetoothFor, type WasmBleLink } from '@/services/muon-ble/link'
 import { assertBluetoothUploadSize, bluetoothLargeFileMessage, bluetoothUploadFileSize, isLongBluetoothUpload, watchBluetoothUpload } from '@/services/muon-ble/upload'
 import { EventBus } from '@/eventBus'
 import { pinnedBluetoothError } from '@/services/muon-ble/refusal'
@@ -214,7 +215,8 @@ export function freshBrowserEndpoint (relayUrl: string): Promise<WasmEndpoint> {
  */
 export async function endpointForDial (relayUrl: string, printerId: string): Promise<WasmEndpoint> {
   const id = printerId.toLowerCase()
-  if (wantsBluetoothFor(id) && dialed.has(id)) {
+  // A redial on a working radio already has the intended path. Rebinding would destroy it.
+  if (wantsBluetoothFor(id) && dialed.has(id) && !(bluetoothLinkUp(id) && bluetoothCarrying(id))) {
     // Closing the endpoint would cut a pairing or a setup in progress: not now.
     if (endpointBusy()) throw new Error(REBIND_BUSY_MESSAGE)
     const fresh = await freshBrowserEndpoint(relayUrl)
@@ -438,6 +440,7 @@ export class IrohPrinter implements ManagedIrohRelay {
   }
 
   close () {
+    this.ended = true
     this.printer.close()
   }
 }
@@ -463,7 +466,8 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
   // is never tried for it.
   if (!wantsBluetoothFor(printerId) && !cloudRouteOpen(printerId)) throw new Error(NO_CLOUD_ROUTE)
   // An explicit Bluetooth choice is held as the route: "auto" includes the relay, which offline stalls.
-  const route = wantsBluetoothFor(printerId) ? 'bluetooth' as const : undefined
+  // Auto could select the still-live radio again after a cloud switch.
+  const route = wantsBluetoothFor(printerId) ? 'bluetooth' : backgroundBluetoothFor(printerId) ? 'cloud' : undefined
   const printer = await connectWithApproval(endpoint, printerId, 'Muon3D Control', route) ?? await (route ? endpoint.connect(printerId, route) : endpoint.connect(printerId))
   if (link) {
     if (!link.isOpen()) {
@@ -480,8 +484,35 @@ export async function dialPrinter (endpoint: WasmEndpoint, printerId: string): P
       } catch { /* already closed */ }
     }
     link.closed.then(closeOnce, closeOnce)
+    if (route === 'bluetooth') ConnectTiming.authenticated(link, printerId)
   }
   return printer
+}
+
+/**
+ * One POST over one named route, on a connection of its own that is hung up afterwards: an emergency stop goes beside
+ * whatever route the page holds, and changes nothing about it (KAN-12607). The tab's endpoint is used as it is, never
+ * replaced, and nobody is asked to approve this browser. Hanging up on abort drops what was not delivered.
+ */
+export async function postOnce (relayUrl: string, printerId: string, route: 'bluetooth' | 'cloud', path: string, signal: AbortSignal): Promise<Response> {
+  const endpoint = await (endpointPromise ?? browserEndpoint(relayUrl))
+  if (signal.aborted) throw abortError(signal)
+  dialed.add(printerId.toLowerCase())
+  const printer = await endpoint.connect(printerId, route)
+  const hangUp = () => {
+    try {
+      printer.close()
+    } catch { /* already closed */ }
+  }
+  signal.addEventListener('abort', hangUp, { once: true })
+  try {
+    if (signal.aborted) throw abortError(signal)
+    const answer = await untilAborted(printer.fetch('POST', path, [], new Uint8Array()), signal)
+    return new Response(answer.status === 204 ? null : answer.body, { status: answer.status })
+  } finally {
+    signal.removeEventListener('abort', hangUp)
+    hangUp()
+  }
 }
 
 /** Fluidd's `ManagedIrohEndpoint`: dials the printer the handoff names. */

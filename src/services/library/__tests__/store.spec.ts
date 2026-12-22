@@ -4,7 +4,7 @@
 import Vue from 'vue'
 import { createLibraryClient, LibraryError } from '../api'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { PROMISE_SUMMARY, PROMISE_URL, PROMISE_VERSION } from '../promise'
+import { libraryPromise, PROMISE_SUMMARY, PROMISE_URL, PROMISE_VERSION } from '../promise'
 import { fakeService } from './fakeService'
 
 const cloud = vi.hoisted(() => ({ state: null as unknown as { account: { id: string } | null } }))
@@ -173,16 +173,25 @@ describe('the Library store', () => {
     expect(store.libraryStatus().promise).toBeNull()
   })
 
-  it('offers the prepared October words and sends their version when enabled', async () => {
+  it('offers the prepared words and sends their version when enabled', async () => {
     const service = fakeService({ enabled: false })
     store.setLibraryClient(service.client())
-    Object.assign(store.libraryState, { checked: true, promiseVersion: '2026-10-13' })
-    expect(store.libraryStatus().promise).toMatchObject({ version: '2026-10-13' })
-    expect(store.libraryStatus().promise?.summary).toContain('Your public name comes from the name you choose in Control.')
-    await store.turnLibraryOn('2026-10-13')
-    expect(service.calls[0]).toMatchObject({ path: '/v1/library/consent', body: { promise_version: '2026-10-13' } })
+    Object.assign(store.libraryState, { checked: true, promiseVersion: '2026-12-10' })
+    expect(store.libraryStatus().promise).toMatchObject({ version: '2026-12-10' })
+    expect(store.libraryStatus().promise?.summary).toContain('Your public name comes from the name you choose on your Muon3D account.')
+    await store.turnLibraryOn('2026-12-10')
+    expect(service.calls[0]).toMatchObject({ path: '/v1/library/consent', body: { promise_version: '2026-12-10' } })
     expect(store.libraryState).toMatchObject({ enabled: true, synced: true })
     expect(service.calls.some(call => call.path.startsWith('/v1/items?since='))).toBe(true)
+  })
+
+  it.each(['2026-09-26', '2026-10-13', '2026-12-10'])('a service that asks for %s gets exactly that version, after its own words', async version => {
+    const service = fakeService({ enabled: false })
+    store.setLibraryClient(service.client())
+    Object.assign(store.libraryState, { checked: true, promiseVersion: version })
+    expect(store.libraryStatus().promise).toMatchObject({ version, summary: libraryPromise(version)?.summary })
+    await store.turnLibraryOn(version)
+    expect(service.calls[0]).toMatchObject({ path: '/v1/library/consent', body: { promise_version: version } })
   })
 
   it('refuses unknown or stale consent before any request is sent', async () => {
@@ -190,7 +199,7 @@ describe('the Library store', () => {
     store.setLibraryClient(service.client())
     Object.assign(store.libraryState, { checked: true, promiseVersion: '2099-01-01' })
     await expect(store.turnLibraryOn('2099-01-01')).rejects.toMatchObject({ code: 'promise_changed' })
-    Object.assign(store.libraryState, { promiseVersion: '2026-10-13' })
+    Object.assign(store.libraryState, { promiseVersion: '2026-12-10' })
     await expect(store.turnLibraryOn('2026-09-26')).rejects.toMatchObject({ code: 'promise_changed' })
     expect(service.calls).toEqual([])
   })
@@ -201,10 +210,10 @@ describe('the Library store', () => {
     await store.refreshLibrary()
     expect(store.libraryStatus().promise?.version).toBe('2026-09-26')
     service.queue(/^\/v1\/library\/consent$/, 409, { error: { code: 'promise_changed', message: 'The promise changed.' } })
-    service.queue(/^\/v1\/library$/, 200, { enabled: false, promise_version: '2026-10-13', account: null, used_bytes: 0, quota_bytes: 1e9 })
+    service.queue(/^\/v1\/library$/, 200, { enabled: false, promise_version: '2026-12-10', account: null, used_bytes: 0, quota_bytes: 1e9 })
     await expect(store.turnLibraryOn('2026-09-26')).rejects.toMatchObject({ code: 'promise_changed' })
-    expect(store.libraryState.promiseVersion).toBe('2026-10-13')
-    expect(store.libraryStatus().promise?.version).toBe('2026-10-13')
+    expect(store.libraryState.promiseVersion).toBe('2026-12-10')
+    expect(store.libraryStatus().promise?.version).toBe('2026-12-10')
   })
 
   // KAN-799: the service refused the words, and asking again sent the same words, refused again.
@@ -227,10 +236,10 @@ describe('the Library store', () => {
     store.setLibraryClient(service.client())
     await store.refreshLibrary()
     service.queue(/^\/v1\/library\/consent$/, 409, { error: { code: 'promise_changed', message: 'The promise changed.' } })
-    service.queue(/^\/v1\/library$/, 200, { enabled: false, promise_version: '2026-10-13', account: null, used_bytes: 0, quota_bytes: 1e9 })
+    service.queue(/^\/v1\/library$/, 200, { enabled: false, promise_version: '2026-12-10', account: null, used_bytes: 0, quota_bytes: 1e9 })
     const save = () => store.saveFromSlicer({ item: null, name: 'Cube', origin: 'save', consent: '2026-09-26', project: new ArrayBuffer(1), outputs: [], thumbnail: null, summary: {} })
     await expect(save()).rejects.toMatchObject({ code: 'promise_changed' })
-    expect(store.libraryStatus().promise?.version).toBe('2026-10-13')
+    expect(store.libraryStatus().promise?.version).toBe('2026-12-10')
     const sent = service.calls.length
     await expect(save()).rejects.toMatchObject({ code: 'promise_changed' })
     expect(service.calls).toHaveLength(sent)
@@ -239,7 +248,7 @@ describe('the Library store', () => {
   it('refuses a slicer consent for words other than the current service promise', async () => {
     const service = fakeService({ enabled: false })
     store.setLibraryClient(service.client())
-    Object.assign(store.libraryState, { checked: true, promiseVersion: '2026-10-13' })
+    Object.assign(store.libraryState, { checked: true, promiseVersion: '2026-12-10' })
     await expect(store.saveFromSlicer({ item: null, name: 'Cube', origin: 'save', consent: '2026-09-26', project: new ArrayBuffer(1), outputs: [], thumbnail: null, summary: {} }))
       .rejects.toMatchObject({ code: 'promise_changed' })
     expect(service.calls).toEqual([])

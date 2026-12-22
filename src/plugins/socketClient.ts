@@ -22,6 +22,7 @@ import { forgetPrinterSession, lanFetchNoSession, mayHaveSession, needsBindings,
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
+import { carriesSecret, plainAddress } from '@/services/printer-credentials'
 
 /** The longest wait between two tries to reconnect. */
 const MAX_RECONNECT_DELAY_MS = 30_000
@@ -73,8 +74,12 @@ export class WebSocketClient {
    * the connection must not open a socket to its old address afterwards.
    */
   private attempt = 0
+  /** The connection is a plain `ws://` one from an https page: nothing secret is sent on it (KAN-12442). */
+  private plain = false
+  private readonly stillThere: SocketPluginOptions['stillThere']
 
   constructor (options: SocketPluginOptions) {
+    this.stillThere = options.stillThere
     this.url = options.url
     this.reconnectEnabled = options.reconnectEnabled || false
     this.reconnectInterval = options.reconnectInterval || 1000
@@ -183,6 +188,14 @@ export class WebSocketClient {
     connection.close()
   }
 
+  /**
+   * Replaces the connection when nothing at all has come in on it since `since`: what was sent on it must not be
+   * delivered if the path comes back later (an emergency stop that was given up on, KAN-12607).
+   */
+  replaceIfSilentSince (since: number) {
+    if (this.connection && this.lastFrameAt <= since) this.giveUp(this.connection)
+  }
+
   close () {
     this.attempt++
     this.purgeRequests()
@@ -206,6 +219,19 @@ export class WebSocketClient {
     this.closing = false
     this.cancelRetry()
 
+    const plain = plainAddress(target)
+    // Going back to a plain address by itself, or on Try again: another printer may have it by now (KAN-12442).
+    if (plain && !url && this.stillThere) {
+      const who = await this.stillThere(target)
+      if (attempt !== this.attempt || target !== this.url) return
+      if (who === 'silent') return this.reconnect()
+      if (who === 'different') {
+        this.connection = null
+        if (this.store) this.store.dispatch('socket/onSocketConnecting', false)
+        return
+      }
+    }
+
     // The printer session (KAN-9775): on a printer with the gate, the session goes on the HTTP calls below and a
     // one-shot ticket on the upgrade. An old printer, or no gate: nothing is added. A retry starts from a fresh probe.
     if (this.reconnectCount > 0) forgetPrinterSession(target)
@@ -215,21 +241,24 @@ export class WebSocketClient {
       if (attempt !== this.attempt || target !== this.url) return
     }
 
-    let token: string | null
-    try {
-      const response = await httpClientActions.accessOneshotTokenGet({ timeout: TOKEN_TIMEOUT_MS })
-      token = response.data.result
-    } catch (error: unknown) {
-      if (attempt !== this.attempt) return
-      const status = axios.isAxiosError(error) ? error.response?.status : undefined
-      // Bad. If this is a 401, then don't retry.
-      if (status === 401) return
-      if (!tokenNotOffered(status)) {
-        this.reconnect()
-        return
+    let token: string | null = null
+    // A one-time token would travel in the address, for anyone to read: a plain socket opens without one, or not at all.
+    if (!plain) {
+      try {
+        const response = await httpClientActions.accessOneshotTokenGet({ timeout: TOKEN_TIMEOUT_MS })
+        token = response.data.result
+      } catch (error: unknown) {
+        if (attempt !== this.attempt) return
+        const status = axios.isAxiosError(error) ? error.response?.status : undefined
+        // Bad. If this is a 401, then don't retry.
+        if (status === 401) return
+        if (!tokenNotOffered(status)) {
+          this.reconnect()
+          return
+        }
+        // No one-shot token to be had, and none needed: open without one.
+        token = null
       }
-      // No one-shot token to be had, and none needed: open without one.
-      token = null
     }
     // Fluidd moved on while the token came: another printer, or closed.
     if (attempt !== this.attempt || target !== this.url) return
@@ -246,6 +275,7 @@ export class WebSocketClient {
       this.reconnect()
       return
     }
+    this.plain = plain
     this.bindConnection(socket)
   }
 
@@ -264,6 +294,7 @@ export class WebSocketClient {
     // A new route (auto mode failing over, or a chosen route) starts its own backoff:
     // the old route's failed tries say nothing about this one (#370).
     this.reconnectCount = 0
+    this.plain = false
     this.bindConnection(connection, reconnect ?? null)
   }
 
@@ -517,15 +548,21 @@ export class WebSocketClient {
   }
 
   /**
-   * Sends data TO the socket
+   * Sends data TO the socket. An answer of `undefined` is never a success: it was not sent, the printer answered with an
+   * error, or the connection ended first.
    * @param method
    * @param params
    */
   emit (method: string, options?: NotifyOptions) {
-    if (this.store.state.socket.disconnecting || this.store.state.socket.connecting) {
+    if (!options?.urgent && (this.store.state.socket.disconnecting || this.store.state.socket.connecting)) {
       consola.debug(`${this.logPrefix} Socket emit denied, in disconnecting state:`, method, options)
 
       return
+    }
+
+    if (this.plain && (/^access\./.test(method) || carriesSecret(options?.params))) {
+      consola.warn(`${this.logPrefix} Not sent without encryption:`, method)
+      return Promise.resolve(undefined)
     }
 
     if (this.connection?.readyState === PRINTER_SOCKET_OPEN) {
@@ -597,6 +634,8 @@ declare module 'vue/types/vue' {
 
 interface SocketPluginOptions {
   url: string;
+  /** Who answers at a plain address the socket is about to go back to (KAN-12442). Handed in by main.ts. */
+  stillThere?: (socketUrl: string) => Promise<'same' | 'different' | 'silent'>;
   token?: string;
   reconnectEnabled?: boolean;
   reconnectInterval?: number;
@@ -611,6 +650,8 @@ export interface NotifyOptions {
   captureContext?: boolean;
   /** Sent by a control's own move or home: a refusal is shown beside the controls, not as a toast (KAN-2606). */
   handMove?: boolean;
+  /** An emergency stop: goes out whenever the connection itself is open, whatever Control thinks it is doing (KAN-12607). */
+  urgent?: boolean;
 }
 
 interface Request {

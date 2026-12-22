@@ -240,7 +240,7 @@
         </select>
       </label>
       <label
-        v-if="selectedKind === 'moonraker' || selectedKind === 'octoprint'"
+        v-if="canUseCredentials && (selectedKind === 'moonraker' || selectedKind === 'octoprint')"
         class="m3-field"
       >
         <span class="m3-dlg__note">{{ selectedKind === 'octoprint' ? 'Application key' : 'API key (optional)' }}</span>
@@ -252,7 +252,7 @@
         >
       </label>
       <div
-        v-if="selectedKind === 'octoprint'"
+        v-if="canUseCredentials && selectedKind === 'octoprint'"
         class="aid__steps"
       >
         <button
@@ -265,7 +265,7 @@
         <span>{{ appKeyMessage }}</span>
       </div>
       <label
-        v-if="selectedKind === 'moonraker' || selectedKind === 'octoprint'"
+        v-if="canUseCredentials && (selectedKind === 'moonraker' || selectedKind === 'octoprint')"
         class="aid__remember"
       >
         <input
@@ -279,7 +279,7 @@
         v-if="!canRememberCredentials && (selectedKind === 'moonraker' || selectedKind === 'octoprint')"
         class="m3-dlg__note"
       >
-        To remember this key, open Control over HTTPS in Chrome. Here, it lasts for this session.
+        Open Control over HTTPS to use a printer key.
       </p>
       <p
         v-if="probeMessage"
@@ -370,6 +370,7 @@ cors_domains:
 </template>
 
 <script lang="ts">
+import { allowsCredentials } from '@/services/printer-credentials'
 import { Component, Mixins, Prop, VModel, Watch } from 'vue-property-decorator'
 import { Globals } from '@/globals'
 import axios from 'axios'
@@ -438,6 +439,10 @@ export default class AddInstanceDialog extends Mixins(StateMixin) {
   @Prop({ type: Boolean })
   readonly searching!: boolean
 
+  /** What the address field starts with each time the dialog opens (empty: nothing typed yet). */
+  @Prop({ type: String, default: '' })
+  readonly initialUrl!: string
+
   valid = true
   verifying = false
   verified = false
@@ -465,6 +470,10 @@ export default class AddInstanceDialog extends Mixins(StateMixin) {
 
   abortController?: AbortController = undefined
 
+  created () {
+    if (this.initialUrl) this.url = this.initialUrl
+  }
+
   mounted () {
     this.$nextTick(() => (this.$refs.input as HTMLInputElement | undefined)?.focus())
   }
@@ -482,7 +491,8 @@ export default class AddInstanceDialog extends Mixins(StateMixin) {
   }
 
   get currentOrigin () { return location.origin }
-  get canRememberCredentials () { return !!crypto.subtle }
+  canUseCredentials = allowsCredentials()
+  get canRememberCredentials () { return this.canUseCredentials && !!crypto.subtle }
 
   @Watch('foreignHost')
   @Watch('apiKey')

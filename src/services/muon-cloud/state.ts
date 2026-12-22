@@ -10,7 +10,11 @@ import {
   cloudApi,
   CloudError,
   setSessionHooks,
-  storedToken,
+  adoptCookieSession,
+  bffLogout,
+  bffSession,
+  endCookieSession,
+  sessionStamp,
   storeRefreshToken,
   currentSessionId,
   forgetSessionId,
@@ -21,9 +25,9 @@ import {
   type CloudPrinter,
   type AccessHandoff
 } from './api'
+import { announceToOtherTabs, cookieMode, cookieSignedIn, markCookieSignedIn, onOtherTabs } from './session'
 import { watchFocus } from './focus-check'
-import { accountsSignInEnabled } from './accounts'
-import { centralLoginEnabled, clearSilentAttempt, holdSilentSignIn, redirectUri, signInAgainOnPrinterOrigin, signOutCentral, startCentralSignIn, takeCallbackOnce } from './centralLogin'
+import { centralLoginEnabled, clearSilentAttempt, holdSilentSignIn, redirectUri, signInAgainOnPrinterOrigin, signOutCentral, takeCallbackOnce } from './centralLogin'
 import { cloudUnreachable } from './outage'
 import { browserEndpoint, forgetBrowserKey, managedEndpointFactory } from './iroh'
 import { createPrinterTransportForSelection, type AuthorizedManagedRelaySession, type PrinterTransport, type PrinterSocket } from '@/services/managed-transport'
@@ -32,13 +36,14 @@ import { relayUrlForBluetooth } from './relay'
 import { announceAccount, confirmedAccountId, confirmToken, currentAccount, identityOf, SIGNED_OUT } from './account-events'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
 import { deletionState } from './deletion'
+import { forgetSharedWith } from '@/services/sharing/shared-with-cache'
 import { forgetOwnAvatar } from '@/services/account/avatar'
-import { bluetoothCarrying, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { bluetoothCarrying, closeBackgroundBluetooth, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { forgetSecureReach } from '@/services/secure-origin/hosted'
 import { mayDialBluetooth, noteBluetoothFailure, noteBluetoothSuccess } from '@/services/muon-ble/retry'
 import { requestRefused } from '@/services/managed-transport/refusal'
-import { cloudRouteOpen, NO_CLOUD_ROUTE, onEndpointRebound, registerCloudRouteGate, registerRelaySessionCheck } from './endpoint-hooks'
+import { cloudRouteOpen, NO_CLOUD_ROUTE, onEndpointRebound, registerAccountHolds, registerCloudRouteGate, registerRelaySessionCheck } from './endpoint-hooks'
 import { ENDED_KEY, reconnectIfTokenChanged, sessionStreamAvailable, startSessionStream, stopSessionStream } from './session-events'
 import { forgetSignedOut, noteSignedOut, scopeOfReason } from '@/services/account/signed-out-note'
 
@@ -193,6 +198,11 @@ export function requestAccess (printerId: string): Promise<AccessHandoff> {
   return pending
 }
 
+/** A grant for one emergency stop (KAN-12607). Asked for on its own, so that the ask ends with the stop. */
+export function accessForStop (printerId: string, signal: AbortSignal): Promise<AccessHandoff> {
+  return askConsole(printerId, signal)
+}
+
 /**
  * How long a Bluetooth open waits for the console's grant before going on
  * without it (KAN-1253), when the console does not call the printer online.
@@ -233,7 +243,7 @@ async function bluetoothHandoff (printerId: string, signal: AbortSignal): Promis
   let timer: ReturnType<typeof setTimeout> | undefined
   let grant: AccessHandoff | null
   // KAN-9638: no grant could come from asking (off the account, or out of reach).
-  let offline = false
+  const canRegrant = () => !cloudUnreachable() && accountMayHavePrinter(printerId)
   try {
     // I-133: the person chose Bluetooth, so the radio is the route. The console
     // is asked, but never waited on for more than the short grace.
@@ -244,8 +254,7 @@ async function bluetoothHandoff (printerId: string, signal: AbortSignal): Promis
     // and none for a printer off this account: nothing holds a grant for it, so there is nothing to wait for.
     // Off the account only once the list has loaded (an owner's printer must not be taken for a stranger's while it
     // loads or failed to); offline the list never loads, and the printer admits an owner by key.
-    const offAccount = cloudState.ready && !cloudState.printers.some(p => p.id === printerId)
-    offline = cloudUnreachable() || offAccount
+    const offline = !canRegrant()
     const asked = offline ? Promise.resolve<null>(null) : askConsole(printerId, own.signal).catch((): null => null)
     grant = await Promise.race([
       asked,
@@ -273,8 +282,8 @@ async function bluetoothHandoff (printerId: string, signal: AbortSignal): Promis
     relayUrl,
     expiresAt: new Date(Date.now() + 3600_000).toISOString(),
     grantless: true,
-    // KAN-9638: off the account or out of reach, a new handoff can bring no grant.
-    regrantable: !offline
+    // Re-evaluate on refusal. The service or the account list may have returned since opening.
+    get regrantable () { return canRegrant() }
   }
 }
 
@@ -290,13 +299,33 @@ function sessionFrom (grant: AccessHandoff): AuthorizedManagedRelaySession {
 }
 
 /** The console is a route only for a signed-in account's own printer (KAN-7616). */
-registerCloudRouteGate(printerId => {
-  if (!cloudState.account && !storedToken()) return false
+function accountMayHavePrinter (printerId: string): boolean {
+  if (!cloudState.account && !sessionStamp()) return false
   // Off the account only once the list really loaded (printersAsOf): `ready` is also set when it failed.
   return !(cloudState.printersAsOf > 0 && !cloudState.printers.some(p => p.id === printerId))
-})
+}
+registerCloudRouteGate(accountMayHavePrinter)
 
 /** Require a relay read and, after a Bluetooth drop (SPEC 21.12), a read newer than the drop. */
+/** The longest anything waits for the account's printers before it goes on without them (KAN-12442). */
+const ACCOUNT_WAIT_MS = 5000
+const accountWatcher = new Vue()
+
+/** Resolves once the account's printers are known, or there is no account, or after `ms`. */
+export function accountKnown (ms = ACCOUNT_WAIT_MS): Promise<void> {
+  if (cloudState.ready) return Promise.resolve()
+  return new Promise(resolve => {
+    const done = () => { stop(); clearTimeout(timer); resolve() }
+    const stop = accountWatcher.$watch(() => cloudState.ready, ready => { if (ready) done() })
+    const timer = setTimeout(done, ms)
+  })
+}
+
+registerAccountHolds(async printerId => {
+  await accountKnown()
+  return cloudState.printers.some(p => p.id.toLowerCase() === printerId.toLowerCase())
+})
+
 registerRelaySessionCheck((printerId, sinceMs) => {
   const status = cloudState.status
   const fresh = (entry: PrinterStatus | undefined) =>
@@ -418,6 +447,7 @@ async function pollOne (printer: CloudPrinter) {
       reachable: presence === 'online',
       error: presence === 'online' ? undefined : presence,
       ...statusFrom(s),
+      lastContactAt: Date.now(),
       via: overBluetooth ? 'bluetooth' : 'relay',
       updatedAt: Date.now()
     } as PrinterStatus)
@@ -432,6 +462,11 @@ async function pollOne (printer: CloudPrinter) {
   } finally {
     if (!signal.aborted) polling.delete(printer.id)
   }
+}
+
+/** The connection already held to a printer, or null. Never opens one. */
+export function heldConnection (printerId: string): Promise<PrinterTransport> | null {
+  return statusConnections.get(printerId) ?? null
 }
 
 /** A connection to a cloud printer for anything besides status, such as file reads. */
@@ -469,6 +504,7 @@ export async function borrowCloudPrinter (printerId: string): Promise<PrinterTra
 
 async function pollAll () {
   if (deletionState.deleteAfter !== null) {
+    closeBackgroundBluetooth()
     for (const connection of statusConnections.values()) connection.then(c => c.close()).catch(() => {})
     statusConnections.clear()
     if (Object.keys(cloudState.status).length) cloudState.status = {}
@@ -609,8 +645,10 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   confirmToken(null)
   stopReconcileRetry()
   forgetOwnAvatar()
+  forgetSharedWith()
   forgetSecureReach()
   stopPolling()
+  closeBackgroundBluetooth()
   sessionAbort.abort()
   sessionAbort = new AbortController()
   endpointRegistration = null
@@ -618,6 +656,8 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   polling.clear()
   storeToken(null)
   storeRefreshToken(null)
+  // The cookie session has no token to clear: this tab just stops being signed in (a new generation).
+  if (cookieMode()) endCookieSession()
   for (const c of statusConnections.values()) c.then(p => p.close()).catch(() => {})
   statusConnections.clear()
   cloudState.account = null
@@ -653,6 +693,7 @@ async function adoptSession (token: string, account: CloudAccount, fresh = false
   confirmToken(token)
   // Signed in as someone else without a sign-out first (signIn while signed in): the groups on screen are not theirs.
   if (cloudState.account?.id !== account.id) {
+    forgetSharedWith()
     cloudState.layout = defaultLayout()
     layoutEdits++
   }
@@ -695,7 +736,7 @@ function watchSessionEnd (accountId: string) {
  * stored one). The id written is the connection's, never whatever is current now. Exported for tests.
  */
 export function publishEnded (reason: string | undefined, sessionId: string | null, token: string): boolean {
-  if (storedToken() !== token) return false
+  if (sessionStamp() !== token) return false
   const why = reason ?? 'signed_out'
   try {
     localStorage.setItem(ENDED_KEY, JSON.stringify({ reason: why, session_id: sessionId ?? currentSessionId(cloudState.account?.id), at: Date.now() }))
@@ -728,13 +769,51 @@ try {
   window.addEventListener('storage', (event) => {
     if (event.key === ENDED_KEY) return endedElsewhere(event.newValue)
     if (event.key !== TOKEN_KEY && event.key !== null) return
-    if (!storedToken()) {
+    // The cookie session keeps nothing in storage: other tabs speak through the BroadcastChannel (below).
+    if (cookieMode()) return
+    if (!sessionStamp()) {
       if (cloudState.account) dropSession()
       return
     }
     reconcileStoredSession().catch(() => {})
   })
 } catch { /* no window */ }
+
+/**
+ * KAN-9666: in the cookie mode the tabs of a browser share one cookie and no storage. A tab that signs in or out says
+ * so on the BroadcastChannel (a kind of change, never an account or a credential); the others drop their state, or ask
+ * the console whose session the cookie now is.
+ */
+async function reconcileCookieSession (): Promise<void> {
+  let me: Awaited<ReturnType<typeof cloudApi.meWithoutRefresh>>
+  try {
+    me = await cloudApi.meWithoutRefresh()
+  } catch (error) {
+    // The cookie is gone or ended: this tab is signed out too. Anything else (offline, a failing console) says nothing.
+    if (error instanceof CloudError && error.status === 401 && (cloudState.account || cookieSignedIn())) await dropSession()
+    return
+  }
+  if (cookieSignedIn() && cloudState.account?.id === me.account.id) {
+    confirmToken(sessionStamp())
+    return
+  }
+  const wasSignedIn = cloudState.account !== null
+  markCookieSignedIn(me.account)
+  await adoptSession(sessionStamp() ?? '', me.account, !wasSignedIn)
+}
+
+function heardFromOtherTab (message: { type: 'signed-out' | 'session-changed' }) {
+  if (!cookieMode()) return
+  if (message.type === 'signed-out') {
+    if (cloudState.account || cookieSignedIn()) dropSession().catch(() => {})
+  } else {
+    reconcileCookieSession().catch(() => {})
+  }
+}
+
+function watchOtherTabs () {
+  onOtherTabs(heardFromOtherTab)
+}
 
 // KAN-1389: a tab that comes back checks its session still stands (a refusal then reaches sessionRefused through api.ts's hook).
 watchFocus(() => cloudState.account !== null, () => cloudApi.me())
@@ -755,7 +834,7 @@ export function reconcileStoredSession (): Promise<void> {
 
 async function reconcileOnce (): Promise<void> {
   for (;;) {
-    const token = storedToken()
+    const token = sessionStamp()
     if (!token) return stopReconcileRetry()
     let me: Awaited<ReturnType<typeof cloudApi.me>>
     try {
@@ -764,12 +843,12 @@ async function reconcileOnce (): Promise<void> {
       if (error instanceof CloudError && error.status === 401) {
         stopReconcileRetry()
         await sessionRefused()
-      } else if (storedToken() && isTransient(error)) {
+      } else if (sessionStamp() && isTransient(error)) {
         scheduleReconcileRetry()
       }
       return
     }
-    const now = storedToken()
+    const now = sessionStamp()
     if (!now) return stopReconcileRetry()
     // Another token since the question was asked: its account is asked afresh, never paired with this answer.
     if (now !== token) continue
@@ -800,7 +879,7 @@ let reconcileAttempts = 0
 
 function scheduleReconcileRetry () {
   if (reconcileTimer !== null) return
-  const token = storedToken()
+  const token = sessionStamp()
   if (!token || confirmedAccountId(token)) return
   const wait = RECONCILE_RETRY_MS[Math.min(reconcileAttempts, RECONCILE_RETRY_MS.length - 1)]
   reconcileAttempts++
@@ -819,7 +898,7 @@ function stopReconcileRetry () {
 
 try {
   window.addEventListener('online', () => {
-    const token = storedToken()
+    const token = sessionStamp()
     if (!token || confirmedAccountId(token)) return
     if (reconcileTimer !== null) { clearTimeout(reconcileTimer); reconcileTimer = null }
     reconcileStoredSession().catch(() => {})
@@ -833,10 +912,10 @@ setSessionHooks({
   refused: (reason) => { sessionRefused(false, reason).catch(() => {}) },
   check: () => { reconcileStoredSession().catch(() => {}) },
   async recovered () {
-    const asked = storedToken()
+    const asked = sessionStamp()
     try {
       const me = await cloudApi.meWithoutRefresh()
-      const token = storedToken()
+      const token = sessionStamp()
       if (!token) return false
       // Another token since /me was asked (another tab): its account is asked afresh, never paired with this answer.
       if (token !== asked) {
@@ -874,17 +953,23 @@ async function completeCentralSignIn (): Promise<string | null> {
       return null
     case 'code':
       try {
-        const session = await cloudApi.exchangeCode(result.code, redirectUri(), result.verifier)
-        storeToken(session.access_token)
-        storeRefreshToken(session.refresh_token)
+        if (cookieMode()) {
+          // The console sets the cookie and answers the account: no token reaches this page (KAN-9666).
+          const made = await bffSession(result.code, result.verifier, redirectUri())
+          adoptCookieSession(made.account)
+        } else {
+          const session = await cloudApi.exchangeCode(result.code, redirectUri(), result.verifier)
+          storeToken(session.access_token)
+          storeRefreshToken(session.refresh_token)
+        }
         clearSilentAttempt()
       } catch (error) {
         cloudState.error = (error as Error).message
       }
       return result.returnTo
     case 'signed_out':
-      // Through accounts, `login_required` after a bounce-back goes on to accounts' own sign-in (KAN-7197).
-      if (accountsSignInEnabled()) await startCentralSignIn({ silent: false, returnTo: result.returnTo })
+      // No browser session at accounts: this tab stays signed out. Signing in is the person's click, never a
+      // trip started here (a signed-out visit must not be sent to the sign-in page).
       return result.returnTo
     case 'error':
       cloudState.error = result.message
@@ -899,12 +984,14 @@ async function completeCentralSignIn (): Promise<string | null> {
  */
 export async function initCloud (sessionCheck?: Promise<void>): Promise<string | null> {
   await sessionCheck
+  // The cookie mode was decided at page start (main.ts, `startCloudSession`), before this runs (KAN-9666).
+  if (cookieMode()) watchOtherTabs()
   const returnTo = await completeCentralSignIn()
-  const token = storedToken()
+  const token = sessionStamp()
   if (token) {
     try {
       const me = await cloudApi.me()
-      const currentToken = storedToken()
+      const currentToken = sessionStamp()
       // The account /me named belongs to the token it was asked with. Another token now (another tab, a recovery)
       // is asked about afresh, never paired with this answer.
       if (currentToken === token) await adoptSession(currentToken, me.account)
@@ -955,6 +1042,12 @@ export async function signOut (): Promise<boolean> {
     await dropSession(true)
     forgetBrowserKey()
     setActiveCloudPrinter(null)
+    // The cookie session: the memory is cleared (above), the other tabs are told, and the console ends the cookie
+    // (best effort) before the accounts logout below ends the browser session it hangs from.
+    if (cookieMode()) {
+      announceToOtherTabs('signed-out')
+      await bffLogout()
+    }
     // On a printer's own address the session is this page's (client
     // `printer-local`, a token in memory); the console's browser session is
     // not, and the console refuses a logout post from here (KAN-2756). So

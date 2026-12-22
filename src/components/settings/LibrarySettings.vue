@@ -67,8 +67,8 @@
           large
         /></span>
         <div>
-          <b>Your Library is off</b>
-          <span>Turn it on to keep the prints you slice, and print them again on any of your printers.</span>
+          <b>{{ state.withdrawn || purgeDay ? 'Your Library is off' : 'Turn on your Library' }}</b>
+          <span>It keeps the prints you slice, so you can print them again on any of your printers.</span>
         </div>
       </div>
       <p
@@ -163,12 +163,6 @@
             <b>{{ part.text }}</b>
           </div>
         </div>
-        <router-link
-          to="/library"
-          class="lib-set__link"
-        >
-          Open your Library
-        </router-link>
       </section>
 
       <div class="acct-gt">
@@ -229,7 +223,7 @@
         data-tid="library-profile-link"
       >
         <frame-icon name="user" />
-        <span>Your <b>name, username and photo</b> on Library are set in Profile.</span>
+        <span>Your <b>username, bio and photo</b> on Library are set in Profile.</span>
         <span class="acct-xl__go">Profile ›</span>
       </router-link>
 
@@ -254,8 +248,6 @@ import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import { describeLibraryError, type Preferences, type StorageKind } from '@/services/library/api'
 import { bytesText, dayText } from '@/services/library/format'
-import { activeSlug } from '@/services/printer-pages'
-import { scopedPath } from '@/router/printerPagePaths'
 import { libraryPromise, PROMISE_TITLE, PROMISE_URL } from '@/services/library/promise'
 import {
   libraryState,
@@ -334,7 +326,7 @@ export default class LibrarySettings extends Vue {
   }
 
   get profileLink (): string {
-    return scopedPath('/account/profile', activeSlug())
+    return '/settings/community'
   }
 
   preference (name: Switch): boolean {
@@ -430,14 +422,6 @@ export default class LibrarySettings extends Vue {
 
   .lib-set__bar--full {
     background: var(--m3d-warning) !important;
-  }
-
-  .lib-set__link {
-    align-self: flex-start;
-    margin-top: 12px;
-    color: var(--m3d-accent) !important;
-    font-size: 13px;
-    text-decoration: none;
   }
 
   .lib-set__off-head {

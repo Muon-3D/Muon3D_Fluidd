@@ -10,7 +10,8 @@ import { confirmedAccountId, currentAccount, rotateConfirmed } from './account-e
 import { clearDeletion, deletionRevision, observeDeletion } from './deletion'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import type { MeOrgMembership, PrinterAccessNetwork, PrinterOrgFields } from '@/services/org/types'
-import { accountsOrigin, accountsSignInEnabled } from './accounts'
+import { accountsOrigin, accountsSignInEnabled, e2eOrigin } from './accounts'
+import { announceToOtherTabs, cookieMode, cookieSignedIn, isStamp, markCookieSignedIn, markCookieSignedOut, sessionGeneration, setCookieMode, STAMP_PREFIX } from './session'
 import { rememberRelayUrl } from './relay'
 import { noteCloudReached, noteCloudUnreachable } from './outage'
 export { deletionState } from './deletion'
@@ -188,7 +189,7 @@ export function sameConsole (a: string, b: string): boolean {
 
 /** What `GET /v1/links/nearby` answers. */
 export interface NearbyAnswer {
-  printers: Array<{ printer_id: string, name: string, model: string, linked: boolean, local_addrs?: string[], secure_name?: string | null, wt?: string | null }>;
+  printers: Array<{ printer_id: string, name: string, model: string, linked: boolean, access?: 'open' | 'locked' | 'yours', local_addrs?: string[], secure_name?: string | null, wt?: string | null }>;
 }
 
 export function cloudBaseUrl (): string {
@@ -294,12 +295,16 @@ const INSECURE_ORIGIN_CALLS: readonly string[] = ['GET /v1/config', 'GET /v1/lin
 const memoryTokens = new Map<string, string>()
 
 function readTokenStorage (key: string): string | null {
+  // The cookie session has no token to read (KAN-9666).
+  if (cookieMode()) return null
   if (!cloudSessionAllowed()) return null
   if (!cloudTokensPersist()) return memoryTokens.get(key) ?? null
   return readStorage(key)
 }
 
 function writeTokenStorage (key: string, value: string | null) {
+  // The cookie session never writes a token, whoever asks (KAN-9666). Clearing is the migration's own (below).
+  if (cookieMode()) return
   // Not allowed: the token is dropped, not kept in memory. Nothing to read
   // means nothing for injected script to take.
   if (!cloudSessionAllowed()) return
@@ -340,6 +345,216 @@ export function storeRefreshToken (token: string | null) {
   // sign-in must not inherit the old session's wait.
   if (token !== readTokenStorage(REFRESH_KEY)) resetRefreshBackoff()
   writeTokenStorage(REFRESH_KEY, token)
+}
+
+// ---- The cookie session (KAN-9666) ----------------------------------------------------------------------------------
+// Where the console serves this page and has its BFF on, the session is an HttpOnly cookie (session.ts). The page
+// holds no token: `storedToken()` answers null, nothing is written to storage, and a call carries no Authorization
+// header (the browser sends the cookie; an unsafe method adds `X-Muon-CSRF: 1`).
+
+/** What the console's `GET /bff/capabilities` is given before the page gives up and signs in the old way. */
+export const CAPABILITIES_TIMEOUT_MS = 2500
+
+const CSRF_HEADER = 'x-muon-csrf'
+
+/** Whether this page could use the cookie session at all: a hosted console origin, which is also where the console is. */
+export function cookieModeEligible (location: Pick<Location, 'origin' | 'protocol' | 'hostname'> = window.location): boolean {
+  if (isPrinterSecureOrigin(location)) return false
+  const e2e = e2eOrigin()
+  if (!CONSOLE_ORIGINS.includes(location.origin) && !(e2e !== '' && location.origin === e2e)) return false
+  return cloudSessionAllowed(location) && cloudBaseUrl() === location.origin
+}
+
+let capabilities: Promise<boolean> | null = null
+
+/**
+ * Asks the console once per page load whether it speaks the cookie session. Only on an eligible origin; anywhere
+ * else, and on any answer but `200 {"cookie_session": true}` (a 404, an older console, a network error, a page
+ * that is not JSON), the page signs in the old way. Never rejects, and gives up after `CAPABILITIES_TIMEOUT_MS`.
+ */
+export function ensureCookieMode (): Promise<boolean> {
+  if (!capabilities) {
+    capabilities = (async () => {
+      if (!cookieModeEligible()) return false
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), CAPABILITIES_TIMEOUT_MS)
+      try {
+        const response = await fetch(`${window.location.origin}/bff/capabilities`, {
+          method: 'GET',
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { accept: 'application/json' },
+          signal: controller.signal
+        })
+        if (response.status !== 200) return false
+        const body = await response.json() as { cookie_session?: unknown }
+        return body?.cookie_session === true
+      } catch {
+        return false
+      } finally {
+        clearTimeout(timer)
+      }
+    })().then((enabled) => {
+      setCookieMode(enabled)
+      if (enabled) removeLegacyTokenKeys()
+      return enabled
+    })
+  }
+  return capabilities
+}
+
+/** For tests: ask again. */
+export function resetCapabilities (): void {
+  capabilities = null
+}
+
+let started: Promise<void> | null = null
+
+/**
+ * Page start for the cookie mode (KAN-9666): the capabilities (once), and, where they say yes, whether this browser
+ * already holds a cookie session (`GET /v1/me`, no refresh, no retry), so a load does not make a trip to accounts
+ * for a person who is signed in. Only the hosted console origins ever ask anything; every other page resolves at once.
+ */
+export function startCloudSession (): Promise<void> {
+  if (!started) {
+    started = (async () => {
+      if (!await ensureCookieMode()) return
+      try {
+        const me = await request<MeAnswer>('GET', '/v1/me', undefined, null, false, undefined, ME_TIMEOUT_MS)
+        if (!cookieSignedIn() && me.account?.id) markCookieSignedIn(me.account)
+      } catch { /* no cookie session (401), or the console could not be reached: signed out for now */ }
+    })()
+  }
+  return started
+}
+
+/** For tests: start again. */
+export function resetCloudSessionStart (): void {
+  started = null
+  capabilities = null
+}
+
+/** Whether any legacy token key sits in this browser's storage (a session from before the cookie). */
+export function hasLegacyTokenKeys (): boolean {
+  return readStorage(TOKEN_KEY) !== null || readStorage(REFRESH_KEY) !== null
+}
+
+/**
+ * The migration's end (KAN-9666): the old pair is deleted, whatever came of the silent sign-in. It is NOT revoked
+ * with `POST /v1/auth/sign-out`: for a session `POST /token` issued that ends the browser session it came from and
+ * every session issued from it (muon-console `auth::sign_out`), which would end the cookie session just made, whose
+ * parent is that same browser session. The old pair is deleted unspent.
+ */
+export function removeLegacyTokenKeys (): void {
+  writeStorage(TOKEN_KEY, null)
+  writeStorage(REFRESH_KEY, null)
+}
+
+/**
+ * What identity guards compare. The stored token in the legacy mode (a rotation is a change, as before); `gen:<n>` in
+ * the cookie mode while this tab is signed in, which changes with every sign-in, re-authentication and sign-out;
+ * null when there is no session. Never send it: it is not a credential.
+ */
+export function sessionStamp (): string | null {
+  if (cookieMode()) return cookieSignedIn() ? `${STAMP_PREFIX}${sessionGeneration()}` : null
+  return storedToken()
+}
+
+/** Whether this tab has a session: the cookie's, or a stored token. */
+export function hasSession (): boolean {
+  return cookieMode() ? cookieSignedIn() : storedToken() !== null
+}
+
+/** The headers a call to the console carries in the cookie mode: the CSRF mark, no Authorization. */
+export function cloudHeaders (): Record<string, string> {
+  return cookieMode() ? { [CSRF_HEADER]: '1' } : {}
+}
+
+/** The cookie mode says so on every call (the browser's default for a same-origin fetch, stated); other modes add nothing. */
+export function sameOriginCredentials (): { credentials?: RequestCredentials } {
+  return cookieMode() ? { credentials: 'same-origin' } : {}
+}
+
+/** The bearer to send for `token` (a stamp is not one): null in the cookie mode and for no token. */
+export function bearerFor (token: string | null | undefined): string | null {
+  return token && !isStamp(token) ? token : null
+}
+
+/** A session was made here by the cookie exchange: the generation moves, the other tabs are told. */
+export function adoptCookieSession (account: CloudAccount | null): void {
+  markCookieSignedIn(account)
+  announceToOtherTabs('session-changed')
+}
+
+/** The cookie session ended in this tab. `tell`: also the others (an explicit sign-out, a session the console ended). */
+export function endCookieSession (tell = false): void {
+  markCookieSignedOut()
+  if (tell) announceToOtherTabs('signed-out')
+}
+
+/**
+ * `POST /bff/session`: the central login's code, exchanged for the cookie. The body is exactly the three strings the
+ * console takes; the answer is the account and the session's ends. No token comes back and none is kept.
+ */
+export interface BffSession {
+  account: CloudAccount;
+  expires_at: number;
+  idle_expires_at: number;
+}
+
+export async function bffSession (code: string, verifier: string, redirect: string, signal?: AbortSignal): Promise<BffSession> {
+  if (!cookieMode()) throw new CloudError('The cookie session is not on.', 0, 'not_cookie_mode')
+  let response: Response
+  try {
+    response = await fetch(`${window.location.origin}/bff/session`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'content-type': 'application/json', ...cloudHeaders() },
+      body: JSON.stringify({ code, code_verifier: verifier, redirect_uri: redirect }),
+      signal
+    })
+  } catch {
+    noteCloudUnreachable()
+    throw new CloudError('The Muon3D service could not be reached.', 0)
+  }
+  noteCloudReached()
+  let data: any = {}
+  try {
+    data = await response.json()
+  } catch { /* an answer with no JSON: treated by its status below */ }
+  if (!response.ok || !data || typeof data.account?.id !== 'string') {
+    throw new CloudError(typeof data?.error === 'string' ? data.error : `The Muon3D service answered ${response.status}.`, response.status, typeof data?.code === 'string' ? data.code : undefined, data ?? {})
+  }
+  return data as BffSession
+}
+
+/** `POST /bff/logout`: the console ends the cookie session and expires the cookie. Best effort: never throws. */
+export async function bffLogout (): Promise<void> {
+  if (!cookieMode()) return
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), CAPABILITIES_TIMEOUT_MS * 2)
+  try {
+    await fetch(`${window.location.origin}/bff/logout`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: cloudHeaders(),
+      signal: controller.signal
+    })
+  } catch { /* the accounts logout that follows ends the browser session, and the cookie session with it */ } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * What a 401 in the cookie mode tries before the session is given up: the central login's silent
+ * `/authorize?prompt=none` and `POST /bff/session` (centralLogin.ts). True when it made a new session.
+ */
+let cookieRecovery: (() => Promise<boolean>) | null = null
+
+export function setCookieRecovery (recover: (() => Promise<boolean>) | null) {
+  cookieRecovery = recover
 }
 
 /**
@@ -456,7 +671,7 @@ let recoverSession: ((failedRefresh: string) => Promise<boolean>) | null = null
  * refresh count as still ours.
  */
 export function sessionRefused (sent: string, reason?: string) {
-  const now = storedToken()
+  const now = sessionStamp()
   if (now !== null && now !== sent) return
   try { sessionHooks.refused?.(reason) } catch { /* the caller's own refusal is raised either way */ }
 }
@@ -574,6 +789,7 @@ async function channelLock<T> (work: () => Promise<T>): Promise<T> {
  * leaves the session as it is: `'unreachable'`.
  */
 export function refreshOutcome (): Promise<RefreshOutcome> {
+  if (cookieMode()) return cookieRefreshOutcome()
   const refreshToken = storedRefreshToken()
   if (!refreshToken) return Promise.resolve('refused')
   // Backing off after a 429 or a 5xx: the session stands, ask again later.
@@ -628,6 +844,55 @@ export function refreshOutcome (): Promise<RefreshOutcome> {
   return refreshing
 }
 
+/**
+ * The cookie mode's answer to a 401 (KAN-9666): the session ended (idle, absolute, revoked) or this tab never had
+ * one. Once per burst: calls that overlap share one run, and tabs queue on the same lock as the legacy refresh. Under
+ * the lock `GET /v1/me` is asked first, because another tab may have made a new cookie while this one waited. If it
+ * has not, the silent `prompt=none` sign-in and `POST /bff/session` (the recovery) make one. When that fails the
+ * session is over: announced first (the owner hears of it before anything is cleared), then forgotten.
+ */
+function cookieRefreshOutcome (): Promise<RefreshOutcome> {
+  const stamp = sessionStamp()
+  if (!stamp) return Promise.resolve('refused')
+  if (!refreshing) {
+    refreshing = withRefreshLock(async (): Promise<RefreshOutcome> => {
+      // Renewed or ended by another call of this tab while this one waited.
+      const now = sessionStamp()
+      if (now !== stamp) return now !== null ? 'ok' : 'refused'
+      try {
+        await request<MeAnswer>('GET', '/v1/me', undefined, null, false, undefined, REFRESH_TIMEOUT_MS)
+        // The cookie works now (another tab made it): the same session as far as this tab can tell.
+        return 'ok'
+      } catch (error) {
+        if (!(error instanceof CloudError)) return 'unreachable'
+        // No answer, a rate limit or the console failing says nothing about the session.
+        if (error.status === 0 || error.status === 429 || error.status >= 500) return 'unreachable'
+        // Any other answer but 401 (a 403 deletion pending) was given to a session the console knows.
+        if (error.status !== 401) return 'ok'
+      }
+      let recovered = false
+      try {
+        recovered = cookieRecovery ? await cookieRecovery() : false
+      } catch { /* falls through to ending the session */ }
+      if (recovered && sessionStamp() !== stamp) {
+        // The new session may be another account's: the owner checks, and announces a change.
+        try {
+          if (!sessionHooks.recovered || await sessionHooks.recovered()) return 'ok'
+        } catch { /* ended below */ }
+        return 'refused'
+      }
+      if (sessionStamp() === stamp) {
+        try { sessionHooks.refused?.() } catch { /* the session is cleared below either way */ }
+        endCookieSession(true)
+      }
+      return 'refused'
+    })
+      .catch((): RefreshOutcome => 'unreachable')
+      .finally(() => { refreshing = null })
+  }
+  return refreshing
+}
+
 /** The `reason` a refused refresh carried (KAN-2509), if any. */
 function refusalReason (error: unknown): string | undefined {
   return error instanceof CloudError && typeof error.body.reason === 'string' ? error.body.reason : undefined
@@ -645,48 +910,36 @@ export async function refreshSession (): Promise<boolean> {
 /** A console that never answers (no internet behind a hotspot) must not hang the caller; callers may ask for less. */
 const CLOUD_REQUEST_TIMEOUT_MS = 12_000
 
-interface PinnedConsoleRequest {
-  signal?: AbortSignal;
-  raw?: boolean;
-}
-
 async function request<T> (
-  method: string, path: string, body?: unknown, token: string | null = storedToken(),
-  retry = true, stillMine?: () => boolean, timeoutMs: number = CLOUD_REQUEST_TIMEOUT_MS,
-  consoleRequest?: PinnedConsoleRequest
+  method: string, path: string, body?: unknown, token: string | null = sessionStamp(),
+  retry = true, stillMine?: () => boolean, timeoutMs: number = CLOUD_REQUEST_TIMEOUT_MS
 ): Promise<T> {
   // KAN-2192: no bearer and no password leaves a plain-HTTP page, whoever asks.
   if (!cloudSessionAllowed() && (token || !INSECURE_ORIGIN_CALLS.includes(`${method} ${path}`))) refuseOnInsecureOrigin()
-  const signal = consoleRequest?.signal
-  signal?.throwIfAborted()
   const startedAt = deletionRevision()
   const headers: Record<string, string> = {}
-  if (token) headers.authorization = `Bearer ${token}`
+  // The cookie mode sends no Authorization header (a stamp is not a credential); a real token passed on purpose still is one.
+  const bearer = bearerFor(token)
+  if (bearer) headers.authorization = `Bearer ${bearer}`
+  else Object.assign(headers, cloudHeaders())
   if (body !== undefined) headers['content-type'] = 'application/json'
   let response: Response
   // A request that hangs (offline hotspot, a captive network) is the same as one that cannot connect: status 0.
   const controller = timeoutMs ? new AbortController() : null
-  const combined = controller && signal ? AbortSignal.any?.([signal, controller.signal]) : undefined
-  const forwardAbort = controller && signal && !combined
-    ? () => controller.abort(signal.reason)
-    : undefined
-  if (forwardAbort) signal?.addEventListener('abort', forwardAbort, { once: true })
   const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null
   try {
-    response = await fetch(`${consoleRequest ? window.location.origin : cloudBaseUrl()}${path}`, {
+    response = await fetch(`${cloudBaseUrl()}${path}`, {
       method,
       headers,
+      ...sameOriginCredentials(),
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: combined ?? controller?.signal ?? signal,
-      ...(consoleRequest && { credentials: 'omit', redirect: 'error' })
+      signal: controller?.signal
     })
-  } catch (error) {
-    if (signal?.aborted) throw error
+  } catch {
     noteCloudUnreachable()
     throw new CloudError('The Muon3D service could not be reached.', 0)
   } finally {
     if (timer !== null) clearTimeout(timer)
-    if (forwardAbort) signal?.removeEventListener('abort', forwardAbort)
   }
   noteCloudReached()
   // A central-login access token lasts 15 minutes. Refresh once and retry;
@@ -695,50 +948,34 @@ async function request<T> (
     // Another request may already have rotated the pair while this one's
     // response was in flight. Reuse that pair rather than refusing the late
     // response or spending the new refresh token again.
-    const currentToken = storedToken()
+    const currentToken = sessionStamp()
     if (currentToken && token !== currentToken) {
-      return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs, consoleRequest)
+      return request<T>(method, path, body, sessionStamp(), false, undefined, timeoutMs)
     }
     if (currentToken) {
       const outcome = await refreshOutcome()
-      signal?.throwIfAborted()
       // Asked again: the account can change while the refresh is on its way.
-      if (outcome === 'ok' && (!stillMine || stillMine())) return request<T>(method, path, body, storedToken(), false, undefined, timeoutMs, consoleRequest)
+      if (outcome === 'ok' && (!stillMine || stillMine())) return request<T>(method, path, body, sessionStamp(), false, undefined, timeoutMs)
       // The console did not answer: that is not a sign-out, so do not look like one.
       if (outcome === 'unreachable') throw new CloudError('The Muon3D service could not be reached.', 0)
     }
   }
-  if (response.ok && consoleRequest?.raw) return response as T
   const text = await response.text()
   let data: any = {}
   try {
     data = text ? JSON.parse(text) : {}
-    if (consoleRequest && (!data || typeof data !== 'object')) data = {}
   } catch {
     throw new CloudError('The Muon3D service sent an unreadable answer.', response.status)
   }
   if (!response.ok) {
-    if (token !== null && token === storedToken()) observeDeletion(method, path, response.status, data, startedAt)
+    if (token !== null && token === sessionStamp()) observeDeletion(method, path, response.status, data, startedAt)
     const message = response.status === 403 && data.deletion_pending === true
       ? 'Your account is waiting to be deleted.'
       : data.error ?? `The Muon3D service answered ${response.status}.`
     throw new CloudError(message, response.status, undefined, data)
   }
-  if (token !== null && token === storedToken()) observeDeletion(method, path, response.status, data, startedAt)
+  if (token !== null && token === sessionStamp()) observeDeletion(method, path, response.status, data, startedAt)
   return data as T
-}
-
-/**
- * The organisation client's request, pinned to the serving Control origin:
- * the caller supplies no origin, no cookies are sent and redirects are
- * refused. Only `src/services/org/api.ts` calls this, after the org flags
- * have allowed the serving origin.
- */
-export async function orgConsoleRequest<T> (
-  method: string, path: string, body: unknown, token: string | null,
-  stillMine: (() => boolean) | undefined, options: { signal?: AbortSignal; raw?: boolean } = {}
-): Promise<T> {
-  return request<T>(method, path, body, token, true, stillMine, CLOUD_REQUEST_TIMEOUT_MS, options)
 }
 
 type MeAnswer = {
@@ -789,9 +1026,9 @@ export const cloudApi = {
   signUp: (email: string, password: string, name: string, declaredAge?: number) =>
     request<{ token: string, account: CloudAccount }>('POST', '/v1/auth/sign-up', { email, password, name, declared_age: declaredAge }),
   signOut: () => request<{ ok: boolean }>('POST', '/v1/auth/sign-out'),
-  me: async () => noteSessionId(await request<MeAnswer>('GET', '/v1/me', undefined, storedToken(), true, undefined, ME_TIMEOUT_MS)),
+  me: async () => noteSessionId(await request<MeAnswer>('GET', '/v1/me', undefined, sessionStamp(), true, undefined, ME_TIMEOUT_MS)),
   /** `me` that never refreshes: for use while a refresh is itself in progress (it would wait for itself). */
-  meWithoutRefresh: async () => noteSessionId(await request<MeAnswer>('GET', '/v1/me', undefined, storedToken(), false)),
+  meWithoutRefresh: async () => noteSessionId(await request<MeAnswer>('GET', '/v1/me', undefined, sessionStamp(), false)),
   /**
    * A signed assertion of this account for another Muon3D service (the
    * model service's Library), which never sees the console session. It lives
@@ -801,7 +1038,7 @@ export const cloudApi = {
     // Asked for the account signed in now. A 401 is retried only while that account is still the one signed in: the
     // retry uses whatever token is stored then, which after a switch is the next account's.
     const owner = currentAccount().id
-    return request<{ assertion: string, expires_at: number }>('POST', '/v1/me/assertion', { audience }, storedToken(), true, () => owner !== null && currentAccount().id === owner)
+    return request<{ assertion: string, expires_at: number }>('POST', '/v1/me/assertion', { audience }, sessionStamp(), true, () => owner !== null && currentAccount().id === owner)
   },
   registerEndpoint: (endpointId: string) =>
     request<{ endpoint_id: string }>('PUT', '/v1/me/endpoint', { endpoint_id: endpointId }),
@@ -850,7 +1087,7 @@ export const cloudApi = {
   },
   linkState: (id: string) => request<{ printer_id: string, state: LinkState }>('GET', `/v1/links/${id}`),
   getLayout: () => request<{ layout: any }>('GET', '/v1/fleet/layout'),
-  putLayout: (layout: unknown, stillMine?: () => boolean) => request<{ ok: boolean }>('PUT', '/v1/fleet/layout', { layout }, storedToken(), true, stillMine),
+  putLayout: (layout: unknown, stillMine?: () => boolean) => request<{ ok: boolean }>('PUT', '/v1/fleet/layout', { layout }, sessionStamp(), true, stillMine),
   /** The central login's code exchange (`WEB-12`). */
   exchangeCode: (code: string, redirectUri: string, verifier: string, signal?: AbortSignal) =>
     tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, client_id: clientId(), code_verifier: verifier }, signal),

@@ -33,6 +33,24 @@ export function forEachTheme (fn: (theme: ResolvedTheme) => void) {
       test.afterEach(async ({ page }, info) => {
         if (info.status === 'passed') {
           await expectTheme(page, theme)
+          // Let finite animations and transitions (the 6.1 handoff fade) end first: axe measures
+          // contrast on a half-faded page otherwise. Infinite ones (spinners) are left running.
+          // The out-in screen transition starts its enter animation after the leave ends, so loop
+          // until none remain (bounded at 3 s, then carry on).
+          await page.evaluate(async () => {
+            const finite = () => document.getAnimations()
+              .filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
+            const deadline = performance.now() + 3000
+            while (performance.now() < deadline) {
+              const running = finite()
+              if (running.length === 0) break
+              await Promise.race([
+                Promise.all(running.map(a => a.finished.catch(() => undefined))),
+                new Promise(resolve => setTimeout(resolve, Math.max(0, deadline - performance.now())))
+              ])
+              await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)))
+            }
+          })
           await expectNoA11yViolations(page)
         }
       })

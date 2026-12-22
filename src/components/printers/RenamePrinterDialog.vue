@@ -79,6 +79,8 @@ export default class RenamePrinterDialog extends Vue {
   /** Linked printers use their account ID. Local printers use their saved address. */
   @Prop({ type: String }) readonly printerId?: string
   @Prop({ type: String }) readonly localApiUrl?: string
+  /** The saved entry's EndpointId, '' when it has none: two printers saved at one address are told apart by it (KAN-9809). */
+  @Prop({ type: String }) readonly localEndpointId?: string
 
   formId = `rename-printer-${++nextFormId}`
   draft = ''
@@ -111,7 +113,11 @@ export default class RenamePrinterDialog extends Vue {
       if (this.printerId) {
         await cloudApi.renamePrinter(this.printerId, name)
       } else if (this.localApiUrl) {
-        await this.$store.dispatch('config/relocateInstance', { apiUrl: this.localApiUrl, changes: { name } })
+        await this.$store.dispatch('config/relocateInstance', {
+          apiUrl: this.localApiUrl,
+          ...(this.localEndpointId === undefined ? {} : { sameAs: this.localEndpointId }),
+          changes: { name }
+        })
       } else {
         this.problem = { title: 'This printer could not be renamed.', reference: '' }
         return

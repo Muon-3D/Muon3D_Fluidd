@@ -325,9 +325,7 @@ export async function sendToPrinter (options: {
 export function activePrinterFacts (store: AnyStore, model: string | null): PrinterFacts {
   const printer = store.state.printer?.printer ?? {}
   const nozzle = Number(printer.configfile?.settings?.extruder?.nozzle_diameter)
-  const material = 'save_variables' in printer
-    ? savedMaterialName(printer.save_variables?.variables)
-    : (store.state.config?.uiSettings?.general?.loadedMaterial as string | null | undefined) ?? null
+  const material = savedMaterialName(printer.save_variables?.variables)
   return {
     online: store.getters['socket/getConnectionState'] === true && store.getters['printer/getKlippyReady'] === true,
     model,

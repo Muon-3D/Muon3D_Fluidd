@@ -1,17 +1,4 @@
-/**
- * KAN-1389: a password change signs out every session, this one included. Two
- * browsers (two contexts, each with its own storage) are signed in to the same
- * fake console. In A the person changes the password: A goes to the signed-out
- * page with "Your password was changed. Sign in again." B, which is not
- * focused and does nothing, is told by the console's live stream
- * (`GET /v1/me/session-events`, KAN-2509) and shows the signed-out page with
- * the reason, within seconds. The fake's other answers carry no reason, so
- * only the stream can produce B's line.
- *
- * The console here is the e2e fake (e2e/fakes/console.ts) plus a shared
- * session list kept in this file: the real new console is not run. The new
- * console's answer (`signed_out: true`, no `session`) is what the fake sends.
- */
+/** A password change on Accounts ends both Control sessions over the live console stream. */
 import { test, expect, ready } from '../fixtures'
 import { answerConsole, consoleState, type ConsoleState } from '../fakes/console'
 import { MOCK_PORT, VITE_PORT } from '../ports'
@@ -84,12 +71,6 @@ async function browser (context: BrowserContext, shared: ReturnType<typeof fakeC
       const key = path.split('/').pop()!
       return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ [key]: [] }) })
     }
-    if (request.method() === 'PUT' && path === '/v1/me/password') {
-      // The new console: every session of the account ends, this one's too, and the answer carries no `session`.
-      shared.alive.clear()
-      shared.end(auth.replace('Bearer ', ''))
-      return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ ok: true, signed_out: true }) })
-    }
     return answerConsole(route, shared.account)
   })
   // The refresh and the silent sign-in both say the session is over.
@@ -99,10 +80,10 @@ async function browser (context: BrowserContext, shared: ReturnType<typeof fakeC
   await context.route(`${ORIGIN}/logout`, route => route.fulfill({ status: 303, headers: { location: `${ORIGIN}/` } }))
 }
 
-async function openSecurity (page: Page) {
-  await page.goto('/account/security')
+async function openControl (page: Page) {
+  await page.goto('/settings/appearance')
   await ready(page)
-  await expect(page.getByTestId('security-change-password')).toBeVisible()
+  await expect(page.getByTestId('account-appearance')).toBeVisible()
 }
 
 test.setTimeout(180_000)
@@ -116,7 +97,7 @@ test.setTimeout(180_000)
  */
 const PAGE_LOAD = { timeout: 90_000 }
 
-test('a password change in one browser signs out both, and each says so', async ({ page, browser: launcher }) => {
+test('a password change on Accounts signs out both, and each says so', async ({ page, browser: launcher }) => {
   const shared = fakeConsole()
   shared.alive.add('access-a').add('access-b')
   await browser(page.context(), shared, 'access-a')
@@ -125,18 +106,17 @@ test('a password change in one browser signs out both, and each says so', async 
     await browser(contextB, shared, 'access-b')
     const other = await contextB.newPage()
 
-    await openSecurity(page)
-    await openSecurity(other)
+    await openControl(page)
+    await openControl(other)
     // The push can only reach a browser whose stream is open at the console.
     await expect.poll(() => [...shared.streams].sort()).toEqual(['Bearer access-a', 'Bearer access-b'])
 
-    await page.getByTestId('security-change-password').click()
-    await page.getByLabel('New password').fill('a brand new password')
-    await page.getByRole('button', { name: 'Change password' }).last().click()
+    shared.alive.clear()
+    shared.end('accounts-host')
 
     // A: to the signed-out page, with the reason.
     await expect(page.getByTestId('signed-out-page')).toBeVisible(PAGE_LOAD)
-    await expect(page.getByTestId('signed-out-line')).toHaveText('Your password was changed. Sign in again.', PAGE_LOAD)
+    await expect(page.getByTestId('signed-out-line')).toHaveText('You were signed out because your password changed.', PAGE_LOAD)
 
     // B: nobody looked at it, no focus, no click: the stream told it, and it says why.
     await expect(other.getByTestId('signed-out-page')).toBeVisible(PAGE_LOAD)

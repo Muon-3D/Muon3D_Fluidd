@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accountsOrigin, accountsSignInEnabled } from '../accounts'
-import { captureCallbackEarly, centralLoginEnabled, prepareAuthorize, shouldRedirectToAccounts, signOutCentral, startCentralSignIn, takeCallback, takeCallbackOnce } from '../centralLogin'
+import { captureCallbackEarly, centralLoginEnabled, prepareAuthorize, RESIGNIN_GAP_MS, shouldRedirectToAccounts, signOutCentral, startCentralSignIn, takeCallback, takeCallbackOnce } from '../centralLogin'
 import { cloudApi, authServerUrl, storeRefreshToken, storeToken } from '../api'
 
 const CONTROL = 'https://control.muon3d.com'
@@ -28,16 +28,19 @@ afterEach(() => {
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   window.history.replaceState(null, '', '/')
+  takeCallbackOnce()
+  sessionStorage.clear()
+  localStorage.clear()
 })
 
 describe('the flag and the origin gate', () => {
-  it('is off unless the flag is exactly "true"', () => {
-    for (const value of [undefined, '', '1', 'TRUE', 'True', 'yes', ' true']) {
+  it('is on by default and off only when the flag is exactly "false" (KAN-9664)', () => {
+    for (const value of [undefined, '', '1', 'TRUE', 'True', 'yes', ' true', 'true']) {
       vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', value as string)
-      expect(accountsSignInEnabled(at(CONTROL))).toBe(false)
+      expect(accountsSignInEnabled(at(CONTROL))).toBe(true)
     }
-    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'true')
-    expect(accountsSignInEnabled(at(CONTROL))).toBe(true)
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
+    expect(accountsSignInEnabled(at(CONTROL))).toBe(false)
   })
 
   it('is ignored on every origin but exactly https://control.muon3d.com, printers included', () => {
@@ -109,7 +112,7 @@ describe('/authorize through accounts', () => {
   })
 
   it('is the console\'s own /authorize when the flag is off', async () => {
-    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', '')
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
     const url = new URL(await prepareAuthorize({ silent: false }))
     expect(url.origin).toBe(CONTROL)
   })
@@ -170,6 +173,52 @@ describe('the return from accounts', () => {
     expect(takeCallbackOnce().outcome).toBe('none')
   })
 
+  it('does not start silent sign-in after capturing the first code from explicit sign-in', async () => {
+    const state = await trip()
+    back(`code=abc&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
+    captureCallbackEarly()
+    expect(window.location.search).toBe('?sort=recent')
+    expect(sessionStorage.getItem(PENDING)).toBeNull()
+    const shouldRedirect = shouldRedirectToAccounts()
+    expect(takeCallbackOnce()).toMatchObject({ outcome: 'code', code: 'abc' })
+    expect(shouldRedirect).toBe(false)
+    expect(shouldRedirectToAccounts()).toBe(false)
+  })
+
+  it('allows silent sign-in after tokens are cleared and the return cooldown expires', async () => {
+    const returnedAt = Date.now()
+    const now = vi.spyOn(Date, 'now').mockReturnValue(returnedAt)
+    const state = await trip()
+    back(`code=abc&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
+    captureCallbackEarly()
+    expect(takeCallbackOnce()).toMatchObject({ outcome: 'code', code: 'abc' })
+
+    storeToken('t')
+    storeRefreshToken('r')
+    now.mockReturnValue(returnedAt + RESIGNIN_GAP_MS - 1)
+    storeToken(null)
+    storeRefreshToken(null)
+    expect(shouldRedirectToAccounts()).toBe(false)
+
+    now.mockReturnValue(returnedAt + RESIGNIN_GAP_MS)
+    expect(shouldRedirectToAccounts()).toBe(true)
+    const go = vi.fn()
+    await startCentralSignIn({ silent: true }, go)
+    expect(go).toHaveBeenCalledTimes(1)
+    expect(new URL(go.mock.calls[0][0]).searchParams.get('prompt')).toBe('none')
+  })
+
+  it('does not start silent sign-in while a captured error is waiting for the app', async () => {
+    const state = await trip()
+    back(`error=access_denied&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
+    captureCallbackEarly()
+    expect(window.location.search).toBe('?sort=recent')
+    const shouldRedirect = shouldRedirectToAccounts()
+    expect(takeCallbackOnce()).toMatchObject({ outcome: 'error' })
+    expect(shouldRedirect).toBe(false)
+    expect(shouldRedirectToAccounts()).toBe(true)
+  })
+
   it('refuses a replay: the second return finds nothing pending', async () => {
     const state = await trip()
     const search = back(`code=abc&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
@@ -177,7 +226,7 @@ describe('the return from accounts', () => {
     expect(takeCallback({ search }).outcome).toBe('error')
   })
 
-  it('login_required after the bounce-back is "signed_out", for the normal accounts sign-in to follow', async () => {
+  it('login_required after the bounce-back is "signed_out": the tab stays signed out and starts no sign-in', async () => {
     const state = await trip(true)
     const search = back(`error=login_required&state=${state}&iss=${encodeURIComponent(ACCOUNTS)}`)
     expect(takeCallback({ search })).toMatchObject({ outcome: 'signed_out' })
@@ -217,7 +266,7 @@ describe('when this load goes to accounts', () => {
   })
 
   it('never, with the flag off', () => {
-    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', '')
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
     expect(shouldRedirectToAccounts(at(CONTROL))).toBe(false)
   })
 })
@@ -236,7 +285,7 @@ describe('signing out', () => {
   })
 
   it('with the flag off the form is exactly as before: client_id and post_logout_redirect_uri only, and the pending state is untouched', async () => {
-    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', '')
+    vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
     vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
     await prepareAuthorize({ silent: false })
     const pending = sessionStorage.getItem(PENDING)

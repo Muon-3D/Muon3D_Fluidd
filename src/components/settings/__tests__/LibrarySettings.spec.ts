@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PROFILE_PROMISE } from '@/services/library/profile-promise'
+import { libraryPromise } from '@/services/library/promise'
 
 vi.mock('@/services/library/store', async (original) => ({
   ...await original() as object,
@@ -19,7 +20,7 @@ import LibraryPageMixin from '@/mixins/library-page'
 beforeEach(() => {
   vi.clearAllMocks()
   resetLibrary('fixture')
-  Object.assign(libraryState, { checked: true, promiseVersion: '2026-10-13' })
+  Object.assign(libraryState, { checked: true, promiseVersion: '2026-12-10' })
 })
 
 describe('Library consent surfaces', () => {
@@ -27,7 +28,26 @@ describe('Library consent surfaces', () => {
     const wrapper = mount(LibrarySettings, { stubs: { 'frame-icon': true, 'cloud-account-dialog': true } })
     expect(wrapper.findAll('.lib-set__promise li').wrappers.map(line => line.text())).toEqual(PROFILE_PROMISE)
     await wrapper.find('[data-tid="library-turn-on"]').trigger('click')
-    expect(turnLibraryOn).toHaveBeenCalledWith('2026-10-13')
+    expect(turnLibraryOn).toHaveBeenCalledWith('2026-12-10')
+    wrapper.destroy()
+  })
+
+  it.each(['2026-09-26', '2026-10-13', '2026-12-10'])('shows the text of %s in Settings when the service asks for it', async version => {
+    libraryState.promiseVersion = version
+    const wrapper = mount(LibrarySettings, { stubs: { 'frame-icon': true, 'cloud-account-dialog': true } })
+    expect(wrapper.findAll('.lib-set__promise li').wrappers.map(line => line.text())).toEqual(libraryPromise(version)?.lines)
+    await wrapper.find('[data-tid="library-turn-on"]').trigger('click')
+    expect(turnLibraryOn).toHaveBeenCalledWith(version)
+    wrapper.destroy()
+  })
+
+  it('offers a first Library to someone who never had one, and says it is off to someone who turned it off', async () => {
+    const wrapper = mount(LibrarySettings, { stubs: { 'frame-icon': true, 'cloud-account-dialog': true } })
+    expect(wrapper.find('.lib-set__off-head b').text()).toBe('Turn on your Library')
+    libraryState.withdrawn = true
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.lib-set__off-head b').text()).toBe('Your Library is off')
+    expect(turnLibraryOn).not.toHaveBeenCalled()
     wrapper.destroy()
   })
 
@@ -41,10 +61,10 @@ describe('Library consent surfaces', () => {
 
   it('confirms the exact current text on the Library page before sending consent', async () => {
     const confirm = vi.fn(async (message: string) => Boolean(message))
-    const page = { promise: { version: '2026-10-13', summary: `Keep your models in your account. ${PROFILE_PROMISE.join(' ')}` }, $confirm: confirm, act: (action: () => Promise<void>) => action() }
+    const page = { promise: { version: '2026-12-10', summary: `Keep your models in your account. ${PROFILE_PROMISE.join(' ')}` }, $confirm: confirm, act: (action: () => Promise<void>) => action() }
     await (LibraryPageMixin as any).options.methods.turnOn.call(page)
     expect(confirm.mock.calls[0][0]).toBe(page.promise.summary)
-    expect(turnLibraryOn).toHaveBeenCalledWith('2026-10-13')
+    expect(turnLibraryOn).toHaveBeenCalledWith('2026-12-10')
   })
 
   it('opens no confirmation on the Library page for an unknown version', async () => {
@@ -91,7 +111,7 @@ describe('Account › Library and storage', () => {
     const labels = wrapper.findAll('[data-tid="library-settings-on"] [role="switch"]').wrappers.map(s => s.attributes('aria-label'))
     expect(labels).toEqual(['Save every slice', 'Ask after slicing something new', 'Offer to save it when you print'])
     const profile = wrapper.find('[data-tid="library-profile-link"]')
-    expect(profile.attributes('data-to')).toMatch(/\/account\/profile$/)
+    expect(profile.attributes('data-to')).toBe('/settings/community')
     expect(profile.text()).toContain('on Library are set in Profile.')
     wrapper.destroy()
   })

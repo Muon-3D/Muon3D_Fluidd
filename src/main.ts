@@ -1,5 +1,6 @@
 // A return from accounts is taken off the address before anything else runs (KAN-7197).
 import './services/muon-cloud/early-callback'
+import './services/scrub-printer-credentials'
 
 // Styles
 import '@/scss/global.scss'
@@ -27,9 +28,15 @@ import { InlineSvgPlugin } from 'vue-inline-svg'
 // Init.
 import { appInit } from './init'
 import { initCloud } from './services/muon-cloud/state'
-import { checkCentralSession, setPageBusyCheck } from './services/muon-cloud/centralLogin'
+import { startCloudSession } from './services/muon-cloud/api'
+import { checkCentralSession, setPageBusyCheck, shouldRedirectToAccounts, startCentralSignIn } from './services/muon-cloud/centralLogin'
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
+import { localSession } from './services/muon-cloud/local-session'
+import { tryAccountAfterLocalRefusal } from './services/muon-cloud/account-fallback'
+import { connectedEndpointId } from './services/people-access/identity'
+import { currentOpenGeneration } from './services/printer-pages/generation'
+import { connectByAddress, directFailure, stillTheSamePrinter } from './services/muon-cloud/direct-address'
 import {
   activeSlug,
   installPrinterPages,
@@ -38,7 +45,8 @@ import {
   learnActiveIdentity,
   openPrinterAt,
   ownPageHome,
-  preferSavedPrinterFor
+  preferSavedPrinterFor,
+  printerPagesState
 } from './services/printer-pages'
 import type { InitConfig } from './store/config/types'
 
@@ -163,23 +171,56 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
   Vue.use(SocketPlugin, { url: '', store })
   mountApp()
 } else {
+  bootControl()
+}
+
+/**
+ * KAN-9666: on a hosted console origin the console may keep the session in an HttpOnly cookie. That is asked first (a
+ * short, bounded question, nothing anywhere else), so a browser that already holds the cookie session starts signed
+ * in instead of taking a trip to accounts.
+ */
+function bootControl () {
+  startCloudSession().catch(() => {}).then(() => {
+    if (shouldRedirectToAccounts()) {
+      // KAN-10459: this document is leaving. Keep the loader up and let the callback
+      // start Control once. If preparing the redirect fails, stay usable signed out.
+      startCentralSignIn({ silent: true }, url => window.location.replace(url)).catch(() => startApp())
+    } else {
+      startApp()
+    }
+  })
+}
+
+function startApp () {
   // The cookie check and appInit run independently: even a stalled console
   // must not hold up mounting the app. initCloud adopts its result later.
   const sessionCheck = checkCentralSession()
+  // KAN-9701: the saved browser-only printers are read in step with appInit, so a database that does not answer
+  // (the first read gives up after 0.3 s, then keeps trying in the background) adds almost nothing to the mount.
+  const savedPrinters = import('./services/foreign-printers/load').then(load => load.startFirstRead()).catch(() => ({ status: 'slow' as const }))
   prefetchFirstPages()
   appInit()
     .then(async (config: InitConfig) => {
       consola.debug('Loaded App Configuration', config)
+      // KAN-12618: read now, before anything awaits: a later open changes what is active.
+      const loadGeneration = currentOpenGeneration()
+      // The id of the printer the address was held to, not the saved record the store happens to mark active.
+      const loadedId = (config.apiConfig as { endpointId?: string | null }).endpointId ?? null
       try {
         if (import.meta.env.DEV && new URLSearchParams(location.search).get('foreignDemo') === '1') {
           const { loadForeign } = await import('./services/foreign-printers/live')
           await loadForeign()
         } else {
-          const [{ listForeign }, { setForeignRecords }] = await Promise.all([
-            import('./services/foreign-printers/store'),
-            import('./services/foreign-printers/registry')
-          ])
-          setForeignRecords(await listForeign())
+          // KAN-9701: an IndexedDB that never answers must not hold up the mount. The first read waits about 1 s;
+          // then the app mounts with the saved browser-only printers marked as loading (not as none), and they
+          // are merged in when the database answers.
+          const { loadForeignRecords } = await import('./services/foreign-printers/load')
+          await loadForeignRecords(() => {
+            import('./services/foreign-printers/live').then(live => live.connectLate()).catch(() => {})
+            // An address that named one of them was waiting for it.
+            const wanted = router.currentRoute?.params?.printer
+            if (wanted && printerPagesState.missing === wanted) openPrinterAt(wanted).catch(() => {})
+          }, undefined, savedPrinters)
         }
       } catch (e) {
         consola.debug('Could not load browser-only printers', e)
@@ -190,7 +231,11 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
         url: config.apiConfig.socketUrl,
         reconnectEnabled: true,
         reconnectInterval: Globals.SOCKET_RETRY_DELAY,
-        store
+        store,
+        stillThere: socketUrl => {
+          const open = localSession.instance ?? store.getters['config/getCurrentInstance']
+          return stillTheSamePrinter(socketUrl, open?.endpointId, open?.name || 'the printer')
+        }
       })
 
       if (config.apiConfig.socketUrl && config.apiConnected && config.apiAuthenticated) {
@@ -198,7 +243,7 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
       }
 
       // The address names the printer Fluidd shows (/boxwood-367a/jobs).
-      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter, secure: { connectInPlace, permissionLine, openFailureLine } })
+      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter, secure: { connectInPlace, permissionLine, openFailureLine, connectByAddress, directFailure } })
 
       // A printer's own address opens that printer's page from the first frame:
       // the list of every printer must never draw while the account restores.
@@ -223,6 +268,15 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
         // reopening a cloud printer runs appInit, which sends every route but
         // the dashboard back to it.
         if (router.currentRoute.name === 'setup' || router.currentRoute.name === 'type') return
+
+        // KAN-12618: the printer's own address refused the page's first request, which carried no Muon3D session: that is
+        // no "no access". The account's printers are known now, so it is tried at once when the account holds it online.
+        // A printer held on "Connect locally" is never moved onto Muon3D by a reload (KAN-12442).
+        if (config.localRefusal) {
+          const id = loadedId ?? await connectedEndpointId()
+          const { routeMode } = await import('./services/muon-cloud/route-choice')
+          if (!(id && routeMode(id) === 'lan')) await tryAccountAfterLocalRefusal({ printerId: id, apiUrl: config.apiConfig.apiUrl, isCurrent: () => currentOpenGeneration() === loadGeneration })
+        }
 
         const wanted = router.currentRoute.params.printer
         if (wanted) {

@@ -7,7 +7,7 @@
  * (or a refreshed session token) asks again.
  */
 import consola from 'consola'
-import { CloudError, cloudApi, storedToken } from '@/services/muon-cloud/api'
+import { CloudError, cloudApi, sessionStamp } from '@/services/muon-cloud/api'
 import { confirmedAccountId, onAccountCleared } from '@/services/muon-cloud/account-events'
 import { LibraryError, MODELS_AUDIENCE, notSignedIn, type AssertionProvider } from './api'
 
@@ -163,9 +163,9 @@ export async function consoleAssertion (audience: string = MODELS_AUDIENCE): Pro
  */
 export const modelsAssertion = createAssertionCache({
   fetch: () => consoleAssertion(),
-  session: storedToken,
+  session: sessionStamp,
   // Null while the stored token is not the one /me confirmed for the account on screen (account-events.ts).
-  account: () => confirmedAccountId(storedToken()),
+  account: () => confirmedAccountId(sessionStamp()),
   // A missing `models` client at the console is refused for good: remember it, ask no more, and say so once.
   refused: error => error instanceof LibraryError && error.status === 403 && error.reason === INSUFFICIENT_SCOPE,
   onRefused: error => consola.warn('The console will not give the Library an assertion (insufficient_scope); not asking again for 10 minutes.', error instanceof Error ? error.message : '')

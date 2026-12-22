@@ -62,6 +62,7 @@ export const nearbyState = Vue.observable({
   printers: [] as NearbyPrinter[],
   /** The chooser is open. */
   choosing: false,
+  retryConnect: false,
   error: null as string | null,
   /** What the browser said, kept for a small Details line; the plain sentence is `error`. */
   errorDetail: null as string | null,
@@ -268,6 +269,7 @@ export function plainBluetoothError (error: unknown): string {
 export async function lookNearby (target?: ChooserTarget | null): Promise<NearbyPrinter | null> {
   nearbyState.error = null
   nearbyState.errorDetail = null
+  nearbyState.retryConnect = false
   nearbyState.choosing = true
   try {
     const chosen = await choosePrinter(target)

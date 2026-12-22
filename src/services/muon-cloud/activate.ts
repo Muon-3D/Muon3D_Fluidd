@@ -18,11 +18,14 @@ import { type PrinterTransport } from '@/services/managed-transport'
 import { borrowCloudPrinter, cloudState, dropCloudConnection, printerName, reachablePrinters, setActiveCloudPrinter } from './state'
 import { MANAGED_API_URL, MANAGED_SOCKET_URL } from './origin'
 import { chooseRouteMode, noteRelayLost, noteUserOpen } from './route-choice'
-import { requestRefused } from '@/services/managed-transport/refusal'
-import { isOwnHotspot, pageReach } from './discovery'
+import { PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
+import { discoverPrinters, isOwnHotspot, pageReach } from './discovery'
+import { mismatchLine, verifyLocalIdentity, wantedIds } from './identity-check'
+import { forgetAddress, rememberAddresses } from './known-addresses'
+import { connectedByAddress, rememberByAddress } from './direct-address-state'
 import { forgetGrantedRole, grantedRoleFor, readGrantedRole } from '@/services/muon-ble/granted-role'
 import { carriedByBluetooth } from '@/services/muon-ble/carried'
-import { releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
+import { closeBackgroundBluetooth, leaveBluetoothRoute, releaseBluetoothLink, stopUsingBluetoothFor, useBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
 import { permittedPrinterFor } from '@/services/muon-ble/nearby'
 import { pairableRefusal, type PairableRefusal } from '@/services/muon-ble/refusal'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
@@ -44,7 +47,12 @@ export const activationState = Vue.observable({
   /** The wait for the printer's owner to accept this browser (I-170), when the printer is holding it. */
   approval: null as ApprovalWatch | null,
   /** The printer that wait is for, so Try again dials the same one. */
-  approvalFor: null as string | null
+  approvalFor: null as string | null,
+  /**
+   * The printer that answered at an address was not the one asked for (KAN-9809): who was wanted, who answered, where.
+   * Set only by that check; the next open clears it.
+   */
+  mismatch: null as null | { wanted: string, foundId: string, foundName: string | null, host: string }
 })
 
 let panelCodePairingOverride: boolean | null = null
@@ -133,7 +141,8 @@ async function oneAtATime<T> (mine: number, work: () => Promise<T>): Promise<T> 
 }
 
 async function releaseCurrent (nextPrinterId?: string) {
-  if (!current) return
+  const closing = closeBackgroundBluetooth(nextPrinterId)
+  if (!current) return closing
   const previous = current
   current = null
   Vue.$socket?.releaseTransportSocket(true)
@@ -145,6 +154,7 @@ async function releaseCurrent (nextPrinterId?: string) {
     stopUsingBluetoothFor(previous.printerId)
     await hangingUp
   }
+  await closing
 }
 
 /**
@@ -214,6 +224,7 @@ export async function activateCloudPrinter (printerId: string) {
   forgetGrantedRole(printerId)
   activationState.approval?.cancel()
   activationState.approval = null
+  activationState.mismatch = null
   onApprovalWatch(watch => {
     if (superseded()) return
     activationState.approval = watch
@@ -379,6 +390,7 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
   activationState.switching = null
   activationState.error = null
   activationState.fallbackUrl = null
+  activationState.mismatch = null
   const name = instance.name || instance.apiUrl
   try {
     const reach = await pageReach(instance.apiUrl)
@@ -401,14 +413,39 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       }
       return false
     }
+    // KAN-9809: an address is not an identity. The printer that answers must be the one asked for, and is read before
+    // anything is torn down, so a different printer's page is never shown and the printer Fluidd is on stays.
+    const expected = wantedIds([printerId, instance.endpointId])
+    const verdict = await verifyLocalIdentity(instance.apiUrl, expected)
+    if (superseded()) throw new SwitchSuperseded()
+    if (verdict.verdict === 'mismatch') {
+      // Nothing was torn down: the printer Fluidd is on stays, as it does for a printer that does not answer.
+      noteDifferentPrinter(instance.name || 'the printer', expected[0], hostOf(instance.apiUrl), verdict.foundId, verdict.foundName)
+      return false
+    }
+    // Something there will not say who it is: another device with the address, or this printer behind its sign-in. Nothing
+    // tells them apart at a plain address, so it is not taken for this printer's "no access" or sign-in (KAN-12442), and
+    // the printer is looked for again.
+    if (verdict.verdict === 'refused') {
+      activationState.error = `Something at ${hostOf(instance.apiUrl)} answered, but won't say it is ${name}. Another device may have that address now, or ${name} wants a sign-in first. Looking for ${name} on this network again.`
+      discoverPrinters(true).catch(() => {})
+      return false
+    }
     return await oneAtATime(mine, async () => {
-      await releaseCurrent()
+      const target = printerId ?? instance.endpointId ?? undefined
+      if (target && wantsBluetoothFor(target)) {
+        leaveBluetoothRoute(target)
+        dropCloudConnection(target)
+      }
+      if (current && current.printerId === target) forgetGrantedRole(current.printerId)
+      await releaseCurrent(target)
       if (superseded()) throw new SwitchSuperseded()
       setActiveCloudPrinter(null)
       forgetManagedInstance()
       Vue.$socket?.close()
       localSession.instance = { ...instance, active: true, ...(!instance.endpointId && printerId ? { endpointId: printerId } : {}) }
-      const config = await appInit(instance, store.state.config.hostConfig, { isCurrent: () => !superseded() })
+      // The same id goes to appInit, so the store marks this printer's entry at a shared address (KAN-9809).
+      const config = await appInit(!instance.endpointId && printerId ? localSession.instance : instance, store.state.config.hostConfig, { isCurrent: () => !superseded() })
       // Replaced while it loaded: the next switch connects its own printer.
       if (superseded()) throw new SwitchSuperseded()
       if (config.apiConfig.socketUrl && config.apiConnected && config.apiAuthenticated) {
@@ -416,6 +453,11 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       }
       const connected = config.apiConnected === true
       if (!connected) {
+        // The printer's own 403 carried no session: the caller tries the account before saying "no access" (KAN-12536).
+        if (config.localRefusal) {
+          localSession.instance = null
+          throw new PrinterAccessRefused()
+        }
         // A dropped network is not the printer's doing (KAN-9446).
         activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${name}.`
         localSession.instance = null
@@ -426,6 +468,25 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
     if (error instanceof SwitchSuperseded) return false
     throw error
   }
+}
+
+/**
+ * The printer at this address is another one (KAN-9809). Say so, take the address off the printer it was thought to be
+ * (cached addresses follow a printer's identity, not the other way round), give it to the printer that answered, and
+ * search again.
+ */
+export function noteDifferentPrinter (label: string, wanted: string, address: string, foundId: string, foundName: string | null) {
+  const host = address.toLowerCase().replace(/^\[|\]$/g, '')
+  activationState.error = mismatchLine(label, foundName)
+  activationState.mismatch = { wanted, foundId, foundName, host }
+  try {
+    forgetAddress(wanted, host)
+    if (connectedByAddress(wanted, host)) rememberByAddress(wanted, null)
+    rememberAddresses(foundId, [host])
+  } catch { /* the caches are a convenience */ }
+  try {
+    discoverPrinters(true).catch(() => {})
+  } catch { /* the search runs on its own timers too */ }
 }
 
 /**

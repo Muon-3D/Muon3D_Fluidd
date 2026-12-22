@@ -85,7 +85,7 @@ async function printerWith (page: Page, { owner = true, refuse, bare = false, cl
     if (knob) knob.value = body.value
     return bare ? route.fulfill({ status: 200, json: {} }) : route.fulfill({ json: { knob } })
   })
-  return { posts, switchPosts, reads: () => reads }
+  return { state, posts, switchPosts, reads: () => reads }
 }
 
 /** Edits are staged until Save: save, and wait for the printer to have applied them. */
@@ -208,6 +208,65 @@ test('a refusal shows the printer\'s own words (detail.message) and keeps the va
   await expect(page.getByTestId('security-save-note')).toContainText(message)
 })
 
+for (const claimed of [true, false]) {
+  test(`a ${claimed ? 'claimed' : 'gated Open'} printer waits for confirmation and redeems the same change before saying Saved`, async ({ page, open }) => {
+    const { state } = await printerWith(page, { claimed })
+    const instruction = 'Press the knob to confirm this change.'
+    const challengeId = 'security-save-challenge'
+    const change = { kind: 'knob', id: 'plate_clear', value: 'owner' }
+    const requests: unknown[] = []
+    let confirmed = false
+    await page.route('**/server/aux/permissions/apply', route => {
+      requests.push(route.request().postDataJSON())
+      if (requests.length === 1) {
+        const expiresAt = new Date(Date.now() + 120000).toISOString()
+        return route.fulfill({ status: 202, json: { consent_required: true, challenge_id: challengeId, expires_at: expiresAt, instruction } })
+      }
+      if (requests.length === 2 || !confirmed) {
+        return route.fulfill({ status: 409, json: { detail: { code: 'confirmation_pending' } } })
+      }
+      state.knobs.find((knob: { id: string }) => knob.id === change.id).value = change.value
+      return route.fulfill({ status: 200, json: { applied: true } })
+    })
+
+    await open('/settings#security')
+    const select = row(page, change.id).getByRole('combobox')
+    await select.selectOption(change.value)
+    await page.getByTestId('security-save').click()
+    await expect(page.getByTestId('security-confirming')).toContainText(instruction)
+    await expect(page.getByTestId('security-stop-waiting')).toBeVisible()
+    await expect(page.getByTestId('security-save-note')).toHaveCount(0)
+    confirmed = true
+    await expect(page.getByTestId('security-save-note')).toHaveText('Saved.', { timeout: 10000 })
+    expect(requests[0]).toEqual({ changes: [change] })
+    expect(requests.length).toBeGreaterThanOrEqual(3)
+    for (const request of requests.slice(1)) expect(request).toEqual({ changes: [change], challenge_id: challengeId })
+    await expect(page.getByTestId('security-save-bar')).toHaveCount(0)
+    await expect(select).toHaveValue(change.value)
+  })
+}
+
+test('a refusal on the printer shows its message and keeps the edit staged', async ({ page, open }) => {
+  await printerWith(page, { claimed: true })
+  const message = 'The person at the printer refused this change.'
+  await page.route('**/server/aux/permissions/apply', route => {
+    if (!route.request().postDataJSON().challenge_id) {
+      return route.fulfill({ status: 202, json: { consent_required: true, challenge_id: 'refused-challenge' } })
+    }
+    return route.fulfill({ status: 403, json: { detail: { code: 'confirmation_refused', message } } })
+  })
+
+  await open('/settings#security')
+  const select = row(page, 'plate_clear').getByRole('combobox')
+  await select.selectOption('owner')
+  await page.getByTestId('security-save').click()
+  await expect(page.getByTestId('security-save-note')).toHaveText(message)
+  await expect(page.getByTestId('security-save-count')).toContainText('1 change not saved')
+  await expect(select).toHaveValue('owner')
+  await page.getByTestId('security-discard').click()
+  await expect(select).toHaveValue('owner_and_shared')
+})
+
 test('a change taken without the setting in the answer is read again from the printer', async ({ page, open }) => {
   const { posts, reads } = await printerWith(page, { bare: true })
   await open('/settings#security')
@@ -241,3 +300,181 @@ test('a printer that is not a Muon has no Security section', async ({ page, open
   await open('/settings#security')
   await expect(page.getByTestId('security-settings')).toHaveCount(0)
 })
+
+for (const status of [429, 409]) {
+  test(`Security keeps the edit after ${status} ${status === 429 ? 'busy' : 'confirmation mismatch'}`, async ({ page, open }) => {
+    await printerWith(page)
+    const mismatch = 'This confirmation was for a different change.'
+    const busy = "Another confirmation is already waiting on the printer's screen. Answer it there, then Save again."
+    const requests: unknown[] = []
+    await page.route('**/server/aux/permissions/apply', route => {
+      const body = route.request().postDataJSON()
+      requests.push(body)
+      if (status === 429) return route.fulfill({ status, json: { detail: { code: 'confirmations_waiting' } } })
+      if (!body.challenge_id) return route.fulfill({ status: 202, json: { consent_required: true, challenge_id: 'first' } })
+      return route.fulfill({ status, json: { detail: { code: 'confirmation_mismatch', message: mismatch } } })
+    })
+    await open('/settings#security')
+    const select = row(page, 'plate_clear').getByRole('combobox')
+    await select.selectOption('owner')
+    await page.getByTestId('security-save').click()
+    await expect(page.getByTestId('security-save-note')).toHaveText(status === 429 ? busy : mismatch)
+    await expect(page.getByTestId('security-confirming')).toHaveCount(0)
+    await expect(page.getByTestId('security-save-count')).toContainText('1 change not saved')
+    await expect(page.getByTestId('security-save')).toBeEnabled()
+    await expect(select).toHaveValue('owner')
+    expect(requests).toHaveLength(status === 429 ? 1 : 2)
+  })
+}
+
+test('switching printers drops an outstanding Security answer and keeps the new edits', async ({ page, open }) => {
+  const { state } = await printerWith(page)
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/server/aux/permissions/apply', async route => {
+    if (!route.request().postDataJSON().challenge_id) {
+      return route.fulfill({ status: 202, json: { consent_required: true, challenge_id: 'printer-a' } })
+    }
+    await pending
+    await route.fulfill({ json: { applied: true } })
+  })
+  await open('/settings#security')
+  const select = row(page, 'plate_clear').getByRole('combobox')
+  await select.selectOption('owner')
+  const redeem = page.waitForRequest(r => r.url().endsWith('/permissions/apply') && r.postDataJSON()?.challenge_id === 'printer-a')
+  await page.getByTestId('security-save').click()
+  await expect(page.getByTestId('security-confirming')).toBeVisible()
+  const request = await redeem
+  state.knobs.find((k: { id: string }) => k.id === 'plate_clear').value = 'owner_at_printer'
+  await selectLan(page, 'printer-b')
+  await expect(select).toHaveValue('owner_at_printer')
+  await expect(page.getByTestId('security-confirming')).toHaveCount(0)
+  await select.selectOption('owner_and_shared')
+  release()
+  await (await request.response())!.finished()
+  await expect(page.getByTestId('security-save-count')).toContainText('1 change not saved')
+  await expect(select).toHaveValue('owner_and_shared')
+  await expect(page.getByTestId('security-save-note')).toHaveCount(0)
+})
+
+for (const status of [200, 409]) {
+  test(`same-address LAN switch drops Security confirmation after a late ${status}`, async ({ page, open }) => {
+    const { state } = await printerWith(page)
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    const challenges: string[] = []
+    await page.route('**/server/aux/permissions/apply', async route => {
+      const { challenge_id: challenge } = route.request().postDataJSON()
+      if (!challenge) return route.fulfill({ status: 202, json: { consent_required: true, challenge_id: 'printer-a' } })
+      challenges.push(challenge)
+      await pending
+      await route.fulfill({ status, json: status === 200 ? { applied: true } : { detail: { code: 'confirmation_pending' } } })
+    })
+    await open('/settings#security')
+    const select = row(page, 'plate_clear').getByRole('combobox')
+    await select.selectOption('owner')
+    const redeem = page.waitForRequest(r => r.url().endsWith('/permissions/apply') && r.postDataJSON()?.challenge_id === 'printer-a')
+    await page.getByTestId('security-save').click()
+    await expect(page.getByTestId('security-confirming')).toBeVisible()
+    const request = await redeem
+    state.knobs.find((k: { id: string }) => k.id === 'plate_clear').value = 'owner_at_printer'
+    await page.evaluate(async () => {
+      const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+      store.commit('config/setUpdateInstanceName', { apiUrl: store.state.config.apiUrl, endpointId: 'printer-b', name: 'Sloe' })
+    })
+    try {
+      await expect(select).toHaveValue('owner_at_printer')
+      await expect(page.getByTestId('security-save-bar')).toHaveCount(0)
+    } finally {
+      release()
+    }
+    await (await request.response())!.finished()
+    // Observe a full redemption interval after the delayed response.
+    await page.waitForTimeout(2500)
+    expect(challenges).toEqual(['printer-a'])
+    await expect(page.getByTestId('security-save-note')).toHaveCount(0)
+    await expect(page.getByTestId('security-confirming')).toHaveCount(0)
+    await expect(select).toHaveValue('owner_at_printer')
+  })
+}
+
+async function selectLan (page: Page, endpointId: string) {
+  const selected = await page.evaluate(async id => {
+    const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+    store.commit('config/setUpdateInstanceName', { apiUrl: store.state.config.apiUrl, endpointId: id })
+    return store.getters['config/getCurrentInstance'].endpointId
+  }, endpointId)
+  expect(selected).toBe(endpointId)
+}
+
+for (const section of ['security', 'brightness']) {
+  for (const operation of ['read', 'save']) {
+    test(`LAN switch during ${section} ${operation} ignores A on B`, async ({ page, open }) => {
+      await printerWith(page)
+      await open('/settings#toolhead')
+      await expect(page.getByTestId('settings-page')).toBeVisible()
+      await selectLan(page, 'printer-a')
+      let onB = false
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      const security = section === 'security'
+      const saving = operation === 'save'
+      const read = security ? '/permissions' : '/display/brightness'
+      const write = security ? '/permissions/apply' : read
+      const pending = page.waitForRequest(r => r.url().endsWith(saving ? write : read) && r.method() === (saving ? 'POST' : 'GET'))
+      let writes = 0
+      await page.route('**/server/aux/**', async route => {
+        const request = route.request()
+        const post = request.method() === 'POST'
+        if (!request.url().endsWith(post ? write : read)) return route.fallback()
+        const b = onB
+        if (post) writes++
+        if (!b && post === saving) await gate
+        if (security) {
+          const list = reported(false)
+          list.knobs.find(k => k.id === 'plate_clear')!.value = b ? 'owner_at_printer' : 'anyone'
+          return route.fulfill({ json: post ? { applied: true } : list })
+        }
+        return route.fulfill({ json: { brightness: b ? 85 : post ? 25 : 60 } })
+      })
+      const select = row(page, 'plate_clear').getByRole('combobox')
+      const level = page.getByRole('slider', { name: 'Panel brightness' })
+      const verifyB = async () => {
+        if (security) {
+          await expect(select).toHaveValue('owner_at_printer')
+          await expect(page.getByTestId('security-save-bar')).toHaveCount(0)
+          await expect(page.getByTestId('security-save-note')).toHaveCount(0)
+        } else {
+          await expect(level).toHaveValue('85')
+          await expect(page.getByText(/Saved at/)).toHaveCount(0)
+        }
+      }
+      try {
+        await page.evaluate(async path => {
+          const { default: router } = await import(/* @vite-ignore */ '/src/router/index.ts' as string)
+          await router.push(location.pathname.replace(/\/settings$/, path))
+        }, security ? '/settings#security' : '/settings#general')
+        if (saving) {
+          if (security) {
+            await select.selectOption('owner')
+            await page.getByTestId('security-save').click()
+          } else {
+            await level.press('Home')
+            await page.getByRole('button', { name: 'Save panel brightness' }).click()
+          }
+        }
+        const request = await pending
+        onB = true
+        await selectLan(page, 'printer-b')
+        await verifyB()
+        release()
+        await (await request.response())!.finished()
+        await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+        await verifyB()
+        expect(writes).toBe(saving ? 1 : 0)
+      } finally {
+        release()
+      }
+    })
+  }
+}

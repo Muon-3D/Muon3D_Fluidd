@@ -37,6 +37,7 @@ export default class CrealityAdapter extends SocketAdapter {
     } catch {
       return
     }
+    if (message === null) return
     if (message.ModeCode === 'heart_beat') {
       this.socket?.send('ok')
       return

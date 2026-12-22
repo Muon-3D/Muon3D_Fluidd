@@ -47,6 +47,14 @@ describe('a saved printer with a stale address', () => {
     expect((methods.localRouteFor as Fn).call({}, e)).toEqual({ kind: 'secure', name: NAME })
   })
 
+  it('leaves the saved printer and its session alone when removal is cancelled', async () => {
+    const remove = vi.fn()
+    const confirm = vi.fn().mockResolvedValue(false)
+    await methods.onAction.call({ remove, $confirm: confirm }, entry(), 'remove')
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining(staleInstance.name), expect.objectContaining({ danger: true }))
+    expect(remove).not.toHaveBeenCalled()
+  })
+
   it('Remove is never disabled, even for the active printer', () => {
     const actions = (methods.localActions as Fn).call({ askAction: () => null }, entry()) as Array<{ id: string, disabled?: boolean, hint?: string }>
     const remove = actions.find(a => a.id === 'remove')

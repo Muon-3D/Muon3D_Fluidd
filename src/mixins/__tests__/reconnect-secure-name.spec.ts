@@ -6,7 +6,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
+import { localSession } from '@/services/muon-cloud/local-session'
+import { cloudState } from '@/services/muon-cloud/state'
+import { activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { discoveryState } from '@/services/muon-cloud/discovery'
+
+vi.mock('@/services/muon-cloud/activate', async orig => ({ ...(await orig<object>()), activateCloudPrinter: vi.fn() }))
+
+const init = vi.hoisted(() => ({ appInit: vi.fn() }))
+vi.mock('@/init', () => init)
 
 const inPlace = vi.hoisted(() => ({ connect: vi.fn() }))
 vi.mock('@/services/muon-cloud/connect-in-place', async (orig) => ({ ...(await orig<object>()), connectInPlace: inPlace.connect }))
@@ -23,6 +31,11 @@ const NEWT = 'ead9ead9'.repeat(8)
 const NAME = 'zjojhyrfupejxhzzjsuw.muonlan.net'
 const saved: InstanceConfig = { name: 'Newt ead9', apiUrl: 'http://10.9.9.9', socketUrl: 'ws://10.9.9.9/websocket', active: true, endpointId: NEWT }
 
+const relay = vi.fn()
+const online = () => {
+  cloudState.printers = [{ id: NEWT, name: 'Newt ead9', model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: true, online_since: null }] as never
+}
+
 function context () {
   const retryNow = vi.fn()
   const reconnect = vi.fn()
@@ -30,9 +43,13 @@ function context () {
 }
 
 beforeEach(() => {
+  localSession.refused = null
+  cloudState.activePrinterId = null
+  cloudState.printers = []
+  relay.mockReset().mockResolvedValue(undefined)
   installPrinterPages({ afterEach: vi.fn() } as never, {
     activateLocalPrinter: vi.fn(),
-    activateCloudPrinter: vi.fn(),
+    activateCloudPrinter: relay,
     secure: { connectInPlace: inPlace.connect, permissionLine: real.permissionLine, openFailureLine: real.openFailureLine }
   })
   inPlace.connect.mockReset().mockResolvedValue({ ok: true })
@@ -49,6 +66,87 @@ describe('Try again (tryNow)', () => {
     expect(inPlace.connect).toHaveBeenCalledWith(expect.objectContaining({ name: NAME, endpointId: NEWT }))
     expect(retryNow).not.toHaveBeenCalled()
     expect(reconnect).not.toHaveBeenCalled()
+  })
+
+  it('keeps a Muon3D refusal (after the secure name refused anonymously) on screen without retrying a different route', async () => {
+    discoveryState.cloud = [{ printerId: NEWT, name: 'Newt ead9', model: 'M1', linked: false, localAddrs: [], secureName: NAME }]
+    online()
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    let refusedBeforeCloud: unknown = 'unset'
+    relay.mockImplementationOnce(async () => {
+      refusedBeforeCloud = localSession.refused
+      throw Object.assign(new Error('forbidden'), { status: 403 })
+    })
+    const { c, retryNow, reconnect } = context()
+    await methods.tryNow.call(c)
+    // The anonymous local 403 sets nothing: the account route is tried first, and only its refusal is shown.
+    expect(refusedBeforeCloud).toBeNull()
+    expect(relay).toHaveBeenCalledWith(NEWT)
+    expect(localSession.refused).toEqual({ apiUrl: saved.apiUrl, printerId: NEWT })
+    expect(retryNow).not.toHaveBeenCalled()
+    expect(reconnect).not.toHaveBeenCalled()
+  })
+
+  it('keeps a refusal from a remote reconnect on screen', async () => {
+    cloudState.activePrinterId = NEWT
+    vi.mocked(activateCloudPrinter).mockRejectedValueOnce({ status: 403 })
+    await methods.reconnect.call({ activeInstance: saved, viaCloud: true })
+    expect(localSession.refused).toEqual({ apiUrl: saved.apiUrl, printerId: NEWT })
+  })
+
+  describe('a 403 from the printer\'s own address (KAN-12536)', () => {
+    beforeEach(() => { vi.mocked(activateCloudPrinter).mockReset().mockResolvedValue(undefined) })
+    const local = (localRefusal: boolean) => init.appInit.mockResolvedValue({ apiConfig: { socketUrl: '' }, apiConnected: false, apiAuthenticated: true, localRefusal })
+
+    it('tries the account when it holds the printer online, and shows nothing when that opens', async () => {
+      online()
+      local(true)
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $store: { state: { config: { hostConfig: {} } } } })
+      expect(activateCloudPrinter).toHaveBeenCalledWith(NEWT)
+      expect(localSession.refused).toBeNull()
+    })
+
+    it('shows "no access" only when the account route itself refuses', async () => {
+      online()
+      local(true)
+      vi.mocked(activateCloudPrinter).mockRejectedValueOnce({ status: 403 })
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $store: { state: { config: { hostConfig: {} } } } })
+      expect(localSession.refused).toEqual({ apiUrl: saved.apiUrl, printerId: NEWT })
+    })
+
+    it('another open during the printer\'s answer: the account route is not tried for the old printer', async () => {
+      online()
+      init.appInit.mockImplementationOnce(async () => { noteOpenStarted(); return { apiConfig: { socketUrl: '' }, apiConnected: false, apiAuthenticated: true, localRefusal: true } })
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $store: { state: { config: { hostConfig: {} } } } })
+      expect(activateCloudPrinter).not.toHaveBeenCalled()
+    })
+
+    it('hands appInit the open it belongs to, and does not connect the socket for an open that was replaced (KAN-12618)', async () => {
+      const connect = vi.fn()
+      init.appInit.mockImplementationOnce(async (_a: unknown, _h: unknown, options: { isCurrent: () => boolean }) => {
+        expect(options.isCurrent()).toBe(true)
+        noteOpenStarted()
+        expect(options.isCurrent()).toBe(false)
+        return { apiConfig: { socketUrl: 'ws://x' }, apiConnected: true, apiAuthenticated: true, localRefusal: false }
+      })
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $socket: { connect }, $store: { state: { config: { hostConfig: {} } } } })
+      expect(connect).not.toHaveBeenCalled()
+    })
+
+    it('an account that does not hold it online: nothing says "no access"', async () => {
+      local(true)
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $store: { state: { config: { hostConfig: {} } } } })
+      expect(activateCloudPrinter).not.toHaveBeenCalled()
+      expect(localSession.refused).toBeNull()
+    })
+
+    it('a network error (no local refusal) does not touch the account route', async () => {
+      online()
+      local(false)
+      await methods.reconnect.call({ activeInstance: saved, viaCloud: false, $store: { state: { config: { hostConfig: {} } } } })
+      expect(activateCloudPrinter).not.toHaveBeenCalled()
+      expect(localSession.refused).toBeNull()
+    })
   })
 
   it('falls back to the socket retry when the list has no secure name for it', async () => {

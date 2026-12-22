@@ -2,8 +2,9 @@
   <span
     v-if="model.offline"
     class="route-icons route-icons--offline"
+    :class="{ 'route-icons--empty': hideOfflineLabel }"
     :data-tid="`route-icons-${printerKey}`"
-  >Offline</span>
+  >{{ hideOfflineLabel ? '' : 'Offline' }}</span>
   <span
     v-else
     class="route-icons"
@@ -18,9 +19,9 @@
       <button
         type="button"
         class="route-ic"
-        :class="{ 'route-ic--in-use': icon.inUse }"
+        :class="{ 'route-ic--in-use': icon.state === 'in-use' }"
         :data-tid="`route-icon-${icon.key}`"
-        :data-state="icon.inUse ? 'in-use' : 'available'"
+        :data-state="icon.state"
         :aria-label="`${icon.name}, ${icon.word}`"
         :aria-describedby="openTooltip === icon.key ? tooltipId : undefined"
         @pointerenter="hoverTooltip($event, icon.key)"
@@ -28,10 +29,10 @@
         @pointercancel="cancelTouchTooltip"
         @focus="focusTooltip(icon.key)"
         @blur="blurTooltip(icon.key)"
-        @click.stop="tapTooltip($event, icon.key)"
+        @click.stop="tapTooltip($event, icon.key); $emit('connect', icon.key)"
         @keydown.esc="escapeTooltip"
       >
-        <frame-icon :name="icon.copy.icon" />
+        <frame-icon :name="icon.glyph" />
       </button>
       <span
         v-if="openTooltip === icon.key"
@@ -40,10 +41,9 @@
         role="tooltip"
       >
         <strong>{{ icon.name }} · {{ icon.word }}</strong>
-        {{ icon.copy.description }}
+        {{ icon.description }}
       </span>
     </span>
-    <span v-if="model.label">{{ model.label }}</span>
   </span>
 </template>
 
@@ -129,24 +129,36 @@ export class RouteTooltip extends Vue {
 
 @Component({ components: { FrameIcon } })
 export default class RouteIcons extends Mixins(RouteTooltip) {
-  @Prop({ type: Object, required: true })
-  readonly facts!: ConnectionFacts
+  @Prop({ type: [Object, String], required: true })
+  readonly facts!: ConnectionFacts | 'bluetooth-only'
 
   @Prop({ type: String, required: true })
   readonly printerKey!: string
 
+  @Prop({ type: String, default: '' })
+  readonly hotspotRoute!: string
+
+  @Prop({ type: Boolean })
+  readonly hideOfflineLabel!: boolean
+
   get model () {
+    if (this.facts === 'bluetooth-only') return { offline: false, icons: [{ key: 'ble', state: 'available' } as const] }
     return routeIcons(this.facts)
   }
 
   get icons () {
-    return this.model.icons.map(({ key, state }) => ({
-      key,
-      inUse: state === 'in-use',
-      name: ROUTE_NAMES[key],
-      word: state === 'available' ? 'available' : key === 'ble' ? 'connected' : 'in use',
-      copy: CONNECTION_COPY[connectionKind(key, this.facts.shared)]
-    }))
+    return this.model.icons.map(({ key, state }) => {
+      const copy = CONNECTION_COPY[connectionKind(key, this.facts !== 'bluetooth-only' && this.facts.shared)]
+      const hotspot = key === 'lan' && state === 'in-use' && this.hotspotRoute
+      return {
+        key,
+        state,
+        name: ROUTE_NAMES[key],
+        word: state !== 'in-use' ? state : key === 'ble' ? 'connected' : 'in use',
+        glyph: copy.icon,
+        description: hotspot || copy.description
+      }
+    })
   }
 }
 </script>
@@ -174,6 +186,18 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
       font-weight: 600;
     }
   }
+
+  html[data-m3d-style='glass'] .route-icons {
+    // Place the tooltip under the whole row so it fits at the card's right edge.
+    .route-tooltip-anchor {
+      position: static;
+    }
+
+    .route-tooltip.v-tooltip__content {
+      inset-inline-start: auto;
+      inset-inline-end: 0;
+    }
+  }
 </style>
 
 <style lang="scss" scoped>
@@ -197,6 +221,10 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
     color: var(--m3d-text-muted);
   }
 
+  .route-icons--empty {
+    padding: 0;
+  }
+
   .route-ic {
     display: grid;
     place-items: center;
@@ -213,6 +241,10 @@ export default class RouteIcons extends Mixins(RouteTooltip) {
       width: 14px;
       height: 14px;
     }
+  }
+
+  .route-ic[data-state='unavailable'] {
+    color: var(--m3d-text-subtle);
   }
 
   .route-ic--in-use {

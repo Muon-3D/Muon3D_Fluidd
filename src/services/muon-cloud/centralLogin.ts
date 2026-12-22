@@ -12,8 +12,9 @@
  *    current document stays visible. Explicit sign-in still navigates.
  * 2. Back at the redirect URI, the `code` is exchanged at `POST /token` with
  *    the verifier. `state` must be the one this tab sent, and `iss` (RFC 9207)
- *    an accepted issuer: either console name for legacy sign-in (KAN-414),
- *    or the accounts issuer and configured console during the cut-over.
+ *    an accepted issuer: either console name for legacy sign-in (KAN-414), plus the accounts issuer when
+ *    that console is a production one (KAN-9845), or the accounts issuer and configured console during the
+ *    cut-over.
  * 3. Signing out is a form post to `/logout`, which ends the browser session
  *    and every session issued from it, and loads each surface's front-channel
  *    logout page. Fluidd's is `auth/logout.html`.
@@ -21,8 +22,10 @@
  * The console's own sign-in page, which `/authorize` sends a browser to with
  * `continue`, is `views/SignIn.vue`; `safeContinue` below is its guard.
  */
-import { CONSOLE_ORIGINS, authServerUrl, clientId, cloudApi, cloudBaseUrl, cloudSessionAllowed, sameConsole, setSessionRecovery, storedRefreshToken, storedToken, storeRefreshToken, storeToken } from './api'
-import { challengeFor, newState, newVerifier } from './pkce'
+import { CONSOLE_ORIGINS, adoptCookieSession, authServerUrl, bffSession, clientId, cloudApi, cloudBaseUrl, cloudSessionAllowed, hasSession, sameConsole, sessionStamp, setCookieRecovery, setSessionRecovery, storedRefreshToken, storeRefreshToken, storeToken } from './api'
+import { cookieMode } from './session'
+import { challengeFor, newState, newVerifier } from '@/services/oauth/pkce'
+import { buildAuthorizeUrl } from '@/services/oauth/url'
 import { refreshServiceWorker } from '@/util/service-worker-update'
 import { isPrinterSecureOrigin } from '@/services/secure-origin'
 import { ACCOUNTS_ORIGIN, accountsOrigin, accountsSignInEnabled } from './accounts'
@@ -82,16 +85,7 @@ export function redirectUri (origin: string = window.location.origin): string {
 }
 
 export function authorizeUrl (base: string, params: { redirectUri: string, challenge: string, state: string, silent: boolean }): string {
-  const query = new URLSearchParams({
-    response_type: 'code',
-    client_id: clientId(),
-    redirect_uri: params.redirectUri,
-    code_challenge: params.challenge,
-    code_challenge_method: 'S256',
-    state: params.state
-  })
-  if (params.silent) query.set('prompt', 'none')
-  return `${base}/authorize?${query.toString()}`
+  return buildAuthorizeUrl(base, { ...params, clientId: clientId() })
 }
 
 /**
@@ -160,12 +154,12 @@ export function isAuthCallback (search: string): boolean {
 /** Whether to try a background `prompt=none` check on this load. */
 export function shouldTrySilentSignIn (location: Pick<Location, 'origin' | 'protocol' | 'hostname' | 'search' | 'pathname'> = window.location): boolean {
   if (!centralLoginEnabled(location)) return false
-  // Through accounts there is no hidden fetch: the cookie is on another origin. See `checkCentralSession`.
+  // Through accounts there is no hidden fetch: the cookie is on another origin. The entry point handles that navigation before mounting.
   if (accountsSignInEnabled(location)) return false
   // The silent check is a same-origin fetch of the console's `/authorize`; a
   // printer's address is another origin, so it signs in with a top-level trip.
   if (isPrinterSecureOrigin(location)) return false
-  if (storedToken()) return false
+  if (hasSession()) return false
   if (session()?.getItem(SILENT_KEY)) return false
   // A page's own code too (/join?code=): that page signs in for itself.
   const query = new URLSearchParams(location.search)
@@ -184,13 +178,6 @@ export function shouldTrySilentSignIn (location: Pick<Location, 'origin' | 'prot
  * A failed/unsupported check leaves the app usable and never navigates.
  */
 export async function checkCentralSession (): Promise<void> {
-  if (accountsSignInEnabled()) {
-    if (!shouldRedirectToAccounts()) return
-    // Once per tab: whatever comes back, this tab does not ask again until a sign-in succeeds.
-    session()?.setItem(SILENT_KEY, '1')
-    await startCentralSignIn({ silent: true })
-    return
-  }
   if (!shouldTrySilentSignIn() || session()?.getItem(PENDING_KEY)) return
   session()?.setItem(SILENT_KEY, '1')
   await silentSignIn(null)
@@ -203,11 +190,24 @@ export async function checkCentralSession (): Promise<void> {
  * replaced, but only while it is still the stored one, so a sign-out or
  * another sign-in in the meantime is never overwritten.
  */
-async function silentSignIn (failedRefresh: string | null): Promise<boolean> {
+/**
+ * The issuer check of the legacy path (a printer's own Control, app.muon3d.com, accounts sign-in off): either
+ * console name, plus the accounts issuer when the console is a production one, because the console's issuer
+ * moves to accounts (KAN-9808, KAN-9845). A staging or local console never vouches for accounts.
+ */
+function legacyIssuerOk (iss: string, consoleUrl: string): boolean {
+  return sameConsole(iss, consoleUrl) || (iss === ACCOUNTS_ORIGIN && CONSOLE_ORIGINS.includes(consoleUrl.replace(/\/$/, '')))
+}
+
+async function silentSignIn (failedRefresh: string | null, renewCookie = false): Promise<boolean> {
   const revision = ++signInRevision
   const controller = new AbortController()
   const timeout = window.setTimeout(() => controller.abort(), 5000)
-  const current = () => revision === signInRevision && !controller.signal.aborted && (failedRefresh === null ? !storedToken() : storedRefreshToken() === failedRefresh)
+  // A renewal of the cookie session (KAN-9666) is only for the session that was refused: another sign-in since leaves it be.
+  const renewing = renewCookie ? sessionStamp() : null
+  const current = () => revision === signInRevision && !controller.signal.aborted && (renewCookie
+    ? sessionStamp() === renewing
+    : failedRefresh === null ? !hasSession() : storedRefreshToken() === failedRefresh)
   try {
     const verifier = newVerifier()
     const state = newState()
@@ -233,9 +233,16 @@ async function silentSignIn (failedRefresh: string | null): Promise<boolean> {
     if (`${url.origin}${url.pathname}` !== callback || url.hash) return false
     const query = url.searchParams
     if (query.getAll('state').length !== 1 || query.get('state') !== state) return false
-    if (query.getAll('iss').length !== 1 || !sameConsole(query.get('iss')!, base)) return false
+    if (query.getAll('iss').length !== 1 || !legacyIssuerOk(query.get('iss')!, base)) return false
     // login_required and every other OAuth error leave sign-in to the user.
     if (query.has('error') || query.getAll('code').length !== 1 || !query.get('code')) return false
+    if (cookieMode()) {
+      // The cookie session: the console sets the cookie, and no token comes back (KAN-9666).
+      const made = await bffSession(query.get('code')!, verifier, callback, controller.signal)
+      if (!current() || cloudBaseUrl() !== base) return false
+      adoptCookieSession(made.account)
+      return true
+    }
     const tokens = await cloudApi.exchangeCode(query.get('code')!, callback, verifier, controller.signal)
     if (!current() || cloudBaseUrl() !== base) return false
     storeToken(tokens.access_token)
@@ -255,13 +262,15 @@ const NO_AUTO_TRIP = /^\/(?:sign-in|sign-out|signed-out|setup)(?:\/|$)/
 /**
  * Through accounts: whether this load should go to `/authorize?prompt=none` now. Only with no token of any kind
  * (a refresh token keeps a session alive on its own), no trip pending or already made by this tab, no sign-out
- * in the last quarter hour, and not on a return from `/authorize`.
+ * in the last quarter hour, and no current callback or successful return in the last minute.
  */
 export function shouldRedirectToAccounts (location: Pick<Location, 'origin' | 'protocol' | 'hostname' | 'search' | 'pathname'> = window.location): boolean {
   if (!accountsSignInEnabled(location) || !cloudSessionAllowed(location)) return false
-  if (storedToken() || storedRefreshToken()) return false
+  if (hasSession() || storedRefreshToken()) return false
+  // Early capture scrubs the callback URL and clears the pending request before startup.
+  if (early) return false
   const store = session()
-  if (store?.getItem(SILENT_KEY) || store?.getItem(PENDING_KEY)) return false
+  if (store?.getItem(SILENT_KEY) || store?.getItem(PENDING_KEY) || returnedRecently(store)) return false
   if (readSignedOut()) return false
   const query = new URLSearchParams(location.search)
   for (const name of ['code', 'error', 'state', 'iss']) if (query.has(name)) return false
@@ -294,6 +303,18 @@ export function resetRecovery (): void {
 setSessionRecovery((failedRefresh) => recoverCentralSession(failedRefresh))
 
 /**
+ * After the console answered 401 to the cookie session (KAN-9666): the browser session may still be alive, and a
+ * silent `/authorize?prompt=none` then gives a code for `POST /bff/session`. Not through accounts (its cookie is on
+ * another origin: the next load's top-level trip makes the session), and not on a printer's address.
+ */
+export async function recoverCookieSession (): Promise<boolean> {
+  if (!cookieMode() || accountsSignInEnabled() || !centralLoginEnabled() || isPrinterSecureOrigin()) return false
+  return silentSignIn(null, true)
+}
+
+setCookieRecovery(() => recoverCookieSession())
+
+/**
  * Reads a return from `/authorize` off the address, if this is one, and
  * puts the address back to where the trip started. Pure but for the tab's
  * own storage and the history entry it rewrites.
@@ -324,7 +345,7 @@ export function takeCallback (location: Pick<Location, 'search'> = window.locati
   // accountsOrigin() only differs from ACCOUNTS_ORIGIN in the flag-on e2e harness.
   const issuerOk = iss !== null && (throughAccounts
     ? iss === ACCOUNTS_ORIGIN || iss === consoleUrl || iss === accountsOrigin()
-    : sameConsole(iss, consoleUrl))
+    : legacyIssuerOk(iss, consoleUrl))
   if (!issuerOk) {
     return { outcome: 'error', message: 'That sign-in came from the wrong place. Sign in again.', returnTo }
   }
@@ -368,6 +389,11 @@ export const ACCESS_DENIED_MESSAGE = 'This account cannot use this printer. Sign
 /** Least time between a return from sign-in and the next automatic trip. */
 export const RESIGNIN_GAP_MS = 60000
 
+function returnedRecently (store: Storage | null, now = Date.now()): boolean {
+  const returned = Number(store?.getItem(RETURNED_KEY) ?? 0)
+  return !!returned && now - returned < RESIGNIN_GAP_MS
+}
+
 /**
  * A printer's address holds no refresh token, so when its 15-minute access
  * token runs out or is refused the page signs in again with a top-level trip.
@@ -379,8 +405,7 @@ export const RESIGNIN_GAP_MS = 60000
  */
 export async function signInAgainOnPrinterOrigin (now: number = Date.now(), go?: (url: string) => void, busy: () => Promise<boolean> = uploadInProgress): Promise<boolean> {
   if (!isPrinterSecureOrigin() || !centralLoginEnabled()) return false
-  const returned = Number(session()?.getItem(RETURNED_KEY) ?? 0)
-  if (returned && now - returned < RESIGNIN_GAP_MS) return false
+  if (returnedRecently(session(), now)) return false
   if (await busy()) return false
   await startCentralSignIn({ silent: false }, go)
   return true

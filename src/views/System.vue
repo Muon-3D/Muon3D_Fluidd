@@ -603,6 +603,7 @@
 <script lang="ts">
 import { Component, Mixins } from 'vue-property-decorator'
 import OverviewMixin from '@/mixins/overview'
+import { entryAt } from '@/store/config/entry-at'
 import ServicesMixin from '@/mixins/services'
 import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
@@ -621,6 +622,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { hostOf } from '@/services/muon-cloud/directory'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { networkRouteLabel } from '@/services/hotspot/model'
+import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
 import { wifiCurrentState } from '@/services/wifi/current'
 import { scopedPath } from '@/router/printerPagePaths'
 import { activeSlug } from '@/services/printer-pages'
@@ -953,10 +955,10 @@ export default class System extends Mixins(OverviewMixin, ServicesMixin, Browser
     const apiUrl = (this.$store.state.config.apiUrl as string | undefined) || ''
     const hostname = ((this.$store.state.printer.printer.info?.hostname as string | undefined) ?? '').trim()
     const instances = (this.$store.state.config.instances as Array<{ apiUrl?: string, mdnsHost?: string, endpointId?: string }> | undefined) ?? []
-    const currentInstance = instances.find(i => i.apiUrl === apiUrl)
+    const currentInstance = entryAt(instances, apiUrl)
     const savedMdns = currentInstance?.mdnsHost
     const mdnsHost = savedMdns || (hostname && !hostname.includes(':') ? (hostname.includes('.') ? hostname : `${hostname}.local`) : '')
-    const route = this.away ? remoteRouteLabel(cloudState.activePrinterId) : networkRouteLabel()
+    const route = this.away ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
     // The printer's own endpoint id, from its saved instance (over a remote
     // route, the cloud printer being visited). Not cloudState.endpointId:
     // that is this browser's endpoint, not the printer's.

@@ -10,6 +10,7 @@
     />
     <aside
       class="sacct__panel"
+      data-tid="account-needed-panel"
       role="dialog"
       aria-modal="true"
       :aria-labelledby="titleId"
@@ -18,6 +19,7 @@
       <div
         class="sacct__band"
         aria-hidden="true"
+        data-tid="account-needed-band"
       />
       <button
         type="button"
@@ -31,10 +33,14 @@
       <div class="sacct__who">
         <printer-still
           class="sacct__still"
-          size="row"
+          size="cut"
+          data-tid="account-needed-still"
         />
         <div>
-          <strong class="sacct__name">{{ printerName }}</strong>
+          <strong
+            class="sacct__name"
+            data-tid="account-needed-name"
+          >{{ printerName }}</strong>
           <span
             v-if="route"
             class="sacct__route"
@@ -42,22 +48,26 @@
           ><frame-icon name="wifi" /> {{ route }}</span>
         </div>
       </div>
-      <span class="sacct__eyebrow">Share · Needs an account</span>
+      <span
+        class="sacct__eyebrow"
+        data-tid="account-needed-eyebrow"
+      >Share · Needs an account</span>
       <h2
         :id="titleId"
         class="sacct__title"
+        data-tid="account-needed-title"
       >
         Sign in to share {{ printerName }}
       </h2>
       <ul class="sacct__list">
-        <li>
+        <li data-tid="account-needed-why-cloud">
           <span class="sacct__icon"><frame-icon name="cloud" /></span>
           <span>
             <strong>Reach {{ printerName }} from anywhere</strong>
             <small>Watch the camera, pause a print and get alerts away from this network.</small>
           </span>
         </li>
-        <li>
+        <li data-tid="account-needed-why-share">
           <span class="sacct__icon"><frame-icon name="user" /></span>
           <span>
             <strong>Share it with people you choose</strong>
@@ -65,10 +75,16 @@
           </span>
         </li>
       </ul>
-      <p class="sacct__foot">
+      <p
+        class="sacct__foot"
+        data-tid="account-needed-foot"
+      >
         Everything else in Control works without an account.
       </p>
-      <div class="sacct__actions">
+      <div
+        class="sacct__actions"
+        data-tid="account-needed-actions"
+      >
         <button
           ref="signIn"
           type="button"
@@ -133,6 +149,8 @@ export default class AccountNeededSheet extends Vue {
   }
 
   onKey (event: KeyboardEvent) {
+    // The Escape that closes the sign-in dialog opened from this sheet must not also close the sheet it returns to.
+    if ((event.target as Element | null)?.closest?.('.v-dialog__content')) return
     if (event.key === 'Escape') this.notNow()
   }
 
@@ -148,6 +166,7 @@ export default class AccountNeededSheet extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  /* Storyboard 2.2: a 420 px sheet from the right edge, a 150 px scene band, the printer cut-out overlapping it. */
   .sacct { position: fixed; z-index: 300; inset: 0; }
   .sacct__scrim { position: absolute; inset: 0; background: var(--m3d-overlay); }
 
@@ -157,6 +176,7 @@ export default class AccountNeededSheet extends Vue {
     right: 0;
     display: flex;
     flex-direction: column;
+    gap: 14px;
     width: min(420px, 100vw);
     height: 100%;
     padding: 0 28px 28px;
@@ -167,6 +187,7 @@ export default class AccountNeededSheet extends Vue {
   }
 
   .sacct__band {
+    flex: none;
     height: 150px;
     margin: 0 -28px;
     background: linear-gradient(180deg, var(--m3d-accent-soft), transparent);
@@ -174,27 +195,37 @@ export default class AccountNeededSheet extends Vue {
 
   .sacct__close {
     position: absolute;
-    top: 16px;
-    right: 16px;
+    top: 22px;
+    right: 20px;
+    z-index: 2;
     display: grid;
     place-items: center;
     width: 32px;
     height: 32px;
-    background: none;
-    color: inherit;
+    border-radius: var(--m3d-radius-pill);
+    background: var(--m3d-surface-2);
+    color: var(--m3d-text-muted);
   }
 
-  .sacct__who { display: flex; align-items: flex-end; gap: 14px; margin-top: -60px; }
-  .sacct__still { width: 140px; flex: none; border-radius: var(--m3d-radius-md); background: var(--m3d-surface-2); }
-  .sacct__name { display: block; font: 600 17px var(--m3d-font-title); }
-  .sacct__route { display: inline-flex; gap: 6px; align-items: center; color: var(--m3d-accent); font-size: 13px; }
-  .sacct__eyebrow { margin-top: 16px; color: var(--m3d-accent); font-size: 13px; }
-  .sacct__title { margin: 6px 0 16px; font: 600 22px var(--m3d-font-title); }
+  .sacct__who { position: relative; z-index: 1; display: flex; flex: none; align-items: flex-end; gap: 14px; margin-top: -70px; }
+  .sacct__still { flex: none; width: 140px; height: 112px; }
+  .sacct__name { display: block; margin-bottom: 6px; font-size: 16px; font-weight: 600; }
+  .sacct__route { display: inline-flex; gap: 6px; align-items: center; color: var(--m3d-accent); font-size: 11.5px; font-weight: 500; }
 
-  .sacct__list { margin: 0; padding: 0; list-style: none; }
-  .sacct__list li { display: flex; gap: 14px; margin-bottom: 14px; }
-  .sacct__list strong { display: block; font-size: 15px; }
-  .sacct__list small { display: block; color: var(--m3d-text-muted); font-size: 13.5px; line-height: 1.4; }
+  .sacct__eyebrow {
+    flex: none;
+    margin: 0;
+    color: var(--m3d-text-muted);
+    font: 500 12px/16px var(--m3d-font-mono);
+    letter-spacing: 0.08em;
+  }
+
+  .sacct__title { margin: 0; padding-right: 40px; font: 600 19px/1.3 var(--m3d-font-title); }
+
+  .sacct__list { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 2px 0; list-style: none; }
+  .sacct__list li { display: flex; gap: 12px; align-items: flex-start; }
+  .sacct__list strong { display: block; font-size: 14px; font-weight: 600; line-height: 19px; }
+  .sacct__list small { display: block; color: var(--m3d-text-muted); font-size: 12.5px; line-height: 17px; }
 
   .sacct__icon {
     display: grid;
@@ -207,14 +238,17 @@ export default class AccountNeededSheet extends Vue {
     color: var(--m3d-accent);
   }
 
-  .sacct__foot { color: var(--m3d-text-muted); font-size: 13.5px; }
+  .sacct__icon svg { width: 18px; height: 18px; }
+
+  .sacct__foot { margin: 0; color: var(--m3d-text-muted); font-size: 12.5px; line-height: 20px; }
   .sacct__actions { display: flex; flex-direction: column; gap: 10px; margin-top: auto; }
 
   .sacct__btn {
-    height: 48px;
+    height: 44px;
     border-radius: var(--m3d-radius-pill);
     background: var(--m3d-surface-2);
     color: inherit;
+    font-size: 14px;
     font-weight: 600;
   }
 

@@ -196,6 +196,18 @@ afterEach(() => {
 })
 
 describe('PrintToPrintersDialog', () => {
+  it.each([true, false])('passes Connect intent only for a check-first found row (%s)', async checkFirst => {
+    const wrapper = mountDialog({
+      sendDeps: { resolveRoute: vi.fn() },
+      pageState: { page: makePage([makeTile('1', 'Boxwood')]) }
+    })
+    const row = { action: 'set-up', checkFirst, nearby: { endpointId: 'a'.repeat(64) } }
+    wrapper.find('.grid-stub').vm.$emit('found-action', { entry: { row } }, 'set-up')
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findComponent({ name: 'BluetoothSetupDialog' }).props('connectRequested')).toBe(checkFirst)
+    wrapper.destroy()
+  })
+
   it('keeps Retry disabled while sending and enables it once stage reaches results', async () => {
     const t1 = makeTile('1', 'Boxwood')
     const t2 = makeTile('2', 'Walnut')

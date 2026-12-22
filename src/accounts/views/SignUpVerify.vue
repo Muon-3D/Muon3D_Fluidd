@@ -3,120 +3,144 @@
     step="code"
     dense
   >
-    <StepLabel
-      :step="2"
-      name="Verify"
-    />
-    <h1
-      class="auth-h1"
-      tabindex="-1"
-    >
-      Verify your email
-    </h1>
-    <AccountChip
-      :email="email"
-      :name="name"
-      @change="change"
-    />
-    <p class="auth-text">
-      Type the 6-digit code we sent.
-    </p>
-    <CodeBoxes
-      :error="codeError"
-      :rejection-count="rejections"
-      :loading="busy"
-      @complete="verify"
-    />
-    <InlineAlert
-      v-if="issue"
-      :variant="issue.kind === 'limited' || issue.kind === 'info' ? (issue.kind === 'limited' ? 'warning' : 'info') : 'danger'"
-      :code="issue.kind === 'info' ? undefined : issue.code"
-      :request-id="issue.kind === 'info' ? undefined : issue.requestId || undefined"
-    >
-      <template v-if="issue.kind === 'limited'">
-        Too many tries. Try again in <Countdown
-          :key="limits"
-          :retry-after-s="issue.seconds"
-          @done="issue = null"
-        />, or use another way.
-      </template>
-      <template v-else-if="issue.kind === 'info'">
-        {{ issue.text }}
-      </template>
-      <template v-else-if="issue.kind === 'offline'">
-        {{ offlineCopy }}
-      </template>
-      <template v-else>
-        {{ serverCopy }}
-      </template>
-    </InlineAlert>
-    <p
-      v-if="resent"
-      class="auth-text"
-      role="status"
-    >
-      We've sent a new code.
-    </p>
-    <a
-      v-if="mail"
-      class="auth-button-link"
-      :href="mail.url"
-      target="_blank"
-      rel="noopener"
-    >{{ mail.label }}<span class="auth-visually-hidden"> (opens in a new tab)</span></a>
-    <AuthButton
-      variant="secondary"
-      :disabled="waiting || busy"
-      :loading="resending"
-      :aria-describedby="waiting ? 'verify-resend-wait' : undefined"
-      @click="resend"
-    >
-      <template v-if="waiting">
-        Resend in <span id="verify-resend-wait"><Countdown
-          :key="resendKey"
-          :retry-after-s="resendAfter"
-          @done="waiting = false"
-        /></span>
-      </template>
-      <template v-else>
-        Send a new code
-      </template>
-    </AuthButton>
-    <p class="auth-text auth-small">
-      Wrong email? <AuthButton
-        variant="link"
-        :disabled="busy"
-        @click="change"
+    <template v-if="alreadyVerified">
+      <h1
+        class="auth-h1"
+        tabindex="-1"
       >
-        Change
+        This email is already verified
+      </h1>
+      <p
+        class="auth-text"
+        role="status"
+      >
+        {{ email }} needs no code. Carry on, or sign in.
+      </p>
+      <AuthButton @click="carryOn">
+        Continue
       </AuthButton>
-    </p>
+      <AuthButton
+        variant="secondary"
+        @click="signIn"
+      >
+        Sign in
+      </AuthButton>
+    </template>
+    <template v-else>
+      <h1
+        class="auth-h1"
+        tabindex="-1"
+      >
+        Verify your email
+      </h1>
+      <AccountChip
+        :email="email"
+        :name="name"
+        @change="change"
+      />
+      <p class="auth-text">
+        Type the 6-digit code we sent.
+      </p>
+      <SpamHint />
+      <CodeBoxes
+        :error="codeError"
+        :rejection-count="rejections"
+        :loading="busy"
+        @complete="verify"
+      />
+      <InlineAlert
+        v-if="issue"
+        :variant="issue.kind === 'limited' || issue.kind === 'info' ? (issue.kind === 'limited' ? 'warning' : 'info') : 'danger'"
+        :code="issue.kind === 'info' ? undefined : issue.code"
+        :request-id="issue.kind === 'info' ? undefined : issue.requestId || undefined"
+      >
+        <template v-if="issue.kind === 'limited'">
+          Too many tries. Try again in <Countdown
+            :key="limits"
+            :retry-after-s="issue.seconds"
+            @done="issue = null"
+          />, or use another way.
+        </template>
+        <template v-else-if="issue.kind === 'info'">
+          {{ issue.text }}
+        </template>
+        <template v-else-if="issue.kind === 'offline'">
+          {{ offlineCopy }}
+        </template>
+        <template v-else>
+          {{ serverCopy }}
+        </template>
+      </InlineAlert>
+      <p
+        v-if="resent"
+        class="auth-text"
+        role="status"
+      >
+        We've sent a new code.
+      </p>
+      <a
+        v-if="mail"
+        class="auth-button-link"
+        :href="mail.url"
+        target="_blank"
+        rel="noopener"
+      >{{ mail.label }}<span class="auth-visually-hidden"> (opens in a new tab)</span></a>
+      <AuthButton
+        variant="secondary"
+        :disabled="waiting || busy"
+        :loading="resending"
+        :aria-describedby="waiting ? 'verify-resend-wait' : undefined"
+        @click="resend"
+      >
+        <template v-if="waiting">
+          Resend in <span id="verify-resend-wait"><Countdown
+            :key="resendKey"
+            :retry-after-s="resendAfter"
+            @done="waiting = false"
+          /></span>
+        </template>
+        <template v-else>
+          Send a new code
+        </template>
+      </AuthButton>
+      <p class="auth-text auth-small">
+        Wrong email? <AuthButton
+          variant="link"
+          :disabled="busy"
+          @click="change"
+        >
+          Change
+        </AuthButton>
+      </p>
+    </template>
   </AuthLayout>
 </template>
 
 <script lang="ts">
 import { computed, defineComponent, getCurrentInstance, onBeforeUnmount, onMounted, ref } from 'vue'
 import AccountChip from '../components/AccountChip.vue'
+import SpamHint from '../components/SpamHint.vue'
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import CodeBoxes from '../components/CodeBoxes.vue'
 import Countdown from '../components/Countdown.vue'
 import InlineAlert from '../components/InlineAlert.vue'
-import StepLabel from '../components/StepLabel.vue'
 import { ApiProblem, apiFetch } from '../services/api'
 import { mailAppFor } from '../services/mail-apps'
 import { getPendingSession, signInIssue, type AuthIssue } from '../services/session'
-import { getSignupDraft, setSignupDraft, takeVerifyNotice } from '../services/signup'
+import { getSignupDraft, setSignupDraft, setWelcomeNotice, takeVerifyNotice } from '../services/signup'
+import { isAlreadyVerified } from '../services/verify-email'
 
 const RESEND_WAIT_S = 60
 const offlineCopy = "You're offline. Check your connection and try again."
 const serverCopy = 'Something went wrong on our side. Try again.'
+const ALREADY_COPY = 'This email is already verified.'
 
 type Issue = AuthIssue | { kind: 'info', text: string }
 
 export default defineComponent({
   name: 'SignUpVerify',
-  components: { AccountChip, AuthButton, AuthLayout, CodeBoxes, Countdown, InlineAlert, StepLabel },
+  components: { AccountChip, AuthButton, AuthLayout, CodeBoxes, Countdown, InlineAlert, SpamHint },
   setup () {
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
@@ -131,6 +155,7 @@ export default defineComponent({
     const busy = ref(false)
     const resending = ref(false)
     const resent = ref(false)
+    const alreadyVerified = ref(false)
     const notice = takeVerifyNotice()
     const issue = ref<Issue | null>(notice ? { kind: 'info', text: notice } : null)
     const limits = ref(0)
@@ -173,6 +198,14 @@ export default defineComponent({
       issue.value = signInIssue(error, false)
     }
 
+    function carryOn () {
+      return vm.$router.push({ path: '/welcome', query: forwardQuery })
+    }
+
+    function signIn () {
+      vm.$router.push({ path: '/signin', query: forwardQuery })
+    }
+
     async function verify (code: string) {
       const current = getPendingSession()
       if (!current || busy.value) return
@@ -180,11 +213,16 @@ export default defineComponent({
       codeError.value = ''
       issue.value = null
       try {
-        await apiFetch('/v1/me/email/verify-code', { method: 'POST', bearer: current.token, body: { code } })
-        if (mounted) await vm.$router.push({ path: '/welcome', query: forwardQuery })
+        const result = await apiFetch<{ already?: boolean }>('/v1/me/email/verify-code', { method: 'POST', bearer: current.token, body: { code } })
+        if (!mounted) return
+        if (result?.already) setWelcomeNotice(ALREADY_COPY)
+        await carryOn()
       } catch (error) {
         if (!mounted) return
-        if (error instanceof ApiProblem && error.status === 401) {
+        if (isAlreadyVerified(error)) {
+          setWelcomeNotice(ALREADY_COPY)
+          await carryOn()
+        } else if (error instanceof ApiProblem && error.status === 401) {
           if (error.code === 'code_burned') {
             reject("That code can't be used any more. Send a new one.")
             waiting.value = false
@@ -207,13 +245,18 @@ export default defineComponent({
       resent.value = false
       codeError.value = ''
       try {
-        const result = await apiFetch<{ resend_after_s?: number }>('/v1/me/email/verify-resend', { method: 'POST', bearer: current.token })
+        const result = await apiFetch<{ resend_after_s?: number, already_verified?: boolean }>('/v1/me/email/verify-resend', { method: 'POST', bearer: current.token })
         if (!mounted) return
+        if (result?.already_verified) {
+          alreadyVerified.value = true
+          return
+        }
         resent.value = true
         startWait(result?.resend_after_s ?? RESEND_WAIT_S)
       } catch (error) {
         if (!mounted) return
-        fail(error)
+        if (isAlreadyVerified(error)) alreadyVerified.value = true
+        else fail(error)
       } finally {
         resending.value = false
       }
@@ -227,7 +270,9 @@ export default defineComponent({
     }
 
     return {
+      alreadyVerified,
       busy,
+      carryOn,
       change,
       codeError,
       email,
@@ -243,6 +288,7 @@ export default defineComponent({
       resending,
       resent,
       serverCopy,
+      signIn,
       verify,
       waiting
     }

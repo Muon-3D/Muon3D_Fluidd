@@ -5,7 +5,7 @@ import M1Screen from '../M1Screen.vue'
 type Ctx = {
   controlReady: boolean, controlLock: string, busy: boolean,
   printerPrinting: boolean, printerPaused: boolean,
-  authenticated: boolean, socketConnected: boolean, klippyReady: boolean, notReadyReason: string
+  notReadyReason: string
 }
 const ctx = (over: Partial<Ctx> = {}): Ctx => ({
   controlReady: true,
@@ -13,9 +13,6 @@ const ctx = (over: Partial<Ctx> = {}): Ctx => ({
   busy: false,
   printerPrinting: false,
   printerPaused: false,
-  authenticated: true,
-  socketConnected: true,
-  klippyReady: true,
   notReadyReason: 'Klippy not ready',
   ...over
 })
@@ -41,12 +38,9 @@ describe('print calls from the printer screen', () => {
     expect(refusal('printer.print.cancel', ctx({ busy: true, printerPaused: true }))).toBe('')
   })
 
-  it('emergency stop follows Control\'s own E-STOP: signed in, connected, Klipper ready', () => {
+  it('emergency stop is never refused, whatever is going on (KAN-12607)', () => {
     expect(refusal('printer.emergency_stop', ctx({ busy: true, printerPrinting: true }))).toBe('')
-    expect(refusal('printer.emergency_stop', ctx({ controlReady: false }))).toBe('')
-    expect(refusal('printer.emergency_stop', ctx({ klippyReady: false }))).not.toBe('')
-    expect(refusal('printer.emergency_stop', ctx({ socketConnected: false }))).not.toBe('')
-    expect(refusal('printer.emergency_stop', ctx({ authenticated: false }))).not.toBe('')
+    expect(refusal('printer.emergency_stop', ctx({ controlReady: false, controlLock: 'Not connected' }))).toBe('')
   })
 
   it('reads are not gated', () => {

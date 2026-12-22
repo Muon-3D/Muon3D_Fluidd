@@ -1,6 +1,6 @@
 import consola from 'consola'
 import store from '@/store'
-import { cloudState } from '@/services/muon-cloud/state'
+import { settingsPrinter } from '@/services/settings/printer'
 import { useAuxApi } from '@/aux_api/useAuxApi'
 import { hotspotState, normalizeStations } from './model'
 
@@ -26,7 +26,6 @@ let unwatch: (() => void) | null = null
 
 const visible = () => typeof document === 'undefined' || document.visibilityState !== 'hidden'
 const connected = () => store.getters['socket/getConnectionState'] === true
-const printerKey = () => `${store.state.config?.apiUrl ?? ''}|${cloudState.activePrinterId ?? ''}`
 
 function forget () {
   hotspotState.stations = null
@@ -49,14 +48,15 @@ export async function pollHotspotOnce (): Promise<void> {
   if (inFlight) return
   inFlight = true
   const gen = generation
+  const { current } = settingsPrinter(store)
   try {
     const response = await useAuxApi().apStations()
-    if (gen !== generation) return
+    if (!current() || gen !== generation) return
     hotspotState.stations = normalizeStations(response.data)
     slow = hotspotState.stations === null
     failures = 0
   } catch (e) {
-    if (gen !== generation) return
+    if (!current() || gen !== generation) return
     const status = (e as { response?: { status?: number } })?.response?.status
     if (status === 404 || status === 403 || (e as Error)?.name === 'RemoteAuxRefused') {
       // This printer or route has no such answer: show nothing.
@@ -111,7 +111,7 @@ export function startHotspotPoll (): () => void {
   users++
   if (users === 1) {
     document.addEventListener('visibilitychange', onVisibility)
-    unwatch = store.watch(() => `${connected()}|${printerKey()}`, onLineChanged)
+    unwatch = store.watch(() => `${connected()}|${settingsPrinter(store).generation}`, onLineChanged)
     if (visible()) pollHotspotOnce().then(schedule)
   }
   let stopped = false

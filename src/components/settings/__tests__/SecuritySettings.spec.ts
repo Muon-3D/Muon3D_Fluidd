@@ -30,7 +30,7 @@ function mounted (apiUrl: string, post: (url: string, body: unknown) => unknown 
     computed: { isMuonPrinter: () => true, canManageAccess: () => true },
     mocks: {
       $httpClient: http,
-      $store: { state: Vue.observable({ config: { apiUrl } }), getters: { 'config/getDisplayName': 'Boxwood' } }
+      $store: { state: Vue.observable({ config: { apiUrl } }), getters: { 'config/getDisplayName': 'Boxwood', 'server/componentSupport': () => false } }
     },
     stubs: { 'locked-row': { props: ['label', 'reasonText'], template: '<div data-tid="locked-row"><span data-tid="locked-row-label">{{ label }}</span></div>' }, 'can-manage-access': { template: '<div><slot /></div>' }, 'toggle-switch': { props: ['value', 'label'], template: '<button role="switch" :aria-label="label" @click="$emit(\'input\', !value)" />' } }
   })
@@ -183,6 +183,58 @@ describe('Security settings routes', () => {
       }
     })
 
+    it('stops waiting without redeeming and tells the owner how to ask again', async () => {
+      vi.useFakeTimers()
+      try {
+        const { wrapper, http } = mounted('http://boxwood.local', () => ({
+          status: 202, data: { consent_required: true, challenge_id: 'c1' }
+        }))
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-tid="security-stop-waiting"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(4000)
+        const note = wrapper.find('[data-tid="security-save-note"]')
+        expect(note.text()).toBe('Stopped waiting. Nothing changed on the printer. Your edits are still here: Save again to ask again.')
+        expect(note.text()).not.toContain('If someone confirms on the printer, it applies them.')
+        expect(wrapper.find('[data-tid="security-save-count"]').text()).toContain('1 change not saved')
+        expect(http.post).toHaveBeenCalledTimes(1)
+        wrapper.destroy()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('shows the printer instruction and seconds left on confirmation 2 of 3 in the fallback', async () => {
+      vi.useFakeTimers()
+      try {
+        const instruction = 'Follow the prompt on the printer.'
+        const replies = [
+          { status: 404, data: {} },
+          { status: 200, data: {} },
+          { status: 202, data: { consent_required: true, challenge_id: 'c2', instruction: instruction.padEnd(210, '!'), expires_at: new Date(Date.now() + 120000).toISOString() } }
+        ]
+        const { wrapper } = mounted('http://boxwood.local', () => replies.shift()!)
+        await vi.advanceTimersByTimeAsync(0)
+        await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
+        await wrapper.find('[data-knob="plate_clear"] select').setValue('owner')
+        await wrapper.find('[data-switch="hotspot_change_confirm"] button').trigger('click')
+        await wrapper.find('[data-tid="security-save"]').trigger('click')
+        await vi.advanceTimersByTimeAsync(0)
+        const banner = wrapper.find('[data-tid="security-confirming"]')
+        expect(banner.text()).toContain(instruction.padEnd(200, '!'))
+        expect(banner.text()).not.toContain(instruction.padEnd(201, '!'))
+        expect(banner.text()).toContain('Confirmation 2 of 3')
+        expect(banner.text()).toContain('125 seconds left')
+        await vi.advanceTimersByTimeAsync(1000)
+        expect(banner.text()).toContain('124 seconds left')
+        wrapper.destroy()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('says nothing changed when the printer says the request ran out (410)', async () => {
       vi.useFakeTimers()
       try {
@@ -210,7 +262,7 @@ describe('Security settings routes', () => {
         await vi.advanceTimersByTimeAsync(0)
         await wrapper.find('[data-knob="wifi_change"] select').setValue('owner')
         await wrapper.find('[data-tid="security-save"]').trigger('click')
-        await vi.advanceTimersByTimeAsync(95000)
+        await vi.advanceTimersByTimeAsync(125000)
         expect(wrapper.find('[data-tid="security-save-note"]').text()).toContain('Nobody confirmed')
         // Nothing changed on the printer, and the edit stays staged for another try.
         expect((wrapper.find('[data-knob="wifi_change"] select').element as HTMLSelectElement).value).toBe('owner')
@@ -218,6 +270,25 @@ describe('Security settings routes', () => {
       } finally {
         vi.useRealTimers()
       }
+    })
+
+    it('drops a late list after switching away and back to the same address', async () => {
+      const { wrapper, http } = mounted('http://boxwood.local')
+      await settle()
+      let finish!: () => void
+      http.get.mockImplementationOnce(() => new Promise(resolve => {
+        finish = () => resolve({ status: 200, data: { ...LIST, knobs: [] } })
+      }))
+      const vm = wrapper.vm as any
+      const stale = vm.load()
+      vm.$store.state.config.apiUrl = 'http://sloe.local'
+      await settle()
+      vm.$store.state.config.apiUrl = 'http://boxwood.local'
+      await settle()
+      finish()
+      await stale
+      expect(vm.knobs[0].id).toBe('wifi_change')
+      wrapper.destroy()
     })
 
     it('switching printers drops a Save in flight and what was staged, and reads the new printer', async () => {

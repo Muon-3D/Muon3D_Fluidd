@@ -1,6 +1,7 @@
 <template>
   <span
     class="timer-pill"
+    :class="{ 'timer-pill--plain': plain }"
     data-tid="timer-pill"
     aria-hidden="true"
     :title="paused ? 'Paused' : `Finishes at ${finish}`"
@@ -9,7 +10,8 @@
       class="timer-pill__digits"
       data-tid="timer-remaining"
     >{{ remaining }}</span>
-    <span><b>{{ paused ? 'paused' : 'left' }}</b> · done {{ paused ? '—' : finish }}</span>
+    <span v-if="plain">{{ paused ? 'paused' : `done ${finish}` }}</span>
+    <span v-else><b>{{ paused ? 'paused' : 'left' }}</b> · done {{ paused ? '—' : finish }}</span>
   </span>
 </template>
 
@@ -26,6 +28,8 @@ export default class TimerPill extends Vue {
   @Prop({ type: Number, required: true }) readonly secondsLeft!: number
   @Prop({ type: Number }) readonly reportedAt?: number
   @Prop({ type: Boolean }) readonly paused!: boolean
+  /** In a table column headed "Time left": the digits and "done 15:47" with no pill around them (frame 2.10). */
+  @Prop({ type: Boolean }) readonly plain!: boolean
 
   now = Date.now()
   reported = this.now
@@ -96,6 +100,12 @@ export default class TimerPill extends Vue {
       color: var(--m3d-accent);
       font-weight: inherit;
     }
+  }
+
+  .timer-pill--plain {
+    align-items: flex-start;
+    padding: 0;
+    background: none;
   }
 
   .timer-pill__digits {

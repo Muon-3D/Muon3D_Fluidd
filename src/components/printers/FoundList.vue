@@ -1,20 +1,22 @@
 <template>
   <div
     v-if="!isPick"
-    class="rows"
+    :class="cards ? 'printers__grid printers__grid--card' : 'rows'"
     data-tid="found-list"
   >
     <div
       v-for="tile in tiles"
       :key="tile.key"
-      class="row"
+      :class="cards ? 'nearby-card' : 'row'"
       :data-tid="`found-${tile.key}`"
     >
+      <printer-still v-if="cards" />
       <span
+        v-else
         class="row__icon"
         :class="{ 'row__icon--accent': tile.state === 'new' }"
       >
-        <frame-icon name="wifi" />
+        <frame-icon :name="tile.entry.nearby && !tile.entry.host ? 'bt' : 'wifi'" />
       </span>
       <div class="row__text">
         <span class="row__title">{{ tile.name }}</span>
@@ -39,8 +41,20 @@
       >
         Cancel
       </button>
+      <div
+        v-if="cards && tile.entry.nearby && !tile.entry.host"
+        class="nearby-card__status"
+      >
+        <tone-pill :tone="tile.state === 'new' ? 'ok' : tile.tone">
+          {{ tile.state === 'new' ? 'Ready' : tile.label }}
+        </tone-pill>
+        <route-icons
+          facts="bluetooth-only"
+          :printer-key="tile.key"
+        />
+      </div>
       <tone-pill
-        v-if="tile.state !== 'new' && tile.state !== 'ready'"
+        v-else-if="tile.state !== 'new' && tile.state !== 'ready'"
         :tone="tile.tone"
       >
         {{ tile.label }}
@@ -216,6 +230,8 @@ import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
 import type { PrinterTile } from '@/services/printers-page/model'
 import { pickable, type PickIntent, type Pickability } from '@/services/printers-page/pick'
+import RouteIcons from './RouteIcons.vue'
+import PrinterStill from './PrinterStill.vue'
 import TonePill from './TonePill.vue'
 
 /**
@@ -223,7 +239,7 @@ import TonePill from './TonePill.vue'
  * the one thing to do with it on the row (Open, Set it up, What is this?),
  * and the rest beside it. The page hides the whole list when nothing is found.
  */
-@Component({ components: { TonePill } })
+@Component({ components: { TonePill, PrinterStill, RouteIcons } })
 export default class FoundList extends Vue {
   @Prop({ type: Array, required: true })
   readonly tiles!: PrinterTile[]
@@ -253,6 +269,8 @@ export default class FoundList extends Vue {
 
   @Prop({ type: Function, default: null })
   readonly warningFor!: ((tile: PrinterTile) => string | null) | null
+
+  @Prop({ type: Boolean }) readonly cards!: boolean
 
   get isPick (): boolean {
     return this.mode === 'pick'
@@ -293,7 +311,7 @@ export default class FoundList extends Vue {
   /** An action with no id when the printer offers nothing to do. */
   primary (tile: PrinterTile): CardAction {
     if (tile.entry.row?.action === 'set-up' && tile.entry.row.checkFirst) return { id: 'set-up', label: 'Connect over Bluetooth', icon: '$bluetooth' }
-    if (tile.state === 'new') return { id: 'set-up', label: 'Set it up', icon: '' }
+    if (tile.state === 'new') return { id: 'set-up', label: this.cards ? 'Set up Wi-Fi' : 'Set it up', icon: '' }
     if (tile.entry.row?.action === 'nearby-info') {
       // Set up already: this browser can pair with it over Bluetooth, signed in or not.
       return tile.entry.row.nearby?.endpointId
@@ -332,6 +350,27 @@ export default class FoundList extends Vue {
 </script>
 
 <style lang="scss" scoped>
+  .nearby-card__status { display: flex; align-items: center; justify-content: space-between; }
+  // Keep the setup button tappable while the Bluetooth tooltip is open.
+  html[data-m3d-style='glass'] .nearby-card__status ::v-deep .route-tooltip.v-tooltip__content {
+    inset-block-start: auto;
+    inset-block-end: 100%;
+  }
+
+  .nearby-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 8px 8px 16px;
+    background: var(--m3d-surface);
+    border-radius: var(--m3d-radius-md);
+
+    .row__text { display: grid; gap: 4px; padding: 0 8px; }
+    .row__title { font-weight: 600; }
+    .row__sub { color: var(--m3d-text-muted); }
+  }
+
   .row__pick {
     display: flex;
     flex: 1 1 0;
@@ -353,7 +392,21 @@ export default class FoundList extends Vue {
   }
 
   .row--disabled {
-    .row__pick {
+    .nearby-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 8px 8px 16px;
+    background: var(--m3d-surface);
+    border-radius: var(--m3d-radius-md);
+
+    .row__text { display: grid; gap: 4px; padding: 0 8px; }
+    .row__title { font-weight: 600; }
+    .row__sub { color: var(--m3d-text-muted); }
+  }
+
+  .row__pick {
       cursor: default;
     }
 

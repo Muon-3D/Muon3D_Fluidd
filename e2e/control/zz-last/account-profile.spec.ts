@@ -1,9 +1,5 @@
 /**
- * Account › Profile (Control v3, one identity): the one place to edit the
- * photo, name, @username, about and who can see it, plus the private email
- * and age. Each field is written where it lives: name, privacy and age to
- * the console (/v1/me, /v1/me/community-identity); username, photo and about
- * to the Library service (/v1/community/profile, .../handle, .../avatar).
+ * Library profile and community visibility. Shared names are edited on Accounts.
  *
  * Both services are faked (e2e/fakes/console.ts, models.ts). Account's pages
  * only work where the console serves Control, so the fake console is served
@@ -26,7 +22,7 @@ async function openProfile (page: Page, account: ConsoleState, models: ModelServ
   models.community ??= fakeCommunity()
   await page.addInitScript(([url]) => { localStorage.setItem('muon.cloud.url', url) }, [ORIGIN])
   await page.route(`${ORIGIN}/v1/**`, route => answerConsole(route, account))
-  await page.goto(`/account/profile${query}`)
+  await page.goto(`/settings/community${query}`)
   await ready(page)
   await expect(page.getByTestId('account-profile')).toBeVisible()
 }
@@ -66,48 +62,6 @@ test('"How others see you" shows the Library card, a person on a printer and the
   await expect(page.getByTestId('profile-preview-topbar')).toContainText('show the same photo and name')
   await page.getByTestId('profile-public').click()
   await expect(page.getByTestId('profile-preview-card')).toContainText('Jack')
-})
-
-test('renaming sends PATCH /v1/me and shows "Updating the Library…" until the Library reports the new name', async ({ page, account, models }) => {
-  account.identity = { ...ADULT, identity_public: true }
-  models.community = fakeCommunity({ identity_public: true })
-  await openProfile(page, account, models)
-  await page.getByTestId('profile-name-change').click()
-  await page.getByTestId('account-name').fill('Jack Smith')
-  await page.getByTestId('account-name-save').click()
-  await expect(page.getByTestId('profile-name-value')).toHaveText('Jack Smith')
-  expect(changes(account, 'PATCH /v1/me')[0]).toEqual({ call: 'PATCH /v1/me', body: { name: 'Jack Smith' } })
-  await expect(page.getByTestId('profile-updating')).toHaveText('Updating the Library…')
-  await expect(page.getByTestId('profile-tile-name')).toHaveText('Jack Smith')
-  // The projection lands: the Library's copy of the name is now the new one.
-  models.community!.public_name = 'Jack Smith'
-  await expect(page.getByTestId('profile-updating')).toHaveCount(0, { timeout: 15_000 })
-})
-
-test('renaming while Private does not wait for a name the Library never reports', async ({ page, account, models }) => {
-  models.community = fakeCommunity({ public_name: null, identity_public: false })
-  await openProfile(page, account, models)
-  await page.getByTestId('profile-name-change').click()
-  await page.getByTestId('account-name').fill('Jack Smith')
-  await page.getByTestId('account-name-save').click()
-  await expect(page.getByTestId('profile-tile-name')).toHaveText('Jack Smith')
-  expect(changes(account, 'PATCH /v1/me')[0].body).toEqual({ name: 'Jack Smith' })
-  await expect(page.getByTestId('profile-saved')).toBeVisible()
-  await expect(page.getByTestId('profile-updating')).toHaveCount(0)
-  // And it stays gone: nothing is polling for a name that never comes.
-  await page.waitForTimeout(4000)
-  await expect(page.getByTestId('profile-updating')).toHaveCount(0)
-})
-
-test('the console refusing a rename is said in words, and the old name stays', async ({ page, account, models }) => {
-  account.failOn = request => request === 'PATCH /v1/me' ? 500 : null
-  await openProfile(page, account, models)
-  await page.getByTestId('profile-name-change').click()
-  await page.getByTestId('account-name').fill('Jack Smith')
-  await page.getByTestId('account-name-save').click()
-  await expect(page.getByTestId('profile-name-error')).toContainText('service answered')
-  await expect(page.getByTestId('profile-tile-name')).toHaveText('Jack')
-  await expect(page.getByTestId('profile-updating')).toHaveCount(0)
 })
 
 test.describe('username', () => {
@@ -161,15 +115,19 @@ test.describe('username', () => {
   })
 
   test('the service saying the 30 days are not up is shown as it is', async ({ page, account, models }) => {
-    // The page's clock says it is free; the service disagrees.
     models.community = fakeCommunity({ handle_changed_at: new Date(Date.now() - 31 * 86_400_000).toISOString() })
     await openProfile(page, account, models)
-    models.community.handle_changed_at = new Date().toISOString()
     await page.getByTestId('profile-username-change').click()
-    await page.getByTestId('community-handle').fill('another.name')
+    const handle = page.getByTestId('community-handle')
+    await expect(handle).toBeEditable()
+
+    // Change the service state only after the editor has loaded the old date.
+    models.community.handle_changed_at = new Date().toISOString()
+    await handle.fill('another.name')
     await expect(page.getByTestId('profile-handle-status')).toHaveText('Free')
     await page.getByTestId('community-claim').click()
     await expect(page.getByTestId('profile-username-error')).toContainText('once every 30 days')
+    expect(models.seen).toContain('PUT /v1/community/profile/handle')
     await expect(page.getByTestId('profile-username-value')).toHaveText('@jack')
   })
 })
@@ -357,17 +315,15 @@ test('on a phone or a desktop, nothing runs off the edge of the page', async ({ 
   expect(overflow).toBeLessThanOrEqual(1)
 })
 
-test('signing out mid-edit leaves no profile, draft or "Updating" behind', async ({ page, account, models, isMobile }) => {
+test('signing out mid-edit leaves no profile, draft or "Updating" behind', async ({ page, account, models }) => {
   account.identity = { ...ADULT, identity_public: true }
   models.community = fakeCommunity({ identity_public: true })
   await openProfile(page, account, models)
-  await page.getByTestId('profile-name-change').click()
-  await page.getByTestId('account-name').fill('Half typed')
-  await page.getByTestId('account-name-save').click()
+  await page.getByTestId('profile-private').click()
   await expect(page.getByTestId('profile-updating')).toBeVisible()
   await page.getByTestId('profile-about-change').click()
   await page.getByTestId('profile-about-input').fill('A draft')
-  if (isMobile) await page.getByTestId('account-pane').getByRole('link', { name: 'Account', exact: true }).click()
+  await page.locator('[data-tid="account"]:visible').first().click()
   await page.getByTestId('account-sign-out').click()
   await expect(page.getByTestId('account-profile')).toHaveCount(0)
   await expect(page.getByTestId('profile-updating')).toHaveCount(0)
@@ -379,7 +335,7 @@ test.describe('signed out', () => {
 
   test('asks to sign in, with no profile on show', async ({ page }) => {
     await page.addInitScript(([url]) => { localStorage.setItem('muon.cloud.url', url) }, [ORIGIN])
-    await page.goto('/account/profile')
+    await page.goto('/settings/community')
     await ready(page)
     await expect(page.getByTestId('account-signed-out')).toBeVisible()
     await expect(page.getByTestId('account-profile')).toHaveCount(0)

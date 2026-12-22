@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildConnectionFacts } from '../connection-facts'
 import type { DirectoryEntry } from '../directory'
-import { routeMode } from '../route-choice'
+import { autoRetry, routeMode } from '../route-choice'
 import { relaySessionUp } from '../endpoint-hooks'
 import { cloudState } from '../state'
 import { bluetoothCarrying, bluetoothDropped, bluetoothDroppedAt, bluetoothLinkUp, bluetoothOpening } from '@/services/muon-ble/link'
@@ -73,6 +73,18 @@ describe('buildConnectionFacts', () => {
     delete cloudState.status[cloud.id]
   })
 
+  it('only gives the reconnect countdown to the matching printer in Auto', () => {
+    autoRetry.current = { id: 'm1', route: 'lan', secondsLeft: 5, fallback: ['cloud'] }
+    try {
+      expect(buildConnectionFacts(entry(), sources).drop).toMatchObject({ route: 'lan', secondsLeft: 5 })
+      expect(buildConnectionFacts(entry({ endpointId: 'm2' }), sources).drop).toBeNull()
+      vi.mocked(routeMode).mockReturnValue('cloud')
+      expect(buildConnectionFacts(entry(), sources).drop).toBeNull()
+    } finally {
+      autoRetry.current = null
+    }
+  })
+
   it('facts from a local entry', () => {
     vi.mocked(routeMode).mockReturnValue('auto')
     expect(buildConnectionFacts(entry({ active: 'local' }), {
@@ -108,19 +120,26 @@ describe('buildConnectionFacts', () => {
     expect(relaySessionUp(cloud.id)).toBe(true)
     expect(facts.relayReachable).toBe(true)
     expect(routeIcons(facts)).toEqual({
-      icons: [{ key: 'cloud', state: 'available' }, { key: 'ble', state: 'in-use' }],
-      label: 'Bluetooth',
+      icons: [
+        { key: 'lan', state: 'unavailable' },
+        { key: 'cloud', state: 'available' },
+        { key: 'ble', state: 'in-use' }
+      ],
       offline: false
     })
   })
 
-  it('does not list the cloud when Bluetooth is carrying and is the only reachable status', () => {
+  it('marks cloud unavailable when only Bluetooth is reachable on a shared printer', () => {
     cloudState.status[cloud.id] = { reachable: true, via: 'bluetooth', updatedAt: sources.now }
     vi.mocked(bluetoothCarrying).mockReturnValue(true)
     const facts = buildConnectionFacts(entry({ active: 'cloud', cloud: { ...cloud, online: false } }), sources)
 
     expect(relaySessionUp(cloud.id)).toBe(false)
-    expect(routeIcons(facts).icons).toEqual([{ key: 'ble', state: 'in-use' }])
+    expect(routeIcons(facts).icons).toEqual([
+      { key: 'lan', state: 'unavailable' },
+      { key: 'cloud', state: 'unavailable' },
+      { key: 'ble', state: 'in-use' }
+    ])
   })
 
   it.each(['bluetooth', 'relay'] as const)('lists the cloud as available after a Bluetooth drop with a %s status from the time of the drop', via => {
@@ -131,7 +150,6 @@ describe('buildConnectionFacts', () => {
     expect(relaySessionUp(cloud.id)).toBe(via === 'relay')
     expect(routeIcons(facts)).toEqual({
       icons: [{ key: 'cloud', state: 'available' }],
-      label: null,
       offline: false
     })
   })

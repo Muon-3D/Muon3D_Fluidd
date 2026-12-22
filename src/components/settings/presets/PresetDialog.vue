@@ -204,6 +204,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Mixins, Prop } from 'vue-property-decorator'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import LockedRow from '@/components/settings/gates/LockedRow.vue'
@@ -349,6 +350,7 @@ export default class PresetDialog extends Mixins(MuonGatesMixin, MaterialLibrary
   }
 
   async resetToTheirs () {
+    const { current } = settingsPrinter(this.$store)
     const fallback = DEFAULT_MATERIALS.find(m => samePin(m.name, this.preset.name))
     let nozzle = fallback?.nozzle
     let bed = fallback?.bed
@@ -356,8 +358,10 @@ export default class PresetDialog extends Mixins(MuonGatesMixin, MaterialLibrary
     if (this.draft.libraryId) {
       try {
         const entry = (await materialLibrary.load()).find(e => e.id === this.draft.libraryId)
+        if (!current()) return
         if (entry) ({ nozzle, bed, fan } = { nozzle: entry.nozzle.default, bed: entry.bed.default, fan: entry.fan })
       } catch {
+        if (!current()) return
         // Offline: keep what the printer has.
       }
     }
@@ -371,6 +375,7 @@ export default class PresetDialog extends Mixins(MuonGatesMixin, MaterialLibrary
   }
 
   async save () {
+    const { current } = settingsPrinter(this.$store)
     this.tried = true
     if (!this.valid) return
     const preset: TemperaturePreset = {
@@ -382,18 +387,21 @@ export default class PresetDialog extends Mixins(MuonGatesMixin, MaterialLibrary
     for (const key of Object.keys(preset.values)) preset.values[key].value = Math.round(Number(preset.values[key].value))
     if (!preset.gcode) delete preset.gcode
     await this.savePreset(preset, this.isNew ? undefined : this.preset.name)
+    if (!current()) return
     this.$emit('saved', preset)
     this.close()
   }
 
   async remove () {
+    const { current } = settingsPrinter(this.$store)
     const ok = await this.$confirm(`${this.preset.name} is removed from ${this.printerLabel} and from the filament picker.`, {
       title: `Delete ${this.preset.name}?`,
       buttonTrueText: 'Delete',
       danger: true
     })
-    if (!ok) return
+    if (!ok || !current()) return
     await this.deletePreset(this.preset)
+    if (!current()) return
     this.close()
   }
 }

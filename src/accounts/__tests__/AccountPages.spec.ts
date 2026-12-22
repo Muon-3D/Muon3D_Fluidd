@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { mount } from '@vue/test-utils'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type Vue from 'vue'
 import type { ComponentOptions } from 'vue'
 import { computed, defineComponent, h, provide, ref } from 'vue'
@@ -91,6 +91,12 @@ function mountInShell (Page: unknown, ctx: AccountPageState) {
 function stubFetch () {
   vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
     const url = String(input)
+    if (url.includes('/v1/me/activity-log')) {
+      return new Response(JSON.stringify({
+        items: [{ id: 'e1', kind: 'sign_in', device: 'Chrome on Mac', detail: { client: 'control', method: 'passkey' }, at: 1_796_000_000 }],
+        next_cursor: null
+      }))
+    }
     if (url.includes('/v1/me/events')) {
       return new Response(JSON.stringify({
         events: [{ id: 'e1', kind: 'sign_in', device: 'Chrome on Mac', detail: { client: 'control', method: 'passkey' }, at: 1_796_000_000 }]
@@ -142,13 +148,19 @@ function stubFetch () {
   }))
 }
 
+// The account calls load the OAuth module with a dynamic import. Load it once up front: its first (cold) transform can take
+// longer than any fixed number of ticks on a slow runner.
+beforeAll(async () => { await import('../services/oauth') })
+
 async function flush () {
-  await Promise.resolve()
-  await new Promise(resolve => setTimeout(resolve, 0))
-  await Promise.resolve()
+  for (let i = 0; i < 6; i++) await new Promise(resolve => setTimeout(resolve, 0))
 }
 
+// The account pages' own bearer (KAN-9877), so no sign-in round trip comes first.
+beforeEach(() => localStorage.setItem('muon.accounts.token', 'account-token'))
+
 afterEach(() => {
+  localStorage.clear()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   resetSignOutForTests()
@@ -172,10 +184,73 @@ describe('accounts.muon3d.com Account pages', () => {
     const w = mountInShell(AccountOverviewPage, createMockContext())
     await flush()
     expect(w.text()).toContain('Studio M1')
+    // Never a false state: no live word, no connection badge, a labelled link to Control.
+    expect(w.text()).toContain('Status in Control')
+    expect(w.text()).not.toMatch(/Ready|Offline|Printing\b(?! activity)|Cloud|Wi-Fi|Bluetooth/)
+    expect(w.find('[data-tid="overview-printer-open"]').attributes('aria-label')).toBe('Open Studio M1 in Control')
+    expect(w.find('[data-tid="spool-announce"]').exists()).toBe(true)
     expect(w.text()).toContain('Security check-up')
     expect(w.text()).toContain('Printing activity')
     expect(w.text()).toContain('Recent sign-ins')
     expect(w.text()).not.toContain('Your Muon3D apps')
+    w.destroy()
+  })
+
+  it('Overview: Recent activity loads 5, then See all appends 20 by cursor and Show less collapses', async () => {
+    const items = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({
+      id: `e${from + i}`, kind: 'password_changed', device: 'Chrome on Mac', detail: {}, at: 1_796_000_000 - (from + i) * 60
+    }))
+    const calls: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/me/activity-log')) {
+        calls.push(url)
+        return new Response(JSON.stringify(url.includes('cursor=c1')
+          ? { items: items(5, 20), next_cursor: null }
+          : url.includes('kind=sign_in') ? { items: [], next_cursor: null } : { items: items(0, 5), next_cursor: 'c1' }))
+      }
+      if (url.includes('/v1/me/activity')) return new Response(JSON.stringify({ days: [], printers: [] }))
+      return new Response('{}', { status: 404 })
+    }))
+    const w = mountInShell(AccountOverviewPage, createMockContext())
+    await flush()
+    expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(5)
+    expect(w.text()).toContain('Changed your password')
+    expect(w.text()).toContain('No sign-ins yet.')
+    await w.find('[data-tid="activity-toggle"]').trigger('click')
+    await flush()
+    expect(calls.some(u => u.includes('limit=20') && u.includes('cursor=c1'))).toBe(true)
+    expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(25)
+    expect(w.find('[data-tid="activity-more"]').exists()).toBe(false)
+    await w.find('[data-tid="activity-toggle"]').trigger('click')
+    expect(w.findAll('[data-tid="activity-row"]')).toHaveLength(5)
+    w.destroy()
+  })
+
+  it('Overview: each card owns its error, and the empty spool says what to expect', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/me/activity-log')) return new Response(JSON.stringify({ title: 'down' }), { status: 500 })
+      if (url.includes('/v1/me/activity')) return new Response(JSON.stringify({ days: [], printers: [] }))
+      return new Response('{}', { status: 404 })
+    }))
+    const w = mountInShell(AccountOverviewPage, createMockContext())
+    await flush()
+    expect(w.text()).toContain("Couldn't load your recent sign-ins.")
+    expect(w.text()).toContain("Couldn't load your recent activity.")
+    expect(w.text()).toContain('Activity appears as your printers report it')
+    expect(w.text()).toContain('Studio M1')
+    w.destroy()
+  })
+
+  it('Overview: shows a check-up skeleton, not "All done", until the account has loaded', async () => {
+    stubFetch()
+    const ctx = createMockContext()
+    ctx.me.value = null as never
+    const w = mountInShell(AccountOverviewPage, ctx)
+    await flush()
+    expect(w.find('[data-tid="checkup-loading"]').exists()).toBe(true)
+    expect(w.text()).not.toContain('All done')
     w.destroy()
   })
 
@@ -225,19 +300,34 @@ describe('accounts.muon3d.com Account pages', () => {
     notifications.destroy()
   })
 
+  it('a refused sign-in trip shows the page\'s load error, never a blank page (Notifications)', async () => {
+    // A trip to sign-in was made a moment ago: a second is refused (KAN-9877), and the 401 stays on this page.
+    sessionStorage.setItem('muon.accounts.signin-trip', String(Date.now()))
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'ended' }), { status: 401 })))
+    const w = mountInShell(AccountNotificationsPage, createMockContext())
+    await flush()
+    expect(w.find('[data-tid="notifications-load-error"]').exists()).toBe(true)
+    expect(w.text()).toContain('Sign in again')
+    w.destroy()
+    sessionStorage.clear()
+  })
+
   it('signOut clears stored cloud tokens and posts a form once to /logout', async () => {
-    localStorage.setItem('muon.cloud.token', 'tok')
-    localStorage.setItem('muon.cloud.refresh', 'ref')
+    localStorage.setItem('muon.accounts.token', 'tok')
+    localStorage.setItem('muon.accounts.refresh', 'ref')
     const submit = vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(() => {})
     await signOut()
     await signOut()
-    expect(localStorage.getItem('muon.cloud.token')).toBeNull()
-    expect(localStorage.getItem('muon.cloud.refresh')).toBeNull()
+    expect(localStorage.getItem('muon.accounts.token')).toBeNull()
+    expect(localStorage.getItem('muon.accounts.refresh')).toBeNull()
     expect(submit).toHaveBeenCalledTimes(1)
     const form = document.body.querySelector('form')!
     expect(form.method.toLowerCase()).toBe('post')
     expect(form.action).toMatch(/\/logout$/)
-    expect(form.querySelectorAll('input')).toHaveLength(0)
+    // Client `accounts` and its registered post-logout redirect (KAN-9877).
+    expect(Object.fromEntries([...form.querySelectorAll('input')].map(input => [input.name, input.value]))).toEqual({
+      client_id: 'accounts', post_logout_redirect_uri: `${window.location.origin}/signin`
+    })
     form.remove()
   })
 

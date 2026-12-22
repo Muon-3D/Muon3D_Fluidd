@@ -19,8 +19,27 @@
         </h2>
       </template>
 
+      <div
+        v-if="!printersReady"
+        class="ov-skel-rows"
+        data-tid="overview-printers-loading"
+        aria-hidden="true"
+      >
+        <div
+          v-for="n in 3"
+          :key="n"
+          class="ov-skel-row"
+        >
+          <span class="ov-skel ov-skel--disc" />
+          <span class="ov-skel-bars">
+            <span class="ov-skel ov-skel--bar" />
+            <span class="ov-skel ov-skel--bar ov-skel--short" />
+          </span>
+        </div>
+      </div>
+
       <AEmpty
-        v-if="!allRows.length"
+        v-else-if="!allRows.length"
         title="No printers on your account yet"
         line="Add one in Control: it finds printers on your network and over Bluetooth."
       >
@@ -41,7 +60,6 @@
           <span />
           <span>Printer</span>
           <span>State</span>
-          <span>Connection</span>
           <span class="pr-right">Last used</span>
         </div>
         <div class="pr-list">
@@ -49,7 +67,6 @@
             v-for="row in visibleRows"
             :key="row.id"
             class="pr-row"
-            :class="{ 'pr-row--off': !row.online }"
             data-tid="overview-printer-row"
           >
             <span
@@ -78,27 +95,22 @@
                 :title="row.name"
               >{{ row.name }}</a>
               <span
+                v-if="row.shareLine"
                 class="pr-sub"
-                :title="row.subLine"
-              >{{ row.subLine }}</span>
+                :title="row.shareLine"
+              >{{ row.shareLine }}</span>
             </span>
             <span class="pr-state-col">
-              <AStatePill :kind="row.pill" />
               <span
-                v-if="row.note"
-                class="pr-note"
-              >{{ row.note }}</span>
-            </span>
-            <span
-              class="pr-conn"
-              :class="{ 'pr-conn--off': !row.online }"
-              :title="row.connTitle"
-            >
-              <AIcon
-                :name="row.connIcon"
-                :size="15"
-              />
-              <span>{{ row.connLabel }}</span>
+                class="pr-status"
+                data-tid="overview-printer-status"
+              >Status in Control</span>
+              <a
+                :href="row.controlHref"
+                class="pr-open"
+                :aria-label="`Open ${row.name} in Control`"
+                data-tid="overview-printer-open"
+              >Open in Control</a>
             </span>
             <span class="pr-lu">{{ row.lastUsedText }}</span>
           </div>
@@ -134,7 +146,22 @@
         class="ov-checkup"
         data-tid="overview-checkup"
       >
-        <div class="chk-body">
+        <div
+          v-if="!meReady"
+          class="chk-body"
+          data-tid="checkup-loading"
+          aria-hidden="true"
+        >
+          <span class="ov-skel ov-skel--ring" />
+          <span class="ov-skel-bars">
+            <span class="ov-skel ov-skel--bar" />
+            <span class="ov-skel ov-skel--bar ov-skel--short" />
+          </span>
+        </div>
+        <div
+          v-else
+          class="chk-body"
+        >
           <svg
             class="chk-ring"
             width="104"
@@ -199,7 +226,7 @@
         </div>
 
         <div
-          v-if="checkupInfo.next"
+          v-if="meReady && checkupInfo.next"
           class="chk-action"
         >
           <AButton
@@ -218,10 +245,25 @@
 
       <ACard
         title="Recent sign-ins"
+        class="ov-signins"
         data-tid="overview-signins"
       >
+        <AErrorCard
+          v-if="signInState === 'error'"
+          compact
+          title="Couldn't load your recent sign-ins."
+          @retry="loadSignIns"
+        />
+        <div
+          v-else-if="signInState === 'loading'"
+          class="ov-skel-rows"
+          aria-hidden="true"
+        >
+          <span class="ov-skel ov-skel--bar" />
+          <span class="ov-skel ov-skel--bar ov-skel--short" />
+        </div>
         <p
-          v-if="!signIns.length"
+          v-else-if="!signIns.length"
           class="ov-muted"
         >
           No sign-ins yet.
@@ -259,7 +301,7 @@
 
     <!-- Row 2: Printing activity spool (span 12) -->
     <ACard
-      class="ov-span-12"
+      class="ov-span-12 ov-spool"
       data-tid="overview-spool"
     >
       <template #header>
@@ -310,7 +352,32 @@
         </AMenu>
       </template>
 
-      <div class="sp-grid">
+      <AErrorCard
+        v-if="spoolState === 'error'"
+        compact
+        title="Couldn't load your printing activity."
+        @retry="loadSpool"
+      />
+      <div
+        v-else-if="spoolState === 'loading'"
+        class="sp-grid"
+        data-tid="spool-loading"
+        aria-hidden="true"
+      >
+        <span class="ov-skel ov-skel--spool" />
+        <span />
+        <span class="sp-stats">
+          <span
+            v-for="n in 4"
+            :key="n"
+            class="ov-skel ov-skel--bar"
+          />
+        </span>
+      </div>
+      <div
+        v-else
+        class="sp-grid"
+      >
         <div
           class="sp-svg-wrap"
           role="group"
@@ -324,7 +391,7 @@
             height="340"
             viewBox="-182 -182 364 364"
             role="img"
-            :aria-label="`A spool wound with the last 12 months of printing: ${spool.totalHours} hours in all`"
+            :aria-label="`A spool wound with the last 12 months of printing: a box for every day, one turn is 53 weeks and each ring is a weekday; ${spool.totalHours} hours in all`"
           >
             <circle
               r="160"
@@ -346,6 +413,21 @@
               stroke="var(--m3d-text)"
               stroke-width="1.5"
             />
+            <g v-if="leader">
+              <line
+                :x1="leader.x"
+                :y1="leader.y"
+                x2="176"
+                :y2="leader.y"
+                stroke="var(--m3d-text-muted)"
+              />
+              <circle
+                :cx="leader.x"
+                :cy="leader.y"
+                r="3.2"
+                fill="var(--m3d-text)"
+              />
+            </g>
             <circle
               r="56"
               fill="var(--m3d-surface)"
@@ -378,12 +460,17 @@
           class="sp-detail"
           aria-live="polite"
         >
+          <span
+            class="a-sr"
+            role="status"
+            data-tid="spool-announce"
+          >{{ announceText }}</span>
           <template v-if="spool.empty">
             <div class="sp-empty-title">
-              Activity will appear here
+              Activity appears as your printers report it
             </div>
             <p class="sp-empty-line">
-              There's no printing activity to show yet.
+              Control sends each day's printing time when it connects to a printer you own.
             </p>
           </template>
           <template v-else-if="selectedDay">
@@ -406,6 +493,7 @@
                 <span class="sp-dot" />
                 <span class="sp-pname">{{ printerNameById(bp.printer_id) }}</span>
                 <span class="sp-ptime">{{ formatHours(bp.print_seconds / 3600) }}</span>
+                <span class="sp-psub">{{ bp.prints === 1 ? '1 print' : `${bp.prints} prints` }}</span>
               </li>
             </ul>
             <p
@@ -441,7 +529,7 @@
           </div>
 
           <div class="sp-legend">
-            <p>Each box is one day. A turn is 53 weeks, each ring a weekday, starting at the top and running clockwise to today. A deeper colour means more hours.</p>
+            <p>Each box is one day. A turn is 53 weeks, each ring a weekday, starting at the top and running clockwise to today. A deeper colour means more hours. Point at a box to see that day's prints.</p>
             <div class="sp-scale">
               <span>less</span>
               <span
@@ -461,24 +549,43 @@
     <ACard
       id="recent-activity"
       title="Recent activity"
-      class="ov-span-12"
+      class="ov-span-12 ov-activity"
       data-tid="overview-activity"
     >
       <template
-        v-if="activityItems.length > 5"
+        v-if="activityState === 'ready' && (activityItems.length > 5 || nextCursor)"
         #end
       >
         <AButton
           variant="text"
           size="sm"
-          @click="showAllActivity = !showAllActivity"
+          :loading="moreBusy"
+          data-tid="activity-toggle"
+          @click="toggleActivity"
         >
           {{ showAllActivity ? 'Show less' : 'See all' }}
         </AButton>
       </template>
 
+      <AErrorCard
+        v-if="activityState === 'error'"
+        compact
+        title="Couldn't load your recent activity."
+        @retry="loadActivity"
+      />
+      <div
+        v-else-if="activityState === 'loading'"
+        class="ov-skel-rows"
+        aria-hidden="true"
+      >
+        <span
+          v-for="n in 3"
+          :key="n"
+          class="ov-skel ov-skel--bar"
+        />
+      </div>
       <p
-        v-if="!visibleActivity.length"
+        v-else-if="!visibleActivity.length"
         class="ov-muted"
       >
         Nothing yet.
@@ -491,6 +598,7 @@
           v-for="item in visibleActivity"
           :key="item.id"
           class="act-row"
+          data-tid="activity-row"
         >
           <AIcon
             :name="item.icon"
@@ -505,6 +613,26 @@
           >{{ item.detail }}</span>
           <span class="act-time">{{ item.timeText }}</span>
         </div>
+        <div
+          v-if="showAllActivity && nextCursor"
+          class="act-more"
+        >
+          <AButton
+            variant="text"
+            size="sm"
+            :loading="moreBusy"
+            data-tid="activity-more"
+            @click="loadMoreActivity"
+          >
+            Show more
+          </AButton>
+        </div>
+        <p
+          v-if="moreError"
+          class="ov-muted"
+        >
+          Couldn't load more. Try again.
+        </p>
       </div>
     </ACard>
   </div>
@@ -512,6 +640,7 @@
 
 <script lang="ts">
 import { computed, defineComponent, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router/composables'
 import m1Light from '@/assets/m1/m1-card-empty-light.webp'
 import m1Dark from '@/assets/m1/m1-card-empty-dark.webp'
 import { formatHours, level, monthLabels, moveCell, SPOOL_SWEEP, spoolPath } from '@/services/history/year'
@@ -529,9 +658,9 @@ import {
 import AButton from '../../ui/AButton.vue'
 import ACard from '../../ui/ACard.vue'
 import AEmpty from '../../ui/AEmpty.vue'
+import AErrorCard from '../../ui/AErrorCard.vue'
 import AIcon from '../../ui/AIcon.vue'
 import AMenu from '../../ui/AMenu.vue'
-import AStatePill from '../../ui/AStatePill.vue'
 import { showToast } from '../../ui/toast'
 import { useAccountPage } from './page-state'
 
@@ -557,22 +686,36 @@ function arcPath (r: number, startDeg: number, sweepDeg: number): string {
 
 export default defineComponent({
   name: 'AccountOverviewPage',
-  components: { AButton, ACard, AEmpty, AIcon, AMenu, AStatePill },
+  components: { AButton, ACard, AEmpty, AErrorCard, AIcon, AMenu },
   setup () {
     const page = useAccountPage()
-    const events = ref<AccountEventItem[]>([])
+    const route = useRoute()
+    const router = useRouter()
+    type CardState = 'loading' | 'ready' | 'error'
+    const signInEvents = ref<AccountEventItem[]>([])
+    const activityEvents = ref<AccountEventItem[]>([])
+    const nextCursor = ref<string | null>(null)
     const activity = ref<AccountActivityResponse | null>(null)
-    const spoolFilter = ref<string | null>(null)
+    const signInState = ref<CardState>('loading')
+    const activityState = ref<CardState>('loading')
+    const spoolState = ref<CardState>('loading')
+    const moreBusy = ref(false)
+    const moreError = ref(false)
+    const spoolFilter = ref<string | null>(typeof route.query.spool === 'string' && route.query.spool ? route.query.spool : null)
     const selectedIndex = ref<number | null>(null)
     const showAllActivity = ref(false)
     const checkupBusy = ref(false)
+    const printersReady = computed(() => page.printersLoaded.value)
+    const meReady = computed(() => Boolean(page.me.value))
 
+    // No live state here: the browser cannot read a printer, so no badge says how it is
+    // connected or whether it is answering. Control shows the real status.
     const allRows = computed(() => sortPrinterRows(page.printers.value.map(p => formatPrinterRow(p))))
     const visibleRows = computed(() => allRows.value.slice(0, 5))
 
     const footerMeta = computed(() => {
       const total = allRows.value.length
-      if (total > 5) return `5 of ${total} · printing first, then most recently used`
+      if (total > 5) return `5 of ${total} · most recently used first`
       const yours = allRows.value.filter(r => !r.shared).length
       const shared = total - yours
       const parts: string[] = []
@@ -599,7 +742,7 @@ export default defineComponent({
       })
     })
 
-    const signIns = computed(() => extractRecentSignIns(events.value))
+    const signIns = computed(() => extractRecentSignIns(signInEvents.value))
 
     const printerNameById = (id: string) =>
       page.printers.value.find(p => p.id === id)?.name ||
@@ -607,7 +750,9 @@ export default defineComponent({
       id
 
     const activityItems = computed(() =>
-      events.value.map(e => formatActivityEvent(e, printerNameById))
+      activityEvents.value
+        .map(e => formatActivityEvent(e, printerNameById))
+        .filter((item): item is NonNullable<typeof item> => item !== null)
     )
 
     const visibleActivity = computed(() =>
@@ -660,6 +805,32 @@ export default defineComponent({
       return spoolCells.value[idx] ?? null
     })
 
+    const leader = computed(() => {
+      const day = selectedDay.value
+      if (!day || spool.value.empty) return null
+      const startDeg = -90 + (360 - SPOOL_SWEEP) / 2
+      const deg = startDeg + (day.week + 0.5) * (SPOOL_SWEEP / spool.value.weeks)
+      const rad = (deg * Math.PI) / 180
+      return { x: +(160 * Math.cos(rad)).toFixed(1), y: +(160 * Math.sin(rad)).toFixed(1) }
+    })
+
+    const announceText = computed(() => {
+      const day = selectedDay.value
+      if (!day || spool.value.empty) return ''
+      const when = `${formatDayTitle(day.date)} ${day.date.getFullYear()}`
+      return day.n === 0
+        ? `${when}: no prints`
+        : `${when}: ${day.n === 1 ? '1 print' : `${day.n} prints`}, ${formatHours(day.hours)}`
+    })
+
+    watch(spoolFilter, id => {
+      selectedIndex.value = null
+      const query = { ...route.query }
+      if (id) query.spool = id
+      else delete query.spool
+      router.replace({ query }).catch(() => {})
+    })
+
     const activeSpoolPrinterName = computed(() => {
       if (!spoolFilter.value) return 'All printers'
       return spool.value.printers.find(p => p.id === spoolFilter.value)?.name ?? 'All printers'
@@ -682,13 +853,70 @@ export default defineComponent({
       return `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`
     }
 
-    async function loadSecondary () {
-      const [ev, act] = await Promise.all([
-        accountsApi.events().catch(() => []),
-        accountsApi.activity(371).catch(() => null)
-      ])
-      events.value = ev
-      activity.value = act
+    async function loadSignIns () {
+      signInState.value = 'loading'
+      try {
+        signInEvents.value = (await accountsApi.activityLog({ kind: 'sign_in', limit: 3 })).items
+        signInState.value = 'ready'
+      } catch {
+        signInState.value = 'error'
+      }
+    }
+
+    async function loadActivity () {
+      activityState.value = 'loading'
+      moreError.value = false
+      try {
+        const res = await accountsApi.activityLog({ limit: 5 })
+        activityEvents.value = res.items
+        nextCursor.value = res.next_cursor
+        showAllActivity.value = false
+        activityState.value = 'ready'
+      } catch {
+        activityState.value = 'error'
+      }
+    }
+
+    async function loadSpool () {
+      spoolState.value = 'loading'
+      try {
+        activity.value = await accountsApi.activity(371)
+        // A ?spool= id that is not one of the account's printers falls back to all printers.
+        if (spoolFilter.value && !activity.value?.printers.some(p => p.id === spoolFilter.value)) {
+          spoolFilter.value = null
+        }
+        spoolState.value = 'ready'
+      } catch {
+        spoolState.value = 'error'
+      }
+    }
+
+    async function loadMoreActivity () {
+      if (moreBusy.value || !nextCursor.value) return
+      moreBusy.value = true
+      moreError.value = false
+      try {
+        const res = await accountsApi.activityLog({ limit: 20, cursor: nextCursor.value })
+        activityEvents.value = [...activityEvents.value, ...res.items]
+        nextCursor.value = res.next_cursor
+      } catch {
+        moreError.value = true
+      } finally {
+        moreBusy.value = false
+      }
+    }
+
+    async function toggleActivity () {
+      if (showAllActivity.value) {
+        showAllActivity.value = false
+        return
+      }
+      showAllActivity.value = true
+      if (nextCursor.value) await loadMoreActivity()
+    }
+
+    function loadSecondary () {
+      return Promise.all([loadSignIns(), loadActivity(), loadSpool()])
     }
 
     async function runCheckupAction () {
@@ -730,6 +958,21 @@ export default defineComponent({
       findPrinterUrl: FIND_PRINTER_URL,
       allRows,
       visibleRows,
+      printersReady,
+      meReady,
+      signInState,
+      activityState,
+      spoolState,
+      nextCursor,
+      moreBusy,
+      moreError,
+      leader,
+      announceText,
+      loadSignIns,
+      loadActivity,
+      loadSpool,
+      loadMoreActivity,
+      toggleActivity,
       footerMeta,
       checkupInfo,
       ringArcs,
@@ -818,7 +1061,7 @@ export default defineComponent({
 
 .pr-head {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 128px 150px 84px;
+  grid-template-columns: 44px minmax(0, 1fr) 150px 84px;
   gap: 12px;
   padding: 0 0 6px;
   border-bottom: 1px solid var(--m3d-border);
@@ -838,7 +1081,7 @@ export default defineComponent({
 .pr-row {
   position: relative;
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 128px 150px 84px;
+  grid-template-columns: 44px minmax(0, 1fr) 150px 84px;
   gap: 12px;
   align-items: center;
   min-height: 60px;
@@ -872,10 +1115,6 @@ export default defineComponent({
   height: 100%;
   padding: 3px;
   object-fit: contain;
-}
-
-.pr-row--off .pr-thumb__img {
-  opacity: 0.38;
 }
 
 .pr-thumb__img--light {
@@ -919,32 +1158,97 @@ export default defineComponent({
   gap: 3px;
 }
 
-.pr-note {
-  color: var(--m3d-text-muted);
-  font-size: 12px;
+.pr-name:focus-visible {
+  outline: none;
 }
 
-.pr-conn {
-  display: inline-flex;
+.pr-name:focus-visible::after {
+  border-radius: var(--m3d-radius-sm);
+  box-shadow: 0 0 0 3px var(--m3d-focus-ring);
+}
+
+.pr-status {
+  color: var(--m3d-text-muted);
+  font-size: 13px;
+}
+
+.pr-open {
+  position: relative;
+  z-index: 1;
+  color: var(--m3d-accent-text);
+  font: 600 12px / 1.3 var(--m3d-font-sans);
+  text-decoration: none;
+}
+
+.pr-open:hover {
+  text-decoration: underline;
+}
+
+.act-more {
+  display: flex;
+  justify-content: flex-start;
+  padding-top: 8px;
+  border-top: 1px solid var(--m3d-border);
+}
+
+.ov-skel {
+  display: block;
+  background: var(--m3d-surface-2);
+  border-radius: var(--m3d-radius-sm);
+  /* Skeletons appear only after 150 ms (E04 SPEC 2.8), so a fast answer never flashes one. */
+  opacity: 0;
+  animation: ov-skel-in 0s linear 150ms forwards;
+}
+
+.ov-skel--disc {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+.ov-skel--ring {
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+}
+
+.ov-skel--spool {
+  width: 340px;
+  max-width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+
+.ov-skel--bar {
+  height: 12px;
+  width: 100%;
+}
+
+.ov-skel--short {
+  width: 60%;
+}
+
+.ov-skel-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ov-skel-row {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--m3d-text);
-  font-size: 12px;
-  min-width: 0;
+  gap: 12px;
 }
 
-.pr-conn ::v-deep .a-icon {
-  color: var(--m3d-accent);
+.ov-skel-bars {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.pr-conn--off ::v-deep .a-icon {
-  color: var(--m3d-text-muted);
-}
-
-.pr-conn span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@keyframes ov-skel-in {
+  to { opacity: 1; }
 }
 
 .pr-lu {
@@ -1195,9 +1499,16 @@ export default defineComponent({
 }
 
 .sp-pitem {
-  display: flex;
+  display: grid;
+  grid-template-columns: 6px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: 0 8px;
+}
+
+.sp-psub {
+  grid-column: 2 / 4;
+  color: var(--m3d-text-muted);
+  font-size: 12px;
 }
 
 .sp-dot {
@@ -1331,6 +1642,38 @@ export default defineComponent({
     grid-column: 1 / -1;
   }
 
+  /* Phone order (E04 SPEC 3.1): Printers, Security check-up, Printing activity,
+     Recent sign-ins, Recent activity. The side column dissolves so its two
+     cards can sit either side of the spool. */
+  .ov-side {
+    display: contents;
+  }
+
+  .ov-printers {
+    order: 1;
+  }
+
+  .ov-checkup {
+    order: 2;
+  }
+
+  .ov-spool {
+    order: 3;
+  }
+
+  .ov-signins {
+    order: 4;
+  }
+
+  .ov-activity {
+    order: 5;
+  }
+
+  .ov-checkup,
+  .ov-signins {
+    grid-column: 1 / -1;
+  }
+
   .sp-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1352,7 +1695,6 @@ export default defineComponent({
     grid-row: span 2;
   }
 
-  .pr-conn,
   .pr-lu {
     grid-column: 2 / 4;
     text-align: left;

@@ -89,7 +89,7 @@ async function attachThemeShots (page: Page, info: TestInfo, label: string, path
 }
 
 test.describe('printer grid (I-864 / KAN-9179)', () => {
-  test('renders 4:5 printer cards, hanging progress, finish clock, heat stripes and signed-out ghost card', async ({ page }) => {
+  test('renders 4:5 printer cards with no hanging progress or heat stripes, and the signed-out ghost card', async ({ page }) => {
     await usePrinter(page)
     await openPrinters(page)
 
@@ -99,7 +99,8 @@ test.describe('printer grid (I-864 / KAN-9179)', () => {
     const card = page.locator('[data-tid^="group-"] [data-tid^="printer-tile-"]').first()
     await expect(card).toBeVisible()
     await expect(card.getByTestId('card-state-pill')).toHaveText('Printing')
-    await expect(card.getByTestId('hanging-progress')).toBeVisible()
+    await expect(card.getByTestId('hanging-progress')).toHaveCount(0)
+    await expect(card.getByTestId('heat-stripes')).toHaveCount(0)
 
     // Signed out: ghost card explains remote printers appear after sign-in.
     const ghost = page.getByTestId('printer-ghost-card')
@@ -144,7 +145,8 @@ test.describe('printer grid (I-864 / KAN-9179)', () => {
 
       // Offline card inside a bench dims its still to 35% and shows last seen.
       const pine = workshop.getByTestId('printer-tile-cloud:p-pine')
-      await expect(pine.getByTestId('card-state-pill')).toContainText('Offline · last seen 2 h ago')
+      await expect(pine.getByTestId('card-state-pill')).toHaveText('Offline')
+      await expect(pine.getByTestId('card-detail')).toHaveText('Last seen 2 h ago')
       await expect(pine.locator('.printer-still--offline')).toHaveCSS('opacity', '0.35')
 
       // No signed-out ghost card when signed in.
@@ -178,6 +180,27 @@ test.describe('printer grid (I-864 / KAN-9179)', () => {
       await openPrinters(page, '/?view=grid')
       await expect(page.getByTestId('view-grid')).toHaveAttribute('aria-pressed', 'true')
       await expect(page.locator('.printers__grid--card').first()).toBeVisible()
+    })
+
+    test('KAN-10452 shows Offline once and puts last seen and the last file in the card detail', async ({ page }) => {
+      await withAccountPrinters(page, [cloudPrinter('p-pine', 'Pine', false, 2 * 3600)])
+      await openPrinters(page)
+
+      const pine = page.getByTestId('offline').getByTestId('printer-tile-cloud:p-pine')
+      await expect(pine.getByTestId('card-detail')).toHaveText('Last seen 2 h ago')
+
+      // The status cache keeps the printer's last reported filename after it goes offline.
+      await page.evaluate(async () => {
+        const { cloudState } = await import(/* @vite-ignore */ '/src/services/muon-cloud/state.ts' as string)
+        cloudState.status = {
+          ...cloudState.status,
+          'p-pine': { reachable: false, error: 'offline', filename: 'prints/2026/Cable_clips.gcode', updatedAt: Date.now() }
+        }
+      })
+
+      await expect(pine.getByTestId('card-state-pill')).toHaveText('Offline')
+      await expect(pine.getByTestId('card-detail')).toHaveText('Last seen 2 h ago · Cable_clips')
+      await expect(pine.getByText('Offline', { exact: true })).toHaveCount(1)
     })
 
     test('captures desktop and phone screenshots in dark and light themes', async ({ page }, info) => {
