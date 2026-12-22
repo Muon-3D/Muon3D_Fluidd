@@ -18,10 +18,29 @@ export function commandControlAvailableFor (store: { state: { config?: { apiUrl?
   }, store.state.config?.apiUrl)
 }
 
-function controlAvailable (flags: { socketConnected: boolean; apiConnected: boolean; authenticated: boolean }, apiUrl?: string): boolean {
+/** Same check as `estopControlAvailable`, for code outside a component. */
+export function estopAvailableFor (store: { state: { config?: { apiUrl?: string } }; getters: Record<string, any> }): boolean {
+  return stopAvailable({
+    socketConnected: !!store.getters['socket/getConnectionState'],
+    apiConnected: !!store.getters['socket/getApiConnected'],
+    authenticated: !!store.getters['auth/getAuthenticated']
+  }, store.state.config?.apiUrl)
+}
+
+type ControlFlags = { socketConnected: boolean; apiConnected: boolean; authenticated: boolean }
+
+/**
+ * Emergency stop is open to anyone with access to the printer (Owner, Viewer, Operator, Support, Open-printer guest),
+ * on every route (KAN-12440). Only the connection itself is checked here, never the role or the route.
+ */
+function stopAvailable (flags: ControlFlags, apiUrl?: string): boolean {
   if (!flags.socketConnected || !flags.apiConnected || !flags.authenticated) return false
+  return isManagedApiUrl(apiUrl) === printerTransportBinding.remote
+}
+
+function controlAvailable (flags: ControlFlags, apiUrl?: string): boolean {
+  if (!stopAvailable(flags, apiUrl)) return false
   const remote = isManagedApiUrl(apiUrl)
-  if (remote !== printerTransportBinding.remote) return false
   if (!remote) return true // Existing LAN authentication; Moonraker remains the authority.
   const held = cloudState.printers.find(p => p.id === cloudState.activePrinterId)
   if (held) return held.role === 'operator'
@@ -42,6 +61,15 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
       this.$route?.params?.printer ?? null,
       cloudState.account?.id ?? null
     ])
+  }
+
+  /** Connected and signed in to the printer on a matching route: the role does not matter for Emergency stop. */
+  get estopControlAvailable (): boolean {
+    return stopAvailable({
+      socketConnected: !!this.socketConnected,
+      apiConnected: !!this.apiConnected,
+      authenticated: !!this.authenticated
+    }, this.$store.state.config?.apiUrl)
   }
 
   get commandControlAvailable (): boolean {

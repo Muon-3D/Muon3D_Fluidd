@@ -197,6 +197,7 @@
     <printer-route-problem
       :problem="routeProblem"
       :ask="askMuonLocal"
+      @sign-in="accountDialog = true"
       @choose="onProblemChoice"
       @cancel="cancelMuonLocal"
     />
@@ -288,6 +289,7 @@
 
 <script lang="ts">
 import { visibleInterval } from '@/util/visible-interval'
+import { watchPresence } from '@/services/muon-cloud/presence-watch'
 import { Component, Mixins, Prop, Watch } from 'vue-property-decorator'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { discoverPrinters, discoveryState, lanAddresses, refreshKnownPrinters } from '@/services/muon-cloud/discovery'
@@ -319,6 +321,7 @@ export default class PrinterSwitcher extends Mixins(PrinterEntriesMixin) {
   /** "Find a printer": by name or address. */
   query = ''
   timer: (() => void) | null = null
+  stopPresence: (() => void) | null = null
 
   get enableKeyboardShortcuts (): boolean {
     return this.$store.state.config.uiSettings.general.enableKeyboardShortcuts
@@ -373,11 +376,14 @@ export default class PrinterSwitcher extends Mixins(PrinterEntriesMixin) {
     startNearby().catch(() => {})
     if (discoveryState.finishedAt) refreshKnownPrinters().catch(() => {})
     this.timer = visibleInterval(() => { refreshKnownPrinters().catch(() => {}) }, HEALTH_EVERY_MS)
+    this.stopPresence = watchPresence()
   }
 
   stopTimer () {
     this.timer?.()
     this.timer = null
+    this.stopPresence?.()
+    this.stopPresence = null
   }
 
   /** A saved printer said who it is, or moved: keep the saved entry up to date. */

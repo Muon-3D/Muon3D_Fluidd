@@ -13,6 +13,7 @@
  * (from a saved IP, say) is corrected to the printer's real one.
  */
 import Vue from 'vue'
+import { gateRefusal, permissionRefused } from '@/services/managed-transport/refusal'
 import { currentOpenGeneration, noteOpenStarted } from './generation'
 import type VueRouter from 'vue-router'
 import type { Route } from 'vue-router'
@@ -72,6 +73,7 @@ export const printerPagesState = Vue.observable({
   aliases: {} as Record<string, string>,
   /** An address whose printer Fluidd could not find, to say so. */
   missing: null as string | null,
+  refused: null as { slug: string, printerId: string | null } | null,
   /** Why the last local open failed or is waiting, in one line, for the connecting screen (KAN-9478). */
   reason: null as string | null
 })
@@ -390,8 +392,13 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
   unwatch = watcher.$watch(() => besideSecureName(id), name => {
     if (!name) return
     stop()
-    if (generation !== currentOpenGeneration() || pageRouter?.currentRoute?.params?.printer !== slug || isActiveSlug(slug)) return
-    openOverSecureName(id, label, () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug).catch(() => {})
+    const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
+    if (!isCurrent() || isActiveSlug(slug)) return
+    openOverSecureName(id, label, isCurrent)
+      .then(opened => opened === 'refused' ? openViaAccount(id, isCurrent) : opened)
+      .catch(error => {
+        if (isCurrent() && permissionRefused(error)) printerPagesState.refused = { slug, printerId: id }
+      })
   })
   const timer = setTimeout(stop, 60_000)
 }
@@ -399,15 +406,24 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
 /**
  * Retry on the connecting screen: the secure name first for a saved printer held at an http address, waiting for the
  * service's list as the deep link does. False when there is no secure name to try; 'stale' when another open or a
- * removal came while it waited: the caller must then do nothing more.
+ * removal came while it waited. A refusal also ends the retry and stays on the connecting screen.
  */
-export async function retryOverSecureName (instance: InstanceConfig | null | undefined): Promise<boolean | 'stale'> {
+export async function retryOverSecureName (instance: InstanceConfig | null | undefined): Promise<boolean | 'stale' | 'refused'> {
   if (!instance?.endpointId || !mayTrySecureName() || !/^http:/i.test(instance.apiUrl)) return false
   const generation = noteOpenStarted()
   const isCurrent = () => generation === currentOpenGeneration()
   await nearbyKnown()
   if (!isCurrent()) return 'stale'
-  return openOverSecureName(instance.endpointId, instance.name, isCurrent)
+  try {
+    const opened = await openOverSecureName(instance.endpointId, instance.name, isCurrent)
+    // The printer refused a request that carried no Muon3D session: the account may still hold it.
+    return opened === 'refused' ? await openViaAccount(instance.endpointId, isCurrent) : opened
+  } catch (error) {
+    if (!isCurrent()) return 'stale'
+    if (!permissionRefused(error)) throw error
+    localSession.refused = { apiUrl: instance.apiUrl, printerId: instance.endpointId }
+    return 'refused'
+  }
 }
 
 let reasonOwner = 0
@@ -417,7 +433,7 @@ let reasonOwner = 0
  * False when it has none, or the name did not answer: `printerPagesState.reason` then says why where the browser can tell.
  * 'stale' when another open or a removal came while it waited: it then touches nothing, and takes back only a line it set.
  */
-async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean): Promise<boolean | 'stale'> {
+async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean): Promise<boolean | 'stale' | 'refused'> {
   const owner = ++reasonOwner
   const current = () => !isCurrent || isCurrent()
   const say = (line: string | null) => {
@@ -434,7 +450,20 @@ async function openOverSecureName (id: string | null | undefined, label: string,
   const permission = c.permissionLine(await localNetworkPermission())
   if (!current()) return 'stale'
   say(permission)
-  const result = await c.connectInPlace({ name, label, endpointId: id, printerId: id, isCurrent })
+  let result: { ok: true } | { ok: false, why: string }
+  try {
+    result = await c.connectInPlace({ name, label, endpointId: id, printerId: id, isCurrent })
+  } catch (error) {
+    // Opening on this network sends no Muon3D session (KAN-12490), so the printer refusing it has not refused this
+    // person, and the account may still hold the printer. Only the caller's account route can say "no access".
+    if (!localRefusal(error)) throw error
+    if (!current()) {
+      if (reasonOwner === owner) printerPagesState.reason = null
+      return 'stale'
+    }
+    say(null)
+    return 'refused'
+  }
   if (result.ok) {
     say(null)
     return true
@@ -446,6 +475,25 @@ async function openOverSecureName (id: string | null | undefined, label: string,
   }
   say(c.openFailureLine({ why: result.why, printerId: id, label, secureName: name }))
   return false
+}
+
+/**
+ * A refusal of a request to the printer on its own network. That request carries no Muon3D session, so it says nothing
+ * about this person's access, and neither do the gate's origin_not_allowed and claim_rejected 403s (KAN-12490).
+ */
+function localRefusal (error: unknown): boolean {
+  return permissionRefused(error) || gateRefusal(error)
+}
+
+/**
+ * After a refusal on the printer's own network, which carries no Muon3D session: opens the printer through the account
+ * when the account holds it online. False when it does not (or another open came meanwhile), so nothing says "no
+ * access". A refusal of this route carried the session: it throws, and the caller shows "no access" (KAN-12490).
+ */
+async function openViaAccount (id: string | null | undefined, isCurrent: () => boolean): Promise<boolean> {
+  if (!id || !openers || !isCurrent() || !cloudState.printers.some(p => p.id === id && p.online)) return false
+  await openers.activateCloudPrinter(id)
+  return true
 }
 
 function hostnameOf (url: string): string | null {
@@ -487,6 +535,7 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
   }
   printerPagesState.missing = null
   if (opening === target.slug) return true
+  printerPagesState.refused = null
   opening = target.slug
   const generation = noteOpenStarted()
   const routeAtStart = pageRouter?.currentRoute?.params?.printer
@@ -507,21 +556,35 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
         if (!isCurrent()) return false
         const opened = await openOverSecureName(target.instance.endpointId, target.instance.name, isCurrent)
         if (opened === 'stale') return false
+        if (opened === 'refused') return await openViaAccount(target.instance.endpointId, isCurrent)
         if (!opened && !besideSecureName(target.instance.endpointId)) retryWhenNearbyLands(target.slug, target.instance.endpointId, target.instance.name, generation)
         return opened
       }
-      return await openers.activateLocalPrinter(target.instance)
+      try {
+        return await openers.activateLocalPrinter(target.instance)
+      } catch (error) {
+        // The printer's own refusal sends no Muon3D session (KAN-12490): the account may still hold it.
+        if (!localRefusal(error)) throw error
+        return await openViaAccount(target.instance.endpointId, isCurrent)
+      }
     }
     // An account printer beside this browser: its secure name first, Muon3D's relay only if that fails. Never when
     // the person chose the relay or Bluetooth for it.
     if (mayTrySecureName() && !relayChosen(target.printerId) && !wantsBluetoothFor(target.printerId)) {
       const viaName = await openOverSecureName(target.printerId, reachablePrinters().find(p => p.id === target.printerId)?.name ?? target.slug, isCurrent)
       if (viaName === 'stale') return false
-      if (viaName) return true
+      if (viaName === true) return true
     }
     if (!isCurrent()) return false
     await openers.activateCloudPrinter(target.printerId)
     return true
+  } catch (error) {
+    if (!permissionRefused(error)) throw error
+    if (isCurrent() && target.kind !== 'foreign') {
+      const printerId = target.kind === 'cloud' ? target.printerId : target.instance.endpointId ?? null
+      printerPagesState.refused = { slug, printerId }
+    }
+    return false
   } finally {
     opening = null
   }

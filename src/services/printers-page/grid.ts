@@ -1,4 +1,5 @@
 import { shortDuration } from '@/util/short-duration'
+import { offlineForBrowser } from '@/services/muon-cloud/local-presence'
 import type { PrintersPage, PrinterTile, TileJob, TileTone } from './model'
 
 export type GridFilter = 'all' | 'online' | 'printing' | 'finishing' | 'attention' | 'idle' | 'offline'
@@ -68,9 +69,9 @@ export function isNeedsAttention (tile: Pick<PrinterTile, 'state'>): boolean {
   return tile.state === 'error' || tile.state === 'paused' || tile.state === 'locked'
 }
 
-/** Keep the strip and card in sync when the browser loses its cloud connection. */
+/** Keep the strip and card in sync when the browser loses its cloud connection: the same rule as the card (local-presence.ts, KAN-12454). */
 export function isCardOffline ({ state, entry }: PrinterTile, browserOnline: boolean): boolean {
-  return state === 'offline' || (!browserOnline && !!entry.cloud && entry.active !== 'local' && !entry.lan?.health?.status?.reachable)
+  return state === 'offline' || offlineForBrowser(entry, browserOnline)
 }
 
 /**
