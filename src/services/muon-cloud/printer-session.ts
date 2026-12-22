@@ -266,10 +266,13 @@ export async function printerSessionFor (url: string, fetcher: Fetcher, renew = 
   if (again > Date.now()) return stillGood()
   let pending = minting.get(origin)
   if (!pending) {
+    // A mint begun under one account must not mark the next account refused, nor remove the mint that account began.
+    const asked = currentAccount().id
     pending = mint(origin, endpointId, fetcher).then(token => {
+      if (currentAccount().id !== asked) return token
       if (token) { refused.delete(origin); coolDown.delete(origin) } else refused.set(origin, Date.now() + FAILURE_TTL_MS)
       return token
-    }).finally(() => minting.delete(origin))
+    }).finally(() => { if (minting.get(origin) === pending) minting.delete(origin) })
     minting.set(origin, pending)
   }
   return (await pending) ?? stillGood()

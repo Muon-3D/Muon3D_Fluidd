@@ -18,7 +18,8 @@ import {
   type PrinterSocket
 } from '@/services/managed-transport'
 import axios from 'axios'
-import { forgetPrinterSession, lanFetchNoSession, mayHaveSession, needsBindings, printerSessionFor, socketUrlWithTicket } from '@/services/muon-cloud/printer-session'
+import { currentAccount, onAccountCleared } from '@/services/muon-cloud/account-events'
+import { forgetPrinterSession, isGateErrorCode, lanFetchNoSession, mayHaveSession, needsBindings, printerSessionFor, socketUrlWithTicket } from '@/services/muon-cloud/printer-session'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
@@ -44,8 +45,20 @@ function tokenNotOffered (status: number | undefined): boolean {
 
 const FAST_RECONNECT_WINDOW_MS = 60_000
 
+/**
+ * Sockets opened with a session ticket (KAN-9775). The gate cannot revoke a session, so on an account change (sign-out or
+ * a switch) every one of them is closed and opened again under whoever is signed in now: the leaving account's rights
+ * do not outlive it on a socket that is already open.
+ */
+const ticketSockets = new Set<WebSocketClient>()
+onAccountCleared(() => {
+  for (const client of [...ticketSockets]) client.accountChanged()
+})
+
 export class WebSocketClient {
   private lastFastReconnectAt = -Infinity
+  /** Whether the open (or opening) socket was opened with a session ticket. */
+  private ticketed = false
   url = ''
   connection: PrinterSocket | null = null
   reconnectEnabled = false
@@ -218,6 +231,7 @@ export class WebSocketClient {
     const attempt = ++this.attempt
     this.purgeRequests()
     const target = this.url
+    const account = currentAccount().id
     this.cache = null
     this.closing = false
     this.cancelRetry()
@@ -263,6 +277,14 @@ export class WebSocketClient {
       } catch (error: unknown) {
         if (attempt !== this.attempt) return
         const status = axios.isAxiosError(error) ? error.response?.status : undefined
+        // The printer's gate saying there is no session (a locked printer, a mint that failed just now) is no access
+        // yet, not a refused sign-in: show it, and try again with the usual backoff. Never open as a guest.
+        const gateCode = axios.isAxiosError(error) ? (error.response?.data as { error?: unknown } | undefined)?.error : undefined
+        if (status === 401 && isGateErrorCode(gateCode)) {
+          if (this.store) this.store.dispatch('socket/onSocketClose', { code: 1008, reason: String(gateCode), wasClean: false })
+          this.reconnect()
+          return
+        }
         // Bad. If this is a 401, then don't retry.
         if (status === 401) return
         if (!tokenNotOffered(status)) {
@@ -275,6 +297,12 @@ export class WebSocketClient {
     }
     // Fluidd moved on while the token came: another printer, or closed.
     if (attempt !== this.attempt || target !== this.url) return
+    // The account changed while the ticket was being had: it is the leaving account's. Start again under the new one.
+    const hasTicket = ticketed !== this.url
+    if (hasTicket && currentAccount().id !== account) {
+      this.connect()
+      return
+    }
 
     // Good. Move on with setting up the socket.
     if (this.store) this.store.dispatch('socket/onSocketConnecting', true)
@@ -287,7 +315,31 @@ export class WebSocketClient {
       return
     }
     this.plain = plain
+    this.ticketed = hasTicket
+    if (hasTicket) ticketSockets.add(this)
+    else ticketSockets.delete(this)
     this.bindConnection(socket)
+  }
+
+  /**
+   * The signed-in account changed (sign-out, or another account). A socket opened by a session ticket holds the leaving
+   * account's rights and the gate cannot revoke them: close it and open again under the account that is signed in now.
+   */
+  accountChanged () {
+    if (!this.ticketed || !this.connection || this.closing || this.transportReconnect) return
+    const old = this.connection
+    this.ticketed = false
+    ticketSockets.delete(this)
+    this.openedConnections.delete(old as object)
+    this.connection = null
+    clearTimeout(this.pingTimeout)
+    clearTimeout(this.deadTimeout)
+    try { old.close() } catch { /* already gone */ }
+    if (this.store) this.store.dispatch('socket/onSocketClose', { code: 1008, reason: 'account_changed', wasClean: false })
+    this.reconnectCount = 0
+    if (!this.reconnectEnabled) return
+    // After the sign-in change has finished (the stored token swaps in the same call), never inside it.
+    queueMicrotask(() => { this.connect() })
   }
 
   /**

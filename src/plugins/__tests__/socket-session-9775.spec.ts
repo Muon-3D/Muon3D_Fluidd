@@ -12,7 +12,16 @@ import { resetPrinterSessions, setEndpointResolver, SESSION_HEADER } from '@/ser
 import { announceAccount } from '@/services/muon-cloud/account-events'
 
 const order: string[] = []
-vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { accessOneshotTokenGet: vi.fn(async () => { order.push('token'); return { data: { result: 't' } } }) } }))
+const gateRefuses = vi.hoisted(() => ({ on: false }))
+vi.mock('@/api/httpClientActions', () => ({
+  httpClientActions: {
+    accessOneshotTokenGet: vi.fn(async () => {
+      order.push('token')
+      if (gateRefuses.on) throw Object.assign(new Error('gate'), { isAxiosError: true, response: { status: 401, data: { error: 'session_required' } } })
+      return { data: { result: 't' } }
+    })
+  }
+}))
 let signedIn = true
 const claim = vi.fn()
 vi.mock('@/services/muon-cloud/api', async importOriginal => ({
@@ -29,7 +38,8 @@ class FakeSocket {
   constructor (public url: string) { sockets.push(this) }
   addEventListener (name: string, fn: Listener) { this.listeners.set(name, fn) }
   send () {}
-  close () {}
+  closed = false
+  close () { this.closed = true }
   emit (name: string, event: unknown) { this.listeners.get(name)?.(event) }
 }
 
@@ -41,21 +51,23 @@ const json = (status: number, body: unknown) => new Response(JSON.stringify(body
 let open = false
 let n = 0
 const calls: Array<{ path: string, method: string, session: string | null }> = []
-function stubGate (role: string) {
+function stubGate (role: string, opts: { locked?: boolean, gate?: boolean } = {}) {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const path = new URL(url).pathname
     const method = init.method ?? 'GET'
     if (path.endsWith('/ws-ticket')) order.push('ticket')
     calls.push({ path, method, session: new Headers(init.headers).get(SESSION_HEADER) })
+    if (opts.gate === false) return json(404, {})
     if (path === '/muon/session' && method === 'GET') return json(200, { gate: 1, open })
     if (path === '/muon/session') return json(200, { session: `sess-${++n}`, role, expires_at: Math.floor(Date.now() / 1000) + 900, link_id: 'ab' })
-    if (path === '/muon/session/ws-ticket') return json(200, { ticket: `tk-${calls.length}`, expires_in: 30 })
+    if (path === '/muon/session/ws-ticket' && opts.locked && !new Headers(init.headers).get(SESSION_HEADER)) { gateRefuses.on = true; return json(401, { error: 'session_required' }) }
+    if (path === '/muon/session/ws-ticket') { gateRefuses.on = false; return json(200, { ticket: `tk-${calls.length}`, expires_in: 30 }) }
     return json(404, {})
   }))
 }
 
 beforeEach(() => {
-  sockets.length = 0; calls.length = 0; order.length = 0; n = 0; open = false; signedIn = true
+  sockets.length = 0; calls.length = 0; order.length = 0; gateRefuses.on = false; n = 0; open = false; signedIn = true
   announceAccount({ signedIn: true, id: 'acct-1', name: null })
   setEndpointResolver(o => (o === ORIGIN ? 'e1' : null))
   resetPrinterSessions()
@@ -137,4 +149,61 @@ it('the ws-ticket is asked for before the one-shot token, so the token cannot la
   await client.connect()
   expect(order).toEqual(['ticket', 'token'])
   expect(sockets[0].url).toMatch(/muon_ticket=tk-\d+&token=t$/)
+})
+
+const tick = () => vi.advanceTimersByTimeAsync(50)
+
+it('a socket opened by a session ticket is closed on an account change, and the reconnect uses the new account\'s session', async () => {
+  stubGate('operator')
+  const client = new WebSocketClient({ url: WS, reconnectEnabled: true, store: store() } as never)
+  await client.connect()
+  expect(sockets).toHaveLength(1)
+  announceAccount({ signedIn: true, id: 'acct-2', name: null })
+  await tick()
+  expect(sockets[0].closed).toBe(true)
+  expect(sockets).toHaveLength(2)
+  const tickets = calls.filter(c => c.path.endsWith('/ws-ticket'))
+  expect(tickets.map(t => t.session)).toEqual(['sess-1', 'sess-2'])
+  expect(claim).toHaveBeenCalledTimes(2)
+})
+
+it('on a sign-out the ticket socket is closed and the reconnect asks for nothing from the old account', async () => {
+  stubGate('operator')
+  const client = new WebSocketClient({ url: WS, reconnectEnabled: true, store: store() } as never)
+  await client.connect()
+  signedIn = false
+  announceAccount({ signedIn: false, id: null, name: null })
+  await tick()
+  expect(sockets[0].closed).toBe(true)
+  expect(claim).toHaveBeenCalledTimes(1)
+  expect(calls.filter(c => c.path.endsWith('/ws-ticket')).at(-1)?.session).toBeNull()
+})
+
+it('a socket that never used a session is left alone on an account change', async () => {
+  stubGate('operator', { gate: false })
+  const client = new WebSocketClient({ url: WS, reconnectEnabled: true, store: store() } as never)
+  await client.connect()
+  announceAccount({ signedIn: true, id: 'acct-2', name: null })
+  await tick()
+  expect(sockets).toHaveLength(1)
+  expect(sockets[0].closed).toBe(false)
+})
+
+it('a locked printer is not given up on after a failed mint: it retries, and connects once a session can be minted', async () => {
+  setEndpointResolver(o => (o === 'https://abcdefghijklmnopqrst.muonlan.net' ? 'e1' : null))
+  stubGate('operator', { locked: true })
+  claim.mockRejectedValueOnce(new Error('cloud blip'))
+  const s = store()
+  const client = new WebSocketClient({ url: 'wss://abcdefghijklmnopqrst.muonlan.net/websocket', reconnectEnabled: true, store: s } as never)
+  await client.connect()
+  expect(sockets).toHaveLength(0)
+  expect(client.retryPending).toBe(true)
+  expect(s.dispatch).toHaveBeenCalledWith('socket/onSocketClose', expect.objectContaining({ reason: 'session_required' }))
+  await vi.advanceTimersByTimeAsync(120_000)
+  // (The fake socket never answers, so later silence reconnects add more; the first is what matters.)
+  expect(sockets.length).toBeGreaterThanOrEqual(1)
+  expect(sockets[0].url).toMatch(/muon_ticket=/)
+  // Never opened as a guest.
+  expect(calls.filter(c => c.path.endsWith('/ws-ticket') && c.session === null).length).toBeGreaterThan(0)
+  expect(sockets.every(x => x.url.includes('muon_ticket'))).toBe(true)
 })

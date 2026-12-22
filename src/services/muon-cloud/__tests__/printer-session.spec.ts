@@ -496,4 +496,31 @@ describe('the gate.rs contract (muon-link 8c995fef)', () => {
     await pending
     expect(seen.filter(s => s.url.endsWith('/b')).map(s => s.session)).toEqual([null])
   })
+
+  it("a mint begun under the old account does not mark the new account refused, or delete the new account's pending mint", async () => {
+    bind('e1')
+    announceAccount({ signedIn: true, id: 'a1', name: null })
+    let failOld!: (e: Error) => void
+    let finishNew!: (v: { claim: string }) => void
+    claim.mockReturnValueOnce(new Promise((_resolve, reject) => { failOld = reject }))
+    claim.mockReturnValueOnce(new Promise(resolve => { finishNew = resolve }))
+    const { seen, fetcher } = gate({ role: 'operator' })
+    const old = fetchWithSession(`${P}/a`, {}, fetcher, { wait: false })
+    await vi.waitFor(() => expect(claim).toHaveBeenCalledTimes(1))
+    announceAccount({ signedIn: true, id: 'a2', name: null })
+    const fresh = fetchWithSession(`${P}/b`, {}, fetcher, { wait: false })
+    await vi.waitFor(() => expect(claim).toHaveBeenCalledTimes(2))
+    failOld(new Error('late'))
+    await old
+    await new Promise(resolve => setTimeout(resolve, 10))
+    // The new account's mint is still the one in flight: a request now joins it (the old account's failure left no
+    // refusal behind and did not delete it), so it gets the session the new account's claim earns.
+    const joined = fetchWithSession(`${P}/c`, {}, fetcher)
+    await new Promise(resolve => setTimeout(resolve, 10))
+    finishNew({ claim: 'abcd' })
+    await fresh
+    await joined
+    expect(claim).toHaveBeenCalledTimes(2)
+    expect(seen.find(s => s.url.endsWith('/c'))?.session).toBe('sess-1')
+  })
 })
