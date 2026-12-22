@@ -19,6 +19,7 @@ import store from '@/store'
 import { deviceOffline } from '@/services/connection/network'
 import { stopState } from '@/services/control/emergency-stop'
 import { isManagedApiUrl, isWebTransportApiUrl } from './origin'
+import { actionsInFlight } from '@/services/http-actions'
 import { lanUntried, wtTargetById, type WtTarget } from './wt-route'
 import { dialForOpen, openOverWebTransport } from './wt-open'
 import { localSession } from './local-session'
@@ -266,6 +267,14 @@ function onWebTransport (id: string): boolean {
     localSession.instance?.endpointId?.toLowerCase() === id.toLowerCase()
 }
 
+/** Whether the session Control has open is this printer's, by whichever way. */
+function openIs (id: string): boolean {
+  const want = id.toLowerCase()
+  const apiUrl: string = store.state.config.apiUrl ?? ''
+  if (!apiUrl) return false
+  return (isManagedApiUrl(apiUrl) ? cloudState.activePrinterId : localSession.instance?.endpointId)?.toLowerCase() === want
+}
+
 /** Whether Control's session is this printer's by another way than its secure name: Muon3D, or its plain address. */
 function onFallback (id: string): boolean {
   const apiUrl: string = store.state.config.apiUrl ?? ''
@@ -279,7 +288,7 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 function busy (): boolean {
   const requests: Array<{ method: string }> = (Vue.$socket as { requests?: Array<{ method: string }> } | undefined)?.requests ?? []
   return stopState.phase === 'sending' || stopState.trying || (store.state.files?.uploads?.length ?? 0) > 0 ||
-    !!store.state.wait?.waits?.includes('printStart') || requests.some(r => /^printer\.(print\.|gcode\.script)/.test(r.method))
+    !!store.state.wait?.waits?.includes('printStart') || actionsInFlight() > 0 || requests.some(r => /^printer\.(print\.|gcode\.script)/.test(r.method))
 }
 
 /**
@@ -403,11 +412,12 @@ async function overWebTransport (o: ConnectInPlaceOptions, id: string, target: W
   // Another open or a removal came while it was dialled, or this printer's session is in the middle of an upload or a
   // print start: neither is broken into.
   const stale = !!o.isCurrent && !o.isCurrent()
-  if (stale || (onFallback(id.toLowerCase()) && busy())) {
+  const mayTakeOver = () => !(openIs(id) && busy())
+  if (stale || !mayTakeOver()) {
     first.close()
     return { ok: false, why: stale ? 'stale' : 'failed' }
   }
-  if (!await openOverWebTransport({ printerId: id, label: o.label, endpointId: o.endpointId }, target, undefined, first, o.temporary)) return null
+  if (!await openOverWebTransport({ printerId: id, label: o.label, endpointId: o.endpointId }, target, undefined, first, o.temporary, mayTakeOver)) return null
   asking.delete(id.toLowerCase())
   return { ok: true }
 }

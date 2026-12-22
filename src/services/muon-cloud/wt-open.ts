@@ -56,7 +56,8 @@ export async function openOverWebTransport (
   target: WtTarget,
   deps: WtDeps = realWtDeps,
   ready?: WebTransportPrinterTransport | null,
-  temporary?: boolean
+  temporary?: boolean,
+  mayTakeOver?: () => boolean
 ): Promise<boolean> {
   let pending = ready ?? await dialForOpen(o.printerId, target, deps)
   if (!pending) return false
@@ -68,7 +69,7 @@ export async function openOverWebTransport (
     if (!session) throw new Error('wt: unreachable')
     return session
   }
-  const ok = await activateWebTransportPrinter({ ...o, temporary }, connect)
+  const ok = await activateWebTransportPrinter({ ...o, temporary, ...(mayTakeOver ? { mayTakeOver } : {}) }, connect)
   if (ok) {
     clearRelayChoice(o.printerId)
     leaveBluetoothRoute(o.printerId)
