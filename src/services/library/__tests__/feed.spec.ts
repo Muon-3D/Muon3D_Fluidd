@@ -73,6 +73,20 @@ describe('the Library feed', () => {
     expect(Object.keys(state.items).sort()).toEqual(['x', 'y'])
   })
 
+  it('reads a long reset from a service that does not know `after` yet', async () => {
+    // The live service (30f8328) pages by `since` alone and repeats page 1 for the same `since`.
+    const asked: number[] = []
+    const all = [item('a', 1), item('b', 2), item('c', 3), item('d', 4), item('e', 5)]
+    const state = await syncFeed({ items: { gone: item('gone', 1) }, rev: 0 }, async since => {
+      asked.push(since)
+      const rest = all.filter(i => i.rev > since)
+      return page(rest.slice(0, 2), rest.slice(0, 2).at(-1)!.rev, { reset: since === 0, more: rest.length > 2 })
+    })
+    expect(asked).toEqual([0, 0, 2, 4])
+    expect(Object.keys(state.items).sort()).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(state.rev).toBe(5)
+  })
+
   it('stops after MAX_PAGES however often the service says more', async () => {
     let calls = 0
     await syncFeed(start, async (since) => { calls++; return page([], since + 1, { more: true }) })

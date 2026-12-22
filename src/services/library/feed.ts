@@ -31,10 +31,23 @@ export async function syncFeed (state: FeedState, page: (since: number, after: n
   let next = state
   let since = state.rev
   let after = 0
+  let legacy = false
   for (let i = 0; i < MAX_PAGES; i++) {
     const answer = await page(since, after)
     next = applyFeedPage(next, { ...answer, reset: answer.reset && after === 0 })
     if (!answer.more) return next
+    // A service from before `after` ignores it and sends the first page of the reset again. Go on as it expects: from that page's rev.
+    if (!legacy && answer.reset && after > 0 && answer.rev <= after) {
+      legacy = true
+      since = after
+      after = 0
+      continue
+    }
+    if (legacy) {
+      if (answer.rev <= since) throw new Error('The Library list did not advance.')
+      since = answer.rev
+      continue
+    }
     const previous = answer.reset ? after : since
     if (answer.rev <= previous) throw new Error('The Library list did not advance.')
     if (answer.reset) after = answer.rev

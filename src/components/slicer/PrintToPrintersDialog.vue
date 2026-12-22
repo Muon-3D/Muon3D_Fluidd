@@ -299,13 +299,79 @@
               :disabled="row.retrying || stage !== 'results'"
               :aria-label="`${$t('app.slicer.many.retry')} ${row.name}`"
               data-tid="result-retry"
-              @click="retryRow(row)"
+              @click="askRetry(row)"
             >
               {{ $t('app.slicer.many.retry') }}
             </button>
           </div>
         </div>
       </div>
+
+      <!-- Retry of a print: the printer is read again and the plate looked at again, since anything may have happened there. -->
+      <section
+        v-for="row in rowsToRecheck"
+        :key="`recheck-${row.key}`"
+        class="pm__recheck"
+        :aria-label="`Check ${row.name} again`"
+        :data-tid="`result-recheck-${row.key}`"
+      >
+        <h3>Check {{ row.name }} again before printing</h3>
+        <p
+          v-if="reviewErrors[row.key]"
+          role="alert"
+        >
+          {{ reviewErrors[row.key] }}
+        </p>
+        <p
+          v-else-if="!reviews[row.key]"
+          role="status"
+        >
+          Reading printer setup…
+        </p>
+        <template v-else>
+          <ul>
+            <li
+              v-for="check in reviews[row.key].checks"
+              :key="check.id"
+            >
+              <strong>{{ check.label }}</strong>
+              <span>{{ check.evidence }}</span>
+              <span v-if="check.fix">{{ check.fix }}</span>
+              <label v-if="check.state === 'confirm' && check.id !== 'plate'">
+                <input
+                  type="checkbox"
+                  :checked="confirmed(row.key, check)"
+                  @change="confirmCheck(row.key, check, $event)"
+                >
+                Confirm {{ check.label.toLowerCase() }}
+              </label>
+            </li>
+          </ul>
+          <plate-check
+            :value="retryPlate[row.key]"
+            :label="$t('app.slicer.many.plate_clear').toString()"
+            data-tid="result-recheck-plate"
+            @input="setRetryPlate(row.key, $event)"
+          />
+        </template>
+        <button
+          type="button"
+          class="btn btn--sm"
+          :disabled="!retryApproval(row.key)"
+          data-tid="result-recheck-print"
+          @click="retryRow(row)"
+        >
+          {{ $tc('app.slicer.many.btn_print', 1, { n: 1 }) }}
+        </button>
+        <button
+          type="button"
+          class="btn btn--sm"
+          data-tid="result-recheck-again"
+          @click="askRetry(row)"
+        >
+          Check again
+        </button>
+      </section>
 
       <p
         v-if="notice"
@@ -492,6 +558,8 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   reviewErrors: Record<string, string> = {}
   confirmations: Record<string, PrePrintApproval['confirmations']> = {}
   approvals: Record<string, PrePrintApproval> = {}
+  /** Prints being checked again before a retry, by printer: whether the plate was confirmed clear since. */
+  retryPlate: Record<string, boolean> = {}
   reviewAbort: AbortController | null = null
   checkingPrinters = false
   rows: SendRow[] = []
@@ -599,10 +667,10 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     }
   }
 
-  approvalFor (key: string): PrePrintApproval | null {
+  approvalFor (key: string, plateClear = this.plateClear): PrePrintApproval | null {
     const review = this.reviews[key]
     const plate = review?.checks.find(check => check.id === 'plate')
-    if (!this.current || !review || !this.plateClear || !plate) return null
+    if (!this.current || !review || !plateClear || !plate) return null
     const confirmations = { ...this.confirmations[key], plate: plate.evidence }
     if (firstUnchecked(review.checks, confirmations)) return null
     return { target: key, checksum: this.current.checksum, route: review.route, confirmations, spoolId: review.spoolId }
@@ -768,6 +836,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
       this.plateClear = false
       this.reviews = {}
       this.approvals = {}
+      this.retryPlate = {}
       this.rows = []
       this.hiddenWhileFinishing = false
       this.answered = false
@@ -938,8 +1007,59 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     await work
   }
 
+  get rowsToRecheck (): SendRow[] {
+    return this.rows.filter(row => row.key in this.retryPlate && this.canRetry(row))
+  }
+
+  without<T> (all: Record<string, T>, key: string): Record<string, T> {
+    return Object.fromEntries(Object.entries(all).filter(([k]) => k !== key))
+  }
+
+  setRetryPlate (key: string, clear: boolean) {
+    this.retryPlate = { ...this.retryPlate, [key]: clear }
+  }
+
+  retryApproval (key: string): PrePrintApproval | null {
+    return this.approvalFor(key, this.retryPlate[key] === true)
+  }
+
+  /**
+   * Retry. A print is never sent again on the old answers: another job may have run since and left its part on the
+   * plate. So the printer is read again and the plate confirmed again first. Queue and upload start nothing.
+   */
+  async askRetry (row: SendRow) {
+    if (this.stage !== 'results' || !this.current || !this.sendDeps || row.retrying || !this.canRetry(row)) return
+    if (this.intent !== 'print') return this.retryRow(row)
+    const { key } = row
+    const session = this.sessionId
+    this.reviews = this.without(this.reviews, key)
+    this.reviewErrors = this.without(this.reviewErrors, key)
+    this.confirmations = this.without(this.confirmations, key)
+    this.approvals = this.without(this.approvals, key)
+    this.setRetryPlate(key, false)
+    const controller = new AbortController()
+    this.retryControllers.push(controller)
+    try {
+      const review = await reviewPrePrint(this.freshEntryFor(row), this.currentJob(), this.sendDeps, controller.signal)
+      if (session === this.sessionId && !controller.signal.aborted) {
+        this.setRetryPlate(key, false)
+        this.reviews = { ...this.reviews, [key]: review }
+      }
+    } catch {
+      if (session === this.sessionId && !controller.signal.aborted) {
+        this.reviewErrors = { ...this.reviewErrors, [key]: 'Could not read this printer. Reconnect and check again.' }
+      }
+    } finally {
+      this.retryControllers = this.retryControllers.filter(c => c !== controller)
+    }
+  }
+
   async retryRow (row: SendRow) {
     if (this.stage !== 'results' || !this.current || !this.sendDeps || row.retrying || !this.canRetry(row)) return
+    const approval = this.intent === 'print' ? this.retryApproval(row.key) : null
+    if (this.intent === 'print' && !approval) return
+    if (approval) this.approvals = { ...this.approvals, [row.key]: approval }
+    this.retryPlate = this.without(this.retryPlate, row.key)
     const session = this.sessionId
     const prevRoute = row.result?.route
     const freshEntry = this.freshEntryFor(row)

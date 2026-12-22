@@ -312,6 +312,12 @@ describe('PrintToPrintersDialog', () => {
 
     walnutShouldFail = false
     await wrapper.find('[data-tid="result-retry"]').trigger('click')
+    const print = () => wrapper.find('[data-tid="result-recheck-print"]')
+    await vi.waitFor(() => expect(wrapper.find('[data-tid="result-recheck-plate"]').exists()).toBe(true))
+    expect(print().attributes('disabled')).toBe('disabled')
+    vm.setRetryPlate(t2.key, true)
+    await wrapper.vm.$nextTick()
+    await print().trigger('click')
     await vi.waitFor(() => expect(vm.rows[1].result?.outcome).toBe('started'))
 
     wrapper.destroy()
@@ -357,6 +363,43 @@ describe('PrintToPrintersDialog', () => {
     expect((wrapper.emitted('progress') ?? []).length).toBe(progressCountBefore)
     expect(wrapper.emitted('done')).toBeUndefined()
 
+    wrapper.destroy()
+  })
+
+  it('never sends a print again on the old plate confirmation: another job may have left a part there', async () => {
+    const tile = makeTile('1', 'Boxwood')
+    let uploads = 0
+    const route = makeRoute({
+      onUpload: () => {
+        uploads++
+        return uploads === 1
+          ? { status: 507, json: { error: { message: 'Disk full' } } }
+          : { status: 201, json: { item: { path: 'benchy.gcode', root: 'gcodes', size: GCODE_BYTES.byteLength }, print_started: false, print_queued: false } }
+      }
+    })
+    const wrapper = mountDialog({ sendDeps: { resolveRoute: () => route }, pageState: Vue.observable({ page: makePage([tile]) }) })
+    const vm = wrapper.vm as any
+    vm.toggleKey(tile.key)
+    await Vue.nextTick()
+    await vm.checkSelectedPrinters()
+    vm.plateClear = true
+    await vm.startSend()
+    expect(vm.rows[0].result?.outcome).toBe('failed')
+
+    await vm.retryRow(vm.rows[0])
+    await vm.askRetry(vm.rows[0])
+    await vm.retryRow(vm.rows[0])
+    expect(uploads).toBe(1)
+
+    vm.setRetryPlate(tile.key, true)
+    // Checking again asks for the plate again.
+    await vm.askRetry(vm.rows[0])
+    await vm.retryRow(vm.rows[0])
+    expect(uploads).toBe(1)
+    vm.setRetryPlate(tile.key, true)
+    await vm.retryRow(vm.rows[0])
+    expect(uploads).toBe(2)
+    expect(vm.rows[0].result?.outcome).toBe('started')
     wrapper.destroy()
   })
 
@@ -415,13 +458,12 @@ describe('PrintToPrintersDialog', () => {
     pageState.page = makePage([revokedTile])
     await wrapper.vm.$nextTick()
 
+    await vm.askRetry(vm.rows[0])
+    // printAccess rejects a viewer before the printer is read or sent anything.
+    expect(vm.reviewErrors[initialTile.key]).toMatch(/Could not read this printer/)
+    vm.setRetryPlate(initialTile.key, true)
     await vm.retryRow(vm.rows[0])
-    // printAccess rejects viewer BEFORE resolveRoute is called a second time!
     expect(seenEntries).toHaveLength(1)
-    expect(vm.rows[0].result).toMatchObject({
-      outcome: 'failed',
-      error: { kind: 'forbidden' }
-    })
 
     // Also verify when entry is updated with a new LAN address (still operator), retry sends the fresh entry.
     const refreshedTile = makeTile('1', 'Walnut', {
@@ -437,6 +479,8 @@ describe('PrintToPrintersDialog', () => {
     pageState.page = makePage([refreshedTile])
     await wrapper.vm.$nextTick()
 
+    await vm.askRetry(vm.rows[0])
+    vm.setRetryPlate(initialTile.key, true)
     await vm.retryRow(vm.rows[0])
     expect(seenEntries).toHaveLength(2)
     expect(seenEntries[1].lan?.apiUrl).toBe('http://192.168.1.99')
@@ -478,6 +522,9 @@ describe('PrintToPrintersDialog', () => {
     expect(vm.stage).toBe('results')
 
     failInitial = false
+    await Promise.all([vm.askRetry(vm.rows[0]), vm.askRetry(vm.rows[1])])
+    vm.setRetryPlate(b1.key, true)
+    vm.setRetryPlate(b2.key, true)
     await Promise.all([vm.retryRow(vm.rows[0]), vm.retryRow(vm.rows[1])])
     expect(blePeak).toBe(1)
     expect(vm.rows[0].result?.outcome).toBe('started')
