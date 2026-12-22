@@ -5,17 +5,23 @@ Vue.use(VueRouter)
 const NotFound = () => import('./views/NotFound.vue')
 
 // A failed chunk load (offline, stale deploy) must not hang navigation: treat it as "no session" so the guard sends the person to sign-in.
-async function pendingSession () {
+async function fromSession<T> (read: (session: typeof import('./services/session')) => T) {
   try {
-    return (await import('./services/session')).getPendingSession()
+    return await read(await import('./services/session'))
   } catch {
     return undefined
   }
 }
 
+const pendingSession = (s: typeof import('./services/session')) => s.getPendingSession()
+
 const routes: RouteConfig[] = [
-  // After POST /logout the console sends the browser to `/` (its safe default); land on sign-in, not NotFound.
-  { path: '/', redirect: '/signin' },
+  // The bare address, and where the console sends the browser after POST /logout (KAN-12597). The decision loads on demand,
+  // to stay out of the initial bundle; a chunk that does not load means sign-in.
+  {
+    path: '/',
+    beforeEnter: async (to, _from, next) => next(await fromSession(s => s.home(to)) ?? '/signin')
+  },
   { path: '/signin', name: 'SignIn', component: () => import('./views/SignIn.vue') },
   // KAN-9877: where `/authorize` returns the account pages' own OAuth sign-in (client `accounts`). Never under /oauth/: nginx sends that to the console.
   {
@@ -44,7 +50,7 @@ const routes: RouteConfig[] = [
     component: () => import('./views/SignUpVerify.vue'),
     // The session lives in page memory only. A reload loses it, so the person signs in again (SPEC 4.2).
     // The guard loads the session module on demand so it stays out of the initial bundle.
-    beforeEnter: async (to, _from, next) => (await pendingSession())
+    beforeEnter: async (to, _from, next) => (await fromSession(pendingSession))
       ? next()
       : next({ path: '/signin', query: { ...to.query, verify: '1' } })
   },
@@ -52,7 +58,7 @@ const routes: RouteConfig[] = [
     path: '/welcome',
     name: 'Welcome',
     component: () => import('./views/Welcome.vue'),
-    beforeEnter: async (to, _from, next) => (await pendingSession()) ? next() : next({ path: '/signin', query: to.query })
+    beforeEnter: async (to, _from, next) => (await fromSession(pendingSession)) ? next() : next({ path: '/signin', query: to.query })
   },
   { path: '/link', name: 'Link', component: () => import('./views/Link.vue') },
   { path: '/link/cancelled', name: 'LinkCancelled', component: () => import('./views/LinkCancelled.vue') },
