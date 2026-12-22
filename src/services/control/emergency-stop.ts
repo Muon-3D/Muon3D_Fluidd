@@ -19,6 +19,8 @@ import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transpor
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { shownPrinterName } from '@/util/printer-name'
 
+/** After another way confirmed, how long the socket has to answer before it is let go of. */
+export const SOCKET_GRACE_MS = 1000
 /** With no answer by now the person is told, loudly, that the stop did not reach the printer. */
 export const FAIL_AFTER_MS = 2000
 /** What is still under way then gets until now. After this nothing of the press is ever sent. */
@@ -169,6 +171,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
     let carrier: unknown = null
     let carriedAt = 0
     let carrierDone = false
+    /** The socket is what said it stopped. */
+    let socketStopped = false
     /** The addresses where another printer answered, and who took the stop there. */
     const elsewhere = new Set<string>()
     let other: string | null = null
@@ -183,8 +187,15 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       for (const timer of timers) clearTimeout(timer)
       // A stop still queued on a way that went quiet must not land later, after a restart: the reason takes the connection
       // it is queued on down with it, and a socket that has said nothing since it took the stop is let go of.
-      abort.abort(new RequestExpired())
-      if (carrier && !carrierDone && carrier === Vue.$socket?.connection) Vue.$socket.replaceIfSilentSince?.(carriedAt)
+      // Confirmed over the socket, the copy on a connection Control also watches the printer on is only spare: an
+      // ordinary reason leaves that connection up (KAN-9748).
+      abort.abort(socketStopped ? new DOMException('The stop is confirmed.', 'AbortError') : new RequestExpired())
+      const letGo = () => {
+        if (carrier && !carrierDone && carrier === Vue.$socket?.connection) Vue.$socket.replaceIfSilentSince?.(carriedAt)
+      }
+      // Another way confirmed: the socket gets a moment to answer before it is taken for dead.
+      if (done) setTimeout(letGo, SOCKET_GRACE_MS)
+      else letGo()
     }
 
     const press: Press = {
@@ -255,8 +266,9 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       const address = isManagedApiUrl(apiUrl) ? undefined : apiUrl
       Promise.resolve(SocketActions.printerEmergencyStop()).then(answer => {
         if (carrier === connection) carrierDone = true
-        if (answer === undefined) otherWays()
-        else took(address)
+        if (answer === undefined) return otherWays()
+        socketStopped = true
+        took(address)
       }, otherWays)
       if (address) whoIsAt(address)
     }

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import { RequestExpired } from '@/services/managed-transport/types'
 import {
-  CANCEL_AFTER_MS, FAIL_AFTER_MS,
+  CANCEL_AFTER_MS, FAIL_AFTER_MS, SOCKET_GRACE_MS,
   dismissStop, emergencyStop, openPrinter, sendStop, stopState, tryStopAgain, useStopRoutes,
   type StopAnswer, type StopTarget, type StopWay
 } from '../emergency-stop'
@@ -175,6 +175,48 @@ describe('when the socket cannot carry it', () => {
     await vi.advanceTimersByTimeAsync(200)
     await expect(outcome).resolves.toBe('stopped')
     expect(stopState.phase).toBe('stopped')
+  })
+})
+
+describe('every route at once, and the connection the printer is watched on (KAN-9748)', () => {
+  const late = () => {
+    let answer: (value: unknown) => void = () => {}
+    socketActions.printerEmergencyStop.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    return (value: unknown) => answer(value)
+  }
+
+  it('the socket confirms: the copies on other routes are aborted with an ordinary reason', async () => {
+    const answer = late()
+    let signal: AbortSignal | null = null
+    way.mockImplementation(s => { signal = s; return never() })
+    const outcome = sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(300)
+    expect(way).toHaveBeenCalledOnce()
+    answer({ result: 'ok' })
+    await expect(outcome).resolves.toBe('stopped')
+    expect(signal!.aborted).toBe(true)
+    expect(signal!.reason).not.toBeInstanceOf(RequestExpired)
+  })
+
+  it('another way confirms: the socket has about a second before it is let go of', async () => {
+    const answer = late()
+    way.mockResolvedValue('stopped')
+    const outcome = sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(0)
+    await expect(outcome).resolves.toBe('stopped')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(socket.replaceIfSilentSince).not.toHaveBeenCalled()
+    answer({ result: 'ok' })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(socket.replaceIfSilentSince).not.toHaveBeenCalled()
+  })
+
+  it('another way confirms and the socket stays silent: it is let go of after that second', async () => {
+    late()
+    way.mockResolvedValue('stopped')
+    sendStop(openPrinter(store()))
+    await vi.advanceTimersByTimeAsync(SOCKET_GRACE_MS + 10)
+    expect(socket.replaceIfSilentSince).toHaveBeenCalledOnce()
   })
 })
 

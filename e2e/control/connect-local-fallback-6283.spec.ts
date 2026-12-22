@@ -80,7 +80,7 @@ test.describe('Connect locally when the secure name does not answer', () => {
     await unresolvedName(page)
     await start(page, account, true)
     await connectLocally(page)
-    await expect(page.getByTestId('route-problem-line')).toContainText("Your network's router is blocking the printer's secure address (DNS rebinding protection)")
+    await expect(page.getByTestId('route-problem-line')).toContainText("Your network's router may be blocking the printer's secure address (DNS rebinding protection)")
     await expect(page.getByTestId('route-problem-detail')).toContainText("allow muonlan.net in the router's DNS rebind exceptions")
     await expect(page.getByTestId('route-choice-cloud')).toBeVisible()
     await expect(page.getByTestId('route-choice-open-page')).toHaveText(`Open ${ROUTE_PRINTER.name} on this network`)

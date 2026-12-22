@@ -301,7 +301,8 @@ export default class SignedOut extends Vue {
       return
     }
     // In place (KAN-5459): this tab stays on the console. muon3d.local only when asked and chosen.
-    const r = await openOnNetwork({ name: printer.secureName, label: printer.name, printerId: printer.id })
+    const r = await openOnNetwork({ name: printer.secureName, label: printer.name, printerId: printer.id, onWaiting: line => { this.slowPrinter = printer; this.error = line } })
+    this.error = ''
     this.slowPrinter = r.again ? printer : null
     if (r.opened) this.$router.push(printerHomePath()).catch(() => {})
     if (r.line) this.error = r.line

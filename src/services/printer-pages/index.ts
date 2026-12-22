@@ -26,8 +26,8 @@ import { localSession } from '@/services/muon-cloud/local-session'
 import { connectedByAddress, connectedByAnyAddress } from '@/services/muon-cloud/direct-address-state'
 import type { SecureReach } from '@/services/muon-cloud/connect-in-place'
 import { plainPage, plainWays } from '@/services/muon-cloud/known-addresses'
-import { lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, weakLine } from '@/services/muon-cloud/ways-in'
-import { routeMode } from '@/services/muon-cloud/route-choice'
+import { lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
+import { beginOpen, endOpen, routeMode } from '@/services/muon-cloud/route-choice'
 import { hasSession } from '@/services/muon-cloud/api'
 import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
@@ -86,7 +86,7 @@ export const printerPagesState = Vue.observable({
    * The printer an address names was not opened: why, and its own page (KAN-12442). `ask` when nothing is wrong and it
    * only waits for the person's click.
    */
-  notOpened: null as { slug: string, line: string, page: string | null, ask: boolean } | null
+  notOpened: null as { slug: string, line: string, page: string | null, ask: boolean, trying?: boolean, link?: string | null } | null
 })
 
 const addressKey = (apiUrl: string) => apiUrl.replace(/\/+$/, '').toLowerCase()
@@ -469,6 +469,9 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   // Still unanswered after its head start: the next routes start beside it (KAN-9748).
   const slow = typeof viaName === 'object' ? viaName : null
   const secureAgain = () => openOverSecureName(id, instance.name, isCurrent, { probe: slow?.slow })
+  // Said from the end of the head start, unless Muon3D is about to carry it.
+  const stillTrying = () => { if (slow && isCurrent()) sayStillTrying(instance.name, slugForInstance(instance), id) }
+  if (!cloudState.printers.some(p => p.id === id && p.online)) stillTrying()
   await account
   if (!isCurrent()) return 'stale'
   try {
@@ -498,14 +501,25 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   }
   if (!slow) return false
   // Nothing else opened it: the name gets the rest of its time.
+  stillTrying()
   const late = await secureAgain()
   if (late === 'stale') return late
   if (late === true) printerPagesState.notOpened = null
   else if (printerPagesState.reason !== weakLine(instance.name)) {
+    // The wait is over: its line goes.
+    if (printerPagesState.notOpened?.trying) printerPagesState.notOpened = null
     if (stuck) sayNoWayHere(instance)
     else if (said) printerPagesState.reason = said
   }
   return late === true
+}
+
+/** Nothing has opened the printer and its name is slow: said at once, with Try again and linking (KAN-9748). */
+function sayStillTrying (label: string, slug: string, id: string | null | undefined): void {
+  const line = stillTryingLine(label)
+  printerPagesState.reason = line
+  const link = cloudState.printers.some(p => p.id === id) ? null : id ?? null
+  printerPagesState.notOpened = { slug, line, page: null, ask: false, trying: true, link }
 }
 
 function sayNoWayHere (instance: InstanceConfig): void {
@@ -691,13 +705,15 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
     return false
   }
   printerPagesState.missing = null
-  if (opening === target.slug) return true
+  // Try again while the slow name is still being waited for starts afresh.
+  if (opening === target.slug && !(clicked && printerPagesState.notOpened?.trying)) return true
   printerPagesState.refused = null
   printerPagesState.notOpened = null
   opening = target.slug
   const generation = noteOpenStarted()
   const routeAtStart = pageRouter?.currentRoute?.params?.printer
   const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === routeAtStart
+  beginOpen()
   try {
     if (target.kind === 'foreign') return true
     if (!openers) return false
@@ -779,6 +795,7 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
     } catch (error) {
       if (!slow || permissionRefused(error)) throw error
       // Muon3D did not carry it: the secure name, still being asked, gets the rest of its time (KAN-9748).
+      sayStillTrying(label, target.slug, target.printerId)
       if (await openOverSecureName(target.printerId, label, isCurrent, { probe: slow.slow }) !== true) throw error
     }
     return true
@@ -790,6 +807,7 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
     }
     return false
   } finally {
+    endOpen()
     opening = null
   }
 }

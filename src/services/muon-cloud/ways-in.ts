@@ -137,3 +137,14 @@ export const FAILS_AT_ONCE_MS = 1000
 export function weakLine (label: string): string {
   return `${label} is on this network but answers slowly. Its Wi-Fi signal may be weak: move it nearer the router, then try again.`
 }
+
+/** Said from the end of the name's head start while nothing has opened the printer yet (KAN-9748). */
+export function stillTryingLine (label: string): string {
+  return `Still trying to reach ${label} on this network. Its Wi-Fi may be weak; this can take up to 30 seconds.`
+}
+
+/** Chrome or Edge on a computer: the only browsers with a Secure DNS setting worth naming. */
+export function desktopChromium (): boolean {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
+  return /Chrome\/|Edg\//.test(ua) && !/Android|Mobile|iPhone|iPad|CriOS|EdgiOS/.test(ua)
+}

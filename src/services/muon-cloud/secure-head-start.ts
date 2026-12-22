@@ -60,3 +60,12 @@ export function within<T> (promise: Promise<T>, ms: number): Promise<T | null> {
     promise.then(value => { clearTimeout(timer); resolve(value) }, error => { clearTimeout(timer); reject(error) })
   })
 }
+
+/** The printers whose secure name is still being asked in the background, by id: only the newest asking counts. */
+export const asking = new Map<string, symbol>()
+
+/** Ends the background asking for a printer, or for all of them: it was removed, or the person signed out. */
+export function stopAsking (id?: string | null) {
+  if (id) asking.delete(id.toLowerCase())
+  else if (id === undefined) asking.clear()
+}

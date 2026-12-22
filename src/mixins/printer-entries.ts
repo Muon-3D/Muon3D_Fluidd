@@ -51,7 +51,8 @@ import { besideAddrs, connectInPlace, localFailure, noWayHere, ownPageUrl, LOCAL
 import { chooseRelay, clearRelayChoice, mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { connectByAddress, directFailure, LNA_PREPROMPT, type DirectResult } from '@/services/muon-cloud/direct-address'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
-import { lnaSupported, noWayHereLine, weakLine } from '@/services/muon-cloud/ways-in'
+import { stopAsking } from '@/services/muon-cloud/secure-head-start'
+import { lnaSupported, noWayHereLine, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
 import { bluetoothSupport } from '@/services/muon-ble/webBluetooth'
 import { isOpenableAddr, localRoute, mdnsHostFromName, NOT_ON_NETWORK, type LocalRoute } from '@/services/muon-cloud/local-route'
 import { lanPrinterAccess, type AccessAsk, type AccessClient } from '@/services/muon-access/api'
@@ -896,6 +897,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       if (opened !== false || this.refusedKey === e.key) return opened
       // Nothing else carried it: the name gets the rest of its time (KAN-9748).
       if (slow && name) {
+        this.notice = stillTryingLine(e.name)
         const last = await this.connectSlowName(e, name, idOf(e), slow)
         if (last.ok) return true
         if (localFailure(idOf(e), last.why === 'slow' ? 'late' : last.why) === 'weak') {
@@ -1129,6 +1131,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       // Nothing else carried it: the name gets the rest of its time (KAN-9748).
       const late = async () => {
         if (!slow || route.kind !== 'secure') return false
+        this.notice = stillTryingLine(e.name)
         const last = await this.connectSlowName(e, route.name, id, slow, e.section === 'found')
         pending = false
         if (!last.ok && why !== 'blocked') why = localFailure(id, last.why === 'slow' ? 'late' : last.why)
@@ -1346,6 +1349,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
       await this.$store.dispatch('config/onInitApiConfig', { apiUrl: '', socketUrl: '', authKey: '' })
     }
     for (const s of e.saved) cancelNearbyRetry(slugForInstance(s))
+    stopAsking(e.endpointId ?? e.cloud?.id ?? null)
     for (const s of e.saved) await this.$store.dispatch('config/removeInstance', s)
     if (live) this.$router?.push('/').catch(() => {})
   }

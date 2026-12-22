@@ -104,7 +104,7 @@ export default class ScanResults extends Vue {
     this.ask = false
     const { openOnNetwork } = await import('@/services/muon-cloud/connect-in-place')
     const { printerHomePath } = await import('@/services/printer-pages')
-    const r = await openOnNetwork({ name: p.secureName, label: p.name, printerId: p.id })
+    const r = await openOnNetwork({ name: p.secureName, label: p.name, printerId: p.id, onWaiting: line => { this.lastOpened = p; this.problem = { line, choices: [{ id: 'retry', label: 'Try again' }] } } })
     if (r.opened) this.$router.push(printerHomePath()).catch(() => {})
     this.problem = r.refusal ?? (r.line ? { line: r.line, choices: r.again ? [{ id: 'retry', label: 'Try again' }] : [] } : null)
     this.lastOpened = p
