@@ -34,6 +34,7 @@ const FILES = [
   'src/multipart/bytes.ts',
   'src/multipart/check.ts',
   'src/multipart/names.ts',
+  'src/check/extents.ts',
   'src/check/prePrint.ts',
   'src/library/index.ts',
   'src/library/session.ts',

@@ -33,8 +33,8 @@ const OAK_ID = '2'.repeat(64)
 const ELDER_ID = '3'.repeat(64)
 const VIEWER_ID = '4'.repeat(64)
 
-// As the slicer writes it: the pre-print checks read the nozzle, material, bed and amount from these lines.
-const GCODE_TEXT = 'G28\nG1 X10 Y10 F3000\nM84\n; nozzle_diameter = 0.4\n; filament_type = PLA\n; printable_area = 0x0,200x0,200x180,0x180\n; total filament used [g] = 20\n'
+// As the slicer writes it: the pre-print checks read the extents from the moves, and the nozzle, material and amount from these lines.
+const GCODE_TEXT = 'G28\nG90\nM83\nG1 X10 Y10 F3000\nG1 X20 Y20 E1\nM84\n; nozzle_diameter = 0.4\n; filament_type = PLA\n; printable_area = 0x0,200x0,200x180,0x180\n; total filament used [g] = 20\n'
 /** What a ready M1 answers the pre-print checks. */
 const M1_FACTS = {
   webhooks: { state: 'ready' },

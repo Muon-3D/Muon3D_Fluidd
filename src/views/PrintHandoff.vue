@@ -401,10 +401,11 @@ export default class PrintHandoff extends Mixins(PrinterRowsMixin) {
           const owner = client.owner
           const opened = await owner.run(() => owner.client.openById(item.id, { accepts: file => file.role === 'gcode' }))
           if (epoch !== this.loadEpoch) return
-          const needed = prePrintRequirements(opened.bytes)
+          const needed = await prePrintRequirements(opened.bytes)
+          if (epoch !== this.loadEpoch) return
           const tail = new TextDecoder().decode(opened.bytes.subarray(Math.max(0, opened.bytes.length - 512 * 1024)))
           const model = /^;\s*printer_model\s*=\s*([^\r\n]+)$/m.exec(tail)?.[1].trim()
-          if (!needed.material || !needed.nozzleMm || !needed.bed || !model) throw new Error('This G-code is missing printer setup data. Save a slice with its setup and try that file.')
+          if (!needed.material || !needed.nozzleMm || !model) throw new Error('This G-code is missing printer setup data. Save a slice with its setup and try that file.')
           this.legacyGcode = { bytes: opened.bytes, stored_sha256: opened.item.sha256 }
           this.item = {
             ...item,

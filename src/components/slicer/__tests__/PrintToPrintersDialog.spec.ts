@@ -44,6 +44,10 @@ const i18n = new VueI18n({ locale: 'en', messages: { en: messages } })
 
 const CHECKSUM = 'a'.repeat(64)
 const GCODE_BYTES = new TextEncoder().encode([
+  'G90',
+  'M83',
+  'G0 X10 Y10',
+  'G1 X20 Y20 E1',
   '; nozzle_diameter = 0.4',
   '; filament_type = PLA',
   '; printable_area = 0x0,200x0,200x180,0x180',

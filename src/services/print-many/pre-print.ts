@@ -21,7 +21,7 @@ export interface ReviewDeps {
   routeDeps?: ResolveRouteDeps;
 }
 
-const STATUS = '/printer/objects/query?webhooks&print_stats=state&toolhead=axis_minimum,axis_maximum&configfile=settings&save_variables=variables&filament_switch_sensor%20filament_sensor_toolhead=filament_detected'
+const STATUS = '/printer/objects/query?webhooks&print_stats=state&toolhead=axis_minimum,axis_maximum&gcode_move=homing_origin&configfile=settings&save_variables=variables&filament_switch_sensor%20filament_sensor_toolhead=filament_detected'
 const READ_MS = 8_000
 const asRecord = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
@@ -63,7 +63,7 @@ async function readSpool (route: PrintRoute, signal?: AbortSignal): Promise<unkn
 
 export async function reviewOnRoute (route: PrintRoute, job: ReviewedJob, signal?: AbortSignal): Promise<PrePrintReview> {
   const bytes = job.bytes instanceof Uint8Array ? job.bytes : new Uint8Array(job.bytes)
-  const requirements = prePrintRequirements(bytes)
+  const requirements = await prePrintRequirements(bytes)
   const answer = await route.request('GET', STATUS, undefined, undefined, READ_MS, signal)
   const status = asRecord(result(answer.json).status)
   const spool = answer.status === 200 ? await readSpool(route, signal) : null
