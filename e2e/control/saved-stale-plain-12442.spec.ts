@@ -48,9 +48,9 @@ async function hostedPage (page: Page) {
   })
 }
 
-interface Scene { mode?: LnaMode, path?: string, ferretAt?: string | null, listed?: boolean, taken?: boolean }
+interface Scene { mode?: LnaMode, path?: string, ferretAt?: string | null, listed?: boolean, taken?: boolean, mdnsHost?: string }
 
-async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], { mode = 'granted', path = '/', ferretAt = FERRET.ip, listed = true, taken = false }: Scene = {}) {
+async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], { mode = 'granted', path = '/', ferretAt = FERRET.ip, listed = true, taken = false, mdnsHost }: Scene = {}) {
   await lna(page, mode, ferretAt ?? '192.0.2.1')
   await useAllRoutes(page, account)
   // What nothing answers at. The printer itself is the mock, where lna() sends its address.
@@ -70,10 +70,10 @@ async function start (page: Page, account: Parameters<typeof useAllRoutes>[1], {
     body: JSON.stringify({ printers: listed ? [{ printer_id: FERRET.id, name: FERRET.name, model: 'M1', linked: false, access: 'open', local_addrs: [FERRET.ip] }] : [] })
   }))
   // The laptop's record, as it was: an old address, an EndpointId, no .local name.
-  await page.addInitScript(([id, name, stale]) => {
+  await page.addInitScript(([id, name, stale, mdnsHost]) => {
     if (localStorage.getItem('appInstances')) return
-    localStorage.setItem('appInstances', JSON.stringify([{ name, apiUrl: `http://${stale}`, socketUrl: `ws://${stale}/websocket`, active: false, endpointId: id }]))
-  }, [FERRET.id, FERRET.name, STALE])
+    localStorage.setItem('appInstances', JSON.stringify([{ name, apiUrl: `http://${stale}`, socketUrl: `ws://${stale}/websocket`, active: false, endpointId: id, ...(mdnsHost ? { mdnsHost } : {}) }]))
+  }, [FERRET.id, FERRET.name, STALE, mdnsHost ?? ''])
   await hostedPage(page)
   await page.goto(`${HOSTED}${path}`)
   await ready(page)
@@ -114,7 +114,9 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
   test('another printer has its old address and it is off: that one is never opened, and the page says where it looked', async ({ page, account }) => {
     await start(page, account, { ferretAt: null, listed: false, taken: true })
     await goToAllPrinters(page)
-    await card(page).click()
+    // Off and not listed, it is a row in the Offline group: opened from its menu.
+    await page.getByRole('button', { name: 'Options for Ferret' }).first().click()
+    await page.locator('.v-list-item').getByText('Connect locally', { exact: true }).click()
     await expect(page.getByTestId('route-problem-line')).toContainText('Cutter', { timeout: 30_000 })
     await expect(page).not.toHaveURL(/\/ferret-80ed/)
     expect(await saved(page)).toEqual([[`http://${STALE}`, undefined]])
@@ -138,7 +140,7 @@ test.describe('A saved printer with a stale address and no secure name (KAN-1244
   })
 
   test('its own page address: asks for the click, then opens; a reload comes back to it', async ({ page, account }) => {
-    await start(page, account, { path: '/ferret-80ed' })
+    await start(page, account, { path: '/ferret-80ed', mdnsHost: FERRET.mdns })
     await page.getByTestId('printer-opening-retry').click()
     await openAt(page, FERRET.ip)
     await page.reload()

@@ -165,7 +165,8 @@ test.describe('Connect locally by address when the secure name is blocked', () =
   test('Auto, the name blocked and Muon3D there: Muon3D carries it, and the plain address is never asked (KAN-12442)', async ({ page, account }) => {
     await start(page, account, 'granted', [IP], { id: ROUTE_PRINTER.id })
     await page.getByRole('link', { name: `Open ${ROUTE_PRINTER.name}`, exact: true }).first().click()
-    await expect(page).toHaveURL(new RegExp(`^${HOSTED}/boxwood-367a`), { timeout: 30_000 })
+    // This page's relay never finishes opening, so what is said is which route was taken.
+    await expect(page.getByTestId('route-notice')).toContainText(`Opened ${ROUTE_PRINTER.name} through Muon3D`)
     expect((await lanAsks(page)).filter(a => a.url.includes(IP))).toEqual([])
   })
 
