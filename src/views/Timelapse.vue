@@ -87,7 +87,7 @@
             @click="framesOpen = true"
           >
             <img
-              v-if="frameCount"
+              v-if="frameCount && !carried"
               :src="lastFrameUrl"
               alt=""
               :style="{ filter: rendering ? `saturate(${renderProgress}%)` : 'none' }"
@@ -131,7 +131,7 @@
             @click="item.kind === 'video' ? play(item.name) : download(item.name)"
           >
             <img
-              v-if="item.thumbnail"
+              v-if="item.thumbnail && !carried"
               :src="url(item.thumbnail)"
               alt=""
               loading="lazy"
@@ -227,7 +227,14 @@
           v-if="frameCount"
           class="tl__frame"
         >
+          <p
+            v-if="carried"
+            data-tid="timelapse-frames-not-carried"
+          >
+            Frame pictures don't show over this connection.
+          </p>
           <img
+            v-else
             :src="frameUrl"
             alt=""
           >
@@ -306,6 +313,8 @@ import StateMixin from '@/mixins/state'
 import FilesMixin from '@/mixins/files'
 import BrowserMixin from '@/mixins/browser'
 import { SocketActions } from '@/api/socketActions'
+import { EventBus } from '@/eventBus'
+import { isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import type { AppFile, FileBrowserEntry } from '@/store/files/types'
 import type { RenderStatus, TimelapseLastFrame, TimelapseSettings } from '@/store/timelapse/types'
 import type { WebcamConfig } from '@/store/webcams/types'
@@ -411,8 +420,39 @@ export default class Timelapse extends Mixins(StateMixin, FilesMixin, BrowserMix
     return shortDate(seconds)
   }
 
+  /** Over WebTransport there is no address to play from or to show a picture from (KAN-9628). */
+  get carried (): boolean {
+    return isWebTransportApiUrl(this.apiUrl)
+  }
+
+  private wanted = 0
+
   async play (name: string) {
-    this.playing = await this.createFileUrlWithToken(name, 'timelapse')
+    if (!this.carried) {
+      this.playing = await this.createFileUrlWithToken(name, 'timelapse')
+      return
+    }
+    // The whole video comes through the session first, then plays from memory.
+    const wanted = ++this.wanted
+    try {
+      const video = (await this.getFile<Blob>(name, 'timelapse', 0, { responseType: 'blob' })).data
+      if (wanted === this.wanted && !this.gone) this.playing = URL.createObjectURL(video)
+    } catch {
+      EventBus.$emit("This video couldn't be fetched. Try again.", { type: 'warning', timeout: 5000 })
+    }
+  }
+
+  private gone = false
+
+  /** A video held in memory is let go when the player closes or changes. */
+  @Watch('playing')
+  onPlaying (_now: string | null, before: string | null) {
+    if (before?.startsWith('blob:')) URL.revokeObjectURL(before)
+  }
+
+  beforeDestroy () {
+    this.gone = true
+    if (this.playing?.startsWith('blob:')) URL.revokeObjectURL(this.playing)
   }
 
   download (name: string) {

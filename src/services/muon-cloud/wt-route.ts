@@ -155,3 +155,8 @@ export function holdLanSession (printerId: string | null, transport?: PrinterTra
 export function heldLanSession (printerId: string): PrinterTransport | null {
   return held && held.printerId === printerId.toLowerCase() && !(held.transport as { closed?: boolean }).closed ? held.transport : null
 }
+
+/** The open WebTransport session, whichever printer's: what Control's page is talking to on this route. */
+export function currentLanSession (): PrinterTransport | null {
+  return held ? heldLanSession(held.printerId) : null
+}
