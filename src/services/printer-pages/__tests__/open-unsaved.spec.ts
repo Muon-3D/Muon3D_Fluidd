@@ -12,6 +12,9 @@ import { discoveryState } from '@/services/muon-cloud/discovery'
 const session = vi.hoisted(() => ({ on: false }))
 vi.mock('@/services/muon-cloud/api', async orig => ({ ...(await orig<object>()), hasSession: () => session.on }))
 
+// The list's answer is still on its way for as long as a test says so.
+vi.mock('@/services/muon-cloud/discovery', async orig => ({ ...(await orig<object>()), refreshCloudNearby: vi.fn(() => new Promise<void>(() => {})) }))
+
 const { installPrinterPages, openChosen, openPrinterAt, printerPagesState, unsavedFor } = await import('..')
 
 const MINE = 'aaaa'.repeat(16)
