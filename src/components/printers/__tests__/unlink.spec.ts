@@ -179,6 +179,9 @@ describe('Unlink printer from account', () => {
     await activate()
     expect(printerLinkState(probe)).toBe('link')
     expect(printerLinkState(hosted)).toBe('link')
+    // The printer's own fresh probe already says unlinked while the cached service list still says linked.
+    const fresh = { ...probe, linkedTo: 'none' as const, lan: { link: { phase: 'unlinked' } } } as unknown as DirectoryEntry
+    expect(printerLinkState(fresh)).toBe('link')
     // A probe that names another account is another account's printer, just unlinked or not.
     expect(printerLinkState(elsewhere)).toBe('linked_elsewhere')
     cloudState.printers = [printer]

@@ -533,7 +533,8 @@ function forgetPrinter (id: string, resetAt?: number) {
     Vue.delete(cloudState.status, id)
     if (cloudState.activePrinterId === id) setActiveCloudPrinter(null)
   }
-  if (id in bluetoothOnly.names) {
+  // A reset note is processed again after a sign-out: it cannot tell a Bluetooth-only entry older than itself from a newer one.
+  if (resetAt === undefined && id in bluetoothOnly.names) {
     Vue.delete(bluetoothOnly.names, id)
     saveBluetoothNames()
   }

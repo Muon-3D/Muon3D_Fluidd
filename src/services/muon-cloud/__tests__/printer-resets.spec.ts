@@ -199,3 +199,10 @@ it('never forgets a save or closes a session because an owned printer is missing
   expect(close).not.toHaveBeenCalled()
   expect(store.state.config.apiUrl).toBe(saved.apiUrl)
 })
+
+it('keeps a Bluetooth-only name saved after the note when the note is processed again after a sign-out', async () => {
+  const { rememberBluetoothOnly, bluetoothOnly } = await import('../state')
+  rememberBluetoothOnly(id, 'Newt')
+  await refreshPrinters()
+  expect(id in bluetoothOnly.names).toBe(true)
+})

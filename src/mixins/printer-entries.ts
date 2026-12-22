@@ -171,7 +171,8 @@ export function printerLinkState (entry: DirectoryEntry): PrinterLinkState {
   if (entry.cloud?.shared || entry.beside?.access === 'locked') return 'linked_elsewhere'
   if (entry.linkedTo === 'other' && !(unlinkedNow && !entry.lan)) return 'linked_elsewhere'
   if (entry.cloud || (entry.linkedTo === 'mine' && !unlinkedNow)) return 'linked'
-  if (unlinkedNow && (entry.linkedTo === 'mine' || !entry.lan)) return 'link'
+  // Only a probe naming another account (above) still counts: the row and service list are what the unlink just made stale.
+  if (unlinkedNow) return 'link'
   if (entry.row?.linked || entry.beside?.linked || entry.lan?.link?.phase === 'linked') return 'linked_elsewhere'
   return 'link'
 }
