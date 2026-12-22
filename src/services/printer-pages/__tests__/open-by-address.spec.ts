@@ -12,10 +12,12 @@ import { discoveryState } from '@/services/muon-cloud/discovery'
 import { directFailure } from '@/services/muon-cloud/direct-address'
 import { rememberByAddress } from '@/services/muon-cloud/direct-address-state'
 
-const support = vi.hoisted(() => ({ lna: true }))
+const support = vi.hoisted(() => ({ lna: true, session: true }))
+vi.mock('@/services/muon-cloud/api', async (orig) => ({ ...(await orig<object>()), hasSession: () => support.session }))
 vi.mock('@/services/muon-cloud/ways-in', async (orig) => ({ ...(await orig<object>()), lnaSupported: () => support.lna }))
 
-const { installPrinterPages, openPrinterAt, printerPagesState, retryOverSecureName } = await import('..')
+const { installPrinterPages, NEARBY_WAIT_PLAIN_MS, openPrinterAt, printerPagesState, retryOverSecureName, slugForInstance } = await import('..')
+const { chooseRouteMode } = await import('@/services/muon-cloud/route-choice')
 
 const FERRET = 'fe44'.repeat(16)
 const SLUG = 'ferret-80ed'
@@ -32,6 +34,8 @@ const saved = (): InstanceConfig => ({ name: 'Ferret · 80ED', apiUrl: 'http://1
 beforeEach(() => {
   localStorage.clear()
   support.lna = true
+  support.session = true
+  sessionStorage.clear()
   byAddress.mockReset().mockResolvedValue({ ok: true, host: '192.168.137.177' })
   openers.activateLocalPrinter.mockReset().mockResolvedValue(true)
   openers.activateCloudPrinter.mockReset().mockResolvedValue(undefined)
@@ -150,4 +154,57 @@ describe('Try again on the connecting screen', () => {
     expect(await retryOverSecureName(saved())).toBe(false)
     expect(printerPagesState.reason).toContain('Local network access')
   })
+})
+
+describe('an unlinked printer does not wait for a service it does not need', () => {
+  beforeEach(() => {
+    rememberByAddress(FERRET, '192.168.2.3')
+    support.session = false
+    cloudState.ready = false
+    discoveryState.cloud = []
+  })
+
+  it('signed out, with the list read: at once', async () => {
+    expect(await openPrinterAt(SLUG)).toBe(true)
+    expect(byAddress).toHaveBeenCalledOnce()
+  })
+
+  it('signed out, with a service that never answers: after a moment, not ten seconds', async () => {
+    vi.useFakeTimers()
+    discoveryState.cloudChecked = false
+    const opening = openPrinterAt(SLUG)
+    await vi.advanceTimersByTimeAsync(NEARBY_WAIT_PLAIN_MS - 100)
+    expect(byAddress).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(200)
+    expect(byAddress).toHaveBeenCalledOnce()
+    expect(await opening).toBe(true)
+    vi.useRealTimers()
+  })
+})
+
+describe('"Connect locally", picked and held', () => {
+  const LABEL = 'abcdefghijklmnopqrst.muonlan.net'
+  beforeEach(() => {
+    cloudState.printers = [{ id: FERRET, name: 'Ferret · 80ED', online: true, secure_name: LABEL }] as never
+    chooseRouteMode(FERRET, 'lan')
+  })
+
+  it('a reload of an account printer whose secure name fails stays on this network, never Muon3D', async () => {
+    expect(await openPrinterAt(SLUG)).toBe(true)
+    expect(inPlace).toHaveBeenCalled()
+    expect(byAddress).toHaveBeenCalledWith(expect.objectContaining({ printerId: FERRET }))
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+  })
+
+  it('and says why when it is not here, instead of moving', async () => {
+    byAddress.mockResolvedValue({ ok: false, why: 'unreachable', tried: ['192.168.2.3'] })
+    expect(await openPrinterAt(SLUG)).toBe(false)
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+    expect(printerPagesState.notOpened).toMatchObject({ slug: SLUG, ask: false })
+  })
+})
+
+it('a record saved with no .local name is still found at the address its name implies', () => {
+  expect(slugForInstance({ ...saved(), mdnsHost: undefined })).toBe(SLUG)
+  expect(slugForInstance({ ...saved(), mdnsHost: undefined, name: 'Living Room' })).not.toBe(SLUG)
 })

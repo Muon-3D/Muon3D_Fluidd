@@ -91,6 +91,27 @@ describe.each([401, 403])('a foreign device answers %i at the printer\'s old add
   })
 })
 
+it('a refusal that comes back after a newer open leaves that open\'s answer alone', async () => {
+  // An address nothing else asks (a search from another test may still be asking the saved one).
+  const only = 'http://192.168.33.33'
+  network = { [only]: 'ferret-refusing' }
+  const newer = { apiUrl: NOW, printerId: 'newer' }
+  let current = true
+  const read = vi.mocked(fetch).getMockImplementation()!
+  vi.mocked(fetch).mockImplementation(async (...a) => {
+    // The newer open lands while this one asks who refused it.
+    if (String(a[0]) === `${only}/server/muon/identity`) {
+      expect(loaded.some(l => l.startsWith(only))).toBe(true)
+      current = false
+      localSession.refused = newer
+    }
+    return read(...a)
+  })
+  await appInit({ ...saved(), apiUrl: only, socketUrl: 'ws://192.168.33.33/websocket' }, HOST, { isCurrent: () => current })
+  expect(current).toBe(false)
+  expect(localSession.refused).toEqual(newer)
+})
+
 describe('the printer itself', () => {
   it('that says who it is and refuses: that is "no access", as before', async () => {
     network = { [OLD]: 'ferret-refusing' }

@@ -392,7 +392,10 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
   // A 403 on opening a local printer is different from the login (401) and a silent address.
   // Managed sessions can have a working socket even when the database is owner-only.
   // Only the printer's own word counts: another device at its old address says nothing of anyone's access (KAN-12442).
-  localSession.refused = refused && !isManagedApiUrl(apiConfig.apiUrl) && await refusalIsIts(apiConfig.apiUrl, (apiConfig as InstanceConfig).endpointId)
+  const itsWord = refused && !isManagedApiUrl(apiConfig.apiUrl) && await refusalIsIts(apiConfig.apiUrl, (apiConfig as InstanceConfig).endpointId)
+  // Replaced while that was asked: a newer open's own answer stays.
+  if (!isCurrent()) return { apiConfig, hostConfig, apiConnected, apiAuthenticated }
+  localSession.refused = itsWord
     ? { apiUrl: apiConfig.apiUrl, printerId: (apiConfig as InstanceConfig).endpointId ?? null }
     : null
 
