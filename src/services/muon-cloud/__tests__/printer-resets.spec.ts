@@ -87,14 +87,6 @@ it('keeps a current relink even if the old note remains', async () => {
   expect(cloudState.printers[0].linked_at).toBe(11)
 })
 
-it('remembers a previous ownership across reload when a new owner has already claimed the printer', async () => {
-  vi.mocked(cloudApi.printers).mockResolvedValueOnce({ printers: [printer] }).mockResolvedValueOnce({ printers: [] })
-  await refreshPrinters()
-  cloudState.printers = []
-  await refreshPrinters()
-  expect(instances()).toEqual([])
-})
-
 it('never forgets an independent save on a lost share, invalid note or failed fetch', async () => {
   cloudState.printers = [{ ...printer, shared: true }]
   vi.mocked(cloudApi.printers).mockRejectedValueOnce(new Error()).mockResolvedValueOnce({
@@ -178,4 +170,32 @@ it('never cuts another printer\'s session that shares the old save\'s address', 
     expect(close).not.toHaveBeenCalled()
     expect(store.state.config.apiUrl).toBe(saved.apiUrl)
   } finally { localSession.instance = null }
+})
+
+it('a reset note forgets an old unstamped save but never closes a live session', async () => {
+  localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([]))
+  // An old save from before saves were stamped.
+  const { savedAt, ...legacy } = saved
+  expect(savedAt).toBe(1000)
+  localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([legacy]))
+  store.commit('config/setInitInstances', { apiConfig: { apiUrl: saved.apiUrl, socketUrl: saved.socketUrl, authKey: '' } } as never)
+  const close = vi.fn()
+  ;(Vue as unknown as { $socket: { close: () => void } }).$socket = { close }
+  store.commit('config/setInitApiConfig', { apiUrl: saved.apiUrl, socketUrl: saved.socketUrl, authKey: '' })
+  await refreshPrinters()
+  expect(close).not.toHaveBeenCalled()
+  expect(store.state.config.apiUrl).toBe(saved.apiUrl)
+})
+
+it('never forgets a save or closes a session because an owned printer is missing from a list', async () => {
+  vi.mocked(cloudApi.printers).mockResolvedValueOnce({ printers: [printer] })
+  await refreshPrinters()
+  const close = vi.fn()
+  ;(Vue as unknown as { $socket: { close: () => void } }).$socket = { close }
+  store.commit('config/setInitApiConfig', { apiUrl: saved.apiUrl, socketUrl: saved.socketUrl, authKey: '' })
+  vi.mocked(cloudApi.printers).mockResolvedValueOnce({ printers: [] })
+  await refreshPrinters()
+  expect(instances()).toEqual([saved])
+  expect(close).not.toHaveBeenCalled()
+  expect(store.state.config.apiUrl).toBe(saved.apiUrl)
 })

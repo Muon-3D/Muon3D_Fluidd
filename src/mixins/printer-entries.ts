@@ -165,9 +165,13 @@ export type PrinterLinkState = 'link' | 'linked' | 'linked_elsewhere'
 
 /** Local access, including an open LAN route, doesn't confer account ownership. */
 export function printerLinkState (entry: DirectoryEntry): PrinterLinkState {
-  if (entry.cloud?.shared || entry.linkedTo === 'other' || entry.beside?.access === 'locked') return 'linked_elsewhere'
-  // Just unlinked here: what the printer's own probe says about the link is out of date until it hears of it.
-  if (entry.cloud || (entry.linkedTo === 'mine' && !wasJustUnlinked(entry.endpointId))) return 'linked'
+  // Just unlinked here: the probe, row or service list may still say linked until the printer hears of it. That is
+  // only stale when it names this account (a probe that says "mine"), or when nothing on the network says otherwise.
+  const unlinkedNow = !entry.cloud && wasJustUnlinked(entry.endpointId)
+  if (entry.cloud?.shared || entry.beside?.access === 'locked') return 'linked_elsewhere'
+  if (entry.linkedTo === 'other' && !(unlinkedNow && !entry.lan)) return 'linked_elsewhere'
+  if (entry.cloud || (entry.linkedTo === 'mine' && !unlinkedNow)) return 'linked'
+  if (unlinkedNow && (entry.linkedTo === 'mine' || !entry.lan)) return 'link'
   if (entry.row?.linked || entry.beside?.linked || entry.lan?.link?.phase === 'linked') return 'linked_elsewhere'
   return 'link'
 }

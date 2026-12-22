@@ -526,10 +526,13 @@ export function onPrinterUnlinked (forget: (id: string, resetAt?: number) => voi
 }
 
 function forgetPrinter (id: string, resetAt?: number) {
-  dropCloudConnection(id)
-  grants.delete(id)
-  Vue.delete(cloudState.status, id)
-  if (cloudState.activePrinterId === id) setActiveCloudPrinter(null)
+  // A reset note forgets saved entries only: a session that is working now is never closed on a note.
+  if (resetAt === undefined) {
+    dropCloudConnection(id)
+    grants.delete(id)
+    Vue.delete(cloudState.status, id)
+    if (cloudState.activePrinterId === id) setActiveCloudPrinter(null)
+  }
   if (id in bluetoothOnly.names) {
     Vue.delete(bluetoothOnly.names, id)
     saveBluetoothNames()
@@ -554,6 +557,13 @@ export function wasJustUnlinked (id: string | null | undefined, now = Date.now()
   return at !== undefined && now - at < JUST_UNLINKED_MS
 }
 
+/** Signing out: what this browser just unlinked, and the leaving account's reset-note history, are not carried to the next sign-in. */
+function forgetUnlinkMemory (accountId?: string) {
+  for (const id of Object.keys(justUnlinked.at)) Vue.delete(justUnlinked.at, id)
+  if (!accountId) return
+  try { localStorage.removeItem(`muon.cloud.links.${accountId}`) } catch { /* no storage */ }
+}
+
 /** Use the existing account endpoint only while the confirmed link still belongs to this session. */
 export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudPrinter) {
   const unchanged = () => cloudState.account === account && cloudState.printers.some(p =>
@@ -565,7 +575,7 @@ export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudP
   appliedRequest = ++listRequest
   const remaining = cloudState.printers.filter(p => p.id !== printer.id)
   Vue.set(justUnlinked.at, printer.id.toLowerCase(), Date.now())
-  const cleared = reconcileLinks(account.id, remaining)
+  const cleared = reconcileLinks(account.id, remaining, undefined, printer.id)
   cloudState.printers = remaining
   return cleared ? 'unlinked' : 'storage'
 }
@@ -573,22 +583,20 @@ export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudP
 /**
  * Reset notes are repeated for 30 days and can survive a relink to the
  * same account. Consume each once in this browser so saving again works.
- * A relink to another owner clears the old note, so also compare the
- * previous owned rows. Never infer an unlink from a lost share or a failure.
+ * Saves are forgotten only for a reset note (those older than it) or for this
+ * browser's own DELETE (`deleted`). A printer missing from a list is never read
+ * as an unlink: a wrong or partial answer must not wipe saves or close sessions.
  */
-function reconcileLinks (account: string, printers: CloudPrinter[], resets?: PrinterReset[]) {
+function reconcileLinks (account: string, printers: CloudPrinter[], resets?: PrinterReset[], deleted?: string) {
   const key = `muon.cloud.links.${account}`
   let raw: string | null = null
-  let previous: { owned?: string[], resets?: Record<string, number> } | null = null
+  let previous: { resets?: Record<string, number> } | null = null
   try {
     raw = localStorage.getItem(key)
     if (raw) previous = JSON.parse(raw)
   } catch { /* no saved history */ }
   const current = new Set(printers.map(p => p.id))
-  const ended = new Set(cloudState.printers.filter(p => p.shared === false).map(p => p.id))
-  if (Array.isArray(previous?.owned)) {
-    for (const id of previous.owned) if (typeof id === 'string' && id) ended.add(id)
-  }
+  const ended = new Set<string>(deleted ? [deleted] : [])
   // A reset note forgets only the saves older than itself; a save made after it is a new one.
   const newNotes = new Map<string, number>()
   // A manual DELETE has no new reset list. Preserve the notes already handled.
@@ -605,8 +613,7 @@ function reconcileLinks (account: string, printers: CloudPrinter[], resets?: Pri
     if (!current.has(id) && !forgetPrinter(id, newNotes.get(id))) cleared = false
   }
   if (!cleared) return false
-  const owned = printers.filter(p => p.shared === false).map(p => p.id)
-  const next = JSON.stringify({ owned, resets: seen })
+  const next = JSON.stringify({ resets: seen })
   try {
     if (next !== raw) localStorage.setItem(key, next)
   } catch { /* storage disabled */ }
@@ -747,6 +754,7 @@ async function dropSession (force = false, reason?: string): Promise<boolean> {
   }
   dropDeferred = false
   deferredReason = undefined
+  forgetUnlinkMemory(cloudState.account?.id)
   stopSessionStream()
   forgetSessionId()
   // Before anything of the session is cleared: whoever answers for the account hears that it left (account-events.ts).

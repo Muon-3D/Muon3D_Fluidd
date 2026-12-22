@@ -169,14 +169,20 @@ describe('Unlink printer from account', () => {
     expect(view.unlinking).toBe(false)
   })
 
-  it('offers Link at once after a successful unlink, even while the LAN probe still says linked to me', async () => {
-    const found = { ...tile.entry, cloud: undefined, linkedTo: 'mine' as const } as DirectoryEntry
-    expect(printerLinkState(found)).toBe('linked')
+  it('offers Link at once after a successful unlink, whatever the stale probe, row or service list still says', async () => {
+    const lan = { link: { phase: 'linked', account: account.email } } as unknown as DirectoryEntry['lan']
+    const probe = { ...tile.entry, cloud: undefined, linkedTo: 'mine' as const, lan, row: { linked: true } } as unknown as DirectoryEntry
+    const hosted = { ...tile.entry, cloud: undefined, linkedTo: 'other' as const, lan: undefined, row: { linked: true } } as unknown as DirectoryEntry
+    const elsewhere = { ...probe, linkedTo: 'other' as const, lan: { link: { phase: 'linked', account: 'someone@else.test' } } } as unknown as DirectoryEntry
+    expect(printerLinkState(probe)).toBe('linked')
+    expect(printerLinkState(hosted)).toBe('linked_elsewhere')
     await activate()
-    expect(printerLinkState(found)).toBe('link')
+    expect(printerLinkState(probe)).toBe('link')
+    expect(printerLinkState(hosted)).toBe('link')
+    // A probe that names another account is another account's printer, just unlinked or not.
+    expect(printerLinkState(elsewhere)).toBe('linked_elsewhere')
     cloudState.printers = [printer]
-    await refreshPrinters().catch(() => {})
-    expect(printerLinkState({ ...found, cloud: printer })).toBe('linked')
+    expect(printerLinkState({ ...probe, cloud: printer })).toBe('linked')
   })
 
   it('stops treating the printer as just unlinked once the account lists it again', async () => {

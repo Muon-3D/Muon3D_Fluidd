@@ -518,12 +518,17 @@ export function forgetUnlinkedPrinter (id: string, resetAt?: number) {
   // A factory-reset note (seconds) ends only the saves made before it; a later save, and the session on it, stay.
   const older = (instance: InstanceConfig) => resetAt === undefined || instance.savedAt === undefined || instance.savedAt / 1000 <= resetAt
   const saved = config.instances.filter(i => matches(i) && older(i))
+  if (resetAt !== undefined) {
+    // A reset note may forget the saved entry, never a session that is working now (the emergency stop depends on it).
+    for (const instance of saved) {
+      cancelNearbyRetry(slugForInstance(instance))
+      store.commit('config/setRemoveInstance', instance)
+    }
+    return
+  }
   const local = localSession.instance
   const managed = current?.printerId === id
-  const live = resetAt === undefined
-    ? (local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl))
-    // By id as well as address: two printers can share one (KAN-9809), and the other one's session stays.
-    : (local ? matches(local) && saved.some(s => s.apiUrl === local.apiUrl) : saved.some(s => s.active && s.apiUrl === config.apiUrl))
+  const live = local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl)
   if (activationState.switching === id) cancelActivation()
   if (managed) releaseCurrent().catch(() => {})
   if (live) {

@@ -23,11 +23,20 @@ export async function registerScenesOnce (): Promise<void> {
   const contours = new URL('scene-contours.js', base).href
   const [{ defineMuonScene }, scene] = await Promise.all([
     import(/* @vite-ignore */ entry) as Promise<SceneModule>,
-    import(/* @vite-ignore */ contours) as Promise<ContoursModule>
+    // The dots are an extra: a contours module that will not load leaves the banner as it was.
+    (import(/* @vite-ignore */ contours) as Promise<ContoursModule>).catch(() => null)
   ])
   if (customElements.get('muon-scene')) return
-  useBannerTraces(scene)
+  applyBannerTraces(scene)
   defineMuonScene({ base })
+}
+
+/** Use the banner's own trace dots when the contours module is usable; otherwise change nothing. */
+export function applyBannerTraces (scene: ContoursModule | null): void {
+  if (!scene) return
+  try {
+    useBannerTraces(scene)
+  } catch { /* an unexpected module shape: keep the scene's own uniforms */ }
 }
 
 /** Puts the banner scene into `host` (once) under the given class. */
