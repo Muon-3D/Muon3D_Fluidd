@@ -68,6 +68,8 @@ import type { WebcamConfig } from '@/store/webcams/types'
 import type { CameraFullscreenAction } from '@/store/config/types'
 import { CameraComponents } from '@/dynamicImports'
 import CameraMixin from '@/mixins/camera'
+import SessionCamera from './SessionCamera.vue'
+import { sessionSnapshotPath } from '@/services/camera/session-camera'
 import { activeSlug } from '@/services/printer-pages'
 import { cameraContext, resolveCameraUrl } from '@/services/camera/secure-url'
 import { scopedPath } from '@/router/printerPagePaths'
@@ -100,7 +102,8 @@ export default class CameraItem extends Vue {
 
   setupFrameEvents () {
     if (this.$listeners?.frame && this.componentInstance) {
-      if (this.componentInstance.streamingElement instanceof HTMLImageElement) {
+      const element = this.componentInstance.streamingElement as unknown
+      if (element instanceof HTMLImageElement || element instanceof HTMLCanvasElement) {
         this.componentInstance.streamingElement.addEventListener('load', () => this.handleFrame())
       } else if (this.componentInstance.streamingElement instanceof HTMLVideoElement) {
         this.handleFrame(true)
@@ -127,6 +130,7 @@ export default class CameraItem extends Vue {
 
   /** "This camera needs a secure address." for an http camera that cannot be moved onto the printer's https origin. */
   get insecure (): string {
+    if (this.carried) return ''
     const ctx = cameraContext(this.$store.state)
     for (const address of [this.camera.stream_url, this.camera.snapshot_url]) {
       if (!address) continue
@@ -138,11 +142,22 @@ export default class CameraItem extends Vue {
     return ''
   }
 
+  /** Over WebTransport, the printer's own camera is drawn from pictures that come through the session (KAN-9628). */
+  get carried (): boolean {
+    try {
+      return this.camera.service !== 'device' && !!sessionSnapshotPath(this.camera, cameraContext(this.$store.state))
+    } catch {
+      return false
+    }
+  }
+
   get fullscreenMode (): CameraFullscreenAction {
     return this.$store.state.config.uiSettings.general.cameraFullscreenAction
   }
 
   get cameraComponent () {
+    if (this.carried) return SessionCamera
+
     if (this.camera.service) {
       const componentName = `${this.$filters.startCase(this.camera.service).replace(/ /g, '')}Camera`
 

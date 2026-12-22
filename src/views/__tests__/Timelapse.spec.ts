@@ -163,3 +163,26 @@ describe('Timelapse, a page to watch', () => {
     })
   })
 })
+
+describe('Timelapse over WebTransport (KAN-9628)', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('fetches the video through the session, plays it from memory and lets it go on close; no broken pictures', async () => {
+    vi.spyOn(SocketActions, 'serverFilesGetDirectory').mockResolvedValue({} as never)
+    URL.createObjectURL = vi.fn(() => 'blob:video')
+    URL.revokeObjectURL = vi.fn()
+    const wrapper = mountTimelapse()
+    const vm = wrapper.vm as any
+    vm.$store.state.config = { apiUrl: 'https://muon-wt.invalid' }
+    const getFile = vi.fn(async () => ({ data: new Blob(['video']) }))
+    vm.getFile = getFile
+    await vm.$nextTick()
+    await vm.play(files[0].filename)
+    expect(getFile).toHaveBeenCalledWith(files[0].filename, 'timelapse', 0, { responseType: 'blob' })
+    expect(vm.playing).toBe('blob:video')
+    vm.playing = null
+    await vm.$nextTick()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:video')
+    expect(wrapper.find(`[data-file="${files[0].filename}"] img`).exists()).toBe(false)
+  })
+})

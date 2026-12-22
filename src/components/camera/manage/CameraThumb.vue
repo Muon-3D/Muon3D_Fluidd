@@ -4,8 +4,17 @@
     :class="{ 'cthumb--off': off }"
     data-tid="camera-thumb"
   >
+    <session-camera
+      v-if="carried && !failed && !off"
+      :key="carried"
+      :camera="camera"
+      thumbnail
+      class="cthumb__session"
+      @drawn="loaded = true"
+      @failed="failed = true"
+    />
     <img
-      v-if="src && !failed && !off"
+      v-else-if="src && !failed && !off"
       :src="src"
       :style="{ transform }"
       alt=""
@@ -35,6 +44,8 @@
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { WebcamConfig } from '@/store/webcams/types'
 import { cameraContext, resolveCameraUrl } from '@/services/camera/secure-url'
+import { sessionSnapshotPath } from '@/services/camera/session-camera'
+import SessionCamera from '@/components/widgets/camera/SessionCamera.vue'
 
 /** How often a thumbnail asks for a new picture. */
 const REFRESH_MS = 5000
@@ -44,7 +55,7 @@ const REFRESH_MS = 5000
  * rotation and flips, refreshed now and then. An address that doesn't answer
  * shows "No picture" instead of a broken image.
  */
-@Component({})
+@Component({ components: { SessionCamera } })
 export default class CameraThumb extends Vue {
   @Prop({ type: Object, required: true })
   readonly camera!: WebcamConfig
@@ -56,6 +67,11 @@ export default class CameraThumb extends Vue {
   failed = false
   loaded = false
   timer: number | undefined
+
+  /** Over WebTransport the picture comes through the session: its path on the printer, or ''. */
+  get carried (): string {
+    return sessionSnapshotPath(this.camera, cameraContext(this.$store.state)) ?? ''
+  }
 
   get src (): string {
     const address = this.camera.snapshot_url
@@ -113,6 +129,16 @@ export default class CameraThumb extends Vue {
 
     img {
       width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
+  .cthumb__session {
+    width: 100%;
+    height: 100%;
+
+    ::v-deep canvas {
       height: 100%;
       object-fit: cover;
     }

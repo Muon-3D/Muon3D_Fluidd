@@ -24,6 +24,9 @@
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { NewWebcamConfig } from '@/store/webcams/types'
 import { CameraComponents } from '@/dynamicImports'
+import SessionCamera from '@/components/widgets/camera/SessionCamera.vue'
+import { sessionSnapshotPath } from '@/services/camera/session-camera'
+import { cameraContext } from '@/services/camera/secure-url'
 
 /**
  * The camera's own viewer, as the Camera page uses it, in a 16:9 frame. The
@@ -37,6 +40,7 @@ export default class CameraPreview extends Vue {
 
   get viewer () {
     if (!this.camera.service) return undefined
+    if (sessionSnapshotPath(this.camera, cameraContext(this.$store.state))) return SessionCamera
     const name = `${this.$filters.startCase(this.camera.service).replace(/ /g, '')}Camera`
     return name in CameraComponents ? CameraComponents[name] : undefined
   }

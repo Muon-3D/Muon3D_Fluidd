@@ -1,3 +1,4 @@
+import { holdCameras, isPriorityMessage, isPriorityPath, SOCKET_HOLD_MS } from './priority'
 import type { ManagedIrohRelay, PrinterSocket, PrinterTransport, UploadProgress } from './types'
 
 /**
@@ -88,12 +89,18 @@ export class WebTransportPrinterTransport implements PrinterTransport {
   }
 
   async fetch (path: string, init?: RequestInit, progress?: UploadProgress): Promise<Response> {
-    const relay = await this.ensure()
+    // The emergency stop, a print start, an upload: the camera asks for nothing while one is under way.
+    const release = isPriorityPath(path) ? holdCameras() : null
     try {
-      return await relay.fetch(path, init, progress)
-    } catch (error) {
-      this.noteFailure(relay, error)
-      throw error
+      const relay = await this.ensure()
+      try {
+        return await relay.fetch(path, init, progress)
+      } catch (error) {
+        this.noteFailure(relay, error)
+        throw error
+      }
+    } finally {
+      release?.()
     }
   }
 
@@ -106,6 +113,7 @@ export class WebTransportPrinterTransport implements PrinterTransport {
         throw new Error('WebTransport printer connection is closed')
       }
       this.sockets.add(socket)
+      holdCamerasForCommands(socket)
       socket.addEventListener('close', () => this.sockets.delete(socket))
       return socket
     } catch (error) {
@@ -245,6 +253,15 @@ export class WebTransportPrinterTransport implements PrinterTransport {
     closeQuietly(relay)
     for (const socket of this.sockets) socket.close()
     this.sockets.clear()
+  }
+}
+
+/** A stop or a print start sent over the socket holds the camera back for a moment, and is sent as ever. */
+function holdCamerasForCommands (socket: PrinterSocket) {
+  const send = socket.send.bind(socket)
+  socket.send = data => {
+    if (isPriorityMessage(data)) setTimeout(holdCameras(), SOCKET_HOLD_MS)
+    send(data)
   }
 }
 

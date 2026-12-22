@@ -672,6 +672,10 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
   } else if (element instanceof HTMLVideoElement) {
     width = element.videoWidth
     height = element.videoHeight
+  } else if (element instanceof HTMLCanvasElement) {
+    // The picture of a camera that comes through the session (KAN-9628).
+    width = element.width
+    height = element.height
   }
   if (!element || !width || !height) return Promise.resolve(null)
   const plan = snapshotPlan(width, height, turn)
@@ -685,7 +689,7 @@ function frameOf (element: Element | undefined, turn: Parameters<typeof snapshot
       else if (op === 'scale') context.scale(a, b as number)
       else context.rotate(a)
     }
-    context.drawImage(element as HTMLImageElement | HTMLVideoElement, -width / 2, -height / 2, width, height)
+    context.drawImage(element as HTMLImageElement | HTMLVideoElement | HTMLCanvasElement, -width / 2, -height / 2, width, height)
   }
   return new Promise((resolve, reject) => {
     try {
