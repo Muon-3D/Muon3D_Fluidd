@@ -340,7 +340,7 @@ type CardActionHandlers = Pick<Printers,
   '$confirm' | 'unlinking' | 'noticeLink' | 'account' | 'accountDialog' | 'notice' | 'detailsTile' | 'openCardEntry' | 'openFoundEntry' | 'onFoundAction' |
   'preferCardRoute' | 'control' | 'pausePrint' | 'resumePrint' | 'cancelPrint' | 'moveToGroup' | 'remove'>
 
-async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntry, name = entry.name) {
+async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntry, name = entry.name, printing = false) {
   const account = view.account
   const printer = entry.cloud
   if (view.unlinking || !account || printer?.shared !== false) return
@@ -348,7 +348,7 @@ async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntr
   const progress = `Unlinking ${name}…`
   try {
     const confirmed = await view.$confirm(
-      `This removes ${name} from your account and saved printers in Control. Everyone you shared it with loses access. Files and settings on the printer stay intact. You can link it again.`,
+      `This removes ${name} from your account and saved printers in Control. Everyone you shared it with loses access. Files and settings on the printer stay intact. You can link it again.` + (printing ? ` ${name} is printing: unlinking closes Control's connection to it, so you can't stop this print from here. Use the printer's own screen.` : ''),
       { title: `Unlink ${name} from your account?`, buttonTrueText: 'Unlink printer', danger: true }
     )
     if (!confirmed || view.account !== account) return
@@ -427,7 +427,7 @@ async function activate (view: CardActionHandlers, tile: PrinterTile, action: Ho
     case 'details':
       view.detailsTile = tile
       return
-    case 'unlink': return !tile.sharedBy && unlinkHomePrinter(view, entry, tile.name)
+    case 'unlink': return !tile.sharedBy && unlinkHomePrinter(view, entry, tile.name, tile.state === 'printing' || tile.state === 'paused')
     case 'remove':
       if (await confirmHomeRemoval(tile, view.$confirm.bind(view))) view.remove(entry)
       return

@@ -31,6 +31,7 @@ import { permittedPrinterFor } from '@/services/muon-ble/nearby'
 import { pairableRefusal, type PairableRefusal } from '@/services/muon-ble/refusal'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { onApprovalWatch, type ApprovalWatch } from './approval'
+import { noteOpenStarted } from '@/services/printer-pages/generation'
 
 export { MANAGED_API_URL, MANAGED_SOCKET_URL }
 
@@ -529,6 +530,8 @@ export function forgetUnlinkedPrinter (id: string, resetAt?: number) {
   const local = localSession.instance
   const managed = current?.printerId === id
   const live = local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl)
+  // An open still waiting must not bring the printer back, as with Remove.
+  noteOpenStarted()
   if (activationState.switching === id) cancelActivation()
   if (managed) releaseCurrent().catch(() => {})
   if (live) {

@@ -230,7 +230,7 @@
         @sign-in="accountDialog = true"
         @find-printer="openFind"
         @action="onTileAction"
-        @found-action="onFoundRow"
+        @found-action="onFoundTileAction"
         @found-cancel="onFoundCancel"
         @open-foreign="openForeign"
         @forget-foreign="forgetForeignPrinter"
@@ -868,6 +868,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return this.onTileAction(tile.entry, id)
   }
 
+  /** A nearby row or card: Details and Unlink as everywhere else, the rest is the nearby printer's own (KAN-12447). */
+  onFoundTileAction (tile: PrinterTile, id: string) {
+    if (id === 'details' || id === 'unlink') return this.onTileAction(tile.entry, id)
+    return this.onFoundRow(tile, id)
+  }
+
   async onTileAction (entry: DirectoryEntry, id: string) {
     if (id === 'details') {
       this.detailsTile = stripCandidateTiles(this.page).find(t => t.entry.key === entry.key) ?? null
@@ -875,7 +881,8 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     }
     if (id !== 'unlink') return this.onAction(entry, id)
     const cards = this.homeCards ?? (await import('@/components/printers/HomeCard.vue')).homeCardActions
-    return cards.unlinkHomePrinter(this, entry)
+    const state = stripCandidateTiles(this.page).find(t => t.entry.key === entry.key)?.state
+    return cards.unlinkHomePrinter(this, entry, entry.name, state === 'printing' || state === 'paused')
   }
 
   onCardAction (tile: PrinterTile, action: HomeCardAction) {
