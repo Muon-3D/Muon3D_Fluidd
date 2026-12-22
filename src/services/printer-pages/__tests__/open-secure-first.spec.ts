@@ -122,8 +122,9 @@ describe('openPrinterAt on the https page', () => {
     beside(NAME)
     inPlace.connect.mockResolvedValue({ ok: false, why: 'unreachable' })
     await expect(openPrinterAt(slugForInstance(stale()))).resolves.toBe(false)
-    expect(printerPagesState.reason).toContain(NAME)
-    expect(printerPagesState.reason).toContain('Secure DNS')
+    // KAN-12763: a printer never opened here without encryption is offered it, under one line.
+    expect(printerPagesState.reason).toBe("Newt ead9's secure address isn't answering on this network.")
+    expect(printerPagesState.notOpened).toMatchObject({ ask: true, action: 'Connect without encryption' })
   })
 
   it('opens an account printer over its secure name first, and through Muon3D only when that fails', async () => {

@@ -214,6 +214,7 @@
 </template>
 
 <script lang="ts">
+import { deferred } from '@/services/muon-cloud/deferred-open'
 import { controlHomeV3, searchLabel } from '@/services/flags'
 import { activeSlug } from '@/services/printer-pages'
 import CloudAccountMenu from '@/components/muon-cloud/CloudAccountMenu.vue'
@@ -276,7 +277,8 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
 
   /** Account (always top-level) with a printer open. */
   get accountOverPrinter (): boolean {
-    return !!this.$route?.name?.startsWith('Account') && !!activeSlug()
+    // Or one the page could not start on, which a stop still goes to (KAN-12763).
+    return !!this.$route?.name?.startsWith('Account') && (!!activeSlug() || !!deferred.printer)
   }
 
   /** The one notification icon carries this printer's warnings and notifications too. */

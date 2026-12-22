@@ -15,6 +15,7 @@ import { printerTransportBinding } from '@/services/managed-session/httpTranspor
 import { accessForStop, cloudState, heldConnection } from '@/services/muon-cloud/state'
 import { lanFetch, localNetworkPermission } from '@/services/muon-cloud/discovery'
 import { localSession } from '@/services/muon-cloud/local-session'
+import { deferred } from '@/services/muon-cloud/deferred-open'
 import { cloudRouteOpen } from '@/services/muon-cloud/endpoint-hooks'
 import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { postOnce } from '@/services/muon-cloud/iroh'
@@ -136,10 +137,21 @@ function connected (): { id: string | null, savedName?: string } {
   return { id: live.endpointId ?? live.learnedId ?? null, savedName: live.name }
 }
 
+/**
+ * KAN-12763: the last printer, while nothing is open because its secure name did not answer. The stop still goes to it,
+ * by its id, from any page. Undefined once something is open, or it has been removed.
+ */
+function deferredPrinter (): StopTarget | undefined {
+  const last = deferred.printer
+  if (!last?.endpointId || store.state.config.apiUrl) return undefined
+  if (!(store.state.config.instances as InstanceConfig[]).some(i => i.endpointId === last.endpointId)) return undefined
+  return { id: last.endpointId, apiUrl: '', name: stopName(last.name), savedName: stopName(last.name), store: store as unknown as StopTarget['store'] }
+}
+
 /** The page's printer while Control is not on it yet: its own way in, never the printer Control was on before. */
 function pagePrinter (): StopTarget | null | undefined {
   const slug = router.currentRoute?.params?.printer
-  if (!slug) return undefined
+  if (!slug) return deferredPrinter()
   if (isForeignSlug(slug)) return null
   if (isActiveSlug(slug) && (!isManagedApiUrl(store.state.config.apiUrl) || connected().id)) return undefined
   const printer = resolveSlug(slug)
