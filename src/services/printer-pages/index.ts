@@ -34,7 +34,7 @@ import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-o
 import { printerName } from '@/services/secure-origin'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
 import { wantsBluetoothFor } from '@/services/muon-ble/link'
-import { allowPlain, lanUntried, wtTargetById, wtTargetFor } from '@/services/muon-cloud/wt-route'
+import { allowPlain, lanUntried, plainChosen, wtTargetById, wtTargetFor } from '@/services/muon-cloud/wt-route'
 import { setActiveSlugSource, setForeignSlugSource } from '@/router/printerSlugSource'
 import { foreignRegistry, foreignSlug } from '@/services/foreign-printers/registry'
 import type { ForeignPrinterRecord } from '@/services/foreign-printers/types'
@@ -532,6 +532,10 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   return late === true
 }
 
+/** Whether this page cannot yet tell if the secure way is offered for it, and the person has not chosen the plain one. */
+const unknownWhetherOffered = (id: string | null | undefined): boolean =>
+  currentWtPage() && !discoveryState.cloudChecked && !(!!id && plainChosen(id))
+
 /** A saved printer nothing opened before the service's list was read (KAN-9628). */
 function listedLater (instance: InstanceConfig): void {
   const id = instance.endpointId
@@ -678,6 +682,12 @@ async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean
   const id = instance.endpointId ?? null
   const beside = discoveryState.cloud.find(p => !!id && p.printerId.toLowerCase() === id.toLowerCase())
   const addrs = plainWays({ id, saved: [instance], beside })
+  // The list that says whether the secure way is offered is not in yet: a remembered address is asked about too.
+  if (unknownWhetherOffered(id)) {
+    await offerPlain(instance, printerPagesState.reason)
+    listedLater(instance)
+    return false
+  }
   let result: Awaited<ReturnType<NonNullable<SecureNameOpener['connectByAddress']>>>
   try {
     result = await c.connectByAddress({
@@ -822,7 +832,7 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
         if (opened) return opened === true
         // A browser that cannot reach it from here says so itself, unless the page already says what to do (KAN-9748).
         const told = !!printerPagesState.notOpened
-        if ((clicked || before) && !lnaSupported() && !told) return await openers.activateLocalPrinter(target.instance)
+        if ((clicked || before) && !lnaSupported() && !told && !unknownWhetherOffered(id)) return await openers.activateLocalPrinter(target.instance)
         if (!besideSecureName(id) && isCurrent()) {
           // KAN-9478: the list may still land with a secure name.
           retryWhenNearbyLands(target.slug, id, target.instance.name, generation)
