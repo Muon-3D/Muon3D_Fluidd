@@ -5,8 +5,21 @@ import {
   evaluatePrePrint, firstUnchecked, prePrintFacts, prePrintRequirements, type PrePrintCheck
 } from '@/services/slicer-bridge/vendor/printer-client/check/prePrint'
 import { printAccess } from './access'
-import { resolveRoute, type PrintRoute, type PrintRouteKind } from './route'
-import type { SendDeps, SendJob } from './send'
+import { resolveRoute, type PrintRoute, type PrintRouteKind, type ResolveRouteDeps } from './route'
+
+/** The sliced file under review. Declared here, not taken from send.ts, which imports this file. */
+export interface ReviewedJob {
+  bytes: Uint8Array | ArrayBuffer;
+  name?: string;
+  checksum?: string;
+  intent?: string;
+}
+
+/** How to reach the printer: the part of send.ts's SendDeps a review uses. */
+export interface ReviewDeps {
+  resolveRoute?: (entry: DirectoryEntry) => PrintRoute | Promise<PrintRoute>;
+  routeDeps?: ResolveRouteDeps;
+}
 
 const STATUS = '/printer/objects/query?webhooks&print_stats=state&toolhead=axis_minimum,axis_maximum&configfile=settings&save_variables=variables&filament_switch_sensor%20filament_sensor_toolhead=filament_detected'
 const READ_MS = 8_000
@@ -48,7 +61,7 @@ async function readSpool (route: PrintRoute, signal?: AbortSignal): Promise<unkn
   }
 }
 
-export async function reviewOnRoute (route: PrintRoute, job: SendJob, signal?: AbortSignal): Promise<PrePrintReview> {
+export async function reviewOnRoute (route: PrintRoute, job: ReviewedJob, signal?: AbortSignal): Promise<PrePrintReview> {
   const bytes = job.bytes instanceof Uint8Array ? job.bytes : new Uint8Array(job.bytes)
   const requirements = prePrintRequirements(bytes)
   const answer = await route.request('GET', STATUS, undefined, undefined, READ_MS, signal)
@@ -70,7 +83,7 @@ export async function reviewOnRoute (route: PrintRoute, job: SendJob, signal?: A
   return { checks: evaluatePrePrint(requirements, facts), route: route.kind, spoolId: facts.spoolId }
 }
 
-export async function reviewPrePrint (entry: DirectoryEntry, job: SendJob, deps: SendDeps, signal: AbortSignal): Promise<PrePrintReview> {
+export async function reviewPrePrint (entry: DirectoryEntry, job: ReviewedJob, deps: ReviewDeps, signal: AbortSignal): Promise<PrePrintReview> {
   const access = printAccess(entry)
   if (!access.ok) throw new Error(access.reason ?? 'Print access is unavailable.')
   const route = await (deps.resolveRoute ? deps.resolveRoute(entry) : resolveRoute(entry, deps.routeDeps ?? {}))
