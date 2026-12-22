@@ -69,3 +69,6 @@ export function stopAsking (id?: string | null) {
   if (id) asking.delete(id.toLowerCase())
   else if (id === undefined) asking.clear()
 }
+
+/** What a secure name did: `unreachable` failed at once, `late` ran out of time or failed after a while, `answered` HTTP but not a yes. */
+export type SecureReach = 'reached' | 'blocked' | 'unreachable' | 'late' | 'answered'

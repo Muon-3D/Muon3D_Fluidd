@@ -32,7 +32,7 @@ import { mdnsHostFromName, openableAddr } from './local-route'
 import { desktopChromium, FAILS_AT_ONCE_MS, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from './ways-in'
 import { moveSavedTo } from './saved-address'
 import { connectByAddress, directCandidates, LNA_PREPROMPT } from './direct-address'
-import { asking, forgetSlowName, headStartFor, networkOf, noteSlowName, within } from './secure-head-start'
+import { asking, forgetSlowName, headStartFor, networkOf, noteSlowName, within, type SecureReach } from './secure-head-start'
 import { rememberByAddress } from './direct-address-state'
 import { slugForMdnsHost } from '@/services/printer-pages/slug'
 import { currentOpenGeneration, noteOpenStarted } from '@/services/printer-pages/generation'
@@ -150,8 +150,7 @@ export const BACKGROUND_PROBE_MS = 30_000
 export const BACKGROUND_PAUSE_MS = 5000
 export const BACKGROUND_FOR_MS = 10 * 60_000
 
-/** `unreachable`: failed at once. `late`: ran out of time, or failed after a while. `answered`: HTTP, but not a yes. */
-export type SecureReach = 'reached' | 'blocked' | 'unreachable' | 'late' | 'answered'
+export type { SecureReach }
 /** Between the two tries of a name. */
 export const TRY_GAP_MS = 1000
 /** To move off a working route, the name answers this fast, twice in a row (KAN-9748). */

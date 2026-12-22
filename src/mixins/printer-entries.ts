@@ -1200,9 +1200,13 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
     let result: InPlaceResult = { ok: false, why: 'unreachable' }
     // A session that works is left only for a name that answers quickly twice in a row (KAN-9748).
     if (this.$store.state.socket?.open) {
+      const generation = currentOpenGeneration()
+      const mode = routeMode(id)
       for (let i = 0; i < 2; i++) {
         if (await probeSecureApi(name, QUICK_MS) !== 'reached') return false
       }
+      // Another open, or a route chosen, while they were asked: this move is off.
+      if (currentOpenGeneration() !== generation || routeMode(id) !== mode) return false
     }
     const ran = await this.run(e.key, async () => {
       result = await connectInPlace({ name, label: e.name, endpointId: e.endpointId, printerId: id })

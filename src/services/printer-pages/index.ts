@@ -24,7 +24,7 @@ import { accountKnown, cloudState, reachablePrinters } from '@/services/muon-clo
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { connectedByAddress, connectedByAnyAddress } from '@/services/muon-cloud/direct-address-state'
-import type { SecureReach } from '@/services/muon-cloud/connect-in-place'
+import type { SecureReach } from '@/services/muon-cloud/secure-head-start'
 import { plainPage, plainWays } from '@/services/muon-cloud/known-addresses'
 import { lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
 import { beginOpen, endOpen, routeMode } from '@/services/muon-cloud/route-choice'
