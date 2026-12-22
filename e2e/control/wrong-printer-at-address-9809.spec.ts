@@ -106,8 +106,10 @@ test('a click on Newt where Smew now answers stops with a plain line; Smew, save
 
 // cos, 10 Dec: a printer image with no /server/muon/identity (404: an older Moonraker such as Otter, Bradawl or Cutter) still
 // opens exactly as before. Only a printer that says it is another one is stopped.
+// KAN-12442, 22 Dec: a 401 there is different. Any device handed the address can answer it, and it was read as this
+// printer's sign-in, so at a plain address it no longer opens. (At a secure name the certificate says who answers.)
 for (const status of [404, 401] as const) {
-  test(`a printer whose identity read answers ${status} still opens, with no mismatch line`, async ({ page }) => {
+  test(`a printer whose identity read answers ${status} ${status === 404 ? 'still opens' : 'is not opened, and that is said'}, with no mismatch line`, async ({ page }) => {
     await holdTheLan(page)
     // Control's check is the one raw `fetch` read of the printer's identity before it opens it: that read gets `status`.
     // The page's own later reads (its client, XHR) get a plain 404: a 401 given to those would be the printer asking for
@@ -142,6 +144,13 @@ for (const status of [404, 401] as const) {
     await page.getByTestId('view-grid').click()
     clicked = true
     await page.getByRole('link', { name: `Open ${NEWT.name}`, exact: true }).click()
+    if (status === 401) {
+      await expect(page.getByText(`won't say it is ${NEWT.name}`)).toBeVisible()
+      expect(await where(page)).toMatchObject({ apiUrl: A })
+      expect(served).toBe(status)
+      await expect(page.getByText(DIFFERENT)).toHaveCount(0)
+      return
+    }
     // On a failure say where the page ended up, so a CI log alone shows it.
     await expect.poll(() => where(page)).toMatchObject({ apiUrl: B, socketOpen: true }).catch(async error => {
       throw new Error(`${error.message}\nwhere: ${JSON.stringify(await where(page))}\nreads asked: ${asked}\npage: ${(await page.locator('body').innerText()).slice(0, 600)}`)

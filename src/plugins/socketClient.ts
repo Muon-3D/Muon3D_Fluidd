@@ -21,6 +21,7 @@ import axios from 'axios'
 import { cloudState } from '@/services/muon-cloud/state'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { headStatus } from '@/services/control/safe-move'
+import { carriesSecret, plainAddress } from '@/services/printer-credentials'
 
 /** The longest wait between two tries to reconnect. */
 const MAX_RECONNECT_DELAY_MS = 30_000
@@ -72,8 +73,12 @@ export class WebSocketClient {
    * the connection must not open a socket to its old address afterwards.
    */
   private attempt = 0
+  /** The connection is a plain `ws://` one from an https page: nothing secret is sent on it (KAN-12442). */
+  private plain = false
+  private readonly stillThere: SocketPluginOptions['stillThere']
 
   constructor (options: SocketPluginOptions) {
+    this.stillThere = options.stillThere
     this.url = options.url
     this.reconnectEnabled = options.reconnectEnabled || false
     this.reconnectInterval = options.reconnectInterval || 1000
@@ -213,21 +218,37 @@ export class WebSocketClient {
     this.closing = false
     this.cancelRetry()
 
-    let token: string | null
-    try {
-      const response = await httpClientActions.accessOneshotTokenGet({ timeout: TOKEN_TIMEOUT_MS })
-      token = response.data.result
-    } catch (error: unknown) {
-      if (attempt !== this.attempt) return
-      const status = axios.isAxiosError(error) ? error.response?.status : undefined
-      // Bad. If this is a 401, then don't retry.
-      if (status === 401) return
-      if (!tokenNotOffered(status)) {
-        this.reconnect()
+    const plain = plainAddress(target)
+    // Going back to a plain address by itself, or on Try again: another printer may have it by now (KAN-12442).
+    if (plain && !url && this.stillThere) {
+      const who = await this.stillThere(target)
+      if (attempt !== this.attempt || target !== this.url) return
+      if (who === 'silent') return this.reconnect()
+      if (who === 'different') {
+        this.connection = null
+        if (this.store) this.store.dispatch('socket/onSocketConnecting', false)
         return
       }
-      // No one-shot token to be had, and none needed: open without one.
-      token = null
+    }
+
+    let token: string | null = null
+    // A one-time token would travel in the address, for anyone to read: a plain socket opens without one, or not at all.
+    if (!plain) {
+      try {
+        const response = await httpClientActions.accessOneshotTokenGet({ timeout: TOKEN_TIMEOUT_MS })
+        token = response.data.result
+      } catch (error: unknown) {
+        if (attempt !== this.attempt) return
+        const status = axios.isAxiosError(error) ? error.response?.status : undefined
+        // Bad. If this is a 401, then don't retry.
+        if (status === 401) return
+        if (!tokenNotOffered(status)) {
+          this.reconnect()
+          return
+        }
+        // No one-shot token to be had, and none needed: open without one.
+        token = null
+      }
     }
     // Fluidd moved on while the token came: another printer, or closed.
     if (attempt !== this.attempt || target !== this.url) return
@@ -242,6 +263,7 @@ export class WebSocketClient {
       this.reconnect()
       return
     }
+    this.plain = plain
     this.bindConnection(socket)
   }
 
@@ -260,6 +282,7 @@ export class WebSocketClient {
     // A new route (auto mode failing over, or a chosen route) starts its own backoff:
     // the old route's failed tries say nothing about this one (#370).
     this.reconnectCount = 0
+    this.plain = false
     this.bindConnection(connection, reconnect ?? null)
   }
 
@@ -517,6 +540,11 @@ export class WebSocketClient {
       return
     }
 
+    if (this.plain && (/^access\./.test(method) || carriesSecret(options?.params))) {
+      consola.warn(`${this.logPrefix} Not sent without encryption:`, method)
+      return Promise.resolve(undefined)
+    }
+
     if (this.connection?.readyState === PRINTER_SOCKET_OPEN) {
       // moonraker expects a unique id for us to reference back to when data is
       // returned. Counted, not random: two pending requests must never share
@@ -586,6 +614,8 @@ declare module 'vue/types/vue' {
 
 interface SocketPluginOptions {
   url: string;
+  /** Who answers at a plain address the socket is about to go back to (KAN-12442). Handed in by main.ts. */
+  stillThere?: (socketUrl: string) => Promise<'same' | 'different' | 'silent'>;
   token?: string;
   reconnectEnabled?: boolean;
   reconnectInterval?: number;

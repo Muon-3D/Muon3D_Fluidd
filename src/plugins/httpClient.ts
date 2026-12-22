@@ -8,6 +8,7 @@ import type { RootState } from '@/store/types'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { policyRefusedText } from '@/services/managed-transport/refusal'
 import { isNetworkError, noteNetworkAnswer, noteNetworkError } from '@/services/connection/network'
+import { guardPlainRequest, PlainAddressRefused } from '@/services/printer-credentials'
 
 const createHttpClient = (store: Store<RootState>) => {
   // Create a base instance with sane defaults.
@@ -73,6 +74,8 @@ const createHttpClient = (store: Store<RootState>) => {
     const path = config.url || ''
     if (unauthenticatedPaths.includes(path)) config.withAuth = false
 
+    // Last, so nothing above can put a sign-in back (KAN-12442).
+    guardPlainRequest(config)
     return config
   }
 
@@ -98,6 +101,12 @@ const createHttpClient = (store: Store<RootState>) => {
 
   const errorInterceptor = (error: AxiosError<string | { error?: string | { message?: string} } | undefined>) => {
     let message: string | undefined
+
+    // It never left (KAN-12442): the person asked for something only a secret can do. Reads are asked by the page itself.
+    if (error instanceof PlainAddressRefused) {
+      EventBus.$emit((error as PlainAddressRefused).message, { type: 'error' })
+      return Promise.reject(error)
+    }
 
     // Check if its a network / server error.
     if (!error.response || error.code === 'ERR_NETWORK') {
