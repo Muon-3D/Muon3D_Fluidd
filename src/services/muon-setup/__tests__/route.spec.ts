@@ -93,6 +93,18 @@ describe('where set-up reaches the printer', () => {
     for (const [url] of fetchImpl.mock.calls) expect(url).toMatch(/^https?:\/\/[^/]+\/server\/muon\/identity$/)
   })
 
+  it('hosted (https): Bluetooth goes before a plain address, which cannot take the Wi-Fi key; a secure name goes first (KAN-12442)', async () => {
+    vi.stubGlobal('location', new URL('https://control.muon3d.com/'))
+    const plain = { cloud: () => [cloud('Boxwood · 367A')], fetchImpl: async () => answer('367a') }
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...plain, bluetooth: () => [bt('Muon-Boxwood-367a')] }))).toMatchObject({ kind: 'bluetooth' })
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...plain, bluetoothSupported: () => true }))).toEqual({ kind: 'bluetooth', printer: null })
+    // No Bluetooth in this browser: the plain address still does everything but the key.
+    expect(await resolveSetupRoute('367a', undefined, sources(plain))).toMatchObject({ kind: 'lan', origin: 'http://192.168.1.20' })
+    const secure = { ...plain, cloud: () => [cloud('Boxwood · 367A', { secureName: 'x.muonlan.net' })], bluetooth: () => [bt('Muon-Boxwood-367a')] }
+    expect(await resolveSetupRoute('367a', undefined, sources(secure))).toMatchObject({ kind: 'lan', origin: 'https://x.muonlan.net' })
+    vi.unstubAllGlobals()
+  })
+
   it('hosted: a LAN printer that answers as another printer is not used', async () => {
     const route = await resolveSetupRoute('367a', undefined, sources({
       cloud: () => [cloud('Boxwood · 367A')] as never,
