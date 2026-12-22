@@ -2,7 +2,7 @@
  * Confirming an address from the mailed link on the accounts site (KAN-9663). Same console endpoint Control's
  * /account/verify-email uses. The token is read once, taken out of the address bar, and never stored.
  */
-import { apiFetch } from './api'
+import { ApiProblem, apiFetch } from './api'
 
 /** The token in a mail link: the URL fragment only (`#token=...`). A query string is never read, since it reaches servers and logs. */
 export function emailTokenFromLocation (hash: string): string {
@@ -21,4 +21,12 @@ export async function verifyEmailToken (token: string): Promise<{ email: string,
     body: { token }
   })
   return { email: answer.email ?? '', signedOut: answer.signed_out === true, already: answer.already === true }
+}
+
+/**
+ * Today's console answers the sign-up code routes for a verified address with 409 `bad_request` (muon-console
+ * `Problem::conflict`), and sends no field saying so. No other status or code means that.
+ */
+export function isAlreadyVerified (error: unknown): boolean {
+  return error instanceof ApiProblem && error.status === 409 && error.code === 'bad_request'
 }

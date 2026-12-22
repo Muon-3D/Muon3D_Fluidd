@@ -189,6 +189,24 @@ it('on a 400 offers Send a new link while the sign-up session is still held, and
   wrapper.destroy()
 })
 
+it.each([
+  ['already_verified: true', () => ok({ ok: true, already_verified: true })],
+  ['409 bad_request', problem(409, 'bad_request')]
+])('Send a new link answering %s says already verified, not that a link was sent', async (_, answer) => {
+  keepPendingSession({ token: 'sess', account: { email: 'a@b.co', name: 'A' } } as never, 'password' as never)
+  window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
+  respond = bad
+  const { wrapper } = mountPage()
+  await press(wrapper)
+  respond = answer
+  await wrapper.findAll('button').wrappers.find(b => b.text() === 'Send a new link')!.trigger('click')
+  await flush()
+  expect(wrapper.find('[data-tid="verify-email-already"]').exists()).toBe(true)
+  expect(wrapper.text()).not.toContain('We sent a new link')
+  clearPendingSession()
+  wrapper.destroy()
+})
+
 it('keeps the token across a reload of the tab, never in the URL, and drops it once used', async () => {
   window.history.replaceState(null, '', `/verify-email#token=${TOKEN}`)
   const first = mountPage()
