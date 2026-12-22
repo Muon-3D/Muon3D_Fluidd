@@ -19,6 +19,7 @@
  */
 import { cloudApi, storedToken } from './api'
 import { currentAccount, onAccountCleared } from './account-events'
+import { plainAddress } from '@/services/printer-credentials'
 
 type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -227,6 +228,9 @@ function usable (held: Held | undefined, margin = 0): held is Held {
 
 /** Whether a session could be had for `url` at all, with no network: its printer id is bound and someone is signed in. */
 export function mayHaveSession (url: string): boolean {
+  // KAN-12442: no claim, session or ticket ever goes to a plain address from an https page. Anyone on the network reads it
+  // and anything there can pose as the printer. Sessions work over https (a secure name) or from the printer's own page.
+  if (plainAddress(url)) return false
   const origin = originOf(url)
   return !!origin && !!endpointOf(origin) && !!storedToken()
 }
@@ -234,7 +238,7 @@ export function mayHaveSession (url: string): boolean {
 /** Whether the record that binds `url` to a printer id still has to be loaded (signed in, once per account). */
 export function needsBindings (url: string): boolean {
   const origin = originOf(url)
-  return !!origin && !!loadBindings && !bindingsTried && !endpointOf(origin) && !!storedToken()
+  return !plainAddress(url) && !!origin && !!loadBindings && !bindingsTried && !endpointOf(origin) && !!storedToken()
 }
 
 async function endpointFor (origin: string): Promise<string | undefined> {
@@ -253,7 +257,7 @@ async function endpointFor (origin: string): Promise<string | undefined> {
  */
 export async function printerSessionFor (url: string, fetcher: Fetcher, renew = false): Promise<string | null> {
   const origin = originOf(url)
-  if (!origin || !storedToken()) return null
+  if (!origin || !storedToken() || plainAddress(url)) return null
   const held = sessions.get(origin)
   if (!renew && held && usable(held, held.margin)) return held.token
   const endpointId = await endpointFor(origin)
@@ -281,7 +285,7 @@ export async function printerSessionFor (url: string, fetcher: Fetcher, renew = 
 /** The session held now and still good, with no network (for the axios hook and for polls). Null when none. */
 export function heldSessionFor (url: string): string | null {
   const origin = originOf(url)
-  const held = origin ? sessions.get(origin) : undefined
+  const held = origin && !plainAddress(url) ? sessions.get(origin) : undefined
   return usable(held) && storedToken() ? held.token : null
 }
 
@@ -320,7 +324,7 @@ async function gateCode (response: Response): Promise<string | null> {
  */
 export async function fetchWithSession (url: string, init: RequestInit, fetcher: Fetcher, opts: { wait?: boolean } = {}): Promise<Response> {
   // The session endpoint itself, and requests that cannot carry a header, go as they are.
-  if (init.mode === 'no-cors' || url.includes(SESSION_PATH)) return fetcher(url, init)
+  if (init.mode === 'no-cors' || url.includes(SESSION_PATH) || plainAddress(url)) return fetcher(url, init)
   const session = await sessionNow(url, fetcher, opts.wait !== false, init.signal)
   if (!session) return fetcher(url, init)
   const send = (token: string) => {
@@ -345,6 +349,8 @@ export async function fetchWithSession (url: string, init: RequestInit, fetcher:
  */
 export async function socketUrlWithTicket (url: string, fetcher: Fetcher): Promise<string> {
   const origin = originOf(url)
+  // A plain address from an https page gets no ticket call and no ticket (KAN-12442): the address goes unchanged.
+  if (plainAddress(url)) return url
   // Only a printer Control knows as a Muon printer can have the gate. Any other address, a plain Moonraker, opens as it
   // always did, with no probe and no wait.
   if (!origin || !(await endpointFor(origin)) || !(await hasGate(origin, fetcher))) return url

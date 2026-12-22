@@ -44,8 +44,10 @@ class FakeSocket {
 }
 
 const store = () => ({ state: { socket: {}, files: {} }, dispatch: vi.fn(), commit: vi.fn() })
-const WS = 'ws://192.168.2.3/websocket'
-const ORIGIN = 'http://192.168.2.3'
+// A session only goes over https (a secure name) from this https page: a plain address gets none (KAN-12442).
+const WS = 'wss://abcdefghijklmnopqrst.muonlan.net/websocket'
+const ORIGIN = 'https://abcdefghijklmnopqrst.muonlan.net'
+const PLAIN_WS = 'ws://192.168.2.3/websocket'
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
 
 let open = false
@@ -87,7 +89,7 @@ it("a viewer's socket opens with a ticket from the viewer session, and the gate'
   const client = new WebSocketClient({ url: WS, reconnectEnabled: true, store: s } as never)
   await client.connect()
   expect(sockets).toHaveLength(1)
-  expect(sockets[0].url).toMatch(/^ws:\/\/192\.168\.2\.3\/websocket\?muon_ticket=tk-\d+$/)
+  expect(sockets[0].url).toMatch(/^wss:\/\/abcdefghijklmnopqrst\.muonlan\.net\/websocket\?muon_ticket=tk-\d+&token=t$/)
   expect(sockets[0].url).not.toContain('sess-')
   expect(calls.find(c => c.path.endsWith('/ws-ticket'))?.session).toBe('sess-1')
   const before = calls.length
@@ -206,4 +208,21 @@ it('a locked printer is not given up on after a failed mint: it retries, and con
   // Never opened as a guest.
   expect(calls.filter(c => c.path.endsWith('/ws-ticket') && c.session === null).length).toBeGreaterThan(0)
   expect(sockets.every(x => x.url.includes('muon_ticket'))).toBe(true)
+})
+
+it.each([false, true])('a plain address from an https page gets no claim, no session header and no ticket (open printer: %s), and still connects', async (isOpen) => {
+  open = isOpen
+  setEndpointResolver(o => (o === 'http://192.168.2.3' ? 'e1' : null))
+  stubGate('operator')
+  const client = new WebSocketClient({ url: PLAIN_WS, reconnectEnabled: true, store: store() } as never)
+  await client.connect()
+  expect(sockets).toHaveLength(1)
+  expect(sockets[0].url).toBe(PLAIN_WS)
+  expect(calls).toEqual([])
+  expect(claim).not.toHaveBeenCalled()
+  // Nor does a call over HTTP to it carry a session.
+  const { fetchWithSession } = await import('@/services/muon-cloud/printer-session')
+  await fetchWithSession('http://192.168.2.3/printer/info', {}, async (url, init) => { calls.push({ path: new URL(url).pathname, method: 'GET', session: new Headers(init?.headers).get(SESSION_HEADER) }); return json(200, {}) })
+  expect(calls).toEqual([{ path: '/printer/info', method: 'GET', session: null }])
+  expect(claim).not.toHaveBeenCalled()
 })
