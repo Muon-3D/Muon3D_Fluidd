@@ -12,8 +12,9 @@
  * setup routes only. The state is read every 2 s instead, which also keeps
  * the Bluetooth code on the printer's screen.
  */
-import { applyState, setConnection, setupState } from './state'
+import { applyState, setConnection, setupState, undecidedExpired } from './state'
 import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
+import { isUndecidedState, settleIntervalFor } from './types'
 import type { NetworksResult, SetupError, SetupOptions, SetupResult, SetupState, StepId } from './types'
 
 export const SETUP_PATH = '/server/muon/setup'
@@ -134,6 +135,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   let failedBeforeOpen = false
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let pollTimer: ReturnType<typeof setInterval> | null = null
+  let settleTimer: ReturnType<typeof setTimeout> | null = null
   let renewTimer: ReturnType<typeof setInterval> | null = null
   let reconnectWaitsForVisible = false
   let rpcId = 0
@@ -156,9 +158,36 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     }
   }
 
+  /**
+   * While the state is `pending`, `unknown` or unrecognised, asks again every
+   * 2 s (5 s after a minute). `pending` may last 12 minutes, anything else 30 s;
+   * then, with nothing held, it ends in the existing `unavailable` path. A
+   * settled state already held is kept and the asking carries on quietly
+   * (Aux restarting mid-setup): only a write that needs the state fails.
+   */
+  const settle = () => {
+    const since = setupState.undecidedSince
+    if (since === null || !running) return
+    const now = Date.now()
+    if (undecidedExpired(now) && !setupState.state) {
+      setupState.unavailable = true
+      return
+    }
+    if (settleTimer !== null) return
+    settleTimer = setTimeout(() => {
+      settleTimer = null
+      get()
+    }, settleIntervalFor(now - since))
+  }
+
   const get = async (): Promise<SetupState | null> => {
     try {
       const state = unwrap<SetupState>(await request(SETUP_PATH))
+      if (isUndecidedState(state)) {
+        applyState(state, { fromGet: true })
+        settle()
+        return null
+      }
       // A GET answer replaces the held state whatever its rev (02 §6).
       applyState(state, { fromGet: true })
       return state
@@ -221,6 +250,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     }
     if (message.method === 'notify_muon_setup_changed' && Array.isArray(message.params)) {
       applyState(message.params[0] as SetupState)
+      settle()
     } else if (message.error?.code === 401) {
       // Not a trusted client after all: retry with a one-shot token.
       failedBeforeOpen = true
@@ -268,6 +298,9 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     opts: { timeoutMs?: number, rev?: boolean } = {}
   ): Promise<SetupResult | null> => {
     const fullPath = path.startsWith('/') ? path : `${SETUP_PATH}/${path}`
+    // The printer stopped giving a usable state while this one is held: the
+    // held state may be stale, so don't write over it (KAN-1504).
+    if (undecidedExpired()) throw new SetupHttpError(503, 'The printer is not answering its setup yet.')
     const payload = opts.rev === false || 'rev' in body
       ? body
       : { ...body, rev: setupState.state?.rev ?? 0 }
@@ -326,6 +359,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
       running = false
       stopPolling()
       if (reconnectTimer !== null) clearTimeout(reconnectTimer)
+      if (settleTimer !== null) clearTimeout(settleTimer)
+      settleTimer = null
       if (renewTimer !== null) clearInterval(renewTimer)
       reconnectTimer = null
       renewTimer = null
