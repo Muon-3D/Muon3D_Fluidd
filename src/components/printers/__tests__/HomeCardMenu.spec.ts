@@ -243,6 +243,100 @@ describe('HomeCardMenu', () => {
   })
 })
 
+describe('Networking submenu', () => {
+  const submenu = '[data-tid="card-connection-menu"]'
+  const networking = () => mountMenu('idle', true, true, { hasConnection: true })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('previews on hover without stealing focus and allows crossing the gap', async () => {
+    vi.useFakeTimers()
+    const wrapper = networking()
+    try {
+      await wrapper.vm.$nextTick()
+      const trigger = wrapper.get(item('connection'))
+      expect(trigger.text()).toContain('›')
+      expect(trigger.attributes('aria-haspopup')).toBe('menu')
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+      await trigger.trigger('pointerenter', { pointerType: 'mouse' })
+      expect(trigger.attributes('aria-expanded')).toBe('true')
+      expect(document.activeElement).toBe(wrapper.get(item('open')).element)
+      await trigger.trigger('pointerleave')
+      await wrapper.get(submenu).trigger('pointerenter')
+      await vi.advanceTimersByTimeAsync(250)
+      expect(wrapper.get(submenu).attributes('role')).toBe('menu')
+      await wrapper.get(submenu).trigger('pointerleave')
+      await vi.advanceTimersByTimeAsync(250)
+      expect(wrapper.find(submenu).exists()).toBe(false)
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
+  it('pins an existing preview on click until another action is chosen', async () => {
+    vi.useFakeTimers()
+    const wrapper = networking()
+    try {
+      const trigger = wrapper.get(item('connection'))
+      await trigger.trigger('pointerenter')
+      await trigger.trigger('click')
+      await trigger.trigger('pointerleave')
+      await wrapper.get(submenu).trigger('pointerleave')
+      await vi.advanceTimersByTimeAsync(250)
+      expect(trigger.attributes('aria-expanded')).toBe('true')
+      await wrapper.get(item('details')).trigger('click')
+      expect(wrapper.emitted('input')).toEqual([[false]])
+      expect(wrapper.emitted('details')).toEqual([[]])
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
+  it('opens with ArrowRight even on a left flyout, moves with arrows and returns focus on Escape', async () => {
+    const wrapper = networking()
+    try {
+      vi.spyOn(wrapper.element, 'getBoundingClientRect').mockReturnValue(new DOMRect(780, 0, 236, 32))
+      await wrapper.vm.$nextTick()
+      const trigger = wrapper.get(item('connection'))
+      ;(trigger.element as HTMLButtonElement).focus()
+      await trigger.trigger('keydown', { key: 'ArrowRight' })
+      await wrapper.vm.$nextTick()
+      const panel = wrapper.get(submenu)
+      const first = panel.get('[data-tid="connection-prefer-auto"]')
+      expect(document.activeElement).toBe(first.element)
+      await first.trigger('keydown', { key: 'ArrowDown' })
+      expect(document.activeElement).not.toBe(first.element)
+      expect(panel.element.contains(document.activeElement)).toBe(true)
+      await panel.trigger('keydown', { key: 'Escape' })
+      await wrapper.vm.$nextTick()
+      expect(trigger.attributes('aria-expanded')).toBe('false')
+      expect(document.activeElement).toBe(trigger.element)
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
+  it('pins on a phone tap and dismisses on outside click', async () => {
+    vi.stubGlobal('innerWidth', 390)
+    const wrapper = networking()
+    try {
+      const trigger = wrapper.get(item('connection'))
+      await trigger.trigger('pointerenter', { pointerType: 'touch' })
+      expect(wrapper.find(submenu).exists()).toBe(false)
+      await trigger.trigger('click', { pointerType: 'touch' })
+      await wrapper.get(submenu).trigger('pointerleave')
+      expect(wrapper.find(submenu).exists()).toBe(true)
+      document.body.click()
+      expect(wrapper.emitted('input')).toEqual([[false]])
+    } finally {
+      wrapper.destroy()
+    }
+  })
+})
+
 function mountRename () {
   return mount(RenamePrinterDialog, {
     propsData: { value: true, name: 'Studio M1', printerId: 'studio' },

@@ -1,6 +1,6 @@
 import { Component, Mixins } from 'vue-property-decorator'
 import StateMixin from './state'
-import { SocketActions } from '@/api/socketActions'
+import { openPrinter, sendStop } from '@/services/control/emergency-stop'
 import { inspectTypedGcode, RECOVERY_COMMANDS } from '@/services/console/typed-gcode'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerIdentity } from '@/services/printer-identity'
@@ -18,7 +18,10 @@ export function commandControlAvailableFor (store: { state: { config?: { apiUrl?
   }, store.state.config?.apiUrl)
 }
 
-function controlAvailable (flags: { socketConnected: boolean; apiConnected: boolean; authenticated: boolean }, apiUrl?: string): boolean {
+type ControlFlags = { socketConnected: boolean; apiConnected: boolean; authenticated: boolean }
+
+/** For commands. The emergency stop has no such check: it is open to every role, on every route, connected or not. */
+function controlAvailable (flags: ControlFlags, apiUrl?: string): boolean {
   if (!flags.socketConnected || !flags.apiConnected || !flags.authenticated) return false
   const remote = isManagedApiUrl(apiUrl)
   if (remote !== printerTransportBinding.remote) return false
@@ -88,6 +91,12 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
 
   async sendTypedGcode (gcode: string): Promise<boolean> {
     this.commandRefusal = ''
+    // A typed M112 is an emergency stop, so none of the checks below apply to it: they are about commands (KAN-12607).
+    if (gcode.trim().toLowerCase() === 'm112') {
+      sendStop(openPrinter(this.$store))
+      this.addConsoleEntry(gcode)
+      return true
+    }
     if (!gcode.trim()) return false
     if (!this.commandControlAvailable) {
       this.commandRefusal = 'Not sent. Connect to a printer you can control first.'
@@ -124,7 +133,6 @@ export default class TypedCommandsMixin extends Mixins(StateMixin) {
     // Re-read config after a confirmation as well as connection, identity and busy state.
     this.commandRefusal = inspectTypedGcode(gcode, this.$store.state.printer.printer.configfile).refusal ?? ''
     if (this.commandRefusal) return false
-    if (gcode.toLowerCase() === 'm112') SocketActions.printerEmergencyStop()
     this.sendGcode(gcode)
     return true
   }

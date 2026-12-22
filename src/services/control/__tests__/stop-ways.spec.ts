@@ -1,0 +1,173 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { stopRoutes } from '../stop-ways'
+import type { StopTarget } from '../emergency-stop'
+import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
+import { cloudState } from '@/services/muon-cloud/state'
+
+// KAN-12607: every other way to the printer, what each one sends, and that no sign-in goes anywhere new.
+
+const m = vi.hoisted(() => ({
+  post: vi.fn(),
+  defaults: { baseURL: 'http://hazel.local', headers: { common: {} as Record<string, string> } },
+  lanFetch: vi.fn(),
+  permission: vi.fn(),
+  open: vi.fn(),
+  held: vi.fn(),
+  access: vi.fn(),
+  postOnce: vi.fn(),
+  identity: vi.fn(),
+  known: vi.fn(),
+  background: vi.fn(),
+  wants: vi.fn(),
+  instances: [] as Array<{ apiUrl: string, endpointId?: string }>
+}))
+vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
+vi.mock('@/services/printer-pages', () => ({ isActiveSlug: () => true, isForeignSlug: () => false, resolveSlug: () => null }))
+vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '', instances: [] } }, getters: { get 'config/getInstances' () { return m.instances } } } }))
+vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post: m.post, defaults: m.defaults } }))
+vi.mock('@/services/muon-cloud/state', () => ({
+  cloudState: { activePrinterId: null, printers: [], config: { relay_url: 'https://relay.test' } },
+  heldConnection: m.held,
+  accessForStop: m.access
+}))
+vi.mock('@/services/muon-cloud/discovery', () => ({ lanFetch: m.lanFetch, localNetworkPermission: m.permission }))
+vi.mock('@/services/muon-cloud/endpoint-hooks', () => ({ cloudRouteOpen: m.open }))
+vi.mock('@/services/muon-cloud/identity-check', () => ({ verifyLocalIdentity: m.identity }))
+vi.mock('@/services/muon-cloud/iroh', () => ({ postOnce: m.postOnce }))
+vi.mock('@/services/muon-cloud/known-addresses', () => ({ knownAddresses: m.known }))
+vi.mock('@/services/muon-ble/link', () => ({ backgroundBluetoothFor: m.background, wantsBluetoothFor: m.wants }))
+
+const STOP = '/printer/emergency_stop'
+const ok = () => new Response(JSON.stringify({ result: 'ok' }))
+const target = (over: Partial<StopTarget> = {}): StopTarget => ({ id: 'hazel', apiUrl: 'http://hazel.local', name: 'Hazel', store: { state: {} }, ...over })
+const signal = () => new AbortController().signal
+/** Sends over every way there is, and gives what each came to. */
+const all = (t: StopTarget, s = signal()) => Promise.all(stopRoutes.ways(t).map(way => way.send(s).catch(() => 'lost')))
+
+beforeEach(() => {
+  m.defaults.baseURL = 'http://hazel.local'
+  m.defaults.headers.common = {}
+  m.instances = []
+  m.post.mockResolvedValue({ status: 200, data: { result: 'ok' } })
+  m.lanFetch.mockImplementation(async () => ok())
+  m.permission.mockResolvedValue('granted')
+  m.open.mockReturnValue(false)
+  m.held.mockReturnValue(null)
+  m.known.mockReturnValue([])
+  m.background.mockReturnValue(false)
+  m.wants.mockReturnValue(false)
+  m.identity.mockResolvedValue({ verdict: 'match' })
+})
+
+afterEach(() => {
+  vi.resetAllMocks()
+  printerTransportBinding.remote = false
+  cloudState.printers = []
+})
+
+describe('the address Control has open', () => {
+  const first = () => stopRoutes.ways(target({ id: null }))[0].send
+
+  it('gets a POST from the page\'s own HTTP client, at once and without signing anyone out', async () => {
+    await expect(first()(signal())).resolves.toBe('stopped')
+    expect(m.post).toHaveBeenCalledOnce()
+    expect(m.post).toHaveBeenCalledWith(STOP, undefined, expect.objectContaining({ urgent: true, withAuth: false }))
+    expect(m.lanFetch).not.toHaveBeenCalled()
+  })
+
+  it('a sign-in that ran out is refreshed and tried again, then the printer is asked as someone nearby', async () => {
+    m.defaults.headers.common.Authorization = 'Bearer old'
+    m.post.mockResolvedValue({ status: 401, data: null })
+    await expect(first()(signal())).resolves.toBe('stopped')
+    expect(m.post.mock.calls.map(c => c[2].urgent)).toEqual([true, false])
+    const [url, init] = m.lanFetch.mock.calls[0]
+    expect(url).toBe(`http://hazel.local${STOP}`)
+    expect(init).toMatchObject({ method: 'POST', credentials: 'omit' })
+    expect(init.headers).toBeUndefined()
+  })
+
+  it.each([
+    [200, '<html>a hotel sign-in page</html>', 'error'],
+    [503, { error: { message: 'Klippy Host not connected' } }, 'error'],
+    [200, { result: 'ok' }, 'stopped']
+  ] as const)('only Moonraker\'s own answer counts as stopped: %s %j', async (status, data, answer) => {
+    m.post.mockResolvedValue({ status, data })
+    await expect(first()(signal())).resolves.toBe(answer)
+  })
+
+  it('refused with and without a sign-in is refused', async () => {
+    m.post.mockResolvedValue({ status: 403, data: null })
+    m.lanFetch.mockImplementation(async () => new Response('{}', { status: 403 }))
+    await expect(first()(signal())).resolves.toBe('refused')
+  })
+
+  it('no sign-in goes to a printer the page is not open on: moved on, or refused at its door', async () => {
+    m.defaults.baseURL = 'http://oak.local'
+    m.defaults.headers.common.Authorization = 'Bearer oak'
+    await all(target())
+    m.defaults.baseURL = 'http://hazel.local'
+    await all(target({ store: null }))
+    expect(m.post).not.toHaveBeenCalled()
+    expect(m.lanFetch).toHaveBeenCalledTimes(2)
+    for (const [, init] of m.lanFetch.mock.calls) expect(init.headers).toBeUndefined()
+  })
+})
+
+describe('Muon3D and Bluetooth', () => {
+  const managed = () => target({ apiUrl: 'https://muon-cloud.invalid', id: 'HAZEL' })
+
+  it('goes over the held connection and a new Muon3D one, together', async () => {
+    const fetch = vi.fn(async () => ok())
+    cloudState.printers = [{ id: 'hazel' }] as never
+    m.held.mockResolvedValue({ fetch })
+    m.open.mockReturnValue(true)
+    m.access.mockResolvedValue({ relay_url: 'https://relay.test' })
+    m.postOnce.mockImplementation(async () => ok())
+    await expect(all(managed())).resolves.toEqual(['stopped', 'stopped'])
+    expect(m.held).toHaveBeenCalledWith('hazel')
+    expect(fetch).toHaveBeenCalledWith(STOP, expect.objectContaining({ method: 'POST' }))
+    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'cloud', STOP, expect.anything())
+    // The placeholder address is never dialled.
+    expect(m.post).not.toHaveBeenCalled()
+    expect(m.lanFetch).not.toHaveBeenCalled()
+  })
+
+  it('uses the Bluetooth link kept up beside a local connection', async () => {
+    m.background.mockReturnValue(true)
+    m.postOnce.mockImplementation(async () => ok())
+    await all(target())
+    expect(m.postOnce).toHaveBeenCalledOnce()
+    expect(m.postOnce).toHaveBeenCalledWith('https://relay.test', 'hazel', 'bluetooth', STOP, expect.anything())
+  })
+
+  it('sends nothing when the connection only comes up after the press was given up on', async () => {
+    const fetch = vi.fn(async () => ok())
+    const abort = new AbortController()
+    m.held.mockReturnValue(new Promise(resolve => setTimeout(() => resolve({ fetch }), 5)))
+    const sending = all(managed(), abort.signal)
+    abort.abort()
+    await expect(sending).resolves.toEqual(['lost'])
+    expect(fetch).not.toHaveBeenCalled()
+  })
+})
+
+describe('another address the printer is known by', () => {
+  const managed = () => target({ apiUrl: 'https://muon-cloud.invalid' })
+
+  it('is asked who it is first, and stopped with no sign-in', async () => {
+    m.known.mockReturnValue(['192.168.1.20'])
+    m.instances = [{ apiUrl: 'https://hazel.example', endpointId: 'HAZEL' }, { apiUrl: 'http://oak.local', endpointId: 'oak' }]
+    await all(managed())
+    expect(m.identity.mock.calls.map(c => c[0])).toEqual(['https://hazel.example', 'http://192.168.1.20'])
+    expect(m.lanFetch.mock.calls.map(c => c[0])).toEqual([`https://hazel.example${STOP}`, `http://192.168.1.20${STOP}`])
+    for (const [, init] of m.lanFetch.mock.calls) expect(init).toMatchObject({ credentials: 'omit' })
+    for (const [, init] of m.lanFetch.mock.calls) expect(init.headers).toBeUndefined()
+  })
+
+  it.each(['mismatch', 'unknown'])('is left alone when the printer there is a %s', async verdict => {
+    m.known.mockReturnValue(['192.168.1.20'])
+    m.identity.mockResolvedValue({ verdict })
+    await all(managed())
+    expect(m.lanFetch).not.toHaveBeenCalled()
+  })
+})

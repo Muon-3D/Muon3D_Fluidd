@@ -1,0 +1,314 @@
+# One try at putting a built site on the web server: the upload half of deploy-control.yml and
+# deploy-accounts.yml (KAN-12633). Some GitHub machines cannot reach the server on port 22 and never
+# recover, so each try is a fresh job on a fresh machine and nothing is built again.
+#
+# A try that cannot reach the server says so in the `unreachable` output. Unless it is the last one it
+# then ends green, so that a later try can still make the run green; the caller starts the next try only
+# on that output. Every other failure (hand-over, checksum, upload refused, server health check, live
+# check) fails the job, keeps the run red and is not tried again.
+#
+# A try never puts an older commit over a newer live one. Just before the upload it reads the live
+# muon-release.txt: if this commit is a strict ancestor of a live commit on develop, it ends green with
+# nothing uploaded (`superseded`). If the marker cannot be read, or names a commit develop does not
+# have, only the head of develop deploys, so that the newest commit can still repair a broken site. A
+# rollback (`older_commit`) skips both questions.
+#
+# On the server, /usr/local/bin/muon-web-deploy switches to the new release first and then health-checks
+# it, and switches back if the check fails. A cut-off or damaged upload is refused before any change,
+# the same commit twice is a no-op, and uploads are locked against each other.
+#
+# Nothing from the repository is checked out or built here. Secrets DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS
+# are only written to mode-600 files. The logs are public: never print this machine's addresses.
+name: Deploy upload
+
+on:
+  workflow_call:
+    inputs:
+      site:
+        description: 'The site argument of the server deploy command: control or accounts'
+        required: true
+        type: string
+      host:
+        description: Public host name whose muon-release.txt proves the release is live
+        required: true
+        type: string
+      serves:
+        description: Host names shown in the summary
+        required: true
+        type: string
+      handover-key:
+        description: Cache key of the packed site and the asset store, from the build job
+        required: true
+        type: string
+      sha256:
+        description: Digest over site.tgz and asset-store.tar, from the build job
+        required: true
+        type: string
+      commit:
+        description: The commit that was built
+        required: true
+        type: string
+      rollback:
+        description: An older commit was chosen on purpose, so put it over a newer one
+        required: true
+        type: boolean
+      try:
+        description: Which try this is, for the summary
+        required: true
+        type: number
+      last:
+        description: 'The last try: an unreachable server fails the job'
+        required: true
+        type: boolean
+      probe-delays:
+        description: Seconds to wait between reachability probes; one more probe than there are delays
+        required: true
+        type: string
+    secrets:
+      DEPLOY_SSH_KEY:
+        required: true
+      DEPLOY_KNOWN_HOSTS:
+        required: true
+    outputs:
+      unreachable:
+        description: "'true' only when no probe could connect to port 22"
+        value: ${{ jobs.upload.outputs.unreachable }}
+      deployed:
+        description: "'true' only after the live check saw this commit"
+        value: ${{ jobs.upload.outputs.deployed }}
+      superseded:
+        description: Why nothing was uploaded so as not to put an older commit over a newer one, else empty
+        value: ${{ jobs.upload.outputs.superseded }}
+
+permissions: {}
+
+jobs:
+  upload:
+    name: Upload
+    # Always a GitHub machine: it holds the deploy key. Never a repository variable or a self-hosted runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read # compare commits with the live one and with the head of develop
+    env:
+      SITE: ${{ inputs.site }}
+      COMMIT: ${{ inputs.commit }}
+    outputs:
+      unreachable: ${{ steps.probe.outputs.reachable == 'false' }}
+      deployed: ${{ steps.live.outputs.deployed == 'true' }}
+      superseded: ${{ steps.order.outputs.superseded }}
+    steps:
+      # The path must be spelled as the build job saved it: actions/cache matches on it.
+      - name: Fetch the release
+        uses: actions/cache/restore@v4
+        with:
+          path: deploy-handover
+          key: ${{ inputs.handover-key }}
+
+      - name: Verify the release
+        env:
+          HANDOVER_KEY: ${{ inputs.handover-key }}
+          SHA256: ${{ inputs.sha256 }}
+        run: |
+          set -euo pipefail
+          if [ ! -f deploy-handover/site.tgz ] || [ ! -f deploy-handover/asset-store.tar ]; then
+            echo "::error::the release '${HANDOVER_KEY}' is not in the cache (evicted, or never saved). Use 'Re-run all jobs' to build it again."
+            exit 1
+          fi
+          actual="$(cd deploy-handover && sha256sum site.tgz asset-store.tar | sha256sum | cut -d' ' -f1)"
+          if [ -z "$SHA256" ] || [ "$actual" != "$SHA256" ]; then
+            echo "::error::the hand-over has digest ${actual}, the build job packed '${SHA256}'"
+            exit 1
+          fi
+          tar -xf deploy-handover/asset-store.tar
+          mv deploy-handover/site.tgz "${RUNNER_TEMP}/site.tgz"
+
+      - name: Probe the server
+        id: probe
+        env:
+          PROBE_DELAYS: ${{ inputs.probe-delays }}
+          TRY: ${{ inputs.try }}
+          LAST_TRY: ${{ inputs.last }}
+        run: |
+          set -euo pipefail
+          deploy_host=187.6.167.136
+
+          # Where this machine is, from its own files only (no network lookup). Only these fields are read,
+          # and a value with anything but letters, digits, spaces, _ and - is dropped: no address can pass.
+          plain() {
+            if [[ "$1" =~ ^[A-Za-z][A-Za-z0-9\ _-]*$ ]]; then printf '%s' "$1"; else printf 'not available on this machine'; fi
+          }
+          instance="${CLOUD_INIT_DATA:-/run/cloud-init/instance-data.json}"
+          cloud="$(jq -r '.v1.cloud_name // empty' "$instance" 2>/dev/null || true)"
+          region="$(jq -r '.v1.region // empty' "$instance" 2>/dev/null || true)"
+          vendor="$(cat "${DMI_VENDOR:-/sys/class/dmi/id/sys_vendor}" 2>/dev/null || true)"
+          where="cloud: $(plain "$cloud"); region: $(plain "$region"); hardware vendor: $(plain "$vendor")"
+          echo "Try ${TRY} runner ${where}"
+          printf -- '- Try %s runner %s\n' "$TRY" "$where" >> "$GITHUB_STEP_SUMMARY"
+
+          # Probe TCP because the SSH key is restricted to the deploy command.
+          connects() {
+            timeout 10s bash -c ": > \"/dev/tcp/\$1/\$2\"" bash "$deploy_host" "$1" 2>/dev/null
+          }
+          read -r -a retry_delays <<< "$PROBE_DELAYS"
+          attempts=$(( ${#retry_delays[@]} + 1 ))
+          for (( attempt = 1; attempt <= attempts; attempt++ )); do
+            if connects 22; then
+              echo "reachable=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            printf 'SSH reachability probe failed (attempt %d/%d) for %s:22.\n' "$attempt" "$attempts" "$deploy_host" >&2
+            if (( attempt < attempts )); then
+              sleep "${retry_delays[attempt - 1]}"
+            fi
+          done
+
+          echo "reachable=false" >> "$GITHUB_OUTPUT"
+          if connects 443; then https='answers'; else https='does not answer'; fi
+          echo "Port 443 on ${deploy_host} ${https}."
+          printf -- '- Try %s could not reach %s:22; port 443 %s\n' "$TRY" "$deploy_host" "$https" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$LAST_TRY" = "true" ]; then
+            echo "::error::the server could not be reached on port 22, and this was the last try"
+            exit 1
+          fi
+          echo "::warning::try ${TRY} could not reach the server on port 22; another machine will try"
+
+      # Here and not earlier: the probe can take minutes, and a deploy that finished meanwhile must be
+      # seen. "Newer" is git ancestry only, never a date or a run number.
+      - name: Check this would not replace a newer commit
+        id: order
+        if: steps.probe.outputs.reachable == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOST: ${{ inputs.host }}
+          ROLLBACK: ${{ inputs.rollback }}
+        run: |
+          set -euo pipefail
+          sha='^[0-9a-f]{40}$'
+          if ! [[ "$COMMIT" =~ $sha ]]; then echo "::error::no commit to deploy"; exit 1; fi
+          proceed() { echo "proceed=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          superseded() {
+            local line="Nothing was deployed. $1"
+            echo "::notice::${line}"
+            printf -- '- %s\n' "$line" >> "$GITHUB_STEP_SUMMARY"
+            echo "superseded=${line}" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          if [ "$ROLLBACK" = "true" ]; then
+            echo "Rollback chosen: deploying the older commit ${COMMIT}"
+            printf -- '- Rollback chosen: deploying the older commit %s\n' "$COMMIT" >> "$GITHUB_STEP_SUMMARY"
+            proceed
+          fi
+
+          api="${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}"
+          body="${RUNNER_TEMP}/github.answer"
+          # Sets `http`; 000 means no answer at all.
+          ask() {
+            http="$(curl -sS --retry 1 --max-time 30 -H "Authorization: Bearer ${GH_TOKEN}" \
+              -o "$body" -w '%{http_code}' "$@")" || http=000
+          }
+          failed() {
+            echo "::error::could not ask GitHub $1 (HTTP ${http}); nothing was deployed"
+            exit 1
+          }
+          # Sets `base`, the newest commit that both sides of a comparison contain.
+          merge_base() {
+            base="$(jq -r '.merge_base_commit.sha' "$body" 2>/dev/null || true)"
+            [[ "$base" =~ $sha ]]
+          }
+
+          live="$(curl -fsS --retry 1 --max-time 30 "https://${HOST}/muon-release.txt" || true)"
+          # The same commit is a no-op on the server, which checks it again.
+          if [ "$live" = "$COMMIT" ]; then proceed; fi
+
+          unreadable='the live release could not be read'
+          if [[ "$live" =~ $sha ]]; then
+            ask "${api}/compare/${live}...develop?per_page=1"
+            case "$http" in
+              200)
+                if ! merge_base; then failed "whether develop has ${live}"; fi
+                if [ "$base" = "$live" ]; then
+                  ask "${api}/compare/${COMMIT}...${live}?per_page=1"
+                  if [ "$http" != 200 ] || ! merge_base; then failed "how ${COMMIT} and ${live} are related"; fi
+                  if [ "$base" = "$COMMIT" ]; then
+                    superseded "This run has ${COMMIT}; the live site is already on ${live}, which is newer."
+                  fi
+                  proceed
+                fi
+                ;;
+              404 | 422) ;; # GitHub does not know the commit.
+              *) failed "whether develop has ${live}" ;;
+            esac
+            unreadable="the live release ${live} is not on develop"
+          fi
+
+          echo "::warning::${unreadable}; only the head of develop deploys"
+          ask -H 'Accept: application/vnd.github.sha' "${api}/commits/develop"
+          head="$(cat "$body" 2>/dev/null || true)"
+          if [ "$http" != 200 ] || ! [[ "$head" =~ $sha ]]; then failed "for the head of develop"; fi
+          if [ "$head" != "$COMMIT" ]; then
+            superseded "This run has ${COMMIT}; the head of develop is ${head}, and ${unreadable}, so only the head may deploy."
+          fi
+          proceed
+
+      - name: Deploy over SSH
+        id: deploy
+        if: steps.order.outputs.proceed == 'true'
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          deploy_host=187.6.167.136
+          umask 077
+          key="${RUNNER_TEMP}/deploy_key"; kh="${RUNNER_TEMP}/known_hosts"
+          trap 'rm -f "$key" "$kh"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$kh"
+          chmod 600 "$key" "$kh"
+          ssh -T -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$kh" \
+              deploy@"$deploy_host" "deploy ${SITE} ${COMMIT}" < "${RUNNER_TEMP}/site.tgz"
+
+      - name: Save the asset store
+        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .asset-store
+          key: ${{ inputs.site }}-assets-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Verify the live release
+        id: live
+        if: steps.order.outputs.proceed == 'true'
+        env:
+          HOST: ${{ inputs.host }}
+        run: |
+          set -euo pipefail
+          for i in 1 2 3 4 5 6; do
+            live="$(curl -fsS "https://${HOST}/muon-release.txt" || true)"
+            if [ "$live" = "${COMMIT}" ]; then
+              echo "live release is ${COMMIT}"
+              echo "deployed=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "attempt ${i}: live release is '${live}', want ${COMMIT}"; sleep 5
+          done
+          echo "::error::${HOST}/muon-release.txt does not match ${COMMIT}"; exit 1
+
+      - name: Summary
+        if: always()
+        env:
+          RESULT: ${{ steps.order.outputs.superseded && 'nothing was deployed, a newer commit comes first' || steps.probe.outputs.reachable == 'false' && 'server unreachable' || job.status }}
+          ROLLBACK: ${{ inputs.rollback && 'yes, an older commit was chosen' || 'no' }}
+          SERVES: ${{ inputs.serves }}
+          TRY: ${{ inputs.try }}
+        run: |
+          {
+            echo
+            echo "### Deploy ${SITE}, try ${TRY}: ${RESULT}"
+            echo
+            echo "- Site: ${SITE} (${SERVES})"
+            echo "- Commit: ${COMMIT}"
+            echo "- Rollback: ${ROLLBACK}"
+            echo "- Undo: \`ssh deploy@187.6.167.136 \"rollback ${SITE}\"\`"
+          } >> "$GITHUB_STEP_SUMMARY"

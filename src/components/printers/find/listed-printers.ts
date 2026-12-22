@@ -1,0 +1,39 @@
+import { mdnsHostFromName } from '@/services/muon-cloud/local-route'
+import type { PrintersPage, PrinterTile } from '@/services/printers-page/model'
+
+function host (value: string): string {
+  try {
+    const url = new URL(value.includes('://') ? value : `http://${value}`)
+    return url.hostname.toLowerCase().replace(/\.$/, '').replace(/\.local$/, '')
+  } catch {
+    return ''
+  }
+}
+
+function identity ({ entry, key }: PrinterTile) {
+  const { lan, nearby, saved, cloud, beside } = entry
+  const id = entry.endpointId ?? cloud?.id ?? beside?.printerId ?? lan?.endpointId ?? nearby?.endpointId
+  const hosts = [
+    entry.host, lan?.host, lan?.mdnsHost, ...(lan?.aliases ?? []),
+    cloud?.secure_name, beside?.secureName, nearby?.localName,
+    ...saved.flatMap(s => [s.mdnsHost, s.apiUrl]),
+    // The factory name contains the serial suffix. An owner's display name alone isn't an identity.
+    mdnsHostFromName(entry.name), mdnsHostFromName(nearby?.localName), mdnsHostFromName(lan?.name)
+  ].flatMap(value => value ? [host(value)] : []).filter(Boolean)
+  return { key, id: id?.trim().toLowerCase(), serial: lan?.serial?.trim().toLowerCase(), hosts }
+}
+
+/** Capture values before the popup starts discovery. Nearby is rebuilt while the popup is open. */
+export function listedPrinters (page: PrintersPage) {
+  return [...page.groups.flatMap(g => g.tiles), ...page.offline, ...page.other, ...page.found].map(identity)
+}
+
+export function alreadyListed (listed: ReturnType<typeof listedPrinters>, tile: PrinterTile): boolean {
+  const candidate = identity(tile)
+  return listed.some(known => {
+    // A reassigned LAN address must not hide a different printer.
+    if (known.id && candidate.id) return known.id === candidate.id
+    if (known.serial && candidate.serial) return known.serial === candidate.serial
+    return known.key === candidate.key || known.hosts.some(h => candidate.hosts.includes(h))
+  })
+}

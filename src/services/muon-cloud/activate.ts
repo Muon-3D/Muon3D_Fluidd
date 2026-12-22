@@ -11,6 +11,7 @@ import Vue from 'vue'
 import store from '@/store'
 import { appInit } from '@/init'
 import type { InstanceConfig } from '@/store/config/types'
+import { cancelNearbyRetry, slugForInstance } from '@/services/printer-pages'
 import { localSession } from './local-session'
 import { Globals } from '@/globals'
 import { bindHttpClientToPrinterTransport } from '@/services/managed-session/httpTransportBinding'
@@ -18,7 +19,7 @@ import { type PrinterTransport } from '@/services/managed-transport'
 import { borrowCloudPrinter, cloudState, dropCloudConnection, printerName, reachablePrinters, setActiveCloudPrinter } from './state'
 import { MANAGED_API_URL, MANAGED_SOCKET_URL } from './origin'
 import { chooseRouteMode, noteRelayLost, noteUserOpen } from './route-choice'
-import { requestRefused } from '@/services/managed-transport/refusal'
+import { PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { discoverPrinters, isOwnHotspot, pageReach } from './discovery'
 import { mismatchLine, verifyLocalIdentity, wantedIds } from './identity-check'
 import { forgetAddress, rememberAddresses } from './known-addresses'
@@ -423,6 +424,14 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       noteDifferentPrinter(instance.name || 'the printer', expected[0], hostOf(instance.apiUrl), verdict.foundId, verdict.foundName)
       return false
     }
+    // Something there will not say who it is: another device with the address, or this printer behind its sign-in. Nothing
+    // tells them apart at a plain address, so it is not taken for this printer's "no access" or sign-in (KAN-12442), and
+    // the printer is looked for again.
+    if (verdict.verdict === 'refused') {
+      activationState.error = `Something at ${hostOf(instance.apiUrl)} answered, but won't say it is ${name}. Another device may have that address now, or ${name} wants a sign-in first. Looking for ${name} on this network again.`
+      discoverPrinters(true).catch(() => {})
+      return false
+    }
     return await oneAtATime(mine, async () => {
       const target = printerId ?? instance.endpointId ?? undefined
       if (target && wantsBluetoothFor(target)) {
@@ -445,6 +454,11 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       }
       const connected = config.apiConnected === true
       if (!connected) {
+        // The printer's own 403 carried no session: the caller tries the account before saying "no access" (KAN-12536).
+        if (config.localRefusal) {
+          localSession.instance = null
+          throw new PrinterAccessRefused()
+        }
         // A dropped network is not the printer's doing (KAN-9446).
         activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${name}.`
         localSession.instance = null
@@ -492,6 +506,40 @@ export function forgetManagedInstance () {
     if (kept.length) localStorage.setItem(key, JSON.stringify(kept))
     else localStorage.removeItem(key)
   } catch { /* no storage, or not ours to parse */ }
+}
+
+/**
+ * Forget only instances with the exact EndpointId. A name or an address can
+ * already belong to a different printer. No request goes to the printer.
+ */
+export function forgetUnlinkedPrinter (id: string, resetAt?: number) {
+  const matches = (instance: InstanceConfig) => instance.endpointId?.toLowerCase() === id.toLowerCase()
+  const config = store.state.config
+  // A factory-reset note (seconds) ends only the saves made before it; a later save, and the session on it, stay.
+  const older = (instance: InstanceConfig) => resetAt === undefined || instance.savedAt === undefined || instance.savedAt / 1000 <= resetAt
+  const saved = config.instances.filter(i => matches(i) && older(i))
+  if (resetAt !== undefined) {
+    // A reset note may forget the saved entry, never a session that is working now (the emergency stop depends on it).
+    for (const instance of saved) {
+      cancelNearbyRetry(slugForInstance(instance))
+      store.commit('config/setRemoveInstance', instance)
+    }
+    return
+  }
+  const local = localSession.instance
+  const managed = current?.printerId === id
+  const live = local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl)
+  if (activationState.switching === id) cancelActivation()
+  if (managed) releaseCurrent().catch(() => {})
+  if (live) {
+    Vue.$socket?.close()
+    localSession.instance = null
+  }
+  if (managed || live) store.commit('config/setInitApiConfig', { apiUrl: '', socketUrl: '', authKey: '' })
+  for (const instance of saved) {
+    cancelNearbyRetry(slugForInstance(instance))
+    store.commit('config/setRemoveInstance', instance)
+  }
 }
 
 /** Whether Fluidd is showing a cloud printer now. */

@@ -157,6 +157,7 @@ import BrowserMixin from '@/mixins/browser'
 import TypedCommandsMixin from '@/mixins/typed-commands'
 import { EventBus } from '@/eventBus'
 import { SocketActions } from '@/api/socketActions'
+import { emergencyStop, openPrinter } from '@/services/control/emergency-stop'
 import type { TemperaturePreset } from '@/store/config/types'
 import { visibleMacros, type MacroGroup } from '@/util/visible-macros'
 import { macroGroupOf } from '@/services/macros/arrange'
@@ -175,7 +176,6 @@ import { preprintFor } from '@/services/jobs/preprint'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { printerNameParts } from '@/util/printer-name'
 import { presetCommands, presetSummary } from '@/util/temperature-preset'
-import { confirmViewerStop, stopAccess, stopGeneration } from '@/services/recovery/viewer-stop'
 
 /** Enough G-code files to find one by name, without listing a whole archive. */
 const MAX_JOBS = 300
@@ -464,8 +464,12 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       list.push({ id: 'restart-klipper', group: 'Do', label: 'Restart Klipper', words: 'restart reload config', icon: 'refresh', run: () => this.restartCommand(false) })
       list.push({ id: 'firmware-restart', group: 'Do', label: 'Firmware restart', words: 'firmware_restart mcu', icon: 'refresh', run: () => this.restartCommand(true) })
     }
+    // Not `inPrinter`, which needs a live connection: a stop is offered for any printer that is open (KAN-12607).
+    const printer = this.sectionContext.foreign ? null : openPrinter(this.$store)
+    if (printer) {
+      list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', run: () => { emergencyStop(this, printer) } })
+    }
     if (this.inPrinter && this.commandControlAvailable) {
-      if (this.mayStop) list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', run: () => this.paletteEmergencyStop(target) })
       if (!this.restartRefusal) {
         list.push({ id: 'reboot', group: 'Do', label: "Restart the printer's computer", words: 'reboot host power', icon: 'power', run: () => this.hostCommand('reboot', target) })
         list.push({ id: 'shutdown', group: 'Do', label: "Shut down the printer's computer", words: 'shutdown host power off', icon: 'power', run: () => this.hostCommand('shutdown', target) })
@@ -505,18 +509,6 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   async coolDown (target: string): Promise<boolean> {
     if (this.printerPrinting && !(await this.$confirm('The printer is printing. With the heaters off, the print will most likely fail.', { title: 'Turn the heaters off?', buttonTrueText: 'Turn them off', buttonFalseText: 'Leave them on', danger: true }))) return false
     return this.runPaletteCommand(target, () => this.sendGcode('TURN_OFF_HEATERS'))
-  }
-
-  async paletteEmergencyStop (target: string): Promise<boolean> {
-    if (!this.mayStop) return false
-    const generation = stopGeneration()
-    const confirmOnEstop = this.$store.state.config.uiSettings.general.confirmOnEstop
-    if (confirmOnEstop && !(await this.$confirm(
-      'Everything stops at once: the print, the heaters and the motors. The printer then has to restart before it can do anything else.',
-      { title: 'Stop the printer now?', buttonTrueText: 'Stop now', buttonFalseText: 'Keep going', danger: true }
-    ))) return false
-    const allowed = target === this.paletteTarget() && this.inPrinter && this.commandControlAvailable && this.mayStop && generation === stopGeneration() && (!stopAccess.viewer || (await confirmViewerStop() && stopAccess.allowed))
-    return this.runPaletteCommand(target, () => SocketActions.printerEmergencyStop(), () => allowed && this.mayStop, false)
   }
 
   async restartCommand (firmware: boolean): Promise<boolean> {

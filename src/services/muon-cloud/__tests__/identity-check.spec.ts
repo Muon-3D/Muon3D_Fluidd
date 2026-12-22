@@ -180,7 +180,6 @@ describe('activateLocalPrinter on a printer that is not the one asked for', () =
   // wants a login for it, or one that does not answer in time opens exactly as before.
   it.each([
     ['404, an image with no identity route', async () => ({ ok: false, status: 404, json: async () => ({}) }) as unknown as Response],
-    ['401, a printer that wants a login', async () => ({ ok: false, status: 401, json: async () => ({}) }) as unknown as Response],
     ['an answer that is not JSON', async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('bad json') } }) as unknown as Response],
     ['a network failure', async () => { throw new TypeError('Failed to fetch') }],
     ['an answer with no endpoint_id', async () => ({ ok: true, status: 200, json: async () => ({ result: { name: 'old', display: 'Old EAD9' } }) }) as unknown as Response]
@@ -192,6 +191,20 @@ describe('activateLocalPrinter on a printer that is not the one asked for', () =
     expect(activationState.mismatch).toBeNull()
     expect(activationState.error).toBeNull()
     expect(init.appInit).toHaveBeenCalled()
+  })
+
+  // KAN-12442: at a secure name the certificate says who answers, so a 401 is that printer wanting its login. At a plain
+  // address any device can answer it, and it is not taken for this printer's word.
+  it.each([401, 403])('a %i to the identity read: still opens at a secure name, never at a plain address', async status => {
+    init.appInit.mockResolvedValue({ apiConfig: { apiUrl: '', socketUrl: '' }, apiConnected: true, apiAuthenticated: false })
+    vi.stubGlobal('location', new URL('https://control.muon3d.com/'))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).endsWith('/server/muon/identity') ? { ok: false, status, json: async () => ({}) } : { ok: false, status: 0, type: 'opaque' }) as unknown as Response))
+    const name = 'abcdefghijklmnopqrst.muonlan.net'
+    expect(await activateLocalPrinter({ ...newtAt('x'), apiUrl: `https://${name}`, socketUrl: `wss://${name}/websocket` }, NEWT)).toBe(true)
+    init.appInit.mockClear()
+    expect(await activateLocalPrinter(newtAt('192.168.137.5'), NEWT)).toBe(false)
+    expect(init.appInit).not.toHaveBeenCalled()
+    expect(activationState.error).toContain("won't say it is Newt")
   })
 
   it('reads the identity without credentials, so an Open or guest printer never asks for a sign-in', async () => {

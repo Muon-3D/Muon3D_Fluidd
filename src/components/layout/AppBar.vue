@@ -56,7 +56,6 @@
         v-if="showEstop"
         type="button"
         class="app-header__estop app-header__estop--small"
-        :disabled="!estopReady"
         :aria-label="$tc('app.general.tooltip.estop')"
         data-tid="estop"
         @click="emergencyStop()"
@@ -172,7 +171,6 @@
             <button
               type="button"
               class="app-header__estop"
-              :disabled="!estopReady"
               :aria-label="$tc('app.general.tooltip.estop')"
               data-tid="estop"
               v-bind="attrs"
@@ -269,20 +267,16 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
   }
 
   /**
-   * Always in the bar on a printer: it is greyed, never gone, while the printer cannot be reached.
+   * Always in the bar on a printer, and never greyed for a lost connection: a press then goes every other way (KAN-12607).
    * Account is a top-level page with no printer frame, but a printer open behind it can still be stopped.
    */
   get showEstop (): boolean {
-    return this.mayStop && ((!this.sectionContext.foreign && this.printerFrame) || this.accountOverPrinter === true)
+    return ((!this.sectionContext.foreign && this.printerFrame) || this.accountOverPrinter === true)
   }
 
   /** Account (always top-level) with a printer open. */
   get accountOverPrinter (): boolean {
     return !!this.$route?.name?.startsWith('Account') && !!activeSlug()
-  }
-
-  get estopReady (): boolean {
-    return this.authenticated && this.socketConnected && this.klippyReady
   }
 
   /** The one notification icon carries this printer's warnings and notifications too. */
@@ -591,15 +585,7 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     border-bottom: 1px solid var(--m3d-border) !important;
     background-color: var(--m3d-bg) !important;
 
-    // Over the banner at the top of the page the bar is clear, with no line (storyboard 2.8/2.9); once the page
-    // scrolls, cards pass under it, so the tint and the line come back.
     .muon-shell--banner & {
-      border-bottom-color: transparent !important;
-      background-color: transparent !important;
-    }
-
-    .muon-shell--banner.muon-shell--scrolled & {
-      border-bottom-color: var(--m3d-border) !important;
       background-color: color-mix(in srgb, var(--m3d-bg) 65%, transparent) !important;
     }
 

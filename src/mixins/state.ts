@@ -1,6 +1,6 @@
 import Vue from 'vue'
-import { canStop, confirmViewerStop, stopAccess, stopGeneration } from '@/services/recovery/viewer-stop'
 import { SocketActions } from '@/api/socketActions'
+import { emergencyStop } from '@/services/control/emergency-stop'
 import { Component } from 'vue-property-decorator'
 
 @Component
@@ -140,27 +140,12 @@ RESTORE_GCODE_STATE NAME=_ui_retract`
     this.$store.dispatch('console/onAddConsoleEntry', { message, type: 'command' })
   }
 
-  get mayStop (): boolean {
-    return canStop(stopAccess.viewer, stopAccess.allowed)
-  }
-
-  async emergencyStop () {
-    if (!this.mayStop) return
-    const generation = stopGeneration()
-    const confirmOnEstop = this.$store.state.config.uiSettings.general.confirmOnEstop
-
-    const result = (
-      !confirmOnEstop ||
-      await this.$confirm(
-        'Everything stops at once: the print, the heaters and the motors. The printer then has to restart before it can do anything else.',
-        { title: 'Stop the printer now?', buttonTrueText: 'Stop now', buttonFalseText: 'Keep going', danger: true }
-      )
-    )
-
-    if (result && this.mayStop && generation === stopGeneration()) {
-      if (stopAccess.viewer && (!(await confirmViewerStop()) || !stopAccess.allowed)) return
-      SocketActions.printerEmergencyStop()
-    }
+  /**
+   * Anyone with access to the printer may emergency-stop it, on every route. No button for it is ever greyed: what Control
+   * holds about the printer can be old, or the last printer's while another one opens (KAN-12607). The printer decides.
+   */
+  emergencyStop () {
+    return emergencyStop(this)
   }
 
   async cancelPrint () {

@@ -27,10 +27,17 @@ vi.mock('@/services/library/store', async (original) => ({
   turnLibraryOn: vi.fn(async () => {})
 }))
 
+// The switch for the Library turning on by itself, as shipped unless a test sets it.
+const byItself = vi.hoisted(() => ({ on: null as boolean | null }))
+vi.mock('@/services/library/promise', async (original) => {
+  const real = await original() as typeof import('@/services/library/promise')
+  return { ...real, get LIBRARY_TURNS_ON_BY_ITSELF () { return byItself.on ?? real.LIBRARY_TURNS_ON_BY_ITSELF } }
+})
+
 // eslint-disable-next-line import/first
 import { libraryState, resetLibrary, refreshLibrary, turnLibraryOn } from '@/services/library/store'
 // eslint-disable-next-line import/first
-import { PROMISE_VERSION } from '@/services/library/promise'
+import { libraryPromise, PROMISE_VERSION } from '@/services/library/promise'
 // eslint-disable-next-line import/first
 import { sessionStamp } from '@/services/muon-cloud/api'
 // eslint-disable-next-line import/first
@@ -57,6 +64,7 @@ beforeEach(() => {
   resetLibrary('fixture')
   Object.assign(libraryState, { checked: true, enabled: true })
   autoConsent.asked = {}
+  byItself.on = null
   vi.clearAllMocks()
 })
 
@@ -336,7 +344,92 @@ function offFor (account: string, extra: Partial<typeof libraryState> = {}) {
   Object.assign(libraryState, { checked: true, enabled: false, promiseVersion: PROMISE_VERSION, ...extra })
 }
 
-describe('Library: always on (KAN-735)', () => {
+describe('Library: turning it on is the person\'s own act (KAN-12605)', () => {
+  it.each(['2026-09-26', '2026-10-13', '2026-12-10'])('opening the page records nothing; the button agrees to the words of %s shown above it', async version => {
+    offFor('fixture', { promiseVersion: version })
+    const wrapper = renderLibrary({ view: 'mine' })
+    try {
+      await flush()
+      expect(turnLibraryOn).not.toHaveBeenCalled()
+      expect(wrapper.find('[data-tid="library-reading"]').exists()).toBe(false)
+      const panel = wrapper.find('[data-tid="library-off"]')
+      expect(panel.text()).toContain('Turn on your Library')
+      expect(panel.text()).not.toContain('Your Library is off')
+      expect(panel.findAll('[data-tid="library-promise"] li').wrappers.map(line => line.text())).toEqual(libraryPromise(version)?.lines)
+      const buttons = panel.findAll('button')
+      expect(buttons.length).toBe(1)
+      expect(buttons.at(0).text()).toBe('Turn on the Library')
+      await buttons.at(0).trigger('click')
+      await flush()
+      expect(vi.mocked(turnLibraryOn).mock.calls).toEqual([[version]])
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
+  it('shows the new words, and agrees to those, when the service moves on while the page is open', async () => {
+    offFor('fixture', { promiseVersion: '2026-10-13' })
+    const wrapper = renderLibrary({ view: 'mine' })
+    try {
+      await flush()
+      libraryState.promiseVersion = '2026-12-10'
+      await flush()
+      expect(turnLibraryOn).not.toHaveBeenCalled()
+      expect(wrapper.findAll('[data-tid="library-promise"] li').wrappers.map(line => line.text())).toEqual(libraryPromise('2026-12-10')?.lines)
+      await wrapper.find('[data-tid="library-off"] button').trigger('click')
+      expect(vi.mocked(turnLibraryOn).mock.calls).toEqual([['2026-12-10']])
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
+  it('a second click while the first is working does nothing', async () => {
+    offFor('fixture')
+    vi.mocked(turnLibraryOn).mockReturnValueOnce(new Promise(() => {}))
+    const wrapper = renderLibrary({ view: 'mine' })
+    try {
+      await flush()
+      const agree = () => (wrapper.vm as unknown as { agree: () => unknown }).agree()
+      agree()
+      agree()
+      await flush()
+      expect(turnLibraryOn).toHaveBeenCalledOnce()
+      expect(wrapper.find('[data-tid="library-off"] button').attributes('disabled')).toBe('disabled')
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
+  it('offers no button for a promise it cannot show, and says to update', async () => {
+    offFor('fixture', { promiseVersion: '2099-01-01' })
+    const wrapper = renderLibrary({ view: 'mine' })
+    try {
+      await flush()
+      const panel = wrapper.find('[data-tid="library-off"]')
+      expect(panel.text()).toContain('Update Control to use your Library')
+      expect(panel.find('button').exists()).toBe(false)
+      expect(panel.find('[data-tid="library-promise"]').exists()).toBe(false)
+      expect(turnLibraryOn).not.toHaveBeenCalled()
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
+  it('changes nothing for a Library that is on', async () => {
+    const wrapper = renderLibrary({ view: 'mine' })
+    try {
+      await flush()
+      expect(wrapper.find('[data-tid="library-off"]').exists()).toBe(false)
+      expect(turnLibraryOn).not.toHaveBeenCalled()
+    } finally {
+      wrapper.destroy()
+    }
+  })
+})
+
+describe('Library: always on (KAN-735), if it is ever switched on again', () => {
+  beforeEach(() => { byItself.on = true })
+
   it('asks nothing signed out', async () => {
     resetLibrary(null)
     Object.assign(libraryState, { checked: true, enabled: false, promiseVersion: PROMISE_VERSION })
@@ -466,29 +559,15 @@ describe('Library: always on (KAN-735)', () => {
 })
 
 describe('Library v3 states (page 12)', () => {
-  it('a Library turned off on purpose says so, rather than that turning it on failed', async () => {
+  it('a Library turned off on purpose says so, rather than offering a first one', async () => {
     Object.assign(libraryState, { enabled: false, withdrawn: true, promiseVersion: PROMISE_VERSION, purgeAfter: null })
     const wrapper = renderLibrary()
     try {
       await wrapper.vm.$nextTick()
       const off = wrapper.find('[data-tid="library-off"]')
       expect(off.text()).toContain('Your Library is off')
-      expect(off.text()).not.toContain('this time it didn')
-      expect(off.find('button').text()).toBe('Turn it on')
-    } finally {
-      wrapper.destroy()
-    }
-  })
-
-  it('turning it on for you failed: it says so, and Turn it on is offered', async () => {
-    Object.assign(libraryState, { enabled: false, withdrawn: false, promiseVersion: PROMISE_VERSION, purgeAfter: null })
-    autoConsent.asked = { fixture: 'failed' }
-    const wrapper = renderLibrary()
-    try {
-      await wrapper.vm.$nextTick()
-      const off = wrapper.find('[data-tid="library-off"]')
-      expect(off.text()).toContain('Your Library isn\'t on yet')
-      expect(off.text()).toContain('this time it didn\'t')
+      expect(off.text()).not.toContain('Turn on your Library')
+      expect(off.find('button').text()).toBe('Turn on the Library')
     } finally {
       wrapper.destroy()
     }

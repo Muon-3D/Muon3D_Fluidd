@@ -12,9 +12,11 @@
         :class="{ 'home-card-menu__flyout': panel.flyout, 'home-card-menu__flyout--left': panel.flyout && flyoutLeft }"
         :style="panel.flyout ? { top: flyoutTop + 'px', maxWidth: flyoutMaxWidth } : undefined"
         :tabindex="panel.connection ? -1 : undefined"
-        :role="panel.connection ? 'group' : 'menu'"
+        role="menu"
         :aria-label="text(panel.connection ? 'connection_actions' : 'printer_actions', { name })"
         :data-tid="panel.connection ? 'card-connection-menu' : 'card-menu'"
+        @pointerenter="panel.connection && cancelHoverClose()"
+        @pointerleave="panel.connection && leaveConnection()"
         @keydown.stop="onKey($event, panel.connection)"
       >
         <connection-submenu
@@ -60,9 +62,12 @@
                 :aria-label="locked(row) ? text('account_needed', { action: label(row) }) : label(row)"
                 :aria-disabled="row.disabled ? 'true' : undefined"
                 :aria-describedby="description(row) ? `${panel.id}-${row.id}-note` : undefined"
+                :aria-haspopup="row.id === 'connection' ? 'menu' : undefined"
                 :aria-expanded="row.id === 'connection' ? (connectionOpen ? 'true' : 'false') : undefined"
                 :aria-controls="row.id === 'connection' && connectionOpen ? connectionMenuId : undefined"
                 :aria-keyshortcuts="shortcut(row)"
+                @pointerenter="row.id === 'connection' && hoverConnection($event)"
+                @pointerleave="row.id === 'connection' && leaveConnection()"
                 @click="activate(row)"
               >
                 <frame-icon :name="row.icon" />
@@ -75,9 +80,9 @@
                 />
                 <span
                   v-if="row.id === 'connection'"
-                  class="home-card-menu__hint"
+                  class="home-card-menu__chevron"
                   aria-hidden="true"
-                >{{ !phone && flyoutLeft ? '‹' : '›' }}</span>
+                >›</span>
                 <kbd
                   v-else-if="row.hint && !row.disabled"
                   class="home-card-menu__hint"
@@ -123,6 +128,8 @@ export default class HomeCardMenu extends Vue {
   menuId = `home-card-menu-${++nextMenuId}`
   focusLast = false
   connectionOpen = false
+  connectionPinned = false
+  hoverClose: ReturnType<typeof setTimeout> | null = null
 
   phone = false
   flyoutLeft = false
@@ -171,6 +178,7 @@ export default class HomeCardMenu extends Vue {
   }
 
   beforeDestroy () {
+    this.cancelHoverClose()
     window.removeEventListener('resize', this.onResize)
     this.bindOpener(undefined, this.opener)
     document.removeEventListener('click', this.onOutsideClick)
@@ -246,7 +254,8 @@ export default class HomeCardMenu extends Vue {
         this.focusLast = false
       })
     } else {
-      this.connectionOpen = false
+      this.cancelHoverClose()
+      this.connectionPinned = this.connectionOpen = false
       window.removeEventListener('resize', this.onResize)
       document.removeEventListener('click', this.onOutsideClick)
     }
@@ -316,14 +325,40 @@ export default class HomeCardMenu extends Vue {
   activate (row?: HomeCardMenuAction) {
     if (!row || row.disabled) return
     if (row.id === 'connection') {
-      this.showConnection(!this.connectionOpen)
+      this.showConnection(true)
       return
     }
     this.close()
     this.$emit(row.id)
   }
 
+  hoverConnection (event: PointerEvent) {
+    if (this.phone || event.pointerType === 'touch') return
+    this.cancelHoverClose()
+    if (this.connectionOpen) return
+    this.connectionOpen = true
+    // A hover preview must not move keyboard focus.
+    this.$nextTick(this.positionFlyout)
+  }
+
+  cancelHoverClose () {
+    if (this.hoverClose !== null) clearTimeout(this.hoverClose)
+    this.hoverClose = null
+  }
+
+  leaveConnection () {
+    if (!this.connectionOpen || this.connectionPinned) return
+    this.cancelHoverClose()
+    // Allow the pointer to cross the gap between the two panels.
+    this.hoverClose = setTimeout(() => {
+      this.hoverClose = null
+      this.connectionOpen = false
+    }, 200)
+  }
+
   showConnection (open: boolean) {
+    this.cancelHoverClose()
+    this.connectionPinned = open
     this.connectionOpen = open
     this.$nextTick(() => {
       if (!this.value) return
@@ -377,8 +412,9 @@ export default class HomeCardMenu extends Vue {
       case 'End': this.focusAt(actions.length - 1, connection); break
       case 'Enter':
       case ' ': this.activate(action); break
-      case opensLeft ? 'ArrowLeft' : 'ArrowRight':
-        if (action?.id === 'connection') this.showConnection(true)
+      case 'ArrowRight':
+      case 'ArrowLeft':
+        if (action?.id === 'connection' && (key === 'ArrowRight' || opensLeft)) this.showConnection(true)
         else return
         break
       default: {
@@ -487,6 +523,12 @@ export default class HomeCardMenu extends Vue {
 
   &__label {
     font-size: 13px;
+  }
+
+  &__chevron {
+    margin-left: auto;
+    color: var(--m3d-text-muted);
+    font-size: 16px;
   }
 
   &__hint {

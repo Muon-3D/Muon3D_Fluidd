@@ -1,0 +1,106 @@
+import { mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import NearbyStop from '../NearbyStop.vue'
+import { dismissStop, stopState, useStopRoutes } from '@/services/control/emergency-stop'
+
+const flushPromises = () => new Promise(resolve => setTimeout(resolve, 0))
+const svc = vi.hoisted(() => ({ nearbyStopOffered: vi.fn() }))
+const socketStop = vi.hoisted(() => vi.fn())
+vi.mock('@/services/recovery/nearby-stop', () => svc)
+vi.mock('@/api/socketActions', () => ({ SocketActions: { printerEmergencyStop: socketStop } }))
+
+/** Every way the stop service was given a printer to stop, and what the printer answered. */
+const way = vi.fn()
+const ways = vi.fn()
+
+const LAN = 'http://newt.local'
+const render = (confirm?: boolean | null, apiUrl = LAN) => mount(NearbyStop, {
+  propsData: { apiUrl, printerId: 'newt' },
+  mocks: {
+    $confirm: vi.fn().mockResolvedValue(confirm),
+    $store: { getters: {}, state: { config: { apiUrl: 'http://walnut.local', uiSettings: { general: { confirmOnEstop: confirm !== undefined } } } } }
+  }
+})
+
+beforeEach(() => {
+  svc.nearbyStopOffered.mockResolvedValue(true)
+  way.mockResolvedValue('stopped')
+  ways.mockReturnValue([{ send: way }])
+  useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways })
+})
+afterEach(() => {
+  useStopRoutes(null)
+  dismissStop()
+  vi.resetAllMocks()
+})
+
+describe('KAN-12442 the emergency stop on the no-access screen', () => {
+  it('shows the stop only when the printer says it is on offer', async () => {
+    const offered = render()
+    await flushPromises()
+    expect(offered.find('[data-tid="nearby-stop-button"]').exists()).toBe(true)
+    expect(svc.nearbyStopOffered).toHaveBeenCalledWith(LAN)
+
+    svc.nearbyStopOffered.mockResolvedValue(false)
+    const notOffered = render()
+    await flushPromises()
+    expect(notOffered.find('[data-tid="nearby-stop"]').exists()).toBe(false)
+  })
+
+  it('is hidden while the answer is not in yet', async () => {
+    svc.nearbyStopOffered.mockReturnValue(new Promise(() => { /* never answers */ }))
+    const w = render()
+    await flushPromises()
+    expect(w.find('[data-tid="nearby-stop"]').exists()).toBe(false)
+  })
+
+  it('stops the printer that refused, not the one Control has open, and says what became of it', async () => {
+    const w = render()
+    await flushPromises()
+    await w.get('[data-tid="nearby-stop-button"]').trigger('click')
+    await flushPromises()
+    expect(ways).toHaveBeenCalledOnce()
+    // No store: nothing of the page's own connection or sign-in is used for it.
+    expect(ways.mock.calls[0][0]).toMatchObject({ id: 'newt', apiUrl: LAN, store: null })
+    expect(socketStop).not.toHaveBeenCalled()
+    expect(stopState.phase).toBe('stopped')
+  })
+
+  it('a second press is sent at once: it never waits for the first', async () => {
+    way.mockReturnValue(new Promise(() => { /* never answers */ }))
+    const w = render()
+    await flushPromises()
+    const button = w.get('[data-tid="nearby-stop-button"]')
+    await button.trigger('click')
+    expect(button.attributes('disabled')).toBeUndefined()
+    await button.trigger('click')
+    expect(way).toHaveBeenCalledTimes(2)
+    expect(stopState.phase).toBe('sending')
+  })
+
+  it('asks first when the person has Stop confirmation on, and does nothing if they keep going', async () => {
+    const w = render(false)
+    await flushPromises()
+    await w.get('[data-tid="nearby-stop-button"]').trigger('click')
+    await flushPromises()
+    expect(way).not.toHaveBeenCalled()
+
+    const yes = render(true)
+    await flushPromises()
+    await yes.get('[data-tid="nearby-stop-button"]').trigger('click')
+    await flushPromises()
+    expect(way).toHaveBeenCalledTimes(1)
+  })
+
+  it('asks again for another printer and drops a late answer for the old one', async () => {
+    let late: (v: boolean) => void = () => { /* set below */ }
+    svc.nearbyStopOffered.mockImplementationOnce(() => new Promise<boolean>(resolve => { late = resolve }))
+    svc.nearbyStopOffered.mockResolvedValueOnce(false)
+    const w = render()
+    await w.setProps({ apiUrl: 'http://other.local' })
+    await flushPromises()
+    late(true)
+    await flushPromises()
+    expect(w.find('[data-tid="nearby-stop"]').exists()).toBe(false)
+  })
+})

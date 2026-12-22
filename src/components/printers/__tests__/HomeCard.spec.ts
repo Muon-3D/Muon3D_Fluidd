@@ -7,7 +7,10 @@ import { mount, shallowMount } from '@vue/test-utils'
 import * as routeChoice from '@/services/muon-cloud/route-choice'
 import * as hosted from '@/services/secure-origin/hosted'
 import { facts } from '@/components/connection/__tests__/states'
+import { connectionModel, routeInUse, type ConnRoute } from '@/components/connection/connection-rows'
+import { registerRelaySessionCheck } from '@/services/muon-cloud/endpoint-hooks'
 import i18n from '@/plugins/i18n'
+import PrinterDetailsDialog from '../PrinterDetailsDialog.vue'
 import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import { homeCardMenuRows, type HomeCardMenuAction } from '../home-card-menu'
 import type { PrinterTile, TileState } from '@/services/printers-page/model'
@@ -167,13 +170,43 @@ describe('home card Connection', () => {
 })
 
 describe('home card Details and Share', () => {
-  it.each(['local', 'found'] as const)('opens Details for a %s printer through the printer open flow', async section => {
-    const printer = tile('ready')
-    printer.entry = { ...printer.entry, section }
-    const openCardEntry = vi.fn()
-    const view = { openCardEntry } as unknown as Parameters<typeof homeCardActions.activate>[0]
+  it.each(['local', 'found', 'cloud'] as const)('shows known Details for a %s printer without connecting', async section => {
+    const printer = tile(section === 'found' ? 'ready' : 'offline')
+    printer.entry = { ...printer.entry, section, endpointId: 'internal-id', detail: 'diagnostic', host: section === 'found' ? 'private.local' : null }
+    if (section === 'found') {
+      printer.entry.lan = { host: 'private.local', apiUrl: 'http://private.local', name: printer.name, endpointId: null, link: { phase: 'unlinked' } }
+    }
+    if (section === 'cloud') {
+      printer.entry.cloud = { id: 'internal-id', name: printer.name, model: 'M1', version: '1.2.3', linked_at: 0, last_seen: Math.floor(Date.now() / 1000) - 120, online: false, online_since: null, role: 'operator' }
+    }
+    const view = { openCardEntry: vi.fn(), detailsTile: null } as unknown as Parameters<typeof homeCardActions.activate>[0]
     await homeCardActions.activate(view, printer, { id: 'details' })
-    expect(openCardEntry).toHaveBeenCalledWith(printer.entry, 'details')
+    expect(view.openCardEntry).not.toHaveBeenCalled()
+    expect(view.detailsTile).toBe(printer)
+    const dialog = mount(PrinterDetailsDialog, {
+      propsData: { tile: view.detailsTile },
+      stubs: { M3Dialog: { template: '<div><slot/></div>' } }
+    })
+    const values = dialog.findAll('dd').wrappers.map(row => row.text())
+    expect(values).toEqual(section === 'cloud'
+      ? ['Boxwood', 'M1', 'Saved', '2 min ago', 'Muon3D account', '1.2.3']
+      : ['Boxwood', 'Unknown', section === 'found' ? 'Nearby, not saved' : 'Saved', 'Unknown', section === 'found' ? 'Local network' : 'Unknown', 'Unknown'])
+    expect(dialog.text()).not.toMatch(/internal-id|diagnostic|private.local|operator/)
+    dialog.destroy()
+  })
+
+  it.each([null, 'cached.local'])('does not infer local discovery from a cached nearby record (host: %s)', host => {
+    const printer = tile('offline')
+    printer.entry.host = host
+    printer.entry.beside = { printerId: 'old', name: printer.name, model: 'M1', linked: false, localAddrs: ['cached.local'] }
+    const dialog = mount(PrinterDetailsDialog, {
+      propsData: { tile: printer },
+      stubs: { M3Dialog: { template: '<div><slot/></div>' } }
+    })
+    expect(dialog.text()).not.toContain('Local network')
+    expect(dialog.text()).not.toContain('cached.local')
+    expect(dialog.text()).toContain('M1')
+    dialog.destroy()
   })
 
   it('opens the share intent for the selected printer without opening the printer', async () => {
@@ -262,6 +295,107 @@ describe('background Bluetooth on the printer card (KAN-10442)', () => {
       expect(disconnect()).toBeUndefined()
     } finally {
       stopUsingBluetoothFor(EID)
+    }
+  })
+})
+
+describe('home card Offline and On this network (KAN-12454)', () => {
+  const LAN = { host: '192.168.1.9', apiUrl: 'http://192.168.1.9', name: 'Boxwood', endpointId: 'boxwood-id', link: { phase: 'unlinked' } }
+  function cloudCard (state: TileState, fields: Record<string, unknown> = {}) {
+    const card = tile(state)
+    Object.assign(card.entry, { cloud: { id: 'boxwood-id', name: 'Boxwood', secure_name: null }, endpointId: 'boxwood-id', host: null, ...fields })
+    return card
+  }
+  const model = (card: PrinterTile, online: boolean) => homeCardActions.homeCardModel(card, true, online, false, false)
+
+  it('is Offline, and not on this network, for an account printer when the browser has no network', () => {
+    const card = model(cloudCard('ready'), false)
+    expect(card.offline).toBe(true)
+    expect(card.facts.onThisNetwork).toBe(false)
+    expect(card.connectionFacts.onThisNetwork).toBe(false)
+  })
+
+  it('is neither once the network is back', () => {
+    const card = model(cloudCard('ready'), true)
+    expect(card.offline).toBe(false)
+    expect(card.facts.onThisNetwork).toBe(false)
+  })
+
+  it('stays on this network, not Offline, while its own LAN probe answers with the browser offline', () => {
+    const card = model(cloudCard('here', { lan: LAN, host: '192.168.1.9' }), false)
+    expect(card.offline).toBe(false)
+    expect(card.facts.onThisNetwork).toBe(true)
+  })
+
+  it('stays out of Offline over Bluetooth with the browser offline', () => {
+    expect(model(cloudCard('ready', { route: 'bluetooth' }), false).offline).toBe(false)
+  })
+
+  it('never puts the route line\'s Offline beside "On this network" (KAN-12442)', () => {
+    const hidden = (state: TileState) => mountCard(tile(state)).find('route-icons-stub').attributes('hideofflinelabel')
+    expect(hidden('here')).toBe('true')
+    expect(hidden('unreachable')).toBeUndefined()
+  })
+
+  it('shows Offline when the page says so, whatever else the card holds', () => {
+    const card = model(cloudCard('offline', { lan: LAN, host: '192.168.1.9' }), true)
+    expect(card.offline).toBe(true)
+    expect(card.facts.onThisNetwork).toBe(false)
+    expect(card.connectionFacts.onThisNetwork).toBe(false)
+  })
+})
+
+describe('home card menu routes agree with Offline (KAN-12491)', () => {
+  const LAN = { host: '192.168.1.9', apiUrl: 'http://192.168.1.9', name: 'Boxwood', endpointId: 'boxwood-id', link: { phase: 'unlinked' } }
+  function linkedCard (state: TileState, fields: Record<string, unknown> = {}) {
+    const card = tile(state)
+    Object.assign(card.entry, { cloud: { id: 'boxwood-id', name: 'Boxwood', secure_name: null }, endpointId: 'boxwood-id', host: null, linkedTo: 'mine', ...fields })
+    return card
+  }
+  const rowsOf = (card: PrinterTile, online: boolean) => {
+    const model = homeCardActions.homeCardModel(card, true, online, false, false)
+    return { model, rows: connectionModel(model.connectionFacts) }
+  }
+  const route = (rows: ReturnType<typeof connectionModel>, name: ConnRoute) => rows.routes.find(row => row.route === name)
+
+  it('offers no live cloud or network route on an Offline card, though a relay session is up', () => {
+    const stop = registerRelaySessionCheck(() => true)
+    try {
+      const { model, rows } = rowsOf(linkedCard('offline', { lan: LAN, host: '192.168.1.9' }), true)
+      expect(model.offline).toBe(true)
+      expect(model.connectionFacts).toMatchObject({ active: null, relaySessionUp: false, relayReachable: false, onThisNetwork: false })
+      expect(routeInUse(model.connectionFacts)).toBeNull()
+      expect(route(rows, 'cloud')?.badge.tone).toBe('standby')
+      expect(route(rows, 'lan')).toMatchObject({ unavailable: true, action: null })
+    } finally {
+      stop()
+    }
+  })
+
+  it('does the same for an account printer when the browser has no network', () => {
+    const stop = registerRelaySessionCheck(() => true)
+    try {
+      const { model, rows } = rowsOf(linkedCard('ready'), false)
+      expect(model.offline).toBe(true)
+      expect(model.connectionFacts).toMatchObject({ relaySessionUp: false, relayReachable: false })
+      expect(routeInUse(model.connectionFacts)).toBeNull()
+      expect(route(rows, 'cloud')?.badge.tone).toBe('standby')
+      expect(route(rows, 'lan')).toMatchObject({ unavailable: true, action: null })
+    } finally {
+      stop()
+    }
+  })
+
+  it('keeps the live relay route on an online card', () => {
+    const stop = registerRelaySessionCheck(() => true)
+    try {
+      const { model, rows } = rowsOf(linkedCard('ready'), true)
+      expect(model.offline).toBe(false)
+      expect(model.connectionFacts.relaySessionUp).toBe(true)
+      expect(routeInUse(model.connectionFacts)).toBe('cloud')
+      expect(route(rows, 'cloud')?.badge.tone).toBe('active')
+    } finally {
+      stop()
     }
   })
 })

@@ -233,6 +233,11 @@ export interface InitConfig {
   hostConfig?: HostConfig;
   apiConnected?: boolean;
   apiAuthenticated?: boolean;
+  /**
+   * The printer's own address answered 403 (KAN-12536). That request carries no Muon3D session, so it says nothing
+   * about this person's access: the caller tries the account route before anything says "no access".
+   */
+  localRefusal?: boolean;
 }
 
 export interface ApiConfig {
@@ -259,6 +264,11 @@ export interface InstanceConfig extends ApiConfig {
    * addresses can still find a printer saved by IP (see `pageBlocksLanIpv4`).
    */
   mdnsHost?: string;
+  /**
+   * When this browser saved the printer (ms since epoch). A reset note only forgets
+   * saves older than itself, so a printer saved again afterwards stays. Absent on old saves.
+   */
+  savedAt?: number;
 }
 
 export interface TemperaturePreset {

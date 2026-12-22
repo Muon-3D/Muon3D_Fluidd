@@ -32,11 +32,18 @@
  * (`refreshCloudNearby`), linked or not.
  */
 import Vue from 'vue'
+import { serialFromIdentity } from '@/services/settings/general'
 import store from '@/store'
 import type { InstanceConfig } from '@/store/config/types'
 import { cloudApi } from './api'
 import { onAccountCleared } from './account-events'
+import { heldByAccount } from './endpoint-hooks'
+import { plainWays } from './known-addresses'
+import { isOwnHotspot } from './private-address'
 import { STATUS_QUERY, statusFrom, type PrinterStatus } from './status'
+import { firstMatch, lnaSupported, plainUrl, type FirstMatch } from './ways-in'
+
+export { isOwnHotspot }
 
 export interface LanLinkStatus {
   /**
@@ -68,6 +75,8 @@ export interface CloudNearbyPrinter {
 }
 
 export interface LanPrinter {
+  /** Identity for matching a LAN reply when older firmware omits the endpoint ID. */
+  serial?: string;
   /** Duration of this search up to the first answer, never a later health refresh. */
   answerMs?: number;
   /** The address the printer answered on last. */
@@ -157,6 +166,8 @@ export const discoveryState = Vue.observable({
   found: [] as LanPrinter[],
   /** From the service, which works on an HTTPS page too. */
   cloud: [] as CloudNearbyPrinter[],
+  /** When `cloud` was last read from the service, ms; 0 when nothing was read or it was emptied. It lapses (local-presence.ts). */
+  cloudAt: 0,
   cloudChecked: false,
   finishedAt: 0,
   /**
@@ -165,8 +176,10 @@ export const discoveryState = Vue.observable({
    * as the way round it.
    */
   blockedByPage: null as { ownUrl: string | null } | null,
-  /** Saved printers whose last status read failed on the https page (KAN-9445): host, and when. A success clears it. */
-  unread: {} as Record<string, number>
+  /** Saved printers whose last status read failed on the https page (KAN-9445): host (EndpointId for a plain address), and when. A success clears it. */
+  unread: {} as Record<string, number>,
+  /** The browser's local network access for this page, as last looked at; null before the first look (KAN-12442). */
+  lanAccess: null as PermissionState | 'unknown' | null
 })
 
 /** Letters and digits only, lower case: "Boxwood · 367A" and "Muon-boxwood-367a" both contain "boxwood367a". */
@@ -203,17 +216,34 @@ export function sameLanPrinter (lan: LanPrinter, printerId: string, name: string
 }
 
 let nearbyAccount = 0
+/** Moves when the network changes, so a read begun on the old network is not taken for the new one. */
+let nearbyEpoch = 0
 
 onAccountCleared(() => {
   const account = ++nearbyAccount
   discoveryState.lastContact = {}
   discoveryState.cloud = []
+  discoveryState.cloudAt = 0
   discoveryState.cloudChecked = false
   // The session installs the next token synchronously after notifying the listeners.
   Promise.resolve().then(() => {
     if (account === nearbyAccount) return refreshCloudNearby()
   })
 })
+
+/** The longest anything waits for the service's nearby list before it decides (KAN-9478). */
+export const NEARBY_WAIT_MS = 5000
+const watcher = new Vue()
+
+/** Resolves once the service's nearby list has been read, or after `ms`: a slow service never holds the page for good. */
+export function nearbyKnown (ms = NEARBY_WAIT_MS): Promise<void> {
+  if (discoveryState.cloudChecked) return Promise.resolve()
+  return new Promise(resolve => {
+    const done = () => { stop(); clearTimeout(timer); resolve() }
+    const stop = watcher.$watch(() => discoveryState.cloudChecked, checked => { if (checked) done() })
+    const timer = setTimeout(done, ms)
+  })
+}
 
 type NearbyRow = Awaited<ReturnType<typeof cloudApi.nearby>>['printers'][number]
 
@@ -266,23 +296,31 @@ async function nearbyOverIpv6 (): Promise<NearbyRow[]> {
  */
 export async function refreshCloudNearby () {
   const account = nearbyAccount
+  // An answer that was on its way when the network changed describes the old network: it is dropped.
+  const epoch = nearbyEpoch
+  const current = () => account === nearbyAccount && epoch === nearbyEpoch
   const over6 = nearbyOverIpv6()
   let rows4: NearbyRow[] = []
   try {
     const { printers } = await cloudApi.nearby()
-    if (account !== nearbyAccount) return
+    if (!current()) return
     rows4 = printers
     discoveryState.cloud = printers.map(toCloudNearby)
+    discoveryState.cloudAt = Date.now()
     for (const p of discoveryState.cloud) foundThroughService(p, account).catch(() => {})
   } catch {
-    if (account === nearbyAccount) discoveryState.cloud = []
+    if (current()) {
+      discoveryState.cloud = []
+      discoveryState.cloudAt = 0
+    }
   } finally {
     if (account === nearbyAccount) discoveryState.cloudChecked = true
   }
   const rows6 = await over6
-  if (account !== nearbyAccount || !rows6.length) return
+  if (!current() || !rows6.length) return
   const known = new Set(discoveryState.cloud.map(p => p.printerId))
   discoveryState.cloud = mergeNearby(rows4, rows6).map(toCloudNearby)
+  discoveryState.cloudAt = Date.now()
   for (const p of discoveryState.cloud) if (!known.has(p.printerId)) foundThroughService(p, account).catch(() => {})
 }
 
@@ -365,7 +403,7 @@ async function ownIpv4 (): Promise<string | null> {
         if (a?.family === 'ipv4' && !a.is_link_local && typeof a.address === 'string') addresses.push(a.address)
       }
     }
-    return addresses.find(a => !OWN_HOTSPOT.test(a)) ?? addresses[0] ?? null
+    return addresses.find(a => !isOwnHotspot(a)) ?? addresses[0] ?? null
   } catch {
     return null
   }
@@ -410,10 +448,12 @@ let running: Promise<void> | null = null
 
 /**
  * Whether this page was served over https (the hosted site). Such a page must
- * never fetch `http://` by itself: every request to a private address is mixed
- * content, and Chrome drops the lock ("Not secure", I-134: ~129 requests per
- * load from control.muon3d.com). Discovery by http runs only from a page the
- * printer served over http.
+ * never sweep the network over `http://` (I-134: ~129 requests per load from
+ * control.muon3d.com). Discovery by http runs only from a page the printer
+ * served over http. The one thing it asks by itself is a printer saved here with
+ * only a plain address, at that printer's own known ways in, and only once local
+ * network access is granted (`readPlain`, KAN-12442): such a read keeps the
+ * tab's lock, and only a `ws://` socket drops it (measured, ways-in.ts).
  */
 export function pageIsSecure (): boolean {
   return location.protocol === 'https:'
@@ -484,7 +524,7 @@ async function getJson (url: string, init: RequestInit = {}, timeout = PROBE_TIM
 }
 
 function apiUrlFor (host: string) {
-  return `http://${host}`
+  return plainUrl(host)
 }
 
 /**
@@ -533,17 +573,24 @@ export async function probe (host: string, timeout = PROBE_TIMEOUT_MS, signal?: 
     return null
   }
   if (signal?.aborted) return null
+  return describe(host, identity, signal)
+}
+
+/** The rest of a printer whose identity was read at `host`: its link and what it is doing. */
+async function describe (host: string, identity: any, signal?: AbortSignal): Promise<LanPrinter | null> {
+  const apiUrl = apiUrlFor(host)
   if (!identity || typeof identity !== 'object') return null
   const name = String(identity.display || identity.name || host)
   const endpointId = typeof identity.endpoint_id === 'string' && identity.endpoint_id ? identity.endpoint_id : null
   const mdnsHost = mdnsHostFor(identity)
+  const serial = serialFromIdentity(identity)
   const [link, health] = await Promise.all([
     lanLinkStatus(apiUrl, signal),
     printerHealth(apiUrl, PROBE_TIMEOUT_MS, signal)
   ])
   if (signal?.aborted) return null
   const entry = identity.entry === 'open' ? 'open' as const : undefined
-  return { host, apiUrl, name, endpointId, mdnsHost, link, ...(entry ? { entry } : {}), health: health ?? undefined }
+  return { host, apiUrl, name, endpointId, mdnsHost, ...(serial ? { serial } : {}), link, ...(entry ? { entry } : {}), health: health ?? undefined }
 }
 
 /**
@@ -671,14 +718,6 @@ export async function localNetworkPermission (): Promise<PermissionState | 'unkn
     } catch { /* not this name, or no Permissions API */ }
   }
   return 'unknown'
-}
-
-/** The subnet an M1's own hotspot hands out (NetworkManager's shared mode). */
-const OWN_HOTSPOT = /^10\.42\.0\.\d+$/
-
-/** Whether `host` is an address on an M1's own hotspot. */
-export function isOwnHotspot (host: string | null | undefined): boolean {
-  return !!host && OWN_HOTSPOT.test(host)
 }
 
 /**
@@ -936,6 +975,78 @@ function savedSecure (): Map<string, { origin: string, saved: InstanceConfig }> 
   return out
 }
 
+/**
+ * The saved printers that have only a plain http address, by EndpointId (KAN-12442): two can be saved at one address.
+ * What answers there must be held to that id, so an entry without one waits for the person's own click. One also saved
+ * at a secure name is left to it, and the one open now keeps the status its own socket gives it.
+ */
+function savedPlain (): Map<string, InstanceConfig> {
+  const open = store.state?.config?.apiUrl
+  const all: InstanceConfig[] = store.getters['config/getInstances'] ?? []
+  const idOf = (i: InstanceConfig) => i.endpointId?.toLowerCase() ?? ''
+  const out = new Map<string, InstanceConfig>()
+  for (const saved of all) {
+    if (!idOf(saved) || !/^http:\/\//i.test(saved.apiUrl) || hostOf(saved.apiUrl)?.endsWith('.invalid')) continue
+    if (all.some(i => idOf(i) === idOf(saved) && (i.apiUrl === open || /^https:/i.test(i.apiUrl)))) continue
+    out.set(idOf(saved), saved)
+  }
+  return out
+}
+
+/** Asks `hosts` who they are, all at once: the first that is the printer with EndpointId `id` (KAN-12442). No credentials. */
+export function findById (hosts: string[], id: string): Promise<FirstMatch> {
+  return firstMatch(
+    hosts,
+    (host, signal) => getJson(`${apiUrlFor(host)}/server/muon/identity`, { credentials: 'omit', redirect: 'error' }, PROBE_TIMEOUT_MS, signal),
+    identity => String((identity as { endpoint_id?: unknown } | null)?.endpoint_id ?? '').toLowerCase() === id.toLowerCase()
+  )
+}
+
+/** After a printer was found nowhere, how long before its other ways are asked again: it is off, or elsewhere. */
+const PLAIN_RETRY_MS = 60_000
+const plainRetryAt = new Map<string, number>()
+/** Where each was found, by id: its saved entry may still say the old address. */
+const plainAt = new Map<string, string>()
+
+/**
+ * Finds one saved printer that has only a plain address, on the https page (KAN-12442), and reads what it is doing.
+ *
+ * The address it was saved at is a memory: a printer that moved answers at its `.local` name, or where the service
+ * lists it now. All are asked at once, and only the printer with the saved EndpointId is taken; the entry then follows
+ * it (`savedUpdates`). Reads keep the tab's lock (ways-in.ts), so this may run by itself; no socket is opened here. A
+ * printer the service gives a secure name is left to that name (KAN-9478).
+ */
+async function readPlain (id: string, saved: InstanceConfig): Promise<void> {
+  await nearbyKnown()
+  const beside = discoveryState.cloud.find(c => c.printerId.toLowerCase() === id)
+  // Nor a printer of the account: Muon3D reads that one, and nothing plain is asked of it by itself.
+  if (beside?.secureName || await heldByAccount(id)) return
+  const before = discoveryState.found.find(l => l.endpointId?.toLowerCase() === id)
+  // Found already: asked where it is. Everywhere else only when it is not there.
+  let found = before ? (await findById([before.host], id)).found : null
+  if (!found) {
+    const all = Date.now() >= (plainRetryAt.get(id) ?? 0)
+    const hosts = plainWays({ id, saved: [saved], beside })
+    found = (await findById(all ? hosts : hosts.filter(h => h === hostOf(saved.apiUrl)), id)).found
+    if (!found && all) plainRetryAt.set(id, Date.now() + PLAIN_RETRY_MS)
+  }
+  const printer = found && await describe(found.host, found.identity)
+  // Removed, or opened, while it was looked for.
+  if (!savedPlain().has(id)) return
+  // It is not where it was: that address says nothing of it any more.
+  if (before && before.host !== printer?.host && secureAdded.delete(before.host)) forget(before.host)
+  if (!printer) {
+    plainAt.delete(id)
+    Vue.set(discoveryState.unread, id, Date.now())
+    return
+  }
+  plainRetryAt.delete(id)
+  plainAt.set(id, printer.host)
+  Vue.delete(discoveryState.unread, id)
+  secureAdded.add(printer.host)
+  remember(printer)
+}
+
 /** Forgets what `refreshSavedSecure` kept for hosts it no longer reads (removed, or now open), and their unread marks. */
 function dropSecure (keep: Map<string, unknown>) {
   for (const host of [...secureAdded]) {
@@ -952,7 +1063,7 @@ function dropSecure (keep: Map<string, unknown>) {
  * The https page's look at the printers saved here (KAN-9445). Saved printers with an https address (their secure
  * name, `<id>.muonlan.net`) can be fetched from this page, so each gets one light status read, and the answer lands
  * in `discoveryState.found` where the tiles read it: a reachable printer shows what it is doing, one that does not
- * answer is marked unread (it reads Not reachable). A saved printer with an http address is never fetched from here,
+ * answer is marked unread (it reads Not reachable). A saved printer with an http address is looked for by `readPlain`,
  * and the printer open now keeps the status its own socket gives it. Nothing runs while the tab is hidden, or unless
  * the browser has already granted local network access (the list never raises that prompt itself); a printer already
  * being read is not read again. Records it added for a printer no longer saved are forgotten before each round, and
@@ -960,10 +1071,18 @@ function dropSecure (keep: Map<string, unknown>) {
  */
 export async function refreshSavedSecure (): Promise<void> {
   if (!pageIsSecure() || document.visibilityState === 'hidden') return
-  const granted = (await localNetworkPermission()) === 'granted'
+  const access = discoveryState.lanAccess = await localNetworkPermission()
+  const granted = access === 'granted'
   const targets = granted ? savedSecure() : new Map()
-  dropSecure(targets)
+  const plain = granted && lnaSupported() ? savedPlain() : new Map<string, InstanceConfig>()
+  const found = [...plain].map(([id, s]) => [plainAt.get(id) ?? '', s] as const)
+  dropSecure(new Map<string, unknown>([...targets, ...plain, ...found]))
   const reads: Promise<void>[] = []
+  for (const [id, saved] of plain) {
+    const read = securePending.get(id) ?? readPlain(id, saved).catch(() => {}).finally(() => { securePending.delete(id) })
+    securePending.set(id, read)
+    reads.push(read)
+  }
   for (const [host, { origin, saved }] of targets) {
     const pending = securePending.get(host)
     if (pending) {
@@ -1150,4 +1269,14 @@ export function lanLinkAvailability (link: LanLinkStatus): { canShow: boolean, n
     default:
       return { canShow: false, note: 'cannot link from here right now' }
   }
+}
+
+/**
+ * The network changed, or the browser lost it: the service's same-network list described the old one. It is emptied
+ * until it is read again, and a read still on its way from the old network is dropped.
+ */
+export function invalidateCloudNearby () {
+  nearbyEpoch++
+  discoveryState.cloud = []
+  discoveryState.cloudAt = 0
 }

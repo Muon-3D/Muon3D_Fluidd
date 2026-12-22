@@ -7,9 +7,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { activateLocalPrinter, noteDifferentPrinter } from '../activate'
 import { lanFetch, localNetworkPermission } from '../discovery'
 import {
-  connectByAddress, directCandidates, directHttp, directInstance, identityMatches, isPrivateAddress, lnaSupported, urlHost
+  connectByAddress, directCandidates, directFailure, directHttp, directInstance, identityMatches, isPrivateAddress, lnaSupported, urlHost
 } from '../direct-address'
-import { byAddressSuffix, directAddressState } from '../direct-address-state'
+import { byAddressLabel, directAddressState } from '../direct-address-state'
+import store from '@/store'
 
 vi.mock('../activate', () => ({ activateLocalPrinter: vi.fn(), noteDifferentPrinter: vi.fn() }))
 vi.mock('../discovery', async (orig) => ({ ...(await orig<object>()), lanFetch: vi.fn(), localNetworkPermission: vi.fn() }))
@@ -35,12 +36,11 @@ beforeEach(() => {
   permission.mockReset()
   permission.mockResolvedValue('granted')
   directAddressState.host = null
-  // The https page never fetches http by default (KAN-9478); these cases cover the code behind the switch.
   directHttp.fromHttps = true
   chrome(150)
 })
 
-describe('the https page never fetches an http address (KAN-9478)', () => {
+describe('with the switch off, the https page never fetches an http address (KAN-9478)', () => {
   it('makes no request at all, and says the browser is not tried', async () => {
     directHttp.fromHttps = false
     expect(lnaSupported()).toBe(false)
@@ -93,9 +93,12 @@ describe('the printer must answer as the one expected', () => {
   it('an id that is not ours is another printer, even with the same name', () => {
     expect(identityMatches({ endpoint_id: 'cd34'.repeat(16), name: 'Sloe b26d' }, want)).toBe(false)
   })
-  it('by name, only when it reports no id', () => {
-    expect(identityMatches({ name: 'sloe b26d' }, want)).toBe(true)
-    expect(identityMatches({ name: 'Walnut 1234' }, want)).toBe(false)
+  it('an answer without an id is not a printer whose id we hold, whatever its name (KAN-12442)', () => {
+    expect(identityMatches({ name: 'Sloe b26d' }, want)).toBe(false)
+  })
+  it('by name, only when neither side has an id', () => {
+    expect(identityMatches({ name: 'sloe b26d' }, { ids: [null], names: ['Sloe b26d'] })).toBe(true)
+    expect(identityMatches({ name: 'Walnut 1234' }, { ids: [null], names: ['Sloe b26d'] })).toBe(false)
   })
   it('nothing usable is not a match', () => {
     expect(identityMatches(null, want)).toBe(false)
@@ -105,6 +108,13 @@ describe('the printer must answer as the one expected', () => {
 })
 
 describe('connectByAddress', () => {
+  it('an anonymous 403 from the identity probe is unreachable, not a refusal of this person (KAN-12442)', async () => {
+    // The probe sends no session: a printer refusing it has not refused whoever is asking, so the next route is tried.
+    fetchLan.mockResolvedValueOnce(new Response('', { status: 403 }))
+    await expect(connectByAddress({ addrs: ['192.168.137.44'], label: 'Newt', printerId: ID })).resolves.toEqual({ ok: false, why: 'unreachable', tried: ['192.168.137.44'] })
+    expect(activate).not.toHaveBeenCalled()
+  })
+
   const o = { label: 'Sloe b26d', printerId: ID }
 
   it('a browser without Local Network Access: nothing is asked of the network', async () => {
@@ -145,9 +155,9 @@ describe('connectByAddress', () => {
     expect(activate).toHaveBeenCalledWith(
       expect.objectContaining({ apiUrl: 'http://192.168.1.20', socketUrl: 'ws://192.168.1.20/websocket', endpointId: ID }), ID
     )
-    expect(byAddressSuffix('http://192.168.1.20')).toBe(' (by address, not encrypted)')
-    expect(byAddressSuffix('http://192.168.1.21')).toBe('')
-    expect(byAddressSuffix('http://sloe.local')).toBe('')
+    expect(byAddressLabel('http://192.168.1.20')).toBe('Connected on your network, without encryption')
+    expect(byAddressLabel('http://192.168.1.21')).toBe('')
+    expect(byAddressLabel('http://sloe.local')).toBe('')
   })
 
   it('opens a nearby address temporarily when Save was not selected', async () => {
@@ -159,7 +169,7 @@ describe('connectByAddress', () => {
 
   it('another printer at that address is never shown as this one', async () => {
     fetchLan.mockResolvedValue(identity({ endpoint_id: 'cd34'.repeat(16), name: 'Sloe b26d' }))
-    expect(await connectByAddress({ ...o, addrs: ['192.168.1.20'] })).toEqual({ ok: false, why: 'mismatch' })
+    expect(await connectByAddress({ ...o, addrs: ['192.168.1.20'] })).toEqual({ ok: false, why: 'mismatch', tried: ['192.168.1.20'] })
     expect(activate).not.toHaveBeenCalled()
     expect(directAddressState.host).toBeNull()
     // KAN-9809: the address is let go of for the printer asked for, and the printer that answered is named.
@@ -172,7 +182,7 @@ describe('connectByAddress', () => {
     expect(await connectByAddress({ ...o, addrs: ['192.168.1.20', '10.0.0.7'] })).toEqual({ ok: true, host: '10.0.0.7' })
     fetchLan.mockReset()
     fetchLan.mockRejectedValue(new TypeError('no route'))
-    expect(await connectByAddress({ ...o, addrs: ['192.168.1.20'] })).toEqual({ ok: false, why: 'unreachable' })
+    expect(await connectByAddress({ ...o, addrs: ['192.168.1.20'] })).toEqual({ ok: false, why: 'unreachable', tried: ['192.168.1.20'] })
   })
 
   it('a request that fails because the person said no is blocked', async () => {
@@ -184,7 +194,105 @@ describe('connectByAddress', () => {
   it('the printer would not open after it answered: failed, nothing recorded', async () => {
     fetchLan.mockResolvedValue(identity())
     activate.mockResolvedValue(false)
-    expect(await connectByAddress({ ...o, addrs: ['192.168.1.20'] })).toEqual({ ok: false, why: 'failed' })
+    expect(await connectByAddress({ ...o, addrs: ['192.168.1.20'] })).toEqual({ ok: false, why: 'failed', tried: ['192.168.1.20'] })
     expect(directAddressState.host).toBeNull()
+  })
+})
+
+/** The laptop, 22 Dec: Ferret saved at 192.168.2.3, now at 192.168.137.177, with no certificate so no secure name. */
+describe('a saved printer whose address moved (KAN-12442)', () => {
+  const FERRET = 'fe44'.repeat(16)
+  const o = { label: 'Ferret · 80ED', printerId: FERRET, addrs: ['muon-ferret-80ed.local', '192.168.137.177', '192.168.2.3'] }
+  const says = (id: string, over = {}) => identity({ endpoint_id: id, name: 'Ferret', display: 'Ferret · 80ED', derived_name: 'ferret', suffix: '80ed', ...over })
+  const at = (hosts: Record<string, Response>) => fetchLan.mockImplementation((url: string) => {
+    const host = new URL(url).hostname
+    return hosts[host] ? Promise.resolve(hosts[host]) : Promise.reject(new TypeError('Failed to fetch'))
+  })
+  const saved = () => store.state.config.instances.map(i => [i.apiUrl, i.mdnsHost])
+
+  beforeEach(() => {
+    localStorage.clear()
+    vi.mocked(noteDifferentPrinter).mockReset()
+    activate.mockResolvedValue(true)
+    store.state.config.instances = [{ name: 'Ferret · 80ED', apiUrl: 'http://192.168.2.3', socketUrl: 'ws://192.168.2.3/websocket', active: false, endpointId: FERRET }]
+  })
+
+  it('opens it where it is, and the saved entry has moved, with its .local name, before it opens', async () => {
+    at({ '192.168.137.177': says(FERRET) })
+    let whenOpened: unknown
+    activate.mockImplementation(async () => { whenOpened = saved(); return true })
+    expect(await connectByAddress(o)).toEqual({ ok: true, host: '192.168.137.177' })
+    expect(activate).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: 'http://192.168.137.177', mdnsHost: 'muon-ferret-80ed.local', endpointId: FERRET }), FERRET)
+    // One entry: opening would have added a second beside the stale one.
+    expect(whenOpened).toEqual([['http://192.168.137.177', 'muon-ferret-80ed.local']])
+  })
+
+  it('opens it by its .local name when that is all that answers', async () => {
+    at({ 'muon-ferret-80ed.local': says(FERRET) })
+    expect(await connectByAddress(o)).toEqual({ ok: true, host: 'muon-ferret-80ed.local' })
+    expect(saved()).toEqual([['http://muon-ferret-80ed.local', 'muon-ferret-80ed.local']])
+  })
+
+  it('another printer at the old address is passed over, silently, when the right one answers', async () => {
+    at({ '192.168.2.3': says('0ce1'.repeat(16)), '192.168.137.177': says(FERRET) })
+    expect(await connectByAddress(o)).toMatchObject({ ok: true, host: '192.168.137.177' })
+    expect(noteDifferentPrinter).not.toHaveBeenCalled()
+  })
+
+  it('only another printer answers: nothing opens, nothing moves, and it is named', async () => {
+    at({ '192.168.2.3': says('0ce1'.repeat(16), { display: 'Cutter · 1A2B' }) })
+    expect(await connectByAddress(o)).toMatchObject({ ok: false, why: 'mismatch' })
+    expect(activate).not.toHaveBeenCalled()
+    expect(saved()).toEqual([['http://192.168.2.3', undefined]])
+    expect(noteDifferentPrinter).toHaveBeenCalledWith('Ferret · 80ED', FERRET, '192.168.2.3', '0ce1'.repeat(16), 'Cutter · 1A2B')
+  })
+
+  it('an entry saved before ids were kept opens only for a printer with its whole name', async () => {
+    store.state.config.instances = [{ name: 'Ferret · 80ED', apiUrl: 'http://192.168.2.3', socketUrl: 'ws://192.168.2.3/websocket', active: false }]
+    at({ '192.168.2.3': says('0ce1'.repeat(16), { derived_name: 'cutter', suffix: '1a2b' }) })
+    expect(await connectByAddress({ ...o, printerId: null })).toMatchObject({ ok: false, why: 'mismatch' })
+    at({ '192.168.137.177': says(FERRET) })
+    expect(await connectByAddress({ ...o, printerId: null })).toMatchObject({ ok: true })
+    expect(store.state.config.instances[0]).toMatchObject({ apiUrl: 'http://192.168.137.177', endpointId: FERRET })
+  })
+
+  it('a newer open while it looked: opens nothing and moves nothing', async () => {
+    at({ '192.168.137.177': says(FERRET) })
+    expect(await connectByAddress({ ...o, isCurrent: () => false })).toEqual({ ok: false, why: 'stale' })
+    expect(activate).not.toHaveBeenCalled()
+    expect(saved()).toEqual([['http://192.168.2.3', undefined]])
+  })
+
+  it('a newer open while it opened: stale, not a failure to report', async () => {
+    at({ '192.168.137.177': says(FERRET) })
+    let current = true
+    activate.mockImplementation(async () => { current = false; return false })
+    expect(await connectByAddress({ ...o, isCurrent: () => current })).toEqual({ ok: false, why: 'stale' })
+  })
+
+  it('the browser asked and was not told yes', async () => {
+    permission.mockResolvedValue('prompt')
+    at({})
+    expect(await connectByAddress(o)).toMatchObject({ ok: false, why: 'asking' })
+  })
+
+  describe('what the person is told', () => {
+    const page = 'http://muon-ferret-80ed.local/'
+    const told = (why: string, tried?: string[]) => directFailure('Ferret', { why, tried }, page)
+    it('where it was looked for, and what to do next', () => {
+      expect(told('unreachable', o.addrs)).toEqual({
+        line: "Couldn't find Ferret on this network. Tried muon-ferret-80ed.local, 192.168.137.177 and 192.168.2.3.",
+        detail: `Check that it's on and on the same network as this device, then try again. Or open its own page (${page}), or remove it here and add it again.`
+      })
+    })
+    it('the permission by name when that is what stopped it, refused or not yet given', () => {
+      expect(told('blocked')?.detail).toContain('Allow "Local network access" for control.muon3d.com')
+      expect(told('asking')?.detail).toContain('choose Allow when the browser asks')
+      for (const why of ['blocked', 'asking', 'unsupported']) expect(told(why)?.detail).toContain(page)
+    })
+    it('what to do next when another printer has the old address, and nothing when a newer open took over', () => {
+      expect(told('mismatch')?.detail).toContain('add it again')
+      expect(told('stale')).toBeNull()
+    })
   })
 })

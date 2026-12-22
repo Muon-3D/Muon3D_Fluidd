@@ -68,8 +68,10 @@ test('after a shutdown, STATUS sends at once and M112 still stops the printer', 
   await type(page, 'STATUS')
   await expect.poll(() => printer.gcode).toEqual(['STATUS'])
   await type(page, 'M112')
-  await expect.poll(() => printer.calls.some(c => c.method === 'printer.emergency_stop')).toBe(true)
-  await expect.poll(() => printer.gcode).toEqual(['STATUS', 'M112'])
+  await expect.poll(() => printer.called('printer.emergency_stop')).toHaveLength(1)
+  await expect(page.getByTestId('stop-notice')).toContainText('Stopped')
+  // It is an emergency stop, not also a line of G-code in the queue (KAN-12607).
+  expect(printer.gcode).toEqual(['STATUS'])
 })
 
 test('after a shutdown, any other command is not sent, and the reason says which ones work', async ({ page, open }) => {

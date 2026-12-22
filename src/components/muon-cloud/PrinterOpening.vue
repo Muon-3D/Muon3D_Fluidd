@@ -42,6 +42,16 @@
       </v-btn>
     </template>
 
+    <template v-else-if="refusal">
+      <printer-access-request :printer-id="refusal.printerId" />
+      <v-btn
+        text
+        to="/"
+      >
+        All printers
+      </v-btn>
+    </template>
+
     <template v-else-if="error">
       <v-icon
         x-large
@@ -50,7 +60,7 @@
         $alertCircle
       </v-icon>
       <h2 class="printer-opening__title">
-        {{ offline ? offlineText : presence === 'offline' ? 'Offline' : `Couldn't open ${name}` }}
+        {{ offline ? offlineText : presence === 'offline' ? 'Offline' : ask ? `Open ${name}?` : `Couldn't open ${name}` }}
       </h2>
       <p
         v-if="offline"
@@ -82,10 +92,12 @@
           Pair this browser
         </v-btn>
         <v-btn
-          text
+          :text="!ask"
+          :color="ask ? 'primary' : undefined"
+          data-tid="printer-opening-retry"
           @click="retry"
         >
-          Try again
+          {{ ask ? 'Open' : 'Try again' }}
         </v-btn>
         <v-btn
           text
@@ -113,6 +125,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
@@ -126,7 +139,7 @@ import { openPrinterAt, printerPagesState, resolveSlug } from '@/services/printe
  * one the address names, or why it can't. Never the last printer's page under
  * this printer's address.
  */
-@Component({})
+@Component({ components: { PrinterAccessRequest } })
 export default class PrinterOpening extends Vue {
   @Prop({ type: String, required: true })
   readonly slug!: string
@@ -161,8 +174,22 @@ export default class PrinterOpening extends Vue {
     import('@/services/foreign-printers/load').then(load => load.retryForeignRecords()).catch(() => {})
   }
 
+  get refusal () {
+    return printerPagesState.refused?.slug === this.slug ? printerPagesState.refused : null
+  }
+
   get error (): string | null {
-    return activationState.switching ? null : activationState.error
+    return activationState.switching ? null : activationState.error ?? this.notOpened?.line ?? null
+  }
+
+  /** Why this address's printer was not opened over the network, or that it waits for a click (KAN-12442). */
+  get notOpened () {
+    const n = printerPagesState.notOpened
+    return n?.slug === this.slug || (n && resolveSlug(this.slug)?.slug === n.slug) ? n : null
+  }
+
+  get ask (): boolean {
+    return !activationState.error && !!this.notOpened?.ask
   }
 
   /** No network on this device: say that, never that the printer could not be opened. */
@@ -175,7 +202,7 @@ export default class PrinterOpening extends Vue {
   }
 
   get fallbackUrl (): string | null {
-    return activationState.fallbackUrl
+    return activationState.fallbackUrl ?? (activationState.error ? null : this.notOpened?.page ?? null)
   }
 
   /** The printer that refused this browser over Bluetooth, when it is the one this page opens. */
@@ -199,12 +226,14 @@ export default class PrinterOpening extends Vue {
   onPresence (now: CloudPresence, was: CloudPresence) {
     if (now !== 'online' || was === 'online') return
     if (!this.error || this.pairingOffer || resolveSlug(this.slug)?.kind !== 'cloud') return
-    this.retry()
-  }
-
-  retry () {
     activationState.error = null
     openPrinterAt(this.slug).catch(() => {})
+  }
+
+  /** The person pressed Open, or Try again. */
+  retry () {
+    activationState.error = null
+    openPrinterAt(this.slug, true).catch(() => {})
   }
 }
 </script>

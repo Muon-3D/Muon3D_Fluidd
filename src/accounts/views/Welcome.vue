@@ -10,6 +10,13 @@
     >
       {{ heading }}
     </h1>
+    <p
+      v-if="notice"
+      class="auth-text"
+      role="status"
+    >
+      {{ notice }}
+    </p>
     <p class="auth-text">
       Your MUON3D account is ready.
     </p>
@@ -85,7 +92,7 @@ import { getClient } from '../services/clients'
 import { HELP_URL } from '../services/links'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
 import { getPendingSession, retryHandoff, signInIssue, type AuthIssue } from '../services/session'
-import { firstName } from '../services/signup'
+import { firstName, takeWelcomeNotice } from '../services/signup'
 import { APP_LANDING_URL, APP_STORE_URL, PLAY_STORE_URL } from '@/services/suite/app-links'
 
 const LIBRARY_URL = 'https://library.muon3d.com'
@@ -115,6 +122,7 @@ export default defineComponent({
     const registeredClient = ref<string | null>(null)
     const issue = ref<AuthIssue | null>(null)
     const busy = ref(false)
+    const notice = takeWelcomeNotice()
     const heading = first ? `Welcome, ${first}` : 'Welcome'
     const continueLabel = computed(() => clientName.value ? `Continue to ${clientName.value}` : 'Go to your account')
 
@@ -158,6 +166,7 @@ export default defineComponent({
       issue,
       libraryIcon: mdiBookOpenPageVariantOutline,
       libraryUrl: LIBRARY_URL,
+      notice,
       offlineCopy,
       phoneIcon: mdiCellphone,
       serverCopy
