@@ -573,12 +573,61 @@ export default class AppBar extends Mixins(FrameMixin, ServicesMixin, FilesMixin
     }
   }
 
-  // A sheet's scrim must not cover STOP: while one is open on a phone, the
-  // top bar stands above the scrim. The sheet rises from the bottom, so the
-  // two never overlap.
+  // A sheet's scrim must not cover the top bar's buttons: the sheet rises from the bottom, so the two never overlap.
   .v-application:has(.v-bottom-sheet.v-dialog--active) .v-app-bar.app-header,
   body:has(.v-bottom-sheet.v-dialog--active) .v-app-bar.app-header {
     z-index: 202 !important;
+  }
+
+  // Nothing may cover STOP or take its first press (KAN-12698). Only while STOP is in the bar does the bar stand above
+  // every dialog and hand-made panel; a page without it keeps its dialogs, titles and close buttons, on top.
+  body:has(.v-dialog--active, .sshare, .sacct, .lpp) .v-app-bar.app-header:has(.app-header__estop) {
+    z-index: 3001 !important;
+  }
+
+  // Under one, only STOP is live in the bar; a press elsewhere still goes to the scrim, as before.
+  body:has(.v-dialog--active:not(.v-bottom-sheet), .sshare, .sacct, .lpp) .v-app-bar.app-header:has(.app-header__estop) {
+    pointer-events: none;
+
+    .app-header__estop {
+      pointer-events: auto;
+    }
+  }
+
+  body:has(.app-header .app-header__estop) {
+    .v-dialog__content:not(:has(> .v-bottom-sheet)) {
+      top: 64px;
+      height: calc(100% - 64px);
+    }
+
+    .v-dialog--fullscreen {
+      top: 64px !important;
+      height: calc(100% - 64px) !important;
+    }
+
+    .sshare,
+    .sacct,
+    .lpp {
+      top: 64px;
+    }
+  }
+
+  body:has(.app-header--phone .app-header__estop) {
+    .v-dialog__content:not(:has(> .v-bottom-sheet)) {
+      top: 56px;
+      height: calc(100% - 56px);
+    }
+
+    .v-dialog--fullscreen {
+      top: 56px !important;
+      height: calc(100% - 56px) !important;
+    }
+
+    .sshare,
+    .sacct,
+    .lpp {
+      top: 56px;
+    }
   }
 </style>
 
