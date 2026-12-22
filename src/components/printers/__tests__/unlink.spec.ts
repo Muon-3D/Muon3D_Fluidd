@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import store from '@/store'
 import { Globals } from '@/globals'
 import { forgetUnlinkedPrinter } from '@/services/muon-cloud/activate'
+import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import i18n from '@/plugins/i18n'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 import { cloudApi, CloudError } from '@/services/muon-cloud/api'
@@ -230,5 +231,24 @@ describe('Unlink printer from account', () => {
     expect(cloudState.printers).toEqual([printer])
     expect(view.notice).toContain('Could not unlink Hazel')
     expect(view.unlinking).toBe(false)
+  })
+
+  it('cancels an open still waiting, as Remove does; a factory-reset note does not', () => {
+    const before = currentOpenGeneration()
+    forgetUnlinkedPrinter('hazel', 1)
+    expect(currentOpenGeneration()).toBe(before)
+    forgetUnlinkedPrinter('hazel')
+    expect(currentOpenGeneration()).toBeGreaterThan(before)
+  })
+
+  it.each([['printing', true], ['paused', true], ['ready', false]] as const)('a %s printer: says STOP goes with it only while printing', async (state, warns) => {
+    const was = tile.state
+    tile.state = state
+    confirm.mockResolvedValueOnce(false)
+    try {
+      await activate()
+    } finally { tile.state = was }
+    const [text] = confirm.mock.calls[0] as unknown as [string]
+    expect(text.includes("you can't stop this print from here")).toBe(warns)
   })
 })

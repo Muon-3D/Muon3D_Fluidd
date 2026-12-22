@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import Printers from '@/views/Printers.vue'
 import { activePrintTile } from '@/__tests__/printers-authority-fixture'
 import type { PrinterTile } from '@/services/printers-page/model'
@@ -65,5 +65,17 @@ describe('Printers details dialog', () => {
     c.page = { ...pageOf([]), offline: [offline] } as unknown as ReturnType<typeof pageOf>
     await options.methods.onTileAction.call(c, offline.entry, 'details')
     expect(c.detailsTile).toBe(offline)
+  })
+
+  it('opens from a nearby row or set-up card, and passes every other action on', async () => {
+    const found = { ...tile, state: 'nearby' } as PrinterTile
+    const onFoundRow = vi.fn()
+    const c = Object.assign(ctx([]), { onFoundRow, onTileAction: options.methods.onTileAction })
+    c.page = { ...pageOf([]), found: [found] } as unknown as ReturnType<typeof pageOf>
+    await options.methods.onFoundTileAction.call(c, found, 'details')
+    expect(c.detailsTile).toBe(found)
+    expect(onFoundRow).not.toHaveBeenCalled()
+    await options.methods.onFoundTileAction.call(c, found, 'pair-bluetooth')
+    expect(onFoundRow).toHaveBeenCalledWith(found, 'pair-bluetooth')
   })
 })

@@ -8,6 +8,7 @@ import type { CardAction, DirectoryEntry } from '@/services/muon-cloud/directory
 import type { PrinterTile, TileState } from '@/services/printers-page/model'
 import Printers from '@/views/Printers.vue'
 import HomeCard, { homeCardActions } from '../HomeCard.vue'
+import LockedPrinterCard from '@/components/share/LockedPrinterCard.vue'
 import { homeCardMenuRows, type HomeCardMenuAction } from '../home-card-menu'
 
 const local = (fields: Partial<DirectoryEntry> = {}, state: TileState = 'offline'): PrinterTile => {
@@ -111,5 +112,22 @@ describe('KAN-12457 expanded printer actions', () => {
     const view = { account: {} } as PrinterEntriesMixin
     methods.link.call(view, local().entry)
     expect(view).toMatchObject({ linkDialog: true, linkPrinterId: '', linkHost: '', linkExpectedId: 'hazel' })
+  })
+})
+
+describe('locked nearby card', () => {
+  it('offers Details, and says whose link it is, and sends the press on', async () => {
+    const tile = local({ section: 'found', linkedTo: 'other' }, 'locked')
+    const wrapper = mount(LockedPrinterCard, {
+      i18n,
+      propsData: { name: 'Hazel', printerKey: tile.key, printerId: 'hazel', actions: listActions(tile.entry) },
+      stubs: { 'printer-still': true, 'frame-icon': true, 'printer-access-request': true }
+    })
+    try {
+      expect(wrapper.get('[data-tid="locked-link"]').text()).toBe('Linked to another account')
+      expect((wrapper.get('[data-tid="locked-link"]').element as HTMLButtonElement).disabled).toBe(true)
+      await wrapper.get('[data-tid="locked-details"]').trigger('click')
+      expect(wrapper.emitted('action')).toEqual([['details']])
+    } finally { wrapper.destroy() }
   })
 })
