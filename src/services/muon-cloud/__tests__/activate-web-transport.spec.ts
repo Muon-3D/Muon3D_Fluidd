@@ -283,3 +283,42 @@ describe('the session still open keeps the printer the stop is for', () => {
     stillP1()
   })
 })
+
+describe('another printer refused at once', () => {
+  const refused = () => Promise.reject(new Error('printer is offline'))
+
+  it('leaves the session over WebTransport open, and the stop goes to that printer', async () => {
+    init.appInit.mockImplementation(async () => { app.default.state.config.apiUrl = WT_API_URL; return loaded() })
+    expect(await activateWebTransportPrinter(boxwood, async () => transport() as any)).toBe(true)
+    binding.release.mockClear()
+    cloud.borrowCloudPrinter.mockImplementation(refused)
+    await expect(activateCloudPrinter('p2')).rejects.toThrow('offline')
+    expect(binding.release).not.toHaveBeenCalled()
+    // What the stop reads: the live session, at the address that is open.
+    expect(localSession.instance).toMatchObject({ endpointId: 'p1', apiUrl: WT_API_URL })
+    expect(app.default.state.config.apiUrl).toBe(WT_API_URL)
+    expect(webTransportReopen()).not.toBeNull()
+  })
+
+  it('leaves a session through Muon3D open too', async () => {
+    init.appInit.mockResolvedValue(loaded())
+    cloud.borrowCloudPrinter.mockResolvedValueOnce(transport())
+    await activateCloudPrinter('p1')
+    binding.release.mockClear()
+    cloud.setActiveCloudPrinter.mockClear()
+    cloud.borrowCloudPrinter.mockImplementation(refused)
+    await expect(activateCloudPrinter('p2')).rejects.toThrow('offline')
+    expect(binding.release).not.toHaveBeenCalled()
+    expect(cloud.setActiveCloudPrinter).not.toHaveBeenCalledWith(null)
+  })
+
+  it('still lets go of that same printer\'s own dead Muon3D session', async () => {
+    init.appInit.mockResolvedValue(loaded())
+    cloud.borrowCloudPrinter.mockResolvedValueOnce(transport())
+    await activateCloudPrinter('p1')
+    binding.release.mockClear()
+    cloud.borrowCloudPrinter.mockImplementation(refused)
+    await expect(activateCloudPrinter('p1')).rejects.toThrow('offline')
+    expect(binding.release).toHaveBeenCalled()
+  })
+})
