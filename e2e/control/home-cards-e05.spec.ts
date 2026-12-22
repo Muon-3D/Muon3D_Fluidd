@@ -669,7 +669,7 @@ test.describe('Start a print', () => {
   })
 })
 
-test('nearby locked printers offer only a permission request in Grid and List', async ({ page }) => {
+test('nearby locked printers offer a permission request and no way to connect, in Grid and List', async ({ page }) => {
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' }
   const id = 'd4'.repeat(32)
   await page.route('**/v1/links/nearby', route => route.fulfill({
@@ -689,7 +689,9 @@ test('nearby locked printers offer only a permission request in Grid and List', 
   await expect(nearby).toContainText('Nearby, not saved')
   await expect(nearby).toContainText('Open Workshop')
   const locked = nearby.locator('article').filter({ hasText: 'Locked Studio' })
-  await expect(locked.getByRole('button')).toHaveCount(1)
+  // Request access, Details (KAN-12447) and whose link it is, which is off (KAN-12457). Nothing that connects.
+  await expect(locked.getByRole('button')).toHaveText(['Request access', 'Linked to another account', 'Details'])
+  await expect(locked.getByRole('button', { name: 'Linked to another account' })).toBeDisabled()
   await locked.getByRole('button', { name: 'Request access' }).click()
   await expect(locked.getByTestId('access-status')).toContainText("We've asked the owner")
   await page.getByTestId('view-list').click()
