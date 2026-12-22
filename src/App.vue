@@ -169,7 +169,7 @@ import {
   samePageFor,
   stepPrinter
 } from '@/services/printer-pages'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isManagedApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import PrinterOpening from './components/muon-cloud/PrinterOpening.vue'
 import ConnectionBanner from './components/layout/ConnectionBanner.vue'
 import RecoveryBanner from './components/layout/RecoveryBanner.vue'
@@ -196,7 +196,6 @@ import { accountAppearance } from '@/services/settings/account-appearance'
 import { accountQuickKey } from '@/services/console/settings'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { activationState, activateCloudPrinter, webTransportReopen } from '@/services/muon-cloud/activate'
-import { isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { onNetworkBack } from '@/services/connection/network'
 import { openInFlight } from '@/services/muon-cloud/route-choice'
 import { consolePresence } from '@/services/muon-cloud/presence'
