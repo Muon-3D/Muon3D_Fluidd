@@ -49,6 +49,8 @@ const { connectInPlace, noWayHere, openOnNetwork } = await import('../connect-in
 const { connectByAddress } = await import('../direct-address')
 const { allowPlain, forgetLanMemory } = await import('../wt-route')
 const { discoveryState } = await import('../discovery')
+const { localSession } = await import('../local-session')
+const { noteAction } = await import('@/services/http-actions')
 const { cloudState } = await import('../state')
 const { sendStop, useStopRoutes } = await import('@/services/control/emergency-stop')
 const { stopRoutes } = await import('@/services/control/stop-ways')
@@ -203,13 +205,40 @@ describe('a page load (KAN-12763)', () => {
     })
     discoveryState.cloud = []
     discoveryState.cloudChecked = false
-    setTimeout(nearby, 900)
-    expect(await openPrinterAt(slugForInstance(saved))).toBe(true)
-    expect(opened.lan).toHaveBeenCalledTimes(1)
+    setTimeout(nearby, 4000)
+    const started = Date.now()
+    await openPrinterAt(slugForInstance(saved))
+    // 12: nothing waited for the list.
+    expect(Date.now() - started).toBeLessThan(3500)
+    await vi.waitFor(() => expect(opened.lan).toHaveBeenCalledTimes(1), { timeout: 8000 })
     expect(opened.local).not.toHaveBeenCalled()
     expect(world.sockets).toEqual([])
     store.state.config.instances = []
   }, 20000)
+})
+
+describe('an automatic move while something is under way', () => {
+  it('10. does not break into an action sent over HTTP, checked again at the last moment', async () => {
+    store.state.config.apiUrl = 'http://192.168.1.20'
+    localSession.instance = { name: 'Elm', apiUrl: 'http://192.168.1.20', socketUrl: 'x', active: true, endpointId: 'p1' }
+    opened.lan.mockImplementation(async (o: { mayTakeOver?: () => boolean }, connect: () => Promise<unknown>) => {
+      await connect()
+      // A Wi-Fi change was sent while the session was being set up.
+      noteAction(1)
+      return o.mayTakeOver ? o.mayTakeOver() : true
+    })
+    try {
+      expect((await open(null)).ok).toBe(false)
+      opened.lan.mockClear()
+      // Still under way: nothing is torn down.
+      expect((await open(null)).ok).toBe(false)
+      expect(opened.lan).not.toHaveBeenCalled()
+    } finally {
+      noteAction(-1)
+      localSession.instance = null
+      store.state.config.apiUrl = ''
+    }
+  })
 })
 
 describe('the emergency stop', () => {
