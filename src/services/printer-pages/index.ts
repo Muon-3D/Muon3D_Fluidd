@@ -262,6 +262,11 @@ export async function learnActiveIdentity (timeout = 3000): Promise<string | nul
     const response = await httpClientActions.get<{ result: Record<string, unknown> }>('/server/muon/identity', { timeout })
     if (printerOnNow() !== asked || live !== localSession.instance) return null
     const identity = response.data?.result
+    // Which printer this session is with, by its own word. The first answer stands: a later one can be another printer's,
+    // which has taken the address, and an entry saved at the address can name one that was there before (KAN-12607).
+    if (live && !live.endpointId && !live.learnedId && addressKey(live.apiUrl) === addressKey(apiUrl) && typeof identity?.endpoint_id === 'string' && identity.endpoint_id) {
+      Vue.set(live, 'learnedId', identity.endpoint_id)
+    }
     const slug = slugForIdentity(identity as any)
     if (!slug) return null
     // A hosted route is the complete account ID, never identity/display text.

@@ -504,6 +504,27 @@ describe('an identity learned at an address two printers share (KAN-9809)', () =
     }
   })
 
+  it('is kept with a session opened by its address alone, first answer only, whatever is saved there (KAN-12607)', async () => {
+    store.state.config.apiUrl = AT
+    store.state.config.instances = [instance(AT, { name: 'Newt', endpointId: NEWT_ID, active: true })]
+    localSession.instance = instance(AT, { name: '' })
+    const get = vi.spyOn(httpClientActions, 'get').mockResolvedValue({ data: { result: smewIdentity } } as never)
+    try {
+      await learnActiveIdentity()
+      expect(localSession.instance).toMatchObject({ learnedId: SMEW_ID })
+      // Another printer has the address after a reconnect: the session is still with the first.
+      get.mockResolvedValue({ data: { result: { name: 'newt', suffix: 'ead9', derived_name: 'newt', endpoint_id: NEWT_ID } } } as never)
+      await learnActiveIdentity()
+      expect(localSession.instance).toMatchObject({ learnedId: SMEW_ID })
+      // A printer that was asked for by its id is that one, whatever answers.
+      localSession.instance = instance(AT, { name: 'Smew', endpointId: SMEW_ID })
+      await learnActiveIdentity()
+      expect(localSession.instance).not.toHaveProperty('learnedId')
+    } finally {
+      localSession.instance = null
+    }
+  })
+
   it('is not written onto a saved entry that already names another printer', async () => {
     store.state.config.apiUrl = AT
     store.state.config.instances = [instance(AT, { name: 'Newt', endpointId: NEWT_ID })]

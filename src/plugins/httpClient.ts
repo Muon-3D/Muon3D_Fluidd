@@ -60,7 +60,8 @@ const createHttpClient = (store: Store<RootState>) => {
     // This would only run if we have tokens defined. Otherwise it's
     // assumed we're trusted by moonraker.
     // Don't check for the refresh token path
-    if (config.url !== '/access/refresh_jwt') {
+    // An emergency stop doesn't wait for that either (KAN-12607).
+    if (config.url !== '/access/refresh_jwt' && !config.urgent) {
       const isExpiring = await store.dispatch('auth/checkToken')
       if (isExpiring) {
         const token = await store.dispatch('auth/refreshTokens')
@@ -187,6 +188,8 @@ declare module 'axios' {
     // Enables axios to redirect if we encounter a 401, and sets the
     // authenticated flag dependant on our responses.
     withAuth?: boolean;
+    // Sent at once, with the sign-in we have: no token check or refresh first.
+    urgent?: boolean;
   }
 }
 

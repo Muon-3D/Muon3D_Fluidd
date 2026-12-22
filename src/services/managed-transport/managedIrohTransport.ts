@@ -1,4 +1,5 @@
 import { policyRefusal, requestRefused, routePolicyText } from './refusal'
+import { RequestExpired } from './types'
 import type {
   AuthorizedManagedRelaySession,
   ManagedIrohEndpoint,
@@ -105,8 +106,13 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
     this.assertOpen()
     this.updateStatus('connecting', usage)
     const relay = this.relay()
+    let sent = false
     try {
-      const response = await (await relay).fetch(path, init, progress)
+      const open = await relay
+      // Aborted while it was dialling: nothing goes out, and the new connection is fine.
+      if (init?.signal?.aborted) throw init.signal.reason
+      sent = true
+      const response = await open.fetch(path, init, progress)
       this.assertOpen()
       if (response.status === 401 || response.status === 403) {
         // Inspect a copy so the caller still receives the printer's original explanation.
@@ -121,8 +127,9 @@ export class ManagedIrohPrinterTransport implements PrinterTransport {
       return response
     } catch (error) {
       // Cancelling an upload or file read must not disconnect every other
-      // caller of a shared relay, including the dashboard socket.
-      if (init?.signal?.aborted) throw error
+      // caller of a shared relay, including the dashboard socket. One that
+      // must not arrive late is the exception (KAN-12607).
+      if (init?.signal?.aborted && !(sent && init.signal.reason instanceof RequestExpired)) throw error
       // A permission refusal is an answer, not a dead path: the relay stays.
       const denied = policyRefusal(error)
       if (denied || requestRefused(error)) {

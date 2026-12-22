@@ -429,3 +429,40 @@ describe('WebSocketClient status traffic', () => {
     expect(store.dispatch).toHaveBeenCalledWith('socket/onSocketConnecting', false)
   })
 })
+
+describe('an emergency stop on the socket (KAN-12607)', () => {
+  it('goes out whenever the connection is open, though Control still thinks it is connecting or about to disconnect', async () => {
+    const { client, store } = lanClient()
+    const socket = await opened(client)
+    const send = vi.spyOn(socket, 'send')
+    store.state.socket.connecting = true
+    store.state.socket.disconnecting = true
+    expect(client.emit('printer.print.pause')).toBeUndefined()
+    expect(send).not.toHaveBeenCalled()
+    client.emit('printer.emergency_stop', { urgent: true })
+    expect(send).toHaveBeenCalledOnce()
+    expect(JSON.parse((send.mock.calls as unknown as string[][])[0][0])).toMatchObject({ method: 'printer.emergency_stop' })
+  })
+
+  it('answers undefined when the connection is not open: never a success', async () => {
+    const { client } = lanClient()
+    const socket = await opened(client)
+    socket.emit('close', { wasClean: false })
+    await expect(client.emit('printer.emergency_stop', { urgent: true })).resolves.toBeUndefined()
+  })
+
+  it('replaces a connection that has been silent since the stop went out, and keeps one that has spoken', async () => {
+    const { client } = lanClient()
+    const socket = await opened(client)
+    await vi.advanceTimersByTimeAsync(1000)
+    const sentAt = Date.now()
+    await vi.advanceTimersByTimeAsync(1000)
+    socket.message()
+    client.replaceIfSilentSince(sentAt)
+    expect(socket.closedByClient).toBe(false)
+    const later = Date.now() + 1
+    client.replaceIfSilentSince(later)
+    expect(socket.closedByClient).toBe(true)
+    expect(client.retryPending).toBe(true)
+  })
+})
