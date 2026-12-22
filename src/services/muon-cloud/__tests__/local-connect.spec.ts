@@ -20,6 +20,8 @@ vi.mock('@/services/managed-session/httpTransportBinding', () => ({ bindHttpClie
 
 const { activateLocalPrinter, activationState } = await import('../activate')
 const { nearbyHost, pageCanReach, pageReach } = await import('../discovery')
+const { localSession } = await import('../local-session')
+const { PrinterAccessRefused } = await import('@/services/managed-transport/refusal')
 
 const printer: InstanceConfig = {
   name: 'Muon-boxwood-367a',
@@ -58,11 +60,12 @@ function localNetwork (state: PermissionState) {
   })
 }
 
-function moonraker (apiConnected: boolean, apiAuthenticated = apiConnected) {
+function moonraker (apiConnected: boolean, apiAuthenticated = apiConnected, localRefusal = false) {
   init.appInit.mockResolvedValue({
     apiConfig: { apiUrl: printer.apiUrl, socketUrl: printer.socketUrl },
     apiConnected,
-    apiAuthenticated
+    apiAuthenticated,
+    localRefusal
   })
 }
 
@@ -207,6 +210,27 @@ describe('activateLocalPrinter', () => {
     expect(await activateLocalPrinter(printer)).toBe(false)
     expect(activationState.error).toBe('Could not connect to Muon-boxwood-367a.')
     expect(activationState.fallbackUrl).toBeNull()
+  })
+
+  it('throws a refusal for an anonymous 403 so the caller tries the account, and shows no "no access" itself', async () => {
+    servedOver('https:')
+    browserSays('answers')
+    moonraker(false, true, true)
+    localSession.refused = null
+
+    await expect(activateLocalPrinter(printer)).rejects.toBeInstanceOf(PrinterAccessRefused)
+    expect(localSession.refused).toBeNull()
+    expect(localSession.instance).toBeNull()
+  })
+
+  it('a network error is "could not connect", not a refusal', async () => {
+    servedOver('https:')
+    browserSays('answers')
+    moonraker(false, true, false)
+
+    expect(await activateLocalPrinter(printer)).toBe(false)
+    expect(activationState.error).toBe('Could not connect to Muon-boxwood-367a.')
+    expect(localSession.refused).toBeNull()
   })
 })
 
