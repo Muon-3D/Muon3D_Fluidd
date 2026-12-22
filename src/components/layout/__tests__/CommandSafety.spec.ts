@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
-import { stopAccess } from '@/services/recovery/viewer-stop'
 import CommandBar from '../CommandBar.vue'
 import { SocketActions } from '@/api/socketActions'
 import { cloudState } from '@/services/muon-cloud/state'
@@ -33,8 +32,6 @@ function show () {
 
 afterEach(() => {
   vi.clearAllMocks()
-  stopAccess.viewer = false
-  stopAccess.allowed = false
   cloudState.account = null
   cloudState.activePrinterId = null
   cloudState.printers = []
@@ -59,7 +56,7 @@ describe('palette command safety', () => {
     return (wrapper.vm as CommandBar).commands.find(item => item.id === id)
   }
 
-  it.each(paletteActions)('does not offer %s to a cloud viewer', (id, state) => {
+  it.each(paletteActions.filter(([id]) => id !== 'estop'))('does not offer %s to a cloud viewer', (id, state) => {
     const wrapper = show()
     wrapper.vm.$store.state.config.apiUrl = 'https://muon-cloud.invalid'
     cloudState.activePrinterId = 'hazel'
@@ -85,19 +82,25 @@ describe('palette command safety', () => {
     wrapper.destroy()
   })
 
-  it('rechecks viewer stop access after confirmation', async () => {
+  it.each(['viewer', 'operator', 'owner', 'support'] as const)('offers and sends Emergency stop to a cloud %s (KAN-12440)', async role => {
     const wrapper = show()
-    stopAccess.viewer = true
-    stopAccess.allowed = true
+    wrapper.vm.$store.state.config.apiUrl = 'https://muon-cloud.invalid'
+    cloudState.activePrinterId = 'hazel'
+    cloudState.printers = [{ id: 'hazel', name: 'Hazel', model: 'M1', version: 'test', linked_at: 0, last_seen: 0, online_since: null, online: true, role } as never]
+    printerTransportBinding.remote = true
     wrapper.vm.$store.state.config.uiSettings.general.confirmOnEstop = true
     const stop = command(wrapper, 'estop', 'ready')!
-    wrapper.vm.$confirm = vi.fn().mockImplementation(async () => {
-      stopAccess.allowed = false
-      return true
-    })
+    expect(stop).toBeDefined()
     await stop.run()
     expect(wrapper.vm.$confirm).toHaveBeenCalledOnce()
-    expect(SocketActions.printerEmergencyStop).not.toHaveBeenCalled()
+    expect(SocketActions.printerEmergencyStop).toHaveBeenCalledOnce()
+    wrapper.destroy()
+  })
+
+  it('does not offer Emergency stop while disconnected', () => {
+    const wrapper = show()
+    wrapper.vm.$store.getters['socket/getConnectionState'] = false
+    expect(command(wrapper, 'estop', 'ready')).toBeUndefined()
     wrapper.destroy()
   })
 

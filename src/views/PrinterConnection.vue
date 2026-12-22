@@ -8,8 +8,13 @@
       @action="routeAction"
       @prefer="onPrefer"
     />
+    <printer-route-problem
+      v-if="routeProblem?.access"
+      :problem="routeProblem"
+      @sign-in="accountDialog = true"
+    />
     <p
-      v-if="notice || routeProblem"
+      v-else-if="notice || routeProblem"
       role="status"
     >
       {{ notice || routeProblem?.line }}
@@ -31,6 +36,7 @@
 <script lang="ts">
 import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
+import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import PrinterEntriesMixin from '@/mixins/printer-entries'
 import { connectedEndpointId } from '@/services/people-access/identity'
 import { isActiveSlug } from '@/services/printer-pages'
@@ -46,7 +52,7 @@ import type { ConnMode, ConnRoute, RowActionKind } from '@/components/connection
  * like the other printer pages. A thin route view: it asks the connection
  * source for the printer's facts and hands them to the page.
  */
-@Component({ components: { PrinterConnectionPage, CloudAccountDialog, LinkPrinterDialog } })
+@Component({ components: { PrinterRouteProblem, PrinterConnectionPage, CloudAccountDialog, LinkPrinterDialog } })
 export default class PrinterConnection extends Mixins(PrinterEntriesMixin) {
   get slug (): string {
     return String(this.$route.params.printer ?? '')

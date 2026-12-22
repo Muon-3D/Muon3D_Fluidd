@@ -19,7 +19,7 @@ import { type PrinterTransport } from '@/services/managed-transport'
 import { borrowCloudPrinter, cloudState, dropCloudConnection, printerName, reachablePrinters, setActiveCloudPrinter } from './state'
 import { MANAGED_API_URL, MANAGED_SOCKET_URL } from './origin'
 import { chooseRouteMode, noteRelayLost, noteUserOpen } from './route-choice'
-import { requestRefused } from '@/services/managed-transport/refusal'
+import { PrinterAccessRefused, requestRefused } from '@/services/managed-transport/refusal'
 import { discoverPrinters, isOwnHotspot, pageReach } from './discovery'
 import { mismatchLine, verifyLocalIdentity, wantedIds } from './identity-check'
 import { forgetAddress, rememberAddresses } from './known-addresses'
@@ -446,6 +446,10 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       }
       const connected = config.apiConnected === true
       if (!connected) {
+        if (localSession.refused?.apiUrl === instance.apiUrl) {
+          localSession.instance = null
+          throw new PrinterAccessRefused()
+        }
         // A dropped network is not the printer's doing (KAN-9446).
         activationState.error = deviceOffline() ? offlineLine() : `Could not connect to ${name}.`
         localSession.instance = null

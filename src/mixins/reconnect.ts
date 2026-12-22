@@ -5,6 +5,9 @@ import { activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { cloudState } from '@/services/muon-cloud/state'
 import { remoteRouteLabel } from '@/services/muon-ble/link'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { localSession } from '@/services/muon-cloud/local-session'
+import { permissionRefused } from '@/services/managed-transport/refusal'
+import { currentOpenGeneration } from '@/services/printer-pages/generation'
 import { activeSlug, noteOpenStarted, retryOverSecureName } from '@/services/printer-pages'
 import { printerNameParts } from '@/util/printer-name'
 
@@ -68,7 +71,7 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   async tryNow () {
     noteOpenStarted()
     // KAN-9478: a saved printer held at an old http address on the https page: its nearby secure name first.
-    // Opened, or gone stale (another open or a Remove came while it waited): either way nothing more to do. Falling
+    // Stop on success, refusal or an intervening open or removal. Falling
     // through would bump the open generation and reconnect a printer the person has left.
     if (await retryOverSecureName(this.activeInstance as never)) return
     if (this.$socket?.retryPending) this.$socket.retryNow()
@@ -76,10 +79,15 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
   }
 
   async reconnect () {
-    noteOpenStarted()
+    const generation = noteOpenStarted()
     const printerId = cloudState.activePrinterId
     if (printerId && this.viaCloud) {
-      await activateCloudPrinter(printerId).catch(() => {})
+      const apiUrl = this.activeInstance?.apiUrl
+      await activateCloudPrinter(printerId).catch(error => {
+        if (apiUrl && generation === currentOpenGeneration() && permissionRefused(error)) {
+          localSession.refused = { apiUrl, printerId }
+        }
+      })
       return
     }
     const config = await appInit(this.activeInstance as never, this.$store.state.config.hostConfig)

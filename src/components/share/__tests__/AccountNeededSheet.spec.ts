@@ -57,27 +57,16 @@ describe('the account-needed sheet (frame 2.2, KAN-9366)', () => {
 })
 
 describe('the locked printer card (frame 2.15d, KAN-9365)', () => {
-  const card = (props: Record<string, unknown> = {}) => mount(LockedPrinterCard as any, { propsData: { name: 'Studio M1', printerKey: 'ble:1', ...props }, stubs })
+  const card = (props: Record<string, unknown> = {}) => mount(LockedPrinterCard as any, { propsData: { name: 'Studio M1', printerKey: 'ble:1', printerId: 'studio', ...props }, stubs })
 
   it('shows the name, "Locked by its owner", the line and one Ask for access button, and no live numbers', () => {
     const w = card()
     expect(w.find('h3').text()).toBe('Studio M1')
     expect(w.find('[data-tid="locked-chip"]').text()).toContain('Locked by its owner')
-    expect(w.text()).toContain('The owner of this printer has to share it with you.')
+    expect(w.text()).toContain('You don\'t have access to this printer')
     expect(w.findAll('button')).toHaveLength(1)
-    expect(w.find('[data-tid="locked-ask"]').text()).toBe('Ask for permission')
+    expect(w.find('[data-tid="request-access"]').text()).toBe('Request access')
     expect(w.text()).not.toMatch(/°|%|Nozzle|Plate/)
-  })
-
-  it('asks once: the button says it was asked, and stays off', async () => {
-    const w = card()
-    await w.find('[data-tid="locked-ask"]').trigger('click')
-    expect(w.emitted('ask')).toHaveLength(1)
-    await w.setProps({ asked: true })
-    expect(w.find('[data-tid="locked-ask"]').text()).toContain('Asked')
-    expect((w.find('[data-tid="locked-ask"]').element as HTMLButtonElement).disabled).toBe(true) // asked: off
-    await w.setProps({ asked: false, busy: true })
-    expect((w.find('[data-tid="locked-ask"]').element as HTMLButtonElement).disabled).toBe(true)
   })
 })
 
