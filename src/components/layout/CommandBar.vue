@@ -175,7 +175,6 @@ import { preprintFor } from '@/services/jobs/preprint'
 import { plateNoticeFor } from '@/services/plate/ask'
 import { printerNameParts } from '@/util/printer-name'
 import { presetCommands, presetSummary } from '@/util/temperature-preset'
-import { confirmViewerStop, stopAccess, stopGeneration } from '@/services/recovery/viewer-stop'
 
 /** Enough G-code files to find one by name, without listing a whole archive. */
 const MAX_JOBS = 300
@@ -464,8 +463,10 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
       list.push({ id: 'restart-klipper', group: 'Do', label: 'Restart Klipper', words: 'restart reload config', icon: 'refresh', run: () => this.restartCommand(false) })
       list.push({ id: 'firmware-restart', group: 'Do', label: 'Firmware restart', words: 'firmware_restart mcu', icon: 'refresh', run: () => this.restartCommand(true) })
     }
+    if (this.inPrinter && this.estopControlAvailable) {
+      list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', run: () => this.paletteEmergencyStop(target) })
+    }
     if (this.inPrinter && this.commandControlAvailable) {
-      if (this.mayStop) list.push({ id: 'estop', group: 'Do', label: 'Emergency stop', words: 'estop e-stop halt', keys: ['Ctrl', 'Shift', 'E'], icon: 'estop', run: () => this.paletteEmergencyStop(target) })
       if (!this.restartRefusal) {
         list.push({ id: 'reboot', group: 'Do', label: "Restart the printer's computer", words: 'reboot host power', icon: 'power', run: () => this.hostCommand('reboot', target) })
         list.push({ id: 'shutdown', group: 'Do', label: "Shut down the printer's computer", words: 'shutdown host power off', icon: 'power', run: () => this.hostCommand('shutdown', target) })
@@ -475,10 +476,10 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
     return list
   }
 
-  runPaletteCommand (target: string, send: () => void, available: () => boolean = () => true, klipperRequired = true): boolean {
+  runPaletteCommand (target: string, send: () => void, available: () => boolean = () => true, klipperRequired = true, estop = false): boolean {
     this.commandRefusal = target !== this.paletteTarget()
       ? 'Not sent. The selected printer changed. Try again.'
-      : !this.inPrinter || !this.commandControlAvailable
+      : !this.inPrinter || !(estop ? this.estopControlAvailable : this.commandControlAvailable)
           ? 'Not sent. Connect to a printer you can control first.'
           : klipperRequired && (!this.klippyConnected || !this.klippyReady)
             ? 'Not sent. Klipper is not ready.'
@@ -508,15 +509,13 @@ export default class CommandBar extends Mixins(FrameMixin, BrowserMixin, TypedCo
   }
 
   async paletteEmergencyStop (target: string): Promise<boolean> {
-    if (!this.mayStop) return false
-    const generation = stopGeneration()
     const confirmOnEstop = this.$store.state.config.uiSettings.general.confirmOnEstop
     if (confirmOnEstop && !(await this.$confirm(
       'Everything stops at once: the print, the heaters and the motors. The printer then has to restart before it can do anything else.',
       { title: 'Stop the printer now?', buttonTrueText: 'Stop now', buttonFalseText: 'Keep going', danger: true }
     ))) return false
-    const allowed = target === this.paletteTarget() && this.inPrinter && this.commandControlAvailable && this.mayStop && generation === stopGeneration() && (!stopAccess.viewer || (await confirmViewerStop() && stopAccess.allowed))
-    return this.runPaletteCommand(target, () => SocketActions.printerEmergencyStop(), () => allowed && this.mayStop, false)
+    const allowed = target === this.paletteTarget() && this.inPrinter && this.estopControlAvailable
+    return this.runPaletteCommand(target, () => SocketActions.printerEmergencyStop(), () => allowed, false, true)
   }
 
   async restartCommand (firmware: boolean): Promise<boolean> {
