@@ -8,7 +8,9 @@ import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { permissionRefused } from '@/services/managed-transport/refusal'
 import { currentOpenGeneration } from '@/services/printer-pages/generation'
-import { activeSlug, noteOpenStarted, retryOverSecureName } from '@/services/printer-pages'
+import { activeSlug, noteOpenStarted, printerPagesState, retryOverSecureName } from '@/services/printer-pages'
+import { discoverPrinters } from '@/services/muon-cloud/discovery'
+import { verifyLocalIdentity } from '@/services/muon-cloud/identity-check'
 import { printerNameParts } from '@/util/printer-name'
 import { plainAddress } from '@/services/printer-credentials'
 import { lnaSupported } from '@/services/muon-cloud/ways-in'
@@ -94,6 +96,16 @@ export default class ReconnectMixin extends Mixins(StateMixin) {
         }
       })
       return
+    }
+    // On a printer's own http page the other printers' addresses go stale too: who is there is asked first (KAN-12442).
+    if (this.activeInstance?.endpointId) {
+      const { verdict } = await verifyLocalIdentity(this.activeInstance.apiUrl, [this.activeInstance.endpointId])
+      if (generation !== currentOpenGeneration()) return
+      if (verdict === 'mismatch' || verdict === 'refused') {
+        printerPagesState.reason = `Another device has ${this.printerName}'s old address now. Looking for ${this.printerName} on this network again.`
+        discoverPrinters(true).catch(() => {})
+        return
+      }
     }
     const config = await appInit(this.activeInstance as never, this.$store.state.config.hostConfig)
     if (config.apiConfig.socketUrl && config.apiConnected && config.apiAuthenticated) {

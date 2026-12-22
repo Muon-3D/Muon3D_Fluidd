@@ -20,6 +20,7 @@ import { isManagedApiUrl } from './services/muon-cloud/origin'
 import { activeSlug, correctAddress, isActiveSlug, learnActiveIdentity } from './services/printer-pages'
 import { configureModelsTransport } from './services/library/transport'
 import { ownEndpoint } from './util/own-endpoint'
+import { refusalIsIts, verifyLocalIdentity } from './services/muon-cloud/identity-check'
 
 export { ownEndpoint }
 
@@ -94,7 +95,8 @@ export const answersWithin = async (apiUrl: string, timeout: number): Promise<bo
 export const startingPrinter = async (
   active: InstanceConfig,
   own: string | null,
-  answers: (apiUrl: string, timeout: number) => Promise<boolean> = answersWithin
+  answers: (apiUrl: string, timeout: number) => Promise<boolean> = answersWithin,
+  identify: typeof verifyLocalIdentity = verifyLocalIdentity
 ): Promise<InstanceConfig | ApiConfig> => {
   if (!own || isManagedApiUrl(active.apiUrl)) return active
   const ownApi = Vue.$filters.getApiUrls(own)
@@ -103,7 +105,12 @@ export const startingPrinter = async (
     answers(active.apiUrl, SAVED_PRINTER_ANSWER_MS),
     answers(ownApi.apiUrl, SAVED_PRINTER_ANSWER_MS)
   ])
-  if (lastAnswers || !ownAnswers) return active
+  if (!ownAnswers) return active
+  if (lastAnswers) {
+    // Any device can have the address by now, and its 401 or 403 would read as this printer's (KAN-12442).
+    const { verdict } = await identify(active.apiUrl, [active.endpointId], SAVED_PRINTER_ANSWER_MS)
+    if (verdict !== 'mismatch' && verdict !== 'refused') return active
+  }
   consola.debug('The printer used last did not answer; starting on this page\'s own', active.apiUrl, ownApi)
   return ownApi
 }
@@ -384,7 +391,8 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
   // A 403 on opening a local printer is different from the login (401) and a silent address.
   // Managed sessions can have a working socket even when the database is owner-only.
-  localSession.refused = refused && !isManagedApiUrl(apiConfig.apiUrl)
+  // Only the printer's own word counts: another device at its old address says nothing of anyone's access (KAN-12442).
+  localSession.refused = refused && !isManagedApiUrl(apiConfig.apiUrl) && await refusalIsIts(apiConfig.apiUrl, (apiConfig as InstanceConfig).endpointId)
     ? { apiUrl: apiConfig.apiUrl, printerId: (apiConfig as InstanceConfig).endpointId ?? null }
     : null
 

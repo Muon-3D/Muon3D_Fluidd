@@ -18,7 +18,8 @@ import { lanFetch } from './discovery'
 export const DIFFERENT_PRINTER_LINE = 'This address now reaches a different printer.'
 
 export type IdentityVerdict =
-  | { verdict: 'match' | 'unknown' }
+  /** `refused`: something at a plain address answered 401 or 403 and would not say who it is (KAN-12442). */
+  | { verdict: 'match' | 'unknown' | 'refused' }
   | { verdict: 'mismatch', foundId: string, foundName: string | null }
 
 const norm = (v: unknown): string => (typeof v === 'string' ? v.trim().toLowerCase() : '')
@@ -47,10 +48,31 @@ export function compareIdentity (identity: unknown, expected: ReadonlyArray<stri
 
 const ASK_MS = 4000
 
+/** Whether an answer from `apiUrl` is that printer's without asking: a certificate, or the origin that served this page. */
+export function provesItself (apiUrl: string): boolean {
+  try {
+    const url = new URL(apiUrl, globalThis.location.href)
+    return url.protocol === 'https:' || url.origin === globalThis.location.origin
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether a refusal (or an asked-for sign-in) from `apiUrl` is the word of the printer with id `id` (KAN-12442). The old
+ * address of a printer can be any device's by now. With no id to hold it to, it is taken as it always was.
+ */
+export async function refusalIsIts (apiUrl: string, id: string | null | undefined): Promise<boolean> {
+  if (!wantedIds([id]).length || provesItself(apiUrl)) return true
+  return (await verifyLocalIdentity(apiUrl, [id])).verdict === 'match'
+}
+
 /**
  * Asks the printer at `apiUrl` who it is, with no credentials and no redirects, and compares. Nothing from the Muon3D
- * account is sent. Any failure to read is 'unknown': this check only ever blocks on a printer that said, in its own
- * words, that it is another one.
+ * account is sent. A failure to read is 'unknown', as from an older printer with no identity to give. A 401 or 403 from
+ * a plain address is 'refused': any device handed the address can answer that, so it is no printer's word about anyone's
+ * access (KAN-12442). Not so at a secure name, where the certificate says who answers, nor from the printer whose own
+ * page this is.
  */
 export async function verifyLocalIdentity (apiUrl: string, expected: ReadonlyArray<string | null | undefined>, timeout = ASK_MS): Promise<IdentityVerdict> {
   if (!wantedIds(expected).length) return { verdict: 'unknown' }
@@ -60,7 +82,7 @@ export async function verifyLocalIdentity (apiUrl: string, expected: ReadonlyArr
     const response = await lanFetch(`${apiUrl.replace(/\/+$/, '')}/server/muon/identity`, {
       mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal
     })
-    if (!response.ok) return { verdict: 'unknown' }
+    if (!response.ok) return { verdict: [401, 403].includes(response.status) && !provesItself(apiUrl) ? 'refused' : 'unknown' }
     const body = await response.json()
     return compareIdentity(body?.result ?? body, expected)
   } catch {
