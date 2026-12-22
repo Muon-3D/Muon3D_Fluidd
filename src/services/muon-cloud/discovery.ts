@@ -160,6 +160,8 @@ export const discoveryState = Vue.observable({
   found: [] as LanPrinter[],
   /** From the service, which works on an HTTPS page too. */
   cloud: [] as CloudNearbyPrinter[],
+  /** When `cloud` was last read from the service, ms; 0 when nothing was read or it was emptied. It lapses (local-presence.ts). */
+  cloudAt: 0,
   cloudChecked: false,
   finishedAt: 0,
   /**
@@ -206,11 +208,14 @@ export function sameLanPrinter (lan: LanPrinter, printerId: string, name: string
 }
 
 let nearbyAccount = 0
+/** Moves when the network changes, so a read begun on the old network is not taken for the new one. */
+let nearbyEpoch = 0
 
 onAccountCleared(() => {
   const account = ++nearbyAccount
   discoveryState.lastContact = {}
   discoveryState.cloud = []
+  discoveryState.cloudAt = 0
   discoveryState.cloudChecked = false
   // The session installs the next token synchronously after notifying the listeners.
   Promise.resolve().then(() => {
@@ -269,23 +274,31 @@ async function nearbyOverIpv6 (): Promise<NearbyRow[]> {
  */
 export async function refreshCloudNearby () {
   const account = nearbyAccount
+  // An answer that was on its way when the network changed describes the old network: it is dropped.
+  const epoch = nearbyEpoch
+  const current = () => account === nearbyAccount && epoch === nearbyEpoch
   const over6 = nearbyOverIpv6()
   let rows4: NearbyRow[] = []
   try {
     const { printers } = await cloudApi.nearby()
-    if (account !== nearbyAccount) return
+    if (!current()) return
     rows4 = printers
     discoveryState.cloud = printers.map(toCloudNearby)
+    discoveryState.cloudAt = Date.now()
     for (const p of discoveryState.cloud) foundThroughService(p, account).catch(() => {})
   } catch {
-    if (account === nearbyAccount) discoveryState.cloud = []
+    if (current()) {
+      discoveryState.cloud = []
+      discoveryState.cloudAt = 0
+    }
   } finally {
     if (account === nearbyAccount) discoveryState.cloudChecked = true
   }
   const rows6 = await over6
-  if (account !== nearbyAccount || !rows6.length) return
+  if (!current() || !rows6.length) return
   const known = new Set(discoveryState.cloud.map(p => p.printerId))
   discoveryState.cloud = mergeNearby(rows4, rows6).map(toCloudNearby)
+  discoveryState.cloudAt = Date.now()
   for (const p of discoveryState.cloud) if (!known.has(p.printerId)) foundThroughService(p, account).catch(() => {})
 }
 
@@ -1154,4 +1167,14 @@ export function lanLinkAvailability (link: LanLinkStatus): { canShow: boolean, n
     default:
       return { canShow: false, note: 'cannot link from here right now' }
   }
+}
+
+/**
+ * The network changed, or the browser lost it: the service's same-network list described the old one. It is emptied
+ * until it is read again, and a read still on its way from the old network is dropped.
+ */
+export function invalidateCloudNearby () {
+  nearbyEpoch++
+  discoveryState.cloud = []
+  discoveryState.cloudAt = 0
 }

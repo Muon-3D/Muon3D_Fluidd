@@ -1,4 +1,6 @@
 import Vue from 'vue'
+import { permissionRefused } from '@/services/managed-transport/refusal'
+import { localSession } from '@/services/muon-cloud/local-session'
 import { connectedByAddress } from '@/services/muon-cloud/direct-address-state'
 import store from './store'
 import { consola } from 'consola'
@@ -226,6 +228,7 @@ export const getApiConfig = async (hostConfig: HostConfig): Promise<ApiConfig | 
 const getMoorakerDatabase = async (apiConfig: ApiConfig, namespace: string) => {
   const result = {
     data: {} as any,
+    refused: false,
     apiConnected: true,
     apiAuthenticated: true
   }
@@ -255,6 +258,7 @@ const getMoorakerDatabase = async (apiConfig: ApiConfig, namespace: string) => {
           break
 
         default:
+          result.refused = permissionRefused(e)
           consola.debug('API Down / Not Available:', e)
           result.apiConnected = false
           break
@@ -328,6 +332,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
   await store.dispatch('auth/initAuth')
 
   // Load any configuration we may have in moonrakers db
+  let refused = false
   let apiConnected = true
   let apiAuthenticated = true
   for (const { NAMESPACE, ROOTS } of Object.values(Globals.MOONRAKER_DB)) {
@@ -341,6 +346,7 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
     const result = await getMoorakerDatabase(apiConfig, NAMESPACE)
 
+    refused = result.refused
     apiAuthenticated = result.apiAuthenticated
     apiConnected = result.apiConnected
 
@@ -381,6 +387,12 @@ export const appInit = async (apiConfig?: ApiConfig, hostConfig?: HostConfig, op
 
   // Replaced by a later switch while it loaded: that one owns the address.
   if (!isCurrent()) return { apiConfig, hostConfig, apiConnected, apiAuthenticated }
+
+  // A 403 on opening a local printer is different from the login (401) and a silent address.
+  // Managed sessions can have a working socket even when the database is owner-only.
+  localSession.refused = refused && !isManagedApiUrl(apiConfig.apiUrl)
+    ? { apiUrl: apiConfig.apiUrl, printerId: (apiConfig as InstanceConfig).endpointId ?? null }
+    : null
 
   // After a switch, a page of the old printer becomes the same page of this
   // one: the address always names the printer shown.

@@ -105,6 +105,13 @@ describe('the printer must answer as the one expected', () => {
 })
 
 describe('connectByAddress', () => {
+  it('an anonymous 403 from the identity probe is unreachable, not a refusal of this person (KAN-12442)', async () => {
+    // The probe sends no session: a printer refusing it has not refused whoever is asking, so the next route is tried.
+    fetchLan.mockResolvedValueOnce(new Response('', { status: 403 }))
+    await expect(connectByAddress({ addrs: ['192.168.137.44'], label: 'Newt', printerId: ID })).resolves.toEqual({ ok: false, why: 'unreachable' })
+    expect(activate).not.toHaveBeenCalled()
+  })
+
   const o = { label: 'Sloe b26d', printerId: ID }
 
   it('a browser without Local Network Access: nothing is asked of the network', async () => {

@@ -191,8 +191,6 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { cloudControlBlocked } from '@/components/printers/home-card-menu'
 import { accountAppearance } from '@/services/settings/account-appearance'
 import { accountQuickKey } from '@/services/console/settings'
-import { refreshStopAccess } from '@/services/recovery/viewer-stop'
-import { grantedRoleFor } from '@/services/muon-ble/granted-role'
 import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { activationState, activateCloudPrinter } from '@/services/muon-cloud/activate'
 import { onNetworkBack } from '@/services/connection/network'
@@ -334,26 +332,6 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   /** Whose Look and Ask before apply: the signed-in account's, else anyone's here. */
   get personalKey (): string | null {
     return accountQuickKey(cloudState)
-  }
-
-  get stopPrinterId (): string | undefined {
-    return cloudState.activePrinterId ?? this.$store.getters['config/getCurrentInstance']?.endpointId
-  }
-
-  get viewerShare (): boolean {
-    const id = this.stopPrinterId
-    return (cloudState.printers.find(p => p.id === id)?.role ?? grantedRoleFor(id)) === 'viewer'
-  }
-
-  get stopContext (): string {
-    const id = this.stopPrinterId
-    return JSON.stringify([this.viewerShare, id, cloudState.account?.id, this.$store.state.config.apiUrl,
-      this.socketConnected, this.$store.state.socket?.connectionId, !!id && bluetoothCarrying(id)])
-  }
-
-  @Watch('stopContext', { immediate: true })
-  onStopContext () {
-    return refreshStopAccess(this.viewerShare, this.socketConnected, this.stopPrinterId)
   }
 
   @Watch('personalKey', { immediate: true })

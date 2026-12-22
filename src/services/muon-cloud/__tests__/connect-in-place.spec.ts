@@ -126,6 +126,64 @@ describe('opening from a scan result or the sign-in list (Auto)', () => {
     expect(activate.cloud).not.toHaveBeenCalled()
   })
 
+  it.each(['relay', 'bluetooth'])('keeps a %s refusal on a scan result instead of falling through', async route => {
+    vi.stubGlobal('fetch', refuses())
+    if (route !== 'bluetooth') cloudState.printers = [{ id: 'p1', online: true } as never]
+    ble.permitted.mockResolvedValue({ endpointId: 'p1', device: {} })
+    activate.cloud.mockRejectedValue({ status: 403 })
+    const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
+    expect(r).toMatchObject({ opened: false, ask: false, refusal: { access: { printerId: 'p1' } } })
+    expect(activate.cloud).toHaveBeenCalledTimes(1)
+    expect(ble.use).toHaveBeenCalledTimes(route === 'bluetooth' ? 1 : 0)
+  })
+
+  it('an anonymous 403 from the secure name is unreachable: Muon3D is tried and opens it, with no "no access" (KAN-12442)', async () => {
+    // A shared Viewer on the printer's network: the printer refuses a request with no session, but their account holds it.
+    const f = vi.fn(async () => new Response('{"error":"origin_not_allowed"}', { status: 403 }))
+    vi.stubGlobal('fetch', f)
+    cloudState.printers = [{ id: 'p1', online: true } as never]
+    expect(await probeSecureApi(NAME)).toBe('unreachable')
+    const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
+    expect(r).toMatchObject({ opened: true, ask: false })
+    expect(r.refusal).toBeUndefined()
+    expect(activate.local).not.toHaveBeenCalled()
+    expect(activate.cloud).toHaveBeenCalledWith('p1')
+  })
+
+  it('the printer refusing to open on this network (no Muon3D session sent) still tries Muon3D, and opens', async () => {
+    vi.stubGlobal('fetch', answers())
+    cloudState.printers = [{ id: 'p1', online: true } as never]
+    activate.local.mockRejectedValue({ status: 403 })
+    const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
+    expect(r).toMatchObject({ opened: true, ask: false })
+    expect(r.refusal).toBeUndefined()
+    expect(activate.cloud).toHaveBeenCalledWith('p1')
+  })
+
+  it('an anonymous 403 with no other route says nothing about access', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 403 })))
+    const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
+    expect(r.refusal).toBeUndefined()
+    expect(r.opened).toBe(false)
+    expect(activate.cloud).not.toHaveBeenCalled()
+  })
+
+  it('a refusal of the request that carried a session (Muon3D) does say no access', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 403 })))
+    cloudState.printers = [{ id: 'p1', online: true } as never]
+    activate.cloud.mockRejectedValue(Object.assign(new Error('forbidden'), { status: 403, body: { error: 'owner_only' } }))
+    expect(await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })).toMatchObject({ opened: false, ask: false, refusal: { access: { printerId: 'p1' } } })
+  })
+
+  it.each(['origin_not_allowed', 'claim_rejected'])('a %s answer from Muon3D is not "no access"', async code => {
+    vi.stubGlobal('fetch', refuses())
+    cloudState.printers = [{ id: 'p1', online: true } as never]
+    activate.cloud.mockRejectedValue(Object.assign(new Error(code), { status: 403, body: { error: code, message: 'x' } }))
+    const r = await openOnNetwork({ name: NAME, label: 'Sloe', printerId: 'p1' })
+    expect(r.refusal).toBeUndefined()
+    expect(r.opened).toBe(false)
+  })
+
   it('then Muon3D when the account holds it online', async () => {
     vi.stubGlobal('fetch', refuses())
     cloudState.printers = [{ id: 'p1', online: true } as never]

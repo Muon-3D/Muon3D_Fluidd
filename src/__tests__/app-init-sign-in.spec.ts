@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { localSession } from '@/services/muon-cloud/local-session'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 
 // init.ts imports the store and the router, which are slow to load and not
@@ -69,6 +70,15 @@ describe('appInit and the printer\'s own login', () => {
     answer({ data: { result: { value: {} } } })
     await loading
     expect(fake.state.auth.authenticated).toBe(true)
+  })
+
+  it('keeps a local refusal for the connection screen and clears it on the next attempt', async () => {
+    http.serverDatabaseItemGet.mockRejectedValueOnce(refusedWith(403))
+    await appInit(lan, HOST as never)
+    expect(localSession.refused).toEqual({ apiUrl: lan.apiUrl, printerId: null })
+    http.serverDatabaseItemGet.mockRejectedValueOnce(refusedWith(401))
+    await appInit(lan, HOST as never)
+    expect(localSession.refused).toBeNull()
   })
 
   it('still signs out when a printer on the network answers 401', async () => {
