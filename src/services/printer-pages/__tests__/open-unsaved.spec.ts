@@ -1,0 +1,127 @@
+/**
+ * @vitest-environment-options { "url": "https://control.muon3d.com/" }
+ *
+ * KAN-12801: an address nobody here knows, looked up in the service's list of this network.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type VueRouter from 'vue-router'
+import store from '@/store'
+import { cloudState } from '@/services/muon-cloud/state'
+import { discoveryState } from '@/services/muon-cloud/discovery'
+
+const session = vi.hoisted(() => ({ on: false }))
+vi.mock('@/services/muon-cloud/api', async orig => ({ ...(await orig<object>()), hasSession: () => session.on }))
+
+const { installPrinterPages, openChosen, openPrinterAt, printerPagesState, unsavedFor } = await import('..')
+
+const MINE = 'aaaa'.repeat(16)
+const OTHER = 'bbbb'.repeat(16)
+const NAME = 'zjojhyrfupejxhzzjsuw.muonlan.net'
+const SLUG = 'newt-ead9'
+
+const openers = {
+  activateLocalPrinter: vi.fn(),
+  activateCloudPrinter: vi.fn(),
+  secure: { connectInPlace: vi.fn(), permissionLine: () => null, openFailureLine: () => null, connectByAddress: vi.fn(), directFailure: () => null }
+}
+const router = { afterEach: vi.fn(), currentRoute: { params: { printer: SLUG } as Record<string, string> } }
+const row = (id: string, name = 'Newt ead9', secureName: string | null = NAME) =>
+  ({ printerId: id, name, model: 'M1', linked: false, localAddrs: ['192.168.1.20'], secureName })
+const account = () => {
+  cloudState.printers = [{ id: MINE, name: 'Newt ead9', model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: false, online_since: null }] as never
+  cloudState.ready = true
+}
+const asked = () => openers.secure.connectInPlace.mock.calls.map(c => c[0].printerId)
+
+beforeEach(() => {
+  session.on = false
+  Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (iPhone) Version/18.0 Safari/605.1.15' })
+  openers.activateCloudPrinter.mockReset().mockResolvedValue(undefined)
+  openers.secure.connectInPlace.mockReset().mockResolvedValue({ ok: true })
+  installPrinterPages(router as unknown as VueRouter, openers)
+  store.state.config.instances = []
+  store.state.config.apiUrl = ''
+  cloudState.printers = []
+  cloudState.ready = false
+  discoveryState.cloudChecked = true
+  discoveryState.cloud = [row(OTHER)]
+  printerPagesState.notOpened = null
+  printerPagesState.reason = null
+})
+
+afterEach(() => {
+  discoveryState.cloud = []
+  vi.useRealTimers()
+})
+
+describe('signed in', () => {
+  beforeEach(() => { session.on = true })
+
+  it('waits for the account: my own printer is opened, not a namesake the list brought first', async () => {
+    const opened = openPrinterAt(SLUG)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(openers.secure.connectInPlace).not.toHaveBeenCalled()
+    account()
+    await opened
+    expect(asked()).not.toContain(OTHER)
+    expect(openers.activateCloudPrinter.mock.calls.length + asked().filter(id => id === MINE).length).toBeGreaterThan(0)
+  })
+
+  it('the account answering first opens it while the list is still being waited for', async () => {
+    discoveryState.cloudChecked = false
+    discoveryState.cloud = []
+    const looking = openPrinterAt(SLUG)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    account()
+    await expect(openPrinterAt(SLUG)).resolves.toBe(true)
+    expect(openers.activateCloudPrinter).toHaveBeenCalledWith(MINE)
+    discoveryState.cloudChecked = true
+    await looking
+  })
+
+  it('the account staying unknown: a choice, nothing opened, and the stop has no target', async () => {
+    vi.useFakeTimers()
+    const opened = openPrinterAt(SLUG)
+    await vi.advanceTimersByTimeAsync(6000)
+    await expect(opened).resolves.toBe(false)
+    expect(printerPagesState.choices?.rows).toHaveLength(1)
+    expect(openers.secure.connectInPlace).not.toHaveBeenCalled()
+    expect(unsavedFor(SLUG)).toBeNull()
+  })
+})
+
+describe('a chosen printer', () => {
+  it('is the only one opened under that address, and the stop’s, also once it has left the list', async () => {
+    discoveryState.cloud = [row(MINE), row(OTHER)]
+    await openPrinterAt(SLUG)
+    openers.secure.connectInPlace.mockResolvedValue({ ok: false, why: 'unreachable' })
+    await openChosen(SLUG, MINE)
+    expect(unsavedFor(SLUG)?.id).toBe(MINE)
+    discoveryState.cloud = [row(OTHER)]
+    openers.secure.connectInPlace.mockClear()
+    await openPrinterAt(SLUG)
+    expect(asked()).not.toContain(OTHER)
+    expect(printerPagesState.missing).toBe(SLUG)
+    expect(unsavedFor(SLUG)?.id).toBe(MINE)
+  })
+})
+
+describe('nothing opened and nothing said', () => {
+  it.each([['no certificate', null], ['one that refuses this browser', NAME]])('%s: it says it did not open', async (_what, secureName) => {
+    openers.secure.connectInPlace.mockRejectedValue({ status: 401 })
+    discoveryState.cloud = [row('cccc'.repeat(16), 'Sloe b26d', secureName)]
+    router.currentRoute.params = { printer: 'sloe-b26d' }
+    await openPrinterAt('sloe-b26d').catch(() => {})
+    expect(printerPagesState.notOpened?.line ?? (printerPagesState.refused && 'refused')).toBeTruthy()
+    router.currentRoute.params = { printer: SLUG }
+  })
+})
+
+describe('a name of several words', () => {
+  it('is found by its address', async () => {
+    discoveryState.cloud = [row(OTHER, 'Living Room e5ca')]
+    router.currentRoute.params = { printer: 'living-room-e5ca' }
+    await expect(openPrinterAt('living-room-e5ca')).resolves.toBe(true)
+    router.currentRoute.params = { printer: SLUG }
+  })
+})

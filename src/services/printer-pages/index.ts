@@ -43,7 +43,8 @@ import {
   slugForCloudPrinter,
   slugForIdentity,
   slugForMdnsHost,
-  slugSuffix
+  slugSuffix,
+  slugify
 } from './slug'
 
 export type PrinterTarget =
@@ -891,7 +892,26 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
  * name too, so one that borrows another's name opens nothing by itself.
  */
 export function nearbyNamed (slug: string): CloudNearbyPrinter[] {
-  return discoveryState.cloud.filter(p => slugForMdnsHost(mdnsHostFromName(p.name)) === slug)
+  // A name of several words ("Living Room e5ca") has no `.local` name of its own: its words make the address.
+  return discoveryState.cloud.filter(p => slugForMdnsHost(mdnsHostFromName(p.name)) === slug || slugify(p.name) === slug)
+}
+
+/** Signed in, and the account's printers not known yet: one of them may be the printer an address names. */
+const accountUnknown = (): boolean => hasSession() && !cloudState.ready
+
+/**
+ * The one listed printer an address that nobody knows stands for, for a stop: the one the person chose, listed or not;
+ * else the only one of that name. Null while it could be one of the account's own, and with two of a name.
+ */
+export function unsavedFor (slug: string): { id: string, name: string, secureName: string | null } | null {
+  const named = nearbyNamed(slug)
+  const pick = chosen.get(slug)
+  if (pick) {
+    const p = named.find(n => n.printerId === pick)
+    return { id: pick, name: p?.name ?? slug, secureName: secureNameOf({ secure_name: p?.secureName }) }
+  }
+  if (accountUnknown() || named.length !== 1) return null
+  return { id: named[0].printerId, name: named[0].name, secureName: secureNameOf({ secure_name: named[0].secureName }) }
 }
 
 /** Which of several the person picked for an address, kept for this tab. */
@@ -906,13 +926,21 @@ let stopListed: () => void = () => {}
 function whenListed (slug: string): void {
   const generation = currentOpenGeneration()
   const stillHere = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
-  const unwatch = watcher.$watch(() => nearbyNamed(slug).length, count => {
-    if (!count) return
+  // What would change the answer: a row for this address (the chosen one, where there was a choice), or the account.
+  const news = () => [
+    nearbyNamed(slug).some(p => !chosen.has(slug) || p.printerId === chosen.get(slug)),
+    cloudState.ready && !!resolveSlug(slug)
+  ].join()
+  const unwatch = watcher.$watch(news, now => {
+    if (!now.includes('true')) return
     stopListed()
     if (stillHere()) openPrinterAt(slug).catch(() => {})
   })
+  const until = Date.now() + LIST_FOR_MS
   const again = setInterval(() => {
     if (!stillHere()) return stopListed()
+    // Not for ever: a later answer to anyone's question still opens it.
+    if (Date.now() > until) return clearInterval(again)
     if (document.visibilityState !== 'hidden') refreshCloudNearby().catch(() => {})
   }, LIST_AGAIN_MS)
   stopListed = () => {
@@ -923,16 +951,20 @@ function whenListed (slug: string): void {
 }
 
 export const LIST_AGAIN_MS = 10_000
+export const LIST_FOR_MS = 10 * 60_000
+
+/** The address being looked up in the list. Its own mark: the account's answer must still be able to open it. */
+let seeking: string | null = null
 
 /** An address for a printer only the service's list can name (a reload of one opened from the list, or a link). */
 async function openUnsaved (slug: string, clicked: boolean): Promise<boolean> {
-  if (opening === slug) return true
+  if (seeking === slug) return true
   const offer = printerPagesState.notOpened
   const accepted = clicked && !!offer?.action && offer.slug === slug
   printerPagesState.notOpened = null
   printerPagesState.refused = null
   printerPagesState.missing = null
-  opening = slug
+  seeking = slug
   const generation = noteOpenStarted()
   const routeAtStart = pageRouter?.currentRoute?.params?.printer
   const isCurrent = () => {
@@ -941,34 +973,50 @@ async function openUnsaved (slug: string, clicked: boolean): Promise<boolean> {
   }
   beginOpen()
   try {
-    if (!discoveryState.cloudChecked) {
+    if (!discoveryState.cloudChecked || accountUnknown()) {
       printerPagesState.looking = slug
-      refreshCloudNearby().catch(() => {})
-      await nearbyKnown(NEARBY_WAIT_MS)
+      if (!discoveryState.cloudChecked) refreshCloudNearby().catch(() => {})
+      // Both: a printer of the account's own must never lose to a namesake the list happened to bring first.
+      await Promise.all([nearbyKnown(NEARBY_WAIT_MS), accountUnknown() ? accountKnown() : Promise.resolve()])
     }
     if (!isCurrent()) return false
     printerPagesState.looking = null
+    if (resolveSlug(slug)) {
+      seeking = null
+      return await openPrinterAt(slug, clicked)
+    }
     const named = nearbyNamed(slug)
-    if (!named.length) {
+    const pick = chosen.get(slug)
+    // Once chosen, only that one: another left alone under the name is not it.
+    const picked = pick ? named.find(p => p.printerId === pick) : named.length === 1 && !accountUnknown() ? named[0] : undefined
+    if (!named.length || (pick && !picked)) {
       printerPagesState.missing = slug
       whenListed(slug)
       return false
     }
-    const picked = named.length === 1 ? named[0] : named.find(p => p.printerId === chosen.get(slug))
     if (!picked) {
+      whenListed(slug)
       printerPagesState.choices = {
         slug,
         rows: named.map(p => ({ printerId: p.printerId, locked: p.access === 'locked', label: [p.name, p.localAddrs[0]].filter(Boolean).join(' at ') }))
       }
       return false
     }
-    return await openListed(picked, slug, isCurrent, accepted)
+    const opened = await openListed(picked, slug, isCurrent, accepted)
+    // Never "Opening" for ever: where nothing opened and nothing was said, that is said.
+    if (!opened && isCurrent() && !printerPagesState.notOpened) {
+      printerPagesState.notOpened = { slug, line: printerPagesState.reason ?? `${picked.name} didn't open`, page: null, ask: false }
+    }
+    return opened
   } catch (error) {
-    if (!permissionRefused(error)) throw error
+    if (!isCurrent()) return false
+    if (permissionRefused(error)) printerPagesState.refused = { slug, printerId: chosen.get(slug) ?? nearbyNamed(slug)[0]?.printerId ?? null }
+    // Anything else that stopped it, a printer that wants a sign-in among them, is said too (KAN-12801).
+    else printerPagesState.notOpened = { slug, line: `${nearbyNamed(slug)[0]?.name ?? slug} didn't open`, page: null, ask: false }
     return false
   } finally {
     endOpen()
-    opening = null
+    if (seeking === slug) seeking = null
     if (printerPagesState.looking === slug) printerPagesState.looking = null
   }
 }
@@ -987,7 +1035,7 @@ async function openListed (p: CloudNearbyPrinter, slug: string, isCurrent: () =>
     active: false,
     temporary: true,
     endpointId: p.printerId,
-    mdnsHost: mdnsHostFromName(p.name) ?? undefined
+    mdnsHost: mdnsHostFromName(p.name) ?? `muon-${slug}.local`
   }
   const before = connectedByAnyAddress(p.printerId)
   const opened = await openSavedPlain(entry, isCurrent, accepted || before)
