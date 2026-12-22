@@ -28,18 +28,26 @@ export default class OctoPrintAdapter extends SocketAdapter {
   async connect (): Promise<void> {
     const key = this.credentials?.apiKey
     this.readCamera().catch(() => {})
+    const login = await fetchJson(this.deps, httpUrl(this.record.host, '/api/login'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ passive: true })
+    }, key).catch(() => null)
+    if (typeof login?.name !== 'string' || !login.name.trim() ||
+      typeof login.session !== 'string' || !login.session.trim()) {
+      return this.connectViaPolling()
+    }
+    this.sessionAuth = `${login.name}:${login.session}`
     try {
-      const login = await fetchJson(this.deps, httpUrl(this.record.host, '/api/login'), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ passive: true })
-      }, key)
-      this.sessionAuth = `${login.name}:${login.session}`
       await this.openSocket(`ws://${this.record.host}/sockjs/websocket`)
     } catch {
-      this.startPolling()
-      await this.poll()
+      await this.connectViaPolling()
     }
+  }
+
+  private async connectViaPolling () {
+    this.startPolling()
+    await this.poll()
   }
 
   protected onMessage (data: string) {
@@ -49,6 +57,7 @@ export default class OctoPrintAdapter extends SocketAdapter {
     } catch {
       return
     }
+    if (message === null) return
     const current = message.current ?? message.history
     if (!current) return
     const state = current.state ?? {}
@@ -111,9 +120,11 @@ export default class OctoPrintAdapter extends SocketAdapter {
       ])
       const state = printer.state ?? {}
       const flags = state.flags ?? {}
+      const offline = state.text === 'Offline' || state.text === 'Closed'
+      const connectionError = state.text === 'Error' || state.text === 'Offline after error'
       const temps = printer.temperature ?? {}
       this.setStatus({
-        state: flags.paused ? 'paused' : flags.error ? 'error' : flags.printing ? 'printing' : 'idle',
+        state: offline ? 'offline' : connectionError ? 'error' : flags.paused ? 'paused' : flags.error ? 'error' : flags.printing ? 'printing' : 'idle',
         message: state.text ?? null,
         file: job.job?.file?.path ?? job.job?.file?.name ?? null,
         progress: clampProgress(job.progress?.completion, true),

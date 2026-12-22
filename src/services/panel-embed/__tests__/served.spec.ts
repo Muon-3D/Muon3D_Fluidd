@@ -1,24 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { panelOnPrinter } from '../served'
+import { classifyPanelResponse } from '../served'
 
-const html = { 'content-type': 'text/html; charset=utf-8' }
-
-describe('whether the printer has its screen (KAN-3595)', () => {
-  it('asks the printer\'s route for /panel/index.html, not the page', async () => {
-    const asked: string[] = []
-    const answer = await panelOnPrinter(async url => { asked.push(url); return { status: 200, headers: html } })
-    expect(answer).toBe('yes')
-    expect(asked).toEqual(['/panel/index.html'])
+describe('classifyPanelResponse', () => {
+  it('reports a panel when the printer responds with HTML', () => {
+    expect(classifyPanelResponse({ status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } })).toBe('yes')
   })
 
-  it('says "no" (needs an update) only when the printer answers that it has none', async () => {
-    expect(await panelOnPrinter(async () => ({ status: 404 }))).toBe('no')
-    expect(await panelOnPrinter(async () => ({ status: 200, headers: { 'content-type': 'application/json' } }))).toBe('no')
+  it('reports no panel for a non-HTML success or a missing panel', () => {
+    expect(classifyPanelResponse({ status: 200, headers: { 'content-type': 'application/json' } })).toBe('no')
+    expect(classifyPanelResponse({ status: 404 })).toBe('no')
+    expect(classifyPanelResponse({ status: 410 })).toBe('no')
   })
 
-  it('makes no claim when the route gives no answer', async () => {
-    expect(await panelOnPrinter(async () => { throw new Error('offline') })).toBe('unknown')
-    expect(await panelOnPrinter(async () => ({ status: 502 }))).toBe('unknown')
-    expect(await panelOnPrinter(async () => ({ status: 401 }))).toBe('unknown')
+  it('reports an unknown panel state for authorization or upstream errors', () => {
+    expect(classifyPanelResponse({ status: 401 })).toBe('unknown')
+    expect(classifyPanelResponse({ status: 502 })).toBe('unknown')
   })
 })

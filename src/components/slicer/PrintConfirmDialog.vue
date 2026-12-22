@@ -70,6 +70,14 @@
     </p>
 
     <template #actions>
+      <span
+        v-if="asksPreprint"
+        :id="hintId"
+        class="m3-confirm__hint"
+        data-tid="preprint-hint"
+      >
+        {{ preprintHint }}
+      </span>
       <button
         type="button"
         class="cbtn"
@@ -83,6 +91,7 @@
         class="cbtn cbtn--primary"
         data-test="slicer-confirm-print"
         :disabled="!armed || (asksPreprint && !preprintReady)"
+        :aria-describedby="asksPreprint && !preprintReady ? hintId : undefined"
         @click="answer({ choice: 'print', plateClear: asksPreprint ? preprintReady : false })"
       >
         {{ current && current.mode === 'queue' ? $t('app.slicer.confirm.queue') : $t('app.slicer.confirm.print') }}
@@ -96,7 +105,7 @@ import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
 import type { ConfirmAnswer } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
 import type { PlateClearAsk, PrintMode } from '@/services/slicer-bridge/vendor/printer-client/bridge/protocol'
 import { jobTitle } from '@/services/jobs/model'
-import { allState, emptyPreprint, wantsColourFrom, wantsFrom, type PreprintKey, type PreprintLoaded } from '@/services/jobs/preprint'
+import { allState, nextPreprintHintId, preprintHint, emptyPreprint, wantsColourFrom, wantsFrom, type PreprintKey, type PreprintLoaded } from '@/services/jobs/preprint'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
 import PrePrintChecklist from '@/components/ui/PrePrintChecklist.vue'
 
@@ -142,6 +151,8 @@ export interface LoadedMaterial {
  */
 @Component({ components: { M3Dialog, PrePrintChecklist } })
 export default class PrintConfirmDialog extends Vue {
+  readonly hintId = nextPreprintHintId()
+
   @Prop({ type: Object, default: null })
   readonly request!: PrintConfirmRequest | null
 
@@ -167,6 +178,10 @@ export default class PrintConfirmDialog extends Vue {
   /** Every print start asks the pre-print checklist; queuing does not start a print. */
   get asksPreprint (): boolean {
     return this.request?.mode === 'start'
+  }
+
+  get preprintHint (): string {
+    return preprintHint(this.preprintReady, String(this.$t('app.slicer.confirm.print')))
   }
 
   get preprintReady (): boolean {

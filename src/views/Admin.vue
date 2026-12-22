@@ -259,7 +259,7 @@
 <script lang="ts">
 import { Component, Vue } from 'vue-property-decorator'
 import { adminAvailable, confirmStaff, openFleet, fleetFailure, lookupAccount, readAudit, AdminError, type AdminAccount, type AuditEntry } from '@/services/admin/client'
-import { storedToken } from '@/services/muon-cloud/api'
+import { sessionStamp } from '@/services/muon-cloud/api'
 import AdminModeration from '@/components/admin/AdminModeration.vue'
 import AdminAccountActions from '@/components/admin/AdminAccountActions.vue'
 
@@ -286,7 +286,7 @@ export default class Admin extends Vue {
   get available (): boolean { return adminAvailable() }
   mounted () {
     this.timer = setInterval(() => {
-      if (this.expires && (Date.now() >= this.expires * 1000 || storedToken() !== this.token)) this.lock()
+      if (this.expires && (Date.now() >= this.expires * 1000 || sessionStamp() !== this.token)) this.lock()
     }, 250)
     document.addEventListener('visibilitychange', this.hidden)
   }
@@ -344,7 +344,7 @@ export default class Admin extends Vue {
     try {
       const result = await confirmStaff()
       if (revision !== this.revision || result.staff_expires_at * 1000 <= Date.now()) return
-      this.expires = result.staff_expires_at; this.token = storedToken(); this.actor = result.actor
+      this.expires = result.staff_expires_at; this.token = sessionStamp(); this.actor = result.actor
     } catch (error) { if (revision === this.revision) this.failure(error) } finally {
       if (revision === this.revision) this.busy = false
       this.$nextTick(() => (this.$refs.confirmOpener as HTMLElement)?.focus())
@@ -354,12 +354,12 @@ export default class Admin extends Vue {
   async read (older: boolean) {
     if (!this.expires || Date.now() >= this.expires * 1000) { this.lock(); return }
     const revision = ++this.revision
-    const token = storedToken()
+    const token = sessionStamp()
     if (!older) { this.account = null; this.entries = []; this.next = null }
     this.busy = true; this.message = 'Loading…'
     try {
       const result = this.section === 'accounts' ? await lookupAccount(this.query, this.reason) : await readAudit(this.source, older ? this.next : null, this.reason)
-      if (revision !== this.revision || Date.now() >= this.expires * 1000 || storedToken() !== token) return
+      if (revision !== this.revision || Date.now() >= this.expires * 1000 || sessionStamp() !== token) return
       if ('account' in result) { this.account = result.account; this.message = result.account ? 'Account result loaded.' : 'No account matched that exact email, ID or handle.' } else {
         this.entries = older ? [...this.entries, ...result.entries] : result.entries; this.next = result.next
         this.message = !this.entries.length ? 'No audit entries yet.' : older ? 'Older audit entries loaded.' : 'Audit log loaded.'

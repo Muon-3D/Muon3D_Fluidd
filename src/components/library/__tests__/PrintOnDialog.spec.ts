@@ -76,10 +76,27 @@ describe('Print on…', () => {
     wrapper.destroy()
   })
 
+  it('keeps each disabled Print now linked to its own hint', () => {
+    const first = open([row({})])
+    const second = open([row({})])
+    const ids = [first, second].map(wrapper => {
+      const id = tid(wrapper, 'print-on-hint').attributes('id')
+      expect(id).toBeTruthy()
+      expect(tid(wrapper, 'print-on-print').attributes('aria-describedby')).toBe(id)
+      const why = tid(wrapper, 'print-on-plate-why').attributes('id')
+      expect(why).toBe(`${id}-why`)
+      expect(tid(wrapper, 'print-on-checklist').attributes('aria-describedby')).toBe(why)
+      wrapper.destroy()
+      return id
+    })
+    expect(ids[0]).not.toBe(ids[1])
+  })
+
   it('queues on a busy printer without the plate check: its queue waits for a clear plate', async () => {
     sendToPrinter.mockClear()
     const wrapper = open([row({ action: 'queue', status: 'Queue', tone: 'run' })])
     expect(tid(wrapper, 'print-on-checklist').exists()).toBe(false)
+    expect(tid(wrapper, 'print-on-print').attributes('aria-describedby')).toBeUndefined()
     expect(tid(wrapper, 'print-on-print').text()).toBe('Add to queue')
     await tid(wrapper, 'print-on-print').trigger('click')
     expect(sendToPrinter).toHaveBeenCalledWith(expect.objectContaining({ mode: 'queue' }))

@@ -152,6 +152,7 @@
 <script lang="ts">
 import { Component, Prop, VModel, Vue } from 'vue-property-decorator'
 import { signIn, signInWithCode, signUp } from '@/services/muon-cloud/state'
+import { accountsSignInEnabled } from '@/services/muon-cloud/accounts'
 import { centralLoginEnabled, startCentralSignIn } from '@/services/muon-cloud/centralLogin'
 import { cloudSessionAllowed } from '@/services/muon-cloud/api'
 import OpenInMuonControl from './OpenInMuonControl.vue'
@@ -190,7 +191,8 @@ export default class CloudAccountDialog extends Vue {
     // session rather than by this page.
     if (centralLoginEnabled()) {
       this.redirecting = true
-      startCentralSignIn({ silent: false }).catch((error) => {
+      const returnTo = accountsSignInEnabled() ? this.$route?.fullPath : undefined
+      startCentralSignIn({ silent: false, returnTo }).catch((error) => {
         this.redirecting = false
         this.error = (error as Error).message
       })

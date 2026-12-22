@@ -1,7 +1,8 @@
-import { ApiOffline, ApiProblem, apiFetch } from './api'
+import type { Route } from 'vue-router'
+import { ApiOffline, ApiProblem, apiFetch, ACCOUNTS_CLIENT_ID, clearTokensNow } from './api'
 import type { ProviderId } from './providers'
 
-export type SignInMethod = 'password' | 'passkey' | 'link' | ProviderId
+export type SignInMethod = 'password' | 'passkey' | 'link' | ProviderId | 'provider'
 
 export interface SignInSession {
   token: string
@@ -52,6 +53,31 @@ function isActive (session: PendingSession, options: HandoffOptions) {
   return false
 }
 
+// How long `/` waits to hear whether the browser is signed in before it just shows sign-in.
+const HOME_CHECK_MS = 2000
+
+/** Signed in or not, found out the way the account pages do. False on a refusal, a failure or no answer in time. */
+async function signedIn (): Promise<boolean> {
+  let timer: number | undefined
+  const late = new Promise<boolean>(resolve => { timer = window.setTimeout(resolve, HOME_CHECK_MS, false) })
+  const check = import('./oauth')
+    .then(oauth => oauth.withAccountToken(bearer => apiFetch('/v1/me', { bearer })))
+    .then(() => true, () => false)
+  try {
+    return await Promise.race([check, late])
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
+/**
+ * KAN-12597: where `/` goes. The account for a signed-in person, sign-in for anyone else. A `return` or `client` belongs
+ * to a sign-in, so sign-in gets it, unchecked.
+ */
+export async function home (query: Route['query']) {
+  return !query.return && !query.client && await signedIn() ? '/account' : '/signin'
+}
+
 export function isStaffSuspended (error: unknown): boolean {
   return error instanceof ApiProblem && error.status === 403 && error.ext.staff_suspended === true
 }
@@ -60,9 +86,12 @@ export async function retryHandoff (options: HandoffOptions) {
   const session = pending
   if (!session || !isActive(session, options)) return false
   try {
+    const oauth = await import('./oauth')
     const { code } = await apiFetch<{ code: string }>('/v1/handoff', { method: 'POST', bearer: session.token })
     if (!isActive(session, options)) return false
     clearPendingSession()
+    // A new sign-in is a new person until the console says otherwise: the old account's tokens must not outlive it.
+    oauth.clearAccountTokens()
     options.go('/handoff?code=' + encodeURIComponent(code) + '&next=' + encodeURIComponent(options.next))
     return true
   } catch (error) {
@@ -152,29 +181,37 @@ export function signInIssue (error: unknown, allowLimit = true): AuthIssue {
 let leaving = false
 
 /**
- * Clears any stored bearer tokens on this origin, then makes the ONE navigation
+ * Ends this client's own console session (`/v1/auth/sign-out`), then makes the ONE navigation
  * of an accounts-host sign-out: a hidden same-origin form POST to the console's
  * `/logout` (mirroring Control's `signOutCentral`) — the console only ends the
  * session on POST; a GET merely redirects to `/sign-out`, a page this router
- * has not got. No `client_id`/`post_logout_redirect_uri`: no accounts client
- * with a registered post-logout redirect URI is named in the code.
+ * has not got. It names client `accounts` and its registered post-logout
+ * redirect, this site's `/signin` (KAN-9877).
  */
 export async function signOut (doc: Document = document): Promise<void> {
   if (leaving) return
   leaving = true
+  // 1. the client's own session (bearer), 2. the browser session (the form below), 3. the tokens here. Each step
+  // survives the failure of the one before it.
   try {
-    window.localStorage.removeItem('muon.cloud.token')
-    window.localStorage.removeItem('muon.cloud.refresh')
-  } catch {
-    // Storage may be unavailable in restricted contexts.
-  }
+    await (await import('./oauth')).endClientSession()
+  } catch { /* the chunk did not load: the tokens go in step 3 below */ }
   let form: HTMLFormElement | null = null
   try {
     form = doc.createElement('form')
     form.method = 'POST'
     form.action = '/logout'
+    for (const [name, value] of [['client_id', ACCOUNTS_CLIENT_ID], ['post_logout_redirect_uri', `${window.location.origin}/signin`]]) {
+      const field = doc.createElement('input')
+      field.type = 'hidden'
+      field.name = name
+      field.value = value
+      form.appendChild(field)
+    }
     form.style.display = 'none'
     doc.body.appendChild(form)
+    // 3. gone locally, whatever the first two did: synchronously, with no dependence on the lazy OAuth chunk.
+    clearTokensNow()
     form.submit()
   } catch (error) {
     // Navigation never started: let a later click try again.

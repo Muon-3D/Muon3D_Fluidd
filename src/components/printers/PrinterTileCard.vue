@@ -27,24 +27,6 @@
       class="tile__stage-v3"
       :class="{ 'tile__stage-v3--offline': tile.state === 'offline' }"
     >
-      <div
-        class="tile__zg"
-        aria-hidden="true"
-      >
-        <i style="--y: 0.25" />
-        <i style="--y: 0.5" />
-        <i style="--y: 0.75" />
-        <i style="--y: 1" />
-        <span
-          v-if="hangingProgress !== null"
-          class="tile__hang"
-          :class="{ 'tile__hang--paused': tile.state === 'paused' }"
-          :style="{ height: `calc((100% - 28px) * ${hangingProgress})` }"
-          data-tid="hanging-progress"
-        >
-          <b>{{ progressPercent }}%</b>
-        </span>
-      </div>
       <div class="tile__well">
         <printer-still
           size="card"
@@ -138,35 +120,6 @@
         />
         {{ detailText }}
       </span>
-      <div
-        v-if="variant === 'card'"
-        class="tile__heat"
-        :class="{ 'tile__heat--cold': !hasHeat }"
-        :title="heatTitle"
-        data-tid="heat-stripes"
-      >
-        <span class="tile__heat-track">
-          <span
-            v-if="nozzleHeat > 0"
-            class="tile__heat-fill"
-            :style="{ '--t': nozzleHeat.toFixed(3) }"
-          />
-        </span>
-        <span class="tile__heat-track">
-          <span
-            v-if="plateHeat > 0"
-            class="tile__heat-fill"
-            :style="{ '--t': plateHeat.toFixed(3) }"
-          />
-        </span>
-        <div
-          class="tile__heat-temps"
-          data-tid="heat-readout"
-        >
-          <span>Nozzle {{ nozzleText }}</span>
-          <span>Plate {{ plateText }}</span>
-        </div>
-      </div>
     </div>
 
     <div
@@ -183,6 +136,7 @@
         Open
       </button>
       <button
+        v-if="!primaryHidden"
         type="button"
         class="tile__qa-btn tile__qa-btn--primary"
         :disabled="primaryAction.disabled"
@@ -193,50 +147,12 @@
       </button>
     </div>
 
-    <v-menu
+    <tile-actions
       v-if="actions.length"
-      left
-      offset-y
-    >
-      <template #activator="{ on, attrs }">
-        <button
-          type="button"
-          class="tile__menu"
-          :aria-label="`Options for ${tile.name}`"
-          v-bind="attrs"
-          @click.stop
-          v-on="on"
-        >
-          <frame-icon name="more" />
-        </button>
-      </template>
-      <v-list dense>
-        <v-list-item
-          v-for="a in actions"
-          :key="a.id"
-          :disabled="a.disabled"
-          :data-action="a.id"
-          @click="$emit('action', a.id)"
-        >
-          <v-list-item-icon class="mr-3">
-            <v-icon
-              small
-              :color="a.danger ? 'error' : undefined"
-            >
-              {{ a.icon }}
-            </v-icon>
-          </v-list-item-icon>
-          <v-list-item-content>
-            <v-list-item-title :class="{ 'error--text': a.danger }">
-              {{ a.label }}
-            </v-list-item-title>
-            <v-list-item-subtitle v-if="a.hint">
-              {{ a.hint }}
-            </v-list-item-subtitle>
-          </v-list-item-content>
-        </v-list-item>
-      </v-list>
-    </v-menu>
+      :actions="actions"
+      :name="tile.name"
+      @action="$emit('action', $event)"
+    />
     <frame-icon
       v-else-if="variant === 'row'"
       name="chevronRight"
@@ -353,18 +269,18 @@
 </template>
 
 <script lang="ts">
+import TileActions from './TileActions.vue'
 import { Component, Prop, Vue } from 'vue-property-decorator'
 import type { CardAction } from '@/services/muon-cloud/directory'
 import { needsYou, type PrinterTile, type TileTone } from '@/services/printers-page/model'
 import {
   cardStatePill,
   finishClockData,
-  heatFraction,
-  NOZZLE_HEAT_MAX,
-  PLATE_HEAT_MAX,
+  rowDetail,
   type FinishClockData
 } from '@/services/printers-page/grid'
 import type { ThumbState } from '@/components/ui/PrinterThumb.vue'
+import { cloudControlBlocked } from './home-card-menu'
 import PrinterStage from './PrinterStage.vue'
 import PrinterStill from './PrinterStill.vue'
 import TonePill from './TonePill.vue'
@@ -372,11 +288,11 @@ import TonePill from './TonePill.vue'
 const FINISH_RING_CIRCUMFERENCE = 2 * Math.PI * 20
 
 /**
- * One printer in a bench/group: a 4:5 §1.6 card with M1 still, hanging
- * progress line, finish clock, heat stripes and hover quick actions,
+ * One printer in a bench/group: a 4:5 §1.6 card with M1 still, finish clock
+ * and hover quick actions,
  * or a row in List view, or a selectable checkbox card in pick mode.
  */
-@Component({ components: { PrinterStage, PrinterStill, TonePill } })
+@Component({ components: { TileActions, PrinterStage, PrinterStill, TonePill } })
 export default class PrinterTileCard extends Vue {
   @Prop({ type: Object, required: true })
   readonly tile!: PrinterTile
@@ -443,17 +359,6 @@ export default class PrinterTileCard extends Vue {
     return cardStatePill(this.tile)
   }
 
-  get progressPercent (): number | null {
-    const p = this.tile.job?.progress
-    if (typeof p !== 'number' || !Number.isFinite(p)) return null
-    return Math.max(0, Math.min(100, Math.round(p)))
-  }
-
-  get hangingProgress (): number | null {
-    if (!this.isPrintingVisual || this.progressPercent === null) return null
-    return Math.max(0.04, this.progressPercent / 100)
-  }
-
   get finishClock (): FinishClockData | null {
     if (!this.isPrintingVisual) return null
     return finishClockData(this.tile.job)
@@ -464,38 +369,13 @@ export default class PrinterTileCard extends Vue {
     return `${(FINISH_RING_CIRCUMFERENCE * frac).toFixed(1)} ${FINISH_RING_CIRCUMFERENCE.toFixed(1)}`
   }
 
-  get nozzleTemp (): number | null {
-    if (this.tile.state === 'offline') return null
-    return this.tile.temps?.nozzle ?? this.tile.job?.nozzle ?? null
-  }
-
-  get plateTemp (): number | null {
-    if (this.tile.state === 'offline') return null
-    return this.tile.temps?.bed ?? this.tile.job?.bed ?? null
-  }
-
-  get nozzleHeat (): number {
-    return heatFraction(this.nozzleTemp, NOZZLE_HEAT_MAX)
-  }
-
-  get plateHeat (): number {
-    return heatFraction(this.plateTemp, PLATE_HEAT_MAX)
-  }
-
-  get hasHeat (): boolean {
-    return this.nozzleHeat > 0 || this.plateHeat > 0
-  }
-
-  get nozzleText (): string {
-    return this.nozzleTemp != null ? `${Math.round(this.nozzleTemp)}°C` : '—'
-  }
-
-  get plateText (): string {
-    return this.plateTemp != null ? `${Math.round(this.plateTemp)}°C` : '—'
-  }
-
-  get heatTitle (): string {
-    return `Nozzle ${this.nozzleText} · Plate ${this.plateText}`
+  /**
+   * Pause and Resume follow the card menu's allow-list (KAN-9770): a cloud entry whose role is not operator or owner has them hidden, not disabled.
+   * An absent role is blocked too (fail-closed): the live console always sends `role`, so absent means an unknown share. See KAN-10019.
+   * Start and a non-cloud (LAN or Bluetooth) entry are untouched (KAN-9761, KAN-9771).
+   */
+  get primaryHidden (): boolean {
+    return (this.tile.state === 'printing' || this.tile.state === 'paused') && cloudControlBlocked(this.tile.entry?.cloud)
   }
 
   get primaryAction (): { id: 'pause' | 'resume' | 'start', label: string, disabled: boolean } {
@@ -515,10 +395,7 @@ export default class PrinterTileCard extends Vue {
   get detailText (): string {
     if (this.busy) return 'Connecting…'
     if (this.disabledReason) return this.disabledReason
-    if (this.variant !== 'card') {
-      if (this.tile.state === 'printing') return this.tile.label === 'Printing' ? 'Printing' : `Printing · ${this.tile.label}`
-      return this.tile.state === 'ready' ? `Ready · ${this.tile.detail}` : this.tile.detail
-    }
+    if (this.variant !== 'card') return rowDetail(this.tile, !!this.busy)
     if (!this.selectable) {
       if (this.isPrintingVisual && this.tile.job?.file) return this.tile.job.file
       // A ready card's line is "Ready · <route>" ("Ready · Connected
@@ -685,7 +562,7 @@ export default class PrinterTileCard extends Vue {
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 10px 10px 10px 42px;
+      padding: 10px;
       background: var(--m3d-surface-2);
       border-bottom: 1px solid var(--m3d-border);
       overflow: hidden;
@@ -709,89 +586,6 @@ export default class PrinterTileCard extends Vue {
       justify-content: center;
       width: 100%;
       height: 100%;
-    }
-
-    .tile__zg {
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: 42px;
-      pointer-events: none;
-
-      &::before {
-        content: '';
-        position: absolute;
-        left: 20.5px;
-        top: 1px;
-        bottom: 12px;
-        border-left: 1px dotted var(--m3d-border-strong);
-      }
-
-      i {
-        position: absolute;
-        left: 15px;
-        width: 5px;
-        height: 1px;
-        background: var(--m3d-border-strong);
-        top: calc((100% - 28px) * var(--y));
-      }
-    }
-
-    .tile__stage-v3--offline .tile__zg {
-      opacity: 0.45;
-    }
-
-    .tile__hang {
-      position: absolute;
-      left: 20px;
-      top: 0;
-      width: 2px;
-      background: var(--m3d-accent);
-      z-index: 3;
-      transition: height var(--m3d-motion-base, 240ms) var(--m3d-ease-standard, ease);
-
-      &::after {
-        content: '';
-        position: absolute;
-        left: -3px;
-        bottom: -4px;
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        border: 2px solid currentColor;
-        color: var(--m3d-accent);
-        background: var(--m3d-surface-2);
-        box-sizing: border-box;
-      }
-
-      b {
-        position: absolute;
-        left: 50%;
-        top: calc(100% + 7px);
-        transform: translateX(-50%);
-        padding: 1px 2px;
-        background: var(--m3d-surface-2);
-        color: var(--m3d-accent);
-        font-family: var(--m3d-font-mono);
-        font-size: 10px;
-        font-weight: 500;
-        line-height: 12px;
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-      }
-    }
-
-    .tile__hang--paused {
-      background: var(--m3d-warning);
-
-      &::after {
-        color: var(--m3d-warning);
-      }
-
-      b {
-        color: var(--m3d-warning);
-      }
     }
 
     .tile__fclk {
@@ -855,48 +649,6 @@ export default class PrinterTileCard extends Vue {
       font-weight: 600;
     }
 
-    .tile__heat {
-      display: flex;
-      flex-direction: column;
-      gap: 4px;
-      margin-top: auto;
-      padding-top: 8px;
-    }
-
-    .tile__heat-track {
-      position: relative;
-      display: block;
-      height: 3px;
-      border-radius: 999px;
-      background: var(--m3d-border);
-      overflow: hidden;
-    }
-
-    .tile__heat-fill {
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: calc(var(--t) * 100%);
-      border-radius: 999px;
-      background: linear-gradient(90deg, #5ab8ff 0%, #80d6d1 35%, #ffc93c 70%, #ff6b5e 100%);
-      background-size: calc(100% / var(--t)) 100%;
-    }
-
-    .tile__heat-temps {
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
-      min-height: 14px;
-      color: var(--m3d-text-muted);
-      font-family: var(--m3d-font-mono);
-      font-size: 10.5px;
-      font-weight: 500;
-      font-variant-numeric: tabular-nums;
-      opacity: 0;
-      transition: opacity var(--m3d-motion-fast, 160ms) var(--m3d-ease-standard, ease);
-    }
-
     .tile__qa {
       position: absolute;
       left: 0;
@@ -947,7 +699,7 @@ export default class PrinterTileCard extends Vue {
       color: var(--m3d-on-accent, #00201e);
     }
 
-    .tile__menu {
+    :deep(.tile__menu) {
       position: absolute;
       top: 10px;
       right: 10px;
@@ -965,13 +717,8 @@ export default class PrinterTileCard extends Vue {
       z-index: 1;
     }
 
-    &:hover .tile__menu,
-    &:focus-within .tile__menu {
-      opacity: 1;
-    }
-
-    &:hover .tile__heat-temps,
-    &:focus-within .tile__heat-temps {
+    &:hover :deep(.tile__menu),
+    &:focus-within :deep(.tile__menu) {
       opacity: 1;
     }
 
@@ -984,21 +731,15 @@ export default class PrinterTileCard extends Vue {
   }
 
   @media (hover: none) {
-    .tile--card .tile__menu {
-      opacity: 1;
-    }
-
-    .tile--card .tile__heat-temps {
+    .tile--card :deep(.tile__menu) {
       opacity: 1;
     }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .tile,
-    .tile--card .tile__hang,
-    .tile--card .tile__heat-temps,
     .tile--card .tile__qa,
-    .tile__menu {
+    :deep(.tile__menu) {
       transition: none;
     }
 
@@ -1009,10 +750,8 @@ export default class PrinterTileCard extends Vue {
 
   .m3d-reduced-motion {
     .tile,
-    .tile--card .tile__hang,
-    .tile--card .tile__heat-temps,
     .tile--card .tile__qa,
-    .tile__menu {
+    :deep(.tile__menu) {
       transition: none;
     }
 
@@ -1037,7 +776,7 @@ export default class PrinterTileCard extends Vue {
   .tile--row {
     gap: 12px;
     min-height: 60px;
-    padding: 8px 12px 8px 8px;
+    padding: 8px 12px 8px 10px;
     border-radius: 0;
     background: transparent;
     box-shadow: none !important;
@@ -1125,7 +864,7 @@ export default class PrinterTileCard extends Vue {
     line-height: 1.35;
   }
 
-  .tile__menu {
+  :deep(.tile__menu) {
     display: inline-flex;
     flex: none;
     align-items: center;

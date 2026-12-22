@@ -201,7 +201,7 @@ export default defineComponent({
         const list = await accountsApi.sessions()
         rows.value = groupSessionsToDevices(list)
       } catch (err) {
-        if (isUnauthorized(err)) return redirectToSignIn()
+        if (isUnauthorized(err) && redirectToSignIn()) return
         if (isMissingEndpoint(err)) {
           rows.value = []
           return

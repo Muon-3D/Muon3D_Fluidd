@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { mount, shallowMount } from '@vue/test-utils'
+import FrameIcon from '@/components/ui/FrameIcon.vue'
 import PrintersHeader from '../PrintersHeader.vue'
 import PrintersSection from '../PrintersSection.vue'
 import FoundList from '../FoundList.vue'
@@ -22,7 +23,9 @@ const found = (over: Record<string, unknown> = {}) => ({
 describe('the page header', () => {
   it('shows Connect over Bluetooth only where Web Bluetooth exists, else one quiet line (KAN-2470)', async () => {
     const yes = shallowMount(PrintersHeader, { propsData: { bluetoothSearch: true } })
-    expect(yes.find('[data-tid="connect-bluetooth"]').text()).toBe('$bluetooth')
+    const button = yes.find('[data-tid="connect-bluetooth"]')
+    expect(button.attributes('aria-label')).toBe('Connect over Bluetooth')
+    expect(button.findComponent(FrameIcon).props('name')).toBe('bluetooth')
     await yes.find('[data-tid="connect-bluetooth"]').trigger('click')
     expect(yes.emitted('connect-bluetooth')).toHaveLength(1)
     expect(yes.find('[data-tid="bluetooth-needs-chrome"]').exists()).toBe(false)

@@ -254,7 +254,7 @@ export default class M1Live extends Mixins(MaintenanceMixin) {
         afterFirstPaint(() => {
           if (this.gone || !canDrawWebgl()) return
           this.armed = true
-          prebuild()
+          if (this.showModel) prebuild()
           this.wake()
         })
       }

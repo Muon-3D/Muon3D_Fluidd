@@ -293,6 +293,9 @@ export default class BluetoothSetupDialog extends Vue {
   @Prop({ type: Object, required: true })
   readonly printer!: NearbyPrinter
 
+  @Prop({ type: Boolean })
+  readonly connectRequested!: boolean
+
   /** For tests: what `connectForSetup` is. */
   @Prop({ type: Function, default: connectForSetup })
   readonly connector!: typeof connectForSetup
@@ -361,6 +364,7 @@ export default class BluetoothSetupDialog extends Vue {
     this.updateRestart = false
     this.phase = 'connecting'
     this.failure = null
+    const expected = this.printer.endpointId
     const abort = new AbortController()
     this.abort = abort
     const result = await this.connector(this.printer, { signal: abort.signal, settle: this.settle })
@@ -369,8 +373,11 @@ export default class BluetoothSetupDialog extends Vue {
       return
     }
     if (!result.ok) {
-      // Picked with no advertisement and the printer says it is set up: pair, don't dead-end (KAN-4828).
-      if (afterSetupRefusal(this.printer, result.reason) === 'pair') return this.pairInstead()
+      // A late advertisement can arrive during the setup probe. Preserve the
+      // chooser's Connect intent only while the selected identity still matches.
+      const samePrinter = expected && expected === this.printer.endpointId
+      if (samePrinter && result.reason === 'set-up' &&
+        (this.connectRequested || afterSetupRefusal(this.printer, result.reason) === 'pair')) return this.pairInstead()
       this.failure = result.reason
       this.phase = 'failed'
       return

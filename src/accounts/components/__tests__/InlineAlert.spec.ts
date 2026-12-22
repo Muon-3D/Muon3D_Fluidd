@@ -19,7 +19,7 @@ afterEach(() => {
 
 function mountAlert () {
   return mount(InlineAlert as unknown as ComponentOptions<Vue>, {
-    propsData: { code: 'sign_in_failed', requestId: 'sample-request' }
+    propsData: { variant: 'danger', code: 'sign_in_failed', requestId: 'sample-request' }
   })
 }
 
@@ -54,6 +54,23 @@ describe('InlineAlert', () => {
       vi.advanceTimersByTime(1000)
       await wrapper.vm.$nextTick()
       expect(status.text()).toBe('')
+    } finally {
+      wrapper.destroy()
+    }
+  })
+
+  it('announces copy through the polite live span on a non-danger alert, with no second status role', async () => {
+    writeText.mockResolvedValue(undefined)
+    const wrapper = mount(InlineAlert as unknown as ComponentOptions<Vue>, {
+      propsData: { variant: 'warning', code: 'sign_in_failed', requestId: 'sample-request' }
+    })
+    try {
+      expect(wrapper.findAll('[role="status"]')).toHaveLength(1)
+      const live = wrapper.get('span[aria-live="polite"]')
+      await wrapper.get('button').trigger('click')
+      await wrapper.vm.$nextTick()
+      expect(live.text()).toBe('Copied')
+      expect(wrapper.findAll('[role="status"]')).toHaveLength(1)
     } finally {
       wrapper.destroy()
     }

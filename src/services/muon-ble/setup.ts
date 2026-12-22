@@ -23,6 +23,7 @@ import { SETUP_PATH, type SetupTransport } from '@/services/muon-setup/client'
 import { PENDING_TIMEOUT_MS, SETTLE_TIMEOUT_MS, isPendingState, isUndecidedState, settleIntervalFor } from '@/services/muon-setup/types'
 import type { SetupState } from '@/services/muon-setup/types'
 import { openBleLink, takesBleLinks, type BleCapableEndpoint, type BleLinkHandle } from './link'
+import { ConnectTiming } from './timing'
 import type { NearbyPrinter } from './nearby'
 
 /** A live setup session over Bluetooth. */
@@ -171,6 +172,10 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
     } catch { /* already closed */ }
     await link.disconnect()
   }
+  const alreadySetUp = () => {
+    ConnectTiming.continueAfterProbe(link, printer.device)
+    return { ok: false, reason: 'set-up', message: `${name} is set up already.` } as const
+  }
   try {
     session = await (endpoint as unknown as SetupEndpoint).connect(link.printerId, 'bluetooth')
     if (typeof session.comparison !== 'function') {
@@ -184,7 +189,7 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
     let answer = await transport.fetch(SETUP_PATH)
     if (answer.status === 401 || answer.status === 403) {
       await hangUp()
-      return { ok: false, reason: 'set-up', message: `${name} is set up already.` }
+      return alreadySetUp()
     }
     const parse = async (response: Response) => {
       const json = await response.json().catch(() => null) as { result?: SetupState } | SetupState | null
@@ -226,7 +231,7 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
     }
     if (state.state === 'complete') {
       await hangUp()
-      return { ok: false, reason: 'set-up', message: `${name} is set up already.` }
+      return alreadySetUp()
     }
     return {
       ok: true,
@@ -243,7 +248,7 @@ export async function connectForSetup (printer: NearbyPrinter, options: ConnectF
     log(`bluetooth setup: ${message(error)}`)
     await hangUp()
     // muon-link refuses a stranger once setup is complete (ADR 0032 D4).
-    if (errorKind(error) === 'refused') return { ok: false, reason: 'set-up', message: `${name} is set up already.` }
+    if (errorKind(error) === 'refused') return alreadySetUp()
     return { ok: false, reason: 'unreachable', message: `${name} stopped answering over Bluetooth.` }
   }
 }

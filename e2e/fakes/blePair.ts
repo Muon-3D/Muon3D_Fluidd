@@ -137,7 +137,7 @@ class Printer {
       const json = (status, value) => ({ status, headers: ['content-type', 'application/json'], body: text(value) })
       if (net.mode === 'not_found') return json(404, { error: 'not_found' })
       if (method === 'GET' && tail === '/wifi/scan') {
-        if (rawQuery) return json(400, { error: 'bad_request', detail: 'this route takes no query' })
+        if (rawQuery && rawQuery !== 'force=true') return json(400, { error: 'bad_request', detail: 'unexpected scan query' })
         return json(200, net.scan)
       }
       if (method === 'GET' && tail === '/wifi/saved') return json(200, net.saved)
@@ -249,7 +249,8 @@ class Endpoint {
     S().paired.push(id)
     return this.connect(id)
   }
-  async beginPairing (id) {
+  async beginPairing (id, label) {
+    log('panel label ' + label)
     log('beginPairing ' + nameOf(id))
     return {
       comparison: () => COMPARE,
@@ -340,7 +341,6 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
     // With `advertise`, the printer sends Muon's advertisement (flags, EndpointId prefix) while it is watched, as a
     // real one does: a set-up printer is then known to be set up and its tile offers Pair over Bluetooth.
     device.watchAdvertisements = async (opts: { signal?: AbortSignal } = {}) => {
-      if (!advertise) return
       const bytes = new Uint8Array(10)
       bytes[0] = 1
       bytes[1] = pickedPrinter.kind === 'new' ? 1 : 0
@@ -353,6 +353,8 @@ export async function useNearbyPrinters (page: Page, pick: NearbyFake, options: 
         event.manufacturerData = new Map([[0xffff, new DataView(bytes.buffer)]])
         device.dispatchEvent(event)
       }
+      state.advertiseOnce = send
+      if (!advertise) return
       setTimeout(send, 50)
       const timer = setInterval(send, 1000)
       opts.signal?.addEventListener('abort', () => clearInterval(timer))

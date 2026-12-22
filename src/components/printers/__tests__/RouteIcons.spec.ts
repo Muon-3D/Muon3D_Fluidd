@@ -48,6 +48,13 @@ const legendCopy = [
 describe('RouteIcons', () => {
   afterEach(() => { vi.useRealTimers() })
 
+  it('emits the specific LAN or Bluetooth route without opening the parent card', async () => {
+    const wrapper = routes({ onThisNetwork: true, bluetoothPaired: true, bluetoothHeard: true })
+    await wrapper.get('[data-tid="route-icon-lan"]').trigger('click')
+    await wrapper.get('[data-tid="route-icon-ble"]').trigger('click')
+    expect(wrapper.emitted('connect')).toEqual([['lan'], ['ble']])
+  })
+
   it('renders icons in fixed order', () => {
     const wrapper = routes({
       active: 'local',
@@ -72,6 +79,12 @@ describe('RouteIcons', () => {
     const glyph = mount(FrameIcon, { propsData: { name } })
     expect(routes(facts).get(`[data-tid="route-icon-${route}"] svg`).element.innerHTML)
       .toBe(glyph.element.innerHTML)
+  })
+
+  it('keeps both alternatives without claiming a connection when only Bluetooth is up', () => {
+    const wrapper = routes({ signedIn: true, linkedMine: true, bluetoothCarrying: true })
+    expect(wrapper.findAll('button').wrappers.map(button => button.attributes('aria-label')))
+      .toEqual(['Local network, unavailable', 'Muon3D cloud, unavailable', 'Bluetooth, connected'])
   })
 
   it('tooltip text on focus', async () => {

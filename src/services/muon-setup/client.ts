@@ -13,6 +13,7 @@
  * the Bluetooth code on the printer's screen.
  */
 import { applyState, setConnection, setupState, undecidedExpired } from './state'
+import { carriesSecret, plainAddress, PLAIN_NO_SECRETS } from '@/services/printer-credentials'
 import { isUndecidedState, settleIntervalFor } from './types'
 import type { NetworksResult, SetupError, SetupOptions, SetupResult, SetupState, StepId } from './types'
 
@@ -260,7 +261,7 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
   const openSocket = async () => {
     if (!running || socket || overBluetooth) return
     // A socket that never opened may have been refused for want of a token.
-    const token = failedBeforeOpen ? await oneshotToken() : null
+    const token = failedBeforeOpen && !plainAddress(origin) ? await oneshotToken() : null
     if (!running || socket) return
     const url = `${origin.replace(/^http/, 'ws')}/websocket${token ? `?token=${encodeURIComponent(token)}` : ''}`
     let ws: WebSocket
@@ -303,6 +304,8 @@ export const createSetupClient = (options: SetupClientOptions = {}): SetupClient
     const payload = opts.rev === false || 'rev' in body
       ? body
       : { ...body, rev: setupState.state?.rev ?? 0 }
+    // A Wi-Fi key never goes to a plain address from an https page (KAN-12442). Bluetooth carries it encrypted.
+    if (!options.transport && plainAddress(origin) && carriesSecret(payload)) throw new SetupHttpError(403, PLAIN_NO_SECRETS)
     let json: unknown
     try {
       json = await request(fullPath, {

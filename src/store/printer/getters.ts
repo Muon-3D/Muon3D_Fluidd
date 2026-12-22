@@ -541,30 +541,6 @@ export const getters: GetterTree<PrinterState, RootState> = {
   },
 
   /**
-   * Return toolhead fans
-   */
-  getToolHeadFans: (_, getters) => {
-    return getters.getOutputs([
-      // 'temperature_fan',
-      // 'controller_fan',
-      'heater_fan',
-      // 'fan_generic',
-      'fan'
-    ])
-  },
-
-  getOtherFans: (_, getters) => {
-    return getters.getOutputs([
-      'temperature_fan',
-      'controller_fan',
-      // 'heater_fan',
-      'power_fan',
-      'fan_generic'
-      // 'fan'
-    ])
-  },
-
-  /**
    * Return output pins
    */
   getPins: (_, getters) => {
@@ -778,45 +754,6 @@ export const getters: GetterTree<PrinterState, RootState> = {
         }
       }
     }
-  },
-
-  /**
-   * Return a list of keys that represent something we may want
-   * to chart.
-   */
-  getChartableSensors: (state) => {
-    const keyGroups = [
-      [
-        'temperature_fan'
-      ],
-      [
-        'temperature_probe',
-        'z_thermal_adjust',
-        'temperature_sensor'
-      ],
-      [
-        'tmc2240'
-      ]
-    ]
-
-    const printerKeys = Object.keys(state.printer)
-
-    const sensors = keyGroups.flatMap(keyGroup => {
-      const keyGroupRegExpArray = keyGroup
-        .map(x => new RegExp(`^${x}(?! _)`))
-
-      return printerKeys
-        .filter(key => keyGroupRegExpArray.some(x => x.test(key)))
-        .sort((a, b) => a.localeCompare(b))
-    })
-
-    const heaters = [...state.printer.heaters.available_heaters as string[]]
-      .sort((a, b) => a.localeCompare(b))
-
-    return [
-      ...heaters,
-      ...sensors
-    ]
   },
 
   getBedScrews: (_, getters) => {

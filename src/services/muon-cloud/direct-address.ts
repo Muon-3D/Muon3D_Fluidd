@@ -8,75 +8,73 @@
  * for fetch and for the websocket. No DNS is involved, so the rebinding filter never sees it.
  *
  * What it may dial: only a private or link-local address (RFC1918, 169.254/16, fc00::/7, fe80::/10) that the Muon3D
- * service lists beside this browser, or that the printer itself reported. Never a host typed or sent by anything else.
+ * service lists beside this browser, that the printer itself reported or was saved at, or the printer's own `.local`
+ * name. Never a host typed or sent by anything else.
  * Before the printer is shown as connected, its own `/server/muon/identity` must name the printer expected (its
  * EndpointId, else its name). Nothing from the Muon3D account is sent: a plain GET with no credentials and no
  * redirects, then the printer is opened as any local printer is (with its own Moonraker login).
+ *
+ * KAN-12442: it is also the only way in to a printer that holds no certificate, so has no secure name. KAN-9478 left
+ * that printer with none: it moves a stale saved address to the nearby SECURE name, and turned this route off. All the
+ * printer's known ways are asked at once, and the saved entry moves to the one it answered at.
  */
 import type { InstanceConfig } from '@/store/config/types'
-import { activateLocalPrinter } from './activate'
+import { activateLocalPrinter, noteDifferentPrinter } from './activate'
+import { compareIdentity, wantedIds, whoIsAt } from './identity-check'
 import { directAddressState, rememberByAddress } from './direct-address-state'
-import { isOwnHotspot, lanFetch, localNetworkPermission } from './discovery'
+import { lanFetch, localNetworkPermission, mdnsHostFor } from './discovery'
+import { forgetAddress } from './known-addresses'
+import { isPrivateAddress } from './private-address'
+import { moveSavedTo } from './saved-address'
+import { directHttp, firstMatch, lnaSupported, mdnsHostFromName, waysIn } from './ways-in'
+
+export { directHttp, isPrivateAddress, lnaSupported }
 
 /** Said before Chrome asks its one-time local network question, so the question makes sense. */
 export const LNA_PREPROMPT = 'Chrome will ask to allow access to devices on your local network. Allow it to connect directly.'
 
-/** Whether the https page may fetch a printer's `http://` address at all. Off: see lnaSupported. */
-export const directHttp = { fromHttps: false }
-
-/** The first Chromium with Local Network Access's permission and `targetAddressSpace` (Chrome and Edge 142). */
-const LNA_MIN_MAJOR = 142
+/** The hosts worth dialling: the printer's own `.local` name, and private addresses that are not its hotspot. */
+export function directCandidates (addrs: ReadonlyArray<unknown>): string[] {
+  return waysIn({ hosts: addrs })
+}
 
 /**
- * Whether this browser can reach a private address from an https page at all: it has `targetAddressSpace` on a
- * request, or is Chrome/Edge new enough to have Local Network Access. Safari, older Firefox and iOS browsers have
- * neither, and are not tried (the printer's own page is the way there).
+ * What to tell the person when no way in on this network worked (KAN-12442): what stopped it, or where the printer was
+ * looked for, and what to do next. `page` is the printer's own page, when there is an address to give. Where another
+ * printer answered, noteDifferentPrinter's own words name it and stand in for the line. Null when a newer open took over.
  */
-export function lnaSupported (): boolean {
-  if (typeof location === 'undefined' || location.protocol !== 'https:') return false
-  // KAN-9478: the https page never fetches `http://<address>` (mixed content; Chrome drops the lock and logs a
-  // warning for every try). Where the secure name does not resolve, the page says so (cantFindLine) and the other
-  // routes are offered. Set true again only with a build that proves the fetch is allowed and silent.
-  if (!directHttp.fromHttps) return false
-  try {
-    if (typeof Request !== 'undefined' && 'targetAddressSpace' in Request.prototype) return true
-  } catch { /* fall through to the version check */ }
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : ''
-  if (/CriOS|EdgiOS|FxiOS|Firefox/.test(ua)) return false
-  const m = /\b(?:Chrome|Edg)\/(\d+)/.exec(ua)
-  return !!m && Number(m[1]) >= LNA_MIN_MAJOR
-}
-
-function privateV4 (a: string): boolean {
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a)
-  if (!m) return false
-  // No leading zeros ('010.0.0.1' is read as octal by some parsers) and no octet above 255.
-  if (m.slice(1).some(x => Number(x) > 255 || (x.length > 1 && x.startsWith('0')))) return false
-  const [o1, o2] = m.slice(1).map(Number)
-  return o1 === 10 || (o1 === 172 && o2 >= 16 && o2 <= 31) || (o1 === 192 && o2 === 168) || (o1 === 169 && o2 === 254)
-}
-
-function privateV6 (a: string): boolean {
-  if (!/^[0-9a-f:]+$/i.test(a) || !a.includes(':') || a.length > 39) return false
-  const first = a.split(':')[0].padStart(4, '0').toLowerCase()
-  if (!/^[0-9a-f]{4}$/.test(first)) return false
-  const n = parseInt(first, 16)
-  // fc00::/7 and fe80::/10
-  return (n & 0xfe00) === 0xfc00 || (n & 0xffc0) === 0xfe80
-}
-
-/** Whether `a` is a literal address in a private or link-local range. Names are never private addresses. */
-export function isPrivateAddress (a: unknown): a is string {
-  return typeof a === 'string' && (privateV4(a) || privateV6(a))
-}
-
-/** The addresses worth dialling, in order: private or link-local, not the printer's own hotspot, no repeats. */
-export function directCandidates (addrs: ReadonlyArray<unknown>): string[] {
-  const out: string[] = []
-  for (const a of addrs) {
-    if (isPrivateAddress(a) && !isOwnHotspot(a) && !out.includes(a.toLowerCase())) out.push(a.toLowerCase())
+export function directFailure (label: string, result: { why: string, tried?: string[] }, page: string | null): { line: string, detail?: string } | null {
+  const site = typeof location === 'undefined' ? 'this page' : location.host
+  const own = page ? `open its own page (${page})` : 'open its own page at the address its screen shows'
+  switch (result.why) {
+    case 'blocked':
+      return {
+        line: `Your browser is set to keep ${site} away from devices on your network, so it can't reach ${label}.`,
+        detail: `Allow "Local network access" for ${site} (the icon at the left of the address bar, then Site settings), and try again. Or ${own}.`
+      }
+    case 'asking':
+      return {
+        line: `Your browser needs your permission before ${site} can reach ${label} on your network.`,
+        detail: `Open ${label} again and choose Allow when the browser asks. Or ${own}.`
+      }
+    case 'unsupported':
+      return { line: `This browser can't reach ${label} from ${site}.`, detail: `Use Chrome or Edge on a computer, or ${own}.` }
+    case 'mismatch':
+      return { line: `Another printer has ${label}'s old address now.`, detail: `Check that ${label} is on and on the same network as this device, then try again. Or ${own}, or remove it here and add it again.` }
+    case 'unreachable':
+    case 'no-address': {
+      const tried = result.tried ?? []
+      const where = tried.length > 1 ? `${tried.slice(0, -1).join(', ')} and ${tried[tried.length - 1]}` : tried[0]
+      return {
+        line: `Couldn't find ${label} on this network.${where ? ` Tried ${where}.` : ''}`,
+        detail: `Check that it's on and on the same network as this device, then try again. Or ${own}, or remove it here and add it again.`
+      }
+    }
+    case 'failed':
+      return result.tried?.length ? { line: `${label} answered at ${result.tried[0]}, but didn't open.`, detail: `Try again, or ${own}.` } : null
+    default:
+      return null
   }
-  return out.slice(0, 3)
 }
 
 /** A host as it goes in a URL. */
@@ -92,60 +90,85 @@ export interface ExpectedPrinter {
 }
 
 /**
- * Whether what a printer says of itself at `/server/muon/identity` is the printer expected. An id it reports must be
- * one of ours; a printer that reports none is matched by name; nothing matching is a different printer.
+ * Whether what a printer says of itself at `/server/muon/identity` is the printer expected: by its id when we hold one.
+ * A printer saved before entries held an id is matched by its whole own name, serial suffix and all
+ * (`muon-ferret-80ed`), or by the name it gives when it reports no id either. Nothing matching is a different printer.
+ * This finds a printer whose address moved. It proves nothing: the id is public, and anything on the network can repeat
+ * it, which is why no secret is ever sent to a plain address (printer-credentials.ts).
  */
 export function identityMatches (identity: unknown, want: ExpectedPrinter): boolean {
   if (!identity || typeof identity !== 'object') return false
   const i = identity as Record<string, unknown>
   const same = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && a.trim() !== '' && a.trim().toLowerCase() === b.trim().toLowerCase()
   const id = typeof i.endpoint_id === 'string' && i.endpoint_id ? i.endpoint_id : null
-  if (id) return want.ids.some(w => same(id, w))
+  // A record that holds an id is matched by that id alone: an answer without one could be anybody's (KAN-12442).
+  if (wantedIds(want.ids).length) return !!id && want.ids.some(w => same(id, w))
+  if (id) {
+    const own = mdnsHostFor(identity)
+    return !!own && want.names.some(w => mdnsHostFromName(w) === own)
+  }
   return [i.name, i.display].some(n => want.names.some(w => same(n, w)))
 }
 
 export type DirectResult =
   | { ok: true, host: string }
-  | { ok: false, why: 'unsupported' | 'no-address' | 'blocked' | 'unreachable' | 'mismatch' | 'failed' }
+  /**
+   * `asking`: the browser asked the person about local network access and was not told yes. `tried`: the hosts asked,
+   * so the person can be told where the printer was looked for.
+   */
+  | { ok: false, why: 'unsupported' | 'no-address' | 'blocked' | 'asking' | 'unreachable' | 'mismatch' | 'failed' | 'stale', tried?: string[] }
 
 const PROBE_MS = 8000
 /** While the browser's own question is open the request waits for the person. */
 const ASKING_MS = 45000
 
-async function identityAt (addr: string, timeout: number): Promise<{ status: 'ok', identity: unknown } | { status: 'fail' }> {
+/** What the printer at `addr` says it is. Rejects when nothing there does. */
+async function identityAt (addr: string, timeout: number, stop: AbortSignal): Promise<unknown> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeout)
+  const abort = () => controller.abort()
+  const timer = setTimeout(abort, timeout)
+  stop.addEventListener('abort', abort, { once: true })
   try {
     const response = await lanFetch(`http://${urlHost(addr)}/server/muon/identity`, {
       mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal
     })
-    if (!response.ok) return { status: 'fail' }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
     const body = await response.json()
-    return { status: 'ok', identity: body?.result ?? body }
-  } catch {
-    return { status: 'fail' }
+    return body?.result ?? body
   } finally {
     clearTimeout(timer)
+    stop.removeEventListener('abort', abort)
   }
 }
 
-export function directInstance (addr: string, label: string, endpointId?: string | null): InstanceConfig {
+export function directInstance (addr: string, label: string, endpointId?: string | null, mdnsHost?: string | null): InstanceConfig {
   const host = urlHost(addr)
-  return { name: label, apiUrl: `http://${host}`, socketUrl: `ws://${host}/websocket`, active: true, ...(endpointId ? { endpointId } : {}) }
+  return {
+    name: label,
+    apiUrl: `http://${host}`,
+    socketUrl: `ws://${host}/websocket`,
+    active: true,
+    ...(endpointId ? { endpointId } : {}),
+    ...(mdnsHost ? { mdnsHost } : {})
+  }
 }
 
 /**
- * Connects Control to the printer at one of `addrs`, in place. Call it from the person's click: the browser's
- * local-network question belongs to that gesture. `onAsking` runs once, before the first request, when the browser
- * has yet to be asked (so the person is told what the question is for).
+ * Connects Control to the printer at whichever of `addrs` it answers at, in place. Call it from the person's click: the
+ * browser's local-network question belongs to that gesture. `onAsking` runs once, before the first request, when the
+ * browser has yet to be asked (so the person is told what the question is for). The saved entry for the printer moves to
+ * the address that answered (moveSavedTo), and only for a printer that said it is the one wanted.
  */
 export async function connectByAddress (o: {
   addrs: ReadonlyArray<unknown>;
   label: string;
+  temporary?: boolean;
   printerId?: string | null;
   endpointId?: string | null;
   names?: ReadonlyArray<string | null | undefined>;
   onAsking?: () => void;
+  /** Another open or a removal since makes this one stale: it then opens nothing. */
+  isCurrent?: () => boolean;
 }): Promise<DirectResult> {
   if (!lnaSupported()) return { ok: false, why: 'unsupported' }
   const candidates = directCandidates(o.addrs)
@@ -158,24 +181,45 @@ export async function connectByAddress (o: {
     await new Promise(resolve => setTimeout(resolve, 0))
   }
   const want: ExpectedPrinter = { ids: [o.printerId, o.endpointId], names: [o.label, ...(o.names ?? [])] }
-  let why: 'unreachable' | 'mismatch' = 'unreachable'
-  for (const addr of candidates) {
-    const read = await identityAt(addr, asking ? ASKING_MS : PROBE_MS)
-    if (read.status === 'fail') {
-      if (await localNetworkPermission() === 'denied') return { ok: false, why: 'blocked' }
-      continue
+  const { found, others } = await firstMatch(candidates, (host, stop) => identityAt(host, asking ? ASKING_MS : PROBE_MS, stop), identity => identityMatches(identity, want))
+  if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
+  if (!found) {
+    // KAN-9809: a printer that names itself as another one at this address is said so, and the address is let go.
+    for (const other of others) {
+      const who = compareIdentity(other.identity, want.ids)
+      if (who.verdict === 'mismatch') noteDifferentPrinter(o.label, wantedIds(want.ids)[0], other.host, who.foundId, who.foundName)
     }
-    if (!identityMatches(read.identity, want)) {
-      why = 'mismatch'
-      continue
-    }
-    const instance = directInstance(addr, o.label, o.endpointId ?? o.printerId)
-    if (await activateLocalPrinter(instance, o.printerId ?? o.endpointId ?? null)) {
-      directAddressState.host = addr
-      rememberByAddress(o.printerId ?? o.endpointId, addr)
-      return { ok: true, host: addr }
-    }
-    return { ok: false, why: 'failed' }
+    if (others.length) return { ok: false, why: 'mismatch', tried: candidates }
+    const now = await localNetworkPermission()
+    if (now === 'denied') return { ok: false, why: 'blocked' }
+    return { ok: false, why: now === 'prompt' ? 'asking' : 'unreachable', tried: candidates }
   }
-  return { ok: false, why }
+  const says = found.identity as { endpoint_id?: unknown }
+  const id = o.printerId ?? o.endpointId ?? (typeof says.endpoint_id === 'string' && says.endpoint_id ? says.endpoint_id : null)
+  // Another printer holds an address this one was known by.
+  for (const other of others) forgetAddress(id, other.host)
+  const instance = directInstance(found.host, o.label, o.endpointId ?? id, mdnsHostFor(found.identity))
+  if (o.temporary) instance.temporary = true
+  // Before it opens: opening marks the saved entry at this address as the open one, and would add a second beside a stale one.
+  else moveSavedTo(instance, id)
+  if (!(await activateLocalPrinter(instance, id))) {
+    return o.isCurrent && !o.isCurrent() ? { ok: false, why: 'stale' } : { ok: false, why: 'failed', tried: [found.host] }
+  }
+  directAddressState.host = found.host
+  rememberByAddress(id, found.host)
+  return { ok: true, host: found.host }
+}
+
+/**
+ * Before the open socket goes back to a plain address by itself (KAN-12442): is it still the printer with id `id`? Another
+ * one there is said so (noteDifferentPrinter, which lets the address go), and the socket stays closed.
+ */
+export async function stillTheSamePrinter (socketUrl: string, id: string | null | undefined, label: string): Promise<'same' | 'different' | 'silent'> {
+  const at = await whoIsAt(socketUrl, id)
+  if (at.who === 'different') {
+    const found = compareIdentity(at.identity, [id])
+    const other = found.verdict === 'mismatch' ? found : { foundId: '', foundName: null }
+    noteDifferentPrinter(label, wantedIds([id])[0], new URL(socketUrl).hostname, other.foundId, other.foundName)
+  }
+  return at.who
 }

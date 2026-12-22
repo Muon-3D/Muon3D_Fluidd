@@ -158,13 +158,13 @@
       />
     </div>
     <m1-screen
-      v-if="screenOpen && interactive"
+      v-if="screenVisible"
       ref="screen"
       :from="screenFrom"
       :reduced-motion="reducedMotion"
       :viewer="zoomedIn ? viewer : null"
       @turn="viewer && viewer.turnKnob($event)"
-      @close="screenOpen = false"
+      @close="leaveScreen"
     />
   </div>
 </template>
@@ -558,14 +558,14 @@ export default class M1Parts extends Mixins(ControlMixin) {
     this.hoverPicked = false
   }
 
-  /** With the printer's screen open, a scroll over the model turns its knob, as the knob on the printer would turn. Only the picture: nothing is sent. */
+  /** With the printer's screen open, a scroll over the model turns its knob, as the knob on the printer would turn. The embed receives the same detents. */
   readonly knobWheel = new KnobWheel()
 
   onWheel (e: WheelEvent) {
     if (!this.screenOpen || !this.viewer) return
     e.preventDefault()
     const detents = this.knobWheel.turn(e.deltaY, e.deltaMode)
-    if (detents) this.viewer.turnKnob(detents)
+    if (detents) (this.$refs.screen as M1Screen | undefined)?.turn(detents)
   }
 
   onUp (e: PointerEvent) {
@@ -703,8 +703,24 @@ export default class M1Parts extends Mixins(ControlMixin) {
   }
 
   /** The screen open: the camera flies in to it (not with reduced motion: then the screen just opens). */
+  get screenVisible (): boolean {
+    return this.screenOpen && this.holdsPart
+  }
+
+  @Watch('screenVisible')
+  onScreenVisible (visible: boolean) {
+    if (!visible) this.leaveScreen()
+  }
+
+  leaveScreen () {
+    this.screenOpen = false
+    this.deselect()
+    this.hovered = null
+    this.screenFrom = null
+  }
+
   get zoomedIn (): boolean {
-    return this.screenOpen && this.interactive && !this.reducedMotion
+    return this.screenVisible && !this.reducedMotion
   }
 
   @Watch('zoomedIn')

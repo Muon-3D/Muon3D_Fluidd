@@ -50,6 +50,7 @@
           data-tid="setting-model"
         >{{ model }}</span>
       </div>
+      <panel-brightness v-if="$store.getters['server/isMuonPrinter'] === true" />
     </div>
 
     <h2 class="gs__gt">
@@ -539,6 +540,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Mixins, Ref } from 'vue-property-decorator'
 import StateMixin from '@/mixins/state'
 import type { VInput } from '@/types'
@@ -554,6 +556,7 @@ import { cloneDeep, merge } from 'lodash-es'
 import { readFileAsTextAsync } from '@/util/file-system-entry'
 import { EventBus } from '@/eventBus'
 import { isFluiddContent, toFluiddContent } from '@/util/fluidd-content'
+import PanelBrightness from './PanelBrightness.vue'
 import ToggleSwitch from '@/components/control/ToggleSwitch.vue'
 import SegPicker, { type SegOption } from '@/components/control/SegPicker.vue'
 import M3Dialog from '@/components/ui/M3Dialog.vue'
@@ -575,7 +578,7 @@ interface PendingRestore {
 }
 
 @Component({
-  components: { ToggleSwitch, SegPicker, M3Dialog }
+  components: { PanelBrightness, ToggleSwitch, SegPicker, M3Dialog }
 })
 export default class GeneralSettings extends Mixins(StateMixin) {
   serial: string | null = null
@@ -627,25 +630,31 @@ export default class GeneralSettings extends Mixins(StateMixin) {
 
   /** A printer without the route (404) shows no row at all, not a broken one. */
   async loadZone () {
+    const { current } = settingsPrinter(this.$store)
     if (this.$store.getters['server/isMuonPrinter'] !== true) return
     try {
       const response = await httpClientActions.serverMuonTimezoneGet()
+      if (!current()) return
       const data = response.data as { zone?: unknown, result?: { zone?: unknown } }
       const zone = data?.result?.zone ?? data?.zone
       this.zone = typeof zone === 'string' ? zone : null
       this.zoneShown = true
     } catch {
+      if (!current()) return
       this.zoneShown = false
     }
   }
 
   async setZone (value: string) {
+    const { current } = settingsPrinter(this.$store)
     this.zoneError = ''
     this.zoneSaving = true
     try {
       await httpClientActions.serverMuonTimezonePost(value)
+      if (!current()) return
       this.zone = value
     } catch (e) {
+      if (!current()) return
       const res = (e as { response?: { status?: number, data?: unknown } }).response
       if (res?.status === 404) {
         this.zoneShown = false
@@ -661,11 +670,14 @@ export default class GeneralSettings extends Mixins(StateMixin) {
   }
 
   async loadSerial () {
+    const { current } = settingsPrinter(this.$store)
     if (!this.$store.getters['server/isMuonPrinter']) return
     try {
       const response = await httpClientActions.serverMuonIdentityGet()
+      if (!current()) return
       this.serial = serialFromIdentity(response.data)
     } catch {
+      if (!current()) return
       this.serial = null
     }
   }
@@ -702,6 +714,7 @@ export default class GeneralSettings extends Mixins(StateMixin) {
    * printer refuses, nothing changes and the refusal is shown here.
    */
   async setInstanceName (value: string) {
+    const { current } = settingsPrinter(this.$store)
     if (!this.instanceNameElement.valid) return
     const name = value.trim()
     this.nameError = ''
@@ -709,7 +722,9 @@ export default class GeneralSettings extends Mixins(StateMixin) {
       this.renaming = true
       try {
         await httpClientActions.serverMuonIdentityNamePost(name)
+        if (!current()) return
       } catch (e) {
+        if (!current()) return
         const data = (e as { response?: { status?: number, data?: unknown } }).response?.data as { error?: string | { message?: string } } | string | undefined
         const why = typeof data === 'string' ? data : typeof data?.error === 'string' ? data.error : data?.error?.message
         this.nameError = `${this.printerName} did not accept the new name${why ? `: ${why.replace(/\.$/, '')}.` : '.'} Nothing changed.`
@@ -767,17 +782,21 @@ export default class GeneralSettings extends Mixins(StateMixin) {
   resetFailed = false
 
   async resetPage (page: LayoutPage) {
+    const { current } = settingsPrinter(this.$store)
     const label = LAYOUT_PAGES.find(p => p.page === page)?.label ?? page
     const sure = await this.$confirm(
       `Reset the ${label} layout on ${this.printerName}? Your widgets go back to where they started.`,
       { title: `Reset the ${label} layout`, buttonTrueText: 'Reset', buttonFalseText: 'Cancel' }
     )
-    if (!sure) return
+    if (!sure || !current()) return
     try {
       const defs = this.layoutDefsByPage[page] ?? await layoutDefs(page)
+      if (!current()) return
       await resetLayout(this.$store, page, this.layoutContextFor(page), defs)
+      if (!current()) return
       this.resetFailed = false
     } catch {
+      if (!current()) return
       this.resetFailed = true
     }
   }
@@ -841,12 +860,13 @@ export default class GeneralSettings extends Mixins(StateMixin) {
   }
 
   async setConfirmOnEstop (value: boolean) {
+    const { current } = settingsPrinter(this.$store)
     if (value) {
       const sure = await this.$confirm(
         `Every emergency stop you start on ${this.printerName} will ask first, so it takes a second press. Anyone else here keeps their own setting.`,
         { title: 'E-STOP will need two presses', buttonTrueText: 'Ask first', buttonFalseText: 'Keep one press' }
       )
-      if (!sure) return
+      if (!sure || !current()) return
     }
     this.savePersonal('general.confirmOnEstop', value)
   }
@@ -951,8 +971,10 @@ export default class GeneralSettings extends Mixins(StateMixin) {
   }
 
   async handleBackupSettings () {
+    const { current } = settingsPrinter(this.$store)
     try {
       const data = await this.currentSettings()
+      if (!current()) return
 
       if (data) {
         const backupDataAsString = JSON.stringify(toFluiddContent('settings-backup', data))
@@ -967,6 +989,7 @@ export default class GeneralSettings extends Mixins(StateMixin) {
         document.body.removeChild(link)
       }
     } catch (e) {
+      if (!current()) return
       consola.error('[Settings] backup failed', e)
 
       EventBus.$emit(this.$t('app.general.msg.fluidd_settings_backup_failed').toString(), { type: 'error' })
@@ -974,11 +997,13 @@ export default class GeneralSettings extends Mixins(StateMixin) {
   }
 
   async handleRestoreSettings () {
+    const { current } = settingsPrinter(this.$store)
     try {
       const file = this.uploadSettingsFile?.files?.length === 1 ? this.uploadSettingsFile.files[0] : null
       if (!file) return
 
       const backupDataAsString = await readFileAsTextAsync(file)
+      if (!current()) return
       if (!backupDataAsString) return
 
       const backupData = JSON.parse(backupDataAsString)
@@ -992,18 +1017,21 @@ export default class GeneralSettings extends Mixins(StateMixin) {
       const ui = data.uiSettings as { general?: { instanceName?: unknown } } | undefined
       const from = typeof ui?.general?.instanceName === 'string' ? ui.general.instanceName : null
 
+      const base = await this.diffBase()
+      if (!current()) return
       this.restore = {
         fileName: file.name,
         from,
         data,
-        changes: restoreChanges(await this.diffBase(), data)
+        changes: restoreChanges(base, data)
       }
     } catch (e) {
+      if (!current()) return
       consola.error('[Settings] restore failed', e)
 
       EventBus.$emit(this.$t('app.general.msg.fluidd_settings_restore_failed').toString(), { type: 'error' })
     } finally {
-      this.uploadSettingsFile.value = ''
+      if (current()) this.uploadSettingsFile.value = ''
     }
   }
 
@@ -1012,15 +1040,18 @@ export default class GeneralSettings extends Mixins(StateMixin) {
   }
 
   async applyRestore () {
+    const { current } = settingsPrinter(this.$store)
     if (!this.restore) return
     this.restoring = true
     try {
       for (const key in this.restore.data) {
         await httpClientActions.serverDatabaseItemPost('fluidd', key, this.restore.data[key])
+        if (!current()) return
       }
 
       window.location.reload()
     } catch (e) {
+      if (!current()) return
       consola.error('[Settings] restore failed', e)
       this.restoring = false
 

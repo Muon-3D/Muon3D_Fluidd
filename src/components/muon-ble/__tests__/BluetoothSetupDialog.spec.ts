@@ -45,9 +45,9 @@ const flush = async (wrapper: { vm: { $nextTick: () => Promise<void> } }) => {
   await wrapper.vm.$nextTick()
 }
 
-function mount (connector: () => Promise<BleSetupResult>, printer: NearbyPrinter = WALNUT) {
+function mount (connector: () => Promise<BleSetupResult>, printer: NearbyPrinter = WALNUT, connectRequested = false) {
   return shallowMount(BluetoothSetupDialog, {
-    propsData: { value: true, printer, connector },
+    propsData: { value: true, printer, connector, connectRequested },
     stubs: { SetupStepCard, BluetoothCodeBoxes, BluetoothSheet: { template: '<div><slot /></div>' } },
     mocks: { $t: (k: string) => k }
   })
@@ -153,6 +153,18 @@ describe('setup over Bluetooth from the hosted page', () => {
     expect(tid(wrapper, 'setup-ble-failed').exists()).toBe(false)
     expect(wrapper.emitted('pair')?.[0]).toEqual([WALNUT])
     expect(wrapper.emitted('input')?.[0]).toEqual([false])
+  })
+
+  it.each([true, false])('keeps Connect across a late advertisement only for the same identity (%s)', async same => {
+    const printer = { ...WALNUT }
+    const wrapper = mount(async () => {
+      printer.advert = ADVERTISED.advert
+      if (!same) printer.endpointId = 'abcd'.repeat(16)
+      return { ok: false, reason: 'set-up', message: '' }
+    }, printer, true)
+    await flush(wrapper)
+    expect(!!wrapper.emitted('pair')).toBe(same)
+    wrapper.destroy()
   })
 
   it('offers no pairing when the printer is not set up, or its id is unknown', async () => {

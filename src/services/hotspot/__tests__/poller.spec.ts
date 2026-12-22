@@ -1,3 +1,4 @@
+import Vue from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { hotspotState } from '../model'
 import { MAX_FAILURES, MISSING_POLL_MS, POLL_MS, pollHotspotOnce, startHotspotPoll } from '../poller'
@@ -20,6 +21,7 @@ vi.mock('@/store', () => ({
     }
   }
 }))
+Vue.observable(line)
 const lineChanged = () => line.listeners.slice().forEach(l => l())
 vi.mock('@/services/muon-cloud/state', () => ({ cloudState: { activePrinterId: null } }))
 

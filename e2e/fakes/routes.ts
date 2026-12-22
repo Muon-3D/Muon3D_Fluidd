@@ -125,7 +125,7 @@ function networkAnswer (method, bare, path, body) {
     return json(403, { error: 'path_disabled', detail: { code: 'path_disabled', setting: 'network_from_relay', message: 'turned off' } })
   }
   if (method === 'GET' && tail === '/wifi/scan') {
-    if (query) return json(400, { error: 'bad_request', detail: 'this route takes no query' })
+    if (query && query !== '?force=true') return json(400, { error: 'bad_request', detail: 'unexpected scan query' })
     return json(200, net.scan)
   }
   if (method === 'GET' && tail === '/wifi/ap/stations') {
@@ -240,7 +240,10 @@ class Link {
     await new Promise(resolve => this.waiters.push(resolve))
     return this.closed ? undefined : new Uint8Array([0x4b])
   }
-  onSegment () { S().heard++ }
+  onSegment (bytes) {
+    S().heard++
+    if (bytes[0] === 0x70 && bytes[4] === 3) S().pongs++
+  }
   retryHandshake () { return true }
   isClosed () { return this.closed }
   onDisconnected () { this.close() }
@@ -282,10 +285,10 @@ export const MuonEndpoint = { async create () { return new Endpoint() } }
 
 /**
  * The printer is on the account, online through Muon3D, and this browser can
- * pick it over Bluetooth. It is not on this page's network until
- * `reachOnLan` says so.
+ * pick it over Bluetooth. Set `lan` to start with a configured address, or
+ * use `reachOnLan` to discover it later.
  */
-export async function useAllRoutes (page: Page, account: ConsoleState) {
+export async function useAllRoutes (page: Page, account: ConsoleState, { lan = false } = {}) {
   // Nothing here is about the 3D model, and the overview behind a sheet or a menu draws it all the time: on software
   // GL (a CI runner, headless Chromium) that keeps the page's main thread busy for seconds at a time, so a sliding
   // sheet is never still, a click is never "stable", and the page answers a request seconds late (measured 14 Nov,
@@ -305,6 +308,12 @@ export async function useAllRoutes (page: Page, account: ConsoleState) {
   await page.route(`${CONSOLE}/v1/printers/*/access`, route => route.request().method() === 'OPTIONS'
     ? route.fulfill({ status: 204, headers })
     : route.fulfill(json({ printer_id: ROUTE_PRINTER.id, relay_url: RELAY, role: 'operator', grant_id: 'e2e-grant', expires_at: Math.floor(Date.now() / 1000) + 3600 })))
+  // KAN-9809: Control now asks the printer who it is before it opens it at an address. This mock printer IS the account's
+  // Boxwood, so it says so (the bare mock reports its own id, which is not this printer's). A spec that wants another
+  // answer routes the same URL after this, and wins.
+  await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.request().method() === 'OPTIONS'
+    ? route.fulfill({ status: 204, headers })
+    : route.fulfill(json({ result: { name: 'Boxwood', display: 'Boxwood', derived_name: 'boxwood', suffix: '367a', endpoint_id: ROUTE_PRINTER.id } })))
   await page.route(/muon_link_web\.js(\?.*)?$/, route => route.fulfill({
     status: 200,
     contentType: 'text/javascript',
@@ -317,12 +326,12 @@ export async function useAllRoutes (page: Page, account: ConsoleState) {
   await page.route(/^http:\/\/(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/, route => {
     setTimeout(() => { route.abort('timedout').catch(() => {}) }, 3_500)
   })
-  // No address for the printer: it is found on this network only when a test says so.
+  // By default the printer is found only when a test calls reachOnLan.
   await page.route('**/config.json', async route => {
     const response = await route.fetch()
     const config = await response.json()
     config.blacklist = [...(config.blacklist ?? []), 'localhost', '127.0.0.1']
-    config.endpoints = []
+    config.endpoints = lan ? [`http://localhost:${MOCK_PORT}`] : []
     await route.fulfill({ response, json: config })
   })
   await page.addInitScript(([id]) => {
@@ -333,6 +342,7 @@ export async function useAllRoutes (page: Page, account: ConsoleState) {
       dials: 0,
       closes: 0,
       heard: 0,
+      pongs: 0,
       routes: [] as string[],
       sessionEvents: [],
       linkEvents: [],
@@ -385,6 +395,8 @@ export async function useAllRoutes (page: Page, account: ConsoleState) {
         setTimeout(() => {
           if (!connected || state.silent) return
           const bytes = new Uint8Array(segment as ArrayBuffer)
+          // blelink control PING carries a four-byte nonce, echoed by PONG.
+          if (bytes.length === 9 && bytes[0] === 0x70 && bytes[2] === 5 && bytes[3] === 0 && bytes[4] === 2) bytes[4] = 3
           tx.value = new DataView(bytes.slice().buffer)
           tx.dispatchEvent(new Event('characteristicvaluechanged'))
         }, 5)

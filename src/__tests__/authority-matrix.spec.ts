@@ -1,3 +1,5 @@
+import StateMixin from '@/mixins/state'
+import { useStopRoutes } from '@/services/control/emergency-stop'
 import Vue from 'vue'
 import { mount, shallowMount, type Wrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -8,12 +10,16 @@ import Camera from '@/views/Camera.vue'
 import MaintenanceChecks from '@/components/maintenance/MaintenanceCalibration.vue'
 import SoftwareSettings from '@/components/settings/SoftwareSettings.vue'
 import CommandBar from '@/components/layout/CommandBar.vue'
+import PrinterTileCard from '@/components/printers/PrinterTileCard.vue'
+import { cloudControlBlocked, homeCardMenuRows, type HomeCardMenuContext } from '@/components/printers/home-card-menu'
 import { panelStore, panelStubs, waits } from '@/components/control/__tests__/panel-fixture'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
+import { activePrintTile, mountPrintingNow, pressShiftP } from './printers-authority-fixture'
 
 const socket = vi.hoisted(() => ({
   printerGcodeScript: vi.fn(),
+  printerEmergencyStop: vi.fn().mockResolvedValue({ result: 'ok' }),
   printerPrintPause: vi.fn(),
   printerPrintCancel: vi.fn(),
   serverJobQueueStart: vi.fn(),
@@ -34,7 +40,7 @@ vi.mock('@/services/updates/watch', () => ({
   poll: vi.fn()
 }))
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel', isForeignSlug: () => false, knownPrinters: () => [] }))
-vi.mock('@/services/muon-cloud/directory', () => ({ savedName: () => 'Hazel' }))
+vi.mock('@/services/muon-cloud/directory', () => ({ savedName: () => 'Hazel', savedUpdates: () => [] }))
 // The dev-mode gates ask the printer over the network and import the router, which would stop this file's $route mocks.
 vi.mock('@/services/gates', () => ({ gateState: { epoch: 0 }, valueFor: () => null, refreshCanManageAccess: vi.fn(), refreshGateDevMode: vi.fn() }))
 vi.mock('@/services/slicer-bridge/slicerUrl', () => ({ slicerPresence: { state: 'absent' } }))
@@ -218,5 +224,106 @@ describe('Control authority matrix', () => {
         })
       }
     }
+  }
+})
+
+// The printers page's card menu offers the same commands the dashboard allows (an allow-list: only operator or owner): a viewer, a member, a missing role or an unknown role watches, it does not pause or resume.
+interface CardMenuRow { name: string; state: HomeCardMenuContext['state']; id: 'pause' | 'resume' }
+const cardMenuRows: CardMenuRow[] = [
+  { name: 'Printers card menu / pause', state: 'printing', id: 'pause' },
+  { name: 'Printers card menu / resume', state: 'paused', id: 'resume' }
+]
+
+describe('Control authority matrix: printers card menu', () => {
+  for (const row of cardMenuRows) {
+    for (const scenario of ['viewer', 'member', 'operator', 'owner', 'undefined', 'unknown'] as const) {
+      it(`${row.name} — ${scenario}`, () => {
+        const role = scenario === 'undefined' ? undefined : scenario === 'unknown' ? 'random' : scenario
+        cloudState.printers = [{ id: 'hazel', name: 'Hazel', model: 'M1', version: 'test', linked_at: 0, last_seen: 0, online_since: null, online: true, role, shared: true } as any]
+        const ids = homeCardMenuRows({ kind: 'shared', state: row.state, signedIn: true, controlBlocked: cloudControlBlocked(cloudState.printers[0]) }).map(r => r.id)
+        const allowed = scenario === 'operator' || scenario === 'owner'
+        expect(ids.includes(row.id), `${row.name} [${scenario}]: ${row.id} ${allowed ? 'must be offered' : 'must be hidden'}`).toBe(allowed)
+      })
+    }
+  }
+})
+
+describe('Control authority matrix: remaining print pause and resume paths (KAN-10026)', () => {
+  for (const role of ['viewer', undefined]) {
+    for (const [state, action, method] of [['printing', 'pause', 'pausePrint'], ['paused', 'resume', 'resumePrint']] as const) {
+      const scenario = role ?? 'missing role'
+      it(`Shift+P / ${action} — ${scenario}`, async () => {
+        const result = await pressShiftP(activePrintTile(state, role))
+        expect(result[action]).not.toHaveBeenCalled()
+      })
+
+      it(`Printing now / ${action} — ${scenario}`, async () => {
+        const wrapper = await mountPrintingNow(activePrintTile(state, role), false)
+        try {
+          const command = vi.spyOn(wrapper.vm, method).mockImplementation(() => {})
+          wrapper.findComponent({ name: 'PrintingNowCard' }).vm.$emit(action)
+          expect(command).not.toHaveBeenCalled()
+        } finally {
+          wrapper.destroy()
+        }
+      })
+
+      it(`HomeCard activate / ${action} — ${scenario}`, async () => {
+        const { homeCardActions } = await import('@/components/printers/HomeCard.vue')
+        const control = vi.fn()
+        const tile = activePrintTile(state, role)
+        await homeCardActions.activate({ control } as unknown as Parameters<typeof homeCardActions.activate>[0], tile, { id: action })
+        expect(control).not.toHaveBeenCalled()
+      })
+    }
+  }
+})
+
+// The flag-off tile card's own Pause/Resume button follows the same allow-list as the menu (KAN-10019): hidden for a viewer, a missing role or an unknown role.
+describe('Control authority matrix: printers tile card Pause/Resume (flag off)', () => {
+  for (const state of ['printing', 'paused'] as const) {
+    for (const scenario of ['viewer', 'operator', 'owner', 'undefined', 'unknown'] as const) {
+      it(`Printers tile card / ${state === 'printing' ? 'pause' : 'resume'} — ${scenario}`, () => {
+        const role = scenario === 'undefined' ? undefined : scenario === 'unknown' ? 'random' : scenario
+        const cloud = { id: 'hazel', name: 'Hazel', role } as any
+        const w = shallowMount(PrinterTileCard, {
+          propsData: { tile: { key: 'cloud:hazel', name: 'Hazel', state, label: state, detail: '', entry: { cloud } } as never },
+          stubs: { 'v-menu': true, 'v-list': true, 'v-list-item': true, 'v-list-item-title': true }
+        })
+        expect(w.find('[data-tid="card-action-primary"]').exists(), `${state} [${scenario}]`).toBe(scenario === 'operator' || scenario === 'owner')
+      })
+    }
+  }
+})
+
+describe('Emergency stop for anyone with access, on every route (KAN-12440)', () => {
+  const store = (connected: boolean) => ({
+    state: { config: { apiUrl: 'https://muon-cloud.invalid' } },
+    getters: { 'socket/getConnectionState': connected, 'socket/getApiConnected': connected, 'auth/getAuthenticated': connected, 'printer/getKlippyReady': connected }
+  })
+
+  afterEach(() => {
+    printerTransportBinding.remote = false
+    cloudState.printers = []
+    cloudState.activePrinterId = null
+  })
+
+  for (const role of ['viewer', 'operator', 'owner', 'support']) {
+    it(`${role} may stop a printer whatever the route, connected or not`, () => {
+      printerTransportBinding.remote = true
+      cloudState.activePrinterId = 'oak'
+      cloudState.printers = [{ id: 'oak', name: 'Oak', role }] as never
+      // The route (relay, direct WAN, Bluetooth, hotspot, .local, LAN) and nearby_estop are not inputs.
+      // Nor is a lost connection: the stop then goes every other way there is (KAN-12607).
+      for (const connected of [true, false]) {
+        socket.printerEmergencyStop.mockClear()
+        useStopRoutes({ connected: () => ({ id: 'oak' }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways: () => [] })
+        const w = shallowMount({ extends: StateMixin, render: (h: any) => h('div') } as never, { mocks: { $store: store(connected) } })
+        ;(w.vm as unknown as StateMixin).emergencyStop()
+        expect(socket.printerEmergencyStop, `connected ${connected}`).toHaveBeenCalledOnce()
+        useStopRoutes(null)
+        w.destroy()
+      }
+    })
   }
 })

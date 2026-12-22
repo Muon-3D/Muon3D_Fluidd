@@ -1,7 +1,7 @@
 // Fluidd's front-channel logout (WEB-12); see logout.html.
 //
 // Forgets this browser's Muon3D session for the Fluidd the console serves:
-// the access and refresh tokens, the printer it was showing, and the
+// the access and refresh tokens (a build before the cookie session, KAN-9666, still keeps them), the printer it was showing, and the
 // browser's Iroh key, as Fluidd's own sign-out does. Every open Fluidd tab
 // hears the token go (the `storage` event) and signs out too.
 //
@@ -23,6 +23,15 @@
     ;['muon.cloud.token', 'muon.cloud.refresh', 'muon.cloud.active', 'muon.cloud.key'].forEach(function (key) {
       window.localStorage.removeItem(key)
     })
+    // The cookie session (KAN-9666) keeps nothing in storage: the open tabs hear of the sign-out on this channel.
+    // The message names a kind of change and carries no credential, account or id (session.ts).
+    try {
+      var channel = new BroadcastChannel('muon.cloud.session')
+      channel.postMessage({ type: 'signed-out' })
+      channel.close()
+    } catch (e) {
+      // No BroadcastChannel: the tabs find out on their next call.
+    }
   } catch (e) {
     // No storage, or an unreadable address: nothing to forget.
   }

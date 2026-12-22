@@ -36,6 +36,10 @@
         @prefer="$emit('prefer', $event)"
       />
     </div>
+    <p class="connection-submenu__radio">
+      To turn off Bluetooth after setup, open System › Bluetooth on the printer and switch it off.
+      Phones will no longer find it over Bluetooth.
+    </p>
   </div>
 </template>
 
@@ -75,7 +79,7 @@ export default class ConnectionSubmenu extends Vue {
 
   &--menu {
     position: static;
-    width: 420px;
+    width: 424px;
     max-width: 100%;
     overflow: visible;
   }
@@ -85,6 +89,12 @@ export default class ConnectionSubmenu extends Vue {
     color: var(--m3d-text-muted);
     font-size: 12.5px;
     font-weight: 600;
+  }
+
+  &__radio {
+    margin: 4px 10px 6px;
+    color: var(--m3d-text-muted);
+    font-size: 12.5px;
   }
 
   &__lost {

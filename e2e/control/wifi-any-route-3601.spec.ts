@@ -14,7 +14,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { MOCK_PORT } from '../ports'
-import { networkCalls, routeCounts, ROUTE_PRINTER, setNetworkMode, useAllRoutes } from '../fakes/routes'
+import { networkCalls, reachOnLan, routeCounts, ROUTE_PRINTER, setNetworkMode, useAllRoutes } from '../fakes/routes'
 
 test.use({ signedIn: true, serviceWorkers: 'block' })
 
@@ -96,14 +96,17 @@ test('an older muon-link says it cannot change Wi-Fi over this connection', asyn
   await setNetworkMode(page, 'older')
   await page.getByTestId('wifi-refresh').click()
   await expect(page.getByTestId('wifi-route-problem')).toContainText("can't change Wi-Fi over this connection yet")
+  await expect(page.getByTestId('wifi-route-problem')).toContainText("open Control at the printer's own address")
 })
 
 test("an owner's turned-off route says so", async ({ page }) => {
   test.setTimeout(180_000)
   await wifiOver(page, 'ble')
+  await reachOnLan(page)
   await setNetworkMode(page, 'path_disabled')
   await page.getByTestId('wifi-refresh').click()
   await expect(page.getByTestId('wifi-route-problem')).toContainText('turned off Wi-Fi changes over this connection')
+  await expect(page.getByTestId('wifi-route-problem').getByRole('button')).toHaveCount(0)
 })
 
 // The panel never takes printer compute: every scan costs the printer an nmcli run.
@@ -118,9 +121,10 @@ for (const route of ['ble', 'cloud'] as const) {
     expect(before).toBeGreaterThanOrEqual(1)
     await page.waitForTimeout(12_000)
     expect(await scans(page)).toBe(before)
-    // The Scan button still scans.
+    // Search again bypasses the printer cache.
     await page.getByTestId('wifi-refresh').click()
     await expect.poll(() => scans(page)).toBe(before + 1)
+    expect((await networkCalls(page)).calls).toContain('GET /wifi/scan?force=true')
   })
 }
 
@@ -133,4 +137,29 @@ test('after the owner has turned the route off, the card stops asking', async ({
   const after = (await networkCalls(page)).calls.length
   await page.waitForTimeout(12_000)
   expect((await networkCalls(page)).calls.length).toBe(after)
+})
+
+test('an Operator on an older link switches to LAN and joins Wi-Fi locally', async ({ page }) => {
+  await wifiOver(page, 'cloud')
+  await reachOnLan(page)
+  await setNetworkMode(page, 'older')
+  await page.getByTestId('wifi-refresh').click()
+  const aux = `http://localhost:${MOCK_PORT}/server/aux/wifi`
+  const posts: unknown[] = []
+  await page.route(`${aux}/scan**`, route => route.fulfill({ json: ['Workshop', 'Cafe'].map((ssid, i) => ({
+    ssid, in_use: i === posts.length, security: 'Open', signal: 70, freq: 2412, chan: 1
+  })) }))
+  await page.route(`${aux}/saved**`, route => route.fulfill({ json: [] }))
+  await page.route(`${aux}/connect`, route => {
+    posts.push(route.request().postDataJSON())
+    return route.fulfill({ json: { status: 'connected', ssid: 'Cafe' } })
+  })
+  await page.getByTestId('wifi-route-problem').getByRole('button', { name: 'Connect locally' }).click()
+  await expect.poll(() => where(page)).toMatchObject({ mode: 'lan', socketOpen: true, activeCloud: null })
+  await expect(page.getByTestId('wifi-route-problem')).toHaveCount(0)
+  await page.getByTestId('wifi-networks').locator('[data-ssid="Cafe"]').getByRole('button', { name: 'Connect' }).click()
+  await page.getByTestId('wifi-proceed').click()
+  await expect(page.getByTestId('wifi-connected-name')).toHaveText('Cafe')
+  expect(posts).toEqual([{ ssid: 'Cafe' }])
+  expect((await networkCalls(page)).bodies).toEqual([])
 })

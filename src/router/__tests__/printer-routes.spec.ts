@@ -35,23 +35,23 @@ describe("a printer's pages", () => {
     ['/boxwood-367a/camera/front', 'Camera'],
     ['/boxwood-367a/camera', 'Camera'],
     ['/workshop-one-367a/history', 'History'],
-    ['/p-printer-a1b2/system', 'System']
+    ['/p-printer-a1b2/system', 'System'],
+    ['/boxwood-367a/connection', 'Connection']
   ])('%s is %s, for that printer', (path, name) => {
     const route = router.resolve(path).route
     expect(route.name).toBe(name)
     expect(route.params.printer).toBe(path.split('/')[1])
   })
 
-  it('opens a macro category inside Settings, which lists its own sections', () => {
-    const route = router.resolve('/boxwood-367a/settings/macros/abc').route
-    expect(route.name).toBe('Macros')
-    expect(route.params).toMatchObject({ printer: 'boxwood-367a', categoryId: 'abc' })
-    expect(route.matched.map(r => r.name)).toEqual(['Settings', 'Macros'])
-    expect(route.matched.map(r => Object.keys(r.components))).toEqual([['default'], ['default']])
+  test.each(['/link', '/join', '/sign-in', '/setup', '/fleet', '/login'])('%s is not a printer', (path) => {
+    expect(router.resolve(path).route.params.printer).toBeUndefined()
   })
 
-  test.each(['/link', '/join', '/sign-in', '/setup', '/fleet', '/login', '/icons'])('%s is not a printer', (path) => {
-    expect(router.resolve(path).route.params.printer).toBeUndefined()
+  it('does not open the old icons gallery', () => {
+    const route = router.resolve('/icons').route
+    expect(route.name).toBe('404')
+    expect(route.matched[0].path).toBe('*')
+    expect(route.params.printer).toBeUndefined()
   })
 
   it('opens Printers at the root', () => {
@@ -65,13 +65,25 @@ describe('an old address without a printer', () => {
   test.each([
     ['/jobs', '/walnut-8987/jobs'],
     ['/settings#auth', '/walnut-8987/settings#auth'],
-    ['/settings/macros/abc', '/walnut-8987/settings/macros/abc'],
     ['/camera/front', '/walnut-8987/camera/front'],
     ['/camera', '/walnut-8987/camera'],
     ['/configure?root=config', '/walnut-8987/configure?root=config']
   ])('%s goes to the same page of the printer Fluidd is on: %s', (path, to) => {
     setActiveSlugSource(() => 'walnut-8987')
     expect(router.resolve(path).route.fullPath).toBe(to)
+  })
+
+  it('keeps the bookmarked printer and query when opening the Macros panel', () => {
+    setActiveSlugSource(() => 'walnut-8987')
+    const route = router.resolve('/boxwood-367a/settings/macros/abc?from=old').route
+    expect(route.fullPath).toBe('/boxwood-367a/settings?from=old#macros')
+  })
+
+  it('redirects an old macro category bookmark to the Macros settings panel', () => {
+    setActiveSlugSource(() => 'walnut-8987')
+    const route = router.resolve('/settings/macros/abc').route
+    expect(route.name).toBe('Settings')
+    expect(route.fullPath).toBe('/walnut-8987/settings#macros')
   })
 
   it('goes to Printers when Fluidd is on no printer', () => {
@@ -103,7 +115,6 @@ describe('the page a route is, without its printer', () => {
   test.each([
     ['/boxwood-367a', '/'],
     ['/boxwood-367a/console', '/console'],
-    ['/boxwood-367a/settings/macros/abc', '/settings/macros/abc'],
     ['/p-printer-a1b2/diagnostics', '/diagnostics'],
     ['/link', '/link'],
     ['/', '/']

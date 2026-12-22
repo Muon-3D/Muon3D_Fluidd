@@ -66,4 +66,11 @@ export const FOREIGN_BRANDS: ForeignBrand[] = [
   }
 ]
 
-export const foreignBrand = (kind: ForeignKind) => FOREIGN_BRANDS.find(brand => brand.kind === kind)!
+export const foreignBrand = (kind: ForeignKind): ForeignBrand =>
+  FOREIGN_BRANDS.find(brand => brand.kind === kind) ?? {
+    kind,
+    label: 'Other printer',
+    formFactor: 'bed-slinger',
+    via: 'direct',
+    steps: []
+  }

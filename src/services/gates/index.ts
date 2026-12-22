@@ -3,7 +3,8 @@ import Vue from 'vue'
 import { currentPrinterAccess } from '@/services/muon-access/api'
 import { parsePermissions, permissionsPath } from '@/services/permissions/api'
 import { refreshDevMode } from '@/services/dev-mode/state'
-import { activeSlug } from '@/services/printer-pages'
+import store from '@/store'
+import { selectedSettingsKey } from '@/services/settings/printer'
 import { deviceOffline } from '@/services/connection/network'
 import { gateState, keep } from './state'
 
@@ -19,7 +20,7 @@ export { gateState, resetGates, valueFor } from './state'
  */
 
 function stale (epoch: number, key: string): boolean {
-  return gateState.epoch !== epoch || activeSlug() !== key
+  return gateState.epoch !== epoch || selectedSettingsKey(store) !== key
 }
 
 /**
@@ -32,7 +33,7 @@ function stale (epoch: number, key: string): boolean {
  * the panel, to local addresses and to gateway callers with no level.
  */
 export async function refreshCanManageAccess (): Promise<void> {
-  const key = activeSlug()
+  const key = selectedSettingsKey(store)
   if (key === null || gateState.checking.manage) return
   const epoch = gateState.epoch
   gateState.checking.manage = true
@@ -46,9 +47,8 @@ export async function refreshCanManageAccess (): Promise<void> {
   } finally {
     if (gateState.epoch === epoch) {
       gateState.checking.manage = false
-      // The printer changed while asking (a learned identity, a late cloud
-      // slug): the reply was dropped, so ask the new one.
-      if (activeSlug() !== key) refreshCanManageAccess()
+      // A switch dropped the reply. Ask the new printer.
+      if (selectedSettingsKey(store) !== key) refreshCanManageAccess()
     }
   }
 }
@@ -61,7 +61,7 @@ export async function refreshCanManageAccess (): Promise<void> {
 let devAskFailedIn = -1
 
 export async function refreshGateDevMode (): Promise<void> {
-  const key = activeSlug()
+  const key = selectedSettingsKey(store)
   if (key === null || gateState.checking.dev) return
   // No network: the printer cannot answer, and asking again only repeats the failure (KAN-9446).
   if (deviceOffline()) return
@@ -80,7 +80,7 @@ export async function refreshGateDevMode (): Promise<void> {
   } finally {
     if (gateState.epoch === epoch) {
       gateState.checking.dev = false
-      if (activeSlug() !== key) refreshGateDevMode()
+      if (selectedSettingsKey(store) !== key) refreshGateDevMode()
     }
   }
 }
@@ -93,12 +93,13 @@ export async function refreshGateDevMode (): Promise<void> {
  * unknown never hides anything.
  */
 export async function refreshGatePermissions (managed: boolean): Promise<void> {
-  const key = activeSlug()
+  const key = selectedSettingsKey(store)
   if (key === null || gateState.checking.perms) return
   const epoch = gateState.epoch
   gateState.checking.perms = true
   try {
     const response = await Vue.$httpClient.get(permissionsPath(managed), { validateStatus: () => true })
+    if (stale(epoch, key)) return
     const list = response.status >= 200 && response.status < 300 ? parsePermissions(response.data) : null
     let shared: boolean | null = null
     try {
@@ -115,7 +116,7 @@ export async function refreshGatePermissions (managed: boolean): Promise<void> {
   } finally {
     if (gateState.epoch === epoch) {
       gateState.checking.perms = false
-      if (activeSlug() !== key) refreshGatePermissions(managed)
+      if (selectedSettingsKey(store) !== key) refreshGatePermissions(managed)
     }
   }
 }

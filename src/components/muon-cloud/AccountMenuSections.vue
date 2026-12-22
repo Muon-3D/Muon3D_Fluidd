@@ -3,138 +3,30 @@
     class="ams"
     data-tid="account-menu-sections"
   >
-    <div
-      class="ams__row ams__row--theme"
-      data-tid="menu-theme"
-    >
-      <span class="ams__label">Theme</span>
-      <div
-        class="ams__pill"
-        role="radiogroup"
-        aria-label="Theme"
-      >
-        <button
-          v-for="(choice, index) in themeChoices"
-          :key="choice.value"
-          type="button"
-          role="radio"
-          class="ams__pill-btn"
-          :class="{ 'ams__pill-btn--on': mode === choice.value }"
-          :aria-checked="mode === choice.value ? 'true' : 'false'"
-          :aria-label="choice.label"
-          :title="choice.label"
-          :tabindex="mode === choice.value ? 0 : -1"
-          :data-tid="`menu-theme-${choice.value}`"
-          @click="setMode(choice.value)"
-          @keydown="onPillKey($event, index)"
-        >
-          <svg
-            v-if="choice.value === 'light'"
-            viewBox="0 0 24 24"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            aria-hidden="true"
-          ><circle
-            cx="12"
-            cy="12"
-            r="4"
-          /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
-          <svg
-            v-else-if="choice.value === 'dark'"
-            viewBox="0 0 24 24"
-            width="14"
-            height="14"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          ><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" /></svg>
-          <b
-            v-else
-            aria-hidden="true"
-          >A</b>
-        </button>
-      </div>
-    </div>
-    <div
-      v-if="showInert"
-      class="ams__row ams__row--quiet"
-      data-tid="menu-units"
+    <account-menu-theme />
+    <div class="acct-menu__rule" />
+    <span class="acct-menu__caps">Printers</span>
+    <button
+      type="button"
+      class="acct-menu__item"
+      role="menuitem"
+      data-tid="menu-share"
+      @click="share"
     >
       <frame-icon
-        name="thermometer"
+        name="userPlus"
         small
-      />
-      <span class="ams__label">Units</span>
-      <span class="ams__value">{{ unitsLabel }}</span>
-    </div>
-    <div
-      v-if="showInert"
-      class="ams__row ams__row--quiet"
-      data-tid="menu-language"
-    >
-      <frame-icon
-        name="monitor"
-        small
-      />
-      <span class="ams__label">Language</span>
-      <span class="ams__value">{{ language }}</span>
-    </div>
-
-    <div
-      v-if="printerRows.length"
-      class="acct-menu__rule"
+      />Share printers<span
+        v-if="waiting"
+        class="acct-menu__badge"
+        :aria-label="`${waiting} waiting`"
+      >{{ waiting }}</span>
+    </button>
+    <account-menu-remote-access
+      :access="remoteAccess"
+      :to="remoteTo"
+      @close="$emit('close')"
     />
-    <span
-      v-if="printerRows.length"
-      class="acct-menu__caps"
-    >Printers</span>
-    <template v-for="row in printerRows">
-      <router-link
-        v-if="row.state === 'link'"
-        :key="row.id"
-        :to="row.to"
-        class="acct-menu__item"
-        role="menuitem"
-        :data-tid="`menu-${row.id}`"
-        @click.native="$emit('close')"
-      >
-        <frame-icon
-          :name="row.icon"
-          small
-        />{{ row.label }}<span
-          v-if="row.id === 'share' && waiting"
-          class="acct-menu__badge"
-          :aria-label="`${waiting} waiting`"
-        >{{ waiting }}</span>
-      </router-link>
-      <span
-        v-else
-        :key="row.id"
-        class="acct-menu__item ams__off"
-        role="menuitem"
-        aria-disabled="true"
-        :data-tid="`menu-${row.id}`"
-        :data-state="row.state"
-      >
-        <frame-icon
-          :name="row.icon"
-          small
-        />{{ row.label }}<frame-icon
-          v-if="row.state === 'locked'"
-          name="lock"
-          small
-          class="acct-menu__out"
-          data-tid="menu-lock"
-        />
-      </span>
-    </template>
 
     <div class="acct-menu__rule" />
     <span class="acct-menu__caps">Apps</span>
@@ -156,18 +48,6 @@
         class="acct-menu__out"
       />
     </a>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
-      role="menuitem"
-      aria-disabled="true"
-      data-tid="menu-slicer"
-    >
-      <frame-icon
-        name="slice"
-        small
-      />Slicer<span class="acct-menu__key">on each printer</span>
-    </span>
     <div
       class="ams__app"
       @mouseenter="showQr"
@@ -224,30 +104,6 @@
         class="acct-menu__out"
       />
     </a>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
-      role="menuitem"
-      aria-disabled="true"
-      data-tid="menu-report"
-    >
-      <frame-icon
-        name="alert"
-        small
-      />Send a report
-    </span>
-    <span
-      v-if="showInert"
-      class="acct-menu__item ams__off"
-      role="menuitem"
-      aria-disabled="true"
-      data-tid="menu-whatsnew"
-    >
-      <frame-icon
-        name="bolt"
-        small
-      />What's new
-    </span>
     <button
       type="button"
       class="acct-menu__item"
@@ -265,31 +121,26 @@
 
 <script lang="ts">
 import { Component, Prop, Vue } from 'vue-property-decorator'
+import type { Location } from 'vue-router'
 import { Globals } from '@/globals'
 import { LIBRARY_URL, MUON_APP_URL, appLinkFor } from '@/services/suite/products'
-import { themeModeOf } from '@/services/settings/general'
-import { INERT_ROWS_HIDDEN, THEME_CHOICES, UNITS_LABEL, languageLabel, printerRowStates, printerRowVisible } from '@/services/account/menu-model'
-import type { ThemeMode } from '@/store/config/types'
+import AccountMenuRemoteAccess, { type RemoteAccess } from './AccountMenuRemoteAccess.vue'
+import AccountMenuTheme from './AccountMenuTheme.vue'
 
 /**
  * The shared middle of the account menu, signed out (frame 2.8) and signed in (frame 2.9):
- * Theme, Units, Language, then the Printers, Apps and Help groups. The header card, the
+ * Theme, then the Printers, Apps and Help groups. The header card, the
  * staff group and the sign-out rows belong to the menu itself.
  */
-@Component({ components: { QrCode: () => import('@/components/ui/AppQrCode.vue') } })
+@Component({ components: { AccountMenuTheme, AccountMenuRemoteAccess, QrCode: () => import('@/components/ui/AppQrCode.vue') } })
 export default class AccountMenuSections extends Vue {
-  @Prop({ type: Boolean, default: false }) readonly signedIn!: boolean
   /** Requests waiting on the Share printers row (Account › Printers and access). */
   @Prop({ type: Number, default: 0 }) readonly waiting!: number
-  /** Where Share printers goes when signed in, or null when that page is not built. */
-  @Prop({ type: String, default: null }) readonly accessTo!: string | null
+  @Prop({ type: Object, default: null }) readonly remoteAccess!: RemoteAccess | null
+  @Prop({ type: Object, default: null }) readonly remoteTo!: Location | null
 
   qr = false
-  /** The rows with no backend yet show only when INERT_ROWS_HIDDEN is off (KAN-9519). */
-  showInert = !INERT_ROWS_HIDDEN
   qrStyle: Record<string, string> = {}
-  themeChoices = THEME_CHOICES
-  unitsLabel = UNITS_LABEL
   libraryUrl = LIBRARY_URL
   helpUrl = Globals.DOCS_ROOT
 
@@ -297,20 +148,9 @@ export default class AccountMenuSections extends Vue {
     return typeof navigator === 'undefined' ? MUON_APP_URL : appLinkFor(navigator.userAgent)
   }
 
-  get mode (): ThemeMode {
-    return themeModeOf(this.$store.state.config.uiSettings.theme)
-  }
-
-  get language (): string {
-    return languageLabel(this.$store.state.config?.uiSettings?.general?.locale)
-  }
-
-  get printerRows () {
-    const state = printerRowStates(this.signedIn, !!this.accessTo)
-    return ([
-      { id: 'share' as const, label: 'Share printers', icon: 'userPlus', state: state.share, to: this.accessTo ?? '' },
-      { id: 'remote' as const, label: 'Remote access', icon: 'cloud', state: state.remote, to: '' }
-    ]).filter(row => printerRowVisible(row.id, row.state))
+  /** Share printers: the menu closes and the page opens the sheet (the account-needed sheet signed out, the share sheet signed in). */
+  share () {
+    this.$emit('share')
   }
 
   /** The menu scrolls, so the QR card is fixed beside the row; on a narrow screen it sits above the row instead. */
@@ -340,38 +180,26 @@ export default class AccountMenuSections extends Vue {
       this.qrStyle = { top: `${top - origin.top}px`, left: `${left - origin.left}px`, transform }
     })
   }
-
-  /** Arrow keys move through the three choices; only the chosen one is a tab stop. */
-  onPillKey (event: KeyboardEvent, index: number) {
-    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
-    if (!step) return
-    event.preventDefault()
-    const next = (index + step + this.themeChoices.length) % this.themeChoices.length
-    this.setMode(this.themeChoices[next].value)
-    const buttons = (event.currentTarget as HTMLElement).parentElement!.querySelectorAll<HTMLElement>('[role="radio"]')
-    this.$nextTick(() => buttons[next]?.focus())
-  }
-
-  setMode (mode: ThemeMode) {
-    return this.$store.dispatch('config/setAppearance', { mode })
-  }
 }
 </script>
 
 <style lang="scss">
+  // The first group sits under the header card with its own hairline and 3 px (frame 2.8).
   .ams {
     display: flex;
     flex-direction: column;
+    padding-top: 3px;
+    border-top: 1px solid var(--m3d-border);
   }
 
   .ams__row {
     display: flex;
     align-items: center;
-    gap: 12px;
-    min-height: 40px;
-    padding: 0 12px;
+    gap: 10px;
+    min-height: 32px;
+    padding: 0 10px;
     font-size: 14px;
-    font-weight: 500;
+    font-weight: 400;
 
     .frame-icon {
       color: var(--m3d-text-muted);
@@ -382,17 +210,18 @@ export default class AccountMenuSections extends Vue {
     flex: none;
   }
 
-  .ams__value {
-    margin-left: auto;
-    color: var(--m3d-text-subtle);
-    font-family: var(--m3d-font-mono);
-    font-size: 11px;
+  // Theme (frame 2.8): a 46 px row, the label and a 144 x 30 pill at its top, 4 px in from the edge.
+  .ams__row--theme {
+    align-items: flex-start;
+    height: 46px;
+    padding: 5px 4px 0 10px;
+    font-size: 13px;
+    line-height: 30px;
   }
 
   .ams__pill {
     display: inline-flex;
     margin-left: auto;
-    padding: 3px;
     border-radius: 999px;
     background: var(--m3d-surface-2);
   }
@@ -401,8 +230,12 @@ export default class AccountMenuSections extends Vue {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 44px;
-    height: 28px;
+    box-sizing: border-box;
+    width: 48px;
+    height: 30px;
+    border: 2px solid transparent;
+    border-width: 2px 1px;
+    background-clip: padding-box;
     border-radius: 999px;
     color: var(--m3d-text-muted);
     font-size: 12px;
@@ -415,20 +248,6 @@ export default class AccountMenuSections extends Vue {
   .ams__pill-btn--on {
     background: var(--m3d-text);
     color: var(--m3d-surface);
-  }
-
-  /* Locked row: out-specify the global .acct-menu__item hover/focus rules. */
-  .acct-menu__item.ams__off {
-    cursor: default;
-    opacity: 0.6;
-
-    &:hover,
-    &:focus,
-    &:focus-visible,
-    &:active {
-      background: transparent;
-      cursor: default;
-    }
   }
 
   .ams__app {

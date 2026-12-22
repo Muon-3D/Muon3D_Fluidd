@@ -4,11 +4,13 @@ import { test, expect, ready, goToAllPrinters } from '../fixtures'
 import { MOCK_PORT } from '../ports'
 import { CONSOLE } from '../fakes/console'
 import { PAIRED_BEFORE, pairEvents, useNearbyPrinters } from '../fakes/blePair'
-import { reachOnLan, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
+import { reachOnLan, routeCounts, ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { PRESETS, usePrinter } from './printer'
 
 test.use({ serviceWorkers: 'block' })
 
+// FrameIcon's `bluetooth` shape (src/components/ui/FrameIcon.vue).
+const FRAME_BLUETOOTH = 'm7 7 10 10-5 5V2l5 5L7 17'
 const A = `http://localhost:${MOCK_PORT}`
 const B = `http://127.0.0.1:${MOCK_PORT}`
 const SECOND = { id: '8f21abcd'.repeat(8), name: 'Sloe 8f21' }
@@ -37,7 +39,8 @@ async function localRouteAction (page: Page, surface: 'page' | 'tile', isMobile:
   await goToAllPrinters(page)
   await page.getByTestId('view-grid').click()
   await page.getByRole('button', { name: `More actions for ${ROUTE_PRINTER.name}`, exact: true }).click()
-  return page.getByRole('menuitem', { name: /^Connect locally/ })
+  await page.getByTestId('card-menu-connection').click()
+  return page.getByTestId('connection-prefer-lan')
 }
 
 async function routes (page: Page, account: Parameters<typeof useAllRoutes>[1]) {
@@ -77,6 +80,49 @@ async function discoverSecond (page: Page) {
 test.describe('Connect locally', () => {
   test.describe('signed in on the cloud route', () => {
     test.use({ signedIn: true })
+    for (const route of ['lan', 'cloud'] as const) {
+      test(`BLE heartbeat continues after connecting over ${route} (KAN-10442)`, async ({ page, account, isMobile }) => {
+        await routes(page, account)
+        await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+        await onCloud(page)
+        await menu(page, isMobile)
+        await item(page, 'Connect over Bluetooth').click()
+        await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, carrying: true, mode: 'ble' })
+        const before = await routeCounts(page)
+        if (route === 'lan') await reachOnLan(page)
+        await menu(page, isMobile)
+        await item(page, route === 'lan' ? 'Connect locally' : 'Connect through Muon3D').click()
+        await expect.poll(() => where(page)).toMatchObject({
+          socketOpen: true, mode: route, carrying: false, activeCloud: route === 'lan' ? null : ROUTE_PRINTER.id
+        })
+        if (route === 'cloud') await expect.poll(async () => (await routeCounts(page)).routes.at(-1)).toBe('cloud')
+        // Count BLE PONGs after the new socket is live.
+        const ticks = () => page.evaluate(() => (window as any).__e2eRoute.pongs as number)
+        const start = await ticks()
+        await expect.poll(ticks).toBeGreaterThanOrEqual(start + 2)
+        const after = await routeCounts(page)
+        expect(after.linkEvents).toEqual(before.linkEvents)
+        expect(after.sessionEvents.slice(before.sessionEvents.length)).toContainEqual(expect.objectContaining({ route: 'ble', event: 'socket-close' }))
+
+        await goToAllPrinters(page)
+        await page.getByTestId('view-grid').click()
+        const options = page.getByRole('button', { name: `More actions for ${ROUTE_PRINTER.name}`, exact: true })
+        await options.click()
+        const disconnect = page.getByRole('menuitem', { name: 'Disconnect Bluetooth', exact: true })
+        await expect(disconnect).toBeVisible()
+        await page.getByTestId('card-menu-connection').click()
+        await expect(page.getByTestId('connection-badge-ble')).toHaveText('Connected')
+        await expect(page.getByTestId(`connection-badge-${route}`)).toHaveText('Held')
+        await page.getByTestId('connection-prefer-ble').press('ArrowLeft')
+        await disconnect.click()
+        await expect.poll(async () => (await links(page)).up).toBe(0)
+        await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, mode: route, carrying: false })
+        await options.click()
+        await expect(page.getByTestId('card-menu-connection')).toBeVisible()
+        await expect(disconnect).toHaveCount(0)
+      })
+    }
+
     for (const surface of ['page', 'tile'] as const) {
       test(`the ${surface} menu moves the running session onto LAN`, async ({ page, account, isMobile }) => {
         await routes(page, account)
@@ -125,7 +171,8 @@ test('the primary Bluetooth button uses the Bluetooth icon and opens a BLE sessi
   await reachOnLan(page)
   const primary = page.getByTestId('connect-bluetooth')
   await expect(primary).toBeVisible()
-  await expect(primary.locator('svg path')).toHaveAttribute('d', mdiBluetooth)
+  // The page header draws the frame's own Bluetooth glyph (FrameIcon); the nearby tile still uses the mdi one.
+  await expect(primary.locator('svg.frame-icon path')).toHaveAttribute('d', FRAME_BLUETOOTH)
   await primary.click()
   await expect.poll(() => where(page)).toMatchObject({ socketOpen: true, carrying: true, mode: 'ble' })
   await expect(page).toHaveURL(/\/boxwood-367a$/)

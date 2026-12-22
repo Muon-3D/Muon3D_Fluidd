@@ -26,6 +26,7 @@ export interface ConsoleState {
   account: { id: string, email: string, name: string, created_at?: number, deletion?: { requested_at: number, delete_after: number } | null };
   /** `GET /v1/me`'s `staff_role` field (KAN-5207), when a test needs it: absent for everyone else, as on a console from before KAN-6108. */
   staffRole?: unknown;
+  uiPreferences?: Record<string, string>;
   /** `/v1/me/exports`, when a test needs it: the data requests. A POST files a queued one. */
   exports?: Array<Record<string, unknown> & { id: string }>;
   printers: ConsolePrinter[];
@@ -175,6 +176,9 @@ export async function answerConsole (route: Route, state: ConsoleState) {
   }
   if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key', 'access-control-allow-methods': '*' } })
   switch (url.pathname) {
+    case '/v1/me/ui-preferences':
+      if (request.method() === 'PATCH') state.uiPreferences = { ...state.uiPreferences, ...request.postDataJSON() }
+      return json(route, state.uiPreferences ?? {})
     case '/v1/me': return json(route, {
       account: { ...state.account, display_name: state.account.name },
       endpoint_id: null,

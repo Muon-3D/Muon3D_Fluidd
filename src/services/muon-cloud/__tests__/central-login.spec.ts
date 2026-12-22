@@ -2,7 +2,7 @@
  * @vitest-environment-options { "url": "https://control.muon3d.com/" }
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { base64url, challengeFor, newState, newVerifier } from '../pkce'
+import { base64url, challengeFor, newState, newVerifier } from '@/services/oauth/pkce'
 import {
   authorizeUrl,
   centralLoginEnabled,
@@ -25,9 +25,12 @@ function at (search: string, pathname = '/') {
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
+  // KAN-9664: central sign-in is now ON by default; this file's own cases cover the console's own path (the emergency off-switch).
+  vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -184,6 +187,43 @@ describe('the return from /authorize', () => {
         const pending = await begin(false)
         const search = new URLSearchParams({ code: 'c0de', state: pending.state, iss: issuer })
         expect(takeCallback({ search: `?${search}` }), issuer)
+          .toMatchObject({ outcome: 'error', message: 'That sign-in came from the wrong place. Sign in again.' })
+      }
+    })
+  })
+
+  describe('on the legacy path (accounts sign-in off), after the issuer moves to accounts (KAN-9845)', () => {
+    const accounts = 'https://accounts.muon3d.com'
+
+    it('accepts the accounts issuer from a production console, by either name', async () => {
+      for (const console of [CONSOLE, 'https://app.muon3d.com', `${CONSOLE}/`]) {
+        const pending = await begin(false)
+        const search = new URLSearchParams({ code: 'c0de', state: pending.state, iss: accounts })
+        expect(takeCallback({ search: `?${search}` }, console), console)
+          .toEqual({ outcome: 'code', code: 'c0de', verifier: pending.verifier, returnTo: '/boxwood-367a/jobs' })
+      }
+    })
+
+    it('still accepts either console name', async () => {
+      for (const issuer of [CONSOLE, 'https://app.muon3d.com']) {
+        const pending = await begin(false)
+        const search = new URLSearchParams({ code: 'c0de', state: pending.state, iss: issuer })
+        expect(takeCallback({ search: `?${search}` }, CONSOLE).outcome, issuer).toBe('code')
+      }
+    })
+
+    it('refuses an unknown issuer, a near miss of accounts, and accounts for a console that is not production', async () => {
+      for (const [issuer, console] of [
+        ['https://evil.example', CONSOLE],
+        [`${accounts}/`, CONSOLE],
+        ['https://accounts.muon3d.com.evil.example', CONSOLE],
+        ['http://accounts.muon3d.com', CONSOLE],
+        [accounts, 'https://staging-app.muon3d.com'],
+        [accounts, 'http://localhost:8090']
+      ]) {
+        const pending = await begin(false)
+        const search = new URLSearchParams({ code: 'c0de', state: pending.state, iss: issuer })
+        expect(takeCallback({ search: `?${search}` }, console), `${issuer} via ${console}`)
           .toMatchObject({ outcome: 'error', message: 'That sign-in came from the wrong place. Sign in again.' })
       }
     })

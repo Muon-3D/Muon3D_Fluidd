@@ -1,7 +1,7 @@
 /**
  * KAN-6104, 6105, 6106 (Jack, 24 Nov): the Bluetooth icon is readable on its
- * button in both themes; a sun/moon switch at the top right of the bar flips
- * light and dark, on a phone too; the theme lives in Account settings and the
+ * button in both themes; the light/dark switch left the bar for the account
+ * menu (KAN-9888); the theme lives in Account settings and the
  * layout in the printer's settings. Desktop and phone both run every test.
  */
 import type { Page } from '@playwright/test'
@@ -9,6 +9,7 @@ import { test, expect, ready, PRINTER } from '../fixtures'
 import { CONSOLE, serveConsoleHere } from '../fakes/console'
 import { OPEN_PRINTER, useNearbyPrinters } from '../fakes/blePair'
 import { usePrinter, PRESETS } from './printer'
+import { chooseTheme } from './choose-theme'
 
 const app = (page: Page) => page.locator('.v-application').first()
 const stored = (page: Page) => page.evaluate(() => localStorage.getItem('muon3d.appearance'))
@@ -21,85 +22,50 @@ async function savedSettings (page: Page, value: Record<string, unknown>) {
   }))
 }
 
-test.describe('the light/dark switch (KAN-6105)', () => {
-  // On a phone the bar of an open printer is full beside STOP, so the switch is on the pages that are not a printer's.
-  const toggleHere = async (page: Page) => {
+test.describe('the light/dark choice is in the account menu, not the bar (KAN-6105, KAN-9888)', () => {
+  const here = async (page: Page) => {
     await page.goto('/account/appearance')
     await ready(page)
   }
 
-  test('flips the theme and is still flipped after a reload', async ({ page }) => {
-    await toggleHere(page)
-    const toggle = page.getByTestId('theme-toggle')
-    await expect(toggle).toBeVisible()
-    await expect(app(page)).toHaveClass(/theme--dark/)
-    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  test('the bar has no theme switch, on any page, on a computer or a phone', async ({ page, open }) => {
+    await here(page)
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+    await usePrinter(page, PRESETS.idleHomed())
+    await open('/')
+    await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
+  })
 
-    await toggle.click()
+  test('the account menu flips the theme, and it is still flipped after a reload', async ({ page }) => {
+    await here(page)
+    await expect(app(page)).toHaveClass(/theme--dark/)
+
+    await chooseTheme(page, 'light')
     await expect(app(page)).toHaveClass(/theme--light/)
-    await expect(toggle).toHaveAttribute('aria-checked', 'false')
 
     await page.reload()
     await ready(page)
     await expect(app(page)).toHaveClass(/theme--light/)
-    await expect(page.getByTestId('theme-toggle')).toHaveAttribute('aria-checked', 'false')
 
-    await page.getByTestId('theme-toggle').click()
+    await chooseTheme(page, 'dark')
     await expect(app(page)).toHaveClass(/theme--dark/)
   })
 
-  test('light is the thumb on the left with the sun, dark on the right with the moon', async ({ page }) => {
-    await toggleHere(page)
-    const toggle = page.getByTestId('theme-toggle')
-    const side = async () => {
-      const track = (await toggle.locator('.theme-toggle__track').boundingBox())!
-      const thumb = (await toggle.locator('.theme-toggle__thumb').boundingBox())!
-      return (thumb.x + thumb.width / 2) < (track.x + track.width / 2) ? 'left' : 'right'
-    }
-    await expect.poll(side).toBe('right')
-    await toggle.click()
-    await expect(app(page)).toHaveClass(/theme--light/)
-    await expect.poll(side).toBe('left')
-  })
-
-  test('sits at the right of the bar, inside the screen', async ({ page }) => {
-    await toggleHere(page)
-    const box = (await page.getByTestId('theme-toggle').boundingBox())!
-    const viewport = page.viewportSize()!
-    expect(box.y).toBeLessThan(80)
-    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
-    expect(box.x + box.width).toBeGreaterThan(viewport.width / 2)
-  })
-
-  test('has no motion when the person asks for none', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    await toggleHere(page)
-    const thumb = page.getByTestId('theme-toggle').locator('.theme-toggle__thumb')
-    await expect(thumb).toBeVisible()
-    expect(await thumb.evaluate(el => getComputedStyle(el).transitionDuration)).toBe('0s')
-  })
-
-  test('does the same as Account > Appearance, which shows it', async ({ page }) => {
-    await toggleHere(page)
+  test('the menu choice is what Account > Appearance shows', async ({ page }) => {
+    await here(page)
     const mode = page.getByTestId('setting-theme-mode')
     await expect(mode.getByRole('radio', { name: 'Dark' })).toHaveAttribute('aria-checked', 'true')
-    await page.getByTestId('theme-toggle').click()
+    await chooseTheme(page, 'light')
     await expect(app(page)).toHaveClass(/theme--light/)
     await expect(mode.getByRole('radio', { name: 'Light' })).toHaveAttribute('aria-checked', 'true')
   })
 
-  test('with a printer open: on a computer the switch is in the bar; on a phone it is left out and STOP and the bar buttons fit', async ({ page, open, isMobile }) => {
+  test('with a printer open, every button in the bar is whole on screen, and none sits on STOP', async ({ page, open }) => {
     await usePrinter(page, PRESETS.idleHomed())
     await open('/')
     const viewport = page.viewportSize()!
     const estop = page.getByTestId('estop').first()
     await expect(estop).toBeVisible()
-    if (isMobile) {
-      await expect(page.getByTestId('theme-toggle')).toHaveCount(0)
-    } else {
-      await expect(page.getByTestId('theme-toggle')).toBeVisible()
-    }
-    // Every button in the bar is whole on screen, and none sits on another.
     const boxes: Array<{ x: number, y: number, width: number, height: number }> = []
     const buttons = page.locator('.app-header button:visible, .app-header a:visible')
     for (let i = 0; i < await buttons.count(); i++) {
@@ -125,7 +91,7 @@ test.describe('the theme is the account\'s, the layout the printer\'s (KAN-6106)
     await serveConsoleHere(page, account, new URL(baseURL!).origin)
   })
 
-  test('Account settings has Appearance, and a choice made there is kept after a reload', async ({ page, open }) => {
+  test('Account settings has Appearance, and a choice made there is kept after a reload', async ({ page, open, account }) => {
     await usePrinter(page, PRESETS.idleHomed())
     await open('/account/appearance')
     const appearance = page.getByTestId('account-appearance')
@@ -135,7 +101,7 @@ test.describe('the theme is the account\'s, the layout the printer\'s (KAN-6106)
     await appearance.getByRole('radio', { name: 'Blue' }).click()
     await appearance.getByTestId('setting-theme-mode').getByRole('radio', { name: 'Light' }).click()
     await expect(app(page)).toHaveClass(/theme--light/)
-    await expect.poll(() => storedJson(page)).toEqual({ color: '#7aa7ff', mode: 'light' })
+    await expect.poll(() => account.uiPreferences).toEqual({ color: '#7aa7ff', mode: 'light' })
 
     await page.reload()
     await ready(page)
@@ -165,6 +131,11 @@ test.describe('the theme is the account\'s, the layout the printer\'s (KAN-6106)
     await expect(page.getByTestId('edit-status')).toContainText('Editing the Control layout.')
   })
 
+})
+
+test.describe('Guest appearance', () => {
+  test.use({ signedIn: false })
+
   test('a theme a printer saved before the move is kept: shown, and handed to this browser', async ({ page, open }) => {
     await savedSettings(page, { theme: { color: '#7aa7ff', isDark: false, mode: 'light', logo: { src: 'logo_fluidd.svg' }, backgroundLogo: false, style: 'glass' } })
     await open(`${PRINTER}/account/appearance`)
@@ -182,20 +153,41 @@ test.describe('the Bluetooth icon (KAN-6104)', () => {
     return { id, name, model: 'M1', version: '1.0.0', linked_at: 1_700_000_000, last_seen: now, online: true, online_since: 1_700_000_000, role: 'operator' }
   }
 
-  /** The glyph's and the button fill's computed colours: which is lighter, and the WCAG ratio between them. */
+  /**
+   * The glyph's and the button fill's colours: which is lighter, and the WCAG ratio between them.
+   * The fill is the accent at 16% over the page (storyboard 2.1's .v7a-near: var(--k-tint) with a
+   * var(--k-accent) glyph), so the translucent fill is composited over its ancestors' backgrounds
+   * before the ratio is read. Colours come back as rgb() or color(srgb ...) depending on the browser.
+   */
   async function contrast (page: Page) {
     return page.getByTestId('connect-bluetooth').evaluate(button => {
-      const parse = (css: string) => (css.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
+      const parse = (css: string): number[] => {
+        const nums = (css.match(/[\d.]+/g) ?? []).map(Number)
+        if (css.startsWith('color(srgb')) return [nums[0] * 255, nums[1] * 255, nums[2] * 255, nums[3] ?? 1]
+        return [nums[0] ?? 0, nums[1] ?? 0, nums[2] ?? 0, nums[3] ?? 1]
+      }
+      const over = (fg: number[], bg: number[]) => [fg[0] * fg[3] + bg[0] * (1 - fg[3]), fg[1] * fg[3] + bg[1] * (1 - fg[3]), fg[2] * fg[3] + bg[2] * (1 - fg[3]), 1]
       const channel = (c: number) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 }
       const lum = (rgb: number[]) => 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2])
-      const glyph = button.querySelector('.v-icon')!
-      const fill = lum(parse(getComputedStyle(button).backgroundColor))
+      // The effective page colour behind the button: ancestors composited farthest-first until opaque.
+      const stack: number[][] = []
+      let node: HTMLElement | null = button.parentElement
+      while (node) {
+        const bg = parse(getComputedStyle(node).backgroundColor)
+        if (bg[3] > 0) stack.push(bg)
+        if (bg[3] === 1) break
+        node = node.parentElement
+      }
+      let backdrop = stack.length && stack[stack.length - 1][3] === 1 ? stack.pop()! : [255, 255, 255, 1]
+      for (const layer of stack.reverse()) backdrop = over(layer, backdrop)
+      const glyph = button.querySelector('svg.frame-icon')!
+      const fill = lum(over(parse(getComputedStyle(button).backgroundColor), backdrop))
       const ink = lum(parse(getComputedStyle(glyph).color))
       return { glyphLighter: ink > fill, ratio: (Math.max(fill, ink) + 0.05) / (Math.min(fill, ink) + 0.05) }
     })
   }
 
-  test('a dark glyph on the light fill in dark, a white glyph on the deep fill in light', async ({ page }) => {
+  test('a light glyph on the tinted fill in dark, a dark glyph on the pale tint in light', async ({ page }) => {
     await useNearbyPrinters(page, OPEN_PRINTER)
     await page.route(`${CONSOLE}/v1/printers`, route =>
       route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ printers: [cloudPrinter(OPEN_PRINTER.id, 'Alder')] }) }))
@@ -204,13 +196,23 @@ test.describe('the Bluetooth icon (KAN-6104)', () => {
     await expect(page.getByTestId('connect-bluetooth')).toBeEnabled()
 
     await expect(app(page)).toHaveClass(/theme--dark/)
-    await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(false)
+    // Storyboard 2.1's tinted circle: the accent glyph is the lighter of the pair in the dark.
+    await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(true)
     // The colours ease in: wait for the ratio, not one reading of it.
     await expect.poll(async () => (await contrast(page)).ratio).toBeGreaterThanOrEqual(4.5)
 
-    await page.getByTestId('theme-toggle').click()
+    // Light is chosen in Account > Appearance, which is the same on every origin (the menu's Theme pill is not
+    // on every page's menu).
+    await page.goto('/account/appearance')
+    await ready(page)
+    await page.getByTestId('setting-theme-mode').getByRole('radio', { name: 'Light' }).click()
     await expect(app(page)).toHaveClass(/theme--light/)
-    await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(true)
+    await page.goto('/')
+    await ready(page)
+    await expect(page.getByTestId('connect-bluetooth')).toBeEnabled()
+    await expect(app(page)).toHaveClass(/theme--light/)
+    // In the light the same accent glyph is darker than its pale tint (storyboard 2.1 light).
+    await expect.poll(async () => (await contrast(page)).glyphLighter).toBe(false)
     await expect.poll(async () => (await contrast(page)).ratio).toBeGreaterThanOrEqual(3)
   })
 })

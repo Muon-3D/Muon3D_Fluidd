@@ -4,16 +4,19 @@
     step="done"
     dense
   >
-    <StepLabel
-      :step="3"
-      name="Done"
-    />
     <h1
       class="auth-h1"
       tabindex="-1"
     >
       {{ heading }}
     </h1>
+    <p
+      v-if="notice"
+      class="auth-text"
+      role="status"
+    >
+      {{ notice }}
+    </p>
     <p class="auth-text">
       Your MUON3D account is ready.
     </p>
@@ -85,17 +88,18 @@ import { computed, defineComponent, getCurrentInstance, onMounted, ref } from 'v
 import AuthButton from '../components/AuthButton.vue'
 import AuthLayout from '../components/AuthLayout.vue'
 import InlineAlert from '../components/InlineAlert.vue'
-import StepLabel from '../components/StepLabel.vue'
 import { getClient } from '../services/clients'
 import { HELP_URL } from '../services/links'
 import { clientIdOf, parseReturn, safeReturn } from '../services/return'
 import { getPendingSession, retryHandoff, signInIssue, type AuthIssue } from '../services/session'
-import { firstName } from '../services/signup'
+import { firstName, takeWelcomeNotice } from '../services/signup'
 import { APP_LANDING_URL, APP_STORE_URL, PLAY_STORE_URL } from '@/services/suite/app-links'
 
 const LIBRARY_URL = 'https://library.muon3d.com'
 const offlineCopy = "You're offline. Check your connection and try again."
 const serverCopy = 'Something went wrong on our side. Try again.'
+
+const CLIENT_LOOKUP_MS = 8000
 
 function appLink (): string {
   const agent = navigator.userAgent
@@ -106,7 +110,7 @@ function appLink (): string {
 
 export default defineComponent({
   name: 'WelcomeScreen',
-  components: { AuthButton, AuthLayout, InlineAlert, StepLabel },
+  components: { AuthButton, AuthLayout, InlineAlert },
   setup () {
     const vm = getCurrentInstance()!.proxy
     const query = vm.$route.query
@@ -118,17 +122,23 @@ export default defineComponent({
     const registeredClient = ref<string | null>(null)
     const issue = ref<AuthIssue | null>(null)
     const busy = ref(false)
+    const notice = takeWelcomeNotice()
     const heading = first ? `Welcome, ${first}` : 'Welcome'
     const continueLabel = computed(() => clientName.value ? `Continue to ${clientName.value}` : 'Go to your account')
 
     onMounted(async () => {
       document.title = 'Welcome · MUON3D'
       if (!clientId) return
+      // A slow or hung lookup must not leave Continue disabled: after CLIENT_LOOKUP_MS fall back to the account page.
+      const timer = new AbortController()
+      const timeout = setTimeout(() => timer.abort(), CLIENT_LOOKUP_MS)
       try {
-        const client = await getClient(clientId)
+        const client = await getClient(clientId, timer.signal)
         registeredClient.value = client?.id ?? null
         clientName.value = client?.name ?? ''
-      } catch { /* the account page is the safe default */ }
+      } catch { /* the account page is the safe default */ } finally {
+        clearTimeout(timeout)
+      }
       clientChecked.value = true
     })
 
@@ -156,6 +166,7 @@ export default defineComponent({
       issue,
       libraryIcon: mdiBookOpenPageVariantOutline,
       libraryUrl: LIBRARY_URL,
+      notice,
       offlineCopy,
       phoneIcon: mdiCellphone,
       serverCopy

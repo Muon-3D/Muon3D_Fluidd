@@ -100,7 +100,7 @@ test('signing out closes account 1\'s open cloud printer and account 2 never reo
 test('console sign-out and sign-in as another account show its printers and nonblank Account details', async ({ page }) => {
   const console = await switchingAccounts(page, `http://localhost:${VITE_PORT}`)
   await usePrinter(page, PRESETS.idleHomed())
-  await page.goto('/account/profile')
+  await page.goto('/settings/community')
   await ready(page)
   await expect(page.getByTestId('profile-email')).toHaveText('alice@example.test')
   await expect(page.getByTestId('profile-name-value')).toHaveText('Alice')
@@ -109,8 +109,7 @@ test('console sign-out and sign-in as another account show its printers and nonb
   await expect(page.getByRole('heading', { name: 'Console sign-in' })).toBeVisible()
   await page.getByRole('link', { name: 'Sign in as Bob' }).click()
   await onlyBob(page)
-  await page.evaluate(() => { void (document.querySelector('#app') as any).__vue__.$router.push('/account') })
-  await page.getByTestId('account-nav-profile').click()
+  await page.evaluate(() => { void (document.querySelector('#app') as any).__vue__.$router.push('/settings/community') })
   await expect(page.getByTestId('account-profile')).toBeVisible()
   await expect(page.getByTestId('profile-email')).toHaveText('bob@example.test')
   await expect(page.getByTestId('profile-name-value')).toHaveText('Bob')

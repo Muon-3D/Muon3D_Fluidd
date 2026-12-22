@@ -121,6 +121,10 @@ test('Remove asks first: Cancel sends nothing, Remove takes the person off this 
   await expect.poll(() => printerChanges(account)).toEqual([`DELETE /v1/printers/${ID}/shares/s1`])
 })
 
+async function serveAccounts (page: Page) {
+  await page.route('https://accounts.muon3d.com/account/**', route => route.fulfill({ contentType: 'text/html', body: '<main>Accounts</main>' }))
+}
+
 test('an operator sees no owner group, one lock line, the people read-only, and a link to their devices in Account', async ({ page, open, account }) => {
   await printerSays(page, 'operator')
   inAccount(account, 'operator')
@@ -136,10 +140,9 @@ test('an operator sees no owner group, one lock line, the people read-only, and 
   // The console's owner-only lists are never asked for.
   expect(account.seen.filter(s => /\/(shares|invites|links)$/.test(s))).toEqual([])
 
+  await serveAccounts(page)
   await page.getByTestId('pa-your-devices-account').click()
-  // Account is its own top-level page, never inside the printer's view.
-  await expect(page).toHaveURL(/\/account\/devices$/)
-  expect(new URL(page.url()).pathname).toBe('/account/devices')
+  await expect(page).toHaveURL('https://accounts.muon3d.com/account/sessions')
 })
 
 test('Leave asks first and says the owner cannot leave; Cancel sends nothing', async ({ page, open, account }) => {
@@ -172,28 +175,22 @@ test('a viewer sees no list of people, their end date and who to ask', async ({ 
   await expect(page.getByText(/API key|Add user/i)).toHaveCount(0)
 })
 
-test('the owner reaches Account from the printer at its top-level address, with no printer frame and a way back', async ({ page, open, account }) => {
+test('the owner reaches Account from the printer at its top-level address, with no printer frame', async ({ page, open, account }) => {
   await printerSays(page, 'owner')
   inAccount(account, 'owner')
   await openAccess(page, open)
   await expect(page.getByTestId('pa-devices-account')).toHaveAttribute('href', '/account/devices')
   await expect(page.getByTestId('pa-account-link')).toHaveAttribute('href', '/account/printers')
+  await serveAccounts(page)
   await page.getByTestId('pa-account-link').click()
-  await expect(page).toHaveURL(/\/account\/printers$/)
-  expect(new URL(page.url()).pathname).toBe('/account/printers')
-  // No printer frame: no printer rail, no printer sections.
+  await expect(page).toHaveURL('https://accounts.muon3d.com/account/printers')
   await expect(page.locator('.app-rail')).toHaveCount(0)
-  await expect(page.locator('[data-tid^="rail-"]')).toHaveCount(0)
-  await expect(page.getByTestId('account-printer-return')).toContainText('Back to Boxwood')
-  // Back to the page it was opened from.
-  await page.getByTestId('account-printer-return').click()
-  await expect(page).toHaveURL(new RegExp(`${PRINTER}/settings#access$`))
 })
 
-test('an old printer-scoped Account address opens the top-level Account', async ({ page, open }) => {
-  await open('/account/printers')
-  await expect(page).toHaveURL(/\/account\/printers$/)
-  expect(new URL(page.url()).pathname).toBe('/account/printers')
+test('an old printer-scoped Account address opens the top-level Account', async ({ page }) => {
+  await serveAccounts(page)
+  await page.goto(`${PRINTER}/account/printers`)
+  await expect(page).toHaveURL('https://accounts.muon3d.com/account/printers')
   await expect(page.locator('.app-rail')).toHaveCount(0)
 })
 
@@ -231,19 +228,19 @@ test.describe('sharing and managing access, as the phone app does', () => {
 
     await page.getByTestId('pa-invite').click()
     await page.getByTestId('pa-invite-link-tab').click()
-    await page.getByTestId('pa-link-lasts-7d').click()
+    await page.getByTestId('pa-link-lasts-1d').click()
     await page.getByTestId('pa-link-uses-5').click()
     await page.getByTestId('pa-link-role-operator').click()
     await page.getByTestId('pa-link-approve').check()
     expect(printerChanges(account)).toEqual([])
     await page.getByTestId('pa-link-make').click()
 
-    await expect(page.getByTestId('pa-link-made-url')).toHaveText('https://muon3d.com/j/E2E-7d-operator')
+    await expect(page.getByTestId('pa-link-made-url')).toHaveText('https://muon3d.com/j/E2E-1d-operator')
     expect(account.changes.filter(c => c.call === `POST /v1/printers/${ID}/links`).map(c => c.body)).toEqual([
-      { lifetime: '7d', max_uses: 5, role: 'operator', approve_each: true }
+      { lifetime: '1d', max_uses: 5, role: 'operator', approve_each: true }
     ])
     await page.getByTestId('pa-link-made-copy').click()
-    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('https://muon3d.com/j/E2E-7d-operator')
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('https://muon3d.com/j/E2E-1d-operator')
     await page.getByRole('button', { name: 'Done' }).click()
     // The new link is on the page's list, with who it lets in.
     await expect(page.getByTestId('pa-link')).toHaveCount(1)
@@ -308,4 +305,55 @@ test.describe('sharing and managing access, as the phone app does', () => {
     await openAccess(page, open)
     for (const tid of ['pa-invite', 'pa-link-make', 'pa-links', 'pa-person-remove', 'pa-link-end']) await expect(page.getByTestId(tid), tid).toHaveCount(0)
   })
+})
+
+test('a default invite link grants Viewer access once for seven days', async ({ page, open, account }) => {
+  await printerSays(page, 'owner')
+  inAccount(account, 'owner')
+  await openAccess(page, open)
+  await page.getByTestId('pa-invite').click()
+  await page.getByTestId('pa-invite-link-tab').click()
+  await page.getByTestId('pa-link-make').click()
+  await expect(page.getByTestId('pa-link-made-url')).toBeVisible()
+  expect(account.changes.filter(c => c.call === `POST /v1/printers/${ID}/links`).map(c => c.body)).toEqual([
+    { lifetime: '7d', max_uses: 1, role: 'viewer', approve_each: false }
+  ])
+})
+
+test('a late device request setting from A cannot replace B’s switch', async ({ page, open, account }) => {
+  await printerSays(page, 'owner')
+  inAccount(account, 'owner')
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  let reads = 0
+  await page.route('**/access/settings', async route => {
+    const saving = route.request().method() === 'PUT'
+    if (saving) await pending
+    else reads++
+    await route.fulfill({ json: { accept_requests: !saving } })
+  })
+  await openAccess(page, open)
+  const toggle = page.getByTestId('pa-accept-requests')
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  const saving = page.waitForRequest(r => r.method() === 'PUT' && r.url().endsWith('/access/settings'))
+  await toggle.click()
+  const request = await saving
+  expect(request.postDataJSON()).toEqual({ accept_requests: false })
+  const before = reads
+  // The same LAN address now belongs to another printer. Keep the view mounted.
+  await page.evaluate(async () => {
+    const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+    store.commit('config/setUpdateInstanceName', { apiUrl: store.state.config.apiUrl, endpointId: 'printer-b', name: 'Sloe' })
+  })
+  try {
+    await expect.poll(() => reads).toBeGreaterThan(before)
+    // B is usable even while A's save is outstanding.
+    await expect(toggle).toBeEnabled()
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+  } finally {
+    release()
+  }
+  await (await request.response())!.finished()
+  await expect(toggle).toBeEnabled()
+  await expect(toggle).toHaveAttribute('aria-checked', 'true')
 })

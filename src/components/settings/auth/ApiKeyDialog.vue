@@ -43,6 +43,7 @@
 </template>
 
 <script lang="ts">
+import { settingsPrinter } from '@/services/settings/printer'
 import { Component, Vue, VModel } from 'vue-property-decorator'
 import { printerNameParts } from '@/util/printer-name'
 
@@ -65,14 +66,14 @@ export default class ApiKeyDialog extends Vue {
    * printer while it asks cancels it.
    */
   async handleRefreshApiKey () {
-    const apiUrl = this.$store.state.config.apiUrl
+    const { current } = settingsPrinter(this.$store)
     const name = this.printerName
     const sure = await this.$confirm(`Every tool using ${name}'s current key stops working until you give it the new one.`, {
       title: `Make a new API key for ${name}?`,
       buttonTrueText: 'Make a new key',
       danger: true
     })
-    if (sure && this.$store.state.config.apiUrl === apiUrl) this.$store.dispatch('auth/refreshApiKey')
+    if (sure && current()) this.$store.dispatch('auth/refreshApiKey')
   }
 }
 </script>

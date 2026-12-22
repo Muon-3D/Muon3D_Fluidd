@@ -195,7 +195,6 @@ const json = <T>(method: string, path: string, body?: unknown) => accountRequest
 export const accountApi = {
   config: () => json<ConsoleConfig>('GET', '/v1/config'),
   me: async () => meFrom(await json<Me>('GET', '/v1/me')),
-  rename: (name: string) => json<{ account: AccountDetails }>('PATCH', '/v1/me', { name }),
 
   sessions: () => json<{ sessions: Session[] }>('GET', '/v1/me/sessions'),
   endSession: (id: string) => json<{ ok: boolean }>('DELETE', `/v1/me/sessions/${encodeURIComponent(id)}`),

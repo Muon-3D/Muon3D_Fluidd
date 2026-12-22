@@ -12,7 +12,6 @@
       height="800"
       decoding="async"
       :loading="eager ? 'eager' : 'lazy'"
-      style="object-fit: contain; object-position: center"
     >
   </span>
 </template>

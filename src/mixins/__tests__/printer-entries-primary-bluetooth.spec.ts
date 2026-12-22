@@ -59,7 +59,7 @@ describe('the primary Bluetooth action', () => {
     const entry = { key: 'found:a', nearby: heard, row: { action: 'set-up' } }
     c.directory.found = [entry]
     await connect.call(c)
-    expect(c.openFoundEntry).toHaveBeenCalledWith(entry)
+    expect(c.openFoundEntry).toHaveBeenCalledWith(entry, true)
     expect(c.pairNearbyPrinter).not.toHaveBeenCalled()
   })
 

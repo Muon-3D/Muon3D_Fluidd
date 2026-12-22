@@ -36,6 +36,8 @@ describe('PrinterOpening: the printer comes online (KAN-3783)', () => {
     await Vue.nextTick()
     await Vue.nextTick()
     expect(openPrinterAt).toHaveBeenCalledTimes(1)
+    // By itself: not a click.
+    expect(openPrinterAt).toHaveBeenCalledWith('boxwood-367a')
   })
 
   it('does not retry while it stays offline, or when there is no error', async () => {
@@ -59,7 +61,8 @@ describe('PrinterOpening: Try again (KAN-5972)', () => {
     const wrapper = shallowMount(PrinterOpening, { localVue, vuetify: new Vuetify(), propsData: { slug: 'sloe-1a2b' } })
     ;(wrapper.vm as unknown as { retry: () => void }).retry()
     expect(activationState.error).toBeNull()
-    expect(openPrinterAt).toHaveBeenCalledWith('sloe-1a2b')
+    // Pressed by the person, so a printer that only opens on a click may open (KAN-12442).
+    expect(openPrinterAt).toHaveBeenCalledWith('sloe-1a2b', true)
     activationState.error = 'Still no answer.'
     ;(wrapper.vm as unknown as { retry: () => void }).retry()
     expect(openPrinterAt).toHaveBeenCalledTimes(2)

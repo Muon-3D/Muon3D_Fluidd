@@ -44,10 +44,11 @@ async function foundPrinterOfAnotherAccount (page: Page, entry: 'open' | 'protec
 async function foundTile (page: Page) {
   await page.goto('/')
   await ready(page)
-  await page.getByTestId('view-bench').click()
-  const tile = page.getByTestId('found').locator('[data-tid^="printer-tile-"]').first()
-  await expect(tile).toContainText('Larch', { timeout: 30_000 })
-  return tile
+  const found = page.getByTestId('found')
+  await expect(found).toContainText('Larch', { timeout: 30_000 })
+  await found.getByRole('button', { name: /More actions/ }).click()
+  await found.getByTestId('card-menu-connection').click()
+  return found.getByTestId('card-connection-menu')
 }
 
 test.describe('signed in', () => {
@@ -55,15 +56,15 @@ test.describe('signed in', () => {
 
   test('an Open printer linked to another account offers no Ask for access', async ({ page }) => {
     await foundPrinterOfAnotherAccount(page, 'open')
-    const tile = await foundTile(page)
-    await expect(tile.getByTestId('bench-action-ask')).toHaveCount(0)
+    const menu = await foundTile(page)
+    await expect(menu.getByTestId('connection-prefer-auto')).toBeVisible()
     await expect(page.getByText('Ask for access')).toHaveCount(0)
   })
 
   test('control: a protected printer linked to another account keeps Ask its owner', async ({ page }) => {
     await foundPrinterOfAnotherAccount(page, 'protected')
-    const tile = await foundTile(page)
-    await expect(tile.getByTestId('bench-action-ask')).toHaveText('Ask its owner')
+    const menu = await foundTile(page)
+    await expect(menu.getByRole('button', { name: 'Ask for access' })).toBeVisible()
   })
 })
 

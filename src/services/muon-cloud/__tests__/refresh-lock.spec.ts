@@ -13,12 +13,15 @@ function refused (): Response {
 }
 
 beforeEach(() => {
+  // KAN-9664: central sign-in is ON by default; this file covers the console's own path (the emergency off-switch).
+  vi.stubEnv('VITE_CONTROL_ACCOUNTS_SIGNIN', 'false')
   localStorage.clear()
   sessionStorage.clear()
   storeToken('access-0')
   storeRefreshToken('refresh-0')
 })
 afterEach(() => {
+  vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
   setSessionRecovery(null)

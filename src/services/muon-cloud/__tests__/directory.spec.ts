@@ -173,6 +173,7 @@ describe('one entry per printer', () => {
     expect(savedUpdates([saved('http://192.168.1.153', { name: 'Boxwood · 367A' })], [lan('Boxwood · 367A', '192.168.137.88', BOXWOOD)]))
       .toEqual([{
         apiUrl: 'http://192.168.1.153',
+        sameAs: '',
         changes: { endpointId: BOXWOOD, apiUrl: 'http://192.168.137.88', socketUrl: 'ws://192.168.137.88/websocket' }
       }])
   })
@@ -360,7 +361,7 @@ describe('savedUpdates', () => {
       [saved('http://muon-boxwood-367a.local')],
       [lan('Boxwood', '192.168.137.88', BOXWOOD, { aliases: ['muon-boxwood-367a.local', '192.168.137.88'] })]
     )
-    expect(updates).toEqual([{ apiUrl: 'http://muon-boxwood-367a.local', changes: { endpointId: BOXWOOD } }])
+    expect(updates).toEqual([{ apiUrl: 'http://muon-boxwood-367a.local', sameAs: '', changes: { endpointId: BOXWOOD } }])
   })
 
   it('follows a printer saved by IP address to its new one', () => {
@@ -370,6 +371,7 @@ describe('savedUpdates', () => {
     )
     expect(updates).toEqual([{
       apiUrl: 'http://192.168.1.37',
+      sameAs: WALNUT,
       changes: { apiUrl: 'http://192.168.137.32', socketUrl: 'ws://192.168.137.32/websocket' }
     }])
   })
@@ -395,7 +397,7 @@ describe('savedUpdates', () => {
       [saved('http://192.168.137.32', { endpointId: WALNUT })],
       [lan('Walnut', '192.168.137.32', WALNUT, { mdnsHost: 'muon-walnut-8987.local' })]
     )
-    expect(updates).toEqual([{ apiUrl: 'http://192.168.137.32', changes: { mdnsHost: 'muon-walnut-8987.local' } }])
+    expect(updates).toEqual([{ apiUrl: 'http://192.168.137.32', sameAs: WALNUT, changes: { mdnsHost: 'muon-walnut-8987.local' } }])
   })
 
   it('moves a printer saved by IP to its .local name when this page may not reach IPs', () => {
@@ -404,6 +406,7 @@ describe('savedUpdates', () => {
     const before = [saved('http://192.168.137.32', { endpointId: WALNUT, mdnsHost: 'muon-walnut-8987.local' })]
     expect(savedUpdates(before, found, true)).toEqual([{
       apiUrl: 'http://192.168.137.32',
+      sameAs: WALNUT,
       changes: { apiUrl: 'http://muon-walnut-8987.local', socketUrl: 'ws://muon-walnut-8987.local/websocket' }
     }])
     // A page that may reach IPs keeps the IP: it is only unreachable from that one page.
