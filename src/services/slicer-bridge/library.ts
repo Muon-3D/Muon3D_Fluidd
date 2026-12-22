@@ -10,7 +10,8 @@
  * `console`, its message as the message and its code as the detail.
  */
 import type { HostLibrary } from './vendor/printer-client/bridge/host'
-import type { LibraryStatus } from './vendor/printer-client/bridge/protocol'
+import { FEATURE_LIBRARY_WORDS, type LibraryStatus } from './vendor/printer-client/bridge/protocol'
+import { LibraryError } from '@/services/library/api'
 import { libraryBridgeError } from './errors'
 import {
   ensureLibraryRead,
@@ -38,13 +39,29 @@ const buffer = (bytes: Uint8Array): ArrayBuffer =>
     ? bytes.buffer as ArrayBuffer
     : bytes.slice().buffer as ArrayBuffer
 
+/** The slicer says its card shows the promise's full words before it takes a consent (KAN-12605). */
+export const showsPromiseWords = (features: readonly string[] | undefined): boolean =>
+  !!features?.includes(FEATURE_LIBRARY_WORDS)
+
+/**
+ * The Library as the slicer is told of it. One that cannot show the words gets
+ * no promise, so it has nothing to consent to: turning the Library on is then
+ * for the Library page or Settings, which show them.
+ */
+export function slicerLibraryStatus (showsWords: boolean): LibraryStatus {
+  const status = libraryStatus()
+  return showsWords ? status : { ...status, promise: null }
+}
+
 export interface FluiddLibraryOptions {
+  /** Whether the slicer in the frame now shows the promise's full words (showsPromiseWords). */
+  showsWords: () => boolean;
   /** library.browse: open the external Library without leaving Slice. */
   browse: () => void;
 }
 
 export function createFluiddLibrary (options: FluiddLibraryOptions): HostLibrary {
-  const status = (): LibraryStatus => libraryStatus()
+  const status = (): LibraryStatus => slicerLibraryStatus(options.showsWords())
   return {
     status: () => guard(async () => {
       await ensureLibraryRead()
@@ -59,6 +76,8 @@ export function createFluiddLibrary (options: FluiddLibraryOptions): HostLibrary
 
     save: (save, { onStep }) => guard(async () => {
       requireSignedIn()
+      // A consent from a slicer that never showed the words is not one, whatever version it names.
+      if (save.consent !== null && !options.showsWords()) throw new LibraryError('consent_required', 'Your Library is off. Turn it on in Settings › Library.', 403)
       const saved = await saveFromSlicer(save, progress => onStep({ step: 'sending', sent: progress.sent, total: progress.total }))
       const at = Date.parse(saved.version.created_at)
       return {

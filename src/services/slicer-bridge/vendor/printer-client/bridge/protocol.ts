@@ -142,6 +142,12 @@ export type BridgeOp = keyof typeof OPS;
 export const CAPABILITIES_ACCOUNT = ['library', 'library.source', 'account'] as const;
 export type AccountCapability = (typeof CAPABILITIES_ACCOUNT)[number];
 
+/**
+ * The feature a client lists when its card shows the Library promise's full words before it takes a consent
+ * (KAN-12605). A host gives its promise only to a client that lists it, and refuses any other client's consent.
+ */
+export const FEATURE_LIBRARY_WORDS = 'library.words';
+
 /** The many-printers capability, optional inside version 1 (0.6.0): printing to one or more printers picked in the host. */
 export const CAPABILITIES_MANY = ['print.many'] as const;
 export type ManyCapability = (typeof CAPABILITIES_MANY)[number];
@@ -267,8 +273,8 @@ export const LIMITS = {
   summaryEntries: 32,
   summaryKey: 32,
   summaryValue: 64,
-  /** The Library promise's summary, as the client shows it. */
-  promiseSummary: 600,
+  /** The Library promise's words. The client shows them all before it takes a consent, so they must never be cut (KAN-12605). */
+  promiseSummary: 8000,
   /** An app's own editable file (library.source's answer, library.save's `source`): 100 MiB. */
   sourceBytes: 100 * 1024 * 1024,
   /** Formats one library.source may ask for. */

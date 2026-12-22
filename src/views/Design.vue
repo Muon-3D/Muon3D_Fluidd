@@ -59,7 +59,7 @@ import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import { configuredDesignUrl, designPresence, probeDesign } from '@/services/design-bridge/designUrl'
 import { startDesignHost } from '@/services/design-bridge/host'
 import { readDesignOpen } from '@/services/design-bridge/intent'
-import { createFluiddLibrary } from '@/services/slicer-bridge/library'
+import { createFluiddLibrary, showsPromiseWords, slicerLibraryStatus } from '@/services/slicer-bridge/library'
 import { readLook } from '@/services/slicer-bridge/look'
 import type { BridgeHost } from '@/services/slicer-bridge/vendor/printer-client/bridge/host'
 import { libraryStatus, refreshLibrary, watchLibraryAccount } from '@/services/library/store'
@@ -117,11 +117,11 @@ export default class Design extends Vue {
       designUrl: url,
       theme,
       look: readLook((document.querySelector('.v-application') as HTMLElement | null) ?? document.documentElement, theme),
-      library: createFluiddLibrary({ browse: () => { window.open(LIBRARY_URL, '_blank', 'noopener,noreferrer') } }),
+      library: createFluiddLibrary({ showsWords: () => showsPromiseWords(this.host?.clientFeatures), browse: () => { window.open(LIBRARY_URL, '_blank', 'noopener,noreferrer') } }),
       hostVersion: String(import.meta.env.VERSION ?? '')
     })
     this.$watch(() => JSON.stringify(libraryStatus()), () => {
-      this.host?.libraryStatus(libraryStatus())
+      this.host?.libraryStatus(slicerLibraryStatus(showsPromiseWords(this.host.clientFeatures)))
       this.open()
     })
     this.$watch(() => this.$route.fullPath, () => this.open())

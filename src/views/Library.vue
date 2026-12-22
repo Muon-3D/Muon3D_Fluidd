@@ -109,17 +109,31 @@
             tid="library-off"
             @action="turnOnOnce"
           />
-          <!-- Off for another reason (turning it on for you failed, or this Control can't show the promise). -->
+          <!-- Never turned on, or turned off: the words of the promise the service asks for, then the button that agrees to them. -->
           <library-state
             v-else-if="state.checked && !state.enabled && !consentDue"
             icon="library"
             :title="offTitle"
             :text="offText"
-            :action="promise ? 'Turn it on' : ''"
+            :action="promise ? 'Turn on the Library' : ''"
+            :busy="busy"
             primary
             tid="library-off"
-            @action="turnOnOnce"
-          />
+            @action="agree"
+          >
+            <ul
+              v-if="promise"
+              class="mstate-promise"
+              data-tid="library-promise"
+            >
+              <li
+                v-for="line in promise.lines"
+                :key="line"
+              >
+                {{ line }}
+              </li>
+            </ul>
+          </library-state>
 
           <!-- Being read, or being turned on for you (KAN-735): skeletons in the final layout, not a line of text. -->
           <div
@@ -193,6 +207,7 @@ import PrintOnDialog from '@/components/library/PrintOnDialog.vue'
 import CloudAccountDialog from '@/components/muon-cloud/CloudAccountDialog.vue'
 import FileNameDialog from '@/components/widgets/filesystem/FileNameDialog.vue'
 import { describeLibraryError, type LibraryItem, type LibraryRun } from '@/services/library/api'
+import { LIBRARY_TURNS_ON_BY_ITSELF } from '@/services/library/promise'
 import { libraryState, turnLibraryOn } from '@/services/library/store'
 import { YOURS_GRIDS, type YoursGridSource } from '@/components/library/v2/LibraryYoursGrid.vue'
 import { readRecents, type RecentEntry } from '@/services/library/recents'
@@ -303,20 +318,25 @@ export default class Library extends Mixins(LibraryPageMixin, BrowserMixin) {
     if (!signedIn) this.error = ''
   }
 
-  /** Why the Library is off, said as it is: turned off on purpose, or turning it on for you failed. */
+  /** Someone who never had a Library is offered one; someone who turned it off is told so. */
   get offTitle (): string {
     if (!this.promise) return 'Update Control to use your Library'
-    return libraryState.withdrawn ? 'Your Library is off' : 'Your Library isn\'t on yet'
+    return libraryState.withdrawn ? 'Your Library is off' : 'Turn on your Library'
   }
 
   get offText (): string {
     if (!this.promise) return 'Your Library has a promise this version of Control cannot show.'
-    return libraryState.withdrawn
-      ? 'Turn it on to keep what you slice and print, in your account and on every printer.'
-      : 'It turns on for you when you sign in, and this time it didn\'t. Turn it on to keep what you slice and print.'
+    return 'It keeps what you slice and print in your Muon3D account, on every printer. Turning it on means you agree to this:'
   }
 
-  /** Keep my Library / Turn it on: a second click while the first is working does nothing. */
+  /** The words are on the page above the button, so it asks nothing more. It agrees to the version shown there. */
+  agree () {
+    const promise = this.promise
+    if (this.busy || !promise) return
+    return this.act(() => turnLibraryOn(promise.version))
+  }
+
+  /** Keep my Library: a second click while the first is working does nothing. */
   turnOnOnce () {
     if (this.busy) return
     return this.turnOn()
@@ -481,7 +501,10 @@ export default class Library extends Mixins(LibraryPageMixin, BrowserMixin) {
   }
 
   /**
-   * The Library is always on (KAN-735): signed in with it off, consent is
+   * Off for now, by LIBRARY_TURNS_ON_BY_ITSELF: nothing is recorded until the
+   * person presses the button under the words.
+   *
+   * When on, the Library is always on: signed in with it off, consent is
    * recorded with the promise this Control shows, once per account. Not when
    * it was turned off (deletion pending or not), the service's promise is one
    * this Control can't show, or an attempt already failed: those keep the off
@@ -490,7 +513,7 @@ export default class Library extends Mixins(LibraryPageMixin, BrowserMixin) {
   get consentDue (): boolean {
     const account = libraryState.account
     const asked = account ? autoConsent.asked[account] : undefined
-    return this.signedIn && libraryState.checked && !libraryState.enabled && !libraryState.error &&
+    return LIBRARY_TURNS_ON_BY_ITSELF && this.signedIn && libraryState.checked && !libraryState.enabled && !libraryState.error &&
       !libraryState.purgeAfter && !libraryState.withdrawn && this.promise !== null &&
       (asked === undefined || asked === 'pending')
   }

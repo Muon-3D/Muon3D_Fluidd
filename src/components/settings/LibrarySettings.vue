@@ -67,8 +67,8 @@
           large
         /></span>
         <div>
-          <b>Your Library is off</b>
-          <span>Turn it on to keep the prints you slice, and print them again on any of your printers.</span>
+          <b>{{ state.withdrawn || purgeDay ? 'Your Library is off' : 'Turn on your Library' }}</b>
+          <span>It keeps the prints you slice, so you can print them again on any of your printers.</span>
         </div>
       </div>
       <p
