@@ -947,7 +947,10 @@ function whenListed (slug: string, find: () => { printerId: string, name: string
   cancelNearbyRetry(slug)
   const generation = currentOpenGeneration()
   const routeAtStart = pageRouter?.currentRoute?.params?.printer
-  const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === routeAtStart
+  // Nor once anything else has been opened by any way: the list landing must not take a printer off the screen.
+  const openAtStart: string = store.state.config.apiUrl ?? ''
+  const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === routeAtStart &&
+    (store.state.config.apiUrl ?? '') === openAtStart
   let unwatch: (() => void) | null = null
   const stop = () => {
     unwatch?.()

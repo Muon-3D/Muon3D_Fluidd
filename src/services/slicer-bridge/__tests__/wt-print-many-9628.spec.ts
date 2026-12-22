@@ -54,7 +54,7 @@ describe.each(['auto', 'lan'])('held on %s', held => {
       endpointId: () => ID
     })
     const route = await resolveRoute(entry, deps.routeDeps!)
-    await route.request('POST', '/server/files/upload', new FormData())
+    await route.request('POST', '/server/files/upload', { bytes: 'G28', contentType: 'multipart/form-data' })
     expect(route.kind).toBe('selected')
     expect(transport.fetch).toHaveBeenCalled()
     expect(lanFetch.mock.calls.map(c => String((c as unknown[])[0])).filter(u => u.startsWith('http://'))).toEqual([])

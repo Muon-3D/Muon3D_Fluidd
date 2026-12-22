@@ -50,6 +50,8 @@ const { connectByAddress } = await import('../direct-address')
 const { allowPlain, forgetLanMemory, plainChosen } = await import('../wt-route')
 const { WT_API_URL } = await import('../origin')
 const { discoveryState } = await import('../discovery')
+const { stopAsking } = await import('../secure-head-start')
+const { noteOpenStarted } = await import('@/services/printer-pages/generation')
 const { localSession } = await import('../local-session')
 const { noteAction } = await import('@/services/http-actions')
 const { cloudState } = await import('../state')
@@ -74,6 +76,10 @@ const hidden = () => vi.stubGlobal('fetch', vi.fn(async (url: string) => {
 
 beforeEach(() => {
   vi.unstubAllGlobals()
+  // A name an earlier test left being asked must not move this one.
+  stopAsking()
+  // Nor may a page an earlier test left waiting for the list open anything now.
+  noteOpenStarted()
   forgetLanMemory()
   localStorage.clear()
   sessionStorage.clear()
@@ -296,6 +302,26 @@ describe('consent and a slow or late answer', () => {
       store.state.config.apiUrl = ''
     }
   }, 40000)
+})
+
+describe('the list landing after another printer was opened', () => {
+  it('takes nothing off the screen', async () => {
+    store.state.config.apiUrl = ''
+    store.state.config.instances = []
+    installPrinterPages({ afterEach: vi.fn(), currentRoute: { params: {} } } as never, {
+      activateLocalPrinter: opened.local,
+      activateCloudPrinter: vi.fn(),
+      secure: { connectInPlace, permissionLine: () => null, openFailureLine: () => null, connectByAddress, directFailure: () => null }
+    })
+    discoveryState.cloud = []
+    discoveryState.cloudChecked = false
+    expect(await openPrinterAt('elm-0a1b')).toBe(false)
+    store.state.config.apiUrl = 'http://192.168.1.9'
+    nearby()
+    await new Promise(resolve => setTimeout(resolve, 2500))
+    expect(opened.lan).not.toHaveBeenCalled()
+    store.state.config.apiUrl = ''
+  })
 })
 
 describe('the emergency stop', () => {
