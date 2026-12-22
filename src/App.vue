@@ -1016,7 +1016,8 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
       if (this.foreignPrinterRoute) return
       event.preventDefault()
 
-      this.emergencyStop()
+      // Held down, the key repeats: one press is one stop. A new press is a new one.
+      if (!event.repeat) this.emergencyStop()
 
       return
     }

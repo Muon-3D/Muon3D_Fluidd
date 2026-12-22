@@ -84,7 +84,7 @@ describe('KAN-12440 embedded screen Emergency stop for anyone with access', () =
           // The connection drops: the screen's stop goes another way instead of being refused.
           vi.mocked(SocketActions.printerEmergencyStop).mockResolvedValueOnce(undefined)
           const way = vi.fn().mockResolvedValue('stopped')
-          useStopRoutes({ managedId: () => null, ways: () => [way] })
+          useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways: () => [{ send: way }] })
           screen.vm.$store.getters['socket/getConnectionState'] = false
           await expect(bridgeHost!.rpc('printer.emergency_stop')).resolves.toEqual({ result: 'ok' })
           expect(way).toHaveBeenCalledOnce()

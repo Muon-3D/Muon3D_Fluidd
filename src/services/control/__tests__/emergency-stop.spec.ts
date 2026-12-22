@@ -15,10 +15,10 @@ vi.mock('@/api/socketActions', () => ({ SocketActions: socketActions }))
 const HAZEL = 'http://hazel.local'
 const never = () => new Promise<never>(() => { /* no answer */ })
 
-function store (apiUrl = HAZEL, endpointId: string | null = 'hazel') {
+function store (apiUrl = HAZEL) {
   return {
     state: { config: { apiUrl, uiSettings: { general: { confirmOnEstop: false } } }, socket: { stalled: false } },
-    getters: { 'config/getCurrentInstance': { endpointId }, 'config/getDisplayName': 'muon-hazel-1234' }
+    getters: { 'config/getDisplayName': 'muon-hazel-1234' }
   }
 }
 
@@ -28,8 +28,15 @@ const socket = {
   replaceIfSilentSince: vi.fn()
 }
 const way = vi.fn<[AbortSignal], Promise<StopAnswer>>()
-const ways = vi.fn<[StopTarget], StopWay[]>()
+const ways = vi.fn<[StopTarget], Array<StopWay['send']>>()
 const before = Vue.$socket
+let open: string | null
+const stopRoutes = () => ({
+  connected: () => ({ id: open }),
+  pagePrinter: () => undefined,
+  whoIsAt: async () => ({ who: 'this' as const }),
+  ways: (target: StopTarget) => ways(target).map(send => ({ send }))
+})
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -37,8 +44,9 @@ beforeEach(() => {
   socket.connection = { readyState: 1 }
   socketActions.printerEmergencyStop.mockResolvedValue({ result: 'ok' })
   way.mockResolvedValue('lost')
+  open = 'hazel'
   ways.mockReturnValue([way])
-  useStopRoutes({ managedId: () => null, ways })
+  useStopRoutes(stopRoutes())
 })
 
 afterEach(async () => {
@@ -253,7 +261,7 @@ describe('the question', () => {
     const p = page()
     emergencyStop(p)
     p.$store.state.config.apiUrl = 'http://oak.local'
-    p.$store.getters['config/getCurrentInstance'].endpointId = 'oak'
+    open = 'oak'
     p.answer(true)
     await vi.advanceTimersByTimeAsync(CANCEL_AFTER_MS)
     expect(socketActions.printerEmergencyStop).not.toHaveBeenCalled()
@@ -265,7 +273,7 @@ describe('the question', () => {
     const p = page()
     const outcome = emergencyStop(p)
     p.$store.state.config.apiUrl = 'https://muon-cloud.invalid'
-    useStopRoutes({ managedId: () => 'HAZEL', ways })
+    open = 'HAZEL'
     p.answer(true)
     await expect(outcome).resolves.toBe('stopped')
     expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()

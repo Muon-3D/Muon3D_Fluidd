@@ -92,12 +92,14 @@ describe('palette command safety', () => {
     cloudState.printers = [{ id: 'hazel', name: 'Hazel', model: 'M1', version: 'test', linked_at: 0, last_seen: 0, online_since: null, online: true, role } as never]
     printerTransportBinding.remote = true
     wrapper.vm.$store.state.config.uiSettings.general.confirmOnEstop = true
+    useStopRoutes({ connected: () => ({ id: 'hazel' }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways: () => [] })
     const stop = command(wrapper, 'estop', 'ready')!
     expect(stop).toBeDefined()
     await stop.run()
     await flushPromises()
     expect(wrapper.vm.$confirm).toHaveBeenCalledOnce()
     expect(SocketActions.printerEmergencyStop).toHaveBeenCalledOnce()
+    useStopRoutes(null)
     wrapper.destroy()
   })
 
@@ -105,7 +107,7 @@ describe('palette command safety', () => {
     const wrapper = show()
     wrapper.vm.$store.getters['socket/getConnectionState'] = false
     const way = vi.fn().mockResolvedValue('stopped')
-    useStopRoutes({ managedId: () => null, ways: () => [way] })
+    useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways: () => [{ send: way }] })
     await command(wrapper, 'estop', 'ready')!.run()
     await flushPromises()
     expect(way).toHaveBeenCalledOnce()
@@ -117,7 +119,7 @@ describe('palette command safety', () => {
     for (const change of ['account', 'printer']) {
       const wrapper = show()
       const ways = vi.fn(() => [])
-      useStopRoutes({ managedId: () => null, ways })
+      useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways })
       wrapper.vm.$store.state.config.uiSettings.general.confirmOnEstop = true
       wrapper.vm.$confirm = vi.fn().mockImplementation(async () => {
         if (change === 'account') cloudState.account = { id: 'account-b' } as any

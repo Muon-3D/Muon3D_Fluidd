@@ -187,7 +187,7 @@ export class WebSocketClient {
    * delivered if the path comes back later (an emergency stop that was given up on, KAN-12607).
    */
   replaceIfSilentSince (since: number) {
-    if (this.connection && this.lastFrameAt < since) this.giveUp(this.connection)
+    if (this.connection && this.lastFrameAt <= since) this.giveUp(this.connection)
   }
 
   close () {

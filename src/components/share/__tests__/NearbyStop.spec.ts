@@ -25,8 +25,8 @@ const render = (confirm?: boolean | null, apiUrl = LAN) => mount(NearbyStop, {
 beforeEach(() => {
   svc.nearbyStopOffered.mockResolvedValue(true)
   way.mockResolvedValue('stopped')
-  ways.mockReturnValue([way])
-  useStopRoutes({ managedId: () => null, ways })
+  ways.mockReturnValue([{ send: way }])
+  useStopRoutes({ connected: () => ({ id: null }), pagePrinter: () => undefined, whoIsAt: async () => ({ who: 'this' }), ways })
 })
 afterEach(() => {
   useStopRoutes(null)

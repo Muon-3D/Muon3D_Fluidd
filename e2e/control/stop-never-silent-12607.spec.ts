@@ -3,7 +3,8 @@
  * the person presses "Stop now": the stop still arrives, over plain HTTP, or Control says loudly that it did not.
  */
 import type { Page, Route } from '@playwright/test'
-import { test, expect } from '../fixtures'
+import { test, expect, ready } from '../fixtures'
+import { ROUTE_PRINTER, useAllRoutes } from '../fakes/routes'
 import { MOCK_PORT } from '../ports'
 import { usePrinter, PRESETS, type PrinterHandle } from './printer'
 
@@ -113,4 +114,91 @@ test('a socket that took the stop and went quiet is not trusted: the stop goes o
   await expect.poll(() => printer.called('printer.emergency_stop').length).toBe(1)
   await expect.poll(() => stops.length).toBeGreaterThan(0)
   await expect(notice(page)).toContainText('Stopped')
+})
+
+test.describe('two printers: only the one it was pressed for', () => {
+  test.use({ signedIn: true })
+
+  const HERE = `http://localhost:${MOCK_PORT}`
+  /** The local printer's own id. The account's printer, opened through Muon3D before, is ROUTE_PRINTER. */
+  const LOCAL_ID = 'b0c5'.repeat(16)
+
+  /** Boxwood is open at its address; Oak, on the account, is the last printer opened through Muon3D. */
+  async function lastActiveIsOak (page: Page, account: Parameters<typeof useAllRoutes>[1], atAddress: { endpoint_id: string, display: string }) {
+    await useAllRoutes(page, account, { lan: true })
+    account.printers[0].name = 'Oak'
+    await page.route(`${HERE}/server/muon/identity`, route => {
+      const identity = { name: atAddress.display, display: atAddress.display, derived_name: atAddress.display.toLowerCase(), suffix: '367a', endpoint_id: atAddress.endpoint_id }
+      return route.fulfill({ json: { ...identity, result: identity }, headers: CORS })
+    })
+    await page.addInitScript(({ here, id, oak }) => {
+      localStorage.setItem('muon.cloud.active', oak)
+      localStorage.setItem('appInstances', JSON.stringify([{
+        active: true, name: 'Boxwood', endpointId: id, mdnsHost: 'muon-boxwood-367a.local', apiUrl: here, socketUrl: here.replace(/^http/, 'ws') + '/websocket'
+      }]))
+    }, { here: HERE, id: LOCAL_ID, oak: ROUTE_PRINTER.id })
+    // Every stop that comes through Muon3D: the fake client marks its requests with the route.
+    const throughMuon3d: string[] = []
+    await page.route(/\/printer\/emergency_stop\?e2e_route=/, route => { throughMuon3d.push(route.request().url()); return taken(route) })
+    return throughMuon3d
+  }
+
+  /** Boxwood's page, on its own address, with Oak still the id left in storage. No question first: an account's settings load late. */
+  async function onBoxwood (page: Page, open: (path: string) => Promise<void>) {
+    const printer = await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    printer.state.answers['printer.emergency_stop'] = 'ok'
+    await open('/')
+    await expect(stopButton(page)).toBeEnabled()
+    expect(await page.evaluate(async () => {
+      const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+      const { cloudState } = await import(/* @vite-ignore */ ['', 'src', 'services', 'muon-cloud', 'state.ts'].join('/'))
+      return [store.state.config.apiUrl, cloudState.activePrinterId]
+    })).toEqual([HERE, ROUTE_PRINTER.id])
+    return printer
+  }
+
+  test('a local printer goes quiet: its stop never goes to the account printer that was open before', async ({ page, account, open }) => {
+    const oakStops = await lastActiveIsOak(page, account, { endpoint_id: LOCAL_ID, display: 'Boxwood' })
+    const printer = await onBoxwood(page, open)
+    // Boxwood takes the stop and says nothing, over the socket and over HTTP, so every other way is tried.
+    printer.state.dropOn['printer.emergency_stop'] = true
+    const stops = await httpStop(page, () => new Promise(() => { /* never answers */ }))
+    await stopButton(page).click()
+    await expect.poll(() => stops.length).toBeGreaterThan(0)
+    await expect(notice(page)).toContainText('NOT confirmed: Boxwood has not answered the stop', { timeout: 5000 })
+    await expect(notice(page)).toContainText('will not be sent later', { timeout: 10_000 })
+    expect(oakStops).toEqual([])
+  })
+
+  test('another printer now has the address: it is not called stopped, and the notice says what to do', async ({ page, account, open }) => {
+    await lastActiveIsOak(page, account, { endpoint_id: LOCAL_ID, display: 'Boxwood' })
+    await onBoxwood(page, open)
+    await page.route(`${HERE}/server/muon/identity`, route => {
+      const identity = { name: 'Walnut', display: 'Walnut', derived_name: 'walnut', suffix: 'aaaa', endpoint_id: 'c0de'.repeat(16) }
+      return route.fulfill({ json: { ...identity, result: identity }, headers: CORS })
+    })
+    await stopButton(page).click()
+    await expect(notice(page)).toContainText('NOT stopped: the stop reached a different printer, not Boxwood', { timeout: 5000 })
+    await expect(notice(page)).toContainText("Walnut is at Boxwood's address now")
+    await expect(notice(page)).toHaveAttribute('role', 'alert')
+  })
+})
+
+test('with no printer open, the key stops nothing and says so', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has no keys')
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  const stops = await httpStop(page, taken)
+  await page.route('**/config.json', async route => {
+    const response = await route.fetch()
+    await route.fulfill({ response, json: { ...await response.json(), endpoints: [], blacklist: ['localhost', '127.0.0.1'] } })
+  })
+  await page.addInitScript(id => {
+    localStorage.setItem('muon.cloud.active', id)
+    localStorage.setItem('appInstances', '[]')
+  }, ROUTE_PRINTER.id)
+  await page.goto('/')
+  await ready(page)
+  await page.keyboard.press('Control+Shift+E')
+  await expect(notice(page)).toContainText('No printer is open')
+  expect(stops).toHaveLength(0)
 })

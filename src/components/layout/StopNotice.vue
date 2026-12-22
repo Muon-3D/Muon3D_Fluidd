@@ -13,7 +13,7 @@
     />
     <frame-icon
       v-else
-      :name="failed ? 'alert' : 'check'"
+      :name="state.phase === 'stopped' ? 'check' : 'alert'"
       class="stop-notice__icon"
     />
     <div class="stop-notice__text">
@@ -50,8 +50,8 @@
 import { Component, Vue, Watch } from 'vue-property-decorator'
 import { dismissStop, stopState, tryStopAgain } from '@/services/control/emergency-stop'
 
-/** "Stopped" goes by itself; a failure stays until it is read. */
-const STOPPED_SHOWS_MS = 6000
+/** "Stopped" and "No printer is open" go by themselves; a failure stays until it is read. */
+const SHOWS_MS = 6000
 
 /**
  * What became of an emergency stop, over everything else on every page (KAN-12607): on its way, stopped on the printer's
@@ -70,7 +70,9 @@ export default class StopNotice extends Vue {
     const name = this.state.printerName
     if (this.state.phase === 'sending') return `Sending the stop to ${name}…`
     if (this.state.phase === 'stopped') return `Stopped ${name}`
+    if (this.state.phase === 'none') return 'No printer is open'
     switch (this.state.why) {
+      case 'elsewhere': return `NOT stopped: the stop reached a different printer, not ${name}`
       case 'refused': return `NOT stopped: ${name} did not take the stop`
       case 'unconfirmed': return `NOT confirmed: ${name} has not answered the stop`
       default: return `The stop did NOT reach ${name}`
@@ -79,7 +81,13 @@ export default class StopNotice extends Vue {
 
   get detail (): string {
     if (this.state.phase === 'sending') return ''
-    if (this.state.phase === 'stopped') return 'It has to restart before it can do anything else.'
+    if (this.state.phase === 'none') return 'Nothing was stopped. Open the printer first, or use its own screen.'
+    const { printerName: name, otherPrinter: other, why } = this.state
+    const Other = other && other[0].toUpperCase() + other.slice(1)
+    if (this.state.phase === 'stopped') {
+      return `It has to restart before it can do anything else.${Other ? ` ${Other}, now at its old address, took the stop too.` : ''}`
+    }
+    if (why === 'elsewhere') return `${Other} is at ${name}'s address now, and it took the stop. Treat ${name} as still running: use its own screen, or switch it off.`
     return "Treat it as still running. Use the printer's own screen, or switch it off."
   }
 
@@ -92,7 +100,7 @@ export default class StopNotice extends Vue {
   @Watch('state.phase', { immediate: true })
   onPhase () {
     this.clear()
-    if (this.state.phase === 'stopped') this.timer = window.setTimeout(dismissStop, STOPPED_SHOWS_MS)
+    if (this.state.phase === 'stopped' || this.state.phase === 'none') this.timer = window.setTimeout(dismissStop, SHOWS_MS)
   }
 
   beforeDestroy () {
@@ -154,6 +162,10 @@ export default class StopNotice extends Vue {
   .stop-notice__icon {
     flex: none;
     color: var(--m3d-success);
+  }
+
+  .stop-notice--none .stop-notice__icon {
+    color: var(--m3d-warning);
   }
 
   .stop-notice--failed .stop-notice__icon {

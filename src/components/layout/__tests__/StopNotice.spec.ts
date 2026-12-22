@@ -8,7 +8,7 @@ vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/services/control/emergency-stop', async original => ({ ...await original<object>(), tryStopAgain: again }))
 
 const show = (state: Partial<typeof stopState>) => {
-  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false }, state)
+  Object.assign(stopState, { printerName: 'Hazel', why: null, trying: false, otherPrinter: null }, state)
   return shallowMount(StopNotice)
 }
 const NOTICE = '[data-tid="stop-notice"]'
@@ -55,6 +55,22 @@ describe('KAN-12607 what became of the stop', () => {
     expect(w.find(NOTICE).exists()).toBe(true)
     await w.get('[data-tid="stop-close"]').trigger('click')
     expect(w.find(NOTICE).exists()).toBe(false)
+  })
+
+  it('names the printer that took the stop when it was a different one, and what to do about the one that was meant', () => {
+    const text = show({ phase: 'failed', why: 'elsewhere', otherPrinter: 'Oak', trying: true }).get(NOTICE).text()
+    expect(text).toContain('NOT stopped: the stop reached a different printer, not Hazel')
+    expect(text).toContain("Oak is at Hazel's address now, and it took the stop. Treat Hazel as still running: use its own screen, or switch it off.")
+    expect(text).not.toContain('Stopped Hazel')
+    const both = show({ phase: 'stopped', otherPrinter: 'another printer' }).get(NOTICE).text()
+    expect(both).toContain('Stopped Hazel')
+    expect(both).toContain('Another printer, now at its old address, took the stop too.')
+  })
+
+  it('says when no printer is open, with nothing to try again', () => {
+    const w = show({ phase: 'none' })
+    expect(w.get(NOTICE).text()).toContain('No printer is open')
+    expect(w.find('[data-tid="stop-try-again"]').exists()).toBe(false)
   })
 
   it('never says a stop will not be sent while it still may be', () => {

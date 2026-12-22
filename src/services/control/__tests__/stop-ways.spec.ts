@@ -21,7 +21,9 @@ const m = vi.hoisted(() => ({
   wants: vi.fn(),
   instances: [] as Array<{ apiUrl: string, endpointId?: string }>
 }))
-vi.mock('@/store', () => ({ default: { getters: { get 'config/getInstances' () { return m.instances } } } }))
+vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
+vi.mock('@/services/printer-pages', () => ({ isActiveSlug: () => true, isForeignSlug: () => false, resolveSlug: () => null }))
+vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '', instances: [] } }, getters: { get 'config/getInstances' () { return m.instances } } } }))
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post: m.post, defaults: m.defaults } }))
 vi.mock('@/services/muon-cloud/state', () => ({
   cloudState: { activePrinterId: null, printers: [], config: { relay_url: 'https://relay.test' } },
@@ -40,7 +42,7 @@ const ok = () => new Response(JSON.stringify({ result: 'ok' }))
 const target = (over: Partial<StopTarget> = {}): StopTarget => ({ id: 'hazel', apiUrl: 'http://hazel.local', name: 'Hazel', store: { state: {} }, ...over })
 const signal = () => new AbortController().signal
 /** Sends over every way there is, and gives what each came to. */
-const all = (t: StopTarget, s = signal()) => Promise.all(stopRoutes.ways(t).map(way => way(s).catch(() => 'lost')))
+const all = (t: StopTarget, s = signal()) => Promise.all(stopRoutes.ways(t).map(way => way.send(s).catch(() => 'lost')))
 
 beforeEach(() => {
   m.defaults.baseURL = 'http://hazel.local'
@@ -64,7 +66,7 @@ afterEach(() => {
 })
 
 describe('the address Control has open', () => {
-  const first = () => stopRoutes.ways(target({ id: null }))[0]
+  const first = () => stopRoutes.ways(target({ id: null }))[0].send
 
   it('gets a POST from the page\'s own HTTP client, at once and without signing anyone out', async () => {
     await expect(first()(signal())).resolves.toBe('stopped')
