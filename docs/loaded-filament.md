@@ -52,3 +52,13 @@ may change at any time. These writes neither heat nor move the printer and
 do not alter filament auto-load, `insert_gcode`, or developer-mode policy.
 No MuonOS default or macro change is required: `SAVE_VARIABLE` creates the
 colour key on first selection.
+
+## Choosing a filament for one file (KAN-12617)
+
+A model dropped on a printer's page, or picked with Upload, is offered with a
+filament to slice it for. It starts on what is loaded. Choosing another there
+is about that file only: Control sends it to the slicer with the model
+(`services/slicer-bridge/prepared.ts`, muon3d-slicer `docs/deep-link.md`) and
+writes nothing to the printer. The check before a print still compares the
+sliced file with what is really loaded. Changing the material in the slicer's
+own drawer does set the loaded record, as before.

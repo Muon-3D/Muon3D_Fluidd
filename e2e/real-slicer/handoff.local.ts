@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import type { Page } from '@playwright/test'
 import { test, expect } from '../fixtures'
 
 const repo = resolve(process.env.SLICER_REPO ?? '../muon3d-slicer')
@@ -82,4 +83,94 @@ for (const how of ['picker', 'drop'] as const) {
       }
     })
   }
+}
+
+/**
+ * What this printer says is loaded, which the M1 mock doesn't keep: laid over
+ * Klipper's answers on the page's websocket, and over the query the slicer
+ * makes through Control.
+ */
+async function sayLoaded (page: Page, origin: string, material: string) {
+  const save_variables = { variables: { muon_material: material } }
+  await page.routeWebSocket(new RegExp(`^${origin.replace(/^http/, 'ws')}/websocket`), (ws) => {
+    const server = ws.connectToServer()
+    ws.onMessage(message => server.send(message))
+    server.onMessage((message) => {
+      const data = JSON.parse(String(message))
+      if (data.result?.objects && !data.result.objects.includes('save_variables')) data.result.objects.push('save_variables')
+      if (data.result?.status) data.result.status.save_variables = save_variables
+      ws.send(JSON.stringify(data))
+    })
+  })
+  await page.route(`${origin}/printer/objects/query**`, async (route) => {
+    const response = await route.fetch()
+    const json = await response.json()
+    if (json.result?.status) json.result.status.save_variables = save_variables
+    await route.fulfill({ response, json })
+  })
+}
+
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`Auto slice at ${size.width}: the filament chosen in Control, sliced by the real slicer, printed only from its own press and the usual checks`, async ({ page, open }, info) => {
+    await page.setViewportSize(size)
+    const { createMockM1, AFTER_SETUP_DATABASE } = await import(pathToFileURL(`${repo}/e2e/fixtures/mockM1.mjs`).href)
+    const printer = createMockM1({ identity: { name: 'Boxwood', suffix: '367a' }, database: AFTER_SETUP_DATABASE, corsDomains: [new URL(info.project.use.baseURL!).origin] })
+    const origin = await printer.listen()
+    const starts = () => printer.events.filter((event: any) => event.kind === 'start')
+    try {
+      await sayLoaded(page, origin, 'PLA')
+      await page.route('**/config.json', async route => {
+        const response = await route.fetch()
+        await route.fulfill({ response, json: { ...await response.json(), endpoints: [origin] } })
+      })
+      await page.route('**/slicer/**', async route => {
+        const path = new URL(route.request().url()).pathname
+        if (!path.startsWith('/slicer/')) return route.fallback()
+        const file = resolve(dist, decodeURIComponent(path.slice('/slicer/'.length)))
+        if (!file.startsWith(dist + sep) || !existsSync(file)) return route.fulfill({ status: 404, body: 'Not found' })
+        await route.fulfill({ path: file, headers: { 'Cross-Origin-Resource-Policy': 'same-origin' } })
+      })
+      await open('/jobs')
+      await expect(page.getByTestId('jobs-upload-input')).toBeAttached({ timeout: 20_000 })
+      await page.getByTestId('jobs-upload-input').setInputFiles({ name: 'bracket.stl', mimeType: 'application/octet-stream', buffer: readFileSync(`${repo}/e2e/fixtures/cube20.stl`) })
+      const card = page.getByTestId('job-ready')
+      await expect(card.getByRole('radio', { checked: true })).toHaveValue('PLA')
+      await page.screenshot({ path: info.outputPath('1-choose.png') })
+      await card.getByTestId('filament-PETG').click()
+      await expect(card.getByTestId('job-ready-not-loaded')).toBeVisible()
+      await page.screenshot({ path: info.outputPath('2-petg.png') })
+      await card.getByTestId('job-ready-auto').click()
+
+      const frame = page.frameLocator('iframe[title="Muon3D Slicer"]')
+      const run = frame.locator('.ws-auto__run')
+      await expect(run).toBeVisible({ timeout: 60_000 })
+      await page.screenshot({ path: info.outputPath('3-slicing.png') })
+      await expect(run).toHaveAttribute('data-outcome', 'done', { timeout: 120_000 })
+      // PLA is what the printer says is loaded: the plate stays on what was chosen here.
+      await expect(frame.locator('body')).toContainText('Generic PETG')
+      await expect(frame.locator('.ws-estimate')).toContainText(/\d+ ?m.*\d g/)
+      await page.waitForTimeout(1500)
+      await page.screenshot({ path: info.outputPath('4-done.png') })
+      // It is sliced, and nothing has been sent or started.
+      expect(printer.events.filter((event: any) => event.kind === 'upload')).toEqual([])
+      expect(starts()).toEqual([])
+
+      const print = frame.locator('.ws-primary__go').first()
+      await expect(print).toHaveAccessibleName(/^Print/, { timeout: 30_000 })
+      await print.click()
+      const dialog = page.getByTestId('slicer-confirm')
+      await expect(dialog).toBeVisible({ timeout: 60_000 })
+      await expect(dialog.locator('[data-test="slicer-confirm-loaded"]')).toContainText('PLA')
+      await expect(dialog.locator('[data-test="slicer-confirm-print"]')).toBeDisabled()
+      await page.screenshot({ path: info.outputPath('5-checks.png') })
+      expect(starts()).toEqual([])
+      await dialog.getByTestId('preprint-all').click()
+      await dialog.locator('[data-test="slicer-confirm-print"]').click()
+      await expect.poll(() => starts().length, { timeout: 90_000 }).toBe(1)
+      const upload = printer.events.find((event: any) => event.kind === 'upload' && event.status === 201)
+      expect(starts()[0].filename).toBe(upload.path)
+    } finally {
+      await printer.close()
+    }
+  })
 }
