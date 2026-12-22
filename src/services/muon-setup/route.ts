@@ -127,10 +127,14 @@ export async function resolveSetupRoute (id: string, signal?: AbortSignal, sourc
   // Bluetooth, which is encrypted, goes before it; it is still there for a browser with no Bluetooth.
   if (lan && !plainAddress(lan.origin)) return viaLan()!
 
+  // Bluetooth goes first only when this printer is heard, or when no LAN printer was found: support alone is not a reason
+  // to leave a printer that is already there.
   const heard = bluetoothPrinterFor(id, sources)
   if (heard) return { kind: 'bluetooth', printer: heard }
+  const found = viaLan()
+  if (found) return found
   if ((sources.bluetoothSupported ?? (() => bluetoothSupport().supported))()) return { kind: 'bluetooth', printer: null }
-  return viaLan() ?? { kind: 'none' }
+  return { kind: 'none' }
 }
 
 const lanClients = new Map<string, SetupClient>()

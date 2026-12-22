@@ -32,6 +32,12 @@ export function connectedByAddress (id: string | null | undefined, host: string 
   return !!saved && saved === host.replace(/^\[|\]$/g, '').toLowerCase()
 }
 
+/** Whether this browser ever connected the printer by a plain address (and has not since used the secure name). */
+export function connectedByAnyAddress (id: string | null | undefined): boolean {
+  if (!id) return false
+  return !!read()[id.toLowerCase()]
+}
+
 /** What Control says it is connected by at a plain address: calm, true, and why the browser shows "Not secure". */
 export const BY_ADDRESS = 'Connected on your network, without encryption'
 

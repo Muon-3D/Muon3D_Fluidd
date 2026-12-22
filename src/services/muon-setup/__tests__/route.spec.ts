@@ -97,7 +97,8 @@ describe('where set-up reaches the printer', () => {
     vi.stubGlobal('location', new URL('https://control.muon3d.com/'))
     const plain = { cloud: () => [cloud('Boxwood · 367A')], fetchImpl: async () => answer('367a') }
     expect(await resolveSetupRoute('367a', undefined, sources({ ...plain, bluetooth: () => [bt('Muon-Boxwood-367a')] }))).toMatchObject({ kind: 'bluetooth' })
-    expect(await resolveSetupRoute('367a', undefined, sources({ ...plain, bluetoothSupported: () => true }))).toEqual({ kind: 'bluetooth', printer: null })
+    // Bluetooth support alone does not beat a printer already found on the LAN: it goes first only when one is heard.
+    expect(await resolveSetupRoute('367a', undefined, sources({ ...plain, bluetoothSupported: () => true }))).toMatchObject({ kind: 'lan', origin: 'http://192.168.1.20' })
     // No Bluetooth in this browser: the plain address still does everything but the key.
     expect(await resolveSetupRoute('367a', undefined, sources(plain))).toMatchObject({ kind: 'lan', origin: 'http://192.168.1.20' })
     const secure = { ...plain, cloud: () => [cloud('Boxwood · 367A', { secureName: 'x.muonlan.net' })], bluetooth: () => [bt('Muon-Boxwood-367a')] }

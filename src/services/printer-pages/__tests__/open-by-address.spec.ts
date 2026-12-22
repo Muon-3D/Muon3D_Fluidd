@@ -189,14 +189,39 @@ describe('"Connect locally", picked and held', () => {
     chooseRouteMode(FERRET, 'lan')
   })
 
-  it('a reload of an account printer whose secure name fails stays on this network, never Muon3D', async () => {
+  it('a reload whose secure name fails, of a printer opened here by its plain address before, stays on this network, never Muon3D', async () => {
+    rememberByAddress(FERRET, '192.168.2.3')
     expect(await openPrinterAt(SLUG)).toBe(true)
     expect(inPlace).toHaveBeenCalled()
     expect(byAddress).toHaveBeenCalledWith(expect.objectContaining({ printerId: FERRET }))
     expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
   })
 
+  it('the click opens it at its plain address when the secure name fails (the person chose the unencrypted way)', async () => {
+    expect(await openPrinterAt(SLUG, true)).toBe(true)
+    expect(byAddress).toHaveBeenCalledWith(expect.objectContaining({ printerId: FERRET }))
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+  })
+
+  // Review nit 1 (KAN-12442): a choice that only ever used the secure name must not fall to plain http with no click.
+  it('a reload of a printer that only ever used its secure name never falls to plain http by itself, and never moves to Muon3D', async () => {
+    expect(await openPrinterAt(SLUG)).toBe(false)
+    expect(inPlace).toHaveBeenCalled()
+    expect(byAddress).not.toHaveBeenCalled()
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+    expect(printerPagesState.notOpened).toMatchObject({ slug: SLUG, ask: true })
+  })
+
+  // Review nit 2: the printer refused the sessionless request at its secure name; a plain one is refused the same.
+  it('a refusal at the secure name stops there: no plain http after it, no Muon3D', async () => {
+    inPlace.mockRejectedValue({ status: 403 })
+    expect(await openPrinterAt(SLUG, true)).toBe(false)
+    expect(byAddress).not.toHaveBeenCalled()
+    expect(openers.activateCloudPrinter).not.toHaveBeenCalled()
+  })
+
   it('and says why when it is not here, instead of moving', async () => {
+    rememberByAddress(FERRET, '192.168.2.3')
     byAddress.mockResolvedValue({ ok: false, why: 'unreachable', tried: ['192.168.2.3'] })
     expect(await openPrinterAt(SLUG)).toBe(false)
     expect(openers.activateCloudPrinter).not.toHaveBeenCalled()

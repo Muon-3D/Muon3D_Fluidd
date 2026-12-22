@@ -23,7 +23,7 @@ import { httpClientActions } from '@/api/httpClientActions'
 import { accountKnown, cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { localSession } from '@/services/muon-cloud/local-session'
-import { connectedByAddress } from '@/services/muon-cloud/direct-address-state'
+import { connectedByAddress, connectedByAnyAddress } from '@/services/muon-cloud/direct-address-state'
 import { plainPage, plainWays } from '@/services/muon-cloud/known-addresses'
 import { lnaSupported, mdnsHostFromName } from '@/services/muon-cloud/ways-in'
 import { routeMode } from '@/services/muon-cloud/route-choice'
@@ -687,6 +687,19 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
       if (viaName === true) return true
       // Held on "Connect locally": this network's other ways in, or it says why not. Not Muon3D (KAN-12442).
       if (heldLocal(target.printerId) && isCurrent()) {
+        // The printer refused the sessionless request over its secure name: it would refuse a plain one the same.
+        if (viaName === 'refused') return false
+        // The plain address is unencrypted: only on a click, or where this browser opened the printer that way before.
+        // A choice that only ever used the secure name waits for the click, as a saved plain printer does.
+        if (!clicked && !connectedByAnyAddress(target.printerId)) {
+          printerPagesState.notOpened = {
+            slug: target.slug,
+            line: `${label} connects over your own network, without encryption, so ${location.host} opens it when you choose to.`,
+            page: null,
+            ask: true
+          }
+          return false
+        }
         const saved = savedInstances().find(i => i.endpointId?.toLowerCase() === target.printerId.toLowerCase() && /^http:/i.test(i.apiUrl))
         return await openByAddress(saved ?? { name: label, apiUrl: '', socketUrl: '', active: false, endpointId: target.printerId }, isCurrent, target.slug) === true
       }
