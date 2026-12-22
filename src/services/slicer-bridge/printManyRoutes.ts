@@ -12,7 +12,7 @@
  */
 import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 import { activationState } from '@/services/muon-cloud/activate'
-import { isTransportApiUrl } from '@/services/muon-cloud/origin'
+import { isManagedApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { cloudPrinterConnection, cloudState } from '@/services/muon-cloud/state'
 import { browserEndpoint } from '@/services/muon-cloud/iroh'
 import { relayUrlForBluetooth } from '@/services/muon-cloud/relay'
@@ -81,7 +81,13 @@ function isEntrySelected (
     return entryId !== null && entryId === activeCloud
   }
   const currentApi = normalizeApiUrl(getApiUrl?.())
-  if (!currentApi || isTransportApiUrl(currentApi)) return false
+  // Over WebTransport the open printer is known by its id alone (KAN-9628): its saved http:// entry is this one, and a
+  // file for it goes through the session, never over plain http.
+  if (isWebTransportApiUrl(currentApi)) {
+    const open = getEndpointId?.()?.toLowerCase() || null
+    return !!open && (entry.cloud?.id ?? entry.endpointId ?? entry.nearby?.endpointId)?.toLowerCase() === open
+  }
+  if (!currentApi || isManagedApiUrl(currentApi)) return false
   // Another printer at the open printer's address is not the open one: an upload to it would go to the open printer.
   const openId = getEndpointId?.()?.toLowerCase() || null
   const ownId = (entry.cloud?.id ?? entry.endpointId ?? entry.nearby?.endpointId)?.toLowerCase() ?? null
