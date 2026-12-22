@@ -1,0 +1,173 @@
+/**
+ * A printer neither saved nor on the account, opened by its address: a reload of one opened from the list of this
+ * network, or a link to it. It used to say "No printer called" for ever. The page is the hosted one; the printer the mock.
+ */
+import type { Page } from '@playwright/test'
+import NodeSocket from 'ws'
+import { test, expect } from '../fixtures'
+import { CONSOLE } from '../fakes/console'
+import { idle, lna, lanAsks } from '../fakes/lna'
+import { MOCK_PORT, VITE_PORT } from '../ports'
+import { PRESETS, usePrinter } from './printer'
+
+test.use({ serviceWorkers: 'block' })
+
+const HOSTED = 'https://control.e2e.test'
+const SECURE = 'abcdefghijklmnopqrst.muonlan.net'
+const IP = '192.168.1.20'
+const SLUG = 'boxwood-367a'
+const ID = '3fa9c0de'.repeat(8)
+const NAME = 'Boxwood 367a'
+
+async function behind (page: Page, origin: string, socket: RegExp) {
+  await page.route(`${origin}/**`, async route => {
+    const url = new URL(route.request().url())
+    try {
+      const response = await route.fetch({ url: `http://localhost:${MOCK_PORT}${url.pathname}${url.search}` })
+      await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } })
+    } catch {
+      await route.abort().catch(() => {})
+    }
+  })
+  await page.routeWebSocket(socket, ws => {
+    const server = new NodeSocket(`ws://localhost:${MOCK_PORT}/websocket`)
+    const waiting: Array<string | Buffer> = []
+    server.on('open', () => { for (const m of waiting.splice(0)) server.send(m) })
+    server.on('message', (data, binary) => ws.send(binary ? (data as Buffer) : idle(data.toString())))
+    server.on('close', () => { ws.close().catch(() => {}) })
+    server.on('error', () => { ws.close().catch(() => {}) })
+    ws.onMessage(message => { if (server.readyState === NodeSocket.OPEN) server.send(message); else waiting.push(message) })
+    ws.onClose(() => server.close())
+  })
+}
+
+/** An unlinked printer at its address, saying it is the one saved. */
+async function atItsAddress (page: Page) {
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await lna(page, 'granted', IP)
+  await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
+    json: { name: NAME, display: NAME, endpoint_id: ID, derived_name: 'boxwood', suffix: '367a' },
+    headers: { 'access-control-allow-origin': '*' }
+  }))
+}
+
+const row = (over: Record<string, unknown> = {}) =>
+  ({ printer_id: ID, name: NAME, model: 'M1', linked: false, local_addrs: [IP], secure_name: SECURE, ...over })
+
+interface List { rows: unknown[], status: number, delay: number }
+
+/** The hosted page, and the service's list of this network as `list` says at the moment it is asked. */
+async function hosted (page: Page, list: List) {
+  await page.route(`${HOSTED}/**`, async route => {
+    const url = new URL(route.request().url())
+    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
+    if (url.pathname !== '/config.json') return route.fulfill({ response })
+    const config = await response.json()
+    config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
+    config.endpoints = []
+    return route.fulfill({ response, json: config })
+  })
+  await page.route(`${CONSOLE}/v1/links/nearby`, async route => {
+    await new Promise(resolve => setTimeout(resolve, list.delay))
+    await route.fulfill({
+      status: list.status,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' },
+      body: JSON.stringify(list.status === 200 ? { printers: list.rows } : { error: 'down' })
+    }).catch(() => {})
+  })
+}
+
+/** The printer behind its certificate: every request and its socket go to the mock. Returns what was asked of the name. */
+async function certificate (page: Page) {
+  const asked: string[] = []
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await behind(page, `https://${SECURE}`, new RegExp(`^wss://${SECURE}/websocket`))
+  await page.route(`https://${SECURE}/server/muon/identity`, route => route.fulfill({
+    json: { name: NAME, display: NAME, endpoint_id: ID, derived_name: 'boxwood', suffix: '367a' },
+    headers: { 'access-control-allow-origin': '*' }
+  }))
+  page.on('request', request => { if (request.url().startsWith(`https://${SECURE}/`)) asked.push(request.url()) })
+  return asked
+}
+
+const temperature = (page: Page) => page.getByText(/\d+\.\d\s*°/).first()
+const dead = (page: Page) => page.getByText(`No printer called ${SLUG} here`)
+const savedPrinters = (page: Page) => page.evaluate(() => localStorage.appInstances ?? '')
+
+for (const signedIn of [true, false]) {
+  test.describe(signedIn ? 'signed in' : 'signed out', () => {
+    test.use({ signedIn })
+
+    test('its page opens it from the list of this network, and again after a reload, without saving it', async ({ page, account }) => {
+      account.printers = []
+      await certificate(page)
+      await hosted(page, { rows: [row()], status: 200, delay: 0 })
+      await page.goto(`${HOSTED}/${SLUG}`)
+      await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+      await page.reload()
+      await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+      expect(await savedPrinters(page)).not.toContain(SECURE)
+    })
+  })
+}
+
+test.describe('the list of this network', () => {
+  test.use({ signedIn: true })
+
+  test('slow by 3 s: the page says it is looking, never that there is no such printer', async ({ page, account }) => {
+    account.printers = []
+    await certificate(page)
+    await hosted(page, { rows: [row()], status: 200, delay: 3000 })
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(page.getByText(`Looking for ${SLUG} on this network`)).toBeVisible()
+    await expect(dead(page)).toHaveCount(0)
+    await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+  })
+
+  test('fails: the old page, which goes away by itself when the list names it later', async ({ page, account }) => {
+    account.printers = []
+    await certificate(page)
+    const list = { rows: [row()], status: 500, delay: 0 }
+    await hosted(page, list)
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(dead(page)).toBeVisible({ timeout: 20_000 })
+    list.status = 200
+    await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+    await expect(dead(page)).toHaveCount(0)
+  })
+
+  test('two printers under one name: nothing opens by itself, the person chooses', async ({ page, account }) => {
+    account.printers = []
+    const asked = await certificate(page)
+    const other = row({ printer_id: 'cd34'.repeat(16), local_addrs: ['192.168.1.21'], secure_name: null })
+    await hosted(page, { rows: [row(), other], status: 200, delay: 0 })
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(page.getByTestId('printer-opening-choice')).toHaveCount(2, { timeout: 20_000 })
+    expect(asked).toEqual([])
+    await page.getByTestId('printer-opening-choice').filter({ hasText: IP }).click()
+    await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+  })
+
+  test('a locked printer says it is locked, and nothing of it is asked', async ({ page, account }) => {
+    account.printers = []
+    const asked = await certificate(page)
+    await hosted(page, { rows: [row({ access: 'locked' })], status: 200, delay: 0 })
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(page.getByText(`${NAME} is locked`)).toBeVisible({ timeout: 20_000 })
+    expect(asked).toEqual([])
+  })
+
+  test('a printer with no certificate: its address only when the button is pressed', async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
+    account.printers = []
+    await atItsAddress(page)
+    await hosted(page, { rows: [row({ secure_name: null })], status: 200, delay: 0 })
+    await page.goto(`${HOSTED}/${SLUG}`)
+    const button = page.getByRole('button', { name: 'Connect without encryption' })
+    await expect(button).toBeVisible({ timeout: 20_000 })
+    expect(await lanAsks(page)).toEqual([])
+    await button.click()
+    await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+  })
+})

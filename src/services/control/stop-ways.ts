@@ -22,7 +22,7 @@ import { postOnce } from '@/services/muon-cloud/iroh'
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
-import { isActiveSlug, isForeignSlug, resolveSlug } from '@/services/printer-pages'
+import { isActiveSlug, isForeignSlug, nearbyNamed, resolveSlug } from '@/services/printer-pages'
 import { stopName, type StopAnswer, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
 
 const STOP_PATH = '/printer/emergency_stop'
@@ -155,6 +155,12 @@ function pagePrinter (): StopTarget | null | undefined {
   if (isForeignSlug(slug)) return null
   if (isActiveSlug(slug) && (!isManagedApiUrl(store.state.config.apiUrl) || connected().id)) return undefined
   const printer = resolveSlug(slug)
+  // A printer only the service's list knows: the stop knows it as soon as the list has named it, unless two share the name.
+  if (!printer) {
+    const [p, other] = nearbyNamed(slug)
+    if (!p || other) return null
+    return { id: p.printerId, apiUrl: p.secureName ? `https://${p.secureName}` : '', name: stopName(p.name), store: store as unknown as StopTarget['store'] }
+  }
   if (printer?.kind !== 'cloud' && printer?.kind !== 'local') return null
   const id = printer.kind === 'cloud' ? printer.printerId : printer.instance.endpointId ?? null
   // With an id, a saved address is one to check first (otherAddresses). Without one, the address is all there is.

@@ -29,7 +29,7 @@ import { plainPage, plainWays } from '@/services/muon-cloud/known-addresses'
 import { lnaSupported, mdnsHostFromName, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from '@/services/muon-cloud/ways-in'
 import { beginOpen, endOpen, routeMode } from '@/services/muon-cloud/route-choice'
 import { hasSession } from '@/services/muon-cloud/api'
-import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown } from '@/services/muon-cloud/discovery'
+import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown, refreshCloudNearby, type CloudNearbyPrinter } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
 import { printerName } from '@/services/secure-origin'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
@@ -80,6 +80,10 @@ export const printerPagesState = Vue.observable({
   aliases: {} as Record<string, string>,
   /** An address whose printer Fluidd could not find, to say so. */
   missing: null as string | null,
+  /** An address nobody here knows, while the service's list of this network is waited for. */
+  looking: null as string | null,
+  /** Several printers on this network go by the address's name: the person says which. */
+  choices: null as { slug: string, rows: Array<{ printerId: string, label: string, locked: boolean }> } | null,
   refused: null as { slug: string, printerId: string | null } | null,
   /** Why the last local open failed or is waiting, in one line, for the connecting screen (KAN-9478). */
   reason: null as string | null,
@@ -467,11 +471,11 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   const known = !!besideSecureName(id)
   if (!known) await nearbyKnown(plain ? NEARBY_WAIT_PLAIN_MS : NEARBY_WAIT_MS)
   if (!isCurrent()) return 'stale'
-  const viaName = await openOverSecureName(id, instance.name, isCurrent, { headStart: true })
+  const viaName = await openOverSecureName(id, instance.name, isCurrent, { headStart: true, temporary: instance.temporary })
   if (viaName === true || viaName === 'stale') return viaName
   // Still unanswered after its head start: the next routes start beside it (KAN-9748).
   const slow = typeof viaName === 'object' ? viaName : null
-  const secureAgain = () => openOverSecureName(id, instance.name, isCurrent, { probe: slow?.slow })
+  const secureAgain = () => openOverSecureName(id, instance.name, isCurrent, { probe: slow?.slow, temporary: instance.temporary })
   // Said from the end of the head start, unless Muon3D is about to carry it.
   const stillTrying = () => { if (slow && isCurrent()) sayStillTrying(instance.name, slugForInstance(instance), id) }
   if (!cloudState.printers.some(p => p.id === id && p.online)) stillTrying()
@@ -594,8 +598,8 @@ interface SlowName { slow: Promise<SecureReach> }
  * 'stale' when another open or a removal came while it waited: it then touches nothing, and takes back only a line it set.
  */
 async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean): Promise<boolean | 'stale' | 'refused'>
-async function openOverSecureName (id: string | null | undefined, label: string, isCurrent: (() => boolean) | undefined, o: { headStart?: boolean, probe?: Promise<SecureReach> }): Promise<boolean | 'stale' | 'refused' | SlowName>
-async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean, o: { headStart?: boolean, probe?: Promise<SecureReach> } = {}): Promise<boolean | 'stale' | 'refused' | SlowName> {
+async function openOverSecureName (id: string | null | undefined, label: string, isCurrent: (() => boolean) | undefined, o: { headStart?: boolean, probe?: Promise<SecureReach>, temporary?: boolean }): Promise<boolean | 'stale' | 'refused' | SlowName>
+async function openOverSecureName (id: string | null | undefined, label: string, isCurrent?: () => boolean, o: { headStart?: boolean, probe?: Promise<SecureReach>, temporary?: boolean } = {}): Promise<boolean | 'stale' | 'refused' | SlowName> {
   const owner = ++reasonOwner
   const current = () => !isCurrent || isCurrent()
   const say = (line: string | null) => {
@@ -619,7 +623,7 @@ async function openOverSecureName (id: string | null | undefined, label: string,
   show(permission)
   let result: Awaited<ReturnType<SecureNameOpener['connectInPlace']>>
   try {
-    result = await c.connectInPlace({ name, label, endpointId: id, printerId: id, isCurrent, headStart: o.headStart && !o.probe, probe: o.probe, stillShown: isCurrent })
+    result = await c.connectInPlace({ name, label, endpointId: id, printerId: id, isCurrent, headStart: o.headStart && !o.probe, probe: o.probe, stillShown: isCurrent, temporary: o.temporary })
   } catch (error) {
     // Opening on this network sends no Muon3D session (KAN-12490), so the printer refusing it has not refused this
     // person, and the account may still hold the printer. Only the caller's account route can say "no access".
@@ -666,7 +670,7 @@ async function openByAddress (instance: InstanceConfig, isCurrent: () => boolean
   let result: Awaited<ReturnType<NonNullable<SecureNameOpener['connectByAddress']>>>
   try {
     result = await c.connectByAddress({
-      addrs, label: instance.name, printerId: id, endpointId: id, names: [beside?.name, instance.mdnsHost?.replace(/\.local$/i, '')], isCurrent
+      addrs, label: instance.name, printerId: id, endpointId: id, temporary: instance.temporary, names: [beside?.name, instance.mdnsHost?.replace(/\.local$/i, '')], isCurrent
     })
   } catch (error) {
     // As over the secure name: that request carried no Muon3D session, and the account may still hold it (KAN-12490).
@@ -722,13 +726,13 @@ export interface PrinterOpeners {
 }
 
 export interface SecureNameOpener {
-  connectInPlace: (o: { name: string, label: string, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean, headStart?: boolean, probe?: Promise<SecureReach>, stillShown?: () => boolean }) =>
+  connectInPlace: (o: { name: string, label: string, endpointId?: string | null, printerId?: string | null, isCurrent?: () => boolean, headStart?: boolean, probe?: Promise<SecureReach>, stillShown?: () => boolean, temporary?: boolean }) =>
     Promise<{ ok: true } | { ok: false, why: string, probe?: Promise<SecureReach> }>
   permissionLine: (permission: string) => string | null
   openFailureLine: (o: { why: string, printerId: string | null | undefined, label: string, secureName: string }) => string | null
   /** `services/muon-cloud/direct-address`: a printer with no secure name, at the address it answers at (KAN-12442). */
   connectByAddress?: (o: {
-    addrs: ReadonlyArray<unknown>, label: string, printerId?: string | null, endpointId?: string | null, names?: ReadonlyArray<string | null | undefined>, isCurrent?: () => boolean
+    addrs: ReadonlyArray<unknown>, label: string, printerId?: string | null, endpointId?: string | null, temporary?: boolean, names?: ReadonlyArray<string | null | undefined>, isCurrent?: () => boolean
   }) => Promise<{ ok: true } | { ok: false, why: string, tried?: string[] }>
   directFailure?: (label: string, result: { why: string, tried?: string[] }, page: string | null) => { line: string, detail?: string } | null
 }
@@ -746,8 +750,13 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
     printerPagesState.missing = null
     return true
   }
+  stopListed()
+  printerPagesState.looking = null
+  printerPagesState.choices = null
   const target = resolveSlug(slug)
   if (!target) {
+    // A printer this browser never saved and the account does not hold: the service's list of this network may name it.
+    if (mayTrySecureName()) return await openUnsaved(slug, clicked)
     printerPagesState.missing = slug
     return false
   }
@@ -875,6 +884,130 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
     endOpen()
     opening = null
   }
+}
+
+/**
+ * The printers on this network that go by `slug`: every row of that name counts, locked ones and those with no secure
+ * name too, so one that borrows another's name opens nothing by itself.
+ */
+export function nearbyNamed (slug: string): CloudNearbyPrinter[] {
+  return discoveryState.cloud.filter(p => slugForMdnsHost(mdnsHostFromName(p.name)) === slug)
+}
+
+/** Which of several the person picked for an address, kept for this tab. */
+const chosen = new Map<string, string>()
+
+let stopListed: () => void = () => {}
+
+/**
+ * The list did not name it: the page says so, and opens it if a later answer does, while it is still the page shown.
+ * The list is asked again meanwhile.
+ */
+function whenListed (slug: string): void {
+  const generation = currentOpenGeneration()
+  const stillHere = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
+  const unwatch = watcher.$watch(() => nearbyNamed(slug).length, count => {
+    if (!count) return
+    stopListed()
+    if (stillHere()) openPrinterAt(slug).catch(() => {})
+  })
+  const again = setInterval(() => {
+    if (!stillHere()) return stopListed()
+    if (document.visibilityState !== 'hidden') refreshCloudNearby().catch(() => {})
+  }, LIST_AGAIN_MS)
+  stopListed = () => {
+    stopListed = () => {}
+    unwatch()
+    clearInterval(again)
+  }
+}
+
+export const LIST_AGAIN_MS = 10_000
+
+/** An address for a printer only the service's list can name (a reload of one opened from the list, or a link). */
+async function openUnsaved (slug: string, clicked: boolean): Promise<boolean> {
+  if (opening === slug) return true
+  const offer = printerPagesState.notOpened
+  const accepted = clicked && !!offer?.action && offer.slug === slug
+  printerPagesState.notOpened = null
+  printerPagesState.refused = null
+  printerPagesState.missing = null
+  opening = slug
+  const generation = noteOpenStarted()
+  const routeAtStart = pageRouter?.currentRoute?.params?.printer
+  const isCurrent = () => {
+    const here = pageRouter?.currentRoute?.params?.printer
+    return generation === currentOpenGeneration() && (here === routeAtStart || here === slug)
+  }
+  beginOpen()
+  try {
+    if (!discoveryState.cloudChecked) {
+      printerPagesState.looking = slug
+      refreshCloudNearby().catch(() => {})
+      await nearbyKnown(NEARBY_WAIT_MS)
+    }
+    if (!isCurrent()) return false
+    printerPagesState.looking = null
+    const named = nearbyNamed(slug)
+    if (!named.length) {
+      printerPagesState.missing = slug
+      whenListed(slug)
+      return false
+    }
+    const picked = named.length === 1 ? named[0] : named.find(p => p.printerId === chosen.get(slug))
+    if (!picked) {
+      printerPagesState.choices = {
+        slug,
+        rows: named.map(p => ({ printerId: p.printerId, locked: p.access === 'locked', label: [p.name, p.localAddrs[0]].filter(Boolean).join(' at ') }))
+      }
+      return false
+    }
+    return await openListed(picked, slug, isCurrent, accepted)
+  } catch (error) {
+    if (!permissionRefused(error)) throw error
+    return false
+  } finally {
+    endOpen()
+    opening = null
+    if (printerPagesState.looking === slug) printerPagesState.looking = null
+  }
+}
+
+/** Opens a listed printer by the shared ways, without saving it: its name, Muon3D, then its address with consent. */
+async function openListed (p: CloudNearbyPrinter, slug: string, isCurrent: () => boolean, accepted: boolean): Promise<boolean> {
+  if (p.access === 'locked') {
+    printerPagesState.notOpened = { slug, line: `${p.name} is locked: only people its owner has let in can open it.`, page: null, ask: false }
+    return false
+  }
+  const name = secureNameOf({ secure_name: p.secureName })
+  const entry: InstanceConfig = {
+    name: p.name,
+    apiUrl: name ? `https://${name}` : '',
+    socketUrl: '',
+    active: false,
+    temporary: true,
+    endpointId: p.printerId,
+    mdnsHost: mdnsHostFromName(p.name) ?? undefined
+  }
+  const before = connectedByAnyAddress(p.printerId)
+  const opened = await openSavedPlain(entry, isCurrent, accepted || before)
+  // With no secure name there is only the address, and that waits for the button as ever.
+  if (opened === false && !name && !before && !accepted && lnaSupported() && isCurrent()) {
+    printerPagesState.notOpened = {
+      slug,
+      line: `${p.name} connects over your own network, without encryption, so ${location.host} opens it when you choose to.`,
+      page: null,
+      ask: true,
+      action: PLAIN_ACTION
+    }
+  }
+  return opened === true
+}
+
+/** The person picked one of several printers of a name. */
+export function openChosen (slug: string, printerId: string): Promise<boolean> {
+  chosen.set(slug, printerId)
+  return openPrinterAt(slug)
 }
 
 /**
