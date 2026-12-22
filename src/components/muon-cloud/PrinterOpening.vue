@@ -60,7 +60,7 @@
         $alertCircle
       </v-icon>
       <h2 class="printer-opening__title">
-        {{ offline ? offlineText : notOpened && notOpened.trying ? `Opening ${name}…` : presence === 'offline' ? 'Offline' : ask ? `Open ${name}?` : `Couldn't open ${name}` }}
+        {{ offline ? offlineText : notOpened && notOpened.trying ? `Opening ${name}…` : notOpened && notOpened.action ? name : presence === 'offline' ? 'Offline' : ask ? `Open ${name}?` : `Couldn't open ${name}` }}
       </h2>
       <p
         v-if="offline"
@@ -110,7 +110,7 @@
           data-tid="printer-opening-retry"
           @click="retry"
         >
-          {{ ask ? 'Open' : 'Try again' }}
+          {{ ask ? notOpened.action || 'Open' : 'Try again' }}
         </v-btn>
         <v-btn
           text

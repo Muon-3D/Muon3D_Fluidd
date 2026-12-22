@@ -31,6 +31,7 @@ import { beginOpen, endOpen, routeMode } from '@/services/muon-cloud/route-choic
 import { hasSession } from '@/services/muon-cloud/api'
 import { discoveryState, instanceFor, localNetworkPermission, mdnsHostFor, NEARBY_WAIT_MS, nearbyKnown } from '@/services/muon-cloud/discovery'
 import { mayTrySecureName, relayChosen, secureNameOf } from '@/services/secure-origin/hosted'
+import { printerName } from '@/services/secure-origin'
 import { savedSecureName } from '@/services/muon-cloud/saved-address'
 import { wantsBluetoothFor } from '@/services/muon-ble/link'
 import { setActiveSlugSource, setForeignSlugSource } from '@/router/printerSlugSource'
@@ -86,7 +87,7 @@ export const printerPagesState = Vue.observable({
    * The printer an address names was not opened: why, and its own page (KAN-12442). `ask` when nothing is wrong and it
    * only waits for the person's click.
    */
-  notOpened: null as { slug: string, line: string, page: string | null, ask: boolean, trying?: boolean, link?: string | null } | null
+  notOpened: null as { slug: string, line: string, page: string | null, ask: boolean, trying?: boolean, link?: string | null, action?: string } | null
 })
 
 const addressKey = (apiUrl: string) => apiUrl.replace(/\/+$/, '').toLowerCase()
@@ -499,7 +500,10 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
     if (byAddress === true || !isCurrent() || (byAddress === 'stale' && !answered)) return byAddress
     if (byAddress === false) said = printerPagesState.reason
   }
-  if (!slow) return false
+  if (!slow) {
+    if (!plain && lnaSupported() && /^https:/i.test(instance.apiUrl)) offerPlain(instance, null)
+    return false
+  }
   // Nothing else opened it: the name gets the rest of its time.
   stillTrying()
   const late = await secureAgain()
@@ -511,6 +515,8 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
     if (stuck) sayNoWayHere(instance)
     else if (said) printerPagesState.reason = said
   }
+  // KAN-12763: a printer saved by its name, never opened without encryption: one true line and the person's choice.
+  if (late !== true && !plain && lnaSupported() && /^https:/i.test(instance.apiUrl)) offerPlain(instance, printerPagesState.reason)
   return late === true
 }
 
@@ -522,6 +528,15 @@ function sayStillTrying (label: string, slug: string, id: string | null | undefi
   printerPagesState.notOpened = { slug, line, page: null, ask: false, trying: true, link }
 }
 
+/** Warn, don't block (KAN-12763): why it did not open, and one button to connect without encryption. */
+function offerPlain (instance: InstanceConfig, reason: string | null): void {
+  const id = instance.endpointId ?? null
+  const line = reason === weakLine(instance.name) ? reason : `${instance.name}'s secure address isn't answering on this network.`
+  printerPagesState.reason = line
+  const link = cloudState.printers.some(p => p.id === id) ? null : id
+  printerPagesState.notOpened = { slug: slugForInstance(instance), line, page: null, ask: true, action: 'Connect without encryption', link }
+}
+
 function sayNoWayHere (instance: InstanceConfig): void {
   const id = instance.endpointId ?? null
   const beside = discoveryState.cloud.find(p => !!id && p.printerId.toLowerCase() === id.toLowerCase())
@@ -529,6 +544,22 @@ function sayNoWayHere (instance: InstanceConfig): void {
   printerPagesState.reason = line
   // Its own page stays offered, as a link the person may open.
   printerPagesState.notOpened = { slug: slugForInstance(instance), line, page: plainPage(plainWays({ id, saved: [instance], beside }), beside, true), ask: false }
+}
+
+/**
+ * The printer's entry at its secure name, when the https page should open it by every way in (KAN-12763): one saved
+ * here by that name, not also at a plain address this browser used (plainTwin's case), not held on the relay or
+ * Bluetooth, and, for an account printer, only while Muon3D calls it offline: online, the account branch tries the
+ * name and then Muon3D itself.
+ */
+function savedByName (target: PrinterTarget): InstanceConfig | undefined {
+  if (location.protocol !== 'https:' || target.kind === 'foreign') return undefined
+  const id = (target.kind === 'cloud' ? target.printerId : target.instance.endpointId)?.toLowerCase()
+  if (!id || relayChosen(id) || wantsBluetoothFor(id)) return undefined
+  if (target.kind === 'cloud' && cloudState.printers.some(p => p.id.toLowerCase() === id && p.online)) return undefined
+  const entry = savedInstances().find(i => i.endpointId?.toLowerCase() === id && !!printerName(hostnameOf(i.apiUrl)) && /^https:/i.test(i.apiUrl))
+  if (!entry || hostnameOf(entry.apiUrl) === location.hostname || plainTwin(entry)) return undefined
+  return entry
 }
 
 /**
@@ -722,6 +753,14 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
   try {
     if (target.kind === 'foreign') return true
     if (!openers) return false
+    // KAN-12763: a printer saved by its secure name takes the same ways in as any other. A network that hides the name
+    // leaves Muon3D and, where the person opened it that way before or clicks, its plain address.
+    const named = savedByName(target)
+    if (named) {
+      const before = connectedByAnyAddress(named.endpointId)
+      const opened = await openSavedPlain(named, isCurrent, clicked || before)
+      return opened === true
+    }
     if (target.kind === 'local') {
       // A saved http address is never connected by itself from the https site (the address in the bar, a reload, a
       // saved route): even the probe is an http request, and the tab loses its lock ("Not secure"). It is opened by

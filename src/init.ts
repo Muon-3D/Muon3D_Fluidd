@@ -21,6 +21,8 @@ import { activeSlug, correctAddress, isActiveSlug, learnActiveIdentity } from '.
 import { configureModelsTransport } from './services/library/transport'
 import { ownEndpoint } from './util/own-endpoint'
 import { refusalIsIts, verifyLocalIdentity } from './services/muon-cloud/identity-check'
+import { printerName } from './services/secure-origin'
+import { HEAD_START_MS } from './services/muon-cloud/secure-head-start'
 
 export { ownEndpoint }
 
@@ -137,6 +139,26 @@ export const withoutOwnOrigin = (
   })
 }
 
+/** A printer the page did not start on because its secure name did not answer: main.ts opens it by its page (KAN-12763). */
+export const deferred = { printer: null as InstanceConfig | null }
+
+/**
+ * KAN-12763: a saved secure name the network hides used to be started on, so no other way to the printer was ever tried.
+ * One that answers within its head start is started on as before. One that does not is left to its page, which tries the
+ * name, then Muon3D, then the plain address, as every other open does.
+ */
+export const hiddenName = async (
+  active: InstanceConfig,
+  own: string | null,
+  answers: (apiUrl: string, timeout: number) => Promise<boolean> = answersWithin
+): Promise<boolean> => {
+  if (own || !active.endpointId || document.location.protocol !== 'https:') return false
+  let host = ''
+  try { host = new URL(active.apiUrl).hostname } catch { return false }
+  if (!printerName(host) || host === document.location.hostname) return false
+  return !(await answers(active.apiUrl, HEAD_START_MS))
+}
+
 export const getApiConfig = async (hostConfig: HostConfig): Promise<ApiConfig | InstanceConfig> => {
   // Local storage load
   if (Globals.LOCAL_INSTANCES_STORAGE_KEY in localStorage) {
@@ -151,6 +173,10 @@ export const getApiConfig = async (hostConfig: HostConfig): Promise<ApiConfig | 
         // by the best way there is now: its secure name and Muon3D are asked first, on every reload (KAN-12442).
         if (config.active && !(document.location.protocol === 'https:' && /^http:/i.test(config.apiUrl))) {
           consola.debug('API Config from Local Storage', config)
+          if (await hiddenName(config, ownEndpoint(hostConfig))) {
+            deferred.printer = config
+            return { apiUrl: '', socketUrl: '' } satisfies ApiConfig
+          }
           return startingPrinter(config, ownEndpoint(hostConfig))
         }
       }

@@ -1,0 +1,172 @@
+/**
+ * KAN-12763: a printer saved only at `https://<label>.muonlan.net`, on a network whose DNS drops that name. The page load
+ * used to start on the entry, say "Can't reach" and try nothing else. The page is the hosted one; the printer the mock.
+ */
+import type { Page } from '@playwright/test'
+import NodeSocket from 'ws'
+import { test, expect } from '../fixtures'
+import { CONSOLE } from '../fakes/console'
+import { idle, lna, lanAsks } from '../fakes/lna'
+import { ROUTE_PRINTER, routeCounts, useAllRoutes } from '../fakes/routes'
+import { MOCK_PORT, VITE_PORT } from '../ports'
+import { PRESETS, usePrinter } from './printer'
+
+test.use({ serviceWorkers: 'block', signedIn: true })
+
+const HOSTED = 'https://control.e2e.test'
+const SECURE = 'abcdefghijklmnopqrst.muonlan.net'
+const IP = '192.168.1.20'
+const SLUG = 'boxwood-367a'
+/** A loaded runner adds seconds; this only has to tell it from waiting on the name's probe. */
+const LIMIT_MS = 7000
+
+
+/** The hosted page, the printer beside this browser, and a secure name the router drops. Returns when it was first asked. */
+async function hosted (page: Page) {
+  const name = { askedAt: 0 }
+  await page.route(`${HOSTED}/**`, async route => {
+    const url = new URL(route.request().url())
+    // The relay stand-in (fakes/routes) answers for the client's own module.
+    if (/muon_link_web\.js$/.test(url.pathname)) return route.fallback()
+    const response = await route.fetch({ url: `http://localhost:${VITE_PORT}${url.pathname}${url.search}` })
+    if (url.pathname !== '/config.json') return route.fulfill({ response })
+    const config = await response.json()
+    config.blacklist = [...(config.blacklist ?? []), url.hostname, 'localhost', '127.0.0.1']
+    config.endpoints = []
+    return route.fulfill({ response, json: config })
+  })
+  await page.route(/^https:\/\/[a-z2-7]{20}\.muonlan\.net\/.*/, route => {
+    name.askedAt ||= Date.now()
+    return route.abort('namenotresolved')
+  })
+  await page.route(`${CONSOLE}/v1/links/nearby`, route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, idempotency-key' },
+    body: JSON.stringify({
+      printers: [{ printer_id: ROUTE_PRINTER.id, name: ROUTE_PRINTER.name, model: 'M1', linked: true, local_addrs: [IP], secure_name: SECURE }]
+    })
+  }))
+  return name
+}
+
+/** Where the relay stand-in asks the mock printer: an https name, which no engine blocks from the https page. */
+const BEHIND_RELAY = 'https://mock.e2e.test'
+
+async function behind (page: Page, origin: string, socket: RegExp) {
+  await page.route(`${origin}/**`, async route => {
+    const url = new URL(route.request().url())
+    try {
+      const response = await route.fetch({ url: `http://localhost:${MOCK_PORT}${url.pathname}${url.search}` })
+      await route.fulfill({ response, headers: { ...response.headers(), 'access-control-allow-origin': '*' } })
+    } catch {
+      await route.abort().catch(() => {})
+    }
+  })
+  await page.routeWebSocket(socket, ws => {
+    const server = new NodeSocket(`ws://localhost:${MOCK_PORT}/websocket`)
+    const waiting: Array<string | Buffer> = []
+    server.on('open', () => { for (const m of waiting.splice(0)) server.send(m) })
+    server.on('message', (data, binary) => ws.send(binary ? (data as Buffer) : idle(data.toString())))
+    server.on('close', () => { ws.close().catch(() => {}) })
+    server.on('error', () => { ws.close().catch(() => {}) })
+    ws.onMessage(message => { if (server.readyState === NodeSocket.OPEN) server.send(message); else waiting.push(message) })
+    ws.onClose(() => server.close())
+  })
+}
+
+const relayReachesMock = (page: Page) => behind(page, BEHIND_RELAY, /^wss:\/\/mock\.e2e\.test\/websocket/)
+
+/** A printer this browser saved by its secure name alone; `plainBefore`: it was also opened by its address once. */
+async function savedByName (page: Page, plainBefore: boolean) {
+  await page.addInitScript(([id, ip, name, label, before]) => {
+    if (location.hostname !== 'control.e2e.test' || sessionStorage.getItem('seeded')) return
+    sessionStorage.setItem('seeded', '1')
+    localStorage.setItem('appInstances', JSON.stringify([{ name: label, apiUrl: `https://${name}`, socketUrl: `wss://${name}/websocket`, active: true, endpointId: id }]))
+    if (before) localStorage.setItem('muonByAddress', JSON.stringify({ [id as string]: ip }))
+  }, [ROUTE_PRINTER.id, IP, SECURE, ROUTE_PRINTER.name, plainBefore] as const)
+}
+
+/** An unlinked printer at its address, saying it is the one saved. */
+async function atItsAddress (page: Page) {
+  await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+  await lna(page, 'granted', IP)
+  await page.route(`http://localhost:${MOCK_PORT}/server/muon/identity`, route => route.fulfill({
+    json: { name: ROUTE_PRINTER.name, display: ROUTE_PRINTER.name, endpoint_id: ROUTE_PRINTER.id, derived_name: 'boxwood', suffix: '367a' },
+    headers: { 'access-control-allow-origin': '*' }
+  }))
+}
+
+const temperature = (page: Page) => page.getByText(/\d+\.\d\s*°/).first()
+const BY_ADDRESS = 'Connected on your network, without encryption'
+
+async function stops (page: Page) {
+  const sent = page.waitForRequest(request => request.url().endsWith('/printer/emergency_stop') && request.method() === 'POST')
+  await page.getByRole('button', { name: 'Emergency Stop' }).click()
+  await sent
+}
+
+test.describe('saved by its secure name, on a network that hides the name', () => {
+  test('opened by its address before: the page opens it that way, and says it is not encrypted', async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
+    await useAllRoutes(page, account)
+    account.printers = []
+    await atItsAddress(page)
+    const name = await hosted(page)
+    await savedByName(page, true)
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+    expect(Date.now() - name.askedAt).toBeLessThan(LIMIT_MS)
+    await expect(page.getByText(BY_ADDRESS).first()).toBeVisible()
+    await expect(page.getByText(/switched on/)).toHaveCount(0)
+    expect(new URL(page.url()).origin).toBe(HOSTED)
+    await stops(page)
+  })
+
+  test('never opened without encryption: one line and a button; nothing plain until it is pressed', async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Only Chromium has a plain address from https')
+    await useAllRoutes(page, account)
+    account.printers = []
+    await atItsAddress(page)
+    await hosted(page)
+    await savedByName(page, false)
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(page.getByText("secure address isn't answering on this network")).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByTestId('printer-opening-link')).toBeVisible()
+    await expect(page.getByText(/switched on/)).toHaveCount(0)
+    expect(await lanAsks(page)).toEqual([])
+    await page.getByRole('button', { name: 'Connect without encryption' }).click()
+    await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(BY_ADDRESS).first()).toBeVisible()
+    await stops(page)
+  })
+
+  test('an account printer is opened over Muon3D, with no plain request', async ({ page, account }) => {
+    await useAllRoutes(page, account, { printer: BEHIND_RELAY })
+    ;(account.printers[0] as unknown as { secure_name: string }).secure_name = SECURE
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await relayReachesMock(page)
+    const name = await hosted(page)
+    await savedByName(page, false)
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+    expect(Date.now() - name.askedAt).toBeLessThan(LIMIT_MS)
+    expect((await routeCounts(page)).routes).toContain('cloud')
+    await expect(page.getByText(BY_ADDRESS)).toHaveCount(0)
+  })
+
+  test('the name answering: the page starts on it, as before', async ({ page, account, browserName }) => {
+    test.skip(browserName !== 'chromium', 'The stand-in for the secure name')
+    await useAllRoutes(page, account)
+    account.printers = []
+    await usePrinter(page, PRESETS.idleHomed(), { ticks: false })
+    await hosted(page)
+    // Registered after the page's own dropped name, so it answers: the mock printer behind the secure name.
+    await behind(page, `https://${SECURE}`, new RegExp(`^wss://${SECURE}/websocket`))
+    await savedByName(page, false)
+    await page.goto(`${HOSTED}/${SLUG}`)
+    await expect(temperature(page)).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(BY_ADDRESS)).toHaveCount(0)
+    expect(await page.evaluate(() => JSON.parse(localStorage.appInstances)[0].apiUrl)).toBe(`https://${SECURE}`)
+  })
+})
