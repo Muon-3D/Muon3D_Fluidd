@@ -453,7 +453,8 @@ async function openLocalPrinter (instance: InstanceConfig, mine: number, printer
       }
       const connected = config.apiConnected === true
       if (!connected) {
-        if (localSession.refused?.apiUrl === instance.apiUrl) {
+        // The printer's own 403 carried no session: the caller tries the account before saying "no access" (KAN-12536).
+        if (config.localRefusal) {
           localSession.instance = null
           throw new PrinterAccessRefused()
         }
