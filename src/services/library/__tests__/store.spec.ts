@@ -4,7 +4,7 @@
 import Vue from 'vue'
 import { createLibraryClient, LibraryError } from '../api'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { PROMISE_SUMMARY, PROMISE_URL, PROMISE_VERSION } from '../promise'
+import { libraryPromise, PROMISE_SUMMARY, PROMISE_URL, PROMISE_VERSION } from '../promise'
 import { fakeService } from './fakeService'
 
 const cloud = vi.hoisted(() => ({ state: null as unknown as { account: { id: string } | null } }))
@@ -183,6 +183,15 @@ describe('the Library store', () => {
     expect(service.calls[0]).toMatchObject({ path: '/v1/library/consent', body: { promise_version: '2026-12-10' } })
     expect(store.libraryState).toMatchObject({ enabled: true, synced: true })
     expect(service.calls.some(call => call.path.startsWith('/v1/items?since='))).toBe(true)
+  })
+
+  it.each(['2026-09-26', '2026-10-13', '2026-12-10'])('a service that asks for %s gets exactly that version, after its own words', async version => {
+    const service = fakeService({ enabled: false })
+    store.setLibraryClient(service.client())
+    Object.assign(store.libraryState, { checked: true, promiseVersion: version })
+    expect(store.libraryStatus().promise).toMatchObject({ version, summary: libraryPromise(version)?.summary })
+    await store.turnLibraryOn(version)
+    expect(service.calls[0]).toMatchObject({ path: '/v1/library/consent', body: { promise_version: version } })
   })
 
   it('refuses unknown or stale consent before any request is sent', async () => {

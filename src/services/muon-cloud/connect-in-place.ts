@@ -13,7 +13,6 @@
  * Only a name under our own zone is dialled (`printerName`), and a redirect is an error, so a reply can never send
  * the page off the zone.
  */
-import store from '@/store'
 import { noPermissionProblem, permissionRefused } from '@/services/managed-transport/refusal'
 import type { InstanceConfig } from '@/store/config/types'
 import { printerName } from '@/services/secure-origin'
@@ -23,7 +22,8 @@ import { activateCloudPrinter, activateLocalPrinter, activationState } from './a
 import { chooseRouteMode } from './route-choice'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
 import { discoveryState, lanFetch, localNetworkPermission } from './discovery'
-import { mdnsHostFromName, openableAddr, savedIsBeside } from './local-route'
+import { mdnsHostFromName, openableAddr } from './local-route'
+import { moveSavedTo } from './saved-address'
 import { connectByAddress, directCandidates, LNA_PREPROMPT } from './direct-address'
 import { rememberByAddress } from './direct-address-state'
 import { slugForMdnsHost } from '@/services/printer-pages/slug'
@@ -184,26 +184,6 @@ export async function connectInPlace (o: { name: string, label: string, temporar
   return { ok: true }
 }
 
-/**
- * The printer answered at its secure name: a saved entry for the same printer (matched by EndpointId only) that holds
- * an older http address moves to the working one, so the stale address does not come back (KAN-9478).
- */
-export function moveSavedTo (instance: InstanceConfig, id: string | null | undefined): void {
-  if (!id) return
-  const want = id.toLowerCase()
-  const beside = discoveryState.cloud.find(c => c.printerId.toLowerCase() === want)
-  // An older entry has no EndpointId: it is this printer by an address the service lists, or its .local name.
-  const stale = (store.state.config.instances as InstanceConfig[]).filter(i =>
-    /^http:/i.test(i.apiUrl) && (i.endpointId ? i.endpointId.toLowerCase() === want : !!beside && savedIsBeside(i, beside)))
-  for (const s of stale) {
-    store.dispatch('config/relocateInstance', {
-      apiUrl: s.apiUrl,
-      sameAs: s.endpointId ?? '',
-      changes: { apiUrl: instance.apiUrl, socketUrl: instance.socketUrl, endpointId: s.endpointId ?? id }
-    })
-  }
-}
-
 export interface OpenOnNetwork {
   refusal?: ReturnType<typeof noPermissionProblem>;
   /** The printer was opened (in place, or through Muon3D): the caller goes to it. */
@@ -284,29 +264,11 @@ async function tryNetworkRoutes (o: { name: string, label: string, printerId: st
   }
   let blocked = done.why === 'blocked'
   let why = localFailure(o.printerId, done.why)
-  // The name did not resolve although the printer is here (KAN-6283): try its address, before Muon3D and Bluetooth.
-  if (why === 'rebinding') {
-    // As above: a refusal to open on this network carries no Muon3D session, so Muon3D is still tried.
-    const direct = await connectByAddress({ addrs: besideAddrs(o.printerId), label: o.label, printerId: o.printerId })
-      .catch((error: unknown) => {
-        if (permissionRefused(error)) return { ok: false, why: 'failed' } as const
-        throw error
-      })
-    if (direct.ok) {
-      chooseRouteMode(o.printerId, 'auto')
-      clearRelayChoice(o.printerId)
-      return { opened: true, line: null, ask: false }
-    }
-    if (direct.why === 'blocked') {
-      blocked = true
-      why = 'blocked'
-    }
-  }
-  const reason = blocked ? LOCAL_ACCESS_BLOCKED : why === 'rebinding' ? `${REBINDING_LINE} ${REBINDING_FIX}` : null
+  const reason = () => blocked ? LOCAL_ACCESS_BLOCKED : why === 'rebinding' ? `${REBINDING_LINE} ${REBINDING_FIX}` : null
   if (cloudState.printers.some(p => p.id === o.printerId && p.online)) {
     try {
       await activateCloudPrinter(o.printerId)
-      return { opened: true, line: reason, ask: false }
+      return { opened: true, line: reason(), ask: false }
     } catch (error) {
       if (permissionRefused(error)) throw error
     }
@@ -317,8 +279,27 @@ async function tryNetworkRoutes (o: { name: string, label: string, printerId: st
     if (bt === 'opened') return { opened: true, line: null, ask: false }
     if (bt === 'pairing') return { opened: false, line: null, ask: false }
   }
+  // Last, its address (KAN-6283): the name did not resolve although the printer is here, and neither Muon3D nor Bluetooth
+  // carried it. A refusal carries no Muon3D session, so it says nothing of this person.
+  if (why === 'rebinding') {
+    const direct = await connectByAddress({ addrs: besideAddrs(o.printerId), label: o.label, printerId: o.printerId, isCurrent: () => generation === currentOpenGeneration() })
+      .catch((error: unknown) => {
+        if (permissionRefused(error)) return { ok: false, why: 'failed' } as const
+        throw error
+      })
+    if (direct.ok) {
+      chooseRouteMode(o.printerId, 'auto')
+      clearRelayChoice(o.printerId)
+      return { opened: true, line: null, ask: false }
+    }
+    if (direct.why === 'stale') return { opened: false, line: null, ask: false }
+    if (direct.why === 'blocked') {
+      blocked = true
+      why = 'blocked'
+    }
+  }
   if (why === 'elsewhere') return { opened: false, line: NOT_ON_YOUR_NETWORK, ask: false }
-  return { opened: false, line: reason, ask: true }
+  return { opened: false, line: reason(), ask: true }
 }
 
-export { MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave }
+export { moveSavedTo, MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave }

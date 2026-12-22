@@ -53,6 +53,7 @@ import { cloudState } from '@/services/muon-cloud/state'
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { bluetoothCarrying, remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { networkRouteIcon, networkRouteLabel } from '@/services/hotspot/model'
+import { byAddressLabel } from '@/services/muon-cloud/direct-address-state'
 
 /**
  * Wi-Fi and network (Settings): one Wi-Fi box (the network the printer
@@ -70,7 +71,7 @@ export default class Wifi extends Mixins(BrowserMixin) {
   }
 
   get routeText (): string {
-    return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : networkRouteLabel()
+    return this.remote ? remoteRouteLabel(cloudState.activePrinterId) : byAddressLabel(this.$store.state.config.apiUrl) || networkRouteLabel()
   }
 
   /** A local connection wears the LAN glyph; Wi-Fi only through the printer's own hotspot (KAN-9221). */
