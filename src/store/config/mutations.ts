@@ -154,7 +154,7 @@ export const mutations: MutationTree<ConfigState> = {
       ) {
         // Ensures we only add instances we've had a successful connection to.
         instances.forEach(instance => { instance.active = false })
-        instances.push({ ...apiConfig, active: true, name: state.uiSettings.general.instanceName })
+        instances.push({ ...apiConfig, active: true, name: state.uiSettings.general.instanceName, savedAt: Date.now() })
       }
     } else {
       instances.forEach((instance, index) => {

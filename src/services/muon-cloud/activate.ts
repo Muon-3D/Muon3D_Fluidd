@@ -522,7 +522,8 @@ export function forgetUnlinkedPrinter (id: string, resetAt?: number) {
   const managed = current?.printerId === id
   const live = resetAt === undefined
     ? (local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl))
-    : saved.some(s => s.apiUrl === (local?.apiUrl ?? config.apiUrl))
+    // By id as well as address: two printers can share one (KAN-9809), and the other one's session stays.
+    : (local ? matches(local) && saved.some(s => s.apiUrl === local.apiUrl) : saved.some(s => s.active && s.apiUrl === config.apiUrl))
   if (activationState.switching === id) cancelActivation()
   if (managed) releaseCurrent().catch(() => {})
   if (live) {

@@ -6,7 +6,7 @@ import type { PrinterTile } from '@/services/printers-page/model'
 type Options = {
   computed: { detailsTile: { get: (this: unknown) => PrinterTile | null, set: (this: unknown, tile: PrinterTile | null) => void } }
   watch: Record<string, unknown>
-  methods: Record<string, (this: unknown) => void>
+  methods: Record<string, (this: unknown, arg?: unknown) => void>
 }
 const options = (Printers as unknown as { options: Options }).options
 
@@ -34,6 +34,17 @@ describe('Printers details dialog', () => {
     const c = ctx([tile])
     c.detailsTile = tile
     c.page = pageOf([])
+    expect(c.detailsTile).toBeNull()
+  })
+
+  it('does not reopen by itself when the same printer returns to the page', () => {
+    const c = ctx([tile])
+    c.detailsTile = tile
+    c.page = pageOf([])
+    expect(c.detailsTile).toBeNull()
+    const watcher = [options.watch.detailsTile].flat()[0] as { handler: string }
+    options.methods[watcher.handler].call(c, null)
+    c.page = pageOf([tile])
     expect(c.detailsTile).toBeNull()
   })
 

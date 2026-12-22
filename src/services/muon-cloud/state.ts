@@ -545,12 +545,12 @@ function forgetPrinter (id: string, resetAt?: number) {
 }
 
 /** Printers this browser just unlinked, with when. A LAN probe or advert can still say "linked to you" for a while. */
-const justUnlinked = Vue.observable<Record<string, number>>({})
+const justUnlinked = Vue.observable<{ at: Record<string, number> }>({ at: {} })
 const JUST_UNLINKED_MS = 60_000
 
 /** Whether this browser unlinked the printer a moment ago and the account has not listed it since (reconciled by the next list). */
 export function wasJustUnlinked (id: string | null | undefined, now = Date.now()): boolean {
-  const at = id ? justUnlinked[id.toLowerCase()] : undefined
+  const at = id ? justUnlinked.at[id.toLowerCase()] : undefined
   return at !== undefined && now - at < JUST_UNLINKED_MS
 }
 
@@ -564,7 +564,7 @@ export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudP
   if (!unchanged()) return 'changed'
   appliedRequest = ++listRequest
   const remaining = cloudState.printers.filter(p => p.id !== printer.id)
-  Vue.set(justUnlinked, printer.id.toLowerCase(), Date.now())
+  Vue.set(justUnlinked.at, printer.id.toLowerCase(), Date.now())
   const cleared = reconcileLinks(account.id, remaining)
   cloudState.printers = remaining
   return cleared ? 'unlinked' : 'storage'
@@ -589,8 +589,8 @@ function reconcileLinks (account: string, printers: CloudPrinter[], resets?: Pri
   if (Array.isArray(previous?.owned)) {
     for (const id of previous.owned) if (typeof id === 'string' && id) ended.add(id)
   }
-  // Ids ended only by a reset note forget the saves older than that note; a save made after it is a new one.
-  const resetOnly = new Map<string, number>()
+  // A reset note forgets only the saves older than itself; a save made after it is a new one.
+  const newNotes = new Map<string, number>()
   // A manual DELETE has no new reset list. Preserve the notes already handled.
   const seen: Record<string, number> = resets ? {} : previous?.resets ?? {}
   for (const note of resets ?? []) {
@@ -598,11 +598,11 @@ function reconcileLinks (account: string, printers: CloudPrinter[], resets?: Pri
     const { printer_id: id, reset_at: at } = note
     if (!Number.isSafeInteger(at) || at <= 0) continue
     seen[id] = at
-    if (previous?.resets?.[id] !== at && !ended.has(id)) resetOnly.set(id, at)
+    if (previous?.resets?.[id] !== at) newNotes.set(id, at)
   }
   let cleared = true
-  for (const id of [...ended, ...resetOnly.keys()]) {
-    if (!current.has(id) && !forgetPrinter(id, resetOnly.get(id))) cleared = false
+  for (const id of new Set([...ended, ...newNotes.keys()])) {
+    if (!current.has(id) && !forgetPrinter(id, newNotes.get(id))) cleared = false
   }
   if (!cleared) return false
   const owned = printers.filter(p => p.shared === false).map(p => p.id)
@@ -621,7 +621,7 @@ export async function loadPrinterList (current: () => boolean) {
   if (!account || cloudState.account !== account || !current() || request < appliedRequest) return
   appliedRequest = request
   reconcileLinks(account.id, printers, resets)
-  for (const p of printers) Vue.delete(justUnlinked, p.id.toLowerCase())
+  for (const p of printers) Vue.delete(justUnlinked.at, p.id.toLowerCase())
   cloudState.printers = printers
   cloudState.printersAsOf = sentAt
 }

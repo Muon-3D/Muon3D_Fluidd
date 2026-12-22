@@ -153,3 +153,29 @@ it('forgets only the entries older than the note when two saves share the printe
   await refreshPrinters()
   expect(instances().map((i: { apiUrl: string }) => i.apiUrl)).toEqual(['http://newt-new.local'])
 })
+
+it('keeps a save made after the note even when this account owned the printer', async () => {
+  vi.mocked(cloudApi.printers).mockResolvedValueOnce({ printers: [printer] })
+  await refreshPrinters()
+  const close = vi.fn()
+  ;(Vue as unknown as { $socket: { close: () => void } }).$socket = { close }
+  localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([]))
+  store.commit('config/setSaveInstance', { ...saved, savedAt: 20_000 })
+  vi.mocked(cloudApi.printers).mockResolvedValueOnce({ printers: [], resets: [reset] })
+  await refreshPrinters()
+  expect(instances()).toHaveLength(1)
+  expect(close).not.toHaveBeenCalled()
+})
+
+it('never cuts another printer\'s session that shares the old save\'s address', async () => {
+  const close = vi.fn()
+  ;(Vue as unknown as { $socket: { close: () => void } }).$socket = { close }
+  store.commit('config/setInitApiConfig', { apiUrl: saved.apiUrl, socketUrl: saved.socketUrl, authKey: '' })
+  const { localSession } = await import('../local-session')
+  localSession.instance = { ...saved, endpointId: 'other-printer', savedAt: 20_000 } as never
+  try {
+    await refreshPrinters()
+    expect(close).not.toHaveBeenCalled()
+    expect(store.state.config.apiUrl).toBe(saved.apiUrl)
+  } finally { localSession.instance = null }
+})

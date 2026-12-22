@@ -564,6 +564,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     this.detailsKey = tile?.key ?? null
   }
 
+  /** The printer left the page: forget it, so it does not reopen the dialog if it comes back. */
+  @Watch('detailsTile')
+  closeGoneDetails (tile: PrinterTile | null) {
+    if (!tile) this.detailsKey = null
+  }
+
   /** Another account, or none: the printer shown belonged to the last one. */
   @Watch('account.id')
   closeDetailsOnAccountChange () {
