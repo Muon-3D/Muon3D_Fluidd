@@ -189,7 +189,7 @@ export function sameConsole (a: string, b: string): boolean {
 
 /** What `GET /v1/links/nearby` answers. */
 export interface NearbyAnswer {
-  printers: Array<{ printer_id: string, name: string, model: string, linked: boolean, access?: 'open' | 'locked' | 'yours', local_addrs?: string[], secure_name?: string | null, wt?: string | null }>;
+  printers: Array<{ printer_id: string, name: string, model: string, linked: boolean, access?: 'open' | 'locked' | 'yours', local_addrs?: string[], secure_name?: string | null, wt?: unknown }>;
 }
 
 export function cloudBaseUrl (): string {

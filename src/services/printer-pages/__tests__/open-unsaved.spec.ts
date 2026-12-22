@@ -15,7 +15,7 @@ vi.mock('@/services/muon-cloud/api', async orig => ({ ...(await orig<object>()),
 // The list's answer is still on its way for as long as a test says so.
 vi.mock('@/services/muon-cloud/discovery', async orig => ({ ...(await orig<object>()), refreshCloudNearby: vi.fn(() => new Promise<void>(() => {})) }))
 
-const { installPrinterPages, openChosen, openPrinterAt, printerPagesState, unsavedFor } = await import('..')
+const { installPrinterPages, noteOpenStarted, openChosen, openPrinterAt, printerPagesState, unsavedFor } = await import('..')
 
 const MINE = 'aaaa'.repeat(16)
 const OTHER = 'bbbb'.repeat(16)
@@ -32,11 +32,15 @@ const row = (id: string, name = 'Newt ead9', secureName: string | null = NAME) =
   ({ printerId: id, name, model: 'M1', linked: false, localAddrs: ['192.168.1.20'], secureName })
 const account = () => {
   cloudState.printers = [{ id: MINE, name: 'Newt ead9', model: 'M1', version: '1', linked_at: 0, last_seen: 0, online: false, online_since: null }] as never
+  cloudState.account = { id: 'me' } as never
+  cloudState.printersAsOf = 1
   cloudState.ready = true
 }
 const asked = () => openers.secure.connectInPlace.mock.calls.map(c => c[0].printerId)
 
 beforeEach(() => {
+  // Ends what the last test left watching for the list or the account.
+  noteOpenStarted()
   session.on = false
   Object.defineProperty(navigator, 'userAgent', { configurable: true, get: () => 'Mozilla/5.0 (iPhone) Version/18.0 Safari/605.1.15' })
   openers.activateCloudPrinter.mockReset().mockResolvedValue(undefined)
@@ -46,6 +50,8 @@ beforeEach(() => {
   store.state.config.apiUrl = ''
   cloudState.printers = []
   cloudState.ready = false
+  cloudState.account = null
+  cloudState.printersAsOf = 0
   discoveryState.cloudChecked = true
   discoveryState.cloud = [row(OTHER)]
   printerPagesState.notOpened = null
@@ -90,6 +96,17 @@ describe('signed in', () => {
     expect(printerPagesState.choices?.rows).toHaveLength(1)
     expect(openers.secure.connectInPlace).not.toHaveBeenCalled()
     expect(unsavedFor(SLUG)).toBeNull()
+  })
+})
+
+describe('an account request that failed', () => {
+  it('is an unknown account: a choice, not a namesake opened', async () => {
+    session.on = true
+    cloudState.ready = true
+    // The answer may come from a lookup already watching for news: what counts is what is on the screen.
+    await openPrinterAt(SLUG)
+    await vi.waitFor(() => expect(printerPagesState.choices?.rows).toHaveLength(1))
+    expect(openers.secure.connectInPlace).not.toHaveBeenCalled()
   })
 })
 

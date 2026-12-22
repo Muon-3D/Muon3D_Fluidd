@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
-import { MuonEndpoint, PrinterSession } from '../vendor/muon-link-web/8d40fca/muon_link_web.js'
+import { MuonEndpoint, PrinterSession } from '../vendor/muon-link-web/6f4aab9/muon_link_web.js'
 
 it('ships the exact client and notices pinned by commit in the lockfile', async () => {
   const lock = JSON.parse(readFileSync(resolve('muon-link-web.lock.json'), 'utf8'))
@@ -18,6 +18,11 @@ it('ships the exact client and notices pinned by commit in the lockfile', async 
   for (const name of ['muonendpoint_addLink', 'muonendpoint_pinBluetooth', 'printersession_fetchWithProgress', 'printersession_setRoute', 'printersession_currentPath', 'printersession_nextRouteEvent']) {
     expect(exports).toContain(name)
   }
+})
+
+it('has the WebTransport way to a printer (KAN-9628): a static call taking the address, the pinned hashes and the id', () => {
+  expect(PrinterSession.connectWebTransport).toBeTypeOf('function')
+  expect(PrinterSession.connectWebTransport).toHaveLength(3)
 })
 
 it('retains the upload and legacy Bluetooth API alongside optional route-session methods', () => {

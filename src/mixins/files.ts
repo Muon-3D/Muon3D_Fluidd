@@ -8,6 +8,7 @@ import consola from 'consola'
 import { EventBus } from '@/eventBus'
 import { plainAddress } from '@/services/printer-credentials'
 import { printerIdentity } from '@/services/printer-identity'
+import { isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 
 /**
  * The words a failed upload is reported with: Moonraker's or muon-link's own
@@ -186,7 +187,11 @@ export default class FilesMixin extends Vue {
   async downloadFile (filename: string, path: string) {
     // Grab a oneshot.
     try {
-      const url = await this.createFileUrlWithToken(filename, path)
+      // KAN-9628: over WebTransport there is no address to link to: the file comes through the session.
+      const carried = isWebTransportApiUrl(this.apiUrl)
+      const url = carried
+        ? URL.createObjectURL((await this.getFile<Blob>(filename, path, 0, { responseType: 'blob' })).data)
+        : await this.createFileUrlWithToken(filename, path)
 
       // Create a link, handle its click - and finally remove it again.
       const link = document.createElement('a')
@@ -196,6 +201,7 @@ export default class FilesMixin extends Vue {
       document.body.appendChild(link)
       link.click()
       document.body.removeChild(link)
+      if (carried) setTimeout(() => URL.revokeObjectURL(url), 60_000)
     } catch {
       // Likely a 401.
     }

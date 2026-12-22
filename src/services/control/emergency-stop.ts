@@ -16,7 +16,7 @@
 import Vue from 'vue'
 import { SocketActions } from '@/api/socketActions'
 import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transport/types'
-import { isManagedApiUrl } from '@/services/muon-cloud/origin'
+import { isTransportApiUrl } from '@/services/muon-cloud/origin'
 import { shownPrinterName } from '@/util/printer-name'
 
 /** After another way confirmed, how long the socket has to answer before it is let go of. */
@@ -120,7 +120,7 @@ function connectedPrinter (store: StoreLike): StopTarget | null {
   const apiUrl = store.state.config?.apiUrl ?? ''
   const { id, savedName } = routes?.connected() ?? { id: null, savedName: undefined }
   // Muon3D's placeholder address names no printer: with no id there is none.
-  if (!apiUrl || (isManagedApiUrl(apiUrl) && !id)) return null
+  if (!apiUrl || (isTransportApiUrl(apiUrl) && !id)) return null
   const name = stopName(store.getters?.['config/getDisplayName'] as string | undefined)
   return { id, apiUrl, name, ...(savedName ? { savedName: stopName(savedName) } : {}), store }
 }
@@ -138,7 +138,7 @@ export function stopName (name: string | null | undefined): string {
 /** The same printer by its id, whatever route it is on now; by its own address when an id is not known. */
 function samePrinter (a: StopTarget, b: StopTarget): boolean {
   if (a.id && b.id) return a.id.toLowerCase() === b.id.toLowerCase()
-  return !!a.apiUrl && a.apiUrl === b.apiUrl && !isManagedApiUrl(a.apiUrl)
+  return !!a.apiUrl && a.apiUrl === b.apiUrl && !isTransportApiUrl(a.apiUrl)
 }
 
 function show (phase: 'sending' | 'stopped' | 'failed', target: StopTarget, other: string | null = null, why: StopFailure | null = null, trying = false) {
@@ -271,9 +271,9 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
         carrier = connection
         carriedAt = Date.now()
         carrierDone = false
-        carrierManaged = isManagedApiUrl(apiUrl)
+        carrierManaged = isTransportApiUrl(apiUrl)
       }
-      const address = isManagedApiUrl(apiUrl) ? undefined : apiUrl
+      const address = isTransportApiUrl(apiUrl) ? undefined : apiUrl
       Promise.resolve(SocketActions.printerEmergencyStop()).then(answer => {
         if (carrier === connection) carrierDone = true
         if (answer === undefined) return otherWays()
