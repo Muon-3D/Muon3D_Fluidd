@@ -72,11 +72,49 @@ describe('appInit and the printer\'s own login', () => {
     expect(fake.state.auth.authenticated).toBe(true)
   })
 
-  it('keeps a local refusal for the connection screen and clears it on the next attempt', async () => {
+  // KAN-12536: the printer's own address carries no Muon3D session, so its 403 is not "no access".
+  it('an anonymous local 403 is handed to the caller as a local refusal and never as "no access"', async () => {
+    localSession.refused = { apiUrl: lan.apiUrl, printerId: null }
     http.serverDatabaseItemGet.mockRejectedValueOnce(refusedWith(403))
-    await appInit(lan, HOST as never)
-    expect(localSession.refused).toEqual({ apiUrl: lan.apiUrl, printerId: null })
-    http.serverDatabaseItemGet.mockRejectedValueOnce(refusedWith(401))
+    const config = await appInit(lan, HOST as never)
+    expect(config.localRefusal).toBe(true)
+    expect(config.apiConnected).toBe(false)
+    expect(localSession.refused).toBeNull()
+  })
+
+  it('a policy-words refusal at the printer\'s own address is the same', async () => {
+    http.serverDatabaseItemGet.mockRejectedValueOnce(Object.assign(new Error('muon-link policy refused `server.database`: not on the remote allowlist'), { isAxiosError: true, response: { status: 403 } }))
+    const config = await appInit(lan, HOST as never)
+    expect(config.localRefusal).toBe(true)
+    expect(localSession.refused).toBeNull()
+  })
+
+  it.each(['origin_not_allowed', 'claim_rejected'])('the gate\'s %s 403 is no refusal of this person at all', async code => {
+    http.serverDatabaseItemGet.mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 403'), { isAxiosError: true, response: { status: 403, data: { error: code } } }))
+    const config = await appInit(lan, HOST as never)
+    expect(config.localRefusal).toBe(false)
+    expect(config.apiConnected).toBe(false)
+    expect(localSession.refused).toBeNull()
+  })
+
+  it('a network error is unreachable, not a refusal', async () => {
+    http.serverDatabaseItemGet.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { isAxiosError: true }))
+    const config = await appInit(lan, HOST as never)
+    expect(config.localRefusal).toBe(false)
+    expect(config.apiConnected).toBe(false)
+    expect(localSession.refused).toBeNull()
+  })
+
+  it('a 403 through Muon3D (the account route) is not a local refusal either, and does not touch the connecting screen', async () => {
+    http.serverDatabaseItemGet.mockRejectedValueOnce(refusedWith(403))
+    const config = await appInit(cloud, HOST as never)
+    expect(config.localRefusal).toBe(false)
+    expect(localSession.refused).toBeNull()
+  })
+
+  it('a new attempt clears a refusal an earlier open of the account route recorded', async () => {
+    localSession.refused = { apiUrl: lan.apiUrl, printerId: 'newt' }
+    http.serverDatabaseItemGet.mockResolvedValueOnce({ data: { result: { value: {} } } })
     await appInit(lan, HOST as never)
     expect(localSession.refused).toBeNull()
   })

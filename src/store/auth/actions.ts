@@ -1,4 +1,4 @@
-import { allowsCredentials } from '@/services/printer-credentials'
+import { allowsCredentials, allowsCredentialsTo, PlainAddressRefused, plainAddress } from '@/services/printer-credentials'
 import Vue from 'vue'
 import type { ActionTree } from 'vuex'
 import type { AuthState } from './types'
@@ -44,7 +44,7 @@ export const actions: ActionTree<AuthState, RootState> = {
       .then(response => response.data.result.users)
       .then((users) => commit('setUsers', users))
 
-    if (!allowsCredentials()) return
+    if (!allowsCredentialsTo(rootState.config.apiUrl)) return
     // Load our current API key.
     await httpClientActions.accessApiKeyGet()
       .then(response => response.data.result)
@@ -55,8 +55,12 @@ export const actions: ActionTree<AuthState, RootState> = {
    * Init auth status / tokens.
    */
   async initAuth ({ commit, rootState, rootGetters }) {
-    if (!allowsCredentials()) {
+    if (!allowsCredentialsTo(rootState.config.apiUrl)) {
       delete httpClientActions.defaults.headers.common.Authorization
+      // A sign-in kept for a plain address can never be sent again: it is not kept either (KAN-12442).
+      if (plainAddress(rootState.config.apiUrl)) {
+        for (const key of Object.values(rootGetters['config/getTokenKeys'] as Record<string, string>)) localStorage.removeItem(key)
+      }
       commit('setToken', null)
       commit('setRefreshToken', null)
       if (!rootState.config.apiUrl) commit('setAuthenticated', true)
@@ -107,9 +111,9 @@ export const actions: ActionTree<AuthState, RootState> = {
   /**
    * Refresh the auth tokens.
    */
-  async refreshTokens ({ commit, rootGetters }) {
+  async refreshTokens ({ commit, rootState, rootGetters }) {
     const keys = rootGetters['config/getTokenKeys']
-    if (!allowsCredentials()) return
+    if (!allowsCredentialsTo(rootState.config.apiUrl)) return
     const refresh_token = localStorage.getItem(keys['refresh-token'])
 
     try {
@@ -148,8 +152,9 @@ export const actions: ActionTree<AuthState, RootState> = {
     }
   },
 
-  async login ({ commit, rootGetters }, { username, password, source }) {
+  async login ({ commit, rootState, rootGetters }, { username, password, source }) {
     if (!allowsCredentials()) throw new Error('Open Control over HTTPS to sign in.')
+    if (plainAddress(rootState.config.apiUrl)) throw new PlainAddressRefused()
     const keys = rootGetters['config/getTokenKeys']
 
     try {
@@ -232,9 +237,9 @@ export const actions: ActionTree<AuthState, RootState> = {
    * and / or trust check, in that if the user is not trusted - then we log
    * them out which bumps them to the login page.
    */
-  async checkTrust ({ dispatch, commit, rootGetters }) {
+  async checkTrust ({ dispatch, commit, rootState, rootGetters }) {
     const keys = rootGetters['config/getTokenKeys']
-    const token = allowsCredentials() && localStorage.getItem(keys['user-token'])
+    const token = allowsCredentialsTo(rootState.config.apiUrl) && localStorage.getItem(keys['user-token'])
 
     // Clear the token.
     delete httpClientActions.defaults.headers.common.Authorization
