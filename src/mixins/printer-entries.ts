@@ -3,7 +3,7 @@ import { Component, Mixins } from 'vue-property-decorator'
 import consola from 'consola'
 import type { InstanceConfig } from '@/store/config/types'
 import StateMixin from './state'
-import { cloudState, dropCloudConnection, rememberBluetoothOnly } from '@/services/muon-cloud/state'
+import { cloudState, dropCloudConnection, rememberBluetoothOnly, wasJustUnlinked } from '@/services/muon-cloud/state'
 import { addressesOfNetwork, plainPage, plainWays, rememberAddresses } from '@/services/muon-cloud/known-addresses'
 import { localSession } from '@/services/muon-cloud/local-session'
 import { deletionState } from '@/services/muon-cloud/deletion'
@@ -166,7 +166,8 @@ export type PrinterLinkState = 'link' | 'linked' | 'linked_elsewhere'
 /** Local access, including an open LAN route, doesn't confer account ownership. */
 export function printerLinkState (entry: DirectoryEntry): PrinterLinkState {
   if (entry.cloud?.shared || entry.linkedTo === 'other' || entry.beside?.access === 'locked') return 'linked_elsewhere'
-  if (entry.cloud || entry.linkedTo === 'mine') return 'linked'
+  // Just unlinked here: what the printer's own probe says about the link is out of date until it hears of it.
+  if (entry.cloud || (entry.linkedTo === 'mine' && !wasJustUnlinked(entry.endpointId))) return 'linked'
   if (entry.row?.linked || entry.beside?.linked || entry.lan?.link?.phase === 'linked') return 'linked_elsewhere'
   return 'link'
 }
@@ -1250,7 +1251,7 @@ export default class PrinterEntriesMixin extends Mixins(StateMixin) {
   link (e: DirectoryEntry) {
     // Repeat the check after sign-in, when the account or nearby list may have changed.
     const id = e.endpointId || e.row?.cloudId
-    if (printerLinkState(e) !== 'link' || (id && (nearbyOf(id)?.linked || cloudState.printers.some(p => p.id === id)))) {
+    if (printerLinkState(e) !== 'link' || (id && ((!wasJustUnlinked(id) && nearbyOf(id)?.linked) || cloudState.printers.some(p => p.id === id)))) {
       this.notice = 'This printer is already linked.'
       return
     }

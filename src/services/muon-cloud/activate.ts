@@ -512,13 +512,17 @@ export function forgetManagedInstance () {
  * Forget only instances with the exact EndpointId. A name or an address can
  * already belong to a different printer. No request goes to the printer.
  */
-export function forgetUnlinkedPrinter (id: string) {
+export function forgetUnlinkedPrinter (id: string, resetAt?: number) {
   const matches = (instance: InstanceConfig) => instance.endpointId?.toLowerCase() === id.toLowerCase()
   const config = store.state.config
-  const saved = config.instances.filter(matches)
+  // A factory-reset note (seconds) ends only the saves made before it; a later save, and the session on it, stay.
+  const older = (instance: InstanceConfig) => resetAt === undefined || instance.savedAt === undefined || instance.savedAt / 1000 <= resetAt
+  const saved = config.instances.filter(i => matches(i) && older(i))
   const local = localSession.instance
   const managed = current?.printerId === id
-  const live = local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl)
+  const live = resetAt === undefined
+    ? (local ? matches(local) : saved.some(s => s.active && s.apiUrl === config.apiUrl))
+    : saved.some(s => s.apiUrl === (local?.apiUrl ?? config.apiUrl))
   if (activationState.switching === id) cancelActivation()
   if (managed) releaseCurrent().catch(() => {})
   if (live) {

@@ -9,6 +9,8 @@ import { cloudApi, CloudError } from '@/services/muon-cloud/api'
 import { cloudState, onPrinterUnlinked, reachablePrinters, refreshPrinters, rememberBluetoothOnly, setActiveCloudPrinter } from '@/services/muon-cloud/state'
 import HomeCard, { homeCardActions } from '../HomeCard.vue'
 import { homeCardMenuRows } from '../home-card-menu'
+import { printerLinkState } from '@/mixins/printer-entries'
+import type { DirectoryEntry } from '@/services/muon-cloud/directory'
 
 const account = { id: 'a', name: 'A', email: 'a@example.test', created_at: 1 }
 const tile = activePrintTile('printing', 'operator')
@@ -27,7 +29,11 @@ const activate = (id: 'unlink' | 'remove' = 'unlink') =>
   homeCardActions.activate(view as unknown as Parameters<typeof homeCardActions.activate>[0], tile, { id })
 const model = (signedIn = true) => homeCardActions.homeCardModel(tile, signedIn, true, false, false)
 
+// Each test starts well past the "just unlinked" window of the one before.
+let clock = Date.now()
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(clock += 120_000)
   vi.clearAllMocks()
   printer.shared = false
   cloudState.account = account
@@ -37,6 +43,7 @@ beforeEach(() => {
   vi.spyOn(cloudApi, 'unlinkPrinter').mockResolvedValue({ ok: true })
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.restoreAllMocks()
   cloudState.account = null
   cloudState.printers = []
@@ -150,6 +157,35 @@ describe('Unlink printer from account', () => {
     await activate()
     expect(forget).not.toHaveBeenCalled()
     expect(cloudState.printers).toEqual([printer])
+  })
+
+  it('leaves no "Unlinking…" notice behind when the account changes during the request', async () => {
+    vi.mocked(cloudApi.unlinkPrinter).mockImplementationOnce(async () => {
+      cloudState.account = { ...account }
+      return { ok: true }
+    })
+    await activate()
+    expect(view.notice).not.toContain('Unlinking')
+    expect(view.unlinking).toBe(false)
+  })
+
+  it('offers Link at once after a successful unlink, even while the LAN probe still says linked to me', async () => {
+    const found = { ...tile.entry, cloud: undefined, linkedTo: 'mine' as const } as DirectoryEntry
+    expect(printerLinkState(found)).toBe('linked')
+    await activate()
+    expect(printerLinkState(found)).toBe('link')
+    cloudState.printers = [printer]
+    await refreshPrinters().catch(() => {})
+    expect(printerLinkState({ ...found, cloud: printer })).toBe('linked')
+  })
+
+  it('stops treating the printer as just unlinked once the account lists it again', async () => {
+    const found = { ...tile.entry, cloud: undefined, linkedTo: 'mine' as const } as DirectoryEntry
+    await activate()
+    vi.spyOn(cloudApi, 'printers').mockResolvedValue({ printers: [printer] })
+    await refreshPrinters()
+    cloudState.printers = []
+    expect(printerLinkState(found)).toBe('linked')
   })
 
   it('reports a storage failure separately from a successful account unlink', async () => {

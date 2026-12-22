@@ -121,7 +121,7 @@ export const mutations: MutationTree<ConfigState> = {
     if (instances.some(saved => id && saved.endpointId
       ? saved.endpointId.toLowerCase() === id
       : saved.apiUrl === instance.apiUrl)) return
-    instances.push({ ...instance, active: false })
+    instances.push({ ...instance, active: false, savedAt: instance.savedAt ?? Date.now() })
     localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify(instances))
     Vue.set(state, 'instances', instances)
   },

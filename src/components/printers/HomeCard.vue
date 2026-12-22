@@ -345,6 +345,7 @@ async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntr
   const printer = entry.cloud
   if (view.unlinking || !account || printer?.shared !== false) return
   view.unlinking = true
+  const progress = `Unlinking ${name}…`
   try {
     const confirmed = await view.$confirm(
       `This removes ${name} from your account and saved printers in Control. Everyone you shared it with loses access. Files and settings on the printer stay intact. You can link it again.`,
@@ -352,7 +353,7 @@ async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntr
     )
     if (!confirmed || view.account !== account) return
     view.noticeLink = null
-    view.notice = `Unlinking ${name}…`
+    view.notice = progress
     const result = await unlinkOwnedPrinter(account, printer)
     if (view.account !== account) return
     switch (result) {
@@ -368,6 +369,8 @@ async function unlinkHomePrinter (view: CardActionHandlers, entry: DirectoryEntr
         : `Could not unlink ${name}. Check your connection and try again.`
     }
   } finally {
+    // The account changed mid-request: nothing else will replace the progress line, so drop it.
+    if (view.notice === progress) view.notice = ''
     view.unlinking = false
   }
 }

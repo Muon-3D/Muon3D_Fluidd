@@ -519,12 +519,13 @@ let listRequest = 0
 let appliedRequest = 0
 
 /** The app owns the Vuex instance list and the active printer session. */
-let forgetSaved: (id: string) => void = () => {}
-export function onPrinterUnlinked (forget: (id: string) => void) {
+/** `resetAt` (seconds) limits forgetting to saves older than a factory-reset note; absent, every save of the printer goes. */
+let forgetSaved: (id: string, resetAt?: number) => void = () => {}
+export function onPrinterUnlinked (forget: (id: string, resetAt?: number) => void) {
   forgetSaved = forget
 }
 
-function forgetPrinter (id: string) {
+function forgetPrinter (id: string, resetAt?: number) {
   dropCloudConnection(id)
   grants.delete(id)
   Vue.delete(cloudState.status, id)
@@ -534,12 +535,23 @@ function forgetPrinter (id: string) {
     saveBluetoothNames()
   }
   try {
-    forgetSaved(id)
+    if (resetAt === undefined) forgetSaved(id)
+    else forgetSaved(id, resetAt)
     return true
   } catch {
     // A local storage error cannot undo a successful unlink or keep an old account row visible.
     return false
   }
+}
+
+/** Printers this browser just unlinked, with when. A LAN probe or advert can still say "linked to you" for a while. */
+const justUnlinked = Vue.observable<Record<string, number>>({})
+const JUST_UNLINKED_MS = 60_000
+
+/** Whether this browser unlinked the printer a moment ago and the account has not listed it since (reconciled by the next list). */
+export function wasJustUnlinked (id: string | null | undefined, now = Date.now()): boolean {
+  const at = id ? justUnlinked[id.toLowerCase()] : undefined
+  return at !== undefined && now - at < JUST_UNLINKED_MS
 }
 
 /** Use the existing account endpoint only while the confirmed link still belongs to this session. */
@@ -552,6 +564,7 @@ export async function unlinkOwnedPrinter (account: CloudAccount, printer: CloudP
   if (!unchanged()) return 'changed'
   appliedRequest = ++listRequest
   const remaining = cloudState.printers.filter(p => p.id !== printer.id)
+  Vue.set(justUnlinked, printer.id.toLowerCase(), Date.now())
   const cleared = reconcileLinks(account.id, remaining)
   cloudState.printers = remaining
   return cleared ? 'unlinked' : 'storage'
@@ -576,6 +589,8 @@ function reconcileLinks (account: string, printers: CloudPrinter[], resets?: Pri
   if (Array.isArray(previous?.owned)) {
     for (const id of previous.owned) if (typeof id === 'string' && id) ended.add(id)
   }
+  // Ids ended only by a reset note forget the saves older than that note; a save made after it is a new one.
+  const resetOnly = new Map<string, number>()
   // A manual DELETE has no new reset list. Preserve the notes already handled.
   const seen: Record<string, number> = resets ? {} : previous?.resets ?? {}
   for (const note of resets ?? []) {
@@ -583,11 +598,11 @@ function reconcileLinks (account: string, printers: CloudPrinter[], resets?: Pri
     const { printer_id: id, reset_at: at } = note
     if (!Number.isSafeInteger(at) || at <= 0) continue
     seen[id] = at
-    if (previous?.resets?.[id] !== at) ended.add(id)
+    if (previous?.resets?.[id] !== at && !ended.has(id)) resetOnly.set(id, at)
   }
   let cleared = true
-  for (const id of ended) {
-    if (!current.has(id) && !forgetPrinter(id)) cleared = false
+  for (const id of [...ended, ...resetOnly.keys()]) {
+    if (!current.has(id) && !forgetPrinter(id, resetOnly.get(id))) cleared = false
   }
   if (!cleared) return false
   const owned = printers.filter(p => p.shared === false).map(p => p.id)
@@ -606,6 +621,7 @@ export async function loadPrinterList (current: () => boolean) {
   if (!account || cloudState.account !== account || !current() || request < appliedRequest) return
   appliedRequest = request
   reconcileLinks(account.id, printers, resets)
+  for (const p of printers) Vue.delete(justUnlinked, p.id.toLowerCase())
   cloudState.printers = printers
   cloudState.printersAsOf = sentAt
 }

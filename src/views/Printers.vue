@@ -552,7 +552,24 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   skeletonDelay: number | undefined = undefined
   cloudListProblem: { code: string } | null = null
   cloudListRetryAccount: Printers['account'] = null
-  detailsTile: PrinterTile | null = null
+  detailsKey: string | null = null
+
+  /** The tile the details dialog shows, read live from the page so it never outlives the printer or goes stale. */
+  get detailsTile (): PrinterTile | null {
+    const key = this.detailsKey
+    return key ? stripCandidateTiles(this.page).find(t => t.key === key) ?? null : null
+  }
+
+  set detailsTile (tile: PrinterTile | null) {
+    this.detailsKey = tile?.key ?? null
+  }
+
+  /** Another account, or none: the printer shown belonged to the last one. */
+  @Watch('account.id')
+  closeDetailsOnAccountChange () {
+    this.detailsKey = null
+  }
+
   cardJobsKey: string | null = null
   cardJobsAsk = 0
   /** The ask whose open reported success through afterOpen (an already-open printer returns nothing). */

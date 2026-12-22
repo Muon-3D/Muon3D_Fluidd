@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import Vue from 'vue'
 import store from '@/store'
 import { Globals } from '@/globals'
 import type { NearbyPrinter } from '@/services/muon-ble/nearby'
@@ -13,7 +14,8 @@ const id = 'f1f6920f'.repeat(8)
 const account = { id: 'owner', name: 'Owner', email: 'owner@example.test', created_at: 1 }
 const printer = { id, name: 'Newt', model: 'M1', version: '1', linked_at: 1, last_seen: 1, online: false, online_since: null, shared: false }
 const reset = { printer_id: id, was_reset: true, reset_at: 10 }
-const saved = { name: 'Newt', endpointId: id, apiUrl: 'http://newt.local', socketUrl: 'ws://newt.local', active: false }
+// Saved long before the reset note (reset_at is in seconds, savedAt in milliseconds).
+const saved = { name: 'Newt', endpointId: id, apiUrl: 'http://newt.local', socketUrl: 'ws://newt.local', active: false, savedAt: 1000 }
 const save = () => store.commit('config/setSaveInstance', saved)
 const instances = () => JSON.parse(localStorage.getItem(Globals.LOCAL_INSTANCES_STORAGE_KEY) ?? '[]')
 
@@ -127,4 +129,27 @@ it('ignores a stale reset response after a newer relink response', async () => {
   await pending
   expect(instances()).toEqual([saved])
   expect(cloudState.printers).toEqual([printer])
+})
+
+it('keeps a printer saved after the reset note, and its live local session', async () => {
+  const later = { ...saved, savedAt: 20_000 }
+  localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([]))
+  store.commit('config/setSaveInstance', later)
+  const close = vi.fn()
+  ;(Vue as unknown as { $socket: { close: () => void } }).$socket = { close }
+  store.commit('config/setInitApiConfig', { apiUrl: later.apiUrl, socketUrl: later.socketUrl, authKey: '' })
+  await refreshPrinters()
+  expect(instances().map((i: { endpointId: string }) => i.endpointId)).toEqual([id])
+  expect(close).not.toHaveBeenCalled()
+  expect(store.state.config.apiUrl).toBe(later.apiUrl)
+})
+
+it('forgets only the entries older than the note when two saves share the printer', async () => {
+  localStorage.setItem(Globals.LOCAL_INSTANCES_STORAGE_KEY, JSON.stringify([
+    { ...saved, savedAt: 1000 },
+    { ...saved, apiUrl: 'http://newt-new.local', savedAt: 20_000 }
+  ]))
+  store.commit('config/setInitInstances', { apiConfig: { apiUrl: '', socketUrl: '', authKey: '' }, hostConfig: {}, uiSettings: {} } as never)
+  await refreshPrinters()
+  expect(instances().map((i: { apiUrl: string }) => i.apiUrl)).toEqual(['http://newt-new.local'])
 })

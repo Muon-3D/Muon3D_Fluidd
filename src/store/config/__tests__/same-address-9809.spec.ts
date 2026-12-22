@@ -32,7 +32,7 @@ describe('setInitInstances with two printers saved at one address', () => {
     expect(state.instances.some(i => i.active)).toBe(false)
     mutations.setSaveInstance(state, smew)
     mutations.setSaveInstance(state, smew)
-    expect(JSON.parse(localStorage.appInstances)).toEqual([original, saved('Smew', SMEW)])
+    expect(JSON.parse(localStorage.appInstances)).toEqual([original, { ...saved('Smew', SMEW), savedAt: expect.any(Number) }])
   })
 
   it('marks and names the one that opened, by its id, and leaves the other alone', () => {
