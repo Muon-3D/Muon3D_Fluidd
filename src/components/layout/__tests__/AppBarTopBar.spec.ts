@@ -85,11 +85,12 @@ describe('the top bar', () => {
     expect(stop.attributes('disabled')).toBeUndefined()
   })
 
-  it.each([
+  const states: Array<[string, Record<string, () => unknown>]> = [
     ['Klipper is shut down', { klippyReady: () => false, klippyState: () => 'Shutdown' }],
     ['nobody is signed in to it', { authenticated: () => false }],
     ['another printer is opening, and this state is still the last one\'s', { klippyReady: () => false, klippyState: () => 'Error', socketConnected: () => true }]
-  ])('never greys the E-STOP: %s', (_why, state) => {
+  ]
+  it.each(states)('never greys the E-STOP: %s', (_why, state) => {
     for (const phone of [true, false]) {
       expect(bar({ phone: () => phone, ...state }).find('[data-tid="estop"]').attributes('disabled')).toBeUndefined()
     }
