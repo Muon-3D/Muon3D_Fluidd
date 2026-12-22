@@ -12,7 +12,7 @@ const link = vi.hoisted(() => ({ dropped: null as string | null }))
 vi.mock('@/services/muon-ble/link', async (orig) => ({ ...(await orig<object>()), bluetoothDropped: () => link.dropped }))
 
 const wasm = vi.hoisted(() => ({ session: undefined as undefined | { connectWebTransport?: (...a: unknown[]) => Promise<unknown> } }))
-vi.mock('../vendor/muon-link-web/8d40fca/muon_link_web.js', () => ({
+vi.mock('../vendor/muon-link-web/6f4aab9/muon_link_web.js', () => ({
   default: vi.fn(async () => {}),
   get PrinterSession () { return wasm.session },
   MuonEndpoint: { create: vi.fn() }
