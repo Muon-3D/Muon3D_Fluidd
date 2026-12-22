@@ -19,6 +19,45 @@
       </v-btn>
     </template>
 
+    <template v-else-if="looking">
+      <v-progress-circular
+        indeterminate
+        size="40"
+        width="3"
+        color="primary"
+        class="mb-4"
+      />
+      <h2 class="printer-opening__title">
+        Looking for {{ slug }} on this network
+      </h2>
+    </template>
+
+    <template v-else-if="choices">
+      <h2 class="printer-opening__title">
+        More than one printer here is called {{ slug }}
+      </h2>
+      <p class="printer-opening__text">
+        Choose the one you want.
+      </p>
+      <div class="printer-opening__actions">
+        <v-btn
+          v-for="c in choices.rows"
+          :key="c.printerId"
+          :disabled="c.locked"
+          data-tid="printer-opening-choice"
+          @click="choose(c.printerId)"
+        >
+          {{ c.locked ? `${c.label} (locked)` : c.label }}
+        </v-btn>
+        <v-btn
+          text
+          to="/"
+        >
+          All printers
+        </v-btn>
+      </div>
+    </template>
+
     <template v-else-if="missing">
       <v-icon
         x-large
@@ -145,7 +184,7 @@ import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
 import { consolePresence, type CloudPresence } from '@/services/muon-cloud/presence'
 import { startPairing } from '@/services/muon-ble/pairing'
 import { foreignRegistry } from '@/services/foreign-printers/registry'
-import { openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
+import { openChosen, openPrinterAt, printerPagesState, resolveSlug } from '@/services/printer-pages'
 
 /**
  * Shown on a printer's page while Fluidd is on another printer: opening the
@@ -187,6 +226,18 @@ export default class PrinterOpening extends Vue {
 
   readAgain () {
     import('@/services/foreign-printers/load').then(load => load.retryForeignRecords()).catch(() => {})
+  }
+
+  get looking (): boolean {
+    return printerPagesState.looking === this.slug
+  }
+
+  get choices () {
+    return printerPagesState.choices?.slug === this.slug ? printerPagesState.choices : null
+  }
+
+  choose (printerId: string) {
+    openChosen(this.slug, printerId).catch(() => {})
   }
 
   get refusal () {

@@ -23,7 +23,7 @@ import { dialLanPrinter, heldLanId, heldLanSession, realWtDeps, wtTargetById } f
 import { knownAddresses } from '@/services/muon-cloud/known-addresses'
 import { isManagedApiUrl, isTransportApiUrl, isWebTransportApiUrl } from '@/services/muon-cloud/origin'
 import { backgroundBluetoothFor, wantsBluetoothFor } from '@/services/muon-ble/link'
-import { isActiveSlug, isForeignSlug, nearbyOnlyBySlug, resolveSlug } from '@/services/printer-pages'
+import { isActiveSlug, isForeignSlug, resolveSlug, unsavedFor } from '@/services/printer-pages'
 import { stopName, type StopAnswer, type StopRoutes, type StopTarget, type StopWay } from './emergency-stop'
 
 const STOP_PATH = '/printer/emergency_stop'
@@ -200,10 +200,10 @@ function pagePrinter (): StopTarget | null | undefined {
   if (isForeignSlug(slug)) return null
   if (isActiveSlug(slug) && (!isManagedApiUrl(store.state.config.apiUrl) || connected().id)) return undefined
   const printer = resolveSlug(slug)
+  // A printer only the service's list knows: the stop knows it as soon as the list has named it, unless two share the name.
   if (!printer) {
-    // Opening by its address a printer this browser never saved: the service's list says which it is (KAN-9628).
-    const nearby = nearbyOnlyBySlug(slug)
-    return nearby ? { id: nearby.printerId, apiUrl: '', name: stopName(slug), store: store as unknown as StopTarget['store'] } : null
+    const p = unsavedFor(slug)
+    return p ? { id: p.id, apiUrl: p.secureName ? `https://${p.secureName}` : '', name: stopName(p.name), store: store as unknown as StopTarget['store'] } : null
   }
   if (printer.kind !== 'cloud' && printer.kind !== 'local') return null
   const id = printer.kind === 'cloud' ? printer.printerId : printer.instance.endpointId ?? null

@@ -316,8 +316,12 @@ export async function activateCloudPrinter (printerId: string) {
       const refusal = wantsBluetoothFor(printerId) ? pairableRefusal(error) : null
       activationState.error = refusal ? notPairedMessage(refusal) : errorText(error)
       activationState.pairing = refusal && panelCodePairing() ? printerId : null
-      // Timed out before this printer was bound: the one Fluidd is on stays.
-      const bound = !(error instanceof RemoteOpenTimeout) || (!!transport && current?.transport === transport)
+      // Timed out before this printer was bound: the one Fluidd is on stays. So does another printer's live session when
+      // this one is refused at once: closing it would leave an emergency stop with no target (KAN-9628). Over
+      // WebTransport only what this open bound is let go of; else also this same printer's own old session.
+      const mine = !!transport && current?.transport === transport
+      const anothers = !mine && !!current && (!!webTransportOpen || current.printerId !== printerId)
+      const bound = !anothers && (!(error instanceof RemoteOpenTimeout) || mine)
       if (bound) {
         setActiveCloudPrinter(null)
         await releaseCurrent(printerId)

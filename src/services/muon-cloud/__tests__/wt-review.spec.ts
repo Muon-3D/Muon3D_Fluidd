@@ -13,7 +13,7 @@ import * as activate from '@/services/muon-cloud/activate'
 import * as lan from '@/services/muon-cloud/wt-route'
 import { discoveryState } from '@/services/muon-cloud/discovery'
 import { resolveCameraUrl } from '@/services/camera/secure-url'
-import { nearbyOnlyBySlug } from '@/services/printer-pages'
+import { unsavedFor } from '@/services/printer-pages'
 import { slugForMdnsHost } from '@/services/printer-pages/slug'
 
 const H = 'abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG='
@@ -90,9 +90,9 @@ describe('8. a name two printers share', () => {
   it('opens neither by address, also when only one offers the route', () => {
     const slug = slugForMdnsHost('muon-elm-0a1b.local')!
     discoveryState.cloud = [row('p1')]
-    expect(nearbyOnlyBySlug(slug)?.printerId).toBe('p1')
+    expect(unsavedFor(slug)?.id).toBe('p1')
     discoveryState.cloud = [row('hostile'), row('mine', { wt: null, access: 'locked', localAddrs: [] })]
-    expect(nearbyOnlyBySlug(slug)).toBeNull()
+    expect(unsavedFor(slug)).toBeNull()
   })
 })
 

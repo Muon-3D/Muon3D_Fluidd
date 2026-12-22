@@ -23,8 +23,10 @@ const m = vi.hoisted(() => ({
   wants: vi.fn(),
   instances: [] as Array<{ apiUrl: string, endpointId?: string }>
 }))
-vi.mock('@/router', () => ({ default: { currentRoute: { params: {} } } }))
-vi.mock('@/services/printer-pages', () => ({ isActiveSlug: () => true, isForeignSlug: () => false, resolveSlug: () => null }))
+const route = vi.hoisted(() => ({ params: {} as Record<string, string> }))
+const named = vi.hoisted(() => ({ list: [] as unknown[] }))
+vi.mock('@/router', () => ({ default: { currentRoute: route } }))
+vi.mock('@/services/printer-pages', () => ({ isActiveSlug: () => false, isForeignSlug: () => false, resolveSlug: () => null, unsavedFor: () => named.list[0] ?? null }))
 vi.mock('@/store', () => ({ default: { state: { config: { apiUrl: '', instances: [] } }, getters: { get 'config/getInstances' () { return m.instances } } } }))
 vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { post: m.post, defaults: m.defaults } }))
 vi.mock('@/services/muon-cloud/state', () => ({
@@ -199,5 +201,19 @@ describe('a stop before any route is open, on a page that names no printer (KAN-
     state().instances = [entry]
     state().apiUrl = 'http://elsewhere.local'
     expect(stopRoutes.pagePrinter()).toBeUndefined()
+  })
+})
+
+describe('a stop on the page of a printer only the service’s list knows', () => {
+  afterEach(() => {
+    route.params = {}
+    named.list = []
+  })
+
+  it('goes to the printer the address stands for, at its secure name; with none, to nothing', () => {
+    route.params = { printer: 'hazel-1234' }
+    expect(stopRoutes.pagePrinter()).toBeNull()
+    named.list = [{ id: 'hazel', name: 'Hazel 1234', secureName: 'abcdefghijklmnopqrst.muonlan.net' }]
+    expect(stopRoutes.pagePrinter()).toMatchObject({ id: 'hazel', apiUrl: 'https://abcdefghijklmnopqrst.muonlan.net' })
   })
 })
