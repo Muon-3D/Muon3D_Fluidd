@@ -13,7 +13,7 @@ const wifiDetails = vi.fn()
 const wifiConnect = vi.fn()
 const wifiCurrent = vi.fn()
 const openapi = vi.fn()
-const basePath = vi.fn(() => 'http://printer-a/server/aux')
+const basePath = vi.fn(() => 'https://printer-a/server/aux')
 
 vi.mock('@/aux_api/useAuxApi', () => ({
   useAuxApi: () => ({
@@ -63,7 +63,7 @@ beforeEach(() => {
   wifiSaved.mockResolvedValue({ data: [{ name: 'Workshop', uuid: 'u1', device: 'wlan0' }] })
   wifiDetails.mockRejectedValue(status(404, { detail: "Connection profile 'x' not found" }))
   openapi.mockResolvedValue({ data: { paths: { '/wifi/scan': {} } } })
-  basePath.mockReturnValue('http://printer-a/server/aux')
+  basePath.mockReturnValue('https://printer-a/server/aux')
 })
 
 afterEach(() => {

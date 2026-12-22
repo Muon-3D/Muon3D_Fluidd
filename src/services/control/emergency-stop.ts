@@ -362,7 +362,9 @@ interface StopPage {
  * while the question is open changes nothing: a yes is always sent.
  */
 export async function emergencyStop (page: StopPage, target: StopTarget | null = openPrinter(page.$store)): Promise<StopOutcome | 'kept'> {
-  if (target && page.$store?.state.config?.uiSettings?.general?.confirmOnEstop) {
+  // Under a hand-made panel the question would open behind it and nothing would be sent: STOP sends at once (KAN-12698).
+  const covered = typeof document !== 'undefined' && !!document.querySelector('.sshare, .sacct, .lpp')
+  if (!covered && target && page.$store?.state.config?.uiSettings?.general?.confirmOnEstop) {
     const sure = await page.$confirm(
       'Everything stops at once: the print, the heaters and the motors. The printer then has to restart before it can do anything else.',
       { title: 'Stop the printer now?', buttonTrueText: 'Stop now', buttonFalseText: 'Keep going', danger: true }

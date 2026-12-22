@@ -248,19 +248,43 @@ export default class M3Confirm extends Vue {
     line-height: 1.35;
   }
 
+  // The print check scrolls inside itself, its title and buttons always in view. Its height is a share of the space
+  // its dialog is given, which is less than the screen while the top bar holds STOP (KAN-12698).
+  .v-dialog.m3-confirm-preprint-frame {
+    display: flex;
+    flex-direction: column;
+
+    .m3-dlg {
+      min-height: 0;
+    }
+
+    .m3-dlg__head,
+    .m3-dlg__actions {
+      flex: none;
+    }
+
+    .m3-dlg__body {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+
+      > * {
+        flex-shrink: 0;
+      }
+    }
+  }
+
   @media (max-width: 600px) {
     .v-dialog.m3-dlg-frame.m3-confirm-preprint-frame {
       align-self: flex-end;
       width: 100%;
       max-width: 100% !important;
-      max-height: calc(100dvh - 16px);
+      max-height: calc(100% - 8px) !important;
       margin: 0 !important;
       border-bottom-right-radius: 0 !important;
       border-bottom-left-radius: 0 !important;
 
       .m3-dlg {
-        max-height: calc(100dvh - 16px);
-        overflow-y: auto;
         padding: 18px 16px 16px;
       }
 
