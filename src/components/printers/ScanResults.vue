@@ -21,6 +21,7 @@
       :problem="problem"
       :ask="ask"
       @cancel="ask = false"
+      @choose="again"
     />
 
     <div
@@ -91,6 +92,11 @@ import PrinterRouteProblem, { type RouteProblem } from '@/components/muon-cloud/
 export default class ScanResults extends Vue {
   problem: RouteProblem | null = null
   ask = false
+  lastOpened: { id: string, name: string, secureName: string } | null = null
+
+  again () {
+    if (this.lastOpened) return this.openSecure(this.lastOpened)
+  }
 
   /** Open a printer found securely: connected in place in this tab (KAN-5459), never an address change. */
   async openSecure (p: { id: string, name: string, secureName: string }) {
@@ -100,7 +106,8 @@ export default class ScanResults extends Vue {
     const { printerHomePath } = await import('@/services/printer-pages')
     const r = await openOnNetwork({ name: p.secureName, label: p.name, printerId: p.id })
     if (r.opened) this.$router.push(printerHomePath()).catch(() => {})
-    this.problem = r.refusal ?? (r.line ? { line: r.line, choices: [] } : null)
+    this.problem = r.refusal ?? (r.line ? { line: r.line, choices: r.again ? [{ id: 'retry', label: 'Try again' }] : [] } : null)
+    this.lastOpened = p
     this.ask = r.ask
   }
 

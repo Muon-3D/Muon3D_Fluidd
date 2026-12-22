@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import Vue from 'vue'
 import { RequestExpired } from '@/services/managed-transport/types'
 import {
-  CANCEL_AFTER_MS, FAIL_AFTER_MS, OTHER_WAYS_AFTER_MS,
+  CANCEL_AFTER_MS, FAIL_AFTER_MS,
   dismissStop, emergencyStop, openPrinter, sendStop, stopState, tryStopAgain, useStopRoutes,
   type StopAnswer, type StopTarget, type StopWay
 } from '../emergency-stop'
@@ -126,21 +126,28 @@ describe('when the socket cannot carry it', () => {
     expect(socket.retryNow).toHaveBeenCalled()
   })
 
-  it('does not trust a quiet socket: the other ways go beside it, at once when it is known to be stalled', async () => {
+  it('does not wait for a quiet socket: the other ways go beside it at once (KAN-9748)', async () => {
     socketActions.printerEmergencyStop.mockReturnValue(never())
     way.mockResolvedValue('stopped')
     const outcome = sendStop(openPrinter(store()))
-    await vi.advanceTimersByTimeAsync(OTHER_WAYS_AFTER_MS - 1)
-    expect(way).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(1)
-    await expect(outcome).resolves.toBe('stopped')
-
-    way.mockClear()
-    const stalled = store()
-    stalled.state.socket.stalled = true
-    sendStop(openPrinter(stalled))
+    expect(socketActions.printerEmergencyStop).toHaveBeenCalledOnce()
     await vi.advanceTimersByTimeAsync(0)
     expect(way).toHaveBeenCalledOnce()
+    await expect(outcome).resolves.toBe('stopped')
+  })
+
+  it('a weak link: says it has not arrived, then that it has, when the answer comes late (KAN-9748)', async () => {
+    let answer: (value: unknown) => void = () => {}
+    socketActions.printerEmergencyStop.mockReturnValue(new Promise(resolve => { answer = resolve }))
+    way.mockReturnValue(never())
+    sendStop(openPrinter(store()))
+    expect(stopState.phase).toBe('sending')
+    await vi.advanceTimersByTimeAsync(FAIL_AFTER_MS)
+    expect(stopState).toMatchObject({ phase: 'failed', trying: true })
+    await vi.advanceTimersByTimeAsync(2000)
+    answer({ result: 'ok' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(stopState.phase).toBe('stopped')
   })
 
   it('tries a way that failed again, a few times and no more', async () => {

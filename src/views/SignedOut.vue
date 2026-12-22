@@ -118,6 +118,15 @@
           >
             {{ error }}
           </p>
+          <button
+            v-if="error && slowPrinter"
+            type="button"
+            class="lib-btn sgo__wide"
+            data-tid="signed-out-try-again"
+            @click="openNearby(slowPrinter)"
+          >
+            Try again
+          </button>
         </section>
 
         <section
@@ -208,6 +217,8 @@ export default class SignedOut extends Vue {
   refusal: RouteProblem | null = null
   askLocal = false
   error = ''
+  /** The printer that answered too slowly to open: offered again (KAN-9748). */
+  slowPrinter: { id: string, name: string, secureName: string | null } | null = null
   resetSent = false
   accountDialog = false
 
@@ -282,6 +293,7 @@ export default class SignedOut extends Vue {
    */
   async openNearby (printer: { id: string, name: string, secureName: string | null }) {
     this.error = ''
+    this.slowPrinter = null
     this.refusal = null
     this.askLocal = false
     if (!printer.secureName || !mayTrySecureName()) {
@@ -290,6 +302,7 @@ export default class SignedOut extends Vue {
     }
     // In place (KAN-5459): this tab stays on the console. muon3d.local only when asked and chosen.
     const r = await openOnNetwork({ name: printer.secureName, label: printer.name, printerId: printer.id })
+    this.slowPrinter = r.again ? printer : null
     if (r.opened) this.$router.push(printerHomePath()).catch(() => {})
     if (r.line) this.error = r.line
     this.refusal = r.refusal ?? null

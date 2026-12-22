@@ -7,8 +7,8 @@
  * - sending: on its way, for at most FAIL_AFTER_MS;
  * - failed: said loudly, with what to do now and a Try again that sends at once.
  *
- * The open socket carries it, in the same tick as the press. When the socket is down, answers with an error, or says
- * nothing for OTHER_WAYS_AFTER_MS, every other way there is goes out at once (stop-ways.ts) and the first answer wins.
+ * The open socket carries it, in the same tick as the press, and every other way there is goes out beside it at once
+ * (stop-ways.ts): a weak link can hold the socket for seconds (KAN-9748). The first answer wins and cancels the rest.
  * A press is cancelled at CANCEL_AFTER_MS: a stop must never land minutes later, in the next print.
  *
  * There is no role, route or setting check here, and there must not be: the printer decides (KAN-12440).
@@ -19,8 +19,6 @@ import { PRINTER_SOCKET_OPEN, RequestExpired } from '@/services/managed-transpor
 import { isManagedApiUrl } from '@/services/muon-cloud/origin'
 import { shownPrinterName } from '@/util/printer-name'
 
-/** How long the socket may keep a stop to itself before the other ways are tried beside it. */
-export const OTHER_WAYS_AFTER_MS = 500
 /** With no answer by now the person is told, loudly, that the stop did not reach the printer. */
 export const FAIL_AFTER_MS = 2000
 /** What is still under way then gets until now. After this nothing of the press is ever sent. */
@@ -305,7 +303,8 @@ export function sendStop (target: StopTarget | null): Promise<StopOutcome> {
       if (now) overSocket(now.apiUrl)
     }, SOCKET_LOOK_MS)
     const timers = [
-      setTimeout(otherWays, target.store?.state.socket?.stalled ? 0 : OTHER_WAYS_AFTER_MS),
+      // Not waited for: the socket gets no time to itself (KAN-9748).
+      setTimeout(otherWays, 0),
       setTimeout(() => { fail(true); resolve('failed') }, FAIL_AFTER_MS),
       setTimeout(() => { end(); fail(false) }, CANCEL_AFTER_MS)
     ]
