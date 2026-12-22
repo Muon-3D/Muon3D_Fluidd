@@ -1,4 +1,4 @@
-import { estopAvailableFor } from '@/mixins/typed-commands'
+import StateMixin from '@/mixins/state'
 import Vue from 'vue'
 import { mount, shallowMount, type Wrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -297,7 +297,7 @@ describe('Control authority matrix: printers tile card Pause/Resume (flag off)',
 describe('Emergency stop for anyone with access, on every route (KAN-12440)', () => {
   const store = (connected: boolean) => ({
     state: { config: { apiUrl: 'https://muon-cloud.invalid' } },
-    getters: { 'socket/getConnectionState': connected, 'socket/getApiConnected': connected, 'auth/getAuthenticated': connected }
+    getters: { 'socket/getConnectionState': connected, 'socket/getApiConnected': connected, 'auth/getAuthenticated': connected, 'printer/getKlippyReady': connected }
   })
 
   afterEach(() => {
@@ -307,13 +307,17 @@ describe('Emergency stop for anyone with access, on every route (KAN-12440)', ()
   })
 
   for (const role of ['viewer', 'operator', 'owner', 'support']) {
-    it(`${role} may stop a connected printer whatever the route`, () => {
+    it(`${role} may stop a printer whatever the route, connected or not`, () => {
       printerTransportBinding.remote = true
       cloudState.activePrinterId = 'oak'
       cloudState.printers = [{ id: 'oak', name: 'Oak', role }] as never
       // The route (relay, direct WAN, Bluetooth, hotspot, .local, LAN) and nearby_estop are not inputs.
-      expect(estopAvailableFor(store(true))).toBe(true)
-      expect(estopAvailableFor(store(false))).toBe(false)
+      // Nor is a lost connection: the stop then goes every other way there is (KAN-12607).
+      for (const connected of [true, false]) {
+        const w = shallowMount({ extends: StateMixin, render: (h: any) => h('div') } as never, { mocks: { $store: store(connected) } })
+        expect((w.vm as unknown as StateMixin).emergencyStopReady, `connected ${connected}`).toBe(true)
+        w.destroy()
+      }
     })
   }
 })

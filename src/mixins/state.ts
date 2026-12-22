@@ -1,5 +1,6 @@
 import Vue from 'vue'
 import { SocketActions } from '@/api/socketActions'
+import { emergencyStop } from '@/services/control/emergency-stop'
 import { Component } from 'vue-property-decorator'
 
 @Component
@@ -139,21 +140,19 @@ RESTORE_GCODE_STATE NAME=_ui_retract`
     this.$store.dispatch('console/onAddConsoleEntry', { message, type: 'command' })
   }
 
+  /**
+   * Whether the stop can be pressed: always, unless the printer itself says over a live connection that there is nothing to
+   * stop (Klipper is not running) or that nobody is signed in to it. With no connection neither is known, so it can be:
+   * the press tries every other way there is, and says so if none works (KAN-12607).
+   */
+  get emergencyStopReady (): boolean {
+    if (!this.socketConnected) return true
+    return this.authenticated && (this.klippyReady || !this.klippyState)
+  }
+
   /** Anyone with access to the printer may emergency-stop it, on every route. */
-  async emergencyStop () {
-    const confirmOnEstop = this.$store.state.config.uiSettings.general.confirmOnEstop
-
-    const result = (
-      !confirmOnEstop ||
-      await this.$confirm(
-        'Everything stops at once: the print, the heaters and the motors. The printer then has to restart before it can do anything else.',
-        { title: 'Stop the printer now?', buttonTrueText: 'Stop now', buttonFalseText: 'Keep going', danger: true }
-      )
-    )
-
-    if (result) {
-      SocketActions.printerEmergencyStop()
-    }
+  emergencyStop () {
+    return emergencyStop(this)
   }
 
   async cancelPrint () {

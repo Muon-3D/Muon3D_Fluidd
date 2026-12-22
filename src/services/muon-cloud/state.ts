@@ -198,6 +198,11 @@ export function requestAccess (printerId: string): Promise<AccessHandoff> {
   return pending
 }
 
+/** A grant for one emergency stop (KAN-12607). Asked for on its own, so that the ask ends with the stop. */
+export function accessForStop (printerId: string, signal: AbortSignal): Promise<AccessHandoff> {
+  return askConsole(printerId, signal)
+}
+
 /**
  * How long a Bluetooth open waits for the console's grant before going on
  * without it (KAN-1253), when the console does not call the printer online.
@@ -438,6 +443,11 @@ async function pollOne (printer: CloudPrinter) {
   } finally {
     if (!signal.aborted) polling.delete(printer.id)
   }
+}
+
+/** The connection already held to a printer, or null. Never opens one. */
+export function heldConnection (printerId: string): Promise<PrinterTransport> | null {
+  return statusConnections.get(printerId) ?? null
 }
 
 /** A connection to a cloud printer for anything besides status, such as file reads. */

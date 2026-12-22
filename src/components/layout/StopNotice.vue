@@ -1,0 +1,193 @@
+<template>
+  <div
+    v-if="state.phase !== 'idle'"
+    class="stop-notice"
+    :class="`stop-notice--${state.phase}`"
+    :role="failed ? 'alert' : 'status'"
+    :aria-live="failed ? 'assertive' : 'polite'"
+    data-tid="stop-notice"
+  >
+    <span
+      v-if="state.phase === 'sending'"
+      class="stop-notice__dot"
+    />
+    <frame-icon
+      v-else
+      :name="failed ? 'alert' : 'check'"
+      class="stop-notice__icon"
+    />
+    <div class="stop-notice__text">
+      <strong>{{ title }}</strong>
+      <span v-if="detail">{{ detail }}</span>
+      <span v-if="after">{{ after }}</span>
+    </div>
+    <button
+      v-if="failed"
+      type="button"
+      class="cbtn cbtn--danger"
+      data-tid="stop-try-again"
+      @click="again"
+    >
+      Try again
+    </button>
+    <button
+      v-if="state.phase !== 'sending'"
+      type="button"
+      class="stop-notice__close"
+      aria-label="Close"
+      data-tid="stop-close"
+      @click="close"
+    >
+      <frame-icon
+        name="x"
+        small
+      />
+    </button>
+  </div>
+</template>
+
+<script lang="ts">
+import { Component, Vue, Watch } from 'vue-property-decorator'
+import { dismissStop, stopState, tryStopAgain } from '@/services/control/emergency-stop'
+
+/** "Stopped" goes by itself; a failure stays until it is read. */
+const STOPPED_SHOWS_MS = 6000
+
+/**
+ * What became of an emergency stop, over everything else on every page (KAN-12607): on its way, stopped on the printer's
+ * own word, or, loudly, not stopped and what to do now. One at a time, for the last press.
+ */
+@Component({})
+export default class StopNotice extends Vue {
+  state = stopState
+  timer: number | null = null
+
+  get failed (): boolean {
+    return this.state.phase === 'failed'
+  }
+
+  get title (): string {
+    const name = this.state.printerName
+    if (this.state.phase === 'sending') return `Sending the stop to ${name}…`
+    if (this.state.phase === 'stopped') return `Stopped ${name}`
+    switch (this.state.why) {
+      case 'refused': return `NOT stopped: ${name} did not take the stop`
+      case 'unconfirmed': return `NOT confirmed: ${name} has not answered the stop`
+      default: return `The stop did NOT reach ${name}`
+    }
+  }
+
+  get detail (): string {
+    if (this.state.phase === 'sending') return ''
+    if (this.state.phase === 'stopped') return 'It has to restart before it can do anything else.'
+    return "Treat it as still running. Use the printer's own screen, or switch it off."
+  }
+
+  /** Whether the failed press can still get there: never left to wonder about. */
+  get after (): string {
+    if (!this.failed) return ''
+    return this.state.trying ? 'Still trying for a few seconds.' : 'Control has given up on this stop. It will not be sent later.'
+  }
+
+  @Watch('state.phase', { immediate: true })
+  onPhase () {
+    this.clear()
+    if (this.state.phase === 'stopped') this.timer = window.setTimeout(dismissStop, STOPPED_SHOWS_MS)
+  }
+
+  beforeDestroy () {
+    this.clear()
+  }
+
+  clear () {
+    if (this.timer !== null) window.clearTimeout(this.timer)
+    this.timer = null
+  }
+
+  again () {
+    tryStopAgain()
+  }
+
+  close () {
+    dismissStop()
+  }
+}
+</script>
+
+<style lang="scss" scoped>
+  // Above every dialog (Vuetify's start at 200) and the toast: nothing may cover this.
+  .stop-notice {
+    position: fixed;
+    z-index: 10000;
+    top: calc(env(safe-area-inset-top, 0px) + 72px);
+    left: 50%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    width: max-content;
+    max-width: min(620px, calc(100vw - 24px));
+    padding: 14px 16px;
+    border-radius: 18px;
+    background: var(--m3d-raised, var(--m3d-surface));
+    box-shadow: 0 0 0 1px var(--m3d-border-strong), var(--m3d-shadow-float);
+    color: var(--m3d-text);
+    font-size: 15px;
+    transform: translateX(-50%);
+  }
+
+  .stop-notice--failed {
+    width: min(620px, calc(100vw - 24px));
+    background: color-mix(in srgb, var(--m3d-danger) 22%, var(--m3d-surface));
+    box-shadow: 0 0 0 2px var(--m3d-danger), var(--m3d-shadow-float);
+  }
+
+  .stop-notice__text {
+    display: flex;
+    flex: 1 1 220px;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .stop-notice__icon {
+    flex: none;
+    color: var(--m3d-success);
+  }
+
+  .stop-notice--failed .stop-notice__icon {
+    color: var(--m3d-danger);
+  }
+
+  .stop-notice__dot {
+    flex: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--m3d-danger);
+    animation: stop-notice-pulse 0.8s ease-in-out infinite alternate;
+  }
+
+  @keyframes stop-notice-pulse {
+    from { opacity: 0.35; }
+    to { opacity: 1; }
+  }
+
+  .stop-notice__close {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    color: var(--m3d-text-muted);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stop-notice__dot {
+      animation: none;
+    }
+  }
+</style>

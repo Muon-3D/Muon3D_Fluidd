@@ -78,11 +78,18 @@ describe('the top bar', () => {
     }
   })
 
-  it('keeps the E-STOP in the bar, greyed, when the printer cannot be reached', () => {
-    const w = bar({ socketConnected: () => false })
+  it.each([true, false])('keeps the E-STOP usable when the connection is lost: the press goes another way (KAN-12607, phone %s)', phone => {
+    const w = bar({ phone: () => phone, socketConnected: () => false, klippyReady: () => false })
     const stop = w.find('[data-tid="estop"]')
     expect(stop.exists()).toBe(true)
-    expect(stop.attributes('disabled')).toBeDefined()
+    expect(stop.attributes('disabled')).toBeUndefined()
+  })
+
+  it('greys the E-STOP only when the printer itself says Klipper is not running', () => {
+    const w = bar({ klippyReady: () => false, klippyState: () => 'Shutdown' })
+    expect(w.find('[data-tid="estop"]').attributes('disabled')).toBeDefined()
+    // Not known yet, on a connection that has only just opened: usable.
+    expect(bar({ klippyReady: () => false, klippyState: () => '' }).find('[data-tid="estop"]').attributes('disabled')).toBeUndefined()
   })
 
   it('has neither on a page with no printer', () => {

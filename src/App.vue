@@ -25,6 +25,8 @@
       :action="flashMessageState.action"
     />
 
+    <stop-notice />
+
     <app-tab-bar v-if="showTabBar" />
 
     <v-main
@@ -210,6 +212,11 @@ import { ENTRY_MARK, type StartupFacts } from '@/services/startup/first-paint/pr
 import { saveSnapshotStatus } from '@/services/startup/snapshot'
 import { deletionState, deletionBlocksView } from '@/services/muon-cloud/deletion'
 import ControlBanner from '@/components/layout/ControlBanner.vue'
+import StopNotice from '@/components/layout/StopNotice.vue'
+import { useStopRoutes } from '@/services/control/emergency-stop'
+import { stopRoutes } from '@/services/control/stop-ways'
+
+useStopRoutes(stopRoutes)
 
 @Component<App>({
   metaInfo () {
@@ -229,6 +236,7 @@ import ControlBanner from '@/components/layout/ControlBanner.vue'
     DeletionNotice: () => import('@/components/account/DeletionNotice.vue'),
     ConnectionBanner,
     ControlBanner,
+    StopNotice,
     RecoveryBanner,
     UploadProgress,
     ConnectingScreen,
@@ -998,7 +1006,7 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
   }
 
   handleKeyDown (event: KeyboardEvent) {
-    if (!this.enableKeyboardShortcuts || this.connection.stale) {
+    if (!this.enableKeyboardShortcuts) {
       return
     }
 
@@ -1010,6 +1018,11 @@ export default class App extends Mixins(StateMixin, FrameMixin, FilesMixin, Brow
 
       this.emergencyStop()
 
+      return
+    }
+
+    // The page is from before the connection dropped: every other key waits for it. The stop does not (KAN-12607).
+    if (this.connection.stale) {
       return
     }
 

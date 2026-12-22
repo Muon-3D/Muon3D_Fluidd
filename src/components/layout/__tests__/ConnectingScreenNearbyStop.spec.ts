@@ -4,7 +4,7 @@ import { localSession } from '@/services/muon-cloud/local-session'
 import ConnectingScreen from '../ConnectingScreen.vue'
 
 const flushPromises = () => new Promise(resolve => setTimeout(resolve, 0))
-const svc = vi.hoisted(() => ({ nearbyStopOffered: vi.fn(), sendNearbyStop: vi.fn() }))
+const svc = vi.hoisted(() => ({ nearbyStopOffered: vi.fn() }))
 vi.mock('@/services/recovery/nearby-stop', () => svc)
 vi.mock('@/api/socketActions', () => ({ SocketActions: {} }))
 vi.mock('@/init', () => ({ appInit: vi.fn() }))
@@ -43,7 +43,6 @@ function screen (state: 'connecting' | 'unreachable' = 'unreachable') {
 beforeEach(() => {
   localSession.refused = null
   svc.nearbyStopOffered.mockResolvedValue(true)
-  svc.sendNearbyStop.mockResolvedValue(true)
 })
 afterEach(() => {
   localSession.refused = null

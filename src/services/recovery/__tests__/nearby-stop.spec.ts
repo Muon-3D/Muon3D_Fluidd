@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { nearbyStopOffered, sendNearbyStop } from '../nearby-stop'
+import { nearbyStopOffered } from '../nearby-stop'
 import { MANAGED_API_URL } from '@/services/muon-cloud/origin'
 
 const LAN = 'http://newt.local/'
@@ -64,25 +64,6 @@ describe('KAN-12442 the nearby stop is offered only on the printer\'s own word',
     vi.stubGlobal('fetch', fetchMock)
     expect(await nearbyStopOffered(MANAGED_API_URL)).toBe(false)
     expect(await nearbyStopOffered('')).toBe(false)
-    expect(await sendNearbyStop(MANAGED_API_URL)).toBe(false)
     expect(fetchMock).not.toHaveBeenCalled()
-  })
-
-  it('sends exactly POST /printer/emergency_stop with no sign-in, and reports whether it was taken', async () => {
-    const fetchMock = answer(200, {})
-    vi.stubGlobal('fetch', fetchMock)
-    expect(await sendNearbyStop(LAN)).toBe(true)
-    const [url, init] = fetchMock.mock.calls[0]
-    expect(url).toBe('http://newt.local/printer/emergency_stop')
-    expect(init.method).toBe('POST')
-    expect(init.credentials).toBe('omit')
-    expect(init.body).toBeUndefined()
-
-    vi.stubGlobal('fetch', answer(403, {}))
-    expect(await sendNearbyStop(LAN)).toBe(false)
-    vi.stubGlobal('fetch', answer(429, {}))
-    expect(await sendNearbyStop(LAN)).toBe(false)
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
-    expect(await sendNearbyStop(LAN)).toBe(false)
   })
 })

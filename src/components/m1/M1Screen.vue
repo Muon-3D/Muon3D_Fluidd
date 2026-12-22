@@ -104,6 +104,7 @@ import { bluetoothCarrying } from '@/services/muon-ble/link'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
 import { NOTIFY_ACTIONS, PANEL_NAVIGATE_PATH, PANEL_STATE_PATH, gcodeRefusal, refusalNote } from '@/services/panel-embed/allow'
 import { KnobWheel } from '@/services/m1-3d/knob'
+import { openPrinter, sendStop } from '@/services/control/emergency-stop'
 
 /** The zoom in from the model's screen, and back out to it, ms. */
 const FLY_MS = 380
@@ -305,6 +306,10 @@ export default class M1Screen extends Mixins(ControlMixin) {
       rpc: async (method, params) => {
         const why = this.rpcRefusal(method, params)
         if (why) { this.say(why); throw new Error(why) }
+        if (method === 'printer.emergency_stop') {
+          if (await sendStop(openPrinter(this.$store)) !== 'stopped') throw new Error('The stop did not reach the printer.')
+          return { result: 'ok' }
+        }
         const result = await this.$socket.emit(method, { params })
         if (result === undefined) throw new Error('The printer refused that.')
         return result
@@ -473,14 +478,14 @@ export default class M1Screen extends Mixins(ControlMixin) {
 
   /**
    * Why a forwarded print call isn't sent, '' when it is: the same gates as
-   * Control's own buttons, as runVerb applies them. E-stop mirrors Control's
-   * E-STOP button (AppBar estopReady): signed in, connected, Klipper ready.
-   * Reads pass.
+   * Control's own buttons, as runVerb applies them. E-stop is refused only
+   * when Control's own E-STOP is greyed (emergencyStopReady): never for a lost
+   * connection. Reads pass.
    */
   rpcRefusal (method: string, params?: Record<string, unknown>): string {
     switch (method) {
       case 'printer.emergency_stop':
-        return this.authenticated && this.socketConnected && this.klippyReady ? '' : this.controlLock || this.notReadyReason
+        return this.emergencyStopReady ? '' : this.controlLock || this.notReadyReason
       case 'printer.gcode.script':
         if (!this.controlReady) return this.controlLock
         return this.busy ? 'Not while the printer is busy.' : gcodeRefusal(params?.script)

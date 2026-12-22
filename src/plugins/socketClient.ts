@@ -182,6 +182,14 @@ export class WebSocketClient {
     connection.close()
   }
 
+  /**
+   * Replaces the connection when nothing at all has come in on it since `since`: what was sent on it must not be
+   * delivered if the path comes back later (an emergency stop that was given up on, KAN-12607).
+   */
+  replaceIfSilentSince (since: number) {
+    if (this.connection && this.lastFrameAt < since) this.giveUp(this.connection)
+  }
+
   close () {
     this.attempt++
     this.purgeRequests()
@@ -497,12 +505,13 @@ export class WebSocketClient {
   }
 
   /**
-   * Sends data TO the socket
+   * Sends data TO the socket. An answer of `undefined` is never a success: it was not sent, the printer answered with an
+   * error, or the connection ended first.
    * @param method
    * @param params
    */
   emit (method: string, options?: NotifyOptions) {
-    if (this.store.state.socket.disconnecting || this.store.state.socket.connecting) {
+    if (!options?.urgent && (this.store.state.socket.disconnecting || this.store.state.socket.connecting)) {
       consola.debug(`${this.logPrefix} Socket emit denied, in disconnecting state:`, method, options)
 
       return
@@ -591,6 +600,8 @@ export interface NotifyOptions {
   captureContext?: boolean;
   /** Sent by a control's own move or home: a refusal is shown beside the controls, not as a toast (KAN-2606). */
   handMove?: boolean;
+  /** An emergency stop: goes out whenever the connection itself is open, whatever Control thinks it is doing (KAN-12607). */
+  urgent?: boolean;
 }
 
 interface Request {

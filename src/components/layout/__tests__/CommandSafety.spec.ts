@@ -4,6 +4,9 @@ import CommandBar from '../CommandBar.vue'
 import { SocketActions } from '@/api/socketActions'
 import { cloudState } from '@/services/muon-cloud/state'
 import { printerTransportBinding } from '@/services/managed-session/httpTransportBinding'
+import { useStopRoutes } from '@/services/control/emergency-stop'
+
+const flushPromises = () => new Promise(resolve => setTimeout(resolve, 0))
 
 vi.mock('@/api/socketActions', () => ({ SocketActions: { printerGcodeScript: vi.fn(), printerPrintPause: vi.fn(), printerPrintResume: vi.fn(), printerPrintCancel: vi.fn(), printerPrintStart: vi.fn(), printerEmergencyStop: vi.fn(), printerRestart: vi.fn(), printerFirmwareRestart: vi.fn(), machineReboot: vi.fn(), machineShutdown: vi.fn() } }))
 vi.mock('@/services/printer-pages', () => ({ activeSlug: () => 'hazel-1234', isForeignSlug: () => false, knownPrinters: () => [], printerHomePath: () => '/hazel-1234' }))
@@ -66,7 +69,7 @@ describe('palette command safety', () => {
     wrapper.destroy()
   })
 
-  it.each(paletteActions)('does not offer %s while disconnected', (id, state) => {
+  it.each(paletteActions.filter(([id]) => id !== 'estop'))('does not offer %s while disconnected', (id, state) => {
     const wrapper = show()
     wrapper.vm.$store.getters['socket/getConnectionState'] = false
     expect(command(wrapper, id, state)).toBeUndefined()
@@ -92,16 +95,44 @@ describe('palette command safety', () => {
     const stop = command(wrapper, 'estop', 'ready')!
     expect(stop).toBeDefined()
     await stop.run()
+    await flushPromises()
     expect(wrapper.vm.$confirm).toHaveBeenCalledOnce()
     expect(SocketActions.printerEmergencyStop).toHaveBeenCalledOnce()
     wrapper.destroy()
   })
 
-  it('does not offer Emergency stop while disconnected', () => {
+  it('offers and sends Emergency stop while disconnected, by whatever way there is (KAN-12607)', async () => {
     const wrapper = show()
     wrapper.vm.$store.getters['socket/getConnectionState'] = false
-    expect(command(wrapper, 'estop', 'ready')).toBeUndefined()
+    const way = vi.fn().mockResolvedValue('stopped')
+    useStopRoutes({ managedId: () => null, ways: () => [way] })
+    await command(wrapper, 'estop', 'ready')!.run()
+    await flushPromises()
+    expect(way).toHaveBeenCalledOnce()
+    useStopRoutes(null)
     wrapper.destroy()
+  })
+
+  it('still sends a confirmed Emergency stop, to the printer that was asked about, when the account or the printer changes', async () => {
+    for (const change of ['account', 'printer']) {
+      const wrapper = show()
+      const ways = vi.fn(() => [])
+      useStopRoutes({ managedId: () => null, ways })
+      wrapper.vm.$store.state.config.uiSettings.general.confirmOnEstop = true
+      wrapper.vm.$confirm = vi.fn().mockImplementation(async () => {
+        if (change === 'account') cloudState.account = { id: 'account-b' } as any
+        else wrapper.vm.$store.state.config.apiUrl = 'http://oak.local'
+        return true
+      })
+      vi.mocked(SocketActions.printerEmergencyStop).mockClear()
+      await command(wrapper, 'estop', 'ready')!.run()
+      await flushPromises()
+      // Hazel's own socket while it is Hazel's; never Oak's.
+      expect(SocketActions.printerEmergencyStop).toHaveBeenCalledTimes(change === 'account' ? 1 : 0)
+      expect(ways).toHaveBeenCalledWith(expect.objectContaining({ apiUrl: 'http://hazel.local' }))
+      useStopRoutes(null)
+      wrapper.destroy()
+    }
   })
 
   it('refuses cool down when the printer changes during confirmation', async () => {
@@ -120,12 +151,10 @@ describe('palette command safety', () => {
   it.each([
     ['cool-down', 'printing'],
     ['cancel', 'printing'],
-    ['estop', 'ready'],
     ['job-part.gcode', 'ready']
   ] as const)('refuses confirmed %s when the signed-in account changes', async (id, state) => {
     const wrapper = show()
     cloudState.account = { id: 'account-a' } as any
-    if (id === 'estop') wrapper.vm.$store.state.config.uiSettings.general.confirmOnEstop = true
     const confirmed = command(wrapper, id, state)!
     wrapper.vm.$confirm = vi.fn().mockImplementation(async () => {
       cloudState.account = { id: 'account-b' } as any
