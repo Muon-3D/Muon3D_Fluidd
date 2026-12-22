@@ -113,12 +113,18 @@
             <frame-icon name="x" />
           </button>
         </div>
-        <p
+        <filament-choice
           v-if="sliceable.length"
+          v-model="filament"
+          :choices="filamentChoices"
+          :loaded="loadedName"
+        />
+        <p
+          v-if="sliceable.length && filament && loadedName && filament !== loadedName"
           class="job-ready__about"
+          data-tid="job-ready-not-loaded"
         >
-          A model has to be sliced before it can print. Open Slice and
-          {{ sliceable.length === 1 ? 'it opens' : 'they open' }} there, ready to slice for {{ printerName }}.
+          {{ loadedName }} is loaded now. Load {{ filament }} before you print.
         </p>
         <p
           v-if="unsliceable.length"
@@ -127,24 +133,49 @@
         >
           Slice can't open {{ unsliceable.join(', ') }}: it takes STL, OBJ and 3MF. Export {{ unsliceable.length === 1 ? 'it' : 'them' }} as one of those from your CAD program first.
         </p>
-        <p class="job-ready__about job-ready__about--dim">
-          Nothing is sent to the printer until you slice and print.
-        </p>
-        <button
-          v-if="slicer && sliceable.length"
-          type="button"
-          class="cbtn cbtn--primary cbtn--wide"
-          data-tid="job-ready-open-slice"
-          @click="openInSlice"
-        >
-          Open Slice
-        </button>
-        <p
-          v-else-if="sliceable.length"
-          class="job-ready__about"
-        >
-          This printer doesn't serve Slice yet. slicer.muon3d.com slices the same way.
-        </p>
+        <template v-if="slicer && sliceable.length">
+          <button
+            type="button"
+            class="cbtn cbtn--primary cbtn--wide job-ready__go"
+            :disabled="!filament"
+            :aria-describedby="aboutId"
+            data-tid="job-ready-auto"
+            @click="openInSlice(true)"
+          >
+            <frame-icon name="sparkle" />
+            Auto slice
+          </button>
+          <button
+            type="button"
+            class="cbtn cbtn--wide"
+            data-tid="job-ready-open-slice"
+            @click="openInSlice(false)"
+          >
+            Open Slice
+          </button>
+          <p
+            :id="aboutId"
+            class="job-ready__about job-ready__about--dim"
+          >
+            {{ filament
+              ? `Auto slice arranges ${sliceable.length === 1 ? 'it' : 'them'}, picks the settings and adds supports where they are needed. Nothing prints until you press Print.`
+              : 'Choose the filament for Auto slice, or open Slice and set it up yourself.' }}
+          </p>
+        </template>
+        <template v-else-if="sliceable.length">
+          <a
+            class="cbtn cbtn--primary cbtn--wide job-ready__go"
+            :href="hostedSlicer"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-tid="job-ready-hosted-slicer"
+          >
+            Open slicer.muon3d.com
+          </a>
+          <p class="job-ready__about job-ready__about--dim">
+            This printer doesn't have Slice yet. Drop {{ sliceable.length === 1 ? 'the model' : 'the models' }} there{{ filament ? ` and it slices for ${filament} by itself` : '' }}, then bring the G-code back here.
+          </p>
+        </template>
         <button
           type="button"
           class="cbtn cbtn--wide"
@@ -161,24 +192,32 @@
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import JobsMixin, { type JobFile } from '@/mixins/jobs'
 import { EventBus } from '@/eventBus'
+import { choiceNamed, type MaterialChoice } from '@/services/control/model'
 import { isGcodeFile, jobTitle, parentFolder, readyChecks, type ReadyCheck } from '@/services/jobs/model'
 import { muonSlicerRead } from '@/services/jobs/muon-slicer'
 import type { AppFileWithMeta, FileBrowserEntry } from '@/store/files/types'
-import { slicerPresence } from '@/services/slicer-bridge/slicerUrl'
+import { configuredSlicerLinkBase, slicerPresence } from '@/services/slicer-bridge/slicerUrl'
+import FilamentChoice from './FilamentChoice.vue'
 import { holdModels, isSlicerModel } from '@/services/slicer-bridge/handover'
 
 /**
  * After a file arrives, by drop or Upload. G-code: what it is, what to
  * know before it prints (what it was sliced for, its material, whether
- * the printer is free), and Print now or Add to queue. A model: Open Slice
- * opens it in the slicer (services/slicer-bridge/handover.ts).
+ * the printer is free), and Print now or Add to queue. A model: the filament
+ * to slice it for, then Auto slice, or Open Slice to set it up by hand. Both
+ * open it in the slicer (services/slicer-bridge/handover.ts), which does all
+ * the work and never starts a print: that is its own press there, with
+ * Control's checks.
  */
-@Component({})
+@Component({ components: { FilamentChoice } })
 export default class JobReadyDialog extends Mixins(JobsMixin) {
   open = false
   mode: 'gcode' | 'model' = 'gcode'
   filename = ''
   models: string[] = []
+  /** The filament the models are sliced for: what is loaded, until another is chosen. */
+  filament: string | null = null
+  aboutId = 'job-ready-auto-about'
 
   created () {
     EventBus.bus.$on('job-ready', this.showJob)
@@ -204,7 +243,35 @@ export default class JobReadyDialog extends Mixins(JobsMixin) {
     this.mode = 'model'
     this.modelFiles = Object.freeze([...files])
     this.models = files.map(f => f.name)
+    this.filament = this.loadedName ?? this.feedingName
     this.open = true
+  }
+
+  /** Control's materials, and what is loaded when it is none of them ("PLA+"). */
+  get filamentChoices (): MaterialChoice[] {
+    const loaded = this.loadedMaterial
+    return loaded && !choiceNamed(this.materialChoices, loaded.name) ? [loaded, ...this.materialChoices] : this.materialChoices
+  }
+
+  /** What the printer has loaded, when there is filament in it and its material is known. */
+  get loadedName (): string | null {
+    const { loaded, name } = this.loadedFilament
+    return loaded ? name : null
+  }
+
+  /** While a print runs and nobody has said what is loaded: what is feeding now, if Control offers it. */
+  get feedingName (): string | null {
+    return choiceNamed(this.materialChoices, this.printingWith?.name ?? null)?.name ?? null
+  }
+
+  /** The hosted slicer, told the filament and Auto for the next model dropped on it (muon3d-slicer docs/deep-link.md). */
+  get hostedSlicer (): string {
+    const url = new URL(configuredSlicerLinkBase())
+    if (this.filament) {
+      url.searchParams.set('filament', this.filament)
+      url.searchParams.set('auto', '1')
+    }
+    return url.href
   }
 
   /** The models the slicer opens (STL, OBJ, 3MF), and the ones it can't (STEP). */
@@ -218,11 +285,14 @@ export default class JobReadyDialog extends Mixins(JobsMixin) {
 
   /**
    * Open Slice: the models it opens go with it (KAN-2191), and /slice hands
-   * them to the slicer once it is welcomed. Too many or too large to hand
-   * over: the person is told which, and stays here.
+   * them to the slicer once it is welcomed, with the filament chosen here and,
+   * for Auto slice (`auto`), word to prepare and slice them. Too many or too
+   * large to hand over: the person is told which, and stays here.
    */
-  openInSlice () {
-    const problem = holdModels(this.modelFiles.filter(f => isSlicerModel(f.name)))
+  openInSlice (auto: boolean) {
+    if (auto && !this.filament) return
+    const how = this.filament ? { filament: this.filament, auto } : null
+    const problem = holdModels(this.modelFiles.filter(f => isSlicerModel(f.name)), how)
     if (problem) {
       EventBus.$emit(problem, { type: 'warning', timeout: 10000 })
       return
