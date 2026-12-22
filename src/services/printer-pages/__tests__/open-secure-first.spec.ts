@@ -58,6 +58,16 @@ afterEach(() => {
 })
 
 describe('openPrinterAt on the https page', () => {
+  it('shows a refusal on a saved printer link and clears it on retry', async () => {
+    beside(NAME)
+    const slug = slugForInstance(stale())
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    await expect(openPrinterAt(slug)).resolves.toBe(false)
+    expect(printerPagesState.refused).toEqual({ slug, printerId: NEWT })
+    await openPrinterAt(slug)
+    expect(printerPagesState.refused).toBeNull()
+  })
+
   it('opens a saved printer with a stale http address in place over the nearby secure name', async () => {
     beside(NAME)
     const slug = slugForInstance(stale())
@@ -137,6 +147,13 @@ describe('the late-list retry is tied to the page that started it', () => {
     beside(NAME)
     await new Promise(resolve => setTimeout(resolve, 50))
   }
+
+  it('shows a refusal from a secure name discovered after the page opened', async () => {
+    await late()
+    inPlace.connect.mockRejectedValueOnce({ status: 403 })
+    await land()
+    expect(printerPagesState.refused).toEqual({ slug: slug(), printerId: NEWT })
+  })
 
   it('opens once when the page is still on the printer', async () => {
     await late()

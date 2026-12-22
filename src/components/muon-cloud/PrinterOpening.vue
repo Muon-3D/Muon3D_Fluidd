@@ -42,6 +42,16 @@
       </v-btn>
     </template>
 
+    <template v-else-if="refusal">
+      <printer-access-request :printer-id="refusal.printerId" />
+      <v-btn
+        text
+        to="/"
+      >
+        All printers
+      </v-btn>
+    </template>
+
     <template v-else-if="error">
       <v-icon
         x-large
@@ -113,6 +123,7 @@
 
 <script lang="ts">
 import { Component, Prop, Vue, Watch } from 'vue-property-decorator'
+import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import { deviceOffline, offlineLine } from '@/services/connection/network'
 import { activationState } from '@/services/muon-cloud/activate'
 import { cloudState, reachablePrinters } from '@/services/muon-cloud/state'
@@ -126,7 +137,7 @@ import { openPrinterAt, printerPagesState, resolveSlug } from '@/services/printe
  * one the address names, or why it can't. Never the last printer's page under
  * this printer's address.
  */
-@Component({})
+@Component({ components: { PrinterAccessRequest } })
 export default class PrinterOpening extends Vue {
   @Prop({ type: String, required: true })
   readonly slug!: string
@@ -159,6 +170,10 @@ export default class PrinterOpening extends Vue {
 
   readAgain () {
     import('@/services/foreign-printers/load').then(load => load.retryForeignRecords()).catch(() => {})
+  }
+
+  get refusal () {
+    return printerPagesState.refused?.slug === this.slug ? printerPagesState.refused : null
   }
 
   get error (): string | null {

@@ -13,6 +13,7 @@
  * (from a saved IP, say) is corrected to the printer's real one.
  */
 import Vue from 'vue'
+import { permissionRefused } from '@/services/managed-transport/refusal'
 import { currentOpenGeneration, noteOpenStarted } from './generation'
 import type VueRouter from 'vue-router'
 import type { Route } from 'vue-router'
@@ -72,6 +73,7 @@ export const printerPagesState = Vue.observable({
   aliases: {} as Record<string, string>,
   /** An address whose printer Fluidd could not find, to say so. */
   missing: null as string | null,
+  refused: null as { slug: string, printerId: string | null } | null,
   /** Why the last local open failed or is waiting, in one line, for the connecting screen (KAN-9478). */
   reason: null as string | null
 })
@@ -390,8 +392,11 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
   unwatch = watcher.$watch(() => besideSecureName(id), name => {
     if (!name) return
     stop()
-    if (generation !== currentOpenGeneration() || pageRouter?.currentRoute?.params?.printer !== slug || isActiveSlug(slug)) return
-    openOverSecureName(id, label, () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug).catch(() => {})
+    const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === slug
+    if (!isCurrent() || isActiveSlug(slug)) return
+    openOverSecureName(id, label, isCurrent).catch(error => {
+      if (isCurrent() && permissionRefused(error)) printerPagesState.refused = { slug, printerId: id }
+    })
   })
   const timer = setTimeout(stop, 60_000)
 }
@@ -399,15 +404,22 @@ function retryWhenNearbyLands (slug: string, id: string | null | undefined, labe
 /**
  * Retry on the connecting screen: the secure name first for a saved printer held at an http address, waiting for the
  * service's list as the deep link does. False when there is no secure name to try; 'stale' when another open or a
- * removal came while it waited: the caller must then do nothing more.
+ * removal came while it waited. A refusal also ends the retry and stays on the connecting screen.
  */
-export async function retryOverSecureName (instance: InstanceConfig | null | undefined): Promise<boolean | 'stale'> {
+export async function retryOverSecureName (instance: InstanceConfig | null | undefined): Promise<boolean | 'stale' | 'refused'> {
   if (!instance?.endpointId || !mayTrySecureName() || !/^http:/i.test(instance.apiUrl)) return false
   const generation = noteOpenStarted()
   const isCurrent = () => generation === currentOpenGeneration()
   await nearbyKnown()
   if (!isCurrent()) return 'stale'
-  return openOverSecureName(instance.endpointId, instance.name, isCurrent)
+  try {
+    return await openOverSecureName(instance.endpointId, instance.name, isCurrent)
+  } catch (error) {
+    if (!isCurrent()) return 'stale'
+    if (!permissionRefused(error)) throw error
+    localSession.refused = { apiUrl: instance.apiUrl, printerId: instance.endpointId }
+    return 'refused'
+  }
 }
 
 let reasonOwner = 0
@@ -487,6 +499,7 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
   }
   printerPagesState.missing = null
   if (opening === target.slug) return true
+  printerPagesState.refused = null
   opening = target.slug
   const generation = noteOpenStarted()
   const routeAtStart = pageRouter?.currentRoute?.params?.printer
@@ -522,6 +535,13 @@ export async function openPrinterAt (slug: string): Promise<boolean> {
     if (!isCurrent()) return false
     await openers.activateCloudPrinter(target.printerId)
     return true
+  } catch (error) {
+    if (!permissionRefused(error)) throw error
+    if (isCurrent() && target.kind !== 'foreign') {
+      const printerId = target.kind === 'cloud' ? target.printerId : target.instance.endpointId ?? null
+      printerPagesState.refused = { slug, printerId }
+    }
+    return false
   } finally {
     opening = null
   }

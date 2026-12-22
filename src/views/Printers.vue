@@ -8,6 +8,19 @@
       tid="printers-deletion"
     />
     <div
+      v-if="requestPrinterId"
+      class="home-note"
+      data-tid="request-in-control"
+    >
+      <div>
+        Printer {{ requestPrinterId.slice(0, 8) }}…{{ requestPrinterId.slice(-4) }}
+        <printer-access-request
+          :printer-id="requestPrinterId"
+          @sign-in="accountDialog = true"
+        />
+      </div>
+    </div>
+    <div
       v-if="homeGrid && cloudListProblem"
       class="home-note home-note--error"
       role="alert"
@@ -203,7 +216,6 @@
         :finishing-keys="statusStrip.finishingKeys"
         :show-ghost="!account && view === 'cards'"
         :found-cards="foundCards"
-        :requests="requests"
         :home-grid="v3 && !!homeCards"
         :card-props-for="cardPropsFor"
         :control-busy="controlBusy"
@@ -222,7 +234,6 @@
         :scan-network="scanNetwork"
         :mixed-content-blocked="mixedContentBlocked"
         :mixed-content-note="mixedContentNote"
-        @request-access="requestPermission"
         @open="openEntry"
         @card-action="onCardAction"
         @quick-action="onQuickAction"
@@ -323,6 +334,7 @@
     <printer-route-problem
       :problem="routeProblem"
       :ask="askMuonLocal"
+      @sign-in="accountDialog = true"
       @choose="onProblemChoice"
       @cancel="cancelMuonLocal"
     />
@@ -469,6 +481,7 @@ import PrintersSection from '@/components/printers/PrintersSection.vue'
 import { searchRunning } from '@/components/printers/find/find-state'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
+import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import ScanResults from '@/components/printers/ScanResults.vue'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
@@ -522,6 +535,7 @@ function readView (): View {
     PrintersWelcome,
     NearbyEmptyHint,
     ScanResults,
+    PrinterAccessRequest,
     PrinterRouteProblem,
     AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
     PrinterTileGrid,
@@ -569,6 +583,12 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   /** Set on destroy, so a sweep still waiting for the first paint doesn't start. */
   gone = false
   statusTimer: (() => void) | null = null
+
+  // A link from the printer is only a prompt. Never send a request on navigation.
+  get requestPrinterId (): string | null {
+    const id = this.$route?.query?.requestAccess
+    return typeof id === 'string' && /^[0-9a-f]{64}$/i.test(id) ? id.toLowerCase() : null
+  }
 
   created () {
     const queryView = parseViewQuery(this.$route?.query?.view)
@@ -947,33 +967,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   get foundShown (): PrinterTile[] {
     return this.page.found.filter(t => this.matches(t))
-  }
-
-  requests: Record<string, 'sending' | 'asked'> = {}
-
-  @Watch('account.id')
-  clearRequests () {
-    this.requests = {}
-  }
-
-  async requestPermission (tile: PrinterTile) {
-    const id = tile.entry.endpointId
-    if (!id || tile.entry.beside?.access !== 'locked' || this.requests[id]) return
-    if (!this.account) {
-      this.accountDialog = true
-      return
-    }
-    const requests = this.requests
-    this.$set(requests, id, 'sending')
-    try {
-      const { accountApi } = await import('@/services/account/api')
-      if (requests !== this.requests || this.gone) return
-      await accountApi.requestAccess(id)
-      this.$set(requests, id, 'asked')
-    } catch {
-      this.$delete(requests, id)
-      if (requests === this.requests) this.notice = 'Could not ask for permission. Try again.'
-    }
   }
 
   get foundCards (): PrinterTile[] {
