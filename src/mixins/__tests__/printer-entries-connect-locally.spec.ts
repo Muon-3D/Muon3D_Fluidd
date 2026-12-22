@@ -160,12 +160,16 @@ describe('Connect locally on the hosted page (KAN-2529, KAN-5459)', () => {
     expect(c.routeProblem?.choices[0]).toMatchObject({ id: 'open-page' })
   })
 
-  it('Auto, the name blocked and the address attempt succeeding: connected before Muon3D or Bluetooth are tried', async () => {
+  it('Auto, the name blocked: Muon3D carries it, and the plain address only when Muon3D does not (KAN-12442)', async () => {
     discoveryState.cloud = [{ printerId: 'p1', name: 'Boxwood', model: 'M1', linked: true, localAddrs: ['192.168.1.20'] }]
     direct.mockResolvedValue({ ok: true, host: '192.168.1.20' })
     const c = component()
+    c.connectCloud.mockResolvedValue(true)
     expect(await methods.connectLocal.call(c, entry(NAME), false, false)).toBe(true)
-    expect(c.connectCloud).not.toHaveBeenCalled()
+    expect(direct).not.toHaveBeenCalled()
+    c.connectCloud.mockResolvedValue(false)
+    expect(await methods.connectLocal.call(c, entry(NAME), false, false)).toBe(true)
+    expect(direct).toHaveBeenCalledOnce()
   })
 
   it('Auto, with the name blocked: says why, then goes on to Muon3D', async () => {

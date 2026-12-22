@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PROFILE_PROMISE } from '@/services/library/profile-promise'
+import { libraryPromise } from '@/services/library/promise'
 
 vi.mock('@/services/library/store', async (original) => ({
   ...await original() as object,
@@ -28,6 +29,25 @@ describe('Library consent surfaces', () => {
     expect(wrapper.findAll('.lib-set__promise li').wrappers.map(line => line.text())).toEqual(PROFILE_PROMISE)
     await wrapper.find('[data-tid="library-turn-on"]').trigger('click')
     expect(turnLibraryOn).toHaveBeenCalledWith('2026-12-10')
+    wrapper.destroy()
+  })
+
+  it.each(['2026-09-26', '2026-10-13', '2026-12-10'])('shows the text of %s in Settings when the service asks for it', async version => {
+    libraryState.promiseVersion = version
+    const wrapper = mount(LibrarySettings, { stubs: { 'frame-icon': true, 'cloud-account-dialog': true } })
+    expect(wrapper.findAll('.lib-set__promise li').wrappers.map(line => line.text())).toEqual(libraryPromise(version)?.lines)
+    await wrapper.find('[data-tid="library-turn-on"]').trigger('click')
+    expect(turnLibraryOn).toHaveBeenCalledWith(version)
+    wrapper.destroy()
+  })
+
+  it('offers a first Library to someone who never had one, and says it is off to someone who turned it off', async () => {
+    const wrapper = mount(LibrarySettings, { stubs: { 'frame-icon': true, 'cloud-account-dialog': true } })
+    expect(wrapper.find('.lib-set__off-head b').text()).toBe('Turn on your Library')
+    libraryState.withdrawn = true
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.lib-set__off-head b').text()).toBe('Your Library is off')
+    expect(turnLibraryOn).not.toHaveBeenCalled()
     wrapper.destroy()
   })
 

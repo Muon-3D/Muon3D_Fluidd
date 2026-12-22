@@ -32,6 +32,8 @@ import { startCloudSession } from './services/muon-cloud/api'
 import { checkCentralSession, setPageBusyCheck, shouldRedirectToAccounts, startCentralSignIn } from './services/muon-cloud/centralLogin'
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance, forgetUnlinkedPrinter } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
+import { localSession } from './services/muon-cloud/local-session'
+import { connectByAddress, directFailure, stillTheSamePrinter } from './services/muon-cloud/direct-address'
 import {
   activeSlug,
   installPrinterPages,
@@ -223,7 +225,11 @@ function startApp () {
         url: config.apiConfig.socketUrl,
         reconnectEnabled: true,
         reconnectInterval: Globals.SOCKET_RETRY_DELAY,
-        store
+        store,
+        stillThere: socketUrl => {
+          const open = localSession.instance ?? store.getters['config/getCurrentInstance']
+          return stillTheSamePrinter(socketUrl, open?.endpointId, open?.name || 'the printer')
+        }
       })
 
       if (config.apiConfig.socketUrl && config.apiConnected && config.apiAuthenticated) {
@@ -231,7 +237,7 @@ function startApp () {
       }
 
       // The address names the printer Fluidd shows (/boxwood-367a/jobs).
-      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter, secure: { connectInPlace, permissionLine, openFailureLine } })
+      installPrinterPages(router, { activateLocalPrinter, activateCloudPrinter, secure: { connectInPlace, permissionLine, openFailureLine, connectByAddress, directFailure } })
 
       // A printer's own address opens that printer's page from the first frame:
       // the list of every printer must never draw while the account restores.
