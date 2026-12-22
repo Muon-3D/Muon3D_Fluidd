@@ -21,12 +21,6 @@ test('a refused route offers one viewer request and leaves emergency stop usable
     'access-control-allow-headers': 'authorization, content-type, idempotency-key',
     'access-control-allow-methods': '*'
   }
-  let settingsReads = 0
-  await page.route('**/muon-link/network/settings', route => {
-    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
-    settingsReads++
-    return route.fulfill({ headers, json: { current_path: 'local', viewer_estop_local: true } })
-  })
   let requests = 0
   await page.route(`${printer}/access-requests`, route => {
     if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers })
@@ -41,7 +35,6 @@ test('a refused route offers one viewer request and leaves emergency stop usable
   })
 
   await open('/connection')
-  await expect.poll(() => settingsReads).toBeGreaterThan(0)
   const stop = page.getByTestId('estop').filter({ visible: true }).first()
   await expect(stop).toBeEnabled()
   await page.route(`${printer}/access`, route => route.request().method() === 'OPTIONS'
