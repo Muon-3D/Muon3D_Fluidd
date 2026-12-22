@@ -11,7 +11,8 @@ import { WebSocketClient } from '../socketClient'
 import { resetPrinterSessions, setEndpointResolver, SESSION_HEADER } from '@/services/muon-cloud/printer-session'
 import { announceAccount } from '@/services/muon-cloud/account-events'
 
-vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { accessOneshotTokenGet: vi.fn(async () => ({ data: { result: 't' } })) } }))
+const order: string[] = []
+vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { accessOneshotTokenGet: vi.fn(async () => { order.push('token'); return { data: { result: 't' } } }) } }))
 let signedIn = true
 const claim = vi.fn()
 vi.mock('@/services/muon-cloud/api', async importOriginal => ({
@@ -44,6 +45,7 @@ function stubGate (role: string) {
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
     const path = new URL(url).pathname
     const method = init.method ?? 'GET'
+    if (path.endsWith('/ws-ticket')) order.push('ticket')
     calls.push({ path, method, session: new Headers(init.headers).get(SESSION_HEADER) })
     if (path === '/muon/session' && method === 'GET') return json(200, { gate: 1, open })
     if (path === '/muon/session') return json(200, { session: `sess-${++n}`, role, expires_at: Math.floor(Date.now() / 1000) + 900, link_id: 'ab' })
@@ -53,7 +55,7 @@ function stubGate (role: string) {
 }
 
 beforeEach(() => {
-  sockets.length = 0; calls.length = 0; n = 0; open = false; signedIn = true
+  sockets.length = 0; calls.length = 0; order.length = 0; n = 0; open = false; signedIn = true
   announceAccount({ signedIn: true, id: 'acct-1', name: null })
   setEndpointResolver(o => (o === ORIGIN ? 'e1' : null))
   resetPrinterSessions()
@@ -107,4 +109,32 @@ it('the gate closing the socket with 1008 (session ran out) reconnects at once, 
   expect(sockets).toHaveLength(2)
   expect(sockets[1].url).not.toBe(sockets[0].url)
   expect(calls.filter(c => c.path.endsWith('/ws-ticket'))).toHaveLength(2)
+})
+it('1008 closes over and over (a caller over its request budget) back off: the fast reconnect is taken once a minute', async () => {
+  stubGate('operator')
+  const client = new WebSocketClient({ url: WS, reconnectEnabled: true, store: store() } as never)
+  await client.connect()
+  sockets[0].emit('close', { code: 1008, reason: '' })
+  await vi.advanceTimersByTimeAsync(50)
+  expect(sockets).toHaveLength(2)
+  sockets[1].emit('close', { code: 1008, reason: '' })
+  await vi.advanceTimersByTimeAsync(50)
+  expect(sockets).toHaveLength(2)
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(sockets.length).toBeGreaterThan(2)
+  // A minute after the last fast one it is taken again.
+  const n = sockets.length
+  await vi.advanceTimersByTimeAsync(61_000)
+  sockets.at(-1)?.emit('close', { code: 1008, reason: '' })
+  await vi.advanceTimersByTimeAsync(50)
+  expect(sockets.length).toBeGreaterThan(n)
+})
+
+it('the ws-ticket is asked for before the one-shot token, so the token cannot lapse during a renewal', async () => {
+  setEndpointResolver(o => (o === 'https://abcdefghijklmnopqrst.muonlan.net' ? 'e1' : null))
+  stubGate('operator')
+  const client = new WebSocketClient({ url: 'wss://abcdefghijklmnopqrst.muonlan.net/websocket', reconnectEnabled: true, store: store() } as never)
+  await client.connect()
+  expect(order).toEqual(['ticket', 'token'])
+  expect(sockets[0].url).toMatch(/muon_ticket=tk-\d+&token=t$/)
 })

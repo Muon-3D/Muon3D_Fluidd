@@ -44,7 +44,11 @@ const MAX_RETRY_AFTER_MS = 600_000
 export const GATE_ERROR_CODES: ReadonlySet<string> = new Set(['session_required', 'session_invalid', 'session_ambiguous', 'ticket_invalid'])
 export const isGateErrorCode = (code: unknown): boolean => typeof code === 'string' && GATE_ERROR_CODES.has(code)
 
-interface Held { token: string, expiresAt: number, account: string | null }
+interface Held { token: string, expiresAt: number, account: string | null, margin: number }
+/** A renewal is never scheduled sooner than this after the last session was minted. */
+const MIN_RENEW_MS = 20_000
+/** A claim the account service answered 404 (this account is not a member) is not asked again sooner than this. */
+const NOT_MEMBER_TTL_MS = 600_000
 
 /** Where the printer id of an address comes from: set once, by discovery.ts, from authenticated records only. */
 let resolveEndpoint: ((origin: string) => string | null | undefined) | null = null
@@ -140,7 +144,8 @@ async function timed (fetcher: Fetcher, url: string, init: RequestInit): Promise
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
   try {
-    return await fetcher(url, { ...init, signal: controller.signal, cache: 'no-store' })
+    // A redirect never carries a claim, a ticket call or a session header to another address.
+    return await fetcher(url, { ...init, signal: controller.signal, cache: 'no-store', redirect: 'error' })
   } finally {
     clearTimeout(timer)
   }
@@ -172,7 +177,7 @@ async function hasGate (origin: string, fetcher: Fetcher): Promise<boolean> {
 
 function scheduleRenewal (origin: string, endpointId: string, expiresAt: number, fetcher: Fetcher) {
   dropTimer(origin)
-  const wait = Math.max(0, (expiresAt - Date.now()) * RENEW_AT)
+  const wait = Math.max(MIN_RENEW_MS, (expiresAt - Date.now()) * RENEW_AT)
   const timer = setTimeout(() => {
     renewals.delete(origin)
     if (!storedToken() || endpointOf(origin) !== endpointId) return
@@ -206,10 +211,12 @@ async function mint (origin: string, endpointId: string, fetcher: Fetcher): Prom
     const printerSays = typeof body.expires_at === 'number' ? body.expires_at * 1000 : 0
     const left = printerSays - Date.now()
     const expiresAt = left > 0 && left <= SESSION_LIFETIME_MS + RENEW_BEFORE_MS ? printerSays : Date.now() + SESSION_LIFETIME_MS
-    sessions.set(origin, { token: body.session, expiresAt, account })
+    // A short life is renewed 20% before its end, not 60 s before: a life under 60 s would otherwise be re-minted on every request.
+    sessions.set(origin, { token: body.session, expiresAt, account, margin: Math.min(RENEW_BEFORE_MS, (expiresAt - Date.now()) * 0.2) })
     scheduleRenewal(origin, endpointId, expiresAt, fetcher)
     return body.session
-  } catch {
+  } catch (error) {
+    if ((error as { status?: number } | null)?.status === 404) coolDown.set(origin, Date.now() + NOT_MEMBER_TTL_MS)
     return null
   }
 }
@@ -248,23 +255,24 @@ export async function printerSessionFor (url: string, fetcher: Fetcher, renew = 
   const origin = originOf(url)
   if (!origin || !storedToken()) return null
   const held = sessions.get(origin)
-  if (!renew && usable(held, RENEW_BEFORE_MS)) return held.token
+  if (!renew && held && usable(held, held.margin)) return held.token
   const endpointId = await endpointFor(origin)
   if (!endpointId || !storedToken()) return null
   if (!(await hasGate(origin, fetcher))) return null
   if (!storedToken()) return null
+  // A session still good is kept until its replacement arrives: a failed renewal does not downgrade the caller.
+  const stillGood = (): string | null => (!renew && usable(held) ? held.token : null)
   const again = Math.max(refused.get(origin) ?? 0, coolDown.get(origin) ?? 0)
-  if (again > Date.now()) return null
+  if (again > Date.now()) return stillGood()
   let pending = minting.get(origin)
   if (!pending) {
-    sessions.delete(origin)
     pending = mint(origin, endpointId, fetcher).then(token => {
       if (token) { refused.delete(origin); coolDown.delete(origin) } else refused.set(origin, Date.now() + FAILURE_TTL_MS)
       return token
     }).finally(() => minting.delete(origin))
     minting.set(origin, pending)
   }
-  return pending
+  return (await pending) ?? stillGood()
 }
 
 /** The session held now and still good, with no network (for the axios hook and for polls). Null when none. */
@@ -278,7 +286,8 @@ export function heldSessionFor (url: string): string | null {
 async function sessionNow (url: string, fetcher: Fetcher, wait: boolean, signal?: AbortSignal | null): Promise<string | null> {
   const held = heldSessionFor(url)
   const origin = originOf(url)
-  if (held && origin && usable(sessions.get(origin), RENEW_BEFORE_MS)) return held
+  const heldNow = origin ? sessions.get(origin) : undefined
+  if (held && heldNow && usable(heldNow, heldNow.margin)) return held
   if (!mayHaveSession(url)) return null
   const minted = printerSessionFor(url, fetcher)
   if (!wait) {
@@ -289,7 +298,7 @@ async function sessionNow (url: string, fetcher: Fetcher, wait: boolean, signal?
     setTimeout(() => resolve(null), MINT_WAIT_MS)
     signal?.addEventListener('abort', () => resolve(null), { once: true })
   })
-  return Promise.race([minted, limit])
+  return (await Promise.race([minted, limit])) ?? held
 }
 
 async function gateCode (response: Response): Promise<string | null> {
@@ -314,7 +323,7 @@ export async function fetchWithSession (url: string, init: RequestInit, fetcher:
   const send = (token: string) => {
     const headers = new Headers(init.headers)
     headers.set(SESSION_HEADER, token)
-    return fetcher(url, { ...init, headers })
+    return fetcher(url, { ...init, headers, redirect: 'error' })
   }
   const response = await send(session)
   if (await gateCode(response) !== 'session_invalid') return response

@@ -42,7 +42,10 @@ function tokenNotOffered (status: number | undefined): boolean {
   return status === 403 || status === 404
 }
 
+const FAST_RECONNECT_WINDOW_MS = 60_000
+
 export class WebSocketClient {
+  private lastFastReconnectAt = -Infinity
   url = ''
   connection: PrinterSocket | null = null
   reconnectEnabled = false
@@ -241,6 +244,16 @@ export class WebSocketClient {
       if (attempt !== this.attempt || target !== this.url) return
     }
 
+    // The ticket first, then the one-shot token: a renewal or a probe that takes a while cannot let the token lapse.
+    let ticketed: string
+    try {
+      ticketed = await socketUrlWithTicket(this.url, lanFetchNoSession)
+    } catch {
+      this.reconnect()
+      return
+    }
+    if (attempt !== this.attempt || target !== this.url) return
+
     let token: string | null = null
     // A one-time token would travel in the address, for anyone to read: a plain socket opens without one, or not at all.
     if (!plain) {
@@ -267,8 +280,6 @@ export class WebSocketClient {
     if (this.store) this.store.dispatch('socket/onSocketConnecting', true)
     let socket: WebSocket
     try {
-      const ticketed = await socketUrlWithTicket(this.url, lanFetchNoSession)
-      if (attempt !== this.attempt || target !== this.url) return
       socket = new WebSocket(token === null ? ticketed : `${ticketed}${ticketed.includes('?') ? '&' : '?'}token=${token}`)
     } catch {
       // A browser that won't open this address (mixed content, a bad URL): try again later.
@@ -368,7 +379,10 @@ export class WebSocketClient {
     if (asked) return
     // The gate closes a socket whose session ran out with 1008. The session was renewed in the background, so the next
     // open takes a fresh ticket at once, with no backoff: a quiet reconnect, not an outage.
-    if (event.code === 1008 && !this.transportReconnect && this.reconnectEnabled) {
+    // The gate also closes with 1008 when a caller is over its request budget, so the fast reconnect is taken once a
+    // minute at most; any other 1008 backs off as every close does.
+    if (event.code === 1008 && !this.transportReconnect && this.reconnectEnabled && Date.now() - this.lastFastReconnectAt >= FAST_RECONNECT_WINDOW_MS) {
+      this.lastFastReconnectAt = Date.now()
       this.connection = null
       this.reconnectCount = 0
       this.connect()

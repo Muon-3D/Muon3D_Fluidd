@@ -372,7 +372,10 @@ describe('WebSocketClient without a one-shot token', () => {
   it('opens nothing for a refusal that came after Fluidd closed the connection', async () => {
     const { client } = lanClient()
     let refuse!: (error: unknown) => void
-    tokens.get.mockReturnValueOnce(new Promise((_resolve, reject) => { refuse = reject }))
+    const pendingToken = new Promise((_resolve, reject) => { refuse = reject })
+    // The ticket is asked for first now, so a close can land before the token is asked for at all: nobody awaits it then.
+    pendingToken.catch(() => {})
+    tokens.get.mockReturnValueOnce(pendingToken)
     const waiting = client.connect()
 
     client.close()
