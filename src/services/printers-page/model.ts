@@ -5,6 +5,7 @@ import { entryRouteLabel } from '@/services/hotspot/model'
 import { remoteRouteIcon, remoteRouteLabel } from '@/services/muon-ble/link'
 import { byAddressSuffix } from '@/services/muon-cloud/direct-address-state'
 import type { ForeignStatus } from '@/services/foreign-printers/types'
+import { offlineForBrowser } from '@/services/muon-cloud/local-presence'
 
 /** What a printer is doing, in the words the page uses. */
 export type TileState = 'printing' | 'paused' | 'ready' | 'error' | 'locked' | 'connecting' | 'reconnecting' | 'unreachable' | 'offline' | 'nearby' | 'here' | 'new'
@@ -105,6 +106,11 @@ export interface PageSources {
   /** Saved printers whose last status read failed on the https page, by host (KAN-9445): they read Not reachable. */
   unread?: Record<string, number>;
   lastContact?: Record<string, number>;
+  /**
+   * The browser's own word for having a network (`navigator.onLine`). False: an account printer with nothing local or
+   * over Bluetooth answering for it is Offline, so the card and the counts agree (KAN-12454). Omitted: online.
+   */
+  online?: boolean;
   /** The time, ms, for the hold; defaults to now. */
   now?: number;
 }
@@ -197,9 +203,11 @@ function readFailed (e: DirectoryEntry, unread?: Record<string, number>): boolea
   })
 }
 
-function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now(), unread?: Record<string, number>): { state: TileState, stalled: boolean } {
+function stateOf (e: DirectoryEntry, status: Record<string, PrinterStatus>, watch?: ConnectingWatch, now = Date.now(), unread?: Record<string, number>, online = true): { state: TileState, stalled: boolean } {
   const state = baseState(e, status)
   if (e.foreign) return { state, stalled: false }
+  // No network here: what the service last said (on this network, ready, printing) cannot be checked, so it is not shown.
+  if (offlineForBrowser(e, online, now)) return { state: 'offline', stalled: false }
   // On this network, but its own status read failed: not reachable from this browser, not still reading.
   if (state === 'here' && !e.active && readFailed(e, unread)) return { state: 'unreachable', stalled: true }
   if (!watch) return { state, stalled: false }
@@ -311,7 +319,7 @@ export function jobName (file: string | null): string | null {
 
 function tileFor (e: DirectoryEntry, src: PageSources, groupName: string | null): PrinterTile {
   const now = src.now ?? Date.now()
-  const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread)
+  const { state, stalled } = stateOf(e, src.status, src.connecting, now, src.unread, src.online)
   const foreign = e.foreign?.status as ForeignStatus | null | undefined
   const status = statusFor(e, src.status)
   const job = foreign

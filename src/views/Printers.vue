@@ -8,6 +8,19 @@
       tid="printers-deletion"
     />
     <div
+      v-if="requestPrinterId"
+      class="home-note"
+      data-tid="request-in-control"
+    >
+      <div>
+        Printer {{ requestPrinterId.slice(0, 8) }}…{{ requestPrinterId.slice(-4) }}
+        <printer-access-request
+          :printer-id="requestPrinterId"
+          @sign-in="accountDialog = true"
+        />
+      </div>
+    </div>
+    <div
       v-if="homeGrid && cloudListProblem"
       class="home-note home-note--error"
       role="alert"
@@ -203,7 +216,6 @@
         :finishing-keys="statusStrip.finishingKeys"
         :show-ghost="!account && view === 'cards'"
         :found-cards="foundCards"
-        :requests="requests"
         :home-grid="v3 && !!homeCards"
         :card-props-for="cardPropsFor"
         :control-busy="controlBusy"
@@ -222,7 +234,6 @@
         :scan-network="scanNetwork"
         :mixed-content-blocked="mixedContentBlocked"
         :mixed-content-note="mixedContentNote"
-        @request-access="requestPermission"
         @open="openEntry"
         @card-action="onCardAction"
         @quick-action="onQuickAction"
@@ -323,6 +334,7 @@
     <printer-route-problem
       :problem="routeProblem"
       :ask="askMuonLocal"
+      @sign-in="accountDialog = true"
       @choose="onProblemChoice"
       @cancel="cancelMuonLocal"
     />
@@ -432,6 +444,8 @@
 import { visibleInterval } from '@/util/visible-interval'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrintersPageMixin from '@/mixins/printers-page'
+import { networkState } from '@/services/connection/network'
+import { watchPresence } from '@/services/muon-cloud/presence-watch'
 import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
 import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
@@ -469,6 +483,7 @@ import PrintersSection from '@/components/printers/PrintersSection.vue'
 import { searchRunning } from '@/components/printers/find/find-state'
 import PrintersWelcome from '@/components/printers/PrintersWelcome.vue'
 import NearbyEmptyHint from '@/components/printers/NearbyEmptyHint.vue'
+import PrinterAccessRequest from '@/components/share/PrinterAccessRequest.vue'
 import PrinterRouteProblem from '@/components/muon-cloud/PrinterRouteProblem.vue'
 import ScanResults from '@/components/printers/ScanResults.vue'
 import PrinterTileGrid from '@/components/printers/PrinterTileGrid.vue'
@@ -522,6 +537,7 @@ function readView (): View {
     PrintersWelcome,
     NearbyEmptyHint,
     ScanResults,
+    PrinterAccessRequest,
     PrinterRouteProblem,
     AddPrinterSheet: () => import('@/components/printers/AddPrinterSheet.vue'),
     PrinterTileGrid,
@@ -535,7 +551,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   /** A print control was just used: the next one waits a moment (a double click is one). */
   controlBusy = false
   view: View = readView()
-  online = navigator.onLine
+  stopPresence: (() => void) | null = null
   skeletonDelayPassed = false
   skeletonDelay: number | undefined = undefined
   cloudListProblem: { code: string } | null = null
@@ -570,12 +586,16 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   gone = false
   statusTimer: (() => void) | null = null
 
+  // A link from the printer is only a prompt. Never send a request on navigation.
+  get requestPrinterId (): string | null {
+    const id = this.$route?.query?.requestAccess
+    return typeof id === 'string' && /^[0-9a-f]{64}$/i.test(id) ? id.toLowerCase() : null
+  }
+
   created () {
     const queryView = parseViewQuery(this.$route?.query?.view)
     if (queryView) this.view = queryView
     if (this.v3) {
-      window.addEventListener('online', this.onNetworkChange)
-      window.addEventListener('offline', this.onNetworkChange)
       this.skeletonDelay = window.setTimeout(() => { this.skeletonDelayPassed = true }, SKELETON_DELAY_MS)
     }
     loadForeign().then(() => connectAll()).catch(() => {})
@@ -589,6 +609,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       if (!this.gone) discoverPrinters(false, { nearby: false }).catch(() => {})
     })
     startNearby().catch(() => {})
+    this.stopPresence = watchPresence()
     this.timer = visibleInterval(() => { refreshKnownPrinters().catch(() => {}) }, HEALTH_EVERY_MS)
     this.statusTimer = visibleInterval(() => { refreshLanStatus().catch(() => {}) }, STATUS_EVERY_MS)
     window.addEventListener('keydown', this.onDigit)
@@ -599,8 +620,8 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     window.clearTimeout(this.skeletonDelay)
     window.clearTimeout(this.foundTimeout)
     window.clearTimeout(this.cloudListTimeout)
-    window.removeEventListener('online', this.onNetworkChange)
-    window.removeEventListener('offline', this.onNetworkChange)
+    this.stopPresence?.()
+    this.stopPresence = null
     this.timer?.()
     this.statusTimer?.()
     window.removeEventListener('keydown', this.onDigit)
@@ -719,8 +740,9 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return this.skeletonDelayPassed && !this.directoryReady
   }
 
-  onNetworkChange () {
-    this.online = navigator.onLine
+  /** The browser's own word for having a network, kept by connection/network.ts. */
+  get online () {
+    return networkState.online
   }
 
   get missingCloudListAccount () {
@@ -947,33 +969,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
 
   get foundShown (): PrinterTile[] {
     return this.page.found.filter(t => this.matches(t))
-  }
-
-  requests: Record<string, 'sending' | 'asked'> = {}
-
-  @Watch('account.id')
-  clearRequests () {
-    this.requests = {}
-  }
-
-  async requestPermission (tile: PrinterTile) {
-    const id = tile.entry.endpointId
-    if (!id || tile.entry.beside?.access !== 'locked' || this.requests[id]) return
-    if (!this.account) {
-      this.accountDialog = true
-      return
-    }
-    const requests = this.requests
-    this.$set(requests, id, 'sending')
-    try {
-      const { accountApi } = await import('@/services/account/api')
-      if (requests !== this.requests || this.gone) return
-      await accountApi.requestAccess(id)
-      this.$set(requests, id, 'asked')
-    } catch {
-      this.$delete(requests, id)
-      if (requests === this.requests) this.notice = 'Could not ask for permission. Try again.'
-    }
   }
 
   get foundCards (): PrinterTile[] {
