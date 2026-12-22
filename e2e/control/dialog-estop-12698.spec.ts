@@ -62,6 +62,25 @@ test('STOP works with one press under a hand-made panel', async ({ page, open })
   await pressStop(page, printer.calls)
 })
 
+test('with "Ask before an emergency stop" on, STOP under a hand-made panel sends at once', async ({ page, open }) => {
+  const printer = await usePrinter(page, overlay(PRESETS.idleHomed(), {
+    'gcode_macro LED_MODE': { mode: 'solid', h: 0, h2: 240, bright: 80, speed: 55 }
+  }), { database: true })
+  printer.database.fluidd = {
+    lights: { library: { presets: Array.from({ length: 6 }, (_, i) => ({ id: `u${i}`, name: `Mine ${i}`, effect: 'gradient', colors: ['#ff0000', '#0000ff'] })) } }
+  }
+  await open('/lighting')
+  await page.evaluate(async () => {
+    const { default: store } = await import(/* @vite-ignore */ ['', 'src', 'store', 'index.ts'].join('/'))
+    ;(store.state as any).config.uiSettings.general.confirmOnEstop = true
+  })
+  await page.getByTestId('presets-more').click()
+  await expect(page.getByTestId('presets-popup')).toBeVisible()
+  await page.getByTestId('estop').click()
+  await expect.poll(() => printer.calls.some(c => c.method === 'printer.emergency_stop')).toBe(true)
+  await expect(page.getByTestId('confirm-ok')).toHaveCount(0)
+})
+
 for (const [name, opener, dialog, close] of [
   ['Add a printer', 'add-printer', 'add-printer-sheet', '.sheet__close'],
   ["Don't see your printer?", 'find-printer-link', 'find-printer', '[data-tid="find-close"]']
@@ -80,7 +99,7 @@ for (const [name, opener, dialog, close] of [
       await expect.poll(() => onTop(button)).toBe(true)
       await expect.poll(() => onTop(shown.getByRole('heading').first())).toBe(true)
       await page.waitForTimeout(500) // the opening animation, for the picture
-      await page.screenshot({ path: `/private/tmp/claude-501/s/128265424656/scratchpad/${dialog}-${info.project.name}.png` })
+      await page.screenshot({ path: info.outputPath(`${dialog}.png`) })
       await button.click()
       await expect(shown).toBeHidden()
     })

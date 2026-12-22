@@ -239,6 +239,16 @@ describe('the question', () => {
     expect(stopState.phase).toBe('stopped')
   })
 
+  it.each(['sshare', 'sacct', 'lpp'])('is never opened behind the hand-made panel .%s: the stop goes at once', async panel => {
+    const el = document.body.appendChild(document.createElement('div'))
+    el.className = panel
+    const p = page()
+    way.mockResolvedValue('stopped')
+    await expect(emergencyStop(p)).resolves.toBe('stopped')
+    expect(p.$confirm).not.toHaveBeenCalled()
+    el.remove()
+  })
+
   it('the same with nothing reachable: it says so', async () => {
     const p = page()
     emergencyStop(p)
