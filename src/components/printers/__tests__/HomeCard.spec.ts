@@ -265,3 +265,43 @@ describe('background Bluetooth on the printer card (KAN-10442)', () => {
     }
   })
 })
+
+describe('home card Offline and On this network (KAN-12454)', () => {
+  const LAN = { host: '192.168.1.9', apiUrl: 'http://192.168.1.9', name: 'Boxwood', endpointId: 'boxwood-id', link: { phase: 'unlinked' } }
+  function cloudCard (state: TileState, fields: Record<string, unknown> = {}) {
+    const card = tile(state)
+    Object.assign(card.entry, { cloud: { id: 'boxwood-id', name: 'Boxwood', secure_name: null }, endpointId: 'boxwood-id', host: null, ...fields })
+    return card
+  }
+  const model = (card: PrinterTile, online: boolean) => homeCardActions.homeCardModel(card, true, online, false, false)
+
+  it('is Offline, and not on this network, for an account printer when the browser has no network', () => {
+    const card = model(cloudCard('ready'), false)
+    expect(card.offline).toBe(true)
+    expect(card.facts.onThisNetwork).toBe(false)
+    expect(card.connectionFacts.onThisNetwork).toBe(false)
+  })
+
+  it('is neither once the network is back', () => {
+    const card = model(cloudCard('ready'), true)
+    expect(card.offline).toBe(false)
+    expect(card.facts.onThisNetwork).toBe(false)
+  })
+
+  it('stays on this network, not Offline, while its own LAN probe answers with the browser offline', () => {
+    const card = model(cloudCard('here', { lan: LAN, host: '192.168.1.9' }), false)
+    expect(card.offline).toBe(false)
+    expect(card.facts.onThisNetwork).toBe(true)
+  })
+
+  it('stays out of Offline over Bluetooth with the browser offline', () => {
+    expect(model(cloudCard('ready', { route: 'bluetooth' }), false).offline).toBe(false)
+  })
+
+  it('shows Offline when the page says so, whatever else the card holds', () => {
+    const card = model(cloudCard('offline', { lan: LAN, host: '192.168.1.9' }), true)
+    expect(card.offline).toBe(true)
+    expect(card.facts.onThisNetwork).toBe(false)
+    expect(card.connectionFacts.onThisNetwork).toBe(false)
+  })
+})

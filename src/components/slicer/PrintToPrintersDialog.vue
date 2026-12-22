@@ -355,6 +355,7 @@ import { activePrinterFacts } from '@/services/library/print-on'
 import { nozzleText, shortModel } from '@/services/library/format'
 import { shortDuration } from '@/util/short-duration'
 import { visibleInterval } from '@/util/visible-interval'
+import { watchPresence } from '@/services/muon-cloud/presence-watch'
 import {
   sendMany,
   sendOne,
@@ -432,6 +433,7 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
   retryControllers: AbortController[] = []
   sendPromise: Promise<void> | null = null
   statusTimer: (() => void) | null = null
+  stopPresence: (() => void) | null = null
   sessionId = 0
   bleRetryTail: Promise<void> = Promise.resolve()
 
@@ -665,11 +667,14 @@ export default class PrintToPrintersDialog extends Mixins(PrintersPageMixin, Bro
     this.statusTimer = visibleInterval(() => {
       refreshLanStatus().catch(() => {})
     }, STATUS_EVERY_MS)
+    this.stopPresence = watchPresence()
   }
 
   stopPolling () {
     this.statusTimer?.()
     this.statusTimer = null
+    this.stopPresence?.()
+    this.stopPresence = null
     stopNearby()
   }
 

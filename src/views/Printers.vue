@@ -444,6 +444,8 @@
 import { visibleInterval } from '@/util/visible-interval'
 import { Component, Mixins, Watch } from 'vue-property-decorator'
 import PrintersPageMixin from '@/mixins/printers-page'
+import { networkState } from '@/services/connection/network'
+import { watchPresence } from '@/services/muon-cloud/presence-watch'
 import BrowserMixin from '@/mixins/browser'
 import FilesMixin from '@/mixins/files'
 import { cloudPrinterConnection, cloudState, saveLayout } from '@/services/muon-cloud/state'
@@ -549,7 +551,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
   /** A print control was just used: the next one waits a moment (a double click is one). */
   controlBusy = false
   view: View = readView()
-  online = navigator.onLine
+  stopPresence: (() => void) | null = null
   skeletonDelayPassed = false
   skeletonDelay: number | undefined = undefined
   cloudListProblem: { code: string } | null = null
@@ -594,8 +596,6 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     const queryView = parseViewQuery(this.$route?.query?.view)
     if (queryView) this.view = queryView
     if (this.v3) {
-      window.addEventListener('online', this.onNetworkChange)
-      window.addEventListener('offline', this.onNetworkChange)
       this.skeletonDelay = window.setTimeout(() => { this.skeletonDelayPassed = true }, SKELETON_DELAY_MS)
     }
     loadForeign().then(() => connectAll()).catch(() => {})
@@ -609,6 +609,7 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
       if (!this.gone) discoverPrinters(false, { nearby: false }).catch(() => {})
     })
     startNearby().catch(() => {})
+    this.stopPresence = watchPresence()
     this.timer = visibleInterval(() => { refreshKnownPrinters().catch(() => {}) }, HEALTH_EVERY_MS)
     this.statusTimer = visibleInterval(() => { refreshLanStatus().catch(() => {}) }, STATUS_EVERY_MS)
     window.addEventListener('keydown', this.onDigit)
@@ -619,8 +620,8 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     window.clearTimeout(this.skeletonDelay)
     window.clearTimeout(this.foundTimeout)
     window.clearTimeout(this.cloudListTimeout)
-    window.removeEventListener('online', this.onNetworkChange)
-    window.removeEventListener('offline', this.onNetworkChange)
+    this.stopPresence?.()
+    this.stopPresence = null
     this.timer?.()
     this.statusTimer?.()
     window.removeEventListener('keydown', this.onDigit)
@@ -739,8 +740,9 @@ export default class Printers extends Mixins(PrintersPageMixin, BrowserMixin, Fi
     return this.skeletonDelayPassed && !this.directoryReady
   }
 
-  onNetworkChange () {
-    this.online = navigator.onLine
+  /** The browser's own word for having a network, kept by connection/network.ts. */
+  get online () {
+    return networkState.online
   }
 
   get missingCloudListAccount () {
