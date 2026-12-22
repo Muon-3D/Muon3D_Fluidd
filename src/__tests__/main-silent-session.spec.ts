@@ -24,7 +24,7 @@ vi.mock('vue', () => ({
 }))
 vi.mock('@/init', () => ({ appInit: boot.appInit }))
 vi.mock('@/services/retired-storage', () => ({ retireProStorage: boot.retire }))
-vi.mock('@/services/muon-cloud/api', () => ({ startCloudSession: boot.start }))
+vi.mock('@/services/muon-cloud/api', () => ({ startCloudSession: boot.start, COOKIE_START_BOUND_MS: 4000 }))
 vi.mock('@/services/muon-cloud/state', () => ({ initCloud: boot.initCloud }))
 vi.mock('@/services/muon-cloud/centralLogin', () => ({ shouldRedirectToAccounts: boot.redirect, checkCentralSession: boot.check, startCentralSignIn: boot.navigate, setPageBusyCheck: vi.fn(), captureCallbackEarly: vi.fn() }))
 vi.mock('@/App.vue', () => ({ default: {} }))

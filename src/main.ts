@@ -28,7 +28,7 @@ import { InlineSvgPlugin } from 'vue-inline-svg'
 // Init.
 import { appInit } from './init'
 import { initCloud } from './services/muon-cloud/state'
-import { startCloudSession } from './services/muon-cloud/api'
+import { COOKIE_START_BOUND_MS, startCloudSession } from './services/muon-cloud/api'
 import { checkCentralSession, setPageBusyCheck, shouldRedirectToAccounts, startCentralSignIn } from './services/muon-cloud/centralLogin'
 import { activateCloudPrinter, activateLocalPrinter, forgetManagedInstance } from './services/muon-cloud/activate'
 import { connectInPlace, openFailureLine, permissionLine } from './services/muon-cloud/connect-in-place'
@@ -180,7 +180,11 @@ if (/^\/(?:setup|sign-in)(?:\/|$)/.test(window.location.pathname) || (/^\/type(?
  * in instead of taking a trip to accounts.
  */
 function bootControl () {
-  startCloudSession().catch(() => {}).then(() => {
+  // The wait is bounded by the named constant (api.ts) whatever the console does: the app starts when it passes.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const bound = new Promise<void>(resolve => { timer = setTimeout(resolve, COOKIE_START_BOUND_MS) })
+  Promise.race([startCloudSession().catch(() => {}), bound]).then(() => {
+    clearTimeout(timer)
     if (shouldRedirectToAccounts()) {
       // KAN-10459: this document is leaving. Keep the loader up and let the callback
       // start Control once. If preparing the redirect fails, stay usable signed out.
