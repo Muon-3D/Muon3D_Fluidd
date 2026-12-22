@@ -32,14 +32,6 @@ export function observabilityUrl (): string | null {
   return import.meta.env.VITE_CONTROL_OBSERVABILITY_LINK === 'true' ? OBSERVABILITY_SITE_URL : null
 }
 
-/**
- * The Admin button opens Control's own /admin page, as it always has, until admin.muon3d.com answers.
- * VITE_CONTROL_ADMIN_SITE_LINK=true (default off) sends it to that site in a new tab instead.
- */
-export function adminSiteLink (): boolean {
-  return import.meta.env.VITE_CONTROL_ADMIN_SITE_LINK === 'true'
-}
-
 export type StaffMenuItem = 'admin' | 'fleet' | 'observability' | 'grafana'
 
 /** The items of the "Muon3D staff" group this role may see. An admin gets Admin, Fleet and (flag on) Observability; a moderator gets Admin only (no Fleet, no Grafana). */

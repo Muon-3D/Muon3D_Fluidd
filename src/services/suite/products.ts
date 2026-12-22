@@ -1,5 +1,5 @@
 import { ADMIN_URL } from '@/services/account/links'
-import { adminSiteLink, FLEET_URL, observabilityUrl, staffMenuItems, type StaffRole } from '@/services/admin/membership'
+import { FLEET_URL, observabilityUrl, staffMenuItems, type StaffRole } from '@/services/admin/membership'
 
 export type SuiteProductId = 'control' | 'library' | 'admin' | 'fleet' | 'observability' | 'slicer' | 'app' | 'store'
 
@@ -29,8 +29,7 @@ export function suiteProducts (role: StaffRole | null): SuiteProduct[] {
   ]
   const staff = staffMenuItems(role)
   if (staff.includes('admin')) {
-    const external = adminSiteLink()
-    products.push({ id: 'admin', name: 'Admin', description: 'People, reports and audit', icon: 'shield', kind: external ? 'external' : 'route', href: external ? ADMIN_URL : '/admin' })
+    products.push({ id: 'admin', name: 'Admin', description: 'People, reports and audit', icon: 'shield', kind: 'external', href: ADMIN_URL })
   }
   if (staff.includes('fleet')) {
     products.push({ id: 'fleet', name: 'Fleet', description: 'Printers, releases and approvals', icon: 'printers', kind: 'external', href: FLEET_URL })

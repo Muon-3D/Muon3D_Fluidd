@@ -25,6 +25,7 @@ The same five rows, in the same order, as Fleet's and Admin's menu
 (KAN-12378, KAN-12718): Control, Library, Admin, Fleet, Observability.
 Admin shows to admins and moderators, Fleet and Observability to admins.
 Observability is a disabled "Coming soon" row until its site exists.
+Admin opens https://admin.muon3d.com in a new tab.
 
 Under a divider, Control's own entries: Slicer (the in-app `/slice` page),
 Phone app (QR on hover and focus) and Store, hidden until it has an address.

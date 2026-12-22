@@ -96,8 +96,9 @@ describe('SuiteSelector', () => {
     expect(ids()).toEqual(['control', 'library', 'admin', 'slicer', 'app'])
     await key('a')
     expect(document.activeElement).toBe(row('admin').element)
+    expect(row('admin').attributes()).toMatchObject({ href: 'https://admin.muon3d.com', target: '_blank', rel: 'noopener' })
     await row('admin').trigger('click')
-    expect(push).toHaveBeenCalledWith('/admin')
+    expect(push).not.toHaveBeenCalled()
     await trigger.trigger('click')
     for (const role of [undefined, null, 'owner', true, 'staff', { role: 'admin' }]) {
       signIn(role)
@@ -107,9 +108,8 @@ describe('SuiteSelector', () => {
     wrapper.destroy()
   })
 
-  it('retains the Admin site and Observability flags without granting access', async () => {
+  it('retains the Observability flag without granting access', async () => {
     vi.stubEnv('VITE_CONTROL_OBSERVABILITY_LINK', 'true')
-    vi.stubEnv('VITE_CONTROL_ADMIN_SITE_LINK', 'true')
     signIn('admin')
     const { wrapper, trigger, row } = selector()
     await trigger.trigger('click')
