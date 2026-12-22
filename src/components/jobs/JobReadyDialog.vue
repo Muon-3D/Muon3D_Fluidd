@@ -115,9 +115,10 @@
         </div>
         <filament-choice
           v-if="sliceable.length"
-          v-model="filament"
+          :value="filament"
           :choices="filamentChoices"
           :loaded="loadedName"
+          @input="chosen = $event"
         />
         <p
           v-if="sliceable.length && filament && loadedName && filament !== loadedName"
@@ -215,8 +216,8 @@ export default class JobReadyDialog extends Mixins(JobsMixin) {
   mode: 'gcode' | 'model' = 'gcode'
   filename = ''
   models: string[] = []
-  /** The filament the models are sliced for: what is loaded, until another is chosen. */
-  filament: string | null = null
+  /** The filament picked for these models, or null while nobody has picked one. */
+  chosen: string | null = null
   aboutId = 'job-ready-auto-about'
 
   created () {
@@ -243,8 +244,13 @@ export default class JobReadyDialog extends Mixins(JobsMixin) {
     this.mode = 'model'
     this.modelFiles = Object.freeze([...files])
     this.models = files.map(f => f.name)
-    this.filament = this.loadedName ?? this.feedingName
+    this.chosen = null
     this.open = true
+  }
+
+  /** What the models are sliced for: the one picked, else what is loaded, which the printer may only say after the drop. */
+  get filament (): string | null {
+    return this.chosen ?? this.loadedName ?? this.feedingName
   }
 
   /** Control's materials, and what is loaded when it is none of them ("PLA+"). */

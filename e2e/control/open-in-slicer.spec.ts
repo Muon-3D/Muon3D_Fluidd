@@ -236,8 +236,10 @@ test.describe('Auto slice (KAN-12617)', () => {
     await usePrinter(page, PLA())
     await open('/jobs')
     await pick(page)
+    await expect(card(page).getByRole('radio', { name: /PLA/ })).toBeChecked()
     await card(page).getByRole('radio', { name: /PLA/ }).focus()
-    await page.keyboard.press('ArrowRight')
+    // The mock's materials are in the order ABS, PETG, PLA, TPU.
+    await page.keyboard.press('ArrowLeft')
     await expect(card(page).getByRole('radio', { name: 'PETG' })).toBeChecked()
     await expect(card(page).getByTestId('job-ready-not-loaded')).toHaveText('PLA is loaded now. Load PETG before you print.')
     await card(page).getByTestId('job-ready-auto').focus()

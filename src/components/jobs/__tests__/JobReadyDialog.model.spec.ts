@@ -14,7 +14,7 @@ function dialog (printer: { loaded?: boolean, name?: string | null, printing?: s
   const name = printer.name ?? null
   const vm: any = {
     models: [],
-    filament: null,
+    chosen: null,
     modelFiles: [],
     slicePath: '/walnut/slice',
     materialChoices: MATERIALS,
@@ -24,7 +24,7 @@ function dialog (printer: { loaded?: boolean, name?: string | null, printing?: s
     $router: { push: vi.fn(async () => {}) },
     close: vi.fn()
   }
-  for (const key of ['loadedName', 'feedingName', 'filamentChoices', 'hostedSlicer', 'sliceable', 'unsliceable']) {
+  for (const key of ['loadedName', 'feedingName', 'filament', 'filamentChoices', 'hostedSlicer', 'sliceable', 'unsliceable']) {
     Object.defineProperty(vm, key, { get: () => computed[key].get.call(vm) })
   }
   return Object.assign(vm, { showModels: methods.showModels, openInSlice: methods.openInSlice })
@@ -41,6 +41,20 @@ describe('a model dropped or picked (KAN-12617)', () => {
     const vm = dialog({ name: 'PETG' })
     vm.showModels([stl()])
     expect([vm.filament, vm.loadedName]).toEqual(['PETG', 'PETG'])
+  })
+
+  it('follows what the printer says is loaded, which may come after the drop, until a filament is chosen', () => {
+    const vm = dialog()
+    vm.showModels([stl()])
+    expect(vm.filament).toBeNull()
+    vm.loadedFilament = { loaded: true, name: 'PLA' }
+    expect(vm.filament).toBe('PLA')
+    vm.chosen = 'TPU'
+    vm.loadedFilament = { loaded: true, name: 'PETG' }
+    expect(vm.filament).toBe('TPU')
+    // The next model starts on what is loaded again.
+    vm.showModels([stl()])
+    expect(vm.filament).toBe('PETG')
   })
 
   it('offers what is loaded even when it is none of Control\'s materials', () => {
@@ -70,7 +84,7 @@ describe('a model dropped or picked (KAN-12617)', () => {
   it('Auto slice hands over the models the slicer opens, with the filament chosen; Open Slice the same without Auto', () => {
     const vm = dialog({ name: 'PLA' })
     vm.showModels([stl(), stl('case.step')])
-    vm.filament = 'PETG'
+    vm.chosen = 'PETG'
     vm.openInSlice(true)
     expect(heldModels().map(f => f.name)).toEqual(['bracket.stl'])
     expect(heldPreparation()).toEqual({ filament: 'PETG', auto: true })
@@ -92,7 +106,7 @@ describe('a model dropped or picked (KAN-12617)', () => {
     const vm = dialog({ name: 'PETG' })
     vm.showModels([stl()])
     expect(vm.hostedSlicer).toBe('https://slicer.muon3d.com/?filament=PETG&auto=1')
-    vm.filament = null
+    vm.loadedFilament = { loaded: false, name: null }
     expect(vm.hostedSlicer).toBe('https://slicer.muon3d.com/')
   })
 })
