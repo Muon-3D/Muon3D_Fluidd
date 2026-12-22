@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { announceAccount } from '../account-events'
 import {
   fetchWithSession, heldSessionFor, resetPrinterSessions, setEndpointResolver, socketUrlWithTicket,
-  forgetPrinterSession, SESSION_HEADER
+  forgetPrinterSession, isGateErrorCode, SESSION_HEADER, FAILURE_TTL_MS
 } from '../printer-session'
 
 const claim = vi.fn()
@@ -289,5 +289,130 @@ describe('printer session (KAN-9775)', () => {
     expect(await socketUrlWithTicket('ws://192.168.1.50/websocket', fetcher)).toBe('ws://192.168.1.50/websocket')
     expect(claim).not.toHaveBeenCalled()
     expect(seen).toHaveLength(1)
+  })
+})
+
+// The contract is muon-link main 8c995fef, crates/muon-link-device/src/gate.rs.
+describe('the gate.rs contract (muon-link 8c995fef)', () => {
+  const PAUSE = '/printer/print/pause'
+  const REFUSED = 'muon-link policy refused this request: a viewer may not pause'
+
+  /** A gate that knows roles: the claim names it, a viewer's pause is the proxy's plain-text 403. */
+  function gate (opts: { role?: string, open?: boolean, expiresAt?: () => number, mintStatus?: number, retryAfter?: string } = {}) {
+    const seen: Seen[] = []
+    const roles = new Map<string, string>()
+    const claims: unknown[] = []
+    let n = 0
+    const fetcher = vi.fn(async (url: string, init: RequestInit = {}) => {
+      const headers = new Headers(init.headers)
+      const session = headers.get(SESSION_HEADER)
+      const method = init.method ?? 'GET'
+      seen.push({ url, method, session })
+      const path = new URL(url).pathname
+      if (path === '/muon/session' && method === 'GET') return json(200, { gate: 1, open: !!opts.open, role: null, guest: false, expires_at: null })
+      if (path === '/muon/session') {
+        claims.push(JSON.parse(String(init.body)).claim)
+        if (opts.mintStatus) {
+          const res = json(opts.mintStatus, { error: opts.mintStatus === 429 ? 'locked_out' : 'claim_rejected' })
+          if (opts.retryAfter) res.headers.set('Retry-After', opts.retryAfter)
+          return res
+        }
+        n += 1
+        const token = `sess-${n}`
+        roles.set(token, opts.role ?? 'viewer')
+        return json(200, { session: token, role: opts.role ?? 'viewer', expires_at: (opts.expiresAt ?? (() => Math.floor(Date.now() / 1000) + 900))(), link_id: 'ab' })
+      }
+      if (path === '/muon/session/ws-ticket') return json(200, { ticket: `tk-${seen.length}`, expires_in: 30 })
+      const role = session ? roles.get(session) : opts.open ? 'operator' : undefined
+      if (session && !role) return json(401, { error: 'session_invalid' })
+      if (!role) return json(401, { error: 'session_required' })
+      if (path === PAUSE && role === 'viewer') return new Response(REFUSED, { status: 403, headers: { 'content-type': 'text/plain' } })
+      return json(200, { ok: true })
+    })
+    return { seen, claims, forgetAll: () => roles.clear(), fetcher: fetcher as unknown as (u: string, i?: RequestInit) => Promise<Response> }
+  }
+
+  it("a viewer's pause is refused over HTTP: the gate's 403 reaches the caller, once, and is never retried as a guest", async () => {
+    bind('e1')
+    const { seen, fetcher } = gate({ role: 'viewer' })
+    const r = await fetchWithSession(`${P}${PAUSE}`, { method: 'POST' }, fetcher)
+    expect(r.status).toBe(403)
+    expect(await r.text()).toBe(REFUSED)
+    const pauses = seen.filter(s => s.url.endsWith(PAUSE))
+    expect(pauses).toHaveLength(1)
+    expect(pauses[0].session).toBe('sess-1')
+    expect(claim).toHaveBeenCalledTimes(1)
+  })
+
+  it("a viewer's WebSocket opens with a ticket minted from the viewer session, and no session value in the address", async () => {
+    bind('e1')
+    const { seen, fetcher } = gate({ role: 'viewer' })
+    const url = await socketUrlWithTicket('ws://192.168.1.50/websocket', fetcher)
+    expect(url).toMatch(/\?muon_ticket=tk-\d+$/)
+    expect(url).not.toContain('sess-')
+    expect(seen.find(s => s.url.endsWith('/ws-ticket'))?.session).toBe('sess-1')
+  })
+
+  it('an open printer with no account: no claim, no session header, requests and ticket as an open guest', async () => {
+    signedIn = false
+    bind('e1')
+    const { seen, fetcher } = gate({ open: true })
+    const r = await fetchWithSession(`${P}${PAUSE}`, { method: 'POST' }, fetcher)
+    expect(r.status).toBe(200)
+    expect(await socketUrlWithTicket('ws://192.168.1.50/websocket', fetcher)).toMatch(/\?muon_ticket=tk-/)
+    expect(claim).not.toHaveBeenCalled()
+    expect(seen.every(s => s.session === null)).toBe(true)
+  })
+
+  it('a session the printer no longer knows is replaced quietly: the call gets the fresh session and its answer', async () => {
+    bind('e1')
+    const { seen, forgetAll, fetcher } = gate({ role: 'operator' })
+    await fetchWithSession(`${P}/a`, {}, fetcher)
+    // The printer lost the session (its link id changed, or it restarted): the next call is told session_invalid.
+    forgetAll()
+    const r = await fetchWithSession(`${P}/b`, {}, fetcher)
+    expect(r.status).toBe(200)
+    const sent = seen.filter(s => s.url.endsWith('/b')).map(s => s.session)
+    expect(sent).toEqual(['sess-1', 'sess-2'])
+  })
+
+  it('sends the claim as the lower-case hex the gate accepts', async () => {
+    bind('e1')
+    claim.mockResolvedValue({ claim: ' ABCDEF0123 ' })
+    const { claims, fetcher } = gate()
+    await fetchWithSession(`${P}/a`, {}, fetcher)
+    expect(claims).toEqual(['abcdef0123'])
+  })
+
+  it('a 429 on the session call is waited out for as long as Retry-After says, not 30 s', async () => {
+    vi.useFakeTimers()
+    bind('e1')
+    const { fetcher } = gate({ mintStatus: 429, retryAfter: '120' })
+    await fetchWithSession(`${P}/a`, {}, fetcher)
+    expect(claim).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(FAILURE_TTL_MS + 5000)
+    await fetchWithSession(`${P}/b`, {}, fetcher)
+    expect(claim).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(100_000)
+    await fetchWithSession(`${P}/c`, {}, fetcher)
+    expect(claim).toHaveBeenCalledTimes(2)
+  })
+
+  it("the printer's clock is not the browser's: an expires_at far from now still gives a session that is held and renewed", async () => {
+    bind('e1')
+    // A printer whose clock is a day ahead (the browser would think the session already ran 24 h): held, not discarded.
+    const { fetcher } = gate({ expiresAt: () => Math.floor(Date.now() / 1000) + 86_400 + 900 })
+    await fetchWithSession(`${P}/a`, {}, fetcher)
+    expect(heldSessionFor(P)).toBe('sess-1')
+    forgetPrinterSession()
+    // A printer whose clock is behind: expires_at is already past here. The session is still used; 401 session_invalid heals.
+    const behind = gate({ expiresAt: () => Math.floor(Date.now() / 1000) - 3600 })
+    await fetchWithSession(`${P}/a`, {}, behind.fetcher)
+    expect(heldSessionFor(P)).toBe('sess-1')
+  })
+
+  it('ticket_invalid is one of the gate\'s own codes', () => {
+    expect(isGateErrorCode('ticket_invalid')).toBe(true)
+    expect(isGateErrorCode('claim_rejected')).toBe(false)
   })
 })

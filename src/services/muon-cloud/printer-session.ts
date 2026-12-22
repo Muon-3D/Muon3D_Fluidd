@@ -35,9 +35,13 @@ export const RENEW_AT = 0.8
 /** The most a request waits for a session to be minted; after that it goes without, and the mint carries on. */
 export const MINT_WAIT_MS = 2000
 const REQUEST_TIMEOUT_MS = 4000
+/** The gate's session lives 900 s, absolute (gate.rs SESSION_LIFETIME); an expires_at further off than this is the printer's clock, not its life. */
+const SESSION_LIFETIME_MS = 900_000
+/** The longest a printer's Retry-After is obeyed. */
+const MAX_RETRY_AFTER_MS = 600_000
 
-/** The gate's own error codes (contract s6). Only these are the gate speaking; anything else is Moonraker's. */
-export const GATE_ERROR_CODES: ReadonlySet<string> = new Set(['session_required', 'session_invalid', 'session_ambiguous'])
+/** The gate's own 401 codes (gate.rs). A 403 claim_rejected and a 429 are the gate's too, but are handled where they are met (mint). Only these are the gate speaking; anything else is Moonraker's. */
+export const GATE_ERROR_CODES: ReadonlySet<string> = new Set(['session_required', 'session_invalid', 'session_ambiguous', 'ticket_invalid'])
 export const isGateErrorCode = (code: unknown): boolean => typeof code === 'string' && GATE_ERROR_CODES.has(code)
 
 interface Held { token: string, expiresAt: number, account: string | null }
@@ -65,6 +69,14 @@ const probing = new Map<string, Promise<boolean>>()
 const minting = new Map<string, Promise<string | null>>()
 const renewals = new Map<string, ReturnType<typeof setTimeout>>()
 const renewVia = new Map<string, Fetcher>()
+/** When a printer that answered 429 (rate_limited, locked_out) may be asked for a claim again. */
+const coolDown = new Map<string, number>()
+
+/** The gate accepts the canonical text form only: lower-case hex (gate.rs open_session). */
+function canonicalClaim (claim: string): string {
+  const text = claim.trim()
+  return /^[0-9a-f]+$/i.test(text) ? text.toLowerCase() : text
+}
 
 /** A v2 claim for a printer, from the account service (`POST /v1/printers/:id/lan-claim`, KAN-9773). A printer's id is its endpoint id. */
 export async function fetchLanClaim (endpointId: string): Promise<string | null> {
@@ -107,7 +119,7 @@ function dropTimer (origin: string) {
  */
 export function forgetPrinterSession (url?: string) {
   if (url === undefined) {
-    probes.clear(); sessions.clear(); refused.clear(); probing.clear(); minting.clear()
+    probes.clear(); sessions.clear(); refused.clear(); coolDown.clear(); probing.clear(); minting.clear()
     for (const origin of [...renewals.keys()]) dropTimer(origin)
     bindingsTried = false
     return
@@ -179,13 +191,21 @@ async function mint (origin: string, endpointId: string, fetcher: Fetcher): Prom
     const response = await timed(fetcher, `${origin}${SESSION_PATH}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ claim })
+      body: JSON.stringify({ claim: canonicalClaim(claim) })
     })
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get('retry-after'))
+      if (Number.isFinite(seconds) && seconds > 0) coolDown.set(origin, Date.now() + Math.min(seconds * 1000, MAX_RETRY_AFTER_MS))
+    }
     if (!response.ok) return null
     const body = await response.json().catch(() => null)
     if (!body || typeof body.session !== 'string' || !body.session) return null
     if (currentAccount().id !== account) return null
-    const expiresAt = typeof body.expires_at === 'number' ? body.expires_at * 1000 : Date.now() + 900_000
+    // expires_at is the printer's clock. A clock that is off by more than the session's whole life says nothing about it: take the
+    // full life from now, and a session the printer has dropped early is replaced by the session_invalid retry.
+    const printerSays = typeof body.expires_at === 'number' ? body.expires_at * 1000 : 0
+    const left = printerSays - Date.now()
+    const expiresAt = left > 0 && left <= SESSION_LIFETIME_MS + RENEW_BEFORE_MS ? printerSays : Date.now() + SESSION_LIFETIME_MS
     sessions.set(origin, { token: body.session, expiresAt, account })
     scheduleRenewal(origin, endpointId, expiresAt, fetcher)
     return body.session
@@ -233,14 +253,13 @@ export async function printerSessionFor (url: string, fetcher: Fetcher, renew = 
   if (!endpointId || !storedToken()) return null
   if (!(await hasGate(origin, fetcher))) return null
   if (!storedToken()) return null
-  const again = refused.get(origin)
-  if (again && again > Date.now()) return null
+  const again = Math.max(refused.get(origin) ?? 0, coolDown.get(origin) ?? 0)
+  if (again > Date.now()) return null
   let pending = minting.get(origin)
   if (!pending) {
     sessions.delete(origin)
     pending = mint(origin, endpointId, fetcher).then(token => {
-      if (token) refused.delete(origin)
-      else refused.set(origin, Date.now() + FAILURE_TTL_MS)
+      if (token) { refused.delete(origin); coolDown.delete(origin) } else refused.set(origin, Date.now() + FAILURE_TTL_MS)
       return token
     }).finally(() => minting.delete(origin))
     minting.set(origin, pending)

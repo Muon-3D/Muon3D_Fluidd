@@ -1,0 +1,110 @@
+/**
+ * @vitest-environment-options { "url": "https://control.muon3d.com/" }
+ *
+ * KAN-9775: the printer WebSocket and the gate (muon-link 8c995fef, gate.rs). The socket opens with a one-shot ticket
+ * minted from the session (never the session in the address); a viewer's refused call comes back as the gate's JSON-RPC
+ * error and is not retried as a guest; an open printer with no account opens as an open guest; the gate's 1008 close
+ * (session ran out) is a quiet reconnect with a fresh ticket.
+ */
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { WebSocketClient } from '../socketClient'
+import { resetPrinterSessions, setEndpointResolver, SESSION_HEADER } from '@/services/muon-cloud/printer-session'
+import { announceAccount } from '@/services/muon-cloud/account-events'
+
+vi.mock('@/api/httpClientActions', () => ({ httpClientActions: { accessOneshotTokenGet: vi.fn(async () => ({ data: { result: 't' } })) } }))
+let signedIn = true
+const claim = vi.fn()
+vi.mock('@/services/muon-cloud/api', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  cloudApi: { lanClaim: (...a: unknown[]) => claim(...a) },
+  storedToken: () => (signedIn ? 'cloud-token' : null)
+}))
+
+type Listener = (event: unknown) => void
+const sockets: FakeSocket[] = []
+class FakeSocket {
+  readyState = 1
+  listeners = new Map<string, Listener>()
+  constructor (public url: string) { sockets.push(this) }
+  addEventListener (name: string, fn: Listener) { this.listeners.set(name, fn) }
+  send () {}
+  close () {}
+  emit (name: string, event: unknown) { this.listeners.get(name)?.(event) }
+}
+
+const store = () => ({ state: { socket: {}, files: {} }, dispatch: vi.fn(), commit: vi.fn() })
+const WS = 'ws://192.168.2.3/websocket'
+const ORIGIN = 'http://192.168.2.3'
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status })
+
+let open = false
+let n = 0
+const calls: Array<{ path: string, method: string, session: string | null }> = []
+function stubGate (role: string) {
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit = {}) => {
+    const path = new URL(url).pathname
+    const method = init.method ?? 'GET'
+    calls.push({ path, method, session: new Headers(init.headers).get(SESSION_HEADER) })
+    if (path === '/muon/session' && method === 'GET') return json(200, { gate: 1, open })
+    if (path === '/muon/session') return json(200, { session: `sess-${++n}`, role, expires_at: Math.floor(Date.now() / 1000) + 900, link_id: 'ab' })
+    if (path === '/muon/session/ws-ticket') return json(200, { ticket: `tk-${calls.length}`, expires_in: 30 })
+    return json(404, {})
+  }))
+}
+
+beforeEach(() => {
+  sockets.length = 0; calls.length = 0; n = 0; open = false; signedIn = true
+  announceAccount({ signedIn: true, id: 'acct-1', name: null })
+  setEndpointResolver(o => (o === ORIGIN ? 'e1' : null))
+  resetPrinterSessions()
+  claim.mockReset()
+  claim.mockResolvedValue({ claim: 'ab'.repeat(8) })
+  vi.useFakeTimers()
+  vi.stubGlobal('WebSocket', FakeSocket)
+})
+afterEach(() => {
+  vi.useRealTimers(); vi.unstubAllGlobals(); setEndpointResolver(null); resetPrinterSessions()
+  announceAccount({ signedIn: false, id: null, name: null })
+})
+
+it("a viewer's socket opens with a ticket from the viewer session, and the gate's refusal of a pause is surfaced, not retried as a guest", async () => {
+  stubGate('viewer')
+  const s = store()
+  const client = new WebSocketClient({ url: WS, reconnectEnabled: true, store: s } as never)
+  await client.connect()
+  expect(sockets).toHaveLength(1)
+  expect(sockets[0].url).toMatch(/^ws:\/\/192\.168\.2\.3\/websocket\?muon_ticket=tk-\d+$/)
+  expect(sockets[0].url).not.toContain('sess-')
+  expect(calls.find(c => c.path.endsWith('/ws-ticket'))?.session).toBe('sess-1')
+  const before = calls.length
+  // The gate answers a viewer's printer.print.pause locally with its policy error and never forwards it.
+  sockets[0].emit('message', { data: JSON.stringify({ jsonrpc: '2.0', error: { code: -32001, message: 'muon-link policy refused this request: a viewer may not pause' }, id: 8 }) })
+  expect(s.dispatch).toHaveBeenCalledWith('socket/onSocketError', expect.objectContaining({ code: -32001 }))
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(sockets).toHaveLength(1)
+  expect(calls).toHaveLength(before)
+  expect(claim).toHaveBeenCalledTimes(1)
+})
+
+it('an open printer with no account: the socket opens by a ticket asked with no session, and no claim is made', async () => {
+  signedIn = false
+  open = true
+  announceAccount({ signedIn: false, id: null, name: null })
+  stubGate('operator')
+  const client = new WebSocketClient({ url: WS, reconnectEnabled: true, store: store() } as never)
+  await client.connect()
+  expect(sockets[0].url).toMatch(/\?muon_ticket=tk-/)
+  expect(calls.every(c => c.session === null)).toBe(true)
+  expect(claim).not.toHaveBeenCalled()
+})
+
+it('the gate closing the socket with 1008 (session ran out) reconnects at once, with a fresh ticket and no backoff', async () => {
+  stubGate('operator')
+  const client = new WebSocketClient({ url: WS, reconnectEnabled: true, store: store() } as never)
+  await client.connect()
+  sockets[0].emit('close', { code: 1008, reason: '' })
+  await vi.advanceTimersByTimeAsync(50)
+  expect(sockets).toHaveLength(2)
+  expect(sockets[1].url).not.toBe(sockets[0].url)
+  expect(calls.filter(c => c.path.endsWith('/ws-ticket'))).toHaveLength(2)
+})
