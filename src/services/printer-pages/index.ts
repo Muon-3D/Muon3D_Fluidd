@@ -512,6 +512,7 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   }
   if (!slow) {
     if (!plain && lnaSupported() && besideSecureName(id)) await offerPlain(instance, printerPagesState.reason)
+    listedLater(instance)
     return false
   }
   // Nothing else opened it: the name gets the rest of its time.
@@ -527,7 +528,14 @@ async function openSavedPlain (instance: InstanceConfig, isCurrent: () => boolea
   }
   // KAN-12763: a printer saved by its name, never opened without encryption: one true line and the person's choice.
   if (late !== true && !plain && lnaSupported() && name) await offerPlain(instance, printerPagesState.reason)
+  if (late !== true) listedLater(instance)
   return late === true
+}
+
+/** A saved printer nothing opened before the service's list was read (KAN-9628). */
+function listedLater (instance: InstanceConfig): void {
+  const id = instance.endpointId
+  if (id) whenListed(slugForInstance(instance), () => wtTargetById(id) ? { printerId: id, name: instance.name } : null)
 }
 
 /** Nothing has opened the printer and its name is slow: said at once, with Try again and linking (KAN-9748). */
@@ -759,7 +767,12 @@ export async function openPrinterAt (slug: string, clicked = false): Promise<boo
   if (!target) {
     // A printer this browser never saved, which the service lists on this network (KAN-9628). Only where the browser
     // could reach it: elsewhere the address is answered at once, as before.
-    if (currentWtPage() && await openNearbyOnly(slug)) return true
+    if (currentWtPage()) {
+      const nearby = nearbyOnlyBySlug(slug)
+      if (nearby && await openNearbyOnly(slug, nearby)) return true
+      // Nothing waits for the list: the page says what it knows, and takes the way when the list brings it.
+      if (!nearby) whenListed(slug, () => nearbyOnlyBySlug(slug))
+    }
     printerPagesState.missing = slug
     return false
   }
@@ -903,19 +916,51 @@ export function nearbyOnlyBySlug (slug: string): { printerId: string, name: stri
 }
 
 /** The address bar or a reload naming a printer only the service's list knows. False when it did not open. */
-async function openNearbyOnly (slug: string): Promise<boolean> {
+async function openNearbyOnly (slug: string, nearby: { printerId: string, name: string }): Promise<boolean> {
   const generation = noteOpenStarted()
   const routeAtStart = pageRouter?.currentRoute?.params?.printer
   const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === routeAtStart
-  await nearbyKnown(NEARBY_WAIT_MS)
-  const nearby = nearbyOnlyBySlug(slug)
-  if (!nearby || !isCurrent()) return false
   beginOpen()
   try {
     return await openOverSecureName(nearby.printerId, nearby.name, isCurrent) === true
   } finally {
     endOpen()
   }
+}
+
+/**
+ * The service's list can land after a page has tried every other way (KAN-9628). Nothing waits for it; when it brings
+ * the way without the name, the page takes it, unless something else was opened meanwhile.
+ */
+function whenListed (slug: string, find: () => { printerId: string, name: string } | null): void {
+  if (!currentWtPage() || discoveryState.cloudChecked) return
+  cancelNearbyRetry(slug)
+  const generation = currentOpenGeneration()
+  const routeAtStart = pageRouter?.currentRoute?.params?.printer
+  const isCurrent = () => generation === currentOpenGeneration() && pageRouter?.currentRoute?.params?.printer === routeAtStart
+  let unwatch: (() => void) | null = null
+  const stop = () => {
+    unwatch?.()
+    clearTimeout(timer)
+    if (nearbyWatchers.get(slug) === stop) nearbyWatchers.delete(slug)
+  }
+  nearbyWatchers.set(slug, stop)
+  unwatch = watcher.$watch(() => find()?.printerId ?? null, () => {
+    const found = find()
+    if (!found) return
+    stop()
+    if (!isCurrent() || isActiveSlug(slug)) return
+    beginOpen()
+    openOverSecureName(found.printerId, found.name, isCurrent)
+      .then(opened => {
+        if (opened !== true) return
+        printerPagesState.missing = null
+        printerPagesState.notOpened = null
+      })
+      .catch(() => {})
+      .finally(endOpen)
+  })
+  const timer = setTimeout(stop, 60_000)
 }
 
 /**

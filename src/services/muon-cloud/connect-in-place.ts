@@ -30,7 +30,7 @@ import { MUON_LOCAL_URL, MUON_LOCAL_QUESTION, openMuonLocal, setLeave } from './
 import { activateCloudPrinter, activateLocalPrinter, activationState } from './activate'
 import { beginOpen, chooseRouteMode, endOpen, openInFlight, routeMode } from './route-choice'
 import { cloudState, dropCloudConnection, rememberBluetoothOnly } from './state'
-import { discoveryState, lanFetch, localNetworkPermission, nearbyKnown } from './discovery'
+import { discoveryState, lanFetch, localNetworkPermission } from './discovery'
 import { mdnsHostFromName, openableAddr } from './local-route'
 import { desktopChromium, FAILS_AT_ONCE_MS, noWayHereLine, secureNameOnlyBrowser, stillTryingLine, weakLine } from './ways-in'
 import { moveSavedTo } from './saved-address'
@@ -387,9 +387,6 @@ async function headStart (name: string, probe: Promise<SecureReach>, printerId: 
   return early
 }
 
-/** How long a name that did not answer waits for the service's list, where that is not read yet. */
-const LIST_WAIT_MS = 1500
-
 /** WebTransport has this long to itself when Muon3D can carry the printer, so a blocked one costs no noticeable time. */
 export const WT_BESIDE_MS = 1500
 
@@ -443,13 +440,8 @@ export async function connectInPlace (o: ConnectInPlaceOptions): Promise<InPlace
   let reach = o.headStart ? await headStart(o.name!, probe, id) : await probe
   // The probe can take seconds (and a local-network prompt): another open or a removal since means this one is stale.
   if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
-  // A page load can get here before the service's list, which holds the address and the hashes: a moment for it.
-  if (reach !== 'reached' && !lan && id && !o.probe && 'WebTransport' in window) {
-    // At once where the list is read; it may have landed during the head start.
-    await nearbyKnown(LIST_WAIT_MS)
-    if (o.isCurrent && !o.isCurrent()) return { ok: false, why: 'stale' }
-    lan = wtTargetById(id)
-  }
+  // The service's list may have landed during the head start. It is never waited for.
+  if (reach !== 'reached' && !lan && id && !o.probe) lan = wtTargetById(id)
   if (reach !== 'reached' && lan && id) {
     if (onWebTransport(id)) return { ok: true }
     const over = await overWebTransport(o, id, lan, reach === null ? probe : null)
